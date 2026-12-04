@@ -5,6 +5,7 @@
   "license": "Apache-2.0",
   "type": "module",
   "exports": {
+    "./config": "./src/config.ts",
     "./key-value-store": "./src/key-value-store.ts",
     "./lock": "./src/lock.ts",
     "./metrics": "./src/metrics.ts",
