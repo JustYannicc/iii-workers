@@ -106,10 +106,12 @@ A person changes a setting with `configuration::set` (from any caller allowed to
 
 What the layer does, from that one declaration:
 
-1. Starts the worker on the defaults at once: it never waits for the engine, and keeps running while the engine or the configuration worker is away.
-2. Calls `configuration::ensure` with the entry id (the worker name, or `III_CONFIG_NAME` when Compose sets it), the description and the JSON Schema derived with `jsonFormat`, each field's default filled in. While that cannot reach the configuration worker it tries again every 2 seconds; the first failure is one wide event with `settings.defaults: true` (`failure: SettingsUnavailable`), so a worker running on its defaults says so.
-3. Registers `<worker>::on-config-change` (typed input: the change notice; typed output: `{ changed }`) and observes `configuration::on-updated` for its own entry. Deny it to agents in `iii-permissions.yaml`.
-4. Reads the entry with `configuration::get` and `raw: true`, so a `${VAR}` placeholder in a value stays as written and never expands into a secret. It reads at start, on every change notice, every time the connection to the engine comes back (a change made while the worker was disconnected is applied then), and again every 2 seconds after a read that failed for a passing reason (a timeout, the configuration worker not running).
+1. Starts the worker on the defaults at once (unless it was told to `wait`, below): it never waits for the engine, and keeps running while the engine or the configuration worker is away. Until the stored value has been read once, every invocation's wide event carries `settings.defaults: true`, so a call served on the defaults says so.
+2. Calls `configuration::ensure` with the entry id (the worker name, or `III_CONFIG_NAME` when Compose sets it), the description and the JSON Schema derived with `jsonFormat`, each field's default filled in. While that cannot reach the configuration worker it tries again, from every 2 seconds, doubling, to once a minute; the first such failure is one wide event with `settings.defaults: true` (`failure: SettingsUnavailable`, `settings.step: "ensure"`). A refusal (a code naming `invalid`, `forbidden`, `denied` or `schema`, in any case) is one such event each time (`failure: SettingsRejected`) and is not retried; the worker goes on to read.
+3. Registers `<worker>::on-config-change` (typed input: the change notice; typed output: `{ changed }`) and observes `configuration::on-updated` for its own entry, retried like `ensure` (`settings.step: "observe"`), each failed attempt leaving nothing behind; once it observes after a failure it reads again, for a change it missed. Observing never holds up the first read. Deny the function to agents in `iii-permissions.yaml`.
+4. Reads the entry with `configuration::get` and `raw: true`, so a `${VAR}` placeholder in a value stays as written and never expands into a secret. It reads at start, on every change notice, every time the connection to the engine comes back (a change made while the worker was disconnected is applied then), and again after a read that failed for a passing reason (a timeout, the configuration worker not running), with the same backoff.
+
+`defineSettings({ description, schema, wait: "10 seconds" })` holds the settings layer, and so every function served on it, until the stored value has been read once or `wait` has passed; then it starts on whatever it has. Waiting means a worker whose engine or configuration worker is slow serves nothing for up to `wait` after every start; not waiting means its first calls may run on defaults looser than the stored limits (their events say `settings.defaults: true`).
 
 Every read is one wide event: `settings.entry`, `settings.trigger` (`start`, `reconnect`, `retry`) or `settings.change` (the notice: event type, the notifying invocation and its time), and `settings.changed`, the names of the settings whose value changed. Values never go on an event. `changes` emits only when a value changed.
 
@@ -129,7 +131,7 @@ What belongs in settings: values a person tunes without a code change, such as w
 
 ## Testing
 
-`testLayer()` is a worker without an engine: serve your implementations on it (and stand-ins for the functions they call, as ordinary `implement`s) and `call` them. Calls go through the same decoding, failure path and wide events as on an engine, with trace and caller filled in as the engine would (a call made outside any invocation names no caller); `onEvent` receives each wide event. iii's state worker is there in memory, so sessions work; pass one `memoryState()` to two test layers to test a restart, or two copies of a worker.
+`testLayer()` is a worker without an engine: serve your implementations on it (and stand-ins for the functions they call, as ordinary `implement`s) and `call` them. Calls go through the same decoding, failure path and wide events as on an engine, with trace and caller filled in as the engine would (a call made outside any invocation names no caller); `onEvent` receives each wide event. iii's state worker is there in memory, so sessions work; pass one `memoryState()` to two test layers to test a restart, or two copies of a worker. `intercept` runs around every call the layer sends (`proceed` makes it): delay it to interleave two copies, fail it with `CallFailed` (the state worker away, a `TIMEOUT`), or proceed and then fail (an answer lost after the work was done). `reconnects` is a stream the test drives to say the connection came back.
 
 ```ts
 const events: WideEvent[] = [];
@@ -154,31 +156,46 @@ const result = await Effect.runPromise(
 
 ## Sessions
 
-> **Not ready for use yet.** Two known defects are being fixed: with two copies of a worker, a session that one copy expires while the other is writing can be lost; and a session whose expiry fails (the state worker away at that moment) stays stored and is never emitted. Build on sessions once this note is gone.
-
-A wide event per invocation fits a request. Some work spans many invocations, such as a chat thread: `defineSession` gives it one event of its own.
+A wide event per invocation fits a request. Some work spans many invocations, such as a model conversation of many requests over hours: `defineSession` gives it one event of its own.
 
 ```ts
-const thread = defineSession({ name: "thread", idle: "30 minutes" });
+const conversation = defineSession({
+  name: "conversation",
+  idle: "30 minutes",
+});
 
-// In a handler: open or extend the session under a key; close it when the work is done.
-const onMessage = (threadId: string, count: number) =>
-  thread.set(threadId, { thread: { messages: count } });
-const onResolved = (threadId: string) =>
-  thread.close(threadId, { thread: { resolved: true } });
+// In a handler: open or extend the session under a key, add to its running totals, close it
+// when the work is done.
+const onRequest = (id: string, model: string, tokens: number) =>
+  Effect.gen(function* () {
+    yield* conversation.set(id, { conversation: { model } });
+    yield* conversation.add(id, { usage: { tokens, requests: 1 } });
+  });
+const onEnd = (id: string) =>
+  conversation.close(id, { conversation: { resolved: true } });
 
-// The worker: provide thread.layer next to the settings.
+// The worker: provide conversation.layer next to the settings.
 ```
 
-The open session lives in iii's state worker (scope `sessions.<worker>.<name>`), written on every `set`:
+The session lives in iii's state worker (scope `sessions.<worker>.<name>`), written on every `set`, `add` and `close`. Its event (`action: "conversation"`) carries the merged fields, `iii.worker`, and `session.{id,key,touches,opened,end,dropped,invocations,traces}`, with `end` either `closed` or `idle`, and `session.continues` on a session that continues another. It is emitted in the session's own trace, chosen when it opens, with span links to the traces that touched it; each of those invocations' events carries `session.conversation.{id,key,trace}`, so either side finds the other by trace id.
 
-- **A restart continues it.** The next process finds it on the first `set` under its key, with the same id; on start it also picks up every session an earlier process left open and emits it once it has been idle. A crash loses at most the `set` that was in flight. There is no `shutdown` end: a clean stop leaves open sessions stored.
-- **Copies share it.** Every `set` is a compare-and-set on the latest stored record, retried when another copy wrote in between, so no write is lost; fields merge in the order the writes land, and touches and links count every copy. A `close` from any copy ends the session for all of them (the next `set` opens a new one). Each copy keeps an idle timer; whichever fires first takes the session, and puts it back if another copy touched it meanwhile.
-- **It is not private.** Anyone allowed to call `state::get` can read the stored fields; put nothing on a session you would not put on a wide event.
-- **Caps.** A session's fields hold at most 32 KiB of JSON: a `set` that would pass it is not stored, `session.dropped` counts it on the session's event and the invocation's event gets `session.<name>.dropped: true`. One process keeps at most `maxOpen` sessions (default 10 000); past it the least recently touched is emitted early with `end: "evicted"`. Up to 100 invocations and traces are linked per session; it keeps counting past that.
-- **When the state worker is away**, a `set` does not fail the handler: the invocation's event gets `session.<name>.error`.
+**It comes out once.** The stored record is open, then closing, then a small "gone" marker, then deleted, and every step is a compare-and-set on the whole record. Ending a session (a `close`, or an idle check that finds nobody touched it for `idle`) swaps the open record for a closing one: that swap is the commit point, and only the process that wins it emits; an idle check never deletes to look. The process then marks the record gone and deletes the marker. A closing record or marker older than 30 seconds belongs to a process that died, or lost the store, between those steps: whoever finds it takes it over with another compare-and-set and finishes the job, so it is emitted once even then. The one way to see it twice: a process that emits and then loses the store, or dies, before it marks the record gone, and stays away past the 30 seconds; both events carry the same `session.id`.
 
-The session's event (`action: "thread"`) carries the merged fields, `iii.worker`, and `session.{id,key,touches,opened,end,dropped,invocations,traces}`, with `end` one of `closed`, `idle`, `evicted`. It is emitted in the session's own trace, chosen when it opens, with span links to the traces that touched it; each of those invocations' events carries `session.thread.{id,key,trace}`, so either side finds the other by trace id.
+**Touches during a close continue it.** A `set`, `add` or `close` that arrives while the session is being closed waits for the close (milliseconds; at most 30 seconds when its closer died) and then opens a new session under the same key, whose event says `session.continues: <closed id>`.
+
+**Running totals add up.** `add(key, { usage: { tokens: 812 } })` adds each number at its path in the session's fields: every process's additions count, whatever order they land in. Numbers are JavaScript numbers: add integers (tokens, requests, cost in micro-units) to keep totals exact.
+
+**A restart continues it.** The next process finds the session on its first touch under the key, with the same id. On start (until it works, if the engine is away), on every reconnect and every `idle` (at least a minute, at most an hour) each process sweeps the scope, a key at a time, and resumes, emits or recovers what it finds, so a session another process left behind, or whose expiry fell while the store was away, is emitted. A crash loses the writes not yet stored; a clean stop gives queued writes 2 seconds and leaves open sessions stored.
+
+**When the state worker is away** the write is kept in the process and tried again, backing off to every 30 seconds, until it lands, in order with later writes to the same key; the invocation does not wait for it, and its event gets `session.<name>.error`. An idle check that fails is tried again too.
+
+**Copies share it.** Any number of processes declaring the same session in a worker of the same name share the scope and lose no write. iii itself allows one live process per worker name and namespace (a second gets `WORKER_NAMESPACE_CONFLICT`, checked on engine 0.27.1) and one exporter per function id, so two copies serving at once run under different engine names (`III_WORKER_NAME`) with different function ids, or overlap during a restart.
+
+**It is not private.** Anyone allowed to call `state::get` or `state::list` can read the stored fields, and `state::on-changed` reports every write: put nothing on a session you would not put on a wide event. iii's `state::claim-namespace` would hide the scope, but a claimed scope offers its owner only `get`, `list` and `compare-and-set` (no `delete`, `list_keys` or `update`, engine 0.27.1) and a claim cannot be undone, so sessions do not claim theirs (see [docs/upstream.md](../../docs/upstream.md)).
+
+**Caps.** A session's fields hold at most 32 KiB of JSON: a `set` that would pass it is not stored, `session.dropped` counts it on the session's event and the invocation's event gets `session.<name>.dropped: true`. One process keeps idle timers for at most `maxOpen` sessions (default 10 000), sessions it resumed included; past it the least recently touched one's timer goes and a later sweep emits that session once idle. Up to 100 invocations and traces are linked per session; it keeps counting past that. Hosts' clocks should agree within seconds: idle times and the 30-second lease are measured on each host's own clock.
+
+**A kind of session no worker declares any more** (a worker retired, a session renamed) has nobody to sweep it. Its records stay until a person removes them: `pnpm call state::list_groups '{}'` lists the scopes, `sessions.<worker>.<name>` among them; `pnpm call state::list_keys '{"scope":"sessions.<worker>.<name>"}'` lists its keys, `state::get` shows one, and `pnpm call state::delete '{"scope":"…","key":"…"}'` removes it.
 
 ## Exports
 
@@ -191,9 +208,9 @@ The session's event (`action: "thread"`) carries the merged fields, `iii.worker`
 | `runMain` | Runs a Layer until SIGINT or SIGTERM, then closes it. Exits 1 when it fails, or when the engine refuses the worker. |
 | `call` | Calls a function by its contract: `Effect<Output, Failure \| CallFailed, IIIWorker>`. Options: `timeout`, `metadata`, `namespace`, `dispatch`. |
 | `observe` | Runs a target on every call of a source while the scope lives. Options (`ObserveOptions`): `id`, `max_fires`, `expires_in_ms`, `max_in_flight`, `metadata`. |
-| `testLayer`, `memoryState` | A worker without an engine, for tests; iii's state worker in memory, to share between test layers. See [Testing](#testing). |
-| `defineSettings`, `SecretRef` | A worker's settings: `.get`, `.changes`, `.layer`, `.of` for tests; a setting that names a secret. See [Settings](#settings). |
-| `defineSession` | One wide event for work that spans invocations. See [Sessions](#sessions). |
+| `testLayer`, `memoryState` | A worker without an engine, for tests (options `intercept`, `reconnects`); iii's state worker in memory, to share between test layers. See [Testing](#testing). |
+| `defineSettings`, `SecretRef` | A worker's settings (option `wait`): `.get`, `.changes`, `.layer`, `.of` for tests; a setting that names a secret. See [Settings](#settings). |
+| `defineSession` | One wide event for work that spans invocations: `.set`, `.add`, `.close`, `.layer`. See [Sessions](#sessions). |
 | `EvlogLogger` | The current wide event (re-exported from `evlog/effect`). |
 | `IIIWorker` (type) | What `call`, `observe` and `serve` need; `layer` and `testLayer` provide it. |
 | `CallFailed`, `ObserveFailed` | The failures the package adds. `CallFailed` is a schema, so a contract can declare it. |
@@ -216,11 +233,11 @@ The Node SDK sends every handler failure to the caller as `{ code: "invocation_f
 - a **defect** travels as its message, with a stack whose host paths are taken out (paths under the worker's directory become relative, under the home directory start at `~`, a dependency's start at `node_modules/`; URLs, dates and other text are left alone). A defect whose message happens to look like an envelope is sent as `defect: …`, so it is never decoded as one.
 - anything iii reports (`TIMEOUT`, `function_not_found`, `FORBIDDEN`) reaches `call` as `CallFailed` with that code.
 
-Expected failures carry no stack and no host path anywhere the package controls: not on the wire, not in the wide event, not in the trace. The worker's tracer cleans every span's failure before it is recorded, including a handler's own `Effect.withSpan`: an expected failure is recorded with its tag and message only, a defect with its stack without host paths. A worker that is not on this package records what its SDK records (the thrown error's stack, with its host's paths) on its own spans.
+Expected failures carry no stack anywhere the package controls, and no host path in the wide event or the trace, their own message included. On the wire a typed failure is business data: it travels as its contract encodes it, so a path put in one of its fields reaches the caller. The worker's tracer cleans every span's failure before it is recorded, including a handler's own `Effect.withSpan`: an expected failure is recorded with its tag and what it says (its message; with none, its fields as JSON; a plain string failure, the string), at most 2 KiB, a defect with its stack without host paths. A worker that is not on this package records what its SDK records (the thrown error's stack, with its host's paths) on its own spans.
 
 ## Shutdown
 
-On SIGINT or SIGTERM, `runMain` closes the layer: each `serve` unregisters its functions and answers calls that still arrive as `interrupted`, lets running invocations finish for `shutdownGrace` (an option of `layer`, 5 seconds by default), then interrupts each one as soon as it may be interrupted. An invocation inside an uninterruptible region is let finish it, and if its result arrives within one more second it is its caller's result. After that second the worker stops waiting: the callers left get `CallFailed{code: "interrupted"}` and their events `outcome: "interrupted"` (at `warn`). `interrupted` means the worker stopped before the handler returned: work done in an uninterruptible region may have completed, so a caller that retries needs the work to be safe to repeat. Then the wide events are flushed and the engine left (at most 3 seconds); the process exits 0. A second signal exits at once (130).
+On SIGINT or SIGTERM, `runMain` closes the layer: each `serve` unregisters its functions and answers calls that still arrive as `interrupted`, lets running invocations finish for `shutdownGrace` (an option of `layer`, 5 seconds by default), then interrupts each one as soon as it may be interrupted. An invocation inside an uninterruptible region is let finish it, and if its result arrives within one more second it is its caller's result. After that second the worker stops waiting: the callers left get `CallFailed{code: "interrupted"}`, and each of those invocations one event with what it had recorded, `outcome: "interrupted"` (at `warn`) and `iii.abandoned: true`. `interrupted` means the worker stopped before the handler returned: work done in an uninterruptible region may have completed, so a caller that retries needs the work to be safe to repeat. Then the wide events are flushed and the engine left (at most 3 seconds); the process exits 0. A second signal exits at once (130).
 
 The worst case is about `shutdownGrace` + 4 seconds per `serve` layer. Keep the supervisor's stop timeout above it: Docker's default 10 seconds fits the default grace; raise `shutdownGrace` only with the supervisor's timeout (`docker stop -t`, systemd `TimeoutStopSec`, Kubernetes `terminationGracePeriodSeconds`).
 
@@ -265,7 +282,9 @@ The wide event's lifetime is the invocation's lifetime, which this package owns:
 | `src/main.ts` | `runMain` |
 | `src/test-layer.ts`, `src/state.ts` | `testLayer`; iii's state worker's contracts and its in-memory twin |
 | `src/wide-event.ts`, `src/event-safe.ts`, `src/event-record.ts` | The wide event of a unit of work; making it safe; sending it to the engine |
-| `src/session.ts`, `src/session-record.ts`, `src/session-store.ts`, `src/session-event.ts` | Sessions: the layer, the stored record's rules, the store, the session's event |
-| `src/settings.ts`, `src/settings-entry.ts` | Settings: the layer and its reloads; the configuration entry and the decode-and-default rule |
+| `src/session.ts`, `src/session-keeper.ts` | Sessions: the API; what one process keeps (idle timers, cache, the sweep) |
+| `src/session-writer.ts`, `src/session-ops.ts`, `src/session-close.ts` | The lanes that order writes per key; one write or idle check; how a session ends safely |
+| `src/session-record.ts`, `src/session-store.ts`, `src/session-event.ts` | The stored record's states and rules; the store; the session's event |
+| `src/settings.ts`, `src/settings-start.ts`, `src/settings-entry.ts` | Settings: the layer and its reloads; the start (ensure, observe, first read); the configuration entry and the decode-and-default rule |
 | `src/errors.ts` | `CallFailed`, `ObserveFailed`, `WorkerStopped`, and reading anything thrown without throwing |
 | `tests/` | Everything above against the test layer or a stand-in SDK client, no engine needed |

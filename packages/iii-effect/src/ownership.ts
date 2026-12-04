@@ -2,7 +2,7 @@
 // (FUNCTION_NAMESPACE_CONFLICT: another worker exports the id) to itself, logged only to the
 // OpenTelemetry log, so a worker whose functions were all refused would look healthy. This asks
 // the engine after each connection and makes a refusal one failed wide event.
-import { Data, Effect, Predicate, Schedule, Stream } from "effect";
+import { Config, Data, Effect, Predicate, Schedule, Stream } from "effect";
 
 import type { IIIWorker } from "./service.ts";
 import { asUnit } from "./wide-event.ts";
@@ -34,6 +34,17 @@ const owners = (listing: unknown): Map<string, string> => {
   return out;
 };
 
+/**
+ * The name the engine knows this process by: a non-empty `III_WORKER_NAME` overrides the
+ * worker's name in the SDK (a second copy run beside the first, say).
+ */
+const engineName = (worker: IIIWorker["Service"]) =>
+  Config.String("III_WORKER_NAME").pipe(
+    Config.withDefault(""),
+    Effect.map((named) => (named.trim() === "" ? worker.name : named.trim())),
+    Effect.orElseSucceed(() => worker.name)
+  );
+
 const checkOnce = (worker: IIIWorker["Service"], ids: readonly string[]) =>
   worker
     .invoke({
@@ -52,11 +63,14 @@ const checkOnce = (worker: IIIWorker["Service"], ids: readonly string[]) =>
         times: 12,
         while: (error) => error.code !== "function_not_found",
       }),
-      Effect.flatMap((listing) => {
+      Effect.flatMap((listing) =>
+        Effect.map(engineName(worker), (self) => ({ listing, self }))
+      ),
+      Effect.flatMap(({ listing, self }) => {
         const held = owners(listing);
         const refused = ids.filter((id) => {
           const owner = held.get(id);
-          return owner !== undefined && owner !== worker.name;
+          return owner !== undefined && owner !== self;
         });
         if (refused.length === 0) {
           return Effect.void;
