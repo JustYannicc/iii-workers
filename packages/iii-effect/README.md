@@ -205,7 +205,7 @@ The session lives in iii's state worker (scope `sessions.<worker>.<name>`), so i
 
 | Export | What it is |
 | --- | --- |
-| `defineFunction` | A function's contract. `request_format` and `response_format` are derived from its schemas. |
+| `defineFunction` | A function's contract. `request_format` and `response_format` are derived from its schemas. `private: true` lets only the hosting worker call it, for events others observe. |
 | `implement` | Pairs a contract with an Effect handler; `.handler` is the typed handler. |
 | `serve` | A Layer that registers implementations for as long as it lives, and needs what their handlers need. |
 | `layer` | The worker connection, tracing and wide events, as one scoped Layer. Options: `name`, `version`, `description`, `url`, `shutdownGrace`. |

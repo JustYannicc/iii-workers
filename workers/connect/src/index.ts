@@ -1,0 +1,180 @@
+import { Effect, Layer, Schema, Stream } from "effect";
+import { FetchHttpClient } from "effect/http";
+import {
+  call,
+  defineFunction,
+  layer,
+  observe,
+  runMain,
+  serve,
+} from "iii-effect";
+import type { IIIWorker } from "iii-effect";
+
+import manifest from "../package.json" with { type: "json" };
+import { Announce, PublicUrl } from "./accounts.ts";
+import { recover } from "./check.ts";
+import {
+  accountChanged,
+  callbackPage,
+  checkAccounts,
+  homePage,
+  startPage,
+} from "./contracts.ts";
+import { credentialsLive } from "./credentials.ts";
+import {
+  accountChangedLive,
+  checkAccountLive,
+  checkAccountsLive,
+  listAccountsLive,
+  listServicesLive,
+  registerServiceLive,
+  removeAccountLive,
+  renameAccountLive,
+  requestLive,
+  setDefaultAccountLive,
+  signInLive,
+} from "./functions.ts";
+import { oauthLive } from "./oauth.ts";
+import { callbackPageLive, homePageLive, startPageLive } from "./routes.ts";
+import { settings } from "./settings.ts";
+import type { CurrentSettings } from "./settings.ts";
+import { signInsLive } from "./sign-in.ts";
+import { engineTokenStore, TokenStore } from "./token-store.ts";
+
+// The SDK copies every function's input and output into its traces, and reads this each time it
+// does. For this worker that would be the code a service sends back with a sign-in and
+// everything read from a person's account.
+process.env.III_DISABLE_TRACE_PAYLOADS ??= "1";
+
+const worker = layer({
+  description:
+    "Connects accounts of outside services by sign-in, keeps them renewed, and sends requests as them.",
+  name: manifest.name,
+  version: manifest.version,
+});
+
+// The http worker's own address, when it cannot be asked.
+const LOCAL = "http://127.0.0.1:3111";
+
+const httpStatus = defineFunction({
+  description: "Where iii's http worker listens.",
+  id: "http::status",
+  input: Schema.Struct({}),
+  output: Schema.Struct({ url: Schema.NullOr(Schema.String) }),
+});
+
+// The configured address, else the http worker's own, which only a browser on the engine's
+// machine can open.
+const publicUrl = Layer.effect(
+  PublicUrl,
+  Effect.gen(function* publicUrlService() {
+    const context = yield* Effect.context<IIIWorker | CurrentSettings>();
+    const local = yield* Effect.cachedWithTTL(
+      call(httpStatus, {}).pipe(
+        Effect.map(({ url }) => url ?? LOCAL),
+        Effect.catchTag("CallFailed", ({ message }) =>
+          Effect.logWarning(
+            `iii's http worker did not say where it listens: ${message}`
+          ).pipe(Effect.as(LOCAL))
+        ),
+        Effect.provideContext(context)
+      ),
+      "1 minute"
+    );
+    return {
+      get: Effect.gen(function* currentPublicUrl() {
+        const { public_url: configured } = yield* settings.get;
+        const url = configured.trim() === "" ? yield* local : configured.trim();
+        return url.replace(/\/+$/u, "");
+      }).pipe(Effect.provideContext(context)),
+    };
+  })
+);
+
+const announce = Layer.effect(
+  Announce,
+  Effect.gen(function* announceService() {
+    const context = yield* Effect.context<IIIWorker>();
+    return {
+      send: (change) =>
+        call(accountChanged, change).pipe(
+          Effect.asVoid,
+          Effect.catchTag("CallFailed", ({ message }) =>
+            Effect.logWarning(`nobody was told: ${message}`)
+          ),
+          Effect.provideContext(context)
+        ),
+    };
+  })
+);
+
+const functions = serve(
+  registerServiceLive,
+  listServicesLive,
+  listAccountsLive,
+  signInLive,
+  checkAccountLive,
+  checkAccountsLive,
+  setDefaultAccountLive,
+  removeAccountLive,
+  renameAccountLive,
+  accountChangedLive,
+  requestLive,
+  homePageLive,
+  startPageLive,
+  callbackPageLive
+);
+
+const route = (path: string) => ({
+  args: { method: "GET", path },
+  function_id: "http::on-request",
+});
+
+const observers = Layer.effectDiscard(
+  Effect.gen(function* observers() {
+    yield* observe(route("/connect"), homePage);
+    yield* observe(route("/connect/start"), startPage);
+    yield* observe(route("/connect/callback"), callbackPage);
+    // Every ten minutes; which accounts are due is the check_every_hours setting.
+    yield* observe(
+      { args: { expression: "0 */10 * * * *" }, function_id: "cron::on-tick" },
+      checkAccounts,
+      { max_in_flight: 1 }
+    );
+  })
+);
+
+// The token store reports every change. One that concerns an account that is not working is a
+// chance to get it working again without a person.
+const recovery = Layer.effectDiscard(
+  Effect.gen(function* recovery() {
+    const store = yield* TokenStore;
+    yield* store.changes.pipe(
+      Stream.runForEach((name) =>
+        recover(name).pipe(
+          Effect.catchCause((cause) =>
+            Effect.logWarning(`could not try ${name} again`, cause)
+          ),
+          Effect.forkScoped
+        )
+      ),
+      Effect.forkScoped
+    );
+  })
+);
+
+const services = signInsLive.pipe(
+  Layer.provideMerge(credentialsLive),
+  Layer.provideMerge(oauthLive),
+  Layer.provideMerge(Layer.mergeAll(engineTokenStore, announce, publicUrl)),
+  Layer.provideMerge(settings.layer),
+  Layer.provideMerge(FetchHttpClient.layer)
+);
+
+runMain(
+  Layer.mergeAll(observers, recovery).pipe(
+    Layer.provide(functions),
+    Layer.provide(services),
+    Layer.provide(worker)
+  )
+);

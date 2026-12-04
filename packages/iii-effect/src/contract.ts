@@ -22,6 +22,8 @@ export interface FunctionSpec<I, O, E> {
   readonly output: WireSchema<O>;
   /** The typed failures the handler may return. Callers decode them back into this type. */
   readonly error: WireSchema<E> | undefined;
+  /** Only the worker that hosts it may call it; others observe it. For events a worker emits. */
+  readonly private: boolean;
   /** The JSON codecs of the three schemas; the package's own business. */
   readonly json: {
     readonly input: JsonCodec<I>;
@@ -85,6 +87,7 @@ export const defineFunction = <I, O, E = never>(spec: {
   readonly input: WireSchema<I>;
   readonly output: WireSchema<O>;
   readonly error?: WireSchema<E> | undefined;
+  readonly private?: boolean;
 }): FunctionSpec<I, O, E> => {
   assertFinite(`${spec.id} input`, spec.input);
   assertFinite(`${spec.id} output`, spec.output);
@@ -102,6 +105,7 @@ export const defineFunction = <I, O, E = never>(spec: {
       output: jsonCodec(spec.output),
     },
     output: spec.output,
+    private: spec.private ?? false,
   };
 };
 
@@ -120,4 +124,5 @@ export const registration = (spec: AnySpec) => ({
   description: spec.description,
   request_format: jsonFormat(spec.input),
   response_format: jsonFormat(spec.output),
+  ...(spec.private ? { private: true } : {}),
 });
