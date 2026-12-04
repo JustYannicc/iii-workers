@@ -11,6 +11,7 @@
     "./queue": "./src/queue.ts",
     "./rate-limiter-store": "./src/rate-limiter-store.ts",
     "./schedule": "./src/schedule.ts",
+    "./sql-client": "./src/sql-client.ts",
     "./stream": "./src/stream.ts"
   },
   "scripts": {
