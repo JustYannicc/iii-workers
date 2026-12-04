@@ -1,5 +1,5 @@
-// The part of iii's `state` worker this package uses (iii 0.27), and an in-memory twin with the
-// same answers for the test layer.
+// The part of iii's `state` worker this package and its adapters use (iii 0.27), and an
+// in-memory twin with the same answers for the test layer.
 import { Schema } from "effect";
 
 import { defineFunction } from "./contract.ts";
@@ -15,6 +15,20 @@ export const stateGet = defineFunction({
   id: "state::get",
   input: Slot,
   output: Stored,
+});
+
+export const stateSet = defineFunction({
+  description: "Store a value at a key in a state scope, whatever is there.",
+  id: "state::set",
+  input: Schema.Struct({
+    key: Schema.String,
+    scope: Schema.String,
+    value: Schema.Unknown,
+  }),
+  output: Schema.Struct({
+    new_value: Schema.Unknown,
+    old_value: Schema.optional(Schema.Unknown),
+  }),
 });
 
 export const stateSwap = defineFunction({
@@ -72,8 +86,8 @@ const read = (text: string | undefined): unknown =>
   text === undefined ? null : JSON.parse(text);
 
 /**
- * The state worker in memory: answers `state::get`, `compare-and-set`, `delete`, `list` and
- * `list_keys` as the engine's does, or `undefined` for any other function.
+ * The state worker in memory: answers `state::get`, `set`, `compare-and-set`, `delete`, `list`
+ * and `list_keys` as the engine's does, or `undefined` for any other function.
  */
 export const memoryState = () => {
   const scopes = new Map<string, Map<string, string>>();
@@ -92,14 +106,23 @@ export const memoryState = () => {
       read(slots(field(payload, "scope")).get(String(field(payload, "key")))),
     [stateList.id]: (payload) =>
       [...slots(field(payload, "scope")).values()].map(read),
+    [stateSet.id]: (payload) => {
+      const scope = slots(field(payload, "scope"));
+      const key = String(field(payload, "key"));
+      const old = read(scope.get(key));
+      const value = field(payload, "value");
+      scope.set(key, JSON.stringify(value));
+      return { new_value: value, old_value: old };
+    },
     [stateSwap.id]: (payload) => {
       const scope = slots(field(payload, "scope"));
       const key = String(field(payload, "key"));
       const current = scope.get(key);
       const expected = field(payload, "expected");
+      // A stored null counts as absent, as the state worker treats it.
       const matches =
         expected === undefined || expected === null
-          ? current === undefined
+          ? current === undefined || current === "null"
           : current !== undefined &&
             canonical(JSON.parse(current)) === canonical(expected);
       if (!matches) {

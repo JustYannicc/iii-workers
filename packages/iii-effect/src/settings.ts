@@ -39,9 +39,16 @@ import {
 import { startSettings } from "./settings-start.ts";
 import { asUnit } from "./wide-event.ts";
 
-/** A setting that names a secret held by iii's secrets worker; resolve it with `secrets::resolve`. */
+/**
+ * A setting that names a secret held by iii's secrets worker; resolve it with `secrets::resolve`.
+ * The grammar is the secrets worker's own (iii 0.27): a name starts with a letter or `_`, then
+ * letters, digits, `_`, `.` or `-`, 128 characters at most; the scheme matches in any case, and is
+ * spelled out in classes because a pattern with the `i` flag does not reach the JSON Schema.
+ */
 export const SecretRef = Schema.String.check(
-  Schema.isPattern(/^(?:secret|env):\/\/[A-Za-z0-9_]+$/u)
+  Schema.isPattern(
+    /^(?:[Ss][Ee][Cc][Rr][Ee][Tt]|[Ee][Nn][Vv]):\/\/[A-Za-z_][A-Za-z0-9_.-]{0,127}$/u
+  )
 ).annotate({
   description:
     "A secret by reference: secret://NAME (the vault) or env://NAME, never the value.",

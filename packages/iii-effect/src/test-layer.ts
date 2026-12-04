@@ -6,7 +6,13 @@ import { initLoggerLayer, loggerLayer } from "evlog/effect";
 
 import { CallFailed, messageOf } from "./errors.ts";
 import { CurrentInvocation, IIIWorker } from "./service.ts";
-import type { Handler, IncomingCall, Request } from "./service.ts";
+import type {
+  Handler,
+  IncomingCall,
+  ObserveOptions,
+  ObserveSource,
+  Request,
+} from "./service.ts";
 import { memoryState } from "./state.ts";
 
 export interface TestLayerOptions {
@@ -14,6 +20,15 @@ export interface TestLayerOptions {
   readonly name?: string;
   /** Called with every wide event, after the same preparation the engine's copy gets. */
   readonly onEvent?: (event: WideEvent) => void;
+  /**
+   * Called with every observer the worker sets up. Observers never fire here: a test fires one
+   * by calling its target with the payload the source would send.
+   */
+  readonly onObserve?: (observer: {
+    readonly source: ObserveSource;
+    readonly target: string;
+    readonly options: ObserveOptions;
+  }) => void;
   /** How long running invocations may finish when the layer closes. Default 0. */
   readonly shutdownGrace?: Duration.Input;
   /**
@@ -120,7 +135,10 @@ const inMemory = (options: TestLayerOptions) =>
           invoke(request)
         ),
       name,
-      observe: () => Effect.void,
+      observe: (source, target, observeOptions) =>
+        Effect.sync(() => {
+          options.onObserve?.({ options: observeOptions, source, target });
+        }),
       reconnects: options.reconnects ?? Stream.never,
       register: (id, handler) =>
         Effect.acquireRelease(

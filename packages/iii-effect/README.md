@@ -131,7 +131,7 @@ What belongs in settings: values a person tunes without a code change, such as w
 
 ## Testing
 
-`testLayer()` is a worker without an engine: serve your implementations on it (and stand-ins for the functions they call, as ordinary `implement`s) and `call` them. Calls go through the same decoding, failure path and wide events as on an engine, with trace and caller filled in as the engine would (a call made outside any invocation names no caller); `onEvent` receives each wide event. iii's state worker is there in memory, so sessions work; pass one `memoryState()` to two test layers, one after the other, to test a restart. `intercept` runs around every call the layer sends (`proceed` makes it): delay it, fail it with `CallFailed` (the state worker away, a `TIMEOUT`, a refusal), proceed and then fail (an answer lost after the work was done), or fail now and proceed later in a detached fiber (a call held up on a connection). `reconnects` is a stream the test drives to say the connection came back.
+`testLayer()` is a worker without an engine: serve your implementations on it (and stand-ins for the functions they call, as ordinary `implement`s) and `call` them. Calls go through the same decoding, failure path and wide events as on an engine, with trace and caller filled in as the engine would (a call made outside any invocation names no caller); `onEvent` receives each wide event. iii's state worker is there in memory, so sessions work; pass one `memoryState()` to two test layers, one after the other, to test a restart. `intercept` runs around every call the layer sends (`proceed` makes it): delay it, fail it with `CallFailed` (the state worker away, a `TIMEOUT`, a refusal), proceed and then fail (an answer lost after the work was done), or fail now and proceed later in a detached fiber (a call held up on a connection). `reconnects` is a stream the test drives to say the connection came back. `onObserve` receives each observer the worker sets up (`{ source, target, options }`); observers never fire here, so a test fires one by calling its target.
 
 ```ts
 const events: WideEvent[] = [];
@@ -212,12 +212,13 @@ The session lives in iii's state worker (scope `sessions.<worker>.<name>`), so i
 | `runMain` | Runs a Layer until SIGINT or SIGTERM, then closes it. Exits 1 when it fails, or when the engine refuses the worker. |
 | `call` | Calls a function by its contract: `Effect<Output, Failure \| CallFailed, IIIWorker>`. Options: `timeout`, `metadata`, `namespace`, `dispatch`. |
 | `observe` | Runs a target on every call of a source while the scope lives. Options (`ObserveOptions`): `id`, `max_fires`, `expires_in_ms`, `max_in_flight`, `metadata`. |
-| `testLayer`, `memoryState` | A worker without an engine, for tests (options `intercept`, `reconnects`); iii's state worker in memory, to share between test layers. See [Testing](#testing). |
-| `defineSettings`, `SecretRef` | A worker's settings (option `wait`): `.get`, `.changes`, `.layer`, `.of` for tests; a setting that names a secret. See [Settings](#settings). |
+| `testLayer`, `memoryState` | A worker without an engine, for tests (options `intercept`, `reconnects`, `onObserve`); iii's state worker in memory, to share between test layers. See [Testing](#testing). |
+| `defineSettings`, `SecretRef` | A worker's settings (option `wait`): `.get`, `.changes`, `.layer`, `.of` for tests; a setting that names a secret, on the secrets worker's grammar (`secret://NAME` or `env://NAME`, scheme in any case, NAME a letter or `_` then letters, digits, `_`, `.`, `-`, 128 at most). See [Settings](#settings). |
 | `defineSession` | One wide event for work that spans invocations: `.set`, `.add`, `.close`, `.layer`. See [Sessions](#sessions). |
 | `EvlogLogger` | The current wide event (re-exported from `evlog/effect`). |
 | `IIIWorker` (type) | What `call`, `observe` and `serve` need; `layer` and `testLayer` provide it. |
 | `CallFailed`, `ObserveFailed` | The failures the package adds. `CallFailed` is a schema, so a contract can declare it. |
+| `iii-effect/state` | Contracts for the part of iii's `state` worker the package and its adapters use: `stateGet`, `stateSet`, `stateSwap` (compare-and-set), `stateTake` (delete), `stateList`, `stateKeys`. |
 
 ## What happens on each invocation
 
