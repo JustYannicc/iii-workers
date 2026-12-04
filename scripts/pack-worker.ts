@@ -21,6 +21,11 @@ if (folder === undefined || folder === "") {
 const root = path.resolve(import.meta.dirname, "..");
 const dir = path.join(root, "workers", folder);
 const required = ["iii.worker.yaml", "README.md", "package.json"];
+if (!existsSync(path.join(dir, "skills/SKILL.md"))) {
+  fail(
+    `workers/${folder}/skills/SKILL.md is missing; agents read it to decide when to use the worker`
+  );
+}
 for (const file of required) {
   if (!existsSync(path.join(dir, file))) {
     fail(`workers/${folder}/${file} is missing; the registry needs it`);
@@ -72,6 +77,11 @@ await build({
 });
 for (const file of required) {
   cpSync(path.join(dir, file), path.join(out, file));
+}
+// The agent-permissions file travels with the worker when it has one.
+const permissions = "iii-permissions.yaml";
+if (existsSync(path.join(dir, permissions))) {
+  cpSync(path.join(dir, permissions), path.join(out, permissions));
 }
 
 const tarball = path.join(dir, `${name}-${version}.tar.gz`);

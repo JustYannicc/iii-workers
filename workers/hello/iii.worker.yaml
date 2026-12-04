@@ -1,5 +1,6 @@
 iii: v1
 name: signalbox-hello
+language: javascript
 description: Proves a worker can register with the engine and be called.
 deploy: bundle
 manifest: package.json

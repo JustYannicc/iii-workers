@@ -1,5 +1,7 @@
 import { registerWorker } from "iii-sdk";
 
+import { greet } from "./greet.ts";
+
 // The engine address comes from III_URL; with none set the SDK uses the local default.
 const worker = registerWorker(undefined, {
   workerDescription:
@@ -7,23 +9,19 @@ const worker = registerWorker(undefined, {
   workerName: "signalbox-hello",
 });
 
-worker.registerFunction(
-  "hello::greet",
-  (input: { name: string }) => ({ message: `Hello, ${input.name}` }),
-  {
-    description: "Greets the given name. Used to check the engine end to end.",
-    request_format: {
-      properties: { name: { type: "string" } },
-      required: ["name"],
-      type: "object",
-    },
-    response_format: {
-      properties: { message: { type: "string" } },
-      required: ["message"],
-      type: "object",
-    },
-  }
-);
+worker.registerFunction("hello::greet", greet, {
+  description: "Greets the given name. Used to check the engine end to end.",
+  request_format: {
+    properties: { name: { type: "string" } },
+    required: ["name"],
+    type: "object",
+  },
+  response_format: {
+    properties: { message: { type: "string" } },
+    required: ["message"],
+    type: "object",
+  },
+});
 
 const stop = () => {
   // Leave the engine cleanly, then let the process end.

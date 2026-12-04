@@ -1,0 +1,10 @@
+# Agent permissions for the signalbox-hello worker. First match wins.
+#
+# The one function is pure and has no side effects, so an agent may call it without approval.
+#
+# No process loads this file at runtime: the live policy is the approval-gate configuration
+# entry of the deployment. This file records the posture the worker is written for.
+version: 1
+
+rules:
+  - hello::greet

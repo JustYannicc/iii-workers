@@ -15,6 +15,8 @@ iii is pre-1.0 and renames things between minor versions. Before using an iii fe
 ## How work is done here
 
 - **A worker is one folder in `workers/`.** Start by copying `workers/hello`. Name the package `signalbox-<thing>` (registry names are global) and its functions `<thing>::<verb>`.
+- **Workers follow iii's own conventions.** The layout matches the workers iii publishes: manifest, README, `skills/SKILL.md`, `iii-permissions.yaml`, `tests/`. Their rules are the source: [adding a worker](https://github.com/iii-hq/workers/blob/main/docs/sops/new-worker.md) and [writing the skill doc](https://github.com/iii-hq/workers/blob/main/DOCUMENTATION_GUIDELINES.md). Read the skill-doc rules before writing a `SKILL.md`.
+- **Every function has typed input and output.** Give `request_format` and `response_format`; the registry page and every agent read them.
 - **Extend with workers; the engine stays as shipped.** If something seems to need an engine change, stop and raise it with the maintainer.
 - **One version line.** `iii-sdk` is pinned exactly and shares its minor version with the engine it runs against. Upgrade both in one change.
 - **Prove it on a real engine.** A worker is done when `pnpm check`, `pnpm check:public` and `pnpm typecheck` pass and `pnpm call <function>` returns the right thing from the engine in `III_URL`.
