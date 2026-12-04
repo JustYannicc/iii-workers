@@ -1,5 +1,5 @@
 // Calls and observers as Effects, typed by the callee's contract.
-import { Duration, Effect } from "effect";
+import { Duration, Effect, Stream } from "effect";
 import type { Scope } from "effect";
 
 import type { AnySpec, FunctionSpec } from "./contract.ts";
@@ -69,3 +69,14 @@ export const observe = (
       options
     );
   });
+
+/**
+ * Emits each time the connection to the engine is back after it was lost: when to re-read what
+ * may have changed, or been missed, while the worker was away.
+ */
+export const reconnects: Stream.Stream<void, never, IIIWorker> = Stream.unwrap(
+  Effect.gen(function* reconnectsOfWorker() {
+    const worker = yield* IIIWorker;
+    return worker.reconnects;
+  })
+);

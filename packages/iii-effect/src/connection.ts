@@ -71,6 +71,14 @@ export interface WorkerOptions {
    * seconds; keep it 5 seconds under the supervisor's stop timeout (README, Shutdown).
    */
   readonly shutdownGrace?: Duration.Input;
+  /**
+   * `false` for a worker that must leave no trace of its own: no spans, no wide events and no
+   * metrics leave the process, and only failed invocations are printed (to stderr, as JSON
+   * lines). For a function that runs
+   * once per log record or span the engine stores (an observer of `observability::on-log`),
+   * where a span or an event per activation would double what the engine keeps. Default `true`.
+   */
+  readonly telemetry?: boolean;
 }
 
 const connection = (options: WorkerOptions) =>
@@ -85,15 +93,21 @@ const connection = (options: WorkerOptions) =>
         Effect.sync(() =>
           registerWorker(options.url ?? Option.getOrUndefined(env.url), {
             // Spans and logs carry the worker's name, unless OTEL_SERVICE_NAME says otherwise.
-            otel: {
-              serviceName: Option.getOrElse(
-                env.serviceName,
-                () => options.name
-              ),
-              serviceVersion: options.version,
-            },
+            otel:
+              options.telemetry === false
+                ? { enabled: false, metricsEnabled: false }
+                : {
+                    serviceName: Option.getOrElse(
+                      env.serviceName,
+                      () => options.name
+                    ),
+                    serviceVersion: options.version,
+                  },
             workerDescription: options.description,
             workerName: options.name,
+            ...(options.telemetry === false
+              ? { enableMetricsReporting: false }
+              : {}),
           })
         ),
         (sdk) =>
@@ -113,17 +127,35 @@ const connection = (options: WorkerOptions) =>
     })
   );
 
+// Without telemetry: Effect's own tracer (it exports nothing), and wide events that stay in the
+// process. A failed invocation is still said somewhere: on stderr.
+const untraced = (options: WorkerOptions): Layer.Layer<IIIWorker> =>
+  Layer.mergeAll(
+    initLoggerLayer({
+      drain: ({ event }) => {
+        if (event.level === "error") {
+          console.error(JSON.stringify(event));
+        }
+      },
+      env: { service: options.name, version: options.version },
+      silent: true,
+    }),
+    loggerLayer()
+  ).pipe(Layer.provideMerge(connection(options)));
+
 /**
  * Connect to the engine as `options.name`. Effect spans join the engine's traces, every function
  * invocation is one evlog wide event sent to the engine's logs, and `Effect.log*` lands on it.
  * Closing the layer flushes the events and leaves the engine.
  */
 export const layer = (options: WorkerOptions): Layer.Layer<IIIWorker> =>
-  Layer.mergeAll(
-    tracerLayer,
-    initLoggerLayer({
-      drain: engineDrain,
-      env: { service: options.name, version: options.version },
-    }),
-    loggerLayer()
-  ).pipe(Layer.provideMerge(connection(options)));
+  options.telemetry === false
+    ? untraced(options)
+    : Layer.mergeAll(
+        tracerLayer,
+        initLoggerLayer({
+          drain: engineDrain,
+          env: { service: options.name, version: options.version },
+        }),
+        loggerLayer()
+      ).pipe(Layer.provideMerge(connection(options)));
