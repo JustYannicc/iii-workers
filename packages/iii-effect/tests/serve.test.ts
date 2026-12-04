@@ -12,6 +12,7 @@ import {
   defineFunction,
   EvlogLogger,
   implement,
+  observe,
   serve,
   testLayer,
 } from "../src/index.ts";
@@ -298,4 +299,54 @@ await test("a nested call: two events in one trace, the inner one naming the out
   assert.ok(
     blank.result._tag === "Failure" && blank.result.failure instanceof Shy
   );
+});
+
+await test("onObserve receives each observer the worker sets up; none of them fires", async () => {
+  const observers: unknown[] = [];
+  let greeted = 0;
+  const counted = implement(greet, () =>
+    Effect.sync(() => {
+      greeted += 1;
+      return { message: "hi" };
+    })
+  );
+  await Effect.runPromise(
+    Effect.scoped(
+      Effect.gen(function* observeTwice() {
+        yield* observe("cron::on-tick", greet, {
+          id: "nightly",
+          max_in_flight: 1,
+        });
+        yield* observe(
+          { capture: ["input"], function_id: "state::on-changed" },
+          "test::greet"
+        );
+      })
+    ).pipe(
+      Effect.provide(
+        serve(counted).pipe(
+          Layer.provideMerge(
+            testLayer({
+              onObserve: (observer) => {
+                observers.push(observer);
+              },
+            })
+          )
+        )
+      )
+    )
+  );
+  assert.deepEqual(observers, [
+    {
+      options: { id: "nightly", max_in_flight: 1 },
+      source: { function_id: "cron::on-tick" },
+      target: "test::greet",
+    },
+    {
+      options: {},
+      source: { capture: ["input"], function_id: "state::on-changed" },
+      target: "test::greet",
+    },
+  ]);
+  assert.equal(greeted, 0);
 });

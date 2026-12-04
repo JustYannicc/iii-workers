@@ -17,7 +17,7 @@ import { initLoggerLayer, loggerLayer } from "evlog/effect";
 import { InvocationError } from "iii-sdk";
 
 import { isRecord } from "../src/event-safe.ts";
-import { defineSettings } from "../src/index.ts";
+import { defineSettings, SecretRef } from "../src/index.ts";
 import { fromClient } from "../src/sdk-client.ts";
 import { IIIWorker } from "../src/service.ts";
 import { decodeSettings, settingsFormat } from "../src/settings-entry.ts";
@@ -71,6 +71,53 @@ await test("a stored value wins, a missing field takes its default, an unknown f
   const refused = decode({ greeting: "" });
   assert.ok(refused._tag === "Failure");
   assert.equal(refused.failure._tag, "SettingsRejected");
+});
+
+await test("SecretRef takes the names the secrets worker takes, and nothing else", () => {
+  const isRef = Schema.is(SecretRef);
+  const taken = [
+    "secret://OPENAI_API_KEY",
+    "env://OPENAI_API_KEY",
+    "secret://a.b-c_d9",
+    "secret://_x",
+    "SECRET://X",
+    "Env://X",
+    `secret://A${"b".repeat(127)}`,
+  ];
+  const refused = [
+    "OPENAI_API_KEY",
+    "secret://",
+    "secret://9x",
+    "secret://-x",
+    "secret://.x",
+    "secret://a/b",
+    "secret://has space",
+    " secret://X",
+    "secret://X\n",
+    "vault://X",
+    `secret://A${"b".repeat(128)}`,
+  ];
+  assert.deepEqual(taken.filter(isRef), taken);
+  assert.deepEqual(refused.filter(isRef), []);
+});
+
+await test("a SecretRef field shows its pattern in the console's schema", () => {
+  const withRef = defineSettings({
+    description: "x",
+    schema: Schema.Struct({
+      apiKey: SecretRef.pipe(
+        Schema.withDecodingDefaultKey(Effect.succeed("secret://X"))
+      ),
+    }),
+  });
+  const format = settingsFormat(withRef.schema, { apiKey: "secret://X" });
+  const property = isRecord(format.properties)
+    ? format.properties.apiKey
+    : undefined;
+  assert.ok(isRecord(property) && typeof property.pattern === "string");
+  const pattern = new RegExp(property.pattern, "u");
+  assert.ok(pattern.test("SECRET://a.b-c"));
+  assert.ok(!pattern.test("secret://9x"));
 });
 
 const unavailable = (function_id: string) =>
