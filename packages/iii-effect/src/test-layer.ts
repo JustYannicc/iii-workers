@@ -6,7 +6,7 @@ import { initLoggerLayer, loggerLayer } from "evlog/effect";
 
 import { CallFailed, messageOf } from "./errors.ts";
 import { CurrentInvocation, IIIWorker } from "./service.ts";
-import type { Handler, IncomingCall } from "./service.ts";
+import type { Handler, IncomingCall, Request } from "./service.ts";
 import { memoryState } from "./state.ts";
 
 export interface TestLayerOptions {
@@ -21,6 +21,18 @@ export interface TestLayerOptions {
    * test layers to test a restart, or two copies of a worker; each layer has its own otherwise.
    */
   readonly state?: MemoryState;
+  /**
+   * Runs around every call this layer sends (to the in-memory state worker or to a function
+   * served on it): `proceed` makes the call. Delay it to interleave two copies, fail with
+   * `CallFailed` instead (the state worker away, a `TIMEOUT`), or proceed and then fail (the
+   * answer lost after the work was done).
+   */
+  readonly intercept?: (
+    call: { readonly functionId: string; readonly payload: unknown },
+    proceed: Effect.Effect<unknown, CallFailed>
+  ) => Effect.Effect<unknown, CallFailed>;
+  /** Emits each time the test says the connection to the engine came back. Never, by default. */
+  readonly reconnects?: Stream.Stream<void>;
 }
 
 /** iii's state worker in memory, for `testLayer({ state })`. */
@@ -32,77 +44,84 @@ const inMemory = (options: TestLayerOptions) =>
     const functions = new Map<string, Handler>();
     const state = options.state ?? memoryState();
     let invocations = 0;
+    const intercept = options.intercept ?? ((_call, proceed) => proceed);
+    const invoke = (request: Request) =>
+      Effect.gen(function* invokeInMemory() {
+        const fail = (code: string, message: string) =>
+          new CallFailed({ code, functionId: request.functionId, message });
+        // Like the engine's own workers: answered without an invocation of their own, and a
+        // failure is the caller's `CallFailed`, as the engine reports it.
+        const builtin = yield* Effect.try({
+          catch: (error) => fail("invocation_failed", messageOf(error)),
+          try: () => state(request.functionId, request.payload),
+        });
+        if (builtin !== undefined) {
+          return builtin.value;
+        }
+        const handler = functions.get(request.functionId);
+        if (handler === undefined) {
+          return yield* fail(
+            "function_not_found",
+            `${request.functionId} is not registered`
+          );
+        }
+        const caller = yield* CurrentInvocation;
+        const span = yield* Effect.option(Effect.currentSpan);
+        invocations += 1;
+        const incoming: IncomingCall = {
+          invocation: {
+            // As the SDK: a call made outside any invocation names no caller.
+            caller:
+              caller === undefined
+                ? undefined
+                : {
+                    function: caller.functionId,
+                    invocation: caller.invocationId,
+                    worker: name,
+                  },
+            functionId: request.functionId,
+            invocationId: `test-${invocations}`,
+            within: undefined,
+          },
+          parent: span.pipe(
+            Option.map(({ sampled, spanId, traceId }) => ({
+              sampled,
+              spanId,
+              traceId,
+            })),
+            Option.getOrUndefined
+          ),
+        };
+        const result = Effect.tryPromise({
+          catch: (error) => fail("invocation_failed", messageOf(error)),
+          try: async () => await handler(request.payload, incoming),
+        });
+        if (request.timeout === undefined) {
+          return yield* result;
+        }
+        const { timeout } = request;
+        return yield* result.pipe(
+          Effect.timeoutOption(timeout),
+          Effect.flatMap(
+            Option.match({
+              onNone: () =>
+                Effect.fail(
+                  fail("TIMEOUT", `timed out after ${Duration.format(timeout)}`)
+                ),
+              onSome: Effect.succeed,
+            })
+          )
+        );
+      });
     return {
       invoke: (request) =>
-        Effect.gen(function* invokeInMemory() {
-          const fail = (code: string, message: string) =>
-            new CallFailed({ code, functionId: request.functionId, message });
-          // Like the engine's own workers: answered without an invocation of their own.
-          const builtin = state(request.functionId, request.payload);
-          if (builtin !== undefined) {
-            return builtin.value;
-          }
-          const handler = functions.get(request.functionId);
-          if (handler === undefined) {
-            return yield* fail(
-              "function_not_found",
-              `${request.functionId} is not registered`
-            );
-          }
-          const caller = yield* CurrentInvocation;
-          const span = yield* Effect.option(Effect.currentSpan);
-          invocations += 1;
-          const incoming: IncomingCall = {
-            invocation: {
-              // As the SDK: a call made outside any invocation names no caller.
-              caller:
-                caller === undefined
-                  ? undefined
-                  : {
-                      function: caller.functionId,
-                      invocation: caller.invocationId,
-                      worker: name,
-                    },
-              functionId: request.functionId,
-              invocationId: `test-${invocations}`,
-              within: undefined,
-            },
-            parent: span.pipe(
-              Option.map(({ sampled, spanId, traceId }) => ({
-                sampled,
-                spanId,
-                traceId,
-              })),
-              Option.getOrUndefined
-            ),
-          };
-          const result = Effect.tryPromise({
-            catch: (error) => fail("invocation_failed", messageOf(error)),
-            try: async () => await handler(request.payload, incoming),
-          });
-          if (request.timeout === undefined) {
-            return yield* result;
-          }
-          const { timeout } = request;
-          return yield* result.pipe(
-            Effect.timeoutOption(timeout),
-            Effect.flatMap(
-              Option.match({
-                onNone: () =>
-                  Effect.fail(
-                    fail(
-                      "TIMEOUT",
-                      `timed out after ${Duration.format(timeout)}`
-                    )
-                  ),
-                onSome: Effect.succeed,
-              })
-            )
-          );
-        }),
+        intercept(
+          { functionId: request.functionId, payload: request.payload },
+          invoke(request)
+        ),
       name,
       observe: () => Effect.void,
-      reconnects: Stream.never,
+      reconnects: options.reconnects ?? Stream.never,
       register: (id, handler) =>
         Effect.acquireRelease(
           Effect.sync(() => {

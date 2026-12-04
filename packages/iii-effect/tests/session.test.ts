@@ -3,11 +3,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { Effect, Layer, Schema } from "effect";
+import { Cause, Effect, Layer, Option, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import type { WideEvent } from "evlog";
 
 import {
+  CallFailed,
   call,
   defineFunction,
   defineSession,
@@ -18,13 +19,10 @@ import {
 } from "../src/index.ts";
 import type { MemoryState } from "../src/index.ts";
 import { MAX_SESSION_BYTES } from "../src/session-record.ts";
+import { stateGet } from "../src/state.ts";
 import { at } from "./events.ts";
 
-const thread = defineSession({
-  idle: "30 minutes",
-  maxOpen: 3,
-  name: "thread",
-});
+const thread = defineSession({ idle: "30 minutes", name: "thread" });
 
 const reply = defineFunction({
   description: "Replies in a thread.",
@@ -228,25 +226,25 @@ await test("fields that would pass the size cap are not stored, and the invocati
   assert.equal(at(replies[0], "session.thread.dropped"), undefined);
 });
 
-await test("past maxOpen, the session touched longest ago is emitted early", async () => {
-  const events: WideEvent[] = [];
-  await Effect.runPromise(
-    Effect.gen(function* manyThreads() {
-      for (const key of ["t1", "t2", "t3"]) {
-        yield* say(key, "hi");
-        yield* TestClock.adjust("1 second");
-      }
-      yield* say("t4", "hi");
-    }).pipe(
-      Effect.provide(worker(events).pipe(Layer.provideMerge(TestClock.layer())))
+/** A state worker whose disk is full. */
+const broken: MemoryState = (functionId, payload) => {
+  if (functionId.startsWith("state::")) {
+    throw new Error("disk full");
+  }
+  return memoryState()(functionId, payload);
+};
+
+await test("a state worker that throws answers the call with CallFailed, not a defect", async () => {
+  const exit = await Effect.runPromise(
+    Effect.exit(
+      call(stateGet, { key: "k", scope: "s" }).pipe(
+        Effect.provide(testLayer({ state: broken }))
+      )
     )
   );
-  const sessions = sessionsIn(events);
-  assert.deepEqual(
-    sessions.map((event) => [
-      at(event, "session.key"),
-      at(event, "session.end"),
-    ]),
-    [["t1", "evicted"]]
-  );
+  assert.ok(exit._tag === "Failure");
+  const failure = Cause.findErrorOption(exit.cause);
+  assert.ok(Option.isSome(failure) && failure.value instanceof CallFailed);
+  assert.equal(failure.value.code, "invocation_failed");
+  assert.match(failure.value.message, /disk full/u);
 });

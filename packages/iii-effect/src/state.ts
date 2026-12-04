@@ -48,6 +48,13 @@ export const stateList = defineFunction({
   output: Schema.Array(Schema.Unknown),
 });
 
+export const stateKeys = defineFunction({
+  description: "The keys stored in a state scope.",
+  id: "state::list_keys",
+  input: Schema.Struct({ scope: Schema.String }),
+  output: Schema.Struct({ keys: Schema.Array(Schema.String) }),
+});
+
 /** JSON with object keys sorted: equal for structurally equal values, as the state worker compares. */
 const canonical = (value: unknown): string =>
   JSON.stringify(value, (_key, child: unknown) =>
@@ -65,8 +72,8 @@ const read = (text: string | undefined): unknown =>
   text === undefined ? null : JSON.parse(text);
 
 /**
- * The state worker in memory: answers `state::get`, `compare-and-set`, `delete` and `list` as the
- * engine's does, or `undefined` for any other function.
+ * The state worker in memory: answers `state::get`, `compare-and-set`, `delete`, `list` and
+ * `list_keys` as the engine's does, or `undefined` for any other function.
  */
 export const memoryState = () => {
   const scopes = new Map<string, Map<string, string>>();
@@ -108,6 +115,9 @@ export const memoryState = () => {
       scope.delete(key);
       return read(current);
     },
+    [stateKeys.id]: (payload) => ({
+      keys: [...slots(field(payload, "scope")).keys()],
+    }),
   };
   return (
     functionId: string,

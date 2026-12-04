@@ -2,21 +2,24 @@
 // one each invocation's event names), linked to the traces of the invocations that touched it.
 import { Effect, Tracer } from "effect";
 
-import type { Stored } from "./session-record.ts";
+import type { End, Stored } from "./session-record.ts";
 import { asUnit } from "./wide-event.ts";
 
-/** Emit `session`'s wide event, ended because of `end` (`closed`, `idle`, `evicted`). */
+/** Emit `session`'s wide event, ended because of `end` (`closed`, `idle`). */
 export const emitSession = (
   name: string,
   workerName: string,
   session: Stored,
-  end: string
+  end: End
 ): Effect.Effect<void> =>
   Effect.void.pipe(
     asUnit(name, {
       ...session.fields,
       iii: { worker: workerName },
       session: {
+        ...(session.continues === undefined
+          ? {}
+          : { continues: session.continues }),
         dropped: session.dropped,
         end,
         id: session.id,
