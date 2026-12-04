@@ -210,11 +210,45 @@ importers:
         specifier: 8.3.2
         version: 8.3.2(oxfmt@0.80.0)(oxlint@1.96.0(oxlint-tsgolint@7.0.2009))
 
-  workers/hello:
+  packages/iii-effect:
     dependencies:
+      '@effect/opentelemetry':
+        specifier: 4.2.0
+        version: 4.2.0(@opentelemetry/api@1.10.0)(@opentelemetry/semantic-conventions@1.45.0)(effect@4.2.0)
+      '@iii-dev/helpers':
+        specifier: 0.27.1
+        version: 0.27.1
+      '@opentelemetry/api':
+        specifier: 1.10.0
+        version: 1.10.0
+      effect:
+        specifier: 4.2.0
+        version: 4.2.0
+      evlog:
+        specifier: 2.39.0
+        version: 2.39.0(effect@4.2.0)
       iii-sdk:
         specifier: 0.27.1
         version: 0.27.1
+    devDependencies:
+      '@types/node':
+        specifier: ^24.10.0
+        version: 24.19.4
+      typescript:
+        specifier: 7.0.2
+        version: 7.0.2
+
+  workers/hello:
+    dependencies:
+      effect:
+        specifier: 4.2.0
+        version: 4.2.0
+      evlog:
+        specifier: 2.39.0
+        version: 2.39.0(effect@4.2.0)
+      iii-effect:
+        specifier: workspace:*
+        version: link:../../packages/iii-effect
     devDependencies:
       '@types/node':
         specifier: ^24.10.0
@@ -249,6 +283,29 @@ packages:
   '@clack/prompts@1.9.0':
     resolution: {integrity: sha512-tEj8X2No2A1c9NDnZECxiiJ8TP3vmFlN9tLlLeSaMqVW4tUmVG2R4qpv/eP4zymWxnymYLkLcIYVV0VcWj3RCQ==}
     engines: {node: '>= 20.12.0'}
+
+  '@effect/opentelemetry@4.2.0':
+    resolution: {integrity: sha512-Yz3lUZntQCUDjXbbZpR4T//2YsvAuViZ/w6JMZcnXcrfkroFzTOTUZ4EcPUFbmygv1yLmkSc87LdqGZRezP4WA==}
+    engines: {node: '>=22.19.0'}
+    peerDependencies:
+      '@opentelemetry/api': '>=1.10.0 <2.0.0'
+      '@opentelemetry/resources': '>=3.0.0 <4.0.0'
+      '@opentelemetry/sdk-logs': '>=3.0.0 <4.0.0'
+      '@opentelemetry/sdk-metrics': '>=3.0.0 <4.0.0'
+      '@opentelemetry/sdk-trace': '>=3.0.0 <4.0.0'
+      '@opentelemetry/semantic-conventions': '>=1.33.0 <2.0.0'
+      effect: ^4.2.0
+    peerDependenciesMeta:
+      '@opentelemetry/api':
+        optional: true
+      '@opentelemetry/resources':
+        optional: true
+      '@opentelemetry/sdk-logs':
+        optional: true
+      '@opentelemetry/sdk-metrics':
+        optional: true
+      '@opentelemetry/sdk-trace':
+        optional: true
 
   '@esbuild/aix-ppc64@0.27.7':
     resolution: {integrity: sha512-EKX3Qwmhz1eMdEJokhALr0YiD0lhQNwDqkPYyPhiSwKrh7/4KRjQc04sZ8db+5DVVnZ1LmbNDI1uAMPEUBnQPg==}
@@ -980,6 +1037,9 @@ packages:
     resolution: {integrity: sha512-3sUqbMEc77XqpdNO7FRyRog+eW3ph+GYCbj+rK+uYyRMuwsVy0rMiVtPn+QJlKFvWP/1PYpapqYn0Me2knFn+A==}
     engines: {node: '>=0.10.0'}
 
+  effect@4.2.0:
+    resolution: {integrity: sha512-F5lnrhVrAME4UWzeguo4Wi7PEKzWB9hLWa23FU1ZN5j3mY0EgJkLw0Oi+7Xu06IS+ek6Lyhop1lT3mN0+f6yvQ==}
+
   empathic@2.1.0:
     resolution: {integrity: sha512-AnfC1ATldl49/cvZdLPDjBfrRNwbDO05aibiOtzQu3qtlbJtomNLhF30HEtn/7iBz50dlMECqATo3fG0LrdEgw==}
     engines: {node: '>=14'}
@@ -995,6 +1055,73 @@ packages:
     resolution: {integrity: sha512-IxpibTjyVnmrIQo5aqNpCgoACA/dTKLTlhMHihVHhdkxKyPO1uBBthumT0rdHmcsk9uMonIWS0m4FljWzILh3w==}
     engines: {node: '>=18'}
     hasBin: true
+
+  evlog@2.39.0:
+    resolution: {integrity: sha512-iCLogWHLT/Nr8qZ+X8MnlEo06UPBRJA1eCwKCtTo9LaLPFY3lqnrt5qbIo0P+G1YjFeK2zSF2Wxtm9ddqk460A==}
+    engines: {node: '>=18.0.0'}
+    hasBin: true
+    peerDependencies:
+      '@nestjs/common': '>=11.2.8'
+      '@nestjs/core': '>=11.2.8'
+      '@nuxt/kit': ^4.6.4
+      '@orpc/server': '>=1.16.2'
+      '@tanstack/start-client-core': ^1.170.39
+      ai: '>=6.0.168 <8.0.0'
+      effect: ^4.1.2
+      elysia: '>=1.4.31'
+      eve: '>=0.30.0'
+      express: '>=5.3.0'
+      fastify: '>=5.12.8'
+      h3: ^1.15.11
+      hono: '>=4.13.17'
+      next: '>=16.4.5'
+      nitro: '>=3.0.0-0 <4.0.0-0 || >=3.0.260311-beta <4.0.0-0 || >=3.0.261029-rc <4.0.0-0 || >=3.0.261103-rc <4.0.0-0'
+      nitropack: ^2.13.6
+      ofetch: ^1.5.1
+      react: '>=19.3.1'
+      react-router: '>=7.18.5'
+      vite: ^7.0.0 || ^8.0.0
+    peerDependenciesMeta:
+      '@nestjs/common':
+        optional: true
+      '@nestjs/core':
+        optional: true
+      '@nuxt/kit':
+        optional: true
+      '@orpc/server':
+        optional: true
+      '@tanstack/start-client-core':
+        optional: true
+      ai:
+        optional: true
+      effect:
+        optional: true
+      elysia:
+        optional: true
+      eve:
+        optional: true
+      express:
+        optional: true
+      fastify:
+        optional: true
+      h3:
+        optional: true
+      hono:
+        optional: true
+      next:
+        optional: true
+      nitro:
+        optional: true
+      nitropack:
+        optional: true
+      ofetch:
+        optional: true
+      react:
+        optional: true
+      react-router:
+        optional: true
+      vite:
+        optional: true
 
   execa@10.2.1:
     resolution: {integrity: sha512-/Bofl3ZBh2Q4/PG0W63qFzP5vDAypi8Zc90UWTBzaDNIYiX7apPOd0N6L8hG8CojUdq4V51adu8BObP+iVsSTw==}
@@ -1348,6 +1475,13 @@ snapshots:
       fast-string-width: 3.0.2
       fast-wrap-ansi: 0.2.2
       sisteransi: 2.0.1
+
+  '@effect/opentelemetry@4.2.0(@opentelemetry/api@1.10.0)(@opentelemetry/semantic-conventions@1.45.0)(effect@4.2.0)':
+    dependencies:
+      '@opentelemetry/semantic-conventions': 1.45.0
+      effect: 4.2.0
+    optionalDependencies:
+      '@opentelemetry/api': 1.10.0
 
   '@esbuild/aix-ppc64@0.27.7':
     optional: true
@@ -1799,6 +1933,8 @@ snapshots:
 
   deepmerge@4.3.1: {}
 
+  effect@4.2.0: {}
+
   empathic@2.1.0: {}
 
   environment@1.1.0: {}
@@ -1833,6 +1969,10 @@ snapshots:
       '@esbuild/win32-arm64': 0.27.7
       '@esbuild/win32-ia32': 0.27.7
       '@esbuild/win32-x64': 0.27.7
+
+  evlog@2.39.0(effect@4.2.0):
+    optionalDependencies:
+      effect: 4.2.0
 
   execa@10.2.1:
     dependencies:
