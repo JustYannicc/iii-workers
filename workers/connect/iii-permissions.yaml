@@ -1,0 +1,20 @@
+# Agent permissions for the signalbox-connect worker. First match wins.
+#
+# An agent may look at accounts, hand a person a sign-in link and ask for a check: none of these
+# changes what an account can do, and none returns a token. Removing or renaming an account,
+# changing the default, registering a service and sending raw requests are left out, so they
+# need approval.
+# connect::request in particular is the seam service workers build on; an agent uses the service
+# worker's own functions (todoist::tasks::list), which say what they do.
+#
+# No process loads this file at runtime: the live policy is the approval-gate configuration
+# entry of the deployment. This file records the posture the worker is written for.
+version: 1
+
+rules:
+  # Re-reads the worker's settings; only the configuration worker's event should run it.
+  - "!signalbox-connect::on-config-change"
+  - connect::services::list
+  - connect::accounts::list
+  - connect::accounts::sign-in
+  - connect::accounts::check

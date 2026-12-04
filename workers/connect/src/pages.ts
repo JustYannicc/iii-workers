@@ -1,0 +1,231 @@
+// The pages a person clicks through: plain HTML, no scripts. Shapes are ordered dither: every
+// cell comes from one Bayer matrix compared with a density, so density carries form and state.
+import type { Account } from "./contracts.ts";
+
+/** What a page function returns to iii's http worker. */
+export interface PageResponse {
+  readonly status_code: number;
+  readonly headers: Record<string, string>;
+  readonly body: string;
+}
+
+const BAYER = [
+  [0, 8, 2, 10],
+  [12, 4, 14, 6],
+  [3, 11, 1, 9],
+  [15, 7, 13, 5],
+];
+
+/** One SVG path of the cells whose density beats their Bayer threshold. `u` and `v` run 0 to 1. */
+export const dither = (
+  columns: number,
+  rows: number,
+  cell: number,
+  density: (u: number, v: number) => number
+): string => {
+  const parts: string[] = [];
+  for (let row = 0; row < rows; row += 1) {
+    for (let column = 0; column < columns; column += 1) {
+      const threshold = ((BAYER[row % 4]?.[column % 4] ?? 0) + 0.5) / 16;
+      if (density((column + 0.5) / columns, (row + 0.5) / rows) > threshold) {
+        parts.push(`M${column * cell} ${row * cell}h${cell}v${cell}h-${cell}z`);
+      }
+    }
+  }
+  return parts.join("");
+};
+
+const escape = (text: string): string =>
+  text
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;");
+
+const svg = (width: number, height: number, path: string, fill: string) =>
+  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" shape-rendering="crispEdges"><path fill="${fill}" d="${path}"/></svg>`;
+
+const asBackground = (image: string) =>
+  `url("data:image/svg+xml,${encodeURIComponent(image)}")`;
+
+const CELL = 6;
+const ACCENT = "#7fe3b5";
+const ALERT = "#f0674a";
+
+// A mass that is densest off-axis on the left and recedes to nothing on the right.
+const field = svg(
+  720,
+  96,
+  dither(
+    120,
+    16,
+    CELL,
+    (u, v) =>
+      Math.max(0, 1 - u * 1.3) * (0.55 + 0.45 * Math.cos((v - 0.35) * Math.PI))
+  ),
+  "#d9d6cf"
+);
+// A control's edge: cells get denser toward the side that is pressed.
+const edge = (fill: string, reach: number) =>
+  asBackground(
+    svg(
+      48,
+      48,
+      dither(8, 8, CELL, (u) => Math.max(0, reach - u * reach * 1.15)),
+      fill
+    )
+  );
+const lamp = (fill: string, density: number) =>
+  svg(
+    18,
+    18,
+    dither(3, 3, CELL, () => density),
+    fill
+  );
+
+const STYLE = `
+:root{color-scheme:dark;--ink:#e8e6e1;--muted:#9a978f;--ground:#0c0c0d;--line:#2a2a2c;--edge:#77757a;--accent:${ACCENT};--alert:${ALERT}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--ground);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+.field{display:block;width:100%;height:96px;overflow:hidden;border-bottom:1px solid var(--line)}
+.field svg{display:block;height:96px;width:auto}
+main{max-width:44rem;margin:0 auto;padding:2.5rem 1.25rem 4rem}
+h1{font-size:1.75rem;line-height:1.2;margin:0 0 .5rem;font-weight:600;text-wrap:balance}
+h2{font-size:1.125rem;margin:2.75rem 0 .75rem;font-weight:600}
+p{margin:0 0 1rem;max-width:68ch}
+.muted{color:var(--muted)}
+ul{list-style:none;margin:0;padding:0;border-top:1px solid var(--line)}
+li{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem 1rem;padding:.875rem 0;border-bottom:1px solid var(--line)}
+.who{flex:1 1 14rem;min-width:0}
+.name{font:600 1rem/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;overflow-wrap:anywhere}
+.lamp{flex:none;line-height:0}
+.state{display:block;color:var(--muted);font-size:.9375rem;overflow-wrap:anywhere}
+.needs .state{color:var(--alert)}
+.note{border:1px solid var(--edge);padding:.75rem 1rem;margin:1.25rem 0 0}
+section{scroll-margin-top:1rem}
+.actions{display:flex;flex-wrap:wrap;gap:.75rem}
+form{display:flex;flex-wrap:wrap;align-items:end;gap:.75rem;margin-top:1.25rem}
+label{display:grid;gap:.375rem;font-size:.9375rem;color:var(--muted);flex:1 1 12rem}
+input{font:1rem/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--ink);background:transparent;border:1px solid var(--edge);padding:.6875rem .75rem;min-height:44px;width:100%}
+input:focus-visible,.button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.button{display:inline-flex;align-items:center;min-height:44px;padding:0 1.125rem 0 3.75rem;border:1px solid var(--accent);color:var(--ink);background:${edge(ACCENT, 0.9)} left center/48px 48px no-repeat;font:600 1rem/1 system-ui,-apple-system,"Segoe UI",sans-serif;text-decoration:none;cursor:pointer}
+.button:hover{background-image:${edge(ACCENT, 1.5)}}
+.button:active{background-image:${edge(ACCENT, 4)}}
+.button.again{border-color:var(--alert);background-image:${edge(ALERT, 0.9)}}
+.button.again:hover{background-image:${edge(ALERT, 1.5)}}
+a{color:var(--ink)}
+code{font:.9375rem ui-monospace,SFMono-Regular,Menlo,monospace}
+`;
+
+const HEADERS = {
+  "cache-control": "no-store",
+  "content-security-policy":
+    "default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; frame-ancestors 'none'",
+  "content-type": "text/html; charset=utf-8",
+  "referrer-policy": "no-referrer",
+  "x-content-type-options": "nosniff",
+};
+
+const page = (status: number, title: string, body: string): PageResponse => ({
+  body: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escape(title)}</title><style>${STYLE}</style></head><body><div class="field" aria-hidden="true">${field}</div><main>${body}</main></body></html>`,
+  headers: HEADERS,
+  status_code: status,
+});
+
+export const redirect = (location: string): PageResponse => ({
+  body: "",
+  headers: { "cache-control": "no-store", location },
+  status_code: 302,
+});
+
+export interface ServiceView {
+  readonly id: string;
+  readonly name: string;
+  readonly accounts: readonly Account[];
+}
+
+/** A name nobody has taken yet: main first, then main-2, main-3. */
+export const freeName = (taken: readonly string[]): string => {
+  if (!taken.includes("main")) {
+    return "main";
+  }
+  let next = 2;
+  while (taken.includes(`main-${next}`)) {
+    next += 1;
+  }
+  return `main-${next}`;
+};
+
+/** What a person typed or an agent wrote as a name, made into one: "My Work" becomes my-work. */
+export const tidyName = (given: string): string =>
+  given
+    .trim()
+    .toLowerCase()
+    .replaceAll(/[^a-z0-9]+/gu, "-")
+    .replaceAll(/^-+|-+$/gu, "")
+    .slice(0, 32);
+
+const accountRow = (account: Account): string => {
+  const needs = account.status === "needs_sign_in";
+  const state = needs
+    ? `Needs you. ${account.reason ?? "The saved sign-in stopped working."}`
+    : `Connected · ${account.identity.name}${account.default ? " · default" : ""}`;
+  const again = needs
+    ? `<a class="button again" href="${escape(account.sign_in_url)}">Sign in again</a>`
+    : "";
+  const mark = needs ? lamp(ALERT, 0.5) : lamp(ACCENT, 1);
+  return `<li class="${needs ? "needs" : "ok"}"><span class="lamp" aria-hidden="true">${mark}</span><span class="who"><span class="name">${escape(account.account)}</span><span class="state">${escape(state)}</span></span>${again}</li>`;
+};
+
+const serviceSection = (base: string, service: ServiceView): string => {
+  const rows = service.accounts.map(accountRow);
+  const suggestion = freeName(
+    service.accounts.map((account) => account.account)
+  );
+  const id = `name-${escape(service.id)}`;
+  const more = service.accounts.length > 0;
+  return `<section id="${escape(service.id)}"><h2>${escape(service.name)}</h2>${rows.length === 0 ? "" : `<ul>${rows.join("")}</ul>`}<form method="get" action="${escape(base)}/connect/start"><input type="hidden" name="service" value="${escape(service.id)}"><label for="${id}">${more ? "A name for the next account, such as work" : "A name for this account"}<input id="${id}" name="account" value="${escape(suggestion)}" required maxlength="32" autocomplete="off" autocapitalize="none" spellcheck="false"></label><button class="button" type="submit">Connect ${more ? "another " : ""}${escape(service.name)}</button></form></section>`;
+};
+
+export const homePage = (
+  base: string,
+  services: readonly ServiceView[],
+  localOnly: boolean
+): PageResponse => {
+  const intro =
+    services.length === 0
+      ? `<p class="muted">Nothing is set up to connect yet. Ask whoever runs this to add a service.</p>`
+      : `<p class="muted">Connect signs you in at the service and brings you straight back. No password is typed here, only a name to tell your accounts apart.</p>`;
+  const note = localOnly
+    ? `<p class="note">These links only open in a browser on the engine's own machine. To connect from another device, whoever runs this sets the <code>public_url</code> setting to an address your browser can reach.</p>`
+    : "";
+  return page(
+    200,
+    "Accounts",
+    `<h1>Accounts</h1>${intro}${note}${services.map((service) => serviceSection(base, service)).join("")}`
+  );
+};
+
+export const connectedPage = (
+  base: string,
+  serviceName: string,
+  account: Account
+): PageResponse =>
+  page(
+    200,
+    `${serviceName} is connected`,
+    `<h1>${escape(serviceName)} is connected</h1><p>Signed in as ${escape(account.identity.name)} and saved as <code>${escape(account.account)}</code>.${account.default ? ` It is the default ${escape(serviceName)} account.` : ` Say "${escape(account.account)}" when you mean this account.`}</p><p class="muted">It renews by itself. You can close this tab.</p><p><a class="button" href="${escape(base)}/connect">All accounts</a></p>`
+  );
+
+export const failedPage = (
+  base: string,
+  status: number,
+  reason: string,
+  again?: { readonly label: string; readonly href: string }
+): PageResponse =>
+  page(
+    status,
+    "Not connected",
+    `<h1>Not connected</h1><p>${escape(reason)}</p><p class="muted">Nothing was changed.</p><p class="actions">${again === undefined ? "" : `<a class="button" href="${escape(again.href)}">${escape(again.label)}</a>`}<a class="button" href="${escape(base)}/connect">All accounts</a></p>`
+  );

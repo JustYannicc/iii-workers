@@ -190,6 +190,8 @@ Ready to file with iii as one issue. Everything in it was checked on engine 0.27
 
 **Expiry and set-if-absent on `KeyValueStore`.** `KeyValueStore.set` takes no time to live, so `Persistence.layerBackingKvs` stores the expiry inside the value and an expired entry stays until it is read; `modify` updates only an existing key and is get-then-set by default. An optional `ttl` on `set` and a `setIfAbsent`, used by `layerBackingKvs` and `PersistedCache` when a backend provides them, would let a store that expires keys (state, once it has expiry) do so. Why upstream: the interface is Effect's.
 
+**Let a function keep its payloads out of traces.** The SDK copies every handler's input and output into span events unless `III_DISABLE_TRACE_PAYLOADS` is set for the whole process, and its redaction list knows neither `code` nor `state`. A worker that finishes OAuth sign-ins receives both as query parameters, so `signalbox-connect` turns payload capture off for itself and loses it for every function. A per-function switch beside `private` and `observable` would be exact. Why upstream: only the SDK decides what a span records.
+
 ## Stays here
 
 - **Settings** (`defineSettings`). It is the Effect side of the SOP's "Tier 1" (a cell swapped on every change), built from the pieces above. It needs nothing from iii that 0.27.1 lacks.

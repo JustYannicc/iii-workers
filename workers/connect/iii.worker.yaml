@@ -1,0 +1,25 @@
+iii: v1
+name: signalbox-connect
+language: javascript
+description: Connects accounts of outside services by sign-in, keeps them renewed, and sends requests as them.
+deploy: bundle
+manifest: package.json
+license: Apache-2.0
+repo: https://github.com/JustYannicc/iii-workers
+tags:
+  - signalbox
+  - oauth
+  - accounts
+  - integration
+scripts:
+  start: node dist/index.js
+iii_engine_version: ">=0.27.0 <0.28.0"
+dependencies:
+  # Accounts and services, without secrets.
+  state: "latest"
+  # Sign-ins, readable by this worker only.
+  secrets: "latest"
+  # Serves the pages under /connect and the address services send people back to.
+  http: "latest"
+  # The scheduled check of every account.
+  cron: "latest"

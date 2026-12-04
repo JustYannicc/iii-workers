@@ -1,0 +1,516 @@
+// An account's sign-in as it is stored, and the one place it is renewed. A token that is about to
+// run out, or that the service just refused, is traded for a new one here, one renewal at a time
+// per account. A service that replaces the refresh token at every renewal will not give a lost
+// one again, so once a renewal has been asked for, its result is never dropped.
+import {
+  Clock,
+  Context,
+  Effect,
+  Layer,
+  Option,
+  Redacted,
+  Schedule,
+  Semaphore,
+  Stream,
+  Struct,
+} from "effect";
+
+import {
+  needsSignIn,
+  originOf,
+  publicUrl,
+  signInUrl,
+  storedAccount,
+  updateAccount,
+} from "./accounts.ts";
+import type { AccountRecord, AccountsEnv } from "./accounts.ts";
+import { ServiceUnavailable, SignInRequired } from "./contracts.ts";
+import type { Service } from "./contracts.ts";
+import { decodeGrant, encodeGrant, expiry, grantOf } from "./grant.ts";
+import type { Grant } from "./grant.ts";
+import { OAuth } from "./oauth.ts";
+import type { Tokens } from "./oauth.ts";
+import { settings } from "./settings.ts";
+import type { CurrentSettings } from "./settings.ts";
+import { tokenName, TokenStore } from "./token-store.ts";
+
+const unavailable =
+  (service: string) => (failure: { readonly message: string }) =>
+    new ServiceUnavailable({ reason: failure.message, service });
+
+export interface CredentialsShape {
+  /**
+   * A token the service should accept for this account. `rejected` is a token the service just
+   * refused: it is never handed back, so the caller gets a newer one or a failure.
+   */
+  readonly token: (
+    service: Service,
+    record: AccountRecord,
+    rejected?: Redacted.Redacted
+  ) => Effect.Effect<
+    Redacted.Redacted,
+    SignInRequired | ServiceUnavailable,
+    AccountsEnv | CurrentSettings
+  >;
+  /**
+   * A token from the stored sign-in for a record that is not, or not yet, the stored one: an
+   * account that waits for a person, or one about to be made. Nothing is written about the
+   * account, whatever the outcome.
+   */
+  readonly trial: (
+    service: Service,
+    record: AccountRecord
+  ) => Effect.Effect<
+    Redacted.Redacted,
+    SignInRequired | ServiceUnavailable,
+    AccountsEnv | CurrentSettings
+  >;
+  /** Store the tokens of a finished sign-in, replacing whatever was stored. */
+  readonly save: (
+    service: string,
+    account: string,
+    clientId: string,
+    tokens: Tokens
+  ) => Effect.Effect<{ readonly expires_at?: string }, ServiceUnavailable>;
+  /** Whether a sign-in is stored for the account, and the OAuth client it says it belongs to. */
+  readonly stored: (
+    service: string,
+    account: string
+  ) => Effect.Effect<
+    Option.Option<{ readonly clientId: string | undefined }>,
+    ServiceUnavailable
+  >;
+  /**
+   * The account stopped working for a reason only a person can fix. Recorded and announced
+   * once, however many calls find out at the same moment. Answers the sign-in link.
+   */
+  readonly broken: (
+    service: Service,
+    record: AccountRecord,
+    reason: string,
+    detail?: string
+  ) => Effect.Effect<string, never, AccountsEnv>;
+  readonly forget: (
+    service: string,
+    account: string
+  ) => Effect.Effect<void, ServiceUnavailable>;
+  /** Move a sign-in to another account name, as it is, without asking the service. */
+  readonly move: (
+    service: string,
+    from: string,
+    to: string
+  ) => Effect.Effect<void, ServiceUnavailable>;
+}
+
+export class Credentials extends Context.Service<
+  Credentials,
+  CredentialsShape
+>()("signalbox-connect/Credentials") {}
+
+export const credentialsLive: Layer.Layer<
+  Credentials,
+  never,
+  OAuth | TokenStore
+> = Layer.effect(
+  Credentials,
+  Effect.gen(function* credentials() {
+    const store = yield* TokenStore;
+    const oauth = yield* OAuth;
+    // The last grant read or written per name, so a request does not read the store each time.
+    const remembered = new Map<string, Grant>();
+    // Renewed grants the store has not taken. They are newer than the store, so they are used
+    // and offered to it again on every call, and once more when the worker stops.
+    const unsaved = new Map<string, Grant>();
+    const locks = new Map<string, Semaphore.Semaphore>();
+    const lockOf = (name: string) => {
+      const existing = locks.get(name);
+      if (existing !== undefined) {
+        return existing;
+      }
+      const created = Semaphore.makeUnsafe(1);
+      locks.set(name, created);
+      return created;
+    };
+
+    /**
+     * Put a grant in the store over whatever is there. It is the newest there can be: the
+     * service has already replaced the refresh token it came from. A store that will not take
+     * it does not fail the call; the grant is kept here and offered again.
+     */
+    const persist = (name: string, grant: Grant) =>
+      Effect.gen(function* persistGrant() {
+        const value = Redacted.make(encodeGrant(grant));
+        const write = Effect.gen(function* overwrite() {
+          return yield* store.write(name, value, yield* store.read(name));
+        });
+        // The write is conditional on what was just read; losing twice means a third writer.
+        const written = (yield* write) || (yield* write);
+        if (written) {
+          unsaved.delete(name);
+        } else {
+          unsaved.set(name, grant);
+          yield* Effect.logError(
+            `a renewed sign-in (${name}) is held in memory: the token store kept changing`
+          );
+        }
+      }).pipe(
+        Effect.retry({
+          schedule: Schedule.exponential("200 millis"),
+          times: 2,
+        }),
+        Effect.catchTag("TokenStoreFailed", ({ reason }) =>
+          Effect.logError(
+            `a renewed sign-in (${name}) is held in memory: the token store refused it: ${reason}`
+          ).pipe(
+            Effect.andThen(
+              Effect.sync(() => {
+                unsaved.set(name, grant);
+              })
+            )
+          )
+        )
+      );
+
+    // One more offer when the worker stops, unless a newer grant has taken its place.
+    yield* Effect.addFinalizer(() =>
+      Effect.forEach(
+        [...unsaved],
+        ([name, grant]) =>
+          Effect.suspend(() =>
+            unsaved.get(name) === grant ? persist(name, grant) : Effect.void
+          ).pipe(Semaphore.withPermits(lockOf(name), 1)),
+        { discard: true }
+      )
+    );
+
+    // A service that could not be reached is not asked again by every call that follows: each
+    // try may spend the refresh token, and only the first can be answered if it did.
+    const cooling = new Map<string, { until: number; reason: string }>();
+
+    // The store reports every change; what is remembered for that name is no longer trusted.
+    yield* store.changes.pipe(
+      Stream.runForEach((name) =>
+        Effect.sync(() => {
+          remembered.delete(name);
+        })
+      ),
+      Effect.forkScoped
+    );
+
+    const usable = Effect.fnUntraced(function* usable(
+      grant: Grant,
+      rejected: Redacted.Redacted | undefined
+    ) {
+      if (
+        rejected !== undefined &&
+        Redacted.value(rejected) === grant.access_token
+      ) {
+        return false;
+      }
+      if (grant.expires_at === undefined) {
+        return true;
+      }
+      const { renew_ahead_seconds: ahead } = yield* settings.get;
+      const at = yield* Clock.currentTimeMillis;
+      return grant.expires_at - at > ahead * 1000;
+    });
+
+    const waiting = Effect.fnUntraced(function* waiting(record: AccountRecord) {
+      return new SignInRequired({
+        account: record.account,
+        reason: record.reason ?? "The saved sign-in stopped working.",
+        service: record.service,
+        sign_in_url: signInUrl(
+          yield* publicUrl,
+          record.service,
+          record.account
+        ),
+      });
+    });
+
+    // Runs under the account's lock.
+    const renew = Effect.fn("credentials.renew")(function* renew(
+      service: Service,
+      record: AccountRecord,
+      rejected: Redacted.Redacted | undefined,
+      assumed?: AccountRecord
+    ) {
+      const name = tokenName(record.service, record.account);
+      const fail = Effect.fnUntraced(function* fail(
+        reason: string,
+        detail?: string
+      ) {
+        remembered.delete(name);
+        // A trial says nothing about the account: its record is someone else's to change.
+        const url =
+          assumed === undefined
+            ? yield* needsSignIn(record, service.name, reason, detail)
+            : signInUrl(yield* publicUrl, record.service, record.account);
+        return yield* new SignInRequired({
+          account: record.account,
+          reason,
+          service: record.service,
+          sign_in_url: url,
+        });
+      });
+
+      // While this call waited its turn the account may have been found dead, or removed.
+      const current =
+        assumed === undefined
+          ? yield* storedAccount(record)
+          : Option.some(assumed);
+      if (Option.isNone(current)) {
+        return yield* fail("It was removed.");
+      }
+      if (current.value.status === "needs_sign_in") {
+        return yield* yield* waiting(current.value);
+      }
+      if (current.value.origin !== originOf(service.api.base_url)) {
+        return yield* fail(
+          `${service.name}'s address changed since this account signed in. Sign in again to confirm it.`,
+          `signed in for ${current.value.origin}, registered now as ${service.api.base_url}`
+        );
+      }
+
+      // A grant the store would not take is the newest there is, and is offered to it again.
+      // Otherwise the store decides: what is remembered counts only while it belongs to the
+      // refresh token the store holds, where it may be a newer access token that was never
+      // written. A different refresh token in the store is someone else's newer sign-in.
+      const pending = unsaved.get(name);
+      if (pending !== undefined) {
+        yield* persist(name, pending);
+      }
+      const known = remembered.get(name);
+      const grant =
+        pending === undefined
+          ? (yield* store
+              .read(name)
+              .pipe(Effect.mapError(unavailable(service.id)))).pipe(
+              Option.flatMap((value) => decodeGrant(Redacted.value(value))),
+              Option.map((stored) =>
+                known?.refresh_token !== undefined &&
+                known.refresh_token === stored.refresh_token
+                  ? known
+                  : stored
+              )
+            )
+          : Option.some(pending);
+      if (Option.isNone(grant)) {
+        return yield* fail("No usable sign-in is saved for it.");
+      }
+      // Someone renewed it while this call waited for its turn, or the store was edited.
+      if (yield* usable(grant.value, rejected)) {
+        remembered.set(name, grant.value);
+        return Redacted.make(grant.value.access_token);
+      }
+      const { refresh_token: refreshToken } = grant.value;
+      if (refreshToken === undefined) {
+        return yield* fail(
+          `${service.name} stopped accepting it and gave nothing to renew it with.`
+        );
+      }
+
+      const cool = cooling.get(name);
+      const at = yield* Clock.currentTimeMillis;
+      const { renew_again_seconds: wait } = yield* settings.get;
+      // A wait longer than the setting means the clock moved back: it has passed.
+      if (
+        cool !== undefined &&
+        cool.until > at &&
+        cool.until - at <= wait * 1000
+      ) {
+        return yield* new ServiceUnavailable({
+          reason: cool.reason,
+          service: service.id,
+        });
+      }
+
+      // From the request to the save nothing may cut in: once the service has replaced the
+      // refresh token, a caller that gives up must not take the new one with it.
+      const next = yield* Effect.gen(function* rotate() {
+        const tokens = yield* oauth
+          .refresh({
+            clientId: current.value.client_id,
+            refreshToken: Redacted.make(refreshToken),
+            service,
+          })
+          .pipe(
+            // An answer that got lost may have spent the refresh token. Asking again at once is
+            // the only moment a rotating service still answers a spent one.
+            Effect.retry({
+              times: 1,
+              while: (failure) => failure._tag === "OAuthUnavailable",
+            }),
+            Effect.catchTag("OAuthRejected", ({ code, reason }) =>
+              fail(
+                `${service.name} no longer accepts the saved sign-in.`,
+                `${code}: ${reason}`
+              )
+            ),
+            Effect.catchTag("OAuthUnavailable", ({ reason }) =>
+              Effect.gen(function* coolDown() {
+                cooling.set(name, {
+                  reason,
+                  until: (yield* Clock.currentTimeMillis) + wait * 1000,
+                });
+                yield* updateAccount(record, (account) => ({
+                  ...account,
+                  last_error: reason,
+                }));
+                return yield* unavailable(service.id)({ message: reason });
+              })
+            )
+          );
+        const renewedAt = yield* Clock.currentTimeMillis;
+        const renewed = grantOf(tokens, current.value.client_id, renewedAt, {
+          refreshToken,
+          rotates: service.auth.rotating_refresh_tokens === true,
+        });
+        // The store holds what gets a sign-in going again: the refresh token. When that did
+        // not change, the new access token lives in memory only and the store is left alone, so
+        // a service that keeps its refresh token costs the store no writes after sign-in.
+        const replaced = renewed.refresh_token !== refreshToken;
+        if (replaced) {
+          yield* persist(name, renewed);
+        }
+        cooling.delete(name);
+        remembered.set(name, renewed);
+        yield* Effect.logInfo(
+          `renewed the ${record.service} sign-in of ${record.account}; refresh token ${replaced ? "replaced" : "kept"}`
+        );
+        yield* updateAccount(record, (account) => ({
+          ...Struct.omit(account, ["last_error"]),
+          ...expiry(renewed),
+          renewed_at: new Date(renewedAt).toISOString(),
+        }));
+        return renewed;
+      }).pipe(Effect.uninterruptible);
+      return Redacted.make(next.access_token);
+    });
+
+    return Credentials.of({
+      broken: (service, record, reason, detail) =>
+        needsSignIn(record, service.name, reason, detail).pipe(
+          Semaphore.withPermits(
+            lockOf(tokenName(record.service, record.account)),
+            1
+          )
+        ),
+      forget: (service, account) => {
+        const name = tokenName(service, account);
+        return Effect.suspend(() => {
+          remembered.delete(name);
+          unsaved.delete(name);
+          cooling.delete(name);
+          return store.remove(name);
+        }).pipe(
+          Effect.mapError(unavailable(service)),
+          Semaphore.withPermits(lockOf(name), 1)
+        );
+      },
+      move: (service, from, to) => {
+        const [old, name] = [tokenName(service, from), tokenName(service, to)];
+        return Effect.gen(function* move() {
+          const stored = yield* store.read(old);
+          const grant =
+            unsaved.get(old) ??
+            remembered.get(old) ??
+            stored.pipe(
+              Option.flatMap((value) => decodeGrant(Redacted.value(value))),
+              Option.getOrUndefined
+            );
+          if (grant !== undefined) {
+            // Written under the new name before the old one goes: never in neither place.
+            const written = yield* store.write(
+              name,
+              Redacted.make(encodeGrant(grant)),
+              yield* store.read(name)
+            );
+            if (!written) {
+              return yield* new ServiceUnavailable({
+                reason: "the sign-in could not be saved under the new name",
+                service,
+              });
+            }
+            remembered.set(name, grant);
+          }
+          yield* store.remove(old);
+          cooling.delete(old);
+          remembered.delete(old);
+          return unsaved.delete(old);
+        }).pipe(
+          Effect.catchTag("TokenStoreFailed", (failure) =>
+            Effect.fail(unavailable(service)(failure))
+          ),
+          Effect.asVoid,
+          Semaphore.withPermits(lockOf(old), 1),
+          Semaphore.withPermits(lockOf(name), 1)
+        );
+      },
+      stored: (service, account) =>
+        store
+          .read(tokenName(service, account))
+          .pipe(
+            Effect.map(
+              Option.flatMap((value) =>
+                decodeGrant(Redacted.value(value)).pipe(
+                  Option.map((grant) => ({ clientId: grant.client_id }))
+                )
+              )
+            ),
+            Effect.mapError(unavailable(service))
+          ),
+      save: (service, account, clientId, tokens) => {
+        const name = tokenName(service, account);
+        return Effect.gen(function* save() {
+          const grant = grantOf(
+            tokens,
+            clientId,
+            yield* Clock.currentTimeMillis
+          );
+          // A renewal the store has not taken yet outlives a sign-in that cannot be saved.
+          const prior = unsaved.get(name);
+          yield* persist(name, grant);
+          // A new sign-in the store will not take is not a sign-in: the person is told.
+          if (unsaved.delete(name)) {
+            if (prior !== undefined) {
+              unsaved.set(name, prior);
+            }
+            return yield* new ServiceUnavailable({
+              reason: "the sign-in could not be saved in the token store",
+              service,
+            });
+          }
+          cooling.delete(name);
+          remembered.set(name, grant);
+          return expiry(grant);
+        }).pipe(Semaphore.withPermits(lockOf(name), 1));
+      },
+      trial: (service, record) =>
+        renew(service, record, undefined, record).pipe(
+          Semaphore.withPermits(
+            lockOf(tokenName(record.service, record.account)),
+            1
+          )
+        ),
+      token: Effect.fnUntraced(function* token(service, record, rejected) {
+        const name = tokenName(record.service, record.account);
+        // Already waiting for a person: asking the service again changes nothing.
+        if (record.status === "needs_sign_in") {
+          return yield* yield* waiting(record);
+        }
+        const known = unsaved.has(name) ? undefined : remembered.get(name);
+        if (
+          known !== undefined &&
+          record.origin === originOf(service.api.base_url) &&
+          (yield* usable(known, rejected))
+        ) {
+          return Redacted.make(known.access_token);
+        }
+        return yield* renew(service, record, rejected).pipe(
+          Semaphore.withPermits(lockOf(name), 1)
+        );
+      }),
+    });
+  })
+);
