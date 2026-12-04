@@ -58,6 +58,18 @@ await test("derives request_format and response_format from the schemas", () => 
   });
 });
 
+await test("a private contract is registered private, and only then", () => {
+  const event = defineFunction({
+    description: "Raised when someone was greeted.",
+    id: "test::on-greeted",
+    input: Schema.Struct({ name: Schema.String }),
+    output: Schema.Struct({ name: Schema.String }),
+    private: true,
+  });
+  assert.equal(registration(event).private, true);
+  assert.equal("private" in registration(greet), false);
+});
+
 await test("a typed failure reaches the caller as the same typed failure, without a stack", () => {
   const thrown = wireError(greet, Cause.fail(new NameTooLong({ max: 40 })));
   assert.equal(thrown.stack, undefined);

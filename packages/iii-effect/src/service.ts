@@ -48,6 +48,8 @@ export interface Registration {
   readonly description: string;
   readonly request_format: Record<string, unknown>;
   readonly response_format: Record<string, unknown>;
+  /** Only this worker may call the function; others observe it. */
+  readonly private?: boolean;
 }
 
 export interface Request {
