@@ -13,7 +13,8 @@ pnpm new-worker inbox                     # starts workers/inbox, a renamed copy
 ```
 
 - [CONTEXT.md](CONTEXT.md): what the words mean here.
+- [docs/effect-on-iii.md](docs/effect-on-iii.md): what each part of Effect becomes on an iii engine, and how we know. The adapters are in [packages/iii-effect-adapters](packages/iii-effect-adapters), durable workflows in [packages/iii-effect-workflow](packages/iii-effect-workflow).
 - [docs/publishing.md](docs/publishing.md): how a worker gets onto the iii registry.
-- [docs/upstream.md](docs/upstream.md): what of this could go to evlog or iii.
+- [docs/upstream.md](docs/upstream.md): what of this could go to evlog, iii or Effect.
 
-Apache-2.0.
+Apache-2.0. Some tests are copied or ported from [Effect](https://github.com/Effect-TS/effect) under its MIT licence; [NOTICE](NOTICE) names them, the largest being `packages/iii-effect-workflow/tests/effect-suite/`.
