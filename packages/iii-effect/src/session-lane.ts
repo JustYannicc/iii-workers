@@ -6,7 +6,8 @@
 // Only this process writes the scope (iii allows one live process per worker name), so the lane
 // knows what is stored and never waits for anyone. A write tags the value with its own id: when
 // its answer is lost, the next read says whether it landed. A closing record found in the store
-// is finished: emitted (unless this process emitted it already) and replaced or deleted.
+// is finished: emitted (unless this process emitted it already) and replaced or deleted. Once the
+// lane sets out to end a session, touches open its successor: they never join what is ending.
 import { Cause, Clock, Duration, Effect, Schedule } from "effect";
 
 import { messageOf } from "./errors.ts";
@@ -44,7 +45,10 @@ export interface Entry {
   expire: boolean;
   /** A session closed while touches kept coming: the next one opened continues it. */
   closing: string | undefined;
-  /** The last session this process emitted: never emitted twice here. */
+  /**
+   * The last session this process emitted: never emitted twice here. The entry is kept while its
+   * closing record may still be stored, so a sweep finishes that record without emitting it again.
+   */
   emitted: string | undefined;
   /** Why the last store call for this key failed, while it is tried again. */
   failing: string | undefined;
@@ -55,11 +59,15 @@ export interface LaneContext {
   readonly store: SessionStore;
   readonly idle: Duration.Duration;
   readonly emit: (session: Stored, end: End) => Effect.Effect<void>;
-  /** Touches the store refused for good, or that could never be written: reported, dropped. */
+  /**
+   * Touches the store refused for good, or that could never be written (`touches` of them), or
+   * the end of a session that failed (`touches` 0, `what` says which step): reported.
+   */
   readonly report: (
     entry: Entry,
     why: string,
-    touches: number
+    touches: number,
+    what?: string
   ) => Effect.Effect<void>;
   /** A store call failed for a passing reason (`why`), or one succeeded (`undefined`). */
   readonly health: (why: string | undefined) => void;
@@ -74,6 +82,10 @@ const backoff = Schedule.min([
   Schedule.exponential("100 millis"),
   Schedule.spaced("30 seconds"),
 ]);
+
+/** After the first compare-and-set that misses in a row: 10 ms, doubling, at most 1 s. */
+const missDelay = (misses: number) =>
+  Duration.millis(Math.min(10 * 2 ** (misses - 2), 1000));
 
 /** The touches written together: one session's, up to and including its close. */
 const nextBatch = (queue: readonly Pending[]) => {
@@ -254,10 +266,14 @@ export const runLane = (ctx: LaneContext, entry: Entry) => {
   const write = (batch: readonly Pending[], end: End | undefined) =>
     Effect.gen(function* writeBatch() {
       const id = newWriteId();
-      for (;;) {
+      for (let misses = 1; ; misses += 1) {
         const outcome = yield* persist(attempt(batch, end, id));
         if (outcome !== "again") {
           return outcome;
+        }
+        // The first miss reads again at once; a store that keeps missing is not hammered.
+        if (misses > 1) {
+          yield* Effect.sleep(missDelay(misses));
         }
       }
     }).pipe(
@@ -267,6 +283,34 @@ export const runLane = (ctx: LaneContext, entry: Entry) => {
           : Effect.as(
               ctx.report(entry, messageOf(Cause.squash(cause)), batch.length),
               "dropped" as const
+            )
+      )
+    );
+
+  /**
+   * `finish` a session this lane just stored as closing. A failure there that will not pass by
+   * itself is reported and the key goes on: its next touch opens a new session, and the record
+   * left closing is finished (not emitted again here) by a later sweep or replaced by that touch.
+   */
+  const finishOrReport = (session: Stored, end: End) =>
+    finish(session, end).pipe(
+      Effect.as(true),
+      Effect.catchCause((cause) =>
+        Cause.hasInterrupts(cause)
+          ? Effect.failCause(cause)
+          : Effect.as(
+              Effect.andThen(
+                Effect.sync(() => {
+                  entry.stored = undefined;
+                }),
+                ctx.report(
+                  entry,
+                  messageOf(Cause.squash(cause)),
+                  0,
+                  `its ${end} session ${session.id} was emitted but not removed`
+                )
+              ),
+              false
             )
       )
     );
@@ -289,6 +333,23 @@ export const runLane = (ctx: LaneContext, entry: Entry) => {
     }
   };
 
+  /** After a write: finish what it stored as closing; `true` when a session ended. */
+  const finishStored = (outcome: "stored" | "none" | "dropped") =>
+    Effect.gen(function* finishStoredClose() {
+      const found = parse(entry.stored);
+      if (outcome !== "stored" || found.kind !== "closing") {
+        settleNext();
+        return false;
+      }
+      const finished = yield* finishOrReport(found.session, found.end);
+      settleNext();
+      if (!finished && entry.queue.length === 0) {
+        // The record may still be stored as closing: whatever comes next is a new session.
+        entry.next = null;
+      }
+      return true;
+    });
+
   return Effect.gen(function* drain() {
     for (;;) {
       const batch = nextBatch(entry.queue);
@@ -297,24 +358,27 @@ export const runLane = (ctx: LaneContext, entry: Entry) => {
         const outcome = yield* write(batch, end);
         entry.queue.splice(0, batch.length);
         ctx.dequeued(batch.length);
-        const found = parse(entry.stored);
-        if (outcome === "stored" && found.kind === "closing") {
-          yield* finish(found.session, found.end);
-        }
-        settleNext();
+        yield* finishStored(outcome);
       } else if (entry.expire) {
         entry.expire = false;
+        // From here the session may end: a touch that arrives meanwhile opens its successor.
+        const ending = entry.next;
+        const { closing } = entry;
+        if (ending !== null && ending !== undefined) {
+          entry.next = null;
+          entry.closing = ending.id;
+        }
         const outcome = yield* write([], "idle");
         if (outcome === "dropped") {
-          // Reported; left stored for the next start rather than reported again every check.
+          // Reported; left stored for the next sweep rather than reported again every check.
           entry.next = null;
           continue;
         }
-        const found = parse(entry.stored);
-        if (outcome === "stored" && found.kind === "closing") {
-          yield* finish(found.session, found.end);
+        const ended = yield* finishStored(outcome);
+        if (!ended && entry.queue.length === 0) {
+          // Nothing ended after all, and nobody touched it meanwhile.
+          entry.closing = closing;
         }
-        settleNext();
       } else {
         // Checked and cleared in one step: a touch queued after this starts a new lane.
         entry.running = false;
@@ -323,7 +387,8 @@ export const runLane = (ctx: LaneContext, entry: Entry) => {
       }
     }
   }).pipe(
-    Effect.onInterrupt(() =>
+    // Whatever ended the lane (a stop, a defect), the key's next touch starts it again.
+    Effect.onError(() =>
       Effect.sync(() => {
         entry.running = false;
       })

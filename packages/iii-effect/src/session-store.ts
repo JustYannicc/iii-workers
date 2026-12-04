@@ -5,9 +5,12 @@
 // A call that timed out may still be applied later: the SDK drops a call it still holds for a
 // lost connection once the call's timeout passed, but a call already written to a connection
 // that then broke can reach the engine until the engine gives up on that connection (about a
-// minute). A late compare-and-set does no harm (what it expected is gone); a late delete would
-// erase whatever is stored by then, so a lane that lost a delete's answer and still finds the
-// record waits `LATE_CALL` before it writes the key again (session-lane.ts).
+// minute). A late delete would erase whatever is stored by then, so a lane that lost a delete's
+// answer and still finds the record waits `LATE_CALL` before it writes the key again
+// (session-lane.ts). A late compare-and-set lands whenever what it expected is stored at that
+// moment. One that expected the key empty (a session's first write) lands on any empty key: if
+// its session was closed and deleted meanwhile, it brings back an open copy of it, which the next
+// session under the key extends, or a later sweep emits a second time. Nothing guards that case.
 import { Duration, Effect } from "effect";
 
 import { call } from "./call.ts";

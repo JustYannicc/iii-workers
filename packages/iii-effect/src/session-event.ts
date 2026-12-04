@@ -52,19 +52,21 @@ class SessionWriteDropped extends Data.TaggedError("SessionWriteDropped")<{
 }> {}
 
 /**
- * Touches the store refused for good (or that could never be written) are dropped: one failed
- * wide event (`action: "iii-effect::session"`) and an error line say so.
+ * Touches the store refused for good (or that could never be written) are dropped, and an end
+ * that failed (`what` says which) is left to a later sweep: one failed wide event
+ * (`action: "iii-effect::session"`) and an error line say so.
  */
 export const reportDropped = (
   name: string,
   workerName: string,
   key: string,
   why: string,
-  touches: number
+  touches: number,
+  what?: string
 ): Effect.Effect<void> =>
   Effect.fail(
     new SessionWriteDropped({
-      message: `${name} session ${key}: ${touches === 0 ? "its idle end" : `${touches} touches`} not stored: ${why}`,
+      message: `${name} session ${key}: ${what ?? `${touches === 0 ? "its idle end" : `${touches} touches`} not stored`}: ${why}`,
     })
   ).pipe(
     asUnit("iii-effect::session", {

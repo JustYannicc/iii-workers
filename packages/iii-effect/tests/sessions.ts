@@ -83,6 +83,8 @@ export interface Switchboard {
   applyLate: ((call: StoreCall) => Duration.Input | undefined) | undefined;
   /** Refuse the call with this code, not applying it (the store says no). */
   refuse: ((call: StoreCall) => string | undefined) | undefined;
+  /** Answer a compare-and-set as missed, not applying it. */
+  miss: ((call: StoreCall) => boolean) | undefined;
 }
 
 export const switchboard = (): Switchboard => ({
@@ -92,6 +94,7 @@ export const switchboard = (): Switchboard => ({
   holdFor: undefined,
   calls: [],
   loseAnswer: undefined,
+  miss: undefined,
   refuse: undefined,
 });
 
@@ -127,6 +130,12 @@ export const sessionWorker = (options: {
             const refused = board.refuse?.(made);
             if (refused !== undefined) {
               return yield* failure(refused, made.functionId, "refused");
+            }
+            if (
+              made.functionId === "state::compare-and-set" &&
+              board.miss?.(made) === true
+            ) {
+              return { swapped: false };
             }
             const late = board.applyLate?.(made);
             if (late !== undefined) {

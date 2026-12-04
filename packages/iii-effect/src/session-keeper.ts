@@ -66,10 +66,15 @@ export const keepSessions = (options: {
         failing = why;
       },
       idle,
-      report: (entry, why, touches) =>
-        reportDropped(name, worker.name, entry.key, why, touches),
+      report: (entry, why, touches, what) =>
+        reportDropped(name, worker.name, entry.key, why, touches, what),
       settled: (entry) => {
-        if (entry.next === null && entry.queue.length === 0) {
+        // Kept while a record may be left (an end that failed): it knows what was emitted.
+        if (
+          entry.next === null &&
+          entry.queue.length === 0 &&
+          entry.stored === null
+        ) {
           entries.delete(entry.key);
         } else if (entries.size > CACHED) {
           entry.stored = undefined;
@@ -107,10 +112,25 @@ export const keepSessions = (options: {
         return FiberSet.run(lanes, runLane(lane, entry)).pipe(Effect.asVoid);
       });
 
-    /** One stored key not known here: resume it, or finish the close it holds. */
+    /**
+     * One stored key not known here: resume it, or finish the close it holds. A known key whose
+     * end failed (nothing next, nothing waiting, what is stored unknown) is tried again.
+     */
     const load = (key: string) =>
       Effect.gen(function* loadKey() {
-        if (entries.has(key) || foreign.has(key)) {
+        const known = entries.get(key);
+        if (
+          known !== undefined &&
+          !known.running &&
+          known.next === null &&
+          known.queue.length === 0 &&
+          known.stored === undefined
+        ) {
+          known.expire = true;
+          yield* start(known);
+          return;
+        }
+        if (known !== undefined || foreign.has(key)) {
           return;
         }
         const raw = yield* store.get(key);
@@ -231,13 +251,15 @@ export const keepSessions = (options: {
         const at = yield* Clock.currentTimeMillis;
         const checked = checkFields(fields);
         const error = "error" in checked ? checked.error : undefined;
-        const entry = entryFor(key);
-        if (entry.queue.length >= MAX_QUEUED || pending >= MAX_PENDING) {
+        // The caps first: a refused touch leaves no entry behind.
+        const waiting = entries.get(key)?.queue.length ?? 0;
+        if (waiting >= MAX_QUEUED || pending >= MAX_PENDING) {
           return {
             dropped: true,
-            error: `not stored: ${entry.queue.length} touches already wait for this key, ${pending} for all`,
+            error: `not stored: ${waiting} touches already wait for this key, ${pending} for all`,
           } satisfies Outcome;
         }
+        const entry = entryFor(key);
         const session =
           entry.next === null ? newIdent(key, at, entry.closing) : entry.next;
         entry.queue.push({
@@ -273,5 +295,8 @@ export const keepSessions = (options: {
         } satisfies Outcome;
       });
 
-    return { sweep: sweepOrWarn, touch };
+    /** How many keys this process keeps an entry for (tests check it stays bounded). */
+    const known = () => entries.size;
+
+    return { known, sweep: sweepOrWarn, touch };
   });
