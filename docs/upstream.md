@@ -31,9 +31,9 @@ Proposals only: nothing here has been raised with evlog, iii or Effect. Each ite
 
 **Tie a configuration change to its notice.** A `configuration::set` call and the `configuration::on-updated` invocation it causes are separate traces, and the notice names no caller but `iii-engine`, so a worker's reload cannot point back at the change: following a change takes a time-window search. Carrying the setter's trace context (or its invocation id as the notice's caller) into `on-updated` would make the reload part of the change's trace. `iii-effect` records the notice's invocation id, event type and time on the reload event. Why upstream: only the configuration worker sees both.
 
-**Say how many log records matched.** `engine::logs::list` returns at most 1000 records, reports `total` capped at 1000, and returns nothing for an `offset` past 1000 (0.27.1), so a caller cannot tell a complete answer from a truncated one. A real `total` (or a `truncated` flag) and paging past 1000 would make a time-window search trustworthy; filters on attributes (a business key, `session.*`) would make most of those searches unnecessary. Why upstream: only the engine's log store knows.
+**Find a log record by what it holds.** Written up below as [its own section](#logs-filter-by-attribute-keep-more-than-1000), ready to file.
 
-**Tell a worker when its connection comes back.** The SDK reconnects and replays registrations and observers by itself but reports neither losing nor regaining the connection; `getConnectionState()` can only be polled. `iii-effect` polls it every 250 ms to re-read settings after a reconnect (the engine restarts by itself for updates, and a change made meanwhile is otherwise missed). An `onConnectionStateChange(listener)` on the client would replace the poll. Why upstream: only the SDK sees the socket.
+**Tell a worker when its connection comes back.** The SDK reconnects and replays registrations and observers by itself but reports neither losing nor regaining the connection; `getConnectionState()` can only be polled. `iii-effect` polls it every 250 ms to re-read settings after a reconnect (the engine restarts by itself for updates, and a change made meanwhile is otherwise missed) and offers the result as `reconnects`; `signalbox-events` reads the engine's recent logs on each. An `onConnectionStateChange(listener)` on the client would replace the poll. Why upstream: only the SDK sees the socket.
 
 **Let a call name its caller.** The SDK takes a call's caller from its own `AsyncLocalStorage`, so code launched from a callback another invocation runs (a captured Effect context, a runtime made in a handler) is attributed to the wrong invocation while its trace is right. `iii-effect` takes a Node `AsyncLocalStorage.snapshot()` when an invocation starts, carries it in the Effect context, and runs each call inside it. A `caller` option on `call` (or an exported way to run code in an invocation's context) would make that explicit. Why upstream: only the SDK decides what a call asserts as its caller.
 
@@ -133,6 +133,8 @@ The items below came out of running Effect's modules on the engine ([effect-on-i
 
 **Read the metrics interval from the environment, and collect once at shutdown.** The helpers read span and log intervals from the environment but not the metrics interval (`OTEL_METRIC_EXPORT_INTERVAL` is the OpenTelemetry name), so 60 s is fixed for any worker that does not pass it in code. `shutdownOtel` calls `forceFlush()` and then `shutdown()`, which collects again, so the last value of every metric is stored twice (three entries per `iii.worker.*` name at one shutdown, 0.27.1). Why upstream: only the helpers own the reader's settings and its shutdown.
 
+**Telemetry per connection, not per process.** `initOtel` is global: every `registerWorker` in a process shares one tracer and one log exporter, whatever `otel` options the second one passes. A worker that observes `observability::on-log` must not trace its target (each activation would write an `execute <target>` span holding the whole log record into the trace store, one per record), yet wants traces for its ordinary functions. `signalbox-events` runs its observer on a second connection in a `node:worker_threads` thread to get a second telemetry state. An `otel` setting that holds per client, or a `trace: false` option on `registerFunction` (or on an observer), would remove the thread. Why upstream: only the SDK decides what `wrapHandler` wraps in a span.
+
 **Docs that disagree with the engine** (0.27.1):
 
 - The configuration page names entries `http`, `state`, `queue`. Under Compose they are `default-http`, `default-state`, and so on (`III_CONFIG_NAME`); a worker reading another's entry has to resolve the id with `<worker>::configuration-id`, as the workers repository's SOP says.
@@ -143,6 +145,34 @@ The items below came out of running Effect's modules on the engine ([effect-on-i
 - The engine protocol page lists a Prometheus endpoint on port 9464 and worker metrics named `iii.worker.memory.rss.bytes` and so on. The engine removed Prometheus (`engine/src/workers/observability/metrics.rs` refuses `prometheus`), and the SDK sends `iii.worker.memory.rss`.
 - `engine::metrics::list`, where SDK metrics can be read, is on no page of the 0.27 docs (only in the observability worker's README in the engine repository) and is missing from `engine::functions::list` unless `include_internal: true` is passed.
 - The state worker's README says the `harness_binding` scopes are reserved and refused by public functions. They are reserved only once the harness worker has claimed them; on an engine without the harness, `state::set` on `harness_binding` succeeded.
+
+## Logs: filter by attribute, keep more than 1000
+
+Ready to file with iii as one issue. Everything in it was checked on engine 0.27.1 (the running engine and the source at tag `iii/v0.27.1`).
+
+> ### `engine::logs::list`: filter by attribute, and say what is no longer there
+>
+> **What we are doing.** Our workers emit one structured log record per function invocation (a "wide event": the whole event as JSON in the body, its key fields as attributes, the invocation's trace and span ids on the record). The point of a wide event is to go from something a person knows (an order number, an account, a failed function) to that record, and from its trace id to the trace.
+>
+> **What stops us.**
+>
+> 1. `engine::logs::list` filters by `trace_id`, `span_id`, `severity_min`, `severity_text`, `start_time` and `end_time`. It cannot filter by attribute, by `service_name` or by body. `engine::traces::list` already takes `attributes: [[key, value]]` and `service_name`; logs have no counterpart, so "the record where `order.id` is 1042" cannot be asked.
+> 2. The log store is a queue in memory of `logs_max_count` records (default 1000) kept for `logs_retention_seconds` (default 3600). On an engine with a few workers, 1000 records are minutes, not the hour: ours reached back 38 minutes when quiet and 4 minutes after some test calls, and at 300 records a second it is 3 seconds. The engine's own `tracing` lines take part of the 1000 (565 of them when we looked). A caller cannot tell: `total` is the number of records left that match, so a list that lost most of its window looks complete. Traces are kept on disk for 30 days (`trace_storage`); the log records that belong to those traces are gone within the hour, and at once on an engine restart.
+> 3. There is no cursor. A reader that wants "everything since I last looked" pages by `offset` over a store that shifts under it, or by time windows that must overlap and be deduplicated because records arrive out of time order across workers.
+>
+> **What we would like, in order of value.**
+>
+> 1. **Attribute filters on `engine::logs::list`**, as `engine::traces::list` has them: `attributes: [[key, value]]` (exact match, AND), `exclude_attributes`, and `service_name`. With the same filter language observers use (`{ "attributes.order\\.id": { "$eq": "1042" } }`) it would also cover ranges and prefixes, and the engine already ships that evaluator (`crates/iii-filter`).
+> 2. **A response that says what is missing**: the timestamp of the oldest record the store still holds (or a count of evicted records since start), so `total: 1000` over a one-hour window can be told from a complete answer.
+> 3. **A cursor**: a sequence number per stored record, and `after: <sequence>` on `engine::logs::list`. A reader then resumes exactly where it stopped, without overlap or deduplication.
+> 4. **A log store on disk**, next to `trace_storage`, with its own retention and size cap, so a trace that is kept for 30 days keeps its log records and they survive a restart. If that is out of scope for the engine, 1 to 3 make it practical for a worker to be that store.
+>
+> **Two smaller things we met on the way.**
+>
+> - `observability::on-log` reads the ingest broadcast channel (1024 records). A subscriber that lags skips records with only a rate-limited warning in the engine's log ("Log subscriber lagged, some logs were skipped"); those are not in the observer's `dropped` counts (`engine::observers::get`), so an observer cannot know it missed them.
+> - The request schema of `observability::on-log` marks `trace_id`, `span_id`, `instrumentation_scope_name` and `instrumentation_scope_version` as required strings; the engine sends `null` for them on records without a trace or scope.
+>
+> **What we do meanwhile.** A worker of ours observes `observability::on-log` with a filter on the marker attribute, stores each record in a SQLite file with an index over every field, and reads `engine::logs::list` after a start or a reconnect to catch up on what it missed, deduplicating by body. It loses what the 1000-record store no longer holds by then: at 300 records a second, a 5 second restart lost about 500 of 1500.
 
 ## To Effect
 
