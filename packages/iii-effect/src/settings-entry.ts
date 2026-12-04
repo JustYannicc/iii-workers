@@ -1,7 +1,7 @@
 /* oxlint-disable max-classes-per-file -- the two ways a reload fails, one line each. */
 // A worker's entry in iii's configuration worker: its contracts (iii 0.27), the JSON Schema the
 // console builds its form from, and the rule that turns a stored value into settings.
-import { Config, Effect, Schema } from "effect";
+import { Config, Effect, Schedule, Schema } from "effect";
 
 import { defineFunction, jsonFormat } from "./contract.ts";
 import type { WireSchema } from "./contract.ts";
@@ -26,8 +26,18 @@ export class SettingsUnavailable extends Schema.TaggedError<SettingsUnavailable>
   }
 }
 
-/** Codes that say the configuration worker answered and refused: trying again changes nothing. */
-const REFUSAL = /INVALID|FORBIDDEN|DENIED|SCHEMA/u;
+// While the configuration worker is away, how often to ask again: from 2 seconds, doubling, to
+// once a minute.
+export const RETRY = Schedule.min([
+  Schedule.exponential("2 seconds"),
+  Schedule.spaced("1 minute"),
+]);
+
+export const isUnavailable = (failure: unknown) =>
+  failure instanceof SettingsUnavailable;
+
+/** Codes that say the configuration worker answered and refused, in any case: trying again changes nothing. */
+const REFUSAL = /invalid|forbidden|denied|schema/iu;
 
 /** A failed call to the configuration worker as a refusal or a reason to try again. */
 export const classify = (

@@ -2,15 +2,16 @@
 // event in the caller's trace, encoded, and answered; failures leave through `wireError` only.
 import { Effect, Exit, Layer, Tracer } from "effect";
 import type { Scope } from "effect";
-import type { EvlogLogger } from "evlog/effect";
+import type { RequestLogger } from "evlog";
+import { EvlogLogger, set } from "evlog/effect";
 
 import { registration } from "./contract.ts";
 import type { AnySpec, FunctionSpec } from "./contract.ts";
 import { checkOwnership } from "./ownership.ts";
 import { makeRunning } from "./running.ts";
-import { CurrentInvocation, IIIWorker } from "./service.ts";
+import { CurrentInvocation, IIIWorker, InvocationNotes } from "./service.ts";
 import type { IncomingCall } from "./service.ts";
-import { asWideEvent } from "./wide-event.ts";
+import { asUnit, asWideEvent } from "./wide-event.ts";
 import { decodeInput, encodeOutput, wireError } from "./wire.ts";
 
 /** Runs after the input decoded and before the handler: may refuse the call by failing. */
@@ -60,16 +61,39 @@ export type ServicesOf<T> =
 // caller, decoded input at hand): where a check such as asking a rules worker would go.
 const admitted: Guard = () => Effect.void;
 
+/** Where an invocation's wide event is while it runs: the shutdown reads it if it never ends. */
+interface EventCell {
+  logger?: RequestLogger;
+}
+
+const inTrace = <A, E, R>(
+  incoming: IncomingCall,
+  program: Effect.Effect<A, E, R>
+) =>
+  incoming.parent === undefined
+    ? program
+    : Effect.withParentSpan(program, Tracer.externalSpan(incoming.parent));
+
 /** One invocation: in its own scope, as one wide event, in the caller's trace. */
 const invocation = (
   servable: Servable<unknown>,
   workerName: string,
   payload: unknown,
   incoming: IncomingCall,
-  refused: boolean
+  refused: boolean,
+  notes: () => Record<string, unknown> | undefined,
+  cell: EventCell
 ) => {
   // A call that arrives while the worker shuts down is answered as interrupted, with its event.
-  const body = refused ? Effect.interrupt : servable.run(payload, admitted);
+  const run = refused ? Effect.interrupt : servable.run(payload, admitted);
+  const body = Effect.gen(function* withNotes() {
+    cell.logger = yield* EvlogLogger;
+    const fields = notes();
+    if (fields !== undefined) {
+      yield* set(fields);
+    }
+    return yield* run;
+  });
   const program = body.pipe(
     Effect.scoped,
     asWideEvent({
@@ -79,10 +103,36 @@ const invocation = (
     }),
     Effect.provideService(CurrentInvocation, incoming.invocation)
   );
-  return incoming.parent === undefined
-    ? program
-    : Effect.withParentSpan(program, Tracer.externalSpan(incoming.parent));
+  return inTrace(incoming, program);
 };
+
+/**
+ * The event of an invocation the worker stopped waiting for at shutdown: what it had recorded,
+ * `outcome: "interrupted"` at warn and `iii.abandoned`. Its own event is dropped, should it end.
+ */
+const abandonedEvent = (
+  servable: Servable<unknown>,
+  incoming: IncomingCall,
+  cell: EventCell
+) =>
+  Effect.suspend(() => {
+    const { action, traceId, spanId, parentSpanId, ...recorded } =
+      cell.logger?.getContext() ?? {};
+    cell.logger?.discard();
+    const iii =
+      typeof recorded.iii === "object" && recorded.iii !== null
+        ? recorded.iii
+        : {};
+    return inTrace(
+      incoming,
+      Effect.interrupt.pipe(
+        asUnit(servable.spec.id, {
+          ...recorded,
+          iii: { ...iii, abandoned: true },
+        })
+      )
+    );
+  }).pipe(Effect.exit, Effect.asVoid);
 
 /**
  * Register the functions on the worker for as long as the layer lives. A typed failure, invalid
@@ -102,7 +152,10 @@ export function serve(
   return Layer.effectDiscard(
     Effect.gen(function* serveFunctions() {
       const worker = yield* IIIWorker;
-      const runFork = Effect.runForkWith(yield* Effect.context<unknown>());
+      const notes = yield* InvocationNotes;
+      const context = yield* Effect.context<unknown>();
+      const runFork = Effect.runForkWith(context);
+      const runPromise = Effect.runPromiseWith(context);
       // Finalizers run last-added first: refuse new calls, unregister, drain.
       const running = makeRunning();
       yield* Effect.addFinalizer(() => running.drain(worker.shutdownGrace));
@@ -110,6 +163,7 @@ export function serve(
       const handle =
         (servable: Servable<unknown>) =>
         async (payload: unknown, incoming: IncomingCall): Promise<unknown> => {
+          const cell: EventCell = {};
           const exit = await running.track(
             runFork(
               invocation(
@@ -117,9 +171,14 @@ export function serve(
                 worker.name,
                 payload,
                 incoming,
-                state.closing
+                state.closing,
+                notes,
+                cell
               )
-            )
+            ),
+            async () => {
+              await runPromise(abandonedEvent(servable, incoming, cell));
+            }
           );
           if (Exit.isSuccess(exit)) {
             return exit.value;

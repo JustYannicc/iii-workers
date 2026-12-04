@@ -13,13 +13,17 @@ const interruptibleNow = (fiber: Fiber.Fiber<unknown, unknown>) =>
 
 interface Entry {
   readonly fiber: Fiber.Fiber<unknown, unknown>;
-  readonly abandon: () => void;
+  readonly abandon: () => Promise<void>;
 }
 
 export interface Running {
-  /** Runs `fiber` and resolves with its exit, or an interruption once the worker stops waiting. */
+  /**
+   * Runs `fiber` and resolves with its exit, or an interruption once the worker stops waiting;
+   * then `abandoned` runs, and the drain waits for it.
+   */
   readonly track: (
-    fiber: Fiber.Fiber<unknown, unknown>
+    fiber: Fiber.Fiber<unknown, unknown>,
+    abandoned?: () => Promise<void>
   ) => Promise<Exit.Exit<unknown, unknown>>;
   /**
    * Lets the running invocations finish for `grace`; then interrupts each one as soon as it may
@@ -49,17 +53,24 @@ export const makeRunning = (): Running => {
           Effect.repeat({ schedule: Schedule.spaced(POLL), until: settled })
         );
         yield* interruptWhenAllowed.pipe(Effect.timeoutOption(INTERRUPT_WAIT));
-        for (const entry of entries) {
-          entry.abandon();
-        }
+        const left = [...entries];
+        yield* Effect.promise(
+          async () =>
+            await Promise.all(
+              left.map(async (entry) => {
+                await entry.abandon();
+              })
+            )
+        );
       }),
-    track: async (fiber) => {
+    track: async (fiber, abandoned) => {
       const { promise, resolve } =
         Promise.withResolvers<Exit.Exit<unknown, unknown>>();
       const entry: Entry = {
-        abandon: () => {
+        abandon: async () => {
           entries.delete(entry);
           resolve(Exit.interrupt());
+          await abandoned?.();
         },
         fiber,
       };

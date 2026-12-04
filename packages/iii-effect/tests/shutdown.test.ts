@@ -27,6 +27,7 @@ import {
 import { INTERRUPT_WAIT } from "../src/running.ts";
 import { fromClient } from "../src/sdk-client.ts";
 import { IIIWorker } from "../src/service.ts";
+import { at } from "./events.ts";
 import { fakeSdk } from "./fake-sdk.ts";
 
 const slow = defineFunction({
@@ -102,12 +103,21 @@ await test("an uninterruptible call that finishes after the grace returns its re
   assert.equal(events[0]?.outcome, "success");
 });
 
-await test("an uninterruptible call that never ends does not hold shutdown past the deadline", async () => {
+await test("an uninterruptible call that never ends does not hold shutdown past the deadline, and has its event", async () => {
   const grace = 50;
-  const { closedAfter, result } = await closeDuringCall(-1, grace, true);
+  const { closedAfter, events, result } = await closeDuringCall(
+    -1,
+    grace,
+    true
+  );
   assert.ok(closedAfter < grace + Duration.toMillis(INTERRUPT_WAIT) + 500);
   assert.ok(result._tag === "Failure" && result.failure instanceof CallFailed);
   assert.equal(result.failure.code, "interrupted");
+  assert.equal(events.length, 1);
+  assert.equal(events[0]?.outcome, "interrupted");
+  assert.equal(events[0]?.level, "warn");
+  assert.equal(at(events[0], "iii.abandoned"), true);
+  assert.equal(at(events[0], "iii.function"), "test::slow");
 });
 
 await test("a call that arrives while the worker shuts down is answered as interrupted, with its event", async () => {

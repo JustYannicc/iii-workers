@@ -1,4 +1,4 @@
-/* oxlint-disable max-classes-per-file -- a tagged error and nothing else. */
+/* oxlint-disable max-classes-per-file -- tagged errors and nothing else. */
 // What the worker's spans record of a failure: for every span, a handler's own included, an
 // expected failure's tag and message without a stack, a defect's stack without host paths.
 import assert from "node:assert/strict";
@@ -8,7 +8,7 @@ import { test } from "node:test";
 import * as OtelTracer from "@effect/opentelemetry/OtelTracer";
 import { TraceFlags, trace } from "@opentelemetry/api";
 import type { Span, Tracer as OtelTracerApi } from "@opentelemetry/api";
-import { Effect, Layer, Schema } from "effect";
+import { Cause, Effect, Exit, Layer, Option, Schema } from "effect";
 
 import {
   call,
@@ -17,7 +17,7 @@ import {
   serve,
   testLayer,
 } from "../src/index.ts";
-import { cleanTracer } from "../src/tracer.ts";
+import { cleanExit, cleanTracer } from "../src/tracer.ts";
 
 class Shy extends Schema.TaggedError<Shy>()("Shy", { name: Schema.String }) {}
 
@@ -129,7 +129,9 @@ await test("an expected failure is recorded on every span with its tag and messa
   for (const span of failed) {
     for (const exception of span.exceptions) {
       assert.equal(exception.name, "Shy");
-      assert.equal(exception.stack, "Shy: Shy");
+      // No message of its own: its fields say what happened.
+      assert.equal(exception.message, '{"name":"Ada"}');
+      assert.equal(exception.stack, 'Shy: {"name":"Ada"}');
     }
   }
 });
@@ -142,4 +144,29 @@ await test("a defect is recorded with its stack, without this host's paths", asy
   assert.match(String(recorded.message), /^boom at src\/x\.ts$/u);
   assert.match(String(recorded.stack), /tests\/tracer\.test\.ts/u);
   assert.ok(!String(recorded.stack).includes(process.cwd()));
+});
+
+class Lost extends Schema.TaggedError<Lost>()("Lost", {
+  message: Schema.String,
+}) {}
+
+/** The failure a span records for `exit`. */
+const recorded = (exit: Exit.Exit<unknown, unknown>) => {
+  const cleaned = cleanExit(exit);
+  assert.ok(cleaned._tag === "Failure");
+  const failure = Cause.findErrorOption(cleaned.cause);
+  assert.ok(Option.isSome(failure) && failure.value instanceof Error);
+  return failure.value;
+};
+
+await test("an expected failure's own message loses this host's paths; a plain string keeps its words", () => {
+  const lost = recorded(
+    Exit.fail(new Lost({ message: `no file at ${process.cwd()}/data/x.json` }))
+  );
+  assert.equal(lost.name, "Lost");
+  assert.equal(lost.message, "no file at data/x.json");
+  assert.equal(lost.stack, undefined);
+  const plain = recorded(Exit.fail("quota spent"));
+  assert.equal(plain.name, "Failure");
+  assert.equal(plain.message, "quota spent");
 });

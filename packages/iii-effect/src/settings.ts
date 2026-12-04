@@ -1,13 +1,15 @@
 // Settings a person changes in iii while the worker runs: declared once as a Schema, registered
 // with iii's configuration worker, read through the Effect context, reloaded on every change and
-// whenever the connection comes back. The worker never waits for them: it starts on the defaults
-// and converges once the configuration worker answers.
+// whenever the connection comes back. By default the worker never waits for them: it starts on
+// the defaults, says so on every invocation's event, and converges once the configuration worker
+// answers.
 import {
   Context,
+  Deferred,
+  Duration,
   Effect,
   Layer,
   Schema,
-  Schedule,
   Semaphore,
   Stream,
   SubscriptionRef,
@@ -18,7 +20,7 @@ import { call, observe } from "./call.ts";
 import { assertFinite, defineFunction } from "./contract.ts";
 import type { WireSchema } from "./contract.ts";
 import { implement, serve } from "./serve.ts";
-import { IIIWorker } from "./service.ts";
+import { IIIWorker, InvocationNotes } from "./service.ts";
 import {
   changedKeys,
   classify,
@@ -27,11 +29,14 @@ import {
   ensureEntry,
   entryId,
   getEntry,
+  isUnavailable,
   ReloadResult,
+  RETRY,
   settingsFormat,
   SettingsRejected,
   SettingsUnavailable,
 } from "./settings-entry.ts";
+import { startSettings } from "./settings-start.ts";
 import { asUnit } from "./wide-event.ts";
 
 /** A setting that names a secret held by iii's secrets worker; resolve it with `secrets::resolve`. */
@@ -42,11 +47,8 @@ export const SecretRef = Schema.String.check(
     "A secret by reference: secret://NAME (the vault) or env://NAME, never the value.",
 });
 
-// While the configuration worker is away, how often to ask again.
-const RETRY = Schedule.spaced("2 seconds");
-
-const isUnavailable = (failure: unknown) =>
-  failure instanceof SettingsUnavailable;
+/** On every invocation's event until the stored settings have been read once. */
+const ON_DEFAULTS = { settings: { defaults: true } };
 
 interface Current<A> {
   readonly ref: SubscriptionRef.SubscriptionRef<A>;
@@ -93,6 +95,11 @@ let declarations = 0;
 export const defineSettings = <A>(spec: {
   readonly description: string;
   readonly schema: WireSchema<A>;
+  /**
+   * Hold the layer, and so the functions served on it, until the stored settings have been read
+   * once or this much time has passed. Absent: start on the defaults at once.
+   */
+  readonly wait?: Duration.Input;
 }): Settings<A> => {
   assertFinite("settings", spec.schema);
   declarations += 1;
@@ -100,8 +107,7 @@ export const defineSettings = <A>(spec: {
     `iii-effect/Settings/${declarations}`
   );
   const codec = Schema.toCodecJson(spec.schema);
-  const layer = Layer.effect(
-    Tag,
+  const layer = Layer.effectContext(
     Effect.gen(function* settingsLayer() {
       const worker = yield* IIIWorker;
       const entry = yield* entryId(worker.name);
@@ -119,6 +125,8 @@ export const defineSettings = <A>(spec: {
       const ref = yield* SubscriptionRef.make(defaults);
       const lock = yield* Semaphore.make(1);
       const scope = yield* Effect.scope;
+      // Until the first successful read, every invocation's event says it ran on the defaults.
+      const read = yield* Deferred.make<undefined>();
 
       // One read, under the lock so overlapping reloads end on the latest value. The event gets
       // which settings changed, never their values.
@@ -138,6 +146,7 @@ export const defineSettings = <A>(spec: {
           if (changed.length > 0) {
             yield* SubscriptionRef.set(ref, value);
           }
+          yield* Deferred.succeed(read, undefined);
           log.set({ settings: { changed } });
           return { changed };
         }).pipe(Semaphore.withPermits(lock, 1));
@@ -190,46 +199,41 @@ export const defineSettings = <A>(spec: {
         name: worker.name,
         schema: settingsFormat(spec.schema, encodedDefaults),
       }).pipe(Effect.mapError((failed) => classify(entry, failed)));
-      const start = Effect.gen(function* startSettings() {
-        // Said once, in its own event, when the first attempt cannot reach the entry: the worker
-        // runs on the defaults until it can.
-        let told = false;
-        const tellOnce = (error: SettingsRejected | SettingsUnavailable) =>
-          told
-            ? Effect.void
-            : Effect.fail(error).pipe(
-                asUnit(onChange.id, {
-                  iii: { function: onChange.id, worker: worker.name },
-                  settings: { defaults: true, entry, trigger: "start" },
-                }),
-                Effect.ignore,
-                Effect.ensuring(
-                  Effect.sync(() => {
-                    told = true;
-                  })
-                )
-              );
-        yield* ensure.pipe(
-          Effect.tapError(tellOnce),
-          Effect.retry({ schedule: RETRY, while: isUnavailable }),
-          Effect.ignore
-        );
-        yield* observe(
-          {
-            capture: ["input", "caller"],
-            filters: { "input.id": { $eq: entry } },
-            function_id: "configuration::on-updated",
-          },
-          onChange
-        ).pipe(Effect.retry(RETRY));
-        yield* reloadUntilRead("start");
-      });
-      yield* Effect.forkScoped(start);
+      yield* Effect.forkScoped(
+        startSettings({
+          ensure,
+          entry,
+          observeChanges: observe(
+            {
+              capture: ["input", "caller"],
+              filters: { "input.id": { $eq: entry } },
+              function_id: "configuration::on-updated",
+            },
+            onChange
+          ),
+          reloadUntilRead,
+          scope,
+          unitOf: (fields) =>
+            asUnit(onChange.id, {
+              iii: { function: onChange.id, worker: worker.name },
+              ...fields,
+            }),
+        })
+      );
       yield* worker.reconnects.pipe(
         Stream.runForEach(() => reloadUntilRead("reconnect")),
         Effect.forkScoped
       );
-      return { ref };
+      if (spec.wait !== undefined) {
+        yield* Deferred.await(read).pipe(
+          Effect.timeoutOption(Duration.fromInputUnsafe(spec.wait))
+        );
+      }
+      const notes = () =>
+        Deferred.isDoneUnsafe(read) ? undefined : ON_DEFAULTS;
+      return Context.make(Tag, { ref }).pipe(
+        Context.add(InvocationNotes, notes)
+      );
     })
   );
   const current = Effect.gen(function* currentSettings() {

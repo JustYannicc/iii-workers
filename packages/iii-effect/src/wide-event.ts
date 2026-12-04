@@ -1,10 +1,10 @@
 // One wide event per unit of work, built by evlog: an invocation, or a session. The unit owns
 // its outcome; event-record.ts makes it safe and sends it to the engine.
-import { Cause, Effect, Exit, Option, Predicate } from "effect";
+import { Cause, Effect, Exit, Option } from "effect";
 import type { RequestLogger } from "evlog";
 import { EvlogLogger, withLogger } from "evlog/effect";
 
-import { messageOf } from "./errors.ts";
+import { expectedError, messageOf } from "./errors.ts";
 import { jsonSafe, prepareEvent } from "./event-safe.ts";
 import type { Invocation } from "./service.ts";
 import { defectOf } from "./wire.ts";
@@ -14,20 +14,6 @@ export interface InvocationInfo {
   readonly workerName: string;
   readonly invocation: Invocation | undefined;
 }
-
-/** An expected failure as the event records it: its tag and message, no stack. */
-const expectedError = (failure: unknown): Error => {
-  const tag =
-    Predicate.hasProperty(failure, "_tag") && typeof failure._tag === "string"
-      ? failure._tag
-      : "Failure";
-  const own = failure instanceof Error ? messageOf(failure) : "";
-  const message = own === "" ? tag : own;
-  const error = new Error(message);
-  error.name = tag;
-  Reflect.deleteProperty(error, "stack");
-  return error;
-};
 
 /** Put the outcome on the event: `outcome`, the typed failure's tag, and the error. */
 const recordExit = (

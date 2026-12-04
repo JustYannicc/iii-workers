@@ -4,24 +4,11 @@
 // a handler's own `Effect.withSpan`: an expected failure is recorded with its tag and message and
 // no stack; a defect keeps its stack, without this host's paths.
 import * as OtelTracer from "@effect/opentelemetry/OtelTracer";
-import { Cause, Effect, Exit, Layer, Predicate, Tracer } from "effect";
+import { Cause, Effect, Exit, Layer, Tracer } from "effect";
 
-import { messageOf } from "./errors.ts";
+import { expectedError } from "./errors.ts";
 import { cleanPaths } from "./host-paths.ts";
 import { defectOf } from "./wire.ts";
-
-const tagOf = (failure: unknown) =>
-  Predicate.hasProperty(failure, "_tag") && typeof failure._tag === "string"
-    ? failure._tag
-    : "Failure";
-
-const expectedForSpan = (failure: unknown): Error => {
-  const own = failure instanceof Error ? messageOf(failure) : "";
-  const error = new Error(own === "" ? tagOf(failure) : own);
-  error.name = tagOf(failure);
-  Reflect.deleteProperty(error, "stack");
-  return error;
-};
 
 const defectForSpan = (defect: unknown): Error => {
   const raw = defectOf(defect);
@@ -47,7 +34,7 @@ export const cleanExit = (
   }
   const reasons = exit.cause.reasons.flatMap((reason) => {
     if (Cause.isFailReason(reason)) {
-      return [Cause.fail(expectedForSpan(reason.error))];
+      return [Cause.fail(expectedError(reason.error))];
     }
     if (Cause.isDieReason(reason)) {
       return [Cause.die(defectForSpan(reason.defect))];

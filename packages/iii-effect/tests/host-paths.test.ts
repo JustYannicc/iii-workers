@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { cleanPaths } from "../src/host-paths.ts";
+import { cleanPaths, patternsFor } from "../src/host-paths.ts";
 
 // Made up, and built so no file here holds a home directory as text.
 const HOME = ["", "Users", "Jane Doe"].join("/");
@@ -38,8 +38,20 @@ const cases: [string, string, typeof unix][] = [
     unix,
   ],
   // The home directory.
-  // check-public: allow made-up path, test data
+  // check-public: allow-next-line made-up path, test data
   [`open '${HOME}/notes/x.txt'`, "open '~/notes/x.txt'", unix],
+  // After a colon (a PATH-like list, a file name), a dash, JSON-escaped, climbed into.
+  [`PATH=/usr/bin:${HOME}/bin:/bin`, "PATH=/usr/bin:~/bin:/bin", unix],
+  [`at x.ts:${HOME}/y`, "at x.ts:~/y", unix],
+  [`-${HOME}/x`, "-~/x", unix],
+  // check-public: allow-next-line made-up path, test data
+  [`../..${HOME}/.ssh/id`, "~/.ssh/id", unix],
+  [`../../..${HOME}/work/app/src/a.ts`, "src/a.ts", unix],
+  [
+    JSON.stringify({ file: `${HOME}/notes` }).replaceAll("/", String.raw`\/`),
+    String.raw`{"file":"~\/notes"}`,
+    unix,
+  ],
   // Dependencies, pnpm's nesting included, from wherever they are installed.
   [
     `at g (${HOME}/work/app/node_modules/.pnpm/x@1/node_modules/x/i.js:3:4)`,
@@ -64,7 +76,7 @@ const cases: [string, string, typeof unix][] = [
   ],
   [
     `open ${WIN}\\Documents\\x.txt`,
-    // check-public: allow made-up path, test data
+    // check-public: allow-next-line made-up path, test data
     String.raw`open ~/Documents\x.txt`,
     windows,
   ],
@@ -90,4 +102,8 @@ await test("cleaning twice changes nothing", () => {
 
 await test("a root too short to be specific is ignored", () => {
   assert.equal(cleanPaths("a/b /c/d", { cwd: "/", home: "/root" }), "a/b /c/d");
+});
+
+await test("the patterns for a pair of roots are compiled once, not for every string", () => {
+  assert.equal(patternsFor(unix), patternsFor({ ...unix }));
 });

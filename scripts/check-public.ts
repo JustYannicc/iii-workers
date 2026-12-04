@@ -8,13 +8,13 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 
-import { denyRule, INLINE_ALLOW, problems } from "./public-patterns.ts";
+import { allowedByMarker, denyRule, problems } from "./public-patterns.ts";
 
 // Lines that match on purpose: the exact line, and why it is harmless.
 const allowed = [
   {
     file: "AGENTS.md",
-    // check-public: allow the allowed line itself, quoted
+    // check-public: allow-next-line the allowed line itself, quoted
     line: "On the maintainer's machine they are in `~/Desktop/Personal_Projects/iii-private`; read its `AGENTS.md` first when it exists.",
     why: "a folder under some home directory, not whose; nothing in it is reachable from here",
   },
@@ -53,8 +53,7 @@ for (const file of files) {
   const lines = text.split(/\n|\0/u);
   for (const [index, line] of lines.entries()) {
     if (
-      INLINE_ALLOW.test(line) ||
-      INLINE_ALLOW.test(lines[index - 1] ?? "") ||
+      allowedByMarker(lines, index) ||
       allowed.some((entry) => entry.file === file && entry.line === line.trim())
     ) {
       continue;

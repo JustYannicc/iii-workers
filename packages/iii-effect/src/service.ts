@@ -128,3 +128,11 @@ export const CurrentInvocation = Context.Reference<Invocation | undefined>(
 export const OnWorkerStopped = Context.Reference<
   (stopped: WorkerStopped) => void
 >("iii-effect/OnWorkerStopped", { defaultValue: () => constVoid });
+
+/**
+ * Fields every invocation's wide event gets while they are defined, such as `settings.defaults`
+ * while a worker runs on its defaults. A layer under `serve` provides it.
+ */
+export const InvocationNotes = Context.Reference<
+  () => Record<string, unknown> | undefined
+>("iii-effect/InvocationNotes", { defaultValue: () => constUndefined });
