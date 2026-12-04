@@ -225,7 +225,9 @@ await test("an event with a value JSON cannot hold still arrives", async () => {
   const [event] = events;
   // Too big with the huge field: the core fields stay, the rest is named as dropped.
   assert.equal(event?.action, "test::odd");
-  assert.deepEqual(at(event, "truncated.dropped"), ["odd"]);
+  // evlog adds fields it finds in the environment (a commit hash under CI); they are dropped too.
+  const dropped = at(event, "truncated.dropped");
+  assert.ok(Array.isArray(dropped) && dropped.includes("odd"));
 });
 
 class Upper extends Context.Service<
