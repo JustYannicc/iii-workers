@@ -7,6 +7,7 @@
   "exports": {
     "./key-value-store": "./src/key-value-store.ts",
     "./lock": "./src/lock.ts",
+    "./metrics": "./src/metrics.ts",
     "./queue": "./src/queue.ts",
     "./rate-limiter-store": "./src/rate-limiter-store.ts",
     "./schedule": "./src/schedule.ts",
