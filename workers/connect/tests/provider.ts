@@ -1,0 +1,274 @@
+// A stand-in service: a real OAuth authorization server and API over HTTP on this machine. Its
+// refresh tokens rotate the way Todoist's do, and its switches produce each failure on demand.
+import { createHash } from "node:crypto";
+import { once } from "node:events";
+import { createServer } from "node:http";
+import type { IncomingMessage, ServerResponse } from "node:http";
+
+import type { Service } from "../src/contracts.ts";
+
+/** What the stand-in service does, and what it has seen. */
+export interface Provider {
+  readonly service: Service;
+  /** Seconds an access token lasts. */
+  lifetime: number;
+  /** The person removed the app: every token and refresh token is refused. */
+  revoked: boolean;
+  /** The token endpoint answers 503. */
+  down: boolean;
+  /** Who the next consent is given by. */
+  person: { id: string; email: string };
+  /** Answer the next renewal by dropping the connection, after the refresh token was replaced. */
+  loseNextAnswer: boolean;
+  /** Replace the refresh token at every renewal, as Todoist does. Off: it stays the same. */
+  rotates: boolean;
+  registrations: number;
+  /** Renewals that were granted. */
+  refreshes: number;
+  /** Every request to the token endpoint, answered or not. */
+  tokenRequests: number;
+  /** Every renewal that was asked for, granted or not. */
+  refreshRequests: number;
+  /** A spent refresh token came back after its minute of grace: the service revoked everything. */
+  replays: number;
+  apiCalls: string[];
+  /** The access token the API accepts right now. */
+  accessToken: string | undefined;
+  /** Makes the API refuse one access token. */
+  readonly expire: (accessToken: string) => void;
+  /** Makes the API refuse the current access token while its refresh token stays good. */
+  readonly expireAccessToken: () => void;
+  /** What the browser would do: give consent and come back with a code. */
+  readonly consent: (authorizeUrl: string) => Record<string, string>;
+}
+
+const read = async (request: IncomingMessage): Promise<string> => {
+  request.setEncoding("utf-8");
+  let text = "";
+  for await (const chunk of request) {
+    text += String(chunk);
+  }
+  return text;
+};
+
+const parse = (text: string): unknown => JSON.parse(text);
+const fieldsOf = (value: unknown): Record<string, unknown> =>
+  typeof value === "object" && value !== null ? { ...value } : {};
+
+const portOf = (server: ReturnType<typeof createServer>): number => {
+  const address = server.address();
+  if (address === null || typeof address === "string") {
+    throw new Error("the stand-in service is not listening");
+  }
+  return address.port;
+};
+
+const json = (response: ServerResponse, status: number, body: unknown) => {
+  response.writeHead(status, { "content-type": "application/json" });
+  response.end(JSON.stringify(body));
+};
+
+export const startProvider = async (): Promise<Provider> => {
+  let issued = 0;
+  const codes = new Map<
+    string,
+    { challenge: string; person: Provider["person"] }
+  >();
+  const grants = new Map<string, Provider["person"]>();
+  const tokens = new Map<string, Provider["person"]>();
+  const state = {
+    accessToken: undefined as string | undefined,
+    apiCalls: [] as string[],
+    down: false,
+    lifetime: 3600,
+    loseNextAnswer: false,
+    person: { email: "ada@example.com", id: "u-1" },
+    refreshRequests: 0,
+    tokenRequests: 0,
+    refreshes: 0,
+    registrations: 0,
+    replays: 0,
+    revoked: false,
+    rotates: true,
+  };
+  // Refresh tokens that were replaced, with the answer their replacement got. For a minute a
+  // spent one gets that access token again, without a refresh token; after that it is a replay.
+  const spent = new Map<string, { access: string; at: number }>();
+  const GRACE_MS = 60_000;
+
+  const issue = (person: Provider["person"]) => {
+    issued += 1;
+    const access = `access-${issued}`;
+    const refresh = `refresh-${issued}`;
+    tokens.set(access, person);
+    grants.set(refresh, person);
+    state.accessToken = access;
+    return {
+      access_token: access,
+      expires_in: state.lifetime,
+      refresh_token: refresh,
+      scope: "read write",
+      token_type: "Bearer",
+    };
+  };
+
+  const token = async (request: IncomingMessage, response: ServerResponse) => {
+    const form = new URLSearchParams(await read(request));
+    state.tokenRequests += 1;
+    if (state.down) {
+      response.writeHead(503).end("down");
+      return;
+    }
+    if (form.get("grant_type") === "authorization_code") {
+      const code = codes.get(form.get("code") ?? "");
+      codes.delete(form.get("code") ?? "");
+      const challenge = createHash("sha256")
+        .update(form.get("code_verifier") ?? "")
+        .digest("base64url");
+      if (code === undefined || code.challenge !== challenge) {
+        json(response, 400, { error: "invalid_grant" });
+        return;
+      }
+      json(response, 200, issue(code.person));
+      return;
+    }
+    const refresh = form.get("refresh_token") ?? "";
+    state.refreshRequests += 1;
+    const again = spent.get(refresh);
+    if (again !== undefined && !state.revoked) {
+      if (Date.now() - again.at > GRACE_MS) {
+        state.replays += 1;
+        state.revoked = true;
+      } else {
+        json(response, 200, {
+          access_token: again.access,
+          expires_in: state.lifetime,
+          token_type: "Bearer",
+        });
+        return;
+      }
+    }
+    const person = grants.get(refresh);
+    if (state.revoked || person === undefined) {
+      json(response, 400, {
+        error: "invalid_grant",
+        error_description: "The refresh token is invalid.",
+      });
+      return;
+    }
+    state.refreshes += 1;
+    if (!state.rotates) {
+      const { refresh_token: _kept, ...answer } = issue(person);
+      grants.delete(_kept);
+      json(response, 200, answer);
+      return;
+    }
+    // Rotation: a refresh token works once.
+    grants.delete(refresh);
+    const answer = issue(person);
+    spent.set(refresh, { access: answer.access_token, at: Date.now() });
+    if (state.loseNextAnswer) {
+      state.loseNextAnswer = false;
+      request.socket.destroy();
+      return;
+    }
+    json(response, 200, answer);
+  };
+
+  const api = async (
+    request: IncomingMessage,
+    response: ServerResponse,
+    url: URL
+  ) => {
+    state.apiCalls.push(`${request.method} ${url.pathname}${url.search}`);
+    const bearer = (request.headers.authorization ?? "").replace(
+      /^Bearer /u,
+      ""
+    );
+    const person = tokens.get(bearer);
+    if (state.revoked || person === undefined) {
+      json(response, 401, { error: "unauthorized" });
+      return;
+    }
+    if (url.pathname === "/api/me") {
+      json(response, 200, person);
+      return;
+    }
+    const sent = await read(request);
+    json(response, 200, {
+      body: sent === "" ? null : parse(sent),
+      method: request.method,
+      path: url.pathname,
+      query: Object.fromEntries(url.searchParams),
+    });
+  };
+
+  const server = createServer((request, response) => {
+    const handle = async () => {
+      const origin = `http://127.0.0.1:${portOf(server)}`;
+      const url = new URL(request.url ?? "/", origin);
+      if (url.pathname === "/.well-known/oauth-authorization-server") {
+        json(response, 200, {
+          authorization_endpoint: `${origin}/authorize`,
+          code_challenge_methods_supported: ["S256"],
+          issuer: origin,
+          registration_endpoint: `${origin}/register`,
+          response_types_supported: ["code"],
+          token_endpoint: `${origin}/token`,
+        });
+      } else if (url.pathname === "/register") {
+        state.registrations += 1;
+        json(response, 201, {
+          ...fieldsOf(parse(await read(request))),
+          client_id: `client-${state.registrations}`,
+        });
+      } else if (url.pathname === "/token") {
+        await token(request, response);
+      } else if (url.pathname.startsWith("/api/")) {
+        await api(request, response, url);
+      } else {
+        response.writeHead(404).end();
+      }
+    };
+    void handle();
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  server.unref();
+  const origin = `http://127.0.0.1:${portOf(server)}`;
+
+  const provider: Provider = Object.assign(state, {
+    consent: (authorizeUrl: string) => {
+      const url = new URL(authorizeUrl);
+      issued += 1;
+      const code = `code-${issued}`;
+      codes.set(code, {
+        challenge: url.searchParams.get("code_challenge") ?? "",
+        person: state.person,
+      });
+      return { code, state: url.searchParams.get("state") ?? "" };
+    },
+    expire: (accessToken: string) => {
+      tokens.delete(accessToken);
+    },
+    expireAccessToken: () => {
+      if (state.accessToken !== undefined) {
+        tokens.delete(state.accessToken);
+      }
+    },
+    service: {
+      api: { base_url: origin },
+      auth: {
+        client: { type: "dynamic" },
+        issuer: origin,
+        rotating_refresh_tokens: true,
+        scopes: ["read", "write"],
+        type: "oauth2",
+      },
+      id: "tasks",
+      identity: { id: "id", name: "email", path: "/api/me" },
+      name: "Tasks",
+    } satisfies Service,
+  });
+  return provider;
+};
