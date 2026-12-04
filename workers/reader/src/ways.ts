@@ -1,0 +1,150 @@
+// The work of one read: check where the link leads, decide which way it is read, and read it.
+// A link that turns out to be something else on the way (a shortener's, a page that is a video,
+// a media link that is a page) is rerouted here.
+import { Duration, Effect } from "effect";
+
+import type { Kind } from "./contracts.ts";
+import { unshorten } from "./fetch.ts";
+import { checkAddress } from "./guard.ts";
+import { Host } from "./host.ts";
+import { isShortener, route } from "./link.ts";
+import type { Route } from "./link.ts";
+import { readMedia } from "./media.ts";
+import { readPost } from "./post.ts";
+import { stage, step } from "./progress.ts";
+import type { Reading } from "./reading.ts";
+import type { ReaderSettings } from "./settings.ts";
+import { settings } from "./settings.ts";
+import { Trouble } from "./trouble.ts";
+import { readWeb } from "./web.ts";
+
+/**
+ * A link read as a page. When the page turns out to be a video or audio, its words are read by
+ * the media tools, unless `mediaTried` says they already had the link and knew nothing there.
+ */
+const readPage = (url: URL, mediaTried: boolean) =>
+  Effect.gen(function* readPageOrItsMedia() {
+    const result = yield* readWeb(url);
+    if (result._tag === "Reading") {
+      return result.reading;
+    }
+    const { page, pageTrouble } = result;
+    // What is left when the media's words cannot be had: the page's own text, said to be only
+    // that, or the reason the page itself could not be read.
+    const onlyPage = (why: string): Effect.Effect<Reading, Trouble> =>
+      page === null
+        ? Effect.fail(
+            pageTrouble ?? new Trouble({ message: why, reason: "failed" })
+          )
+        : Effect.succeed({
+            ...page,
+            complete: false,
+            warnings: [
+              ...page.warnings,
+              `The page is a video or audio, and its words could not be read (${why}): this is only the text on the page.`,
+            ],
+          });
+    if (mediaTried) {
+      return yield* onlyPage(
+        "the media tools know no video or audio at this link"
+      );
+    }
+    return yield* readMedia(result.url, false).pipe(
+      Effect.map((media) =>
+        page === null
+          ? media
+          : {
+              ...media,
+              notes: [
+                ...media.notes,
+                "The page it is on has a little text of its own, which is not included here.",
+              ],
+            }
+      ),
+      Effect.catchTag("NotMedia", () =>
+        onlyPage("the media tools know no video or audio at this link")
+      ),
+      Effect.catchTag("Trouble", (trouble) =>
+        // The page's own refusal says more than the media tools' failure on the same address.
+        pageTrouble === null
+          ? onlyPage(trouble.message)
+          : Effect.fail(pageTrouble)
+      )
+    );
+  });
+
+const readRoute = (to: Route) => {
+  switch (to.way) {
+    case "youtube": {
+      return readMedia(to.url.href, true).pipe(
+        Effect.catchTag("NotMedia", (notMedia) =>
+          Effect.fail(
+            new Trouble({ message: notMedia.message, reason: "failed" })
+          )
+        )
+      );
+    }
+    case "media": {
+      // A link that only looked like media is read as the page it is.
+      return readMedia(to.url.href, false).pipe(
+        Effect.catchTag("NotMedia", () => readPage(to.url, true))
+      );
+    }
+    case "post": {
+      return readPost(to.post);
+    }
+    case "web": {
+      return readPage(to.url, false);
+    }
+    default: {
+      return to satisfies never;
+    }
+  }
+};
+
+/** Read the link. Every address is checked before it is opened: see guard.ts and fetch.ts. */
+export const readLink = (given: URL) =>
+  Effect.gen(function* readGivenLink() {
+    const host = yield* Host;
+    const current = yield* settings.get;
+    yield* stage("checking the address", 2);
+    yield* checkAddress(given, host.allowPrivateAddresses);
+    if (!isShortener(given)) {
+      return yield* readRoute(route(given, current.mediaSites));
+    }
+    // A shortener's link says nothing by itself: see where it leads, then decide.
+    yield* stage("following the short link", 5);
+    const url = yield* step(
+      "short link",
+      unshorten(given),
+      (led) => `leads to ${led.href}`
+    );
+    yield* checkAddress(url, host.allowPrivateAddresses);
+    return yield* readRoute(route(url, current.mediaSites));
+  });
+
+/** The longest a read may take, by the way its link is read. */
+export const limitOf = (
+  to: Route,
+  current: ReaderSettings
+): Duration.Duration => {
+  const media = current.mediaTimeoutMinutes * 60;
+  const page =
+    current.fetchTimeoutSeconds +
+    (current.browserTimeoutSeconds + current.browserSettleSeconds + 15) *
+      (current.stealth ? 2 : 1) +
+    240;
+  if (to.way === "post") {
+    return Duration.seconds(current.fetchTimeoutSeconds + 45);
+  }
+  // A page may turn out to be a video, so it gets the time for both.
+  return Duration.seconds(to.way === "web" ? page + media : media);
+};
+
+/** What a link is known to be before anything is fetched. */
+export const KIND_OF_WAY: Record<Route["way"], Kind | null> = {
+  media: null,
+  post: "post",
+  web: null,
+  youtube: "video",
+};

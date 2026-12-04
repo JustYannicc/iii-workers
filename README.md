@@ -2,6 +2,11 @@
 
 Workers for [iii](https://iii.dev) that make it usable for knowledge work, built for [Signalbox](https://signalbox.run). One folder per worker in [workers/](workers/).
 
+| Worker | Offers |
+| --- | --- |
+| [`signalbox-reader`](workers/reader) | `reader::read`: any link as text. Pages, PDFs, office files, video and audio, posts on X |
+| [`signalbox-hello`](workers/hello) | The smallest complete worker, and the template for new ones |
+
 `workers/hello` is the smallest complete worker and the template for new ones. Workers are written in Effect with one evlog wide event per invocation, through [packages/iii-effect](packages/iii-effect).
 
 ```sh
