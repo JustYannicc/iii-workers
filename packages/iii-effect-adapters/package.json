@@ -6,6 +6,7 @@
   "type": "module",
   "exports": {
     "./key-value-store": "./src/key-value-store.ts",
+    "./lock": "./src/lock.ts",
     "./rate-limiter-store": "./src/rate-limiter-store.ts"
   },
   "scripts": {
