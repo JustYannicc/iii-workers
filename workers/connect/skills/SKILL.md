@@ -1,0 +1,63 @@
+---
+name: signalbox-connect
+description: >-
+  Holds the accounts of outside services such as Todoist: a person connects one by signing in through a link, it renews itself, and other workers send requests as it. Use it to see which accounts exist, to get a sign-in link for a person, and to react when an account needs a person again.
+---
+
+# signalbox-connect
+
+Every outside service a person uses (a task list, a mailbox, a calendar) needs a sign-in before a worker can act there. This worker owns those sign-ins. A person opens a link, signs in at the service, and is sent back; from then on the account has a name, such as `personal` or `work`, and the functions of that service's worker take the name as their `account` argument. Nobody types or pastes a token, and no function here ever returns one.
+
+Accounts renew themselves. A token that is about to run out is replaced before the next request, and each account is checked against its service on a schedule. When a sign-in can no longer be renewed, because the person removed the app at the service or changed their password, the account's status becomes `needs_sign_in`, the reason is recorded, and `connect::accounts::on-changed` is called once with a sentence and a link a person can act on. Calls for that account fail with `SignInRequired`, which carries the same link. Only the person can fix that, by opening the link; calling again does not. The account also recovers by itself if a working sign-in is put back into the store.
+
+It needs iii's `state`, `secrets`, `http` and `cron` workers, and its `public_url` setting must be the address a person's browser reaches the engine's http worker at.
+
+## When to Use
+
+- A function of a service worker failed with `AccountNotFound` or `SignInRequired`: give the person the `sign_in_url` from the failure, or get one with `connect::accounts::sign-in`.
+- A person asks to connect a service, or a second account of one: call `connect::accounts::sign-in` with the service and a name for the account, and hand them the link.
+- You need to know which accounts exist before choosing an `account` argument: `connect::accounts::list`. Leave `account` out to use the service's default; with several accounts and no default the failure lists the names.
+- You want to tell a person what is waiting for them: `connect::accounts::list` with `needs_person: true`.
+- You are writing a worker for a new service and need its requests signed: register the service once and send requests through `connect::request`.
+
+## Boundaries
+
+- It does not know any service's operations. Tasks, mail and events are functions of each service's own worker, such as `todoist::tasks::list`.
+- It cannot finish a sign-in for a person. A link is all it can give; the account appears only after the person completes it in their browser.
+- It never returns a sign-in it holds, and `connect::request` sends a service's token only to the origin the account signed in for.
+- One person at a service is one account. Connecting the same person under a second name is refused; a different account needs the browser signed out of the first.
+- Removing an account here does not remove the app at the service; the person does that in the service's settings.
+- Secrets that are not sign-ins (an API key for a model provider, a database password) belong in iii's `secrets` worker directly.
+
+## Functions
+
+- `connect::services::list` — the services an account can be connected for, each with the link that starts a sign-in.
+- `connect::accounts::list` — the connected accounts with their state; `needs_person: true` returns only those waiting for someone.
+- `connect::accounts::sign-in` — the link a person opens to connect an account or sign one in again. Name the account to add another one.
+- `connect::accounts::check` and `connect::accounts::check-all` — ask the service whether one account, or every account that is due, still works; renews on the way.
+- `connect::accounts::set-default` — choose the account calls use when they name none. It is the first one connected until this is called.
+- `connect::accounts::rename` — give an account another name; calls have to use the new one.
+- `connect::accounts::remove` — forget an account and delete its saved sign-in.
+- `connect::request` — send one HTTP request to a service's API as one of its accounts. For service workers.
+- `connect::services::register` — declare how a service signs people in and where its API lives. Service workers call it when they start.
+- `connect::pages::home`, `connect::pages::start`, `connect::pages::callback` — the pages a person clicks through, served by iii's `http` worker under `/connect`. Not for agents.
+
+## Observing events
+
+`connect::accounts::on-changed` is called by this worker whenever an account is connected, starts needing a person, or is removed. Observe it to tell a person as soon as something needs them, instead of finding out when a call fails or by polling `connect::accounts::list`. Do not observe it to learn the result of a call you just made: `connect::accounts::check` and every failure already return the account's state.
+
+An account that needs a person produces one event, not one per failed call, and another only after it has been connected again. Only connect can raise the event, so what it says can be shown to a person as it is. It carries the service, the account's name, the new status, one sentence written for a person and the sign-in link, and never who signed in; `get function info` on `connect::accounts::on-changed` has the full shape. Filter on `input.status` to receive only what you act on, and on `input.service` for one service.
+
+```ts
+worker.registerFunction("inbox::account-needs-you", async ({ input }) => {
+  await tell(input.message, input.sign_in_url);
+  return null;
+});
+worker.observe(
+  {
+    function_id: "connect::accounts::on-changed",
+    filters: { "input.status": { $eq: "needs_sign_in" } },
+  },
+  "inbox::account-needs-you"
+);
+```

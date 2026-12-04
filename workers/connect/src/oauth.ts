@@ -1,0 +1,318 @@
+/* oxlint-disable max-classes-per-file -- two one-line failures beside the service that raises them. */
+// OAuth 2 against a service's authorization server: discovery, client registration, the
+// authorization link, the code exchange and renewal. The protocol itself is oauth4webapi's.
+import { Context, Effect, Layer, Option, Redacted, Schema } from "effect";
+import type { IIIWorker } from "iii-effect";
+import * as oauth from "oauth4webapi";
+
+import type { Service } from "./contracts.ts";
+import { collection } from "./records.ts";
+import { CLIENT_SECRET_PREFIX, TokenStore } from "./token-store.ts";
+
+/** The authorization server said no for good: the grant, the client or the person's consent. */
+export class OAuthRejected extends Schema.TaggedError<OAuthRejected>()(
+  "OAuthRejected",
+  { code: Schema.String, reason: Schema.String }
+) {}
+
+/** The authorization server could not be asked, or did not give a usable answer. Try again later. */
+export class OAuthUnavailable extends Schema.TaggedError<OAuthUnavailable>()(
+  "OAuthUnavailable",
+  { reason: Schema.String }
+) {}
+
+/** What a token endpoint hands out. */
+export interface Tokens {
+  readonly accessToken: Redacted.Redacted;
+  readonly refreshToken: Option.Option<Redacted.Redacted>;
+  /** Seconds the access token lasts, when the server says. */
+  readonly expiresIn: Option.Option<number>;
+  readonly scopes: Option.Option<readonly string[]>;
+}
+
+export interface OAuthShape {
+  /** The link that sends a person to the service's consent page, and the client it was built for. */
+  readonly authorize: (input: {
+    readonly service: Service;
+    readonly redirectUri: string;
+    readonly state: string;
+    readonly verifier: string;
+    readonly appName: string;
+  }) => Effect.Effect<
+    { readonly url: string; readonly clientId: string },
+    OAuthRejected | OAuthUnavailable,
+    IIIWorker
+  >;
+  /** Trade the code the service sent back for tokens. */
+  readonly exchange: (input: {
+    readonly service: Service;
+    readonly clientId: string;
+    readonly redirectUri: string;
+    readonly params: URLSearchParams;
+    readonly state: string;
+    readonly verifier: string;
+  }) => Effect.Effect<Tokens, OAuthRejected | OAuthUnavailable>;
+  /** Trade a refresh token for new tokens. `OAuthRejected` means the grant is dead. */
+  readonly refresh: (input: {
+    readonly service: Service;
+    readonly clientId: string;
+    readonly refreshToken: Redacted.Redacted;
+  }) => Effect.Effect<Tokens, OAuthRejected | OAuthUnavailable>;
+}
+
+export class OAuth extends Context.Service<OAuth, OAuthShape>()(
+  "signalbox-connect/OAuth"
+) {}
+
+/** A client this worker registered with a service, kept so every sign-in reuses it. */
+const RegisteredClient = Schema.Struct({
+  client_id: Schema.String,
+  issuer: Schema.String,
+  redirect_uri: Schema.String,
+  scopes: Schema.String,
+});
+const clients = collection("connect.clients", RegisteredClient);
+
+// Errors after which asking again cannot help: the grant or the client is gone.
+const FINAL = new Set([
+  "access_denied",
+  "invalid_client",
+  "invalid_grant",
+  "unauthorized_client",
+]);
+
+const TIMEOUT_MS = 20_000;
+
+// oauth4webapi refuses plain HTTP. A server on this machine may use it, which is what tests do.
+/** Plain HTTP to this machine itself, the one place it is allowed. */
+export const isLoopbackHttp = (address: string): boolean => {
+  const { hostname, protocol } = new URL(address);
+  return (
+    protocol === "http:" &&
+    (hostname === "127.0.0.1" || hostname === "localhost")
+  );
+};
+
+const transport = (issuer: string, signal: AbortSignal) => {
+  const loopback = isLoopbackHttp(issuer);
+  // oxlint-disable-next-line typescript/no-deprecated -- deprecated to stand out; loopback only
+  return { signal, [oauth.allowInsecureRequests]: loopback };
+};
+
+const classify = (error: unknown): OAuthRejected | OAuthUnavailable => {
+  if (
+    error instanceof oauth.ResponseBodyError ||
+    error instanceof oauth.AuthorizationResponseError
+  ) {
+    const reason = error.error_description ?? error.error;
+    return FINAL.has(error.error)
+      ? new OAuthRejected({ code: error.error, reason })
+      : new OAuthUnavailable({ reason: `${error.error}: ${reason}` });
+  }
+  return new OAuthUnavailable({
+    reason: error instanceof Error ? error.message : String(error),
+  });
+};
+
+const ask = <A>(run: (signal: AbortSignal) => Promise<A>) =>
+  Effect.tryPromise({
+    catch: classify,
+    try: async (signal) =>
+      await run(AbortSignal.any([signal, AbortSignal.timeout(TIMEOUT_MS)])),
+  });
+
+const tokensOf = (response: oauth.TokenEndpointResponse): Tokens => ({
+  accessToken: Redacted.make(response.access_token),
+  expiresIn: Option.fromNullishOr(response.expires_in),
+  refreshToken: Option.map(
+    Option.fromNullishOr(response.refresh_token),
+    Redacted.make
+  ),
+  scopes: Option.map(Option.fromNullishOr(response.scope), (scope) =>
+    scope.split(/[\s,]+/u).filter((part) => part !== "")
+  ),
+});
+
+export const oauthLive: Layer.Layer<OAuth, never, TokenStore> = Layer.effect(
+  OAuth,
+  Effect.gen(function* oauthService() {
+    const store = yield* TokenStore;
+    const servers = new Map<string, oauth.AuthorizationServer>();
+
+    const server = Effect.fnUntraced(function* server(service: Service) {
+      const { auth } = service;
+      if (
+        auth.authorization_endpoint !== undefined &&
+        auth.token_endpoint !== undefined
+      ) {
+        return {
+          authorization_endpoint: auth.authorization_endpoint,
+          issuer: auth.issuer,
+          ...(auth.registration_endpoint === undefined
+            ? {}
+            : { registration_endpoint: auth.registration_endpoint }),
+          token_endpoint: auth.token_endpoint,
+        } satisfies oauth.AuthorizationServer;
+      }
+      const known = servers.get(auth.issuer);
+      if (known !== undefined) {
+        return known;
+      }
+      const issuer = new URL(auth.issuer);
+      const found = yield* ask(async (signal) => {
+        const response = await oauth.discoveryRequest(issuer, {
+          algorithm: "oauth2",
+          ...transport(auth.issuer, signal),
+        });
+        return await oauth.processDiscoveryResponse(issuer, response);
+      });
+      servers.set(auth.issuer, found);
+      return found;
+    });
+
+    // A configured client proves itself with its secret; one this worker registered is public.
+    const proof = Effect.fnUntraced(function* proof(service: Service) {
+      const { client } = service.auth;
+      if (client.type === "dynamic" || client.client_secret === undefined) {
+        return oauth.None();
+      }
+      // Only a name set aside for client secrets is read, never an account's sign-in.
+      if (!client.client_secret.startsWith(CLIENT_SECRET_PREFIX)) {
+        return yield* new OAuthUnavailable({
+          reason: `${service.name}'s client secret must be stored under a name starting with ${CLIENT_SECRET_PREFIX}`,
+        });
+      }
+      const secret = yield* store
+        .read(client.client_secret)
+        .pipe(
+          Effect.mapError(
+            (error) => new OAuthUnavailable({ reason: error.message })
+          )
+        );
+      if (Option.isNone(secret)) {
+        return yield* new OAuthUnavailable({
+          reason: `${service.name}'s client secret is not stored under ${client.client_secret}`,
+        });
+      }
+      return oauth.ClientSecretPost(Redacted.value(secret.value));
+    });
+
+    const register = Effect.fnUntraced(function* register(
+      service: Service,
+      as: oauth.AuthorizationServer,
+      redirectUri: string,
+      appName: string
+    ) {
+      const scopes = service.auth.scopes.join(" ");
+      const saved = yield* clients.get(service.id);
+      if (
+        Option.isSome(saved) &&
+        saved.value.issuer === as.issuer &&
+        saved.value.redirect_uri === redirectUri &&
+        saved.value.scopes === scopes
+      ) {
+        return saved.value.client_id;
+      }
+      const registered = yield* ask(async (signal) => {
+        const response = await oauth.dynamicClientRegistrationRequest(
+          as,
+          {
+            client_name: appName,
+            grant_types: ["authorization_code", "refresh_token"],
+            redirect_uris: [redirectUri],
+            response_types: ["code"],
+            scope: scopes,
+            token_endpoint_auth_method: "none",
+          },
+          transport(as.issuer, signal)
+        );
+        return await oauth.processDynamicClientRegistrationResponse(response);
+      });
+      yield* clients.set(service.id, {
+        client_id: registered.client_id,
+        issuer: as.issuer,
+        redirect_uri: redirectUri,
+        scopes,
+      });
+      return registered.client_id;
+    });
+
+    return OAuth.of({
+      authorize: Effect.fn("oauth.authorize")(function* authorize(input) {
+        const { service } = input;
+        const as = yield* server(service);
+        if (as.authorization_endpoint === undefined) {
+          return yield* new OAuthUnavailable({
+            reason: `${service.name} publishes no authorization endpoint`,
+          });
+        }
+        const clientId =
+          service.auth.client.type === "dynamic"
+            ? yield* register(service, as, input.redirectUri, input.appName)
+            : service.auth.client.client_id;
+        const challenge = yield* Effect.promise(
+          async () => await oauth.calculatePKCECodeChallenge(input.verifier)
+        );
+        const url = new URL(as.authorization_endpoint);
+        for (const [name, value] of Object.entries(
+          service.auth.authorization_params ?? {}
+        )) {
+          url.searchParams.set(name, value);
+        }
+        url.searchParams.set("response_type", "code");
+        url.searchParams.set("client_id", clientId);
+        url.searchParams.set("redirect_uri", input.redirectUri);
+        url.searchParams.set(
+          "scope",
+          service.auth.scopes.join(service.auth.scope_separator ?? " ")
+        );
+        url.searchParams.set("state", input.state);
+        url.searchParams.set("code_challenge", challenge);
+        url.searchParams.set("code_challenge_method", "S256");
+        return { clientId, url: url.href };
+      }),
+      exchange: Effect.fn("oauth.exchange")(function* exchange(input) {
+        const as = yield* server(input.service);
+        const client = { client_id: input.clientId };
+        const auth = yield* proof(input.service);
+        return yield* ask(async (signal) => {
+          const params = oauth.validateAuthResponse(
+            as,
+            client,
+            input.params,
+            input.state
+          );
+          const response = await oauth.authorizationCodeGrantRequest(
+            as,
+            client,
+            auth,
+            params,
+            input.redirectUri,
+            input.verifier,
+            transport(as.issuer, signal)
+          );
+          return tokensOf(
+            await oauth.processAuthorizationCodeResponse(as, client, response)
+          );
+        });
+      }),
+      refresh: Effect.fn("oauth.refresh")(function* refresh(input) {
+        const as = yield* server(input.service);
+        const client = { client_id: input.clientId };
+        const auth = yield* proof(input.service);
+        return yield* ask(async (signal) => {
+          const response = await oauth.refreshTokenGrantRequest(
+            as,
+            client,
+            auth,
+            Redacted.value(input.refreshToken),
+            transport(as.issuer, signal)
+          );
+          return tokensOf(
+            await oauth.processRefreshTokenResponse(as, client, response)
+          );
+        });
+      }),
+    });
+  })
+);

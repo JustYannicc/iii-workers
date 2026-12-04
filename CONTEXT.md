@@ -20,7 +20,9 @@
 
 **App**: the word people see. A package that adds functions, events, pages and the accounts it needs. In code it is a worker.
 
-**Account**: one sign-in to an outside service, such as a second mail inbox. Functions take the account as an argument.
+**Service**: an outside product people sign in to, such as Todoist. One worker offers its functions; the `connect` worker holds its accounts.
+
+**Account**: one sign-in to a service, with a name, such as `work` for a second mail inbox. Functions take the account's name as an argument and use the service's default without it.
 
 **Rule**: a function that answers continue, deny or hold before a call runs.
 
