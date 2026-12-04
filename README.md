@@ -1,0 +1,17 @@
+# iii-workers
+
+Workers for [iii](https://iii.dev) that make it usable for knowledge work, built for [Signalbox](https://signalbox.run). One folder per worker in [workers/](workers/).
+
+`workers/hello` is the smallest complete worker and the template for new ones.
+
+```sh
+pnpm install
+cp .env.example .env        # point III_URL at your engine
+pnpm --filter signalbox-hello dev
+pnpm call hello::greet '{"name":"Ada"}'
+```
+
+- [CONTEXT.md](CONTEXT.md): what the words mean here.
+- [docs/publishing.md](docs/publishing.md): how a worker gets onto the iii registry.
+
+Apache-2.0.

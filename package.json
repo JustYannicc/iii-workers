@@ -1,0 +1,29 @@
+{
+  "name": "iii-workers",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "check": "ultracite check",
+    "fix": "ultracite fix",
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm -r --if-present test",
+    "call": "node --env-file-if-exists=.env scripts/call.ts",
+    "pack-worker": "node scripts/pack-worker.ts",
+    "check:public": "node scripts/check-public.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^24.10.0",
+    "esbuild": "^0.27.0",
+    "iii-sdk": "0.27.1",
+    "oxfmt": "^0.80.0",
+    "oxlint": "^1.96.0",
+    "oxlint-tsgolint": "^7.0.2009",
+    "typescript": "7.0.2",
+    "ultracite": "8.3.2"
+  },
+  "engines": {
+    "node": ">=24.11"
+  },
+  "packageManager": "pnpm@12.26.0"
+}
