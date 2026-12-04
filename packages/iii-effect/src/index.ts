@@ -3,7 +3,7 @@ export { defineFunction } from "./contract.ts";
 export type { FunctionSpec, WireSchema } from "./contract.ts";
 export { implement, serve } from "./serve.ts";
 export type { Implementation } from "./serve.ts";
-export { call, observe } from "./call.ts";
+export { call, observe, reconnects } from "./call.ts";
 export type { CallOptions } from "./call.ts";
 export { layer } from "./connection.ts";
 export type { WorkerOptions } from "./connection.ts";

@@ -208,10 +208,11 @@ The session lives in iii's state worker (scope `sessions.<worker>.<name>`), so i
 | `defineFunction` | A function's contract. `request_format` and `response_format` are derived from its schemas. |
 | `implement` | Pairs a contract with an Effect handler; `.handler` is the typed handler. |
 | `serve` | A Layer that registers implementations for as long as it lives, and needs what their handlers need. |
-| `layer` | The worker connection, tracing and wide events, as one scoped Layer. Options: `name`, `version`, `description`, `url`, `shutdownGrace`. |
+| `layer` | The worker connection, tracing and wide events, as one scoped Layer. Options: `name`, `version`, `description`, `url`, `shutdownGrace`, `telemetry`. |
 | `runMain` | Runs a Layer until SIGINT or SIGTERM, then closes it. Exits 1 when it fails, or when the engine refuses the worker. |
 | `call` | Calls a function by its contract: `Effect<Output, Failure \| CallFailed, IIIWorker>`. Options: `timeout`, `metadata`, `namespace`, `dispatch`. |
 | `observe` | Runs a target on every call of a source while the scope lives. Options (`ObserveOptions`): `id`, `max_fires`, `expires_in_ms`, `max_in_flight`, `metadata`. |
+| `reconnects` | A Stream that emits each time the connection to the engine is back after it was lost: when to re-read what may have changed or been missed meanwhile. |
 | `testLayer`, `memoryState` | A worker without an engine, for tests (options `intercept`, `reconnects`, `onObserve`); iii's state worker in memory, to share between test layers. See [Testing](#testing). |
 | `defineSettings`, `SecretRef` | A worker's settings (option `wait`): `.get`, `.changes`, `.layer`, `.of` for tests; a setting that names a secret, on the secrets worker's grammar (`secret://NAME` or `env://NAME`, scheme in any case, NAME a letter or `_` then letters, digits, `_`, `.`, `-`, 128 at most). See [Settings](#settings). |
 | `defineSession` | One wide event for work that spans invocations: `.set`, `.add`, `.close`, `.layer`. See [Sessions](#sessions). |
@@ -259,13 +260,18 @@ pnpm call engine::traces::tree '{"trace_id":"<trace id>"}' # the spans of the sa
 
 evlog also prints each event in the worker's own output (pretty in development, JSON lines in production). With `OTEL_ENABLED=false` there is no exporter, and that output is the only copy. Records carry `service.name` (the worker name) and `service.version` (the `version` given to `layer`).
 
+### A connection without telemetry
+
+`layer({ …, telemetry: false })` connects a worker that leaves no trace of its own: no spans, no wide events and no metrics leave the process, and only a failed invocation is printed (one JSON line on stderr). It is for a function the engine calls once per record it stores, such as a target observing `observability::on-log` or `observability::on-span`: with telemetry on, each activation writes an `execute <function>` span holding the whole record into the engine's trace store, and a wide event that becomes another log record. The SDK's telemetry is one per thread, so a worker that needs both kinds of connection runs the quiet one in a `node:worker_threads` thread under a second name; [`workers/events`](../../workers/events) does.
+
 ## Finding a trace
 
 - From a call you make: `pnpm call` prints the trace id of the call it made, on stderr, with the command that lists its wide events.
 - From inside a handler: its wide event has the `traceId`; put it on whatever the handler returns or stores if someone will need to come back to it.
 - From a session: the session's event lists the traces that touched it, and each of their events names the session's trace.
 - From a settings change: the `configuration::set` trace holds only the call; the reload is a separate trace the engine starts for `configuration::on-updated`. Its event carries the notice's invocation id, event type and time (`settings.change`), not the trace of the change: find it by entry and time.
-- From a time window: `engine::logs::list` also filters by time and severity. Its filters (engine 0.27) are trace id, span id, severity and time; it cannot search attributes. One call returns at most 1000 records, `total` is capped at 1000 as well, and an `offset` past 1000 returns nothing (checked on engine 0.27.1), so a window holding more records silently misses some: narrow the window (`start_time`, `end_time`) until `total` is below 1000.
+- From a time window: `engine::logs::list` also filters by time and severity. Its filters (engine 0.27) are trace id, span id, severity and time; it cannot search attributes. The engine keeps only its newest 1000 log records, for an hour (`logs_max_count`, `logs_retention_seconds`; checked on engine 0.27.1), so `total` never passes 1000 and a busy engine's list reaches back minutes, not the hour.
+- From something the event holds (an order number, an account, a link, a failure): [`signalbox-events`](../../workers/events) stores every wide event and searches it by any field; each result carries its trace id.
 
 ## Why one package
 
