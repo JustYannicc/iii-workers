@@ -4,6 +4,11 @@ Workers for [iii](https://iii.dev) that make it usable for knowledge work, built
 
 `workers/hello` is the smallest complete worker and the template for new ones. Workers are written in Effect with one evlog wide event per invocation, through [packages/iii-effect](packages/iii-effect).
 
+| Worker | What it does |
+| --- | --- |
+| [signalbox-hello](workers/hello) | Greets a name: proves an engine end to end, and is the template. |
+| [signalbox-events](workers/events) | Stores every wide event and finds them by any field, each with its trace id. |
+
 ```sh
 pnpm install
 cp .env.example .env        # point III_URL at your engine

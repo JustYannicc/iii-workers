@@ -67,14 +67,54 @@ const refusals = async (owner: string, env: Record<string, string> = {}) => {
   return events.filter((event) => event.failure === "FunctionsRefused");
 };
 
-await test("a function another worker holds is a refusal", async () => {
-  const other = await refusals("someone-else");
-  assert.equal(other.length, 1);
+// One rule for every way a worker gets its name: the engine knows a process by a non-empty
+// III_WORKER_NAME, else by the name the worker gives itself. A function held under that name is
+// the worker's own; held under any other, it was refused.
+
+await test("plain name: a function held under the worker's own name is its own", async () => {
+  const own = await refusals("test-worker");
+  assert.equal(own.length, 0);
 });
 
-await test("a function held under this process's III_WORKER_NAME is its own", async () => {
+await test("plain name: a function another worker holds is a refusal", async () => {
+  const other = await refusals("someone-else");
+  assert.equal(other.length, 1);
+  assert.deepEqual(other[0]?.iii, {
+    refused: ["test::ping"],
+    worker: "test-worker",
+  });
+});
+
+await test("III_WORKER_NAME: a function held under the name it gives this process is its own", async () => {
+  // A second copy run beside the first, named by hand.
   const own = await refusals("test-worker-b", {
     III_WORKER_NAME: "test-worker-b",
   });
   assert.equal(own.length, 0);
+});
+
+await test("III_WORKER_NAME: an empty one names nothing, the worker's own name stands", async () => {
+  const own = await refusals("test-worker", { III_WORKER_NAME: "" });
+  assert.equal(own.length, 0);
+  const other = await refusals("someone-else", { III_WORKER_NAME: "  " });
+  assert.equal(other.length, 1);
+});
+
+// What Compose sets for the container `ping` of a worker whose package is `test-worker`.
+const COMPOSE = {
+  III_COMPOSE_NAMESPACE: "default",
+  III_CONFIG_NAME: "default-ping",
+  III_NAMESPACE: "default",
+  III_WORKER_NAME: "ping",
+};
+
+await test("under Compose: functions held under the container's name are the worker's own", async () => {
+  const own = await refusals("ping", COMPOSE);
+  assert.equal(own.length, 0);
+});
+
+await test("under Compose: the package name is then another process, and a refusal", async () => {
+  // A copy started by hand under the package name holds the function: this one was refused.
+  const other = await refusals("test-worker", COMPOSE);
+  assert.equal(other.length, 1);
 });
