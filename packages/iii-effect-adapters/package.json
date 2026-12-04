@@ -14,7 +14,8 @@
     "./schedule": "./src/schedule.ts",
     "./secrets": "./src/secrets.ts",
     "./sql-client": "./src/sql-client.ts",
-    "./stream": "./src/stream.ts"
+    "./stream": "./src/stream.ts",
+    "./tools": "./src/tools.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json",
