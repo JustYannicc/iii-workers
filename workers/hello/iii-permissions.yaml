@@ -7,5 +7,7 @@
 version: 1
 
 rules:
+  # Re-reads the worker's settings; only the configuration worker's event should run it.
+  - "!signalbox-hello::on-config-change"
   - hello::greet
   - hello::welcome

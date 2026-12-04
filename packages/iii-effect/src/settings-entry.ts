@@ -1,0 +1,141 @@
+/* oxlint-disable max-classes-per-file -- the two ways a reload fails, one line each. */
+// A worker's entry in iii's configuration worker: its contracts (iii 0.27), the JSON Schema the
+// console builds its form from, and the rule that turns a stored value into settings.
+import { Config, Effect, Schema } from "effect";
+
+import { defineFunction, jsonFormat } from "./contract.ts";
+import type { WireSchema } from "./contract.ts";
+
+/** A stored value the worker refused: it did not decode, or the configuration worker refused to read it. */
+export class SettingsRejected extends Schema.TaggedError<SettingsRejected>()(
+  "SettingsRejected",
+  { entry: Schema.String, reason: Schema.String }
+) {
+  override get message() {
+    return `settings ${this.entry} refused, keeping the last good value: ${this.reason}`;
+  }
+}
+
+/** The configuration worker could not be reached (not running yet, the engine away, a timeout). */
+export class SettingsUnavailable extends Schema.TaggedError<SettingsUnavailable>()(
+  "SettingsUnavailable",
+  { entry: Schema.String, code: Schema.String, reason: Schema.String }
+) {
+  override get message() {
+    return `settings ${this.entry} unavailable (${this.code}), keeping the last good value and trying again: ${this.reason}`;
+  }
+}
+
+/** Codes that say the configuration worker answered and refused: trying again changes nothing. */
+const REFUSAL = /INVALID|FORBIDDEN|DENIED|SCHEMA/u;
+
+/** A failed call to the configuration worker as a refusal or a reason to try again. */
+export const classify = (
+  entry: string,
+  error: { readonly code: string; readonly message: string }
+): SettingsRejected | SettingsUnavailable =>
+  REFUSAL.test(error.code)
+    ? new SettingsRejected({ entry, reason: `${error.code}: ${error.message}` })
+    : new SettingsUnavailable({
+        code: error.code,
+        entry,
+        reason: error.message,
+      });
+
+export const ensureEntry = defineFunction({
+  description: "Create the entry, or refresh its schema and keep its value.",
+  id: "configuration::ensure",
+  input: Schema.Struct({
+    description: Schema.String,
+    id: Schema.String,
+    initial_value: Schema.Unknown,
+    name: Schema.String,
+    schema: Schema.Record(Schema.String, Schema.Unknown),
+  }),
+  output: Schema.Struct({ action: Schema.String }),
+});
+
+export const getEntry = defineFunction({
+  description: "Read the entry's current value.",
+  id: "configuration::get",
+  // `raw`: placeholders such as `${TOKEN}` stay as written; a setting never holds a secret's value.
+  input: Schema.Struct({ id: Schema.String, raw: Schema.Boolean }),
+  output: Schema.Struct({ id: Schema.String, value: Schema.Unknown }),
+});
+
+/** What `configuration::on-updated` hands its observers (the fields the reload records). */
+export const ConfigChange = Schema.Struct({
+  activation_id: Schema.optional(Schema.String),
+  caller: Schema.optional(Schema.Record(Schema.String, Schema.Unknown)),
+  input: Schema.optional(
+    Schema.Struct({
+      event_type: Schema.optional(Schema.String),
+      id: Schema.optional(Schema.String),
+    })
+  ),
+  invocation_id: Schema.optional(Schema.String),
+  started_at_ms: Schema.optional(Schema.Finite),
+}).annotate({
+  description:
+    "The configuration worker's change notice; the reload ignores any value in it and reads the entry itself.",
+});
+
+export const ReloadResult = Schema.Struct({
+  changed: Schema.Array(Schema.String).annotate({
+    description: "The settings whose value changed with this reload.",
+  }),
+});
+
+/**
+ * The entry id: `III_CONFIG_NAME` when Compose names it (`default-<worker>`), else the worker
+ * name, as iii's own workers do.
+ */
+export const entryId = (workerName: string) =>
+  Config.String("III_CONFIG_NAME").pipe(
+    Config.withDefault(""),
+    Effect.map((named) => (named.trim() === "" ? workerName : named.trim())),
+    Effect.orDie
+  );
+
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+/** The JSON Schema the console builds its form from, with each field's default filled in. */
+export const settingsFormat = (
+  schema: Schema.Top,
+  defaults: unknown
+): Record<string, unknown> => {
+  const format = jsonFormat(schema);
+  const properties = isObject(format.properties) ? format.properties : {};
+  const known = isObject(defaults) ? defaults : {};
+  const withDefaults = Object.fromEntries(
+    Object.entries(properties).map(([key, property]) => [
+      key,
+      key in known && isObject(property)
+        ? { ...property, default: known[key] }
+        : property,
+    ])
+  );
+  return { ...format, properties: withDefaults };
+};
+
+/** Decode a stored value: `null` or a missing entry value means "all defaults". */
+export const decodeSettings = <A>(
+  schema: WireSchema<A>,
+  entry: string,
+  stored: unknown
+): Effect.Effect<A, SettingsRejected> =>
+  Schema.decodeUnknownEffect(Schema.toCodecJson(schema))(stored ?? {}).pipe(
+    Effect.mapError(
+      (issue) => new SettingsRejected({ entry, reason: issue.message })
+    )
+  );
+
+/** The top-level settings whose JSON form differs between two encoded values. */
+export const changedKeys = (before: unknown, after: unknown): string[] => {
+  const a = isObject(before) ? before : {};
+  const b = isObject(after) ? after : {};
+  return [...new Set([...Object.keys(a), ...Object.keys(b)])]
+    .filter((key) => JSON.stringify(a[key]) !== JSON.stringify(b[key]))
+    .toSorted();
+};

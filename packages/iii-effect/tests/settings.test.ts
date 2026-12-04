@@ -1,0 +1,395 @@
+// Settings against a stand-in for the SDK client and the configuration worker: no engine.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import {
+  Duration,
+  Effect,
+  Fiber,
+  Layer,
+  PubSub,
+  Schedule,
+  Schema,
+  Stream,
+} from "effect";
+import type { WideEvent } from "evlog";
+import { initLoggerLayer, loggerLayer } from "evlog/effect";
+import { InvocationError } from "iii-sdk";
+
+import { isRecord } from "../src/event-safe.ts";
+import { defineSettings } from "../src/index.ts";
+import { fromClient } from "../src/sdk-client.ts";
+import { IIIWorker } from "../src/service.ts";
+import { decodeSettings, settingsFormat } from "../src/settings-entry.ts";
+import { at } from "./events.ts";
+import { fakeSdk } from "./fake-sdk.ts";
+
+const settings = defineSettings({
+  description: "How the test worker greets.",
+  schema: Schema.Struct({
+    greeting: Schema.NonEmptyString.annotate({
+      description: "The greeting word.",
+    }).pipe(Schema.withDecodingDefaultKey(Effect.succeed("Hello"))),
+    retries: Schema.Int.pipe(Schema.withDecodingDefaultKey(Effect.succeed(3))),
+  }),
+});
+
+const decode = (stored: unknown) =>
+  Effect.runSync(
+    Effect.result(decodeSettings(settings.schema, "test-worker", stored))
+  );
+
+await test("the console's schema carries each field's description and default", () => {
+  const format = settingsFormat(settings.schema, {
+    greeting: "Hello",
+    retries: 3,
+  });
+  assert.deepEqual(format.properties, {
+    greeting: {
+      default: "Hello",
+      description: "The greeting word.",
+      minLength: 1,
+      type: "string",
+    },
+    retries: {
+      default: 3,
+      maximum: Number.MAX_SAFE_INTEGER,
+      minimum: Number.MIN_SAFE_INTEGER,
+      type: "integer",
+    },
+  });
+  assert.equal(format.required, undefined);
+});
+
+await test("a stored value wins, a missing field takes its default, an unknown field is ignored", () => {
+  const empty = decode(null);
+  assert.ok(empty._tag === "Success");
+  assert.deepEqual(empty.success, { greeting: "Hello", retries: 3 });
+  const older = decode({ greeting: "Hi", removed: true });
+  assert.ok(older._tag === "Success");
+  assert.deepEqual(older.success, { greeting: "Hi", retries: 3 });
+  const refused = decode({ greeting: "" });
+  assert.ok(refused._tag === "Failure");
+  assert.equal(refused.failure._tag, "SettingsRejected");
+});
+
+const unavailable = (function_id: string) =>
+  new InvocationError({
+    code: "function_not_found",
+    function_id,
+    message: "Function not found",
+  });
+
+/** The configuration worker's store, behind a stand-in SDK client that can go away. */
+const standIn = () => {
+  const store = new Map<string, unknown>();
+  const reads: unknown[] = [];
+  const events: WideEvent[] = [];
+  const away = { ensure: false, get: false };
+  const sdk = fakeSdk({
+    builtins: {
+      "configuration::ensure": (payload) => {
+        if (away.ensure) {
+          throw unavailable("configuration::ensure");
+        }
+        const id = String(payload.id);
+        if (store.get(id) === undefined) {
+          store.set(id, payload.initial_value);
+          return { action: "seeded" };
+        }
+        return { action: "preserved" };
+      },
+      "configuration::get": (payload) => {
+        reads.push(payload);
+        if (away.get) {
+          throw unavailable("configuration::get");
+        }
+        return { id: payload.id, value: store.get(String(payload.id)) };
+      },
+    },
+  });
+  const live = (reconnects: Stream.Stream<undefined>) =>
+    settings.layer.pipe(
+      Layer.provideMerge(
+        Layer.succeed(
+          IIIWorker,
+          fromClient(sdk.client, {
+            name: "test-worker",
+            reconnects,
+            shutdownGrace: Duration.zero,
+          })
+        )
+      ),
+      Layer.provideMerge(
+        Layer.mergeAll(
+          initLoggerLayer({
+            drain: ({ event }) => {
+              events.push(event);
+            },
+            silent: true,
+          }),
+          loggerLayer()
+        )
+      )
+    );
+  /** Run `body` on a worker with these settings; `reconnect` says the connection came back. */
+  const program = <A, E>(
+    body: (tools: {
+      readonly reconnect: Effect.Effect<void>;
+    }) => Effect.Effect<A, E, Layer.Success<ReturnType<typeof live>>>
+  ) =>
+    Effect.gen(function* withSettings() {
+      const reconnected = yield* PubSub.unbounded<undefined>();
+      return yield* body({
+        reconnect: PubSub.publish(reconnected, undefined).pipe(Effect.asVoid),
+      }).pipe(Effect.provide(live(Stream.fromPubSub(reconnected))));
+    });
+  /** What the configuration worker's on-updated observer does after a set. */
+  const notify = async (event_type = "configuration:updated") =>
+    await sdk.client.call({
+      function_id: "test-worker::on-config-change",
+      payload: {
+        input: { event_type, id: "test-worker" },
+        invocation_id: "on-updated-1",
+        started_at_ms: 1,
+      },
+    });
+  return { away, events, notify, program, reads, sdk, store };
+};
+
+/** Wait (real time) until `check` holds. */
+const eventually = <A, R>(
+  read: Effect.Effect<A, never, R>,
+  check: (value: A) => boolean,
+  millis = 5000
+) =>
+  read.pipe(
+    Effect.repeat({ schedule: Schedule.spaced(10), until: check }),
+    Effect.timeout(millis)
+  );
+
+/** Wait until the start sequence has read the entry once (its event is out). */
+const started = (events: readonly WideEvent[]) =>
+  eventually(
+    Effect.sync(() =>
+      events.some(
+        (event) =>
+          at(event, "settings.trigger") === "start" &&
+          event.outcome === "success"
+      )
+    ),
+    (done) => done
+  );
+
+const greeting = <R>(
+  get: Effect.Effect<{ readonly greeting: string }, never, R>
+) => get.pipe(Effect.map((value) => value.greeting));
+
+await test("first boot seeds the defaults, reads the entry raw and observes its own entry", async () => {
+  const tools = standIn();
+  const value = await Effect.runPromise(
+    tools.program(() =>
+      Effect.gen(function* firstBoot() {
+        yield* Effect.sleep(50);
+        return yield* settings.get;
+      })
+    )
+  );
+  assert.deepEqual(value, { greeting: "Hello", retries: 3 });
+  assert.deepEqual(tools.store.get("test-worker"), {
+    greeting: "Hello",
+    retries: 3,
+  });
+  assert.deepEqual(tools.reads, [{ id: "test-worker", raw: true }]);
+  assert.deepEqual(tools.sdk.observed, [
+    {
+      source: {
+        capture: ["input", "caller"],
+        filters: { "input.id": { $eq: "test-worker" } },
+        function_id: "configuration::on-updated",
+      },
+      target: "test-worker::on-config-change",
+    },
+  ]);
+});
+
+await test("a change reaches readers once, a refused value keeps the last good one, events name keys not values", async () => {
+  const { events, notify, program, store } = standIn();
+  store.set("test-worker", { greeting: "Hi" });
+  const seen = await Effect.runPromise(
+    program(() =>
+      Effect.gen(function* changesReachReaders() {
+        yield* eventually(greeting(settings.get), (value) => value === "Hi");
+        const collected = yield* settings.changes.pipe(
+          Stream.map(({ greeting: word }) => word),
+          Stream.take(3),
+          Stream.runCollect,
+          Effect.forkChild
+        );
+        yield* Effect.yieldNow;
+        store.set("test-worker", { greeting: "Howdy" });
+        yield* Effect.promise(async () => await notify());
+        // The same value again: no change for readers.
+        yield* Effect.promise(async () => await notify());
+        store.set("test-worker", { greeting: 42 });
+        const refused = yield* Effect.promise(async () => {
+          try {
+            await notify();
+            return "applied";
+          } catch (error) {
+            return String(error);
+          }
+        });
+        assert.match(refused, /SettingsRejected/u);
+        assert.equal((yield* settings.get).greeting, "Howdy");
+        store.set("test-worker", { greeting: "Hey", retries: 3 });
+        yield* Effect.promise(async () => await notify());
+        return yield* Fiber.join(collected);
+      })
+    ).pipe(Effect.orDie)
+  );
+  assert.deepEqual([...seen], ["Hi", "Howdy", "Hey"]);
+  const reloads = events.filter(
+    (event) => at(event, "settings.change.invocation") === "on-updated-1"
+  );
+  assert.deepEqual(
+    reloads.map((event) => at(event, "settings.changed")),
+    [["greeting"], [], undefined, ["greeting"]]
+  );
+  assert.equal(
+    at(reloads[0], "settings.change.event"),
+    "configuration:updated"
+  );
+  // No setting's value is ever on an event.
+  assert.ok(!JSON.stringify(events).includes("Howdy"));
+});
+
+await test("a change made while the connection was lost is read when it comes back", async () => {
+  const { events, program, store } = standIn();
+  const word = await Effect.runPromise(
+    program(({ reconnect }) =>
+      Effect.gen(function* afterReconnect() {
+        yield* started(events);
+        // Changed while this worker was away: no notice reached it.
+        store.set("test-worker", { greeting: "Back" });
+        yield* reconnect;
+        return yield* eventually(
+          greeting(settings.get),
+          (value) => value === "Back"
+        );
+      })
+    ).pipe(Effect.orDie)
+  );
+  assert.equal(word, "Back");
+});
+
+await test("without the configuration worker the worker starts on the defaults, says so once, and converges", async () => {
+  const { away, events, program, store } = standIn();
+  store.set("test-worker", { greeting: "Stored" });
+  away.ensure = true;
+  away.get = true;
+  const word = await Effect.runPromise(
+    program(() =>
+      Effect.gen(function* convergeLater() {
+        yield* Effect.sleep(100);
+        assert.equal((yield* settings.get).greeting, "Hello");
+        away.ensure = false;
+        away.get = false;
+        return yield* eventually(
+          greeting(settings.get),
+          (value) => value === "Stored",
+          8000
+        );
+      })
+    ).pipe(Effect.orDie)
+  );
+  assert.equal(word, "Stored");
+  const told = events.filter(
+    (event) => at(event, "settings.defaults") === true
+  );
+  assert.equal(told.length, 1);
+  assert.equal(told[0]?.failure, "SettingsUnavailable");
+});
+
+await test("a read that fails for a passing reason is tried again", async () => {
+  const { away, events, notify, program, store } = standIn();
+  const word = await Effect.runPromise(
+    program(() =>
+      Effect.gen(function* retryRead() {
+        yield* started(events);
+        away.get = true;
+        store.set("test-worker", { greeting: "Later" });
+        yield* Effect.promise(async () => {
+          await notify().catch(() => {});
+        });
+        // Still away for a while: only a later attempt can read it.
+        yield* Effect.sleep(200);
+        assert.equal((yield* settings.get).greeting, "Hello");
+        away.get = false;
+        return yield* eventually(
+          greeting(settings.get),
+          (value) => value === "Later",
+          8000
+        );
+      })
+    ).pipe(Effect.orDie)
+  );
+  assert.equal(word, "Later");
+});
+
+await test("the reload function has typed input and output", async () => {
+  const { program, sdk } = standIn();
+  await Effect.runPromise(program(() => Effect.void));
+  const registered = sdk.registrations.get("test-worker::on-config-change");
+  const properties = at(registered, "request_format.properties");
+  assert.ok(isRecord(properties));
+  assert.deepEqual(
+    Object.keys(properties).toSorted((a, b) => a.localeCompare(b)),
+    ["activation_id", "caller", "input", "invocation_id", "started_at_ms"]
+  );
+  assert.equal(
+    at(registered, "response_format.properties.changed.type"),
+    "array"
+  );
+});
+
+await test("a second settings declaration in one worker fails at start, saying why", async () => {
+  const other = defineSettings({
+    description: "Another.",
+    schema: Schema.Struct({
+      word: Schema.String.pipe(
+        Schema.withDecodingDefaultKey(Effect.succeed("x"))
+      ),
+    }),
+  });
+  const sdk = fakeSdk({
+    builtins: {
+      "configuration::ensure": () => ({ action: "seeded" }),
+      "configuration::get": (payload) => ({ id: payload.id, value: null }),
+    },
+  });
+  const worker = fromClient(sdk.client, {
+    name: "test-worker",
+    reconnects: Stream.never,
+    shutdownGrace: Duration.zero,
+  });
+  const both = Layer.mergeAll(settings.layer, other.layer).pipe(
+    Layer.provideMerge(Layer.succeed(IIIWorker, worker)),
+    Layer.provideMerge(initLoggerLayer({ drain: () => {}, silent: true }))
+  );
+  const exit = await Effect.runPromiseExit(Effect.scoped(Layer.build(both)));
+  assert.ok(exit._tag === "Failure");
+  assert.match(String(exit.cause), /declares settings twice/u);
+  // As fixed values, two declarations never mix.
+  const values = await Effect.runPromise(
+    Effect.all([settings.get, other.get]).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          settings.of({ greeting: "A", retries: 1 }),
+          other.of({ word: "B" })
+        )
+      )
+    )
+  );
+  assert.deepEqual(values, [{ greeting: "A", retries: 1 }, { word: "B" }]);
+});

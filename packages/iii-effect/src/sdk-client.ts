@@ -1,0 +1,254 @@
+// The IIIWorker service over the iii SDK client: the only file that talks to the SDK's calls,
+// registrations and observers.
+import { AsyncLocalStorage } from "node:async_hooks";
+
+import { context as otelContext, trace } from "@opentelemetry/api";
+import { Duration, Effect } from "effect";
+import type { Stream } from "effect";
+
+import {
+  CallFailed,
+  codeOf,
+  messageOf,
+  ObserveFailed,
+  WorkerStopped,
+} from "./errors.ts";
+import { CurrentInvocation } from "./service.ts";
+import type {
+  IIIWorker,
+  Invocation,
+  ObserveOptions,
+  ObserveSource,
+  Registration,
+} from "./service.ts";
+
+/** The part of the SDK client this package uses; `IIIClient` satisfies it. */
+export interface SdkClient {
+  readonly registerFunction: (
+    id: string,
+    handler: (payload: unknown) => Promise<unknown>,
+    options: Registration
+  ) => { readonly unregister: () => void };
+  readonly call: (request: {
+    function_id: string;
+    payload: unknown;
+    timeoutMs?: number;
+    metadata?: unknown;
+    namespace?: string;
+    dispatch?: "auto" | "remote";
+  }) => Promise<unknown>;
+  readonly observe: (
+    source: {
+      function_id: string;
+      namespace?: string;
+      args?: Record<string, unknown>;
+      filters?: Record<string, unknown>;
+      capture?: ("input" | "output" | "error" | "caller" | "metadata")[];
+    },
+    target: string,
+    options?: {
+      id?: string;
+      max_fires?: number;
+      expires_in_ms?: number;
+      max_in_flight?: number;
+      metadata?: Record<string, unknown>;
+    }
+  ) => {
+    readonly ready: () => Promise<void>;
+    readonly dispose: () => Promise<void>;
+  };
+  readonly currentInvocation: () =>
+    | {
+        function_id: string;
+        invocation_id: string;
+        caller?: {
+          worker_name?: string;
+          function_id?: string;
+          invocation_id?: string;
+        };
+      }
+    | undefined;
+  readonly getFatalError: () => Error | undefined;
+  readonly getConnectionState: () => string;
+  readonly shutdown: () => Promise<void>;
+}
+
+/** The invocation the SDK is running, with a way back into its async context. */
+const invocationOf = (client: SdkClient): Invocation | undefined => {
+  const current = client.currentInvocation();
+  if (current === undefined) {
+    return undefined;
+  }
+  const { caller } = current;
+  // Node's snapshot of every AsyncLocalStorage, the SDK's invocation among them.
+  const snapshot = AsyncLocalStorage.snapshot();
+  return {
+    caller:
+      caller === undefined
+        ? undefined
+        : {
+            function: caller.function_id,
+            invocation: caller.invocation_id,
+            worker: caller.worker_name,
+          },
+    functionId: current.function_id,
+    invocationId: current.invocation_id,
+    within: (f) => snapshot(f),
+  };
+};
+
+const stripCode = (code: string, message: string): string =>
+  message.startsWith(`${code}: `) ? message.slice(code.length + 2) : message;
+
+/** `record` without its undefined fields, as the SDK's exact optional fields want it. */
+const definedOnly = <T extends Record<string, unknown>>(
+  record: T
+): { [K in keyof T]?: Exclude<T[K], undefined> } =>
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the filter drops exactly the undefined values the type removes.
+  Object.fromEntries(
+    Object.entries(record).filter(([, value]) => value !== undefined)
+  ) as { [K in keyof T]?: Exclude<T[K], undefined> };
+
+const ownCall = <T>(f: () => T) => f();
+
+/** The IIIWorker service over an SDK client. */
+export const fromClient = (
+  client: SdkClient,
+  options: {
+    readonly name: string;
+    readonly shutdownGrace: Duration.Duration;
+    readonly reconnects: Stream.Stream<void>;
+  }
+): IIIWorker["Service"] => ({
+  invoke: (request) =>
+    Effect.gen(function* invokeOnEngine() {
+      // The invocation this call is made from, carried in the Effect context: the SDK names it
+      // as the caller. Outside any invocation, the ambient async context decides.
+      const from = yield* CurrentInvocation;
+      const enter = from?.within ?? ownCall;
+      return yield* Effect.tryPromise({
+        catch: (error) => {
+          const code = codeOf(error);
+          return new CallFailed({
+            code,
+            functionId: request.functionId,
+            message: stripCode(code, messageOf(error)),
+          });
+        },
+        try: async () => {
+          // The Effect span is the active OpenTelemetry context here, so the call joins its
+          // trace; entering the invocation's context must not replace it with the SDK's span.
+          const active = otelContext.active();
+          return await enter(
+            async () =>
+              await otelContext.with(
+                active,
+                async () =>
+                  await client.call({
+                    function_id: request.functionId,
+                    payload: request.payload,
+                    ...definedOnly({
+                      dispatch: request.dispatch,
+                      metadata: request.metadata,
+                      namespace: request.namespace,
+                      timeoutMs:
+                        request.timeout === undefined
+                          ? undefined
+                          : Duration.toMillis(request.timeout),
+                    }),
+                  })
+              )
+          );
+        },
+      });
+    }),
+  name: options.name,
+  observe: (source: ObserveSource, target, observeOptions: ObserveOptions) =>
+    Effect.gen(function* observe() {
+      const handle = yield* Effect.acquireRelease(
+        Effect.sync(() =>
+          client.observe(
+            {
+              function_id: source.function_id,
+              ...definedOnly({
+                args: source.args,
+                capture:
+                  source.capture === undefined
+                    ? undefined
+                    : [...source.capture],
+                filters: source.filters,
+                namespace: source.namespace,
+              }),
+            },
+            target,
+            definedOnly({ ...observeOptions })
+          )
+        ),
+        (observer) =>
+          Effect.promise(async () => {
+            await observer.dispose();
+          })
+      );
+      yield* Effect.tryPromise({
+        catch: (error) =>
+          new ObserveFailed({ code: codeOf(error), message: messageOf(error) }),
+        try: async () => {
+          await handle.ready();
+        },
+      });
+    }),
+  reconnects: options.reconnects,
+  register: (id, handler, registration) =>
+    Effect.acquireRelease(
+      Effect.sync(() =>
+        client.registerFunction(
+          id,
+          async (payload) => {
+            // The SDK calls this inside the invocation's async context and its span.
+            const span = trace.getActiveSpan()?.spanContext();
+            return await handler(payload, {
+              invocation: invocationOf(client),
+              parent:
+                span === undefined
+                  ? undefined
+                  : {
+                      sampled: span.traceFlags % 2 === 1,
+                      spanId: span.spanId,
+                      traceId: span.traceId,
+                    },
+            });
+          },
+          registration
+        )
+      ),
+      (ref) =>
+        Effect.sync(() => {
+          ref.unregister();
+        })
+    ).pipe(Effect.asVoid),
+  shutdownGrace: options.shutdownGrace,
+});
+
+const WORKER_NAMESPACE_CONFLICT = "WORKER_NAMESPACE_CONFLICT";
+
+/**
+ * Whether the engine refused the worker. The SDK retries a lost connection forever (the package
+ * never limits its retries), so a refusal is the only way the connection ends for good. The SDK
+ * treats a refusal code it does not know as fatal too: after an engine update adds one, every
+ * worker on the old SDK exits 1 and its supervisor restarts it until the SDK is upgraded.
+ */
+export const stoppedOf = (client: SdkClient): WorkerStopped | undefined => {
+  const fatal = client.getFatalError();
+  if (fatal === undefined) {
+    return undefined;
+  }
+  const code = codeOf(fatal);
+  const message = stripCode(code, messageOf(fatal));
+  return new WorkerStopped({
+    code,
+    message:
+      code === WORKER_NAMESPACE_CONFLICT
+        ? message
+        : `the engine refused the worker with ${code}, which this SDK does not know; upgrade iii-sdk to the engine's version (${message})`,
+  });
+};

@@ -1,0 +1,123 @@
+// A function's contract: its id, its typed input, output and failure, and the JSON Schemas the
+// engine shows for it. Workers that call the function import the same contract.
+import { Schema } from "effect";
+
+/** A schema whose values cross the engine as JSON, with no services needed to decode or encode them. */
+export type WireSchema<T> = Schema.Top & {
+  readonly Type: T;
+  readonly DecodingServices: never;
+  readonly EncodingServices: never;
+};
+
+/** A schema's JSON codec, built once per contract. */
+export type JsonCodec<T> = Schema.Codec<T, unknown>;
+
+const jsonCodec = <T>(schema: WireSchema<T>): JsonCodec<T> =>
+  Schema.toCodecJson(schema);
+
+export interface FunctionSpec<I, O, E> {
+  readonly id: string;
+  readonly description: string;
+  readonly input: WireSchema<I>;
+  readonly output: WireSchema<O>;
+  /** The typed failures the handler may return. Callers decode them back into this type. */
+  readonly error: WireSchema<E> | undefined;
+  /** The JSON codecs of the three schemas; the package's own business. */
+  readonly json: {
+    readonly input: JsonCodec<I>;
+    readonly output: JsonCodec<O>;
+    readonly error: JsonCodec<E> | undefined;
+  };
+}
+
+/** A contract of any input, output and failure, for code that only needs its id or formats. */
+export type AnySpec = FunctionSpec<unknown, unknown, unknown>;
+
+const NON_FINITE = new Set(["NaN", "Infinity", "-Infinity"]);
+
+const isObjectNode = (node: unknown): node is Record<string, unknown> =>
+  typeof node === "object" && node !== null;
+
+/** JSON pointers of the places in a JSON Schema that admit NaN or ±Infinity (as strings). */
+const nonFinitePlaces = (node: unknown, at = ""): string[] => {
+  if (Array.isArray(node)) {
+    return node.flatMap((child, index) =>
+      nonFinitePlaces(child, `${at}/${index}`)
+    );
+  }
+  if (!isObjectNode(node)) {
+    return [];
+  }
+  const record = node;
+  const admits =
+    (Array.isArray(record.enum) &&
+      record.enum.some((value) => NON_FINITE.has(String(value)))) ||
+    (typeof record.const === "string" && NON_FINITE.has(record.const));
+  return [
+    ...(admits ? [at === "" ? "/" : at] : []),
+    ...Object.entries(record).flatMap(([key, child]) =>
+      nonFinitePlaces(child, `${at}/${key}`)
+    ),
+  ];
+};
+
+/**
+ * Refuse a schema whose JSON form admits NaN or ±Infinity: `Schema.Number` travels as
+ * `anyOf[number, "NaN" | "Infinity" | "-Infinity"]`, so the engine, the console and every agent
+ * would accept the strings, and the field's description disappears behind the `anyOf`.
+ */
+export const assertFinite = (where: string, schema: Schema.Top): void => {
+  const places = nonFinitePlaces(jsonFormat(schema));
+  if (places.length > 0) {
+    throw new Error(
+      `${where}: the schema admits NaN and ±Infinity at ${places.join(", ")} (Schema.Number); use Schema.Finite, or Schema.Int for whole numbers`
+    );
+  }
+};
+
+/**
+ * A function's contract. Throws when a schema's JSON form admits non-finite numbers
+ * (`Schema.Number`): use `Schema.Finite` or `Schema.Int`.
+ */
+export const defineFunction = <I, O, E = never>(spec: {
+  readonly id: string;
+  readonly description: string;
+  readonly input: WireSchema<I>;
+  readonly output: WireSchema<O>;
+  readonly error?: WireSchema<E> | undefined;
+}): FunctionSpec<I, O, E> => {
+  assertFinite(`${spec.id} input`, spec.input);
+  assertFinite(`${spec.id} output`, spec.output);
+  if (spec.error !== undefined) {
+    assertFinite(`${spec.id} error`, spec.error);
+  }
+  return {
+    description: spec.description,
+    error: spec.error,
+    id: spec.id,
+    input: spec.input,
+    json: {
+      error: spec.error === undefined ? undefined : jsonCodec(spec.error),
+      input: jsonCodec(spec.input),
+      output: jsonCodec(spec.output),
+    },
+    output: spec.output,
+  };
+};
+
+/** JSON Schema of the JSON form of `schema`, in the shape `request_format` and `response_format` take. */
+export const jsonFormat = (schema: Schema.Top): Record<string, unknown> => {
+  const document = Schema.toJsonSchemaDocument(schema);
+  const definitions =
+    Object.keys(document.definitions).length > 0
+      ? { $defs: document.definitions }
+      : {};
+  return { ...document.schema, ...definitions };
+};
+
+/** What the engine shows for a function: its description and both formats. */
+export const registration = (spec: AnySpec) => ({
+  description: spec.description,
+  request_format: jsonFormat(spec.input),
+  response_format: jsonFormat(spec.output),
+});

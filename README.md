@@ -8,7 +8,8 @@ Workers for [iii](https://iii.dev) that make it usable for knowledge work, built
 pnpm install
 cp .env.example .env        # point III_URL at your engine
 pnpm --filter signalbox-hello dev
-pnpm call hello::greet '{"name":"Ada"}'
+pnpm call hello::greet '{"name":"Ada"}'   # prints the result, and the call's trace id on stderr
+pnpm new-worker inbox                     # starts workers/inbox, a renamed copy of the template
 ```
 
 - [CONTEXT.md](CONTEXT.md): what the words mean here.

@@ -7,12 +7,15 @@
     "check": "ultracite check",
     "fix": "ultracite fix",
     "typecheck": "pnpm -r typecheck",
-    "test": "pnpm -r --if-present test",
+    "test": "pnpm -r --if-present test && node --test \"scripts/*.test.ts\"",
     "call": "node --env-file-if-exists=.env scripts/call.ts",
     "pack-worker": "node scripts/pack-worker.ts",
-    "check:public": "node scripts/check-public.ts"
+    "new-worker": "node scripts/new-worker.ts",
+    "check:public": "node scripts/check-public.ts",
+    "publish-worker": "node --env-file-if-exists=.env scripts/publish-worker.ts"
   },
   "devDependencies": {
+    "@iii-dev/helpers": "0.27.1",
     "@types/node": "^24.10.0",
     "esbuild": "^0.27.0",
     "iii-sdk": "0.27.1",

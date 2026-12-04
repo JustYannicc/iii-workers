@@ -8,6 +8,12 @@
 
 **Call**: run a function now.
 
+**Contract**: a function's id, typed input, output and failures (`defineFunction`). The worker that offers the function and every caller use the same one.
+
+**Wide event**: one structured log record per unit of work, holding everything learned during it: the invocation's fields, its outcome, its trace id. In code it is what `EvlogLogger` writes to.
+
+**Session**: a unit of work wider than one invocation, such as a chat thread, with one wide event of its own (`defineSession`).
+
 **Observe**: run one function whenever another runs. Events are functions their source calls, so reacting to an event is observing it.
 
 **Host**: a machine workers run on. Hosts dial out to the engine: a server, a laptop, a phone, a customer's cloud.

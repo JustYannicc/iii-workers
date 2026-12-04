@@ -1,38 +1,32 @@
 # signalbox-hello
 
-Proves a worker can register with the engine and be called, and that one call can be followed across functions. It is the smallest complete worker in this repository, written with Effect and evlog through [`iii-effect`](../../packages/iii-effect); copy its folder to start a new one.
+Greets a name, directly or through a second function. Use it to check that an engine accepts a worker, routes a call to it, and shows one call chain as one trace.
 
 ## Functions
 
-| Function         | Input                | Returns                 |
-| ---------------- | -------------------- | ----------------------- |
-| `hello::greet`   | `{ "name": string }` | `{ "message": string }` |
-| `hello::welcome` | `{ "name": string }` | `{ "message": string }` |
+| Function | Input | Returns | Fails with |
+| --- | --- | --- | --- |
+| `hello::greet` | `{ "name": string }` | `{ "message": string }` | `BlankName` |
+| `hello::welcome` | `{ "name": string }` | `{ "message": string }` | `BlankName`, `CallFailed` |
 
-`hello::welcome` calls `hello::greet`. Both fail with `BlankName` for a blank name.
+`hello::welcome` calls `hello::greet`, so both invocations share one trace. `BlankName` means the name was empty or only spaces; `CallFailed` means `hello::greet` failed for another reason (timed out, not running).
 
-## Run
+## Settings
 
-```sh
-pnpm --filter signalbox-hello dev
-pnpm call hello::greet '{"name":"Ada"}'
-pnpm call hello::welcome '{"name":"Ada"}'
+Entry `signalbox-hello` in iii's configuration worker. Change it with `configuration::set` (or by editing the engine's `config/signalbox-hello.yaml`); the next call uses the new value, without a restart. The configuration worker checks every change against the schema below.
+
+| Setting    | Default | What it does                                 |
+| ---------- | ------- | -------------------------------------------- |
+| `greeting` | `Hello` | The word `hello::greet` puts before the name |
+
+```json
+{ "id": "signalbox-hello", "value": { "greeting": "Hi" } }
 ```
 
-Each invocation prints one wide event in the worker's output and sends it to the engine. The two events of a `hello::welcome` call share a trace id:
+## Permissions
 
-```sh
-pnpm call engine::logs::list '{"trace_id":"<traceId from the output>"}'
-pnpm call engine::traces::tree '{"trace_id":"<traceId from the output>"}'
-```
+Both functions are pure, so agents may call them without approval. `signalbox-hello::on-config-change` re-reads the settings when the configuration worker reports a change; agents may not call it.
 
-## Files every worker carries
+## Observability
 
-| File | For |
-| --- | --- |
-| `iii.worker.yaml` | Name, start command and registry metadata |
-| `README.md` | The worker's page on the registry |
-| `skills/SKILL.md` | What an agent reads to decide whether and when to use the worker |
-| `iii-permissions.yaml` | Which functions an agent may call without approval |
-| `tests/` | At least one test |
-| `src/contracts.ts` | The functions' contracts, which callers import |
+Each invocation is one wide event in the engine's logs (`engine::logs::list` with the call's trace id), with the name and the greeting word on it.

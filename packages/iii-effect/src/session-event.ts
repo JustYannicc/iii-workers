@@ -1,0 +1,45 @@
+// The wide event of a session: its merged fields and `session.*`, in the session's own trace (the
+// one each invocation's event names), linked to the traces of the invocations that touched it.
+import { Effect, Tracer } from "effect";
+
+import type { Stored } from "./session-record.ts";
+import { asUnit } from "./wide-event.ts";
+
+/** Emit `session`'s wide event, ended because of `end` (`closed`, `idle`, `evicted`). */
+export const emitSession = (
+  name: string,
+  workerName: string,
+  session: Stored,
+  end: string
+): Effect.Effect<void> =>
+  Effect.void.pipe(
+    asUnit(name, {
+      ...session.fields,
+      iii: { worker: workerName },
+      session: {
+        dropped: session.dropped,
+        end,
+        id: session.id,
+        invocations: session.invocations,
+        key: session.key,
+        name,
+        opened: new Date(session.opened).toISOString(),
+        touches: session.touches,
+        traces: session.links.map(({ traceId }) => traceId),
+      },
+    }),
+    Effect.withSpan(`session ${name}`, {
+      links: session.links.map((span) => ({
+        attributes: {},
+        span: Tracer.externalSpan({ ...span, sampled: true }),
+      })),
+    }),
+    Effect.withParentSpan(
+      Tracer.externalSpan({
+        sampled: true,
+        spanId: session.span,
+        traceId: session.trace,
+      })
+    ),
+    Effect.uninterruptible
+  );

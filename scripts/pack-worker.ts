@@ -1,9 +1,18 @@
-// Build the bundle the iii registry accepts for one worker:
-// a .tar.gz with iii.worker.yaml, README.md, package.json and dist/index.js at its root.
+// Build the bundle the iii registry accepts for one worker: a .tar.gz with iii.worker.yaml,
+// README.md, package.json, skills/ and dist/index.js at its root.
 //   pnpm pack-worker hello
 import { execFileSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 
 import { build } from "esbuild";
 
@@ -20,39 +29,123 @@ if (folder === undefined || folder === "") {
 
 const root = path.resolve(import.meta.dirname, "..");
 const dir = path.join(root, "workers", folder);
-const required = ["iii.worker.yaml", "README.md", "package.json"];
-if (!existsSync(path.join(dir, "skills/SKILL.md"))) {
-  fail(
-    `workers/${folder}/skills/SKILL.md is missing; agents read it to decide when to use the worker`
-  );
-}
-for (const file of required) {
+const read = (file: string) => readFileSync(path.join(dir, file), "utf-8");
+
+for (const file of [
+  "iii.worker.yaml",
+  "README.md",
+  "package.json",
+  "skills/SKILL.md",
+]) {
   if (!existsSync(path.join(dir, file))) {
-    fail(`workers/${folder}/${file} is missing; the registry needs it`);
+    fail(
+      `workers/${folder}/${file} is missing; the registry and agents need it`
+    );
   }
 }
 
-const manifest = readFileSync(path.join(dir, "iii.worker.yaml"), "utf-8");
-const manifestName = /^name:\s*(?<value>\S+)/mu.exec(manifest)?.groups?.value;
-
-const packageJson: unknown = JSON.parse(
-  readFileSync(path.join(dir, "package.json"), "utf-8")
-);
-const stringField = (key: string): string | undefined => {
-  const value: unknown = Object.entries(packageJson ?? {}).find(
-    ([entryKey]) => entryKey === key
-  )?.[1];
+const packageJson: unknown = JSON.parse(read("package.json"));
+const field = (key: string): string | undefined => {
+  const value: unknown =
+    typeof packageJson === "object" && packageJson !== null
+      ? Object.entries(packageJson).find(([entry]) => entry === key)?.[1]
+      : undefined;
   return typeof value === "string" ? value : undefined;
 };
-const name = stringField("name");
-const version = stringField("version");
+const name = field("name");
+const version = field("version");
 if (name === undefined || version === undefined) {
   fail(`workers/${folder}/package.json needs a name and a version`);
 }
-if (manifestName !== name) {
-  fail(
-    `name differs: iii.worker.yaml says ${manifestName}, package.json says ${name}`
+
+// The package name is the worker's name; every other place that states it must agree.
+const manifest = read("iii.worker.yaml");
+const stated = [
+  ["iii.worker.yaml name", /^name:\s*(?<value>\S+)/mu.exec(manifest)],
+  [
+    "skills/SKILL.md name",
+    /^name:\s*(?<value>\S+)/mu.exec(read("skills/SKILL.md")),
+  ],
+  ["README.md title", /^#\s+(?<value>\S+)/mu.exec(read("README.md"))],
+] as const;
+for (const [where, match] of stated) {
+  if (match?.groups?.value !== name) {
+    fail(
+      `name differs: package.json says ${name}, ${where} says ${match?.groups?.value}`
+    );
+  }
+}
+
+// What a copy of the template must not keep: its name, its function prefix, its description.
+// Other workers' names are fine (a worker documents the workers it calls).
+const template = path.join(root, "workers/hello");
+const templateDescription = /^description:\s*(?<value>.+)$/mu.exec(
+  readFileSync(path.join(template, "iii.worker.yaml"), "utf-8")
+)?.groups?.value;
+const textFiles = (relative: string): string[] =>
+  readdirSync(path.join(dir, relative), { withFileTypes: true }).flatMap(
+    (entry) => {
+      const child = path.join(relative, entry.name);
+      if (entry.isDirectory()) {
+        return ["node_modules", "build", "dist"].includes(entry.name)
+          ? []
+          : textFiles(child);
+      }
+      return /\.(?:ts|md|ya?ml|json)$/u.test(entry.name) ? [child] : [];
+    }
   );
+if (name !== "signalbox-hello") {
+  for (const file of textFiles(".")) {
+    const text = read(file);
+    for (const leftover of ["signalbox-hello", "`hello::", '"hello::']) {
+      if (text.includes(leftover)) {
+        fail(
+          `workers/${folder}/${file} still names the template (${leftover.replace(/^[`"]/u, "")}); this worker is ${name}`
+        );
+      }
+    }
+    if (
+      templateDescription !== undefined &&
+      text.includes(templateDescription)
+    ) {
+      fail(
+        `workers/${folder}/${file} still has the template's description; describe what ${name} does`
+      );
+    }
+  }
+}
+
+// Every function README.md and SKILL.md document under this worker's prefix is in its contracts:
+// the registry page and the skill describe what the worker offers, not what the template did.
+const prefix = `${String(name).replace(/^signalbox-/u, "")}::`;
+const contracts: unknown = await import(
+  pathToFileURL(path.join(dir, "src/contracts.ts")).href
+);
+const offered = new Set(
+  Object.values(
+    typeof contracts === "object" && contracts !== null ? contracts : {}
+  ).flatMap((value: unknown) =>
+    typeof value === "object" &&
+    value !== null &&
+    "id" in value &&
+    typeof value.id === "string" &&
+    "input" in value &&
+    "output" in value
+      ? [value.id]
+      : []
+  )
+);
+for (const file of ["README.md", "skills/SKILL.md"]) {
+  for (const match of read(file).matchAll(
+    /`(?<id>[a-z0-9-]+::[a-z0-9:_-]+)`/gu
+  )) {
+    const id = match.groups?.id ?? "";
+    if (id.startsWith(prefix) && !offered.has(id)) {
+      fail(
+        `workers/${folder}/${file} documents ${id}, which src/contracts.ts does not define`
+      );
+    }
+  }
 }
 if (/^\s+setup:/mu.test(manifest)) {
   fail("scripts.setup is not allowed in a registry bundle");
@@ -69,15 +162,36 @@ await build({
   },
   bundle: true,
   entryPoints: [path.join(dir, "src/index.ts")],
+  // Optional native speed-ups of the WebSocket library; it runs without them.
   external: ["bufferutil", "utf-8-validate"],
   format: "esm",
   outfile: path.join(out, "dist/index.js"),
   platform: "node",
   target: "node24",
 });
-for (const file of required) {
+for (const file of ["iii.worker.yaml", "README.md"]) {
   cpSync(path.join(dir, file), path.join(out, file));
 }
+// Agents read SKILL.md from the bundle; `registry publish --skills` publishes the same folder.
+cpSync(path.join(dir, "skills"), path.join(out, "skills"), { recursive: true });
+// The bundle's manifest: everything is in dist/index.js, so it declares no dependencies, and no
+// `workspace:` range that only this repository can resolve.
+writeFileSync(
+  path.join(out, "package.json"),
+  `${JSON.stringify(
+    {
+      description: /^description:\s*(?<value>.+)$/mu.exec(manifest)?.groups
+        ?.value,
+      license: field("license"),
+      name,
+      private: true,
+      type: "module",
+      version,
+    },
+    null,
+    2
+  )}\n`
+);
 // The agent-permissions file travels with the worker when it has one.
 const permissions = "iii-permissions.yaml";
 if (existsSync(path.join(dir, permissions))) {

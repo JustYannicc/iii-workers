@@ -1,151 +1,129 @@
-// One wide event per invocation, built by evlog and sent to the engine as an OpenTelemetry log
-// record in the invocation's trace, so the iii console shows it next to the trace.
-import { SeverityNumber, getLogger } from "@iii-dev/helpers/observability";
-import { ROOT_CONTEXT, TraceFlags, trace } from "@opentelemetry/api";
+// One wide event per unit of work, built by evlog: an invocation, or a session. The unit owns
+// its outcome; event-record.ts makes it safe and sends it to the engine.
 import { Cause, Effect, Exit, Option, Predicate } from "effect";
-import type { DrainContext, WideEvent } from "evlog";
-import { set, withLogger } from "evlog/effect";
-import type { EvlogLogger } from "evlog/effect";
-import type { InvocationContext } from "iii-sdk";
+import type { RequestLogger } from "evlog";
+import { EvlogLogger, withLogger } from "evlog/effect";
+
+import { messageOf } from "./errors.ts";
+import { jsonSafe, prepareEvent } from "./event-safe.ts";
+import type { Invocation } from "./service.ts";
+import { defectOf } from "./wire.ts";
 
 export interface InvocationInfo {
   readonly functionId: string;
   readonly workerName: string;
-  readonly invocation: InvocationContext | undefined;
+  readonly invocation: Invocation | undefined;
 }
 
-const outcomeOf = (exit: Exit.Exit<unknown, unknown>): string => {
+/** An expected failure as the event records it: its tag and message, no stack. */
+const expectedError = (failure: unknown): Error => {
+  const tag =
+    Predicate.hasProperty(failure, "_tag") && typeof failure._tag === "string"
+      ? failure._tag
+      : "Failure";
+  const own = failure instanceof Error ? messageOf(failure) : "";
+  const message = own === "" ? tag : own;
+  const error = new Error(message);
+  error.name = tag;
+  Reflect.deleteProperty(error, "stack");
+  return error;
+};
+
+/** Put the outcome on the event: `outcome`, the typed failure's tag, and the error. */
+const recordExit = (
+  logger: RequestLogger,
+  exit: Exit.Exit<unknown, unknown>
+): void => {
+  if (Exit.isSuccess(exit)) {
+    logger.set({ outcome: "success" });
+    return;
+  }
+  if (Cause.hasInterruptsOnly(exit.cause)) {
+    markInterrupted(logger);
+    return;
+  }
+  const failure = Cause.findErrorOption(exit.cause);
+  if (Option.isSome(failure)) {
+    const error = expectedError(failure.value);
+    logger.set({ failure: error.name, outcome: "failure" });
+    logger.error(error);
+    return;
+  }
+  logger.set({ outcome: "failure" });
+  // Raw here: the event's error loses this host's paths once, when the event is prepared.
+  logger.error(defectOf(Cause.squash(exit.cause)));
+};
+
+const outcomeOf = (exit: Exit.Exit<unknown, unknown>) => {
   if (Exit.isSuccess(exit)) {
     return "success";
   }
   return Cause.hasInterruptsOnly(exit.cause) ? "interrupted" : "failure";
 };
 
-// A typed failure's tag, so failures can be counted and filtered by kind.
-const failureOf = (exit: Exit.Exit<unknown, unknown>) => {
-  if (Exit.isSuccess(exit)) {
-    return {};
-  }
-  const error = Option.getOrUndefined(Cause.findErrorOption(exit.cause));
-  return Predicate.hasProperty(error, "_tag") && typeof error._tag === "string"
-    ? { failure: error._tag }
-    : {};
-};
-
-const callerOf = (invocation: InvocationContext | undefined) => {
-  const caller = invocation?.caller;
-  if (caller === undefined) {
-    return {};
-  }
-  return {
-    caller: {
-      function: caller.function_id,
-      invocation: caller.invocation_id,
-      worker: caller.worker_name,
-    },
-  };
+const markInterrupted = (logger: RequestLogger) => {
+  logger.set({ outcome: "interrupted" });
+  logger.setLevel("warn");
 };
 
 /**
- * Run `self` as the wide event of one invocation: evlog's `withLogger` opens it in a span named
- * after the function, the handler adds fields through `EvlogLogger`, and the outcome closes it.
+ * The logger handed to the code: a `set` that throws (a getter that throws in the fields, a
+ * proxy) records why on the event instead of failing the unit of work.
  */
-export const asWideEvent =
-  (info: InvocationInfo) =>
+const guarded = (logger: RequestLogger): RequestLogger => {
+  const set = (fields: Record<string, unknown>) => {
+    try {
+      logger.set(fields);
+    } catch (error) {
+      const copy = jsonSafe(fields);
+      logger.set({
+        ...(typeof copy === "object" && copy !== null ? copy : {}),
+        evlog: { setFailed: messageOf(error) },
+      });
+    }
+  };
+  // Everything else is the logger's own; `this` stays the logger for its methods.
+  return new Proxy(logger, {
+    get: (target, property, receiver): unknown =>
+      property === "set" ? set : Reflect.get(target, property, receiver),
+  });
+};
+
+/**
+ * Run `self` as one wide event: evlog's `withLogger` opens it in a span named `action`, the
+ * code adds fields through `EvlogLogger`, and the outcome closes it, on the event and as the
+ * span's `iii.outcome` attribute. A typed failure, a defect or an interruption is one event; the
+ * unit's span ends without the failure, so evlog does not record it a second time.
+ */
+export const asUnit =
+  (action: string, fields: Record<string, unknown>) =>
   <A, E, R>(
     self: Effect.Effect<A, E, R>
   ): Effect.Effect<A, E, Exclude<R, EvlogLogger>> =>
-    self.pipe(
-      Effect.onExit((exit) =>
-        set({ outcome: outcomeOf(exit), ...failureOf(exit) })
+    Effect.gen(function* unit() {
+      const logger = yield* EvlogLogger;
+      const exit = yield* Effect.exit(
+        Effect.provideService(self, EvlogLogger, guarded(logger))
+      );
+      recordExit(logger, exit);
+      yield* Effect.annotateCurrentSpan({ "iii.outcome": outcomeOf(exit) });
+      return exit;
+    }).pipe(
+      // Interrupted from outside (shutdown): `Effect.exit` above never returns.
+      Effect.onInterrupt(() =>
+        Effect.map(Effect.service(EvlogLogger), markInterrupted)
       ),
-      withLogger(info.functionId, {
-        fields: {
-          iii: {
-            function: info.functionId,
-            invocation: info.invocation?.invocation_id,
-            worker: info.workerName,
-            ...callerOf(info.invocation),
-          },
-        },
-      })
+      withLogger(action, { enrich: prepareEvent, fields }),
+      Effect.flatten
     );
 
-const SEVERITY: Record<string, SeverityNumber> = {
-  debug: SeverityNumber.DEBUG,
-  error: SeverityNumber.ERROR,
-  fatal: SeverityNumber.FATAL,
-  info: SeverityNumber.INFO,
-  trace: SeverityNumber.TRACE,
-  warn: SeverityNumber.WARN,
-};
-
-type Attribute = string | number | boolean;
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
-
-/** Nested fields as dotted attributes (`iii.function`), which the engine's log store can filter on. */
-export const flatten = (
-  value: Record<string, unknown>,
-  prefix = "",
-  out: Record<string, Attribute> = {}
-): Record<string, Attribute> => {
-  for (const [key, child] of Object.entries(value)) {
-    const path = prefix === "" ? key : `${prefix}.${key}`;
-    if (child === undefined || child === null) {
-      continue;
-    }
-    if (
-      typeof child === "string" ||
-      typeof child === "number" ||
-      typeof child === "boolean"
-    ) {
-      out[path] = child;
-    } else if (isRecord(child) && Object.keys(child).length > 0) {
-      flatten(child, path, out);
-    } else {
-      out[path] = JSON.stringify(child);
-    }
-  }
-  return out;
-};
-
-const isTraceId = (value: unknown): value is string =>
-  typeof value === "string" && /^[0-9a-f]{32}$/u.test(value);
-const isSpanId = (value: unknown): value is string =>
-  typeof value === "string" && /^[0-9a-f]{16}$/u.test(value);
-
-/** The wide event as an OpenTelemetry log record: the whole event in the body, its fields as attributes. */
-export const toLogRecord = (event: WideEvent) => {
-  const { traceId, spanId } = event;
-  const context =
-    isTraceId(traceId) && isSpanId(spanId)
-      ? trace.setSpanContext(ROOT_CONTEXT, {
-          spanId,
-          traceFlags: TraceFlags.SAMPLED,
-          traceId,
-        })
-      : undefined;
-  const attributes: Record<string, Attribute> = {
-    ...flatten(event),
-    "evlog.wide_event": true,
-  };
-  return {
-    attributes,
-    body: JSON.stringify(event),
-    severityNumber: SEVERITY[event.level] ?? SeverityNumber.INFO,
-    severityText: event.level.toUpperCase(),
-    timestamp: new Date(event.timestamp),
-    ...(context === undefined ? {} : { context }),
-  };
-};
-
-/**
- * evlog drain into the engine's observability: the SDK's OpenTelemetry log exporter carries the
- * record to the engine, which stores it (`engine::logs::list`) and shows it in the console.
- * With OpenTelemetry off there is no exporter, and evlog's own console output is the only copy.
- */
-export const engineDrain = ({ event }: DrainContext): void => {
-  getLogger()?.emit(toLogRecord(event));
-};
+/** Run `self` as the wide event of one invocation. */
+export const asWideEvent = (info: InvocationInfo) =>
+  asUnit(info.functionId, {
+    iii: {
+      caller: info.invocation?.caller,
+      function: info.functionId,
+      invocation: info.invocation?.invocationId,
+      worker: info.workerName,
+    },
+  });

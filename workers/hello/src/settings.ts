@@ -1,0 +1,14 @@
+// What a person can change in iii while the worker runs. The console shows a form built from
+// this schema; every field needs a default and a description.
+import { Effect, Schema } from "effect";
+import { defineSettings } from "iii-effect";
+
+export const settings = defineSettings({
+  description: "How hello::greet greets.",
+  schema: Schema.Struct({
+    greeting: Schema.NonEmptyString.annotate({
+      description:
+        "The word hello::greet puts before the name, such as Hello or Hi.",
+    }).pipe(Schema.withDecodingDefaultKey(Effect.succeed("Hello"))),
+  }),
+});

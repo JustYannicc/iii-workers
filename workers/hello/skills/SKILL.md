@@ -1,7 +1,7 @@
 ---
 name: signalbox-hello
 description: >-
-  A two-function worker that answers with a greeting. Call it to check that an engine routes calls to a worker and traces a call across functions, and copy it to start a new worker.
+  A two-function greeting worker to call when checking that an engine routes calls to a worker and traces one call across functions.
 ---
 
 # signalbox-hello
@@ -17,9 +17,9 @@ The smallest complete worker: it connects to the engine, registers two functions
 ## Boundaries
 
 - It holds no state and calls nothing outside itself. For real greetings, write them yourself.
-- A blank name fails with `BlankName`.
+- The greeting word is a setting a person changes in iii (entry `signalbox-hello`); do not call `signalbox-hello::on-config-change`.
 
 ## Functions
 
-- `hello::greet` — return a greeting for the given name.
-- `hello::welcome` — greet the given name through `hello::greet` and welcome them.
+- `hello::greet` — return a greeting for the given name. A blank name fails with `BlankName`.
+- `hello::welcome` — greet the given name through `hello::greet` and welcome them. A blank name fails with `BlankName`.

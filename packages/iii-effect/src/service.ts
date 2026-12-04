@@ -1,0 +1,130 @@
+// The worker as Effect code sees it: offer functions, send calls, observe. `layer` implements it
+// over the iii SDK, `testLayer` in memory. Nothing here names an SDK type.
+import { Context } from "effect";
+import type { Duration, Effect, Scope, Stream } from "effect";
+import { constUndefined, constVoid } from "effect/Function";
+
+import type { CallFailed, ObserveFailed, WorkerStopped } from "./errors.ts";
+
+/** The invocation being handled, as the engine reported it. */
+export interface Invocation {
+  readonly functionId: string;
+  readonly invocationId: string;
+  /**
+   * Runs `f` in the invocation's own async context, so a call the SDK sends from it names this
+   * invocation as its caller even when the Effect running it was launched from somewhere else
+   * (a callback with a captured context, a runtime made in the handler).
+   */
+  readonly within: (<T>(f: () => T) => T) | undefined;
+  readonly caller:
+    | {
+        readonly worker: string | undefined;
+        readonly function: string | undefined;
+        readonly invocation: string | undefined;
+      }
+    | undefined;
+}
+
+/** What arrives with each call of a function this worker offers. */
+export interface IncomingCall {
+  readonly invocation: Invocation | undefined;
+  /** The span the call arrived in, which the invocation's span continues. */
+  readonly parent:
+    | {
+        readonly traceId: string;
+        readonly spanId: string;
+        readonly sampled: boolean;
+      }
+    | undefined;
+}
+
+export type Handler = (
+  payload: unknown,
+  call: IncomingCall
+) => Promise<unknown>;
+
+/** What the engine shows for a function. */
+export interface Registration {
+  readonly description: string;
+  readonly request_format: Record<string, unknown>;
+  readonly response_format: Record<string, unknown>;
+}
+
+export interface Request {
+  readonly functionId: string;
+  readonly payload: unknown;
+  readonly timeout: Duration.Duration | undefined;
+  /** Any JSON, handed to the callee beside the payload. */
+  readonly metadata: unknown;
+  /** The namespace to route to; the worker's own when absent. */
+  readonly namespace: string | undefined;
+  /** `remote` always goes through the engine, even for a function this worker hosts. */
+  readonly dispatch: "auto" | "remote" | undefined;
+}
+
+/** What `observe` watches: calls of a function, set up by `args`, narrowed by `filters`, carrying what `capture` names. */
+export interface ObserveSource {
+  readonly function_id: string;
+  readonly namespace?: string;
+  /** For the worker hosting the function: what to set up, such as an HTTP route. */
+  readonly args?: Record<string, unknown>;
+  readonly filters?: Record<string, unknown>;
+  readonly capture?: readonly (
+    | "input"
+    | "output"
+    | "error"
+    | "caller"
+    | "metadata"
+  )[];
+}
+
+/** How an observer behaves, as iii-sdk's `ObserverOptions` (iii 0.27). */
+export interface ObserveOptions {
+  /** A stable id; a random one when absent. */
+  readonly id?: string;
+  /** Disposed after this many activations. */
+  readonly max_fires?: number;
+  /** Disposed this many milliseconds after it is created. */
+  readonly expires_in_ms?: number;
+  /** Activations running at once; further ones queue, then drop. The engine's default is 64. */
+  readonly max_in_flight?: number;
+  /** Handed to the target with every activation. */
+  readonly metadata?: Record<string, unknown>;
+}
+
+export class IIIWorker extends Context.Service<
+  IIIWorker,
+  {
+    /** Registry name of the worker, such as `signalbox-hello`. */
+    readonly name: string;
+    /** Offer a function for as long as the scope lives. */
+    readonly register: (
+      id: string,
+      handler: Handler,
+      registration: Registration
+    ) => Effect.Effect<void, never, Scope.Scope>;
+    /** Send a call; any failure comes back as `CallFailed` with iii's code and message as sent. */
+    readonly invoke: (request: Request) => Effect.Effect<unknown, CallFailed>;
+    /** Run `target` on every matching call of `source` while the scope lives. */
+    readonly observe: (
+      source: ObserveSource,
+      target: string,
+      options: ObserveOptions
+    ) => Effect.Effect<void, ObserveFailed, Scope.Scope>;
+    /** Emits each time the connection to the engine is back after it was lost. */
+    readonly reconnects: Stream.Stream<void>;
+    /** How long `serve` lets running invocations finish at shutdown before interrupting them. */
+    readonly shutdownGrace: Duration.Duration;
+  }
+>()("iii-effect/IIIWorker") {}
+
+/** The invocation being handled, while its handler runs. */
+export const CurrentInvocation = Context.Reference<Invocation | undefined>(
+  "iii-effect/CurrentInvocation",
+  { defaultValue: constUndefined }
+);
+
+/** Told when the connection is gone for good; `runMain` ends the process with it. */
+export const OnWorkerStopped = Context.Reference<
+  (stopped: WorkerStopped) => void
+>("iii-effect/OnWorkerStopped", { defaultValue: () => constVoid });

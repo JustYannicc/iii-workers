@@ -1,15 +1,20 @@
 // Write iii workers in Effect, with one evlog wide event per function invocation.
-export { CallFailed, InvalidInput, ObserveFailed } from "./errors.ts";
-export { defineFunction } from "./fn.ts";
-export type { FunctionSpec, WireSchema } from "./fn.ts";
-export {
-  call,
-  IIIWorker,
-  implement,
-  layer,
-  observe,
-  runMain,
-  serve,
-} from "./worker.ts";
-export type { CallOptions, Implementation, WorkerOptions } from "./worker.ts";
-export { EvlogLogger, useLogger } from "evlog/effect";
+export { defineFunction } from "./contract.ts";
+export type { FunctionSpec, WireSchema } from "./contract.ts";
+export { implement, serve } from "./serve.ts";
+export type { Implementation } from "./serve.ts";
+export { call, observe } from "./call.ts";
+export type { CallOptions } from "./call.ts";
+export { layer } from "./connection.ts";
+export type { WorkerOptions } from "./connection.ts";
+export { runMain } from "./main.ts";
+export { testLayer } from "./test-layer.ts";
+export type { MemoryState, TestLayerOptions } from "./test-layer.ts";
+export { memoryState } from "./state.ts";
+export type { IIIWorker, ObserveOptions, ObserveSource } from "./service.ts";
+export { CallFailed, ObserveFailed } from "./errors.ts";
+export { EvlogLogger } from "evlog/effect";
+export { defineSession } from "./session.ts";
+export type { Session } from "./session.ts";
+export { defineSettings, SecretRef } from "./settings.ts";
+export type { Settings } from "./settings.ts";

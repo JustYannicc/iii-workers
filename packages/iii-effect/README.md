@@ -7,6 +7,7 @@ Write iii workers in [Effect](https://effect.website) 4, with one [evlog](https:
 ```ts
 import { Effect, Layer, Schema } from "effect";
 import {
+  CallFailed,
   call,
   defineFunction,
   EvlogLogger,
@@ -15,8 +16,12 @@ import {
   runMain,
   serve,
 } from "iii-effect";
+// Another worker's contract, imported from its package.
+import { price } from "signalbox-pricing/contracts";
 
-// 1. The contract: id, typed input, output and failure. Callers import it too.
+import manifest from "../package.json" with { type: "json" };
+
+// 1. The contract: id, typed input, output and failures. Callers import it too.
 class OutOfStock extends Schema.TaggedError<OutOfStock>()("OutOfStock", {
   sku: Schema.String,
 }) {}
@@ -26,24 +31,27 @@ export const reserve = defineFunction({
   description: "Reserves stock for an order.",
   input: Schema.Struct({ sku: Schema.String, quantity: Schema.Int }),
   output: Schema.Struct({ reservation: Schema.String }),
-  error: OutOfStock,
+  // Its own failure, and pricing failing for any reason of its own (timed out, not running).
+  error: Schema.Union([OutOfStock, CallFailed]),
 });
 
-// 2. The handler: input arrives decoded, fields go on the invocation's wide event.
+// 2. The handler: input arrives decoded, fields go on the invocation's wide event. It must return
+// the contract's output and may fail only with what the contract declares; anything else does
+// not compile.
 const reserveLive = implement(reserve, ({ sku, quantity }) =>
   Effect.gen(function* () {
     const log = yield* EvlogLogger;
     log.set({ order: { sku, quantity } });
-    // `pricing` is another worker's contract, imported from it: typed result, typed failures.
-    const price = yield* call(pricing, { sku });
-    log.set({ order: { price: price.amount } });
+    const quote = yield* call(price, { sku });
+    log.set({ order: { price: quote.amount } });
     return { reservation: `r-${sku}` };
   })
 );
 
-// 3. The worker: a scoped connection to the engine in III_URL.
+// 3. The worker: a scoped connection to the engine in III_URL, named and versioned by its package.
 const worker = layer({
-  name: "signalbox-shop",
+  name: manifest.name,
+  version: manifest.version,
   description: "Reserves stock.",
 });
 
@@ -51,60 +59,213 @@ const worker = layer({
 runMain(serve(reserveLive).pipe(Layer.provide(worker)));
 ```
 
+`pnpm new-worker <name>` copies [`workers/hello`](../../workers/hello) into a renamed worker that passes every check; start there.
+
+**Numbers are `Schema.Finite` or `Schema.Int`, never `Schema.Number`.** `Schema.Number`'s JSON form admits the strings `"NaN"`, `"Infinity"` and `"-Infinity"`, so the engine, the console and every agent would accept them, and the field's description disappears. `defineFunction` and `defineSettings` throw at startup on a schema that admits them, naming the place.
+
+## Settings
+
+Anything a person might want to tune is a setting: declared once, changed in iii while the worker runs.
+
+```ts
+import { Effect, Layer, Schema, Stream } from "effect";
+import { defineSettings, SecretRef } from "iii-effect";
+
+export const settings = defineSettings({
+  description: "How shop::reserve reserves.",
+  schema: Schema.Struct({
+    holdMinutes: Schema.Int.annotate({
+      description: "How long a reservation holds",
+    }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(15))),
+    // A secret by reference only; resolve it with secrets::resolve when it is needed.
+    apiKey: SecretRef.pipe(
+      Schema.withDecodingDefaultKey(Effect.succeed("secret://SHOP_API_KEY"))
+    ),
+  }),
+});
+
+// In a handler: the current value, decoded and typed.
+const holdFor = Effect.gen(function* () {
+  const current = yield* settings.get;
+  return current.holdMinutes;
+});
+
+// Code that must react (rebuild a client, move a schedule): every accepted change, as a Stream.
+const follow = (
+  rebuild: (value: typeof settings.schema.Type) => Effect.Effect<void>
+) => settings.changes.pipe(Stream.runForEach(rebuild));
+
+// The worker: the settings layer sits between the functions and the connection.
+runMain(
+  serve(reserveLive).pipe(Layer.provide(settings.layer), Layer.provide(worker))
+);
+// In tests: settings.of({ holdMinutes: 1, apiKey: "secret://TEST" }) instead of settings.layer.
+```
+
+A person changes a setting with `configuration::set` (from any caller allowed to, such as `pnpm call configuration::set '{"id":"<entry>","value":{…}}'`), or by editing the engine's `config/<id>.yaml`. The schema is registered with the entry, so the configuration worker validates every change against it; the console of engine 0.27 lists the entry but builds no form from its schema (see [docs/upstream.md](../../docs/upstream.md)).
+
+What the layer does, from that one declaration:
+
+1. Starts the worker on the defaults at once: it never waits for the engine, and keeps running while the engine or the configuration worker is away.
+2. Calls `configuration::ensure` with the entry id (the worker name, or `III_CONFIG_NAME` when Compose sets it), the description and the JSON Schema derived with `jsonFormat`, each field's default filled in. While that cannot reach the configuration worker it tries again every 2 seconds; the first failure is one wide event with `settings.defaults: true` (`failure: SettingsUnavailable`), so a worker running on its defaults says so.
+3. Registers `<worker>::on-config-change` (typed input: the change notice; typed output: `{ changed }`) and observes `configuration::on-updated` for its own entry. Deny it to agents in `iii-permissions.yaml`.
+4. Reads the entry with `configuration::get` and `raw: true`, so a `${VAR}` placeholder in a value stays as written and never expands into a secret. It reads at start, on every change notice, every time the connection to the engine comes back (a change made while the worker was disconnected is applied then), and again every 2 seconds after a read that failed for a passing reason (a timeout, the configuration worker not running).
+
+Every read is one wide event: `settings.entry`, `settings.trigger` (`start`, `reconnect`, `retry`) or `settings.change` (the notice: event type, the notifying invocation and its time), and `settings.changed`, the names of the settings whose value changed. Values never go on an event. `changes` emits only when a value changed.
+
+Defaults, stored values and new versions combine by one rule:
+
+- Defaults live in the schema; the first start stores them, and from then on the stored value wins.
+- A stored value is decoded with the running worker's schema: a field it lacks takes its default, a field the schema no longer has is ignored.
+- A value that does not decode is refused as a whole: the worker keeps its last good value (the defaults at start) for every field, not just the one that no longer fits, and the refusal is a failed `<worker>::on-config-change` wide event (`failure: SettingsRejected`).
+- After a schema change, `configuration::ensure` keeps the stored value without checking it, and the configuration worker may then refuse to read it (`SCHEMA_INVALID`) before the worker's own decode runs: the same refusal, until someone sets a value that fits.
+- Two copies of a worker on different versions each `ensure` their own schema at start, so the entry's schema is whichever started last. Roll a schema change out to every copy.
+
+Most invalid values never get that far: the configuration worker validates every `set` and file edit against the registered schema and answers `SCHEMA_INVALID` to whoever made the change. The worker's own decode catches what JSON Schema cannot express, and a stored value left over from a different schema.
+
+A worker has one settings declaration, with every setting in its schema: a second `defineSettings` layer in the same worker fails at start, saying so. (As fixed values in tests, any number of declarations can be provided side by side.)
+
+What belongs in settings: values a person tunes without a code change, such as words, limits, intervals, schedules, models and feature switches. What stays out: behaviour (code), and secrets, which a setting names as `secret://NAME` or `env://NAME` (`SecretRef`), the convention iii's own workers use, and which the worker resolves through `secrets::resolve`.
+
+## Testing
+
+`testLayer()` is a worker without an engine: serve your implementations on it (and stand-ins for the functions they call, as ordinary `implement`s) and `call` them. Calls go through the same decoding, failure path and wide events as on an engine, with trace and caller filled in as the engine would (a call made outside any invocation names no caller); `onEvent` receives each wide event. iii's state worker is there in memory, so sessions work; pass one `memoryState()` to two test layers to test a restart, or two copies of a worker.
+
+```ts
+const events: WideEvent[] = [];
+const worker = serve(
+  reserveLive,
+  implement(price, () => Effect.succeed({ amount: 3 }))
+).pipe(
+  Layer.provideMerge(
+    testLayer({
+      onEvent: (event) => {
+        events.push(event);
+      },
+    })
+  )
+);
+const result = await Effect.runPromise(
+  Effect.result(call(reserve, { sku: "a", quantity: 1 })).pipe(
+    Effect.provide(worker)
+  )
+);
+```
+
+## Sessions
+
+> **Not ready for use yet.** Two known defects are being fixed: with two copies of a worker, a session that one copy expires while the other is writing can be lost; and a session whose expiry fails (the state worker away at that moment) stays stored and is never emitted. Build on sessions once this note is gone.
+
+A wide event per invocation fits a request. Some work spans many invocations, such as a chat thread: `defineSession` gives it one event of its own.
+
+```ts
+const thread = defineSession({ name: "thread", idle: "30 minutes" });
+
+// In a handler: open or extend the session under a key; close it when the work is done.
+const onMessage = (threadId: string, count: number) =>
+  thread.set(threadId, { thread: { messages: count } });
+const onResolved = (threadId: string) =>
+  thread.close(threadId, { thread: { resolved: true } });
+
+// The worker: provide thread.layer next to the settings.
+```
+
+The open session lives in iii's state worker (scope `sessions.<worker>.<name>`), written on every `set`:
+
+- **A restart continues it.** The next process finds it on the first `set` under its key, with the same id; on start it also picks up every session an earlier process left open and emits it once it has been idle. A crash loses at most the `set` that was in flight. There is no `shutdown` end: a clean stop leaves open sessions stored.
+- **Copies share it.** Every `set` is a compare-and-set on the latest stored record, retried when another copy wrote in between, so no write is lost; fields merge in the order the writes land, and touches and links count every copy. A `close` from any copy ends the session for all of them (the next `set` opens a new one). Each copy keeps an idle timer; whichever fires first takes the session, and puts it back if another copy touched it meanwhile.
+- **It is not private.** Anyone allowed to call `state::get` can read the stored fields; put nothing on a session you would not put on a wide event.
+- **Caps.** A session's fields hold at most 32 KiB of JSON: a `set` that would pass it is not stored, `session.dropped` counts it on the session's event and the invocation's event gets `session.<name>.dropped: true`. One process keeps at most `maxOpen` sessions (default 10 000); past it the least recently touched is emitted early with `end: "evicted"`. Up to 100 invocations and traces are linked per session; it keeps counting past that.
+- **When the state worker is away**, a `set` does not fail the handler: the invocation's event gets `session.<name>.error`.
+
+The session's event (`action: "thread"`) carries the merged fields, `iii.worker`, and `session.{id,key,touches,opened,end,dropped,invocations,traces}`, with `end` one of `closed`, `idle`, `evicted`. It is emitted in the session's own trace, chosen when it opens, with span links to the traces that touched it; each of those invocations' events carries `session.thread.{id,key,trace}`, so either side finds the other by trace id.
+
 ## Exports
 
 | Export | What it is |
 | --- | --- |
 | `defineFunction` | A function's contract. `request_format` and `response_format` are derived from its schemas. |
-| `implement` | Pairs a contract with an Effect handler. |
-| `serve` | A Layer that registers implementations for as long as it lives. |
-| `layer` | The worker connection, tracing and wide events, as one scoped Layer. |
-| `runMain` | Runs a Layer until SIGINT or SIGTERM, then closes it. |
-| `call` | Calls a function by its contract: `Effect<Output, Failure \| CallFailed, IIIWorker>`. |
-| `observe` | Runs a target on every call of a source while the scope lives; disposes the observer after. |
-| `EvlogLogger`, `useLogger` | The current invocation's wide event (re-exported from `evlog/effect`). |
-| `IIIWorker` | The connected SDK client, for anything the exports above do not cover. |
-| `CallFailed`, `InvalidInput`, `ObserveFailed` | The failures the integration adds. |
+| `implement` | Pairs a contract with an Effect handler; `.handler` is the typed handler. |
+| `serve` | A Layer that registers implementations for as long as it lives, and needs what their handlers need. |
+| `layer` | The worker connection, tracing and wide events, as one scoped Layer. Options: `name`, `version`, `description`, `url`, `shutdownGrace`. |
+| `runMain` | Runs a Layer until SIGINT or SIGTERM, then closes it. Exits 1 when it fails, or when the engine refuses the worker. |
+| `call` | Calls a function by its contract: `Effect<Output, Failure \| CallFailed, IIIWorker>`. Options: `timeout`, `metadata`, `namespace`, `dispatch`. |
+| `observe` | Runs a target on every call of a source while the scope lives. Options (`ObserveOptions`): `id`, `max_fires`, `expires_in_ms`, `max_in_flight`, `metadata`. |
+| `testLayer`, `memoryState` | A worker without an engine, for tests; iii's state worker in memory, to share between test layers. See [Testing](#testing). |
+| `defineSettings`, `SecretRef` | A worker's settings: `.get`, `.changes`, `.layer`, `.of` for tests; a setting that names a secret. See [Settings](#settings). |
+| `defineSession` | One wide event for work that spans invocations. See [Sessions](#sessions). |
+| `EvlogLogger` | The current wide event (re-exported from `evlog/effect`). |
+| `IIIWorker` (type) | What `call`, `observe` and `serve` need; `layer` and `testLayer` provide it. |
+| `CallFailed`, `ObserveFailed` | The failures the package adds. `CallFailed` is a schema, so a contract can declare it. |
 
 ## What happens on each invocation
 
 1. The SDK opens its `execute <function>` span and calls the handler.
-2. The payload is decoded with the input schema's JSON codec. A mismatch fails the call with `invalid input for <id>: <reason>` before the handler runs.
-3. The handler runs as an Effect in a span named after the function, a child of the SDK's span, so `Effect.withSpan` and `call` spans land in the trace the engine shows.
-4. evlog's `withLogger` makes the invocation one wide event. The integration adds `iii.function`, `iii.worker`, `iii.invocation`, `iii.caller.{worker,function,invocation}` (where the engine provides them), `outcome` (`success`, `failure`, `interrupted`) and, for a typed failure, `failure` (its `_tag`). evlog adds `traceId`, `spanId`, `parentSpanId`, `durationMs` and the error. `Effect.log*` inside the handler lands on the same event.
+2. The payload is decoded with the input schema's JSON codec. A mismatch fails the call with `invalid_input` before the handler runs.
+3. The handler runs as an Effect, in its own `Scope` (resources it acquires are released when the invocation ends), in a span named after the function that continues the SDK's span, so `Effect.withSpan` and `call` spans land in the trace the engine shows. The invocation rides in the Effect context, so a call made from it names it as the caller even when the Effect was launched from a callback another invocation runs (a captured context, a runtime made in the handler); Effect code with no invocation in its context falls back to the SDK's async context.
+4. evlog's `withLogger` makes the invocation one wide event. The package adds `iii.function`, `iii.worker`, `iii.invocation`, `iii.caller.{worker,function,invocation}` (where the engine provides them), `outcome` (`success`, `failure`, `interrupted`) and, for a typed failure, `failure` (its `_tag`) and `error.{name,message}`. evlog adds `traceId`, `spanId`, `parentSpanId`, `durationMs`. `Effect.log*` inside the handler lands on the same event. A `log.set` evlog cannot take (a getter that throws) is recorded as `[Unreadable]` instead of failing the invocation.
 5. The result is encoded with the output schema; a result that breaks it is a defect.
 
 ## Failures
 
-The engine passes every handler failure to the caller as `{ code: "invocation_failed", message }` and drops any other field, so:
+The Node SDK sends every handler failure to the caller as `{ code: "invocation_failed", message, stacktrace }`: it fixes the code and keeps the message and the thrown error's stack. So this package puts its own failures in the message as JSON, an envelope `{"iii-effect": 1, "origin": "<function id>", …}` that names its format and the function that failed, and only its own failure path makes one:
 
-- a **typed failure** travels as JSON in the message under `iii-effect/failure`, encoded with the contract's `error` schema. `call` decodes it back into the same class; a caller without this package sees readable JSON.
-- **invalid input**, **defects** and **interruption** fail the call with a plain message.
-- anything the engine reports (`TIMEOUT`, `function_not_found`, `FORBIDDEN`) reaches `call` as `CallFailed` with that code.
+- a **typed failure** travels as `"failure": …`, encoded with the contract's `error` schema. `call` decodes it back into the same class. A caller whose contract cannot decode it (an older version) gets `CallFailed{code: "undecodable_failure"}` naming the tag, never the raw body.
+- **invalid input** and **interruption** travel as `"error": {code, message}` and reach `call` as `CallFailed` with code `invalid_input` or `interrupted`. Input the caller's own schema refuses fails with `invalid_input` before anything is sent.
+- a caller decodes an envelope only when its `origin` is the function it called. An envelope from further down, passed on by a callee that is not on this package (or an older one), reaches the caller as `CallFailed{code: "invocation_failed", origin: "<the function that failed>"}`, never as a typed failure or code of the function it called. A failure the callee declares and passes on arrives typed, as the callee's.
+- a **defect** travels as its message, with a stack whose host paths are taken out (paths under the worker's directory become relative, under the home directory start at `~`, a dependency's start at `node_modules/`; URLs, dates and other text are left alone). A defect whose message happens to look like an envelope is sent as `defect: …`, so it is never decoded as one.
+- anything iii reports (`TIMEOUT`, `function_not_found`, `FORBIDDEN`) reaches `call` as `CallFailed` with that code.
 
-Expected failures go out without a stack trace. Declare a handler's failures with `error:` in the contract; a handler with no `error` schema cannot fail with a typed error.
+Expected failures carry no stack and no host path anywhere the package controls: not on the wire, not in the wide event, not in the trace. The worker's tracer cleans every span's failure before it is recorded, including a handler's own `Effect.withSpan`: an expected failure is recorded with its tag and message only, a defect with its stack without host paths. A worker that is not on this package records what its SDK records (the thrown error's stack, with its host's paths) on its own spans.
+
+## Shutdown
+
+On SIGINT or SIGTERM, `runMain` closes the layer: each `serve` unregisters its functions and answers calls that still arrive as `interrupted`, lets running invocations finish for `shutdownGrace` (an option of `layer`, 5 seconds by default), then interrupts each one as soon as it may be interrupted. An invocation inside an uninterruptible region is let finish it, and if its result arrives within one more second it is its caller's result. After that second the worker stops waiting: the callers left get `CallFailed{code: "interrupted"}` and their events `outcome: "interrupted"` (at `warn`). `interrupted` means the worker stopped before the handler returned: work done in an uninterruptible region may have completed, so a caller that retries needs the work to be safe to repeat. Then the wide events are flushed and the engine left (at most 3 seconds); the process exits 0. A second signal exits at once (130).
+
+The worst case is about `shutdownGrace` + 4 seconds per `serve` layer. Keep the supervisor's stop timeout above it: Docker's default 10 seconds fits the default grace; raise `shutdownGrace` only with the supervisor's timeout (`docker stop -t`, systemd `TimeoutStopSec`, Kubernetes `terminationGracePeriodSeconds`).
+
+The SDK reconnects to a lost engine forever, so the connection ends for good only when the engine refuses the worker. Another process holding its name (`WORKER_NAMESPACE_CONFLICT`) exits 1 with `WorkerStopped`. So does a refusal code the SDK does not know, which an engine update can add: every worker on the old SDK then exits 1 and its supervisor restarts it until `iii-sdk` is upgraded to the engine's version; the message says so. A function the engine refuses because another worker in the namespace already exports its id does not stop the worker: after each connection `serve` asks the engine who serves its functions, and a refusal is one failed wide event (`action: "iii-effect::serve"`, `failure: FunctionsRefused`, `iii.refused`) and an error line in the worker's output.
 
 ## Where wide events go
 
-Each wide event is an OpenTelemetry log record sent through the SDK's own exporter to the engine: the whole event as JSON in the body, its fields as dotted attributes (`iii.function`, `outcome`, `greeting.name`), and the invocation's trace and span ids on the record. The engine stores it next to the trace:
+Each wide event is an OpenTelemetry log record sent through the SDK's own exporter to the engine: the whole event as JSON in the body, its key fields (`action`, `outcome`, `failure`, `iii.*`, `session.*`) as dotted attributes, and the invocation's trace and span ids on the record. Before it goes anywhere the event is made JSON-safe (a `BigInt` becomes a string, a cycle is cut, an object reached twice is copied twice, a getter that throws reads `[Unreadable]`), its `error` (message, stack, cause) loses this host's paths, and it is capped at 64 KiB: an event over the cap keeps its core fields, each string in them cut to 2 KiB, and lists the fields it dropped under `truncated`; if even that is too big it keeps only what finds and counts it (`action`, `outcome`, `failure`, `traceId`, `spanId`, …). The engine stores it next to the trace:
 
 ```sh
 pnpm call engine::logs::list '{"trace_id":"<trace id>"}'   # the wide events of one call chain
 pnpm call engine::traces::tree '{"trace_id":"<trace id>"}' # the spans of the same chain
 ```
 
-The iii console shows the events beside the trace they belong to. evlog also prints each event in the worker's own output (pretty in development, JSON lines in production). With `OTEL_ENABLED=false` there is no exporter, and that output is the only copy.
+evlog also prints each event in the worker's own output (pretty in development, JSON lines in production). With `OTEL_ENABLED=false` there is no exporter, and that output is the only copy. Records carry `service.name` (the worker name) and `service.version` (the `version` given to `layer`).
+
+## Finding a trace
+
+- From a call you make: `pnpm call` prints the trace id of the call it made, on stderr, with the command that lists its wide events.
+- From inside a handler: its wide event has the `traceId`; put it on whatever the handler returns or stores if someone will need to come back to it.
+- From a session: the session's event lists the traces that touched it, and each of their events names the session's trace.
+- From a settings change: the `configuration::set` trace holds only the call; the reload is a separate trace the engine starts for `configuration::on-updated`. Its event carries the notice's invocation id, event type and time (`settings.change`), not the trace of the change: find it by entry and time.
+- From a time window: `engine::logs::list` also filters by time and severity. Its filters (engine 0.27) are trace id, span id, severity and time; it cannot search attributes. One call returns at most 1000 records, `total` is capped at 1000 as well, and an `offset` past 1000 returns nothing (checked on engine 0.27.1), so a window holding more records silently misses some: narrow the window (`start_time`, `end_time`) until `total` is below 1000.
 
 ## Why one package
 
-The wide event's lifetime is the invocation's lifetime, which this package owns: splitting evlog into a second package would need a public per-invocation hook with a single user. The evlog part lives in `src/wide-event.ts` so it can move into an upstream `evlog/iii` without touching the rest. See [docs/upstream.md](../../docs/upstream.md).
+The wide event's lifetime is the invocation's lifetime, which this package owns: splitting evlog into a second package would need a public per-invocation hook with a single user. The evlog part lives in `src/wide-event.ts`, `src/event-safe.ts` and `src/event-record.ts` so it can move into an upstream `evlog/iii` without touching the rest. See [docs/upstream.md](../../docs/upstream.md).
 
 ## Files
 
 | File | For |
 | --- | --- |
-| `src/fn.ts` | Contracts, schema-to-format derivation, the failure wire format |
-| `src/worker.ts` | The connection layer, `serve`, `call`, `observe`, `runMain` |
-| `src/wide-event.ts` | The per-invocation wide event and the engine drain |
-| `src/errors.ts` | `CallFailed`, `InvalidInput`, `ObserveFailed` |
-| `tests/` | Format derivation, failure mapping and `serve`/`call` against a stand-in client, no engine needed |
+| `src/contract.ts` | Contracts, schema-to-format derivation, the non-finite number check |
+| `src/wire.ts` | The failure wire format, the workaround [docs/upstream.md](../../docs/upstream.md) says should go |
+| `src/host-paths.ts` | Taking this host's paths out of text that leaves the process |
+| `src/service.ts` | The `IIIWorker` service: what serving, calling and observing need of a worker |
+| `src/sdk-client.ts` | `IIIWorker` over the iii SDK client, the caller carried into each call |
+| `src/connection.ts` | `layer`: the connection, tracing and wide events; the watch for a refusal or a reconnect |
+| `src/tracer.ts` | The Effect tracer, its spans' failures cleaned |
+| `src/serve.ts`, `src/running.ts`, `src/ownership.ts` | `implement` and `serve`; running invocations and their shutdown; whether the engine took the functions |
+| `src/call.ts` | `call` and `observe` |
+| `src/main.ts` | `runMain` |
+| `src/test-layer.ts`, `src/state.ts` | `testLayer`; iii's state worker's contracts and its in-memory twin |
+| `src/wide-event.ts`, `src/event-safe.ts`, `src/event-record.ts` | The wide event of a unit of work; making it safe; sending it to the engine |
+| `src/session.ts`, `src/session-record.ts`, `src/session-store.ts`, `src/session-event.ts` | Sessions: the layer, the stored record's rules, the store, the session's event |
+| `src/settings.ts`, `src/settings-entry.ts` | Settings: the layer and its reloads; the configuration entry and the decode-and-default rule |
+| `src/errors.ts` | `CallFailed`, `ObserveFailed`, `WorkerStopped`, and reading anything thrown without throwing |
+| `tests/` | Everything above against the test layer or a stand-in SDK client, no engine needed |

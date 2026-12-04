@@ -1,7 +1,8 @@
 // What the worker offers: ids, typed input and output, typed failures. The engine shows the
-// JSON Schemas derived from these, and a worker that calls them imports this file.
+// JSON Schemas derived from these, and a worker that calls them imports this file
+// (`import { greet } from "signalbox-hello/contracts"`).
 import { Schema } from "effect";
-import { defineFunction } from "iii-effect";
+import { CallFailed, defineFunction } from "iii-effect";
 
 export class BlankName extends Schema.TaggedError<BlankName>()("BlankName", {
   given: Schema.String,
@@ -27,7 +28,8 @@ export const greet = defineFunction({
 export const welcome = defineFunction({
   description:
     "Greets the given name through hello::greet and welcomes them. Used to follow a call across functions.",
-  error: BlankName,
+  // Its own failure, and hello::greet failing for any other reason (timed out, not running).
+  error: Schema.Union([BlankName, CallFailed]),
   id: "hello::welcome",
   input: Name,
   output: Message,

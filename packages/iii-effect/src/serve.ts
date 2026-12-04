@@ -1,0 +1,149 @@
+// Functions served from Effect handlers: each call is decoded, run in its own scope as one wide
+// event in the caller's trace, encoded, and answered; failures leave through `wireError` only.
+import { Effect, Exit, Layer, Tracer } from "effect";
+import type { Scope } from "effect";
+import type { EvlogLogger } from "evlog/effect";
+
+import { registration } from "./contract.ts";
+import type { AnySpec, FunctionSpec } from "./contract.ts";
+import { checkOwnership } from "./ownership.ts";
+import { makeRunning } from "./running.ts";
+import { CurrentInvocation, IIIWorker } from "./service.ts";
+import type { IncomingCall } from "./service.ts";
+import { asWideEvent } from "./wide-event.ts";
+import { decodeInput, encodeOutput, wireError } from "./wire.ts";
+
+/** Runs after the input decoded and before the handler: may refuse the call by failing. */
+export type Guard = (input: unknown) => Effect.Effect<void, unknown>;
+
+/** What `serve` needs of an implementation, whatever its types. */
+export interface Servable<R> {
+  readonly spec: AnySpec;
+  /** Decode the payload, pass it to `guard`, run the handler, encode its result: `serve`'s business. */
+  readonly run: (
+    payload: unknown,
+    guard: Guard
+  ) => Effect.Effect<unknown, unknown, R>;
+}
+
+/** A function's contract with its handler, ready to be served or tested. */
+export interface Implementation<I, O, E, R> extends Servable<R> {
+  readonly spec: FunctionSpec<I, O, E>;
+  readonly handler: (input: I) => Effect.Effect<O, E, R>;
+}
+
+/**
+ * Pair a contract with its handler. Input arrives decoded; the result is encoded for the wire.
+ * The handler must return the contract's output and may fail only with the contract's `error`:
+ * anything else does not compile. It may acquire resources (`Scope`), released when the
+ * invocation ends.
+ */
+export const implement = <I, O, E, R>(
+  spec: FunctionSpec<I, O, E>,
+  handler: (input: I) => Effect.Effect<NoInfer<O>, NoInfer<E>, R>
+): Implementation<I, O, E, R> => ({
+  handler,
+  run: (payload, guard) =>
+    decodeInput(spec, payload).pipe(
+      Effect.tap(guard),
+      Effect.flatMap(handler),
+      Effect.flatMap((output) => encodeOutput(spec, output))
+    ),
+  spec,
+});
+
+/** The services the handlers of `T` need from outside one invocation. */
+export type ServicesOf<T> =
+  T extends Servable<infer R> ? Exclude<R, EvlogLogger | Scope.Scope> : never;
+
+// Every call passes here between decoding and its handler, inside its invocation (function id,
+// caller, decoded input at hand): where a check such as asking a rules worker would go.
+const admitted: Guard = () => Effect.void;
+
+/** One invocation: in its own scope, as one wide event, in the caller's trace. */
+const invocation = (
+  servable: Servable<unknown>,
+  workerName: string,
+  payload: unknown,
+  incoming: IncomingCall,
+  refused: boolean
+) => {
+  // A call that arrives while the worker shuts down is answered as interrupted, with its event.
+  const body = refused ? Effect.interrupt : servable.run(payload, admitted);
+  const program = body.pipe(
+    Effect.scoped,
+    asWideEvent({
+      functionId: servable.spec.id,
+      invocation: incoming.invocation,
+      workerName,
+    }),
+    Effect.provideService(CurrentInvocation, incoming.invocation)
+  );
+  return incoming.parent === undefined
+    ? program
+    : Effect.withParentSpan(program, Tracer.externalSpan(incoming.parent));
+};
+
+/**
+ * Register the functions on the worker for as long as the layer lives. A typed failure, invalid
+ * input, a defect or an interruption fails the call through one path, and each call is one
+ * wide event. On close the functions are unregistered first, running invocations get the
+ * worker's `shutdownGrace` to finish, then they are interrupted; one second later the worker
+ * stops waiting (see README, Shutdown).
+ */
+export function serve<const Impls extends readonly Servable<unknown>[]>(
+  ...implementations: Impls
+): Layer.Layer<never, never, IIIWorker | ServicesOf<Impls[number]>>;
+// The signature above is the contract: each handler's requirements, joined. TypeScript cannot
+// follow a union through the loop below, so the body works on `unknown`.
+export function serve(
+  ...implementations: readonly Servable<unknown>[]
+): Layer.Layer<never, never, unknown> {
+  return Layer.effectDiscard(
+    Effect.gen(function* serveFunctions() {
+      const worker = yield* IIIWorker;
+      const runFork = Effect.runForkWith(yield* Effect.context<unknown>());
+      // Finalizers run last-added first: refuse new calls, unregister, drain.
+      const running = makeRunning();
+      yield* Effect.addFinalizer(() => running.drain(worker.shutdownGrace));
+      const state = { closing: false };
+      const handle =
+        (servable: Servable<unknown>) =>
+        async (payload: unknown, incoming: IncomingCall): Promise<unknown> => {
+          const exit = await running.track(
+            runFork(
+              invocation(
+                servable,
+                worker.name,
+                payload,
+                incoming,
+                state.closing
+              )
+            )
+          );
+          if (Exit.isSuccess(exit)) {
+            return exit.value;
+          }
+          throw wireError(servable.spec, exit.cause);
+        };
+      for (const servable of implementations) {
+        yield* worker.register(
+          servable.spec.id,
+          handle(servable),
+          registration(servable.spec)
+        );
+      }
+      yield* Effect.forkScoped(
+        checkOwnership(
+          worker,
+          implementations.map(({ spec }) => spec.id)
+        )
+      );
+      yield* Effect.addFinalizer(() =>
+        Effect.sync(() => {
+          state.closing = true;
+        })
+      );
+    })
+  );
+}
