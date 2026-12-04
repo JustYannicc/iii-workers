@@ -192,6 +192,14 @@ Ready to file with iii as one issue. Everything in it was checked on engine 0.27
 
 **Let a function keep its payloads out of traces.** The SDK copies every handler's input and output into span events unless `III_DISABLE_TRACE_PAYLOADS` is set for the whole process, and its redaction list knows neither `code` nor `state`. A worker that finishes OAuth sign-ins receives both as query parameters, so `signalbox-connect` turns payload capture off for itself and loses it for every function. A per-function switch beside `private` and `observable` would be exact. Why upstream: only the SDK decides what a span records.
 
+**`browser::dynamic-fetch` with `block_ads: true` never answers.** Seen with `browser` 0.3.10 on Linux with the managed Chrome for Testing 158: the same request without the field returns in two seconds, with it the call runs into its timeout. `signalbox-reader` leaves the field out. Why upstream: it is the browser worker's own option.
+
+**`network_idle: true` waits out the whole timeout on ordinary news pages.** A page with trackers never goes quiet, so `browser::dynamic-fetch` returns after `timeout` (45 s measured) with the same content `network_idle: false` returns in 1.3 s. `signalbox-reader` uses a fixed `wait` after load instead. A cap on the idle wait, separate from `timeout`, would make the option usable as a default. Why upstream: the wait strategy lives in the browser worker.
+
+**Add the carrier-grade NAT range to the SSRF blocklists.** `web::fetch` blocks RFC 1918, link-local and ULA addresses and re-checks every redirect, but not `100.64.0.0/10`, which is where tailnet devices live, and it allows loopback unless `allow_loopback` is set to false. A worker on a tailnet host can therefore be used to read other tailnet services. `signalbox-reader` checks the link it is given itself; only the fetching worker can check each redirect. Why upstream: the guard that pins the validated address is in `web` and `browser`. <!-- check-public: allow the carrier-grade NAT range as a whole, which names no machine -->
+
+**Read the SDK's version without `../package.json`.** `iii-sdk` 0.27.1 does `createRequire(import.meta.url)("../package.json")` at load. Bundled into one file, that resolves against the bundle: it fails unless a `package.json` sits one folder above the entry file, and where one does (as in a registry bundle, `dist/index.js` beside the worker's own `package.json`) the worker's version is reported as the SDK's. Inlining the version at build time would fix both. Why upstream: only the SDK's build can do it.
+
 ## Stays here
 
 - **Settings** (`defineSettings`). It is the Effect side of the SOP's "Tier 1" (a cell swapped on every change), built from the pieces above. It needs nothing from iii that 0.27.1 lacks.

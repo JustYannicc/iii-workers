@@ -1,0 +1,20 @@
+# Agent permissions for the signalbox-reader worker. First match wins.
+#
+# reader::read only reads: it fetches a link the agent names and returns text. It is allowed
+# without approval, as iii allows web::fetch, because reading links is what agents use it for.
+# What makes that safe is the worker's own guard: links, and redirects on their way, to its
+# host, private networks and tailnet addresses are refused. That guard is switched off only in
+# the worker's environment (READER_ALLOW_PRIVATE_ADDRESSES), which no caller can change; an
+# operator who sets it should take reader::read off this list.
+#
+# reader::status reads nothing but which workers and tools are present.
+#
+# No process loads this file at runtime: the live policy is the approval-gate configuration
+# entry of the deployment. This file records the posture the worker is written for.
+version: 1
+
+rules:
+  # Re-reads the worker's settings; only the configuration worker's event should run it.
+  - "!signalbox-reader::on-config-change"
+  - reader::read
+  - reader::status

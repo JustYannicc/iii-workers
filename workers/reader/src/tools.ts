@@ -1,0 +1,276 @@
+// The media tools (yt-dlp, ffmpeg, whisper.cpp) as programs in a container: one container per
+// read, started for it and removed with it, with nothing of the host mounted. The worker only
+// passes arguments in and reads text out. Written for Podman's command line.
+import { spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
+
+import { Context, Effect, Layer, Semaphore } from "effect";
+import type { Scope } from "effect";
+
+import { Host } from "./host.ts";
+import { settings } from "./settings.ts";
+import type { CurrentSettings } from "./settings.ts";
+import { Trouble } from "./trouble.ts";
+
+/** How one program ended. `ok` is exit code 0 within its time. */
+export interface Ran {
+  readonly ok: boolean;
+  readonly stdout: string;
+  /** Its exit code; null when it was ended by a signal or never started. */
+  readonly code: number | null;
+  /** True when it was ended for running past its time. */
+  readonly timedOut: boolean;
+  /** The last line it wrote to standard error, or how it was ended. */
+  readonly says: string;
+  readonly ms: number;
+}
+
+export interface RunOptions {
+  readonly seconds: number;
+  /** Standard output beyond this many bytes is dropped. Default 64 MiB. */
+  readonly maxBytes?: number;
+}
+
+/** One container for the length of a scope. */
+export interface Session {
+  readonly run: (
+    program: string,
+    args: readonly string[],
+    options: RunOptions
+  ) => Effect.Effect<Ran>;
+}
+
+export class Tools extends Context.Service<
+  Tools,
+  {
+    /** Start a container; it is removed when the scope closes. Waits for a free slot first. */
+    readonly session: Effect.Effect<Session, Trouble, Scope.Scope>;
+    /** Whether the container program and the image are there. */
+    readonly check: Effect.Effect<{
+      readonly ready: boolean;
+      readonly note: string;
+    }>;
+  }
+>()("signalbox-reader/Tools") {}
+
+const STOPPING =
+  "it was cut short because the reader is being stopped. Call again: the read starts over";
+
+const overTime = (seconds: number) =>
+  `It did not finish within ${seconds} seconds.`;
+
+const lastLine = (text: string) =>
+  (text.trim().split("\n").pop() ?? "")
+    .replace(/^ERROR:\s*/u, "")
+    .slice(0, 400);
+
+/** Run one host program to its end. Interrupting the Effect kills it. */
+export const execute = (
+  command: string,
+  args: readonly string[],
+  options: RunOptions
+): Effect.Effect<Ran> =>
+  Effect.callback<Ran>((resume) => {
+    const started = Date.now();
+    const limit = options.maxBytes ?? 64 * 1024 * 1024;
+    const out: Buffer[] = [];
+    let size = 0;
+    let err = "";
+    let ended = false;
+    const child = spawn(command, [...args], {
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    const finish = (
+      ok: boolean,
+      says: string,
+      code: number | null = null,
+      timedOut = false
+    ) => {
+      if (ended) {
+        return;
+      }
+      ended = true;
+      clearTimeout(timer);
+      resume(
+        Effect.succeed({
+          code,
+          ms: Date.now() - started,
+          ok,
+          says,
+          stdout: Buffer.concat(out).toString("utf-8"),
+          timedOut,
+        })
+      );
+    };
+    const timer = setTimeout(() => {
+      child.kill("SIGKILL");
+      finish(false, overTime(options.seconds), null, true);
+    }, options.seconds * 1000);
+    child.stdout.on("data", (chunk: Buffer) => {
+      if (size < limit) {
+        out.push(chunk);
+        size += chunk.length;
+      }
+    });
+    child.stderr.on("data", (chunk: Buffer) => {
+      // Only the end of it is ever read.
+      err = (err + chunk.toString("utf-8")).slice(-4000);
+    });
+    child.on("error", (error) => {
+      finish(false, error.message);
+    });
+    child.on("close", (code) => {
+      finish(
+        code === 0,
+        code === 0 ? "" : lastLine(err) || `exit code ${code}`,
+        code
+      );
+    });
+    return Effect.sync(() => {
+      ended = true;
+      clearTimeout(timer);
+      child.kill("SIGKILL");
+    });
+  });
+
+// `timeout --signal=KILL` ends a program with this exit code.
+const KILLED = 137;
+
+export const toolsLive = Layer.effect(
+  Tools,
+  Effect.gen(function* makeTools() {
+    const host = yield* Host;
+    const services = yield* Effect.context<CurrentSettings>();
+    const currentSettings = Effect.provide(settings.get, services);
+    // Each media read may use `mediaCpus` cores for minutes; more at once only slows all of them.
+    const slots = yield* Semaphore.make(host.mediaConcurrency);
+    const command = host.containerCommand;
+
+    // Whoever stops the worker stops the programs it started, in the same moment: a program
+    // that fails from then on failed because of the stop, whatever it printed last.
+    let stopping = false;
+    const onStop = () => {
+      stopping = true;
+    };
+    yield* Effect.acquireRelease(
+      Effect.sync(() => {
+        process.on("SIGTERM", onStop);
+        process.on("SIGINT", onStop);
+      }),
+      () =>
+        Effect.sync(() => {
+          process.off("SIGTERM", onStop);
+          process.off("SIGINT", onStop);
+        })
+    );
+
+    const check = Effect.gen(function* checkTools() {
+      const version = yield* execute(command, ["--version"], { seconds: 15 });
+      if (!version.ok) {
+        return {
+          note: `The container program "${command}" does not run on the reader's host (READER_CONTAINER_COMMAND): ${version.says}`,
+          ready: false,
+        };
+      }
+      const image = yield* execute(
+        command,
+        ["image", "inspect", "--format", "{{.Id}}", host.mediaImage],
+        { seconds: 15 }
+      );
+      return image.ok
+        ? {
+            note: `${version.stdout.trim()}, image ${host.mediaImage}`,
+            ready: true,
+          }
+        : {
+            note: `The image ${host.mediaImage} is not built on the reader's host. Build it from the worker's container/Containerfile.`,
+            ready: false,
+          };
+    });
+
+    const session = Effect.gen(function* startSession() {
+      // Waiting for a slot can be interrupted: a read that runs out of time while queued ends.
+      yield* Semaphore.takeScoped(slots, 1);
+      const current = yield* currentSettings;
+      const name = `signalbox-reader-${randomUUID().slice(0, 12)}`;
+      const seconds = Math.ceil(current.mediaTimeoutMinutes * 60);
+      // Registered before the container starts, so one that started as the read was interrupted
+      // is removed too. Removing a container that is not there does nothing.
+      yield* Effect.addFinalizer(() =>
+        execute(command, ["rm", "--force", "--time", "0", name], {
+          seconds: 30,
+        })
+      );
+      const started = yield* execute(
+        command,
+        [
+          "run",
+          "--detach",
+          "--rm",
+          "--init",
+          "--name",
+          name,
+          "--label",
+          "signalbox.reader=media",
+          "--cap-drop",
+          "all",
+          "--security-opt",
+          "no-new-privileges",
+          "--memory",
+          `${current.mediaMemoryGb}g`,
+          "--cpus",
+          String(current.mediaCpus),
+          "--pids-limit",
+          "512",
+          // The container ends by itself, so a worker that dies leaves nothing running for long.
+          "--timeout",
+          String(seconds + 60),
+          ...host.containerArgs,
+          host.mediaImage,
+          "sleep",
+          "infinity",
+        ],
+        { seconds: 120 }
+      );
+      if (!started.ok) {
+        const state = yield* check;
+        return yield* new Trouble({
+          message: state.ready
+            ? `The media tools' container did not start: ${started.says}`
+            : state.note,
+          reason: "unavailable",
+        });
+      }
+      const inside: Session = {
+        // The time limit is enforced inside the container as well: ending `podman exec` out
+        // here would leave the program running in there.
+        run: (program, args, options) =>
+          execute(
+            command,
+            [
+              "exec",
+              name,
+              "timeout",
+              "--signal=KILL",
+              String(options.seconds),
+              program,
+              ...args,
+            ],
+            { ...options, seconds: options.seconds + 15 }
+          ).pipe(
+            Effect.map((ran) => {
+              if (!ran.ok && stopping) {
+                return { ...ran, says: STOPPING };
+              }
+              return ran.code === KILLED
+                ? { ...ran, says: overTime(options.seconds), timedOut: true }
+                : ran;
+            })
+          ),
+      };
+      return inside;
+    });
+
+    return { check, session };
+  })
+);
