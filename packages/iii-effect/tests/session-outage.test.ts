@@ -1,51 +1,35 @@
-// Nothing stays stored for ever: an expiry or a write that fails while the state worker is away
-// is tried again, and sessions no timer follows (another copy stopped, a restart while the store
-// was away) are found by the sweep at start, on reconnect and on a schedule.
+// Nothing stays stored for ever and nothing is lost when the store goes away: touches return at
+// once and land later, ends that fall in an outage happen once it is back, and a new process
+// finishes what its predecessor left.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { Effect, Exit, Layer, PubSub, Scope, Stream } from "effect";
-import type { Context } from "effect";
+import { Effect, Fiber, Layer, PubSub, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import type { WideEvent } from "evlog";
 
-import { call, defineSession, memoryState } from "../src/index.ts";
-import type { IIIWorker } from "../src/index.ts";
+import { defineSession, memoryState } from "../src/index.ts";
+import type { MemoryState } from "../src/index.ts";
 import {
+  SCOPE,
+  advance,
   at,
-  copy,
+  say,
+  sessionWorker,
   sessionsIn,
   settle,
   storedKeys,
   switchboard,
-  turn,
   turnsIn,
 } from "./sessions.ts";
 
 const chat = defineSession({ idle: "1 minute", name: "chat" });
-
-const say = (
-  worker: Context.Context<IIIWorker>,
-  chatId: string,
-  text: string,
-  end = false
-) =>
-  call(turn, { chat: chatId, end, text }).pipe(Effect.provideContext(worker));
-
-const advance = (seconds: number, step = 1) =>
-  Effect.gen(function* advanceClock() {
-    for (let passed = 0; passed < seconds; passed += step) {
-      yield* TestClock.adjust(`${step} seconds`);
-      yield* settle;
-    }
-  });
+const slow = defineSession({ idle: "30 minutes", name: "chat" });
 
 const count = (calls: readonly string[], id: string) =>
   calls.filter((made) => made === id).length;
 
-await test("an expiry that falls while the state worker is away is emitted once it is back", async () => {
-  // Half an hour idle: the next sweep is half an hour away, so only the retry can emit it.
-  const slow = defineSession({ idle: "30 minutes", name: "chat" });
+await test("a touch returns at once while the store is away; its writes land once it is back", async () => {
   const state = memoryState();
   const events: WideEvent[] = [];
   const board = switchboard();
@@ -53,7 +37,51 @@ await test("an expiry that falls while the state worker is away is emitted once 
     Effect.scoped(
       Effect.gen(function* outage() {
         const worker = yield* Layer.build(
-          copy({ board, events, session: slow, state })
+          sessionWorker({ board, events, session: slow, state })
+        );
+        yield* say(worker, "c1", "hi", { tokens: 10 });
+        board.away = true;
+        // Ten minutes of touches with the store away: none of them waits for it.
+        for (let minute = 0; minute < 10; minute += 1) {
+          yield* advance(60, 30);
+          const touch = yield* Effect.forkChild(
+            say(worker, "c1", `m${minute}`, { tokens: 10 })
+          );
+          yield* settle;
+          assert.ok(
+            touch.pollUnsafe() !== undefined,
+            "the touch waited for the store"
+          );
+          yield* Fiber.join(touch);
+        }
+        // Each touch after the first failure carries it.
+        const last = turnsIn(events).at(-1);
+        assert.match(String(at(last, "session.chat.error")), /away/u);
+        assert.equal(sessionsIn(events).length, 0);
+        board.away = false;
+        yield* advance(40, 5);
+        yield* say(worker, "c1", "bye", { end: true });
+        yield* settle;
+      })
+    ).pipe(Effect.provide(TestClock.layer()))
+  );
+  const sessions = sessionsIn(events);
+  assert.equal(sessions.length, 1);
+  assert.equal(at(sessions[0], "session.end"), "closed");
+  assert.deepEqual(at(sessions[0], "usage"), { tokens: 110, turns: 11 });
+  assert.equal(at(sessions[0], "session.touches"), 23);
+  assert.deepEqual(storedKeys(state), []);
+});
+
+await test("an idle end that falls while the store is away happens once it is back", async () => {
+  const state = memoryState();
+  const events: WideEvent[] = [];
+  const board = switchboard();
+  await Effect.runPromise(
+    Effect.scoped(
+      Effect.gen(function* outage() {
+        const worker = yield* Layer.build(
+          sessionWorker({ board, events, session: slow, state })
         );
         yield* say(worker, "c1", "hi");
         board.away = true;
@@ -70,50 +98,95 @@ await test("an expiry that falls while the state worker is away is emitted once 
   assert.deepEqual(storedKeys(state), []);
 });
 
-await test("a close made while the state worker is away keeps its fields and is emitted later", async () => {
-  const state = memoryState();
-  const events: WideEvent[] = [];
-  const board = switchboard();
-  await Effect.runPromise(
-    Effect.scoped(
-      Effect.gen(function* closeInOutage() {
-        const worker = yield* Layer.build(
-          copy({ board, events, session: chat, state })
-        );
-        yield* say(worker, "c1", "hi");
-        board.away = true;
-        yield* say(worker, "c1", "bye", true);
-        const [, closing] = turnsIn(events);
-        assert.match(String(at(closing, "session.chat.error")), /away/u);
-        board.away = false;
-        yield* advance(10);
-      })
-    ).pipe(Effect.provide(TestClock.layer()))
-  );
-  const sessions = sessionsIn(events);
-  assert.equal(sessions.length, 1);
-  assert.equal(at(sessions[0], "session.end"), "closed");
-  assert.equal(at(sessions[0], "session.touches"), 2);
-  assert.deepEqual(at(sessions[0], "chat"), { last: "bye" });
-  assert.deepEqual(storedKeys(state), []);
+/** Store `value` under `key` as an earlier process would have left it. */
+const leave = (state: MemoryState, key: string, value: unknown) => {
+  state("state::compare-and-set", { key, scope: SCOPE, value });
+};
+
+const record = (key: string, extra: Record<string, unknown>) => ({
+  dropped: 0,
+  fields: { chat: { last: key } },
+  id: `id-${key}`,
+  invocations: [],
+  key,
+  last: 0,
+  links: [],
+  opened: 0,
+  span: "0000000000000001",
+  touches: 1,
+  trace: "00000000000000000000000000000001",
+  ...extra,
 });
 
-await test("a copy still running emits the sessions a stopped copy left open", async () => {
+await test("a new process finishes what its predecessor left: closes once, open sessions resumed", async () => {
   const state = memoryState();
+  leave(state, "open", record("open", { phase: "open" }));
+  // Older versions: no phase at all, a claim, a gone marker.
+  leave(state, "legacy", record("legacy", {}));
+  leave(
+    state,
+    "closing",
+    record("closing", { end: "closed", phase: "closing" })
+  );
+  leave(
+    state,
+    "claimed",
+    record("claimed", {
+      claim: { at: 0, by: "x", end: "idle" },
+      phase: "closing",
+    })
+  );
+  leave(state, "gone", {
+    at: 0,
+    by: "x",
+    id: "id-gone",
+    key: "gone",
+    phase: "gone",
+  });
+  leave(state, "junk", { not: "a session" });
   const events: WideEvent[] = [];
   await Effect.runPromise(
     Effect.scoped(
-      Effect.gen(function* survivor() {
-        yield* Layer.build(copy({ events, session: chat, state }));
+      Effect.gen(function* successor() {
+        yield* Layer.build(sessionWorker({ events, session: chat, state }));
         yield* settle;
-        const scope = yield* Scope.make();
-        const leaving = yield* Layer.buildWithScope(
-          copy({ events, session: chat, state }),
-          scope
+        assert.deepEqual(
+          sessionsIn(events).map((event) => [
+            at(event, "session.key"),
+            at(event, "session.end"),
+          ]),
+          [
+            ["closing", "closed"],
+            ["claimed", "idle"],
+          ]
         );
-        yield* say(leaving, "c1", "hi");
-        yield* Scope.close(scope, Exit.void);
-        yield* advance(150, 5);
+        yield* advance(65, 5);
+      })
+    ).pipe(Effect.provide(TestClock.layer()))
+  );
+  const ended = sessionsIn(events).map((event) => at(event, "session.key"));
+  assert.deepEqual(
+    ended.toSorted((a, b) => String(a).localeCompare(String(b))),
+    ["claimed", "closing", "legacy", "open"]
+  );
+  assert.deepEqual(storedKeys(state), ["junk"]);
+});
+
+await test("a process that starts while the store is away loads it once it is back", async () => {
+  const state = memoryState();
+  leave(state, "c1", record("c1", { phase: "open" }));
+  const events: WideEvent[] = [];
+  const board = switchboard();
+  board.away = true;
+  await Effect.runPromise(
+    Effect.scoped(
+      Effect.gen(function* restartInOutage() {
+        yield* Layer.build(
+          sessionWorker({ board, events, session: chat, state })
+        );
+        yield* advance(30);
+        board.away = false;
+        yield* advance(120, 5);
       })
     ).pipe(Effect.provide(TestClock.layer()))
   );
@@ -121,37 +194,7 @@ await test("a copy still running emits the sessions a stopped copy left open", a
   assert.deepEqual(storedKeys(state), []);
 });
 
-await test("a worker that starts while the state worker is away resumes stored sessions once it is back", async () => {
-  const state = memoryState();
-  const events: WideEvent[] = [];
-  const board = switchboard();
-  await Effect.runPromise(
-    Effect.gen(function* restartInOutage() {
-      // An earlier process left a session open.
-      yield* Effect.scoped(
-        Effect.gen(function* earlier() {
-          const worker = yield* Layer.build(
-            copy({ events, session: chat, state })
-          );
-          yield* say(worker, "c1", "hi");
-        })
-      );
-      board.away = true;
-      yield* Effect.scoped(
-        Effect.gen(function* later() {
-          yield* Layer.build(copy({ board, events, session: chat, state }));
-          yield* advance(30);
-          board.away = false;
-          yield* advance(120, 5);
-        })
-      );
-    }).pipe(Effect.provide(TestClock.layer()))
-  );
-  assert.equal(sessionsIn(events).length, 1);
-  assert.deepEqual(storedKeys(state), []);
-});
-
-await test("a reconnect lists the store again, a key at a time, never every value at once", async () => {
+await test("a reconnect lists the store again and reads only records it does not know", async () => {
   const state = memoryState();
   const events: WideEvent[] = [];
   const board = switchboard();
@@ -160,7 +203,7 @@ await test("a reconnect lists the store again, a key at a time, never every valu
       Effect.gen(function* reconnect() {
         const reconnected = yield* PubSub.unbounded<undefined>();
         const worker = yield* Layer.build(
-          copy({
+          sessionWorker({
             board,
             events,
             reconnects: Stream.fromPubSub(reconnected),
@@ -171,46 +214,20 @@ await test("a reconnect lists the store again, a key at a time, never every valu
         yield* say(worker, "c1", "hi");
         yield* say(worker, "c2", "hi");
         yield* settle;
-        const before = count(board.calls, "state::list_keys");
-        yield* PubSub.publish(reconnected, undefined);
-        yield* settle;
-        assert.equal(count(board.calls, "state::list_keys"), before + 1);
+        leave(state, "c3", record("c3", { phase: "open" }));
+        const before = {
+          gets: count(board.calls, "state::get"),
+          lists: count(board.calls, "state::list_keys"),
+        };
+        for (let sweep = 0; sweep < 3; sweep += 1) {
+          yield* PubSub.publish(reconnected, undefined);
+          yield* settle;
+        }
+        assert.equal(count(board.calls, "state::list_keys"), before.lists + 3);
+        // c3 once, then never again; c1 and c2 never.
+        assert.equal(count(board.calls, "state::get"), before.gets + 1);
       })
     ).pipe(Effect.provide(TestClock.layer()))
   );
   assert.equal(count(board.calls, "state::list"), 0);
-});
-
-await test("maxOpen caps the timers of resumed sessions too; the sweep emits the rest", async () => {
-  const two = defineSession({ idle: "30 minutes", maxOpen: 2, name: "chat" });
-  const long = defineSession({ idle: "30 minutes", name: "chat" });
-  const state = memoryState();
-  const events: WideEvent[] = [];
-  await Effect.runPromise(
-    Effect.gen(function* resumeMany() {
-      yield* Effect.scoped(
-        Effect.gen(function* earlier() {
-          const worker = yield* Layer.build(
-            copy({ events, session: long, state })
-          );
-          for (const key of ["c1", "c2", "c3", "c4", "c5"]) {
-            yield* say(worker, key, "hi");
-          }
-        })
-      );
-      yield* advance(600, 60);
-      yield* Effect.scoped(
-        Effect.gen(function* later() {
-          yield* Layer.build(copy({ events, session: two, state }));
-          yield* settle;
-          // Two timers fire at 30 minutes; the sweep at 40 finds the other three.
-          yield* advance(21 * 60, 60);
-          assert.equal(sessionsIn(events).length, 2);
-          yield* advance(10 * 60, 60);
-          assert.equal(sessionsIn(events).length, 5);
-        })
-      );
-    }).pipe(Effect.provide(TestClock.layer()))
-  );
-  assert.deepEqual(storedKeys(state), []);
 });

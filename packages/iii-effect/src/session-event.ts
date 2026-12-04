@@ -1,6 +1,6 @@
 // The wide event of a session: its merged fields and `session.*`, in the session's own trace (the
 // one each invocation's event names), linked to the traces of the invocations that touched it.
-import { Effect, Tracer } from "effect";
+import { Data, Effect, Tracer } from "effect";
 
 import type { End, Stored } from "./session-record.ts";
 import { asUnit } from "./wide-event.ts";
@@ -45,4 +45,32 @@ export const emitSession = (
       })
     ),
     Effect.uninterruptible
+  );
+
+class SessionWriteDropped extends Data.TaggedError("SessionWriteDropped")<{
+  readonly message: string;
+}> {}
+
+/**
+ * Touches the store refused for good (or that could never be written) are dropped: one failed
+ * wide event (`action: "iii-effect::session"`) and an error line say so.
+ */
+export const reportDropped = (
+  name: string,
+  workerName: string,
+  key: string,
+  why: string,
+  touches: number
+): Effect.Effect<void> =>
+  Effect.fail(
+    new SessionWriteDropped({
+      message: `${name} session ${key}: ${touches === 0 ? "its idle end" : `${touches} touches`} not stored: ${why}`,
+    })
+  ).pipe(
+    asUnit("iii-effect::session", {
+      iii: { worker: workerName },
+      session: { dropped: touches, key, name },
+    }),
+    Effect.tapError((dropped) => Effect.logError(dropped.message)),
+    Effect.ignore
   );

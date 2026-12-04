@@ -1,5 +1,5 @@
 // A session: one wide event for a unit that spans several invocations, kept in iii's state
-// worker (here its in-memory twin) so a restart or a second copy continues it.
+// worker (here its in-memory twin) so a restart continues it.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
@@ -129,39 +129,6 @@ await test("a restart continues the session under the same id", async () => {
   const traces = at(session, "session.traces");
   assert.ok(Array.isArray(traces));
   assert.equal(traces.length, 3);
-});
-
-await test("two copies of a worker share one session; neither loses a write", async () => {
-  const state = memoryState();
-  const a: WideEvent[] = [];
-  const b: WideEvent[] = [];
-  await Effect.runPromise(
-    Effect.scoped(
-      Effect.gen(function* twoCopies() {
-        const copyA = yield* Layer.build(worker(a, state));
-        const copyB = yield* Layer.build(worker(b, state));
-        const from = (copy: typeof copyA) => (text: string) =>
-          say("t1", text).pipe(Effect.provideContext(copy));
-        // Each copy writes on top of what the other wrote since its own last write.
-        for (const text of ["a1", "b1", "a2", "b2"]) {
-          yield* from(text.startsWith("a") ? copyA : copyB)(text);
-        }
-        yield* Effect.all([from(copyA)("a3"), from(copyB)("b3")], {
-          concurrency: "unbounded",
-        });
-        yield* say("t1", "end", true).pipe(Effect.provideContext(copyA));
-      })
-    )
-  );
-  const sessions = [...sessionsIn(a), ...sessionsIn(b)];
-  assert.equal(sessions.length, 1);
-  assert.equal(at(sessions[0], "session.touches"), 7);
-  const ids = new Set(
-    [...a, ...b]
-      .filter((event) => event.action === "test::reply")
-      .map((event) => at(event, "session.thread.id"))
-  );
-  assert.equal(ids.size, 1);
 });
 
 await test("a session nobody touches for the idle time is emitted, also by a later process", async () => {
