@@ -1,0 +1,203 @@
+/* oxlint-disable no-redeclare -- a schema and its type share one name, as Effect schemas do */
+// What the worker offers. The engine shows the JSON Schemas derived from these, and a worker
+// that calls reader::read imports this file.
+import { Schema } from "effect";
+import { defineFunction } from "iii-effect";
+
+/** What the link turned out to be. */
+export const Kind = Schema.Literals([
+  "page",
+  "pdf",
+  "document",
+  "video",
+  "audio",
+  "post",
+  "text",
+]);
+export type Kind = typeof Kind.Type;
+
+/** One thing the reader tried on the way, in order. A failed step is why a later one ran. */
+export const Step = Schema.Struct({
+  ms: Schema.Int,
+  note: Schema.String,
+  ok: Schema.Boolean,
+  step: Schema.String,
+});
+export type Step = typeof Step.Type;
+
+/** Why a link could not be read. Callers branch on this, not on the message. */
+export const Reason = Schema.Literals([
+  "not_a_link",
+  "blocked_address",
+  "not_found",
+  "refused",
+  "no_text",
+  "too_large",
+  "timeout",
+  "unavailable",
+  "failed",
+]);
+export type Reason = typeof Reason.Type;
+
+export class ReadFailed extends Schema.TaggedError<ReadFailed>()("ReadFailed", {
+  link: Schema.String,
+  message: Schema.String,
+  reason: Reason,
+  steps: Schema.Array(Step),
+}) {}
+
+const Input = Schema.Struct({
+  fresh: Schema.optionalKey(
+    Schema.Boolean.annotate({
+      description:
+        "Read it again even if a kept copy or a remembered failure exists. Leave out unless the page has changed or a failure may have passed.",
+    })
+  ),
+  link: Schema.String.annotate({
+    description:
+      "The http(s) link to read: an article, a PDF or office file, a video or audio page, a post on X.",
+  }),
+  max_chars: Schema.optionalKey(
+    Schema.Int.check(
+      Schema.isBetween({ maximum: 2_000_000, minimum: 500 })
+    ).annotate({
+      description:
+        "The most characters of text to return in this answer. The default is a setting.",
+    })
+  ),
+  offset: Schema.optionalKey(
+    Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)).annotate({
+      description:
+        "Where in the text to start, in characters. Pass the next_offset of the answer before to read on.",
+    })
+  ),
+  timestamps: Schema.optionalKey(
+    Schema.Boolean.annotate({
+      description:
+        "For video and audio: start every paragraph of the transcript with its time, as [m:ss] or [h:mm:ss].",
+    })
+  ),
+  wait_seconds: Schema.optionalKey(
+    Schema.Finite.check(
+      Schema.isBetween({ maximum: 3600, minimum: 0 })
+    ).annotate({
+      description:
+        "How long to wait for the text before answering with status working. Keep it under the timeout of your own call. The default is a setting.",
+    })
+  ),
+});
+
+const Done = Schema.Struct({
+  author: Schema.NullOr(Schema.String),
+  cached: Schema.Boolean.annotate({
+    description: "True when this text was kept from an earlier read.",
+  }),
+  complete: Schema.Boolean.annotate({
+    description:
+      "False when part of it is known to be missing; the warnings say what. Such a read is not kept.",
+  }),
+  description: Schema.NullOr(Schema.String).annotate({
+    description:
+      "The page's or video's own summary of itself, when it gives one.",
+  }),
+  duration_seconds: Schema.NullOr(Schema.Finite),
+  id: Schema.String.annotate({
+    description:
+      "Names this read in the worker's logs. Not an input to anything.",
+  }),
+  kind: Kind.annotate({
+    description:
+      "What the link turned out to be: page, pdf, document (office file or e-book), video, audio, post (on X) or text.",
+  }),
+  language: Schema.NullOr(Schema.String),
+  link: Schema.String.annotate({ description: "The link as it was given." }),
+  next_offset: Schema.NullOr(Schema.Int).annotate({
+    description:
+      "Null when the text ends here. Otherwise the text goes on: call again with this as offset.",
+  }),
+  notes: Schema.Array(Schema.String).annotate({
+    description:
+      "Facts about the read that do not limit trust: how it was read, how many pages.",
+  }),
+  offset: Schema.Int,
+  paywalled: Schema.Boolean.annotate({
+    description:
+      "True when the publisher marks it as not free to read: the text is then only the part shown before the paywall.",
+  }),
+  published: Schema.NullOr(Schema.String),
+  read_at: Schema.String.annotate({
+    description: "When it was read, ISO 8601.",
+  }),
+  site: Schema.NullOr(Schema.String),
+  status: Schema.Literal("done").annotate({
+    description: "done: the text is in this answer.",
+  }),
+  steps: Schema.Array(Step).annotate({
+    description:
+      "What the reader tried, in order, each with its time and what it gave. A failed step is why a later one ran.",
+  }),
+  text: Schema.String.annotate({
+    description:
+      "What it says, as Markdown. For video and audio, the transcript.",
+  }),
+  title: Schema.NullOr(Schema.String),
+  total_chars: Schema.Int.annotate({
+    description:
+      "Characters in the whole text, of which this answer holds a part.",
+  }),
+  url: Schema.String.annotate({
+    description: "Where the text came from, after redirects.",
+  }),
+  warnings: Schema.Array(Schema.String).annotate({
+    description:
+      "Read these before trusting the text: what is missing, what may be wrong (a transcript made by a speech model, a page that may not be whole).",
+  }),
+});
+export type Done = typeof Done.Type;
+
+const Working = Schema.Struct({
+  elapsed_seconds: Schema.Finite,
+  expected_seconds: Schema.NullOr(Schema.Finite).annotate({
+    description:
+      "A rough guess of the seconds the current stage still needs, when the reader can tell.",
+  }),
+  hint: Schema.String.annotate({ description: "What to do next." }),
+  id: Schema.String.annotate({
+    description:
+      "Names this read in the worker's logs. Not an input to anything.",
+  }),
+  kind: Schema.NullOr(Kind),
+  link: Schema.String,
+  stage: Schema.String.annotate({
+    description: "What the reader is doing right now.",
+  }),
+  status: Schema.Literal("working").annotate({
+    description:
+      "working: the read is still running. Call again with the same link.",
+  }),
+  steps: Schema.Array(Step),
+});
+export type Working = typeof Working.Type;
+
+export const read = defineFunction({
+  description:
+    "Reads one http(s) link and returns what it says as Markdown: a web page (in a real browser when it needs one), a PDF or office file, a video or audio page (its captions, or a transcript made from the audio), or a post on X. It answers status done with the text, its title, url and kind, or status working when the read takes longer than wait_seconds (a long video takes minutes): call again at once with the same link, as often as needed; each call waits up to wait_seconds and joins the same read, nothing is started twice. A long text comes in parts: while next_offset is not null, call again with offset set to it. Check complete, paywalled and warnings before relying on the text. It fails with ReadFailed and a reason: not_a_link (it does not search), blocked_address, not_found, refused (sign-in, bot check, consent wall), no_text (a scan, a live stream), too_large, timeout, unavailable (a worker or tool is missing: call reader::status) or failed. A failure is remembered for a short while; pass fresh: true to try again.",
+  error: ReadFailed,
+  id: "reader::read",
+  input: Input,
+  output: Schema.Union([Done, Working]),
+});
+
+const Ability = Schema.Struct({
+  note: Schema.String,
+  ready: Schema.Boolean,
+  reads: Schema.String,
+});
+
+export const status = defineFunction({
+  description:
+    "Says what reader::read can read on this engine right now: pages, pages that need a browser, PDFs, office files, video and audio, posts. Each entry says what it depends on and, when it is not ready, what is missing. Call it when a read fails with reason unavailable.",
+  id: "reader::status",
+  input: Schema.Struct({}),
+  output: Schema.Struct({ abilities: Schema.Array(Ability) }),
+});
