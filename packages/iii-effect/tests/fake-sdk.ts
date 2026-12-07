@@ -45,6 +45,8 @@ export const fakeSdk = (
     readonly fatal?: () => Error | undefined;
     /** The connection state the SDK reports; `connected` when absent. */
     readonly connection?: () => string;
+    /** When an observer becomes active; at once when absent. */
+    readonly observerReady?: () => Promise<void>;
   } = {}
 ) => {
   const state = memoryState();
@@ -129,7 +131,7 @@ export const fakeSdk = (
           ? { options: observerOptions }
           : {}),
       });
-      return { dispose: settled, ready: settled };
+      return { dispose: settled, ready: options.observerReady ?? settled };
     },
     registerFunction(id, handler, registration) {
       handlers.set(id, handler);

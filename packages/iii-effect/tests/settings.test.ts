@@ -128,12 +128,13 @@ const unavailable = (function_id: string) =>
   });
 
 /** The configuration worker's store, behind a stand-in SDK client that can go away. */
-const standIn = () => {
+const standIn = (sdkOptions: Parameters<typeof fakeSdk>[0] = {}) => {
   const store = new Map<string, unknown>();
   const reads: unknown[] = [];
   const events: WideEvent[] = [];
   const away = { ensure: false, get: false };
   const sdk = fakeSdk({
+    ...sdkOptions,
     builtins: {
       "configuration::ensure": (payload) => {
         if (away.ensure) {
@@ -252,7 +253,16 @@ await test("first boot seeds the defaults, reads the entry raw and observes its 
     greeting: "Hello",
     retries: 3,
   });
-  assert.deepEqual(tools.reads, [{ id: "test-worker", raw: true }]);
+  // Read at start, and once more when the observer was active.
+  await Effect.runPromise(
+    waitFor("the read after observing", () => tools.reads.length === 2, {
+      seen: () => tools.reads,
+    })
+  );
+  assert.deepEqual(tools.reads, [
+    { id: "test-worker", raw: true },
+    { id: "test-worker", raw: true },
+  ]);
   assert.deepEqual(tools.sdk.observed, [
     {
       source: {
@@ -323,6 +333,32 @@ await test("a change reaches readers once, a refused value keeps the last good o
   );
   // No setting's value is ever on an event.
   assert.ok(!JSON.stringify(events).includes("Howdy"));
+});
+
+await test("a change made between the first read and the observer becoming active is read", async () => {
+  const active = Promise.withResolvers<undefined>();
+  const { events, program, store } = standIn({
+    observerReady: async () => {
+      await active.promise;
+    },
+  });
+  store.set("test-worker", { greeting: "First" });
+  const word = await Effect.runPromise(
+    program(() =>
+      Effect.gen(function* observedLate() {
+        yield* started(events);
+        assert.equal((yield* settings.get).greeting, "First");
+        // Changed while no observer was active yet: no notice reaches this worker.
+        store.set("test-worker", { greeting: "Between" });
+        active.resolve(undefined);
+        return yield* eventually(
+          greeting(settings.get),
+          (value) => value === "Between"
+        );
+      })
+    ).pipe(Effect.orDie)
+  );
+  assert.equal(word, "Between");
 });
 
 await test("a change made while the connection was lost is read when it comes back", async () => {
