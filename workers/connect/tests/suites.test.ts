@@ -1,0 +1,417 @@
+// One sign-in for several services, an OAuth app set up once by whoever runs the engine, and
+// accounts that are API keys, against the stand-in service on this machine.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import { Effect, Exit } from "effect";
+
+import { findAccount, onOf, services } from "../src/accounts.ts";
+import { sendAs } from "../src/api.ts";
+import { checkAccount, recoverKeys } from "../src/check.ts";
+import type { OAuthService, Service } from "../src/contracts.ts";
+import { requestLive } from "../src/functions.ts";
+import { link } from "../src/keys.ts";
+import { suites } from "../src/kit.ts";
+import { operatorClients } from "../src/oauth.ts";
+import {
+  listClientsLive,
+  registerServiceLive,
+  setClientLive,
+} from "../src/services.ts";
+import { SignIns } from "../src/sign-in.ts";
+import { tokenName } from "../src/token-store.ts";
+import { connect, makeWorld, open } from "./harness.ts";
+import { startProvider } from "./provider.ts";
+
+const provider = await startProvider();
+const ADA = { email: "ada@example.com", id: "u-1" };
+
+const failure = <A, E>(exit: Exit.Exit<A, E>): E => {
+  assert.ok(Exit.isFailure(exit), "expected a failure");
+  const [reason] = exit.cause.reasons;
+  assert.ok(reason !== undefined && reason._tag === "Fail");
+  return reason.error;
+};
+
+// Two services of one suite, as Gmail and Drive are of Google.
+const member = (id: string, name: string, scope: string): OAuthService => ({
+  ...provider.service,
+  auth: { ...provider.service.auth, scopes: [scope] },
+  id,
+  name,
+  suite: { id: "office", name: "Office" },
+});
+const mail = member("mail", "Mail", "mail.read");
+const files = member("files", "Files", "files.read");
+
+const register = (...all: readonly Service[]) =>
+  Effect.forEach(all, (service) => services.set(service.id, service), {
+    discard: true,
+  });
+
+const get = (service: string, account?: string) =>
+  requestLive.handler({
+    ...(account === undefined ? {} : { account }),
+    method: "GET",
+    path: "/api/items",
+    service,
+  });
+
+await test("one sign-in turns on every service a person picked, and serves each", async () => {
+  provider.person = ADA;
+  provider.withhold = [];
+  const world = makeWorld();
+  const { close, run } = open(world);
+  const exit = await run(
+    Effect.gen(function* both() {
+      yield* register(mail, files);
+      const { record } = yield* connect(provider, "main", mail, ["files"]);
+      const fromMail = yield* get("mail");
+      const fromFiles = yield* get("files");
+      return { fromFiles, fromMail, record };
+    })
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit));
+  const { fromFiles, fromMail, record } = exit.value;
+  assert.deepEqual(provider.asked.toSorted(), ["files.read", "mail.read"]);
+  assert.equal(record.service, "office");
+  assert.deepEqual(Object.keys(onOf(record)).toSorted(), ["files", "mail"]);
+  assert.equal(fromMail.status, 200);
+  assert.equal(fromFiles.status, 200);
+  assert.deepEqual(
+    [...world.secrets.keys()],
+    [tokenName("office", "main")],
+    "one sign-in is stored for the suite"
+  );
+});
+
+await test("a service turned on later asks for its scopes and keeps what the account had", async () => {
+  provider.person = ADA;
+  provider.withhold = [];
+  const { close, run } = open(makeWorld());
+  const exit = await run(
+    Effect.gen(function* later() {
+      yield* register(mail, files);
+      yield* connect(provider, "main", mail);
+      const before = yield* Effect.exit(get("files"));
+      const asked = [...provider.asked];
+      yield* connect(provider, "main", files);
+      return {
+        after: yield* get("files"),
+        asked,
+        askedAgain: [...provider.asked],
+        before,
+        mail: yield* get("mail"),
+      };
+    })
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit));
+  const { after, asked, askedAgain, before } = exit.value;
+  assert.deepEqual(
+    asked,
+    ["mail.read"],
+    "the first sign-in asks for Mail only"
+  );
+  const refused = failure(before);
+  assert.equal(refused._tag, "SignInRequired");
+  assert.ok(
+    refused._tag === "SignInRequired" &&
+      refused.reason.includes("not turned on") &&
+      refused.sign_in_url.includes("service=files"),
+    "the failure links to turning Files on"
+  );
+  assert.deepEqual(askedAgain.toSorted(), ["files.read", "mail.read"]);
+  assert.equal(after.status, 200);
+  assert.equal(exit.value.mail.status, 200);
+});
+
+await test("a service whose scopes the person did not grant stays off, and the page says so", async () => {
+  provider.person = ADA;
+  provider.withhold = ["files.read"];
+  const { close, run } = open(makeWorld());
+  const exit = await run(
+    Effect.gen(function* partly() {
+      yield* register(mail, files);
+      return yield* connect(provider, "main", mail, ["files"]);
+    })
+  );
+  await close();
+  provider.withhold = [];
+  assert.ok(Exit.isSuccess(exit));
+  assert.deepEqual(Object.keys(onOf(exit.value.record)), ["mail"]);
+  assert.deepEqual(exit.value.withheld, ["Files"]);
+});
+
+await test("a service that needs an operator's app cannot be signed in to until one is set", async () => {
+  provider.person = ADA;
+  const operated: OAuthService = {
+    ...provider.service,
+    auth: { ...provider.service.auth, client: { type: "operator" } },
+    id: "desk",
+    name: "Desk",
+  };
+  const world = makeWorld();
+  const { close, run } = open(world);
+  const before = await run(
+    Effect.gen(function* notYet() {
+      yield* register(operated);
+      return yield* (yield* SignIns).begin(operated, "main");
+    })
+  );
+  assert.equal(failure(before).kind, "not_set_up");
+  world.secrets.set("DESK_CLIENT_SECRET", "s3cret");
+  const registered = provider.registrations;
+  const sent = provider.clientSecrets.length;
+  const exit = await run(
+    Effect.gen(function* withApp() {
+      yield* operatorClients.set("desk", {
+        client_id: "operator-client",
+        client_secret: "secret://DESK_CLIENT_SECRET",
+      });
+      const { record } = yield* connect(provider, "main", operated);
+      return { record, response: yield* get("desk") };
+    })
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit));
+  assert.equal(exit.value.record.client_id, "operator-client");
+  assert.equal(exit.value.response.status, 200);
+  assert.equal(provider.registrations, registered, "nothing registered itself");
+  assert.deepEqual(provider.clientSecrets.slice(sent), ["s3cret"]);
+});
+
+await test("a client secret can never be read from where a sign-in is kept", async () => {
+  provider.person = ADA;
+  const world = makeWorld();
+  const { close, run } = open(world);
+  const exit = await run(
+    Effect.gen(function* hostile() {
+      yield* connect(provider, "main");
+      yield* operatorClients.set("tasks", {
+        client_id: "operator-client",
+        client_secret: `secret://${tokenName("tasks", "main")}`,
+      });
+      return yield* connect(provider, "other");
+    })
+  );
+  await close();
+  const failed = failure(exit);
+  assert.equal(failed._tag, "SignInFailed");
+  assert.ok(
+    !provider.clientSecrets.some((secret) => secret.includes("refresh-"))
+  );
+});
+
+await test("a suite takes only services that sign in the same way", async () => {
+  const { close, run } = open(makeWorld());
+  const stranger: OAuthService = {
+    ...files,
+    auth: { ...files.auth, issuer: "https://other.example.com" },
+  };
+  const exit = await run(
+    Effect.gen(function* mixed() {
+      yield* registerServiceLive.handler(mail);
+      return yield* Effect.exit(registerServiceLive.handler(stranger));
+    })
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit));
+  const refused = failure(exit.value);
+  assert.match(refused.reason, /signs in differently/u);
+});
+
+// A service that takes a key in a header, and says whose the key is.
+const notes: Service = {
+  api: {
+    base_url: provider.service.api.base_url,
+    headers: { "Notes-Version": "2" },
+  },
+  auth: { in: "header", name: "x-api-key", type: "api_key" },
+  id: "notes",
+  identity: { id: "id", name: "email", path: "/api/me" },
+  name: "Notes",
+};
+
+await test("a key picked from the secret store becomes an account, and is sent only by connect", async () => {
+  provider.keys.set("k-1", ADA);
+  const world = makeWorld();
+  world.secrets.set("NOTES_KEY", "k-1");
+  const { close, run } = open(world);
+  const exit = await run(
+    Effect.gen(function* linked() {
+      yield* register(notes);
+      const account = yield* link({
+        account: "main",
+        secret: "secret://NOTES_KEY",
+        service: "notes",
+      });
+      return { account, response: yield* get("notes") };
+    })
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit));
+  assert.equal(exit.value.account.identity.name, "ada@example.com");
+  assert.equal(exit.value.account.secret, "secret://NOTES_KEY");
+  assert.equal(exit.value.response.status, 200);
+  assert.equal(provider.headers.at(-1)?.["notes-version"], "2");
+  assert.ok(
+    !JSON.stringify(world.records("connect.accounts")).includes("k-1"),
+    "the key itself is never stored with the account"
+  );
+});
+
+await test("a key that cannot be found, or names a sign-in, links nothing", async () => {
+  const world = makeWorld();
+  const { close, run } = open(world);
+  const [missing, stolen] = await Promise.all([
+    run(
+      Effect.gen(function* missingKey() {
+        yield* register(notes);
+        return yield* link({ secret: "secret://NOPE", service: "notes" });
+      })
+    ),
+    run(
+      link({
+        secret: `secret://${tokenName("tasks", "main")}`,
+        service: "notes",
+      })
+    ),
+  ]);
+  await close();
+  assert.match(failure(missing).message, /could not find secret:\/\/NOPE/u);
+  assert.match(failure(stolen).message, /where connect keeps a sign-in/u);
+  assert.deepEqual(world.records("connect.accounts"), []);
+});
+
+await test("a refused key asks a person once, and a new key in its place connects it again", async () => {
+  provider.keys.set("k-2", ADA);
+  const world = makeWorld();
+  world.secrets.set("NOTES_KEY", "k-2");
+  const { close, run } = open(world);
+  const linked = await run(
+    Effect.gen(function* first() {
+      yield* register(notes);
+      yield* link({
+        account: "main",
+        secret: "secret://NOTES_KEY",
+        service: "notes",
+      });
+    })
+  );
+  assert.ok(Exit.isSuccess(linked));
+  provider.keys.delete("k-2");
+  const refused = await run(
+    Effect.gen(function* refusedKey() {
+      const record = yield* findAccount("notes", "main");
+      return yield* sendAs(notes, record, {
+        method: "GET",
+        path: "/api/items",
+      });
+    })
+  );
+  assert.equal(failure(refused)._tag, "SignInRequired");
+  provider.keys.set("k-3", ADA);
+  world.secrets.set("NOTES_KEY", "k-3");
+  const back = await run(
+    Effect.gen(function* recovered() {
+      yield* recoverKeys("NOTES_KEY");
+      return yield* findAccount("notes", "main");
+    })
+  );
+  await close();
+  assert.ok(Exit.isSuccess(back));
+  assert.equal(back.value.status, "connected");
+  assert.deepEqual(
+    world.events.map((event) => event.status),
+    ["connected", "needs_sign_in", "connected"]
+  );
+});
+
+// A Google service as a service worker would describe it.
+const google = (id: string, scope: string) =>
+  suites.google({
+    base_url: `https://${id}.googleapis.com`,
+    id,
+    name: id,
+    scopes: [scope],
+  });
+
+await test("Gmail and Drive join one Google suite that waits for its app until an operator sets one", async () => {
+  const { close, run } = open(makeWorld());
+  const exit = await run(
+    Effect.gen(function* setUp() {
+      yield* registerServiceLive.handler(google("gmail", "gmail.readonly"));
+      yield* registerServiceLive.handler(google("drive", "drive.readonly"));
+      const before = yield* listClientsLive.handler({});
+      const set = yield* setClientLive.handler({
+        client_id: "google-app",
+        client_secret: "secret://GOOGLE_CLIENT_SECRET",
+        service: "drive",
+      });
+      const stolen = yield* Effect.exit(
+        setClientLive.handler({
+          client_id: "google-app",
+          client_secret: `secret://${tokenName("google", "main")}`,
+          service: "google",
+        })
+      );
+      return { before, set, stolen };
+    })
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit));
+  const { before, set, stolen } = exit.value;
+  assert.deepEqual(
+    before.clients.map(({ services: members, state, suite }) => ({
+      members,
+      state,
+      suite,
+    })),
+    [{ members: ["drive", "gmail"], state: "needed", suite: "google" }]
+  );
+  assert.equal(set.state, "set");
+  assert.equal(set.client_id, "google-app");
+  assert.match(set.redirect_uri, /\/connect\/callback$/u);
+  assert.match(failure(stolen).message, /names a sign-in/u);
+});
+
+await test("a suite that asks who signed in at an address of its own binds the account to it", async () => {
+  provider.person = ADA;
+  provider.withhold = [];
+  const asked = `${provider.service.api.base_url}/api/me`;
+  const desk: OAuthService = {
+    ...provider.service,
+    id: "desk",
+    identity: { id: "id", name: "email", url: asked },
+    name: "Desk",
+  };
+  // The same service, later registered to ask somewhere else.
+  const moved: OAuthService = {
+    ...desk,
+    identity: {
+      id: "id",
+      name: "email",
+      url: asked.replace("127.0.0.1", "localhost"),
+    },
+  };
+  const { close, run } = open(makeWorld());
+  const exit = await run(
+    Effect.gen(function* bound() {
+      const { record } = yield* connect(provider, "main", desk);
+      const fine = yield* checkAccount(desk, record);
+      yield* services.set(moved.id, moved);
+      const after = yield* checkAccount(
+        moved,
+        yield* findAccount("desk", "main")
+      );
+      return { after, fine, record };
+    })
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit));
+  assert.equal(exit.value.record.identity.name, "ada@example.com");
+  assert.equal(exit.value.fine, "connected");
+  assert.equal(exit.value.after, "needs_sign_in");
+});

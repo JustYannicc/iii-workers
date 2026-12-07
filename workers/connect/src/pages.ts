@@ -107,6 +107,10 @@ section{scroll-margin-top:1rem}
 .actions{display:flex;flex-wrap:wrap;gap:.75rem}
 form{display:flex;flex-wrap:wrap;align-items:end;gap:.75rem;margin-top:1.25rem}
 label{display:grid;gap:.375rem;font-size:.9375rem;color:var(--muted);flex:1 1 12rem}
+fieldset{border:0;margin:0;padding:0;flex:1 1 100%;display:flex;flex-wrap:wrap;gap:.5rem 1.25rem}
+legend{font-size:.9375rem;color:var(--muted);padding:0;margin-bottom:.375rem}
+label.check{display:flex;align-items:center;gap:.5rem;flex:none;color:var(--ink);min-height:44px}
+label.check input{width:1.25rem;min-height:0;height:1.25rem;accent-color:var(--accent)}
 input{font:1rem/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--ink);background:transparent;border:1px solid var(--edge);padding:.6875rem .75rem;min-height:44px;width:100%}
 input:focus-visible,.button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .button{display:inline-flex;align-items:center;min-height:44px;padding:0 1.125rem 0 3.75rem;border:1px solid var(--accent);color:var(--ink);background:${edge(ACCENT, 0.9)} left center/48px 48px no-repeat;font:600 1rem/1 system-ui,-apple-system,"Segoe UI",sans-serif;text-decoration:none;cursor:pointer}
@@ -139,9 +143,15 @@ export const redirect = (location: string): PageResponse => ({
   status_code: 302,
 });
 
-export interface ServiceView {
+/** One sign-in on the page: a suite, or a service of its own, with its accounts. */
+export interface SuiteView {
   readonly id: string;
   readonly name: string;
+  readonly services: readonly { readonly id: string; readonly name: string }[];
+  /** sign_in: a button to the service. key: a field for the key's name. */
+  readonly takes: "sign_in" | "key";
+  /** Nobody can sign in until whoever runs the engine sets up an OAuth app. */
+  readonly needsSetUp: boolean;
   readonly accounts: readonly Account[];
 }
 
@@ -166,56 +176,112 @@ export const tidyName = (given: string): string =>
     .replaceAll(/^-+|-+$/gu, "")
     .slice(0, 32);
 
-const accountRow = (account: Account): string => {
+const accountRow = (base: string, suite: SuiteView) => (account: Account) => {
   const needs = account.status === "needs_sign_in";
+  const names = suite.services
+    .filter((service) => account.services.includes(service.id))
+    .map((service) => service.name);
+  const shown = suite.services.length > 1 ? ` · ${names.join(", ")}` : "";
   const state = needs
     ? `Needs you. ${account.reason ?? "The saved sign-in stopped working."}`
-    : `Connected · ${account.identity.name}${account.default ? " · default" : ""}`;
-  const again = needs
-    ? `<a class="button again" href="${escape(account.sign_in_url)}">Sign in again</a>`
-    : "";
+    : `Connected · ${account.identity.name}${account.default ? " · default" : ""}${shown}`;
+  const again =
+    needs && suite.takes === "sign_in"
+      ? `<a class="button again" href="${escape(account.sign_in_url)}">Sign in again</a>`
+      : "";
+  // A service of the suite this account does not have yet is one click away.
+  const more =
+    needs || suite.takes === "key"
+      ? ""
+      : suite.services
+          .filter((service) => !account.services.includes(service.id))
+          .map((service) => {
+            const url = new URL(`${base}/connect/start`);
+            url.searchParams.set("service", service.id);
+            url.searchParams.set("account", account.account);
+            return `<a class="button" href="${escape(url.href)}">Turn on ${escape(service.name)}</a>`;
+          })
+          .join("");
   const mark = needs ? lamp(ALERT, 0.5) : lamp(ACCENT, 1);
-  return `<li class="${needs ? "needs" : "ok"}"><span class="lamp" aria-hidden="true">${mark}</span><span class="who"><span class="name">${escape(account.account)}</span><span class="state">${escape(state)}</span></span>${again}</li>`;
+  return `<li class="${needs ? "needs" : "ok"}"><span class="lamp" aria-hidden="true">${mark}</span><span class="who"><span class="name">${escape(account.account)}</span><span class="state">${escape(state)}</span></span>${again}${more}</li>`;
 };
 
-const serviceSection = (base: string, service: ServiceView): string => {
-  const rows = service.accounts.map(accountRow);
-  const suggestion = freeName(
-    service.accounts.map((account) => account.account)
-  );
-  const id = `name-${escape(service.id)}`;
-  const more = service.accounts.length > 0;
-  return `<section id="${escape(service.id)}"><h2>${escape(service.name)}</h2>${rows.length === 0 ? "" : `<ul>${rows.join("")}</ul>`}<form method="get" action="${escape(base)}/connect/start"><input type="hidden" name="service" value="${escape(service.id)}"><label for="${id}">${more ? "A name for the next account, such as work" : "A name for this account"}<input id="${id}" name="account" value="${escape(suggestion)}" required maxlength="32" autocomplete="off" autocapitalize="none" spellcheck="false"></label><button class="button" type="submit">Connect ${more ? "another " : ""}${escape(service.name)}</button></form></section>`;
+const nameField = (suite: SuiteView, more: boolean) => {
+  const id = `name-${escape(suite.id)}`;
+  const suggestion = freeName(suite.accounts.map((account) => account.account));
+  return `<label for="${id}">${more ? "A name for the next account, such as work" : "A name for this account"}<input id="${id}" name="account" value="${escape(suggestion)}" required maxlength="32" autocomplete="off" autocapitalize="none" spellcheck="false"></label>`;
+};
+
+// A sign-in asks for what the ticked services need, and nothing more.
+const signInForm = (base: string, suite: SuiteView, more: boolean) => {
+  const [first] = suite.services;
+  if (first === undefined) {
+    return "";
+  }
+  const choices =
+    suite.services.length > 1
+      ? `<fieldset><legend>Turn on</legend>${suite.services
+          .map(
+            (service) =>
+              `<label class="check"><input type="checkbox" name="on.${escape(service.id)}" value="1" checked> ${escape(service.name)}</label>`
+          )
+          .join("")}</fieldset>`
+      : "";
+  return `<form method="get" action="${escape(base)}/connect/start"><input type="hidden" name="service" value="${escape(first.id)}">${choices}${nameField(suite, more)}<button class="button" type="submit">Connect ${more ? "another " : ""}${escape(suite.name)}</button></form>`;
+};
+
+// The key itself is never typed here: only the name it is kept under in the secret store.
+const keyForm = (base: string, suite: SuiteView, more: boolean) => {
+  const [first] = suite.services;
+  if (first === undefined) {
+    return "";
+  }
+  const id = `secret-${escape(suite.id)}`;
+  return `<form method="get" action="${escape(base)}/connect/link"><input type="hidden" name="service" value="${escape(first.id)}">${nameField(suite, more)}<label for="${id}">Where the key is kept, such as secret://${escape(suite.id.toUpperCase().replaceAll("-", "_"))}_KEY<input id="${id}" name="secret" required pattern="secret://.+" autocomplete="off" autocapitalize="none" spellcheck="false"></label><button class="button" type="submit">Link ${more ? "another " : ""}${escape(suite.name)} key</button></form>`;
+};
+
+const suiteSection = (base: string, suite: SuiteView): string => {
+  const rows = suite.accounts.map(accountRow(base, suite));
+  const more = suite.accounts.length > 0;
+  let action = signInForm(base, suite, more);
+  if (suite.needsSetUp) {
+    action = `<p class="note">Nobody can sign in to ${escape(suite.name)} here yet. Whoever runs this engine sets up its app once, and then everyone connects with one click.</p>`;
+  } else if (suite.takes === "key") {
+    action = keyForm(base, suite, more);
+  }
+  return `<section id="${escape(suite.id)}"><h2>${escape(suite.name)}</h2>${rows.length === 0 ? "" : `<ul>${rows.join("")}</ul>`}${action}</section>`;
 };
 
 export const homePage = (
   base: string,
-  services: readonly ServiceView[],
+  suites: readonly SuiteView[],
   localOnly: boolean
 ): PageResponse => {
   const intro =
-    services.length === 0
+    suites.length === 0
       ? `<p class="muted">Nothing is set up to connect yet. Ask whoever runs this to add a service.</p>`
-      : `<p class="muted">Connect signs you in at the service and brings you straight back. No password is typed here, only a name to tell your accounts apart.</p>`;
+      : `<p class="muted">Connect signs you in at the service and brings you straight back. No password or key is typed here, only a name to tell your accounts apart.</p>`;
   const note = localOnly
     ? `<p class="note">These links only open in a browser on the engine's own machine. To connect from another device, whoever runs this sets the <code>public_url</code> setting to an address your browser can reach.</p>`
     : "";
   return page(
     200,
     "Accounts",
-    `<h1>Accounts</h1>${intro}${note}${services.map((service) => serviceSection(base, service)).join("")}`
+    `<h1>Accounts</h1>${intro}${note}${suites.map((suite) => suiteSection(base, suite)).join("")}`
   );
 };
 
 export const connectedPage = (
   base: string,
   serviceName: string,
-  account: Account
+  account: Account,
+  /** Services that were asked for but not granted. */
+  withheld: readonly string[] = []
 ): PageResponse =>
   page(
     200,
     `${serviceName} is connected`,
-    `<h1>${escape(serviceName)} is connected</h1><p>Signed in as ${escape(account.identity.name)} and saved as <code>${escape(account.account)}</code>.${account.default ? ` It is the default ${escape(serviceName)} account.` : ` Say "${escape(account.account)}" when you mean this account.`}</p><p class="muted">It renews by itself. You can close this tab.</p><p><a class="button" href="${escape(base)}/connect">All accounts</a></p>`
+    `<h1>${escape(serviceName)} is connected</h1><p>${account.secret === undefined ? "Signed in" : "Linked"} as ${escape(account.identity.name)} and saved as <code>${escape(account.account)}</code>.${account.default ? ` It is the default ${escape(serviceName)} account.` : ` Say "${escape(account.account)}" when you mean this account.`}</p>${withheld.length === 0 ? "" : `<p class="note">${escape(withheld.join(" and "))} ${withheld.length === 1 ? "was" : "were"} not turned on: the access ${withheld.length === 1 ? "it needs" : "they need"} was not given. Turn ${withheld.length === 1 ? "it" : "them"} on from the accounts page when you want.</p>`}<p class="muted">${account.secret === undefined ? "It renews by itself. " : ""}You can close this tab.</p><p><a class="button" href="${escape(base)}/connect">All accounts</a></p>`
   );
 
 export const failedPage = (

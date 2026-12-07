@@ -5,11 +5,11 @@ import { once } from "node:events";
 import { createServer } from "node:http";
 import type { IncomingMessage, ServerResponse } from "node:http";
 
-import type { Service } from "../src/contracts.ts";
+import type { OAuthService } from "../src/contracts.ts";
 
 /** What the stand-in service does, and what it has seen. */
 export interface Provider {
-  readonly service: Service;
+  readonly service: OAuthService;
   /** Seconds an access token lasts. */
   lifetime: number;
   /** The person removed the app: every token and refresh token is refused. */
@@ -40,6 +40,16 @@ export interface Provider {
   readonly expireAccessToken: () => void;
   /** What the browser would do: give consent and come back with a code. */
   readonly consent: (authorizeUrl: string) => Record<string, string>;
+  /** Scopes the person unticks on the consent page. */
+  withhold: string[];
+  /** The scopes the last consent page asked for. */
+  asked: string[];
+  /** The client secret each token request came with, or "" without one. */
+  readonly clientSecrets: string[];
+  /** API keys the API accepts in x-api-key, and whose each is. */
+  readonly keys: Map<string, { id: string; email: string }>;
+  /** The headers of every API request. */
+  readonly headers: Record<string, string | string[] | undefined>[];
 }
 
 const read = async (request: IncomingMessage): Promise<string> => {
@@ -72,13 +82,21 @@ export const startProvider = async (): Promise<Provider> => {
   let issued = 0;
   const codes = new Map<
     string,
-    { challenge: string; person: Provider["person"] }
+    { challenge: string; person: Provider["person"]; scope: string }
   >();
-  const grants = new Map<string, Provider["person"]>();
+  const grants = new Map<
+    string,
+    { person: Provider["person"]; scope: string }
+  >();
   const tokens = new Map<string, Provider["person"]>();
   const state = {
     accessToken: undefined as string | undefined,
     apiCalls: [] as string[],
+    asked: [] as string[],
+    clientSecrets: [] as string[],
+    headers: [] as Record<string, string | string[] | undefined>[],
+    keys: new Map<string, { id: string; email: string }>(),
+    withhold: [] as string[],
     down: false,
     lifetime: 3600,
     loseNextAnswer: false,
@@ -96,18 +114,18 @@ export const startProvider = async (): Promise<Provider> => {
   const spent = new Map<string, { access: string; at: number }>();
   const GRACE_MS = 60_000;
 
-  const issue = (person: Provider["person"]) => {
+  const issue = (person: Provider["person"], scope: string) => {
     issued += 1;
     const access = `access-${issued}`;
     const refresh = `refresh-${issued}`;
     tokens.set(access, person);
-    grants.set(refresh, person);
+    grants.set(refresh, { person, scope });
     state.accessToken = access;
     return {
       access_token: access,
       expires_in: state.lifetime,
       refresh_token: refresh,
-      scope: "read write",
+      scope,
       token_type: "Bearer",
     };
   };
@@ -115,6 +133,7 @@ export const startProvider = async (): Promise<Provider> => {
   const token = async (request: IncomingMessage, response: ServerResponse) => {
     const form = new URLSearchParams(await read(request));
     state.tokenRequests += 1;
+    state.clientSecrets.push(form.get("client_secret") ?? "");
     if (state.down) {
       response.writeHead(503).end("down");
       return;
@@ -129,7 +148,7 @@ export const startProvider = async (): Promise<Provider> => {
         json(response, 400, { error: "invalid_grant" });
         return;
       }
-      json(response, 200, issue(code.person));
+      json(response, 200, issue(code.person, code.scope));
       return;
     }
     const refresh = form.get("refresh_token") ?? "";
@@ -148,8 +167,8 @@ export const startProvider = async (): Promise<Provider> => {
         return;
       }
     }
-    const person = grants.get(refresh);
-    if (state.revoked || person === undefined) {
+    const grant = grants.get(refresh);
+    if (state.revoked || grant === undefined) {
       json(response, 400, {
         error: "invalid_grant",
         error_description: "The refresh token is invalid.",
@@ -158,14 +177,17 @@ export const startProvider = async (): Promise<Provider> => {
     }
     state.refreshes += 1;
     if (!state.rotates) {
-      const { refresh_token: _kept, ...answer } = issue(person);
+      const { refresh_token: _kept, ...answer } = issue(
+        grant.person,
+        grant.scope
+      );
       grants.delete(_kept);
       json(response, 200, answer);
       return;
     }
     // Rotation: a refresh token works once.
     grants.delete(refresh);
-    const answer = issue(person);
+    const answer = issue(grant.person, grant.scope);
     spent.set(refresh, { access: answer.access_token, at: Date.now() });
     if (state.loseNextAnswer) {
       state.loseNextAnswer = false;
@@ -181,11 +203,14 @@ export const startProvider = async (): Promise<Provider> => {
     url: URL
   ) => {
     state.apiCalls.push(`${request.method} ${url.pathname}${url.search}`);
+    state.headers.push({ ...request.headers });
     const bearer = (request.headers.authorization ?? "").replace(
       /^Bearer /u,
       ""
     );
-    const person = tokens.get(bearer);
+    const person =
+      tokens.get(bearer) ??
+      state.keys.get(String(request.headers["x-api-key"] ?? ""));
     if (state.revoked || person === undefined) {
       json(response, 401, { error: "unauthorized" });
       return;
@@ -242,9 +267,15 @@ export const startProvider = async (): Promise<Provider> => {
       const url = new URL(authorizeUrl);
       issued += 1;
       const code = `code-${issued}`;
+      state.asked = (url.searchParams.get("scope") ?? "")
+        .split(" ")
+        .filter((scope) => scope !== "");
       codes.set(code, {
         challenge: url.searchParams.get("code_challenge") ?? "",
         person: state.person,
+        scope: state.asked
+          .filter((scope) => !state.withhold.includes(scope))
+          .join(" "),
       });
       return { code, state: url.searchParams.get("state") ?? "" };
     },
@@ -268,7 +299,7 @@ export const startProvider = async (): Promise<Provider> => {
       id: "tasks",
       identity: { id: "id", name: "email", path: "/api/me" },
       name: "Tasks",
-    } satisfies Service,
+    } satisfies OAuthService,
   });
   return provider;
 };

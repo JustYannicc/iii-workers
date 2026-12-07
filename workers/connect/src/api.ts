@@ -1,7 +1,6 @@
-// Requests to a service's API as one of its accounts. The token goes only to the service's own
-// origin, and a refused token is renewed once before the answer is given up on.
-import { Effect, Predicate } from "effect";
-import type { Redacted } from "effect";
+// Requests to a service's API as one of its accounts. The token or key goes only to the
+// service's own origin, and a refused token is renewed once before the answer is given up on.
+import { Effect, Option, Predicate, Redacted } from "effect";
 import { HttpClient, HttpClientRequest } from "effect/http";
 
 import type { AccountRecord } from "./accounts.ts";
@@ -16,6 +15,8 @@ import { Credentials } from "./credentials.ts";
 export interface ApiRequest {
   readonly method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
   readonly path: string;
+  /** The service's own identity address, in place of a path. Only connect sets it. */
+  readonly url?: string;
   readonly query?: Readonly<Record<string, string>> | undefined;
   readonly body?: unknown;
 }
@@ -34,6 +35,14 @@ export const urlOf = (
   request: ApiRequest
 ): Effect.Effect<URL, RequestRefused> =>
   Effect.gen(function* urlOfRequest() {
+    if (request.url !== undefined) {
+      // Only the identity address the description names; the caller checked it is the account's.
+      return request.url === service.identity?.url
+        ? new URL(request.url)
+        : yield* new RequestRefused({
+            reason: `${request.url} is not ${service.name}'s`,
+          });
+    }
     const { path } = request;
     if (!path.startsWith("/") || path.startsWith("//") || path.includes("\\")) {
       return yield* new RequestRefused({
@@ -53,8 +62,12 @@ export const urlOf = (
     return url;
   });
 
+// A field of an answer by its name, or by a dotted path such as user.emailAddress.
 const field = (body: unknown, name: string): string | undefined => {
-  const value = Predicate.hasProperty(body, name) ? body[name] : undefined;
+  let value: unknown = body;
+  for (const part of name.split(".")) {
+    value = Predicate.hasProperty(value, part) ? value[part] : undefined;
+  }
   if (typeof value === "string" && value !== "") {
     return value;
   }
@@ -66,10 +79,90 @@ export const identityOf = (
   service: Service,
   body: unknown
 ): { readonly id: string; readonly name: string } | undefined => {
-  const id = field(body, service.identity.id);
+  if (service.identity === undefined) {
+    return undefined;
+  }
+  const { id: idField, name: nameField } = service.identity;
+  const id = field(body, idField);
   return id === undefined
     ? undefined
-    : { id, name: field(body, service.identity.name) ?? id };
+    : {
+        id,
+        name:
+          (nameField === undefined ? undefined : field(body, nameField)) ?? id,
+      };
+};
+
+/** The request that asks the service who is signed in, when it has one. */
+export const identityRequest = (service: Service): ApiRequest | undefined => {
+  const { identity } = service;
+  if (identity?.url !== undefined) {
+    return { method: "GET", path: "/", url: identity.url };
+  }
+  return identity?.path === undefined
+    ? undefined
+    : { method: "GET", path: identity.path };
+};
+
+/** The origin of the service's own identity address, when it has one. */
+export const identityOrigin = (service: Service): string | undefined =>
+  service.identity?.url === undefined
+    ? undefined
+    : new URL(service.identity.url).origin;
+
+/** The identity address an account is bound to when it is connected, as a record's field. */
+export const identityBinding = (
+  service: Service
+): { readonly identity_origin?: string } => {
+  const origin = identityOrigin(service);
+  return origin === undefined ? {} : { identity_origin: origin };
+};
+
+/**
+ * Whether the service still asks who is signed in where the account was connected: an identity
+ * address that moved gets no token until the person confirms by connecting again.
+ */
+export const identityBound = (service: Service, record: AccountRecord) =>
+  identityOrigin(service) === record.identity_origin;
+
+/**
+ * Ask the service who the credential belongs to. None when the service has no way to ask; else
+ * the answer's status and, when it says, who.
+ */
+export const whoIs = (service: Service, token: Redacted.Redacted) => {
+  const asked = identityRequest(service);
+  return asked === undefined
+    ? Effect.succeed(Option.none<WhoAnswer>())
+    : send(service, token, asked).pipe(
+        Effect.map(({ body, status }) =>
+          Option.some<WhoAnswer>({
+            identity: status === 200 ? identityOf(service, body) : undefined,
+            status,
+          })
+        )
+      );
+};
+
+export interface WhoAnswer {
+  readonly status: number;
+  readonly identity: { readonly id: string; readonly name: string } | undefined;
+}
+
+/** The token as the service wants it: a bearer token, or a key in a header or the query. */
+const credential = (
+  service: Service,
+  token: Redacted.Redacted
+): ((
+  request: HttpClientRequest.HttpClientRequest
+) => HttpClientRequest.HttpClientRequest) => {
+  const { auth } = service;
+  if (auth.type === "oauth2") {
+    return HttpClientRequest.bearerToken(token);
+  }
+  const value = Redacted.make(`${auth.prefix ?? ""}${Redacted.value(token)}`);
+  return auth.in === "query"
+    ? HttpClientRequest.setUrlParam(auth.name, value)
+    : HttpClientRequest.setHeader(auth.name, Redacted.value(value));
 };
 
 const WITHHELD = "[withheld]";
@@ -113,7 +206,8 @@ export const send = Effect.fn("connect.send")(function* send(
   const client = yield* HttpClient.HttpClient;
   const url = yield* urlOf(service, request);
   const base = HttpClientRequest.make(request.method)(url).pipe(
-    HttpClientRequest.bearerToken(token),
+    HttpClientRequest.setHeaders(service.api.headers ?? {}),
+    credential(service, token),
     HttpClientRequest.acceptJson
   );
   const outgoing =

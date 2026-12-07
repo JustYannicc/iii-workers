@@ -16,27 +16,80 @@ export const AccountLabel = slug(
   "The account's name, such as personal or work: lowercase letters, digits and dashes."
 );
 
-/** Where the OAuth client comes from: registered by the worker itself, or one an operator registered. */
+/** Where the OAuth client comes from. Neither kind puts a client id in a service's description. */
 export const OAuthClient = Schema.Union([
   Schema.Struct({
     type: Schema.Literal("dynamic").annotate({
       description:
-        "The worker registers itself with the service (RFC 7591). Nobody creates an OAuth app.",
+        "The worker registers itself with the service (RFC 7591). Nobody creates an OAuth app. A client the operator set with connect::clients::set is used instead when there is one.",
     }),
   }),
   Schema.Struct({
-    client_id: Schema.String,
-    client_secret: Schema.optionalKey(
-      Schema.String.annotate({
-        description:
-          "The name the client secret is stored under in the token store, never the secret itself.",
-      })
-    ),
-    type: Schema.Literal("configured").annotate({
-      description: "An OAuth app registered once by whoever runs the engine.",
+    type: Schema.Literal("operator").annotate({
+      description:
+        "An OAuth app registered at the service once by whoever runs the engine, and given to connect with connect::clients::set. Everyone on that engine then signs in with one click.",
     }),
   }),
 ]);
+
+/** A reference to a secret in the engine's secret store, never the value. */
+export const SecretReference = Schema.String.check(
+  Schema.isPattern(/^secret:\/\/[A-Za-z_][A-Za-z0-9_.-]{0,127}$/u)
+).annotate({
+  description:
+    "A secret by reference, secret://NAME, as iii's secrets worker names it. Never the value.",
+});
+
+/** Sign-in through the service's own consent page. */
+const OAuth2 = Schema.Struct({
+  authorization_endpoint: Schema.optionalKey(Schema.String),
+  authorization_params: Schema.optionalKey(
+    Schema.Record(Schema.String, Schema.String).annotate({
+      description:
+        "Extra parameters for the service's consent page, for a service that needs them: Google only returns a refresh token with access_type=offline and prompt=consent.",
+    })
+  ),
+  client: OAuthClient,
+  issuer: Schema.String.annotate({
+    description:
+      "The authorization server. Its endpoints are discovered (RFC 8414) unless authorization_endpoint and token_endpoint are given here.",
+  }),
+  registration_endpoint: Schema.optionalKey(Schema.String),
+  rotating_refresh_tokens: Schema.optionalKey(
+    Schema.Boolean.annotate({
+      description:
+        "The service replaces the refresh token at every renewal. A renewal that returns none then means the old one is spent, and it is not used again.",
+    })
+  ),
+  scope_separator: Schema.optionalKey(
+    Schema.String.annotate({
+      description: "What joins the scopes; a space unless the service differs.",
+    })
+  ),
+  scopes: Schema.Array(Schema.String).annotate({
+    description:
+      "What this service needs, as the service spells it in its answers. In a suite, a sign-in asks for the scopes of the services a person turns on, and no more.",
+  }),
+  token_endpoint: Schema.optionalKey(Schema.String),
+  type: Schema.Literal("oauth2"),
+});
+
+/** A key the person already has, kept in the secret store and named by reference. */
+const ApiKey = Schema.Struct({
+  in: Schema.Literals(["header", "query"]).annotate({
+    description: "Where the key goes on each request.",
+  }),
+  name: Schema.String.annotate({
+    description:
+      "The header or query parameter that carries it, such as Authorization or x-api-key.",
+  }),
+  prefix: Schema.optionalKey(
+    Schema.String.annotate({
+      description: "Put before the key, such as 'Bearer ' with its space.",
+    })
+  ),
+  type: Schema.Literal("api_key"),
+});
 
 /** How a service signs people in and where its API lives. A service worker registers one. */
 export const Service = Schema.Struct({
@@ -45,6 +98,12 @@ export const Service = Schema.Struct({
       description:
         "The only origin connect::request sends this service's tokens to: https://api.todoist.com for Todoist.",
     }),
+    headers: Schema.optionalKey(
+      Schema.Record(Schema.String, Schema.String).annotate({
+        description:
+          "Headers sent with every request, for an API that wants its version named, such as Notion-Version. Never a credential: the key or token is added by connect.",
+      })
+    ),
     withhold: Schema.optionalKey(
       Schema.Array(Schema.String).annotate({
         description:
@@ -52,53 +111,55 @@ export const Service = Schema.Struct({
       })
     ),
   }),
-  auth: Schema.Struct({
-    authorization_endpoint: Schema.optionalKey(Schema.String),
-    authorization_params: Schema.optionalKey(
-      Schema.Record(Schema.String, Schema.String).annotate({
-        description:
-          "Extra parameters for the service's consent page, for a service that needs them: Google only returns a refresh token with access_type=offline and prompt=consent.",
-      })
-    ),
-    client: OAuthClient,
-    issuer: Schema.String.annotate({
-      description:
-        "The authorization server. Its endpoints are discovered (RFC 8414) unless authorization_endpoint and token_endpoint are given here.",
-    }),
-    registration_endpoint: Schema.optionalKey(Schema.String),
-    rotating_refresh_tokens: Schema.optionalKey(
-      Schema.Boolean.annotate({
-        description:
-          "The service replaces the refresh token at every renewal. A renewal that returns none then means the old one is spent, and it is not used again.",
-      })
-    ),
-    scope_separator: Schema.optionalKey(
-      Schema.String.annotate({
-        description:
-          "What joins the scopes; a space unless the service differs.",
-      })
-    ),
-    scopes: Schema.Array(Schema.String),
-    token_endpoint: Schema.optionalKey(Schema.String),
-    type: Schema.Literal("oauth2"),
-  }),
+  auth: Schema.Union([OAuth2, ApiKey]),
   id: ServiceId,
-  identity: Schema.Struct({
-    id: Schema.String.annotate({
-      description: "The response field that identifies the signed-in person.",
-    }),
-    name: Schema.String.annotate({
+  identity: Schema.optionalKey(
+    Schema.Struct({
+      id: Schema.String.annotate({
+        description:
+          "The answer's field that identifies who is signed in; a dotted path such as user.emailAddress reaches into it. Every service of a suite must give the same value for one person.",
+      }),
+      name: Schema.optionalKey(
+        Schema.String.annotate({
+          description:
+            "The field a person recognises the account by, such as email.",
+        })
+      ),
+      path: Schema.optionalKey(
+        Schema.String.annotate({
+          description:
+            "A GET path under base_url that says who is signed in. It doubles as the health check.",
+        })
+      ),
+      url: Schema.optionalKey(
+        Schema.String.annotate({
+          description:
+            "In place of path, a full HTTPS address, for a suite whose services have no who-am-I of their own, such as Google's userinfo. Every service of the suite gives the same one. The token is sent there too, and only to the address the account was connected with.",
+        })
+      ),
+    }).annotate({
       description:
-        "The response field a person recognises the account by, such as email.",
-    }),
-    path: Schema.String.annotate({
-      description:
-        "A GET path under base_url that returns who is signed in. It doubles as the health check.",
-    }),
-  }),
+        "How to ask who is signed in. Required for sign-in; for a key, optional, and without it a key is linked untested.",
+    })
+  ),
   name: Schema.String.annotate({ description: "What people call it." }),
+  suite: Schema.optionalKey(
+    Schema.Struct({
+      id: ServiceId,
+      name: Schema.String.annotate({
+        description: "What people call the sign-in, such as Google.",
+      }),
+    }).annotate({
+      description:
+        "The sign-in this service shares with others: Gmail and Drive are both in the suite google. One account of the suite serves every service a person turned on for it. Without it, the service is a suite of its own.",
+    })
+  ),
 });
 export type Service = typeof Service.Type;
+/** A service people sign in to, as against one that takes a key. */
+export type OAuthService = Service & { readonly auth: typeof OAuth2.Type };
+export const isOAuth = (service: Service): service is OAuthService =>
+  service.auth.type === "oauth2";
 
 export const AccountStatus = Schema.Literals(["connected", "needs_sign_in"]);
 
@@ -126,9 +187,24 @@ export const Account = Schema.Struct({
       description: "Why the account needs a person, when it does.",
     })
   ),
+  labels: Schema.Array(Schema.String).annotate({
+    description:
+      "Words a person put on the account, such as personal or work, for rules that treat accounts alike across services.",
+  }),
   renewed_at: Schema.optionalKey(Schema.String),
   scopes: Schema.Array(Schema.String),
-  service: ServiceId,
+  secret: Schema.optionalKey(
+    SecretReference.annotate({
+      description: "For an account that is a key: where the key is kept.",
+    })
+  ),
+  service: ServiceId.annotate({
+    description:
+      "The sign-in the account belongs to: a suite such as google, or the service itself.",
+  }),
+  services: Schema.Array(ServiceId).annotate({
+    description: "The services turned on for this account.",
+  }),
   sign_in_url: Schema.String.annotate({
     description: "The link a person opens to sign this account in again.",
   }),
@@ -220,6 +296,8 @@ export class SignInFailed extends Schema.TaggedError<SignInFailed>()(
       "declined",
       "wrong_person",
       "already_connected",
+      "not_set_up",
+      "key",
       "busy",
       "service",
       "store",
@@ -272,10 +350,20 @@ export const listServices = defineFunction({
   output: Schema.Struct({
     services: Schema.Array(
       Schema.Struct({
-        accounts: Schema.Array(AccountLabel),
+        accounts: Schema.Array(AccountLabel).annotate({
+          description: "The accounts this service is turned on for.",
+        }),
         id: ServiceId,
         name: Schema.String,
         sign_in_url: Schema.String,
+        suite: ServiceId.annotate({
+          description:
+            "The sign-in it shares; accounts belong to the suite. The service's own id when it shares none.",
+        }),
+        takes: Schema.Literals(["sign_in", "key"]).annotate({
+          description:
+            "sign_in: a person signs in through the link. key: a person picks an API key from the secret store on the page, or connect::accounts::link names one.",
+        }),
       })
     ),
   }),
@@ -294,7 +382,7 @@ export const listAccounts = defineFunction({
 
 export const signIn = defineFunction({
   description:
-    "Returns the link a person opens to connect an account or sign one in again. Give the link to the person; nothing is connected until they finish in their browser. Name the account to add another one; without account the link signs the service's default account in again, or connects the first one as main.",
+    "Returns the link a person opens to connect an account, sign one in again, or turn this service on for an account its suite already has. Give the link to the person; nothing is connected until they finish in their browser. Name the account to add another one; without account the link is for the default account, or connects the first one as main.",
   error: UnknownService,
   id: "connect::accounts::sign-in",
   input: AccountRef,
@@ -360,6 +448,70 @@ export const renameAccount = defineFunction({
     to: AccountLabel.annotate({ description: "The new name." }),
   }),
   output: Schema.Struct({ account: AccountLabel, service: ServiceId }),
+});
+
+export const linkKey = defineFunction({
+  description:
+    "Connects an account of a service that uses an API key. The key is named by reference (secret://NAME) and stays in the secret store; connect must be allowed to read it. Never pass the key itself.",
+  error: Schema.Union([UnknownService, SignInFailed]),
+  id: "connect::accounts::link",
+  input: Schema.Struct({
+    account: Schema.optionalKey(AccountLabel),
+    secret: SecretReference,
+    service: ServiceId,
+  }),
+  output: Account,
+});
+
+export const labelAccount = defineFunction({
+  description:
+    "Sets the labels of one account, such as personal or work, replacing the ones it had.",
+  error: Schema.Union([UnknownService, AccountNotFound]),
+  id: "connect::accounts::label",
+  input: Schema.Struct({
+    account: AccountLabel,
+    labels: Schema.Array(AccountLabel),
+    service: ServiceId,
+  }),
+  output: Account,
+});
+
+const ClientState = Schema.Struct({
+  client_id: Schema.optionalKey(Schema.String),
+  name: Schema.String,
+  redirect_uri: Schema.String.annotate({
+    description:
+      "The address to register at the service as the app's redirect or callback address.",
+  }),
+  services: Schema.Array(ServiceId),
+  state: Schema.Literals(["set", "registers_itself", "needed"]).annotate({
+    description:
+      "set: the operator gave a client. registers_itself: none is needed. needed: nobody can sign in until connect::clients::set is called.",
+  }),
+  suite: ServiceId,
+});
+
+export const listClients = defineFunction({
+  description:
+    "Lists every sign-in with the OAuth client it uses, and which still need one from whoever runs the engine. For operators.",
+  id: "connect::clients::list",
+  input: Schema.Struct({}),
+  output: Schema.Struct({ clients: Schema.Array(ClientState) }),
+});
+
+export const setClient = defineFunction({
+  description:
+    "Gives connect the OAuth app an operator registered at a service, once per sign-in (a suite such as google, or a single service). Everyone on the engine then signs in with one click. The client secret is named by reference and never passed. For operators; not for agents.",
+  error: Schema.Union([UnknownService, ServiceRejected]),
+  id: "connect::clients::set",
+  input: Schema.Struct({
+    client_id: Schema.String,
+    client_secret: Schema.optionalKey(SecretReference),
+    service: ServiceId.annotate({
+      description: "The suite, or any service of it.",
+    }),
+  }),
+  output: ClientState,
 });
 
 export const accountChanged = defineFunction({
@@ -434,6 +586,10 @@ export const homePage = page(
 export const startPage = page(
   "connect::pages::start",
   "Starts a sign-in and sends the browser to the service (GET /connect/start)."
+);
+export const linkPage = page(
+  "connect::pages::link",
+  "Links the key a person picked on the accounts page (GET /connect/link)."
 );
 export const callbackPage = page(
   "connect::pages::callback",

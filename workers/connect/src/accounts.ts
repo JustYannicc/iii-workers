@@ -35,14 +35,38 @@ export const publicUrl = PublicUrl.use((url) => url.get);
 
 /**
  * An account as connect keeps it: what anyone may see, plus the OAuth client its grant belongs
- * to and the API origin it signed in for, the only place its token is sent.
+ * to and, for each service turned on, the API origin it was turned on for, the only place its
+ * token is sent. `service` is the suite the account belongs to.
  */
 export const AccountRecord = Schema.Struct({
-  ...Struct.omit(Account.fields, ["default", "sign_in_url"]),
-  client_id: Schema.String,
-  origin: Schema.String,
+  ...Struct.omit(Account.fields, [
+    "default",
+    "sign_in_url",
+    "services",
+    "labels",
+  ]),
+  client_id: Schema.optionalKey(Schema.String),
+  // The origin of the suite's identity address, when it has one of its own (identity.url).
+  identity_origin: Schema.optionalKey(Schema.String),
+  labels: Schema.optionalKey(Schema.Array(Schema.String)),
+  on: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
+  // Records written before suites: one service, one origin.
+  origin: Schema.optionalKey(Schema.String),
 });
 export type AccountRecord = typeof AccountRecord.Type;
+
+/** The suite a service signs in with: the one it names, or itself. */
+export const suiteOf = (service: Service): string =>
+  service.suite?.id ?? service.id;
+
+/** What people call the sign-in: Google for Gmail, Todoist for Todoist. */
+export const suiteName = (service: Service): string =>
+  service.suite?.name ?? service.name;
+
+/** The services turned on for an account, each with the API origin it was turned on for. */
+export const onOf = (record: AccountRecord): Readonly<Record<string, string>> =>
+  record.on ??
+  (record.origin === undefined ? {} : { [record.service]: record.origin });
 
 export const services = collection("connect.services", Service);
 const accounts = collection("connect.accounts", AccountRecord);
@@ -69,6 +93,14 @@ export const signInUrl = (base: string, service: string, account?: string) => {
   return url.href;
 };
 
+/** The link that signs an account in again, through a service it has on. */
+export const linkOf = (base: string, record: AccountRecord): string =>
+  signInUrl(
+    base,
+    Object.keys(onOf(record)).toSorted()[0] ?? record.service,
+    record.account
+  );
+
 /** The origin a service's tokens may be sent to. */
 export const originOf = (baseUrl: string): string => new URL(baseUrl).origin;
 
@@ -84,6 +116,70 @@ export const findService = Effect.fnUntraced(function* findService(id: string) {
   });
 });
 
+/** Every registered service of a suite. */
+export const membersOf = Effect.fnUntraced(function* membersOf(suite: string) {
+  const all = yield* services.list;
+  return all
+    .filter((service) => suiteOf(service) === suite)
+    .toSorted((a, b) => a.id.localeCompare(b.id));
+});
+
+/**
+ * The suite an id means, for functions that take either: a suite such as google, or any service,
+ * which means its suite. Answers the suite and a service of it to name it by.
+ */
+export const findSuite = Effect.fnUntraced(function* findSuite(id: string) {
+  const named = yield* services.get(id);
+  if (Option.isSome(named)) {
+    return { service: named.value, suite: suiteOf(named.value) };
+  }
+  const [member] = yield* membersOf(id);
+  const service = member ?? (yield* findService(id));
+  return { service, suite: suiteOf(service) };
+});
+
+/** How a service is connected: through its own sign-in page, or with a key. */
+export const takesOf = (service: Service): "sign_in" | "key" =>
+  service.auth.type === "oauth2" ? "sign_in" : "key";
+
+/** One sign-in on the page or in a listing: the suite, what people call it, its services. */
+export interface SuiteOf {
+  readonly suite: string;
+  readonly name: string;
+  readonly members: readonly Service[];
+}
+
+/** Services grouped by the suite they sign in with, by suite id. */
+export const suitesOf = (all: readonly Service[]): SuiteOf[] =>
+  [...Map.groupBy(all, suiteOf)]
+    .toSorted(([a], [b]) => a.localeCompare(b))
+    .flatMap(([suite, members]) => {
+      const sorted = members.toSorted((a, b) => a.id.localeCompare(b.id));
+      const [first] = sorted;
+      return first === undefined
+        ? []
+        : [{ members: sorted, name: suiteName(first), suite }];
+    });
+
+/** A service of the account's suite that is turned on for it, from the suite's services. */
+export const pickService = (
+  members: readonly Service[],
+  record: AccountRecord
+): Option.Option<Service> => {
+  const on = onOf(record);
+  return Option.fromNullishOr(
+    members.find((service) => on[service.id] !== undefined) ?? members[0]
+  );
+};
+
+/** A registered service that is turned on for the account, to ask its suite who it is. */
+export const serviceFor = Effect.fnUntraced(function* serviceFor(
+  record: AccountRecord
+) {
+  return pickService(yield* membersOf(record.service), record);
+});
+
+/** The accounts of one suite, or of all. */
 export const accountsOf = Effect.fnUntraced(function* accountsOf(
   service?: string
 ) {
@@ -139,18 +235,33 @@ export const defaultOf = Effect.fnUntraced(function* defaultOf(
   return fallback.pipe(Option.map((record) => record.account));
 });
 
-export const setDefault = (service: string, account: string) =>
-  defaults.set(service, { account, service });
-
-/** The account a call means: the one it names, else the service's default. */
-export const findAccount = Effect.fnUntraced(function* findAccount(
+/** The name a new sign-in gets when none is given: the default account's, or main. */
+export const accountFor = Effect.fnUntraced(function* accountFor(
   service: string,
   account: string | undefined
 ) {
-  if (account !== undefined) {
-    const named = yield* accounts.get(keyOf(service, account));
-    if (Option.isSome(named)) {
-      return named.value;
+  return account ?? Option.getOrElse(yield* defaultOf(service), () => "main");
+});
+
+export const setDefault = (service: string, account: string) =>
+  defaults.set(service, { account, service });
+
+/**
+ * The account of a suite a call means: the one it names, else the suite's default. `via` is the
+ * service the call was for, which the sign-in link in a failure turns on.
+ */
+export const findAccount = Effect.fnUntraced(function* findAccount(
+  service: string,
+  account: string | undefined,
+  via: string = service
+) {
+  // The common cases are one read: the account named, or the default that was chosen.
+  const wanted =
+    account ?? Option.getOrUndefined(yield* chosenDefault(service));
+  if (wanted !== undefined) {
+    const found = yield* accounts.get(keyOf(service, wanted));
+    if (Option.isSome(found)) {
+      return found.value;
     }
   }
   const { fallback, records } = yield* accountsAndDefault(service);
@@ -164,7 +275,7 @@ export const findAccount = Effect.fnUntraced(function* findAccount(
     // With nothing connected yet, one click connects the first account as main.
     sign_in_url: signInUrl(
       yield* publicUrl,
-      service,
+      via,
       account ?? (records.length === 0 ? "main" : undefined)
     ),
   });
@@ -174,8 +285,10 @@ export const saveAccount = (record: AccountRecord) =>
   accounts.set(keyOf(record.service, record.account), record);
 
 /** The stored record of an account, which may have changed or gone since a copy was read. */
-export const storedAccount = (record: AccountRecord) =>
-  accounts.get(keyOf(record.service, record.account));
+export const storedAccount = (record: {
+  readonly service: string;
+  readonly account: string;
+}) => accounts.get(keyOf(record.service, record.account));
 
 /**
  * Change the stored record, starting from what is stored now rather than from a copy read
@@ -208,12 +321,17 @@ export const deleteAccount = Effect.fnUntraced(function* deleteAccount(
   }
 });
 
-const shown = (record: AccountRecord, base: string, isDefault: boolean) =>
-  ({
-    ...Struct.omit(record, ["client_id", "origin"]),
+const shown = (record: AccountRecord, base: string, isDefault: boolean) => {
+  const turnedOn = Object.keys(onOf(record)).toSorted();
+  return {
+    ...Struct.omit(record, ["client_id", "identity_origin", "origin", "on"]),
     default: isDefault,
-    sign_in_url: signInUrl(base, record.service, record.account),
-  }) satisfies Account;
+    labels: record.labels ?? [],
+    services: turnedOn,
+    // The link signs the account in again for what it has on.
+    sign_in_url: linkOf(base, record),
+  } satisfies Account;
+};
 
 /** One record as anyone may see it. */
 export const publicAccount = Effect.fnUntraced(function* publicAccount(
@@ -263,7 +381,7 @@ export const needsSignIn = Effect.fnUntraced(function* needsSignIn(
   detail?: string
 ) {
   const at = yield* now;
-  const url = signInUrl(yield* publicUrl, record.service, record.account);
+  const url = linkOf(yield* publicUrl, record);
   const stored = yield* storedAccount(record);
   if (Option.isNone(stored) || stored.value.status === "needs_sign_in") {
     return url;
@@ -285,4 +403,46 @@ export const needsSignIn = Effect.fnUntraced(function* needsSignIn(
     status: "needs_sign_in",
   });
   return url;
+});
+
+/**
+ * Why a person may not be connected under a name, if they may not: the name is someone else's,
+ * or the person already has another name in the suite. The same rules hold for a sign-in, a key
+ * and an account rebuilt from the store.
+ */
+export const personConflict = (
+  records: readonly AccountRecord[],
+  account: string,
+  person: string
+):
+  | { readonly kind: "wrong_person"; readonly record: AccountRecord }
+  | { readonly kind: "already_connected"; readonly record: AccountRecord }
+  | undefined => {
+  const existing = records.find((record) => record.account === account);
+  if (existing !== undefined && existing.identity.id !== person) {
+    return { kind: "wrong_person", record: existing };
+  }
+  const same = records.find(
+    (record) => record.identity.id === person && record.account !== account
+  );
+  return same === undefined
+    ? undefined
+    : { kind: "already_connected", record: same };
+};
+
+/** Tell the engine an account works. */
+export const announceConnected = Effect.fnUntraced(function* announceConnected(
+  name: string,
+  record: AccountRecord,
+  at: string,
+  detail = ""
+) {
+  yield* (yield* Announce).send({
+    account: record.account,
+    at,
+    message: `${name} (${record.account}) is connected${detail}.`,
+    service: record.service,
+    sign_in_url: linkOf(yield* publicUrl, record),
+    status: "connected",
+  });
 });

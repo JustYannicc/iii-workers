@@ -11,7 +11,7 @@ import {
   findAccount,
   needsSignIn,
 } from "../src/accounts.ts";
-import { whyNot } from "../src/functions.ts";
+import { whyNot } from "../src/services.ts";
 import { SignIns } from "../src/sign-in.ts";
 import { tokenName } from "../src/token-store.ts";
 import { connect, makeWorld, open, SCOPES } from "./harness.ts";
@@ -273,18 +273,22 @@ await test("a service is registered only with addresses a token may travel to", 
     whyNot(withAuth({ authorization_params: { access_type: "offline" } })),
     undefined
   );
-  // A client secret can only be read from a name set aside for client secrets, so a hostile
-  // description cannot have an account's sign-in sent out as one.
-  assert.match(
-    whyNot(
-      withAuth({
-        client: {
-          client_id: "x",
-          client_secret: tokenName("tasks", "main"),
-          type: "configured",
-        },
-      })
-    ) ?? "",
-    /must start with connect-client\./u
+  // Fixed headers name a version; they never carry a credential.
+  assert.equal(
+    whyNot({
+      ...service,
+      api: { ...service.api, headers: { "Notion-Version": "2022-06-28" } },
+    }),
+    undefined
   );
+  assert.match(
+    whyNot({
+      ...service,
+      api: { ...service.api, headers: { Authorization: "x" } },
+    }) ?? "",
+    /may not set Authorization/u
+  );
+  // A service people sign in to has to say how to tell whose a sign-in is.
+  const { identity: _identity, ...nameless } = service;
+  assert.match(whyNot(nameless) ?? "", /needs identity/u);
 });

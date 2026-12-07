@@ -1,35 +1,43 @@
 # signalbox-connect
 
-Connects accounts of outside services by sign-in, keeps them renewed, and sends requests as them. A person clicks **Connect**, signs in at the service and comes back; no token is typed or pasted anywhere, and none ever leaves this worker. Each account has a name, so one service can have several (`personal`, `work`), and the service's functions take the name as their `account` argument.
+Connects accounts of outside services, keeps them working, and sends requests as them. A person clicks **Connect**, signs in at the service and comes back, or picks where an API key is kept in the secret store; no token or key is typed or pasted anywhere, and none ever leaves this worker. Each account has a name, so one service can have several (`personal`, `work`), and the service's functions take the name as their `account` argument.
 
-It is written with Effect and evlog through [`iii-effect`](../../packages/iii-effect). [`signalbox-todoist`](../todoist) is the first service built on it and the example to copy for the next one.
+Services that share a sign-in form a **suite**: one Google account serves Gmail, Drive and every other Google service a person turns on for it. A service on its own is a suite of one.
+
+It is written with Effect and evlog through [`iii-effect`](../../packages/iii-effect). Each service is a small worker of its own, started with `pnpm new-service` (see [Adding a service](#adding-a-service)): [`signalbox-todoist`](../todoist) signs in by itself, [`signalbox-gmail`](../gmail) and [`signalbox-drive`](../drive) share the Google suite, and [`signalbox-example`](../example), the template, takes an API key.
 
 ## What a person does
 
-1. Opens `<public_url>/connect`. The page lists every registered service and the accounts connected so far.
-2. Types a name for the account, or keeps the suggested one, and presses **Connect Todoist**.
-3. Signs in at the service and agrees. The service sends the browser back, and the page says the account is connected.
+1. Opens `<public_url>/connect`. The page lists every suite with its services and the accounts connected so far.
+2. Types a name for the account, or keeps the suggested one, ticks the services of the suite to turn on, and presses **Connect Google**.
+3. Signs in at the service and agrees. The service sends the browser back, and the page says the account is connected and which services are on. A service whose access the person did not grant stays off, and the page says so.
+
+An account that lacks a service of its suite shows **Turn on Drive**: one click, and the service asks only for what Drive adds. For a service that takes an API key, the person names where the key is kept (`secret://NOTES_KEY`) and presses **Link Notes key**; connect checks the key with the service before it keeps the account.
 
 An agent can hand over the same thing as a link: `connect::accounts::sign-in` returns `<public_url>/connect/start?service=todoist&account=work`. The link holds no secret and does not expire, so it can sit in a message until the person gets to it.
 
-Two rules keep names honest. Signing in again under an existing name must be the same person at the service, so `work` cannot quietly become someone else. And one person cannot be connected under two names: a browser still signed in to the first account would otherwise connect it again as the second. Both are refused with a sentence that says to sign out at the service first.
+Two rules keep names honest, per suite. Signing in again under an existing name must be the same person at the service, so `work` cannot quietly become someone else. And one person cannot be connected under two names: a browser still signed in to the first account would otherwise connect it again as the second. Both are refused with a sentence that says to sign out at the service first.
 
 ## Functions
 
 | Function | For |
 | --- | --- |
-| `connect::services::list` | The services an account can be connected for |
-| `connect::accounts::list` | Accounts with their state, never their tokens |
-| `connect::accounts::sign-in` | The link a person opens to connect or reconnect |
-| `connect::accounts::check`, `connect::accounts::check-all` | Ask the service whether a sign-in still works |
-| `connect::accounts::set-default`, `connect::accounts::rename`, `connect::accounts::remove` | Choose the default account, give one another name, forget one |
+| `connect::services::list` | The services an account can be connected for, with their suite and whether they take a sign-in or a key |
+| `connect::accounts::list` | Accounts with their state, services and labels, never their tokens |
+| `connect::accounts::sign-in` | The link a person opens to connect, reconnect, or turn a service on |
+| `connect::accounts::link` | Connect an account of a key service, by where its key is kept (`secret://NAME`) |
+| `connect::accounts::check`, `connect::accounts::check-all` | Ask the service whether a sign-in or key still works |
+| `connect::accounts::set-default`, `connect::accounts::rename`, `connect::accounts::remove`, `connect::accounts::label` | Choose the default account, give one another name, forget one, put labels on one |
 | `connect::accounts::on-changed` | Event: connected, needs a person, removed. Private: only connect calls it, others observe it |
 | `connect::request` | One HTTP request to a service's API as an account |
 | `connect::services::register` | A service worker declaring its service |
+| `connect::clients::list`, `connect::clients::set` | For whoever runs the engine: which suites need an OAuth app, and giving one |
 
-`connect::pages::*` are the three pages under `/connect`, served through iii's `http` worker, and `connect::tokens::on-store-changed` is how the token store tells connect that a sign-in changed.
+`connect::pages::*` are the four pages under `/connect`, served through iii's `http` worker, and `connect::tokens::on-store-changed` is how the token store tells connect that a secret changed.
 
-**Which account a call means.** The one it names. Without a name: the service's default, which is the first account connected until `connect::accounts::set-default` chooses another. If the default is removed, nothing is promoted: a service with one account left uses it, and one with several fails with `AccountNotFound`, which lists the names.
+**Which account a call means.** Accounts belong to a suite: a call to `gmail::…` with `account: "work"` uses the Google account `work`. The account functions take the suite (`google`) or any of its services (`gmail`). Without a name a call uses the suite's default, which is the first account connected until `connect::accounts::set-default` chooses another. If the default is removed, nothing is promoted: a suite with one account left uses it, and one with several fails with `AccountNotFound`, which lists the names. A call for a service the account has not turned on fails with `SignInRequired`, whose link turns it on.
+
+**Labels.** `connect::accounts::label` puts words such as `personal` or `work` on an account, the same across services, for rules that treat accounts alike wherever they are.
 
 ## Run
 
@@ -56,6 +64,24 @@ It needs iii's `state`, `secrets`, `http` and `cron` workers on the engine.
 
 They are changed in iii while the worker runs, for example `pnpm call configuration::set '{"id":"signalbox-connect","value":{"public_url":"https://engine.example.com"}}'`. A change is picked up without a restart. At start the worker serves nothing until it has read its stored settings once, or for ten seconds if the engine does not answer: a sign-in link built from the default `public_url` would point at the wrong machine.
 
+## Setting up a suite that needs an OAuth app
+
+Some services let an app register itself (Todoist): nothing to set up. Others, Google among them, need an OAuth app that whoever runs the engine registers once. After that everyone on the engine connects with one click and never sees a client id. Until then the page says that nobody can sign in yet, and `connect::clients::list` lists the suite as `needed` with the redirect address to register.
+
+1. Register an app at the service with `<public_url>/connect/callback` as its redirect address. `connect::clients::list` shows the exact address.
+2. Put its client secret in the token store under a name of your own, with `signalbox-connect` as its reader, such as `secrets::set` `{"name":"GOOGLE_CLIENT_SECRET","value":"…","consumers":["signalbox-connect"]}`. Names starting with `connect.` are sign-ins and are refused.
+3. Give connect the app: `pnpm call connect::clients::set '{"service":"google","client_id":"…","client_secret":"secret://GOOGLE_CLIENT_SECRET"}'`.
+
+The client id is kept in `state` (`connect.operator-clients`, per suite); the secret stays in the store and is read only when a token is asked for. Setting another app later leaves accounts on the old one working until they sign in again.
+
+**Google.** In Google Cloud Console: a project; **APIs & Services → Library**, enable each API the suite's services use (Gmail API, Google Drive API); **OAuth consent screen**, user type _External_ in _Testing_ with the people who will connect added as test users, or _Internal_ for a Workspace; add the services' scopes; **Credentials → Create credentials → OAuth client ID**, type _Web application_, with the redirect address above. Google refuses a redirect that is not HTTPS unless it is `localhost`. An app in _Testing_ has its refresh tokens expire after seven days; publishing it lifts that, and Google reviews apps that ask for restricted scopes such as `gmail.readonly` and `drive.readonly`.
+
+## Accounts that are API keys
+
+A service whose description says `auth.type: "api_key"` is connected by linking a key, not by signing in. The key lives in the secret store under a name the person chose, readable by `signalbox-connect`; the account keeps only the reference. Connect reads the key at every request and puts it in the header or query parameter the description names, so a key changed in the store is used at once. A key the service refuses makes the account `needs_sign_in`; putting a working key in its place in the store connects the account again by itself.
+
+Picking the key is meant to be a search of the person's secret store with a click on the entry, as a password manager's browser extension does. That picker belongs to the secret store; until it exists, the page takes the name the key is kept under.
+
 ## How a sign-in stays alive
 
 - **Before a request.** A token within `renew_ahead_seconds` of running out is renewed first, one renewal at a time per account however many calls wait.
@@ -77,17 +103,19 @@ The account becomes `needs_sign_in` with a reason, `connect::accounts::on-change
 - the answer to a renewal was lost on the way, twice in a row. The service may have replaced the refresh token without the new one arriving. Connect cannot tell, so it asks again later with the one it has; if that one was spent, a service like Todoist ends the sign-in, and the person signs in again. One person being one account keeps that to the one account;
 - connect restarted while the token store was refusing a renewed sign-in;
 - the service worker changed where the service's API lives. The token is bound to the address it was issued for and is not sent to a new one until the person confirms by signing in;
-- the service worker asks for more permissions than the account granted. Connect does not detect this: the service starts refusing those requests, and the person connects again.
+- the service worker asks for more permissions than the account granted. Connect does not detect this: the service starts refusing those requests, and the person connects again;
+- the service refuses an account's API key, or the key is gone from the store.
 
 ## Where things are kept
 
 | What | Where |
 | --- | --- |
-| Sign-ins (the refresh token, and the access token it came with) | The token store: one value per account, named `connect.<service>.<account>` |
-| Accounts, services, the default per service, the OAuth client registered with a service | iii's `state` worker, scopes `connect.*`. No secrets, but each account's name at the service (usually an email address) |
+| Sign-ins (the refresh token, and the access token it came with) | The token store: one value per account, named `connect.<suite>.<account>` |
+| API keys and OAuth client secrets | The token store, under names the person or operator chose. Connect keeps only the `secret://` reference |
+| Accounts, services, the default per suite, OAuth clients (registered or set by the operator) | iii's `state` worker, scopes `connect.*`. No secrets, but each account's name at the service (usually an email address) |
 | Sign-ins in progress | Memory, for `sign_in_minutes`. A restart means clicking Connect again |
 
-The token store is one small interface in [`src/token-store.ts`](src/token-store.ts):
+The token store is one small interface in [`src/token-store.ts`](src/token-store.ts), and which store serves it is the operator's choice:
 
 | Connect needs | iii's `secrets` worker |
 | --- | --- |
@@ -98,14 +126,58 @@ The token store is one small interface in [`src/token-store.ts`](src/token-store
 
 Connect is the only consumer of each sign-in. Another store replaces the vault by offering these four.
 
+**No service worker can obtain a token or a key any other way.** A service worker holds no credential and no reference to one: it calls `connect::request`, connect reads the store, adds the credential to that one request, and returns only the answer. Nothing in connect's functions or events returns a token, a key or a client secret, `api.withhold` removes credentials a service puts in its own answers, and the store is written with connect as the only reader. What the store itself lets other workers do is the store's guarantee, not connect's: see [Trust](#trust).
+
 The worker sets `III_DISABLE_TRACE_PAYLOADS=1` for itself: iii's SDK otherwise copies every function's input and output into traces, which for this worker would be the code a service sends back with a sign-in and everything read from a person's account. Wide events carry the service, the account's name, the method, the path and the status.
 
 ## Adding a service
 
-A service is a worker of its own that registers one description with connect and builds its functions on `connect::request`. From [`workers/todoist`](../todoist):
+```sh
+pnpm new-service notes Notes "Reads and writes a person's notes, for any Notes account connected through signalbox-connect."
+```
+
+makes `workers/notes`, package `signalbox-notes`: a service worker that passes every check as it is, with a description of the service, one function (`notes::items::list`), its test on a stand-in for connect, README, skill and permissions. It points at a placeholder API until `src/service.ts` says where the real one is. The description is one line without `"`, `: ` or ` #`. Then:
+
+1. **Describe the service** in `src/service.ts` (fields below). Ask for the scopes the functions need and no more: adding one later means every connected account signs in again.
+2. **Write one contract per operation** in `src/contracts.ts`: `<service>::<things>::<verb>` with the verbs `list`, `get`, `create`, `update`, `delete`, plus the service's own where it has them. Give every input `account` and the shared `Failure`, both from the service, and every output a schema of the fields you stand behind. Ids that go into a path get a pattern such as `^[A-Za-z0-9_-]+$`, and are passed through `encodeURIComponent`.
+3. **Implement each** with one `service.send(…)`, decoded with `service.as(schema)`.
+4. **Test** with `withConnect` from `signalbox-connect/testing`: assert what was sent and what came back.
+5. **Document** in README, `skills/SKILL.md` and `iii-permissions.yaml`: reads may be open to agents, anything that writes in a person's name needs approval.
+6. **Prove it**: with connect and the worker running, connect an account on the page and `pnpm call <service>::<things>::list`.
+
+`signalbox-connect/service` is all a service worker imports from connect:
+
+| From `defineService(description)` | For |
+| --- | --- |
+| `service.send({ account, method, path, query?, body? })` | One request as the account; the answer's body, or `ServiceRefused` for a non-2xx status |
+| `service.as(schema)` | Decode an answer; a mismatch is `UnexpectedAnswer` |
+| `service.account`, `service.Failure` | The input field and the failures every function shares |
+| `service.registered` | A layer that registers the description with connect when the worker starts |
+| `suites.google({ id, name, base_url, scopes })` | A Google service's description, with Google's sign-in filled in |
+| `given(fields)`, `queryOf(query)` | Drop fields that were not given; query values as strings |
+
+The description:
 
 ```ts
-export const todoist: Service = {
+// An API key, for a made-up service
+defineService({
+  api: {
+    base_url: "https://api.notes.example.com",
+    headers: { "Notes-Version": "2" },
+  },
+  auth: {
+    in: "header",
+    name: "Authorization",
+    prefix: "Bearer ",
+    type: "api_key",
+  },
+  id: "notes",
+  identity: { id: "user.id", name: "user.email", path: "/v1/me" },
+  name: "Notes",
+});
+
+// A sign-in, from workers/todoist
+defineService({
   api: { base_url: "https://api.todoist.com", withhold: ["token"] },
   auth: {
     client: { type: "dynamic" },
@@ -117,35 +189,52 @@ export const todoist: Service = {
   id: "todoist",
   identity: { id: "id", name: "email", path: "/api/v1/user" },
   name: "Todoist",
-};
+});
+
+// A service of a suite, from workers/gmail
+defineService(
+  suites.google({
+    base_url: "https://gmail.googleapis.com",
+    id: "gmail",
+    name: "Gmail",
+    scopes: ["https://www.googleapis.com/auth/gmail.readonly"],
+  })
+);
 ```
 
-- `auth.client` is `{ "type": "dynamic" }` when the service lets an app register itself (RFC 7591): nobody creates an OAuth app, and connecting is one click on any engine with an address the service accepts. Otherwise it is `{ "type": "configured", "client_id": "…", "client_secret": "connect-client.<service>" }`: whoever runs the engine registers an app with the service once, with `<public_url>/connect/callback` as its redirect address, stores its secret in the token store under that name (`secrets::set` with `signalbox-connect` as consumer), and everyone on that engine connects with one click. This branch is written and has not yet been run against a real service.
-- `auth.issuer` is where the endpoints are discovered (RFC 8414). A service without discovery gives `authorization_endpoint` and `token_endpoint`, and `registration_endpoint` when it registers apps.
-- `auth.rotating_refresh_tokens` is `true` when each renewal returns a new refresh token. A renewal that returns none then means the old one is spent, and connect does not use it again.
-- `auth.authorization_params` are extra parameters for the consent page, for a service that needs them: Google returns a refresh token only with `access_type=offline` and `prompt=consent`.
-- `auth.scopes` are asked for at sign-in. Adding one later means every connected account signs in again.
-- `identity` is a `GET` that returns who signed in. It names the account on the page and is the health check.
-- `api.base_url` is the only origin the service's tokens are sent to. `api.withhold` names fields removed from every answer, for an API that hands out a credential of its own.
-
-Only OAuth 2 with the authorization-code flow is supported. A service that only offers an API key cannot be connected yet.
+- `api.base_url` is the only origin the service's credential is sent to. `api.headers` are sent with every request, for an API that wants its version named; they may not carry a credential. `api.withhold` names fields removed from every answer, for an API that hands out a credential of its own.
+- `identity` says whose the credential is: `path`, a `GET` under `base_url`, or `url`, a full address for a suite whose services have no who-am-I of their own (Google's userinfo, which `suites.google` fills in). `id` and `name` name fields of its answer, dotted for nested ones (`user.emailAddress`). It names the account on the page, keeps two people apart, and is the health check. It is required for a sign-in. For a key it is optional; without it a key is linked untested and two accounts are told apart by where their keys are kept. In a suite every service's `id` must give the same value for one person. A `url` is bound to the account like `base_url`: if it moves, the account asks to be signed in again.
+- `auth.type: "api_key"`: `in` is `header` or `query`, `name` the header or parameter, `prefix` what goes before the key, such as `Bearer ` with its space.
+- `auth.type: "oauth2"` (authorization code with PKCE):
+  - `client` is `{ "type": "dynamic" }` when the service lets an app register itself (RFC 7591): nobody creates an OAuth app. Otherwise `{ "type": "operator" }`: whoever runs the engine sets one up once ([above](#setting-up-a-suite-that-needs-an-oauth-app)). An app the operator set is used for either kind.
+  - `issuer` is where the endpoints are discovered (RFC 8414). A service without discovery gives `authorization_endpoint` and `token_endpoint`, and `registration_endpoint` when it registers apps.
+  - `scopes` are what this service needs, spelled as the service spells them in its token answers. A sign-in asks for the scopes of the services being turned on, and a service is turned on only if all its scopes were granted.
+  - `rotating_refresh_tokens` is `true` when each renewal returns a new refresh token.
+  - `authorization_params` are extra parameters for the consent page.
+  - `scope_separator` joins the scopes, a space unless the service differs.
+- `suite: { id, name }` makes the service part of a suite. Every service of a suite must sign in the same way: the same `auth` but for `scopes`. Connect refuses one that differs.
 
 Every address in a description must be HTTPS, or `localhost`.
 
 ## Trust
 
-Anything connected to the engine can call `connect::request`, and so act as any connected account, and can register or re-register a service. That is the engine's boundary, not this worker's: run it on an engine only trusted workers can reach, and let agents use the service workers' functions, not `connect::request`. Within that, this worker keeps tokens inside itself, stores them with itself as the only reader, sends each to the origin its account signed in for and nowhere else, reads client secrets only from names set aside for them, and lets nobody but itself raise `connect::accounts::on-changed`. "The only reader" is as strong as iii's `secrets` worker makes it. In `secrets` 0.2 the function that grants access does not check who calls it, so any worker on the engine can make itself a reader of a sign-in and take it. Until that changes, treat every connected account as available to everything that can reach the engine, and connect only accounts for which that is acceptable.
+Anything connected to the engine can call `connect::request`, and so act as any connected account, and can register or re-register a service. That is the engine's boundary, not this worker's: run it on an engine only trusted workers can reach, and let agents use the service workers' functions, not `connect::request`. Within that, this worker keeps tokens and keys inside itself, stores sign-ins with itself as the only reader, sends each credential to the origin its account was connected for and nowhere else, never reads a sign-in as a key or a client secret, refuses a service that would join a suite with a different sign-in, and lets nobody but itself raise `connect::accounts::on-changed`. "The only reader" is as strong as iii's `secrets` worker makes it. In `secrets` 0.2 the function that grants access does not check who calls it, so any worker on the engine can make itself a reader of a sign-in and take it. Until that changes, treat every connected account as available to everything that can reach the engine, and connect only accounts for which that is acceptable.
+
+**More than one person.** Every account on an engine is available to every caller on it: the engine does not yet say who is calling. Names, labels and one person per account keep two people's accounts apart on the page and in calls (`ada-work`, `bo-work`), but do not stop one person's agent from naming the other's account. Separating them needs the engine to carry who is calling on each invocation; until then, give each person their own engine.
 
 ## Files
 
 | File | For |
 | --- | --- |
-| `src/contracts.ts` | Every function's contract, the `Service` and `Account` shapes, the failures. Service workers import it |
+| `src/contracts.ts` | Every function's contract, the `Service` and `Account` shapes, the failures (`signalbox-connect/contracts`) |
+| `src/kit.ts`, `src/testing.ts` | What service workers import: `signalbox-connect/service` and `signalbox-connect/testing` |
 | `src/token-store.ts` | The token store interface and its iii `secrets` implementation |
-| `src/records.ts`, `src/accounts.ts` | What is kept in `state`, and which account a call means |
+| `src/records.ts`, `src/accounts.ts` | What is kept in `state`, suites, and which account a call means |
+| `src/services.ts` | Registering a service, and the OAuth apps an operator sets |
 | `src/oauth.ts` | Discovery, client registration, the code exchange and renewal, on `oauth4webapi` |
-| `src/grant.ts`, `src/credentials.ts` | The sign-in as it is stored, and the one place it is renewed |
+| `src/grant.ts`, `src/credentials.ts` | The sign-in as it is stored, keys, and the one place a credential is handed out and renewed |
 | `src/api.ts` | Requests as an account, pinned to the service's origin |
-| `src/sign-in.ts`, `src/routes.ts`, `src/pages.ts` | A sign-in from click to saved account, and the pages |
-| `src/check.ts` | The scheduled check |
-| `tests/` | Sign-in, renewal and revocation against `tests/provider.ts`, a stand-in service with a real OAuth server over HTTP on loopback, with `iii-effect`'s test layer as the engine's state; no engine needed |
+| `src/sign-in.ts`, `src/keys.ts`, `src/routes.ts`, `src/pages.ts` | A sign-in from click to saved account, a key from reference to account, and the pages |
+| `src/check.ts` | The scheduled check, and recovery when the store changes |
+| `src/functions.ts` | The account functions |
+| `tests/` | Sign-in, suites, keys, renewal and revocation against `tests/provider.ts`, a stand-in service with a real OAuth server over HTTP on loopback, with `iii-effect`'s test layer as the engine's state; no engine needed |

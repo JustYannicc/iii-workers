@@ -20,9 +20,11 @@
 
 **App**: the word people see. A package that adds functions, events, pages and the accounts it needs. In code it is a worker.
 
-**Service**: an outside product people sign in to, such as Todoist. One worker offers its functions; the `connect` worker holds its accounts.
+**Service**: an outside product people sign in to or hold a key for, such as Todoist. One worker offers its functions; the `connect` worker holds its accounts. `pnpm new-service` starts one.
 
-**Account**: one sign-in to a service, with a name, such as `work` for a second mail inbox. Functions take the account's name as an argument and use the service's default without it.
+**Suite**: services that share one sign-in, such as Gmail and Drive in the suite `google`. An account belongs to the suite, and a person turns on the suite's services for it. A service on its own is a suite of one.
+
+**Account**: one sign-in to a suite, or one key, with a name, such as `work` for a second mail inbox. Functions take the account's name as an argument and use the suite's default without it.
 
 **Rule**: a function that answers continue, deny or hold before a call runs.
 

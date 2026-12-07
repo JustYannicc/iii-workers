@@ -16,7 +16,9 @@ import {
 } from "effect";
 
 import {
+  linkOf,
   needsSignIn,
+  onOf,
   originOf,
   publicUrl,
   signInUrl,
@@ -24,15 +26,15 @@ import {
   updateAccount,
 } from "./accounts.ts";
 import type { AccountRecord, AccountsEnv } from "./accounts.ts";
-import { ServiceUnavailable, SignInRequired } from "./contracts.ts";
-import type { Service } from "./contracts.ts";
+import { isOAuth, ServiceUnavailable, SignInRequired } from "./contracts.ts";
+import type { OAuthService, Service } from "./contracts.ts";
 import { decodeGrant, encodeGrant, expiry, grantOf } from "./grant.ts";
 import type { Grant } from "./grant.ts";
 import { OAuth } from "./oauth.ts";
 import type { Tokens } from "./oauth.ts";
 import { settings } from "./settings.ts";
 import type { CurrentSettings } from "./settings.ts";
-import { tokenName, TokenStore } from "./token-store.ts";
+import { keyName, tokenName, TokenStore } from "./token-store.ts";
 
 const unavailable =
   (service: string) => (failure: { readonly message: string }) =>
@@ -70,14 +72,19 @@ export interface CredentialsShape {
     service: string,
     account: string,
     clientId: string,
-    tokens: Tokens
+    tokens: Tokens,
+    /** The service keeps its refresh token: a sign-in that returns none keeps the stored one. */
+    keeps: boolean
   ) => Effect.Effect<{ readonly expires_at?: string }, ServiceUnavailable>;
   /** Whether a sign-in is stored for the account, and the OAuth client it says it belongs to. */
   readonly stored: (
     service: string,
     account: string
   ) => Effect.Effect<
-    Option.Option<{ readonly clientId: string | undefined }>,
+    Option.Option<{
+      readonly clientId: string | undefined;
+      readonly scopes: readonly string[] | undefined;
+    }>,
     ServiceUnavailable
   >;
   /**
@@ -220,17 +227,71 @@ export const credentialsLive: Layer.Layer<
         account: record.account,
         reason: record.reason ?? "The saved sign-in stopped working.",
         service: record.service,
-        sign_in_url: signInUrl(
-          yield* publicUrl,
-          record.service,
-          record.account
-        ),
+        sign_in_url: linkOf(yield* publicUrl, record),
       });
+    });
+
+    /** Whether the service is turned on for the account, at the address it was turned on for. */
+    const turnedOn = Effect.fnUntraced(function* turnedOn(
+      service: Service,
+      record: AccountRecord
+    ) {
+      const origin = onOf(record)[service.id];
+      if (origin !== undefined) {
+        return origin === originOf(service.api.base_url);
+      }
+      return yield* new SignInRequired({
+        account: record.account,
+        reason: `${service.name} is not turned on for this account yet.`,
+        service: record.service,
+        sign_in_url: signInUrl(yield* publicUrl, service.id, record.account),
+      });
+    });
+
+    // A key the person keeps in the secret store: read at each use, so a changed key is seen.
+    // A trial (`quiet`) says nothing about the account, as with a renewal.
+    const key = Effect.fnUntraced(function* key(
+      service: Service,
+      record: AccountRecord,
+      rejected: Redacted.Redacted | undefined,
+      quiet: boolean
+    ) {
+      const fail = Effect.fnUntraced(function* fail(reason: string) {
+        const url = quiet
+          ? linkOf(yield* publicUrl, record)
+          : yield* needsSignIn(record, service.name, reason);
+        return yield* new SignInRequired({
+          account: record.account,
+          reason,
+          service: record.service,
+          sign_in_url: url,
+        });
+      });
+      if (!(yield* turnedOn(service, record))) {
+        return yield* fail(
+          `${service.name}'s address changed since this key was linked. Link it again to confirm it.`
+        );
+      }
+      if (rejected !== undefined) {
+        return yield* fail(`${service.name} refused the key.`);
+      }
+      const name = keyName(record.secret);
+      if (name === undefined) {
+        return yield* fail("No usable key is linked to it.");
+      }
+      const value = yield* store
+        .read(name)
+        .pipe(Effect.mapError(unavailable(service.id)));
+      return Option.isSome(value)
+        ? value.value
+        : yield* fail(
+            `The key it points to (${record.secret}) is not in the secret store.`
+          );
     });
 
     // Runs under the account's lock.
     const renew = Effect.fn("credentials.renew")(function* renew(
-      service: Service,
+      service: OAuthService,
       record: AccountRecord,
       rejected: Redacted.Redacted | undefined,
       assumed?: AccountRecord
@@ -245,7 +306,7 @@ export const credentialsLive: Layer.Layer<
         const url =
           assumed === undefined
             ? yield* needsSignIn(record, service.name, reason, detail)
-            : signInUrl(yield* publicUrl, record.service, record.account);
+            : linkOf(yield* publicUrl, record);
         return yield* new SignInRequired({
           account: record.account,
           reason,
@@ -265,11 +326,15 @@ export const credentialsLive: Layer.Layer<
       if (current.value.status === "needs_sign_in") {
         return yield* yield* waiting(current.value);
       }
-      if (current.value.origin !== originOf(service.api.base_url)) {
+      if (!(yield* turnedOn(service, current.value))) {
         return yield* fail(
           `${service.name}'s address changed since this account signed in. Sign in again to confirm it.`,
-          `signed in for ${current.value.origin}, registered now as ${service.api.base_url}`
+          `signed in for ${onOf(current.value)[service.id]}, registered now as ${service.api.base_url}`
         );
+      }
+      const { client_id: clientId } = current.value;
+      if (clientId === undefined) {
+        return yield* fail("It has no sign-in to renew.");
       }
 
       // A grant the store would not take is the newest there is, and is offered to it again.
@@ -330,7 +395,7 @@ export const credentialsLive: Layer.Layer<
       const next = yield* Effect.gen(function* rotate() {
         const tokens = yield* oauth
           .refresh({
-            clientId: current.value.client_id,
+            clientId,
             refreshToken: Redacted.make(refreshToken),
             service,
           })
@@ -362,9 +427,10 @@ export const credentialsLive: Layer.Layer<
             )
           );
         const renewedAt = yield* Clock.currentTimeMillis;
-        const renewed = grantOf(tokens, current.value.client_id, renewedAt, {
+        const renewed = grantOf(tokens, clientId, renewedAt, {
           refreshToken,
           rotates: service.auth.rotating_refresh_tokens === true,
+          scopes: grant.value.scopes,
         });
         // The store holds what gets a sign-in going again: the refresh token. When that did
         // not change, the new access token lives in memory only and the store is left alone, so
@@ -443,30 +509,52 @@ export const credentialsLive: Layer.Layer<
             Effect.fail(unavailable(service)(failure))
           ),
           Effect.asVoid,
-          Semaphore.withPermits(lockOf(old), 1),
-          Semaphore.withPermits(lockOf(name), 1)
+          // Always in the same order, so two renames between the same names cannot wait on
+          // each other.
+          Semaphore.withPermits(lockOf(old < name ? old : name), 1),
+          Semaphore.withPermits(lockOf(old < name ? name : old), 1)
         );
       },
       stored: (service, account) =>
-        store
-          .read(tokenName(service, account))
-          .pipe(
-            Effect.map(
-              Option.flatMap((value) =>
-                decodeGrant(Redacted.value(value)).pipe(
-                  Option.map((grant) => ({ clientId: grant.client_id }))
-                )
+        store.read(tokenName(service, account)).pipe(
+          Effect.map(
+            Option.flatMap((value) =>
+              decodeGrant(Redacted.value(value)).pipe(
+                Option.map((grant) => ({
+                  clientId: grant.client_id,
+                  scopes: grant.scopes,
+                }))
               )
-            ),
-            Effect.mapError(unavailable(service))
+            )
           ),
-      save: (service, account, clientId, tokens) => {
+          Effect.mapError(unavailable(service))
+        ),
+      save: (service, account, clientId, tokens, keeps) => {
         const name = tokenName(service, account);
         return Effect.gen(function* save() {
+          // A service that keeps its refresh token may not send it again when the same person
+          // signs in once more: the one already stored for this client still stands.
+          const before = keeps
+            ? (unsaved.get(name) ??
+              (yield* store
+                .read(name)
+                .pipe(
+                  Effect.map(
+                    Option.flatMap((value) =>
+                      decodeGrant(Redacted.value(value))
+                    )
+                  ),
+                  Effect.map(Option.getOrUndefined),
+                  Effect.mapError(unavailable(service))
+                )))
+            : undefined;
           const grant = grantOf(
             tokens,
             clientId,
-            yield* Clock.currentTimeMillis
+            yield* Clock.currentTimeMillis,
+            before?.client_id === clientId
+              ? { refreshToken: before.refresh_token, rotates: false }
+              : undefined
           );
           // A renewal the store has not taken yet outlives a sign-in that cannot be saved.
           const prior = unsaved.get(name);
@@ -487,22 +575,27 @@ export const credentialsLive: Layer.Layer<
         }).pipe(Semaphore.withPermits(lockOf(name), 1));
       },
       trial: (service, record) =>
-        renew(service, record, undefined, record).pipe(
-          Semaphore.withPermits(
-            lockOf(tokenName(record.service, record.account)),
-            1
-          )
-        ),
+        isOAuth(service)
+          ? renew(service, record, undefined, record).pipe(
+              Semaphore.withPermits(
+                lockOf(tokenName(record.service, record.account)),
+                1
+              )
+            )
+          : key(service, record, undefined, true),
       token: Effect.fnUntraced(function* token(service, record, rejected) {
         const name = tokenName(record.service, record.account);
         // Already waiting for a person: asking the service again changes nothing.
         if (record.status === "needs_sign_in") {
           return yield* yield* waiting(record);
         }
+        if (!isOAuth(service)) {
+          return yield* key(service, record, rejected, false);
+        }
         const known = unsaved.has(name) ? undefined : remembered.get(name);
         if (
           known !== undefined &&
-          record.origin === originOf(service.api.base_url) &&
+          (yield* turnedOn(service, record)) &&
           (yield* usable(known, rejected))
         ) {
           return Redacted.make(known.access_token);
