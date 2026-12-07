@@ -1,8 +1,8 @@
-# The tools signalbox-reader runs for video and audio links: yt-dlp, ffmpeg, the JavaScript
+# The tools signalbox-media runs for video and audio links: yt-dlp, ffmpeg, the JavaScript
 # runtime yt-dlp needs for YouTube, and whisper.cpp with two speech models. No worker code, no
-# credentials: the worker starts one container per read, runs these programs in it and removes it.
+# credentials: the worker starts one container per job, runs these programs in it and removes it.
 #
-#   podman build -t signalbox-reader-media:1 workers/reader/container
+#   podman build -t signalbox-media:1 workers/media/container
 #
 # Every download is pinned by checksum. To move a version, change it and its checksum together.
 ARG NODE_IMAGE=docker.io/library/node:24-bookworm-slim@sha256:8e12e31d005d7c14673383bdc64449a483168ec397230792c493fce5c28013e8
@@ -63,7 +63,7 @@ RUN set -eu; mkdir -p /opt/whisper; cd /opt/whisper; \
     chmod 644 /opt/whisper/*
 
 # One unprivileged user. Nothing is mounted: /work goes with the container.
-RUN usermod --login reader --home /work --move-home node && groupmod --new-name reader node
-USER reader
+RUN usermod --login media --home /work --move-home node && groupmod --new-name media node
+USER media
 WORKDIR /work
 ENV HOME=/work

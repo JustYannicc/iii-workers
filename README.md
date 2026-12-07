@@ -9,6 +9,7 @@ Workers for [iii](https://iii.dev) that make it usable for knowledge work, built
 | [signalbox-hello](workers/hello) | Greets a name: proves an engine end to end, and is the template. |
 | [signalbox-events](workers/events) | Stores every wide event and finds them by any field, each with its trace id. |
 | [signalbox-reader](workers/reader) | Reads any link as text: pages, PDFs, office files, video and audio, posts on X. |
+| [signalbox-media](workers/media) | Video and audio from a link: its details, captions, speech put into words, and the file into storage. |
 
 ```sh
 pnpm install

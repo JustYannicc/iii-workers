@@ -1,0 +1,28 @@
+# Agent permissions for the signalbox-media worker. First match wins.
+#
+# media::details, media::captions and media::transcript only read: they open a link the agent
+# names, or a file in storage, and return what they found. They are allowed without approval, as
+# reader::read is, which calls media::transcript itself. What makes that safe is the worker's
+# guard: links to its host, private networks and tailnet addresses are refused, and its container
+# reaches the internet only. The guard is switched off only in the worker's environment
+# (MEDIA_ALLOW_PRIVATE_ADDRESSES), which no caller can change; an operator who sets it should take
+# these off this list.
+#
+# media::download is not listed: it writes files of up to maxDownloadMb into storage, so it waits
+# for approval where the gate asks for it.
+#
+# media::status reads nothing but whether the container, the image and the storage worker are
+# there. media::on-job is an event: only the worker raises it.
+#
+# No process loads this file at runtime: the live policy is the approval-gate configuration
+# entry of the deployment. This file records the posture the worker is written for.
+version: 1
+
+rules:
+  # Re-reads the worker's settings; only the configuration worker's event should run it.
+  - "!signalbox-media::on-config-change"
+  - "!media::on-job"
+  - media::details
+  - media::captions
+  - media::transcript
+  - media::status

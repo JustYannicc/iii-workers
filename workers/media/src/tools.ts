@@ -1,6 +1,7 @@
 // The media tools (yt-dlp, ffmpeg, whisper.cpp) as programs in a container: one container per
-// read, started for it and removed with it, with nothing of the host mounted. The worker only
-// passes arguments in and reads text out. Written for Podman's command line.
+// job, started for it and removed with it, with nothing of the host mounted. The worker passes
+// arguments in and reads text out; a file crosses only by `podman cp`, one at a time, into or
+// out of the container's /work. Written for Podman's command line.
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 
@@ -38,6 +39,13 @@ export interface Session {
     args: readonly string[],
     options: RunOptions
   ) => Effect.Effect<Ran>;
+  /** Copy a file of the host into the container, or out of it; `inside` is a path in it. */
+  readonly copy: (
+    direction: "in" | "out",
+    hostPath: string,
+    inside: string,
+    seconds: number
+  ) => Effect.Effect<Ran>;
 }
 
 export class Tools extends Context.Service<
@@ -51,10 +59,10 @@ export class Tools extends Context.Service<
       readonly note: string;
     }>;
   }
->()("signalbox-reader/Tools") {}
+>()("signalbox-media/Tools") {}
 
 const STOPPING =
-  "it was cut short because the reader is being stopped. Call again: the read starts over";
+  "it was cut short because the media worker is being stopped. Call again: the job starts over";
 
 const overTime = (seconds: number) =>
   `It did not finish within ${seconds} seconds.`;
@@ -142,8 +150,8 @@ export const toolsLive = Layer.effect(
     const host = yield* Host;
     const services = yield* Effect.context<CurrentSettings>();
     const currentSettings = Effect.provide(settings.get, services);
-    // Each media read may use `mediaCpus` cores for minutes; more at once only slows all of them.
-    const slots = yield* Semaphore.make(host.mediaConcurrency);
+    // Each job may use `cpus` cores for minutes; more at once only slows all of them.
+    const slots = yield* Semaphore.make(host.concurrency);
     const command = host.containerCommand;
 
     // Whoever stops the worker stops the programs it started, in the same moment: a program
@@ -168,7 +176,7 @@ export const toolsLive = Layer.effect(
       const version = yield* execute(command, ["--version"], { seconds: 15 });
       if (!version.ok) {
         return {
-          note: `The container program "${command}" does not run on the reader's host (READER_CONTAINER_COMMAND): ${version.says}`,
+          note: `The container program "${command}" does not run on the media worker's host (MEDIA_CONTAINER_COMMAND): ${version.says}`,
           ready: false,
         };
       }
@@ -183,18 +191,18 @@ export const toolsLive = Layer.effect(
             ready: true,
           }
         : {
-            note: `The image ${host.mediaImage} is not built on the reader's host. Build it from the worker's container/Containerfile.`,
+            note: `The image ${host.mediaImage} is not built on the media worker's host. Build it from the worker's container/Containerfile.`,
             ready: false,
           };
     });
 
     const session = Effect.gen(function* startSession() {
-      // Waiting for a slot can be interrupted: a read that runs out of time while queued ends.
+      // Waiting for a slot can be interrupted: a job that runs out of time while queued ends.
       yield* Semaphore.takeScoped(slots, 1);
       const current = yield* currentSettings;
-      const name = `signalbox-reader-${randomUUID().slice(0, 12)}`;
-      const seconds = Math.ceil(current.mediaTimeoutMinutes * 60);
-      // Registered before the container starts, so one that started as the read was interrupted
+      const name = `signalbox-media-${randomUUID().slice(0, 12)}`;
+      const seconds = Math.ceil(current.timeoutMinutes * 60);
+      // Registered before the container starts, so one that started as the job was interrupted
       // is removed too. Removing a container that is not there does nothing.
       yield* Effect.addFinalizer(() =>
         execute(command, ["rm", "--force", "--time", "0", name], {
@@ -211,15 +219,15 @@ export const toolsLive = Layer.effect(
           "--name",
           name,
           "--label",
-          "signalbox.reader=media",
+          "signalbox.media=job",
           "--cap-drop",
           "all",
           "--security-opt",
           "no-new-privileges",
           "--memory",
-          `${current.mediaMemoryGb}g`,
+          `${current.memoryGb}g`,
           "--cpus",
-          String(current.mediaCpus),
+          String(current.cpus),
           "--pids-limit",
           "512",
           // The container ends by itself, so a worker that dies leaves nothing running for long.
@@ -242,6 +250,18 @@ export const toolsLive = Layer.effect(
         });
       }
       const inside: Session = {
+        copy: (direction, hostPath, path, limit) =>
+          execute(
+            command,
+            direction === "in"
+              ? ["cp", hostPath, `${name}:${path}`]
+              : ["cp", `${name}:${path}`, hostPath],
+            { seconds: limit }
+          ).pipe(
+            Effect.map((ran) =>
+              !ran.ok && stopping ? { ...ran, says: STOPPING } : ran
+            )
+          ),
         // The time limit is enforced inside the container as well: ending `podman exec` out
         // here would leave the program running in there.
         run: (program, args, options) =>

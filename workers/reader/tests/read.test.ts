@@ -8,7 +8,15 @@ import type { WideEvent } from "evlog";
 
 import { ReadFailed } from "../src/contracts.ts";
 import { Trouble } from "../src/trouble.ts";
-import { html, makeWorld, page, prose, ran, redirect } from "./harness.ts";
+import {
+  html,
+  makeWorld,
+  mediaFailed,
+  page,
+  prose,
+  redirect,
+  transcribed,
+} from "./harness.ts";
 
 type Answer = Awaited<ReturnType<Awaited<ReturnType<typeof makeWorld>>["ask"]>>;
 
@@ -75,10 +83,6 @@ const sessionEvent = async (calls: Calls) =>
     () => calls.events.find((each) => each.action === "reading"),
     "the read's session to come out"
   );
-
-/** True for the run that asks yt-dlp what a link is. */
-const asksDetails = (program: string, args: readonly string[]) =>
-  program === "sh" && (args[1] ?? "").includes("--dump-json");
 
 // How long a call waits for its read where the test is about the text: far longer than any
 // read against stand-ins takes, so a slow machine still gets the text and not `working`.
@@ -302,26 +306,14 @@ await test("a short link is followed by asking only the shortener, then read as 
   const world = await makeWorld(t, {
     fetch: (url) =>
       url === SHORT ? Effect.succeed(redirect(VIDEO)) : article(),
-    program: (program, args) => {
-      if (asksDetails(program, args)) {
-        return ran(JSON.stringify({ subtitles: { en: [{}] }, title: "Zoo" }));
-      }
-      if (program === "sh") {
-        return ran("/work/track.en.json3\n");
-      }
-      return program === "cat"
-        ? ran(
-            JSON.stringify({
-              events: [{ segs: [{ utf8: "hi" }], tStartMs: 0 }],
-            })
-          )
-        : ran();
-    },
+    media: () => Effect.succeed(transcribed()),
   });
   const answer = done(await world.ask({ link: SHORT }));
   assert.equal(answer.kind, "video");
   assert.equal(answer.site, "YouTube");
   assert.deepEqual(world.calls.fetched, [SHORT]);
+  // The media worker is given the video's own address, not the short link.
+  assert.deepEqual(world.calls.media, [VIDEO]);
 });
 
 const pdf = (truncated: boolean) =>
@@ -367,37 +359,14 @@ await test("a long text comes in parts, each from the same read", async (t) => {
   assert.equal(world.calls.fetched.length, 1);
 });
 
-const details = {
-  channel: "jawed",
-  duration: 19,
-  language: "en",
-  subtitles: { en: [{}] },
-  title: "Me at the zoo",
-  upload_date: "20050424",
-  webpage_url: "https://www.youtube.com/watch?v=jNQXAC9IVRw",
-};
-const json3 = JSON.stringify({
-  events: [
-    { dDurationMs: 4000, segs: [{ utf8: "here we are" }], tStartMs: 1000 },
-  ],
-});
-
-/** The media container, as far as one read with captions goes. */
-const withCaptions = (program: string, args: readonly string[]) => {
-  if (asksDetails(program, args)) {
-    return ran(JSON.stringify(details));
-  }
-  if (program === "sh") {
-    return ran("/work/track.en.json3\n");
-  }
-  return program === "cat" ? ran(json3) : ran();
-};
-
-await test("a YouTube video is read from its captions, with times when asked", async (t) => {
-  const world = await makeWorld(t, { program: withCaptions });
+await test("a YouTube video is read through the media worker, with times when asked", async (t) => {
+  const world = await makeWorld(t, {
+    media: () => Effect.succeed(transcribed()),
+  });
   const answer = done(await world.ask({ link: VIDEO, timestamps: true }));
   assert.equal(answer.kind, "video");
   assert.equal(answer.title, "Me at the zoo");
+  assert.equal(answer.author, "jawed");
   assert.equal(answer.site, "YouTube");
   assert.equal(answer.duration_seconds, 19);
   assert.equal(answer.text, "[0:01] here we are");
@@ -405,69 +374,125 @@ await test("a YouTube video is read from its captions, with times when asked", a
     "The transcript is the captions written for it (en).",
   ]);
   assert.deepEqual(answer.warnings, []);
-  // The same video under another spelling of its link, without times: nothing runs again.
+  // The media worker's steps are among the read's own.
+  assert.ok(answer.steps.some((each) => each.step === "media: yt-dlp details"));
+  // The same video under another spelling of its link, without times: it is not asked again.
   const plain = done(
     await world.ask({ link: "https://www.youtube.com/watch?v=jNQXAC9IVRw" })
   );
   assert.equal(plain.text, "here we are");
-  assert.equal(world.calls.sessions, 1);
+  assert.equal(world.calls.media.length, 1);
   assert.deepEqual(world.calls.fetched, []);
 });
 
-await test("a video without captions is put into words, and warns that it was", async (t) => {
+await test("words made from speech carry the media worker's warning", async (t) => {
   const world = await makeWorld(t, {
-    program: (program, args) => {
-      if (asksDetails(program, args)) {
-        return ran(JSON.stringify({ ...details, subtitles: {} }));
-      }
-      if (program === "ffprobe") {
-        return ran("19.0\n");
-      }
-      if (program === "cat") {
-        return ran(
-          JSON.stringify({
-            result: { language: "en" },
-            transcription: [
-              { offsets: { from: 500, to: 4500 }, text: " here we are" },
-            ],
-          })
-        );
-      }
-      return ran();
-    },
+    media: () =>
+      Effect.succeed(
+        transcribed({
+          model: "small",
+          notes: [],
+          source: "speech",
+          track: null,
+          warnings: [
+            'It has no captions. The transcript was made from the audio by the Whisper "small" speech model: names and rare words may be wrong.',
+          ],
+        })
+      ),
   });
   const answer = done(await world.ask({ link: VIDEO }));
   assert.equal(answer.text, "here we are");
   assert.match(answer.warnings.join(" "), /no captions.*Whisper "small"/u);
-  assert.ok(
-    world.calls.programs.some((line) => line.startsWith("whisper-cli"))
-  );
 });
 
-await test("a video that cannot be read fails with the site's words, or with what the video is", async (t) => {
+await test("while the media worker works, the read shows its stage; then the text comes", async (t) => {
+  // The media worker answers working until the test lets it finish.
+  const held = Effect.runSync(Deferred.make<null>());
+  const world = await makeWorld(t, {
+    media: () =>
+      Deferred.isDone(held).pipe(
+        Effect.map((finished) =>
+          finished
+            ? transcribed()
+            : {
+                elapsed_seconds: 1,
+                expected_seconds: 40,
+                hint: "",
+                id: "media-job",
+                stage: "putting 3:00 of sound into words",
+                status: "working" as const,
+                steps: [],
+              }
+        )
+      ),
+  });
+  // The read takes the media worker's stage once it has asked it; ask until it shows.
+  const showsStage = async (deadline: number): Promise<void> => {
+    const answer = await world.ask({ link: VIDEO, wait_seconds: 0 });
+    assert.ok(answer._tag === "Success" && answer.success.status === "working");
+    if (answer.success.stage === "putting 3:00 of sound into words") {
+      return;
+    }
+    assert.ok(Date.now() < deadline, "waited a minute for the media stage");
+    await delay(5);
+    await showsStage(deadline);
+  };
+  await showsStage(Date.now() + 60_000);
+  Effect.runSync(Deferred.succeed(held, null));
+  const answer = done(await world.ask({ link: VIDEO }));
+  assert.equal(answer.text, "here we are");
+});
+
+await test("a video that cannot be read fails with the media worker's reason and words", async (t) => {
   const refused = await makeWorld(t, {
-    program: () => ran("", false, "Sign in to confirm you're not a bot"),
+    media: () =>
+      Effect.fail(
+        mediaFailed("refused", "Sign in to confirm you're not a bot")
+      ),
   });
   const bot = failure(await refused.ask({ link: VIDEO }));
   assert.equal(bot.reason, "refused");
   assert.match(bot.message, /not a bot/u);
 
   const long = await makeWorld(t, {
-    program: (program, args) =>
-      asksDetails(program, args)
-        ? ran(JSON.stringify({ ...details, duration: 30_000, subtitles: {} }))
-        : ran(),
+    media: () =>
+      Effect.fail(
+        mediaFailed(
+          "too_large",
+          '"Me at the zoo", jawed, 8:20:00: It is 8:20:00 long and has no captions.'
+        )
+      ),
   });
   const tooLong = failure(await long.ask({ link: VIDEO }));
   assert.equal(tooLong.reason, "too_large");
   assert.match(tooLong.message, /"Me at the zoo", jawed, 8:20:00/u);
+
+  // Captions only, speech switched off in the media worker: nothing to read, in the reader's words.
+  const captionless = await makeWorld(t, {
+    media: () => Effect.fail(mediaFailed("no_captions", "It has no captions.")),
+  });
+  assert.equal(
+    failure(await captionless.ask({ link: VIDEO })).reason,
+    "no_text"
+  );
+});
+
+await test("without the media worker, video fails as unavailable and pages still read", async (t) => {
+  const world = await makeWorld(t, { fetch: article });
+  const video = failure(await world.ask({ link: VIDEO }));
+  assert.equal(video.reason, "unavailable");
+  assert.match(video.message, /media worker is not on this engine/u);
+  assert.equal(
+    done(await world.ask({ link: "https://example.org/a" })).kind,
+    "page"
+  );
 });
 
 await test("a page that is only a video gives the video's words; an article with a video stays an article", async (t) => {
   const video = `<meta property="og:type" content="video.other">`;
   const clip = await makeWorld(t, {
     fetch: () => Effect.succeed(page(html("<p>Watch.</p>", video))),
-    program: withCaptions,
+    media: () => Effect.succeed(transcribed()),
     render: (url) =>
       Effect.succeed({ html: html("<p>Watch.</p>", video), status: 200, url }),
   });
@@ -478,11 +503,11 @@ await test("a page that is only a video gives the video's words; an article with
 
   const story = await makeWorld(t, {
     fetch: () => Effect.succeed(page(html(prose(300), video))),
-    program: withCaptions,
+    media: () => Effect.succeed(transcribed()),
   });
   const answer = done(await story.ask({ link: "https://example.org/story" }));
   assert.equal(answer.kind, "page");
-  assert.equal(story.calls.sessions, 0);
+  assert.deepEqual(story.calls.media, []);
 
   // A bot check that carries a video tag is still a refusal, not a media failure.
   const check = html(
@@ -492,7 +517,10 @@ await test("a page that is only a video gives the video's words; an article with
   );
   const walled = await makeWorld(t, {
     fetch: () => Effect.succeed(page(check)),
-    program: () => ran("", false, "Unsupported URL: https://example.org/x"),
+    media: () =>
+      Effect.fail(
+        mediaFailed("not_media", "Unsupported URL: https://example.org/x")
+      ),
     render: (url) => Effect.succeed({ html: check, status: 200, url }),
   });
   assert.equal(

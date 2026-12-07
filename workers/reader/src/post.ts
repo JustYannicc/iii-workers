@@ -3,13 +3,13 @@
 // read fails and says so. Profiles and searches are not read.
 import { Effect } from "effect";
 
-import { clock } from "./captions.ts";
 import { fetchLink } from "./fetch.ts";
 import { isRecord, parseObject } from "./json.ts";
 import { stage, step } from "./progress.ts";
 import { plainReading } from "./reading.ts";
 import type { Reading } from "./reading.ts";
 import { settings } from "./settings.ts";
+import { clock } from "./transcript.ts";
 import { Trouble } from "./trouble.ts";
 
 const API = "https://api.fxtwitter.com/2/thread";

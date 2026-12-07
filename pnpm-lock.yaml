@@ -213,6 +213,19 @@ importers:
         specifier: 8.3.2
         version: 8.3.2(oxfmt@0.80.0)(oxlint@1.96.0(oxlint-tsgolint@7.0.2009))
 
+  packages/address-guard:
+    dependencies:
+      effect:
+        specifier: 4.2.0
+        version: 4.2.0
+    devDependencies:
+      '@types/node':
+        specifier: ^24.10.0
+        version: 24.19.4
+      typescript:
+        specifier: 7.0.2
+        version: 7.0.2
+
   packages/iii-effect:
     dependencies:
       '@effect/opentelemetry':
@@ -354,8 +367,33 @@ importers:
         specifier: 7.0.2
         version: 7.0.2
 
+  workers/media:
+    dependencies:
+      address-guard:
+        specifier: workspace:*
+        version: link:../../packages/address-guard
+      effect:
+        specifier: 4.2.0
+        version: 4.2.0
+      evlog:
+        specifier: 2.39.0
+        version: 2.39.0(effect@4.2.0)
+      iii-effect:
+        specifier: workspace:*
+        version: link:../../packages/iii-effect
+    devDependencies:
+      '@types/node':
+        specifier: ^24.10.0
+        version: 24.19.4
+      typescript:
+        specifier: 7.0.2
+        version: 7.0.2
+
   workers/reader:
     dependencies:
+      address-guard:
+        specifier: workspace:*
+        version: link:../../packages/address-guard
       defuddle:
         specifier: 0.19.13
         version: 0.19.13
@@ -371,6 +409,9 @@ importers:
       linkedom:
         specifier: 0.18.15
         version: 0.18.15
+      signalbox-media:
+        specifier: workspace:*
+        version: link:../media
     devDependencies:
       '@types/node':
         specifier: ^24.10.0

@@ -1,6 +1,6 @@
 {
   "name": "signalbox-reader",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "license": "Apache-2.0",
   "type": "module",
@@ -13,11 +13,13 @@
     "test": "node --test \"tests/*.test.ts\""
   },
   "dependencies": {
+    "address-guard": "workspace:*",
     "defuddle": "0.19.13",
     "effect": "4.2.0",
     "evlog": "2.39.0",
     "iii-effect": "workspace:*",
-    "linkedom": "0.18.15"
+    "linkedom": "0.18.15",
+    "signalbox-media": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "^24.10.0",

@@ -10,7 +10,7 @@ The reader takes a link and returns what it says as Markdown, so the caller does
 
 Reads differ in length by orders of magnitude. A page takes a second, a page that needs a browser five, a video with captions ten, and an hour of audio without captions several minutes. `reader::read` therefore answers in one of two ways: `status: "done"` with the text, or `status: "working"` with what it is doing and a guess at how long is left. A read keeps running after the call that started it returns, and calling again with the same link picks that same read up; nothing is started twice. Finished reads are kept, so reading the same link again, or reading on in a long text, costs nothing.
 
-It leans on other workers of the same engine: `web` for every request, `browser` for pages that need rendering, `pdf` and `document` for files, and a Podman container with yt-dlp, ffmpeg and whisper.cpp on its own host for video and audio. A kind whose worker or tool is missing fails with reason `unavailable`; `reader::status` says what is missing.
+It leans on other workers of the same engine: `web` for every request, `browser` for pages that need rendering, `pdf` and `document` for files, and `signalbox-media` (`media::transcript`) for video and audio. A kind whose worker is missing fails with reason `unavailable`; `reader::status` says what is missing.
 
 ## When to Use
 
@@ -32,6 +32,7 @@ It leans on other workers of the same engine: `web` for every request, `browser`
 - A failure is remembered for a short while and answered again without a new attempt; `fresh: true` tries again. Do not pass `fresh` while polling a read that is `working`.
 - A profile, a search or a list on X is not a post and is read as an ordinary page, which X usually refuses.
 - For anything interactive (clicking, forms, screenshots) use the `browser` worker directly.
+- For a video's file, its timed segments or its caption tracks, use the `signalbox-media` worker (`media::download`, `media::transcript`, `media::captions`); the reader gives the words as text only.
 
 ## Functions
 

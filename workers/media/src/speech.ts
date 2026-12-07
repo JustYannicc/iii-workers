@@ -1,32 +1,29 @@
-// Audio put into words in the tools' container, for media that has no captions: yt-dlp fetches
-// the audio, ffmpeg decodes it, whisper.cpp transcribes it.
+// Audio put into words in the tools' container, for media that has no captions and for files:
+// yt-dlp fetches the audio (a file is copied in instead), ffmpeg decodes it, whisper.cpp
+// transcribes it.
 import { Effect } from "effect";
 
 import { clock, fromWhisper } from "./captions.ts";
-import { FROM_DETAILS, fromSite, fromTool, WORK } from "./media-programs.ts";
+import { FROM_DETAILS, fromSite, fromTool, WORK } from "./programs.ts";
 import { stage } from "./progress.ts";
 import { settings } from "./settings.ts";
 import type { Session } from "./tools.ts";
 import { Trouble } from "./trouble.ts";
 
-/**
- * The audio put into words. Runs after `details`, in the same container. `known` is the length
- * the site gave, in seconds.
- */
-export const speech = (session: Session, known: number | null) =>
-  Effect.gen(function* transcribeAudio() {
-    const current = yield* settings.get;
-    const most = current.maxAudioMinutes * 60;
-    const tooLong = (length: number) =>
-      new Trouble({
-        message: `It is ${clock(length)} long and has no captions. Audio is put into words up to ${clock(most)} (setting maxAudioMinutes).`,
-        reason: "too_large",
-      });
-    if (known !== null && known > most) {
-      return yield* tooLong(known);
-    }
+/** Where a file to be put into words is copied in the container. */
+export const INPUT = `${WORK}/audio.input`;
+
+export interface SpeechOptions {
+  /** True: yt-dlp fetches the audio, after `details`. False: it is at INPUT already. */
+  readonly fetch: boolean;
+  /** The language spoken, as a code; null lets the model find out. */
+  readonly language: string | null;
+}
+
+/** The audio alone where the site offers it, otherwise the smallest file that has sound. */
+const fetchAudio = (session: Session) =>
+  Effect.gen(function* downloadAudio() {
     yield* stage("downloading the audio");
-    // The audio alone where the site offers it, otherwise the smallest file that has sound.
     yield* session
       .run(
         "yt-dlp",
@@ -55,14 +52,18 @@ export const speech = (session: Session, known: number | null) =>
       seconds: 15,
     });
     if (!got.ok) {
-      return yield* new Trouble({
+      yield* new Trouble({
         message:
           "Its audio was not downloaded: it is larger than 2 GB, or the site gave none.",
         reason: "too_large",
       });
     }
+  });
+
+/** Sixteen thousand samples a second in one channel is what the speech model takes. */
+const decode = (session: Session) =>
+  Effect.gen(function* decodeAudio() {
     yield* stage("decoding the audio");
-    // Sixteen thousand samples a second in one channel is what the speech model takes.
     yield* session
       .run(
         "sh",
@@ -73,8 +74,47 @@ export const speech = (session: Session, known: number | null) =>
         { seconds: 300 }
       )
       .pipe(
-        Effect.flatMap((ran) => fromTool(ran, "Its audio could not be decoded"))
+        Effect.flatMap((ran) =>
+          fromTool(ran, "Its audio could not be decoded").pipe(
+            // A file that is not audio is the caller's, not the worker's failure.
+            Effect.mapError((trouble) =>
+              /invalid data|no audio|does not contain any stream|output file #0 does not contain/iu.test(
+                trouble.message
+              )
+                ? new Trouble({
+                    message: `${trouble.message}. It holds no sound that can be decoded.`,
+                    reason: "no_text",
+                  })
+                : trouble
+            )
+          )
+        )
       );
+  });
+
+/**
+ * The audio put into words. `known` is the length the site gave, in seconds.
+ */
+export const speech = (
+  session: Session,
+  known: number | null,
+  options: SpeechOptions
+) =>
+  Effect.gen(function* transcribeAudio() {
+    const current = yield* settings.get;
+    const most = current.maxAudioMinutes * 60;
+    const tooLong = (length: number) =>
+      new Trouble({
+        message: `It is ${clock(length)} long and has no captions. Audio is put into words up to ${clock(most)} (setting maxAudioMinutes).`,
+        reason: "too_large",
+      });
+    if (known !== null && known > most) {
+      return yield* tooLong(known);
+    }
+    if (options.fetch) {
+      yield* fetchAudio(session);
+    }
+    yield* decode(session);
     const probed = yield* session.run(
       "ffprobe",
       [
@@ -104,7 +144,7 @@ export const speech = (session: Session, known: number | null) =>
     const model = fine ? "small" : "base";
     // Measured on eight cores: about ten seconds a minute of speech for small, four for base.
     const expected =
-      Math.ceil(minutes * (fine ? 10 : 4) * (8 / current.mediaCpus)) + 5;
+      Math.ceil(minutes * (fine ? 10 : 4) * (8 / current.cpus)) + 5;
     yield* stage(`putting ${heardAs} of sound into words`, expected);
     const heard = yield* session
       .run(
@@ -115,9 +155,9 @@ export const speech = (session: Session, known: number | null) =>
           "-f",
           `${WORK}/speech.wav`,
           "-l",
-          "auto",
+          options.language?.split("-")[0] ?? "auto",
           "-t",
-          String(current.mediaCpus),
+          String(current.cpus),
           "-np",
           "-oj",
           "-of",

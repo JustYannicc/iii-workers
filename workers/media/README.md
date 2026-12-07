@@ -1,0 +1,178 @@
+# signalbox-media
+
+Video and audio from a link, for any worker, agent or app on the engine: what it is, its captions, its speech put into words, and the file itself. It runs [yt-dlp](https://github.com/yt-dlp/yt-dlp), ffmpeg and [whisper.cpp](https://github.com/ggml-org/whisper.cpp) in a container, and puts files into iii's [`storage`](https://github.com/iii-hq/workers/tree/main/storage) worker.
+
+`signalbox-reader` calls `media::transcript` for every video and audio link it reads. Call this worker yourself when you want the video, not just its text: the timed segments, the file, the caption tracks.
+
+| Function | Input | Returns |
+| --- | --- | --- |
+| `media::details` | `{ link, wait_seconds?, fresh? }` | `details`: title, author, length, kind, live, caption languages, thumbnail |
+| `media::captions` | `{ link, language?, wait_seconds?, fresh? }` | `segments` of the captions, the `track` taken, `details`. Fails `no_captions` without any |
+| `media::transcript` | `{ link \| file, language?, wait_seconds?, fresh? }` | `segments`, `source` (`captions`, `automatic_captions` or `speech`), `model`, `language`, `warnings`, `notes`, `details` |
+| `media::download` | `{ link, what: "video" \| "audio", max_height?, wait_seconds?, fresh? }` | `file: { bucket, key }`, `name`, `content_type`, `bytes`, `expires_at`, `details` |
+| `media::status` | `{}` | `abilities`: what works on this engine now (`site`, `speech`, `files`), and what is missing |
+| `media::on-job` | raised, not called | Each stage of a job, and its end |
+
+A `file` is an object in the storage worker, `{ bucket, key }`. Segments are `{ start, end, text }` in seconds.
+
+```sh
+pnpm call media::details '{"link":"https://www.youtube.com/watch?v=jNQXAC9IVRw"}'
+pnpm call media::transcript '{"link":"https://www.youtube.com/watch?v=jNQXAC9IVRw"}'
+pnpm call media::download '{"link":"https://www.youtube.com/watch?v=jNQXAC9IVRw","what":"audio"}'
+pnpm call storage::presignUrl '{"bucket":"media","key":"<file.key>","method":"GET","expires_in_seconds":3600}'
+pnpm call media::status
+```
+
+## Long jobs
+
+An hour of audio without captions takes minutes, and a call in iii times out after 30 seconds unless the caller says otherwise. So a job does not belong to the call that started it:
+
+- Every function except `media::status` waits `wait_seconds` (the `waitSeconds` setting, 20 by default), then answers `status: "working"` with the `stage` it is in, the `steps` so far and, where it can tell, `expected_seconds`.
+- The job keeps running. **Call again with the same input**: the call joins the job under way and returns the result when it is there. Nothing is started twice, however many callers ask. A caller that would rather block passes a larger `wait_seconds` and a call timeout above it.
+- **Or observe `media::on-job`.** It is raised at every new stage (`status: "working"`) and once at the end (`done` or `failed`, with `reason` and `message`), with the job's `id`, `function` and `subject`. Then call again for the result. This is the convention of iii's own long work (`shell::on-job-finished`, `browser::on-chromium-install-progress`).
+
+What makes the same job: the function, the video (every spelling of a YouTube link is one), and the inputs that change the result (`language`, `what`, `max_height`). A finished result is kept on the worker's disk for `keepTextHours`, so asking again is free and `cached` says so. A download is kept for as long as its file is in storage. `fresh: true` does it again; a job that ended within the last minute is fresh enough, so polling with `fresh` does not restart the job being waited for.
+
+Jobs under way live in the worker's memory: a restart cuts them, and the next call starts over. A caller waiting at that moment gets `MediaFailed` with reason `failed` saying so, or `CallFailed` when the worker went first.
+
+## Files
+
+A video does not fit in an answer: iii's messages stop at 64 MiB, and an hour of video is gigabytes. `media::download` puts the file into the storage worker's bucket named by the `bucket` setting (`media` by default), under `downloads/<job id>/<title>.<ext>`, with a signed PUT that streams it from this worker's disk. The answer says where it is. A caller then gets it:
+
+- **As a link** with `storage::presignUrl` (`method: "GET"`). On a local bucket the link answers `Range`, so a player can seek; it is reachable from other hosts when the storage worker's `public_url` is.
+- **In pieces** through the engine, with `storage::getObject` and `{ offset, length }` up to 10 MiB each, from any host.
+
+Downloads are deleted `keepFileHours` after they were made (24 by default), by an hourly sweep of `downloads/` only. Anything else in the bucket is left alone. `media::transcript` with a `file` reads any object in any bucket the storage worker has, up to `maxDownloadMb`.
+
+Video is fetched as MP4 where the site offers it, so most of it is merged without being encoded again; `max_height` picks the largest picture up to that height. Audio is taken as the site serves it, M4A where it can.
+
+## Words
+
+`media::transcript` takes a written caption track first: the language asked for, then the language spoken, then English. Without one, it takes the site's automatic captions in the language spoken. Without those, the audio is put into words by OpenAI's Whisper models through whisper.cpp, on this host: the better `small` model up to `fineModelMinutes`, the faster `base` beyond. Silero's voice detector keeps music and silence out. `source` says where the words came from, and `warnings` says what limits trust in them. `media::captions` is the same without the speech model.
+
+**Why not iii's `voice` worker.** `voice::transcribe` runs whisper.cpp too, and it fits dictation and short clips. It does not fit an hour of audio from a link: one call with a 300-second limit that includes its queue, no progress, WAV only, and the audio either as base64 up to 10 MiB or as a path on the `voice` worker's own host, up to 256 MiB. `router::transcribe` takes base64 alone and is served by paid providers. Here the speech model sits beside ffmpeg in the same container, so the audio never moves.
+
+## When it cannot
+
+A job that fails does so with `MediaFailed`: a `reason` to branch on, a `message` in plain words, the `steps` up to there and the `subject` asked about. For a video that could be found and not had, the message names it: its title, who made it, how long it is.
+
+| `reason` | Means |
+| --- | --- |
+| `not_a_link` | The input is not an http(s) address. |
+| `blocked_address` | The link points at this worker's host, a private network or a tailnet address. |
+| `not_media` | yt-dlp knows no video or audio at this link. The reader then reads it as a page. |
+| `not_found` | The site says it is gone, the name does not exist, or the stored file is not there. |
+| `refused` | A sign-in, a bot check, an age check, a private video, a rate limit. |
+| `no_captions` | It has no captions (`media::captions`), or none and the `speech` setting is off (`media::transcript`). |
+| `no_text` | It is live or has not started, or no speech was found in it. |
+| `too_large` | Longer than `maxAudioMinutes` to put into words, or larger than `maxDownloadMb`. |
+| `timeout` | It was not done within `timeoutMinutes`. |
+| `unavailable` | The container program, the image or the storage worker is missing; `media::status` says which. |
+| `failed` | Anything else, the site's own errors among them. |
+
+A failure is remembered, so callers that ask again get it at once: for a minute when it may pass (`timeout`, `failed`, `unavailable`), for ten when it will not. `fresh: true` tries again.
+
+## What it needs
+
+| For | It needs | Without it |
+| --- | --- | --- |
+| Everything that opens a link | Podman on this worker's host, and the image below | Fails with `unavailable` |
+| `media::download`, `media::transcript` with `file` | iii's `storage` worker with the bucket of the `bucket` setting, and its HTTP listener for signed links reachable from this host | Fails with `unavailable` |
+| Settings | `configuration::*` (part of the engine) | The worker runs on the defaults until it can read them |
+
+### The image
+
+yt-dlp, ffmpeg and whisper.cpp run in a container, never on the host: they parse whatever a link serves. The worker starts one container per job with rootless [Podman](https://podman.io) (`podman run`), runs the programs in it with `podman exec`, moves a file in or out with `podman cp`, and removes it. Nothing of the host is mounted, all capabilities are dropped, and the container ends by itself after `timeoutMinutes` if the worker dies. Build the image once on the worker's host from the [Containerfile](https://github.com/JustYannicc/iii-workers/blob/main/workers/media/container/Containerfile) in the worker's repository; it is not part of the registry bundle:
+
+```sh
+git clone https://github.com/JustYannicc/iii-workers && cd iii-workers
+podman build -t signalbox-media:1 workers/media/container
+```
+
+It pins every download by checksum and is about 1.4 GB, most of it the two speech models. YouTube breaks old yt-dlp versions within weeks: when videos start failing, raise `YT_DLP_VERSION` and its checksum and build again. The command line is Podman's; Docker lacks two of the flags used and is not supported.
+
+The host needs an x86-64 processor with AVX2 for the speech model. Putting audio into words uses `cpus` cores: about ten seconds per minute of audio with `small` and four with `base`, on eight.
+
+Because of that container, the worker runs as a process on its host, not inside iii's own virtual machine for bundles. Under Compose, say so:
+
+```yaml
+media:
+  worker: package://signalbox-media
+  version: "0.0.1"
+  scripts:
+    run: node dist/index.js
+  environment:
+    MEDIA_CONTAINER_COMMAND: /usr/bin/podman
+```
+
+### The worker's host
+
+What belongs to the machine and not to how the worker works comes from its environment, read once at start. These are not settings on purpose: a setting can be changed by anyone who may call `configuration::set`, and these decide what runs on the host.
+
+| Variable | Default | For |
+| --- | --- | --- |
+| `MEDIA_CONTAINER_COMMAND` | `podman` | The container program, or the path to it |
+| `MEDIA_CONTAINER_ARGS` | `[]` | Extra arguments for `podman run`, as a JSON array; see Network |
+| `MEDIA_IMAGE` | `localhost/signalbox-media:1` | The image |
+| `MEDIA_DATA_DIR` | `data/media` | Kept results, and files on their way into or out of a container |
+| `MEDIA_CONCURRENCY` | `2` | How many jobs have a container at once; the rest wait their turn |
+| `MEDIA_ALLOW_PRIVATE_ADDRESSES` | `false` | Let links point at the host, private networks and tailnet addresses |
+
+### Network
+
+Every function opens whatever address it is given, from this worker's host. Two things keep a caller from using it to reach what only that host can reach:
+
+1. **The worker checks the link's address before anything is opened** (the `address-guard` package, shared with `signalbox-reader`). An address that is not public fails with `blocked_address`: the host itself, a private network, the carrier-grade range tailnets use (100.64.0.0/10), and every IPv6 form of those. <!-- check-public: allow the carrier-grade NAT range as a whole, which names no machine -->
+2. **Keep the container off those networks.** yt-dlp follows redirects by itself, and a name can change its answer after the check. Give the container a network that reaches the internet only, through `MEDIA_CONTAINER_ARGS`. With Podman's `pasta`, where `eth0` is the interface of the host's default route:
+
+   ```sh
+   MEDIA_CONTAINER_ARGS='["--network=pasta:--ipv4-only,--map-guest-addr,none,--outbound-if4,eth0","--no-hosts","--dns=1.1.1.1"]'
+   ```
+
+The storage worker's signed links are opened by the worker itself, not by the container, and they come from the storage worker, never from a caller.
+
+YouTube and many video sites refuse datacenter addresses with a "sign in to confirm you're not a bot" page; such jobs fail with `refused`. The worker passes no cookies and no account.
+
+## Settings
+
+Every setting can be changed while the worker runs, with `configuration::set` on the entry `signalbox-media` (the container's name under Compose, such as `default-media`).
+
+| Setting | Default | For |
+| --- | --- | --- |
+| `waitSeconds` | 20 | How long a call waits before answering `working` |
+| `speech` | true | Put audio into words when there are no captions |
+| `maxAudioMinutes`, `fineModelMinutes` | 120, 30 | The longest audio put into words; up to where the better model is used |
+| `maxDownloadMb` | 4096 | The largest file downloaded, or stored file read |
+| `timeoutMinutes`, `cpus`, `memoryGb` | 25, 8, 4 | Limits of one job and its container |
+| `bucket` | `media` | The storage worker's bucket downloads go into |
+| `keepTextHours`, `keepFileHours` | 8760, 24 | How long details, captions and transcripts are kept; how long downloads stay in storage |
+
+## Observability
+
+- **Every call** is one wide event (`action: "media::transcript"` and so on): what was asked and answered, with `media.id`, `media.subject`, `media.status`, `media.cached`, `media.started`.
+- **Every job actually done** is one more (`action: "media.job"`), in the trace of the call that started it: each step with its time and what it gave, and how the job ended. A job that outlives its caller ends there.
+- **`media::on-job`** carries each stage and the end to observers, and each raise is a wide event of its own.
+
+```sh
+pnpm call media::transcript '{"link":"https://www.youtube.com/watch?v=jNQXAC9IVRw"}'   # prints the trace id
+pnpm call engine::logs::list '{"trace_id":"<trace id>"}'                                # the call and the job
+```
+
+## Run
+
+```sh
+pnpm --filter signalbox-media dev      # against the engine in III_URL
+pnpm --filter signalbox-media test
+```
+
+## Source
+
+| File | For |
+| --- | --- |
+| `src/contracts.ts` | The functions' contracts, which callers import |
+| `src/handlers.ts`, `src/jobs.ts`, `src/kept.ts` | The handlers; jobs that outlive their call; kept results |
+| `src/work.ts` | What each job does, and what it says when it cannot |
+| `src/programs.ts`, `src/speech.ts`, `src/captions.ts`, `src/tools.ts` | yt-dlp, speech to text, caption formats, the container |
+| `src/storage.ts` | Files into and out of iii's storage worker, and the sweep |
+| `src/status.ts`, `src/settings.ts`, `src/host.ts` | `media::status` and `media::on-job`; settings; the host's environment |
+| `container/Containerfile` | The image |
