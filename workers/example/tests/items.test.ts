@@ -1,0 +1,46 @@
+// The functions on a test worker with a stand-in for connect: what they ask connect to send, and
+// what they make of the answer. No engine, no connect, no Example.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import { call, serve } from "iii-effect";
+import { withConnect } from "signalbox-connect/testing";
+
+import { listItems, ServiceRefused } from "../src/contracts.ts";
+import { listItemsLive } from "../src/items.ts";
+
+const functions = serve(listItemsLive);
+
+await test("listing items asks connect for the account's items and keeps the contract's fields", async () => {
+  const { run, sent } = withConnect(functions, {
+    body: { items: [{ extra: "dropped", id: "i1", name: "First" }] },
+    status: 200,
+  });
+  const result = await run(call(listItems, { account: "work", limit: 5 }));
+  assert.deepEqual(sent, [
+    {
+      account: "work",
+      method: "GET",
+      path: "/v1/items",
+      query: { limit: "5" },
+      service: "example",
+    },
+  ]);
+  assert.ok(result._tag === "Success");
+  assert.deepEqual(result.success, { items: [{ id: "i1", name: "First" }] });
+});
+
+await test("an answer the service refuses reaches the caller as a typed failure with its reason", async () => {
+  const { run } = withConnect(functions, {
+    body: { error: "not allowed" },
+    status: 403,
+  });
+  const result = await run(call(listItems, {}));
+  assert.ok(
+    result._tag === "Failure" && result.failure instanceof ServiceRefused
+  );
+  assert.equal(
+    result.failure.message,
+    "Example answered HTTP 403: not allowed"
+  );
+});

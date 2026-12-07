@@ -1,0 +1,11 @@
+# Agent permissions for the signalbox-example worker. First match wins.
+#
+# Reading changes nothing, so an agent may list items without approval. A function that writes to
+# Example acts in the person's name: leave it out of this list, so it needs approval.
+#
+# No process loads this file at runtime: the live policy is the approval-gate configuration
+# entry of the deployment. This file records the posture the worker is written for.
+version: 1
+
+rules:
+  - example::items::list

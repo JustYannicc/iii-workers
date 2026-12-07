@@ -11,6 +11,7 @@
     "call": "node --env-file-if-exists=.env scripts/call.ts",
     "pack-worker": "node scripts/pack-worker.ts",
     "new-worker": "node scripts/new-worker.ts",
+    "new-service": "node scripts/new-service.ts",
     "check:public": "node scripts/check-public.ts",
     "publish-worker": "node --env-file-if-exists=.env scripts/publish-worker.ts"
   },
