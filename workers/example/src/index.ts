@@ -2,7 +2,7 @@ import { Layer } from "effect";
 import { layer, runMain, serve } from "iii-effect";
 
 import manifest from "../package.json" with { type: "json" };
-import { listItemsLive } from "./items.ts";
+import { listItemsLive } from "./functions.ts";
 import { service } from "./service.ts";
 
 const worker = layer({

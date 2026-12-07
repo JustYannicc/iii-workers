@@ -68,5 +68,8 @@ for (const file of files) {
 if (flagged.length > 0) {
   console.error("This repository is public. These lines look private:\n");
   console.error(flagged.join("\n"));
+  console.error(
+    "\nIf a line is public after all (a real service's public address, say), mark it with a reason:\n  `check-public: allow <reason>` at the end of the line, or\n  `check-public: allow-next-line <reason>` in a comment on the line before."
+  );
   process.exit(1);
 }

@@ -60,6 +60,8 @@ const publicLines = [
   "use ssh and scp with keys",
   "~/.local/bin/tool",
   "fetch https://api.example.com/v1/users",
+  // Public services on public suffixes beyond .com.
+  'base_url: "https://api.nasa.gov" and https://www.ox.ac.uk and https://w3.mit.edu',
   j("jane", "@", "example.com"),
   // Import aliases, git remotes, country-code domains, version numbers, placeholders.
   'import { x } from "~/lib/x";',

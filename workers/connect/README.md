@@ -136,20 +136,21 @@ The worker sets `III_DISABLE_TRACE_PAYLOADS=1` for itself: iii's SDK otherwise c
 pnpm new-service notes Notes "Reads and writes a person's notes, for any Notes account connected through signalbox-connect."
 ```
 
-makes `workers/notes`, package `signalbox-notes`: a service worker that passes every check as it is, with a description of the service, one function (`notes::items::list`), its test on a stand-in for connect, README, skill and permissions. It points at a placeholder API until `src/service.ts` says where the real one is. The description is one line without `"`, `: ` or ` #`. Then:
+makes `workers/notes`, package `signalbox-notes`: a service worker that passes every check as it is, with a description of the service, one function (`notes::items::list` in `src/functions.ts`), its test on a stand-in for connect, README, skill and permissions. It points at a placeholder API until `src/service.ts` says where the real one is. The description is one line without `"`, `: ` or ` #`. Then:
 
 1. **Describe the service** in `src/service.ts` (fields below). Ask for the scopes the functions need and no more: adding one later means every connected account signs in again.
 2. **Write one contract per operation** in `src/contracts.ts`: `<service>::<things>::<verb>` with the verbs `list`, `get`, `create`, `update`, `delete`, plus the service's own where it has them. Give every input `account` and the shared `Failure`, both from the service, and every output a schema of the fields you stand behind. Ids that go into a path get a pattern such as `^[A-Za-z0-9_-]+$`, and are passed through `encodeURIComponent`.
 3. **Implement each** with one `service.send(…)`, decoded with `service.as(schema)`.
 4. **Test** with `withConnect` from `signalbox-connect/testing`: assert what was sent and what came back.
-5. **Document** in README, `skills/SKILL.md` and `iii-permissions.yaml`: reads may be open to agents, anything that writes in a person's name needs approval.
-6. **Prove it**: with connect and the worker running, connect an account on the page and `pnpm call <service>::<things>::list`.
+5. **Document** in README, `skills/SKILL.md` and `iii-permissions.yaml`: reads may be open to agents, anything that writes in a person's name needs approval. Without `identity` a key is linked untested: say so rather than promising a bad key is caught when it is linked.
+6. **Check**: `pnpm fix` formats and fixes what it can; `pnpm check`, `pnpm check:public`, `pnpm typecheck` and `pnpm test` must pass. `check:public` reads a host on an unusual suffix as private; a real service's public address gets `check-public: allow <reason>` on its line.
+7. **Prove it**: with connect and the worker running, connect an account on the page and `pnpm call <service>::<things>::list`.
 
 `signalbox-connect/service` is all a service worker imports from connect:
 
 | From `defineService(description)` | For |
 | --- | --- |
-| `service.send({ account, method, path, query?, body? })` | One request as the account; the answer's body, or `ServiceRefused` for a non-2xx status |
+| `service.send({ account, method, path, query?, body? })` | One request as the account; the answer's body, or `ServiceRefused` for a non-2xx status, its `reason` taken from the answer's `error_description`, `message`, `error` or `error.message`. Query values left undefined are not sent; numbers and booleans are sent as text. `body` is sent as JSON |
 | `service.as(schema)` | Decode an answer; a mismatch is `UnexpectedAnswer` |
 | `service.account`, `service.Failure` | The input field and the failures every function shares |
 | `service.registered` | A layer that registers the description with connect when the worker starts |

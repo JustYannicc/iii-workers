@@ -8,8 +8,9 @@ export const service = defineService({
     base_url: "https://api.example.com",
   },
   // A key the person already has: they pick where it is kept in the secret store on connect's
-  // page, and connect puts it on each request. For a service people sign in to, use
-  // `type: "oauth2"`, or a suite from `suites` in signalbox-connect/service.
+  // page, and connect puts it on each request. In a header as here, or in the query:
+  // `{ in: "query", name: "api_key", type: "api_key" }` (`prefix` is optional). For a service
+  // people sign in to, use `type: "oauth2"`, or a suite from `suites` in signalbox-connect/service.
   auth: {
     in: "header",
     name: "Authorization",
@@ -18,7 +19,8 @@ export const service = defineService({
   },
   id: "example",
   // A request that says whose the key is. It is how connect tells two accounts apart and checks
-  // that a key still works.
+  // that a key still works. Leave it out for an API that has none: the key is then linked
+  // untested, and README.md and SKILL.md should not promise that a bad key is caught at linking.
   identity: { id: "id", name: "email", path: "/v1/me" },
   name: "Example",
 });
