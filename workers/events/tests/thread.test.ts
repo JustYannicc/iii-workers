@@ -166,7 +166,14 @@ await test("a recorder that ends by itself is started again, and its old counts 
       threads.started[0]?.emit.exit(1);
       yield* pause(5);
       const between = yield* recording.counts;
-      yield* pause(60);
+      // The restart comes 20 ms later; a slow machine may take longer, so wait for it, up to 5 s.
+      for (
+        let waited = 0;
+        threads.started.length < 2 && waited < 5000;
+        waited += 10
+      ) {
+        yield* pause(10);
+      }
       return { between, lives: threads.started.length };
     }).pipe(Effect.provide(layerOf(threads.start)))
   );
