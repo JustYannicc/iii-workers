@@ -3,9 +3,15 @@
 import { setTimeout as sleep } from "node:timers/promises";
 
 import { Effect, Exit, Layer, Predicate, Schema, Scope } from "effect";
+import { TestClock } from "effect/testing";
 import type { WorkflowEngine } from "effect/workflow";
-import { call, testLayer } from "iii-effect";
-import type { IIIWorker, MemoryState, TestLayerOptions } from "iii-effect";
+import { call, testLayer, waitFor } from "iii-effect";
+import type {
+  CallFailed,
+  IIIWorker,
+  MemoryState,
+  TestLayerOptions,
+} from "iii-effect";
 import { stateGet, stateKeys } from "iii-effect/state";
 
 import { layer, scopes, sweepFunction } from "../src/index.ts";
@@ -67,6 +73,30 @@ export const recordAt = (state: MemoryState, scope: string, key: string) => {
   return value === null ? undefined : value;
 };
 
+type Intercept = NonNullable<TestLayerOptions["intercept"]>;
+
+// `TEST_STATE_DELAY_MS=<n>` makes every call a test layer sends wait a random real 0 to n ms
+// first, so the engine's writes land in more orders than an idle machine shows.
+const delayMs = Number(process.env.TEST_STATE_DELAY_MS ?? 0);
+
+/**
+ * `intercept` (or none) with the slow-call delay around its `proceed`: the test's intercept sees
+ * the call first and decides; only the call itself is slowed. Every test layer goes through it.
+ */
+export const slowCalls = (intercept?: Intercept): Intercept | undefined => {
+  if (!(delayMs > 0)) {
+    return intercept;
+  }
+  const slowed = (proceed: Effect.Effect<unknown, CallFailed>) =>
+    Effect.promise(async () => {
+      await sleep(Math.random() * delayMs);
+    }).pipe(Effect.andThen(proceed));
+  return (made, proceed) =>
+    intercept === undefined
+      ? slowed(proceed)
+      : intercept(made, slowed(proceed));
+};
+
 /** A built worker: run effects in it, call its sweep, then close it as a process would die. */
 export interface Process<R> {
   readonly run: <A, E>(effect: Effect.Effect<A, E, R>) => Promise<A>;
@@ -92,14 +122,18 @@ export const boot = async <W>(
     readonly engine?: Partial<Options>;
     readonly defaults?: boolean;
     readonly intercept?: TestLayerOptions["intercept"];
+    /**
+     * Run the process on Effect's `TestClock`, which starts at 0 and moves only when the test
+     * says (`run(TestClock.setTime(…))`): its sweeps, deadlines and timers read that clock.
+     */
+    readonly testClock?: boolean;
   }
 ): Promise<Process<W | WorkflowEngine.WorkflowEngine | IIIWorker>> => {
+  const intercept = slowCalls(options.intercept);
   const base = testLayer({
     name: WORKER,
     state: options.state,
-    ...(options.intercept === undefined
-      ? {}
-      : { intercept: options.intercept }),
+    ...(intercept === undefined ? {} : { intercept }),
   });
   const worker =
     options.standIns === undefined
@@ -110,7 +144,15 @@ export const boot = async <W>(
     worker: WORKER,
     ...options.engine,
   }).pipe(Layer.provideMerge(worker));
-  const app = workflows.pipe(Layer.provideMerge(engine));
+  const app = workflows.pipe(
+    Layer.provideMerge(engine),
+    // A test that leaves the clock alone for a while is not a mistake here: no warning.
+    Layer.provideMerge(
+      options.testClock === true
+        ? TestClock.layer({ warningDelay: "1 hour" })
+        : Layer.empty
+    )
+  );
   const scope = Effect.runSync(Scope.make());
   const context = await Effect.runPromise(Layer.buildWithScope(app, scope));
   const run = async <A, E>(
@@ -125,18 +167,29 @@ export const boot = async <W>(
   };
 };
 
-/** Poll until `check` holds; fail the test after `ms`. */
+// Long enough that only a hang reaches it; a wait returns as soon as its condition holds.
+const BOUND_MS = 30_000;
+
+/** iii-effect's `waitFor` for tests written with promises: until `check` holds, showing `seen`. */
 export const until = async (
   what: string,
   check: () => boolean,
-  ms = 3000
+  seen?: () => unknown
 ): Promise<void> => {
-  const deadline = Date.now() + ms;
-  while (!check()) {
-    if (Date.now() > deadline) {
-      throw new Error(`timed out waiting for ${what}`);
-    }
-    // oxlint-disable-next-line no-await-in-loop -- polling is sequential by nature
-    await sleep(5);
+  await Effect.runPromise(
+    waitFor(what, check, seen === undefined ? {} : { seen })
+  );
+};
+
+/** `promise`, or a failure naming `what` if it has not settled in 30 seconds: a hang. */
+export const bounded = async <A>(what: string, promise: Promise<A>) => {
+  const timer = Promise.withResolvers<never>();
+  const handle = setTimeout(() => {
+    timer.reject(new Error(`${what} did not finish in 30 seconds`));
+  }, BOUND_MS);
+  try {
+    return await Promise.race([promise, timer.promise]);
+  } finally {
+    clearTimeout(handle);
   }
 };

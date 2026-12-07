@@ -100,14 +100,14 @@ export const CrashLive = Crash.toLayer(() =>
   })
 );
 
-/** Sleep durably, then do one thing. */
+/** Sleep durably (`nap` milliseconds, 200 by default), then do one thing. */
 export const Sleeper = Workflow.make("Sleeper", {
   idempotencyKey: ({ id }) => id,
-  payload: Id,
+  payload: { ...Id, nap: Schema.optionalKey(Schema.Int) },
 });
-export const SleeperLive = Sleeper.toLayer(() =>
+export const SleeperLive = Sleeper.toLayer(({ nap }) =>
   Effect.gen(function* sleeper() {
-    yield* DurableClock.sleep({ duration: "200 millis", name: "nap" });
+    yield* DurableClock.sleep({ duration: nap ?? 200, name: "nap" });
     yield* Activity.make({ execute: bump("after nap"), name: "after nap" });
   })
 );

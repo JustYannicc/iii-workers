@@ -2,7 +2,6 @@
 // after it had landed, a row deleted while a resume runs, a completion while a caller looks away.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { setTimeout as sleep } from "node:timers/promises";
 
 import { Deferred, Effect, Predicate, Schedule, Schema } from "effect";
 import { Activity, DurableDeferred, Workflow } from "effect/workflow";
@@ -13,6 +12,7 @@ import { stateGet } from "iii-effect/state";
 import {
   attention,
   boot,
+  bounded,
   bump,
   count,
   execution,
@@ -125,18 +125,22 @@ const Twice = Workflow.make("Twice", {
   payload: { id: Schema.String },
   success: Schema.String,
 });
-const twiceWork = { started: Promise.withResolvers<undefined>() };
+// The work holds until the test lets it finish, so the second completion lands while it runs.
+const twiceWork = {
+  finish: Promise.withResolvers<undefined>(),
+  started: Promise.withResolvers<undefined>(),
+};
 const TwiceLive = Twice.toLayer(() =>
   Effect.gen(function* twice() {
     const by = yield* DurableDeferred.await(Approval);
     yield* Activity.make({
       execute: bump("work").pipe(
-        Effect.tap(() =>
-          Effect.sync(() => {
+        Effect.andThen(
+          Effect.promise(async () => {
             twiceWork.started.resolve(undefined);
+            await twiceWork.finish.promise;
           })
-        ),
-        Effect.andThen(Effect.sleep("300 millis"))
+        )
       ),
       name: "work",
     });
@@ -159,6 +163,7 @@ await test("a completion repeated with the same value while the run works does n
   await twiceWork.started.promise;
   // A webhook delivered twice: the second completion is a no-op, as in Effect's own engine.
   await worker.run(approve);
+  twiceWork.finish.resolve(undefined);
   assert.equal(await worker.run(Twice.execute({ id: "t1" })), "ada");
   await until("no rows left", () => keysIn(state, attention).length === 0);
   assert.equal(count("work"), 1);
@@ -214,11 +219,8 @@ await test("a caller waiting on an execution sees a completion that lands while 
     JSON.stringify(recordAt(real, execution(id), "exec")).includes("Complete")
   );
   release.resolve(undefined);
-  const result = await Promise.race([
-    caller,
-    sleep(2000).then(() => "still waiting"),
-  ]);
-  assert.equal(result, "seen");
+  // The caller's own retry is an hour away: only the completion's wake can let it go.
+  assert.equal(await bounded("the waiting caller", caller), "seen");
   await worker.close();
 });
 
