@@ -104,15 +104,15 @@ const viewReading = (worker: string, views: ReadonlyMap<string, ViewOptions>) =>
         const log = yield* EvlogLogger;
         log.set({ view: { uri } });
         const view = views.get(uri);
-        const read =
-          view === undefined ? undefined : readViewFile(directory, view.name);
-        if (view === undefined || read === undefined || "missing" in read) {
+        if (view === undefined) {
           return yield* new NoSuchView({ uri });
         }
+        // Checked at start: a file gone since is the worker's fault, a defect, not the caller's.
+        const html = yield* Effect.orDie(readViewFile(directory, view.name));
         const ui = viewResourceMeta(view);
         return {
           mimeType: VIEW_MIME,
-          text: withViewClient(read.html),
+          text: withViewClient(html),
           uri,
           ...(ui === undefined ? {} : { _meta: { ui } }),
         };
@@ -245,13 +245,13 @@ export function serve(
           throw wireError(servable.spec, exit.cause);
         };
       // A function with a view brings the worker's `ui-read`, hidden from the default listing.
-      // A throw here (two declarations of one view that disagree) is a defect: the worker stops.
-      const views = yield* Effect.sync(() =>
-        viewsOf(
-          implementations.map(({ spec }) => spec),
-          worker.name
-        )
+      const { disagreeing, views } = viewsOf(
+        implementations.map(({ spec }) => spec),
+        worker.name
       );
+      if (disagreeing.length > 0) {
+        yield* Effect.die(new Error(disagreeing.join("; ")));
+      }
       const reader =
         views.size === 0 ? undefined : yield* viewReading(worker.name, views);
       const served: readonly Servable<unknown>[] =

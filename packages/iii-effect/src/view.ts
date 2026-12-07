@@ -1,16 +1,23 @@
+/* oxlint-disable max-classes-per-file -- two one-line tagged errors: the one a caller gets, and the worker's own. */
 // Views: one HTML file in a worker's `views/` folder, named on a function's contract, offered to
 // MCP hosts as an MCP App. The contract's declaration becomes function metadata the engine keeps
 // (`ui`, `ui_read`, `read_only`), and `<worker>::ui-read` hands out the HTML.
-import { readFileSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { Context, Effect, Layer, Schema } from "effect";
+import { Context, Data, Effect, Layer, Schema } from "effect";
 
 import { defineFunction } from "./contract.ts";
 import type { FunctionSpec } from "./contract.ts";
 import { installViewClient } from "./view-client.ts";
-import { VISIBILITIES, ViewMeta, viewReaderId, viewUri } from "./view-spec.ts";
+import {
+  VISIBILITIES,
+  ViewDeclared,
+  ViewMeta,
+  viewReaderId,
+  viewUri,
+} from "./view-spec.ts";
 import type { ViewOptions } from "./view-spec.ts";
 
 /** A worker's view, as `<worker>::ui-read` answers it. */
@@ -90,38 +97,54 @@ export const viewFiles = (directory: string | URL) =>
       typeof directory === "string" ? directory : fileURLToPath(directory),
   });
 
-/** The view's HTML as written, or why it cannot be read. */
+/** A declared view whose file cannot be read: the worker's fault, never its caller's. */
+export class ViewUnreadable extends Data.TaggedError("ViewUnreadable")<{
+  readonly message: string;
+}> {}
+
+/** The view's HTML as written: from the bundle when packed, else read from `directory`. */
 export const readViewFile = (
   directory: string,
   name: string
-): { readonly html: string } | { readonly missing: string } => {
+): Effect.Effect<string, ViewUnreadable> => {
   const inBundle = bundled();
   if (inBundle !== undefined) {
     const html = inBundle[name];
     return html === undefined
-      ? { missing: `views/${name}.html is not in the bundle` }
-      : { html };
+      ? Effect.fail(
+          new ViewUnreadable({
+            message: `views/${name}.html is not in the bundle`,
+          })
+        )
+      : Effect.succeed(html);
   }
   const file = path.join(directory, `${name}.html`);
-  try {
-    return { html: readFileSync(file, "utf-8") };
-  } catch {
-    return { missing: `${file} cannot be read` };
-  }
+  return Effect.tryPromise({
+    catch: () => new ViewUnreadable({ message: `${file} cannot be read` }),
+    try: async () => await readFile(file, "utf-8"),
+  });
 };
 
 const CLIENT = `<script>(${installViewClient.toString()})(window);</script>`;
 
+// The first `<head>` tag, skipping comments; else the doctype, after which the parser puts the
+// script in the head it makes.
+const HEAD = /<!--[\s\S]*?-->|<head(?:\s[^>]*)?>/giu;
+const DOCTYPE = /^\s*<!doctype[^>]*>/iu;
+
 /**
  * The view's HTML with the helper script first in its head, so `iiiView()` exists before the
- * view's own scripts run. A document without a head gets the script at its very start.
+ * view's own scripts run. Without a head tag, the script goes right after the doctype, or at the
+ * very start of a document without one.
  */
 export const withViewClient = (html: string): string => {
-  const head = /<head(?:\s[^>]*)?>/iu.exec(html);
-  if (head === null) {
-    return `${CLIENT}${html}`;
-  }
-  const at = head.index + head[0].length;
+  const head = [...html.matchAll(HEAD)].find(
+    (match) => !match[0].startsWith("<!--")
+  );
+  const at =
+    head === undefined
+      ? (DOCTYPE.exec(html)?.[0].length ?? 0)
+      : head.index + head[0].length;
   return `${html.slice(0, at)}${CLIENT}${html.slice(at)}`;
 };
 
@@ -133,39 +156,51 @@ export const viewResourceMeta = (
   return Object.keys(fields).length === 0 ? undefined : fields;
 };
 
-/** The views of `specs` by their `ui://` address, each name once. */
+const sameView = Schema.toEquivalence(ViewDeclared);
+
+/**
+ * The views of `specs` by their `ui://` address, each name once, and the functions that declare
+ * a view another function declares with other fields (several may share a view; its fields must
+ * then agree).
+ */
 export const viewsOf = (
   specs: readonly FunctionSpec<unknown, unknown, unknown>[],
   worker: string
-): Map<string, ViewOptions> => {
+): {
+  readonly views: ReadonlyMap<string, ViewOptions>;
+  readonly disagreeing: readonly string[];
+} => {
   const views = new Map<string, ViewOptions>();
+  const disagreeing: string[] = [];
   for (const spec of specs) {
     if (spec.view !== undefined) {
       const uri = viewUri(worker, spec.view.name);
       const before = views.get(uri);
-      // Several functions may share a view; its resource fields must then agree.
-      if (
-        before !== undefined &&
-        JSON.stringify(before) !== JSON.stringify(spec.view)
-      ) {
-        throw new Error(
+      if (before === undefined) {
+        views.set(uri, spec.view);
+      } else if (!sameView(before, spec.view)) {
+        disagreeing.push(
           `${spec.id} declares view "${spec.view.name}" with other fields than another function does; declare them once, the same everywhere`
         );
       }
-      views.set(uri, spec.view);
     }
   }
-  return views;
+  return { disagreeing, views };
 };
 
-/** Fail at start when a declared view's file cannot be read. */
+/** Stop the worker at start when a declared view's file cannot be read. */
 export const checkViewFiles = (views: ReadonlyMap<string, ViewOptions>) =>
   Effect.gen(function* checkViews() {
     const { directory } = yield* ViewFiles;
-    const missing = [...views.values()].flatMap((view) => {
-      const read = readViewFile(directory, view.name);
-      return "missing" in read ? [read.missing] : [];
-    });
+    const reads = yield* Effect.all(
+      [...views.values()].map((view) =>
+        Effect.flip(readViewFile(directory, view.name))
+      ),
+      { concurrency: "unbounded", mode: "result" }
+    );
+    const missing = reads.flatMap((read) =>
+      read._tag === "Success" ? [read.success.message] : []
+    );
     if (missing.length > 0) {
       yield* Effect.die(
         new Error(

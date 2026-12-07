@@ -29,6 +29,9 @@ export interface Offer {
 // Model APIs allow tool names of [A-Za-z0-9_-], 64 at most; MCP hosts add their own prefix.
 const TOOL_NAME = /^[A-Za-z0-9_-]{1,64}$/u;
 
+// The view part of an app's `ui://` address: one file name, no `/` and no `..` to climb out.
+const VIEW_FILE = /^[A-Za-z0-9][A-Za-z0-9_-]*\.html$/u;
+
 /** A JSON object, not an array. */
 export const isRecord = (
   value: unknown
@@ -102,13 +105,14 @@ export const offerOf = (
       if (typeof uri === "string") {
         if (
           uri.startsWith(`ui://${app}/`) &&
+          VIEW_FILE.test(uri.slice(`ui://${app}/`.length)) &&
           typeof reader === "string" &&
           ids.has(reader)
         ) {
           view = { reader, uri };
         } else {
           left.push(
-            `${id}: its view ${uri} is not under ui://${app}/ with a ui_read function of ${app}; offered without it`
+            `${id}: its view ${uri} is not ui://${app}/<name>.html with a ui_read function of ${app}; offered without it`
           );
         }
       }

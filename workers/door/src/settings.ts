@@ -23,7 +23,7 @@ export const settings = defineSettings({
     origins: Schema.Array(Schema.String)
       .annotate({
         description:
-          "Origins of web pages, besides this machine's own (localhost and 127.0.0.1 on any port), that may use the door from a browser.",
+          "Origins of web pages that may use the door from a browser, such as an MCP host's own page. Never a view's sandbox origin. Hosts that call from their own process need none.",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
   }),

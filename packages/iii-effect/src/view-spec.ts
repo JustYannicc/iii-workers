@@ -39,6 +39,12 @@ export type ViewPermissions = NonNullable<
   (typeof ViewMeta.Type)["permissions"]
 >;
 
+/** A view and its resource fields, as a schema: two functions that share a view must agree on it. */
+export const ViewDeclared = ViewMeta.mapFields((fields) => ({
+  ...fields,
+  name: Schema.String,
+}));
+
 /** A view: the file `views/<name>.html` (lowercase letters, digits and dashes) and its resource fields. */
 export interface ViewOptions extends Readonly<typeof ViewMeta.Type> {
   readonly name: string;
