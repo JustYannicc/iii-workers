@@ -96,6 +96,7 @@ const inMemory = (options: TestLayerOptions) =>
                   },
             functionId: request.functionId,
             invocationId: `test-${invocations}`,
+            metadata: request.metadata,
             within: undefined,
           },
           parent: span.pipe(

@@ -28,6 +28,10 @@
 
 **Account**: one sign-in to a suite, or one key, with a name, such as `work` for a second mail inbox. Functions take the account's name as an argument and use the suite's default without it.
 
-**Rule**: a function that answers continue, deny or hold before a call runs.
+**Rule**: a function that answers continue, deny or hold before a call runs, or skip when the call is not its business. Its sentence is what a person reads.
+
+**Guard**: what makes a function ask the rules (`rules::decide`) after its input is decoded and before its handler runs, whoever calls it (`guard()` in `iii-effect`).
+
+**Hold**: a rule's answer that a person has to decide. For now a held call is refused, saying so; the Inbox is where it will wait.
 
 **Automation**: a workflow of plain steps with waits, started by an event. Distinct from iii's own `workflow` worker, which orchestrates agent sessions.

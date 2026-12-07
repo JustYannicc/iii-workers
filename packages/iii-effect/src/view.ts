@@ -42,6 +42,13 @@ export const viewReader = (worker: string) =>
   defineFunction({
     description: `Hands out the HTML of ${worker}'s views by their ui:// address.`,
     error: NoSuchView,
+    // Under guard(), a view that needed the rules to open would fail while they are away and be
+    // held for every MCP host by the defaults for agents and unknown callers. What a view then
+    // calls is guarded function by function.
+    guard: {
+      unguarded:
+        "It hands out this worker's own view files, which are public by design; it reads no data and changes nothing.",
+    },
     id: viewReaderId(worker),
     input: Schema.Struct({
       uri: Schema.String.annotate({ description: "The view's ui:// address" }),

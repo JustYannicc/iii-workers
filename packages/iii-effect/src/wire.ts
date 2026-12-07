@@ -1,3 +1,4 @@
+/* oxlint-disable max-classes-per-file -- invalid input and the guard's three refusals, one line each. */
 // How failures cross the engine. The Node SDK sends every handler failure to the caller as
 // `{ code: "invocation_failed", message, stacktrace }` (`handlerErrorBody`): the code is fixed
 // and nothing else is kept, so this package puts its own failures in the message as JSON, an
@@ -13,6 +14,36 @@ import { cleanPaths } from "./host-paths.ts";
 export class InvalidInput extends Data.TaggedError("InvalidInput")<{
   readonly message: string;
 }> {}
+
+/** The rules denied the call. Becomes `CallFailed{code: "denied"}` for the caller. */
+export class Denied extends Data.TaggedError("Denied")<{
+  readonly message: string;
+}> {}
+
+/** The rules held the call for a person. Becomes `CallFailed{code: "held"}` for the caller. */
+export class Held extends Data.TaggedError("Held")<{
+  readonly message: string;
+}> {}
+
+/** The rules could not answer and the function may not run without them. `CallFailed{code: "rules_unavailable"}`. */
+export class RulesUnavailable extends Data.TaggedError("RulesUnavailable")<{
+  readonly message: string;
+}> {}
+
+/** A guard's refusal as the code and message it carries to the caller. */
+const refusal = (
+  value: unknown
+): { readonly code: string; readonly message: string } | undefined => {
+  if (value instanceof Denied) {
+    return { code: "denied", message: value.message };
+  }
+  if (value instanceof Held) {
+    return { code: "held", message: value.message };
+  }
+  return value instanceof RulesUnavailable
+    ? { code: "rules_unavailable", message: value.message }
+    : undefined;
+};
 
 // `{"iii-effect": FORMAT, "origin": <function id>, "failure": <typed failure>}` or
 // `{"iii-effect": FORMAT, "origin": <function id>, "error": {code, message}}`.
@@ -63,8 +94,8 @@ const wireDefect = (defect: unknown): Error => {
 
 /**
  * The Error a handler throws for the SDK. A declared failure is encoded with the contract's error
- * schema; invalid input and interruption become this package's own codes; anything else is a
- * defect. This is the only place an envelope is made.
+ * schema; invalid input, the guard's refusals and interruption become this package's own codes;
+ * anything else is a defect. This is the only place an envelope is made.
  */
 export const wireError = (
   spec: AnySpec,
@@ -77,6 +108,10 @@ export const wireError = (
       return envelope(spec.id, {
         error: { code: "invalid_input", message: value.message },
       });
+    }
+    const refused = refusal(value);
+    if (refused !== undefined) {
+      return envelope(spec.id, { error: refused });
     }
     const encoded =
       spec.json.error === undefined

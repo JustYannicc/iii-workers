@@ -60,6 +60,8 @@ const ON_DEFAULTS = { settings: { defaults: true } };
 
 interface Current<A> {
   readonly ref: SubscriptionRef.SubscriptionRef<A>;
+  /** Whether the stored value has been read once since start. */
+  readonly loaded: () => boolean;
 }
 
 export interface Settings<A> {
@@ -67,6 +69,11 @@ export interface Settings<A> {
   readonly schema: WireSchema<A>;
   /** The current value, decoded. */
   readonly get: Effect.Effect<A, never, Current<A>>;
+  /**
+   * Whether the stored value has been read once since the worker started. Until then `get` gives
+   * the defaults; a worker whose defaults are looser than what a person stored checks this first.
+   */
+  readonly loaded: Effect.Effect<boolean, never, Current<A>>;
   /** The current value, then every accepted change. */
   readonly changes: Stream.Stream<A, never, Current<A>>;
   /**
@@ -163,6 +170,10 @@ export const defineSettings = <A>(spec: {
       const onChange = defineFunction({
         description: `Re-reads ${entry}'s settings when the configuration worker reports a change. Not for agents.`,
         error: Schema.Union([SettingsRejected, SettingsUnavailable]),
+        guard: {
+          unguarded:
+            "It only re-reads this worker's own stored settings, whoever calls it; the rules' own settings reload through it.",
+        },
         id: `${worker.name}::on-config-change`,
         input: ConfigChange,
         // Only the configuration worker's event calls it, so listings leave it out, as iii's own
@@ -242,9 +253,9 @@ export const defineSettings = <A>(spec: {
           Effect.timeoutOption(Duration.fromInputUnsafe(spec.wait))
         );
       }
-      const notes = () =>
-        Deferred.isDoneUnsafe(read) ? undefined : ON_DEFAULTS;
-      return Context.make(Tag, { ref }).pipe(
+      const loaded = () => Deferred.isDoneUnsafe(read);
+      const notes = () => (loaded() ? undefined : ON_DEFAULTS);
+      return Context.make(Tag, { loaded, ref }).pipe(
         Context.add(InvocationNotes, notes)
       );
     })
@@ -258,10 +269,16 @@ export const defineSettings = <A>(spec: {
     description: spec.description,
     get: current.pipe(Effect.flatMap(SubscriptionRef.get)),
     layer,
+    loaded: Effect.gen(function* settingsLoaded() {
+      const { loaded } = yield* Tag;
+      return loaded();
+    }),
     of: (value) =>
       Layer.effect(
         Tag,
-        SubscriptionRef.make(value).pipe(Effect.map((ref) => ({ ref })))
+        SubscriptionRef.make(value).pipe(
+          Effect.map((ref) => ({ loaded: () => true, ref }))
+        )
       ),
     schema: spec.schema,
   };

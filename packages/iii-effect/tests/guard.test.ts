@@ -1,0 +1,512 @@
+// The guard on the test layer: a stand-in `rules::decide` answers, and what it was asked and what
+// the guarded function's event says are checked. No engine.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import { Effect, Layer, Redacted, Schema } from "effect";
+import type { WideEvent } from "evlog";
+
+import { RulesNotReady } from "../src/guard.ts";
+import {
+  CallFailed,
+  call,
+  decide,
+  defineFunction,
+  EvlogLogger,
+  functionMatches,
+  guard,
+  implement,
+  serve,
+  testLayer,
+  viewFiles,
+  viewReader,
+} from "../src/index.ts";
+import type { IIIWorker } from "../src/index.ts";
+import { getEntry } from "../src/settings-entry.ts";
+
+const send = defineFunction({
+  description: "Sends a note from an account.",
+  guard: {
+    facts: ({ account }) => ({ account, effect: "write" }),
+  },
+  id: "test::send",
+  input: Schema.Struct({
+    account: Schema.String,
+    api_key: Schema.optional(Schema.String),
+    text: Schema.String,
+  }),
+  output: Schema.Struct({ sent: Schema.Boolean }),
+});
+
+const ping = defineFunction({
+  description: "Answers.",
+  guard: { unguarded: "A health check: it reads and changes nothing." },
+  id: "test::ping",
+  input: Schema.Struct({}),
+  output: Schema.Struct({ pong: Schema.Boolean }),
+});
+
+/** Calls test::send from inside a function: the rules see a function as the caller. */
+const relay = defineFunction({
+  description: "Sends through test::send.",
+  error: CallFailed,
+  guard: { unguarded: "Only passes the call on; test::send asks for itself." },
+  id: "test::relay",
+  input: Schema.Struct({ account: Schema.String }),
+  output: Schema.Struct({ sent: Schema.Boolean }),
+});
+
+const ran: string[] = [];
+const sendLive = implement(send, ({ account }) =>
+  Effect.gen(function* sendHandler() {
+    const log = yield* EvlogLogger;
+    log.set({ note: { account } });
+    ran.push(account);
+    return { sent: true };
+  })
+);
+const pingLive = implement(ping, () => Effect.succeed({ pong: true }));
+const relayLive = implement(relay, ({ account }) =>
+  call(send, { account, text: "relayed" })
+);
+
+type Answer = typeof decide.output.Type;
+type Asked = typeof decide.input.Type;
+
+/** A rules worker that answers `answer` and keeps what it was asked. */
+const rulesAnswering = (answer: Answer | "hang", asked: Asked[]) =>
+  implement(decide, (question) =>
+    Effect.gen(function* decideHandler() {
+      asked.push(question);
+      if (answer === "hang") {
+        return yield* Effect.never;
+      }
+      return answer;
+    })
+  );
+
+// The engine serves configuration::get itself, outside any guard; so does this stand-in.
+const configurationGet = defineFunction({
+  ...getEntry,
+  guard: { unguarded: "Stands in for the engine's own configuration worker." },
+});
+const settingsSaying = (value: unknown) =>
+  implement(configurationGet, ({ id }) => Effect.succeed({ id, value }));
+
+const run = async <A, E>(
+  effect: Effect.Effect<A, E, IIIWorker>,
+  functions: Layer.Layer<never, never, IIIWorker>,
+  guarded = true
+) => {
+  ran.length = 0;
+  const events: WideEvent[] = [];
+  const policy = guarded ? guard({ timeout: "200 millis" }) : Layer.empty;
+  const live = functions.pipe(
+    Layer.provide(policy),
+    Layer.provideMerge(
+      testLayer({
+        onEvent: (event) => {
+          events.push(event);
+        },
+      })
+    )
+  );
+  const result = await Effect.runPromise(
+    Effect.result(effect).pipe(Effect.provide(live))
+  );
+  return { events, result };
+};
+
+const eventOf = (events: WideEvent[], action: string) =>
+  events.find((event) => event.action === action);
+
+/** The `guard` fields of an event, as plain fields. */
+const guardOf = (event: WideEvent | undefined): Record<string, unknown> => {
+  const fields: unknown = event?.guard;
+  return typeof fields === "object" && fields !== null
+    ? Object.fromEntries(Object.entries(fields))
+    : {};
+};
+
+const failure = (result: { _tag: string; failure?: unknown }) => {
+  assert.equal(result._tag, "Failure");
+  assert.ok(result.failure instanceof CallFailed);
+  return result.failure;
+};
+
+const CONTINUE: Answer = {
+  decision: "continue",
+  evaluated: ["open-reads:continue"],
+  reason: "a read on an open account",
+  rule: "open-reads",
+  sentence: "Reads continue.",
+};
+
+await test("without guard() nothing is asked and the function runs, as before", async () => {
+  const asked: Asked[] = [];
+  const { events, result } = await run(
+    call(send, { account: "a", text: "hi" }),
+    serve(sendLive, rulesAnswering(CONTINUE, asked)),
+    false
+  );
+  assert.equal(result._tag, "Success");
+  assert.equal(asked.length, 0);
+  assert.deepEqual(ran, ["a"]);
+  assert.deepEqual(guardOf(eventOf(events, "test::send")), {});
+});
+
+await test("continue: the handler runs, and the event says what the rules answered", async () => {
+  const asked: Asked[] = [];
+  const { events, result } = await run(
+    call(send, { account: "a", text: "hi" }),
+    serve(sendLive, rulesAnswering(CONTINUE, asked))
+  );
+  assert.equal(result._tag, "Success");
+  assert.deepEqual(ran, ["a"]);
+  assert.equal(asked.length, 1);
+  assert.equal(asked[0]?.function, "test::send");
+  assert.deepEqual(asked[0]?.facts, { account: "a", effect: "write" });
+  const event = eventOf(events, "test::send");
+  assert.equal(guardOf(event).decision, "continue");
+  assert.equal(guardOf(event).rule, "open-reads");
+  assert.deepEqual(guardOf(event).evaluated, ["open-reads:continue"]);
+  assert.equal(typeof guardOf(event).ms, "number");
+});
+
+await test("a credential in the input or the metadata never reaches the rules or an event", async () => {
+  const asked: Asked[] = [];
+  const secret = "sk-live-0123456789";
+  const { events } = await run(
+    call(
+      send,
+      { account: "a", api_key: secret, text: "hi" },
+      { metadata: { session: "s-1", access_token: secret } }
+    ),
+    serve(sendLive, rulesAnswering(CONTINUE, asked))
+  );
+  assert.deepEqual(asked[0]?.input, {
+    account: "a",
+    api_key: "[REDACTED]",
+    text: "hi",
+  });
+  assert.deepEqual(asked[0]?.metadata, {
+    access_token: "[REDACTED]",
+    session: "s-1",
+  });
+  for (const event of events) {
+    assert.equal(JSON.stringify(event).includes(secret), false);
+  }
+});
+
+await test("deny: the handler never runs; the caller gets code denied with the rule's sentence", async () => {
+  const { events, result } = await run(
+    call(send, { account: "a", text: "hi" }),
+    serve(
+      sendLive,
+      rulesAnswering(
+        {
+          decision: "deny",
+          evaluated: ["listed:deny"],
+          reason: "test::send is on the list",
+          rule: "listed",
+          sentence: "Nobody may run the functions on the list.",
+        },
+        []
+      )
+    )
+  );
+  const failed = failure(result);
+  assert.equal(failed.code, "denied");
+  assert.match(failed.message, /Nobody may run the functions on the list\./u);
+  assert.match(failed.message, /listed/u);
+  assert.deepEqual(ran, []);
+  const event = eventOf(events, "test::send");
+  assert.equal(event?.failure, "Denied");
+  assert.equal(guardOf(event).decision, "deny");
+});
+
+await test("hold: refused for now, saying a person is needed", async () => {
+  const { result } = await run(
+    call(send, { account: "b", text: "hi" }),
+    serve(
+      sendLive,
+      rulesAnswering(
+        {
+          decision: "hold",
+          evaluated: ["held-sends:hold"],
+          reason: "a write from held account b",
+          rule: "held-sends",
+          sentence:
+            "Anything that writes from a held account waits for a person.",
+        },
+        []
+      )
+    )
+  );
+  const failed = failure(result);
+  assert.equal(failed.code, "held");
+  assert.match(failed.message, /for a person/u);
+  assert.deepEqual(ran, []);
+});
+
+await test("the rules worker away: a guarded function refuses with rules_unavailable", async () => {
+  const { events, result } = await run(
+    call(send, { account: "a", text: "hi" }),
+    serve(sendLive)
+  );
+  const failed = failure(result);
+  assert.equal(failed.code, "rules_unavailable");
+  assert.deepEqual(ran, []);
+  const event = eventOf(events, "test::send");
+  assert.equal(event?.failure, "RulesUnavailable");
+  assert.equal(guardOf(event).away, "function_not_found");
+});
+
+await test("the rules worker hangs: the guard stops waiting at its timeout and refuses", async () => {
+  const { result } = await run(
+    call(send, { account: "a", text: "hi" }),
+    serve(sendLive, rulesAnswering("hang", []))
+  );
+  assert.equal(failure(result).code, "rules_unavailable");
+  assert.deepEqual(ran, []);
+});
+
+await test("the rules worker away: a function listed in runWhenRulesAway runs, and says so", async () => {
+  const { events, result } = await run(
+    call(send, { account: "a", text: "hi" }),
+    serve(sendLive, settingsSaying({ runWhenRulesAway: ["test::*"] }))
+  );
+  assert.equal(result._tag, "Success");
+  assert.deepEqual(ran, ["a"]);
+  const event = eventOf(events, "test::send");
+  assert.equal(guardOf(event).decision, "continue");
+  assert.equal(guardOf(event).away, "function_not_found");
+});
+
+await test("the rules worker away: settings that list something else loosen nothing", async () => {
+  const { result } = await run(
+    call(send, { account: "a", text: "hi" }),
+    serve(sendLive, settingsSaying({ runWhenRulesAway: ["other::*"] }))
+  );
+  assert.equal(failure(result).code, "rules_unavailable");
+});
+
+await test("an unguarded function runs without asking, and its event gives the reason", async () => {
+  const asked: Asked[] = [];
+  const { events, result } = await run(
+    call(ping, {}),
+    serve(pingLive, rulesAnswering(CONTINUE, asked))
+  );
+  assert.equal(result._tag, "Success");
+  assert.equal(asked.length, 0);
+  assert.equal(
+    guardOf(eventOf(events, "test::ping")).unguarded,
+    "A health check: it reads and changes nothing."
+  );
+});
+
+await test("a call from another function names that function as the caller", async () => {
+  const asked: Asked[] = [];
+  await run(
+    call(relay, { account: "a" }),
+    serve(relayLive, sendLive, rulesAnswering(CONTINUE, asked))
+  );
+  assert.equal(asked[0]?.caller.function, "test::relay");
+  assert.equal(asked[0]?.caller.worker, "test-worker");
+});
+
+await test("facts that throw fail the call as a bug, without quoting the error or the input", async () => {
+  const brittle = defineFunction({
+    ...send,
+    guard: {
+      facts: () => {
+        throw new Error("Unexpected token in sk-live-SECRET");
+      },
+    },
+    id: "test::brittle",
+  });
+  const { events, result } = await run(
+    call(brittle, { account: "a", text: "hi" }),
+    serve(
+      implement(brittle, () => Effect.succeed({ sent: true })),
+      rulesAnswering(CONTINUE, [])
+    )
+  );
+  const failed = failure(result);
+  assert.equal(failed.code, "invocation_failed");
+  assert.match(failed.message, /facts for the rules threw Error/u);
+  assert.equal(failed.message.includes("sk-live"), false);
+  for (const event of events) {
+    assert.equal(JSON.stringify(event).includes("sk-live"), false);
+  }
+});
+
+await test("a contract spread into another keeps its guard declaration", async () => {
+  const asked: Asked[] = [];
+  const copy = defineFunction({ ...send, id: "test::send2" });
+  await run(
+    call(copy, { account: "home", text: "hi" }),
+    serve(
+      implement(copy, () => Effect.succeed({ sent: true })),
+      rulesAnswering(CONTINUE, asked)
+    )
+  );
+  assert.deepEqual(asked[0]?.facts, { account: "home", effect: "write" });
+});
+
+await test("credentials the engine's key rule misses are not sent either", async () => {
+  const leaky = defineFunction({
+    description: "Takes many shapes of credential.",
+    id: "test::leaky",
+    input: Schema.Struct({
+      accessToken: Schema.String,
+      header: Schema.String,
+      note: Schema.String,
+      privateKey: Schema.String,
+      pwd: Schema.String,
+      sealed: Schema.Redacted(Schema.String),
+      url: Schema.String,
+    }),
+    output: Schema.Struct({ ok: Schema.Boolean }),
+  });
+  const asked: Asked[] = [];
+  await run(
+    call(leaky, {
+      accessToken: "S1",
+      header: "Bearer S2",
+      note: "plain words",
+      privateKey: "S3",
+      pwd: "S4",
+      sealed: Redacted.make("S5"),
+      url: "https://example.com/hook?token=S6",
+    }),
+    serve(
+      implement(leaky, () => Effect.succeed({ ok: true })),
+      rulesAnswering(CONTINUE, asked)
+    )
+  );
+  const seen = JSON.stringify(asked[0]?.input);
+  for (const secret of ["S1", "S2", "S3", "S4", "S5", "S6"]) {
+    assert.equal(
+      seen.includes(secret),
+      false,
+      `${secret} reached the rules: ${seen}`
+    );
+  }
+  assert.match(seen, /plain words/u);
+});
+
+// A decide that answers outside its contract: the guard cannot read it.
+const malformedDecide = defineFunction({ ...decide, output: Schema.Unknown });
+
+await test("an answer the guard cannot read refuses, even for a function loosened while the rules are away", async () => {
+  const { result } = await run(
+    call(send, { account: "a", text: "hi" }),
+    serve(
+      sendLive,
+      implement(malformedDecide, () => Effect.succeed({ decision: "deny" })),
+      settingsSaying({ runWhenRulesAway: ["test::*"] })
+    )
+  );
+  const failed = failure(result);
+  assert.equal(failed.code, "rules_unavailable");
+  assert.match(failed.message, /cannot read/u);
+  assert.deepEqual(ran, []);
+});
+
+await test("rules that are not ready yet count as away: a loosened function runs, others refuse", async () => {
+  const notReady = implement(decide, () =>
+    Effect.fail(new RulesNotReady({ reason: "settings not read yet" }))
+  );
+  const loosened = await run(
+    call(send, { account: "a", text: "hi" }),
+    serve(sendLive, notReady, settingsSaying({ runWhenRulesAway: ["test::*"] }))
+  );
+  assert.equal(loosened.result._tag, "Success");
+  assert.equal(
+    guardOf(eventOf(loosened.events, "test::send")).away,
+    "not_ready"
+  );
+  const refused = await run(
+    call(send, { account: "a", text: "hi" }),
+    serve(sendLive, notReady, settingsSaying({ runWhenRulesAway: [] }))
+  );
+  assert.equal(failure(refused.result).code, "rules_unavailable");
+});
+
+await test("* matches any run of characters, newlines included, and nothing else is a pattern", () => {
+  assert.equal(functionMatches(["*"], "a\nb"), true);
+  assert.equal(functionMatches(["mail::*"], "mail::send"), true);
+  assert.equal(functionMatches(["mail::*"], "mailx::send"), false);
+  assert.equal(functionMatches(["mail.send"], "mailXsend"), false);
+  assert.equal(functionMatches([""], "mail::send"), false);
+});
+
+await test("a function cannot be marked unguarded without a reason", () => {
+  assert.throws(
+    () =>
+      defineFunction({
+        description: "x",
+        guard: { unguarded: "  " },
+        id: "test::bare",
+        input: Schema.Struct({}),
+        output: Schema.Struct({}),
+      }),
+    /needs the reason/u
+  );
+});
+
+// Views (README, Views) and the guard live together in serve: a function with a view asks the
+// rules like any other, and `<worker>::ui-read`, which hands out the views, does not.
+const VIEWS = new URL("fixtures/views/", import.meta.url);
+const board = defineFunction({
+  description: "Shows a board.",
+  guard: { facts: () => ({ effect: "read" }) },
+  id: "test::board",
+  input: Schema.Struct({ text: Schema.String }),
+  output: Schema.Struct({ text: Schema.String }),
+  readOnly: true,
+  view: "board",
+});
+const shown: string[] = [];
+const boardLive = implement(board, ({ text }) =>
+  Effect.sync(() => {
+    shown.push(text);
+    return { text };
+  })
+);
+
+await test("a function with a view asks the rules before its handler, like any other", async () => {
+  shown.length = 0;
+  const asked: Asked[] = [];
+  const denied = await run(
+    call(board, { text: "hi" }),
+    serve(
+      boardLive,
+      rulesAnswering({ ...CONTINUE, decision: "deny" }, asked)
+    ).pipe(Layer.provide(viewFiles(VIEWS)))
+  );
+  assert.equal(failure(denied.result).code, "denied");
+  assert.deepEqual(shown, []);
+  assert.deepEqual(asked[0]?.facts, { effect: "read" });
+  const allowed = await run(
+    call(board, { text: "hi" }),
+    serve(boardLive, rulesAnswering(CONTINUE, [])).pipe(
+      Layer.provide(viewFiles(VIEWS))
+    )
+  );
+  assert.equal(allowed.result._tag, "Success");
+  assert.deepEqual(shown, ["hi"]);
+});
+
+await test("ui-read hands out a view without asking the rules, even with them away", async () => {
+  const { events, result } = await run(
+    call(viewReader("test-worker"), { uri: "ui://test-worker/board.html" }),
+    serve(boardLive).pipe(Layer.provide(viewFiles(VIEWS)))
+  );
+  assert.equal(result._tag, "Success");
+  assert.match(
+    String(guardOf(eventOf(events, "test-worker::ui-read")).unguarded),
+    /view files/u
+  );
+});

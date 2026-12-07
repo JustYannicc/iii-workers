@@ -1,0 +1,15 @@
+# Agent permissions for the signalbox-rules worker. First match wins.
+#
+# Agents may read the rules and ask what they would decide: neither runs anything. The settings
+# reload, and the settings themselves (configuration::set on this worker's entry), are a person's.
+#
+# No process loads this file at runtime: the live policy is the agent harness's function lists.
+# This file records the posture the worker is written for.
+version: 1
+
+rules:
+  - "!signalbox-rules::on-config-change"
+  - rules::list
+  - rules::decide
+  - rules::never-run
+  - rules::held-account-writes

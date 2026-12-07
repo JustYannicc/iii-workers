@@ -1,6 +1,19 @@
 // Write iii workers in Effect, with one evlog wide event per function invocation.
-export { defineFunction } from "./contract.ts";
-export type { FunctionSpec, WireSchema } from "./contract.ts";
+export { defineFunction, Facts } from "./contract.ts";
+export type {
+  FunctionSpec,
+  GuardDeclaration,
+  GuardFacts,
+  WireSchema,
+} from "./contract.ts";
+export {
+  Answer,
+  decide,
+  functionMatches,
+  guard,
+  RulesNotReady,
+} from "./guard.ts";
+export type { GuardOptions } from "./guard.ts";
 export { implement, serve } from "./serve.ts";
 export type { Implementation } from "./serve.ts";
 export { call, observe, reconnects } from "./call.ts";

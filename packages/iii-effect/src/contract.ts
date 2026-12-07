@@ -2,6 +2,7 @@
 // engine shows for it. Workers that call the function import the same contract.
 import { Schema } from "effect";
 
+import { isRecord } from "./event-safe.ts";
 import { declaredView, declaredVisibility } from "./view-spec.ts";
 import type { ViewDeclaration, ViewOptions, Visibility } from "./view-spec.ts";
 
@@ -18,6 +19,38 @@ export type JsonCodec<T> = Schema.Codec<T, unknown>;
 const jsonCodec = <T>(schema: WireSchema<T>): JsonCodec<T> =>
   Schema.toCodecJson(schema);
 
+/**
+ * What a function tells the rules about one call, beside its name, input and caller: whether it
+ * reads or writes, and which account it acts for. Only facts the function itself knows.
+ */
+export const Facts = Schema.Struct({
+  account: Schema.optionalKey(
+    Schema.String.annotate({
+      description: "The account the call acts for, by its name.",
+    })
+  ),
+  effect: Schema.optionalKey(
+    Schema.Literals(["read", "write"]).annotate({
+      description: "Whether the call only reads, or changes something.",
+    })
+  ),
+});
+export type GuardFacts = typeof Facts.Type;
+
+/**
+ * How a function meets the guard (`guard()`): the facts it states about each call, or, for a
+ * function that must run without asking the rules, the reason in words.
+ */
+export type GuardDeclaration<I> =
+  | {
+      /** Facts about this call, from its decoded input. Must not throw. */
+      readonly facts: (input: I) => GuardFacts;
+    }
+  | {
+      /** Why this function runs without asking the rules. Required, never blank. */
+      readonly unguarded: string;
+    };
+
 export interface FunctionSpec<I, O, E> {
   readonly id: string;
   readonly description: string;
@@ -27,6 +60,11 @@ export interface FunctionSpec<I, O, E> {
   readonly error: WireSchema<E> | undefined;
   /** Only the worker that hosts it may call it; others observe it. For events a worker emits. */
   readonly private: boolean;
+  /**
+   * Facts for the rules, or why the function is not guarded: its `guard` declaration as kept.
+   * Absent on a contract built without `defineFunction`: guarded, no facts.
+   */
+  readonly guarding?: GuardSpec<I>;
   /** The JSON codecs of the three schemas; the package's own business. */
   readonly json: {
     readonly input: JsonCodec<I>;
@@ -42,6 +80,43 @@ export interface FunctionSpec<I, O, E> {
   /** Plumbing nobody looks up: the engine's default listings leave it out (`metadata: { internal: true }`). */
   readonly internal?: boolean | undefined;
 }
+
+/**
+ * The guard declaration as the package keeps it. `facts` is a method so a contract of any input
+ * still is an `AnySpec`.
+ */
+export interface GuardSpec<I> {
+  readonly unguarded: string | undefined;
+  // oxlint-disable-next-line typescript/method-signature-style -- a method's parameter is bivariant, which keeps a contract of any input an `AnySpec`.
+  facts(input: I): GuardFacts;
+}
+
+const noFacts = (): GuardFacts => ({});
+
+const isGuardSpec = (value: unknown): value is GuardSpec<unknown> =>
+  isRecord(value) &&
+  typeof value.facts === "function" &&
+  (value.unguarded === undefined || typeof value.unguarded === "string");
+
+const guardSpec = <I>(
+  id: string,
+  declared: GuardDeclaration<I> | undefined,
+  kept: unknown
+): GuardSpec<I> => {
+  if (declared === undefined) {
+    // A contract spread into a new one (`{ ...send, id: "mail::send2" }`) keeps its declaration.
+    return isGuardSpec(kept) ? kept : { facts: noFacts, unguarded: undefined };
+  }
+  if ("unguarded" in declared) {
+    if (declared.unguarded.trim() === "") {
+      throw new Error(
+        `${id}: guard.unguarded needs the reason the function runs without asking the rules`
+      );
+    }
+    return { facts: noFacts, unguarded: declared.unguarded };
+  }
+  return { facts: declared.facts, unguarded: undefined };
+};
 
 /** A contract of any input, output and failure, for code that only needs its id or formats. */
 export type AnySpec = FunctionSpec<unknown, unknown, unknown>;
@@ -118,6 +193,10 @@ export const defineFunction = <I, O, E = never>(spec: {
    * mark theirs; it can still be called.
    */
   readonly internal?: boolean | undefined;
+  /** How the function meets the guard; see `GuardDeclaration`. Absent: guarded, no facts. */
+  readonly guard?: GuardDeclaration<NoInfer<I>>;
+  /** The kept declaration of a contract spread into this one; `guard` replaces it. */
+  readonly guarding?: unknown;
 }): FunctionSpec<I, O, E> => {
   const { internal } = spec;
   if (internal === true && spec.view !== undefined) {
@@ -132,6 +211,7 @@ export const defineFunction = <I, O, E = never>(spec: {
   return {
     description: spec.description,
     error: spec.error,
+    guarding: guardSpec(spec.id, spec.guard, spec.guarding),
     id: spec.id,
     input: spec.input,
     json: {

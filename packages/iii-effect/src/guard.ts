@@ -1,0 +1,318 @@
+// The guard: with `guard()` provided, every function `serve` offers asks the rules
+// (`rules::decide`) after its input decoded and before its handler runs, and runs only on
+// `continue`. Without it nothing is asked. What leaves for the rules is the function, the caller
+// as the engine named it, the facts the function states, and its input and the call's metadata as
+// guard-view.ts lets the rules see them: every credential replaced.
+import { Context, Duration, Effect, Layer, Option, Schema } from "effect";
+import { constUndefined } from "effect/Function";
+import { EvlogLogger } from "evlog/effect";
+
+import { call } from "./call.ts";
+import { defineFunction, Facts } from "./contract.ts";
+import type { AnySpec, GuardFacts } from "./contract.ts";
+import type { CallFailed } from "./errors.ts";
+import { nameOf } from "./errors.ts";
+import { visible } from "./guard-view.ts";
+import { CurrentInvocation } from "./service.ts";
+import type { IIIWorker } from "./service.ts";
+import { getEntry } from "./settings-entry.ts";
+import { Denied, Held, RulesUnavailable } from "./wire.ts";
+
+/** What the rules say about one call. */
+export const Answer = Schema.Literals(["continue", "deny", "hold"]).annotate({
+  description:
+    "continue: the call runs. deny: it is refused. hold: a person has to decide; for now it is refused.",
+});
+
+export const DecideInput = Schema.Struct({
+  caller: Schema.Struct({
+    function: Schema.optionalKey(
+      Schema.String.annotate({
+        description: "The function the call was made from.",
+      })
+    ),
+    observer: Schema.optionalKey(
+      Schema.String.annotate({
+        description:
+          "The observer that delivered the call: a cron tick, a queue message, a web request.",
+      })
+    ),
+    worker: Schema.optionalKey(
+      Schema.String.annotate({
+        description: "The calling worker's name, as the engine gives it.",
+      })
+    ),
+  }).annotate({ description: "Who called, as the engine named it." }),
+  facts: Facts.annotate({
+    description: "What the function states about this call.",
+  }),
+  function: Schema.String.annotate({
+    description: "The function about to run.",
+  }),
+  input: Schema.Json.annotate({
+    description:
+      "Its input as its own schema decoded it, every credential replaced by [REDACTED].",
+  }),
+  metadata: Schema.optionalKey(
+    Schema.Json.annotate({
+      description:
+        "What the caller attached beside the input (the agent harness puts its session here), credentials replaced the same way.",
+    })
+  ),
+});
+
+export const Decision = Schema.Struct({
+  decision: Answer,
+  evaluated: Schema.Array(Schema.String).annotate({
+    description: "Every rule asked, with its answer: rule:answer.",
+  }),
+  reason: Schema.String.annotate({
+    description: "Why, in words a person reads.",
+  }),
+  rule: Schema.optionalKey(
+    Schema.String.annotate({
+      description: "The rule whose answer decided, if one did.",
+    })
+  ),
+  sentence: Schema.optionalKey(
+    Schema.String.annotate({
+      description: "That rule's sentence, as a person wrote it.",
+    })
+  ),
+});
+
+/** The rules cannot answer yet: their stored settings have not been read since they started. */
+export class RulesNotReady extends Schema.TaggedError<RulesNotReady>()(
+  "RulesNotReady",
+  {
+    reason: Schema.String,
+  }
+) {}
+
+/** The question the guard asks before every guarded call. A rules worker serves it. */
+export const decide = defineFunction({
+  description:
+    "Answers continue, deny or hold for one call that is about to run. The guard of every guarded function asks it; asking changes nothing.",
+  error: RulesNotReady,
+  guard: {
+    unguarded: "It is the guard's own question; asking it runs nothing.",
+  },
+  id: "rules::decide",
+  input: DecideInput,
+  output: Decision,
+});
+
+export interface GuardOptions {
+  /** How long to wait for `rules::decide` before treating the rules as away. Default 2 seconds. */
+  readonly timeout?: Duration.Input;
+  /**
+   * The rules worker's settings entry. When the rules are away, the guard reads its
+   * `runWhenRulesAway` there (the engine serves settings while the rules worker is stopped).
+   * Default `signalbox-rules`; under Compose the entry is `default-signalbox-rules`.
+   */
+  readonly rulesEntry?: string;
+}
+
+interface GuardPolicy {
+  readonly timeout: Duration.Duration;
+  readonly rulesEntry: string;
+}
+
+/** Whether, and how, the functions `serve` offers ask the rules. Absent: they do not. */
+export const Guarding = Context.Reference<GuardPolicy | undefined>(
+  "iii-effect/Guarding",
+  {
+    defaultValue: constUndefined,
+  }
+);
+
+/**
+ * Turn the guard on for every `serve` below it: each call asks `rules::decide` first. Provide it
+ * beside the worker's other layers: `serve(...).pipe(Layer.provide(guard()), Layer.provide(worker))`.
+ */
+export const guard = (options: GuardOptions = {}): Layer.Layer<never> =>
+  Layer.succeed(Guarding, {
+    rulesEntry: options.rulesEntry ?? "signalbox-rules",
+    timeout: Duration.fromInputUnsafe(options.timeout ?? "2 seconds"),
+  });
+
+const escaped = (text: string) =>
+  text.replaceAll(/[.+?^${}()|[\]\\]/gu, "\\$&");
+
+/** Whether `id` matches one of `patterns`, in which `*` stands for any run of characters. */
+export const functionMatches = (
+  patterns: readonly string[],
+  id: string
+): boolean =>
+  patterns.some((pattern) =>
+    new RegExp(`^${pattern.split("*").map(escaped).join(".*")}$`, "su").test(id)
+  );
+
+/** The codes that say the rules are not there to answer, rather than that something is wrong. */
+const AWAY = new Set(["function_not_found", "TIMEOUT", "interrupted"]);
+
+const RulesSettings = Schema.Struct({
+  runWhenRulesAway: Schema.Array(Schema.String),
+});
+const decodeAway = Schema.decodeUnknownOption(RulesSettings);
+
+/** Whether `id` is listed in the rules' `runWhenRulesAway`, read from their settings entry. */
+const loosened = (policy: GuardPolicy, id: string) =>
+  call(
+    getEntry,
+    { id: policy.rulesEntry, raw: true },
+    { timeout: policy.timeout }
+  ).pipe(
+    Effect.map(({ value }) =>
+      Option.match(decodeAway(value), {
+        onNone: () => false,
+        onSome: ({ runWhenRulesAway }) => functionMatches(runWhenRulesAway, id),
+      })
+    ),
+    // Settings that cannot be read, or that do not decode, loosen nothing.
+    Effect.orElseSucceed(() => false)
+  );
+
+const elapsed = (since: number) =>
+  Math.round((performance.now() - since) * 100) / 100;
+
+/** The rules' answer, or why there is none: away (may loosen) or unreadable (never loosens). */
+type Asked =
+  | { readonly _tag: "answered"; readonly decision: typeof Decision.Type }
+  | { readonly _tag: "away"; readonly code: string }
+  | { readonly _tag: "unreadable"; readonly code: string };
+
+const askedOf = (failure: RulesNotReady | CallFailed): Asked => {
+  if (failure._tag === "RulesNotReady") {
+    return { _tag: "away", code: "not_ready" };
+  }
+  return AWAY.has(failure.code)
+    ? { _tag: "away", code: failure.code }
+    : { _tag: "unreadable", code: failure.code };
+};
+
+/** What the rules may see of this call. */
+const question = (spec: AnySpec, input: unknown, facts: GuardFacts) =>
+  Effect.gen(function* buildQuestion() {
+    const invocation = yield* CurrentInvocation;
+    const encoded = yield* Schema.encodeUnknownEffect(spec.json.input)(
+      input
+    ).pipe(Effect.orDie);
+    const caller = invocation?.caller;
+    return {
+      caller: {
+        ...(caller?.worker === undefined ? {} : { worker: caller.worker }),
+        ...(caller?.function === undefined
+          ? {}
+          : { function: caller.function }),
+        ...(invocation?.observer === undefined
+          ? {}
+          : { observer: invocation.observer }),
+      },
+      facts,
+      function: spec.id,
+      input: visible(encoded, input),
+      ...(invocation?.metadata === undefined
+        ? {}
+        : { metadata: visible(invocation.metadata) }),
+    };
+  });
+
+const refusal = (spec: AnySpec, decision: typeof Decision.Type) => {
+  const named =
+    decision.rule === undefined
+      ? `: ${decision.reason}.`
+      : ` by the rule ${decision.rule}: ${decision.sentence ?? ""} Here: ${decision.reason}.`;
+  return decision.decision === "deny"
+    ? new Denied({ message: `${spec.id} refused${named}` })
+    : new Held({
+        message: `${spec.id} stopped for a person${named} Nothing can wait for a person's answer yet, so the call is refused: a person can run it, or change the rule's settings.`,
+      });
+};
+
+/** Why the rules gave no answer, as the caller reads it. */
+const unanswered = (
+  spec: AnySpec,
+  asked: { readonly _tag: string; readonly code: string }
+) =>
+  asked._tag === "away"
+    ? `${spec.id} refused: the rules are not answering (${asked.code}), and every guarded function is refused until they are back, except those listed in runWhenRulesAway.`
+    : `${spec.id} refused: the rules answered something the guard cannot read (${asked.code}).`;
+
+const ask = (spec: AnySpec, policy: GuardPolicy, input: unknown) =>
+  Effect.gen(function* askTheRules() {
+    const started = performance.now();
+    const log = yield* EvlogLogger;
+    // A function whose facts throw has a bug: it fails as one, naming no value of its input.
+    const facts = yield* Effect.try({
+      catch: (error) =>
+        new Error(`${spec.id}: its facts for the rules threw ${nameOf(error)}`),
+      try: (): GuardFacts => spec.guarding?.facts(input) ?? {},
+    }).pipe(Effect.orDie);
+    const asked = yield* call(decide, yield* question(spec, input, facts), {
+      timeout: policy.timeout,
+    }).pipe(
+      Effect.match({
+        onFailure: askedOf,
+        onSuccess: (decision): Asked => ({ _tag: "answered", decision }),
+      })
+    );
+
+    if (asked._tag !== "answered") {
+      const runs = asked._tag === "away" && (yield* loosened(policy, spec.id));
+      const why = unanswered(spec, asked);
+      log.set({
+        guard: {
+          away: asked.code,
+          decision: runs ? "continue" : "refuse",
+          ms: elapsed(started),
+          reason: runs
+            ? "the rules are not answering; listed in runWhenRulesAway"
+            : why,
+        },
+      });
+      return runs ? undefined : yield* new RulesUnavailable({ message: why });
+    }
+
+    const { decision } = asked;
+    log.set({
+      guard: {
+        decision: decision.decision,
+        evaluated: decision.evaluated,
+        ms: elapsed(started),
+        reason: decision.reason,
+        ...(decision.rule === undefined ? {} : { rule: decision.rule }),
+      },
+    });
+    return decision.decision === "continue"
+      ? undefined
+      : yield* refusal(spec, decision);
+  });
+
+/**
+ * What runs between a call's decoding and its handler: nothing without a policy, a note on the
+ * event for a function declared unguarded, the question to the rules otherwise.
+ */
+export const admission = (
+  spec: AnySpec,
+  policy: GuardPolicy | undefined
+): ((
+  input: unknown
+) => Effect.Effect<
+  void,
+  Denied | Held | RulesUnavailable,
+  IIIWorker | EvlogLogger
+>) => {
+  if (policy === undefined) {
+    return () => Effect.void;
+  }
+  const unguarded = spec.guarding?.unguarded;
+  if (unguarded !== undefined) {
+    return () =>
+      Effect.gen(function* noteUnguarded() {
+        const log = yield* EvlogLogger;
+        log.set({ guard: { unguarded } });
+      });
+  }
+  return (input) => ask(spec, policy, input);
+};

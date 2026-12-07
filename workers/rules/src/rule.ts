@@ -1,0 +1,167 @@
+// What a rule is: a function with a sentence a person reads, the functions it looks at, its
+// parameters as settings, examples that run as its tests, and one answer per call: continue,
+// deny, hold, or skip when the call is not its business.
+import { Effect, Schema } from "effect";
+import { defineFunction, Facts } from "iii-effect";
+import type { GuardFacts } from "iii-effect";
+
+/** The kinds of caller a rule can tell apart. Worked out from the caller's name by a setting. */
+export const CallerKindSchema = Schema.Literals([
+  "agent",
+  "automation",
+  "schedule",
+  "web",
+  "program",
+  "worker",
+  "unknown",
+  "unidentified",
+]).annotate({
+  description:
+    "Who is asking. agent: an AI model acting (through the agent harness, or from outside through MCP). schedule: a timer or a queued message. web: a web request. program: something a person ran by hand. worker: another of our apps. automation: an automation (none is named yet). unknown: a caller none of the names fit. unidentified: a caller with no name yet, only right after it connects.",
+});
+export type CallerKind = typeof CallerKindSchema.Type;
+
+/** Who is asking, in words, for the settings form and for the reasons a person reads. */
+export const WHO: Record<CallerKind, string> = {
+  agent: "an AI agent",
+  automation: "an automation",
+  program: "a program a person ran",
+  schedule: "a timer or a queued message",
+  unidentified: "a caller with no name yet",
+  unknown: "a caller none of the names in callerKinds fit",
+  web: "a web request",
+  worker: "another of our apps",
+};
+
+/** What a rule is told about one call. */
+export const RuleCallSchema = Schema.Struct({
+  caller: Schema.Struct({
+    function: Schema.optionalKey(Schema.String),
+    kind: CallerKindSchema,
+    observer: Schema.optionalKey(Schema.String),
+    worker: Schema.optionalKey(Schema.String),
+  }),
+  facts: Facts,
+  function: Schema.String,
+  input: Schema.Json.annotate({
+    description: "The call's input, every credential replaced by [REDACTED].",
+  }),
+});
+export type RuleCall = typeof RuleCallSchema.Type;
+
+export const RuleAnswerKind = Schema.Literals([
+  "continue",
+  "deny",
+  "hold",
+  "skip",
+]).annotate({
+  description:
+    "continue: let it run. deny: refuse it. hold: a person decides. skip: this call is not this rule's business.",
+});
+
+export const RuleAnswerSchema = Schema.Struct({
+  answer: RuleAnswerKind,
+  reason: Schema.String.annotate({
+    description:
+      "Why, in plain words. Goes to the caller on deny and to the person on hold.",
+  }),
+});
+export type RuleAnswer = typeof RuleAnswerSchema.Type;
+
+export const continues = (reason: string): RuleAnswer => ({
+  answer: "continue",
+  reason,
+});
+export const denies = (reason: string): RuleAnswer => ({
+  answer: "deny",
+  reason,
+});
+export const holds = (reason: string): RuleAnswer => ({
+  answer: "hold",
+  reason,
+});
+export const skips: RuleAnswer = {
+  answer: "skip",
+  reason: "not about this call",
+};
+
+export const RuleMode = Schema.Literals(["on", "watch", "off"]);
+
+/** The parameters every rule has: which functions it looks at, and whether its answer counts. */
+const baseParams = (functions: readonly string[], described: string) => ({
+  functions: Schema.Array(Schema.String)
+    .annotate({ description: described })
+    .pipe(Schema.withDecodingDefaultKey(Effect.succeed([...functions]))),
+  mode: RuleMode.annotate({
+    description:
+      "on: the rule decides. watch: nothing is stopped; the log records what the rule would have done. off: the rule is not asked.",
+  }).pipe(Schema.withDecodingDefaultKey(Effect.succeed("on" as const))),
+});
+
+/** One call a rule's author expects an answer to, written so a person can check the rule. */
+export interface Example<P> {
+  /** The example in words: what happens to the call, with the default settings for the rest. */
+  readonly says: string;
+  readonly call: {
+    readonly function: string;
+    readonly kind: CallerKind;
+  } & GuardFacts;
+  /** Parameters the example sets; the rest keep their defaults. */
+  readonly settings?: Partial<P>;
+  readonly expect: RuleAnswer["answer"];
+}
+
+/** The parameters every rule has, beside its own. */
+export interface BaseParams {
+  readonly functions: readonly string[];
+  readonly mode: typeof RuleMode.Type;
+}
+
+/**
+ * Declare a rule. `functions` is the default of the functions it looks at; `params` are its own
+ * settings, each with a default and a description a person reads.
+ */
+export const defineRule = <const F extends Schema.Struct.Fields>(rule: {
+  readonly id: string;
+  readonly sentence: string;
+  readonly functions: readonly string[];
+  /** What its `functions` setting means for this rule, in words the settings form shows. */
+  readonly functionsMean: string;
+  readonly params: F;
+  readonly examples: readonly Example<Schema.Struct.Type<F> & BaseParams>[];
+  readonly decide: (
+    call: RuleCall,
+    params: Schema.Struct.Type<F> & BaseParams
+  ) => RuleAnswer;
+}) => {
+  if (!/^[a-z][a-z0-9-]*$/u.test(rule.id)) {
+    throw new Error(`rule id ${rule.id}: lowercase letters, digits and dashes`);
+  }
+  // Its default (every parameter at its own default) is given where the settings are built.
+  const params = Schema.Struct({
+    ...baseParams(rule.functions, rule.functionsMean),
+    ...rule.params,
+  }).annotate({
+    description: rule.sentence,
+  });
+  return {
+    contract: defineFunction({
+      description: `Rule: ${rule.sentence} Answers continue, deny, hold or skip for one call that is about to run; rules::decide asks it, and asking changes nothing.`,
+      guard: {
+        unguarded:
+          "A rule only answers; the guard asks rules::decide, which asks it.",
+      },
+      id: `rules::${rule.id}`,
+      input: RuleCallSchema,
+      output: RuleAnswerSchema,
+    }),
+    decide: rule.decide,
+    examples: rule.examples,
+    id: rule.id,
+    params,
+    sentence: rule.sentence,
+  };
+};
+
+/** A rule as a function, `rules::<id>`, whatever the rule. */
+export type RuleContract = ReturnType<typeof defineRule>["contract"];
