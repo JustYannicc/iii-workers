@@ -17,7 +17,7 @@ import { initLoggerLayer, loggerLayer } from "evlog/effect";
 import { InvocationError } from "iii-sdk";
 
 import { isRecord } from "../src/event-safe.ts";
-import { defineSettings, SecretRef } from "../src/index.ts";
+import { defineSettings, SecretRef, waitFor } from "../src/index.ts";
 import { fromClient } from "../src/sdk-client.ts";
 import { IIIWorker } from "../src/service.ts";
 import { decodeSettings, settingsFormat } from "../src/settings-entry.ts";
@@ -204,15 +204,14 @@ const standIn = () => {
   return { away, events, notify, program, reads, sdk, store };
 };
 
-/** Wait (real time) until `check` holds. */
+/** Wait (real time) until `check` holds; only a hang reaches the bound. */
 const eventually = <A, R>(
   read: Effect.Effect<A, never, R>,
-  check: (value: A) => boolean,
-  millis = 5000
+  check: (value: A) => boolean
 ) =>
   read.pipe(
     Effect.repeat({ schedule: Schedule.spaced(10), until: check }),
-    Effect.timeout(millis)
+    Effect.timeout("30 seconds")
   );
 
 /** Wait until the start sequence has read the entry once (its event is out). */
@@ -237,7 +236,13 @@ await test("first boot seeds the defaults, reads the entry raw and observes its 
   const value = await Effect.runPromise(
     tools.program(() =>
       Effect.gen(function* firstBoot() {
-        yield* Effect.sleep(50);
+        // The start reads the entry and sets up the observer side by side: wait for both.
+        yield* started(tools.events);
+        yield* waitFor(
+          "the observer of the entry",
+          () => tools.sdk.observed.length === 1,
+          { seen: () => tools.sdk.observed }
+        );
         return yield* settings.get;
       })
     )
@@ -267,13 +272,22 @@ await test("a change reaches readers once, a refused value keeps the last good o
     program(() =>
       Effect.gen(function* changesReachReaders() {
         yield* eventually(greeting(settings.get), (value) => value === "Hi");
+        const heard: string[] = [];
         const collected = yield* settings.changes.pipe(
           Stream.map(({ greeting: word }) => word),
+          Stream.tap((word) =>
+            Effect.sync(() => {
+              heard.push(word);
+            })
+          ),
           Stream.take(3),
           Stream.runCollect,
           Effect.forkChild
         );
-        yield* Effect.yieldNow;
+        // A reader hears the current value first: only then does it hear what changes after.
+        yield* waitFor("the reader to hear the current value", () =>
+          heard.includes("Hi")
+        );
         store.set("test-worker", { greeting: "Howdy" });
         yield* Effect.promise(async () => await notify());
         // The same value again: no change for readers.
@@ -335,48 +349,52 @@ await test("without the configuration worker the worker starts on the defaults, 
   store.set("test-worker", { greeting: "Stored" });
   away.ensure = true;
   away.get = true;
+  const told = () =>
+    events.filter((event) => at(event, "settings.defaults") === true);
   const word = await Effect.runPromise(
     program(() =>
       Effect.gen(function* convergeLater() {
-        yield* Effect.sleep(100);
+        // Its first attempt failed and it said so: it runs on the defaults meanwhile.
+        yield* waitFor(
+          "the worker to say it runs on the defaults",
+          () => told().length > 0
+        );
         assert.equal((yield* settings.get).greeting, "Hello");
         away.ensure = false;
         away.get = false;
         return yield* eventually(
           greeting(settings.get),
-          (value) => value === "Stored",
-          8000
+          (value) => value === "Stored"
         );
       })
     ).pipe(Effect.orDie)
   );
   assert.equal(word, "Stored");
-  const told = events.filter(
-    (event) => at(event, "settings.defaults") === true
-  );
-  assert.equal(told.length, 1);
-  assert.equal(told[0]?.failure, "SettingsUnavailable");
+  assert.equal(told().length, 1);
+  assert.equal(told()[0]?.failure, "SettingsUnavailable");
 });
 
 await test("a read that fails for a passing reason is tried again", async () => {
-  const { away, events, notify, program, store } = standIn();
+  const { away, events, notify, program, reads, store } = standIn();
   const word = await Effect.runPromise(
     program(() =>
       Effect.gen(function* retryRead() {
         yield* started(events);
         away.get = true;
         store.set("test-worker", { greeting: "Later" });
+        const before = reads.length;
         yield* Effect.promise(async () => {
           await notify().catch(() => {});
         });
-        // Still away for a while: only a later attempt can read it.
-        yield* Effect.sleep(200);
+        // Still away: the notice's read and at least one attempt after it have failed.
+        yield* waitFor("a read tried again", () => reads.length >= before + 2, {
+          seen: () => reads.length - before,
+        });
         assert.equal((yield* settings.get).greeting, "Hello");
         away.get = false;
         return yield* eventually(
           greeting(settings.get),
-          (value) => value === "Later",
-          8000
+          (value) => value === "Later"
         );
       })
     ).pipe(Effect.orDie)

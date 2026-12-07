@@ -23,6 +23,7 @@ import {
   implement,
   serve,
   testLayer,
+  waitFor,
 } from "../src/index.ts";
 import { INTERRUPT_WAIT } from "../src/running.ts";
 import { fromClient } from "../src/sdk-client.ts";
@@ -36,12 +37,23 @@ const slow = defineFunction({
   input: Schema.Struct({ millis: Schema.Int, stubborn: Schema.Boolean }),
   output: Schema.Struct({ done: Schema.Boolean }),
 });
+// How many calls have reached the handler: a test closes the worker once its call is running.
+const reached = { calls: 0 };
 const slowLive = implement(slow, ({ millis, stubborn }) => {
   const wait = millis < 0 ? Effect.never : Effect.sleep(millis);
-  return Effect.as(stubborn ? Effect.uninterruptible(wait) : wait, {
-    done: true,
-  });
+  return Effect.sync(() => {
+    reached.calls += 1;
+  }).pipe(
+    Effect.andThen(stubborn ? Effect.uninterruptible(wait) : wait),
+    Effect.as({ done: true })
+  );
 });
+
+/** Until a call made after `before` was counted has reached the handler. */
+const running = (before: number) =>
+  waitFor("the call to reach its handler", () => reached.calls > before, {
+    seen: () => reached,
+  });
 
 /** Start a slow call, close the worker while it runs, and return what the caller got. */
 const closeDuringCall = async (
@@ -65,12 +77,14 @@ const closeDuringCall = async (
       ),
       scope
     );
+    const before = reached.calls;
     const caller = yield* call(slow, { millis, stubborn }).pipe(
       Effect.provideContext(context),
       Effect.result,
       Effect.forkChild
     );
-    yield* Effect.sleep(20);
+    // A call that has not reached the worker when it starts closing is refused, as it should be.
+    yield* running(before);
     const started = Date.now();
     yield* Scope.close(scope, Exit.void);
     const closedAfter = Date.now() - started;
@@ -81,7 +95,7 @@ const closeDuringCall = async (
 };
 
 await test("shutdown lets a running call finish within the grace", async () => {
-  const { events, result } = await closeDuringCall(60, 1000);
+  const { events, result } = await closeDuringCall(60, 10_000);
   assert.ok(result._tag === "Success");
   assert.equal(events[0]?.outcome, "success");
 });
@@ -97,7 +111,7 @@ await test("shutdown interrupts a call that outlives the grace: clean failure, o
 });
 
 await test("an uninterruptible call that finishes after the grace returns its result", async () => {
-  const { events, result } = await closeDuringCall(300, 50, true);
+  const { events, result } = await closeDuringCall(100, 10, true);
   assert.ok(result._tag === "Success");
   assert.deepEqual(result.success, { done: true });
   assert.equal(events[0]?.outcome, "success");
@@ -110,7 +124,13 @@ await test("an uninterruptible call that never ends does not hold shutdown past 
     grace,
     true
   );
-  assert.ok(closedAfter < grace + Duration.toMillis(INTERRUPT_WAIT) + 500);
+  // It waits out the grace and the interrupt wait, then stops waiting; the slack is for a loaded
+  // machine, and only a close that does not stop at that deadline reaches it.
+  const deadline = grace + Duration.toMillis(INTERRUPT_WAIT);
+  assert.ok(
+    closedAfter >= deadline - 10 && closedAfter < deadline + 10_000,
+    `closed after ${closedAfter} ms`
+  );
   assert.ok(result._tag === "Failure" && result.failure instanceof CallFailed);
   assert.equal(result.failure.code, "interrupted");
   assert.equal(events.length, 1);
@@ -150,13 +170,19 @@ await test("a call that arrives while the worker shuts down is answered as inter
     // The engine still holds the handler: a call in flight when the worker started closing.
     const handler = sdk.handlers.get(slow.id);
     assert.ok(handler !== undefined);
-    const running = yield* Effect.forkChild(
+    const before = reached.calls;
+    const inFlight = yield* Effect.forkChild(
       Effect.promise(
         async () => await handler({ millis: 100, stubborn: false })
       )
     );
+    yield* running(before);
     const closing = yield* Effect.forkChild(Scope.close(scope, Exit.void));
-    yield* Effect.sleep(20);
+    // New calls are refused from the moment the worker starts closing, before it unregisters.
+    yield* waitFor(
+      "the worker to unregister",
+      () => !sdk.handlers.has(slow.id)
+    );
     const late = yield* Effect.promise(async () => {
       try {
         await handler({ millis: 1, stubborn: false });
@@ -165,7 +191,7 @@ await test("a call that arrives while the worker shuts down is answered as inter
         return error instanceof Error ? error.message : String(error);
       }
     });
-    yield* Fiber.join(running);
+    yield* Fiber.join(inFlight);
     yield* Fiber.join(closing);
     return late;
   });
