@@ -1,0 +1,20 @@
+import { Layer } from "effect";
+import { layer, runMain, serve } from "iii-effect";
+
+import manifest from "../package.json" with { type: "json" };
+import { listItemsLive } from "./items.ts";
+import { service } from "./service.ts";
+
+const worker = layer({
+  description:
+    "Example's items as functions, for any Example account connected through signalbox-connect.",
+  name: manifest.name,
+  version: manifest.version,
+});
+
+// The functions, and the description connect needs, registered when the worker starts.
+runMain(
+  Layer.mergeAll(serve(listItemsLive), service.registered).pipe(
+    Layer.provide(worker)
+  )
+);
