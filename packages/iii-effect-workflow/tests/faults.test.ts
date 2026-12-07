@@ -24,6 +24,7 @@ import {
   WORKER,
 } from "./harness.ts";
 import type { StateCall } from "./harness.ts";
+import { field } from "./lost.ts";
 import { Approval, Child, ChildLive, Order, OrderLive } from "./workflows.ts";
 
 const approveChild = (id: string, value: string) =>
@@ -88,6 +89,8 @@ await test("a wake that arrives while a parked run deletes its row writes the ro
   await entered.promise;
 
   const approved = worker.run(approveChild("r1", "late"));
+  // A window for a wake that does not wait to show itself. Nothing is expected to happen in it,
+  // so a slow machine can only make it pass: the order asserted below is the real check.
   await sleep(20);
   // The wake waits for the delete: its row must not be the one deleted.
   assert.equal(indexOf(calls, "compare-and-set", "def/approval"), -1);
@@ -127,7 +130,8 @@ await test("a wake that arrives while a run records its suspension replays it", 
   await worker.run(approveChild("r2", "queued"));
   release.resolve(undefined);
   assert.equal(await worker.run(Child.execute({ id: "r2" })), "queued");
-  // The row stayed through the replay and went once, at completion.
+  // The row stayed through the replay and went once, at completion, after the caller's answer.
+  await until("the row to go", () => keysIn(real, attention).length === 0);
   const deletes = calls.filter(
     (call) => call.fn === "delete" && call.key === `run/${id}`
   );
@@ -135,7 +139,9 @@ await test("a wake that arrives while a run records its suspension replays it", 
   await worker.close();
 });
 
-const outage = { down: false, failNext: 0, mode: "none" };
+// The store goes down just as the first step's result is about to be recorded, and comes back at
+// a call the test picks.
+const outage = { armed: false, down: false, failedCalls: 0 };
 
 const Fragile = Workflow.make("Fragile", {
   idempotencyKey: ({ id }) => id,
@@ -145,12 +151,11 @@ const Fragile = Workflow.make("Fragile", {
 const FragileLive = Fragile.toLayer(() =>
   Effect.gen(function* fragile() {
     yield* Activity.make({
-      // The store goes down just as the step's result is about to be recorded.
       execute: bump("step").pipe(
         Effect.tap(() =>
           Effect.sync(() => {
-            outage.failNext = outage.mode === "blip" ? 3 : 0;
-            outage.down = outage.mode === "down";
+            outage.down = outage.armed;
+            outage.armed = false;
           })
         )
       ),
@@ -161,23 +166,27 @@ const FragileLive = Fragile.toLayer(() =>
 );
 
 // A state worker restarting answers function_not_found, as a wrapper passing the call on does.
-const flaky = (real: MemoryState) =>
-  stateWith(real, () => {
-    if (outage.down || outage.failNext > 0) {
-      outage.failNext = Math.max(0, outage.failNext - 1);
-      return false;
+// `upWhen` ends the outage at a call the test picks, after failing that call.
+const flaky = (real: MemoryState, upWhen: (seen: StateCall) => boolean) =>
+  stateWith(real, (seen) => {
+    if (!outage.down) {
+      return true;
     }
-    return true;
+    outage.failedCalls += 1;
+    outage.down = !upWhen(seen);
+    return false;
   });
 
 await test("a state outage the retries outlast is invisible to the workflow", async () => {
   ran.clear();
-  Object.assign(outage, { down: false, failNext: 0, mode: "blip" });
+  Object.assign(outage, { armed: true, down: false, failedCalls: 0 });
+  // Three failed attempts at the step's record, then the store is back; retries go on for the
+  // layer's default minute, which three short backoffs never reach.
   const worker = await boot(FragileLive, {
-    engine: { retryJournalFor: "5 seconds" },
-    state: flaky(memoryState()),
+    state: flaky(memoryState(), () => outage.failedCalls === 3),
   });
   assert.equal(await worker.run(Fragile.execute({ id: "f1" })), "done");
+  assert.equal(outage.failedCalls, 3);
   assert.equal(count("step"), 1);
   await worker.close();
 });
@@ -185,14 +194,21 @@ await test("a state outage the retries outlast is invisible to the workflow", as
 await test("a longer state outage stops the run without a result; a sweep finishes it", async () => {
   ran.clear();
   const real = memoryState();
-  Object.assign(outage, { down: false, failNext: 0, mode: "down" });
+  Object.assign(outage, { armed: true, down: false, failedCalls: 0 });
   const worker = await boot(FragileLive, {
     engine: { retryJournalFor: "200 millis" },
-    state: flaky(real),
+    // The run gave up on the step and is counting its failure: the store comes back for that.
+    state: flaky(
+      real,
+      (seen) => seen.fn === "get" && seen.key.startsWith("run/")
+    ),
   });
   const id = await worker.run(Fragile.execute({ id: "f2" }, { discard: true }));
-  await until("the step to run", () => count("step") === 1);
-  await sleep(600);
+  await until(
+    "the failed run to be counted",
+    () => field(recordAt(real, attention, `run/${id}`), "failures") === 1,
+    () => recordAt(real, attention, `run/${id}`)
+  );
   // Not a failure of the workflow: no result at all, and the run row waits for a sweep.
   assert.deepEqual(recordAt(real, execution(id), "exec"), {
     id,
@@ -200,8 +216,8 @@ await test("a longer state outage stops the run without a result; a sweep finish
     workflow: "Fragile",
   });
   assert.deepEqual(keysIn(real, attention), [`run/${id}`]);
+  assert.equal(count("step"), 1);
 
-  Object.assign(outage, { down: false, mode: "none" });
   assert.deepEqual(await worker.sweep(), {
     clocks: 0,
     parents: 0,
@@ -238,18 +254,23 @@ await test("flush is on by default: it claims a private scope once and flushes a
   const executionId = await worker.run(
     Order.execute({ id: "o-flush" }, { discard: true })
   );
+  const writes = () =>
+    calls.filter((call) =>
+      ["compare-and-set", "delete", "set"].includes(call.fn)
+    ).length;
+  // A write's flush follows it, so the last one can still be on its way when the rows are gone.
   await until(
-    "the run to park",
+    "the run to park and its last write to be flushed",
     () =>
       recordAt(real, execution(executionId), "def/DurableClock/cool-off") !==
-        undefined && keysIn(real, attention).length === 0
+        undefined &&
+      keysIn(real, attention).length === 0 &&
+      flushes >= writes(),
+    () => ({ flushes, writes: writes() })
   );
   assert.deepEqual(claims, [
     { functions_prefix: WORKER, scopes: ["workflow.test.flush"] },
   ]);
-  const writes = calls.filter((call) =>
-    ["compare-and-set", "delete", "set"].includes(call.fn)
-  ).length;
-  assert.equal(flushes, writes);
+  assert.equal(flushes, writes());
   await worker.close();
 });

@@ -19,6 +19,7 @@ import {
   keysIn,
   ran,
   recordAt,
+  slowCalls,
   until,
   WORKER,
 } from "./harness.ts";
@@ -43,7 +44,11 @@ const journalOver = async (state: MemoryState, loss: Loss) =>
       worker: WORKER,
     }).pipe(
       Effect.provide(
-        testLayer({ intercept: loss.intercept, name: WORKER, state })
+        testLayer({
+          intercept: slowCalls(loss.intercept) ?? loss.intercept,
+          name: WORKER,
+          state,
+        })
       )
     )
   );
@@ -126,9 +131,10 @@ const runOnce = async (loss: Loss, id: string) => {
   const state = memoryState();
   const worker = await boot(OnceLive, { intercept: loss.intercept, state });
   assert.equal(await worker.run(Once.execute({ id })), "done");
-  assert.ok(loss.lost());
   assert.equal(count("step"), 1);
+  // The caller has its result before the run row is deleted, the last write a loss can pick.
   await until("no rows left", () => keysIn(state, attention).length === 0);
+  await until("the answer to be lost", loss.lost);
   return { state, worker };
 };
 
@@ -244,18 +250,13 @@ await test("clock recorded, answer lost: the timer is armed with the first deadl
   const state = memoryState();
   const loss = loseFirst(creating(startsWith("clock/")));
   const worker = await boot(SleeperLive, { intercept: loss.intercept, state });
-  const id = await worker.run(Sleeper.execute({ id: "c1" }, { discard: true }));
-  const key = `clock/${id}/nap`;
-  await until(
-    "the clock row",
-    () => recordAt(state, attention, key) !== undefined
-  );
+  await worker.run(Sleeper.execute({ id: "c1" }, { discard: true }));
   await until("the retry", retried(loss));
   const first = field(field(loss.sent[0], "value"), "wakeUp");
   assert.equal(typeof first, "number");
-  assert.equal(field(recordAt(state, attention, key), "wakeUp"), first);
-  // The retry wrote nothing: it found the row it had written.
+  // The retry wrote nothing: it found the row it had written, with the first deadline.
   assert.equal(field(loss.answers[1], "swapped"), false);
+  assert.equal(field(field(loss.answers[1], "current"), "wakeUp"), first);
   await until("the nap to end", () => count("after nap") === 1);
   await until("no rows left", () => keysIn(state, attention).length === 0);
   assert.equal(count("after nap"), 1);

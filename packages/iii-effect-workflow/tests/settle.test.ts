@@ -2,7 +2,6 @@
 // an earlier run that dies, a result its schema refuses, the layer closing, the run that woke it.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { setTimeout as sleep } from "node:timers/promises";
 
 import {
   Cause,
@@ -25,6 +24,7 @@ import { CallFailed, memoryState } from "iii-effect";
 import {
   attention,
   boot,
+  bounded,
   execution,
   keysIn,
   recordAt,
@@ -97,10 +97,9 @@ await test("a finalizer of an earlier run that dies completes the execution with
     workflow: Finalized,
   });
   await worker.run(DurableDeferred.succeed(Gate, { token, value: undefined }));
-  const exit = await worker.run(
-    Effect.exit(Finalized.execute({ id: "f1" })).pipe(
-      Effect.timeout("2 seconds")
-    )
+  const exit = await bounded(
+    "the execution to complete",
+    worker.run(Effect.exit(Finalized.execute({ id: "f1" })))
   );
   assert.ok(Exit.isFailure(exit) && Cause.hasDies(exit.cause));
   await until("the run row to go", () => keysIn(state, attention).length === 0);
@@ -117,8 +116,9 @@ const MisfitLive = Misfit.toLayer(() => Effect.succeed(1.5));
 await test("a result its schema refuses completes the execution with a defect", async () => {
   const state = memoryState();
   const worker = await boot(MisfitLive, { state });
-  const exit = await worker.run(
-    Effect.exit(Misfit.execute({ id: "m1" })).pipe(Effect.timeout("2 seconds"))
+  const exit = await bounded(
+    "the execution to complete",
+    worker.run(Effect.exit(Misfit.execute({ id: "m1" })))
   );
   assert.ok(Exit.isFailure(exit) && Cause.hasDies(exit.cause));
   await until("the run row to go", () => keysIn(state, attention).length === 0);
@@ -127,8 +127,13 @@ await test("a result its schema refuses completes the execution with a defect", 
 
 await test("closing the layer interrupts a caller waiting on a run", async () => {
   const state = memoryState();
+  const running = Promise.withResolvers<undefined>();
   const worker = await boot(
-    Blocked.toLayer(() => Effect.never),
+    Blocked.toLayer(() =>
+      Effect.sync(() => {
+        running.resolve(undefined);
+      }).pipe(Effect.andThen(Effect.never))
+    ),
     { state }
   );
   const waiting = Effect.runFork(
@@ -136,10 +141,11 @@ await test("closing the layer interrupts a caller waiting on a run", async () =>
       Effect.promise(async () => await worker.run(effect))
     )
   );
-  await until("the run to start", () => keysIn(state, attention).length === 1);
+  await running.promise;
   await worker.close();
-  const exit = await Effect.runPromise(
-    Fiber.join(waiting).pipe(Effect.timeout("2 seconds"))
+  const exit = await bounded(
+    "the waiting caller",
+    Effect.runPromise(Fiber.join(waiting))
   );
   assert.ok(Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause));
 });
@@ -211,10 +217,7 @@ const startPoints: Record<string, (sent: Sent, last: string) => boolean> = {
     sent.functionId === "state::compare-and-set" && sent.key.startsWith("run/"),
 };
 
-const describeExit = (exit: Exit.Exit<unknown, unknown> | "hung") => {
-  if (exit === "hung") {
-    return "hung";
-  }
+const describeExit = (exit: Exit.Exit<unknown, unknown>) => {
   if (Exit.isSuccess(exit)) {
     return "success";
   }
@@ -263,7 +266,13 @@ const closeDuring = async (point: string, then: "proceed" | "fail") => {
           if (held.isClosed && sent.functionId !== "state::get") {
             writesAfterClose.push(`${sent.functionId} ${sent.key}`);
           }
-          held.last = `${sent.functionId} ${sent.key}`;
+          // The start's own journal calls; the worker's other calls interleave with them.
+          if (
+            sent.functionId.startsWith("state::") ||
+            sent.functionId === FLUSH
+          ) {
+            held.last = `${sent.functionId} ${sent.key}`;
+          }
           if (sent.functionId === "state::claim-namespace") {
             return { claimed: true };
           }
@@ -277,14 +286,14 @@ const closeDuring = async (point: string, then: "proceed" | "fail") => {
   );
   held.on = true;
   const caller = worker.run(Effect.exit(Stalled.execute({ id: "z1" })));
-  await held.entered.promise;
+  await bounded(`the start to reach the ${point}`, held.entered.promise);
   await worker.close();
   held.isClosed = true;
   held.closed.resolve(undefined);
-  const exit = await Promise.race([
-    caller,
-    sleep(2000).then(() => "hung" as const),
-  ]);
+  const exit = await bounded(
+    `the caller closed during ${point} / ${then}`,
+    caller
+  );
   return { exit: describeExit(exit), writesAfterClose };
 };
 

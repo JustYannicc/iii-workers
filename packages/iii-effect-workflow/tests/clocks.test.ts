@@ -2,7 +2,6 @@
 // invocation; a lost call leaves the clock for the next tick, and sweeps never overlap.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { setTimeout as sleep } from "node:timers/promises";
 
 import { Effect, Schema } from "effect";
 import { implement, memoryState, serve } from "iii-effect";
@@ -65,14 +64,16 @@ await test("a failed sweep call leaves the clock for the next tick", async () =>
   });
   const id = await worker.run(Sleeper.execute({ id: "t2" }, { discard: true }));
   await until("the clock's call", () => sweeps.length === 1);
-  await sleep(100);
-  assert.equal(count("after nap"), 0);
   assert.ok(keysIn(real, attention).includes(`clock/${id}/nap`));
 
-  // The cron tick is the backstop.
+  // The cron tick is the backstop: the clock is still there for it to fire, so nothing fired it.
   const swept = await worker.sweep();
   assert.equal(swept.clocks, 1);
   await until("the nap to end", () => count("after nap") === 1);
+  await until("its rows to go", () => keysIn(real, attention).length === 0);
+  // The timer called once and gave up; only the test's own sweep (no clock named) came after.
+  assert.deepEqual(sweeps, [{ clock: `${id}/nap` }, {}]);
+  assert.equal(count("after nap"), 1);
   await worker.close();
 });
 
