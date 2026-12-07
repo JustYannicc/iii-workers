@@ -159,11 +159,13 @@ await test("the recorder thread starts with the settings, reports its counts, an
     },
     version: "0.0.1",
   });
-  // Told the settings (the current ones, as the first of every change), then to stop; it
-  // stopped by itself, so it was not ended by force.
-  assert.deepEqual(
-    life?.told.map(({ type }) => type),
-    ["settings", "stop"]
+  // Told to stop at the end, and before that at most the settings it was started with (whether
+  // that message comes before the stop depends on which fiber runs first, not on the recorder).
+  const told = life?.told.map(({ type }) => type) ?? [];
+  assert.equal(told.at(-1), "stop");
+  assert.ok(
+    told.slice(0, -1).every((type) => type === "settings"),
+    told.join(",")
   );
   assert.equal(life?.terminated, false);
 });

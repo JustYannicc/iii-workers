@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { Effect, Layer } from "effect";
+import { Duration, Effect, Layer } from "effect";
 import { serve, testLayer } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 
@@ -39,6 +39,29 @@ export const DEFAULTS: EventsSettings = {
   retentionDays: 30,
   searchSeconds: 2,
 };
+
+/**
+ * Wait until `done` says so, looking every few milliseconds, up to `within`. A test waits for
+ * what it needs to have happened, never for a time it hopes is long enough: a loaded machine
+ * takes longer. Past the deadline the test fails, naming what did not happen.
+ */
+export const waitFor = (
+  what: string,
+  done: () => boolean,
+  within: Duration.Input = "10 seconds"
+) =>
+  Effect.gen(function* waiting() {
+    const limit = Duration.fromInputUnsafe(within);
+    const deadline = Date.now() + Duration.toMillis(limit);
+    while (!done() && Date.now() <= deadline) {
+      yield* Effect.sleep("5 millis");
+    }
+    if (!done()) {
+      yield* Effect.die(
+        new Error(`waited ${Duration.format(limit)} for ${what}`)
+      );
+    }
+  });
 
 /** A wide event as the recorder's writer takes it. */
 export const incoming = (

@@ -13,6 +13,7 @@ import {
   NOON,
   openStore,
   temporaryFile,
+  waitFor,
 } from "./harness.ts";
 
 // The two engine functions the recorder asks, as stand-ins on the test layer.
@@ -44,7 +45,9 @@ await test("the recorder reads the engine's logs at its start and again when the
   };
   const counts = await Effect.runPromise(
     Effect.gen(function* running() {
-      const reconnected = yield* PubSub.unbounded<undefined>();
+      // Every listener hears each reconnect (the recorder, and the worker's own check of its
+      // functions), and one that starts listening late still hears the last one.
+      const reconnected = yield* PubSub.unbounded<undefined>({ replay: 1 });
       const worker = recorder({
         file,
         name: "signalbox-events",
@@ -70,24 +73,24 @@ await test("the recorder reads the engine's logs at its start and again when the
       );
       return yield* Effect.gen(function* watching() {
         const { counts: read } = yield* Recorder;
-        const settled = (reads: number) =>
-          Effect.gen(function* waiting() {
-            for (
-              let tries = 0;
-              tries < 400 && engine.reads < reads;
-              tries += 1
-            ) {
-              yield* Effect.sleep("10 millis");
-            }
-            yield* Effect.sleep("20 millis");
-            return yield* read;
-          });
+        let latest = yield* read;
+        // Until the recorder has written `events` of what it read back, and the engine's
+        // answer about drops has come in.
+        const handled = (events: number) =>
+          waitFor(`${events} events read back from the engine`, () => {
+            latest = Effect.runSync(read);
+            return (
+              latest.caughtUp + latest.duplicates >= events &&
+              latest.engineDropped !== undefined
+            );
+          }).pipe(Effect.andThen(read));
         // At its start: the two wide events, and not the log line.
-        const atStart = yield* settled(1);
+        const atStart = yield* handled(2);
         // The connection comes back: a third event is in the engine's log by then.
         engine.logs = [...engine.logs, wide(3)];
         yield* PubSub.publish(reconnected, undefined);
-        const afterReconnect = yield* settled(2);
+        // Read again: three, two of them known.
+        const afterReconnect = yield* handled(5);
         return { afterReconnect, atStart };
       }).pipe(Effect.provide(worker));
     })
@@ -116,11 +119,12 @@ await test("when the engine reports drops for the observer, the recorder reads i
   const counts = await Effect.runPromise(
     Effect.gen(function* watching() {
       const { counts: read } = yield* Recorder;
-      // Once at its start, and once more for the drops the engine reports at the first look.
-      for (let tries = 0; tries < 400 && engine.reads < 2; tries += 1) {
-        yield* Effect.sleep("10 millis");
-      }
-      yield* Effect.sleep("20 millis");
+      // Once at its start, and once more for the drops the engine reports at the first look:
+      // the one event, stored and then recognised.
+      yield* waitFor("the engine's logs read twice and handled", () => {
+        const now = Effect.runSync(read);
+        return now.caughtUp + now.duplicates >= 2;
+      });
       return yield* read;
     }).pipe(
       Effect.provide(
