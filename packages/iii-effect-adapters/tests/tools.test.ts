@@ -6,7 +6,7 @@ import { test } from "node:test";
 import { Effect, Layer, Predicate, Schema, Stream } from "effect";
 import { Chat, LanguageModel, Tool } from "effect/ai";
 import type { Prompt, Response } from "effect/ai";
-import { defineFunction, implement, serve, testLayer } from "iii-effect";
+import { defineFunction, implement, serve } from "iii-effect";
 
 import {
   functionIdOf,
@@ -16,6 +16,7 @@ import {
   toolName,
 } from "../src/tools.ts";
 import type { IiiToolkit } from "../src/tools.ts";
+import { testWorker } from "./support/test-worker.ts";
 
 class NoForecast extends Schema.TaggedError<NoForecast>()("NoForecast", {
   city: Schema.String,
@@ -85,7 +86,7 @@ const kvGetLive = implement(kvGet, ({ key, scope }) =>
 );
 
 const worker = serve(forecastLive, infoLive, kvGetLive).pipe(
-  Layer.provideMerge(testLayer())
+  Layer.provideMerge(testWorker())
 );
 
 interface Seen {
@@ -310,7 +311,7 @@ await test("a crash reaches the model as CallFailed's fields only: no stack, no 
     Effect.flatMap(toolkitFromContracts(crash), (kit) =>
       converse(kit, {})
     ).pipe(
-      Effect.provide(serve(crashLive).pipe(Layer.provideMerge(testLayer())))
+      Effect.provide(serve(crashLive).pipe(Layer.provideMerge(testWorker())))
     )
   );
   const [result] = outcome.results;

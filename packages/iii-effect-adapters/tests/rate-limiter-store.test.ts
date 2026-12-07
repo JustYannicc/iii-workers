@@ -7,13 +7,14 @@ import { test } from "node:test";
 import { Cause, Duration, Effect, Exit, Layer, Option, Schema } from "effect";
 import { RateLimiter } from "effect/persistence";
 import { TestClock } from "effect/testing";
-import { CallFailed, memoryState, testLayer } from "iii-effect";
+import { CallFailed, memoryState } from "iii-effect";
 import type { IIIWorker, MemoryState } from "iii-effect";
 import { stateGet, stateSwap } from "iii-effect/state";
 
 import { layer } from "../src/rate-limiter-store.ts";
 import type { Options } from "../src/rate-limiter-store.ts";
 import { landLate, loseAnswer } from "./support/lost-answer.ts";
+import { testWorker } from "./support/test-worker.ts";
 
 const SCOPE = "limits";
 
@@ -23,7 +24,7 @@ const limiterOn = (state: Layer.Layer<IIIWorker>, options?: Partial<Options>) =>
     Layer.provide(state)
   );
 
-const inMemory = (state: MemoryState = memoryState()) => testLayer({ state });
+const inMemory = (state: MemoryState = memoryState()) => testWorker({ state });
 
 type Limited = RateLimiter.RateLimiter | RateLimiter.RateLimiterStore;
 
@@ -521,12 +522,16 @@ const burst = (algorithm: "fixed-window" | "token-bucket", n: number) =>
 
 await test("two workers over one state worker share a limit of 30 exactly", async () => {
   const shared = memoryState();
-  const worker = () => limiterOn(inMemory(shared));
+  // Each on a clock that stands still: a token bucket refills one token every 2 s, which a slow
+  // burst would reach in real time.
+  const worker = () =>
+    limiterOn(inMemory(shared)).pipe(Layer.provide(TestClock.layer()));
+  const run = async (algorithm: "fixed-window" | "token-bucket") =>
+    await Effect.runPromise(
+      burst(algorithm, 25).pipe(Effect.provide(worker()))
+    );
   for (const algorithm of ["fixed-window", "token-bucket"] as const) {
-    const admitted = await Promise.all([
-      Effect.runPromise(burst(algorithm, 25).pipe(Effect.provide(worker()))),
-      Effect.runPromise(burst(algorithm, 25).pipe(Effect.provide(worker()))),
-    ]);
+    const admitted = await Promise.all([run(algorithm), run(algorithm)]);
     assert.equal(
       admitted[0] + admitted[1],
       30,
@@ -560,7 +565,7 @@ const countingState = (
     }
     return real(functionId, payload);
   };
-  return { seen, state: testLayer({ state }) };
+  return { seen, state: testWorker({ state }) };
 };
 
 await test("a consume that keeps losing gives up after maxAttempts with a store error", async () => {
@@ -633,7 +638,7 @@ const lostAnswers = (state: MemoryState, turns: readonly number[]) => {
   const lost = loseAnswer(stateSwap.id, turns);
   return {
     seen: lost.seen,
-    state: testLayer({ intercept: lost.intercept, state }),
+    state: testWorker({ intercept: lost.intercept, state }),
   };
 };
 
@@ -690,7 +695,9 @@ await test("a consume whose answer was lost counts once though another consume w
   const ours = await Effect.runPromise(
     RateLimiter.make.pipe(
       Effect.flatMap(consumeOne),
-      Effect.provide(limiterOn(testLayer({ intercept: lost.intercept, state })))
+      Effect.provide(
+        limiterOn(testWorker({ intercept: lost.intercept, state }))
+      )
     )
   );
   assert.equal(lost.seen.lost, 1);
@@ -705,7 +712,9 @@ await test("a consume whose compare-and-set lands after it was read back counts 
   const ours = await Effect.runPromise(
     RateLimiter.make.pipe(
       Effect.flatMap(consumeOne),
-      Effect.provide(limiterOn(testLayer({ intercept: late.intercept, state })))
+      Effect.provide(
+        limiterOn(testWorker({ intercept: late.intercept, state }))
+      )
     )
   );
   assert.equal(late.seen.lost, 1);
@@ -737,7 +746,9 @@ const countAfterLostUnder = async (others: number) => {
   await Effect.runPromise(
     RateLimiter.make.pipe(
       Effect.flatMap(wide),
-      Effect.provide(limiterOn(testLayer({ intercept: lost.intercept, state })))
+      Effect.provide(
+        limiterOn(testWorker({ intercept: lost.intercept, state }))
+      )
     )
   );
   return fixedWindowOf(state, "k").count - others;
@@ -793,7 +804,7 @@ await test("an engine failure is a RateLimitStoreError with the CallFailed as ca
       Effect.flatMap((limiter) =>
         limiter.consume({ key: "k", limit: 1, window: "1 second" })
       ),
-      Effect.provide(limiterOn(testLayer({ state: () => {} })))
+      Effect.provide(limiterOn(testWorker({ state: () => {} })))
     )
   );
   const { cause } = storeFailure(exit);

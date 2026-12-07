@@ -11,6 +11,7 @@ import type {
   Observable,
 } from "@opentelemetry/api";
 import { Effect, Fiber, Layer, Logger, Metric } from "effect";
+import { TestClock } from "effect/testing";
 import { testLayer } from "iii-effect";
 
 import * as Metrics from "../src/metrics.ts";
@@ -103,12 +104,15 @@ afterEach(() => {
 
 const registry: () => Metric.MetricRegistry = () => new Map();
 
+const DISCOVER_EVERY = "1 second";
+
 // The layer and the program share one fresh registry, so tests do not see each other's metrics.
+// The discovery check runs on TestClock.
 const run = async <A>(effect: Effect.Effect<A>) =>
   await Effect.runPromise(
     effect.pipe(
       Effect.provide(
-        Metrics.layer({ discoverEvery: "5 millis" }).pipe(
+        Metrics.layer({ discoverEvery: DISCOVER_EVERY }).pipe(
           Layer.provideMerge(
             Layer.mergeAll(
               testLayer(),
@@ -116,11 +120,13 @@ const run = async <A>(effect: Effect.Effect<A>) =>
             )
           )
         )
-      )
+      ),
+      Effect.provide(TestClock.layer())
     )
   );
 
-const settle = Effect.sleep("30 millis");
+// Until the next discovery check has run: the adjust returns once the check it woke is done.
+const settle = TestClock.adjust(DISCOVER_EVERY);
 
 const counter = (
   name: string,
@@ -225,7 +231,7 @@ await test("a name another kind already took is skipped, with one warning", asyn
       return yield* Effect.promise(fake.collect);
     }).pipe(
       Effect.provide(
-        Metrics.layer({ discoverEvery: "5 millis" }).pipe(
+        Metrics.layer({ discoverEvery: DISCOVER_EVERY }).pipe(
           Layer.provideMerge(
             Layer.mergeAll(
               testLayer(),
@@ -234,7 +240,8 @@ await test("a name another kind already took is skipped, with one warning", asyn
             )
           )
         )
-      )
+      ),
+      Effect.provide(TestClock.layer())
     )
   );
   assert.deepEqual(points, [

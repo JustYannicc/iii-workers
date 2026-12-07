@@ -4,11 +4,12 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { Effect, Layer, Schema } from "effect";
-import { call, defineFunction, implement, serve, testLayer } from "iii-effect";
+import { call, defineFunction, implement, serve } from "iii-effect";
 import type { IIIWorker, TestLayerOptions } from "iii-effect";
 
 import { define, defineQueue } from "../src/queue.ts";
 import { loseAnswer } from "./support/lost-answer.ts";
+import { testWorker } from "./support/test-worker.ts";
 
 class Rejected extends Schema.TaggedError<Rejected>()("Rejected", {
   n: Schema.Int,
@@ -77,7 +78,7 @@ const run = async <A, E>(
   const sent: Sent = { define: [], enqueue: [] };
   const live = layer.pipe(
     Layer.provideMerge(queueWorker(sent)),
-    Layer.provideMerge(testLayer(intercept === undefined ? {} : { intercept }))
+    Layer.provideMerge(testWorker(intercept === undefined ? {} : { intercept }))
   );
   const result = await Effect.runPromise(
     Effect.result(effect).pipe(Effect.provide(live))

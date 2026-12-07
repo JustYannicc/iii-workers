@@ -2,14 +2,15 @@
 // values round-trip, cross serve and call on the stand-in worker, and the line framing is tested.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { setTimeout as sleep } from "node:timers/promises";
 
 import { Cause, Effect, Exit, Layer, Option, Schema, Stream } from "effect";
 import type { WideEvent } from "evlog";
-import { call, defineFunction, implement, serve, testLayer } from "iii-effect";
+import { call, defineFunction, implement, serve } from "iii-effect";
 import { InputStream } from "iii-sdk";
 
 import { fromIIIStream, IIIStream, toIIIStream } from "../src/stream.ts";
+import { testWorker } from "./support/test-worker.ts";
+import { untilAsync } from "./support/wait.ts";
 
 const Reading = Schema.Struct({
   at: Schema.Date,
@@ -83,7 +84,7 @@ const functions = serve(
   )
 ).pipe(
   Layer.provideMerge(
-    testLayer({
+    testWorker({
       onEvent: (event) => {
         events.push(event);
       },
@@ -138,8 +139,11 @@ await test("a reader that stops early interrupts the writer", async () => {
   );
   assert.deepEqual(taken, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
   // The writer is interrupted on its own fiber, after the reader has its ten.
-  await sleep(20);
-  assert.ok(seen.finalized);
+  await untilAsync(
+    "the writer's finalizer",
+    () => seen.finalized,
+    () => seen
+  );
   assert.ok(seen.pulled < 100, `pulled ${seen.pulled}`);
 });
 

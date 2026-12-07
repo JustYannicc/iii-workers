@@ -13,7 +13,6 @@ import {
   Layer,
   Option,
   Redacted,
-  Schedule,
   Schema,
 } from "effect";
 import type { WideEvent } from "evlog";
@@ -25,10 +24,11 @@ import {
   implement,
   SecretRef,
   serve,
-  testLayer,
 } from "iii-effect";
 
 import * as ConfigView from "../src/config.ts";
+import { testWorker } from "./support/test-worker.ts";
+import { until } from "./support/wait.ts";
 
 const PLAINTEXT = "sk-test-PLAINTEXT-0123456789";
 
@@ -98,7 +98,7 @@ const viewOf = (value: Value) =>
     Layer.provide(environment),
     Layer.provideMerge(settings.of(value)),
     Layer.provideMerge(secrets),
-    Layer.provideMerge(testLayer())
+    Layer.provideMerge(testWorker())
   );
 
 const run = async <A, E>(
@@ -242,7 +242,7 @@ const shapesView = ConfigView.layer(shapes).pipe(
   ),
   Layer.provideMerge(shapes.of(shapesValue)),
   Layer.provideMerge(secrets),
-  Layer.provideMerge(testLayer())
+  Layer.provideMerge(testWorker())
 );
 const readShapes = async <A, E>(
   effect: Effect.Effect<A, E, Layer.Success<typeof shapesView>>
@@ -318,7 +318,7 @@ const unionsView = ConfigView.layer(unions).pipe(
   Layer.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: {} }))),
   Layer.provideMerge(unions.of(Schema.decodeUnknownSync(unions.schema)({}))),
   Layer.provideMerge(secrets),
-  Layer.provideMerge(testLayer())
+  Layer.provideMerge(testWorker())
 );
 
 await test("a plain string another union member declares at the same path is not resolved", async () => {
@@ -369,7 +369,7 @@ await test("nothing printed, logged or put on a wide event shows the secret", as
     Layer.provideMerge(settings.of(fixed)),
     Layer.provideMerge(secrets),
     Layer.provideMerge(
-      testLayer({
+      testWorker({
         onEvent: (event) => {
           events.push(event);
         },
@@ -422,12 +422,17 @@ await test("a changed setting is seen by the next Config read", async () => {
   const holdMinutes = Effect.orDie(Config.Int("holdMinutes"));
   const read = await Effect.runPromiseExit(
     Effect.gen(function* changeAndRead() {
-      const first = yield* holdMinutes.pipe(
-        Effect.repeat({
-          schedule: Schedule.spaced(10),
-          until: (n) => n === 20,
-        }),
-        Effect.timeout(5000)
+      // The settings load when the layer starts; read until the stored value shows.
+      let first: number | undefined;
+      yield* until(
+        "the stored setting",
+        holdMinutes.pipe(
+          Effect.map((n) => {
+            first = n;
+            return n === 20;
+          })
+        ),
+        () => ({ first })
       );
       stored.current = { holdMinutes: 30 };
       yield* call(notify, {});
@@ -440,7 +445,7 @@ await test("a changed setting is seen by the next Config read", async () => {
         ConfigView.layer(settings).pipe(
           Layer.provideMerge(settings.layer),
           Layer.provideMerge(configuration),
-          Layer.provideMerge(testLayer())
+          Layer.provideMerge(testWorker())
         )
       )
     )

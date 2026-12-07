@@ -23,7 +23,7 @@ import {
   HttpApiSchema,
   OpenApi,
 } from "effect/http-api";
-import { call, defineFunction, testLayer } from "iii-effect";
+import { call, defineFunction } from "iii-effect";
 import type { TestLayerOptions } from "iii-effect";
 import { InputStream, OutputStream } from "iii-sdk";
 
@@ -35,6 +35,7 @@ import {
   serveHttpRouter,
 } from "../src/http-api.ts";
 import { reply } from "../src/http-payload.ts";
+import { testWorker } from "./support/test-worker.ts";
 
 type Observer = Parameters<NonNullable<TestLayerOptions["onObserve"]>>[0];
 
@@ -85,7 +86,7 @@ const served = (seen: Observer[] = []) =>
   serveHttpApi(Api, { prefix: "shop" }).pipe(
     Layer.provide(ItemsLive),
     Layer.provideMerge(
-      testLayer({
+      testWorker({
         onObserve: (observer) => {
           seen.push(observer);
         },
@@ -310,7 +311,7 @@ await test("a path the http worker cannot route stops the layer when it is built
               handlers.handle("any", () => Effect.succeed(""))
             )
           ),
-          Layer.provide(testLayer())
+          Layer.provide(testWorker())
         )
       )
     );
@@ -400,7 +401,7 @@ await test("the app's server span sits under the invocation's span, whatever tra
   const { answer, caller } = await Effect.runPromise(
     program.pipe(
       Effect.provide(
-        serveHttpRouter(app, [route]).pipe(Layer.provideMerge(testLayer()))
+        serveHttpRouter(app, [route]).pipe(Layer.provideMerge(testWorker()))
       ),
       Effect.provideService(Tracer.Tracer, recording)
     )

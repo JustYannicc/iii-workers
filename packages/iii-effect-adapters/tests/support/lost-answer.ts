@@ -6,10 +6,11 @@ import type { TestLayerOptions } from "iii-effect";
 
 type Intercept = NonNullable<TestLayerOptions["intercept"]>;
 
-/** What the interceptor saw: every call by function id, and how many answers it dropped. */
+/** What the interceptor saw: every call by function id, how many answers it dropped, and their payloads. */
 export interface Seen {
   readonly calls: string[];
   lost: number;
+  readonly lostPayloads: unknown[];
 }
 
 /**
@@ -21,7 +22,7 @@ export const loseAnswer = (
   turns: readonly number[] = [1],
   before: Effect.Effect<void> = Effect.void
 ): { readonly intercept: Intercept; readonly seen: Seen } => {
-  const seen: Seen = { calls: [], lost: 0 };
+  const seen: Seen = { calls: [], lost: 0, lostPayloads: [] };
   let turn = 0;
   const intercept: Intercept = (made, proceed) => {
     seen.calls.push(made.functionId);
@@ -37,6 +38,7 @@ export const loseAnswer = (
       Effect.andThen(
         Effect.suspend(() => {
           seen.lost += 1;
+          seen.lostPayloads.push(made.payload);
           return Effect.fail(
             new CallFailed({
               code: "TIMEOUT",
@@ -60,7 +62,7 @@ export const landLate = (
   functionId: string,
   after: string
 ): { readonly intercept: Intercept; readonly seen: Seen } => {
-  const seen: Seen = { calls: [], lost: 0 };
+  const seen: Seen = { calls: [], lost: 0, lostPayloads: [] };
   let held = false;
   let late: Effect.Effect<unknown, CallFailed> | undefined;
   const intercept: Intercept = (made, proceed) => {
@@ -69,6 +71,7 @@ export const landLate = (
       held = true;
       late = proceed;
       seen.lost += 1;
+      seen.lostPayloads.push(made.payload);
       return Effect.fail(
         new CallFailed({
           code: "TIMEOUT",

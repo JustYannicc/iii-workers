@@ -14,33 +14,32 @@ import {
   Predicate,
 } from "effect";
 import { TestClock } from "effect/testing";
-import { call, memoryState, testLayer } from "iii-effect";
+import { call, memoryState } from "iii-effect";
 import type { MemoryState } from "iii-effect";
 import { stateGet, stateSet, stateSwap, stateTake } from "iii-effect/state";
 
 import { LockTimeout, withLock } from "../src/lock.ts";
 import type { LockOptions } from "../src/lock.ts";
 import { loseAnswer } from "./support/lost-answer.ts";
+import { advanceUntil, testWorker } from "./support/test-worker.ts";
+import { until } from "./support/wait.ts";
 
 const at = { key: "job", scope: "locks" };
 
-const worker = (state: MemoryState = memoryState()) => testLayer({ state });
+const worker = (state: MemoryState = memoryState()) => testWorker({ state });
 
 // What a released lock holds.
 const free = { holder: null, until: 0 };
 
-// Lets in-memory calls finish while TestClock stands still.
-const settle = TestClock.withLive(Effect.sleep("10 millis"));
-
-const advance = (millis: number) =>
-  Effect.gen(function* advanceClock() {
-    for (let step = 0; step < 10; step += 1) {
-      yield* TestClock.adjust(millis / 10);
-      yield* settle;
-    }
-  });
+const isDone = (fiber: Fiber.Fiber<unknown, unknown>) => () =>
+  fiber.pollUnsafe() !== undefined;
 
 const stored = call(stateGet, at);
+
+const holderOf = (claim: unknown) =>
+  Predicate.hasProperty(claim, "holder") ? claim.holder : undefined;
+const untilOf = (claim: unknown) =>
+  Predicate.hasProperty(claim, "until") ? claim.until : undefined;
 
 await test("two workers never hold the lock at once", async () => {
   const shared = memoryState();
@@ -54,7 +53,8 @@ await test("two workers never hold the lock at once", async () => {
     yield* Effect.sleep("5 millis");
     inside -= 1;
   }).pipe(
-    withLock(at.key, { lease: "5 seconds", poll: "2 millis", scope: at.scope })
+    // A lease no section comes near: these sections always give the lock back.
+    withLock(at.key, { lease: "1 minute", poll: "2 millis", scope: at.scope })
   );
   const sections = Effect.forEach([1, 2, 3, 4, 5], () => section, {
     discard: true,
@@ -94,17 +94,26 @@ await test("a claim expires after its lease, and its late holder leaves the new 
         withLock(at.key, options)
       )
     );
-    yield* advance(900);
+    // b keeps trying while a's lease runs.
+    yield* advanceUntil(
+      "the clock to reach 900 ms",
+      Clock.currentTimeMillis.pipe(Effect.map((now) => now >= 900)),
+      "50 millis"
+    );
     assert.equal(
       yield* Deferred.isDone(bIn),
       false,
       "b entered inside a's lease"
     );
-    yield* advance(200);
-    yield* Deferred.await(bIn);
+    yield* advanceUntil("b to enter", Deferred.isDone(bIn), "50 millis");
 
     // a outlived its lease: finishing now must not release b's claim.
     const claimOfB = yield* stored;
+    // a claimed at 0 for 1 s: b's claim starts no earlier than that lease ends.
+    assert.ok(
+      Number(untilOf(claimOfB)) >= 2000,
+      `b holds ${String(untilOf(claimOfB))}`
+    );
     yield* Deferred.succeed(aDone, true);
     yield* Fiber.join(a);
     assert.deepEqual(yield* stored, claimOfB);
@@ -113,7 +122,7 @@ await test("a claim expires after its lease, and its late holder leaves the new 
     const c = yield* Effect.forkChild(
       Effect.void.pipe(withLock(at.key, { ...options, timeout: "200 millis" }))
     );
-    yield* advance(400);
+    yield* advanceUntil("c to give up", isDone(c), "50 millis");
     const timedOut = yield* Fiber.await(c);
     assert.ok(Exit.isFailure(timedOut));
     const error = Cause.findErrorOption(timedOut.cause);
@@ -146,14 +155,9 @@ const lostClaims = (
   );
   return {
     seen: lost.seen,
-    worker: testLayer({ intercept: lost.intercept, state }),
+    worker: testWorker({ intercept: lost.intercept, state }),
   };
 };
-
-const holderOf = (claim: unknown) =>
-  Predicate.hasProperty(claim, "holder") ? claim.holder : undefined;
-const untilOf = (claim: unknown) =>
-  Predicate.hasProperty(claim, "until") ? claim.until : undefined;
 
 // Runs one section under the lock with the answers in `turns` lost; says what the section saw,
 // what the key held when each answer was lost, and what it holds after.
@@ -182,7 +186,11 @@ const sectionAfterLost = async (
         return { claim: yield* stored, now: yield* Clock.currentTimeMillis };
       }).pipe(withLock(at.key, { lease, poll: "50 millis", scope: at.scope }))
     );
-    yield* advance(400);
+    yield* advanceUntil(
+      "the section to run and give the lock back",
+      isDone(holder),
+      "50 millis"
+    );
     return yield* Fiber.join(holder);
   });
   const inside = await Effect.runPromise(
@@ -203,10 +211,10 @@ await test("a claim that landed but timed out is found by its own id and renewed
   assert.equal(seen.entries, 1);
   // The claim stored behind the lost answer is the one the section holds, renewed.
   assert.equal(holderOf(seen.atLoss[0]), holderOf(seen.inside.claim));
-  const until = untilOf(seen.inside.claim);
+  const expiry = untilOf(seen.inside.claim);
   assert.ok(
-    typeof until === "number" && until > seen.inside.now,
-    `entered at ${seen.inside.now} holding a claim until ${String(until)}`
+    typeof expiry === "number" && expiry > seen.inside.now,
+    `entered at ${seen.inside.now} holding a claim until ${String(expiry)}`
   );
   assert.deepEqual(seen.after, free);
 });
@@ -244,7 +252,7 @@ await test("a release whose answer was lost still freed the lock, and the sectio
 
 await test("a lock used before is taken and given back in two state calls", async () => {
   let calls = 0;
-  const counting = testLayer({
+  const counting = testWorker({
     intercept: (made, proceed) => {
       if (made.functionId.startsWith("state::")) {
         calls += 1;
@@ -323,7 +331,7 @@ await test("under interleaved state calls no two sections overlap", async () => 
     return seed % 4;
   };
   const delayed = () =>
-    testLayer({
+    testWorker({
       intercept: (_made, proceed) =>
         Effect.andThen(Effect.sleep(`${jitter()} millis`), proceed),
       state: shared,
@@ -331,8 +339,9 @@ await test("under interleaved state calls no two sections overlap", async () => 
   let inside = 0;
   let most = 0;
   let entries = 0;
+  // A lease no section comes near: these sections always give the lock back.
   const options: LockOptions = {
-    lease: "5 seconds",
+    lease: "1 minute",
     poll: "1 millis",
     scope: at.scope,
   };
@@ -383,7 +392,7 @@ await test("a waiter that times out gives back a claim whose answer it lost", as
         })
       )
     );
-    yield* advance(200);
+    yield* advanceUntil("the waiter to give up", isDone(waiter), "50 millis");
     const exit = yield* Fiber.await(waiter);
     assert.ok(
       Exit.isFailure(exit) &&
@@ -402,6 +411,15 @@ await test("a waiter that times out gives back a claim whose answer it lost", as
 });
 
 await test("an interrupted waiter leaves no claim behind", async () => {
+  let swaps = 0;
+  const counting = testWorker({
+    intercept: (made, proceed) => {
+      if (made.functionId === stateSwap.id) {
+        swaps += 1;
+      }
+      return proceed;
+    },
+  });
   const program = Effect.gen(function* interruptedWaiter() {
     const options: LockOptions = {
       lease: "1 minute",
@@ -420,11 +438,16 @@ await test("an interrupted waiter leaves no claim behind", async () => {
     const waiter = yield* Effect.forkChild(
       Effect.void.pipe(withLock(at.key, options))
     );
-    yield* Effect.sleep("30 millis");
+    // The holder's claim was the first compare-and-set; the waiter's first try is the next.
+    yield* until(
+      "the waiter to try",
+      () => swaps >= 2,
+      () => ({ swaps })
+    );
     yield* Fiber.interrupt(waiter);
     yield* Deferred.succeed(release, true);
     yield* Fiber.join(holder);
     assert.deepEqual(yield* stored, free);
   });
-  await Effect.runPromise(program.pipe(Effect.provide(worker())));
+  await Effect.runPromise(program.pipe(Effect.provide(counting)));
 });
