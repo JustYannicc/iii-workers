@@ -12,10 +12,10 @@ const count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
 
 export const settings = defineSettings({
   // Serving waits for the stored settings: a call in the worker's first moments must not run on
-  // defaults a person has overridden, such as putting audio into words when that is switched off.
+  // defaults a person has overridden, such as a page that may not open in the browser.
   wait: "10 seconds",
   description:
-    "How reader::read reads: how long it waits, how much it returns, when it uses a browser, how video and audio are put into words, and how long a read is kept.",
+    "How reader::read reads: how long it waits, how much it returns, when it uses a browser, which sites are video and audio, and how long a read is kept. How video and audio are fetched and put into words is the media worker's.",
   schema: Schema.Struct({
     browserSettleSeconds: withDefault(
       Schema.Finite.check(
@@ -35,13 +35,6 @@ export const settings = defineSettings({
     fetchTimeoutSeconds: withDefault(
       positive.annotate({
         description: "How long a site may take to answer a plain request.",
-      }),
-      30
-    ),
-    fineModelMinutes: withDefault(
-      positive.annotate({
-        description:
-          "Audio up to this long is put into words by the better, slower speech model; longer audio by the faster one.",
       }),
       30
     ),
@@ -66,13 +59,6 @@ export const settings = defineSettings({
       }),
       1
     ),
-    maxAudioMinutes: withDefault(
-      positive.annotate({
-        description:
-          "The longest video or audio without captions that is put into words. Longer ones fail with too_large.",
-      }),
-      120
-    ),
     maxChars: withDefault(
       Schema.Int.check(
         Schema.isBetween({ maximum: 2_000_000, minimum: 500 })
@@ -89,31 +75,12 @@ export const settings = defineSettings({
       }),
       40
     ),
-    mediaCpus: withDefault(
-      Schema.Int.check(Schema.isBetween({ maximum: 64, minimum: 1 })).annotate({
-        description: "Processor cores one media container may use.",
-      }),
-      8
-    ),
-    mediaMemoryGb: withDefault(
-      positive.annotate({ description: "Memory one media container may use." }),
-      4
-    ),
     mediaSites: withDefault(
       Schema.Array(Schema.String).annotate({
         description:
           "More sites whose links are video or audio, by host name, beside the built-in list.",
       }),
       []
-    ),
-    mediaTimeoutMinutes: withDefault(
-      Schema.Finite.check(
-        Schema.isBetween({ maximum: 120, minimum: 1 })
-      ).annotate({
-        description:
-          "The longest one video or audio link may take in all, two hours at most. Its container is removed after this.",
-      }),
-      25
     ),
     minWords: withDefault(
       count.annotate({
@@ -128,13 +95,6 @@ export const settings = defineSettings({
           "When a site answers the browser with a bot check, try the browser worker's stealthy tier.",
       }),
       false
-    ),
-    transcribe: withDefault(
-      Schema.Boolean.annotate({
-        description:
-          "Put a video or audio without captions into words with the local speech model.",
-      }),
-      true
     ),
     useBrowser: withDefault(
       Schema.Boolean.annotate({

@@ -1,10 +1,10 @@
 // reader::status: what the reader can read on this engine right now, and why not where it
-// cannot. Each kind of link leans on another worker or on the media tools; this asks them.
+// cannot. Each kind of link leans on another worker; this asks them.
 import { Effect, Result, Schema } from "effect";
 import { call, defineFunction, EvlogLogger, implement } from "iii-effect";
+import { status as mediaStatus } from "signalbox-media/contracts";
 
 import { status } from "./contracts.ts";
-import { Tools } from "./tools.ts";
 
 const listFunctions = defineFunction({
   description: "The functions on the engine.",
@@ -24,7 +24,6 @@ const chromiumStatus = defineFunction({
 export const statusLive = implement(status, () =>
   Effect.gen(function* statusHandler() {
     const log = yield* EvlogLogger;
-    const tools = yield* Tools;
     const asked = yield* call(listFunctions, {}).pipe(
       Effect.map(
         (answer) => new Set(answer.functions.map((each) => each.function_id))
@@ -61,7 +60,46 @@ export const statusLive = implement(status, () =>
           Effect.catch(() => Effect.succeed(false))
         )
       : false;
-    const media = yield* tools.check;
+    // Video and audio need the media worker, and in it what puts their words together: asking
+    // the site, captions, and speech. Downloads are not the reader's business.
+    const mediaWorker = worker(
+      "video and audio (captions, or speech put into words)",
+      "media",
+      "media::transcript"
+    );
+    const media = mediaWorker.ready
+      ? yield* call(mediaStatus, {}).pipe(
+          Effect.map(({ abilities }) => {
+            const site = abilities.find((each) => each.ability === "site");
+            const speech = abilities.find((each) => each.ability === "speech");
+            if (site?.ready !== true) {
+              return {
+                note: `the media worker cannot reach sites: ${site?.note ?? "it does not say"}`,
+                ready: false,
+              };
+            }
+            // Without speech, videos that have captions are still read.
+            return {
+              note:
+                speech?.ready === true
+                  ? "through the media worker (media::transcript)"
+                  : `through the media worker, captions only: ${speech?.note ?? "speech is not ready"}`,
+              ready: true,
+            };
+          }),
+          Effect.catch((error) =>
+            Effect.succeed({
+              note: `media::status did not answer (${error.message})`,
+              ready: false,
+            })
+          )
+        )
+      : {
+          note: Result.isFailure(asked)
+            ? mediaWorker.note
+            : "the media worker is not on this engine: add it (iii call compose::add worker=signalbox-media)",
+          ready: false,
+        };
     const abilities = [
       web,
       browser.ready && !chromium

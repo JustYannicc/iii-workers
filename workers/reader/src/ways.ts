@@ -9,7 +9,7 @@ import { checkAddress } from "./guard.ts";
 import { Host } from "./host.ts";
 import { isShortener, route } from "./link.ts";
 import type { Route } from "./link.ts";
-import { readMedia } from "./media.ts";
+import { MEDIA_LIMIT, readMedia } from "./media.ts";
 import { readPost } from "./post.ts";
 import { stage, step } from "./progress.ts";
 import type { Reading } from "./reading.ts";
@@ -46,7 +46,7 @@ const readPage = (url: URL, mediaTried: boolean) =>
           });
     if (mediaTried) {
       return yield* onlyPage(
-        "the media tools know no video or audio at this link"
+        "the media worker knows no video or audio at this link"
       );
     }
     return yield* readMedia(result.url, false).pipe(
@@ -62,10 +62,10 @@ const readPage = (url: URL, mediaTried: boolean) =>
             }
       ),
       Effect.catchTag("NotMedia", () =>
-        onlyPage("the media tools know no video or audio at this link")
+        onlyPage("the media worker knows no video or audio at this link")
       ),
       Effect.catchTag("Trouble", (trouble) =>
-        // The page's own refusal says more than the media tools' failure on the same address.
+        // The page's own refusal says more than the media worker's failure on the same address.
         pageTrouble === null
           ? onlyPage(trouble.message)
           : Effect.fail(pageTrouble)
@@ -128,7 +128,7 @@ export const limitOf = (
   to: Route,
   current: ReaderSettings
 ): Duration.Duration => {
-  const media = current.mediaTimeoutMinutes * 60;
+  const media = Duration.toSeconds(MEDIA_LIMIT);
   const page =
     current.fetchTimeoutSeconds +
     (current.browserTimeoutSeconds + current.browserSettleSeconds + 15) *

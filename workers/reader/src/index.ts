@@ -9,7 +9,6 @@ import { readingSession } from "./session.ts";
 import { settings } from "./settings.ts";
 import { statusLive } from "./status.ts";
 import { storeLive } from "./store.ts";
-import { toolsLive } from "./tools.ts";
 import { upstreamLive } from "./upstream.ts";
 
 // The worker's name is the package name; the engine address comes from III_URL, else the local default.
@@ -22,7 +21,7 @@ const worker = layer({
 
 runMain(
   serve(readLive, statusLive).pipe(
-    Layer.provide([readingsLive, storeLive, toolsLive, upstreamLive]),
+    Layer.provide([readingsLive, storeLive, upstreamLive]),
     Layer.provide([settings.layer, hostLive, readingSession.layer]),
     Layer.provide(worker)
   )

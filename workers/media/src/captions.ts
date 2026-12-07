@@ -1,12 +1,7 @@
-// Captions as text: which of a video's tracks to take, the two formats yt-dlp hands back, and
-// the transcript as paragraphs. Nothing here runs a program.
+import type { Segment } from "./contracts.ts";
+// Captions and speech as timed segments: which of a video's tracks to take, the two caption
+// formats yt-dlp hands back, and whisper.cpp's output. Nothing here runs a program.
 import { isRecord, parseObject } from "./json.ts";
-
-export interface Segment {
-  readonly start: number;
-  readonly end: number;
-  readonly text: string;
-}
 
 interface Line {
   readonly start: number;
@@ -164,14 +159,21 @@ export interface Track {
 
 /**
  * The track to read. One somebody wrote before one a machine made; among the written ones the
- * language spoken, then English, then whichever is there. The automatic track is taken only in
- * the language spoken: YouTube names it "<language>-orig", and every other automatic track is a
- * machine translation of it, which YouTube also refuses to serve in bulk.
+ * language asked for, then the language spoken, then English, then whichever is there. The
+ * automatic track is taken only in the language spoken: YouTube names it "<language>-orig", and
+ * every other automatic track is a machine translation of it, which YouTube also refuses to
+ * serve in bulk.
  */
-export const chooseTrack = (tracks: Tracks): Track | undefined => {
+export const chooseTrack = (
+  tracks: Tracks,
+  wanted: string | null = null
+): Track | undefined => {
   const { automatic, spoken, written } = tracks;
   const spokenBase = spoken === null ? undefined : baseOf(spoken);
+  const wantedBase = wanted === null ? undefined : baseOf(wanted);
   const wrote =
+    written.find((code) => code === wanted) ??
+    written.find((code) => baseOf(code) === wantedBase) ??
     written.find((code) => code === spoken) ??
     written.find((code) => baseOf(code) === spokenBase) ??
     written.find((code) => baseOf(code) === "en") ??
@@ -199,51 +201,4 @@ export const clock = (at: number): string => {
   return hours > 0
     ? `${hours}:${pad(minutes)}:${pad(whole % 60)}`
     : `${minutes}:${pad(whole % 60)}`;
-};
-
-interface Paragraph {
-  readonly start: number;
-  readonly text: string;
-}
-
-/**
- * Segments as paragraphs: a new one after a pause, or at a sentence end once it is long enough,
- * so an hour of captions is not one block.
- */
-export const paragraphs = (segments: readonly Segment[]): Paragraph[] => {
-  const made: Paragraph[] = [];
-  let open: { start: number; parts: string[]; length: number } | undefined;
-  let lastEnd = 0;
-  for (const segment of segments) {
-    const pause = segment.start - lastEnd;
-    const sentenceEnd = /[.!?…]["')\]]?$/u.test(open?.parts.at(-1) ?? "");
-    if (
-      open !== undefined &&
-      (pause >= 2.5 || (open.length > 500 && sentenceEnd) || open.length > 1000)
-    ) {
-      made.push({ start: open.start, text: open.parts.join(" ") });
-      open = undefined;
-    }
-    open ??= { length: 0, parts: [], start: segment.start };
-    open.parts.push(segment.text);
-    open.length += segment.text.length + 1;
-    lastEnd = segment.end;
-  }
-  if (open !== undefined) {
-    made.push({ start: open.start, text: open.parts.join(" ") });
-  }
-  return made;
-};
-
-/** The transcript as plain text and with the time at the start of each paragraph. */
-export const transcript = (
-  segments: readonly Segment[]
-): { readonly text: string; readonly timedText: string } => {
-  const parts = paragraphs(segments);
-  return {
-    text: parts.map((part) => part.text).join("\n\n"),
-    timedText: parts
-      .map((part) => `[${clock(part.start)}] ${part.text}`)
-      .join("\n\n"),
-  };
 };

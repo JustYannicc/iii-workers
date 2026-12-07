@@ -1,17 +1,12 @@
-// What yt-dlp is asked in the tools' container: the details of a video or audio, and its
-// captions. Its failures are sorted into the reasons a caller can branch on.
-import { Data, Effect } from "effect";
+// What yt-dlp is asked in the tools' container: the details of a video or audio, its captions,
+// and the file itself. Its failures are sorted into the reasons a caller can branch on.
+import { Effect } from "effect";
 
 import { fromJson3, fromVtt } from "./captions.ts";
 import type { Track } from "./captions.ts";
 import { parseObject } from "./json.ts";
 import type { Ran, Session } from "./tools.ts";
 import { Trouble } from "./trouble.ts";
-
-/** yt-dlp knows no video or audio at this link: it is to be read as a page. */
-export class NotMedia extends Data.TaggedError("NotMedia")<{
-  readonly message: string;
-}> {}
 
 export const WORK = "/work";
 const INFO = `${WORK}/info.json`;
@@ -59,46 +54,49 @@ const checked = (
 /** yt-dlp's answer, or why the site gave nothing. */
 export const fromSite = (ran: Ran, what: string) => checked(ran, what, whyNot);
 
-/** A local program's answer; its failure is the reader's own, never the site's. */
+/** A local program's answer; its failure is the worker's own, never the site's. */
 export const fromTool = (ran: Ran, what: string) =>
   checked(ran, what, (failed) => (failed.timedOut ? "timeout" : "failed"));
 
 /**
  * What the site says about the link, as yt-dlp's JSON. For a link not known to be media, a site
- * yt-dlp knows no video or audio on fails with NotMedia.
+ * yt-dlp knows no video or audio on fails with reason not_media.
  */
 export const details = (
   session: Session,
   url: string,
   youtube: boolean
-): Effect.Effect<Record<string, unknown>, NotMedia | Trouble> =>
+): Effect.Effect<Record<string, unknown>, Trouble> =>
   // The link is an argument of the shell, never part of its script.
   session.run("sh", ["-c", DETAILS, "sh", url], { seconds: 150 }).pipe(
-    Effect.flatMap(
-      (asked): Effect.Effect<Record<string, unknown>, NotMedia | Trouble> => {
-        if (!asked.ok && !youtube && NOT_MEDIA.test(asked.says)) {
-          return Effect.fail(new NotMedia({ message: asked.says }));
-        }
-        return fromSite(
-          asked,
-          youtube
-            ? "YouTube did not give this video"
-            : "The site did not give this video or audio"
-        ).pipe(
-          Effect.flatMap((ran) => {
-            const parsed = parseObject(ran.stdout);
-            return parsed === undefined
-              ? Effect.fail(
-                  new Trouble({
-                    message: "yt-dlp gave no details.",
-                    reason: "failed",
-                  })
-                )
-              : Effect.succeed(parsed);
+    Effect.flatMap((asked): Effect.Effect<Record<string, unknown>, Trouble> => {
+      if (!asked.ok && !youtube && NOT_MEDIA.test(asked.says)) {
+        return Effect.fail(
+          new Trouble({
+            message: `There is no video or audio at this link that yt-dlp knows: ${asked.says}`,
+            reason: "not_media",
           })
         );
       }
-    )
+      return fromSite(
+        asked,
+        youtube
+          ? "YouTube did not give this video"
+          : "The site did not give this video or audio"
+      ).pipe(
+        Effect.flatMap((ran) => {
+          const parsed = parseObject(ran.stdout);
+          return parsed === undefined
+            ? Effect.fail(
+                new Trouble({
+                  message: "yt-dlp gave no details.",
+                  reason: "failed",
+                })
+              )
+            : Effect.succeed(parsed);
+        })
+      );
+    })
   );
 
 /** The caption track as segments. Runs after `details`, in the same container. */
@@ -157,4 +155,83 @@ export const captions = (session: Session, youtube: boolean, track: Track) =>
       });
     }
     return segments;
+  });
+
+/** A file downloaded into the container, at `path`. */
+export interface Downloaded {
+  readonly path: string;
+  readonly ext: string;
+  readonly bytes: number;
+}
+
+/**
+ * The video, or its audio alone, into the container's /work. Runs after `details`, in the same
+ * container. MP4 and M4A are preferred, so most videos merge without being encoded again.
+ */
+export const fetchFile = (
+  session: Session,
+  what: "video" | "audio",
+  maxHeight: number | null,
+  maxMb: number,
+  seconds: number
+) =>
+  Effect.gen(function* downloadFile() {
+    const choose =
+      what === "audio"
+        ? ["-f", "ba/b", "-x", "-S", "ext:m4a"]
+        : [
+            "-f",
+            "bv*+ba/b",
+            "-S",
+            maxHeight === null ? "ext:mp4:m4a" : `res:${maxHeight},ext:mp4:m4a`,
+            "--merge-output-format",
+            "mp4/mkv",
+          ];
+    yield* session
+      .run(
+        "yt-dlp",
+        [
+          "--no-warnings",
+          "--no-playlist",
+          "--no-part",
+          "--no-progress",
+          "-N",
+          "8",
+          ...choose,
+          "--max-filesize",
+          `${Math.floor(maxMb)}M`,
+          "-o",
+          `${WORK}/download.%(ext)s`,
+          ...FROM_DETAILS,
+        ],
+        { seconds }
+      )
+      .pipe(
+        Effect.flatMap((ran) => fromSite(ran, "It could not be downloaded"))
+      );
+    // yt-dlp ends well without a file when the file is larger than --max-filesize.
+    const listed = yield* session.run(
+      "sh",
+      [
+        "-c",
+        `for f in ${WORK}/download.*; do [ -f "$f" ] && stat -c '%s %n' "$f"; done`,
+      ],
+      { seconds: 15 }
+    );
+    const line = listed.stdout.split("\n").find((each) => each.trim() !== "");
+    const found =
+      line === undefined
+        ? undefined
+        : /^(?<bytes>\d+) (?<path>.+)$/u.exec(line.trim())?.groups;
+    if (found?.path === undefined || found.bytes === undefined) {
+      return yield* new Trouble({
+        message: `Nothing was downloaded: it is larger than ${Math.floor(maxMb)} MB (setting maxDownloadMb), or the site gave no file.`,
+        reason: "too_large",
+      });
+    }
+    return {
+      bytes: Number(found.bytes),
+      ext: found.path.slice(found.path.lastIndexOf(".") + 1).toLowerCase(),
+      path: found.path,
+    } satisfies Downloaded;
   });

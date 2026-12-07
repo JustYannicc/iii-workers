@@ -1,0 +1,309 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
+
+import { Deferred, Effect, Result } from "effect";
+import { call } from "iii-effect";
+
+import {
+  captions,
+  details,
+  download,
+  MediaFailed,
+  status,
+  transcript,
+} from "../src/contracts.ts";
+import {
+  asksDetails,
+  DETAILS,
+  makeWorld,
+  ran,
+  WHISPER,
+  withCaptions,
+} from "./harness.ts";
+
+const VIDEO = "https://www.youtube.com/watch?v=jNQXAC9IVRw";
+
+type Answer<A> = Result.Result<A, unknown>;
+
+const isDone = <A extends { readonly status: string }>(
+  value: A
+): value is Extract<A, { readonly status: "done" }> => value.status === "done";
+
+/** The answer of a finished job; fails the test otherwise. */
+const done = <A extends { readonly status: string }>(answer: Answer<A>) => {
+  assert.ok(Result.isSuccess(answer), JSON.stringify(answer));
+  const value = answer.success;
+  assert.ok(isDone(value), JSON.stringify(value));
+  return value;
+};
+
+const failure = (answer: Answer<unknown>) => {
+  assert.ok(Result.isFailure(answer), JSON.stringify(answer));
+  const { failure: failed } = answer;
+  assert.ok(failed instanceof MediaFailed, String(failed));
+  return failed;
+};
+
+/** Wait for something to have happened, by looking for it: never by pausing for a set time. */
+const until = async <T>(
+  look: () => T | undefined,
+  what: string,
+  deadline = Date.now() + 60_000
+): Promise<T> => {
+  const found = look();
+  if (found !== undefined) {
+    return found;
+  }
+  assert.ok(Date.now() < deadline, `waited a minute for ${what}`);
+  await delay(5);
+  return await until(look, what, deadline);
+};
+
+await test("a YouTube video's transcript is its written captions; asking again does nothing again", async (t) => {
+  const world = await makeWorld(t, { program: withCaptions });
+  const answer = done(await world.ask(call(transcript, { link: VIDEO })));
+  assert.equal(answer.source, "captions");
+  assert.deepEqual(answer.segments, [
+    { end: 5, start: 1, text: "here we are" },
+  ]);
+  assert.deepEqual(answer.track, { code: "en", origin: "written" });
+  assert.equal(answer.details?.title, "Me at the zoo");
+  assert.equal(answer.details?.site, "YouTube");
+  assert.equal(answer.details?.duration_seconds, 19);
+  assert.equal(answer.cached, false);
+  // Another spelling of the same video: kept, nothing runs again.
+  const again = done(
+    await world.ask(call(transcript, { link: "https://youtu.be/jNQXAC9IVRw" }))
+  );
+  assert.equal(again.cached, true);
+  assert.equal(world.calls.sessions, 1);
+  // The job told its stages and its end.
+  assert.deepEqual(
+    world.calls.announced.map((each) => each.status).at(-1),
+    "done"
+  );
+  assert.ok(
+    world.calls.announced.some((each) => each.stage === "fetching the captions")
+  );
+});
+
+await test("captions and details are their own functions, and need no speech", async (t) => {
+  const world = await makeWorld(t, { program: withCaptions });
+  const said = done(await world.ask(call(captions, { link: VIDEO })));
+  assert.equal(said.segments[0]?.text, "here we are");
+  const what = done(await world.ask(call(details, { link: VIDEO })));
+  assert.equal(what.details.author, "jawed");
+  assert.deepEqual(what.details.captions, { automatic: [], written: ["en"] });
+  assert.equal(
+    world.calls.programs.some((line) => line.startsWith("whisper-cli")),
+    false
+  );
+
+  const silent = await makeWorld(t, {
+    program: (program, args) =>
+      asksDetails(program, args)
+        ? ran(JSON.stringify({ ...DETAILS, subtitles: {} }))
+        : ran(),
+  });
+  const none = failure(await silent.ask(call(captions, { link: VIDEO })));
+  assert.equal(none.reason, "no_captions");
+  assert.match(
+    none.message,
+    /"Me at the zoo", jawed, 0:19: it has no captions/u
+  );
+});
+
+const speaking = (program: string, args: readonly string[]) => {
+  if (asksDetails(program, args)) {
+    return ran(JSON.stringify({ ...DETAILS, subtitles: {} }));
+  }
+  if (program === "ffprobe") {
+    return ran("19.0\n");
+  }
+  return program === "cat" ? ran(WHISPER) : ran();
+};
+
+await test("without captions the audio is put into words, and the answer warns so", async (t) => {
+  const world = await makeWorld(t, { program: speaking });
+  const answer = done(await world.ask(call(transcript, { link: VIDEO })));
+  assert.equal(answer.source, "speech");
+  assert.equal(answer.model, "small");
+  assert.equal(answer.segments[0]?.text, "here we are");
+  assert.match(answer.warnings.join(" "), /no captions.*Whisper "small"/u);
+  assert.ok(
+    world.calls.programs.some((line) => line.startsWith("whisper-cli"))
+  );
+
+  // Speech switched off: no captions is the answer.
+  const off = await makeWorld(t, {
+    program: speaking,
+    settings: { speech: false },
+  });
+  assert.equal(
+    failure(await off.ask(call(transcript, { link: VIDEO }))).reason,
+    "no_captions"
+  );
+});
+
+await test("a video that cannot be had fails with the site's words, or with what it is", async (t) => {
+  const refused = await makeWorld(t, {
+    program: () => ran("", false, "Sign in to confirm you're not a bot"),
+  });
+  const bot = failure(await refused.ask(call(transcript, { link: VIDEO })));
+  assert.equal(bot.reason, "refused");
+  assert.match(bot.message, /not a bot/u);
+
+  const long = await makeWorld(t, {
+    program: (program, args) =>
+      asksDetails(program, args)
+        ? ran(JSON.stringify({ ...DETAILS, duration: 30_000, subtitles: {} }))
+        : ran(),
+  });
+  const tooLong = failure(await long.ask(call(transcript, { link: VIDEO })));
+  assert.equal(tooLong.reason, "too_large");
+  assert.match(tooLong.message, /"Me at the zoo", jawed, 8:20:00/u);
+
+  // A link yt-dlp knows no media at: not_media, so a caller can read it as a page instead.
+  const page = await makeWorld(t, {
+    program: () => ran("", false, "Unsupported URL: https://example.org/x"),
+  });
+  const notMedia = failure(
+    await page.ask(call(transcript, { link: "https://example.org/x" }))
+  );
+  assert.equal(notMedia.reason, "not_media");
+
+  const notLink = failure(await page.ask(call(details, { link: "zoo" })));
+  assert.equal(notLink.reason, "not_a_link");
+  assert.equal(page.calls.sessions, 1);
+});
+
+await test("a job that takes longer than the caller waits answers working, and is joined", async (t) => {
+  // yt-dlp answers only when the test lets it: no call here depends on how fast anything runs.
+  const held = Effect.runSync(Deferred.make<null>());
+  const world = await makeWorld(t, {
+    program: (program, args) =>
+      asksDetails(program, args)
+        ? Deferred.await(held).pipe(Effect.as(withCaptions(program, args)))
+        : withCaptions(program, args),
+  });
+  const poll = async () => {
+    const answer = await world.ask(
+      call(transcript, { link: VIDEO, wait_seconds: 0 })
+    );
+    assert.ok(answer._tag === "Success" && answer.success.status === "working");
+    return answer.success;
+  };
+  const first = await poll();
+  await until(
+    () => (world.calls.programs.length > 0 ? true : undefined),
+    "the job to ask yt-dlp"
+  );
+  const second = await poll();
+  assert.equal(second.id, first.id);
+  assert.equal(second.stage, "asking the site about it");
+  Effect.runSync(Deferred.succeed(held, null));
+  const text = done(await world.ask(call(transcript, { link: VIDEO })));
+  assert.equal(text.segments.length, 1);
+  assert.equal(world.calls.sessions, 1);
+});
+
+await test("a download lands in storage, and is answered again while it is there", async (t) => {
+  const world = await makeWorld(t, {
+    program: (program, args) => {
+      if (asksDetails(program, args)) {
+        return ran(JSON.stringify(DETAILS));
+      }
+      if (program === "sh" && (args[1] ?? "").includes("stat -c")) {
+        return ran("2048 /work/download.mp4\n");
+      }
+      return ran();
+    },
+  });
+  const got = done(
+    await world.ask(
+      call(download, { link: VIDEO, max_height: 720, what: "video" })
+    )
+  );
+  assert.equal(got.content_type, "video/mp4");
+  assert.equal(got.bytes, 2048);
+  assert.equal(got.name, "Me at the zoo.mp4");
+  assert.equal(got.file.bucket, "media");
+  assert.match(got.file.key, /^downloads\/[0-9a-f]{20}\/Me at the zoo\.mp4$/u);
+  assert.equal(world.stored?.has(`${got.file.bucket}/${got.file.key}`), true);
+  // The height asked for reaches yt-dlp.
+  assert.ok(world.calls.programs.some((line) => line.includes("res:720")));
+  assert.deepEqual(world.calls.copies, ["out /work/download.mp4"]);
+
+  const again = done(
+    await world.ask(
+      call(download, { link: VIDEO, max_height: 720, what: "video" })
+    )
+  );
+  assert.equal(again.cached, true);
+  // Deleted from storage: downloaded again.
+  world.stored?.clear();
+  const anew = done(
+    await world.ask(
+      call(download, { link: VIDEO, max_height: 720, what: "video" })
+    )
+  );
+  assert.equal(anew.cached, false);
+  assert.equal(world.calls.sessions, 2);
+});
+
+await test("a stored file is put into words; a missing one is not_found", async (t) => {
+  const stored = new Map([["media/notes/call.m4a", Buffer.from("sound")]]);
+  const world = await makeWorld(t, {
+    program: (program) => {
+      if (program === "ffprobe") {
+        return ran("19.0\n");
+      }
+      return program === "cat" ? ran(WHISPER) : ran();
+    },
+    stored,
+  });
+  const file = { bucket: "media", key: "notes/call.m4a" };
+  const answer = done(await world.ask(call(transcript, { file })));
+  assert.equal(answer.source, "speech");
+  assert.equal(answer.details, null);
+  assert.equal(answer.segments[0]?.text, "here we are");
+  assert.deepEqual(world.calls.copies, ["in /work/audio.input"]);
+  // Nothing is asked of a site.
+  assert.equal(
+    world.calls.programs.some((line) => line.includes("yt-dlp")),
+    false
+  );
+  const missing = failure(
+    await world.ask(
+      call(transcript, { file: { bucket: "media", key: "notes/gone.m4a" } })
+    )
+  );
+  assert.equal(missing.reason, "not_found");
+});
+
+await test("status says what is missing: the image, or the storage worker", async (t) => {
+  const ready = await makeWorld(t);
+  const all = await ready.ask(call(status, {}));
+  assert.ok(all._tag === "Success");
+  assert.ok(all.success.abilities.every((each) => each.ready));
+
+  const bare = await makeWorld(t, {
+    stored: null,
+    tools: { note: "The image is not built", ready: false },
+  });
+  const none = await bare.ask(call(status, {}));
+  assert.ok(none._tag === "Success");
+  assert.deepEqual(
+    none.success.abilities.map((each) => [each.ability, each.ready]),
+    [
+      ["site", false],
+      ["speech", false],
+      ["files", false],
+    ]
+  );
+  assert.match(
+    none.success.abilities.find((each) => each.ability === "site")?.note ?? "",
+    /not built/u
+  );
+});

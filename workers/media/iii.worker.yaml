@@ -1,0 +1,20 @@
+iii: v1
+name: signalbox-media
+language: javascript
+description: Gets video and audio from a link - its details, the file, its captions and its speech put into words.
+deploy: bundle
+manifest: package.json
+license: Apache-2.0
+repo: https://github.com/JustYannicc/iii-workers
+tags:
+  - signalbox
+  - media
+  - video
+  - audio
+  - youtube
+  - transcript
+  - captions
+  - whisper
+scripts:
+  start: node dist/index.js
+iii_engine_version: ">=0.27.0 <0.28.0"

@@ -1,11 +1,13 @@
-// reader::read with stand-ins for everything outside it: the workers it calls, the media tools
+// reader::read with stand-ins for everything outside it: the workers it calls, the media worker
 // and the disk. No engine, no network, no container.
 import type { TestContext } from "node:test";
 
 import { Effect, Exit, Layer, Schema, Scope } from "effect";
 import { createLogger } from "evlog";
 import type { WideEvent } from "evlog";
-import { EvlogLogger, testLayer } from "iii-effect";
+import { EvlogLogger, implement, serve, testLayer } from "iii-effect";
+import { MediaFailed, transcript } from "signalbox-media/contracts";
+import type { TranscriptDone, Working } from "signalbox-media/contracts";
 
 import type { read } from "../src/contracts.ts";
 import { Host, HOST_DEFAULTS } from "../src/host.ts";
@@ -16,8 +18,6 @@ import { readingSession } from "../src/session.ts";
 import { settings } from "../src/settings.ts";
 import type { ReaderSettings } from "../src/settings.ts";
 import { storeInMemory } from "../src/store.ts";
-import { Tools } from "../src/tools.ts";
-import type { Ran, Session } from "../src/tools.ts";
 import { Trouble } from "../src/trouble.ts";
 import { Upstream } from "../src/upstream.ts";
 import type { Fetched, Rendered } from "../src/upstream.ts";
@@ -44,21 +44,55 @@ export const redirect = (location: string): Answer => ({
   status: 302,
 });
 
-export const ran = (stdout = "", ok = true, says = ""): Ran => ({
-  code: ok ? 0 : 1,
-  ms: 1,
-  ok,
-  says,
-  stdout,
-  timedOut: false,
+/** What media::transcript answers when its job is done; tests spread over it. */
+export const transcribed = (
+  overrides: Partial<TranscriptDone> = {}
+): TranscriptDone => ({
+  cached: false,
+  details: {
+    author: "jawed",
+    captions: { automatic: [], written: ["en"] },
+    description: null,
+    duration_seconds: 19,
+    kind: "video",
+    language: "en",
+    live: "no",
+    published: "2005-04-24",
+    site: "YouTube",
+    thumbnail: null,
+    title: "Me at the zoo",
+    url: "https://www.youtube.com/watch?v=jNQXAC9IVRw",
+  },
+  id: "media-job",
+  language: "en",
+  model: null,
+  notes: ["The transcript is the captions written for it (en)."],
+  segments: [{ end: 5, start: 1, text: "here we are" }],
+  source: "captions",
+  status: "done",
+  steps: [{ ms: 1, note: "Me at the zoo", ok: true, step: "yt-dlp details" }],
+  track: { code: "en", origin: "written" },
+  warnings: [],
+  ...overrides,
 });
+
+/** A failure of media::transcript. */
+export const mediaFailed = (
+  reason: MediaFailed["reason"],
+  message: string
+): MediaFailed => new MediaFailed({ message, reason, steps: [], subject: "" });
 
 export interface World {
   /** What a plain request for an address answers; it may fail or take its time. */
   readonly fetch?: (url: string) => Effect.Effect<Answer, Trouble>;
   readonly render?: (url: string) => Effect.Effect<Rendered, Trouble>;
-  /** What a program in the media container prints, by program and arguments. */
-  readonly program?: (program: string, args: readonly string[]) => Ran;
+  /**
+   * What media::transcript answers for a link; it may fail or take its time. Without it, the
+   * media worker is not on the engine.
+   */
+  readonly media?: (
+    link: string
+  ) => Effect.Effect<TranscriptDone | Working, MediaFailed>;
   readonly settings?: Partial<ReaderSettings>;
   readonly host?: Partial<Host["Service"]>;
   /** Kept reads shared with another world, as a disk outlives a restart. */
@@ -75,9 +109,8 @@ export const makeWorld = async (test: TestContext, world: World = {}) => {
   const calls = {
     events: [] as WideEvent[],
     fetched: [] as string[],
-    programs: [] as string[],
+    media: [] as string[],
     render: 0,
-    sessions: 0,
   };
   const kept = world.kept ?? new Map<string, Kept>();
   // Every setting has a default: an empty stored value decodes to all of them.
@@ -116,28 +149,23 @@ export const makeWorld = async (test: TestContext, world: World = {}) => {
       return world.render?.(url) ?? missing("browser");
     },
   });
-  const tools = Layer.succeed(Tools, {
-    check: Effect.succeed({ note: "stand-in", ready: true }),
-    session: Effect.sync(() => {
-      calls.sessions += 1;
-      const session: Session = {
-        run: (program, args) =>
-          Effect.sync(() => {
-            calls.programs.push(`${program} ${args.join(" ")}`);
-            return (
-              world.program?.(program, args) ??
-              ran("", false, "no such program in this test")
-            );
-          }),
-      };
-      return session;
-    }),
-  });
+  // The media worker, served on the test engine as the real one is on a real engine.
+  const askMedia = world.media;
+  const media =
+    askMedia === undefined
+      ? Layer.empty
+      : serve(
+          implement(transcript, (input) => {
+            const link = "link" in input ? input.link : input.file.key;
+            calls.media.push(link);
+            return askMedia(link);
+          })
+        );
   const layer = Layer.mergeAll(
     readingsLive,
     storeInMemory(kept),
     upstream,
-    tools
+    media
   ).pipe(
     Layer.provideMerge(
       settings.of({
