@@ -25,6 +25,7 @@ import type { WireSchema } from "iii-effect";
 import { isFire, resolveCron, toIIIExpression } from "./cron-expression.ts";
 import { checkEvery, claimFire, makeMissed } from "./schedule-missed.ts";
 import type { Missed } from "./schedule-missed.ts";
+import { makeOwed } from "./schedule-owed.ts";
 
 export {
   cronForInterval,
@@ -245,56 +246,15 @@ export const schedule = <E = never, R = never>(
   const layer = Layer.unwrap(
     Effect.gen(function* scheduleLayer() {
       const running = yield* Semaphore.make(1);
-      // The latest missed fire claimed but not yet run because a run held the gate, and the
-      // invocation waiting to run it. Later claims only move it forward, so a long run is followed
-      // by one catch-up, not one per check made meanwhile.
-      const owed = yield* Ref.make(
-        Option.none<{ readonly at: Date; readonly waiter: object }>()
-      );
+      const owed = yield* makeOwed(running);
       const skipMode =
         options.overlap !== "allow" && options.overlap !== "queue";
-      // Runs a claimed missed fire after any run in progress, or leaves it to the invocation
-      // already waiting to. Answers the fire it ran, if it ran one.
+      // Runs a claimed missed fire now, or in "skip" mode once no run holds the gate. Answers the
+      // fire it ran, if it ran one.
       const owe = (latest: Date, actual?: Date) =>
-        Effect.gen(function* oweCatchUp() {
-          if (!skipMode) {
-            yield* runMissed(latest, actual);
-            return Option.some(latest);
-          }
-          const mine = {};
-          const waiter = yield* Ref.modify(owed, (current) => {
-            if (Option.isNone(current)) {
-              return [mine, Option.some({ at: latest, waiter: mine })];
-            }
-            const { at, waiter: other } = current.value;
-            return [
-              other,
-              Option.some({ at: at > latest ? at : latest, waiter: other }),
-            ];
-          });
-          if (waiter !== mine) {
-            return Option.none<Date>();
-          }
-          return yield* Effect.gen(function* runOwed() {
-            const due = yield* Ref.getAndSet(owed, Option.none());
-            if (Option.isNone(due)) {
-              return Option.none<Date>();
-            }
-            yield* runMissed(due.value.at, actual);
-            return Option.some(due.value.at);
-          }).pipe(
-            Semaphore.withPermits(running, 1),
-            // Interrupted (the worker shutting down) before it ran: the claimed fire is lost, as
-            // one whose run is cut short is, and a later claim must find no waiter.
-            Effect.onInterrupt(() =>
-              Ref.update(owed, (current) =>
-                Option.isSome(current) && current.value.waiter === mine
-                  ? Option.none()
-                  : current
-              )
-            )
-          );
-        });
+        skipMode
+          ? owed.owe(latest, (at) => runMissed(at, actual))
+          : runMissed(latest, actual).pipe(Effect.as(Option.some(latest)));
       // Runs a tick's fires unless a run holds the gate in "skip" mode; then the tick's own fire
       // is skipped and the missed fire it found is owed, run by this tick if it is the one to wait.
       const gated = <E2, R2>(
