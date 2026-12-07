@@ -670,6 +670,7 @@ What they create is named `signalbox-live-…` (`signalbox_live_…` for tables 
 | `src/lock.ts` | `withLock` and `LockTimeout`: a lease claim in state |
 | `src/schedule.ts` | `schedule`: a job observing `cron::on-tick`, with `overlap`, `claim` and `missed` |
 | `src/schedule-missed.ts` | The job's records in state: the fire claimed across copies, the last fire handled, the missed-fire check |
+| `src/schedule-owed.ts` | The catch-up owed in `"skip"` mode: one missed fire, run once the run in progress ends |
 | `src/cron-expression.ts` | `Cron` to iii's expression, the superset guard, `cronForInterval`; re-exported by `schedule` |
 | `src/queue.ts` | `defineQueue`, `QueueConfig` and the `queue::define` contract |
 | `src/stream.ts` | `IIIStream`, `toIIIStream`, `fromIIIStream`, `StreamFailed` |
