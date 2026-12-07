@@ -22,7 +22,7 @@ import { readWeb } from "./web.ts";
  * A link read as a page. When the page turns out to be a video or audio, its words are read by
  * the media tools, unless `mediaTried` says they already had the link and knew nothing there.
  */
-const readPage = (url: URL, mediaTried: boolean) =>
+const readPage = (url: URL, mediaTried: boolean, fresh: boolean) =>
   Effect.gen(function* readPageOrItsMedia() {
     const result = yield* readWeb(url);
     if (result._tag === "Reading") {
@@ -49,7 +49,7 @@ const readPage = (url: URL, mediaTried: boolean) =>
         "the media worker knows no video or audio at this link"
       );
     }
-    return yield* readMedia(result.url, false).pipe(
+    return yield* readMedia(result.url, false, fresh).pipe(
       Effect.map((media) =>
         page === null
           ? media
@@ -73,10 +73,10 @@ const readPage = (url: URL, mediaTried: boolean) =>
     );
   });
 
-const readRoute = (to: Route) => {
+const readRoute = (to: Route, fresh: boolean) => {
   switch (to.way) {
     case "youtube": {
-      return readMedia(to.url.href, true).pipe(
+      return readMedia(to.url.href, true, fresh).pipe(
         Effect.catchTag("NotMedia", (notMedia) =>
           Effect.fail(
             new Trouble({ message: notMedia.message, reason: "failed" })
@@ -86,15 +86,15 @@ const readRoute = (to: Route) => {
     }
     case "media": {
       // A link that only looked like media is read as the page it is.
-      return readMedia(to.url.href, false).pipe(
-        Effect.catchTag("NotMedia", () => readPage(to.url, true))
+      return readMedia(to.url.href, false, fresh).pipe(
+        Effect.catchTag("NotMedia", () => readPage(to.url, true, fresh))
       );
     }
     case "post": {
       return readPost(to.post);
     }
     case "web": {
-      return readPage(to.url, false);
+      return readPage(to.url, false, fresh);
     }
     default: {
       return to satisfies never;
@@ -102,15 +102,18 @@ const readRoute = (to: Route) => {
   }
 };
 
-/** Read the link. Every address is checked before it is opened: see guard.ts and fetch.ts. */
-export const readLink = (given: URL) =>
+/**
+ * Read the link. Every address is checked before it is opened: see guard.ts and fetch.ts. `fresh`
+ * is passed on to the media worker, which keeps transcripts of its own.
+ */
+export const readLink = (given: URL, fresh = false) =>
   Effect.gen(function* readGivenLink() {
     const host = yield* Host;
     const current = yield* settings.get;
     yield* stage("checking the address", 2);
     yield* checkAddress(given, host.allowPrivateAddresses);
     if (!isShortener(given)) {
-      return yield* readRoute(route(given, current.mediaSites));
+      return yield* readRoute(route(given, current.mediaSites), fresh);
     }
     // A shortener's link says nothing by itself: see where it leads, then decide.
     yield* stage("following the short link", 5);
@@ -120,7 +123,7 @@ export const readLink = (given: URL) =>
       (led) => `leads to ${led.href}`
     );
     yield* checkAddress(url, host.allowPrivateAddresses);
-    return yield* readRoute(route(url, current.mediaSites));
+    return yield* readRoute(route(url, current.mediaSites), fresh);
   });
 
 /** The longest a read may take, by the way its link is read. */

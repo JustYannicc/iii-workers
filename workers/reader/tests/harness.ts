@@ -6,6 +6,7 @@ import { Effect, Exit, Layer, Schema, Scope } from "effect";
 import { createLogger } from "evlog";
 import type { WideEvent } from "evlog";
 import { EvlogLogger, implement, serve, testLayer } from "iii-effect";
+import type { CallFailed } from "iii-effect";
 import { MediaFailed, transcript } from "signalbox-media/contracts";
 import type { TranscriptDone, Working } from "signalbox-media/contracts";
 
@@ -93,6 +94,11 @@ export interface World {
   readonly media?: (
     link: string
   ) => Effect.Effect<TranscriptDone | Working, MediaFailed>;
+  /** Runs around every call the reader makes, as testLayer's `intercept`. */
+  readonly intercept?: (
+    call: { readonly functionId: string; readonly payload: unknown },
+    proceed: Effect.Effect<unknown, CallFailed>
+  ) => Effect.Effect<unknown, CallFailed>;
   readonly settings?: Partial<ReaderSettings>;
   readonly host?: Partial<Host["Service"]>;
   /** Kept reads shared with another world, as a disk outlives a restart. */
@@ -110,6 +116,8 @@ export const makeWorld = async (test: TestContext, world: World = {}) => {
     events: [] as WideEvent[],
     fetched: [] as string[],
     media: [] as string[],
+    /** How many asks of media::transcript said fresh. */
+    mediaFresh: 0,
     render: 0,
   };
   const kept = world.kept ?? new Map<string, Kept>();
@@ -158,6 +166,7 @@ export const makeWorld = async (test: TestContext, world: World = {}) => {
           implement(transcript, (input) => {
             const link = "link" in input ? input.link : input.file.key;
             calls.media.push(link);
+            calls.mediaFresh += input.fresh === true ? 1 : 0;
             return askMedia(link);
           })
         );
@@ -188,6 +197,9 @@ export const makeWorld = async (test: TestContext, world: World = {}) => {
     // A worker without an engine: it keeps the sessions' state and hands over every wide event.
     Layer.provideMerge(
       testLayer({
+        ...(world.intercept === undefined
+          ? {}
+          : { intercept: world.intercept }),
         onEvent: (event) => {
           calls.events.push(event);
         },

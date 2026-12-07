@@ -5,6 +5,7 @@ import { setTimeout as delay } from "node:timers/promises";
 
 import { Deferred, Effect } from "effect";
 import type { WideEvent } from "evlog";
+import { CallFailed } from "iii-effect";
 
 import { ReadFailed } from "../src/contracts.ts";
 import { Trouble } from "../src/trouble.ts";
@@ -597,4 +598,52 @@ await test("a failed read is answered to those who ask again; fresh tries again"
   assert.equal(world.calls.fetched.length, 1);
   failure(await world.ask({ fresh: true, link: "https://example.org/down" }));
   assert.equal(world.calls.fetched.length, 2);
+});
+
+await test("fresh reaches the media worker once; later asks join its job", async (t) => {
+  let asks = 0;
+  const world = await makeWorld(t, {
+    media: () => {
+      asks += 1;
+      return Effect.succeed(
+        asks === 1
+          ? {
+              elapsed_seconds: 0,
+              expected_seconds: null,
+              hint: "",
+              id: "media-job",
+              stage: "asking the site about it",
+              status: "working" as const,
+              steps: [],
+            }
+          : transcribed()
+      );
+    },
+  });
+  done(await world.ask({ fresh: true, link: VIDEO }));
+  assert.equal(world.calls.media.length, 2);
+  assert.equal(world.calls.mediaFresh, 1);
+});
+
+await test("a media worker that times out or restarts is asked again, not given up on", async (t) => {
+  let failed = 0;
+  const world = await makeWorld(t, {
+    intercept: (asked, proceed) => {
+      if (asked.functionId === "media::transcript" && failed < 2) {
+        failed += 1;
+        return Effect.fail(
+          new CallFailed({
+            code: failed === 1 ? "TIMEOUT" : "invocation_stopped",
+            functionId: asked.functionId,
+            message: "stand-in",
+          })
+        );
+      }
+      return proceed;
+    },
+    media: () => Effect.succeed(transcribed()),
+  });
+  const answer = done(await world.ask({ link: VIDEO }));
+  assert.equal(answer.text, "here we are");
+  assert.equal(failed, 2);
 });

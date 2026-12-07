@@ -137,7 +137,7 @@ export const readLive = implement(read, (input) =>
         limit: limitOf(to, current),
         link: input.link,
         way: to.way,
-        work: readLink(given),
+        work: readLink(given, fresh),
       }));
     }
     const running = found;

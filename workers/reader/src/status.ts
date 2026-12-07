@@ -6,7 +6,7 @@ import { status as mediaStatus } from "signalbox-media/contracts";
 
 import { status } from "./contracts.ts";
 
-const listFunctions = defineFunction({
+export const listFunctions = defineFunction({
   description: "The functions on the engine.",
   id: "engine::functions::list",
   input: Schema.Struct({}),

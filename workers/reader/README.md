@@ -64,7 +64,7 @@ A read that fails does so with `ReadFailed`: a `reason` to branch on, a `message
 | `not_found` | The site says there is nothing there, or the name does not exist. |
 | `refused` | A sign-in, a bot check, a consent wall, a rate limit or another refusal (HTTP 4xx) that the reader did not get past. |
 | `no_text` | It was opened and holds nothing to read: a scan, a video without speech, a live stream. |
-| `too_large` | Larger than `maxDownloadMb`, or audio longer than `maxAudioMinutes`. |
+| `too_large` | Larger than `maxDownloadMb`, or audio longer than the media worker's `maxAudioMinutes`. |
 | `timeout` | It did not answer in time. |
 | `unavailable` | A worker the link needs is missing, the media worker among them; `reader::status` says which. |
 | `failed` | Anything else, the site's own errors (HTTP 5xx) among them. |
@@ -131,6 +131,19 @@ Every setting can be changed while the worker runs, with `configuration::set` on
 | `mediaSites` | `[]` | More host names whose links are video or audio |
 
 Whether audio is put into words, how long it may be, and the limits of the container are the media worker's settings.
+
+### Moving from 0.1
+
+Until 0.1 the reader ran the media tools itself. Their settings and environment are the media worker's now, under its own names, and stored values are not carried over: set them again on the media worker's entry.
+
+| 0.1 reader | Media worker |
+| --- | --- |
+| `transcribe` | `speech` |
+| `maxAudioMinutes`, `fineModelMinutes` | the same names |
+| `mediaTimeoutMinutes`, `mediaCpus`, `mediaMemoryGb` | `timeoutMinutes`, `cpus`, `memoryGb` |
+| `READER_CONTAINER_COMMAND`, `READER_CONTAINER_ARGS`, `READER_MEDIA_IMAGE`, `READER_MEDIA_CONCURRENCY` | `MEDIA_CONTAINER_COMMAND`, `MEDIA_CONTAINER_ARGS`, `MEDIA_IMAGE`, `MEDIA_CONCURRENCY` |
+
+The image is `signalbox-media:1`, built from `workers/media/container`. A stored reader entry that still holds the old settings is read as before; the old keys are ignored.
 
 ## What it does not do
 
