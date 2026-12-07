@@ -14,9 +14,10 @@ import {
   Redacted,
   Schema,
 } from "effect";
-import { defineFunction, implement, serve, testLayer } from "iii-effect";
+import { defineFunction, implement, serve } from "iii-effect";
 
 import { resolveSecret } from "../src/secrets.ts";
+import { testWorker } from "./support/test-worker.ts";
 
 const PLAINTEXT = "sk-test-PLAINTEXT-0123456789";
 
@@ -48,7 +49,7 @@ const run = async <A, E>(
   effect: Effect.Effect<A, E, Layer.Success<typeof live>>
 ) => await Effect.runPromiseExit(effect.pipe(Effect.provide(live)));
 
-const live = secrets.pipe(Layer.provideMerge(testLayer()));
+const live = secrets.pipe(Layer.provideMerge(testWorker()));
 
 const failureOf = <A, E>(exit: Exit.Exit<A, E>): E => {
   assert.ok(Exit.isFailure(exit));
@@ -119,7 +120,7 @@ await test("a refused secret fails with the engine's code and the reference", as
 await test("a missing secrets worker is function_not_found", async () => {
   const error = failureOf(
     await Effect.runPromiseExit(
-      resolveSecret("env://X").pipe(Effect.provide(testLayer()))
+      resolveSecret("env://X").pipe(Effect.provide(testWorker()))
     )
   );
   assert.equal(error.code, "function_not_found");

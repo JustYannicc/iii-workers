@@ -17,13 +17,15 @@ import { Reactivity } from "effect/reactivity";
 import { Model } from "effect/schema";
 import { Migrator, SqlClient, SqlModel, SqlSchema } from "effect/sql";
 import type { SqlError } from "effect/sql";
-import { CallFailed, implement, serve, testLayer } from "iii-effect";
+import { TestClock } from "effect/testing";
+import { CallFailed, implement, serve } from "iii-effect";
 import type { IIIWorker, TestLayerOptions } from "iii-effect";
 
 import * as Database from "../src/database.ts";
 import * as Sql from "../src/sql-client.ts";
 import { databaseInMemory, refuse } from "./support/database.ts";
 import { loseAnswer } from "./support/lost-answer.ts";
+import { testWorker } from "./support/test-worker.ts";
 
 const setup = (
   options: Sql.Options = {},
@@ -31,7 +33,7 @@ const setup = (
 ) => {
   const database = databaseInMemory();
   const live = Layer.merge(Sql.layer(options), database.layer).pipe(
-    Layer.provideMerge(testLayer(intercept === undefined ? {} : { intercept }))
+    Layer.provideMerge(testWorker(intercept === undefined ? {} : { intercept }))
   );
   const run = async <A, E>(
     effect: Effect.Effect<A, E, SqlClient.SqlClient | IIIWorker>
@@ -324,7 +326,7 @@ await test("worker errors become SqlError reasons with the failed call as cause"
   const missing = await Effect.runPromise(
     Effect.flip(
       SqlClient.SqlClient.pipe(Effect.flatMap((sql) => sql`SELECT 1`))
-    ).pipe(Effect.provide(Sql.layer().pipe(Layer.provide(testLayer()))))
+    ).pipe(Effect.provide(Sql.layer().pipe(Layer.provide(testWorker()))))
   );
   assert.deepEqual(reasonOf(missing), {
     cause: "database::query",
@@ -353,7 +355,7 @@ await test("a read the worker refuses as a write is sent again to execute", asyn
     )
   );
   const live = Layer.merge(Sql.layer(), refusing).pipe(
-    Layer.provideMerge(testLayer())
+    Layer.provideMerge(testWorker())
   );
   const rows = await Effect.runPromise(
     SqlClient.SqlClient.pipe(
@@ -373,7 +375,7 @@ await test("a statement that hangs fails after statementTimeout on this side", a
   const live = Layer.merge(
     Sql.layer({ statementTimeout: "30 millis" }),
     hanging
-  ).pipe(Layer.provideMerge(testLayer()));
+  ).pipe(Layer.provideMerge(testWorker()));
   const errors = await Effect.runPromise(
     SqlClient.SqlClient.pipe(
       Effect.flatMap((sql) =>
@@ -461,7 +463,7 @@ const unansweredCommit = (rollback: "gone" | "rolled back") => {
     )
   );
   const live = Layer.merge(Sql.layer(), stub).pipe(
-    Layer.provideMerge(testLayer())
+    Layer.provideMerge(testWorker())
   );
   const error = Effect.runPromise(
     SqlClient.SqlClient.pipe(
@@ -729,14 +731,15 @@ await test("PersistedQueue.layerStoreSql offers, takes and redelivers a failed e
       })
     ),
     Layer.provideMerge(Layer.merge(Sql.layer(), database.layer)),
-    Layer.provideMerge(testLayer())
+    Layer.provideMerge(testWorker())
   );
   const out = await Effect.runPromise(
     Effect.gen(function* queue() {
       const jobs = yield* PersistedQueue.make({
         maxAttempts: 3,
         name: "jobs",
-        retrySchedule: Schedule.spaced("1 millis"),
+        // No delay: the SQL store rounds a retry delay up to whole seconds of the database's clock.
+        retrySchedule: Schedule.spaced(0),
         schema: Schema.Struct({ n: Schema.Int }),
       });
       yield* jobs.offer({ n: 1 });
@@ -766,7 +769,7 @@ await test("Persistence.layerBackingSql stores, expires and clears, and a second
     Persistence.layerBackingSql.pipe(
       Layer.provide(Sql.layer()),
       Layer.provideMerge(database.layer),
-      Layer.provideMerge(testLayer())
+      Layer.provideMerge(testWorker())
     );
   const store = Persistence.BackingPersistence.pipe(
     Effect.flatMap((backing) => backing.make("people"))
@@ -777,9 +780,14 @@ await test("Persistence.layerBackingSql stores, expires and clears, and a second
       yield* people.set("ada", { born: 1815 }, undefined);
       yield* people.set("brief", { gone: true }, Duration.millis(20));
       const fresh = yield* people.get("brief");
-      yield* Effect.sleep("40 millis");
+      yield* TestClock.adjust("40 millis");
       return { expired: yield* people.get("brief"), fresh };
-    }).pipe(Effect.scoped, Effect.provide(client()))
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(client()),
+      // Expiry is read from Effect's Clock.
+      Effect.provide(TestClock.layer())
+    )
   );
   assert.deepEqual(written, { expired: undefined, fresh: { gone: true } });
   const read = await Effect.runPromise(

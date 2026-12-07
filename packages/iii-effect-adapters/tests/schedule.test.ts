@@ -15,7 +15,7 @@ import {
 } from "effect";
 import { TestClock } from "effect/testing";
 import type { WideEvent } from "evlog";
-import { CallFailed, call, memoryState, testLayer } from "iii-effect";
+import { CallFailed, call, memoryState } from "iii-effect";
 import type {
   IIIWorker,
   MemoryState,
@@ -32,6 +32,8 @@ import {
 } from "../src/schedule.ts";
 import type { Run } from "../src/schedule.ts";
 import { landLate, loseAnswer } from "./support/lost-answer.ts";
+import { testWorker } from "./support/test-worker.ts";
+import { until } from "./support/wait.ts";
 
 const YEAR_START = new Date("2026-01-01T00:00:00Z");
 const YEAR_END = new Date("2027-01-01T00:00:00Z");
@@ -68,12 +70,51 @@ const refused = (input: Duration.Input) => {
   return Result.isFailure(result) ? result.failure.reason : undefined;
 };
 
-const withJob = async <A, E>(
+type Intercept = NonNullable<TestLayerOptions["intercept"]>;
+
+// The checks for missed fires one process sent (calls with `catchUp`) and has seen answered. Reset
+// by each process; tests run one after another.
+const checkCalls = { answered: 0, sent: 0 };
+
+const isCheckCall = (payload: unknown) =>
+  Predicate.hasProperty(payload, "catchUp") && payload.catchUp === true;
+
+// Counts checks around `intercept`, the test's own.
+const countingChecks =
+  (intercept?: Intercept): Intercept =>
+  (made, proceed) => {
+    const own = intercept === undefined ? proceed : intercept(made, proceed);
+    if (!isCheckCall(made.payload)) {
+      return own;
+    }
+    checkCalls.sent += 1;
+    return Effect.ensuring(
+      own,
+      Effect.sync(() => {
+        checkCalls.answered += 1;
+      })
+    );
+  };
+
+const checksAnswered = () => checkCalls.answered === checkCalls.sent;
+
+// The check a job with `missed` sends when it starts has been answered, so it holds the run gate
+// no longer.
+const startChecked = until(
+  "the check at start to be answered",
+  () => checkCalls.answered >= 1 && checksAnswered(),
+  () => checkCalls
+);
+
+const runJob = async <A, E>(
   job: Layer.Layer<never, unknown, IIIWorker>,
   effect: Effect.Effect<A, E, IIIWorker>,
+  checksAtStart: boolean,
   state: MemoryState = memoryState(),
-  intercept?: TestLayerOptions["intercept"]
+  intercept?: Intercept
 ) => {
+  checkCalls.answered = 0;
+  checkCalls.sent = 0;
   const events: WideEvent[] = [];
   const observers: {
     source: unknown;
@@ -82,7 +123,8 @@ const withJob = async <A, E>(
   }[] = [];
   const live = job.pipe(
     Layer.provideMerge(
-      testLayer({
+      testWorker({
+        intercept: countingChecks(intercept),
         onEvent: (event) => {
           // A job with `missed` checks for missed fires when it starts; these tests are about ticks.
           if (!isCheck(event)) {
@@ -93,16 +135,34 @@ const withJob = async <A, E>(
           observers.push(observer);
         },
         state,
-        ...(intercept === undefined ? {} : { intercept }),
       })
     )
   );
   // The clock stands at 1970, so a check at start finds nothing missed and writes nothing.
   const result = await Effect.runPromise(
-    effect.pipe(Effect.provide(live), Effect.provide(TestClock.layer()))
+    (checksAtStart ? Effect.andThen(startChecked, effect) : effect).pipe(
+      Effect.provide(live),
+      Effect.provide(TestClock.layer())
+    )
   );
   return { events, observers, result };
 };
+
+// A job without `missed`: nothing runs in the background.
+const withJob = async <A, E>(
+  job: Layer.Layer<never, unknown, IIIWorker>,
+  effect: Effect.Effect<A, E, IIIWorker>,
+  state?: MemoryState,
+  intercept?: Intercept
+) => await runJob(job, effect, false, state, intercept);
+
+// A job with `missed`, whose ticks are sent once its check at start was answered.
+const withMissedJob = async <A, E>(
+  job: Layer.Layer<never, unknown, IIIWorker>,
+  effect: Effect.Effect<A, E, IIIWorker>,
+  state?: MemoryState,
+  intercept?: Intercept
+) => await runJob(job, effect, true, state, intercept);
 
 await test("a Cron converts to iii's expression, exactly when it can", () => {
   const cases: [string, string | undefined, string, boolean][] = [
@@ -395,10 +455,7 @@ await test("with a claim, a fire whose claim lands only after it was read back r
 // The first compare-and-set times out without reaching the store.
 const neverLands = () => {
   let failed = false;
-  const intercept: NonNullable<TestLayerOptions["intercept"]> = (
-    made,
-    proceed
-  ) => {
+  const intercept: Intercept = (made, proceed) => {
     if (made.functionId !== stateSwap.id || failed) {
       return proceed;
     }
@@ -520,14 +577,14 @@ await test("after a restart the first fire runs once for the fires it missed", a
   const runs: Run[] = [];
   const job = missedJob(runs);
   // The first process handles 16:43:38, then stops; nothing to catch up on a first fire.
-  const before = await withJob(
+  const before = await withMissedJob(
     job.layer,
     call(job.spec, tick("2026-12-04T16:43:38+00:00")),
     state
   );
   assert.equal(missedOf(before.events[0]), undefined);
   // The next process sees 16:43:46 first: 40, 42 and 44 went unobserved.
-  const after = await withJob(
+  const after = await withMissedJob(
     job.layer,
     Effect.all([
       call(job.spec, tick("2026-12-04T16:43:46+00:00")),
@@ -555,13 +612,13 @@ await test("after a gap of more fires than are counted, the catch-up is for the 
   const state = memoryState();
   const runs: Run[] = [];
   const job = missedJob(runs, "* * * * * *");
-  await withJob(
+  await withMissedJob(
     job.layer,
     call(job.spec, tick("2026-12-04T00:00:00+00:00")),
     state
   );
   // 20,000 fires went unobserved, the latest at 05:33:20.
-  const { events } = await withJob(
+  const { events } = await withMissedJob(
     job.layer,
     call(job.spec, tick("2026-12-04T05:33:21+00:00")),
     state
@@ -584,14 +641,14 @@ await test("a tick whose record answer was lost still catches up the fires befor
   const state = memoryState();
   const runs: Run[] = [];
   const job = missedJob(runs);
-  await withJob(
+  await withMissedJob(
     job.layer,
     call(job.spec, tick("2026-12-04T16:43:38+00:00")),
     state
   );
   // The next process's first compare-and-set is the tick's: its check at start finds nothing.
   const { intercept, seen } = loseAnswer(stateSwap.id);
-  await withJob(
+  await withMissedJob(
     job.layer,
     Effect.all([
       call(job.spec, tick("2026-12-04T16:43:46+00:00")),
@@ -616,12 +673,12 @@ await test("a tick whose record write timed out without landing writes it again 
   const state = memoryState();
   const runs: Run[] = [];
   const job = missedJob(runs);
-  await withJob(
+  await withMissedJob(
     job.layer,
     call(job.spec, tick("2026-12-04T16:43:38+00:00")),
     state
   );
-  await withJob(
+  await withMissedJob(
     job.layer,
     call(job.spec, tick("2026-12-04T16:43:46+00:00")),
     state,
@@ -679,7 +736,7 @@ await test("claim and missed in one state slot are refused", () => {
 await test("missed fires of a zoned Cron are Effect's own fires", async () => {
   const runs: Run[] = [];
   const job = missedJob(runs, Cron.parseUnsafe("0 9 * * *", "Europe/Zurich"));
-  const { events } = await withJob(
+  const { events } = await withMissedJob(
     job.layer,
     Effect.all([
       call(job.spec, tick("2026-01-14T08:00:00+00:00")),
@@ -696,12 +753,12 @@ await test("without the state worker a fire runs and catches nothing up", async 
   const real = memoryState();
   const runs: Run[] = [];
   const job = missedJob(runs);
-  await withJob(
+  await withMissedJob(
     job.layer,
     call(job.spec, tick("2026-12-04T16:43:38+00:00")),
     real
   );
-  const { events } = await withJob(
+  const { events } = await withMissedJob(
     job.layer,
     call(job.spec, tick("2026-12-04T16:43:46+00:00")),
     (id, payload) => (id === "state::get" ? undefined : real(id, payload))
@@ -728,12 +785,12 @@ await test("a failing catch-up still lets the fire run, then fails the invocatio
             runs.push(run);
           })
   );
-  await withJob(
+  await withMissedJob(
     job.layer,
     call(job.spec, tick("2026-12-04T16:43:38+00:00")),
     state
   );
-  const { result } = await withJob(
+  const { result } = await withMissedJob(
     job.layer,
     Effect.result(call(job.spec, tick("2026-12-04T16:43:46+00:00"))),
     state
@@ -777,35 +834,42 @@ const record = { key: "test::daily", scope: "test-missed" };
 
 const setTime = (iso: string) => TestClock.setTime(Date.parse(iso));
 
-// Lets the forked check and the in-memory calls it makes finish.
-const settle = Effect.gen(function* settle() {
-  for (let step = 0; step < 50; step += 1) {
-    yield* Effect.yieldNow;
-  }
-});
+// The job's checks are answered and its loop waits on the clock for the next one: whatever the
+// clock's last move woke has run.
+const settled = until(
+  "the checks to be answered and the next one to wait on the clock",
+  TestClock.testClockWith((clock) =>
+    Effect.sync(() => checksAnswered() && clock.stateUnsafe().sleeps.length > 0)
+  ),
+  () => checkCalls
+);
 
-// One worker process: the job's layer on a test worker over `state`, for as long as `body` runs.
+// One worker process: the job's layer on a test worker over `state`, for as long as `body` runs,
+// which starts once `ready` holds (by default: the check at start was answered).
 const process = <A, E>(
   job: ReturnType<typeof dailyJob>,
   state: MemoryState,
   events: WideEvent[],
   body: Effect.Effect<A, E, IIIWorker>,
-  intercept?: TestLayerOptions["intercept"]
+  intercept?: Intercept,
+  ready: Effect.Effect<void> = Effect.andThen(startChecked, settled)
 ) =>
   Effect.scoped(
     Effect.gen(function* processLife() {
+      checkCalls.answered = 0;
+      checkCalls.sent = 0;
       yield* Layer.build(job.layer);
-      yield* settle;
+      yield* ready;
       return yield* body;
     })
   ).pipe(
     Effect.provide(
-      testLayer({
+      testWorker({
+        intercept: countingChecks(intercept),
         onEvent: (event) => {
           events.push(event);
         },
         state,
-        ...(intercept === undefined ? {} : { intercept }),
       })
     )
   );
@@ -832,6 +896,8 @@ await test("a worker back after a missed daily fire catches it up when it starts
           const again = yield* call(job.spec, { catchUp: true });
           assert.equal(again.skipped, "nothing missed");
           yield* setTime(DAY_3);
+          // The check the day woke is answered first, so what follows sees only the tick.
+          yield* settled;
           yield* call(job.spec, tick(DAY_3));
         })
       );
@@ -896,12 +962,12 @@ await test("a worker that stayed up catches a missed fire up at its next check",
           yield* call(job.spec, tick(DAY_1));
           // The engine restarts over day 2's 04:00: no tick comes.
           yield* setTime("2026-12-02T03:59:30Z");
-          yield* settle;
+          yield* settled;
           assert.equal(runs.length, 1);
           yield* TestClock.adjust("1 minute");
-          yield* settle;
+          yield* settled;
           yield* TestClock.adjust("10 minutes");
-          yield* settle;
+          yield* settled;
         })
       );
     })
@@ -929,8 +995,10 @@ await test("a check that finds nothing missed runs nothing and writes nothing", 
           const first = yield* call(job.spec, { catchUp: true });
           const none = yield* call(stateGet, record);
           yield* setTime(DAY_3);
+          yield* settled;
           yield* call(job.spec, tick(DAY_3));
           yield* setTime("2026-12-03T23:00:00Z");
+          yield* settled;
           const later = yield* call(job.spec, { catchUp: true });
           return { first, later, none, stored: yield* call(stateGet, record) };
         })
@@ -959,6 +1027,7 @@ await test("a fire younger than the grace is left to its tick; one before the ob
           yield* call(job.spec, tick(DAY_1));
           // Up all along: 3 s after day 2's fire its tick is still on the way.
           yield* setTime("2026-12-02T04:00:03Z");
+          yield* settled;
           const early = yield* call(job.spec, { catchUp: true });
           yield* call(job.spec, tick(DAY_2));
           return early;
@@ -992,13 +1061,17 @@ const whileCatchingUp = async (overlap: "allow" | "skip") => {
       yield* setTime(DAY_1);
       yield* process(job, state, [], call(job.spec, tick(DAY_1)));
       yield* setTime("2026-12-02T04:00:30Z");
+      // The start check is running day 2's catch-up, and holds it until released.
+      const catchingUp = until(
+        "the check at start to run the catch-up",
+        () => runs.at(-1) === "2026-12-02T04:00:00.000Z missed",
+        () => runs
+      );
       return yield* process(
         job,
         state,
         [],
         Effect.gen(function* duringCatchUp() {
-          // The start check is running day 2's catch-up and holds it.
-          assert.deepEqual(runs.at(-1), "2026-12-02T04:00:00.000Z missed");
           const [lateTick, check] = yield* Effect.all(
             [call(job.spec, tick(DAY_2)), call(job.spec, { catchUp: true })],
             { concurrency: 2 }
@@ -1007,9 +1080,11 @@ const whileCatchingUp = async (overlap: "allow" | "skip") => {
           const next = yield* call(job.spec, tick(DAY_3));
           yield* Deferred.succeed(hold, true);
           // The catch-up's invocation ends before the worker closes (its shutdown waits on the clock).
-          yield* settle;
+          yield* until("the catch-up to end", checksAnswered, () => checkCalls);
           return { check, lateTick, next };
-        })
+        }),
+        undefined,
+        catchingUp
       );
     })
   );
@@ -1033,6 +1108,8 @@ await test("in skip mode the next fire meets a running catch-up as any overlap",
   await whileCatchingUp("skip");
 });
 
+// A tick records its fire as handled before it takes the run gate, so a check that held the gate
+// while it only read the record would make the fire skip and never run.
 await test("an unreadable record counts as none, with one warning, and the fire runs", async () => {
   const state = memoryState();
   const runs: string[] = [];

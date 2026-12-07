@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { Cause, Effect, Exit, Layer, Option, Schema } from "effect";
+import { Cause, Effect, Exit, Layer, Option, Predicate, Schema } from "effect";
 import { Base64 } from "effect/encoding";
 import {
   KeyValueStore,
@@ -11,7 +11,7 @@ import {
   PersistedCache,
   Persistence,
 } from "effect/persistence";
-import { call, CallFailed, memoryState, testLayer } from "iii-effect";
+import { call, CallFailed, memoryState } from "iii-effect";
 import type { MemoryState } from "iii-effect";
 import {
   stateGet,
@@ -23,11 +23,12 @@ import {
 
 import { layer } from "../src/key-value-store.ts";
 import { loseAnswer } from "./support/lost-answer.ts";
+import { testWorker } from "./support/test-worker.ts";
 
 const SCOPE = "kvs";
 
 const stores = (state: MemoryState = memoryState()) =>
-  layer({ scope: SCOPE }).pipe(Layer.provideMerge(testLayer({ state })));
+  layer({ scope: SCOPE }).pipe(Layer.provideMerge(testWorker({ state })));
 
 const run = async <A, E>(
   effect: Effect.Effect<A, E, Layer.Success<ReturnType<typeof stores>>>,
@@ -307,7 +308,7 @@ await test("an engine failure is a KeyValueStoreError with the CallFailed as cau
       Effect.flatMap((kv) => kv.get("x")),
       Effect.provide(
         layer({ scope: SCOPE }).pipe(
-          Layer.provide(testLayer({ state: () => {} }))
+          Layer.provide(testWorker({ state: () => {} }))
         )
       )
     )
@@ -346,7 +347,7 @@ const afterLostAnswer = async (
       Effect.flatMap(body),
       Effect.provide(
         layer({ scope: SCOPE }).pipe(
-          Layer.provide(testLayer({ intercept, state }))
+          Layer.provide(testWorker({ intercept, state }))
         )
       )
     )
@@ -360,7 +361,11 @@ const afterLostAnswer = async (
   const sent = seen.calls.filter((id) => id === functionId).length;
   const stored = (key: string) =>
     state(stateGet.id, { key, scope: SCOPE })?.value;
-  return { method: error.method, sent, stored };
+  const [lostPayload] = seen.lostPayloads;
+  const lostKey = Predicate.hasProperty(lostPayload, "key")
+    ? lostPayload.key
+    : undefined;
+  return { lostKey, method: error.method, sent, stored };
 };
 
 await test("set, remove and modify whose answer was lost fail, sent once, and the store holds the write", async () => {
@@ -407,11 +412,12 @@ await test("clear and clearPrefix whose delete answer was lost fail, and that ke
   );
   const all = await afterLostAnswer(stateTake.id, (kv) => kv.clear);
   assert.equal(all.method, "clear");
-  // The first key's delete landed; the failure stops the deletes not yet sent, each sent once.
-  const left = ["text", "counter", "bytes", "p/one", "q/two"].filter(
-    (key) => all.stored(key) !== null
-  );
-  assert.equal(all.stored("text"), null);
+  // The delete whose answer was lost landed; the failure stops the deletes not yet sent, each
+  // sent once.
+  const keys = ["text", "counter", "bytes", "p/one", "q/two"];
+  const left = keys.filter((key) => all.stored(key) !== null);
+  assert.ok(typeof all.lostKey === "string" && keys.includes(all.lostKey));
+  assert.equal(all.stored(all.lostKey), null);
   assert.equal(all.sent + left.length, 5);
 });
 
@@ -443,7 +449,7 @@ await test("PersistedCache through Persistence.layerKvs keeps a value for the ne
   const persisted = () =>
     Persistence.layerKvs.pipe(
       Layer.provide(layer({ scope: SCOPE })),
-      Layer.provideMerge(testLayer({ state: shared }))
+      Layer.provideMerge(testWorker({ state: shared }))
     );
   const first = await Effect.runPromise(
     squareOf.pipe(Effect.provide(persisted()))
@@ -454,7 +460,7 @@ await test("PersistedCache through Persistence.layerKvs keeps a value for the ne
   assert.deepEqual([first, second, lookups], [49, 49, 1]);
   const stored = await Effect.runPromise(
     call(stateKeys, { scope: SCOPE }).pipe(
-      Effect.provide(testLayer({ state: shared }))
+      Effect.provide(testWorker({ state: shared }))
     )
   );
   assert.deepEqual(stored.keys, ["squares:square/7"]);
