@@ -15,7 +15,14 @@ import {
 
 import { search, session } from "../src/contracts.ts";
 import { onLog, Recorder } from "../src/recorder.ts";
-import { logRecord, NOON, runOn, temporaryFile, workerOn } from "./harness.ts";
+import {
+  logRecord,
+  NOON,
+  runOn,
+  temporaryFile,
+  waitFor,
+  workerOn,
+} from "./harness.ts";
 
 const chat = defineSession({ idle: "30 minutes", name: "chat" });
 
@@ -57,16 +64,9 @@ const chatEvents = async (): Promise<Record<string, unknown>[]> => {
     )
   );
   const sessions = () => events.filter((event) => event.action === "chat");
+  // A session's event comes once its end is stored: wait for it.
   const until = (count: number) =>
-    Effect.gen(function* waiting() {
-      for (
-        let tries = 0;
-        tries < 200 && sessions().length < count;
-        tries += 1
-      ) {
-        yield* Effect.sleep("10 millis");
-      }
-    });
+    waitFor(`${count} session events`, () => sessions().length >= count);
   await Effect.runPromise(
     Effect.gen(function* chatting() {
       yield* call(turn, { key: "c1", text: "hi", after: "stay" });
