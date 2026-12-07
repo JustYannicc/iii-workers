@@ -12,6 +12,8 @@ export const Grant = Schema.Struct({
   /** Milliseconds since the epoch; absent when the service gives no lifetime. */
   expires_at: Schema.optionalKey(Schema.Number),
   refresh_token: Schema.optionalKey(Schema.String),
+  /** What the sign-in covers: with it, a lost account record knows which services were on. */
+  scopes: Schema.optionalKey(Schema.Array(Schema.String)),
 });
 export type Grant = typeof Grant.Type;
 const GrantJson = Schema.fromJsonString(Grant);
@@ -30,8 +32,10 @@ export const grantOf = (
   previous?: {
     readonly refreshToken: string | undefined;
     readonly rotates: boolean;
+    readonly scopes?: readonly string[] | undefined;
   }
 ): Grant => {
+  const scopes = Option.getOrUndefined(tokens.scopes) ?? previous?.scopes;
   const refresh = Option.match(tokens.refreshToken, {
     onNone: () =>
       previous === undefined || previous.rotates
@@ -47,6 +51,7 @@ export const grantOf = (
       onSome: (seconds) => ({ expires_at: at + seconds * 1000 }),
     }),
     ...(refresh === undefined ? {} : { refresh_token: refresh }),
+    ...(scopes === undefined ? {} : { scopes }),
   };
 };
 

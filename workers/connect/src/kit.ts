@@ -1,0 +1,256 @@
+/* oxlint-disable max-classes-per-file -- the two failures every service worker shares. */
+// What a service worker needs from connect, in one import (`signalbox-connect/service`): its
+// description registered with connect, the `account` field and failures its functions share, and
+// one call that sends a request as an account. A service worker never sees a token or a key.
+import {
+  Effect,
+  Layer,
+  pipe,
+  Predicate,
+  Record,
+  Schedule,
+  Schema,
+} from "effect";
+import { call, EvlogLogger } from "iii-effect";
+
+import {
+  AccountLabel,
+  AccountNotFound,
+  registerService,
+  request,
+  ServiceUnavailable,
+  SignInRequired,
+} from "./contracts.ts";
+import type { Service } from "./contracts.ts";
+
+export type { Service } from "./contracts.ts";
+
+/** The service answered with a status outside 2xx. */
+export class ServiceRefused extends Schema.TaggedError<ServiceRefused>()(
+  "ServiceRefused",
+  { reason: Schema.String, service: Schema.String, status: Schema.Int }
+) {
+  override get message() {
+    return `${this.service} answered HTTP ${this.status}: ${this.reason}`;
+  }
+}
+
+/**
+ * The service answered, and the answer was not what the worker knows. For anything that changes
+ * something, the change may have happened: look before sending it again.
+ */
+export class UnexpectedAnswer extends Schema.TaggedError<UnexpectedAnswer>()(
+  "UnexpectedAnswer",
+  { reason: Schema.String, service: Schema.String }
+) {
+  override get message() {
+    return `${this.service}'s answer could not be read, though the request reached it and may have taken effect: ${this.reason}`;
+  }
+}
+
+/**
+ * An id as most APIs spell theirs: letters, digits, dashes and underscores. Anything else could
+ * be read as part of the address when the id goes into a path.
+ */
+export const Id = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_-]+$/u));
+
+// The most of a refusal's reason that is passed on.
+const MOST_REASON = 300;
+
+type Query = Readonly<Record<string, string | number | boolean | undefined>>;
+
+/** Query parameters as strings, without the ones left out. */
+export const queryOf = (query: Query): Record<string, string> =>
+  Object.fromEntries(
+    Object.entries(query).flatMap(([name, value]) =>
+      value === undefined ? [] : [[name, String(value)]]
+    )
+  );
+
+/** A copy without the keys whose value is undefined, so only given fields are sent. */
+export const given = (fields: Readonly<Record<string, unknown>>) =>
+  pipe(fields, Record.filter(Predicate.isNotUndefined));
+
+const reasonOf = (body: unknown): string => {
+  if (typeof body === "string" && body !== "") {
+    return body.slice(0, MOST_REASON);
+  }
+  for (const field of ["error_description", "message", "error"]) {
+    const value = Predicate.hasProperty(body, field) ? body[field] : undefined;
+    if (typeof value === "string" && value !== "") {
+      return value.slice(0, MOST_REASON);
+    }
+    // Google and others nest it: { error: { message } }.
+    if (
+      Predicate.hasProperty(value, "message") &&
+      typeof value.message === "string"
+    ) {
+      return value.message.slice(0, MOST_REASON);
+    }
+  }
+  return "no reason given";
+};
+
+/** One request to the service's API, as one of its accounts. */
+export interface ServiceCall {
+  /** The account to act as; the default account when left out. */
+  readonly account?: string | undefined;
+  readonly method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+  /** A path under the service's base_url, with every id in it passed through encodeURIComponent. */
+  readonly path: string;
+  readonly query?: Query;
+  readonly body?: unknown;
+}
+
+/** Everything a service worker shares across its functions, made from its description. */
+export const defineService = (service: Service) => {
+  const failures = [
+    AccountNotFound,
+    SignInRequired,
+    ServiceUnavailable,
+    ServiceRefused,
+    UnexpectedAnswer,
+  ] as const;
+
+  /** Send a request as an account and return the answer's body. A non-2xx answer is `ServiceRefused`. */
+  const send = Effect.fn(`${service.id}.send`)(function* send(
+    input: ServiceCall
+  ) {
+    const log = yield* EvlogLogger;
+    const response = yield* call(request, {
+      ...(input.account === undefined ? {} : { account: input.account }),
+      ...(input.body === undefined ? {} : { body: input.body }),
+      method: input.method,
+      path: input.path,
+      ...(input.query === undefined ? {} : { query: queryOf(input.query) }),
+      service: service.id,
+    }).pipe(
+      Effect.catchTags({
+        // Connect is not running, or did not answer in time: nothing a caller can fix, and the
+        // sign-in is untouched.
+        CallFailed: ({ message }) =>
+          Effect.fail(
+            new ServiceUnavailable({
+              reason: `connect did not answer: ${message}`,
+              service: service.id,
+            })
+          ),
+        // A path connect refuses, or the service not being registered, is a fault in the worker.
+        RequestRefused: Effect.die,
+        UnknownService: Effect.die,
+      })
+    );
+    log.set({
+      [service.id]: { account: response.account, status: response.status },
+    });
+    if (response.status < 200 || response.status >= 300) {
+      return yield* new ServiceRefused({
+        reason: reasonOf(response.body),
+        service: service.name,
+        status: response.status,
+      });
+    }
+    return response.body;
+  });
+
+  return {
+    /** The field every function takes to pick an account. */
+    account: Schema.optionalKey(
+      AccountLabel.annotate({
+        description: `Which connected ${service.name} account to use, such as work. Leave out for the default account.`,
+      })
+    ),
+    /** Decode an answer with the function's schema; a mismatch is `UnexpectedAnswer`. */
+    as: <A>(schema: Schema.Codec<A, unknown>) =>
+      Effect.flatMap((body: unknown) =>
+        Schema.decodeUnknownEffect(schema)(body).pipe(
+          Effect.mapError(
+            (issue) =>
+              new UnexpectedAnswer({
+                reason: issue.message,
+                service: service.name,
+              })
+          )
+        )
+      ),
+    /** What any of the service's functions can fail with. The first two need a person. */
+    Failure: Schema.Union(failures),
+    id: service.id,
+    /**
+     * Tells connect about the service when the worker starts. Connect keeps it, so once is
+     * enough; it is repeated until connect answers because either worker may start first.
+     */
+    registered: Layer.effectDiscard(
+      call(registerService, service).pipe(
+        Effect.tapError((failure) =>
+          Effect.logWarning(`connect is not answering yet: ${failure.message}`)
+        ),
+        Effect.retry({
+          schedule: Schedule.spaced("5 seconds"),
+          // A description connect refuses will not be taken on the next try either.
+          while: (failure) => failure._tag === "CallFailed",
+        }),
+        Effect.catchTag("ServiceRejected", ({ message }) =>
+          Effect.logError(message)
+        ),
+        Effect.forkScoped
+      )
+    ),
+    send,
+    service,
+  };
+};
+
+const GOOGLE_IDENTITY_SCOPES = [
+  "openid",
+  "https://www.googleapis.com/auth/userinfo.email",
+];
+
+/**
+ * Sign-in suites: services that share one sign-in. Each gives the service everything about signing
+ * in; the service adds what is its own.
+ */
+export const suites = {
+  /**
+   * Google: one OAuth app for every Google service, registered once by whoever runs the engine
+   * (connect::clients::set). `scopes` are the service's own, spelled as Google returns them, full
+   * URLs. Who signed in is asked of Google itself, the same for every Google service, so Sheets
+   * or Docs need no who-am-I of their own.
+   */
+  google: (service: {
+    readonly id: string;
+    readonly name: string;
+    readonly base_url: string;
+    readonly scopes: readonly string[];
+    readonly withhold?: readonly string[];
+  }): Service => ({
+    api: {
+      base_url: service.base_url,
+      ...(service.withhold === undefined ? {} : { withhold: service.withhold }),
+    },
+    auth: {
+      authorization_endpoint: "https://accounts.google.com/o/oauth2/v2/auth",
+      authorization_params: {
+        // A refresh token comes only with offline access and a fresh consent; granted scopes add
+        // up, so turning on another Google service keeps the ones before.
+        access_type: "offline",
+        include_granted_scopes: "true",
+        prompt: "select_account consent",
+      },
+      client: { type: "operator" },
+      issuer: "https://accounts.google.com",
+      // What Google needs to say who signed in, then the service's own.
+      scopes: [...GOOGLE_IDENTITY_SCOPES, ...service.scopes],
+      token_endpoint: "https://oauth2.googleapis.com/token",
+      type: "oauth2",
+    },
+    id: service.id,
+    identity: {
+      id: "sub",
+      name: "email",
+      url: "https://openidconnect.googleapis.com/v1/userinfo",
+    },
+    name: service.name,
+    suite: { id: "google", name: "Google" },
+  }),
+};

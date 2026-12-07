@@ -1,13 +1,14 @@
-/* oxlint-disable max-classes-per-file -- two one-line failures beside the service that raises them. */
+/* oxlint-disable max-classes-per-file -- three one-line failures beside the service that raises them. */
 // OAuth 2 against a service's authorization server: discovery, client registration, the
 // authorization link, the code exchange and renewal. The protocol itself is oauth4webapi's.
 import { Context, Effect, Layer, Option, Redacted, Schema } from "effect";
 import type { IIIWorker } from "iii-effect";
 import * as oauth from "oauth4webapi";
 
-import type { Service } from "./contracts.ts";
+import { suiteName, suiteOf } from "./accounts.ts";
+import type { OAuthService as Service } from "./contracts.ts";
 import { collection } from "./records.ts";
-import { CLIENT_SECRET_PREFIX, TokenStore } from "./token-store.ts";
+import { keyName, TokenStore } from "./token-store.ts";
 
 /** The authorization server said no for good: the grant, the client or the person's consent. */
 export class OAuthRejected extends Schema.TaggedError<OAuthRejected>()(
@@ -19,6 +20,12 @@ export class OAuthRejected extends Schema.TaggedError<OAuthRejected>()(
 export class OAuthUnavailable extends Schema.TaggedError<OAuthUnavailable>()(
   "OAuthUnavailable",
   { reason: Schema.String }
+) {}
+
+/** Nobody can sign in yet: the service needs an OAuth app from whoever runs the engine. */
+export class OAuthNotSetUp extends Schema.TaggedError<OAuthNotSetUp>()(
+  "OAuthNotSetUp",
+  { suite: Schema.String }
 ) {}
 
 /** What a token endpoint hands out. */
@@ -34,13 +41,15 @@ export interface OAuthShape {
   /** The link that sends a person to the service's consent page, and the client it was built for. */
   readonly authorize: (input: {
     readonly service: Service;
+    /** What to ask for: the scopes of every service this sign-in is to cover. */
+    readonly scopes: readonly string[];
     readonly redirectUri: string;
     readonly state: string;
     readonly verifier: string;
     readonly appName: string;
   }) => Effect.Effect<
     { readonly url: string; readonly clientId: string },
-    OAuthRejected | OAuthUnavailable,
+    OAuthRejected | OAuthUnavailable | OAuthNotSetUp,
     IIIWorker
   >;
   /** Trade the code the service sent back for tokens. */
@@ -51,13 +60,13 @@ export interface OAuthShape {
     readonly params: URLSearchParams;
     readonly state: string;
     readonly verifier: string;
-  }) => Effect.Effect<Tokens, OAuthRejected | OAuthUnavailable>;
+  }) => Effect.Effect<Tokens, OAuthRejected | OAuthUnavailable, IIIWorker>;
   /** Trade a refresh token for new tokens. `OAuthRejected` means the grant is dead. */
   readonly refresh: (input: {
     readonly service: Service;
     readonly clientId: string;
     readonly refreshToken: Redacted.Redacted;
-  }) => Effect.Effect<Tokens, OAuthRejected | OAuthUnavailable>;
+  }) => Effect.Effect<Tokens, OAuthRejected | OAuthUnavailable, IIIWorker>;
 }
 
 export class OAuth extends Context.Service<OAuth, OAuthShape>()(
@@ -72,6 +81,19 @@ const RegisteredClient = Schema.Struct({
   scopes: Schema.String,
 });
 const clients = collection("connect.clients", RegisteredClient);
+
+/**
+ * The OAuth app whoever runs the engine registered for a suite. Its secret is a name in the
+ * secret store; the secret itself is read only when a token is asked for.
+ */
+export const OperatorClient = Schema.Struct({
+  client_id: Schema.String,
+  client_secret: Schema.optionalKey(Schema.String),
+});
+export const operatorClients = collection(
+  "connect.operator-clients",
+  OperatorClient
+);
 
 // Errors after which asking again cannot help: the grant or the client is gone.
 const FINAL = new Set([
@@ -170,20 +192,29 @@ export const oauthLive: Layer.Layer<OAuth, never, TokenStore> = Layer.effect(
       return found;
     });
 
-    // A configured client proves itself with its secret; one this worker registered is public.
-    const proof = Effect.fnUntraced(function* proof(service: Service) {
-      const { client } = service.auth;
-      if (client.type === "dynamic" || client.client_secret === undefined) {
+    // The operator's client proves itself with its secret; one this worker registered is public,
+    // and so is an account's older client from before the operator set one.
+    const proof = Effect.fnUntraced(function* proof(
+      service: Service,
+      clientId: string
+    ) {
+      const operator = yield* operatorClients.get(suiteOf(service));
+      const reference =
+        Option.isSome(operator) && operator.value.client_id === clientId
+          ? operator.value.client_secret
+          : undefined;
+      if (reference === undefined) {
         return oauth.None();
       }
-      // Only a name set aside for client secrets is read, never an account's sign-in.
-      if (!client.client_secret.startsWith(CLIENT_SECRET_PREFIX)) {
+      const name = keyName(reference);
+      // A sign-in is never read as a client secret, whatever the reference says.
+      if (name === undefined) {
         return yield* new OAuthUnavailable({
-          reason: `${service.name}'s client secret must be stored under a name starting with ${CLIENT_SECRET_PREFIX}`,
+          reason: `${suiteName(service)}'s client secret cannot be a sign-in (${reference})`,
         });
       }
       const secret = yield* store
-        .read(client.client_secret)
+        .read(name)
         .pipe(
           Effect.mapError(
             (error) => new OAuthUnavailable({ reason: error.message })
@@ -191,7 +222,7 @@ export const oauthLive: Layer.Layer<OAuth, never, TokenStore> = Layer.effect(
         );
       if (Option.isNone(secret)) {
         return yield* new OAuthUnavailable({
-          reason: `${service.name}'s client secret is not stored under ${client.client_secret}`,
+          reason: `${suiteName(service)}'s client secret is not in the secret store under ${reference}`,
         });
       }
       return oauth.ClientSecretPost(Redacted.value(secret.value));
@@ -201,10 +232,11 @@ export const oauthLive: Layer.Layer<OAuth, never, TokenStore> = Layer.effect(
       service: Service,
       as: oauth.AuthorizationServer,
       redirectUri: string,
-      appName: string
+      appName: string,
+      asked: readonly string[]
     ) {
-      const scopes = service.auth.scopes.join(" ");
-      const saved = yield* clients.get(service.id);
+      const scopes = asked.join(" ");
+      const saved = yield* clients.get(suiteOf(service));
       if (
         Option.isSome(saved) &&
         saved.value.issuer === as.issuer &&
@@ -228,7 +260,7 @@ export const oauthLive: Layer.Layer<OAuth, never, TokenStore> = Layer.effect(
         );
         return await oauth.processDynamicClientRegistrationResponse(response);
       });
-      yield* clients.set(service.id, {
+      yield* clients.set(suiteOf(service), {
         client_id: registered.client_id,
         issuer: as.issuer,
         redirect_uri: redirectUri,
@@ -246,10 +278,21 @@ export const oauthLive: Layer.Layer<OAuth, never, TokenStore> = Layer.effect(
             reason: `${service.name} publishes no authorization endpoint`,
           });
         }
-        const clientId =
-          service.auth.client.type === "dynamic"
-            ? yield* register(service, as, input.redirectUri, input.appName)
-            : service.auth.client.client_id;
+        // The operator's app when there is one; else the worker registers itself where the
+        // service allows it; else nobody can sign in yet.
+        const operator = yield* operatorClients.get(suiteOf(service));
+        if (Option.isNone(operator) && service.auth.client.type !== "dynamic") {
+          return yield* new OAuthNotSetUp({ suite: suiteOf(service) });
+        }
+        const clientId = Option.isSome(operator)
+          ? operator.value.client_id
+          : yield* register(
+              service,
+              as,
+              input.redirectUri,
+              input.appName,
+              input.scopes
+            );
         const challenge = yield* Effect.promise(
           async () => await oauth.calculatePKCECodeChallenge(input.verifier)
         );
@@ -264,7 +307,7 @@ export const oauthLive: Layer.Layer<OAuth, never, TokenStore> = Layer.effect(
         url.searchParams.set("redirect_uri", input.redirectUri);
         url.searchParams.set(
           "scope",
-          service.auth.scopes.join(service.auth.scope_separator ?? " ")
+          input.scopes.join(service.auth.scope_separator ?? " ")
         );
         url.searchParams.set("state", input.state);
         url.searchParams.set("code_challenge", challenge);
@@ -274,7 +317,7 @@ export const oauthLive: Layer.Layer<OAuth, never, TokenStore> = Layer.effect(
       exchange: Effect.fn("oauth.exchange")(function* exchange(input) {
         const as = yield* server(input.service);
         const client = { client_id: input.clientId };
-        const auth = yield* proof(input.service);
+        const auth = yield* proof(input.service, input.clientId);
         return yield* ask(async (signal) => {
           const params = oauth.validateAuthResponse(
             as,
@@ -299,7 +342,7 @@ export const oauthLive: Layer.Layer<OAuth, never, TokenStore> = Layer.effect(
       refresh: Effect.fn("oauth.refresh")(function* refresh(input) {
         const as = yield* server(input.service);
         const client = { client_id: input.clientId };
-        const auth = yield* proof(input.service);
+        const auth = yield* proof(input.service, input.clientId);
         return yield* ask(async (signal) => {
           const response = await oauth.refreshTokenGrantRequest(
             as,

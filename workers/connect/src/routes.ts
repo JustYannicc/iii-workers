@@ -1,5 +1,5 @@
-// The three pages, served through iii's http worker: the list, the start of a sign-in, and the
-// address the service sends the browser back to.
+// The pages, served through iii's http worker: the list, the start of a sign-in, the address the
+// service sends the browser back to, and the link of a key.
 import { Effect, Option, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 
@@ -10,13 +10,20 @@ import {
   publicUrl,
   services,
   signInUrl,
+  suiteName,
+  suitesOf,
+  takesOf,
 } from "./accounts.ts";
 import {
   AccountLabel,
   callbackPage,
   homePage,
+  linkPage,
+  SecretReference,
   startPage,
 } from "./contracts.ts";
+import { link } from "./keys.ts";
+import { operatorClients } from "./oauth.ts";
 import * as pages from "./pages.ts";
 import { settings } from "./settings.ts";
 import { SignIns } from "./sign-in.ts";
@@ -36,21 +43,46 @@ export const homePageLive = implement(homePage, ({ headers }) =>
     const { public_url: configured } = yield* settings.get;
     const known = yield* services.list;
     const records = yield* publicAccounts();
+    const suites = yield* Effect.forEach(
+      suitesOf(known),
+      Effect.fnUntraced(function* suiteView({ members, name, suite }) {
+        const [first] = members;
+        const needsSetUp =
+          first !== undefined &&
+          first.auth.type === "oauth2" &&
+          first.auth.client.type === "operator" &&
+          Option.isNone(yield* operatorClients.get(suite));
+        return {
+          accounts: records.filter((record) => record.service === suite),
+          id: suite,
+          name,
+          needsSetUp,
+          services: members.map(({ id, name: called }) => ({
+            id,
+            name: called,
+          })),
+          takes: first === undefined ? ("sign_in" as const) : takesOf(first),
+        };
+      }),
+      { concurrency: "unbounded" }
+    );
     return pages.homePage(
       base,
-      known
-        .toSorted((a, b) => a.name.localeCompare(b.name))
-        .map((service) => ({
-          accounts: records.filter((record) => record.service === service.id),
-          id: service.id,
-          name: service.name,
-        })),
+      suites.toSorted((a, b) => a.name.localeCompare(b.name)),
       configured.trim() === ""
     );
   })
 );
 
 const isLabel = Schema.is(AccountLabel);
+const isReference = Schema.is(SecretReference);
+
+// The services a sign-in form ticked: the http worker gives one value per name, so each is a
+// name of its own, on.<service>.
+const ticked = (query: Readonly<Record<string, string>>): string[] =>
+  Object.keys(query)
+    .filter((name) => name.startsWith("on."))
+    .map((name) => name.slice(3));
 
 export const startPageLive = implement(startPage, ({ query_params: query }) =>
   Effect.gen(function* startPageHandler() {
@@ -78,7 +110,7 @@ export const startPageLive = implement(startPage, ({ query_params: query }) =>
         "That name cannot be used. Pick a short one made of letters and digits, such as work."
       );
     }
-    return yield* (yield* SignIns).begin(service, account).pipe(
+    return yield* (yield* SignIns).begin(service, account, ticked(query)).pipe(
       Effect.map(pages.redirect),
       Effect.catch((error) =>
         Effect.sync(() => {
@@ -105,12 +137,74 @@ export const callbackPageLive = implement(callbackPage, ({ query_params }) =>
       log.set({ connect: { refused: finished.failure.kind } });
       return pages.failedPage(base, 400, finished.failure.reason);
     }
-    const { record, service } = finished.success;
+    const { record, service, withheld } = finished.success;
     log.set({ connect: { account: record.account, service: service.id } });
     return pages.connectedPage(
       base,
-      service.name,
-      yield* publicAccount(record)
+      suiteName(service),
+      yield* publicAccount(record),
+      withheld
     );
   })
+);
+
+// Linking writes an account, so only this page's own form may ask for it, never another site.
+const fromThisSite = (headers: Readonly<Record<string, string>>) => {
+  const site = headers["sec-fetch-site"];
+  return site === undefined || site === "same-origin" || site === "none";
+};
+
+export const linkPageLive = implement(
+  linkPage,
+  ({ headers, query_params: query }) =>
+    Effect.gen(function* linkPageHandler() {
+      const log = yield* EvlogLogger;
+      const base = yield* publicUrl;
+      if (!fromThisSite(headers)) {
+        return pages.failedPage(
+          base,
+          403,
+          "Link a key from the accounts page itself."
+        );
+      }
+      const account = pages.tidyName(query.account ?? "");
+      const secret = (query.secret ?? "").trim();
+      if (!isLabel(account) || !isReference(secret)) {
+        return pages.failedPage(
+          base,
+          400,
+          "Give the account a short name made of letters and digits, and say where the key is kept, such as secret://TODOIST_KEY."
+        );
+      }
+      const found = yield* findService(query.service ?? "").pipe(Effect.option);
+      if (Option.isNone(found)) {
+        return pages.failedPage(
+          base,
+          404,
+          "That service is not available here right now."
+        );
+      }
+      const service = found.value;
+      log.set({ connect: { account, service: service.id } });
+      return yield* link({ account, secret, service: service.id }).pipe(
+        Effect.map((linked) =>
+          pages.connectedPage(base, suiteName(service), linked)
+        ),
+        Effect.catchTags({
+          SignInFailed: (failure) =>
+            Effect.sync(() => {
+              log.set({ connect: { refused: failure.kind } });
+              return pages.failedPage(base, 400, failure.reason);
+            }),
+          UnknownService: () =>
+            Effect.succeed(
+              pages.failedPage(
+                base,
+                404,
+                "That service is not available here right now."
+              )
+            ),
+        })
+      );
+    })
 );

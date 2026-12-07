@@ -37,6 +37,7 @@ export const SCOPES = [
   "connect.accounts",
   "connect.defaults",
   "connect.clients",
+  "connect.operator-clients",
 ] as const;
 type Scope = (typeof SCOPES)[number];
 
@@ -170,11 +171,12 @@ export const open = (world: World) => {
 export const connect = (
   provider: Provider,
   account: string,
-  service: Service = provider.service
+  service: Service = provider.service,
+  turnOn: readonly string[] = []
 ) =>
   Effect.gen(function* connectAccount() {
     yield* services.set(service.id, service);
     const signIns = yield* SignIns;
-    const url = yield* signIns.begin(service, account);
+    const url = yield* signIns.begin(service, account, turnOn);
     return yield* signIns.finish(provider.consent(url));
   });

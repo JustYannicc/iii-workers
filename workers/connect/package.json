@@ -5,7 +5,9 @@
   "license": "Apache-2.0",
   "type": "module",
   "exports": {
-    "./contracts": "./src/contracts.ts"
+    "./contracts": "./src/contracts.ts",
+    "./service": "./src/kit.ts",
+    "./testing": "./src/testing.ts"
   },
   "scripts": {
     "dev": "node --env-file-if-exists=../../.env --watch src/index.ts",

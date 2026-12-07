@@ -1,0 +1,282 @@
+// Services and the OAuth apps they sign in with: a service worker registers its description, and
+// whoever runs the engine gives connect an app for a suite that cannot register one itself.
+import { Effect, Option } from "effect";
+import { EvlogLogger, implement } from "iii-effect";
+
+import {
+  accountsOf,
+  findSuite,
+  membersOf,
+  onOf,
+  publicUrl,
+  services,
+  signInUrl,
+  suiteName,
+  suiteOf,
+  suitesOf,
+  takesOf,
+} from "./accounts.ts";
+import {
+  isOAuth,
+  listClients,
+  listServices,
+  registerService,
+  ServiceRejected,
+  setClient,
+} from "./contracts.ts";
+import type { Service } from "./contracts.ts";
+import { isLoopbackHttp, operatorClients } from "./oauth.ts";
+import { keyName } from "./token-store.ts";
+
+// Tokens and sign-ins travel to these addresses, so each is HTTPS, or this machine itself.
+const safeAddress = (address: string): boolean =>
+  URL.canParse(address) &&
+  (new URL(address).protocol === "https:" || isLoopbackHttp(address));
+
+// What connect itself puts on the consent address, or what would move the answer away from
+// its callback.
+const RESERVED = new Set([
+  "client_id",
+  "code_challenge",
+  "code_challenge_method",
+  "redirect_uri",
+  "request",
+  "request_uri",
+  "response_mode",
+  "response_type",
+  "scope",
+  "state",
+]);
+
+// Headers a key or a fixed header may not be put in: they belong to the request itself, or carry
+// the credential connect adds.
+const HEADER = /^[A-Za-z0-9-]{1,64}$/u;
+const FORBIDDEN_HEADERS = new Set([
+  "content-length",
+  "content-type",
+  "cookie",
+  "host",
+  "transfer-encoding",
+]);
+
+/** A header name that is not one, or that belongs to the request itself. */
+const badHeader = (name: string) =>
+  !HEADER.test(name) || FORBIDDEN_HEADERS.has(name.toLowerCase());
+
+/** Why a service's description cannot be taken, if it cannot. */
+export const whyNot = (service: Service): string | undefined => {
+  const { api, auth, identity } = service;
+  const addresses = [
+    api.base_url,
+    ...(auth.type === "oauth2"
+      ? [
+          auth.issuer,
+          auth.authorization_endpoint,
+          auth.token_endpoint,
+          auth.registration_endpoint,
+        ]
+      : []),
+  ].filter((address) => address !== undefined);
+  const unsafe = addresses.find((address) => !safeAddress(address));
+  if (unsafe !== undefined) {
+    return `${unsafe} is not an HTTPS address`;
+  }
+  const header = Object.keys(api.headers ?? {}).find(
+    (name) =>
+      badHeader(name) ||
+      name.toLowerCase() === "authorization" ||
+      (auth.type === "api_key" &&
+        auth.in === "header" &&
+        name.toLowerCase() === auth.name.toLowerCase())
+  );
+  if (header !== undefined) {
+    return `api.headers may not set ${header}`;
+  }
+  if (identity !== undefined) {
+    if ((identity.path === undefined) === (identity.url === undefined)) {
+      return "identity needs either path or url";
+    }
+    if (identity.path !== undefined && !identity.path.startsWith("/")) {
+      return `identity.path must be a path under ${api.base_url}`;
+    }
+    if (identity.url !== undefined && !safeAddress(identity.url)) {
+      return `${identity.url} is not an HTTPS address`;
+    }
+  }
+  if (auth.type === "api_key") {
+    return auth.in === "header" && badHeader(auth.name)
+      ? `${auth.name} cannot carry a key`
+      : undefined;
+  }
+  if (identity === undefined) {
+    return "a service people sign in to needs identity, to tell whose account a sign-in is";
+  }
+  const reserved = Object.keys(auth.authorization_params ?? {}).find((name) =>
+    RESERVED.has(name)
+  );
+  return reserved === undefined
+    ? undefined
+    : `authorization_params may not set ${reserved}; connect sets it`;
+};
+
+// Everything about signing in but the scopes, which each service of a suite has its own of.
+const signInOf = (service: Service) =>
+  JSON.stringify(
+    service.auth.type === "oauth2"
+      ? { ...service.auth, scopes: [] }
+      : service.auth
+  );
+
+/** Why a service cannot join its suite as it is, if it cannot. */
+const whyNotInSuite = Effect.fnUntraced(function* whyNotInSuite(
+  service: Service
+) {
+  const suite = suiteOf(service);
+  const others = (yield* membersOf(suite)).filter(
+    (member) => member.id !== service.id
+  );
+  const other = (yield* services.get(suite)).pipe(Option.getOrUndefined);
+  if (
+    other !== undefined &&
+    other.id !== service.id &&
+    suiteOf(other) !== suite
+  ) {
+    return `${suite} is a service of its own and cannot be a suite`;
+  }
+  if (
+    service.suite === undefined &&
+    (yield* membersOf(service.id)).some((member) => member.id !== service.id)
+  ) {
+    return `${service.id} is the suite of other services; register it with suite ${service.id}`;
+  }
+  const differs = others.find(
+    (member) => signInOf(member) !== signInOf(service)
+  );
+  return differs === undefined
+    ? undefined
+    : `${service.name} signs in differently from ${differs.name}, which is in the same suite: a suite has one sign-in`;
+});
+
+export const registerServiceLive = implement(registerService, (service) =>
+  Effect.gen(function* registerServiceHandler() {
+    const log = yield* EvlogLogger;
+    log.set({ connect: { service: service.id, suite: suiteOf(service) } });
+    const reason = whyNot(service) ?? (yield* whyNotInSuite(service));
+    if (reason !== undefined) {
+      return yield* new ServiceRejected({ reason });
+    }
+    yield* services.set(service.id, service);
+    return {
+      service: service.id,
+      sign_in_url: signInUrl(yield* publicUrl, service.id),
+    };
+  })
+);
+
+export const listServicesLive = implement(listServices, () =>
+  Effect.gen(function* listServicesHandler() {
+    const base = yield* publicUrl;
+    const records = yield* accountsOf();
+    const known = yield* services.list;
+    return {
+      services: known
+        .toSorted((a, b) => a.id.localeCompare(b.id))
+        .map((service) => ({
+          accounts: records
+            .filter(
+              (record) =>
+                record.service === suiteOf(service) &&
+                onOf(record)[service.id] !== undefined
+            )
+            .map((record) => record.account),
+          id: service.id,
+          name: service.name,
+          sign_in_url: signInUrl(base, service.id),
+          suite: suiteOf(service),
+          takes: takesOf(service),
+        })),
+    };
+  })
+);
+
+const clientState = (set: boolean, registers: boolean) => {
+  if (set) {
+    return "set" as const;
+  }
+  return registers ? ("registers_itself" as const) : ("needed" as const);
+};
+
+/** Each suite people sign in to, with the app it signs in with. */
+const clientStates = Effect.fnUntraced(function* clientStates() {
+  const redirect = `${yield* publicUrl}/connect/callback`;
+  return yield* Effect.forEach(
+    suitesOf((yield* services.list).filter(isOAuth)),
+    Effect.fnUntraced(function* stateOf({ members, name, suite }) {
+      const [first] = members;
+      const operator = yield* operatorClients.get(suite);
+      const registers =
+        first?.auth.type === "oauth2" && first.auth.client.type === "dynamic";
+      return {
+        ...(Option.isSome(operator)
+          ? { client_id: operator.value.client_id }
+          : {}),
+        name,
+        redirect_uri: redirect,
+        services: members.map((member) => member.id),
+        state: clientState(Option.isSome(operator), registers),
+        suite,
+      };
+    }),
+    { concurrency: "unbounded" }
+  );
+});
+
+export const listClientsLive = implement(listClients, () =>
+  Effect.gen(function* listClientsHandler() {
+    const clients = yield* clientStates();
+    const log = yield* EvlogLogger;
+    log.set({
+      connect: {
+        needed: clients
+          .filter((client) => client.state === "needed")
+          .map((client) => client.suite),
+      },
+    });
+    return { clients };
+  })
+);
+
+export const setClientLive = implement(setClient, (input) =>
+  Effect.gen(function* setClientHandler() {
+    const log = yield* EvlogLogger;
+    const { service, suite } = yield* findSuite(input.service);
+    log.set({ connect: { suite } });
+    if (!isOAuth(service)) {
+      return yield* new ServiceRejected({
+        reason: `${suiteName(service)} takes a key; it has no OAuth app`,
+      });
+    }
+    if (
+      input.client_secret !== undefined &&
+      keyName(input.client_secret) === undefined
+    ) {
+      return yield* new ServiceRejected({
+        reason: `${input.client_secret} names a sign-in; a client secret is kept under a name of its own`,
+      });
+    }
+    // Accounts signed in with the app used before keep it until they sign in again.
+    yield* operatorClients.set(suite, {
+      client_id: input.client_id,
+      ...(input.client_secret === undefined
+        ? {}
+        : { client_secret: input.client_secret }),
+    });
+    const state = (yield* clientStates()).find(
+      (client) => client.suite === suite
+    );
+    if (state === undefined) {
+      return yield* new ServiceRejected({ reason: `${suite} has no services` });
+    }
+    return state;
+  })
+);

@@ -16,8 +16,10 @@ const account = (over: Partial<Account>): Account => ({
   connected_at: "2026-01-01T00:00:00.000Z",
   default: true,
   identity: { id: "1", name: "ada@example.com" },
+  labels: [],
   scopes: [],
   service: "tasks",
+  services: ["tasks"],
   sign_in_url: "http://127.0.0.1:3111/connect/start?service=tasks&account=main",
   status: "connected",
   ...over,
@@ -41,11 +43,19 @@ await test("the accounts page offers each service and marks the account that nee
         ],
         id: "tasks",
         name: "Tasks",
+        needsSetUp: false,
+        services: [{ id: "tasks", name: "Tasks" }],
+        takes: "sign_in",
       },
     ],
     false
   );
   assert.match(body, /Connect another Tasks/u);
+  assert.doesNotMatch(
+    body,
+    /type="checkbox"/u,
+    "one service has nothing to pick"
+  );
   assert.match(body, /Connected · ada@example\.com · default/u);
   assert.match(
     body,
@@ -58,6 +68,74 @@ await test("the accounts page offers each service and marks the account that nee
     /action="https:\/\/engine\.example\.com\/connect\/start"/u
   );
   assert.doesNotMatch(body, /public_url/u);
+});
+
+await test("a suite offers each of its services, and turns on one an account lacks with a click", () => {
+  const { body } = homePage(
+    BASE,
+    [
+      {
+        accounts: [account({ service: "office", services: ["mail"] })],
+        id: "office",
+        name: "Office",
+        needsSetUp: false,
+        services: [
+          { id: "files", name: "Files" },
+          { id: "mail", name: "Mail" },
+        ],
+        takes: "sign_in",
+      },
+    ],
+    false
+  );
+  assert.match(body, /name="on\.files" value="1" checked/u);
+  assert.match(body, /name="on\.mail" value="1" checked/u);
+  assert.match(body, /Connected · ada@example\.com · default · Mail/u);
+  assert.match(
+    body,
+    /href="[^"]*service=files&amp;account=main">Turn on Files/u
+  );
+  assert.doesNotMatch(body, /Turn on Mail/u);
+});
+
+await test("a suite nobody can sign in to yet says so instead of offering a button", () => {
+  const { body } = homePage(
+    BASE,
+    [
+      {
+        accounts: [],
+        id: "office",
+        name: "Office",
+        needsSetUp: true,
+        services: [{ id: "mail", name: "Mail" }],
+        takes: "sign_in",
+      },
+    ],
+    false
+  );
+  assert.match(body, /Whoever runs this engine sets up its app once/u);
+  assert.doesNotMatch(body, /connect\/start/u);
+});
+
+await test("a service that takes a key asks where the key is kept, never for the key", () => {
+  const { body } = homePage(
+    BASE,
+    [
+      {
+        accounts: [],
+        id: "notes",
+        name: "Notes",
+        needsSetUp: false,
+        services: [{ id: "notes", name: "Notes" }],
+        takes: "key",
+      },
+    ],
+    false
+  );
+  assert.match(body, /action="https:\/\/engine\.example\.com\/connect\/link"/u);
+  assert.match(body, /name="secret"/u);
+  assert.match(body, /secret:\/\/NOTES_KEY/u);
+  assert.doesNotMatch(body, /type="password"/u);
 });
 
 await test("an engine without a public address says its links only open on its own machine", () => {
@@ -83,6 +161,9 @@ await test("nothing a service or a person supplied reaches the page unescaped", 
           ],
           id: "tasks",
           name: hostile,
+          needsSetUp: false,
+          services: [{ id: "tasks", name: hostile }],
+          takes: "sign_in",
         },
       ],
       false

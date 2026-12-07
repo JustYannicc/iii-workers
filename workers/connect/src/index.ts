@@ -12,12 +12,13 @@ import type { IIIWorker } from "iii-effect";
 
 import manifest from "../package.json" with { type: "json" };
 import { Announce, PublicUrl } from "./accounts.ts";
-import { recover } from "./check.ts";
+import { recover, recoverKeys } from "./check.ts";
 import {
   accountChanged,
   callbackPage,
   checkAccounts,
   homePage,
+  linkPage,
   startPage,
 } from "./contracts.ts";
 import { credentialsLive } from "./credentials.ts";
@@ -25,17 +26,28 @@ import {
   accountChangedLive,
   checkAccountLive,
   checkAccountsLive,
+  labelAccountLive,
   listAccountsLive,
-  listServicesLive,
-  registerServiceLive,
   removeAccountLive,
   renameAccountLive,
   requestLive,
   setDefaultAccountLive,
   signInLive,
 } from "./functions.ts";
+import { linkKeyLive } from "./keys.ts";
 import { oauthLive } from "./oauth.ts";
-import { callbackPageLive, homePageLive, startPageLive } from "./routes.ts";
+import {
+  callbackPageLive,
+  homePageLive,
+  linkPageLive,
+  startPageLive,
+} from "./routes.ts";
+import {
+  listClientsLive,
+  listServicesLive,
+  registerServiceLive,
+  setClientLive,
+} from "./services.ts";
 import { settings } from "./settings.ts";
 import type { CurrentSettings } from "./settings.ts";
 import { signInsLive } from "./sign-in.ts";
@@ -118,11 +130,16 @@ const functions = serve(
   setDefaultAccountLive,
   removeAccountLive,
   renameAccountLive,
+  labelAccountLive,
+  linkKeyLive,
+  listClientsLive,
+  setClientLive,
   accountChangedLive,
   requestLive,
   homePageLive,
   startPageLive,
-  callbackPageLive
+  callbackPageLive,
+  linkPageLive
 );
 
 const route = (path: string) => ({
@@ -135,6 +152,7 @@ const observers = Layer.effectDiscard(
     yield* observe(route("/connect"), homePage);
     yield* observe(route("/connect/start"), startPage);
     yield* observe(route("/connect/callback"), callbackPage);
+    yield* observe(route("/connect/link"), linkPage);
     // Every ten minutes; which accounts are due is the check_every_hours setting.
     yield* observe(
       { args: { expression: "0 */10 * * * *" }, function_id: "cron::on-tick" },
@@ -144,14 +162,14 @@ const observers = Layer.effectDiscard(
   })
 );
 
-// The token store reports every change. One that concerns an account that is not working is a
-// chance to get it working again without a person.
+// The token store reports every change. One that concerns an account that is not working, its
+// sign-in or the key it points at, is a chance to get it working again without a person.
 const recovery = Layer.effectDiscard(
   Effect.gen(function* recovery() {
     const store = yield* TokenStore;
     yield* store.changes.pipe(
       Stream.runForEach((name) =>
-        recover(name).pipe(
+        Effect.all([recover(name), recoverKeys(name)], { discard: true }).pipe(
           Effect.catchCause((cause) =>
             Effect.logWarning(`could not try ${name} again`, cause)
           ),

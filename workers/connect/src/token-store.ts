@@ -2,6 +2,7 @@
 // Where sign-ins are kept. Everything connect needs from a secret store is here: read a value,
 // write one only if the stored value is still the one that was read, delete one, and be told
 // when one changes. iii's secrets worker serves it today; any store offering these four can.
+// Service workers never see this store: they call connect::request, which adds the token.
 import {
   Context,
   Effect,
@@ -79,8 +80,22 @@ export const accountOf = (
     : undefined;
 };
 
-/** The name an operator's client secret is stored under. It can never be a sign-in's name. */
-export const CLIENT_SECRET_PREFIX = "connect-client.";
+/**
+ * The stored name a `secret://NAME` reference to a key or client secret points at. Never a
+ * sign-in: one service's key cannot be another account's stored grant.
+ */
+export const keyName = (reference: string | undefined): string | undefined => {
+  const name = reference?.replace(/^secret:\/\//u, "");
+  return name === undefined ||
+    name === "" ||
+    name === reference ||
+    name.startsWith(PREFIX)
+    ? undefined
+    : name;
+};
+
+/** The reference to a stored name, the inverse of `keyName`. */
+export const secretRef = (name: string): string => `secret://${name}`;
 
 // iii's secrets worker (0.2): reading is `resolveSecret`; these are the two writes, and the
 // change event is `storeChanged` in the contracts.
@@ -125,18 +140,15 @@ export const engineTokenStore: Layer.Layer<TokenStore, never, IIIWorker> =
         ),
         scope
       );
+      // Every name, not only sign-ins: an account that is a key points at a name of its own.
       yield* observe(
-        {
-          capture: ["input"],
-          filters: { "input.name": { $prefix: PREFIX } },
-          function_id: "secrets::on-changed",
-        },
+        { capture: ["input"], function_id: "secrets::on-changed" },
         storeChanged
       ).pipe(Effect.orDie);
       return TokenStore.of({
         changes: Stream.fromPubSub(changed),
         read: (name) =>
-          resolveSecret(`secret://${name}`).pipe(
+          resolveSecret(secretRef(name)).pipe(
             Effect.map(Option.some),
             Effect.catchIf(
               (failure) => failure.code === "SECRET_NOT_FOUND",

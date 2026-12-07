@@ -1,25 +1,37 @@
-// Checking an account against its service: is the saved sign-in still good, and who is it. A
-// revoked sign-in is found here before something needs it; an unreachable service changes nothing.
+// Checking an account against its service: is the saved sign-in or key still good, and who is it.
+// A revoked one is found here before something needs it; an unreachable service changes nothing.
 import { Clock, Effect, Option, Struct } from "effect";
 
 import {
   accountsOf,
-  Announce,
+  announceConnected,
   keyOf,
+  membersOf,
   now,
+  onOf,
   originOf,
+  personConflict,
+  pickService,
   saveAccount,
   services,
   setDefault,
   storedAccount,
+  suiteName,
   updateAccount,
 } from "./accounts.ts";
 import type { AccountRecord } from "./accounts.ts";
-import { identityOf, send, sendAs } from "./api.ts";
+import {
+  identityBound,
+  identityOrigin,
+  identityRequest,
+  sendAs,
+  whoIs,
+} from "./api.ts";
+import { isOAuth } from "./contracts.ts";
 import type { AccountStatus, Service } from "./contracts.ts";
 import { Credentials } from "./credentials.ts";
 import { settings } from "./settings.ts";
-import { accountOf } from "./token-store.ts";
+import { accountOf, keyName, secretRef } from "./token-store.ts";
 
 export type Checked = typeof AccountStatus.Type | "unreachable";
 
@@ -38,10 +50,24 @@ export const checkAccount = Effect.fn("connect.check")(function* checkAccount(
   if (record.status === "needs_sign_in") {
     return "needs_sign_in";
   }
-  const answer = yield* sendAs(service, record, {
-    method: "GET",
-    path: service.identity.path,
-  }).pipe(Effect.result);
+  const credentials = yield* Credentials;
+  if (!identityBound(service, record)) {
+    yield* credentials.broken(
+      service,
+      record,
+      `${suiteName(service)} now says who is signed in at another address. Sign in again to confirm it.`
+    );
+    return "needs_sign_in";
+  }
+  const asked = identityRequest(service);
+  // A key with nothing to ask is as good as its presence in the store.
+  const answer = yield* (
+    asked === undefined
+      ? credentials
+          .token(service, record)
+          .pipe(Effect.as({ body: null, status: 200 }))
+      : sendAs(service, record, asked)
+  ).pipe(Effect.result);
   const at = yield* now;
   if (answer._tag === "Failure") {
     const { failure } = answer;
@@ -53,10 +79,10 @@ export const checkAccount = Effect.fn("connect.check")(function* checkAccount(
   }
   const { status } = answer.success;
   if (status === 403) {
-    yield* (yield* Credentials).broken(
+    yield* credentials.broken(
       service,
       record,
-      `${service.name} says this sign-in is no longer allowed to read the account.`
+      `${service.name} says this ${isOAuth(service) ? "sign-in" : "key"} is no longer allowed to read the account.`
     );
     return "needs_sign_in";
   }
@@ -71,40 +97,45 @@ export const checkAccount = Effect.fn("connect.check")(function* checkAccount(
   return "connected";
 });
 
-/** The record a stored sign-in is tried with: the account as it was, or a new one. */
+/**
+ * The record a stored sign-in is tried with: the account as it was, or a new one, which turns on
+ * the services of the suite that the stored grant covers, at today's addresses.
+ */
 const trialOf = (
-  service: Service,
-  account: string,
+  members: readonly Service[],
+  owner: { readonly service: string; readonly account: string },
   clientId: string,
+  scopes: readonly string[],
   known: AccountRecord | undefined,
   at: string
-): AccountRecord => ({
-  ...(known === undefined
-    ? {
-        connected_at: at,
-        identity: { id: "", name: "" },
-        scopes: service.auth.scopes,
-      }
-    : Struct.omit(known, ["reason", "last_error"])),
-  account,
-  client_id: clientId,
-  // An account keeps the address it signed in for; only one made here takes today's.
-  origin: known?.origin ?? originOf(service.api.base_url),
-  service: service.id,
-  status: "connected",
-});
-
-// The same rules as at sign-in: an account keeps its person, and a person has one account.
-const belongs = (
-  person: string,
-  account: string,
-  known: AccountRecord | undefined,
-  all: readonly AccountRecord[]
-): boolean =>
-  (known === undefined || known.identity.id === person) &&
-  !all.some(
-    (record) => record.account !== account && record.identity.id === person
-  );
+): AccountRecord => {
+  const identity = members
+    .map(identityOrigin)
+    .find((origin) => origin !== undefined);
+  return {
+    ...(known === undefined
+      ? {
+          connected_at: at,
+          identity: { id: "", name: "" },
+          ...(identity === undefined ? {} : { identity_origin: identity }),
+          on: Object.fromEntries(
+            members
+              .filter(
+                (member) =>
+                  isOAuth(member) &&
+                  member.auth.scopes.every((scope) => scopes.includes(scope))
+              )
+              .map((member) => [member.id, originOf(member.api.base_url)])
+          ),
+          scopes,
+        }
+      : Struct.omit(known, ["reason", "last_error"])),
+    account: owner.account,
+    client_id: clientId,
+    service: owner.service,
+    status: "connected",
+  };
+};
 
 // Names being tried right now. Connect's own writes raise change notices too, so several can
 // arrive for one name; one trial at a time is enough.
@@ -126,83 +157,182 @@ export const recover = Effect.fn("connect.recover")(function* recover(
   if (owner === undefined || trying.has(name)) {
     return;
   }
-  trying.add(name);
-  yield* Effect.gen(function* attempt() {
-    yield* settled;
-    const service = yield* services.get(owner.service);
-    if (Option.isNone(service)) {
-      return;
-    }
-    const { account } = owner;
-    const all = yield* accountsOf(service.value.id);
-    const known = all.find((record) => record.account === account);
-    if (known?.status === "connected") {
-      return;
-    }
-    const credentials = yield* Credentials;
-    // An account nobody has a record of can be made only from a sign-in that names its client.
-    const stored = yield* credentials
-      .stored(service.value.id, account)
-      .pipe(Effect.orElseSucceed(() => Option.none()));
-    const clientId =
-      known?.client_id ?? Option.getOrUndefined(stored)?.clientId;
-    if (Option.isNone(stored) || clientId === undefined) {
-      return;
-    }
-    const at = yield* now;
-    const trial = trialOf(service.value, account, clientId, known, at);
-    const answer = yield* credentials.trial(service.value, trial).pipe(
-      Effect.flatMap((token) =>
-        send(service.value, token, {
-          method: "GET",
-          path: service.value.identity.path,
-        })
-      ),
-      Effect.option
-    );
-    const identity = answer.pipe(
-      Option.filter(({ status }) => status === 200),
-      Option.flatMap(({ body }) =>
-        Option.fromNullishOr(identityOf(service.value, body))
-      ),
-      Option.filter((who) => belongs(who.id, account, known, all))
-    );
-    // The account as it is now: anything but what was found at the start is someone else's
-    // doing (a sign-in finished, a removal, a rename), and theirs stands.
-    const current = yield* storedAccount(trial);
-    const untouched =
-      known === undefined
-        ? Option.isNone(current)
-        : Option.isSome(current) && current.value.status === "needs_sign_in";
-    if (Option.isNone(identity) || !untouched) {
-      return;
-    }
-    yield* saveAccount({
-      ...trial,
-      checked_at: at,
-      identity: identity.value,
-    });
-    if (all.length === 0) {
-      yield* setDefault(service.value.id, account);
-    }
-    yield* Effect.logInfo(
-      `${service.value.id} (${account}) works with the sign-in now in the store`
-    );
-    yield* (yield* Announce).send({
-      account,
-      at,
-      message: `${service.value.name} (${account}) is connected.`,
-      service: service.value.id,
-      status: "connected",
-    });
-  }).pipe(
-    Effect.ensuring(
+  // Taken and given back as one: an interrupted trial never leaves the name blocked.
+  yield* Effect.acquireUseRelease(
+    Effect.sync(() => {
+      trying.add(name);
+    }),
+    () => attempt(owner, settled),
+    () =>
       Effect.sync(() => {
         trying.delete(name);
       })
+  );
+});
+
+/** The record to try the stored sign-in with, if one is stored and names its client. */
+const storedTrial = Effect.fnUntraced(function* storedTrial(
+  owner: { readonly service: string; readonly account: string },
+  members: readonly Service[],
+  known: AccountRecord | undefined,
+  at: string
+) {
+  // An account nobody has a record of can be made only from a sign-in that names its client.
+  const stored = yield* (yield* Credentials)
+    .stored(owner.service, owner.account)
+    .pipe(Effect.orElseSucceed(() => Option.none()));
+  const clientId = known?.client_id ?? Option.getOrUndefined(stored)?.clientId;
+  if (Option.isNone(stored) || clientId === undefined) {
+    return Option.none<AccountRecord>();
+  }
+  return Option.some(
+    trialOf(
+      members,
+      owner,
+      clientId,
+      known?.scopes ?? stored.value.scopes ?? [],
+      known,
+      at
     )
   );
 });
+
+const attempt = Effect.fnUntraced(function* attempt(
+  owner: { readonly service: string; readonly account: string },
+  settled: Effect.Effect<void>
+) {
+  yield* settled;
+  // Most notices are connect's own renewals, of an account that works: one read says so.
+  const first = yield* storedAccount(owner);
+  if (Option.isSome(first) && first.value.status === "connected") {
+    return;
+  }
+  const [members, all] = yield* Effect.all(
+    [membersOf(owner.service), accountsOf(owner.service)],
+    { concurrency: "unbounded" }
+  );
+  const known = all.find((record) => record.account === owner.account);
+  if (members.length === 0 || known?.status === "connected") {
+    return;
+  }
+  const credentials = yield* Credentials;
+  const at = yield* now;
+  const made = yield* storedTrial(owner, members, known, at);
+  if (Option.isNone(made)) {
+    return;
+  }
+  const trial = made.value;
+  const service = pickService(members, trial);
+  if (
+    Option.isNone(service) ||
+    onOf(trial)[service.value.id] === undefined ||
+    !identityBound(service.value, trial)
+  ) {
+    return;
+  }
+  const answer = yield* credentials.trial(service.value, trial).pipe(
+    Effect.flatMap((token) => whoIs(service.value, token)),
+    Effect.option,
+    Effect.map(Option.flatten)
+  );
+  const identity = answer.pipe(
+    Option.flatMap((who) => Option.fromNullishOr(who.identity)),
+    Option.filter(
+      (who) => personConflict(all, owner.account, who.id) === undefined
+    )
+  );
+  // The account as it is now: anything but what was found at the start is someone else's
+  // doing (a sign-in finished, a removal, a rename), and theirs stands.
+  const current = yield* storedAccount(trial);
+  const untouched =
+    known === undefined
+      ? Option.isNone(current)
+      : Option.isSome(current) && current.value.status === "needs_sign_in";
+  if (Option.isNone(identity) || !untouched) {
+    return;
+  }
+  const record = { ...trial, checked_at: at, identity: identity.value };
+  yield* saveAccount(record);
+  if (all.length === 0) {
+    yield* setDefault(owner.service, owner.account);
+  }
+  yield* Effect.logInfo(
+    `${owner.service} (${owner.account}) works with the sign-in now in the store`
+  );
+  yield* announceConnected(suiteName(service.value), record, at);
+});
+
+/**
+ * A key changed in the store. Accounts that point at it and wait for a person are tried with it,
+ * and connected again when the service accepts it as the same person's.
+ */
+export const recoverKeys = Effect.fn("connect.recoverKeys")(
+  function* recoverKeys(name: string) {
+    const reference = secretRef(name);
+    // A sign-in is never a key, and most changes on the engine are neither.
+    if (keyName(reference) === undefined) {
+      return;
+    }
+    const waiting = (yield* accountsOf()).filter(
+      (record) =>
+        record.secret === reference && record.status === "needs_sign_in"
+    );
+    if (waiting.length === 0) {
+      return;
+    }
+    const [credentials, known] = yield* Effect.all([
+      Credentials,
+      services.list,
+    ]);
+    yield* Effect.forEach(
+      waiting,
+      Effect.fnUntraced(function* retry(record) {
+        const service = pickService(
+          known.filter(
+            (member) => (member.suite?.id ?? member.id) === record.service
+          ),
+          record
+        );
+        if (Option.isNone(service) || !identityBound(service.value, record)) {
+          return;
+        }
+        const trial = {
+          ...Struct.omit(record, ["reason"]),
+          status: "connected" as const,
+        };
+        const works = yield* credentials.trial(service.value, trial).pipe(
+          Effect.flatMap((token) => whoIs(service.value, token)),
+          Effect.map(
+            Option.match({
+              // Nothing to ask: a key that can be read is as good as it gets.
+              onNone: () => true,
+              onSome: (who) => who.identity?.id === record.identity.id,
+            })
+          ),
+          Effect.orElseSucceed(() => false)
+        );
+        const current = yield* storedAccount(record);
+        if (
+          !works ||
+          Option.isNone(current) ||
+          current.value.status !== "needs_sign_in" ||
+          current.value.secret !== reference
+        ) {
+          return;
+        }
+        const at = yield* now;
+        const revived = {
+          ...Struct.omit(current.value, ["reason", "last_error"]),
+          checked_at: at,
+          status: "connected" as const,
+        };
+        yield* saveAccount(revived);
+        yield* announceConnected(suiteName(service.value), revived, at);
+      }),
+      { discard: true }
+    );
+  }
+);
 
 /** Check every connected account that is due, or all of them with `force`. */
 export const checkAll = Effect.fn("connect.checkAll")(function* checkAll(
@@ -214,19 +344,24 @@ export const checkAll = Effect.fn("connect.checkAll")(function* checkAll(
     force ||
     record.checked_at === undefined ||
     at - Date.parse(record.checked_at) >= hours * 3_600_000;
-  const [known, records] = yield* Effect.all([services.list, accountsOf()], {
+  const [records, known] = yield* Effect.all([accountsOf(), services.list], {
     concurrency: "unbounded",
   });
-  const byId = new Map(known.map((service) => [service.id, service]));
   // A few at a time: each account has its own lock, so no renewal runs twice.
   const results = yield* Effect.forEach(
     records.filter((record) => record.status === "connected" && due(record)),
     (record) => {
-      const service = byId.get(record.service);
+      // Any service the account has on can say whether its sign-in still works.
+      const service = pickService(
+        known.filter(
+          (member) => (member.suite?.id ?? member.id) === record.service
+        ),
+        record
+      );
       return (
-        service === undefined
+        Option.isNone(service)
           ? Effect.succeed<Checked>("unreachable")
-          : checkAccount(service, record)
+          : checkAccount(service.value, record)
       ).pipe(
         Effect.map(
           (result) => [keyOf(record.service, record.account), result] as const
