@@ -1,6 +1,5 @@
-import { Effect, Layer, Schedule } from "effect";
-import { call, layer, runMain, serve } from "iii-effect";
-import { registerService } from "signalbox-connect/contracts";
+import { Layer } from "effect";
+import { layer, runMain, serve } from "iii-effect";
 
 import manifest from "../package.json" with { type: "json" };
 import {
@@ -26,18 +25,6 @@ const worker = layer({
   version: manifest.version,
 });
 
-// Tell connect how Todoist signs people in. Connect keeps it, so once is enough; it is repeated
-// until connect answers because either worker may start first.
-const registered = Layer.effectDiscard(
-  call(registerService, todoist).pipe(
-    Effect.tapError((failure) =>
-      Effect.logWarning(`connect is not answering yet: ${failure.message}`)
-    ),
-    Effect.retry(Schedule.spaced("5 seconds")),
-    Effect.forkScoped
-  )
-);
-
 const functions = serve(
   listTasksLive,
   getTaskLive,
@@ -52,4 +39,6 @@ const functions = serve(
   createCommentLive
 );
 
-runMain(Layer.mergeAll(functions, registered).pipe(Layer.provide(worker)));
+runMain(
+  Layer.mergeAll(functions, todoist.registered).pipe(Layer.provide(worker))
+);

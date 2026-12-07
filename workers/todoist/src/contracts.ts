@@ -1,57 +1,20 @@
-/* oxlint-disable no-redeclare, max-classes-per-file -- a schema and its type share a name; the failures are one-line classes. */
+/* oxlint-disable no-redeclare -- a schema and its type share a name. */
 // What the worker offers: ids, typed input and output, typed failures. Every function takes
 // `account`, the name of a connected Todoist account; without it the default account is used.
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect";
-import {
-  AccountLabel,
-  AccountNotFound,
-  ServiceUnavailable,
-  SignInRequired,
-} from "signalbox-connect/contracts";
+import { Id } from "signalbox-connect/service";
 
-export class TodoistRefused extends Schema.TaggedError<TodoistRefused>()(
-  "TodoistRefused",
-  { reason: Schema.String, status: Schema.Int }
-) {
-  override get message() {
-    return `Todoist answered HTTP ${this.status}: ${this.reason}`;
-  }
-}
+import { todoist } from "./service.ts";
 
-/**
- * Todoist answered, and the answer was not what this worker knows. For anything that changes
- * Todoist the change may have happened: look before sending it again.
- */
-export class UnexpectedAnswer extends Schema.TaggedError<UnexpectedAnswer>()(
-  "UnexpectedAnswer",
-  { reason: Schema.String }
-) {
-  override get message() {
-    return `Todoist's answer could not be read, though the request reached it and may have taken effect: ${this.reason}`;
-  }
-}
+export { ServiceRefused, UnexpectedAnswer } from "signalbox-connect/service";
 
 /** What any Todoist function can fail with. The first two say what a person has to do. */
-export const Failure = Schema.Union([
-  AccountNotFound,
-  SignInRequired,
-  ServiceUnavailable,
-  TodoistRefused,
-  UnexpectedAnswer,
-]);
-
-const account = Schema.optionalKey(
-  AccountLabel.annotate({
-    description:
-      "Which connected Todoist account to use, such as work. Leave out for the default account.",
-  })
-);
+export const { Failure } = todoist;
+const { account } = todoist;
 const optional = <S extends Schema.Top>(schema: S, description: string) =>
   Schema.optionalKey(schema.annotate({ description }));
 
-// Todoist's ids are letters and digits. Anything else could be read as part of the address.
-const Id = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_-]+$/u));
 const cursor = optional(
   Schema.String,
   "next_cursor of the previous page, to read the page after it."

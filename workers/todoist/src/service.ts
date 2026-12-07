@@ -1,10 +1,8 @@
 // How Todoist signs people in and where its API lives. This is everything connect needs to offer
 // "Connect Todoist"; the functions in this worker only ever name the service and an account.
-import type { Service } from "signalbox-connect/contracts";
+import { defineService } from "signalbox-connect/service";
 
-export const SERVICE = "todoist";
-
-export const todoist: Service = {
+export const todoist = defineService({
   api: {
     base_url: "https://api.todoist.com",
     // Todoist's profile carries the person's permanent API token; it is never passed on.
@@ -22,7 +20,7 @@ export const todoist: Service = {
     scopes: ["data:read_write", "data:delete"],
     type: "oauth2",
   },
-  id: SERVICE,
+  id: "todoist",
   identity: { id: "id", name: "email", path: "/api/v1/user" },
   name: "Todoist",
-};
+});
