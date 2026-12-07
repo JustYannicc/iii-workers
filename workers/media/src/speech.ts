@@ -10,6 +10,21 @@ import { settings } from "./settings.ts";
 import type { Session } from "./tools.ts";
 import { Trouble } from "./trouble.ts";
 
+// The languages Whisper's models know, by code. Any other code, a site's `und` or `fil` or a
+// caller's `gsw`, is left to the model to find out: whisper-cli ends well on a code it does not
+// know, having made nothing.
+const WHISPER_LANGUAGES = new Set(
+  "en zh de es ru ko fr ja pt tr pl ca nl ar sv it id hi fi vi he uk el ms cs ro da hu ta no th ur hr bg lt la mi ml cy sk te fa lv bn sr az sl kn et mk br eu is hy ne mn bs kk sq sw gl mr pa si km sn yo so af oc ka be tg sd gu am yi lo uz fo ht ps tk nn mt sa lb my bo tl mg as tt haw ln ha ba jw su yue".split(
+    " "
+  )
+);
+
+/** The language to give whisper-cli: the code asked for when it knows it, else `auto`. */
+export const whisperLanguage = (language: string | null): string => {
+  const base = language?.toLowerCase().split(/[-_]/u)[0] ?? "";
+  return WHISPER_LANGUAGES.has(base) ? base : "auto";
+};
+
 /** Where a file to be put into words is copied in the container. */
 export const INPUT = `${WORK}/audio.input`;
 
@@ -155,7 +170,7 @@ export const speech = (
           "-f",
           `${WORK}/speech.wav`,
           "-l",
-          options.language?.split("-")[0] ?? "auto",
+          whisperLanguage(options.language),
           "-t",
           String(current.cpus),
           "-np",
@@ -170,9 +185,13 @@ export const speech = (
         { seconds: Math.max(300, expected * 4) }
       )
       .pipe(Effect.flatMap((ran) => fromTool(ran, "The speech model failed")));
-    const said = yield* session.run("cat", [`${WORK}/said.json`], {
-      seconds: 30,
-    });
+    const said = yield* session
+      .run("cat", [`${WORK}/said.json`], { seconds: 30 })
+      .pipe(
+        Effect.flatMap((ran) =>
+          fromTool(ran, "The speech model wrote no transcript")
+        )
+      );
     const made = fromWhisper(said.stdout);
     if (made.segments.length === 0) {
       return yield* new Trouble({

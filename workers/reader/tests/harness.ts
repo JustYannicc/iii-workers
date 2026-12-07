@@ -164,7 +164,7 @@ export const makeWorld = async (test: TestContext, world: World = {}) => {
       ? Layer.empty
       : serve(
           implement(transcript, (input) => {
-            const link = "link" in input ? input.link : input.file.key;
+            const link = input.link ?? input.file?.key ?? "";
             calls.media.push(link);
             calls.mediaFresh += input.fresh === true ? 1 : 0;
             return askMedia(link);

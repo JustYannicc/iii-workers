@@ -8,6 +8,7 @@ import {
   readdir,
   readFile,
   rename,
+  rm,
   stat,
   unlink,
   writeFile,
@@ -34,16 +35,24 @@ const KeptValue = Schema.Struct({
 });
 type KeptValue = typeof KeptValue.Type;
 
+/**
+ * Where an answer is kept, by what decides how long: text (details, captions, transcripts) by
+ * `keepTextHours`, the answers of downloads by `keepFileHours`, as long as their files.
+ */
+export type Shelf = "text" | "files";
+
 export class Store extends Context.Service<
   Store,
   {
     /** The kept answer for this id when it is younger than `hours`; decoded with `schema`. */
     readonly get: <A>(
+      shelf: Shelf,
       id: string,
       schema: Schema.Codec<A, unknown>,
       hours: number
     ) => Effect.Effect<Option.Option<A>>;
     readonly put: <A>(
+      shelf: Shelf,
       id: string,
       schema: Schema.Codec<A, unknown>,
       value: A
@@ -67,45 +76,59 @@ export const storeLive = Layer.effect(
   Store,
   Effect.gen(function* makeStore() {
     const host = yield* Host;
-    const folder = path.resolve(host.dataDir, "kept");
-    const fileOf = (id: string) => path.join(folder, `${id}.json`);
+    const folderOf = (shelf: Shelf) =>
+      path.resolve(host.dataDir, "kept", shelf);
+    const fileOf = (shelf: Shelf, id: string) =>
+      path.join(folderOf(shelf), `${id}.json`);
+
+    // Files on their way into or out of a container belong to a job; a job that a crash or a
+    // kill ended left its folder behind, and no job runs yet.
+    yield* Effect.promise(async () => {
+      await rm(path.resolve(host.dataDir, "passing"), {
+        force: true,
+        recursive: true,
+      });
+    });
 
     // A file's age is read from the disk, so the sweep opens no file.
-    const sweep = Effect.gen(function* deleteExpired() {
-      const current = yield* settings.get;
-      const names = yield* Effect.tryPromise(
-        async () => await readdir(folder)
-      ).pipe(Effect.orElseSucceed((): string[] => []));
-      let deleted = 0;
-      for (const name of names.filter((each) => each.endsWith(".json"))) {
-        const file = path.join(folder, name);
-        const written = yield* Effect.tryPromise(async () => {
-          const info = await stat(file);
-          return info.mtime.toISOString();
-        }).pipe(Effect.option);
-        if (
-          Option.isSome(written) &&
-          !isGood(written.value, current.keepTextHours)
-        ) {
-          yield* Effect.tryPromise(async () => {
-            await unlink(file);
-          }).pipe(Effect.ignore);
-          deleted += 1;
+    const sweepShelf = (shelf: Shelf, hours: number) =>
+      Effect.gen(function* deleteExpired() {
+        const folder = folderOf(shelf);
+        const names = yield* Effect.tryPromise(
+          async () => await readdir(folder)
+        ).pipe(Effect.orElseSucceed((): string[] => []));
+        let deleted = 0;
+        for (const name of names.filter((each) => each.endsWith(".json"))) {
+          const file = path.join(folder, name);
+          const written = yield* Effect.tryPromise(async () => {
+            const info = await stat(file);
+            return info.mtime.toISOString();
+          }).pipe(Effect.option);
+          if (Option.isSome(written) && !isGood(written.value, hours)) {
+            yield* Effect.tryPromise(async () => {
+              await unlink(file);
+            }).pipe(Effect.ignore);
+            deleted += 1;
+          }
         }
-      }
-      if (deleted > 0) {
-        yield* Effect.logInfo(
-          `deleted ${deleted} kept results past their time`
-        );
-      }
+        if (deleted > 0) {
+          yield* Effect.logInfo(
+            `deleted ${deleted} kept ${shelf} results past their time`
+          );
+        }
+      });
+    const sweep = Effect.gen(function* sweepShelves() {
+      const current = yield* settings.get;
+      yield* sweepShelf("text", current.keepTextHours);
+      yield* sweepShelf("files", current.keepFileHours);
     });
     yield* Effect.forkScoped(
       Effect.repeat(sweep, Schedule.spaced(Duration.hours(1)))
     );
 
     return {
-      get: (id, schema, hours) =>
-        load(fileOf(id)).pipe(
+      get: (shelf, id, schema, hours) =>
+        load(fileOf(shelf, id)).pipe(
           Effect.flatMap(
             Option.match({
               onNone: () => Effect.succeedNone,
@@ -119,7 +142,7 @@ export const storeLive = Layer.effect(
           )
         ),
       // Keeping is a courtesy to the next caller: a full disk must not fail the job itself.
-      put: (id, schema, value) =>
+      put: (shelf, id, schema, value) =>
         Schema.encodeEffect(schema)(value).pipe(
           Effect.flatMap((encoded) =>
             Schema.encodeEffect(text)({
@@ -129,10 +152,10 @@ export const storeLive = Layer.effect(
           ),
           Effect.flatMap((json) =>
             Effect.tryPromise(async () => {
-              await mkdir(folder, { recursive: true });
-              const partial = `${fileOf(id)}.${process.pid}.part`;
+              await mkdir(folderOf(shelf), { recursive: true });
+              const partial = `${fileOf(shelf, id)}.${process.pid}.part`;
               await writeFile(partial, json, "utf-8");
-              await rename(partial, fileOf(id));
+              await rename(partial, fileOf(shelf, id));
             })
           ),
           Effect.ignore({ log: "Warn", message: `could not keep result ${id}` })
@@ -146,18 +169,21 @@ export const storeInMemory = (
   kept = new Map<string, { savedAt: string; value: unknown }>()
 ): Layer.Layer<Store> =>
   Layer.succeed(Store, {
-    get: (id, schema, hours) =>
+    get: (shelf, id, schema, hours) =>
       Effect.suspend(() => {
-        const found = kept.get(id);
+        const found = kept.get(`${shelf}/${id}`);
         return found === undefined || !isGood(found.savedAt, hours)
           ? Effect.succeedNone
           : Schema.decodeUnknownEffect(schema)(found.value).pipe(Effect.option);
       }),
-    put: (id, schema, value) =>
+    put: (shelf, id, schema, value) =>
       Schema.encodeEffect(schema)(value).pipe(
         Effect.flatMap((encoded) =>
           Effect.sync(() => {
-            kept.set(id, { savedAt: new Date().toISOString(), value: encoded });
+            kept.set(`${shelf}/${id}`, {
+              savedAt: new Date().toISOString(),
+              value: encoded,
+            });
           })
         ),
         Effect.ignore

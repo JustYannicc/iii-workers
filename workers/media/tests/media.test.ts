@@ -208,17 +208,25 @@ await test("a job that takes longer than the caller waits answers working, and i
   assert.equal(world.calls.sessions, 1);
 });
 
+/** The container, as far as a download goes: yt-dlp names the file it finished, if any. */
+const downloading =
+  (finished: string | null, found: object = DETAILS) =>
+  (program: string, args: readonly string[]) => {
+    if (asksDetails(program, args)) {
+      return ran(JSON.stringify(found));
+    }
+    if (program === "yt-dlp") {
+      return ran(finished === null ? "" : `${finished}\n`);
+    }
+    if (program === "sh" && (args[1] ?? "").includes("stat -c")) {
+      return ran("2048\n");
+    }
+    return ran();
+  };
+
 await test("a download lands in storage, and is answered again while it is there", async (t) => {
   const world = await makeWorld(t, {
-    program: (program, args) => {
-      if (asksDetails(program, args)) {
-        return ran(JSON.stringify(DETAILS));
-      }
-      if (program === "sh" && (args[1] ?? "").includes("stat -c")) {
-        return ran("2048 /work/download.mp4\n");
-      }
-      return ran();
-    },
+    program: downloading("/work/download.mp4"),
   });
   const got = done(
     await world.ask(
@@ -306,4 +314,103 @@ await test("status says what is missing: the image, or the storage worker", asyn
     none.success.abilities.find((each) => each.ability === "site")?.note ?? "",
     /not built/u
   );
+});
+
+await test("a download that left only a part, or a link, is not handed out", async (t) => {
+  // The video part was over the limit: yt-dlp kept the audio part and named no finished file.
+  const part = await makeWorld(t, { program: downloading(null) });
+  const skipped = failure(
+    await part.ask(call(download, { link: VIDEO, what: "video" }))
+  );
+  assert.equal(skipped.reason, "too_large");
+  const partName = await makeWorld(t, {
+    program: downloading("/work/download.f140.m4a"),
+  });
+  assert.equal(
+    failure(await partName.ask(call(download, { link: VIDEO, what: "video" })))
+      .reason,
+    "too_large"
+  );
+  assert.equal(partName.stored?.size, 0);
+
+  const linked = await makeWorld(t, {
+    copiedOut: "link",
+    program: downloading("/work/download.mp4"),
+  });
+  const refused = failure(
+    await linked.ask(call(download, { link: VIDEO, what: "video" }))
+  );
+  assert.equal(refused.reason, "failed");
+  assert.equal(linked.stored?.size, 0);
+});
+
+await test("a title of emoji is cut by characters for the file name", async (t) => {
+  const world = await makeWorld(t, {
+    program: downloading("/work/download.mp4", {
+      ...DETAILS,
+      title: "🎥".repeat(130),
+    }),
+  });
+  const got = done(
+    await world.ask(call(download, { link: VIDEO, what: "video" }))
+  );
+  assert.equal(got.name, `${"🎥".repeat(120)}.mp4`);
+  assert.equal(got.name.isWellFormed(), true);
+});
+
+await test("the speech model is told a language only when it knows it", async (t) => {
+  const asked = async (language: string) => {
+    const world = await makeWorld(t, { program: speaking });
+    done(await world.ask(call(transcript, { language, link: VIDEO })));
+    return world.calls.programs.find((line) => line.startsWith("whisper-cli"));
+  };
+  assert.match((await asked("de-CH")) ?? "", / -l de /u);
+  assert.match((await asked("gsw")) ?? "", / -l auto /u);
+  // The site's own tag is not passed on: the model finds the language out.
+  const world = await makeWorld(t, {
+    program: (program, args) =>
+      asksDetails(program, args)
+        ? ran(JSON.stringify({ ...DETAILS, language: "und", subtitles: {} }))
+        : speaking(program, args),
+  });
+  done(await world.ask(call(transcript, { link: VIDEO })));
+  assert.ok(
+    world.calls.programs.some(
+      (line) => line.startsWith("whisper-cli") && line.includes(" -l auto ")
+    )
+  );
+});
+
+await test("a transcript takes a link or a file in an allowed bucket, one of them", async (t) => {
+  const world = await makeWorld(t, { program: withCaptions });
+  const both = failure(
+    await world.ask(
+      call(transcript, { file: { bucket: "media", key: "a.m4a" }, link: VIDEO })
+    )
+  );
+  assert.equal(both.reason, "not_a_link");
+  assert.equal(
+    failure(await world.ask(call(transcript, {}))).reason,
+    "not_a_link"
+  );
+  const elsewhere = failure(
+    await world.ask(
+      call(transcript, { file: { bucket: "private", key: "call.m4a" } })
+    )
+  );
+  assert.equal(elsewhere.reason, "refused");
+  assert.equal(world.calls.sessions, 0);
+});
+
+await test("a link to this host or a private network is refused before any container starts", async (t) => {
+  const world = await makeWorld(t, {
+    allowPrivateAddresses: false,
+    program: withCaptions,
+  });
+  const blocked = failure(
+    // check-public: allow-next-line a loopback address, every machine's own
+    await world.ask(call(details, { link: "http://127.0.0.1/video.mp4" }))
+  );
+  assert.equal(blocked.reason, "blocked_address");
+  assert.equal(world.calls.sessions, 0);
 });

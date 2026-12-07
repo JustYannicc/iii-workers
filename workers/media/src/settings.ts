@@ -26,6 +26,13 @@ export const settings = defineSettings({
       }),
       "media"
     ),
+    fileBuckets: withDefault(
+      Schema.Array(Schema.String).annotate({
+        description:
+          "The storage buckets media::transcript may read a file from. A file elsewhere fails with refused.",
+      }),
+      ["media"]
+    ),
     cpus: withDefault(
       Schema.Int.check(Schema.isBetween({ maximum: 64, minimum: 1 })).annotate({
         description: "Processor cores one job's container may use.",

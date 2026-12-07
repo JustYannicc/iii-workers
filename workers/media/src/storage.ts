@@ -242,10 +242,16 @@ export const storageLive = Layer.effect(
         return { contentType: head.content_type, size: head.size };
       });
 
+    // Only the storage worker saying it is not there means gone: a timeout or a restart of
+    // the storage worker must not set a download of gigabytes going again.
     const exists = (bucket: string, key: string) =>
       ask(call(headObject, { bucket, key })).pipe(
         Effect.as(true),
-        Effect.orElseSucceed(() => false)
+        Effect.catchTag("CallFailed", (failed) =>
+          Effect.succeed(
+            !/not.?found|no such/iu.test(`${failed.code} ${failed.message}`)
+          )
+        )
       );
 
     const check = (bucket: string) =>

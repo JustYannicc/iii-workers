@@ -202,18 +202,24 @@ export const transcript = defineFunction({
   description: `What is said in a video or audio, as timed segments: its captions where the site has them, else its audio put into words by a local Whisper model (minutes for an hour). Give a link, or a file in iii's storage worker. Check source and warnings before trusting the words. ${polling} A video without speech fails with reason no_text. ${failures}`,
   error: MediaFailed,
   id: "media::transcript",
-  input: Schema.Union([
-    Schema.Struct({ fresh, language, link, wait_seconds: waitSeconds }),
-    Schema.Struct({
-      file: StoredFile.annotate({
+  // One object with either field, not a union: tool APIs want an object at the top. Giving
+  // both, or neither, fails with not_a_link.
+  input: Schema.Struct({
+    file: Schema.optionalKey(
+      StoredFile.annotate({
         description:
-          "An audio or video file in iii's storage worker, such as one media::download put there.",
-      }),
-      fresh,
-      language,
-      wait_seconds: waitSeconds,
-    }),
-  ]),
+          "An audio or video file in iii's storage worker, such as one media::download put there, in a bucket the worker may read (setting fileBuckets). Give this or link.",
+      })
+    ),
+    fresh,
+    language,
+    link: Schema.optionalKey(
+      link.annotate({
+        description: "The http(s) link of a video or audio. Give this or file.",
+      })
+    ),
+    wait_seconds: waitSeconds,
+  }),
   output: Schema.Union([TranscriptDone, Working]),
 });
 

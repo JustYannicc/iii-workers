@@ -1,7 +1,7 @@
 // The work of each job: ask the site about a link, fetch its captions, put its speech into
 // words, download its file. Moved from signalbox-reader's media.ts; the programs are in
 // ./programs.ts and ./speech.ts, and this decides between them.
-import { mkdir, rm } from "node:fs/promises";
+import { lstat, mkdir, rm } from "node:fs/promises";
 import path from "node:path";
 
 import { checkAddress } from "address-guard";
@@ -241,6 +241,7 @@ export interface Words {
 const fromSpeech = (
   session: Session,
   duration: number | null,
+  asked: string | null,
   spoken: string | null,
   why: string,
   fetch: boolean
@@ -255,7 +256,7 @@ const fromSpeech = (
     }
     const heard = yield* step(
       "whisper.cpp",
-      speech(session, duration, { fetch, language: spoken }),
+      speech(session, duration, { fetch, language: asked }),
       (made) =>
         `${made.segments.length} lines from ${made.length === null ? "the audio" : clock(made.length)} by Whisper ${made.model} in ${Math.round(made.ms / 1000)} s`
     ).pipe(
@@ -286,9 +287,17 @@ export const transcriptWork = (url: URL, language: string | null) =>
     yield* notLive(found);
     const tracks = tracksOf(raw);
     const track = chooseTrack(tracks, language);
-    const spoken = language ?? tracks.spoken;
+    // The model is told the language only when the caller names one: a site's own tag is often
+    // not a code the model knows, and the model finds the language out well by itself.
     const heard = (why: string) =>
-      fromSpeech(session, found.duration_seconds, spoken, why, true);
+      fromSpeech(
+        session,
+        found.duration_seconds,
+        language,
+        tracks.spoken,
+        why,
+        true
+      );
     const fromTrack = (chosen: Track) =>
       Effect.gen(function* readCaptions() {
         yield* stage("fetching the captions", 10);
@@ -396,7 +405,14 @@ export const fileTranscriptWork = (
       ),
       () => "copied into the container"
     );
-    const words: Words = yield* fromSpeech(session, null, language, "", false);
+    const words: Words = yield* fromSpeech(
+      session,
+      null,
+      language,
+      null,
+      "",
+      false
+    );
     return { found: null, words };
   }).pipe(Effect.scoped);
 
@@ -414,16 +430,22 @@ const CONTENT_TYPES: Record<string, string> = {
   webm: "video/webm",
 };
 
+const GRAPHEMES = new Intl.Segmenter("en", { granularity: "grapheme" });
+
 /** A file name made of the title: no path separators, no control characters. */
 const fileName = (title: string | null, ext: string) => {
-  const base =
-    (title ?? "")
-      // oxlint-disable-next-line no-control-regex -- control characters are what is removed
-      .replaceAll(/[/\\\u0000-\u001F\u007F]+/gu, " ")
-      .replaceAll(/\s+/gu, " ")
-      .trim()
-      .slice(0, 120) || "download";
-  return `${base}.${ext}`;
+  const base = (title ?? "")
+    // oxlint-disable-next-line no-control-regex -- control characters are what is removed
+    .replaceAll(/[/\\\u0000-\u001F\u007F]+/gu, " ")
+    .replaceAll(/\s+/gu, " ")
+    .trim();
+  // Cut by what a reader sees as characters, never inside one: half an emoji is not valid
+  // JSON for the storage worker.
+  const cut =
+    Array.from(GRAPHEMES.segment(base), (each) => each.segment)
+      .slice(0, 120)
+      .join("") || "download";
+  return `${cut}.${ext}`;
 };
 
 export const downloadWork = (
@@ -464,6 +486,22 @@ export const downloadWork = (
       ),
       () => "copied out"
     );
+    // What the container hands out is a regular file, never a link: a link would point the
+    // upload at a file of this host's.
+    const copied = yield* Effect.tryPromise({
+      catch: () =>
+        new Trouble({
+          message: "Nothing came out of the container.",
+          reason: "failed",
+        }),
+      try: async () => await lstat(local),
+    });
+    if (!copied.isFile()) {
+      return yield* new Trouble({
+        message: "What came out of the container is not a plain file.",
+        reason: "failed",
+      });
+    }
     const contentType = CONTENT_TYPES[got.ext] ?? "application/octet-stream";
     const file = { bucket: current.bucket, key: `${DOWNLOADS}${id}/${name}` };
     yield* stage("putting it into storage");
