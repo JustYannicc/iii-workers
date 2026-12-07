@@ -1,0 +1,17 @@
+# Agent permissions for the signalbox-gateway worker. First match wins.
+#
+# The four functions only read a CLIProxyAPI instance. They return no token, email address or
+# key, but they do show which accounts exist, how much each has used and what fails: allow them
+# to agents that may see that.
+#
+# No process loads this file at runtime: the live policy is the approval-gate configuration
+# entry of the deployment. This file records the posture the worker is written for.
+version: 1
+
+rules:
+  # Re-reads the worker's settings; only the configuration worker's event should run it.
+  - "!signalbox-gateway::on-config-change"
+  - gateway::status
+  - gateway::accounts::list
+  - gateway::models::list
+  - gateway::usage::read
