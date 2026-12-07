@@ -129,6 +129,107 @@ A worker has one settings declaration, with every setting in its schema: a secon
 
 What belongs in settings: values a person tunes without a code change, such as words, limits, intervals, schedules, models and feature switches. What stays out: behaviour (code), and secrets, which a setting names as `secret://NAME` or `env://NAME` (`SecretRef`), the convention iii's own workers use, and which the worker resolves through `secrets::resolve`.
 
+## Views
+
+A function can show its result to a person: name a view on its contract, and MCP hosts (Claude, VS Code, T3 Code, [MCP Apps](https://modelcontextprotocol.io/extensions/apps/overview) hosts generally) draw it beside the call. A view is one HTML file in the worker's `views/` folder.
+
+```ts
+export const greet = defineFunction({
+  id: "hello::greet",
+  description: "Greets the given name and shows the greeting in a view.",
+  input: Name,
+  output: Message,
+  view: "greet", // workers/hello/views/greet.html
+  readOnly: true, // it changes nothing, so its view may call it again
+});
+
+export const shout = defineFunction({
+  id: "hello::shout",
+  description: "Puts a message in capitals. Only the greeting's view calls it.",
+  input: Message,
+  output: Message,
+  visibility: ["app"], // only the app's views call it; MCP hosts hide it from the model
+});
+```
+
+Serve them as usual (`serve(greetLive, shoutLive)`); nothing else changes. The output still matters: agents and MCP hosts without views see only that.
+
+### The HTML
+
+One complete HTML document, with its scripts and styles inline. Every view gets `iiiView()`, put at the top of its head when it is handed out; nothing to import or build.
+
+```html
+<h1 id="greeting">…</h1>
+<button id="shout" type="button">Shout it</button>
+<script>
+  iiiView().then((view) => {
+    view.onResult((output) => (greeting.textContent = output.message)); // the function's output
+    view.onError((message) => (greeting.textContent = message)); // it failed or was cancelled
+    shout.onclick = async () => {
+      const { message } = await view.call("hello::shout", {
+        message: greeting.textContent,
+      });
+      greeting.textContent = message;
+    };
+  });
+</script>
+```
+
+| `view.` | What it is |
+| --- | --- |
+| `onInput(f)` | Runs `f` with the function's input once the MCP host sends it, at once if it already has. |
+| `onResult(f)` | Runs `f` with the function's output (its structured content) once the call finished. |
+| `onError(f)` | Runs `f` with a message when the call failed or was cancelled. |
+| `call(id, input)` | Calls a function of the same app by its id; resolves with its output, rejects with its failure's message. Which calls are allowed is below. |
+| `host` | The MCP host's answer to the handshake: `hostInfo`, `hostCapabilities`, `hostContext` (theme, styles). |
+
+The MCP host's theme arrives as `data-theme="light|dark"` on `<html>` and its colours and fonts as [standard CSS variables](https://modelcontextprotocol.io/extensions/apps/overview) (`--color-background-primary`, `--color-text-primary`, `--font-sans`, …); give each a fallback. `iiiView()` reports the page's height so the MCP host sizes the frame. For more of the protocol (input while it streams, display modes, messages into the conversation), use the official [`App` class](https://www.npmjs.com/package/@modelcontextprotocol/ext-apps) instead; it is about 150 KB compressed, `iiiView()` about 2.
+
+`view` also takes the resource fields of MCP Apps, passed to MCP hosts as written: `view: { name: "board", csp: { resourceDomains: ["https://esm.sh"] }, permissions: { clipboardWrite: {} }, prefersBorder: true }`. A view reaches no network address unless `csp` names it. Several functions may name one view; its fields must then be the same on each.
+
+### What the declaration becomes
+
+Function metadata the engine stores and lists (`engine::functions::list`), a convention of this repository that any door or page can read:
+
+| Key | On | Value |
+| --- | --- | --- |
+| `ui` | a function with a view, or with `visibility` | `{ resourceUri: "ui://<worker>/<view>.html", visibility }`, the shape of MCP Apps' `_meta.ui` on a tool, so it passes on untouched. Without a view, `{ visibility }` alone. `visibility` defaults to `["model", "app"]`. |
+| `ui_read` | a function with a view | The function that hands out the view: `<worker>::ui-read`. |
+| `read_only` | a function with `readOnly: true` | `true`. Doors pass it on as MCP's `readOnlyHint`. |
+
+`serve` adds `<worker>::ui-read` (marked `internal`, so default listings hide it) when any function it serves has a view: given `{ uri }`, it answers `{ uri, mimeType: "text/html;profile=mcp-app", text, _meta? }`, with `iiiView()` in the text and the view's resource fields in `_meta.ui`, or fails with `NoSuchView`. Its contract is `viewReader(worker)`. A worker serves all its views from one `serve` call; a second with views stops the worker at start, as does a view whose file is missing.
+
+**A view is not private.** Any connection to the engine can call `ui-read`. Put nothing in the HTML you would not publish; fetch what is private through a function call.
+
+### What a view may call
+
+MCP hosts let a view call only the MCP server that showed it. [`signalbox-door`](../../workers/door) gives each app its own address, so a view reaches only its own app's functions that have `ui` metadata. Of those, until rules decide per call:
+
+- **view-only functions** (`visibility: ["app"]`) run;
+- **read-only functions** (`readOnly: true`) run;
+- **anything else** is offered to the model alone, and MCP hosts that follow the standard refuse it to a view.
+
+The door cannot tell a view's call from the model's: an MCP host forwards both the same way. So a view-only function must do nothing an agent of the same app could not be allowed to do, and the third rule holds only in MCP hosts that enforce it (T3 Code does; the reference host does not). Each call is an ordinary engine call, so `serve`'s checks apply to it as to any other.
+
+### Where it shows, and the sandbox
+
+In an MCP host, the host's sandbox holds the view: a frame of its own, the network rule from `csp`, device permissions from `permissions`. What that protects is the host's business.
+
+On our own Apps page (not built yet), views will first run in a frame with `sandbox="allow-scripts"` and the HTML passed in directly, with the network rule written at the top of the HTML. That departs from the MCP Apps specification, which wants the view on an address of its own with the rule sent as a header, and until views move to such an address:
+
+- a view has no browser storage, and loses what it keeps across a reload;
+- an outside service that answers only known origins refuses its requests, which carry none;
+- a rule written into the HTML is weaker than a header: a view can send its own frame to another address and carry data out in that address;
+- engine and tailnet addresses are refused whatever a view declares, but nothing stops a view from showing a person something misleading.
+
+### Seeing a view
+
+Run the worker and the door, then point an MCP host at the app's address: `http://<the http worker>/mcp/<worker>` (by default port 3111 on the engine's machine). The [reference host](https://github.com/modelcontextprotocol/ext-apps/tree/main/examples/basic-host) shows one without any account: `SERVERS='["http://127.0.0.1:3111/mcp/signalbox-hello"]' npm start`. A view's file is read again on every open, so an edit shows on the next call without a restart.
+
+### Testing a view
+
+Serve the functions on `testLayer` with `viewFiles(new URL("../views/", import.meta.url))` (views are otherwise read from `views/` in the folder the worker starts in), and `call(viewReader(worker), { uri })` to get the HTML. `pnpm pack-worker` puts every named view into the bundle and fails when one is missing.
+
 ## Testing
 
 `testLayer()` is a worker without an engine: serve your implementations on it (and stand-ins for the functions they call, as ordinary `implement`s) and `call` them. Calls go through the same decoding, failure path and wide events as on an engine, with trace and caller filled in as the engine would (a call made outside any invocation names no caller); `onEvent` receives each wide event. iii's state worker is there in memory, so sessions work; pass one `memoryState()` to two test layers, one after the other, to test a restart. `intercept` runs around every call the layer sends (`proceed` makes it): delay it, fail it with `CallFailed` (the state worker away, a `TIMEOUT`, a refusal), proceed and then fail (an answer lost after the work was done), or fail now and proceed later in a detached fiber (a call held up on a connection). `reconnects` is a stream the test drives to say the connection came back. `onObserve` receives each observer the worker sets up (`{ source, target, options }`); observers never fire here, so a test fires one by calling its target.
@@ -207,7 +308,7 @@ The session lives in iii's state worker (scope `sessions.<worker>.<name>`), so i
 
 | Export | What it is |
 | --- | --- |
-| `defineFunction` | A function's contract. `request_format` and `response_format` are derived from its schemas. `private: true` lets only the hosting worker call it, for events others observe. |
+| `defineFunction` | A function's contract. `request_format` and `response_format` are derived from its schemas. `private: true` lets only the hosting worker call it, for events others observe. Options `view`, `visibility`, `readOnly`: see [Views](#views). |
 | `implement` | Pairs a contract with an Effect handler; `.handler` is the typed handler. |
 | `serve` | A Layer that registers implementations for as long as it lives, and needs what their handlers need. |
 | `layer` | The worker connection, tracing and wide events, as one scoped Layer. Options: `name`, `version`, `description`, `url`, `shutdownGrace`, `telemetry`. |
@@ -221,6 +322,7 @@ The session lives in iii's state worker (scope `sessions.<worker>.<name>`), so i
 | `EvlogLogger` | The current wide event (re-exported from `evlog/effect`). |
 | `IIIWorker` (type) | What `call`, `observe` and `serve` need; `layer` and `testLayer` provide it. |
 | `CallFailed`, `ObserveFailed` | The failures the package adds. `CallFailed` is a schema, so a contract can declare it. |
+| `viewReader`, `viewFiles`, `ViewResource`, `NoSuchView`, `viewUri`, `viewReaderId`, `VIEW_MIME` | A worker's `ui-read` contract and its answer; where views are read from in tests; the `ui://` address and reader id of a view. See [Views](#views). |
 | `iii-effect/state` | Contracts for the part of iii's `state` worker the package and its adapters use: `stateGet`, `stateSet`, `stateSwap` (compare-and-set), `stateTake` (delete), `stateList`, `stateKeys`. |
 
 ## What happens on each invocation
@@ -299,5 +401,6 @@ The wide event's lifetime is the invocation's lifetime, which this package owns:
 | `src/session-lane.ts` | One key's writes in order, lost answers, and how a session ends once |
 | `src/session-record.ts`, `src/session-store.ts`, `src/session-event.ts` | The stored record and its rules; the store and which failures pass; the session's event and the report of a dropped write |
 | `src/settings.ts`, `src/settings-start.ts`, `src/settings-entry.ts` | Settings: the layer and its reloads; the start (ensure, observe, first read); the configuration entry and the decode-and-default rule |
+| `src/view-spec.ts`, `src/view.ts`, `src/view-client.ts` | Views: the declaration; the metadata, files and `ui-read`; the `iiiView()` script, sent to views as its own source |
 | `src/errors.ts` | `CallFailed`, `ObserveFailed`, `WorkerStopped`, and reading anything thrown without throwing |
 | `tests/` | Everything above against the test layer or a stand-in SDK client, no engine needed |

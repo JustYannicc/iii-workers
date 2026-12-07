@@ -3,11 +3,12 @@ import { test } from "node:test";
 
 import { Effect, Layer } from "effect";
 import type { WideEvent } from "evlog";
-import { call, serve, testLayer } from "iii-effect";
+import { call, serve, testLayer, viewFiles, viewReader } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 
-import { BlankName, greet, welcome } from "../src/contracts.ts";
-import { greetLive, welcomeLive } from "../src/greet.ts";
+import manifest from "../package.json" with { type: "json" };
+import { BlankName, greet, shout, welcome } from "../src/contracts.ts";
+import { greetLive, shoutLive, welcomeLive } from "../src/greet.ts";
 import { settings } from "../src/settings.ts";
 
 // Serve the worker's functions on a test worker, call them as another worker would, and read
@@ -17,10 +18,12 @@ const run = async <A, E>(
   greeting = "Hello"
 ) => {
   const events: WideEvent[] = [];
-  const worker = serve(greetLive, welcomeLive).pipe(
+  const worker = serve(greetLive, welcomeLive, shoutLive).pipe(
     Layer.provide(settings.of({ greeting })),
+    Layer.provide(viewFiles(new URL("../views/", import.meta.url))),
     Layer.provideMerge(
       testLayer({
+        name: manifest.name,
         onEvent: (event) => {
           events.push(event);
         },
@@ -70,4 +73,22 @@ await test("welcome passes BlankName on, typed, with no stack in either event", 
     assert.equal(event.failure, "BlankName");
     assert.equal(JSON.stringify(event).includes("stack"), false);
   }
+});
+
+await test("shout puts the message in capitals", async () => {
+  const { result } = await run(call(shout, { message: "Hello, Ada" }));
+  assert.ok(result._tag === "Success");
+  assert.deepEqual(result.success, { message: "HELLO, ADA" });
+});
+
+await test("the worker hands out greet's view, which calls hello::shout", async () => {
+  const { result } = await run(
+    call(viewReader(manifest.name), {
+      uri: `ui://${manifest.name}/greet.html`,
+    })
+  );
+  assert.ok(result._tag === "Success");
+  assert.equal(result.success.mimeType, "text/html;profile=mcp-app");
+  assert.ok(result.success.text.includes("iiiView()"));
+  assert.ok(result.success.text.includes(`view.call("${shout.id}"`));
 });

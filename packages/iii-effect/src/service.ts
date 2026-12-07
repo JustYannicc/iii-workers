@@ -50,6 +50,8 @@ export interface Registration {
   readonly response_format: Record<string, unknown>;
   /** Only this worker may call the function; others observe it. */
   readonly private?: boolean;
+  /** Free-form metadata the engine stores and lists with the function (`ui`, `internal`, …). */
+  readonly metadata?: Record<string, unknown>;
 }
 
 export interface Request {

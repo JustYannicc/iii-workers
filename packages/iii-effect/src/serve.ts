@@ -11,6 +11,19 @@ import { checkOwnership } from "./ownership.ts";
 import { makeRunning } from "./running.ts";
 import { CurrentInvocation, IIIWorker, InvocationNotes } from "./service.ts";
 import type { IncomingCall } from "./service.ts";
+import { VIEW_MIME } from "./view-spec.ts";
+import type { ViewOptions } from "./view-spec.ts";
+import {
+  checkViewFiles,
+  NoSuchView,
+  readViewFile,
+  viewMetadata,
+  viewReader,
+  viewResourceMeta,
+  viewsOf,
+  ViewFiles,
+  withViewClient,
+} from "./view.ts";
 import { asUnit, asWideEvent } from "./wide-event.ts";
 import { decodeInput, encodeOutput, wireError } from "./wire.ts";
 
@@ -60,6 +73,52 @@ export type ServicesOf<T> =
 // Every call passes here between decoding and its handler, inside its invocation (function id,
 // caller, decoded input at hand): where a check such as asking a rules worker would go.
 const admitted: Guard = () => Effect.void;
+
+// One `<worker>::ui-read` per worker: a second `serve` with views in the same worker would fight it.
+const readers = new Set<string>();
+const claimReader = (worker: string) =>
+  Effect.acquireRelease(
+    Effect.suspend(() =>
+      readers.has(worker)
+        ? Effect.die(
+            new Error(
+              `${worker} serves views from two serve calls: serve every function that has a view in one`
+            )
+          )
+        : Effect.sync(() => readers.add(worker))
+    ),
+    () => Effect.sync(() => readers.delete(worker))
+  );
+
+/**
+ * `<worker>::ui-read`: each view's HTML by its `ui://` address, with the helper script first in
+ * its head. Read again on every call, so an edited view shows on its next open.
+ */
+const viewReading = (worker: string, views: ReadonlyMap<string, ViewOptions>) =>
+  Effect.gen(function* serveViews() {
+    yield* checkViewFiles(views);
+    yield* claimReader(worker);
+    const { directory } = yield* ViewFiles;
+    return implement(viewReader(worker), ({ uri }) =>
+      Effect.gen(function* readView() {
+        const log = yield* EvlogLogger;
+        log.set({ view: { uri } });
+        const view = views.get(uri);
+        const read =
+          view === undefined ? undefined : readViewFile(directory, view.name);
+        if (view === undefined || read === undefined || "missing" in read) {
+          return yield* new NoSuchView({ uri });
+        }
+        const ui = viewResourceMeta(view);
+        return {
+          mimeType: VIEW_MIME,
+          text: withViewClient(read.html),
+          uri,
+          ...(ui === undefined ? {} : { _meta: { ui } }),
+        };
+      })
+    );
+  });
 
 /** Where an invocation's wide event is while it runs: the shutdown reads it if it never ends. */
 interface EventCell {
@@ -185,17 +244,34 @@ export function serve(
           }
           throw wireError(servable.spec, exit.cause);
         };
-      for (const servable of implementations) {
+      // A function with a view brings the worker's `ui-read`, hidden from the default listing.
+      // A throw here (two declarations of one view that disagree) is a defect: the worker stops.
+      const views = yield* Effect.sync(() =>
+        viewsOf(
+          implementations.map(({ spec }) => spec),
+          worker.name
+        )
+      );
+      const reader =
+        views.size === 0 ? undefined : yield* viewReading(worker.name, views);
+      const served: readonly Servable<unknown>[] =
+        reader === undefined ? implementations : [...implementations, reader];
+      for (const servable of served) {
         yield* worker.register(
           servable.spec.id,
           handle(servable),
-          registration(servable.spec)
+          registration(
+            servable.spec,
+            servable === reader
+              ? { internal: true }
+              : viewMetadata(servable.spec, worker.name)
+          )
         );
       }
       yield* Effect.forkScoped(
         checkOwnership(
           worker,
-          implementations.map(({ spec }) => spec.id)
+          served.map(({ spec }) => spec.id)
         )
       );
       yield* Effect.addFinalizer(() =>

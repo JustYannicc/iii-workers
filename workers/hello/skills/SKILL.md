@@ -13,6 +13,7 @@ The smallest complete worker: it connects to the engine, registers two functions
 - Checking that a newly set up engine accepts a worker and routes a call to it.
 - Checking that a machine can reach an engine before debugging a real worker there.
 - Checking that a call chain shows up as one trace with one wide event per function (`hello::welcome`).
+- Checking that an MCP host draws a worker's view: call `hello::greet` through the door; the view's button calls `hello::shout`.
 
 ## Boundaries
 
@@ -23,3 +24,4 @@ The smallest complete worker: it connects to the engine, registers two functions
 
 - `hello::greet` — return a greeting for the given name. A blank name fails with `BlankName`.
 - `hello::welcome` — greet the given name through `hello::greet` and welcome them. A blank name fails with `BlankName`.
+- `hello::shout` — put a message in capitals. Only the greeting's view calls it; MCP hosts do not offer it to agents.

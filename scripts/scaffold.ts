@@ -78,7 +78,7 @@ export const scaffold = (options: {
       const child = path.join(relative, entry.name);
       if (entry.isDirectory()) {
         rename(child);
-      } else if (/\.(?:ts|md|ya?ml|json)$/u.test(entry.name)) {
+      } else if (/\.(?:ts|md|ya?ml|json|html)$/u.test(entry.name)) {
         const file = path.join(target, child);
         let text = readFileSync(file, "utf-8");
         for (const [from, to] of renames) {

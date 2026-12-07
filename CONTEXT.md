@@ -18,7 +18,9 @@
 
 **Host**: a machine workers run on. Hosts dial out to the engine: a server, a laptop, a phone, a customer's cloud.
 
-**App**: the word people see. A package that adds functions, events, pages and the accounts it needs. In code it is a worker.
+**App**: the word people see. A package that adds functions, events, views and the accounts it needs. In code it is a worker.
+
+**View**: one interactive piece an app ships, shown in a sandbox: an HTML file named on one of its functions, which MCP hosts draw beside that function's result (an MCP App). It may call only its own app's functions.
 
 **Service**: an outside product people sign in to or hold a key for, such as Todoist. One worker offers its functions; the `connect` worker holds its accounts. `pnpm new-service` starts one.
 

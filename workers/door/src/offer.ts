@@ -1,0 +1,136 @@
+// What one app's address offers, decided from the engine's listing of that app's functions alone.
+// Nothing of another app is ever in it, so a view (which MCP hosts let call only the server that
+// showed it) can reach only its own app.
+import { VISIBILITIES } from "iii-effect";
+import type { Visibility } from "iii-effect";
+
+import type { ListedFunction } from "./engine.ts";
+
+/** A function the address offers as a tool. */
+export interface Offered {
+  readonly id: string;
+  /** The tool's name: the id with `::` written `__`. */
+  readonly name: string;
+  readonly description: string;
+  /** Who may call it as MCP hosts are told: `model`, `app` (the app's views), or both. */
+  readonly visibility: readonly Visibility[];
+  readonly readOnly: boolean;
+  /** The view shown with its result, and the function that hands the view out. */
+  readonly view: { readonly uri: string; readonly reader: string } | undefined;
+}
+
+export interface Offer {
+  /** By tool name. */
+  readonly tools: ReadonlyMap<string, Offered>;
+  /** Functions with a view or a visibility that the address leaves out, and why. */
+  readonly left: readonly string[];
+}
+
+// Model APIs allow tool names of [A-Za-z0-9_-], 64 at most; MCP hosts add their own prefix.
+const TOOL_NAME = /^[A-Za-z0-9_-]{1,64}$/u;
+
+/** A JSON object, not an array. */
+export const isRecord = (
+  value: unknown
+): value is Readonly<Record<string, unknown>> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+/** A function's tool name: its id with `::` written `__`, as `iiiView()` writes it too. */
+export const toolName = (id: string) => id.replaceAll("::", "__");
+
+const visibilityOf = (
+  ui: Readonly<Record<string, unknown>>
+): readonly Visibility[] | undefined => {
+  const { visibility } = ui;
+  if (!Array.isArray(visibility) || visibility.length === 0) {
+    return VISIBILITIES;
+  }
+  const named = new Set<unknown>(visibility);
+  const strange = [...named].some(
+    (who) => !VISIBILITIES.some((known) => known === who)
+  );
+  return strange ? undefined : VISIBILITIES.filter((who) => named.has(who));
+};
+
+/**
+ * The tools of `app`, from `functions`, its functions as the engine lists them (internal ones
+ * included, so its view reader is known). A function is offered when its metadata has `ui`. A
+ * view may call only the read-only and the view-only ones (decided 7 December 2026, until rules
+ * decide per call): any other function open to both is offered to the model alone, which MCP
+ * hosts that follow the standard then refuse to a view.
+ */
+export const offerOf = (
+  app: string,
+  functions: readonly ListedFunction[]
+): Offer => {
+  const ids = new Set(functions.map((entry) => entry.function_id));
+  const tools = new Map<string, Offered>();
+  const left: string[] = [];
+  for (const entry of functions) {
+    const metadata = entry.metadata ?? {};
+    const { internal: hidden, ui } = metadata;
+    if (!isRecord(ui) || hidden === true || entry.private === true) {
+      continue;
+    }
+    const id = entry.function_id;
+    const name = toolName(id);
+    const declared = visibilityOf(ui);
+    const taken = tools.get(name);
+    if (!TOOL_NAME.test(name)) {
+      left.push(
+        `${id}: its tool name ${name} is not [A-Za-z0-9_-], 64 at most`
+      );
+    } else if (name.replaceAll("__", "::") !== id) {
+      // An id with "__" or "_" beside "::" would read back as another id.
+      left.push(`${id}: its tool name ${name} does not read back as its id`);
+    } else if (taken !== undefined) {
+      left.push(`${id}: same tool name as ${taken.id}`);
+    } else if (declared === undefined) {
+      left.push(
+        `${id}: its ui.visibility names something but "model" and "app"`
+      );
+    } else {
+      const readOnly = metadata.read_only === true;
+      const visibility =
+        !readOnly && declared.includes("model") && declared.includes("app")
+          ? (["model"] as const)
+          : declared;
+      // A view address must be this app's own, served by a function of this app.
+      const uri = ui.resourceUri;
+      const reader = metadata.ui_read;
+      let view: Offered["view"];
+      if (typeof uri === "string") {
+        if (
+          uri.startsWith(`ui://${app}/`) &&
+          typeof reader === "string" &&
+          ids.has(reader)
+        ) {
+          view = { reader, uri };
+        } else {
+          left.push(
+            `${id}: its view ${uri} is not under ui://${app}/ with a ui_read function of ${app}; offered without it`
+          );
+        }
+      }
+      tools.set(name, {
+        description: entry.description ?? id,
+        id,
+        name,
+        readOnly,
+        view,
+        visibility,
+      });
+    }
+  }
+  return { left, tools };
+};
+
+/** The address's views, each once, by `ui://` address. */
+export const viewsOf = (offer: Offer): ReadonlyMap<string, string> =>
+  new Map(
+    [...offer.tools.values()].flatMap((tool) =>
+      tool.view === undefined
+        ? []
+        : [[tool.view.uri, tool.view.reader] as const]
+    )
+  );

@@ -91,7 +91,7 @@ const textFiles = (relative: string): string[] =>
           ? []
           : textFiles(child);
       }
-      return /\.(?:ts|md|ya?ml|json)$/u.test(entry.name) ? [child] : [];
+      return /\.(?:ts|md|ya?ml|json|html)$/u.test(entry.name) ? [child] : [];
     }
   );
 if (name !== "signalbox-hello") {
@@ -121,20 +121,42 @@ const prefix = `${String(name).replace(/^signalbox-/u, "")}::`;
 const contracts: unknown = await import(
   pathToFileURL(path.join(dir, "src/contracts.ts")).href
 );
-const offered = new Set(
-  Object.values(
-    typeof contracts === "object" && contracts !== null ? contracts : {}
-  ).flatMap((value: unknown) =>
-    typeof value === "object" &&
-    value !== null &&
-    "id" in value &&
-    typeof value.id === "string" &&
-    "input" in value &&
-    "output" in value
-      ? [value.id]
+const specs = Object.values(
+  typeof contracts === "object" && contracts !== null ? contracts : {}
+).flatMap((value: unknown) =>
+  typeof value === "object" &&
+  value !== null &&
+  "id" in value &&
+  typeof value.id === "string" &&
+  "input" in value &&
+  "output" in value
+    ? [value]
+    : []
+);
+const offered = new Set(specs.map((spec) => spec.id));
+
+// Every view a contract names is a file in views/; each goes into the bundle as text.
+const viewNames = new Set(
+  specs.flatMap((spec) =>
+    "view" in spec &&
+    typeof spec.view === "object" &&
+    spec.view !== null &&
+    "name" in spec.view &&
+    typeof spec.view.name === "string"
+      ? [spec.view.name]
       : []
   )
 );
+const views: Record<string, string> = {};
+for (const view of viewNames) {
+  const file = `views/${view}.html`;
+  if (!existsSync(path.join(dir, file))) {
+    fail(
+      `workers/${folder}/${file} is missing; a function in src/contracts.ts names view "${view}"`
+    );
+  }
+  views[view] = read(file);
+}
 for (const file of ["README.md", "skills/SKILL.md"]) {
   for (const match of read(file).matchAll(
     /`(?<id>[a-z0-9-]+::[a-z0-9:_-]+)`/gu
@@ -161,6 +183,8 @@ await build({
     js: "import { createRequire as __cr } from 'node:module'; const require = __cr(import.meta.url);",
   },
   bundle: true,
+  // The views, read above: iii-effect serves them from here instead of from views/.
+  define: { __IIIEFFECT_VIEWS__: JSON.stringify(views) },
   entryPoints: [path.join(dir, "src/index.ts")],
   // Optional native speed-ups of the WebSocket library; it runs without them.
   external: ["bufferutil", "utf-8-validate"],
