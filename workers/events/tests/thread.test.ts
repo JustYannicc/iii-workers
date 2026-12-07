@@ -116,12 +116,27 @@ const layerOf = (start: (data: RecorderData) => RecorderThread) =>
 
 const pause = (ms: number) => Effect.sleep(ms);
 
+/** Wait until `count` recorders have been started (the layer starts the first in the background), up to 5 s. */
+const started = (
+  threads: { readonly started: readonly unknown[] },
+  count: number
+) =>
+  Effect.gen(function* untilStarted() {
+    for (
+      let waited = 0;
+      threads.started.length < count && waited < 5000;
+      waited += 5
+    ) {
+      yield* pause(5);
+    }
+  });
+
 await test("the recorder thread starts with the settings, reports its counts, and is stopped at the end", async () => {
   const threads = fakeThreads({ stops: true });
   const seen = await Effect.runPromise(
     Effect.gen(function* running() {
       const recording = yield* Recording;
-      yield* pause(10);
+      yield* started(threads, 1);
       const before = yield* recording.counts;
       threads.started[0]?.emit.message({ type: "counts", value: COUNTS });
       return { after: yield* recording.counts, before };
@@ -161,19 +176,20 @@ await test("a recorder that ends by itself is started again, and its old counts 
   const counts = await Effect.runPromise(
     Effect.gen(function* running() {
       const recording = yield* Recording;
-      yield* pause(10);
+      yield* started(threads, 1);
       threads.started[0]?.emit.message({ type: "counts", value: COUNTS });
       threads.started[0]?.emit.exit(1);
-      yield* pause(5);
-      const between = yield* recording.counts;
-      // The restart comes 20 ms later; a slow machine may take longer, so wait for it, up to 5 s.
+      // The ended recorder's counts go when its life is released: wait for that, up to 5 s.
+      let between = yield* recording.counts;
       for (
         let waited = 0;
-        threads.started.length < 2 && waited < 5000;
-        waited += 10
+        between !== undefined && waited < 5000;
+        waited += 5
       ) {
-        yield* pause(10);
+        yield* pause(5);
+        between = yield* recording.counts;
       }
+      yield* started(threads, 2);
       return { between, lives: threads.started.length };
     }).pipe(Effect.provide(layerOf(threads.start)))
   );
@@ -196,7 +212,7 @@ await test("an error in the thread does not end the worker", async (t) => {
   await Effect.runPromise(
     Effect.gen(function* running() {
       yield* Recording;
-      yield* pause(10);
+      yield* started(threads, 1);
       threads.started[0]?.emit.error(new Error("out of memory"));
       yield* pause(5);
     }).pipe(Effect.provide(layerOf(threads.start)))
