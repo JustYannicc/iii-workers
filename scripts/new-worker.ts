@@ -4,12 +4,12 @@
 // A worker for an outside service's API is `pnpm new-service` instead.
 import { isName, oneLine, scaffold, stop } from "./scaffold.ts";
 
-const [name, given] = process.argv.slice(2);
-if (!isName(name)) {
-  stop(
-    'usage: pnpm new-worker <name> ["description"]   (name: lowercase letters, digits and dashes)'
-  );
-}
+const [givenName, given] = process.argv.slice(2);
+const name = isName(givenName)
+  ? givenName
+  : stop(
+      'usage: pnpm new-worker <name> ["description"]   (name: lowercase letters, digits and dashes)'
+    );
 // Until it is rewritten the copy greets, so the default description says so truthfully.
 const trimmed = given?.trim() ?? "";
 const description = oneLine(

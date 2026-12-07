@@ -4,13 +4,11 @@
 //   pnpm new-service notion Notion ["What it does, in one sentence."]
 import { isName, oneLine, scaffold, stop } from "./scaffold.ts";
 
-const [id, givenName, givenDescription] = process.argv.slice(2);
+const [givenId, givenName, givenDescription] = process.argv.slice(2);
+const usage =
+  'usage: pnpm new-service <id> <Name> ["description"]   (id: lowercase letters, digits and dashes, as in notion; Name: what people call it, as in Notion)';
 const name = givenName?.trim() ?? "";
-if (!isName(id) || name === "") {
-  stop(
-    'usage: pnpm new-service <id> <Name> ["description"]   (id: lowercase letters, digits and dashes, as in notion; Name: what people call it, as in Notion)'
-  );
-}
+const id = isName(givenId) && name !== "" ? givenId : stop(usage);
 oneLine(name, "name");
 const trimmed = givenDescription?.trim() ?? "";
 const description = oneLine(
