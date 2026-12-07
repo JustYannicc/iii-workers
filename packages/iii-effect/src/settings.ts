@@ -218,6 +218,7 @@ export const defineSettings = <A>(spec: {
             },
             onChange
           ),
+          readOnce: Deferred.await(read),
           reloadUntilRead,
           scope,
           unitOf: (fields) =>

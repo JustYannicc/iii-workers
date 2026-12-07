@@ -1,7 +1,8 @@
 // How a worker's settings reach the configuration worker at start: the entry is ensured, its
 // changes observed, and the stored value read, each retried with backoff while the configuration
 // worker is away and said (once, or on every refusal) in a wide event with `settings.defaults`.
-// Observing never holds up the first read, and a failed observer leaves nothing behind.
+// Observing never holds up the first read; once the observer is active the entry is read again, so
+// a change made in between is not missed. A failed observer leaves nothing behind.
 import { Effect, Exit, Scope } from "effect";
 import type { Scope as ScopeType } from "effect";
 
@@ -25,6 +26,8 @@ export const startSettings = (options: {
     ObserveFailed,
     IIIWorker | ScopeType.Scope
   >;
+  /** Completes once the entry has been read, by any read. */
+  readonly readOnce: Effect.Effect<void>;
   /** Reads the entry until it is read, in its own wide event named by `trigger`. */
   readonly reloadUntilRead: (
     trigger: string
@@ -62,20 +65,14 @@ export const startSettings = (options: {
       Effect.onError(() => Scope.close(attempt, Exit.void))
     );
   });
-  let observeFailures = 0;
-  const countObserveFailure = (failure: Failure) => {
-    observeFailures += 1;
-    return tell("observe")(failure);
-  };
   const observeEntry = observeOnce.pipe(
-    Effect.tapError(countObserveFailure),
+    Effect.tapError(tell("observe")),
     Effect.retry({ schedule: RETRY, while: isUnavailable }),
-    // Observed late: a change made before it was missed, so read once more.
-    Effect.andThen(
-      Effect.suspend(() =>
-        observeFailures > 0 ? options.reloadUntilRead("observe") : Effect.void
-      )
-    ),
+    // The first read does not wait for the observer, so a change made before the observer was
+    // active reached no one: read once more now that it is, after the first successful read
+    // (while the configuration worker is away, that one is already trying).
+    Effect.andThen(options.readOnce),
+    Effect.andThen(options.reloadUntilRead("observe")),
     Effect.ignore
   );
 
