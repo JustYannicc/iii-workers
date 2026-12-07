@@ -154,6 +154,8 @@ const result = await Effect.runPromise(
 );
 ```
 
+Wait for what a test asserts, never for a fixed pause: a loaded machine outlasts any pause. `waitFor(what, done, { seen })` checks `done` (a function or an Effect) every millisecond of real time, so it works on `TestClock` too, and dies after 30 seconds, failing the test, naming what it waited for and what `seen` shows. For something the code does next in the background (an observer set up, a row deleted after the caller has its answer), wait for that thing itself.
+
 ## Sessions
 
 A wide event per invocation fits a request. Some work spans many invocations, such as a model conversation of many requests over hours: `defineSession` gives it one event of its own.
@@ -213,7 +215,7 @@ The session lives in iii's state worker (scope `sessions.<worker>.<name>`), so i
 | `call` | Calls a function by its contract: `Effect<Output, Failure \| CallFailed, IIIWorker>`. Options: `timeout`, `metadata`, `namespace`, `dispatch`. |
 | `observe` | Runs a target on every call of a source while the scope lives. Options (`ObserveOptions`): `id`, `max_fires`, `expires_in_ms`, `max_in_flight`, `metadata`. |
 | `reconnects` | A Stream that emits each time the connection to the engine is back after it was lost: when to re-read what may have changed or been missed meanwhile. |
-| `testLayer`, `memoryState` | A worker without an engine, for tests (options `intercept`, `reconnects`, `onObserve`); iii's state worker in memory, to share between test layers. See [Testing](#testing). |
+| `testLayer`, `memoryState`, `waitFor` | A worker without an engine, for tests (options `intercept`, `reconnects`, `onObserve`); iii's state worker in memory, to share between test layers; a wait for what a test asserts. See [Testing](#testing). |
 | `defineSettings`, `SecretRef` | A worker's settings (option `wait`): `.get`, `.changes`, `.layer`, `.of` for tests; a setting that names a secret, on the secrets worker's grammar (`secret://NAME` or `env://NAME`, scheme in any case, NAME a letter or `_` then letters, digits, `_`, `.`, `-`, 128 at most). See [Settings](#settings). |
 | `defineSession` | One wide event for work that spans invocations: `.set`, `.add`, `.close`, `.layer`. See [Sessions](#sessions). |
 | `EvlogLogger` | The current wide event (re-exported from `evlog/effect`). |
@@ -291,7 +293,7 @@ The wide event's lifetime is the invocation's lifetime, which this package owns:
 | `src/serve.ts`, `src/running.ts`, `src/ownership.ts` | `implement` and `serve`; running invocations and their shutdown; whether the engine took the functions |
 | `src/call.ts` | `call` and `observe` |
 | `src/main.ts` | `runMain` |
-| `src/test-layer.ts`, `src/state.ts` | `testLayer`; iii's state worker's contracts and its in-memory twin |
+| `src/test-layer.ts`, `src/state.ts`, `src/wait-for.ts` | `testLayer`; iii's state worker's contracts and its in-memory twin; `waitFor` |
 | `src/wide-event.ts`, `src/event-safe.ts`, `src/event-record.ts` | The wide event of a unit of work; making it safe; sending it to the engine |
 | `src/session.ts`, `src/session-keeper.ts` | Sessions: the API; what one process keeps (an entry per session, the idle check, the start sweep) |
 | `src/session-lane.ts` | One key's writes in order, lost answers, and how a session ends once |
