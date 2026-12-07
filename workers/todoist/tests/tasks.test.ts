@@ -3,16 +3,15 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { Effect, Layer } from "effect";
-import { call, implement, serve, testLayer } from "iii-effect";
-import type { IIIWorker } from "iii-effect";
-import { request } from "signalbox-connect/contracts";
+import { call, serve } from "iii-effect";
+import { withConnect as connectStandIn } from "signalbox-connect/testing";
+import type { Answer } from "signalbox-connect/testing";
 
 import {
   createTask,
   getTask,
   listTasks,
-  TodoistRefused,
+  ServiceRefused,
 } from "../src/contracts.ts";
 import { createTaskLive, getTaskLive, listTasksLive } from "../src/tasks.ts";
 
@@ -33,28 +32,8 @@ const TASK = {
   user_id: "not part of the contract",
 };
 
-/** Run a call against the worker, with connect answering every request the same way. */
-const withConnect = (answer: { status: number; body: unknown }) => {
-  const sent: (typeof request.input.Type)[] = [];
-  const worker = serve(
-    listTasksLive,
-    createTaskLive,
-    getTaskLive,
-    implement(request, (input) =>
-      Effect.sync(() => {
-        sent.push(input);
-        return { account: input.account ?? "work", ...answer };
-      })
-    )
-  ).pipe(Layer.provideMerge(testLayer()));
-  return {
-    run: async <A, E>(effect: Effect.Effect<A, E, IIIWorker>) =>
-      await Effect.runPromise(
-        Effect.result(effect).pipe(Effect.provide(worker))
-      ),
-    sent,
-  };
-};
+const withConnect = (answer: Answer) =>
+  connectStandIn(serve(listTasksLive, createTaskLive, getTaskLive), answer);
 
 await test("listing tasks asks connect for the account's tasks and keeps the contract's fields", async () => {
   const { run, sent } = withConnect({
@@ -116,7 +95,7 @@ await test("an answer Todoist refuses reaches the caller as a typed failure with
   });
   const result = await run(call(listTasks, {}));
   assert.ok(
-    result._tag === "Failure" && result.failure instanceof TodoistRefused
+    result._tag === "Failure" && result.failure instanceof ServiceRefused
   );
   assert.equal(
     result.failure.message,
