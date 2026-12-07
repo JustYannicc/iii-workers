@@ -8,6 +8,9 @@
 # (MEDIA_ALLOW_PRIVATE_ADDRESSES), which no caller can change; an operator who sets it should take
 # these off this list.
 #
+# media::transcript reads stored files only from the buckets of the fileBuckets setting, so an
+# agent allowed to call it cannot read every recording in storage.
+#
 # media::download is not listed: it writes files of up to maxDownloadMb into storage, so it waits
 # for approval where the gate asks for it.
 #

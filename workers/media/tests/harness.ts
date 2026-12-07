@@ -1,6 +1,6 @@
 // The media functions with stand-ins for everything outside them: the container, iii's storage
 // worker and the disk. No engine, no network, no container.
-import { writeFile } from "node:fs/promises";
+import { symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { TestContext } from "node:test";
@@ -89,6 +89,10 @@ export interface World {
   readonly settings?: Partial<MediaSettings>;
   /** What the stand-in for the container program says when asked whether it is there. */
   readonly tools?: { readonly ready: boolean; readonly note: string };
+  /** What comes out of the container: a file (by default), or a link to one of the host's. */
+  readonly copiedOut?: "file" | "link";
+  /** Names are not looked up unless a test says so. */
+  readonly allowPrivateAddresses?: boolean;
   /** Objects in the stand-in storage worker, by bucket/key; null: the storage worker is away. */
   readonly stored?: Map<string, Buffer> | null;
 }
@@ -158,7 +162,9 @@ export const makeWorld = async (test: TestContext, world: World = {}) => {
         copy: (direction, hostPath, inside) =>
           Effect.promise(async () => {
             calls.copies.push(`${direction} ${inside}`);
-            if (direction === "out") {
+            if (direction === "out" && world.copiedOut === "link") {
+              await symlink("/etc/hosts", hostPath);
+            } else if (direction === "out") {
               await writeFile(hostPath, `the file at ${inside}`);
             }
             return ran();
@@ -177,7 +183,7 @@ export const makeWorld = async (test: TestContext, world: World = {}) => {
   const host = Layer.succeed(Host, {
     ...HOST_DEFAULTS,
     // Names are not looked up in tests.
-    allowPrivateAddresses: true,
+    allowPrivateAddresses: world.allowPrivateAddresses ?? true,
     dataDir: path.join(tmpdir(), `signalbox-media-test-${process.pid}`),
   });
   const functions = serve(

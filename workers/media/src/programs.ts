@@ -157,6 +157,9 @@ export const captions = (session: Session, youtube: boolean, track: Track) =>
     return segments;
   });
 
+/** The one file a finished download may be: not a part (`download.f137.mp4`), not elsewhere. */
+const FINISHED = new RegExp(`^${WORK}/download\\.[a-z0-9]{2,5}$`, "u");
+
 /** A file downloaded into the container, at `path`. */
 export interface Downloaded {
   readonly path: string;
@@ -176,18 +179,29 @@ export const fetchFile = (
   seconds: number
 ) =>
   Effect.gen(function* downloadFile() {
+    const most = Math.floor(maxMb);
+    // Formats whose size the site states and that are larger are not taken; yt-dlp then takes
+    // a smaller one. Sizes the site does not state pass here and are checked after.
+    const fits = `[filesize<?${most}M][filesize_approx<?${most}M]`;
     const choose =
       what === "audio"
-        ? ["-f", "ba/b", "-x", "-S", "ext:m4a"]
+        ? ["-f", `ba${fits}/b${fits}`, "-x", "-S", "ext:m4a"]
         : [
             "-f",
-            "bv*+ba/b",
+            `bv*${fits}+ba${fits}/b${fits}`,
             "-S",
             maxHeight === null ? "ext:mp4:m4a" : `res:${maxHeight},ext:mp4:m4a`,
             "--merge-output-format",
             "mp4/mkv",
           ];
-    yield* session
+    const tooLarge = (why: string) =>
+      new Trouble({
+        message: `${why} Files up to ${most} MB are downloaded (setting maxDownloadMb).`,
+        reason: "too_large",
+      });
+    // yt-dlp names the finished file only once it is whole: merged, or its audio taken out.
+    // A part it skipped for its size leaves no such line, and no part is ever handed back.
+    const ran = yield* session
       .run(
         "yt-dlp",
         [
@@ -199,39 +213,48 @@ export const fetchFile = (
           "8",
           ...choose,
           "--max-filesize",
-          `${Math.floor(maxMb)}M`,
+          `${most}M`,
           "-o",
           `${WORK}/download.%(ext)s`,
+          "--print",
+          "after_move:filepath",
+          "--no-simulate",
           ...FROM_DETAILS,
         ],
         { seconds }
       )
       .pipe(
-        Effect.flatMap((ran) => fromSite(ran, "It could not be downloaded"))
+        Effect.flatMap((done) => fromSite(done, "It could not be downloaded"))
       );
-    // yt-dlp ends well without a file when the file is larger than --max-filesize.
-    const listed = yield* session.run(
+    const named = ran.stdout
+      .split("\n")
+      .map((line) => line.trim())
+      .findLast((line) => line !== "");
+    if (named === undefined || !FINISHED.test(named)) {
+      return yield* tooLarge(
+        "Nothing whole was downloaded: it, or one of its parts, is larger than the limit, or the site gave no file."
+      );
+    }
+    // A regular file, not a link to one: the name is an argument, never part of the script.
+    const sized = yield* session.run(
       "sh",
-      [
-        "-c",
-        `for f in ${WORK}/download.*; do [ -f "$f" ] && stat -c '%s %n' "$f"; done`,
-      ],
+      ["-c", '[ -f "$1" ] && [ ! -L "$1" ] && stat -c %s -- "$1"', "sh", named],
       { seconds: 15 }
     );
-    const line = listed.stdout.split("\n").find((each) => each.trim() !== "");
-    const found =
-      line === undefined
-        ? undefined
-        : /^(?<bytes>\d+) (?<path>.+)$/u.exec(line.trim())?.groups;
-    if (found?.path === undefined || found.bytes === undefined) {
+    const bytes = Number(sized.stdout.trim());
+    if (!sized.ok || !Number.isFinite(bytes)) {
       return yield* new Trouble({
-        message: `Nothing was downloaded: it is larger than ${Math.floor(maxMb)} MB (setting maxDownloadMb), or the site gave no file.`,
-        reason: "too_large",
+        message: "yt-dlp named a file that is not there.",
+        reason: "failed",
       });
     }
+    // A stream the site gave no size for is measured here.
+    if (bytes > most * 1_048_576) {
+      return yield* tooLarge(`It is ${Math.round(bytes / 1_048_576)} MB.`);
+    }
     return {
-      bytes: Number(found.bytes),
-      ext: found.path.slice(found.path.lastIndexOf(".") + 1).toLowerCase(),
-      path: found.path,
+      bytes,
+      ext: named.slice(named.lastIndexOf(".") + 1).toLowerCase(),
+      path: named,
     } satisfies Downloaded;
   });

@@ -8,7 +8,7 @@ Video and audio from a link, for any worker, agent or app on the engine: what it
 | --- | --- | --- |
 | `media::details` | `{ link, wait_seconds?, fresh? }` | `details`: title, author, length, kind, live, caption languages, thumbnail |
 | `media::captions` | `{ link, language?, wait_seconds?, fresh? }` | `segments` of the captions, the `track` taken, `details`. Fails `no_captions` without any |
-| `media::transcript` | `{ link \| file, language?, wait_seconds?, fresh? }` | `segments`, `source` (`captions`, `automatic_captions` or `speech`), `model`, `language`, `warnings`, `notes`, `details` |
+| `media::transcript` | `{ link or file, language?, wait_seconds?, fresh? }` | `segments`, `source` (`captions`, `automatic_captions` or `speech`), `model`, `language`, `warnings`, `notes`, `details` |
 | `media::download` | `{ link, what: "video" \| "audio", max_height?, wait_seconds?, fresh? }` | `file: { bucket, key }`, `name`, `content_type`, `bytes`, `expires_at`, `details` |
 | `media::status` | `{}` | `abilities`: what works on this engine now (`site`, `speech`, `files`), and what is missing |
 | `media::on-job` | raised, not called | Each stage of a job, and its end |
@@ -42,13 +42,13 @@ A video does not fit in an answer: iii's messages stop at 64 MiB, and an hour of
 - **As a link** with `storage::presignUrl` (`method: "GET"`). On a local bucket the link answers `Range`, so a player can seek; it is reachable from other hosts when the storage worker's `public_url` is.
 - **In pieces** through the engine, with `storage::getObject` and `{ offset, length }` up to 10 MiB each, from any host.
 
-Downloads are deleted `keepFileHours` after they were made (24 by default), by an hourly sweep of `downloads/` only. Anything else in the bucket is left alone. `media::transcript` with a `file` reads any object in any bucket the storage worker has, up to `maxDownloadMb`.
+Downloads are deleted `keepFileHours` after they were made (24 by default), by an hourly sweep of `downloads/` only. Anything else in the bucket is left alone. `media::transcript` with a `file` reads an object from the buckets of the `fileBuckets` setting (`media` by default), up to `maxDownloadMb`; a file elsewhere fails with `refused`, so an agent allowed to ask for transcripts cannot read every recording in storage.
 
-Video is fetched as MP4 where the site offers it, so most of it is merged without being encoded again; `max_height` picks the largest picture up to that height. Audio is taken as the site serves it, M4A where it can.
+Video is fetched as MP4 where the site offers it, so most of it is merged without being encoded again; `max_height` picks the largest picture up to that height. Audio is taken as the site serves it, M4A where it can. Formats the site says are larger than `maxDownloadMb` are passed over for smaller ones; a stream whose size the site does not say is measured once it is down and refused if larger. Only a whole file is handed out: if a part was too large, the job fails with `too_large`, never with the other part alone.
 
 ## Words
 
-`media::transcript` takes a written caption track first: the language asked for, then the language spoken, then English. Without one, it takes the site's automatic captions in the language spoken. Without those, the audio is put into words by OpenAI's Whisper models through whisper.cpp, on this host: the better `small` model up to `fineModelMinutes`, the faster `base` beyond. Silero's voice detector keeps music and silence out. `source` says where the words came from, and `warnings` says what limits trust in them. `media::captions` is the same without the speech model.
+`media::transcript` takes a written caption track first: the language asked for, then the language spoken, then English. Without one, it takes the site's automatic captions in the language spoken. Without those, the audio is put into words by OpenAI's Whisper models through whisper.cpp, on this host: the better `small` model up to `fineModelMinutes`, the faster `base` beyond. The model is told the `language` asked for when it knows it, and finds the language out by itself otherwise. Silero's voice detector keeps music and silence out. `source` says where the words came from, and `warnings` says what limits trust in them. `media::captions` is the same without the speech model.
 
 **Why not iii's `voice` worker.** `voice::transcribe` runs whisper.cpp too, and it fits dictation and short clips. It does not fit an hour of audio from a link: one call with a 300-second limit that includes its queue, no progress, WAV only, and the audio either as base64 up to 10 MiB or as a path on the `voice` worker's own host, up to 256 MiB. `router::transcribe` takes base64 alone and is served by paid providers. Here the speech model sits beside ffmpeg in the same container, so the audio never moves.
 
@@ -58,11 +58,11 @@ A job that fails does so with `MediaFailed`: a `reason` to branch on, a `message
 
 | `reason` | Means |
 | --- | --- |
-| `not_a_link` | The input is not an http(s) address. |
+| `not_a_link` | The input is not an http(s) address, or `media::transcript` got both a link and a file, or neither. |
 | `blocked_address` | The link points at this worker's host, a private network or a tailnet address. |
 | `not_media` | yt-dlp knows no video or audio at this link. The reader then reads it as a page. |
 | `not_found` | The site says it is gone, the name does not exist, or the stored file is not there. |
-| `refused` | A sign-in, a bot check, an age check, a private video, a rate limit. |
+| `refused` | A sign-in, a bot check, an age check, a private video, a rate limit; or a stored file outside `fileBuckets`. |
 | `no_captions` | It has no captions (`media::captions`), or none and the `speech` setting is off (`media::transcript`). |
 | `no_text` | It is live or has not started, or no speech was found in it. |
 | `too_large` | Longer than `maxAudioMinutes` to put into words, or larger than `maxDownloadMb`. |
@@ -145,6 +145,7 @@ Every setting can be changed while the worker runs, with `configuration::set` on
 | `maxDownloadMb` | 4096 | The largest file downloaded, or stored file read |
 | `timeoutMinutes`, `cpus`, `memoryGb` | 25, 8, 4 | Limits of one job and its container |
 | `bucket` | `media` | The storage worker's bucket downloads go into |
+| `fileBuckets` | `["media"]` | The buckets `media::transcript` may read a file from |
 | `keepTextHours`, `keepFileHours` | 8760, 24 | How long details, captions and transcripts are kept; how long downloads stay in storage |
 
 ## Observability

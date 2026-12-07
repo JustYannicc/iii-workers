@@ -22,6 +22,7 @@ import type { Working } from "./contracts.ts";
 import { Jobs } from "./jobs.ts";
 import type { Job } from "./jobs.ts";
 import { Store } from "./kept.ts";
+import type { Shelf } from "./kept.ts";
 import { Progress } from "./progress.ts";
 import { settings } from "./settings.ts";
 import { Storage } from "./storage.ts";
@@ -71,6 +72,7 @@ interface Asked<A extends { readonly cached: boolean }, R> {
   readonly input: { readonly wait_seconds?: number; readonly fresh?: boolean };
   readonly schema: Schema.Codec<A, unknown>;
   readonly keepHours: number;
+  readonly shelf: Shelf;
   /** Whether a kept answer still holds; a download's file may have been deleted. */
   readonly stillThere?: (kept: A) => Effect.Effect<boolean>;
   /** The work, giving the answer without `id`, `steps`, `cached` and `status`. */
@@ -115,7 +117,7 @@ const answer = <A extends { readonly cached: boolean }, R>(
       const kept = fresh
         ? undefined
         : Option.getOrUndefined(
-            yield* store.get(id, asked.schema, asked.keepHours)
+            yield* store.get(asked.shelf, id, asked.schema, asked.keepHours)
           );
       if (
         kept !== undefined &&
@@ -129,7 +131,7 @@ const answer = <A extends { readonly cached: boolean }, R>(
         id,
         keep: (result) =>
           asked.keepHours > 0
-            ? store.put(id, asked.schema, result)
+            ? store.put(asked.shelf, id, asked.schema, result)
             : Effect.void,
         limit: Duration.minutes(current.timeoutMinutes),
         subject,
@@ -190,6 +192,7 @@ export const detailsLive = implement(details, (input) =>
       id: jobId(details.id, subject),
       input,
       keepHours: current.keepTextHours,
+      shelf: "text",
       schema: DetailsDone,
       subject: input.link,
       work: detailsWork(url).pipe(Effect.map((found) => ({ details: found }))),
@@ -207,6 +210,7 @@ export const captionsLive = implement(captions, (input) =>
       id: jobId(captions.id, subjectOf(url), language),
       input,
       keepHours: current.keepTextHours,
+      shelf: "text",
       schema: CaptionsDone,
       subject: input.link,
       work: captionsWork(url, language).pipe(
@@ -224,8 +228,26 @@ export const transcriptLive = implement(transcript, (input) =>
   Effect.gen(function* transcriptHandler() {
     const current = yield* settings.get;
     const language = input.language ?? null;
-    if ("file" in input) {
-      const subject = `${input.file.bucket}/${input.file.key}`;
+    const { file, link } = input;
+    if ((file === undefined) === (link === undefined)) {
+      return yield* new MediaFailed({
+        message: "Give a link or a file, one of them.",
+        reason: "not_a_link",
+        steps: [],
+        subject:
+          link ?? (file === undefined ? "" : `${file.bucket}/${file.key}`),
+      });
+    }
+    if (file !== undefined) {
+      if (!current.fileBuckets.includes(file.bucket)) {
+        return yield* new MediaFailed({
+          message: `Files are read from the buckets ${current.fileBuckets.join(", ")} only (setting fileBuckets).`,
+          reason: "refused",
+          steps: [],
+          subject: `${file.bucket}/${file.key}`,
+        });
+      }
+      const subject = `${file.bucket}/${file.key}`;
       const id = jobId(transcript.id, "file", subject, language);
       return yield* answer({
         fn: transcript.id,
@@ -233,21 +255,23 @@ export const transcriptLive = implement(transcript, (input) =>
         input,
         // A stored file can be replaced under the same key: its words are not kept.
         keepHours: 0,
+        shelf: "text",
         schema: TranscriptDone,
         subject,
-        work: fileTranscriptWork(id, input.file, language).pipe(
+        work: fileTranscriptWork(id, file, language).pipe(
           Effect.map(({ words }) => ({ ...words, details: null }))
         ),
       });
     }
-    const url = yield* linkOf(input.link);
+    const url = yield* linkOf(link ?? "");
     return yield* answer({
       fn: transcript.id,
       id: jobId(transcript.id, subjectOf(url), language),
       input,
       keepHours: current.keepTextHours,
+      shelf: "text",
       schema: TranscriptDone,
-      subject: input.link,
+      subject: link ?? url.href,
       work: transcriptWork(url, language).pipe(
         Effect.map(({ found, words }) => ({ ...words, details: found }))
       ),
@@ -274,11 +298,10 @@ export const downloadLive = implement(download, (input) =>
       input,
       keepHours: current.keepFileHours,
       schema: DownloadDone,
-      // The file goes after keepFileHours, or earlier by hand: a kept answer holds while it is there.
-      stillThere: (kept) =>
-        Date.parse(kept.expires_at) > Date.now()
-          ? storage.exists(kept.file.bucket, kept.file.key)
-          : Effect.succeed(false),
+      shelf: "files",
+      // The file goes after keepFileHours, as its kept answer does, or earlier by hand: an
+      // answer holds while its file is there.
+      stillThere: (kept) => storage.exists(kept.file.bucket, kept.file.key),
       subject: input.link,
       work: downloadWork(id, url, input.what, maxHeight).pipe(
         Effect.map(({ bytes, contentType, file, found, name }) => ({
