@@ -17,9 +17,14 @@ export const statusLive = implement(status, () =>
     const current = yield* settings.get;
     const container = yield* tools.check;
     const stored = yield* storage.check(current.bucket);
+    // Files need both: say each one that is missing.
+    const missing = [container, stored].filter((each) => !each.ready);
     const both = {
-      note: container.ready ? stored.note : container.note,
-      ready: container.ready && stored.ready,
+      note:
+        missing.length === 0
+          ? stored.note
+          : missing.map((each) => each.note).join("; "),
+      ready: missing.length === 0,
     };
     const abilities = [
       {
