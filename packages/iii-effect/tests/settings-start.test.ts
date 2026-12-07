@@ -15,6 +15,7 @@ import {
   defineSettings,
   implement,
   serve,
+  waitFor,
 } from "../src/index.ts";
 import type { SdkClient } from "../src/sdk-client.ts";
 import { fromClient } from "../src/sdk-client.ts";
@@ -138,7 +139,17 @@ await test("every invocation says it ran on the defaults until the stored settin
         yield* call;
         yield* call;
         reachable = true;
-        yield* Effect.sleep("2500 millis");
+        // The start's read is tried again until it is read; its event says when.
+        yield* waitFor(
+          "the stored settings to be read",
+          () =>
+            events.some(
+              (event) =>
+                at(event, "settings.trigger") === "start" &&
+                event.outcome === "success"
+            ),
+          { seen: () => events.map((event) => at(event, "settings")) }
+        );
         yield* call;
       })
     )
@@ -256,7 +267,7 @@ await test("a refused ensure and a refused observer are said, not retried, and t
     Effect.scoped(
       Effect.gen(function* refusedStart() {
         yield* Layer.build(layer);
-        yield* Effect.sleep("300 millis");
+        yield* waitFor("the observer to be refused", () => observers >= 1);
         return yield* call;
       })
     )
