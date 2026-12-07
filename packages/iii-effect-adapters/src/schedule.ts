@@ -60,6 +60,7 @@ const SkipReason = Schema.Literals([
   "already handled",
   "nothing missed",
   "state unavailable",
+  "a waiting catch-up runs it",
 ]);
 
 /** Whether the job ran, for which scheduled time, and why it was skipped. */
@@ -168,19 +169,24 @@ const zoneOf = (cron: Cron.Cron) =>
  * - on a tick that finds fires missed before it, first, then the tick's own run.
  * A check that finds nothing answers `skipped: "nothing missed"` and writes nothing; the very first
  * fire has nothing to compare with. A tick at or before the record (a catch-up ran it) is skipped as
- * `"already handled"`, so each fire runs once. A check or fire that meets a running run in `"skip"`
- * mode is skipped: the check leaves the record and tries again; a fire counts as handled. With
- * `"queue"`, a tick the engine holds longer than `grace` is run by the check (the tick then skips).
- * The record is written before the run: a crash during it does not run it again. But the state worker
- * saves every 5 s, so a hard kill of it can roll the record back and run a fire twice. An unreadable
- * record counts as none (one warning). When state cannot be reached the fire runs without catching up,
- * with `cron.missed_error`. `claim` and `missed` need different slots. Without `missed`, fires nobody
- * observed are lost: cron keeps nothing on disk. A claim or record whose answer was lost (`TIMEOUT`)
- * is read back once: a claim counts as won when it holds its own id, a record as written when it
- * holds exactly the fire it wrote, so another run recording that same fire at that moment is taken
- * for it and the fire runs twice. If that read fails too, the claim fails the fire. A claim that
- * lands only after that read is still found by its id; a record that lands only after it is taken
- * for another run's, and the fires it covers do not run.
+ * `"already handled"`, so each fire runs once. In `"skip"` mode a tick's own fire that meets a
+ * running run is skipped and counts as handled, but a missed fire, whether a check or a tick
+ * claimed it, is owed: it runs after the run in progress, though a tick that takes the freed gate
+ * first runs before it. Only one catch-up is ever owed; claims made while it waits move it to the
+ * latest fire, and a check that made one answers `skipped: "a waiting catch-up runs it"`. A check
+ * holds the run gate only while its catch-up runs, never while it looks or claims. With `"queue"`,
+ * a tick the engine holds longer than `grace` is run by the check (the tick then skips). The record
+ * is written before the run: a crash during it does not run it again, and a catch-up still waiting
+ * for a run when the worker shuts down is lost. But the state worker saves every 5 s, so a hard
+ * kill of it can roll the record back and run a fire twice. An unreadable record counts as none
+ * (one warning). When state cannot be reached the fire runs without catching up, with
+ * `cron.missed_error`. `claim` and `missed` need different slots. Without `missed`, fires nobody
+ * observed are lost: cron keeps nothing on disk. A claim or record whose answer was lost
+ * (`TIMEOUT`) is read back once: a claim counts as won when it holds its own id, a record as
+ * written when it holds exactly the fire it wrote, so another run recording that same fire at that
+ * moment is taken for it and the fire runs twice. If that read fails too, the claim fails the fire.
+ * A claim that lands only after that read is still found by its id; a record that lands only after
+ * it is taken for another run's, and the fires it covers do not run.
  *
  * The check compares this process's clock with the times the cron worker sends: a worker whose clock
  * runs more than `grace` ahead of the engine host's claims fires that have not happened there yet,
@@ -229,9 +235,95 @@ export const schedule = <E = never, R = never>(
     ...(options.error === undefined ? {} : { error: options.error }),
   });
   const once = missed === undefined || missed === "skip" ? undefined : missed;
+  const runMissed = (scheduled: Date, actual?: Date) =>
+    run({
+      ...(actual === undefined ? {} : { actual }),
+      manual: false,
+      missed: true,
+      scheduled,
+    });
   const layer = Layer.unwrap(
     Effect.gen(function* scheduleLayer() {
       const running = yield* Semaphore.make(1);
+      // The latest missed fire claimed but not yet run because a run held the gate, and the
+      // invocation waiting to run it. Later claims only move it forward, so a long run is followed
+      // by one catch-up, not one per check made meanwhile.
+      const owed = yield* Ref.make(
+        Option.none<{ readonly at: Date; readonly waiter: object }>()
+      );
+      const skipMode =
+        options.overlap !== "allow" && options.overlap !== "queue";
+      // Runs a claimed missed fire after any run in progress, or leaves it to the invocation
+      // already waiting to. Answers the fire it ran, if it ran one.
+      const owe = (latest: Date, actual?: Date) =>
+        Effect.gen(function* oweCatchUp() {
+          if (!skipMode) {
+            yield* runMissed(latest, actual);
+            return Option.some(latest);
+          }
+          const mine = {};
+          const waiter = yield* Ref.modify(owed, (current) => {
+            if (Option.isNone(current)) {
+              return [mine, Option.some({ at: latest, waiter: mine })];
+            }
+            const { at, waiter: other } = current.value;
+            return [
+              other,
+              Option.some({ at: at > latest ? at : latest, waiter: other }),
+            ];
+          });
+          if (waiter !== mine) {
+            return Option.none<Date>();
+          }
+          return yield* Effect.gen(function* runOwed() {
+            const due = yield* Ref.getAndSet(owed, Option.none());
+            if (Option.isNone(due)) {
+              return Option.none<Date>();
+            }
+            yield* runMissed(due.value.at, actual);
+            return Option.some(due.value.at);
+          }).pipe(
+            Semaphore.withPermits(running, 1),
+            // Interrupted (the worker shutting down) before it ran: the claimed fire is lost, as
+            // one whose run is cut short is, and a later claim must find no waiter.
+            Effect.onInterrupt(() =>
+              Ref.update(owed, (current) =>
+                Option.isSome(current) && current.value.waiter === mine
+                  ? Option.none()
+                  : current
+              )
+            )
+          );
+        });
+      // Runs a tick's fires unless a run holds the gate in "skip" mode; then the tick's own fire
+      // is skipped and the missed fire it found is owed, run by this tick if it is the one to wait.
+      const gated = <E2, R2>(
+        fires: Effect.Effect<typeof RunOutput.Type, E2, R2>,
+        caughtUp: Missed | undefined,
+        actual: Date | undefined
+      ) =>
+        Effect.gen(function* gate() {
+          if (!skipMode) {
+            return Option.some(yield* fires);
+          }
+          const ran = yield* Semaphore.withPermitsIfAvailable(
+            running,
+            1
+          )(fires);
+          if (Option.isSome(ran) || caughtUp === undefined) {
+            return ran;
+          }
+          const due = yield* owe(caughtUp.latest, actual);
+          if (Option.isNone(due)) {
+            return Option.none();
+          }
+          // The event keeps the tick's own time, skipped; the answer is the catch-up it ran.
+          const at = due.value.toISOString();
+          (yield* EvlogLogger).set({
+            cron: { caught_up: at, skipped: "previous run still running" },
+          });
+          return Option.some({ ran: true, scheduled: at });
+        });
       const seen = yield* Ref.make<readonly number[]>([]);
       // When the observer became active; no tick can come for a fire before it.
       const observed = yield* Ref.make(0);
@@ -267,43 +359,26 @@ export const schedule = <E = never, R = never>(
             log.set({ cron: { skipped } });
             return { ran: false, scheduled: scheduled.toISOString(), skipped };
           };
-          const gated = <E2, R2>(
-            effect: Effect.Effect<typeof RunOutput.Type, E2, R2>
-          ): Effect.Effect<typeof RunOutput.Type, E2, R2> =>
-            options.overlap === "allow" || options.overlap === "queue"
-              ? effect
-              : Semaphore.withPermitsIfAvailable(
-                  running,
-                  1
-                )(effect).pipe(
-                  Effect.map(
-                    Option.getOrElse(() => skip("previous run still running"))
-                  )
-                );
           if (tick === undefined && checking === true) {
             if (missing === undefined) {
               return skip("missed is not set");
             }
-            // Inside the gate, so a check that meets a running run leaves the record for next time.
-            return yield* gated(
-              Effect.gen(function* catchUpNow() {
-                const lost = yield* missing.onCheck(
-                  now,
-                  yield* Ref.get(observed)
-                );
-                if (typeof lost === "string") {
-                  return skip(lost);
-                }
-                const at = lost.latest.toISOString();
-                log.set({ cron: { scheduled: at } });
-                yield* run({
-                  manual: false,
-                  missed: true,
-                  scheduled: lost.latest,
-                });
-                return { ran: true, scheduled: at };
-              })
-            );
+            // Claimed outside the run gate: a tick that arrives while a check is still looking or
+            // claiming must not be skipped for it.
+            const lost = yield* missing.onCheck(now, yield* Ref.get(observed));
+            if (typeof lost === "string") {
+              return skip(lost);
+            }
+            const at = lost.latest.toISOString();
+            log.set({ cron: { scheduled: at } });
+            const ran = yield* owe(lost.latest);
+            if (Option.isNone(ran)) {
+              return { ...skip("a waiting catch-up runs it"), scheduled: at };
+            }
+            // A later claim may have moved what was owed past this one's while it waited.
+            const latest = ran.value.toISOString();
+            log.set({ cron: { scheduled: latest } });
+            return { ran: true, scheduled: latest };
           }
           let caughtUp: Missed | undefined;
           if (tick !== undefined) {
@@ -331,7 +406,7 @@ export const schedule = <E = never, R = never>(
               caughtUp = found;
             }
           }
-          const actual =
+          const actual: { readonly actual?: Date } =
             tick === undefined ? {} : { actual: new Date(tick.actual_time) };
           const fires = Effect.gen(function* runFires() {
             // A failed catch-up still lets this fire run, then fails the invocation.
@@ -355,7 +430,10 @@ export const schedule = <E = never, R = never>(
             yield* catchUp;
             return { ran: true, scheduled: scheduled.toISOString() };
           });
-          return yield* gated(fires);
+          return Option.getOrElse(
+            yield* gated(fires, caughtUp, actual.actual),
+            () => skip("previous run still running")
+          );
         });
       // Served before it observes, so the first tick finds the function.
       return Layer.effectDiscard(
