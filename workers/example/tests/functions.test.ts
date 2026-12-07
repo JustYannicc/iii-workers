@@ -7,7 +7,7 @@ import { call, serve } from "iii-effect";
 import { withConnect } from "signalbox-connect/testing";
 
 import { listItems, ServiceRefused } from "../src/contracts.ts";
-import { listItemsLive } from "../src/items.ts";
+import { listItemsLive } from "../src/functions.ts";
 
 const functions = serve(listItemsLive);
 

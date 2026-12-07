@@ -50,5 +50,5 @@ pnpm call example::items::list '{"limit":5}'
 | ------------------ | ------------------------------------------------- |
 | `src/service.ts`   | How Example is reached and whose a key is         |
 | `src/contracts.ts` | The functions' contracts and the shape of an item |
-| `src/items.ts`     | The handlers                                      |
+| `src/functions.ts` | The handlers                                      |
 | `tests/`           | The handlers against a stand-in for connect       |
