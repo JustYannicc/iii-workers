@@ -496,3 +496,32 @@ await test("a second settings declaration in one worker fails at start, saying w
   );
   assert.deepEqual(values, [{ greeting: "A", retries: 1 }, { word: "B" }]);
 });
+
+await test("loaded says whether the stored value has been read: false while the configuration worker is away, true once it answers", async () => {
+  const { away, events, program, reads } = standIn();
+  away.get = true;
+  const seen = await Effect.runPromise(
+    program(() =>
+      Effect.gen(function* loadedFollowsTheRead() {
+        yield* waitFor("the first read, which fails", () => reads.length > 0, {
+          seen: () => reads,
+        });
+        const before = yield* settings.loaded;
+        away.get = false;
+        // The start's read succeeds on its next try, and its event says so.
+        yield* started(events);
+        return { after: yield* settings.loaded, before };
+      })
+    ).pipe(Effect.orDie)
+  );
+  assert.deepEqual(seen, { after: true, before: false });
+});
+
+await test("fixed settings for tests count as loaded", async () => {
+  const loaded = await Effect.runPromise(
+    settings.loaded.pipe(
+      Effect.provide(settings.of({ greeting: "Hi", retries: 1 }))
+    )
+  );
+  assert.equal(loaded, true);
+});

@@ -23,6 +23,10 @@ export interface Invocation {
         readonly invocation: string | undefined;
       }
     | undefined;
+  /** The observer whose activation this invocation is (a cron tick, a queue or HTTP delivery). */
+  readonly observer?: string | undefined;
+  /** The per-call metadata the caller attached beside the payload (any JSON), as sent. */
+  readonly metadata?: unknown;
 }
 
 /** What arrives with each call of a function this worker offers. */

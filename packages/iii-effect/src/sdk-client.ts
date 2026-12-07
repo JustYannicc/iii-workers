@@ -26,7 +26,7 @@ import type {
 export interface SdkClient {
   readonly registerFunction: (
     id: string,
-    handler: (payload: unknown) => Promise<unknown>,
+    handler: (payload: unknown, metadata?: unknown) => Promise<unknown>,
     options: Registration
   ) => { readonly unregister: () => void };
   readonly call: (request: {
@@ -66,6 +66,7 @@ export interface SdkClient {
           function_id?: string;
           invocation_id?: string;
         };
+        activation?: { observer_id?: string };
       }
     | undefined;
   readonly getFatalError: () => Error | undefined;
@@ -74,12 +75,15 @@ export interface SdkClient {
 }
 
 /** The invocation the SDK is running, with a way back into its async context. */
-const invocationOf = (client: SdkClient): Invocation | undefined => {
+const invocationOf = (
+  client: SdkClient,
+  metadata: unknown
+): Invocation | undefined => {
   const current = client.currentInvocation();
   if (current === undefined) {
     return undefined;
   }
-  const { caller } = current;
+  const { caller, activation } = current;
   // Node's snapshot of every AsyncLocalStorage, the SDK's invocation among them.
   const snapshot = AsyncLocalStorage.snapshot();
   return {
@@ -93,6 +97,8 @@ const invocationOf = (client: SdkClient): Invocation | undefined => {
           },
     functionId: current.function_id,
     invocationId: current.invocation_id,
+    metadata: metadata ?? undefined,
+    observer: activation?.observer_id,
     within: (f) => snapshot(f),
   };
 };
@@ -203,11 +209,11 @@ export const fromClient = (
       Effect.sync(() =>
         client.registerFunction(
           id,
-          async (payload) => {
+          async (payload, metadata) => {
             // The SDK calls this inside the invocation's async context and its span.
             const span = trace.getActiveSpan()?.spanContext();
             return await handler(payload, {
-              invocation: invocationOf(client),
+              invocation: invocationOf(client, metadata),
               parent:
                 span === undefined
                   ? undefined

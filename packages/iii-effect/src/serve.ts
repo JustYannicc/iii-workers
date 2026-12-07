@@ -8,6 +8,7 @@ import { EvlogLogger, set } from "evlog/effect";
 import { registration } from "./contract.ts";
 import type { AnySpec, FunctionSpec } from "./contract.ts";
 import { engineName } from "./engine-name.ts";
+import { admission, Guarding } from "./guard.ts";
 import { checkOwnership } from "./ownership.ts";
 import { makeRunning } from "./running.ts";
 import { CurrentInvocation, IIIWorker, InvocationNotes } from "./service.ts";
@@ -29,7 +30,12 @@ import { asUnit, asWideEvent } from "./wide-event.ts";
 import { decodeInput, encodeOutput, wireError } from "./wire.ts";
 
 /** Runs after the input decoded and before the handler: may refuse the call by failing. */
-export type Guard = (input: unknown) => Effect.Effect<void, unknown>;
+export type Guard = (
+  input: unknown
+) => Effect.Effect<void, unknown, EvlogLogger>;
+
+/** The guard of every call when no `guard()` is provided: nothing. */
+const noGuard: Guard = () => Effect.void;
 
 /** What `serve` needs of an implementation, whatever its types. */
 export interface Servable<R> {
@@ -38,7 +44,7 @@ export interface Servable<R> {
   readonly run: (
     payload: unknown,
     guard: Guard
-  ) => Effect.Effect<unknown, unknown, R>;
+  ) => Effect.Effect<unknown, unknown, R | EvlogLogger>;
 }
 
 /** A function's contract with its handler, ready to be served or tested. */
@@ -70,10 +76,6 @@ export const implement = <I, O, E, R>(
 /** The services the handlers of `T` need from outside one invocation. */
 export type ServicesOf<T> =
   T extends Servable<infer R> ? Exclude<R, EvlogLogger | Scope.Scope> : never;
-
-// Every call passes here between decoding and its handler, inside its invocation (function id,
-// caller, decoded input at hand): where a check such as asking a rules worker would go.
-const admitted: Guard = () => Effect.void;
 
 // One `<worker>::ui-read` per worker: a second `serve` with views in the same worker would fight it.
 const readers = new Set<string>();
@@ -137,6 +139,7 @@ const inTrace = <A, E, R>(
 /** One invocation: in its own scope, as one wide event, in the caller's trace. */
 const invocation = (
   servable: Servable<unknown>,
+  admitted: Guard,
   workerName: string,
   payload: unknown,
   incoming: IncomingCall,
@@ -214,6 +217,17 @@ export function serve(
       const worker = yield* IIIWorker;
       const self = yield* engineName(worker);
       const notes = yield* InvocationNotes;
+      // Every call passes its guard between decoding and its handler, inside its invocation;
+      // with no `guard()` provided the guard does nothing.
+      const policy = yield* Guarding;
+      const guardOf = (servable: Servable<unknown>): Guard => {
+        if (policy === undefined) {
+          return noGuard;
+        }
+        const admit = admission(servable.spec, policy);
+        return (input) =>
+          admit(input).pipe(Effect.provideService(IIIWorker, worker));
+      };
       const context = yield* Effect.context<unknown>();
       const runFork = Effect.runForkWith(context);
       const runPromise = Effect.runPromiseWith(context);
@@ -221,14 +235,18 @@ export function serve(
       const running = makeRunning();
       yield* Effect.addFinalizer(() => running.drain(worker.shutdownGrace));
       const state = { closing: false };
-      const handle =
-        (servable: Servable<unknown>) =>
-        async (payload: unknown, incoming: IncomingCall): Promise<unknown> => {
+      const handle = (servable: Servable<unknown>) => {
+        const admitted = guardOf(servable);
+        return async (
+          payload: unknown,
+          incoming: IncomingCall
+        ): Promise<unknown> => {
           const cell: EventCell = {};
           const exit = await running.track(
             runFork(
               invocation(
                 servable,
+                admitted,
                 self,
                 payload,
                 incoming,
@@ -246,6 +264,7 @@ export function serve(
           }
           throw wireError(servable.spec, exit.cause);
         };
+      };
       // A function with a view brings the worker's `ui-read`, hidden from the default listing.
       const { disagreeing, views } = viewsOf(
         implementations.map(({ spec }) => spec),

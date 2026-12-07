@@ -111,6 +111,8 @@ What the layer does, from that one declaration:
 3. Registers `<worker>::on-config-change` (typed input: the change notice; typed output: `{ changed }`) and observes `configuration::on-updated` for its own entry, retried like `ensure` (`settings.step: "observe"`), each failed attempt leaving nothing behind; once it observes after a failure it reads again, for a change it missed. Observing never holds up the first read. Deny the function to agents in `iii-permissions.yaml`.
 4. Reads the entry with `configuration::get` and `raw: true`, so a `${VAR}` placeholder in a value stays as written and never expands into a secret. It reads at start, once more as soon as its observer is active (a change made before that reached no notice), on every change notice, every time the connection to the engine comes back (a change made while the worker was disconnected is applied then), and again after a read that failed for a passing reason (a timeout, the configuration worker not running), with the same backoff.
 
+`settings.loaded` says whether the stored value has been read once since start; until then `get` gives the defaults. A worker whose defaults are looser than what a person stored checks it first (the rules worker refuses to answer until it is true).
+
 `defineSettings({ description, schema, wait: "10 seconds" })` holds the settings layer, and so every function served on it, until the stored value has been read once or `wait` has passed; then it starts on whatever it has. Waiting means a worker whose engine or configuration worker is slow serves nothing for up to `wait` after every start; not waiting means its first calls may run on defaults looser than the stored limits (their events say `settings.defaults: true`).
 
 Every read is one wide event: `settings.entry`, `settings.trigger` (`start`, `reconnect`, `retry`) or `settings.change` (the notice: event type, the notifying invocation and its time), and `settings.changed`, the names of the settings whose value changed. Values never go on an event. `changes` emits only when a value changed.
@@ -233,6 +235,78 @@ Run the worker and [`mcp-apps`](../../workers/mcp-apps) (the door), then point a
 
 Serve the functions on `testLayer({ name })` with `viewFiles(new URL("../views/", import.meta.url))` (views are otherwise read from `views/` in the folder the worker starts in), and `call(viewReader(name), { uri })` to get the HTML, where `name` is the worker's name (its package name) and `uri` is `ui://<name>/<view>.html`; `workers/greeter/tests` does this. `pnpm pack-worker` inlines every named view into `dist/index.js`, so the bundle has no `views/` folder, and fails when one is missing.
 
+## Guard
+
+With `guard()` provided, every function a worker serves asks the rules before it runs: after its input decoded and before its handler, it calls `rules::decide` (the `decide` contract, served by [`signalbox-rules`](../../workers/rules)) and runs only when the answer is `continue`. Without `guard()` nothing is asked and `serve` behaves exactly as before; the guard is off by default until an announced change turns it on (see [Turning the guard on](#turning-the-guard-on)).
+
+```ts
+import { guard } from "iii-effect";
+
+runMain(
+  serve(reserveLive).pipe(
+    Layer.provide(settings.layer),
+    Layer.provide(guard()), // options: timeout (2 seconds), rulesEntry ("signalbox-rules")
+    Layer.provide(worker)
+  )
+);
+```
+
+A contract tells the rules what only the function knows, or says why it runs without asking:
+
+```ts
+export const send = defineFunction({
+  id: "mail::send",
+  // Facts about this call, from its decoded input: read or write, and the account it acts for.
+  guard: { facts: ({ account }) => ({ account, effect: "write" }) },
+  // …input, output, error
+});
+
+export const health = defineFunction({
+  id: "mail::health",
+  // Runs without asking. The reason is required and lands on every call's wide event.
+  guard: { unguarded: "Reads nothing and changes nothing." },
+  // …
+});
+```
+
+What the guard does with the answer:
+
+| Answer | The caller gets | The handler |
+| --- | --- | --- |
+| `continue` | the result | runs |
+| `deny` | `CallFailed{code: "denied"}`, its message naming the rule, the rule's sentence and the reason | does not run |
+| `hold` | `CallFailed{code: "held"}`, saying a person is needed. Nothing waits for an answer yet: the Inbox comes next | does not run |
+| the rules are away: not running (`function_not_found`), slower than `timeout` (`TIMEOUT`), stopping (`interrupted`), or not ready (`RulesNotReady`: they have not read their stored settings since they started) | `CallFailed{code: "rules_unavailable"}`, unless the function is listed in the rules' `runWhenRulesAway` setting | does not run, unless listed |
+| an answer the guard cannot read (any other failure: a malformed decision, the question failing to encode) | `CallFailed{code: "rules_unavailable"}`; `runWhenRulesAway` does not apply | does not run |
+| the function's own `facts` throw | `CallFailed{code: "invocation_failed"}`, naming only the error's name: a bug in the function | does not run |
+
+A caller that is not on this package (`pnpm call`, an HTTP client through the `http` worker, the agent harness) sees the same code and message inside the failure envelope (see [Failures](#failures)). The invocation's wide event carries `guard.{decision, rule, reason, evaluated, ms}`, `guard.away` (the code) when the rules could not answer, `guard.unguarded` (the reason) for an unguarded function, and `failure: Denied`, `Held` or `RulesUnavailable`.
+
+**What leaves for the rules.** The function id; the caller as the engine named it (`worker`, `function`, and `observer` when the call is an observer's delivery: a cron tick, a queue message, a web request); the facts; the input as the function's own schema encodes it; and the per-call metadata (the agent harness puts its session there, `{"__harness_session": "<id>"}`). Before they leave, the input and the metadata pass through `src/guard-view.ts`, and a value becomes `[REDACTED]`:
+
+- where the contract holds it as `Redacted` (encoding would otherwise give back the secret itself);
+- under a key the engine's own rule names as a credential (`password`, `api_key`, `authorization`, `secret`, `token`, a key ending in `_token`, …), or that rule with the key's punctuation and case taken away, so `accessToken`, `privateKey`, `x-api-key`, `pwd`, `cookie` and `jwt` count too;
+- as a string that starts with an HTTP auth scheme (`Bearer …`, `Basic …`), whatever its key;
+- as a credential in a URL's query (`?token=…`), by the engine's rule.
+
+A secret in a URL's path (some webhook addresses are one) is not recognised. A secret a worker holds by reference (`SecretRef`, `secret://NAME`) travels as that reference and is never resolved on this path. Neither the guard nor `rules::decide` puts the input or the metadata on a wide event; the SDK's own trace of each call records its payload, redacted by the engine's rule only (`III_DISABLE_TRACE_PAYLOADS=1` turns that off for a worker). A rule's reason goes to the caller and onto both events, so a rule says what it saw in words (the function, the account), never by quoting input. A `facts` function that throws fails the call naming only the error's name, because its message may quote the input.
+
+**When the rules are away.** The guard reads `runWhenRulesAway` (function names, `*` for any run of characters) from the rules worker's settings entry through the engine's own configuration worker, which answers while the rules worker is stopped. A person loosens one function there; every other guarded function refuses until the rules are back. Settings that cannot be read in `timeout`, or that do not decode, loosen nothing. The entry is `signalbox-rules`; under Compose the rules worker's entry is `default-signalbox-rules`, so pass `guard({ rulesEntry: "default-signalbox-rules" })` there, or nothing is ever loosened.
+
+**What it does not see, and what it trusts.** Calls to functions served without `guard()`, and calls to workers not on this package, are not checked. A function calling a neighbour in the same worker is checked when the neighbour is served under `guard()`. The caller's name is the last link of a chain: a call an agent puts on a queue arrives as `queue`, and one that passes through another worker arrives as that worker. A program picks its own name when it connects. The guard trusts whoever serves `rules::decide` in its namespace: the engine gives a function id to the first worker that registers it, so a program on the engine's port that registers `rules::decide` while the rules worker is stopped answers in its place.
+
+**What it costs.** One call to `rules::decide` per guarded call. From a laptop to an engine on another machine, with both workers on the laptop: 7.3 ms added to a median of 6.4 ms (300 calls each). In one process, without the network: 0.03 ms. On the engine's own host the round trip is about 1.4 ms (measured for the plan, not re-run here).
+
+### Turning the guard on
+
+Today a worker opts in with `guard()`. A later, announced change makes the guard the default for every `serve`. What a worker does before then:
+
+1. Declare `guard: { unguarded: "…" }` on each function that must run when the rules cannot be asked, and `guard: { facts }` on each function whose rules need to know read or write, or the account.
+2. Make sure its callers have a kind in the rules' `callerKinds` setting: a caller name no line matches is `unknown`, and `unknown` and `agent` calls are held when no rule answers.
+3. Expect its functions to refuse while `signalbox-rules` is not running, except those listed in `runWhenRulesAway`.
+
+The package's own `<worker>::on-config-change` is unguarded: it only re-reads the worker's own settings. So is `<worker>::ui-read`: it hands out the worker's view files, which are public by design (see [Views](#views)), and a view that needed the rules to open would fail while they are away. A function with a view asks the rules like any other, and so does every function a view calls. The door's `door::mcp` is unguarded too: it forwards an MCP host's requests, and each function it calls asks the rules itself, with `door::mcp` as the calling function, which the rules' default `callerKinds` count as an agent.
+
 ## Testing
 
 `testLayer()` is a worker without an engine: serve your implementations on it (and stand-ins for the functions they call, as ordinary `implement`s) and `call` them. Calls go through the same decoding, failure path and wide events as on an engine, with trace and caller filled in as the engine would (a call made outside any invocation names no caller); `onEvent` receives each wide event. iii's state worker is there in memory, so sessions work; pass one `memoryState()` to two test layers, one after the other, to test a restart. `intercept` runs around every call the layer sends (`proceed` makes it): delay it, fail it with `CallFailed` (the state worker away, a `TIMEOUT`, a refusal), proceed and then fail (an answer lost after the work was done), or fail now and proceed later in a detached fiber (a call held up on a connection). `reconnects` is a stream the test drives to say the connection came back. `onObserve` receives each observer the worker sets up (`{ source, target, options }`); observers never fire here, so a test fires one by calling its target.
@@ -311,7 +385,7 @@ The session lives in iii's state worker (scope `sessions.<worker>.<name>`, with 
 
 | Export | What it is |
 | --- | --- |
-| `defineFunction` | A function's contract. `request_format` and `response_format` are derived from its schemas. `private: true` lets only the hosting worker call it, for events others observe. `internal: true` keeps plumbing (an observer's or a route's target) out of the engine's default listings, as `<worker>::on-config-change` is. Options `view`, `visibility`, `readOnly`: see [Views](#views). |
+| `defineFunction` | A function's contract. `request_format` and `response_format` are derived from its schemas. `private: true` lets only the hosting worker call it, for events others observe. `internal: true` keeps plumbing (an observer's or a route's target) out of the engine's default listings, as `<worker>::on-config-change` is. Options `view`, `visibility`, `readOnly`: see [Views](#views). `guard`: the facts it states for the rules, or `{ unguarded: "reason" }`: see [Guard](#guard). |
 | `implement` | Pairs a contract with an Effect handler; `.handler` is the typed handler. |
 | `serve` | A Layer that registers implementations for as long as it lives, and needs what their handlers need. |
 | `layer` | The worker connection, tracing and wide events, as one scoped Layer. Options: `name`, `version`, `description`, `url`, `shutdownGrace`, `telemetry`. |
@@ -320,7 +394,9 @@ The session lives in iii's state worker (scope `sessions.<worker>.<name>`, with 
 | `observe` | Runs a target on every call of a source while the scope lives. Options (`ObserveOptions`): `id`, `max_fires`, `expires_in_ms`, `max_in_flight`, `metadata`. |
 | `reconnects` | A Stream that emits each time the connection to the engine is back after it was lost: when to re-read what may have changed or been missed meanwhile. |
 | `testLayer`, `memoryState`, `waitFor` | A worker without an engine, for tests (options `intercept`, `reconnects`, `onObserve`); iii's state worker in memory, to share between test layers; a wait for what a test asserts. See [Testing](#testing). |
-| `defineSettings`, `SecretRef` | A worker's settings (option `wait`): `.get`, `.changes`, `.layer`, `.of` for tests; a setting that names a secret, on the secrets worker's grammar (`secret://NAME` or `env://NAME`, scheme in any case, NAME a letter or `_` then letters, digits, `_`, `.`, `-`, 128 at most). See [Settings](#settings). |
+| `defineSettings`, `SecretRef` | A worker's settings (option `wait`): `.get`, `.loaded`, `.changes`, `.layer`, `.of` for tests; a setting that names a secret, on the secrets worker's grammar (`secret://NAME` or `env://NAME`, scheme in any case, NAME a letter or `_` then letters, digits, `_`, `.`, `-`, 128 at most). See [Settings](#settings). |
+| `guard`, `decide`, `RulesNotReady` | The guard as a Layer (options `timeout`, `rulesEntry`); the contract of `rules::decide` (its schemas are `decide.input` and `decide.output`), with `Answer` and its one failure; `functionMatches`, the `*` pattern rule. See [Guard](#guard). |
+| `Facts`, `GuardFacts` (type), `GuardDeclaration` (type) | What a function states about a call, as a schema and a type; what a contract's `guard` holds. |
 | `defineSession` | One wide event for work that spans invocations: `.set`, `.add`, `.close`, `.layer`. See [Sessions](#sessions). |
 | `EvlogLogger` | The current wide event (re-exported from `evlog/effect`). |
 | `IIIWorker` (type) | What `call`, `observe` and `serve` need; `layer` and `testLayer` provide it. |
@@ -331,7 +407,7 @@ The session lives in iii's state worker (scope `sessions.<worker>.<name>`, with 
 ## What happens on each invocation
 
 1. The SDK opens its `execute <function>` span and calls the handler.
-2. The payload is decoded with the input schema's JSON codec. A mismatch fails the call with `invalid_input` before the handler runs.
+2. The payload is decoded with the input schema's JSON codec. A mismatch fails the call with `invalid_input` before the handler runs. With `guard()` provided, the rules are asked next (see [Guard](#guard)).
 3. The handler runs as an Effect, in its own `Scope` (resources it acquires are released when the invocation ends), in a span named after the function that continues the SDK's span, so `Effect.withSpan` and `call` spans land in the trace the engine shows. The invocation rides in the Effect context, so a call made from it names it as the caller even when the Effect was launched from a callback another invocation runs (a captured context, a runtime made in the handler); Effect code with no invocation in its context falls back to the SDK's async context.
 4. evlog's `withLogger` makes the invocation one wide event. The package adds `iii.function`, `iii.worker` (the name the engine knows the worker by: its container's under Compose, from `III_WORKER_NAME`, else the worker's own name; the package name stays in `service`), `iii.invocation`, `iii.caller.{worker,function,invocation}` (where the engine provides them), `outcome` (`success`, `failure`, `interrupted`) and, for a typed failure, `failure` (its `_tag`) and `error.{name,message}`. evlog adds `traceId`, `spanId`, `parentSpanId`, `durationMs`. `Effect.log*` inside the handler lands on the same event. A `log.set` evlog cannot take (a getter that throws) is recorded as `[Unreadable]` instead of failing the invocation.
 5. The result is encoded with the output schema; a result that breaks it is a defect.
@@ -341,7 +417,7 @@ The session lives in iii's state worker (scope `sessions.<worker>.<name>`, with 
 The Node SDK sends every handler failure to the caller as `{ code: "invocation_failed", message, stacktrace }`: it fixes the code and keeps the message and the thrown error's stack. So this package puts its own failures in the message as JSON, an envelope `{"iii-effect": 1, "origin": "<function id>", …}` that names its format and the function that failed, and only its own failure path makes one:
 
 - a **typed failure** travels as `"failure": …`, encoded with the contract's `error` schema. `call` decodes it back into the same class. A caller whose contract cannot decode it (an older version) gets `CallFailed{code: "undecodable_failure"}` naming the tag, never the raw body.
-- **invalid input** and **interruption** travel as `"error": {code, message}` and reach `call` as `CallFailed` with code `invalid_input` or `interrupted`. Input the caller's own schema refuses fails with `invalid_input` before anything is sent.
+- **invalid input**, the guard's refusals and **interruption** travel as `"error": {code, message}` and reach `call` as `CallFailed` with code `invalid_input`, `denied`, `held`, `rules_unavailable` or `interrupted`. Input the caller's own schema refuses fails with `invalid_input` before anything is sent.
 - a caller decodes an envelope only when its `origin` is the function it called. An envelope from further down, passed on by a callee that is not on this package (or an older one), reaches the caller as `CallFailed{code: "invocation_failed", origin: "<the function that failed>"}`, never as a typed failure or code of the function it called. A failure the callee declares and passes on arrives typed, as the callee's.
 - a **defect** travels as its message, with a stack whose host paths are taken out (paths under the worker's directory become relative, under the home directory start at `~`, a dependency's start at `node_modules/`; URLs, dates and other text are left alone). A defect whose message happens to look like an envelope is sent as `defect: …`, so it is never decoded as one.
 - anything iii reports (`TIMEOUT`, `function_not_found`, `FORBIDDEN`) reaches `call` as `CallFailed` with that code.
@@ -397,6 +473,7 @@ The wide event's lifetime is the invocation's lifetime, which this package owns:
 | `src/tracer.ts` | The Effect tracer, its spans' failures cleaned |
 | `src/serve.ts`, `src/running.ts`, `src/ownership.ts` | `implement` and `serve`; running invocations and their shutdown; whether the engine took the functions |
 | `src/call.ts` | `call` and `observe` |
+| `src/guard.ts`, `src/guard-view.ts` | The guard: `guard()`, the `rules::decide` contract, what the answer does; what of a call the rules may see |
 | `src/main.ts` | `runMain` |
 | `src/test-layer.ts`, `src/state.ts`, `src/wait-for.ts` | `testLayer`; iii's state worker's contracts and its in-memory twin; `waitFor` |
 | `src/wide-event.ts`, `src/event-safe.ts`, `src/event-record.ts` | The wide event of a unit of work; making it safe; sending it to the engine |
