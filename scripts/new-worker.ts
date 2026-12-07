@@ -35,8 +35,12 @@ console.log(`workers/${name} is signalbox-${name}, a renamed copy of the greetin
 passes every check as it is. To make it yours, change:
   src/contracts.ts        the functions: ids ${name}::<verb>, typed input, output, failures
   src/greet.ts            their handlers (rename the file to what it does)
-  src/settings.ts         what a person may tune, each with a default and a description
+  src/settings.ts         what a person may tune, each with a default and a description; with
+                          nothing to tune, delete it, its Layer.provide in src/index.ts, its
+                          on-config-change line in iii-permissions.yaml and README's Settings
   src/index.ts            the functions served, and the worker's description
+  views/greet.html        what an MCP host shows with greet's result; keep a view, rename it, or
+                          delete views/ and the view: line in src/contracts.ts
   tests/                  tests of the new handlers on testLayer
   iii.worker.yaml         description and tags (the description also in src/index.ts)
   README.md               the registry page: functions, settings, failures, permissions

@@ -1,0 +1,13 @@
+iii: v1
+name: signalbox-door
+language: javascript
+description: Offers each app's functions that have a view to MCP hosts, one MCP address per app.
+deploy: bundle
+manifest: package.json
+license: Apache-2.0
+repo: https://github.com/JustYannicc/iii-workers
+tags:
+  - signalbox
+scripts:
+  start: node dist/index.js
+iii_engine_version: ">=0.27.0 <0.28.0"

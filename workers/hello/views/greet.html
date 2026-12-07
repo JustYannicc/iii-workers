@@ -1,0 +1,68 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Greeting</title>
+    <style>
+      /* The MCP host's colours and fonts when it sends them, these when it does not. */
+      :root {
+        color-scheme: light dark;
+      }
+      body {
+        margin: 0;
+        padding: 16px;
+        font: 15px/1.4 var(--font-sans, system-ui, sans-serif);
+        color: var(--color-text-primary, CanvasText);
+        background: var(--color-background-primary, Canvas);
+      }
+      h1 {
+        margin: 0 0 12px;
+        font-size: 20px;
+      }
+      button {
+        font: inherit;
+        padding: 6px 12px;
+        border-radius: var(--border-radius-md, 6px);
+        border: 1px solid var(--color-border-primary, currentColor);
+        background: none;
+        color: inherit;
+        cursor: pointer;
+      }
+      #shouted {
+        margin: 12px 0 0;
+        font-weight: 700;
+      }
+    </style>
+  </head>
+  <body>
+    <h1 id="greeting">…</h1>
+    <button id="shout" type="button">Shout it</button>
+    <p id="shouted"></p>
+    <script>
+      // iiiView() is put on every view by the worker: it connects to the MCP host showing the view.
+      const greeting = document.getElementById("greeting");
+      const shouted = document.getElementById("shouted");
+      iiiView().then((view) => {
+        // hello::greet's output, once the call finished: { message }.
+        view.onResult((output) => {
+          greeting.textContent = output.message;
+        });
+        view.onError((message) => {
+          greeting.textContent = message;
+        });
+        // A view calls its own app's functions by id; hello::shout exists for this view alone.
+        document.getElementById("shout").addEventListener("click", async () => {
+          try {
+            const { message } = await view.call("hello::shout", {
+              message: greeting.textContent,
+            });
+            shouted.textContent = message;
+          } catch (error) {
+            shouted.textContent = error.message;
+          }
+        });
+      });
+    </script>
+  </body>
+</html>

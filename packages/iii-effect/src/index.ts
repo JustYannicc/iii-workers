@@ -20,3 +20,18 @@ export { defineSession } from "./session.ts";
 export type { Session } from "./session.ts";
 export { defineSettings, SecretRef } from "./settings.ts";
 export type { Settings } from "./settings.ts";
+export { NoSuchView, viewFiles, viewReader, ViewResource } from "./view.ts";
+export {
+  VIEW_MIME,
+  ViewMeta,
+  viewReaderId,
+  viewUri,
+  VISIBILITIES,
+} from "./view-spec.ts";
+export type {
+  ViewCsp,
+  ViewDeclaration,
+  ViewOptions,
+  ViewPermissions,
+  Visibility,
+} from "./view-spec.ts";

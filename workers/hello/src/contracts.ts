@@ -18,11 +18,26 @@ const Name = Schema.Struct({
 const Message = Schema.Struct({ message: Schema.String });
 
 export const greet = defineFunction({
-  description: "Greets the given name. Used to check the engine end to end.",
+  description:
+    "Greets the given name and shows the greeting in a view. Used to check the engine end to end.",
   error: BlankName,
   id: "hello::greet",
   input: Name,
   output: Message,
+  // It changes nothing, so the view may call it again.
+  readOnly: true,
+  // MCP hosts show views/greet.html with the result.
+  view: "greet",
+});
+
+export const shout = defineFunction({
+  description: "Puts a message in capitals. Only the greeting's view calls it.",
+  id: "hello::shout",
+  input: Message,
+  output: Message,
+  readOnly: true,
+  // Only the app's views call it; MCP hosts hide it from the model.
+  visibility: ["app"],
 });
 
 export const welcome = defineFunction({

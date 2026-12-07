@@ -2,6 +2,9 @@
 // engine shows for it. Workers that call the function import the same contract.
 import { Schema } from "effect";
 
+import { declaredView, declaredVisibility } from "./view-spec.ts";
+import type { ViewDeclaration, ViewOptions, Visibility } from "./view-spec.ts";
+
 /** A schema whose values cross the engine as JSON, with no services needed to decode or encode them. */
 export type WireSchema<T> = Schema.Top & {
   readonly Type: T;
@@ -30,6 +33,12 @@ export interface FunctionSpec<I, O, E> {
     readonly output: JsonCodec<O>;
     readonly error: JsonCodec<E> | undefined;
   };
+  /** The view an MCP host shows with this function's result (see README, Views). */
+  readonly view?: ViewOptions | undefined;
+  /** Who may call it in an app with views; `["model", "app"]` when absent. */
+  readonly visibility?: readonly Visibility[] | undefined;
+  /** It changes nothing: a view may call it, and MCP hosts may call it without asking. */
+  readonly readOnly?: boolean | undefined;
 }
 
 /** A contract of any input, output and failure, for code that only needs its id or formats. */
@@ -88,6 +97,19 @@ export const defineFunction = <I, O, E = never>(spec: {
   readonly output: WireSchema<O>;
   readonly error?: WireSchema<E> | undefined;
   readonly private?: boolean;
+  /**
+   * Show the result in a view: `views/<name>.html` in the worker's folder, served to MCP hosts as
+   * an MCP App. A name, or a name with MCP Apps' resource fields (`csp`, `permissions`,
+   * `prefersBorder`, `domain`).
+   */
+  readonly view?: ViewDeclaration | undefined;
+  /**
+   * Who may call it in an app with views: `["app"]` for a function only the app's views call,
+   * which MCP hosts then hide from the model. `["model", "app"]` when absent.
+   */
+  readonly visibility?: readonly Visibility[] | undefined;
+  /** It changes nothing. The app's views may call it; a view may call nothing else but `["app"]` functions. */
+  readonly readOnly?: boolean | undefined;
 }): FunctionSpec<I, O, E> => {
   assertFinite(`${spec.id} input`, spec.input);
   assertFinite(`${spec.id} output`, spec.output);
@@ -106,6 +128,13 @@ export const defineFunction = <I, O, E = never>(spec: {
     },
     output: spec.output,
     private: spec.private ?? false,
+    ...(spec.view === undefined
+      ? {}
+      : { view: declaredView(spec.id, spec.view) }),
+    ...(spec.visibility === undefined
+      ? {}
+      : { visibility: declaredVisibility(spec.id, spec.visibility) }),
+    ...(spec.readOnly === undefined ? {} : { readOnly: spec.readOnly }),
   };
 };
 
@@ -119,10 +148,14 @@ export const jsonFormat = (schema: Schema.Top): Record<string, unknown> => {
   return { ...document.schema, ...definitions };
 };
 
-/** What the engine shows for a function: its description and both formats. */
-export const registration = (spec: AnySpec) => ({
+/** What the engine shows for a function: its description, both formats, and any metadata. */
+export const registration = (
+  spec: AnySpec,
+  metadata?: Record<string, unknown>
+) => ({
   description: spec.description,
   request_format: jsonFormat(spec.input),
   response_format: jsonFormat(spec.output),
   ...(spec.private ? { private: true } : {}),
+  ...(metadata === undefined ? {} : { metadata }),
 });
