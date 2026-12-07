@@ -830,6 +830,7 @@ const dailyJob = (
 const DAY_1 = "2026-12-01T04:00:00Z";
 const DAY_2 = "2026-12-02T04:00:00Z";
 const DAY_3 = "2026-12-03T04:00:00Z";
+const DAY_4 = "2026-12-04T04:00:00Z";
 const record = { key: "test::daily", scope: "test-missed" };
 
 const setTime = (iso: string) => TestClock.setTime(Date.parse(iso));
@@ -1108,8 +1109,235 @@ await test("in skip mode the next fire meets a running catch-up as any overlap",
   await whileCatchingUp("skip");
 });
 
+// The record as it stands, read from inside a process.
+const recordReaches = (at: string) =>
+  Effect.gen(function* reading() {
+    const context = yield* Effect.context<IIIWorker>();
+    yield* until(
+      `the record to reach ${at}`,
+      call(stateGet, record).pipe(
+        Effect.map((stored) => stored === at),
+        Effect.orDie,
+        Effect.provide(context)
+      )
+    );
+  });
+
+await test("checks made while a catch-up runs leave one catch-up, for the latest fire missed", async () => {
+  const state = memoryState();
+  const runs: string[] = [];
+  const hold = Deferred.makeUnsafe<boolean>();
+  const job = dailyJob(runs, "skip", hold);
+  const later = await onTestClock(
+    Effect.gen(function* pileUp() {
+      yield* setTime(DAY_1);
+      yield* process(job, state, [], call(job.spec, tick(DAY_1)));
+      yield* setTime("2026-12-02T04:00:30Z");
+      // The start check runs day 2's catch-up and holds it until released.
+      const catchingUp = until(
+        "the check at start to run the catch-up",
+        () => runs.at(-1) === "2026-12-02T04:00:00.000Z missed",
+        () => runs
+      );
+      return yield* process(
+        job,
+        state,
+        [],
+        Effect.gen(function* checksMeanwhile() {
+          // The check loop waits for the start check, so these checks are sent by hand: the first
+          // claims day 3 and waits for the run in progress, the second claims day 4 meanwhile.
+          yield* setTime("2026-12-03T04:00:30Z");
+          const first = yield* Effect.forkChild(
+            call(job.spec, { catchUp: true })
+          );
+          yield* recordReaches("2026-12-03T04:00:00.000Z");
+          yield* setTime("2026-12-04T04:00:30Z");
+          const next = yield* Effect.forkChild(
+            call(job.spec, { catchUp: true })
+          );
+          yield* recordReaches("2026-12-04T04:00:00.000Z");
+          yield* Deferred.succeed(hold, true);
+          // The waiting check runs the latest fire claimed meanwhile.
+          assert.deepEqual(yield* Fiber.join(first), {
+            ran: true,
+            scheduled: "2026-12-04T04:00:00.000Z",
+          });
+          yield* until(
+            "the catch-ups to end",
+            checksAnswered,
+            () => checkCalls
+          );
+          return yield* Fiber.join(next);
+        }).pipe(
+          // Released on any exit, so a failure ends the test instead of holding its shutdown.
+          Effect.ensuring(Deferred.succeed(hold, true))
+        ),
+        undefined,
+        catchingUp
+      );
+    })
+  );
+  assert.equal(later.skipped, "a waiting catch-up runs it");
+  assert.deepEqual(runs, [
+    "2026-12-01T04:00:00.000Z",
+    "2026-12-02T04:00:00.000Z missed",
+    "2026-12-04T04:00:00.000Z missed",
+  ]);
+});
+
+await test("a tick that meets a running run still has the fire it found missed run, once", async () => {
+  const state = memoryState();
+  const runs: string[] = [];
+  const hold = Deferred.makeUnsafe<boolean>();
+  const job = dailyJob(runs, "skip", hold);
+  const fire = await onTestClock(
+    Effect.gen(function* tickMeetsRun() {
+      yield* setTime(DAY_1);
+      yield* process(job, state, [], call(job.spec, tick(DAY_1)));
+      yield* setTime("2026-12-02T04:00:30Z");
+      const catchingUp = until(
+        "the check at start to run the catch-up",
+        () => runs.at(-1) === "2026-12-02T04:00:00.000Z missed",
+        () => runs
+      );
+      return yield* process(
+        job,
+        state,
+        [],
+        Effect.gen(function* tickMeanwhile() {
+          // Day 3 went by unseen; day 4's tick finds it missed while day 2's catch-up runs.
+          yield* setTime(DAY_4);
+          const tickCall = yield* Effect.forkChild(call(job.spec, tick(DAY_4)));
+          yield* recordReaches("2026-12-04T04:00:00.000Z");
+          yield* Deferred.succeed(hold, true);
+          const answer = yield* Fiber.join(tickCall);
+          yield* until(
+            "the catch-ups to end",
+            checksAnswered,
+            () => checkCalls
+          );
+          return answer;
+        }).pipe(
+          // Released on any exit, so a failure ends the test instead of holding its shutdown.
+          Effect.ensuring(Deferred.succeed(hold, true))
+        ),
+        undefined,
+        catchingUp
+      );
+    })
+  );
+  // Its own fire met the run and was skipped; it waited and ran the fire it found missed.
+  assert.deepEqual(fire, { ran: true, scheduled: "2026-12-03T04:00:00.000Z" });
+  assert.deepEqual(runs, [
+    "2026-12-01T04:00:00.000Z",
+    "2026-12-02T04:00:00.000Z missed",
+    "2026-12-03T04:00:00.000Z missed",
+  ]);
+});
+
 // A tick records its fire as handled before it takes the run gate, so a check that held the gate
 // while it only read the record would make the fire skip and never run.
+await test("a tick that meets a check which finds nothing missed still runs its fire", async () => {
+  const state = memoryState();
+  const runs: string[] = [];
+  const job = dailyJob(runs);
+  let armed = false;
+  const reading = Deferred.makeUnsafe<boolean>();
+  const release = Deferred.makeUnsafe<boolean>();
+  // Holds the next read of the record, the check's, until released.
+  const holdRead: Intercept = (made, proceed) => {
+    if (!armed || made.functionId !== stateGet.id) {
+      return proceed;
+    }
+    armed = false;
+    return Deferred.succeed(reading, true).pipe(
+      Effect.andThen(Deferred.await(release)),
+      Effect.andThen(proceed)
+    );
+  };
+  const outcome = await onTestClock(
+    Effect.gen(function* tickDuringCheck() {
+      yield* setTime(DAY_1);
+      return yield* process(
+        job,
+        state,
+        [],
+        Effect.gen(function* checkThenTick() {
+          yield* call(job.spec, tick(DAY_1));
+          yield* setTime(DAY_2);
+          yield* settled;
+          // The minute's check, at the moment of day 2's fire: nothing is missed yet.
+          armed = true;
+          const check = yield* Effect.forkChild(
+            call(job.spec, { catchUp: true })
+          );
+          yield* Deferred.await(reading);
+          const fire = yield* call(job.spec, tick(DAY_2));
+          yield* Deferred.succeed(release, true);
+          return { check: yield* Fiber.join(check), fire };
+        }),
+        holdRead
+      );
+    })
+  );
+  assert.equal(outcome.check.skipped, "nothing missed");
+  assert.deepEqual(outcome.fire, {
+    ran: true,
+    scheduled: "2026-12-02T04:00:00.000Z",
+  });
+  assert.deepEqual(runs, [
+    "2026-12-01T04:00:00.000Z",
+    "2026-12-02T04:00:00.000Z",
+  ]);
+});
+
+await test("a tick that arrives while a check claims a missed fire runs, and the missed fire runs once", async () => {
+  const state = memoryState();
+  const runs: string[] = [];
+  const job = dailyJob(runs);
+  let armed = false;
+  const claiming = Deferred.makeUnsafe<boolean>();
+  const release = Deferred.makeUnsafe<boolean>();
+  // Holds the next claim of the record, the check's, until released.
+  const holdClaim: Intercept = (made, proceed) => {
+    if (!armed || made.functionId !== stateSwap.id) {
+      return proceed;
+    }
+    armed = false;
+    return Deferred.succeed(claiming, true).pipe(
+      Effect.andThen(Deferred.await(release)),
+      Effect.andThen(proceed)
+    );
+  };
+  await onTestClock(
+    Effect.gen(function* tickDuringClaim() {
+      yield* setTime(DAY_1);
+      yield* process(
+        job,
+        state,
+        [],
+        Effect.gen(function* claimThenTick() {
+          yield* call(job.spec, tick(DAY_1));
+          // The check the clock wakes on day 3 finds day 2 missed and is held as it claims it.
+          armed = true;
+          yield* setTime(DAY_3);
+          yield* Deferred.await(claiming);
+          const fire = yield* call(job.spec, tick(DAY_3));
+          yield* Deferred.succeed(release, true);
+          yield* settled;
+          assert.equal(fire.ran, true);
+        }),
+        holdClaim
+      );
+    })
+  );
+  assert.deepEqual(runs, [
+    "2026-12-01T04:00:00.000Z",
+    "2026-12-02T04:00:00.000Z missed",
+    "2026-12-03T04:00:00.000Z",
+  ]);
+});
+
 await test("an unreadable record counts as none, with one warning, and the fire runs", async () => {
   const state = memoryState();
   const runs: string[] = [];
