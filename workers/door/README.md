@@ -29,7 +29,7 @@ The door cannot tell a view's call from the model's: MCP hosts forward both alik
 | ----------- | ------------------------------------------ | --------------- |
 | `door::mcp` | iii's HTTP request, from the `http` worker | the HTTP answer |
 
-`door::mcp` is routed `POST /mcp/:app` with a stable observer id, so a door that restarts takes its route back. It is stateless Streamable HTTP: one JSON answer per POST (202 for notifications only), no event stream, no sessions; `GET` gets 405 from the `http` worker. It answers 404 for an app that has nothing for the door or that a person closed, and 403 to a browser page from an origin it does not know.
+`door::mcp` is routed `POST /mcp/:app` with a stable observer id, so a door that restarts takes its route back. It is stateless Streamable HTTP: one JSON answer per POST (202 for notifications only), no event stream, no sessions; `GET` gets 405 from the `http` worker. It answers 404 for an app that has nothing for the door or that a person closed, and 403 to a browser page whose origin is not in `origins`, localhost included. A browser host (such as the reference host) needs its page's origin listed there; never list a view's sandbox origin, since a view whose `csp` names the door's address could then call any app's address itself, past its MCP host.
 
 ## Settings
 
@@ -38,7 +38,7 @@ Entry `signalbox-door` in iii's configuration worker. Change it with `configurat
 | Setting | Default | What it does |
 | --- | --- | --- |
 | `closedApps` | `[]` | Apps (worker names) the door does not offer, such as an imported app whose views are someone else's code |
-| `origins` | `[]` | Browser origins besides this machine's own (`http://localhost`, `http://127.0.0.1`, any port) that may use the door |
+| `origins` | `[]` | Browser pages that may use the door, by origin, such as a browser MCP host's own page. MCP hosts that call from their own process (T3 Code, Claude Code, VS Code) send no origin and need none |
 | `callTimeoutSeconds` | `30` | How long a tool call or a view read may take |
 
 ## Where it can be reached

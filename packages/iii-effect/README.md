@@ -149,6 +149,7 @@ export const shout = defineFunction({
   input: Message,
   output: Message,
   visibility: ["app"], // only the app's views call it; MCP hosts hide it from the model
+  readOnly: true, // optional here: views may call ["app"] functions either way; MCP hosts see the hint
 });
 ```
 
@@ -177,7 +178,7 @@ One complete HTML document, with its scripts and styles inline. Every view gets 
 
 | `view.` | What it is |
 | --- | --- |
-| `onInput(f)` | Runs `f` with the function's input once the MCP host sends it, at once if it already has. |
+| `onInput(f)` | Runs `f` with the function's input once the MCP host sends it, at once if it already has. MCP hosts send the input before the result; keep it if a later `call` needs it. |
 | `onResult(f)` | Runs `f` with the function's output (its structured content) once the call finished. |
 | `onError(f)` | Runs `f` with a message when the call failed or was cancelled. |
 | `call(id, input)` | Calls a function of the same app by its id; resolves with its output, rejects with its failure's message. Which calls are allowed is below. |
@@ -222,13 +223,15 @@ On our own Apps page (not built yet), views will first run in a frame with `sand
 - a rule written into the HTML is weaker than a header: a view can send its own frame to another address and carry data out in that address;
 - engine and tailnet addresses are refused whatever a view declares, but nothing stops a view from showing a person something misleading.
 
+Whatever shows it, a view reaches every address its `csp` names. One that names the engine's http worker reaches every route there, the door's other apps included unless the door refuses its origin (it refuses any browser origin a person did not list). Reading what a view declares before it is shown is part of managing views, which the Apps page will do.
+
 ### Seeing a view
 
 Run the worker and the door, then point an MCP host at the app's address: `http://<the http worker>/mcp/<worker>` (by default port 3111 on the engine's machine). The [reference host](https://github.com/modelcontextprotocol/ext-apps/tree/main/examples/basic-host) shows one without any account: `SERVERS='["http://127.0.0.1:3111/mcp/signalbox-hello"]' npm start`. A view's file is read again on every open, so an edit shows on the next call without a restart.
 
 ### Testing a view
 
-Serve the functions on `testLayer` with `viewFiles(new URL("../views/", import.meta.url))` (views are otherwise read from `views/` in the folder the worker starts in), and `call(viewReader(worker), { uri })` to get the HTML. `pnpm pack-worker` puts every named view into the bundle and fails when one is missing.
+Serve the functions on `testLayer({ name })` with `viewFiles(new URL("../views/", import.meta.url))` (views are otherwise read from `views/` in the folder the worker starts in), and `call(viewReader(name), { uri })` to get the HTML, where `name` is the worker's name (its package name) and `uri` is `ui://<name>/<view>.html`; `workers/hello/tests` does this. `pnpm pack-worker` inlines every named view into `dist/index.js`, so the bundle has no `views/` folder, and fails when one is missing.
 
 ## Testing
 

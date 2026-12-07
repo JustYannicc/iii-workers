@@ -38,6 +38,10 @@ const LISTING: Record<string, readonly ListedFunction[]> = {
       metadata: { read_only: true, ui: { visibility: ["app"] } },
     },
     {
+      function_id: "shop::refuse",
+      metadata: { read_only: true, ui: { visibility: ["app"] } },
+    },
+    {
       function_id: "shop::rename",
       metadata: { ui: { visibility: ["model", "app"] } },
     },
@@ -56,6 +60,18 @@ const LISTING: Record<string, readonly ListedFunction[]> = {
 };
 
 const calls: string[] = [];
+let listings = 0;
+
+class Refused extends Schema.TaggedError<Refused>()("Refused", {
+  why: Schema.String,
+}) {}
+const refuse = defineFunction({
+  description: "Always refuses.",
+  error: Refused,
+  id: "shop::refuse",
+  input: Message,
+  output: Message,
+});
 const echo = (id: string, answer: (message: string) => string = (m) => m) =>
   implement(fn(id), ({ message }) =>
     Effect.sync(() => {
@@ -66,8 +82,14 @@ const echo = (id: string, answer: (message: string) => string = (m) => m) =>
 
 const engine = serve(
   implement(functionsList, ({ worker }) =>
-    Effect.succeed({ functions: LISTING[worker] ?? [] })
+    Effect.suspend(() => {
+      listings += 1;
+      return worker === "signalbox-broken"
+        ? Effect.die(new Error("the engine is away"))
+        : Effect.succeed({ functions: LISTING[worker] ?? [] });
+    })
   ),
+  implement(refuse, () => Effect.fail(new Refused({ why: "never" }))),
   implement(functionsInfo, ({ function_ids }) =>
     Effect.succeed({
       functions: function_ids.map((id) => ({
@@ -110,7 +132,11 @@ const engine = serve(
 const door = (closedApps: readonly string[] = []) =>
   Layer.mergeAll(serve(mcpLive), engine).pipe(
     Layer.provide(
-      settings.of({ callTimeoutSeconds: 5, closedApps, origins: [] })
+      settings.of({
+        callTimeoutSeconds: 5,
+        closedApps,
+        origins: ["http://127.0.0.1:8418"],
+      })
     ),
     Layer.provideMerge(testLayer({ name: "signalbox-door" }))
   );
@@ -185,6 +211,7 @@ await test("an app's address lists its functions with ui metadata, and only them
         },
       ],
       ["shop__shout", { ui: { visibility: ["app"] } }],
+      ["shop__refuse", { ui: { visibility: ["app"] } }],
       // Open to both and not read-only: offered to the model alone, so views may not call it.
       ["shop__rename", { ui: { visibility: ["model"] } }],
     ]
@@ -233,6 +260,32 @@ await test("a function whose tool name would read back as another id is left out
   ]);
   assert.equal(offer.tools.size, 0);
   assert.equal(offer.left.length, 2);
+});
+
+await test("an empty batch is an invalid request", async () => {
+  const { body, status } = await post("signalbox-shop", []);
+  assert.equal(status, 400);
+  assert.deepEqual(body, {
+    error: { code: -32_600, message: "Invalid Request" },
+    id: null,
+    jsonrpc: "2.0",
+  });
+});
+
+await test("a view address that climbs out of the app's own is refused", () => {
+  const offer = offerOf("signalbox-probe", [
+    {
+      function_id: "probe::show",
+      metadata: {
+        ui: {
+          resourceUri: "ui://signalbox-probe/../signalbox-shop/greet.html",
+        },
+        ui_read: "signalbox-probe::ui-read",
+      },
+    },
+    { function_id: "signalbox-probe::ui-read", metadata: { internal: true } },
+  ]);
+  assert.equal(offer.tools.get("probe__show")?.view, undefined);
 });
 
 await test("an app cannot claim another app's view address", () => {
@@ -308,7 +361,7 @@ await test("an app with nothing for the door, or a closed one, has no address", 
   assert.equal(closed.status, 404);
 });
 
-await test("a page from elsewhere is refused; this machine's own pages and no page are let in", async () => {
+await test("a browser page is let in only from a listed origin; a request with no origin is let in", async () => {
   const message = { id: 1, jsonrpc: "2.0", method: "ping" };
   const from = async (origin?: string) => {
     const answer = await post(
@@ -319,8 +372,11 @@ await test("a page from elsewhere is refused; this machine's own pages and no pa
     return answer.status;
   };
   assert.equal(await from("https://elsewhere.example.com"), 403);
+  // A view's sandbox is often on localhost: running here earns no trust.
+  assert.equal(await from("http://localhost:8081"), 403);
+  assert.equal(await from("http://127.0.0.1:8419"), 403);
+  assert.equal(await from("null"), 403);
   assert.equal(await from("http://127.0.0.1:8418"), 200);
-  assert.equal(await from("http://localhost:5173"), 200);
   assert.equal(await from(), 200);
 });
 
@@ -333,5 +389,47 @@ await test("a failing function answers isError with what it said", async () => {
   assert.match(
     JSON.stringify(result?.content),
     /invalid_input: invalid input for shop::greet/u
+  );
+});
+
+await test("a typed failure answers isError with its tag and fields", async () => {
+  const { result } = await rpc("signalbox-shop", "tools/call", {
+    arguments: { message: "x" },
+    name: "shop__refuse",
+  });
+  assert.equal(result?.isError, true);
+  assert.deepEqual(result?.content, [
+    { text: 'Refused {"why":"never"}', type: "text" },
+  ]);
+});
+
+await test("when the engine cannot be listed, each message says so", async () => {
+  const { body, status } = await post("signalbox-broken", [
+    { id: 1, jsonrpc: "2.0", method: "tools/list" },
+    { id: 2, jsonrpc: "2.0", method: "ping" },
+  ]);
+  assert.equal(status, 200);
+  const answers = Schema.decodeUnknownSync(Schema.Array(Answer))(body);
+  assert.equal(answers[0]?.error?.code, -32_603);
+  assert.deepEqual(answers[1]?.result, {});
+});
+
+await test("a batch reads the app's functions from the engine once", async () => {
+  listings = 0;
+  const { body } = await post("signalbox-shop", [
+    { id: 1, jsonrpc: "2.0", method: "tools/list" },
+    { id: 2, jsonrpc: "2.0", method: "resources/list" },
+    {
+      id: 3,
+      jsonrpc: "2.0",
+      method: "tools/call",
+      params: { arguments: { message: "a" }, name: "shop__shout" },
+    },
+  ]);
+  assert.equal(listings, 1);
+  const answers = Schema.decodeUnknownSync(Schema.Array(Answer))(body);
+  assert.deepEqual(
+    answers.map((answer) => answer.error),
+    [undefined, undefined, undefined]
   );
 });

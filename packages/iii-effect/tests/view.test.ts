@@ -1,6 +1,9 @@
 // Views: the metadata a contract's view becomes, `<worker>::ui-read`, and the helper script a view
 // gets, driven the way an MCP host drives it.
 import assert from "node:assert/strict";
+import { cpSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { test } from "node:test";
 import { setImmediate } from "node:timers/promises";
 import vm from "node:vm";
@@ -9,6 +12,7 @@ import { Duration, Effect, Exit, Layer, Schema, Stream } from "effect";
 import { initLoggerLayer, loggerLayer } from "evlog/effect";
 
 import {
+  CallFailed,
   call,
   defineFunction,
   implement,
@@ -175,6 +179,68 @@ await test("views served from two serve calls of one worker stop it at start", a
   assert.match(String(exit.cause), /serves views from two serve calls/u);
 });
 
+await test("functions that share a view agree when their fields do, in any order", async () => {
+  const fields = {
+    csp: { resourceDomains: ["https://esm.sh"] },
+    prefersBorder: true,
+  } as const;
+  const one = defineFunction({
+    ...show,
+    id: "test::one",
+    view: { name: "board", ...fields },
+  });
+  const other = defineFunction({
+    ...show,
+    id: "test::other",
+    view: { prefersBorder: true, csp: fields.csp, name: "board" },
+  });
+  const differs = defineFunction({
+    ...show,
+    id: "test::differs",
+    view: { name: "board" },
+  });
+  const agree = await onTestLayer(
+    Effect.void,
+    serve(echo(one), echo(other)).pipe(Layer.provide(viewFiles(FIXTURES)))
+  );
+  assert.ok(Exit.isSuccess(agree));
+  const disagree = await onTestLayer(
+    Effect.void,
+    serve(echo(one), echo(differs)).pipe(Layer.provide(viewFiles(FIXTURES)))
+  );
+  assert.ok(Exit.isFailure(disagree));
+  assert.match(
+    String(disagree.cause),
+    /test::differs declares view "board" with other fields/u
+  );
+});
+
+await test("a view whose file is gone after start fails ui-read as a defect, not as NoSuchView", async () => {
+  const directory = mkdtempSync(path.join(tmpdir(), "views-"));
+  cpSync(new URL("board.html", FIXTURES), path.join(directory, "board.html"));
+  const exit = await onTestLayer(
+    Effect.sync(() => {
+      rmSync(path.join(directory, "board.html"));
+    }).pipe(
+      Effect.andThen(
+        call(viewReader("test-worker"), { uri: "ui://test-worker/board.html" })
+      )
+    ),
+    serve(echo(show)).pipe(Layer.provide(viewFiles(directory)))
+  );
+  rmSync(directory, { force: true, recursive: true });
+  assert.ok(Exit.isFailure(exit));
+  assert.ok(
+    exit.cause.reasons.some(
+      (reason) =>
+        reason._tag === "Fail" &&
+        reason.error instanceof CallFailed &&
+        reason.error.code === "invocation_failed"
+    ),
+    String(exit.cause)
+  );
+});
+
 await test("defineFunction refuses a view name that is not a file name, and an empty visibility", () => {
   const base = { description: "x", id: "test::x", input: Text, output: Text };
   assert.throws(
@@ -184,6 +250,17 @@ await test("defineFunction refuses a view name that is not a file name, and an e
   assert.throws(
     () => defineFunction({ ...base, visibility: [] }),
     /visibility: name "model", "app" or both/u
+  );
+});
+
+await test("the helper goes after the doctype when there is no head tag, and never into a comment", () => {
+  assert.match(
+    withViewClient("<!doctype html><title>x</title><p>hi"),
+    /^<!doctype html><script>.*<\/script><title>x<\/title>/su
+  );
+  assert.match(
+    withViewClient("<!doctype html><!-- <head> --><head><meta>"),
+    /^<!doctype html><!-- <head> --><head><script>.*<\/script><meta>$/su
   );
 });
 

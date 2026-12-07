@@ -266,7 +266,13 @@ export const installViewClient = (win: ViewWindow): void => {
   };
 
   win.iiiView = async () => {
+    // One connection; a handshake the MCP host refused may be tried again.
     connecting ??= connect();
-    return await connecting;
+    try {
+      return await connecting;
+    } catch (error) {
+      connecting = undefined;
+      throw error;
+    }
   };
 };
