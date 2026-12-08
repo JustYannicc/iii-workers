@@ -9,7 +9,7 @@ import { listAccounts, ServiceUnavailable } from "signalbox-connect/contracts";
 /** The suite every Google service belongs to; connect keeps its accounts under this id. */
 const SUITE = "google";
 
-/** How a result is named when the default account answered before connect listed any account. */
+/** How a result is named when nothing names the account that answered. */
 const DEFAULT = "(default)";
 
 /** An account a fan-out could not ask, and why. */
@@ -81,7 +81,16 @@ export const everyAccount = Effect.fn("everyAccount")(function* fan<
   const on = accounts.filter((each) => each.services.includes(service));
   if (on.length === 0) {
     const value = yield* ask(undefined);
-    return { missed: [], results: [{ account: DEFAULT, value }] };
+    // Connect answered as the suite's default account: the one marked default, or the only one.
+    // Naming it lets a caller page on with `account`; the placeholder is left only when the list
+    // names neither, which connect would have refused.
+    const answered =
+      accounts.find((each) => each.default) ??
+      (accounts.length === 1 ? accounts[0] : undefined);
+    return {
+      missed: [],
+      results: [{ account: answered?.account ?? DEFAULT, value }],
+    };
   }
   const waiting: Missed[] = on
     .filter((each) => each.status !== "connected")
