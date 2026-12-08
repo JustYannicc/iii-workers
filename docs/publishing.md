@@ -39,7 +39,7 @@ A published version is immutable. **A pull request that changes a published work
 ## What CI does
 
 - **Every pull request:** `pnpm registry-check`, then each worker the change can reach (its folder, a worker it depends on, or everything when `packages/`, the scripts or the lockfile changed) is started from its bundle on a throwaway engine 0.27.1 and dry-run with `registry publish --dry-run`. The engine and the stock workers ours call while starting (`state`, `secrets`, `http`, `cron`) come from [`.github/actions/registry-engine`](../.github/actions/registry-engine).
-- **Every push to `main`:** the same engine, then `pnpm publish-worker <folder> --publish --start` for every worker that opts in. A version on the registry with the same bytes is skipped. The job runs in the GitHub environment `registry`, which holds `REGISTRY_API_KEY` and admits the `main` branch only, so no pull request, from a fork or not, can read the key.
+- **Every push to `main`:** the same engine, then `pnpm publish-worker <folder> --publish --start` for every worker that opts in. A version on the registry with the same bytes is skipped. The job runs in the GitHub environment `registry`, which holds `REGISTRY_API_KEY` and admits the `main` branch only, so no pull request, from a fork or not, can read the key. The environment also requires the maintainer's approval: each publish run waits in GitHub's Actions tab, listing nothing as published until it is approved, so a first public release is never made without a person seeing it.
 
 Setting the key, once: `registry login` with a key created under the organization's API keys, then `gh secret set REGISTRY_API_KEY --env registry` with the same key.
 
