@@ -18,7 +18,9 @@ import { NextPage, paging, refusing } from "./refusal.ts";
 export const Alert = Schema.Struct({
   alertId: Schema.String,
   createTime: optional,
-  severity: optional,
+  metadata: Schema.optionalKey(
+    Schema.Struct({ severity: optional, status: optional })
+  ),
   source: optional,
   startTime: optional,
   type: optional,
@@ -126,6 +128,13 @@ export const updateSettings = defineFunction({
 });
 
 export const SsoProfile = Schema.Struct({
+  assignments: Schema.Array(
+    Schema.Struct({
+      ssoMode: optional,
+      targetGroup: optional,
+      targetOrgUnit: optional,
+    })
+  ).annotate({ description: "Which org units or groups sign in through it." }),
   displayName: optional,
   entityId: optional,
   name: Schema.String,
@@ -148,7 +157,7 @@ export const listSsoProfiles = defineFunction({
 export const updateAppAccess = defineFunction({
   ...writes,
   ...refusing(
-    "Sets whether a third-party app may reach the Workspace's data: trusted, limited or blocked, for the Workspace or one org unit."
+    "Sets whether a third-party app may reach the Workspace's data through OAuth: trusted, limited or blocked, for the Workspace or one org unit."
   ),
   id: "google-admin::app-access::update",
   input: Schema.Struct({
@@ -182,4 +191,20 @@ export const listAccessLevels = defineFunction({
     access_levels: Schema.Array(AccessLevel),
     next_page_token: NextPage,
   }),
+});
+
+export const SamlApp = Schema.Struct({
+  entityId: optional,
+  name: Schema.String,
+  status: optional,
+});
+
+export const listSamlApps = defineFunction({
+  ...reads,
+  ...refusing(
+    "Lists the SAML apps the Workspace signs people in to, and whether each is on."
+  ),
+  id: "google-admin::saml-apps::list",
+  input: Schema.Struct({ account }),
+  output: Schema.Struct({ apps: Schema.Array(SamlApp) }),
 });

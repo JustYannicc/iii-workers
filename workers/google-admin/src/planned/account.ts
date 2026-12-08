@@ -6,6 +6,12 @@ import { defineFunction } from "iii-effect";
 import { account, Done, Key, optional, reads, writes } from "../shared.ts";
 import { NextPage, paging, refusing } from "./refusal.ts";
 
+/** Licensing and Groups Settings name a user or group by address only. */
+const Email = Key.check(Schema.isPattern(/@/u));
+const Secret = Schema.String.check(
+  Schema.isPattern(/^secret:\/\/[A-Za-z0-9_.-]+$/u)
+);
+
 const DomainName = Schema.String.check(
   Schema.isPattern(/^(?!\.+$)[A-Za-z0-9.-]+$/u)
 ).annotate({ description: "A domain name, such as example.com." });
@@ -27,8 +33,20 @@ export const listLicenses = defineFunction({
         description: "One plan, such as 1010020027 (Business Starter).",
       })
     ),
-    user: Schema.optionalKey(Key),
-  }),
+    user: Schema.optionalKey(
+      Email.annotate({
+        description:
+          "Only this user's licence, by primary address; needs sku_id, since Google reads one user's licence per plan.",
+      })
+    ),
+  }).check(
+    Schema.makeFilter(
+      (given) =>
+        given.user === undefined ||
+        given.sku_id !== undefined ||
+        "Give sku_id with user: Google reads one user's licence per plan."
+    )
+  ),
   output: Schema.Struct({
     licenses: Schema.Array(
       Schema.Struct({
@@ -66,7 +84,10 @@ export const updateGroupSettings = defineFunction({
       description:
         "In Groups Settings' names and values (https://developers.google.com/workspace/admin/groups-settings/v1/reference/groups).",
     }),
-    group: Key,
+    group: Email.annotate({
+      description:
+        "The group's address: Groups Settings knows a group by it only.",
+    }),
   }),
   output: GroupSettings,
 });
@@ -155,12 +176,12 @@ export const startDataMigration = defineFunction({
   id: "google-admin::data-migration::start",
   input: Schema.Struct({
     account,
-    credentials: Schema.String.check(
-      Schema.isPattern(/^secret:\/\/[A-Za-z0-9_.-]+$/u)
-    ).annotate({
-      description:
-        "The source's admin or role-account password, named as secret://NAME in iii's secrets worker.",
-    }),
+    credentials: Schema.optionalKey(
+      Secret.annotate({
+        description:
+          "The source's admin or role-account password as secret://NAME in iii's secrets worker; Microsoft 365 and Google Workspace sources are authorised by a sign-in instead.",
+      })
+    ),
     data: Schema.Array(Schema.Literals(["mail", "calendar", "contacts"])).check(
       Schema.isMinLength(1)
     ),
@@ -185,9 +206,22 @@ export const startDataMigration = defineFunction({
         from: Schema.String.annotate({
           description: "The user at the source.",
         }),
+        password: Schema.optionalKey(
+          Secret.annotate({
+            description:
+              "For IMAP without a role account: this user's password as secret://NAME.",
+          })
+        ),
         to: Key.annotate({ description: "The Workspace user it goes to." }),
       })
     ).check(Schema.isMinLength(1)),
-  }),
+  }).check(
+    Schema.makeFilter(
+      (given) =>
+        given.source !== "imap" ||
+        given.data.every((each) => each === "mail") ||
+        "IMAP carries mail only."
+    )
+  ),
   output: Schema.Struct({ migration_id: Schema.String }),
 });
