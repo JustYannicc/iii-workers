@@ -1,6 +1,7 @@
 // Every function of the worker, served; the worker (index.ts) and the tests provide settings.
 import { serve } from "iii-effect";
 
+import { fileRoutes } from "./files.ts";
 import {
   batchClearValuesByDataFilterLive,
   batchGetValuesByDataFilterLive,
@@ -59,5 +60,6 @@ export const served = serve(
   batchClearValuesByDataFilterLive,
   getDeveloperMetadataLive,
   searchDeveloperMetadataLive,
-  ...routes
+  ...routes,
+  ...fileRoutes
 );

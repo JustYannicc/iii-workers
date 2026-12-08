@@ -6,6 +6,18 @@ export { ServiceRefused, UnexpectedAnswer } from "signalbox-connect/service";
 
 export { CellInfo, getCells } from "./contracts/cells.ts";
 export {
+  addComment,
+  copySpreadsheet,
+  emailSpreadsheet,
+  importSpreadsheet,
+  insertFileChip,
+  listComments,
+  listVersions,
+  moveSpreadsheet,
+  shareSpreadsheet,
+  trashSpreadsheet,
+} from "./contracts/files.ts";
+export {
   DeveloperMetadata,
   getDeveloperMetadata,
   searchDeveloperMetadata,

@@ -36,7 +36,7 @@ const BROWSER =
 const SCRIPT =
   "the Apps Script API (script.googleapis.com, scopes script.projects and the script's own) as a google-apps-script service on connect, running a script bound to the spreadsheet";
 
-const refuse = <I, O>(
+export const refuse = <I, O>(
   contract: FunctionSpec<I, O, NotOffered | typeof Failure.Type>,
   capability: string,
   reason: string,

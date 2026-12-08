@@ -19,7 +19,7 @@ export class NotOffered extends Schema.TaggedError<NotOffered>()("NotOffered", {
   }
 }
 
-const Done = Schema.Struct({ done: Schema.Boolean });
+export const Done = Schema.Struct({ done: Schema.Boolean });
 
 const offset = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
 
@@ -37,7 +37,7 @@ const Size = Schema.Struct({
 });
 
 /** What every refusing function shares: its failures, and a description that says it refuses. */
-const refusing = (description: string) => ({
+export const refusing = (description: string) => ({
   description: `${description} Not offered yet: fails with NotOffered, which names the planned route.`,
   error: Schema.Union([Failure, NotOffered]),
 });

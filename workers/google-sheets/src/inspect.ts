@@ -132,7 +132,11 @@ export const getCellsLive = implement(getCells, (input) =>
     const capped = cap(rows, maxCells, true);
     const startRow = grid?.startRow ?? 0;
     const startColumn = grid?.startColumn ?? 0;
-    const width = Math.max(1, ...rows.map((row) => row.length));
+    // A loop, not Math.max(...rows): spreading a large range's rows overflows the call stack.
+    let width = 1;
+    for (const row of rows) {
+      width = Math.max(width, row.length);
+    }
     const log = yield* EvlogLogger;
     log.set({
       cells: {
