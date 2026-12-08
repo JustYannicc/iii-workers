@@ -70,7 +70,7 @@ What a person can do in Google Photos that Google's API does not offer, or that 
 | `google-photos::library::search` | Search by people, places, things or text | The browser worker |
 | `google-photos::library::trash` | Move photos to the trash, or restore them | The browser worker |
 | `google-photos::library::update` | Favourite, archive, change date, time or location | The browser worker |
-| `google-photos::library::edit` | Crop, adjust, filters, Magic Eraser | The browser worker |
+| `google-photos::library::edit` | Rotate, crop, apply a filter (adjustments and Magic Eraser need inputs of their own when built) | The browser worker |
 | `google-photos::my-albums::list` | See their own albums and those shared with them | The browser worker |
 | `google-photos::my-albums::update` | Rename their own albums, add or remove their photos | The browser worker (the Library API changes only albums this app made) |
 | `google-photos::albums::delete` | Delete an album, theirs or this app's | The browser worker (the Library API deletes no album) |
@@ -127,6 +127,7 @@ Open to agents: `google-photos::sessions::get` and `google-photos::media::list` 
 | `src/service.ts` | Both services in the Google suite: addresses and scopes |
 | `src/contracts.ts` | The Picker's contracts, and the Library's from `src/album-contracts.ts` and `src/item-contracts.ts` |
 | `src/picker.ts`, `src/albums.ts`, `src/library-items.ts` | The handlers |
+| `src/planned-contracts.ts`, `src/planned.ts` | What is not built yet: contracts with their final input and output, and handlers that refuse with the route |
 | `src/library-shapes.ts`, `src/note.ts` | The Library's answers and outputs; the wide event |
 | `tests/` | The handlers against a stand-in for connect |
 | `live/` | The Picker and the Library faked for a proof on a local engine |

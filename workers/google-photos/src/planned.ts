@@ -62,10 +62,7 @@ export const plannedLive = [
     updateLibrary,
     "favouriting or archiving a person's photos, or changing their date, time or location"
   ),
-  refuse(
-    editLibrary,
-    "editing a photo or video (crop, rotate, filters, Magic Eraser)"
-  ),
+  refuse(editLibrary, "editing a photo (rotate, crop, filters)"),
   refuse(
     listMyAlbums,
     "seeing a person's own albums and the albums shared with them"
