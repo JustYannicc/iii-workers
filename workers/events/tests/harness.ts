@@ -124,6 +124,8 @@ export const workerOn = (
   options: {
     readonly settings?: Partial<EventsSettings>;
     readonly now?: () => number;
+    /** The name the worker's own events carry, when it is not the package name (Compose). */
+    readonly own?: string;
   } = {}
 ) => {
   const current: EventsSettings = { ...DEFAULTS, ...options.settings };
@@ -142,6 +144,7 @@ export const workerOn = (
         file,
         now: options.now ?? (() => NOON),
         name: "signalbox-events",
+        own: options.own ?? "signalbox-events",
         settings: () => recorderSettings,
       })
     ),

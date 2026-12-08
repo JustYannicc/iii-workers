@@ -55,7 +55,10 @@ export const runRecorderThread = (
 ): void => {
   // Under Compose the SDK takes the worker's name from III_WORKER_NAME, which the thread
   // inherits: left alone, the recorder would ask for the worker's own name and be refused.
-  const managed = process.env.III_WORKER_NAME;
+  // That name is also what the worker's own events carry as `iii.worker` (iii-effect's
+  // engineName), so the recorder skips events under it.
+  const managed = process.env.III_WORKER_NAME?.trim();
+  const own = managed === undefined || managed === "" ? data.name : managed;
   if (managed !== undefined && managed !== "") {
     process.env.III_WORKER_NAME = `${managed}-recorder`;
   }
@@ -82,6 +85,7 @@ export const runRecorderThread = (
       recorder({
         file: data.file,
         name: data.name,
+        own,
         settings: () => current,
       })
     ),

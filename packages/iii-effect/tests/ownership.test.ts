@@ -17,6 +17,7 @@ import { initLoggerLayer, loggerLayer } from "evlog/effect";
 import { defineFunction, implement, serve } from "../src/index.ts";
 import { fromClient } from "../src/sdk-client.ts";
 import { IIIWorker } from "../src/service.ts";
+import { at } from "./events.ts";
 import { fakeSdk } from "./fake-sdk.ts";
 import { settle } from "./sessions.ts";
 
@@ -27,8 +28,11 @@ const ping = defineFunction({
   output: Schema.Struct({}),
 });
 
-/** Serve test::ping as `test-worker` on an engine that says `owner` holds it. */
-const refusals = async (owner: string, env: Record<string, string> = {}) => {
+/**
+ * Serve test::ping as `test-worker` on an engine that says `owner` holds it, call it once, and
+ * return every wide event the worker left.
+ */
+const served = async (owner: string, env: Record<string, string> = {}) => {
   const events: WideEvent[] = [];
   const sdk = fakeSdk({
     builtins: {
@@ -62,8 +66,24 @@ const refusals = async (owner: string, env: Record<string, string> = {}) => {
     )
   );
   await Effect.runPromise(
-    Effect.scoped(Layer.build(layer).pipe(Effect.andThen(settle)))
+    Effect.scoped(
+      Layer.build(layer).pipe(
+        Effect.andThen(settle),
+        Effect.andThen(
+          Effect.promise(
+            async () =>
+              await sdk.client.call({ function_id: ping.id, payload: {} })
+          )
+        ),
+        Effect.andThen(settle)
+      )
+    )
   );
+  return events;
+};
+
+const refusals = async (owner: string, env: Record<string, string> = {}) => {
+  const events = await served(owner, env);
   return events.filter((event) => event.failure === "FunctionsRefused");
 };
 
@@ -117,4 +137,20 @@ await test("under Compose: the package name is then another process, and a refus
   // A copy started by hand under the package name holds the function: this one was refused.
   const other = await refusals("test-worker", COMPOSE);
   assert.equal(other.length, 1);
+});
+
+await test("under Compose: events name the worker as the engine does, the container", async () => {
+  // A search by the name the engine shows (and callers' iii.caller.worker carry) finds them;
+  // `service` keeps the package name.
+  const events = await served("someone-else", COMPOSE);
+  const call = events.find((event) => event.action === ping.id);
+  assert.equal(at(call, "iii.worker"), "ping");
+  const refusal = events.find((event) => event.failure === "FunctionsRefused");
+  assert.equal(at(refusal, "iii.worker"), "ping");
+});
+
+await test("without III_WORKER_NAME: events name the worker by its own name", async () => {
+  const events = await served("test-worker");
+  const call = events.find((event) => event.action === ping.id);
+  assert.equal(at(call, "iii.worker"), "test-worker");
 });

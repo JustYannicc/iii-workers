@@ -35,10 +35,15 @@ export interface RecorderOptions {
   /** The store's file. */
   readonly file: string;
   /**
-   * The worker's name. It is the observer's id on the engine (stable, so a restart takes the
-   * same observer over), and the name the worker's own events carry, which are not stored.
+   * The worker's package name: the observer's id on the engine (stable, so a restart takes the
+   * same observer over).
    */
   readonly name: string;
+  /**
+   * The name the worker's own events carry as `iii.worker`, which are not stored: the name the
+   * engine knows the worker by (its container's under Compose, else `name`).
+   */
+  readonly own: string;
   /** The current settings, read each time they matter. */
   readonly settings: () => RecorderSettings;
   readonly now?: () => number;
@@ -160,7 +165,7 @@ export const recorder = (
       );
       const intake = makeIntake(writer, {
         now: options.now ?? Date.now,
-        own: options.name,
+        own: options.own,
         settings: options.settings,
       });
 

@@ -325,6 +325,35 @@ await test("the worker's own events are not stored; everyone else's are", async 
   assert.equal(result.success.counts.skipped, 2);
 });
 
+await test("under Compose, own events carry the container's name: those are skipped", async (t) => {
+  // The engine knows the worker as `events` (III_WORKER_NAME), and iii-effect writes that name.
+  const worker = workerOn(
+    temporaryFile((remove) => {
+      t.after(remove);
+    }),
+    { own: "events" }
+  );
+  const result = await runOn(
+    worker,
+    Effect.gen(function* delivering() {
+      yield* call(target, { input: searchEvent("events", "events::search") });
+      yield* call(target, { input: searchEvent("reader", "reader::read") });
+      const recorder = yield* Recorder;
+      yield* recorder.flush;
+      return {
+        counts: yield* recorder.counts,
+        found: yield* call(search, { where: [{ contains: "ada@" }] }),
+      };
+    })
+  );
+  assert.ok(result._tag === "Success");
+  assert.deepEqual(
+    result.success.found.events.map(({ action }) => action),
+    ["reader::read"]
+  );
+  assert.equal(result.success.counts.skipped, 1);
+});
+
 await test("closing the recorder writes what still waits before the store closes", async (t) => {
   const file = temporaryFile((remove) => {
     t.after(remove);

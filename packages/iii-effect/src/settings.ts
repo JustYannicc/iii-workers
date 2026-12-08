@@ -19,6 +19,7 @@ import { EvlogLogger } from "evlog/effect";
 import { call, observe } from "./call.ts";
 import { assertFinite, defineFunction } from "./contract.ts";
 import type { WireSchema } from "./contract.ts";
+import { engineName } from "./engine-name.ts";
 import { implement, serve } from "./serve.ts";
 import { IIIWorker, InvocationNotes } from "./service.ts";
 import {
@@ -117,6 +118,7 @@ export const defineSettings = <A>(spec: {
   const layer = Layer.effectContext(
     Effect.gen(function* settingsLayer() {
       const worker = yield* IIIWorker;
+      const self = yield* engineName(worker);
       const entry = yield* entryId(worker.name);
       yield* claim(entry);
       const defaults = yield* decodeSettings(spec.schema, entry, {}).pipe(
@@ -167,7 +169,7 @@ export const defineSettings = <A>(spec: {
       });
       const unit = (trigger: string) =>
         asUnit(onChange.id, {
-          iii: { function: onChange.id, worker: worker.name },
+          iii: { function: onChange.id, worker: self },
           settings: { trigger },
         });
       // Outside any invocation: one wide event per trigger, trying again while unreachable.
@@ -223,7 +225,7 @@ export const defineSettings = <A>(spec: {
           scope,
           unitOf: (fields) =>
             asUnit(onChange.id, {
-              iii: { function: onChange.id, worker: worker.name },
+              iii: { function: onChange.id, worker: self },
               ...fields,
             }),
         })

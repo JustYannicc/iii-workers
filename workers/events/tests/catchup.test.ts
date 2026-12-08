@@ -52,6 +52,7 @@ await test("the recorder reads the engine's logs at its start and again when the
         file,
         name: "signalbox-events",
         now: () => NOON,
+        own: "signalbox-events",
         settings: () => ({ ...DEFAULTS, catchUp: true }),
       }).pipe(
         Layer.provideMerge(
@@ -132,6 +133,7 @@ await test("when the engine reports drops for the observer, the recorder reads i
           file,
           name: "signalbox-events",
           now: () => NOON,
+          own: "signalbox-events",
           settings: () => ({ ...DEFAULTS, catchUp: true }),
         }).pipe(
           Layer.provideMerge(
