@@ -384,7 +384,8 @@ const fromUpload = (request: Request): Request => {
     return request;
   }
   const boundary =
-    /boundary=(?<b>\S+)/u.exec(request.content_type ?? "")?.groups?.b ?? "";
+    /boundary="?(?<b>[^";\s]+)"?/u.exec(request.content_type ?? "")?.groups
+      ?.b ?? "";
   const parts = Buffer.from(request.body_base64, "base64")
     .toString("latin1")
     .split(`--${boundary}`);

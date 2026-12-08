@@ -109,6 +109,32 @@ await test("a snooze archives now and brings the conversation back, unread, at i
   await dispose();
 });
 
+await test("a snooze Gmail refuses leaves no row; one whose answer was lost stays, failed, to be put back", async () => {
+  let answer = refused(404, "Requested entity was not found.");
+  const harness = gmail(() => answer);
+  const { dispose, run } = harness.runtime();
+  const until = new Date(Date.now() + 3_600_000).toISOString();
+  const gone = await run(
+    call(createSnoozed, { account: "work", thread_id: "t1", until })
+  );
+  assert.ok(gone._tag === "Failure");
+  const none = await run(call(listSnoozed, { all: true }));
+  assert.ok(none._tag === "Success");
+  assert.deepEqual(none.success.snoozed, []);
+  answer = refused(503, "Backend Error");
+  const lost = await run(
+    call(createSnoozed, { account: "work", thread_id: "t1", until })
+  );
+  assert.ok(lost._tag === "Failure");
+  const kept = await run(call(listSnoozed, {}));
+  assert.ok(kept._tag === "Success");
+  assert.deepEqual(
+    kept.success.snoozed.map((each) => each.status),
+    ["failed"]
+  );
+  await dispose();
+});
+
 await test("unsnoozing puts it back at once and stops the wait", async () => {
   const harness = gmail(() => ok({ id: "t1" }));
   const { dispose, run } = harness.runtime();

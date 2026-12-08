@@ -4,11 +4,7 @@ import { Effect } from "effect";
 import { EvlogLogger } from "iii-effect";
 
 import { htmlToText } from "./body.ts";
-import {
-  InvalidMessage,
-  MOST_MESSAGE_BYTES,
-  TooLarge,
-} from "./compose-contracts.ts";
+import { InvalidMessage, TooLarge } from "./compose-contracts.ts";
 import type { Compose } from "./compose-contracts.ts";
 import { forwardOf } from "./forward.ts";
 import { header, ME, Message, SendAsList } from "./google.ts";
@@ -21,6 +17,7 @@ import {
 } from "./mime.ts";
 import type { Address } from "./mime.ts";
 import { service } from "./service.ts";
+import { settings } from "./settings.ts";
 
 // A reason names the field, never what it holds: a failure's message lands on the wide event.
 const invalid = (reason: string) => new InvalidMessage({ reason });
@@ -276,8 +273,10 @@ export const prepare = (input: Compose) =>
       },
     });
     const size = Buffer.byteLength(built, "utf-8");
-    if (size > MOST_MESSAGE_BYTES) {
-      return yield* new TooLarge({ bytes: size, most: MOST_MESSAGE_BYTES });
+    const { maxMessageMegabytes } = yield* settings.get;
+    const most = Math.floor(maxMessageMegabytes * 1_000_000);
+    if (size > most) {
+      return yield* new TooLarge({ bytes: size, most });
     }
     return {
       raw,

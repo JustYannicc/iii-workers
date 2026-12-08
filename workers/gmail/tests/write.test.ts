@@ -613,7 +613,8 @@ await test("a message over 5 MiB goes to Gmail's upload endpoint, a reply's thre
   assert.deepEqual(upload?.query, { uploadType: "multipart" });
   assert.equal(upload?.body, undefined);
   const contentType = upload?.content_type ?? "";
-  const boundary = /boundary=(?<b>\S+)$/u.exec(contentType)?.groups?.b ?? "";
+  const boundary =
+    /boundary="(?<b>[^"]+)"$/u.exec(contentType)?.groups?.b ?? "";
   assert.match(contentType, /^multipart\/related; boundary=/u);
   const bytes = Buffer.from(upload?.body_base64 ?? "", "base64").toString(
     "latin1"

@@ -33,7 +33,7 @@ export const messageRequest = (input: {
       ...(input.query === undefined ? {} : { query: input.query }),
     };
   }
-  const boundary = `=_upload_${randomBytes(12).toString("hex")}`;
+  const boundary = `upload_${randomBytes(12).toString("hex")}`;
   const body = Buffer.concat([
     Buffer.from(
       `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(input.metadata)}\r\n--${boundary}\r\nContent-Type: message/rfc822\r\n\r\n`,
@@ -46,7 +46,7 @@ export const messageRequest = (input: {
     account: input.account,
     bytes: {
       base64: body.toString("base64"),
-      content_type: `multipart/related; boundary=${boundary}`,
+      content_type: `multipart/related; boundary="${boundary}"`,
     },
     method: input.method,
     path: `/upload${input.path}`,
