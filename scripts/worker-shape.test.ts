@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { directiveProblems } from "./lint-directives.ts";
 import {
   readmeProblems as readmeFixes,
   skillProblems as skillFixes,
@@ -274,5 +275,26 @@ None.
   assert.deepEqual(
     readmeProblems(page.replace("worker=notes ", "worker=notes-old "), "notes"),
     ["README.md Install does not say iii call compose::add worker=notes"]
+  );
+});
+
+await test("a file-level oxlint-disable belongs on line 1", () => {
+  const directive = "/* oxlint-disable max-classes-per-file -- two classes. */";
+  assert.deepEqual(
+    directiveProblems("a.ts", `${directive}\nimport { x } from "./x.ts";\n`),
+    []
+  );
+  const late = directiveProblems(
+    "a.ts",
+    `import { x } from "./x.ts";\n${directive}\n`
+  );
+  assert.equal(late.length, 1);
+  assert.match(late[0] ?? "", /^a\.ts:2: .*Fix: move it to line 1/u);
+  assert.deepEqual(
+    directiveProblems(
+      "a.ts",
+      "const a = 1;\n// oxlint-disable-next-line no-shadow\n"
+    ),
+    []
   );
 });
