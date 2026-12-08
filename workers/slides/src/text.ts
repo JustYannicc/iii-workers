@@ -1,0 +1,199 @@
+// The handlers that change text: in a shape or a table cell, across the deck, and a slide's
+// speaker notes. Each is one batchUpdate; the request shapes are Google's:
+// https://developers.google.com/workspace/slides/api/reference/rest/v1/presentations/request
+import { Effect, Schema } from "effect";
+import { EvlogLogger, implement } from "iii-effect";
+import { given, UnexpectedAnswer } from "signalbox-connect/service";
+
+import {
+  apply,
+  changed,
+  changeOne,
+  fetchPresentation,
+  unchanged,
+} from "./api.ts";
+import {
+  deleteText,
+  insertText,
+  ObjectNotFound,
+  replaceText,
+  styleText,
+  updateNotes,
+} from "./contracts.ts";
+import { notesOf, pt } from "./describe.ts";
+import { service } from "./service.ts";
+
+interface Cell {
+  readonly row: number;
+  readonly column: number;
+}
+
+const cellLocation = (cell: Cell | undefined) =>
+  cell === undefined
+    ? {}
+    : { cellLocation: { columnIndex: cell.column, rowIndex: cell.row } };
+
+// https://developers.google.com/workspace/slides/api/reference/rest/v1/presentations/request#range
+const rangeOf = (range: { start_index?: number; end_index?: number }) => {
+  if (range.end_index !== undefined) {
+    return {
+      endIndex: range.end_index,
+      startIndex: range.start_index ?? 0,
+      type: "FIXED_RANGE",
+    };
+  }
+  return range.start_index === undefined
+    ? { type: "ALL" }
+    : { startIndex: range.start_index, type: "FROM_START_INDEX" };
+};
+
+export const insertTextLive = implement(insertText, (input) =>
+  changeOne(input, {
+    insertText: {
+      ...cellLocation(input.cell),
+      insertionIndex: input.insertion_index ?? 0,
+      objectId: input.object_id,
+      text: input.text,
+    },
+  })
+);
+
+export const deleteTextLive = implement(deleteText, (input) =>
+  changeOne(input, {
+    deleteText: {
+      ...cellLocation(input.cell),
+      objectId: input.object_id,
+      textRange: rangeOf(input),
+    },
+  })
+);
+
+// Google leaves out a count of 0, and may leave out the whole reply then.
+// https://developers.google.com/workspace/slides/api/reference/rest/v1/presentations/response#replacealltextresponse
+const ReplaceReply = Schema.Struct({
+  replaceAllText: Schema.optionalKey(
+    Schema.Struct({ occurrencesChanged: Schema.optionalKey(Schema.Int) })
+  ),
+});
+
+export const replaceTextLive = implement(replaceText, (input) =>
+  Effect.gen(function* replaceTextHandler() {
+    const answer = yield* apply({
+      account: input.account,
+      presentation_id: input.presentation_id,
+      requests: [
+        {
+          replaceAllText: given({
+            containsText: {
+              matchCase: input.match_case ?? false,
+              text: input.find,
+            },
+            pageObjectIds: input.slide_ids,
+            replaceText: input.replace_with,
+          }),
+        },
+      ],
+    });
+    const reply = yield* Effect.succeed(answer.replies?.[0] ?? {}).pipe(
+      service.as(ReplaceReply)
+    );
+    const count = reply.replaceAllText?.occurrencesChanged ?? 0;
+    const log = yield* EvlogLogger;
+    log.set({ slides: { occurrences: count } });
+    return { ...changed(answer), occurrences_changed: count };
+  })
+);
+
+const hex = (color: string, at: number) =>
+  Number.parseInt(color.slice(at, at + 2), 16) / 255;
+
+// https://developers.google.com/workspace/slides/api/reference/rest/v1/presentations.pages/text#textstyle
+const textStyleOf = (style: typeof styleText.input.Type.style) => {
+  const google = given({
+    bold: style.bold,
+    fontFamily: style.font_family,
+    fontSize:
+      style.font_size_pt === undefined ? undefined : pt(style.font_size_pt),
+    foregroundColor:
+      style.color === undefined
+        ? undefined
+        : {
+            opaqueColor: {
+              rgbColor: {
+                blue: hex(style.color, 5),
+                green: hex(style.color, 3),
+                red: hex(style.color, 1),
+              },
+            },
+          },
+    italic: style.italic,
+    link: style.link_url === undefined ? undefined : { url: style.link_url },
+    strikethrough: style.strikethrough,
+    underline: style.underline,
+  });
+  return { fields: Object.keys(google).join(","), style: google };
+};
+
+export const styleTextLive = implement(styleText, (input) =>
+  changeOne(input, {
+    updateTextStyle: {
+      ...cellLocation(input.cell),
+      ...textStyleOf(input.style),
+      objectId: input.object_id,
+      textRange: rangeOf(input),
+    },
+  })
+);
+
+// A slide's notes live in a shape on its notes page, named by speakerNotesObjectId. The shape may
+// not exist yet; inserting text into that id makes it. Deleting text from an empty shape is
+// refused, so the notes are read first and only what is there is deleted.
+// https://developers.google.com/workspace/slides/api/guides/notes
+export const updateNotesLive = implement(
+  updateNotes,
+  ({ account, presentation_id, slide_id, text }) =>
+    Effect.gen(function* updateNotesHandler() {
+      const deck = yield* fetchPresentation(
+        account,
+        presentation_id,
+        "revisionId,slides(objectId,slideProperties)"
+      );
+      const slide = (deck.slides ?? []).find(
+        (each) => each.objectId === slide_id
+      );
+      if (slide === undefined) {
+        return yield* new ObjectNotFound({
+          object_id: slide_id,
+          presentation_id,
+        });
+      }
+      const notes = notesOf(slide);
+      if (notes === undefined) {
+        return yield* new UnexpectedAnswer({
+          reason: `slide ${slide_id} has no speaker notes id`,
+          service: service.service.name,
+        });
+      }
+      const notesId = notes.id;
+      const requests = [
+        ...(notes.text === ""
+          ? []
+          : [
+              { deleteText: { objectId: notesId, textRange: { type: "ALL" } } },
+            ]),
+        ...(text === ""
+          ? []
+          : [{ insertText: { insertionIndex: 0, objectId: notesId, text } }]),
+      ];
+      if (requests.length === 0) {
+        return { ...unchanged(deck), notes_object_id: notesId };
+      }
+      const answer = yield* apply({
+        account,
+        presentation_id,
+        requests,
+        revision: deck.revisionId,
+      });
+      return { ...changed(answer), notes_object_id: notesId };
+    })
+);

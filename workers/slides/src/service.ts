@@ -1,0 +1,16 @@
+// How Google Slides signs people in and where its API lives. Slides is one service of the Google
+// suite: one Google sign-in serves Gmail, Drive, Slides and any other Google service a person turns
+// on.
+import { defineService, suites } from "signalbox-connect/service";
+
+export const service = defineService(
+  suites.google({
+    base_url: "https://slides.googleapis.com",
+    id: "slides",
+    name: "Google Slides",
+    // Reading and editing every presentation the person can open, and creating new ones. Images
+    // are inserted from public addresses, which needs no Drive scope; drive.file would reach only
+    // the files this app made or a person picked, not the decks they already have.
+    scopes: ["https://www.googleapis.com/auth/presentations"],
+  })
+);
