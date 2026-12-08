@@ -152,6 +152,8 @@ export interface SuiteView {
   readonly takes: "sign_in" | "key";
   /** Nobody can sign in until whoever runs the engine sets up an OAuth app. */
   readonly needsSetUp: boolean;
+  /** For a key sent as basic auth: the page asks for the user it goes with. */
+  readonly keyUser?: boolean;
   /** For a service whose address is each account's own: what to ask for. */
   readonly site?: { readonly name: string; readonly example: string };
   readonly accounts: readonly Account[];
@@ -243,7 +245,7 @@ const keyForm = (base: string, suite: SuiteView, more: boolean) => {
     return "";
   }
   const id = `secret-${escape(suite.id)}`;
-  return `<form method="get" action="${escape(base)}/connect/link"><input type="hidden" name="service" value="${escape(first.id)}">${nameField(suite, more)}<label for="${id}">Where the key is kept, such as secret://${escape(suite.id.toUpperCase().replaceAll("-", "_"))}_KEY<input id="${id}" name="secret" required pattern="secret://.+" autocomplete="off" autocapitalize="none" spellcheck="false"></label><button class="button" type="submit">Link ${more ? "another " : ""}${escape(suite.name)} key</button></form>`;
+  return `<form method="get" action="${escape(base)}/connect/link"><input type="hidden" name="service" value="${escape(first.id)}">${nameField(suite, more)}${suite.keyUser === true ? `<label for="user-${escape(suite.id)}">The user it goes with, such as your email<input id="user-${escape(suite.id)}" name="user" required maxlength="254" autocomplete="off" autocapitalize="none" spellcheck="false"></label>` : ""}<label for="${id}">Where the key is kept, such as secret://${escape(suite.id.toUpperCase().replaceAll("-", "_"))}_KEY<input id="${id}" name="secret" required pattern="secret://.+" autocomplete="off" autocapitalize="none" spellcheck="false"></label><button class="button" type="submit">Link ${more ? "another " : ""}${escape(suite.name)} key</button></form>`;
 };
 
 const suiteSection = (base: string, suite: SuiteView): string => {

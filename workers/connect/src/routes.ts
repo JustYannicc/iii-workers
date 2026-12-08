@@ -61,6 +61,9 @@ export const homePageLive = implement(homePage, ({ headers }) =>
             id,
             name: called,
           })),
+          ...(first?.auth.type === "api_key" && first.auth.in === "basic"
+            ? { keyUser: true }
+            : {}),
           ...(first?.site === undefined
             ? {}
             : { site: { example: first.site.example, name: first.site.name } }),
@@ -83,6 +86,12 @@ const isLabel = Schema.is(AccountLabel);
 const siteField = (value: string | undefined): { readonly site?: string } => {
   const site = filled(value);
   return site === undefined ? {} : { site };
+};
+
+/** The user a form gave for a basic-auth key, as a field of a call, or no field. */
+const userField = (value: string | undefined): { readonly user?: string } => {
+  const user = filled(value);
+  return user === undefined ? {} : { user };
 };
 
 /** A form field as given, or nothing when it was left empty. */
@@ -208,6 +217,7 @@ export const linkPageLive = implement(
         secret,
         service: service.id,
         ...siteField(query.site),
+        ...userField(query.user),
       }).pipe(
         Effect.map((linked) =>
           pages.connectedPage(base, suiteName(service), linked)

@@ -221,61 +221,60 @@ export const startProvider = async (): Promise<Provider> => {
     json(response, 200, answer);
   };
 
-  const api = async (
-    request: IncomingMessage,
-    response: ServerResponse,
-    url: URL
-  ) => {
-    state.apiCalls.push(`${request.method} ${url.pathname}${url.search}`);
-    state.headers.push({ ...request.headers });
-    const bearer = (request.headers.authorization ?? "").replace(
-      /^Bearer /u,
-      ""
-    );
+  // Who a request is from: a token, a key in x-api-key, or a key with its user as basic auth.
+  const personOf = (request: IncomingMessage) => {
+    const authorization = request.headers.authorization ?? "";
+    const bearer = authorization.replace(/^Bearer /u, "");
+    const basic = /^Basic (?<both>.+)$/u.exec(authorization)?.groups?.both;
+    const [user, key] =
+      basic === undefined
+        ? []
+        : Buffer.from(basic, "base64").toString("utf-8").split(":");
+    const byBasic = key === undefined ? undefined : state.keys.get(key);
     const person =
       tokens.get(bearer) ??
-      state.keys.get(String(request.headers["x-api-key"] ?? ""));
-    if (state.revoked || person === undefined) {
-      if (state.slack) {
-        json(response, 200, { error: "invalid_auth", ok: false });
-        return;
-      }
-      json(response, 401, { error: "unauthorized" });
-      return;
-    }
-    if (url.pathname === "/api/me") {
-      json(response, 200, person);
-      return;
-    }
+      state.keys.get(String(request.headers["x-api-key"] ?? "")) ??
+      (byBasic?.email === user ? byBasic : undefined);
+    return { bearer, person };
+  };
+
+  // Answers that are not the echo of a request, by path.
+  const special: Readonly<
+    Record<
+      string,
+      (
+        request: IncomingMessage,
+        response: ServerResponse,
+        url: URL,
+        bearer: string
+      ) => Promise<void> | void
+    >
+  > = {
+    // An API that hands the caller's own credential back, as some profiles and links do.
+    "/api/echo": (_request, response, _url, bearer) => {
+      json(response, 200, {
+        link: `https://x.example.com/?key=${encodeURIComponent(bearer)}`,
+        token: bearer,
+      });
+    },
+    // A file as it is: every byte value, so nothing may be read as text on the way.
+    "/api/file": (_request, response) => {
+      response.writeHead(200, { "content-type": "image/png" });
+      response.end(FILE);
+    },
     // A redirect within the API, and one to another origin (localhost against 127.0.0.1).
-    if (url.pathname === "/api/hop") {
+    "/api/hop": (_request, response) => {
       response.writeHead(302, { location: "/api/me" }).end();
-      return;
-    }
-    if (url.pathname === "/api/away") {
+    },
+    "/api/away": (_request, response, url) => {
       response
         .writeHead(302, {
           location: `http://localhost:${url.port}/open/headers`,
         })
         .end();
-      return;
-    }
-    // An API that hands the caller's own credential back, as some profiles and links do.
-    if (url.pathname === "/api/echo") {
-      json(response, 200, {
-        link: `https://x.example.com/?key=${encodeURIComponent(bearer)}`,
-        token: bearer,
-      });
-      return;
-    }
-    // A file as it is: every byte value, so nothing may be read as text on the way.
-    if (url.pathname === "/api/file") {
-      response.writeHead(200, { "content-type": "image/png" });
-      response.end(FILE);
-      return;
-    }
+    },
     // What arrived, as bytes: its type, length and a digest.
-    if (url.pathname === "/api/upload") {
+    "/api/upload": async (request, response) => {
       const chunks: Buffer[] = [];
       for await (const chunk of request) {
         if (chunk instanceof Uint8Array) {
@@ -288,6 +287,32 @@ export const startProvider = async (): Promise<Provider> => {
         sha256: createHash("sha256").update(received).digest("hex"),
         type: request.headers["content-type"],
       });
+    },
+  };
+
+  const api = async (
+    request: IncomingMessage,
+    response: ServerResponse,
+    url: URL
+  ) => {
+    state.apiCalls.push(`${request.method} ${url.pathname}${url.search}`);
+    state.headers.push({ ...request.headers });
+    const { bearer, person } = personOf(request);
+    if (state.revoked || person === undefined) {
+      if (state.slack) {
+        json(response, 200, { error: "invalid_auth", ok: false });
+        return;
+      }
+      json(response, 401, { error: "unauthorized" });
+      return;
+    }
+    if (url.pathname === "/api/me") {
+      json(response, 200, person);
+      return;
+    }
+    const answer = special[url.pathname];
+    if (answer !== undefined) {
+      await answer(request, response, url, bearer);
       return;
     }
     const sent = await read(request);

@@ -88,13 +88,16 @@ const OAuth2 = Schema.Struct({
 
 /** A key the person already has, kept in the secret store and named by reference. */
 const ApiKey = Schema.Struct({
-  in: Schema.Literals(["header", "query"]).annotate({
-    description: "Where the key goes on each request.",
-  }),
-  name: Schema.String.annotate({
+  in: Schema.Literals(["header", "query", "basic"]).annotate({
     description:
-      "The header or query parameter that carries it, such as Authorization or x-api-key.",
+      "Where the key goes on each request: a header, a query parameter, or HTTP basic auth with the account's user (an email, given when the key is linked) and the key as the password, as Atlassian wants.",
   }),
+  name: Schema.optionalKey(
+    Schema.String.annotate({
+      description:
+        "The header or query parameter that carries it, such as Authorization or x-api-key. Not for basic.",
+    })
+  ),
   prefix: Schema.optionalKey(
     Schema.String.annotate({
       description: "Put before the key, such as 'Bearer ' with its space.",
@@ -245,6 +248,12 @@ export const Account = Schema.Struct({
     Schema.String.annotate({
       description:
         "For a service whose address is each account's own: this account's, such as acme for acme.zendesk.com.",
+    })
+  ),
+  user: Schema.optionalKey(
+    Schema.String.annotate({
+      description:
+        "For a key sent as basic auth: the user it goes with, such as an email.",
     })
   ),
   services: Schema.Array(ServiceId).annotate({
@@ -527,6 +536,15 @@ export const linkKey = defineFunction({
       Schema.String.annotate({
         description:
           "For a service whose address is each account's own, such as a Zendesk subdomain: this account's.",
+      })
+    ),
+    user: Schema.optionalKey(
+      Schema.String.check(
+        Schema.isMinLength(1),
+        Schema.isMaxLength(254)
+      ).annotate({
+        description:
+          "For a service that takes the key as basic auth: the user it goes with, such as the email of the account. Not secret.",
       })
     ),
   }),

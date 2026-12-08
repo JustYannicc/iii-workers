@@ -67,6 +67,26 @@ const whoseKey = Effect.fnUntraced(function* whoseKey(
     : trial.identity;
 });
 
+/** The user a key sent as basic auth goes with; none for other keys. */
+const userOf = (
+  service: Service,
+  user: string | undefined
+): Effect.Effect<string | undefined, SignInFailed> => {
+  if (service.auth.type !== "api_key" || service.auth.in !== "basic") {
+    return Effect.succeed(undefined);
+  }
+  if (user === undefined) {
+    return Effect.fail(
+      refused(
+        `${service.name} takes the key with a user: say which, such as the account's email.`
+      )
+    );
+  }
+  return user.includes(":")
+    ? Effect.fail(refused("A user cannot hold a colon."))
+    : Effect.succeed(user);
+};
+
 /** Link the key the secret store holds under `secret` as an account of the service's suite. */
 export const link = (input: typeof linkKey.input.Type) =>
   Effect.gen(function* linkKeyHandler() {
@@ -91,6 +111,7 @@ export const link = (input: typeof linkKey.input.Type) =>
     const existing = others.find((record) => record.account === account);
     const site = yield* siteOf(given, account, existing, input.site);
     const service = atSite(given, site);
+    const user = yield* userOf(service, input.user ?? existing?.user);
     const at = yield* now;
     const trial: AccountRecord = {
       account,
@@ -107,6 +128,7 @@ export const link = (input: typeof linkKey.input.Type) =>
       service: suite,
       ...(site === undefined ? {} : { site }),
       status: "connected",
+      ...(user === undefined ? {} : { user }),
     };
     const identity = yield* whoseKey(service, trial, input.secret);
     // The same rules as a sign-in: an account keeps its person, and a person has one account.

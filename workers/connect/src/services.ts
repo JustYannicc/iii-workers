@@ -80,6 +80,21 @@ const whyNotIdentity = ({ api, identity }: Service): string | undefined => {
     : undefined;
 };
 
+/** Why a key's placement cannot be taken, if it cannot. */
+const whyNotKey = (auth: Extract<Service["auth"], { type: "api_key" }>) => {
+  if (auth.in === "basic") {
+    return auth.name === undefined
+      ? undefined
+      : "a key sent as basic auth goes in Authorization; leave name out";
+  }
+  if (auth.name === undefined) {
+    return `a key in the ${auth.in} needs the name it goes under`;
+  }
+  return auth.in === "header" && badHeader(auth.name)
+    ? `${auth.name} cannot carry a key`
+    : undefined;
+};
+
 /** Why a service's description cannot be taken, if it cannot. */
 export const whyNot = (given: Service): string | undefined => {
   const badSite = whyNotSite(given);
@@ -110,7 +125,7 @@ export const whyNot = (given: Service): string | undefined => {
       name.toLowerCase() === "authorization" ||
       (auth.type === "api_key" &&
         auth.in === "header" &&
-        name.toLowerCase() === auth.name.toLowerCase())
+        name.toLowerCase() === auth.name?.toLowerCase())
   );
   if (header !== undefined) {
     return `api.headers may not set ${header}`;
@@ -120,9 +135,7 @@ export const whyNot = (given: Service): string | undefined => {
     return badIdentity;
   }
   if (auth.type === "api_key") {
-    return auth.in === "header" && badHeader(auth.name)
-      ? `${auth.name} cannot carry a key`
-      : undefined;
+    return whyNotKey(auth);
   }
   if (identity === undefined) {
     return "a service people sign in to needs identity, to tell whose account a sign-in is";
