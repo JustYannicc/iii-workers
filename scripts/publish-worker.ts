@@ -6,6 +6,7 @@
 // Only a worker whose package.json says "iii": { "publish": true } is published. One whose
 // version is on the registry with these bytes is skipped; with other bytes, it fails: bump it.
 import { execFileSync } from "node:child_process";
+import { setTimeout as sleep } from "node:timers/promises";
 
 import { contractsOf } from "./contracts-of.ts";
 import {
@@ -30,6 +31,9 @@ const folder =
       )
     : given;
 const engine = process.env.III_URL ?? "";
+// Only the registry CLI gets the key: not pack-worker, not the worker started to be read.
+const registryKey = process.env.REGISTRY_API_KEY;
+Reflect.deleteProperty(process.env, "REGISTRY_API_KEY");
 if (engine === "") {
   stop(
     "III_URL is not set: put the engine address in .env (see .env.example)",
@@ -80,12 +84,11 @@ if (worker.publish) {
     stop(bumpMessage(worker));
   }
   if (verdict === "published") {
+    // Dry-run when it was published; the registry may refuse a dry run of a version it has.
     console.log(
       `${worker.name} ${worker.version} is on the registry with these bytes`
     );
-    if (real) {
-      process.exit(0);
-    }
+    process.exit(0);
   }
 }
 
@@ -122,7 +125,14 @@ try {
       "30",
       ...(real ? [] : ["--dry-run"]),
     ],
-    { cwd: worker.dir, stdio: "inherit" }
+    {
+      cwd: worker.dir,
+      env:
+        registryKey === undefined
+          ? process.env
+          : { ...process.env, REGISTRY_API_KEY: registryKey },
+      stdio: "inherit",
+    }
   );
 } catch {
   code = 1;
@@ -132,7 +142,18 @@ await running?.stop();
 // The registry serves the bundle it was given, so its digest is now this one. If it is not, the
 // registry changed the bytes, and every later check would ask for a version bump: say so now.
 if (real && code === 0) {
-  const published = await publishedSha256(worker.name, worker.version);
+  // It may take the registry a moment to serve what it just accepted: ask again for a minute.
+  const settled = async (
+    waits: readonly number[]
+  ): Promise<string | undefined> => {
+    const [wait = 0, ...rest] = waits;
+    await sleep(wait * 1000);
+    const digest = await publishedSha256(worker.name, worker.version).catch(
+      (error: unknown) => `unreadable (${String(error)})`
+    );
+    return digest === local || rest.length === 0 ? digest : await settled(rest);
+  };
+  const published = await settled([0, 2, 5, 10, 20, 40]);
   if (published !== local) {
     stop(
       `${worker.name} ${worker.version} was published, but the registry reports sha256 ${published}, not ${local}`

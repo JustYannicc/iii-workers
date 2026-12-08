@@ -90,6 +90,9 @@ export const pack = (folder: string): string =>
 export const sha256 = (file: string): string =>
   createHash("sha256").update(readFileSync(file)).digest("hex");
 
+/** What `publishedSha256` answers for a version published for another engine line. */
+export const INCOMPATIBLE = "published for another engine version";
+
 /** The SHA-256 of a published version's bundle, or undefined when the registry lacks it. */
 export const publishedSha256 = async (
   name: string,
@@ -106,6 +109,10 @@ export const publishedSha256 = async (
     return undefined;
   }
   const body: unknown = await response.json().catch(() => null);
+  // The version is there but declares another engine line: only a new version can fix that.
+  if (response.status === 409) {
+    return INCOMPATIBLE;
+  }
   const digest = field(body, "sha256");
   if (!response.ok || typeof digest !== "string") {
     throw new Error(

@@ -40,13 +40,21 @@ await test("the registry's digest, absence, or a refusal that stops the check", 
     ),
     undefined
   );
-  await assert.rejects(
-    publishedSha256(
-      "reader",
-      "0.2.0",
-      answering(409, { code: "incompatible_engine" })
+  // Published for another engine line: a new version is the only fix, so it reads as a bump.
+  assert.equal(
+    standing(
+      "abc",
+      await publishedSha256(
+        "reader",
+        "0.2.0",
+        answering(409, { code: "incompatible_engine" })
+      )
     ),
-    /409/u
+    "bump"
+  );
+  await assert.rejects(
+    publishedSha256("reader", "0.2.0", answering(503, { error: "down" })),
+    /503/u
   );
 });
 
