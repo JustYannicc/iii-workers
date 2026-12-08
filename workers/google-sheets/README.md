@@ -102,6 +102,9 @@ What a person can do in Google Sheets and the API cannot is a function all the s
 | `google-sheets::gemini::ask` | Browser worker: the Gemini side panel |
 | `google-sheets::chips::extract` | Browser worker: Data > Data extraction |
 | `google-sheets::spreadsheets::export` | google-drive's download (Drive `files.export`) once connect carries bytes; one tab and print settings through Google's export address on docs.google.com. The first tab as CSV text works now through google-drive's read |
+| `google-sheets::activity::get` | Browser worker: Tools > Activity dashboard; the Drive Activity API reports edits, not views |
+| `google-sheets::timelines::create` | Browser worker: Insert > Timeline |
+| `google-sheets::add-ons::install` | Browser worker: Extensions > Add-ons |
 | `google-sheets::spreadsheets::publish` | google-drive, which holds Drive's scopes: `revisions.list`, then `revisions.update` with `published` on the latest revision |
 
 A browser route needs the account signed in to Google in the browser worker's profile, once, by a person; nothing here signs in. Sharing, comments, the list of versions, copying, moving and trashing a spreadsheet, and finding one by name are Drive's, in google-drive.

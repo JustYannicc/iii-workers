@@ -49,6 +49,9 @@ export {
 export {
   askGemini,
   cellHistory,
+  createTimeline,
+  getActivity,
+  installAddOn,
   checkSpelling,
   createNamedFunction,
   createScript,

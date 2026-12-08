@@ -257,3 +257,37 @@ export const publishSpreadsheet = defineFunction({
   input: Schema.Struct({ account, published: Schema.Boolean, spreadsheet_id }),
   output: Schema.Struct({ url: Schema.NullOr(Schema.String) }),
 });
+
+export const getActivity = defineFunction({
+  ...reads,
+  ...refusing(
+    "Lists who viewed the spreadsheet and when, and its view trends (Tools > Activity dashboard)."
+  ),
+  id: "google-sheets::activity::get",
+  input: Schema.Struct({ account, spreadsheet_id }),
+  output: Schema.Struct({
+    viewers: Schema.Array(
+      Schema.Struct({ last_viewed_at: Schema.String, person: Schema.String })
+    ),
+  }),
+});
+
+export const createTimeline = defineFunction({
+  ...writes,
+  ...refusing(
+    "Adds a timeline view of a range's dated rows (Insert > Timeline)."
+  ),
+  id: "google-sheets::timelines::create",
+  input: Schema.Struct({ account, range: Range, spreadsheet_id }),
+  output: Schema.Struct({ sheet_id: Schema.Int }),
+});
+
+export const installAddOn = defineFunction({
+  ...writes,
+  ...refusing(
+    "Installs a Google Workspace Marketplace add-on for Sheets (Extensions > Add-ons)."
+  ),
+  id: "google-sheets::add-ons::install",
+  input: Schema.Struct({ account, add_on: Schema.String, spreadsheet_id }),
+  output: Done,
+});
