@@ -1,7 +1,7 @@
 iii: v1
 name: contacts
 language: javascript
-description: Finds and reads the people a person keeps in Google Contacts, for any Google account connected through connect.
+description: Finds and reads the people a person keeps in Google Contacts, for any Google account connected through signalbox-connect.
 deploy: bundle
 manifest: package.json
 license: Apache-2.0

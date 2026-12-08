@@ -186,6 +186,25 @@ await test("a search warms up each source once, then asks both with the fields e
   assert.deepEqual(first.missed, []);
 });
 
+await test("two searches that start together send one warm-up per source between them", async () => {
+  const { run, sent } = withConnect(functions(), google);
+  const both = await run(
+    Effect.all(
+      [
+        call(searchPeople, { account: "work", query: "ada" }),
+        call(searchPeople, { account: "work", query: "ada" }),
+      ],
+      { concurrency: 2 }
+    )
+  );
+  assert.ok(both._tag === "Success");
+  assert.equal(sent.filter((each) => each.query?.query === "").length, 2);
+  assert.deepEqual(
+    both.success.map((each) => each.people.length),
+    [2, 2]
+  );
+});
+
 await test("with no account named, every Google account with Contacts on is searched, each warmed up on its own", async () => {
   const { run, sent } = withConnect(
     functions([
@@ -277,12 +296,11 @@ await test("reading a contact asks for its details and shapes addresses, birthda
       ...ada,
       addresses: [
         {
-          city: "London",
-          country: "United Kingdom",
-          formattedValue:
-            "12 St James's Square\nLondon SW1Y 4JH\nUnited Kingdom",
-          postalCode: "SW1Y 4JH",
-          streetAddress: "12 St James's Square",
+          city: "Exampleton",
+          country: "Nowhere",
+          formattedValue: "1 Example Row\nExampleton EX1\nNowhere",
+          postalCode: "EX1",
+          streetAddress: "1 Example Row",
           type: "home",
         },
       ],
@@ -322,12 +340,12 @@ await test("reading a contact asks for its details and shapes addresses, birthda
   );
   assert.deepEqual(result.success.addresses, [
     {
-      city: "London",
-      country: "United Kingdom",
-      formatted: "12 St James's Square\nLondon SW1Y 4JH\nUnited Kingdom",
-      postal_code: "SW1Y 4JH",
+      city: "Exampleton",
+      country: "Nowhere",
+      formatted: "1 Example Row\nExampleton EX1\nNowhere",
+      postal_code: "EX1",
       region: null,
-      street: "12 St James's Square",
+      street: "1 Example Row",
       type: "home",
     },
   ]);
@@ -335,7 +353,9 @@ await test("reading a contact asks for its details and shapes addresses, birthda
     { date: "1815-12-10", text: null },
     { date: "--12-10", text: "10 December" },
   ]);
-  assert.deepEqual(result.success.biographies, ["Met at the engine demo."]);
+  assert.deepEqual(result.success.biographies, [
+    { content_type: "text_plain", value: "Met at the engine demo." },
+  ]);
 });
 
 await test("a resource name that is not a saved contact never becomes part of the address", async () => {

@@ -8,7 +8,7 @@ import { WarmedUp } from "./warm-up.ts";
 
 const worker = layer({
   description:
-    "Finds and reads the people a person keeps in Google Contacts, for any Google account connected through connect.",
+    "Finds and reads the people a person keeps in Google Contacts, for any Google account connected through signalbox-connect.",
   name: manifest.name,
   version: manifest.version,
 });
