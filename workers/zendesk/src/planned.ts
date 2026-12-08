@@ -14,6 +14,7 @@ import {
   placeCall,
   replyToConversation,
   readApp,
+  renewOAuthClientSecret,
   setUpTwoFactor,
   storeWebhookSecret,
   ticketViewers,
@@ -98,6 +99,9 @@ export const plannedLive = [
   ),
   implement(createOAuthClient, () =>
     refuse("creating an OAuth client", "needs_connect", SECRET_STORE)
+  ),
+  implement(renewOAuthClientSecret, () =>
+    refuse("a new OAuth client secret", "needs_connect", SECRET_STORE)
   ),
   implement(storeWebhookSecret, () =>
     refuse("a webhook's signing secret", "needs_connect", SECRET_STORE)

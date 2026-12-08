@@ -1,6 +1,7 @@
 // API tokens, OAuth clients and the tokens they gave out: listed and removed, never shown.
 import { Effect, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
+import { given } from "signalbox-connect/service";
 
 import {
   deleteApiToken,
@@ -9,6 +10,8 @@ import {
   listOAuthClients,
   listOAuthTokens,
   revokeOAuthToken,
+  updateApiToken,
+  updateOAuthClient,
 } from "./credential-contracts.ts";
 import { maybe } from "./raw.ts";
 import { service } from "./service.ts";
@@ -117,4 +120,72 @@ export const listOAuthTokensLive = implement(listOAuthTokens, ({ account }) =>
 export const revokeOAuthTokenLive = implement(
   revokeOAuthToken,
   ({ account, id }) => remove(account, `/api/v2/oauth/tokens/${id}.json`, id)
+);
+
+const OneToken = Schema.Struct({
+  api_token: Schema.Struct({
+    active: maybe(Schema.Boolean),
+    description: maybe(Schema.String),
+    id: Schema.Int,
+  }),
+});
+
+export const updateApiTokenLive = implement(updateApiToken, (input) =>
+  Effect.gen(function* updateApiTokenHandler() {
+    const log = yield* EvlogLogger;
+    log.set({ zendesk: { api_token: input.id } });
+    const { api_token: token } = yield* service
+      .send({
+        account: input.account,
+        body: {
+          api_token: given({
+            active: input.active,
+            description: input.description,
+          }),
+        },
+        method: "PUT",
+        path: `/api/v2/api_tokens/${input.id}.json`,
+      })
+      .pipe(service.as(OneToken));
+    return {
+      active: token.active ?? true,
+      description: token.description ?? "",
+      id: token.id,
+    };
+  })
+);
+
+const OneClient = Schema.Struct({
+  client: Schema.Struct({
+    id: Schema.Int,
+    identifier: Schema.String,
+    name: Schema.String,
+    redirect_uri: maybe(Schema.Array(Schema.String)),
+  }),
+});
+
+export const updateOAuthClientLive = implement(updateOAuthClient, (input) =>
+  Effect.gen(function* updateOAuthClientHandler() {
+    const log = yield* EvlogLogger;
+    log.set({ zendesk: { oauth_client: input.id } });
+    const { client } = yield* service
+      .send({
+        account: input.account,
+        body: {
+          client: given({
+            name: input.name,
+            redirect_uri: input.redirect_uris,
+          }),
+        },
+        method: "PUT",
+        path: `/api/v2/oauth/clients/${input.id}.json`,
+      })
+      .pipe(service.as(OneClient));
+    return {
+      id: client.id,
+      identifier: client.identifier,
+      name: client.name,
+      redirect_uris: client.redirect_uri ?? [],
+    };
+  })
 );

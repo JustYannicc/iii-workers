@@ -7,6 +7,9 @@ import { test } from "node:test";
 import {
   apiRead,
   apiWrite,
+  updateOAuthClient,
+  updateApiToken,
+  renewOAuthClientSecret,
   changePassword,
   createApiToken,
   createOAuthClient,
@@ -46,6 +49,9 @@ import {
 const contracts: readonly { readonly id: string }[] = [
   apiRead,
   apiWrite,
+  updateOAuthClient,
+  updateApiToken,
+  renewOAuthClientSecret,
   changePassword,
   createApiToken,
   createOAuthClient,

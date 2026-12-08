@@ -19,6 +19,9 @@ import {
   NotOffered,
   placeCall,
   readApp,
+  renewOAuthClientSecret,
+  updateApiToken,
+  updateOAuthClient,
   replyToConversation,
   revokeOAuthToken,
   setUpTwoFactor,
@@ -127,6 +130,7 @@ await test("every capability without a built route refuses with its route and se
       })
     ),
     run(call(storeWebhookSecret, { id: "w1", store_as: store })),
+    run(call(renewOAuthClientSecret, { id: 9, store_as: store })),
   ]);
   const whys = results.map((result) => {
     assert.ok(
@@ -149,4 +153,38 @@ await test("a password is only ever named by reference", async () => {
   assert.ok(
     result._tag === "Failure" && !(result.failure instanceof NotOffered)
   );
+});
+
+await test("editing an API token or an OAuth client sends only what changes, and no secret comes back", async () => {
+  const { run, sent } = zendesk({
+    "PUT /api/v2/api_tokens/4.json": ok({
+      api_token: { active: false, description: "Reporting", id: 4 },
+    }),
+    "PUT /api/v2/oauth/clients/9.json": ok({
+      client: {
+        id: 9,
+        identifier: "agents",
+        name: "Agents",
+        redirect_uri: ["https://engine.example.com/connect/callback"],
+        secret: "shh",
+      },
+    }),
+  });
+  const token = success(
+    await run(call(updateApiToken, { active: false, id: 4 }))
+  );
+  assert.deepEqual(token, { active: false, description: "Reporting", id: 4 });
+  assert.deepEqual(sent[0]?.body, { api_token: { active: false } });
+  const client = success(
+    await run(
+      call(updateOAuthClient, {
+        id: 9,
+        redirect_uris: ["https://engine.example.com/connect/callback"],
+      })
+    )
+  );
+  assert.ok(!JSON.stringify(client).includes("shh"));
+  assert.deepEqual(sent[1]?.body, {
+    client: { redirect_uri: ["https://engine.example.com/connect/callback"] },
+  });
 });

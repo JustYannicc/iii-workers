@@ -40,6 +40,8 @@ export {
   listOAuthClients,
   listOAuthTokens,
   revokeOAuthToken,
+  updateApiToken,
+  updateOAuthClient,
 } from "./credential-contracts.ts";
 export {
   changePassword,
@@ -50,6 +52,7 @@ export {
   listConversations,
   placeCall,
   readApp,
+  renewOAuthClientSecret,
   replyToConversation,
   setUpTwoFactor,
   storeWebhookSecret,

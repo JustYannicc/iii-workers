@@ -76,6 +76,7 @@ Every function takes `account`, the name of a connected Zendesk account, and use
 | `zendesk::api::read` | Any other GET of the Support API v2 |  |
 | `zendesk::api::write` | Any other POST, PUT, PATCH or DELETE of the Support API v2 | yes |
 | `zendesk::api-tokens::list`, `zendesk::oauth-clients::list`, `zendesk::oauth-tokens::list` | The account's API tokens, OAuth clients and the sign-ins they hold, never a token or secret |  |
+| `zendesk::api-tokens::update`, `zendesk::oauth-clients::update` | Describe, turn off or on, rename, change where a client sends people back | yes |
 | `zendesk::api-tokens::delete`, `zendesk::oauth-clients::delete`, `zendesk::oauth-tokens::revoke` | Remove one | yes |
 
 The typed functions cover what an agent does every day. The Support API has 693 operations; `zendesk::api::read` and `zendesk::api::write` reach the rest with the path from [Zendesk's API reference](https://developer.zendesk.com/api-reference/), under `/api/v2` of the account's own subdomain only, and answer Zendesk's JSON as it is. Paths that mint or show Zendesk's own credentials are refused there, and connect withholds `secret` and `full_token` from every answer: a credential never reaches a caller.
@@ -89,7 +90,7 @@ These refuse with `NotOffered` (`capability`, `route`, and `why`: `not_in_api`, 
 | `zendesk::conversations::list`, `zendesk::conversations::reply` | Messaging and live chat are the Sunshine Conversations API, its own host and key: a second service on connect |
 | `zendesk::tickets::viewers` | Who else has a ticket open: the stock `browser` worker reading the agent workspace's collision notice |
 | `zendesk::apps::read` | A Marketplace app's sidebar panel: the stock `browser` worker |
-| `zendesk::api-tokens::create`, `zendesk::oauth-clients::create`, `zendesk::webhooks::signing-secret` | Connect putting the new credential straight into the secret store and returning only `secret://NAME` |
+| `zendesk::api-tokens::create`, `zendesk::oauth-clients::create`, `zendesk::oauth-clients::new-secret`, `zendesk::webhooks::signing-secret` | Connect putting the new credential straight into the secret store and returning only `secret://NAME` |
 | `zendesk::me::password::change` | Connect reading the new password from the secret store into the request itself |
 | `zendesk::calls::place`, `zendesk::me::two-factor::set-up` | Not possible: a call is audio in the person's browser or phone; a second factor is their own device |
 

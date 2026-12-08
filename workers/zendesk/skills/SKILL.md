@@ -58,9 +58,12 @@ It needs `connect` running on the same engine and at least one connected Zendesk
 - `zendesk::api::write` — any other POST, PUT, PATCH or DELETE of Zendesk's Support API v2. A write.
 - `zendesk::api-tokens::list` — the account's API tokens, never their values.
 - `zendesk::api-tokens::create` — create an API token kept straight in the secret store; refuses with `NotOffered` until connect can.
+- `zendesk::api-tokens::update` — describe an API token, or turn it off or on. A write.
 - `zendesk::api-tokens::delete` — remove an API token. A write.
 - `zendesk::oauth-clients::list` — the account's OAuth clients, never their secrets.
 - `zendesk::oauth-clients::create` — create an OAuth client kept in the secret store; refuses with `NotOffered` until connect can.
+- `zendesk::oauth-clients::update` — rename an OAuth client or change where it sends people back. A write.
+- `zendesk::oauth-clients::new-secret` — give an OAuth client a new secret, kept in the secret store; refuses with `NotOffered` until connect can.
 - `zendesk::oauth-clients::delete` — remove an OAuth client and every sign-in through it. A write.
 - `zendesk::oauth-tokens::list` — the sign-ins OAuth clients hold, never a token.
 - `zendesk::oauth-tokens::revoke` — end one sign-in. A write.
