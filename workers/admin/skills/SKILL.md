@@ -22,6 +22,7 @@ It needs `signalbox-connect` running on the same engine. It is off by default: i
 
 - It only reads. Creating, suspending or deleting users, changing groups, devices, org units, roles, reports and data transfers are not here.
 - It reads the administrator's own Workspace, never another customer's.
+- A user's groups (`admin::groups::list` with `user`) cannot be searched; give `user` or `query`, not both.
 - Lists come in pages: pass `next_page_token` back as `page_token` until it is null.
 
 ## Functions

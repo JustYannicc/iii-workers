@@ -2,7 +2,9 @@
 
 A Google Workspace's directory as functions on the engine: users, groups and their members, read only, for the Google account that administers the Workspace, connected through [`signalbox-connect`](../connect).
 
-Google Admin is a service of the Google suite. It is **off by default**: the worker runs only where someone adds it, and Google gives its scopes only to a Workspace administrator, so turn it on for that one account and no other. The worker holds no token and has no settings.
+Google Admin is a service of the Google suite. It is **off by default** where it matters most: the worker runs only where someone adds it. Google gives its scopes only to a Workspace administrator, so turn it on for that one account and no other. While the worker runs, connect's sign-in page ticks it with every other Google service, so untick **Google Admin** when connecting any other account; connect has no opt-in service yet. The worker holds no token and has no settings.
+
+iii has no layer for a Workspace directory (no stock worker manages users or groups), so this is a service of its own.
 
 ## Connect an account
 
@@ -27,7 +29,7 @@ Every function takes `account`, the name of a connected Google account, and uses
 | --- | --- |
 | `admin::users::list` | The Workspace's users by first name, optionally matching a [Directory search](https://developers.google.com/workspace/admin/directory/v1/guides/search-users) |
 | `admin::users::get` | One user by id or email address |
-| `admin::groups::list` | The Workspace's groups, or the groups one user belongs to |
+| `admin::groups::list` | The Workspace's groups, or the groups one user belongs to (not both with a search) |
 | `admin::groups::get` | One group by id or email address |
 | `admin::members::list` | A group's members, their role (owner, manager, member) and kind (user, group) |
 
@@ -40,7 +42,7 @@ pnpm call admin::members::list '{"group":"sales@example.com"}'
 
 ## What is not here
 
-Signalbox's Google Admin app had 139 generated tools over the Directory, Reports and Data Transfer APIs, all generated and none called in practice. They wait for the importer that brings back generated tools. Nothing here changes the directory: a function that does would need broader scopes, so the administrator would sign in again.
+Signalbox's Google Admin app had 139 tools generated from the Directory, Reports and Data Transfer APIs. They are not carried over: no generated tools are, and each comes back only when someone writes it here. Nothing here changes the directory: a function that does would need broader scopes, so the administrator would sign in again.
 
 ## Failures
 
@@ -52,7 +54,7 @@ Signalbox's Google Admin app had 139 generated tools over the Directory, Reports
 | `ServiceRefused` | Google refused, such as 403 for an account that does not administer a Workspace, or 404 for an unknown user | Read its `reason` |
 | `UnexpectedAnswer` | Google answered with something this worker cannot read | Report it |
 
-The wide event carries how many users, groups or members came back, never who.
+This worker's wide event carries how many users, groups or members came back, never who. Connect's own event for the same call records the request's path, which for `admin::users::get`, `admin::groups::get` and `admin::members::list` holds the key it was given, often an email address.
 
 ## Permissions
 

@@ -7,6 +7,7 @@ import { call, serve } from "iii-effect";
 import { withConnect } from "signalbox-connect/testing";
 
 import {
+  getGroup,
   getUser,
   listGroups,
   listMembers,
@@ -110,10 +111,78 @@ await test("a user named by email address is escaped into the path", async () =>
 });
 
 await test("a key that could leave its path never reaches connect", async () => {
+  const tried = await Promise.all(
+    ["../groups", "..", "."].map(async (user) => {
+      const { run, sent } = withConnect(functions, { body: {}, status: 200 });
+      const result = await run(call(getUser, { user }));
+      return { result, sent, user };
+    })
+  );
+  for (const { result, sent, user } of tried) {
+    assert.ok(
+      result._tag === "Failure" &&
+        result.failure._tag === "CallFailed" &&
+        result.failure.code === "invalid_input",
+      user
+    );
+    assert.deepEqual(sent, [], user);
+  }
+});
+
+await test("an address with an apostrophe is a valid key", async () => {
+  const { run, sent } = withConnect(functions, {
+    body: { id: "1003", primaryEmail: "o'brien@example.com" },
+    status: 200,
+  });
+  const result = await run(call(getUser, { user: "o'brien@example.com" }));
+  assert.ok(result._tag === "Success");
+  assert.equal(
+    sent[0]?.path,
+    "/admin/directory/v1/users/o'brien%40example.com"
+  );
+});
+
+await test("a group is read by key, and its member count arrives as a number", async () => {
+  const { run, sent } = withConnect(functions, {
+    body: { directMembersCount: "3", email: "ops@example.com", id: "g2" },
+    status: 200,
+  });
+  const result = await run(call(getGroup, { group: "g2" }));
+  assert.equal(sent[0]?.path, "/admin/directory/v1/groups/g2");
+  assert.ok(result._tag === "Success");
+  assert.deepEqual(result.success, {
+    description: null,
+    direct_members: 3,
+    email: "ops@example.com",
+    id: "g2",
+    name: null,
+  });
+});
+
+await test("the next page is asked for with Google's page token", async () => {
   const { run, sent } = withConnect(functions, { body: {}, status: 200 });
-  const result = await run(call(getUser, { user: "../groups" }));
+  await run(call(listMembers, { group: "g2", page_token: "p3" }));
+  assert.equal(sent[0]?.query?.pageToken, "p3");
+});
+
+await test("a user's groups cannot be searched, so user and query together are refused", async () => {
+  const { run, sent } = withConnect(functions, { body: {}, status: 200 });
+  const result = await run(
+    call(listGroups, { query: "name:Sales*", user: "ada@example.com" })
+  );
   assert.ok(result._tag === "Failure");
   assert.deepEqual(sent, []);
+});
+
+await test("a member without a role is an answer this worker cannot read, not a guessed member", async () => {
+  const { run } = withConnect(functions, {
+    body: { members: [{ email: "ada@example.com", id: "1001", type: "USER" }] },
+    status: 200,
+  });
+  const result = await run(call(listMembers, { group: "g2" }));
+  assert.ok(
+    result._tag === "Failure" && result.failure._tag === "UnexpectedAnswer"
+  );
 });
 
 await test("a user's groups are asked by user, not for the whole Workspace", async () => {
