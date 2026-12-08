@@ -82,7 +82,7 @@ export const getMe = defineFunction({
 
 export const listTickets = defineFunction({
   description:
-    "Lists every ticket the person can see in Zendesk, newest change first unless sorted otherwise. For tickets that match something, use zendesk::search; for a queue, zendesk::views::tickets.",
+    "Lists the tickets the person can see in Zendesk, newest change first unless sorted otherwise. Archived tickets (closed long ago) are left out by Zendesk: find those with zendesk::search. For a queue, use zendesk::views::tickets.",
   error: Failure,
   id: "zendesk::tickets::list",
   input: Schema.Struct({
@@ -304,7 +304,7 @@ export const getUser = defineFunction({
 
 export const listTicketFields = defineFunction({
   description:
-    "Lists a Zendesk account's ticket fields, Zendesk's own and custom, with the choices of drop-downs: what custom_fields ids mean and which values they take.",
+    "Lists a Zendesk account's ticket fields, Zendesk's own and custom, with the choices of drop-downs (priority, type and custom ones; custom ticket statuses are not among them): what custom_fields ids mean and which values they take.",
   error: Failure,
   id: "zendesk::ticket-fields::list",
   input: Schema.Struct({ account }),
@@ -375,11 +375,20 @@ export const createUpload = defineFunction({
 // Everything else in Zendesk's Support API v2: triggers, automations, SLAs, organizations, groups,
 // users, custom objects and the rest of its 693 operations. The path is fixed under /api/v2 of the
 // account's own subdomain.
+// Paths that mint or show Zendesk's own credentials are refused outright: API tokens, OAuth
+// clients and tokens, webhook signing secrets.
+const CREDENTIALS =
+  /^\/api\/v2\/(?:api_tokens|oauth)(?:[/.]|$)|signing_secret/u;
 const ApiPath = Schema.String.check(
-  Schema.isPattern(/^\/api\/v2(?:\/[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*)+$/u)
+  Schema.isPattern(/^\/api\/v2(?:\/[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*)+$/u),
+  Schema.makeFilter((path: string) =>
+    CREDENTIALS.test(path)
+      ? "a path that mints or shows Zendesk credentials is refused"
+      : undefined
+  )
 ).annotate({
   description:
-    "A path of Zendesk's Support API v2, such as /api/v2/organizations/12.json, as in Zendesk's API reference.",
+    "A path of Zendesk's Support API v2, such as /api/v2/organizations/12.json, as in Zendesk's API reference. Paths for API tokens, OAuth clients and tokens, and webhook signing secrets are refused.",
 });
 const ApiQuery = optional(
   Schema.Record(Schema.String, Schema.String),

@@ -149,6 +149,12 @@ const FieldsPage = Schema.Struct({
       description: maybe(Schema.String),
       id: Schema.Int,
       removable: maybe(Schema.Boolean),
+      // Zendesk's own drop-downs (priority, type) keep their choices here.
+      system_field_options: maybe(
+        Schema.Array(
+          Schema.Struct({ name: Schema.String, value: Schema.String })
+        )
+      ),
       required: maybe(Schema.Boolean),
       title: Schema.String,
       type: Schema.String,
@@ -171,7 +177,10 @@ export const listTicketFieldsLive = implement(listTicketFields, ({ account }) =>
         active: raw.active,
         description: raw.description ?? "",
         id: raw.id,
-        options: (raw.custom_field_options ?? []).map(({ name, value }) => ({
+        options: [
+          ...(raw.custom_field_options ?? []),
+          ...(raw.system_field_options ?? []),
+        ].map(({ name, value }) => ({
           name,
           value,
         })),
