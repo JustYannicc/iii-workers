@@ -126,6 +126,16 @@ export const cursor = optional(
   "next_cursor of the previous page, to read the page after it."
 );
 
+/**
+ * How many a page holds when the caller does not say. Sent every time: left to Slack, a thread
+ * comes 1000 at a time and the people of a workspace all at once.
+ */
+export const USUAL_LIMIT = {
+  conversations: 100,
+  messages: 50,
+  users: 100,
+} as const;
+
 export const limitUpTo = (maximum: number, usual: number) =>
   optional(
     Schema.Int.check(Schema.isBetween({ maximum, minimum: 1 })),

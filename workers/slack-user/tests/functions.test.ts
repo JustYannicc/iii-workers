@@ -8,6 +8,9 @@ import { call } from "iii-effect";
 import {
   addReaction,
   findUser,
+  getConversation,
+  getUser,
+  messagePermalink,
   listConversations,
   listMessages,
   listReplies,
@@ -85,8 +88,10 @@ await test("a thread without a further page says so with a null cursor", async (
   const result = await run(
     call(listReplies, { channel: "C0AAAAAAA", ts: "1765180800.000100" })
   );
+  // Left to Slack a thread would come 1000 at a time; the usual page is always sent.
   assert.deepEqual(sent[0]?.query, {
     channel: "C0AAAAAAA",
+    limit: "50",
     ts: "1765180800.000100",
   });
   assert.ok(result._tag === "Success");
@@ -163,13 +168,24 @@ await test("reacting again with the same emoji is a success, and the reaction go
     body: { error: "already_reacted", ok: false },
     status: 200,
   }));
-  const input = { channel: "C0AAAAAAA", name: "eyes", ts: "1765180800.000100" };
-  const result = await run(call(addReaction, input));
-  assert.deepEqual(sent[0]?.body, {
+  const input = {
     channel: "C0AAAAAAA",
-    name: "eyes",
-    timestamp: "1765180800.000100",
-  });
+    name: "thumbsup::skin-tone-3",
+    ts: "1765180800.000100",
+  };
+  const result = await run(call(addReaction, input));
+  assert.deepEqual(sent, [
+    {
+      body: {
+        channel: "C0AAAAAAA",
+        name: "thumbsup::skin-tone-3",
+        timestamp: "1765180800.000100",
+      },
+      method: "POST",
+      path: "/api/reactions.add",
+      service: "slack-user",
+    },
+  ]);
   assert.ok(result._tag === "Success");
   assert.deepEqual(result.success, input);
 });
@@ -205,9 +221,15 @@ await test("the person's conversations are every kind they are in; include_not_j
     [
       {
         path: "/api/users.conversations",
-        query: { types: "public_channel,private_channel,mpim,im" },
+        query: {
+          limit: "100",
+          types: "public_channel,private_channel,mpim,im",
+        },
       },
-      { path: "/api/conversations.list", query: { types: "public_channel" } },
+      {
+        path: "/api/conversations.list",
+        query: { limit: "100", types: "public_channel" },
+      },
     ]
   );
   assert.ok(mine._tag === "Success" && all._tag === "Success");
@@ -264,4 +286,45 @@ await test("the description asks for a person's token the way Slack hands it out
     ],
   });
   assert.equal(identity?.path, "/api/auth.test");
+});
+
+await test("a permalink is asked for by the message's ts, as Slack names it", async () => {
+  const { run, sent } = withSlack();
+  const result = await run(
+    call(messagePermalink, { channel: "C0AAAAAAA", ts: "1765180800.000100" })
+  );
+  assert.deepEqual(sent[0]?.path, "/api/chat.getPermalink");
+  assert.deepEqual(sent[0]?.query, {
+    channel: "C0AAAAAAA",
+    message_ts: "1765180800.000100",
+  });
+  assert.ok(result._tag === "Success");
+  assert.equal(
+    result.success.permalink,
+    "https://example.slack.com/archives/C0AAAAAAA/p1765180800000100"
+  );
+});
+
+await test("one conversation and one person come out of Slack's envelope", async () => {
+  const { run, sent } = withSlack();
+  const conversation = await run(
+    call(getConversation, { account: "work", channel: "C0AAAAAAA" })
+  );
+  const person = await run(call(getUser, { user: "U0AAAAAAA" }));
+  assert.deepEqual(
+    sent.map(({ path, query }) => ({ path, query })),
+    [
+      { path: "/api/conversations.info", query: { channel: "C0AAAAAAA" } },
+      { path: "/api/users.info", query: { user: "U0AAAAAAA" } },
+    ]
+  );
+  assert.ok(conversation._tag === "Success" && person._tag === "Success");
+  assert.equal(conversation.success.name, "releases");
+  assert.equal(person.success.profile?.title, "Engineer");
+});
+
+await test("listing people without a limit still asks for one page, never the whole workspace", async () => {
+  const { run, sent } = withSlack();
+  await run(call(listUsers, {}));
+  assert.deepEqual(sent[0]?.query, { limit: "100" });
 });

@@ -1,7 +1,7 @@
 ---
 name: slack-user
 description: >-
-  Slack as the person who signed in: search their messages, read channels, direct messages and threads, look people up, and post or react in their name. Use it when a person asks what was said in Slack, who someone is there, or to reply for them.
+  Slack as the person who signed in, to search and read their messages, channels, threads and colleagues and to post or react in their name, for when a person asks what was said in Slack, who someone is there, or to reply for them.
 ---
 
 # slack-user
@@ -26,7 +26,7 @@ It sees what the person sees in Slack and nothing more: their channels, private 
 - Telling the person something is not a Slack post to themselves; use whatever the engine offers for notices.
 - It cannot download files, upload, edit or delete messages, or manage channels and people.
 - Lists come in pages: pass `next_cursor` back as `cursor` until it is null. Search pages by `page` instead.
-- Slack limits how often each method may be called; a refusal with status 429 means wait and ask again.
+- Slack limits how often each method may be called; a refusal with status 429 means wait and ask again. For some apps Slack allows reading a conversation or a thread only once a minute, 15 messages at a time: prefer `slack-user::messages::search` to paging through history.
 
 ## Functions
 

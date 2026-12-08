@@ -4,6 +4,7 @@
 // The token is the person's own (a user token, xoxp-), not a bot's: every call acts as them, in
 // every channel they can see, and nowhere else.
 import { Effect, Predicate, Schema } from "effect";
+import { EvlogLogger } from "iii-effect";
 import { defineService } from "signalbox-connect/service";
 import type { ServiceCall } from "signalbox-connect/service";
 
@@ -72,9 +73,10 @@ export const service = defineService({
     type: "oauth2",
   },
   id: "slack-user",
-  // auth.test says who the token is and in which workspace. One account is one person in one
-  // workspace; the page shows the workspace's name.
-  identity: { id: "user_id", name: "team", path: "/api/auth.test" },
+  // auth.test says who the token is: one account is one person in one workspace, shown by their
+  // handle. In an Enterprise organization a person keeps one user_id across its workspaces, so
+  // connect takes only one of them per person.
+  identity: { id: "user_id", name: "user", path: "/api/auth.test" },
   name: "Slack",
 });
 
@@ -100,6 +102,14 @@ export class SlackRefused extends Schema.TaggedError<SlackRefused>()(
     return `Slack refused ${this.method}: ${this.error}${this.needed === undefined ? "" : ` (needs ${this.needed})`}`;
   }
 }
+
+/** Put what a call is about on its wide event, under slack, before it runs. */
+export const note = (fields: Readonly<Record<string, unknown>>) =>
+  Effect.flatMap(EvlogLogger, (log) =>
+    Effect.sync(() => {
+      log.set({ slack: fields });
+    })
+  );
 
 /** What any function of this worker can fail with. The first two say what a person has to do. */
 export const Failure = Schema.Union([service.Failure, SlackRefused]);

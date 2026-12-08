@@ -17,6 +17,7 @@ import {
   Ts,
   User,
   UserId,
+  USUAL_LIMIT,
 } from "./shapes.ts";
 
 export { ServiceRefused, UnexpectedAnswer } from "signalbox-connect/service";
@@ -75,7 +76,7 @@ export const listMessages = defineFunction({
     channel,
     cursor,
     latest: optional(Ts, "Only messages before this ts."),
-    limit: limitUpTo(200, 50),
+    limit: limitUpTo(200, USUAL_LIMIT.messages),
     oldest: optional(Ts, "Only messages after this ts."),
   }),
   output: Messages,
@@ -91,7 +92,7 @@ export const listReplies = defineFunction({
     account,
     channel,
     cursor,
-    limit: limitUpTo(200, 50),
+    limit: limitUpTo(200, USUAL_LIMIT.messages),
     ts: Ts.annotate({
       description: "The ts of the thread's first message (its thread_ts).",
     }),
@@ -146,8 +147,11 @@ export const addReaction = defineFunction({
   input: Schema.Struct({
     account,
     channel,
-    name: Schema.String.check(Schema.isPattern(/^[a-z0-9_+'-]+$/u)).annotate({
-      description: "The emoji's name without colons, such as thumbsup or eyes.",
+    name: Schema.String.check(
+      Schema.isPattern(/^[a-z0-9_+'-]+(?:::skin-tone-[2-6])?$/u)
+    ).annotate({
+      description:
+        "The emoji's name without colons, such as eyes, or thumbsup::skin-tone-3.",
     }),
     ts: Ts.annotate({ description: "The ts of the message to react to." }),
   }),
@@ -178,7 +182,7 @@ export const listConversations = defineFunction({
       Schema.Boolean,
       "Also public channels the person has not joined. Without it, only conversations they are in."
     ),
-    limit: limitUpTo(1000, 100),
+    limit: limitUpTo(999, USUAL_LIMIT.conversations),
     types: optional(
       Schema.Array(ConversationType),
       "Which kinds; all four unless given. mpim is a direct message with several people, im with one."
@@ -216,7 +220,11 @@ export const listUsers = defineFunction({
     "Lists the people of the Slack account's workspace, bots included.",
   error: Failure,
   id: "slack-user::users::list",
-  input: Schema.Struct({ account, cursor, limit: limitUpTo(200, 100) }),
+  input: Schema.Struct({
+    account,
+    cursor,
+    limit: limitUpTo(200, USUAL_LIMIT.users),
+  }),
   output: Schema.Struct({ next_cursor: NextCursor, users: Schema.Array(User) }),
   readOnly: true,
 });

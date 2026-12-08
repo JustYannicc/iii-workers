@@ -9,8 +9,14 @@ import {
   listConversations,
   listUsers,
 } from "./contracts.ts";
-import { ask } from "./service.ts";
-import { Conversation, nextCursor, paged, User } from "./shapes.ts";
+import { ask, note } from "./service.ts";
+import {
+  Conversation,
+  nextCursor,
+  paged,
+  User,
+  USUAL_LIMIT,
+} from "./shapes.ts";
 
 // Slack lists only public channels unless told otherwise; a person asking for their conversations
 // means their direct messages too.
@@ -32,7 +38,7 @@ export const listConversationsLive = implement(listConversations, (input) =>
         query: {
           cursor: input.cursor,
           exclude_archived: input.exclude_archived,
-          limit: input.limit,
+          limit: input.limit ?? USUAL_LIMIT.conversations,
           types: (input.types ?? EVERY_KIND).join(","),
         },
       },
@@ -46,17 +52,25 @@ export const listConversationsLive = implement(listConversations, (input) =>
 export const getConversationLive = implement(
   getConversation,
   ({ account, channel }) =>
-    ask(
-      "conversations.info",
-      { account, method: "GET", query: { channel } },
-      Schema.Struct({ channel: Conversation })
-    ).pipe(Effect.map((answer) => answer.channel))
+    note({ channel }).pipe(
+      Effect.andThen(
+        ask(
+          "conversations.info",
+          { account, method: "GET", query: { channel } },
+          Schema.Struct({ channel: Conversation })
+        )
+      ),
+      Effect.map((answer) => answer.channel)
+    )
 );
 
 const OneUser = Schema.Struct({ user: User });
 
 export const getUserLive = implement(getUser, ({ account, user }) =>
-  ask("users.info", { account, method: "GET", query: { user } }, OneUser).pipe(
+  note({ user }).pipe(
+    Effect.andThen(
+      ask("users.info", { account, method: "GET", query: { user } }, OneUser)
+    ),
     Effect.map((answer) => answer.user)
   )
 );
@@ -66,7 +80,11 @@ export const findUserLive = implement(findUser, ({ account, email }) =>
     "users.lookupByEmail",
     { account, method: "GET", query: { email } },
     OneUser
-  ).pipe(Effect.map((answer) => answer.user))
+  ).pipe(
+    // The person found, not the address asked for: an address stays out of the logs.
+    Effect.tap(({ user }) => note({ user: user.id })),
+    Effect.map((answer) => answer.user)
+  )
 );
 
 export const listUsersLive = implement(
@@ -74,9 +92,14 @@ export const listUsersLive = implement(
   ({ account, cursor, limit }) =>
     ask(
       "users.list",
-      { account, method: "GET", query: { cursor, limit } },
+      {
+        account,
+        method: "GET",
+        query: { cursor, limit: limit ?? USUAL_LIMIT.users },
+      },
       Schema.Struct({ ...paged, members: Schema.Array(User) })
     ).pipe(
+      Effect.tap((answer) => note({ users: answer.members.length })),
       Effect.map((answer) => ({
         next_cursor: nextCursor(answer),
         users: answer.members,

@@ -13,8 +13,8 @@ import {
   searchMessages,
   SlackRefused,
 } from "./contracts.ts";
-import { ask } from "./service.ts";
-import { Match, Message, nextCursor, paged } from "./shapes.ts";
+import { ask, note } from "./service.ts";
+import { Match, Message, nextCursor, paged, USUAL_LIMIT } from "./shapes.ts";
 
 const History = Schema.Struct({
   ...paged,
@@ -83,7 +83,13 @@ export const listMessagesLive = implement(
   ({ account, channel, cursor, latest, limit, oldest }) =>
     read("conversations.history", {
       account,
-      query: { channel, cursor, latest, limit, oldest },
+      query: {
+        channel,
+        cursor,
+        latest,
+        limit: limit ?? USUAL_LIMIT.messages,
+        oldest,
+      },
     })
 );
 
@@ -92,7 +98,7 @@ export const listRepliesLive = implement(
   ({ account, channel, cursor, limit, ts }) =>
     read("conversations.replies", {
       account,
-      query: { channel, cursor, limit, ts },
+      query: { channel, cursor, limit: limit ?? USUAL_LIMIT.messages, ts },
     })
 );
 
@@ -120,25 +126,32 @@ export const postMessageLive = implement(
 export const messagePermalinkLive = implement(
   messagePermalink,
   ({ account, channel, ts }) =>
-    ask(
-      "chat.getPermalink",
-      { account, method: "GET", query: { channel, message_ts: ts } },
-      Schema.Struct({ channel: Schema.String, permalink: Schema.String })
+    note({ channel, ts }).pipe(
+      Effect.andThen(
+        ask(
+          "chat.getPermalink",
+          { account, method: "GET", query: { channel, message_ts: ts } },
+          Schema.Struct({ channel: Schema.String, permalink: Schema.String })
+        )
+      )
     )
 );
 
 export const addReactionLive = implement(
   addReaction,
   ({ account, channel, name, ts }) =>
-    ask(
-      "reactions.add",
-      {
-        account,
-        body: { channel, name, timestamp: ts },
-        method: "POST",
-      },
-      Schema.Unknown
-    ).pipe(
+    note({ channel, reaction: name, ts }).pipe(
+      Effect.andThen(
+        ask(
+          "reactions.add",
+          {
+            account,
+            body: { channel, name, timestamp: ts },
+            method: "POST",
+          },
+          Schema.Unknown
+        )
+      ),
       // Already there is what was asked for: a retried call must not fail for having worked.
       Effect.catchIf(
         (failure) =>

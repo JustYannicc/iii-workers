@@ -21,7 +21,11 @@ Then a person opens `<public_url>/connect`, presses **Connect Slack**, picks the
 
 **When a workspace requires approved apps.** A workspace owner can allow only approved apps. A member who signs in to an app that is not approved yet cannot finish; where the owner allows requests, Slack offers to send one, sometimes with a required comment. It goes to the workspace's owners, or to the app managers they chose, as a Slack notification; approving it approves this app with the scopes it asks for. An app already approved there with these scopes or more needs no new request. On an Enterprise organization an org owner's policy can turn approval on for every workspace.
 
-**Token rotation.** Slack's user tokens do not expire unless token rotation is turned on for the app. Either works: connect keeps a token that never expires, and renews one that does.
+**Token rotation.** Leave it off. Slack's user tokens then never expire, and connect keeps one until Slack refuses it. Renewing a rotated user token through connect has not been tried.
+
+**One account per person in an Enterprise organization.** Slack gives a person one user id across the workspaces of an Enterprise organization, and connect keeps one account per person, so it connects only one of those workspaces. Workspaces that are not in one organization each connect as their own account.
+
+**Slack's limits for apps outside its Marketplace.** Since 29 May 2025, a new install of an app that is distributed to other workspaces but not listed in Slack's Marketplace may read `conversations.history` and `conversations.replies` once a minute, 15 messages at a time. Apps a workspace built for itself keep the usual limits. With such an app, `slack-user::messages::list` and `slack-user::messages::replies` return at most 15 messages a page, and a second call within the minute is refused with status 429; search and the rest are not affected.
 
 Slack's sign-in differs from plain OAuth: it takes the person's scopes as `user_scope`, hands their token back under `authed_user`, and answers a refused token with HTTP 200 and `ok: false`. The description in `src/service.ts` says all three with connect's `auth.scope_param`, `auth.token_path` and `api.token_refused`; a connect that does not know those fields cannot finish a Slack sign-in.
 
