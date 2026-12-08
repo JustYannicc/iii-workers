@@ -96,9 +96,11 @@ const member = (found: typeof GoogleMember.Type) => ({
 });
 
 /** How many came back, on the wide event: never who. */
-const counted = Effect.fn("admin.counted")(function* counted(count: number) {
+const counted = Effect.fn("google-admin.counted")(function* counted(
+  count: number
+) {
   const log = yield* EvlogLogger;
-  log.set({ admin: { returned: count } });
+  log.set({ directory: { returned: count } });
 });
 
 export const listUsersLive = implement(listUsers, (input) =>

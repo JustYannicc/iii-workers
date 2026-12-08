@@ -1,4 +1,4 @@
-# Agent permissions for the admin worker. First match wins.
+# Agent permissions for the google-admin worker. First match wins.
 #
 # Every function only reads, but what it reads is a whole Workspace's people and groups. Until a
 # rule decides what an agent may read unattended, none is listed here, so each call needs approval.

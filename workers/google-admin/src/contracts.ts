@@ -74,7 +74,7 @@ export const listUsers = defineFunction({
   description:
     "Lists the users of the Workspace the account administers, by first name, optionally matching a Directory search such as name:Ada or isSuspended=true.",
   error: Failure,
-  id: "admin::users::list",
+  id: "google-admin::users::list",
   input: Schema.Struct({
     account,
     limit: Schema.optionalKey(Limit(500)),
@@ -97,7 +97,7 @@ export const getUser = defineFunction({
   description:
     "Reads one user of the Workspace the account administers, by id or email address.",
   error: Failure,
-  id: "admin::users::get",
+  id: "google-admin::users::get",
   input: Schema.Struct({ account, user: Key }),
   output: User,
 });
@@ -107,7 +107,7 @@ export const listGroups = defineFunction({
   description:
     "Lists the groups of the Workspace the account administers, or the groups one user belongs to.",
   error: Failure,
-  id: "admin::groups::list",
+  id: "google-admin::groups::list",
   input: Schema.Struct({
     account,
     limit: Schema.optionalKey(Limit(200)),
@@ -143,7 +143,7 @@ export const getGroup = defineFunction({
   description:
     "Reads one group of the Workspace the account administers, by id or email address.",
   error: Failure,
-  id: "admin::groups::get",
+  id: "google-admin::groups::get",
   input: Schema.Struct({ account, group: Key }),
   output: Group,
 });
@@ -153,7 +153,7 @@ export const listMembers = defineFunction({
   description:
     "Lists the members of one group: who, their role in it, and whether they are a user or a group.",
   error: Failure,
-  id: "admin::members::list",
+  id: "google-admin::members::list",
   input: Schema.Struct({
     account,
     group: Key,
