@@ -1,7 +1,7 @@
 iii: v1
 name: signalbox-todoist
 language: javascript
-description: Todoist's tasks, projects and comments as functions, for any Todoist account connected through signalbox-connect.
+description: Todoist's tasks, projects, sections, labels and comments as functions, for any Todoist account connected through signalbox-connect.
 deploy: bundle
 manifest: package.json
 license: Apache-2.0

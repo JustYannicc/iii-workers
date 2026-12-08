@@ -1,0 +1,84 @@
+/* oxlint-disable no-redeclare -- a schema and its type share a name. */
+// The things Todoist hands back, with the fields this worker stands behind. Todoist sends more;
+// whatever is not named here is dropped when an answer is decoded.
+import { Schema } from "effect";
+import { Id } from "signalbox-connect/service";
+
+export const NextCursor = Schema.NullOr(Schema.String).annotate({
+  description: "Pass as cursor to read the next page; null on the last page.",
+});
+
+/** One page of a list, as Todoist returns it. */
+export const page = <S extends Schema.Top>(item: S) =>
+  Schema.Struct({ next_cursor: NextCursor, results: Schema.Array(item) });
+
+export const Due = Schema.Struct({
+  date: Schema.String.annotate({
+    description: "The day, or the day and time, such as 2026-12-24.",
+  }),
+  is_recurring: Schema.optionalKey(Schema.Boolean),
+  string: Schema.optionalKey(
+    Schema.NullOr(Schema.String).annotate({
+      description: "As a person wrote it, such as every monday.",
+    })
+  ),
+  timezone: Schema.optionalKey(Schema.NullOr(Schema.String)),
+});
+
+export const Task = Schema.Struct({
+  added_at: Schema.NullOr(Schema.String),
+  checked: Schema.Boolean.annotate({ description: "Whether it is completed." }),
+  completed_at: Schema.NullOr(Schema.String),
+  content: Schema.String.annotate({ description: "The task's title." }),
+  description: Schema.String,
+  due: Schema.NullOr(Due),
+  id: Id,
+  labels: Schema.Array(Schema.String),
+  parent_id: Schema.NullOr(Id),
+  priority: Schema.Int.annotate({
+    description: "1 (normal) to 4 (urgent).",
+  }),
+  project_id: Id,
+  section_id: Schema.NullOr(Id),
+  updated_at: Schema.NullOr(Schema.String),
+});
+
+export const Project = Schema.Struct({
+  description: Schema.String,
+  id: Id,
+  inbox_project: Schema.optionalKey(Schema.Boolean),
+  is_archived: Schema.Boolean,
+  is_favorite: Schema.Boolean,
+  is_shared: Schema.Boolean,
+  name: Schema.String,
+  parent_id: Schema.optionalKey(Schema.NullOr(Id)),
+});
+
+export const Section = Schema.Struct({
+  description: Schema.NullOr(Schema.String),
+  id: Id,
+  is_archived: Schema.Boolean,
+  is_collapsed: Schema.Boolean,
+  name: Schema.String,
+  project_id: Id,
+  section_order: Schema.Int.annotate({
+    description: "Its place in the project, first is lowest.",
+  }),
+});
+
+export const Label = Schema.Struct({
+  color: Schema.String.annotate({ description: "Todoist's color name." }),
+  id: Id,
+  is_favorite: Schema.Boolean,
+  name: Schema.String.annotate({
+    description:
+      "What tasks carry in labels, and what a filter names as @name.",
+  }),
+});
+
+export const Comment = Schema.Struct({
+  content: Schema.optionalKey(Schema.String),
+  id: Id,
+  posted_at: Schema.NullOr(Schema.String),
+  posted_uid: Schema.NullOr(Schema.String),
+});

@@ -1,6 +1,6 @@
 # signalbox-todoist
 
-Todoist's tasks, projects and comments as functions on the engine, for any Todoist account connected through [`signalbox-connect`](../connect). It is the first service built on connect and the one to copy for the next.
+Todoist's tasks, projects, sections, labels and comments as functions on the engine, for any Todoist account connected through [`signalbox-connect`](../connect). It is the first service built on connect and the one to copy for the next.
 
 The worker holds no token and has no settings. It tells connect how Todoist signs people in, and sends every request through `connect::request`, which adds the account's token and renews it.
 
@@ -16,23 +16,27 @@ pnpm call connect::accounts::sign-in '{"service":"todoist","account":"work"}'   
 
 ## Functions
 
-Every function takes `account`, the name of a connected Todoist account, and uses the default account without it.
+Every function takes `account`, the name of a connected Todoist account, and uses the default account without it. Reads are marked `readOnly` on their contracts and listed in `iii-permissions.yaml`; everything else writes to the person's Todoist and needs approval.
 
 | Function | Does |
 | --- | --- |
 | `todoist::tasks::list` | Open tasks, by project, section, label or Todoist filter |
 | `todoist::tasks::get` | One task |
+| `todoist::tasks::list-completed` | Tasks completed between `since` and `until` (at most three months apart), by project, section, parent or filter |
 | `todoist::tasks::create` | Add a task |
 | `todoist::tasks::update` | Change a task's fields |
 | `todoist::tasks::close`, `todoist::tasks::reopen` | Complete a task, or undo that |
 | `todoist::tasks::delete` | Remove a task for good |
 | `todoist::projects::list`, `todoist::projects::get` | Projects |
+| `todoist::sections::list` | Sections, of one project or all |
+| `todoist::labels::list` | Personal labels |
 | `todoist::comments::list`, `todoist::comments::create` | Comments on a task or a project |
 
 ```sh
 pnpm --filter signalbox-connect dev
 pnpm --filter signalbox-todoist dev
 pnpm call todoist::tasks::list '{"filter":"today | overdue"}'
+pnpm call todoist::tasks::list-completed '{"since":"2026-12-01T00:00:00Z","until":"2026-12-08T00:00:00Z"}'
 pnpm call todoist::tasks::create '{"content":"Water the plants","due_string":"tomorrow","account":"work"}'
 ```
 
@@ -43,7 +47,7 @@ pnpm call todoist::tasks::create '{"content":"Water the plants","due_string":"to
 | `AccountNotFound` | No Todoist account is connected, or none has that name | A person opens its `sign_in_url` |
 | `SignInRequired` | The sign-in was revoked or can no longer be renewed | A person opens its `sign_in_url` |
 | `ServiceUnavailable` | Todoist or connect could not be reached; the sign-in is kept | Try again later |
-| `TodoistRefused` | Todoist answered with an error, such as 404 for an unknown task | Read its `reason` |
+| `ServiceRefused` | Todoist answered with an error, such as 404 for an unknown task | Read its `reason` |
 | `UnexpectedAnswer` | Todoist answered with something this worker cannot read | For a change, look before sending it again: it may have happened |
 
 ## Writing the next service
@@ -51,7 +55,7 @@ pnpm call todoist::tasks::create '{"content":"Water the plants","due_string":"to
 1. Start with `pnpm new-service <service> <Name>`, which names the package `<service>`.
 2. Describe the service in `src/service.ts`: where it signs people in, which scopes, whether its refresh tokens rotate, its API's origin, and the request that says who signed in. Ask for the scopes the functions need and no more: adding one later means every connected account signs in again. [connect's README](../connect/README.md#adding-a-service) explains each field, including what to do when the service does not let an app register itself.
 3. Write one contract per operation in `src/contracts.ts`. Name functions `<service>::<things>::<verb>` with the verbs `list`, `get`, `create`, `update`, `delete`, plus the service's own where it has them (`close`). Give every input `account` and every output a schema of the fields you stand behind.
-4. Implement each with one call through `src/api.ts`.
+4. Implement each with one `todoist.send(…)`, decoded with `todoist.as(schema)`.
 5. Test the handlers against a stand-in for `connect::request`, as `tests/tasks.test.ts` does.
 
 ## Files
@@ -59,7 +63,7 @@ pnpm call todoist::tasks::create '{"content":"Water the plants","due_string":"to
 | File | For |
 | --- | --- |
 | `src/service.ts` | How Todoist signs people in and where its API lives |
-| `src/contracts.ts` | The functions' contracts and the shapes of a task, a project and a comment |
-| `src/api.ts` | One Todoist call through connect |
-| `src/tasks.ts`, `src/projects.ts` | The handlers |
+| `src/contracts.ts` | The functions' contracts |
+| `src/shapes.ts` | What Todoist answers: a task, a project, a section, a label, a comment, a page |
+| `src/tasks.ts`, `src/projects.ts` | The handlers: tasks; projects, sections, labels and comments |
 | `tests/` | The handlers against a stand-in for connect |
