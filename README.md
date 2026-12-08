@@ -26,6 +26,7 @@ Layers and tools beside iii's own workers.
 | [media](workers/media) | Gets video and audio from a link - its details, the file, its captions and its speech put into words. |
 | [obsidian](workers/obsidian) | An Obsidian vault as a Git repository the engine holds, with search, links, tags, writes, history and device sync. |
 | [reader](workers/reader) | Reads a link and returns what it says as text - pages, PDFs, office files, video and audio, posts on X. |
+| [rules](workers/rules) | Rules a person can read, answering continue, deny or hold for a call about to run, as the policy of approval-gate for agents and of the guard for everyone else. |
 
 ### Services
 
