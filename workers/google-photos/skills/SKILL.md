@@ -21,7 +21,7 @@ Each function acts in one Google account connected through `signalbox-connect`; 
 
 ## Boundaries
 
-- It cannot search or browse a person's own library; it sees only what they picked in a session, and what this app made.
+- It cannot search or browse a person's own library yet; it sees only what they picked in a session, and what this app made. `google-photos::library::*`, `::my-albums::list`, `::sharing::share`, `::people::list`, `::memories::list`, `::creations::create`, `::prints::order`, `::settings::update`, `::media::download` and `::library-items::upload` exist and fail with `NotOffered`, which names the planned route: offer the person picking instead, or tell them the route.
 - Picked items cannot go into the app's albums: Google lets an app add only items it uploaded, and this worker cannot upload yet.
 - It does not download photos or videos. A `base_url` needs the account's token and lasts an hour.
 - It cannot share albums: Google removed that in 2025.
@@ -42,3 +42,6 @@ Each function acts in one Google account connected through `signalbox-connect`; 
 - `google-photos::library-items::get` / `google-photos::library-items::batch-get` / `google-photos::library-items::list` — items this app uploaded.
 - `google-photos::library-items::search` — items this app uploaded, by album, type, days or content.
 - `google-photos::library-items::update` — set an item's description.
+- `google-photos::library::list` / `google-photos::library::search` / `google-photos::library::trash` / `google-photos::library::update` / `google-photos::library::edit` — not built yet: fail with `NotOffered`.
+- `google-photos::my-albums::list` / `google-photos::sharing::share` / `google-photos::people::list` / `google-photos::memories::list` / `google-photos::creations::create` / `google-photos::prints::order` / `google-photos::settings::update` — not built yet: fail with `NotOffered`.
+- `google-photos::media::download` / `google-photos::library-items::upload` — wait on connect carrying bytes: fail with `NotOffered`.

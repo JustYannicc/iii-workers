@@ -2,7 +2,7 @@
 
 A person's Google Photos as functions on the engine: they pick photos and videos in Google's own page and the worker reads what they picked, and the worker keeps albums of its own in their library, for any Google account connected through [`signalbox-connect`](../connect).
 
-Photos is two services of the Google suite. One Google sign-in serves [Gmail](../gmail), [Google Drive](../google-drive), Photos and any other Google service a person turns on; turning one on later asks Google only for what it adds. The worker holds no token.
+Photos is two services of the Google suite. One Google sign-in serves [Gmail](../gmail), [Google Drive](../drive), Photos and any other Google service a person turns on; turning one on later asks Google only for what it adds. The worker holds no token.
 
 **Why picking.** Since 31 March 2025 Google's Photos Library API reaches only what an app made itself; the scopes that read a person's whole library are gone ([Google's notice](https://developers.google.com/photos/support/updates)). A person's own photos are reached through the [Picker API](https://developers.google.com/photos/picker/guides/get-started-picker): the app starts a session, the person opens its link and picks, and the app reads what was picked until the session ends.
 
@@ -60,6 +60,31 @@ The person opens `picker_link` signed in to the same Google account. It cannot b
 
 Picked items cannot go into the worker's albums: Google lets an app add only items it uploaded itself, and uploading needs bytes (see [Not here](#not-here)).
 
+## Not built yet
+
+What a person can do in Google Photos that Google's API does not offer, or that connect cannot carry yet, each has its function already. It fails with `NotOffered`, naming what is missing and the route planned, so the gap is never silent.
+
+| Function | A person can | Route planned |
+| --- | --- | --- |
+| `google-photos::library::list` | Browse their whole library | The browser worker on photos.google.com; or a Google Takeout export they start |
+| `google-photos::library::search` | Search by people, places, things or text | The browser worker |
+| `google-photos::library::trash` | Move photos to the trash, or restore them | The browser worker |
+| `google-photos::library::update` | Favourite, archive, change date, time or location | The browser worker |
+| `google-photos::library::edit` | Crop, adjust, filters, Magic Eraser | The browser worker |
+| `google-photos::my-albums::list` | See their own albums and those shared with them | The browser worker |
+| `google-photos::sharing::share` | Share by link or with people; join or leave shared albums | The browser worker (Google took sharing out of the Library API on 31 March 2025) |
+| `google-photos::people::list` | See the people and pets Google recognises | The browser worker |
+| `google-photos::memories::list` | See memories and highlights | The browser worker |
+| `google-photos::creations::create` | Make collages, animations, highlight videos | The browser worker |
+| `google-photos::prints::order` | Order prints and photo books | The browser worker |
+| `google-photos::settings::update` | Partner sharing, face groups, memories settings | The browser worker |
+| `google-photos::media::download` | Download a photo or video | Connect carrying bytes from `lh3.googleusercontent.com` |
+| `google-photos::library-items::upload` | Upload photos and videos | Connect carrying bytes and upload headers |
+
+The browser route needs iii's `browser` worker with a profile in which a person has signed in to the Google account once; Google refuses most automated sign-ins, so a person does it by hand. Nothing here signs in.
+
+Not possible for any route: the **Locked Folder** stays on the person's phone behind its own lock and is not on the web, and **backup settings** belong to the Photos app on each phone.
+
 ## Settings
 
 Changed while the worker runs with `configuration::set` on the worker's entry.
@@ -75,7 +100,7 @@ Changed while the worker runs with `configuration::set` on the worker's entry.
 | `AccountNotFound` | No Google account is connected, or none has that name | A person opens its `sign_in_url` |
 | `SignInRequired` | The sign-in was revoked, or Photos (or Photos Library) is not turned on for the account | A person opens its `sign_in_url` |
 | `ServiceUnavailable` | Google or connect could not be reached; the sign-in is kept | Try again later |
-| `ServiceRefused` | Google answered with an error: 400 from `google-photos::media::list` while the person is still picking, 404 for a session that ended, 403 once it expired; 404, 400 or 403 for an album or item this app did not make (Google documents 404 for an unknown id and 400 for a malformed one) | Read its `reason` |
+| `ServiceRefused` | Google answered with an error: 400 from `google-photos::media::list` while the person is still picking, 404 for a session that ended, 403 once it expired; 404 for an unknown album or item and 400 for a malformed id; `google-photos::library-items::batch-get` answers those two per item and fails the call on any other status | Read its `reason` |
 | `UnexpectedAnswer` | Google answered with something this worker cannot read | For a change, look before sending it again: it may have happened |
 
 ## Permissions
@@ -84,8 +109,8 @@ Open to agents: `google-photos::sessions::get` and `google-photos::media::list` 
 
 ## Not here
 
-- **The bytes of an item.** `base_url` answers only with the account's token, on `lh3.googleusercontent.com`, and connect answers with parsed JSON or text, never bytes, from the service's one origin. Connect's pending change for files (`service.download`, base64 answers up to 10 MB) carries bytes, but only from the service's own origin; the bytes also need `lh3.googleusercontent.com` as an origin of its own. Until both, nothing here hands a photo or video to the media or storage worker.
-- **Uploading** (`mediaItems.batchCreate`) needs an upload of the file's bytes first (a raw-bytes POST to `/v1/uploads`, which connect's pending files change would carry). Without it, the Library holds only what this app uploaded some other way, and `google-photos::albums::add-items` has nothing of the person's to add.
+- **The bytes of an item.** `base_url` answers only with the account's token, on `lh3.googleusercontent.com`, and connect answers with parsed JSON or text, never bytes, from the service's one origin. Connect's pending change for files (`service.download`, base64 answers up to 10 MB by default) carries bytes, but only from the service's own origin; the bytes also need `lh3.googleusercontent.com` as an origin of its own. Until both, nothing here hands a photo or video to the media or storage worker.
+- **Uploading** (`mediaItems.batchCreate`) needs an upload of the file's bytes first (a raw-bytes POST to `/v1/uploads` with the headers `X-Goog-Upload-Protocol` and `X-Goog-Upload-Content-Type`: connect's pending files change carries the bytes, but not per-request headers). Without it, the Library holds only what this app uploaded some other way, and `google-photos::albums::add-items` has nothing of the person's to add.
 - **Shared albums** (`albums.share`, `sharedAlbums.*`) need the `photoslibrary.sharing` scope, which Google removed on 31 March 2025.
 
 ## Proving it without a Google account
