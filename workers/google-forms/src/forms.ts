@@ -9,6 +9,9 @@ import {
   batchUpdate,
   createForm,
   getForm,
+  NeedsAnotherRoute,
+  prefilledLink,
+  QuestionNotFound,
   setPublishSettings,
 } from "./contracts.ts";
 import { GoogleForm, SetPublishSettingsAnswer } from "./google.ts";
@@ -96,5 +99,51 @@ export const setPublishSettingsLive = implement(
         published: false,
       };
       return { id: answer.formId, ...state };
+    })
+);
+
+// The form editor's "Get pre-filled link": the responder link with usp=pp_url and one
+// entry.<n>=<value> per value, where <n> is the question id read as a hexadecimal number. Google
+// does not document that numbering; a question id that is not hexadecimal falls back to the
+// browser route.
+export const prefilledLinkLive = implement(
+  prefilledLink,
+  ({ account, answers, id }) =>
+    Effect.gen(function* prefilledLinkHandler() {
+      const log = yield* EvlogLogger;
+      const form = yield* readForm(account, id);
+      const shaped = formOf(form);
+      const known = new Set(shaped.items.flatMap((item) => item.question_ids));
+      log.set({
+        "google-forms": { answers: Object.keys(answers).length, form: id },
+      });
+      const unknown = Object.keys(answers).find((each) => !known.has(each));
+      if (unknown !== undefined) {
+        return yield* new QuestionNotFound({
+          form_id: id,
+          question_id: unknown,
+        });
+      }
+      const notHex = Object.keys(answers).find(
+        (each) => !/^[0-9a-f]+$/iu.test(each)
+      );
+      if (shaped.responder_link === null || notHex !== undefined) {
+        return yield* new NeedsAnotherRoute({
+          capability: "a pre-filled link for this form",
+          route:
+            "iii's browser worker on Google's own form editor, once the account is signed in in the browser worker's profile",
+        });
+      }
+      const link = new URL(shaped.responder_link);
+      link.searchParams.set("usp", "pp_url");
+      for (const [question, value] of Object.entries(answers)) {
+        for (const each of typeof value === "string" ? [value] : value) {
+          link.searchParams.append(
+            `entry.${BigInt(`0x${question}`).toString()}`,
+            each
+          );
+        }
+      }
+      return { link: link.toString() };
     })
 );

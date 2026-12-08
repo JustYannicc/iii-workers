@@ -6,6 +6,8 @@ export {
   batchUpdate,
   createForm,
   getForm,
+  prefilledLink,
+  QuestionNotFound,
   setPublishSettings,
 } from "./contracts/forms.ts";
 export {
@@ -31,7 +33,6 @@ export {
   formHistory,
   linkSheet,
   PLANNED,
-  prefilledLink,
   renameForm,
   ROUTES,
   setClosedMessage,

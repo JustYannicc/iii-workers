@@ -33,6 +33,7 @@ Every function takes `account`, the name of a connected Google account, and uses
 | `google-forms::forms::create` | A new form with a title and nothing else; published unless `published` is false |
 | `google-forms::forms::batch-update` | Google's own batchUpdate requests: add, change, move or delete items, change the title, description or settings |
 | `google-forms::forms::set-publish-settings` | Publishes or unpublishes a form, and opens or closes it for answers |
+| `google-forms::forms::prefilled-link` | A link that opens the form with some answers filled in |
 | `google-forms::forms::update` | Changes the title or description people see |
 | `google-forms::forms::set-settings` | Makes it a quiz or not; sets whether it collects addresses |
 | `google-forms::questions::create` | Adds a short answer, paragraph, multiple choice, checkboxes, dropdown, linear scale, rating, date or time question |
@@ -55,6 +56,7 @@ pnpm call google-forms::responses::list '{"form_id":"<id>","submitted_after":"20
 
 - **Publishing.** `accepting_responses` is the same as `published` unless given. Google takes no answers on an unpublished form and refuses to be asked to, so with `published: false` the worker sends `false` for both whatever `accepting_responses` says.
 - **Creating.** Google takes only a title and a Drive name when a form is made; questions come after, with `google-forms::forms::batch-update` and requests such as `{"createItem": {"item": {...}, "location": {"index": 0}}}` (Google's [request reference](https://developers.google.com/workspace/forms/api/reference/rest/v1/forms/request)). A batch is applied whole or not at all, and `required_revision_id` makes it apply only to the revision read.
+- **Pre-filled links.** The link is the responder link with `usp=pp_url` and one `entry.<n>` per value, `<n>` being the question id read as a hexadecimal number, as the form editor's own pre-filled links are. Google does not document that numbering; a question id that is not hexadecimal gets `NeedsAnotherRoute`.
 - **Answers.** Each answer carries the id of its question, which is one of an item's `question_ids` in `google-forms::forms::get` (an item's own id is another one); the values given (several for checkboxes); uploaded files by their Drive id; and a quiz grade when there is one, `correct: false, score: 0` for a wrong one. Google promises no order: to check for new answers, pass the latest `submitted_at` seen as `submitted_after`, a UTC time such as `2026-12-01T09:00:00Z`.
 - **Watches.** Google delivers to a Cloud Pub/Sub topic, not to the engine: the topic must exist in the Google Cloud project of the OAuth app the accounts sign in with, and allow `forms-notifications@system.gserviceaccount.com` to publish. A watch belongs to that project and to the account that made it; for one form and event type (`schema` or `responses`) each account may have one, the project 20, and the form 50 across every project. It ends after seven days unless renewed, and a `responses` watch needs the account to have `forms.responses.readonly`. Getting its messages into the engine needs a subscriber on that topic, which is not part of this worker. <!-- check-public: allow Google's documented Forms notification account -->
 
@@ -73,7 +75,6 @@ Everything a person can do in Google Forms has a function here. Where Google's F
 | `google-forms::responses::link-sheet` | The spreadsheet responses go to | Browser |
 | `google-forms::notifications::set-email` | The owner's email about each new response | Browser |
 | `google-forms::forms::short-link` | The short `forms.gle` link | Browser |
-| `google-forms::forms::prefilled-link` | A link with some answers filled in | Browser |
 | `google-forms::forms::history` | Version history | Browser |
 | `google-forms::forms::copy` | Making a copy | Drive |
 | `google-forms::forms::trash` | Moving it to the bin | Drive |
@@ -95,6 +96,7 @@ Printing a form is the only thing left out: it sends the page to a person's own 
 | `ServiceRefused` | Forms answered with an error: 404 for an unknown form, response or expired watch; 400 for a legacy form's publish settings, a batch request Google refuses or a stale revision; 403 for an account signed in before `forms.responses.readonly` was asked for (sign it in again); a refusal for a watch over the limits | Read its `reason` |
 | `UnexpectedAnswer` | Forms answered with something this worker cannot read | For a change, look before sending it again: it may have happened |
 | `ItemNotFound` | `google-forms::items::move` or `::delete` named an item the form does not have | Read the form for its item ids |
+| `QuestionNotFound` | `google-forms::forms::prefilled-link` named a question the form does not have | Read the form for its `question_ids` |
 | `NeedsAnotherRoute` | Google's API does not offer this yet; the reason names the planned route | Tell the person; do it in Google Forms meanwhile |
 
 A legacy form, made before Google added publishing, has `publish_state: null` and cannot be published or closed through the API; a person does it in the form's editor.

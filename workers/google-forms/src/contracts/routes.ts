@@ -153,20 +153,6 @@ export const shortLink = defineFunction({
   input: on({}),
 });
 
-export const prefilledLink = defineFunction({
-  ...refusingRead({
-    capability: "pre-filled links",
-    does: "Answers a link that opens the form with some answers already filled in.",
-    id: "google-forms::forms::prefilled-link",
-    route: BROWSER,
-  }),
-  input: on({
-    answers: Schema.Record(Schema.String, Schema.String).annotate({
-      description: "Answers by question id.",
-    }),
-  }),
-});
-
 export const formHistory = defineFunction({
   ...refusingRead({
     capability: "version history",
@@ -231,7 +217,6 @@ export const ROUTES = [
   linkSheet,
   setEmailNotifications,
   shortLink,
-  prefilledLink,
   formHistory,
   copyForm,
   trashForm,
