@@ -1,7 +1,7 @@
 /* oxlint-disable no-redeclare -- a schema and its type share a name. */
 // What the worker offers: ids, typed input and output, typed failures. Every function takes
 // `account`, the name of a connected Google account; without it the default account is used, and
-// contacts::people::search asks every account.
+// google-contacts::people::search asks every account.
 import { Schema } from "effect";
 import { Missed, reads } from "google-suite";
 import { defineFunction } from "iii-effect";
@@ -48,12 +48,12 @@ export const Person = Schema.Struct({
   }),
   resource_name: Schema.String.annotate({
     description:
-      "people/c… for a saved contact (read more with contacts::people::get), otherContacts/c… for an other contact.",
+      "people/c… for a saved contact (read more with google-contacts::people::get), otherContacts/c… for an other contact.",
   }),
 });
 export type Person = typeof Person.Type;
 
-/** A saved contact with everything contacts::people::get reads. */
+/** A saved contact with everything google-contacts::people::get reads. */
 export const PersonDetails = Schema.Struct({
   ...Person.fields,
   addresses: Schema.Array(
@@ -102,7 +102,7 @@ export const searchPeople = defineFunction({
   description:
     "Finds people by the start of a name, email address, phone number or (for saved contacts) organization, in saved contacts and other contacts, across every connected Google account unless one is named. Each person says which account and which source it came from.",
   error: Failure,
-  id: "contacts::people::search",
+  id: "google-contacts::people::search",
   input: Schema.Struct({
     account,
     limit: Schema.optionalKey(
@@ -133,7 +133,7 @@ export const getPerson = defineFunction({
   description:
     "Reads one saved contact of a Google account by resource_name (people/c…): names, email addresses, phone numbers, organizations, photo, postal addresses, birthdays and notes.",
   error: Failure,
-  id: "contacts::people::get",
+  id: "google-contacts::people::get",
   input: Schema.Struct({ account, resource_name: ContactName }),
   output: PersonDetails,
 });
@@ -152,7 +152,7 @@ export const listPeople = defineFunction({
   description:
     "Lists the saved contacts of a Google account, a page at a time. Pass next_page_token back as page_token with the same sort and limit.",
   error: Failure,
-  id: "contacts::people::list",
+  id: "google-contacts::people::list",
   input: Schema.Struct({
     account,
     limit: Schema.optionalKey(

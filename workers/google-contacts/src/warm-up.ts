@@ -13,7 +13,7 @@ type Failure = typeof service.Failure.Type;
 export class WarmedUp extends Context.Service<
   WarmedUp,
   Map<string, Deferred.Deferred<true, Failure>>
->()("contacts/WarmedUp") {
+>()("google-contacts/WarmedUp") {
   /** An empty memory: every account and source warms up once more. */
   static readonly layer = Layer.sync(WarmedUp)(() => new Map());
 }
