@@ -17,9 +17,21 @@ Steering accounts and reading the proxy's usage feed come later.
 | `gateway::accounts::list` | `{ "instance"?: string }` | every account: `label`, `index`, `kind`, `plan`, `enabled`, `available`, `status`, `cooldowns`, `lastError`, `nextRetryAt`, `limits`, `modelLimits` | any read failure |
 | `gateway::models::list` | `{ "instance"?: string }` | the models, each with its vendors and number of accounts | any read failure |
 | `gateway::usage::read` | `{ "instance"?: string }` | per account: requests succeeded and failed since the proxy started, and per 10 minutes for the last 200 minutes | any read failure |
+| `gateway::accounts::set-enabled` | `{ "index": string, "enabled": boolean, "instance"?: string }` | `{ index, enabled }` | a read failure, `AccountNotFound` |
+| `gateway::accounts::remove` | `{ "index": string, "instance"?: string }` | `{ index, removed }` | a read failure, `AccountNotFound` |
+| `gateway::sign-in::start` | `{ "provider": "claude" \| "codex" \| "xai" \| "antigravity" \| "kimi" \| "devin" \| "meta", "instance"?: string }` | `{ provider, state, url, flow, userCode? }`: `flow` is `redirect` or `device` | a read failure, `SignInRefused` |
+| `gateway::sign-in::finish` | `{ "provider", "state", "redirectUrl", "instance"? }` | `{ status: wait \| ok \| error, error? }` | a read failure, `SignInRefused` |
+| `gateway::sign-in::status` | `{ "state", "instance"? }` | `{ status, error? }` | any read failure |
+| `gateway::sign-in::cancel` | `{ "state", "instance"? }` | `{ cancelled }` | any read failure |
 | `gateway::turn` | one turn's facts | `{}` | private: only the worker calls it, once per relayed request; observe it to react to turns |
 
-`instance` is a name from the settings; without it the first instance is read.
+`instance` is a name from the settings; without it the first instance is read. An account is named by its `index` from `gateway::accounts::list`; the proxy's file name for it, which holds the email, is looked up there and sent only to the proxy.
+
+**Signing in** runs the proxy's own OAuth sessions. In a redirect flow (Claude, Codex, Antigravity, Devin) the person opens `url`, signs in, and the browser lands on an address on localhost or 127.0.0.1 that may not load: `gateway::sign-in::finish` hands that address over. When the proxy can take that address itself, the sign-in completes without it, and `gateway::sign-in::status` says ok. In a device flow (xAI, Meta, Kimi) the person enters `userCode` at `url`, and only `status` follows.
+
+## The accounts page
+
+The worker puts a page into iii's console, **Models**, the way a stock worker does: `ui/` is built with `@iii-dev/console-ui` (`node ui/build.mjs`; `pnpm pack-worker` runs it), and an internal function of the worker serves `ui/dist` to the console through `ade::ui::asset`. It shows, per lab, whether there are enough accounts (health, weekly and 5-hour left, the age of the readings, and a verdict), each account with its limit windows, and turning accounts off and on, removing them and signing new ones in. A capacity forecast, banked resets and usage history are not on it yet: nothing records the readings over time.
 
 **Read failures:** `UnknownInstance` (no instance by that name, or none configured), `KeyUnavailable` (the key's `secret://` reference did not resolve), `ManagementRefused` (401 or 403), `InstanceUnreachable` (no connection, an address that is no URL, or no full answer within `requestSeconds`), `UnexpectedAnswer` (another status, or a body that is not CLIProxyAPI v8.1's).
 
@@ -122,13 +134,17 @@ Entry `gateway` in iii's configuration worker. A change applies to the next call
 
 ## Which management calls it makes
 
-`GET /v0/management/auth-files` (every function), `/usage-statistics-enabled` and `/routing/strategy` (`gateway::status`), and `/auth-files/models?name=<account>` once per account (`gateway::models::list`). It never calls `usage-queue`, which removes the records it returns and would take them from any other collector, nor `latest-version` or `api-call`, which make the proxy call out.
+Reads: `GET /v0/management/auth-files` (every function but the sign-in ones), `/usage-statistics-enabled` and `/routing/strategy` (`gateway::status`), and `/auth-files/models?name=<account>` once per account (`gateway::models::list`). It never calls `usage-queue`, which removes the records it returns and would take them from any other collector, nor `latest-version` or `api-call`, which make the proxy call out.
+
+Writes: `PATCH /auth-files/status` (`set-enabled`), `DELETE /auth-files?name=<one file>` (`remove`; never `all`), `GET /<vendor>-auth-url?is_webui=true` (`sign-in::start`), `POST /oauth-callback` (`sign-in::finish`), `GET /get-auth-status?state=` (`sign-in::finish` and `::status`) and `DELETE /oauth-session?state=` (`sign-in::cancel`).
 
 ## Permissions
 
-The four reads only read, so agents may call them; they show which accounts exist and how much each has used. `gateway::turn` is private: only the worker itself calls it. `gateway::on-config-change` re-reads the settings when the configuration worker reports a change; agents may not call it.
+The four reads only read, so agents may call them; they show which accounts exist and how much each has used. The writes are for a person on the accounts page, and `iii-permissions.yaml` denies them to agents: a removed account's sign-in is gone. The function that serves the page's files is internal; only the console calls it. `gateway::turn` is private: only the worker itself calls it. `gateway::on-config-change` re-reads the settings when the configuration worker reports a change; agents may not call it.
 
 ## Observability
+
+A sign-in's input carries a one-time code, so the worker turns off the SDK's copies of function inputs and outputs in its traces (`III_DISABLE_TRACE_PAYLOADS`). A refusal's reason has file names, host paths, codes and email addresses removed before it is returned or logged.
 
 Each read is one wide event under `gateway`: the instance's name and the accounts by label, with vendor, availability and percent used, or request counts. The address, the key and account emails are never on it. Effect's HTTP client also records one span per request in the engine's traces, with the URL; the account named in a models request is redacted there, and the Authorization header is never recorded.
 

@@ -1,6 +1,6 @@
 # Agent permissions for the gateway worker. First match wins.
 #
-# The four functions only read a CLIProxyAPI instance. They return no token, email address or
+# The four reads only read a CLIProxyAPI instance. They return no token, email address or
 # key, but they do show which accounts exist, how much each has used and what fails: allow them
 # to agents that may see that.
 #
@@ -13,6 +13,11 @@ rules:
   - "!gateway::on-config-change"
   # Private: the worker records its own turns.
   - "!gateway::turn"
+  # Writes for a person on the accounts page: a removed account's sign-in is gone, and a
+  # sign-in adds an account to the pool. Not for agents.
+  - "!gateway::accounts::set-enabled"
+  - "!gateway::accounts::remove"
+  - "!gateway::sign-in::*"
   - gateway::status
   - gateway::accounts::list
   - gateway::models::list
