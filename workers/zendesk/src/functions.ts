@@ -13,6 +13,8 @@ import {
   listOAuthClientsLive,
   listOAuthTokensLive,
   revokeOAuthTokenLive,
+  updateApiTokenLive,
+  updateOAuthClientLive,
 } from "./credentials.ts";
 import { applyMacroLive, listMacrosLive } from "./macros.ts";
 import { plannedLive } from "./planned.ts";
@@ -56,5 +58,7 @@ export const functions = [
   deleteOAuthClientLive,
   listOAuthTokensLive,
   revokeOAuthTokenLive,
+  updateApiTokenLive,
+  updateOAuthClientLive,
   ...plannedLive,
 ] as const;

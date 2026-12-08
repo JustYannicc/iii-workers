@@ -39,6 +39,24 @@ export const deleteApiToken = defineFunction({
   output: Removed,
 });
 
+export const updateApiToken = defineFunction({
+  description:
+    "Changes what a Zendesk API token is described as, or turns it off or on again. Never shows its value.",
+  error: Failure,
+  id: "zendesk::api-tokens::update",
+  input: Schema.Struct({
+    account,
+    active: Schema.optionalKey(Schema.Boolean),
+    description: Schema.optionalKey(Schema.String.check(Schema.isMinLength(1))),
+    id: ZendeskId,
+  }),
+  output: Schema.Struct({
+    active: Schema.Boolean,
+    description: Schema.String,
+    id: Schema.Int,
+  }),
+});
+
 export const listOAuthClients = defineFunction({
   description:
     "Lists the Zendesk account's OAuth clients: name, client id and where each may send people back. Never a client secret.",
@@ -66,6 +84,25 @@ export const deleteOAuthClient = defineFunction({
   id: "zendesk::oauth-clients::delete",
   input: Schema.Struct({ account, id: ZendeskId }),
   output: Removed,
+});
+
+export const updateOAuthClient = defineFunction({
+  description:
+    "Changes a Zendesk OAuth client's name or the addresses it may send people back to. Never shows its secret.",
+  error: Failure,
+  id: "zendesk::oauth-clients::update",
+  input: Schema.Struct({
+    account,
+    id: ZendeskId,
+    name: Schema.optionalKey(Schema.String.check(Schema.isMinLength(1))),
+    redirect_uris: Schema.optionalKey(Schema.Array(Schema.String)),
+  }),
+  output: Schema.Struct({
+    id: Schema.Int,
+    identifier: Schema.String,
+    name: Schema.String,
+    redirect_uris: Schema.Array(Schema.String),
+  }),
 });
 
 export const listOAuthTokens = defineFunction({

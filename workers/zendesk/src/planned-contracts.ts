@@ -184,6 +184,15 @@ export const createOAuthClient = defineFunction({
   output: Schema.Struct({ id: Schema.Int, secret: SecretReference }),
 });
 
+export const renewOAuthClientSecret = defineFunction({
+  ...refusing(
+    "Gives a Zendesk OAuth client a new secret and keeps it in the secret store under store_as; returns only where it is kept. The old secret stops working."
+  ),
+  id: "zendesk::oauth-clients::new-secret",
+  input: Schema.Struct({ account, id: ZendeskId, store_as: SecretName }),
+  output: Schema.Struct({ secret: SecretReference }),
+});
+
 export const storeWebhookSecret = defineFunction({
   ...refusing(
     "Keeps a webhook's signing secret in the secret store under store_as, so whatever checks the webhook's deliveries can read it there; returns only where it is kept."
