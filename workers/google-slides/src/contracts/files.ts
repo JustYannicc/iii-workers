@@ -104,7 +104,7 @@ export const sharePresentation = defineFunction({
 export const exportPresentation = defineFunction({
   ...reads,
   description:
-    "Downloads a presentation as PowerPoint (pptx), PDF or plain text (txt), base64-encoded, through the google-drive worker; larger than connect passes on is AnswerTooLarge. ODP fails with NeedsAnotherRoute: google-drive does not export it yet. A slide as a picture is google-slides::pages::thumbnail.",
+    "Downloads a presentation as PowerPoint (pptx), PDF or plain text (txt), base64-encoded, through the google-drive worker; larger than connect passes on is AnswerTooLarge, text longer than 2,000,000 characters is refused. ODP fails with NeedsAnotherRoute: google-drive does not export it yet. A slide as a picture is google-slides::pages::thumbnail.",
   error: Schema.Union([Failure, NeedsAnotherRoute]),
   id: "google-slides::presentations::export",
   input: on({ format: Schema.Literals(["pptx", "pdf", "odp", "txt"]) }),
