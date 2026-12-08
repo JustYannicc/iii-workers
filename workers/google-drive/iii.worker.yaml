@@ -1,7 +1,7 @@
 iii: v1
-name: drive
+name: google-drive
 language: javascript
-description: Finds and reads files in a person's Google Drive, across every Google account connected through signalbox-connect.
+description: Finds, reads and manages files in a person's Google Drive (sharing, comments, approvals, versions, shared drives), across every Google account connected through signalbox-connect.
 deploy: bundle
 manifest: package.json
 license: Apache-2.0

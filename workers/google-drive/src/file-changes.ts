@@ -1,0 +1,274 @@
+// Making, changing and removing files, and the labels on them. Every request is JSON: no bytes.
+import { Effect, Schema } from "effect";
+import { implement } from "iii-effect";
+import { given } from "signalbox-connect/service";
+
+import {
+  copyFile,
+  createFile,
+  cseToken,
+  deleteFile,
+  emptyTrash,
+  generateIds,
+  listLabels,
+  modifyLabels,
+  updateFile,
+} from "./contracts.ts";
+import type { NewType } from "./contracts.ts";
+import {
+  ask,
+  at,
+  DETAIL_FIELDS,
+  detailed,
+  DriveFileDetails,
+  note,
+  User,
+} from "./drive.ts";
+
+const MIME: Readonly<Record<typeof NewType.Type, string>> = {
+  document: "application/vnd.google-apps.document",
+  folder: "application/vnd.google-apps.folder",
+  presentation: "application/vnd.google-apps.presentation",
+  spreadsheet: "application/vnd.google-apps.spreadsheet",
+};
+
+const ALL_DRIVES = { fields: DETAIL_FIELDS, supportsAllDrives: true };
+
+// https://developers.google.com/workspace/drive/api/reference/rest/v3/files/create
+export const createFileLive = implement(createFile, (input) =>
+  ask(DriveFileDetails, {
+    account: input.account,
+    body: given({
+      description: input.description,
+      mimeType: MIME[input.type],
+      name: input.name,
+      parents: input.parent_id === undefined ? undefined : [input.parent_id],
+    }),
+    method: "POST",
+    path: at("files"),
+    query: ALL_DRIVES,
+  }).pipe(
+    Effect.tap((file) => note({ file: { id: file.id, type: input.type } })),
+    Effect.map(detailed)
+  )
+);
+
+// https://developers.google.com/workspace/drive/api/reference/rest/v3/files/update
+export const updateFileLive = implement(updateFile, (input) =>
+  ask(DriveFileDetails, {
+    account: input.account,
+    body: given({
+      description: input.description,
+      name: input.name,
+      starred: input.starred,
+      trashed: input.trashed,
+    }),
+    method: "PATCH",
+    path: at("files", input.id),
+    query: {
+      ...ALL_DRIVES,
+      addParents: input.add_parents?.join(","),
+      removeParents: input.remove_parents?.join(","),
+    },
+  }).pipe(
+    Effect.tap(() =>
+      note({
+        file: {
+          id: input.id,
+          moved:
+            input.add_parents !== undefined ||
+            input.remove_parents !== undefined,
+          renamed: input.name !== undefined,
+          trashed: input.trashed ?? null,
+        },
+      })
+    ),
+    Effect.map(detailed)
+  )
+);
+
+// https://developers.google.com/workspace/drive/api/reference/rest/v3/files/copy
+export const copyFileLive = implement(copyFile, (input) =>
+  ask(DriveFileDetails, {
+    account: input.account,
+    body: given({
+      name: input.name,
+      parents: input.parent_id === undefined ? undefined : [input.parent_id],
+    }),
+    method: "POST",
+    path: at("files", input.id, "copy"),
+    query: ALL_DRIVES,
+  }).pipe(
+    Effect.tap((copy) => note({ file: { copy_id: copy.id, id: input.id } })),
+    Effect.map(detailed)
+  )
+);
+
+// https://developers.google.com/workspace/drive/api/reference/rest/v3/files/delete
+export const deleteFileLive = implement(deleteFile, ({ account, id }) =>
+  ask(Schema.Unknown, {
+    account,
+    method: "DELETE",
+    path: at("files", id),
+    query: { supportsAllDrives: true },
+  }).pipe(
+    Effect.tap(() => note({ file: { deleted: true, id } })),
+    Effect.as({ id })
+  )
+);
+
+// https://developers.google.com/workspace/drive/api/reference/rest/v3/files/emptyTrash
+export const emptyTrashLive = implement(emptyTrash, (input) =>
+  ask(Schema.Unknown, {
+    account: input.account,
+    method: "DELETE",
+    path: at("files", "trash"),
+    query: { driveId: input.drive_id },
+  }).pipe(
+    Effect.tap(() => note({ trash: { drive_id: input.drive_id ?? null } })),
+    Effect.as({ emptied: true })
+  )
+);
+
+// https://developers.google.com/workspace/drive/api/reference/rest/v3/files/generateIds
+export const generateIdsLive = implement(generateIds, (input) =>
+  ask(Schema.Struct({ ids: Schema.Array(Schema.String) }), {
+    account: input.account,
+    method: "GET",
+    path: at("files", "generateIds"),
+    query: { count: input.count ?? 10, space: "drive" },
+  }).pipe(Effect.tap(({ ids }) => note({ ids: { count: ids.length } })))
+);
+
+// https://developers.google.com/workspace/drive/api/reference/rest/v3/files/generateCseToken
+const CseToken = Schema.Struct({
+  currentKaclsId: Schema.optionalKey(Schema.String),
+  currentKaclsName: Schema.optionalKey(Schema.String),
+  fileId: Schema.String,
+  jwt: Schema.String,
+});
+
+export const cseTokenLive = implement(cseToken, (input) =>
+  ask(CseToken, {
+    account: input.account,
+    method: "GET",
+    path: at("files", "generateCseToken"),
+    query: { fileId: input.file_id, parent: input.parent_id },
+  }).pipe(
+    // The token is a credential for the key service: only the file's id goes on the event.
+    Effect.tap((token) => note({ file: { id: token.fileId } })),
+    Effect.map((token) => ({
+      file_id: token.fileId,
+      jwt: token.jwt,
+      kacls_id: token.currentKaclsId ?? null,
+      kacls_name: token.currentKaclsName ?? null,
+    }))
+  )
+);
+
+// https://developers.google.com/workspace/drive/api/reference/rest/v3/Label
+const Values = Schema.optionalKey(Schema.Array(Schema.String));
+const GoogleLabel = Schema.Struct({
+  fields: Schema.optionalKey(
+    Schema.Record(
+      Schema.String,
+      Schema.Struct({
+        dateString: Values,
+        id: Schema.optionalKey(Schema.String),
+        integer: Values,
+        selection: Values,
+        text: Values,
+        user: Schema.optionalKey(Schema.Array(User)),
+        valueType: Schema.optionalKey(Schema.String),
+      })
+    )
+  ),
+  id: Schema.String,
+  revisionId: Schema.optionalKey(Schema.String),
+});
+
+const label = (found: typeof GoogleLabel.Type) => ({
+  fields: Object.entries(found.fields ?? {}).map(([id, field]) => ({
+    id: field.id ?? id,
+    type: field.valueType ?? "unknown",
+    values: [
+      ...(field.text ?? []),
+      ...(field.integer ?? []),
+      ...(field.dateString ?? []),
+      ...(field.selection ?? []),
+      ...(field.user ?? []).flatMap((user) =>
+        user.emailAddress === undefined ? [] : [user.emailAddress]
+      ),
+    ],
+  })),
+  id: found.id,
+  revision_id: found.revisionId ?? null,
+});
+
+// https://developers.google.com/workspace/drive/api/reference/rest/v3/files/listLabels
+export const listLabelsLive = implement(listLabels, (input) =>
+  ask(
+    Schema.Struct({
+      labels: Schema.optionalKey(Schema.Array(GoogleLabel)),
+      nextPageToken: Schema.optionalKey(Schema.String),
+    }),
+    {
+      account: input.account,
+      method: "GET",
+      path: at("files", input.file_id, "listLabels"),
+      query: { maxResults: input.limit, pageToken: input.page_token },
+    }
+  ).pipe(
+    Effect.tap((page) =>
+      note({
+        labels: { count: page.labels?.length ?? 0, file_id: input.file_id },
+      })
+    ),
+    Effect.map((page) => ({
+      labels: (page.labels ?? []).map(label),
+      next_page_token: page.nextPageToken ?? null,
+    }))
+  )
+);
+
+// https://developers.google.com/workspace/drive/api/reference/rest/v3/files/modifyLabels
+export const modifyLabelsLive = implement(modifyLabels, (input) =>
+  ask(
+    Schema.Struct({
+      modifiedLabels: Schema.optionalKey(Schema.Array(GoogleLabel)),
+    }),
+    {
+      account: input.account,
+      body: {
+        labelModifications: input.changes.map((change) =>
+          given({
+            fieldModifications: change.fields?.map((field) =>
+              given({
+                fieldId: field.field_id,
+                setDateValues: field.dates,
+                setIntegerValues: field.integers,
+                setSelectionValues: field.selections,
+                setTextValues: field.texts,
+                setUserValues: field.users,
+                unsetValues: field.unset,
+              })
+            ),
+            labelId: change.label_id,
+            removeLabel: change.remove,
+          })
+        ),
+      },
+      method: "POST",
+      path: at("files", input.file_id, "modifyLabels"),
+    }
+  ).pipe(
+    Effect.tap(() =>
+      note({
+        labels: { changes: input.changes.length, file_id: input.file_id },
+      })
+    ),
+    Effect.map((answer) => ({
+      labels: (answer.modifiedLabels ?? []).map(label),
+    }))
+  )
+);
