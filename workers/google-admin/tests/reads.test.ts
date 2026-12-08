@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { call, serve } from "iii-effect";
+import { call } from "iii-effect";
 import { withConnect } from "signalbox-connect/testing";
 
 import {
@@ -14,21 +14,9 @@ import {
   listUsers,
   ServiceRefused,
 } from "../src/contracts.ts";
-import {
-  getGroupLive,
-  getUserLive,
-  listGroupsLive,
-  listMembersLive,
-  listUsersLive,
-} from "../src/directory.ts";
+import { served } from "../src/served.ts";
 
-const functions = serve(
-  listUsersLive,
-  getUserLive,
-  listGroupsLive,
-  getGroupLive,
-  listMembersLive
-);
+const functions = served;
 
 await test("listing users asks for the signed-in admin's own Workspace and shapes each user", async () => {
   const { run, sent } = withConnect(functions, {
