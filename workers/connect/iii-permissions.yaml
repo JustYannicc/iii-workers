@@ -14,6 +14,8 @@ version: 1
 rules:
   # Re-reads the worker's settings; only the configuration worker's event should run it.
   - "!signalbox-connect::on-config-change"
+  # The account event; only connect calls it, others observe it.
+  - "!connect::accounts::on-changed"
   - connect::services::list
   - connect::accounts::list
   - connect::accounts::sign-in

@@ -1,0 +1,206 @@
+// Fail when a worker departs from the shape docs/iii-way.md agrees on: iii's manifest, function,
+// permission and skill conventions, and ours. The rules are in worker-shape.ts and worker-docs.ts.
+//   pnpm check:worker            every folder in workers/
+//   pnpm check:worker hello      one
+import { execFileSync } from "node:child_process";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
+
+import { registration } from "../packages/iii-effect/src/contract.ts";
+import type { AnySpec } from "../packages/iii-effect/src/contract.ts";
+import { LAYER_NOUNS, STOCK } from "./templates.ts";
+import { readmeProblems, skillProblems, unknownIds } from "./worker-docs.ts";
+import {
+  engineRange,
+  functionProblems,
+  isRecord,
+  manifestProblems,
+  permissionProblems,
+  text,
+} from "./worker-shape.ts";
+import type { Registered } from "./worker-shape.ts";
+
+const root = path.resolve(import.meta.dirname, "..");
+const readJson = (file: string): Record<string, unknown> => {
+  const value: unknown = JSON.parse(readFileSync(file, "utf-8"));
+  return isRecord(value) ? value : {};
+};
+const rootPackage = readJson(path.join(root, "package.json"));
+const sdk = text(
+  isRecord(rootPackage.devDependencies)
+    ? rootPackage.devDependencies["iii-sdk"]
+    : undefined
+);
+
+const REQUIRED = [
+  "iii.worker.yaml",
+  "README.md",
+  "package.json",
+  "skills/SKILL.md",
+  "iii-permissions.yaml",
+  "src/contracts.ts",
+  "src/index.ts",
+];
+
+/** A contract as `defineFunction` returns it. */
+const isSpec = (value: unknown): value is AnySpec =>
+  isRecord(value) &&
+  typeof value.id === "string" &&
+  typeof value.description === "string" &&
+  "input" in value &&
+  "output" in value &&
+  "json" in value;
+
+const isInternal = (where: unknown) =>
+  isRecord(where) &&
+  Object.entries(where).some(
+    ([key, value]) => key === "internal" && value === true
+  );
+
+/** A function iii-effect registers for the worker rather than its contracts. */
+const hook = (id: string): Registered => ({
+  description: "registered by iii-effect",
+  hidden: true,
+  id,
+  private: false,
+  requestFormat: { type: "object" },
+  responseFormat: { type: "object" },
+});
+
+/** Ids built from the worker's name in its source (`${options.name}::on-log`), served by hand. */
+const builtIds = (folder: string, name: string): string[] =>
+  readdirSync(folder, { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile() && entry.name.endsWith(".ts"))
+    .flatMap((entry) =>
+      [
+        ...readFileSync(
+          path.join(entry.parentPath, entry.name),
+          "utf-8"
+        ).matchAll(/`\$\{[\w.]*name\}::(?<rest>[a-z0-9:-]+)`/gu),
+      ].map((match) => `${name}::${match.groups?.rest ?? ""}`)
+    );
+
+const missingFiles = (dir: string): string[] => {
+  const missing = REQUIRED.filter((file) => !existsSync(path.join(dir, file)));
+  const tests = path.join(dir, "tests");
+  if (
+    !existsSync(tests) ||
+    !readdirSync(tests).some((file) => file.endsWith(".test.ts"))
+  ) {
+    missing.push("tests/*.test.ts");
+  }
+  return missing.map((file) =>
+    file.startsWith("src/")
+      ? `${file} is missing. Fix: this repository keeps contracts in src/contracts.ts and the worker in src/index.ts; copy workers/greeter's`
+      : `${file} is missing. Fix: copy workers/greeter's and adapt it`
+  );
+};
+
+const checkWorker = async (folder: string): Promise<string[]> => {
+  const dir = path.join(root, "workers", folder);
+  const missing = missingFiles(dir);
+  if (missing.length > 0) {
+    return missing;
+  }
+  const read = (file: string) => readFileSync(path.join(dir, file), "utf-8");
+  const pkg = readJson(path.join(dir, "package.json"));
+  const name = text(pkg.name);
+  // Contracts use the folder's word, hooks iii-effect builds use the package name; they are one
+  // and the same once a worker's name is its folder.
+  const prefixes = [...new Set([folder, name])];
+
+  const contracts: unknown = await import(
+    pathToFileURL(path.join(dir, "src/contracts.ts")).href
+  );
+  // Every contract the file defines is the worker's: other workers' contracts are imported where
+  // they are called, never re-exported here.
+  const specs = Object.values(isRecord(contracts) ? contracts : {}).filter(
+    isSpec
+  );
+  const registered = specs.map((spec): Registered => {
+    // The same registration iii-effect sends, so the formats are the ones the engine sees.
+    const form = registration(spec);
+    return {
+      description: text(form.description),
+      hidden: isInternal(spec) || isInternal(form.metadata),
+      id: spec.id,
+      private: spec.private,
+      requestFormat: form.request_format,
+      responseFormat: form.response_format,
+    };
+  });
+  const reloadHook = existsSync(path.join(dir, "src/settings.ts"))
+    ? `${name}::on-config-change`
+    : undefined;
+  const hooks = [
+    ...(reloadHook === undefined ? [] : [reloadHook]),
+    ...(specs.some((spec) => spec.view !== undefined)
+      ? [`${name}::ui-read`]
+      : []),
+    ...builtIds(path.join(dir, "src"), name),
+  ].filter((id) => !registered.some((fn) => fn.id === id));
+  const known = [...registered, ...[...new Set(hooks)].map(hook)];
+  const naming = [
+    ...(LAYER_NOUNS.includes(name)
+      ? [
+          `${name} is a bare noun kept for a layer over many vendors. Fix: name a vendor's product <vendor>-<product> (google-${name}); a brand of its own (gmail, jira) stays`,
+        ]
+      : []),
+    ...(STOCK.includes(name)
+      ? [
+          `${name} is one of iii's own workers; an engine runs one worker per name. Fix: another plain word for what it does`,
+        ]
+      : []),
+  ];
+  const readme = read("README.md");
+  const skill = read("skills/SKILL.md");
+  return [
+    ...naming,
+    ...manifestProblems(read("iii.worker.yaml"), pkg, engineRange(sdk)),
+    ...functionProblems(registered, prefixes),
+    ...permissionProblems(read("iii-permissions.yaml"), known, reloadHook),
+    ...skillProblems(skill, name, registered),
+    ...readmeProblems(readme, name),
+    ...unknownIds("README.md", readme, prefixes, known),
+    ...unknownIds("skills/SKILL.md", skill, prefixes, known),
+  ];
+};
+
+const given = process.argv.slice(2);
+// Folders git tracks, and new ones with a manifest: a folder left with only ignored files
+// (node_modules) is no worker.
+const tracked = execFileSync("git", ["ls-files", "workers"], {
+  cwd: root,
+  encoding: "utf-8",
+})
+  .split("\n")
+  .map((file) => file.split("/")[1] ?? "");
+const added = readdirSync(path.join(root, "workers"), { withFileTypes: true })
+  .filter(
+    (entry) =>
+      entry.isDirectory() &&
+      existsSync(path.join(root, "workers", entry.name, "package.json"))
+  )
+  .map((entry) => entry.name);
+const folders =
+  given.length > 0
+    ? given
+    : [...new Set([...tracked, ...added])].filter((folder) => folder !== "");
+const results = await Promise.all(
+  folders.map(async (folder) => {
+    const found = await checkWorker(folder);
+    return found.map((problem) => `workers/${folder}: ${problem}`);
+  })
+);
+const problems = results.flat();
+for (const problem of problems) {
+  console.error(problem);
+}
+if (problems.length > 0) {
+  console.error(
+    `\n${problems.length} problem${problems.length === 1 ? "" : "s"}. docs/iii-way.md says why each rule is there.`
+  );
+  process.exit(1);
+}
+console.log(`${folders.length} workers keep the agreed shape.`);
