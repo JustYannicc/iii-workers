@@ -1,6 +1,6 @@
-// Media items this app uploaded: one request each through the photos-library service.
+// Media items this app uploaded: one request each through the google-photos-library service.
 // mediaItems.batchGet names each id as a repeated query key, which connect cannot send, so
-// photos::library-items::batch-get reads each item on its own and answers per item, as batchGet
+// google-photos::library-items::batch-get reads each item on its own and answers per item, as batchGet
 // does.
 import { Effect } from "effect";
 import { implement } from "iii-effect";

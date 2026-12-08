@@ -9,11 +9,12 @@ import { library } from "./service.ts";
 export const { Failure: LibraryFailure, account: libraryAccount } = library;
 
 export const AlbumId = Id.annotate({
-  description: "An album's id, as photos::albums::create or ::list answer it.",
+  description:
+    "An album's id, as google-photos::albums::create or ::list answer it.",
 });
 export const ItemId = Id.annotate({
   description:
-    "A media item's id, as photos::library-items::list or ::search answer it.",
+    "A media item's id, as google-photos::library-items::list or ::search answer it.",
 });
 
 export const NextPage = Schema.NullOr(Schema.String).annotate({
