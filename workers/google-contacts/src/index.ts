@@ -1,24 +1,16 @@
 import { Layer } from "effect";
-import { layer, runMain, serve } from "iii-effect";
+import { layer, runMain } from "iii-effect";
 
 import manifest from "../package.json" with { type: "json" };
-import { getPersonLive, listPeopleLive, searchPeopleLive } from "./people.ts";
+import { served } from "./served.ts";
 import { service } from "./service.ts";
-import { WarmedUp } from "./warm-up.ts";
 
 const worker = layer({
   description:
-    "Finds and reads the people a person keeps in Google Contacts, for any Google account connected through signalbox-connect.",
+    "Reads and changes the people a person keeps in Google Contacts, their groups and their organization's directory, for any Google account connected through signalbox-connect.",
   name: manifest.name,
   version: manifest.version,
 });
 
 // The functions, and the description connect needs, registered when the worker starts.
-runMain(
-  Layer.mergeAll(
-    serve(searchPeopleLive, getPersonLive, listPeopleLive).pipe(
-      Layer.provide(WarmedUp.layer)
-    ),
-    service.registered
-  ).pipe(Layer.provide(worker))
-);
+runMain(Layer.mergeAll(served, service.registered).pipe(Layer.provide(worker)));

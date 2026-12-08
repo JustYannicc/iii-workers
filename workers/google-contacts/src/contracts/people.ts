@@ -1,0 +1,113 @@
+// Reading people: search across accounts, one person, many, and the saved contacts page by page.
+import { Schema } from "effect";
+import { Missed, reads } from "google-suite";
+import { defineFunction } from "iii-effect";
+
+import {
+  account,
+  Failure,
+  NextPage,
+  Person,
+  PersonDetails,
+  PersonName,
+  Total,
+} from "./shared.ts";
+
+export const Source = Schema.Literals(["contacts", "other_contacts"]).annotate({
+  description:
+    "contacts: saved by the person. other_contacts: someone they exchanged mail with but never saved.",
+});
+
+export const searchPeople = defineFunction({
+  ...reads,
+  description:
+    "Finds people by the start of a name, email address, phone number or (for saved contacts) organization, in saved contacts and other contacts, across every connected Google account unless one is named. Each person says which account and which source it came from.",
+  error: Failure,
+  id: "google-contacts::people::search",
+  input: Schema.Struct({
+    account,
+    limit: Schema.optionalKey(
+      Schema.Int.check(Schema.isBetween({ maximum: 30, minimum: 1 })).annotate({
+        description:
+          "Most people per source and account, 10 unless given. Google answers at most 30.",
+      })
+    ),
+    query: Schema.NonEmptyString.annotate({
+      description:
+        "The start of a word in a name, email address, phone number or (saved contacts only) organization, such as ada or +4179.",
+    }),
+  }),
+  output: Schema.Struct({
+    missed: Schema.Array(Missed),
+    people: Schema.Array(
+      Schema.Struct({
+        account: Schema.String,
+        source: Source,
+        ...Person.fields,
+      })
+    ),
+  }),
+});
+
+export const getPerson = defineFunction({
+  ...reads,
+  description:
+    "Reads one person of a Google account by resource_name, a saved contact (people/c…) or a Workspace directory person (people/ and digits): names, email addresses, phone numbers, organizations, photo, postal addresses, birthdays, notes and the contact's etag.",
+  error: Failure,
+  id: "google-contacts::people::get",
+  input: Schema.Struct({ account, resource_name: PersonName }),
+  output: PersonDetails,
+});
+
+export const getPeople = defineFunction({
+  ...reads,
+  description:
+    "Reads several people of one Google account at once by resource_name, as google-contacts::people::get does. Names Google does not know are listed under missing.",
+  error: Failure,
+  id: "google-contacts::people::get-many",
+  input: Schema.Struct({
+    account,
+    resource_names: Schema.Array(PersonName).check(
+      Schema.isMinLength(1),
+      Schema.isMaxLength(200)
+    ),
+  }),
+  output: Schema.Struct({
+    missing: Schema.Array(
+      Schema.Struct({ reason: Schema.String, resource_name: Schema.String })
+    ).annotate({ description: "The names Google refused, and why." }),
+    people: Schema.Array(PersonDetails),
+  }),
+});
+
+export const Sort = Schema.Literals([
+  "first_name",
+  "last_name",
+  "recently_changed",
+  "least_recently_changed",
+]).annotate({
+  description: "The order of the list, least_recently_changed unless given.",
+});
+
+export const listPeople = defineFunction({
+  ...reads,
+  description:
+    "Lists the saved contacts of a Google account, a page at a time. Pass next_page_token back as page_token with the same sort and limit.",
+  error: Failure,
+  id: "google-contacts::people::list",
+  input: Schema.Struct({
+    account,
+    limit: Schema.optionalKey(
+      Schema.Int.check(
+        Schema.isBetween({ maximum: 1000, minimum: 1 })
+      ).annotate({ description: "Most contacts to return, 100 unless given." })
+    ),
+    page_token: Schema.optionalKey(Schema.String),
+    sort: Schema.optionalKey(Sort),
+  }),
+  output: Schema.Struct({
+    next_page_token: NextPage,
+    people: Schema.Array(Person),
+    total: Total,
+  }),
+});
