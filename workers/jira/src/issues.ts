@@ -1,7 +1,7 @@
 // Issues: search, read, create, change, move along the workflow, delete. Each is one or two
 // requests through connect under the site's REST prefix. Summaries, descriptions and comments
 // never go on the wide event; keys, counts and the site do.
-import { fromAdf, toAdf } from "atlassian";
+import { fromAdf } from "atlassian";
 import { Effect, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 import { given } from "signalbox-connect/service";
@@ -18,6 +18,7 @@ import {
 } from "./contracts.ts";
 import type { Issue, IssueSummary } from "./contracts.ts";
 import { isId, personOf, User } from "./jira-shapes.ts";
+import { textToAdf } from "./rich-text.ts";
 import { service } from "./service.ts";
 import { pageOf, siteOf } from "./site.ts";
 
@@ -203,7 +204,9 @@ const editable = (input: {
         ? undefined
         : assigneeOf(input.assignee_id),
     description:
-      input.description === undefined ? undefined : toAdf(input.description),
+      input.description === undefined
+        ? undefined
+        : textToAdf(input.description),
     duedate: input.due_date,
     labels: input.labels,
     priority:
@@ -322,7 +325,7 @@ export const transitionIssueLive = implement(transitionIssue, (input) =>
         update:
           input.comment === undefined
             ? undefined
-            : { comment: [{ add: { body: toAdf(input.comment) } }] },
+            : { comment: [{ add: { body: textToAdf(input.comment) } }] },
       }),
       method: "POST",
       path: `${at.issue(input.key)}/transitions`,

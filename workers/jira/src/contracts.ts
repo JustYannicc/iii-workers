@@ -1,87 +1,47 @@
-/* oxlint-disable max-classes-per-file, no-redeclare -- a schema and its type share a name. */
+/* oxlint-disable no-redeclare -- a schema and its type share a name. */
 // What the worker offers: ids, typed input and output, typed failures. Every function takes
 // `account`, the name of a connected Atlassian account (the default without it), and `site`, the
 // Jira site (the account's only one without it). Functions that change nothing are marked
 // readOnly; every other one creates, edits, transitions, comments or deletes in a person's name.
-import { Site, siteField, SiteNotFound } from "atlassian";
+import { Site } from "atlassian";
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect";
 
-import { service } from "./service.ts";
+import {
+  account,
+  Extra,
+  Failure,
+  fieldsToSet,
+  fieldsWanted,
+  IssueKey,
+  limit,
+  NextStart,
+  NumericId,
+  Person,
+  ProjectKey,
+  site,
+  startAt,
+  text,
+} from "./contracts/shared.ts";
 
 export { ServiceRefused, UnexpectedAnswer } from "signalbox-connect/service";
 export { SiteNotFound } from "atlassian";
-
-const { account } = service;
-const site = siteField;
-
-/** A transition, issue type or other choice named by the call that the issue does not offer. */
-export class ChoiceNotFound extends Schema.TaggedError<ChoiceNotFound>()(
-  "ChoiceNotFound",
-  {
-    available: Schema.Array(Schema.String),
-    given: Schema.String,
-    what: Schema.String,
-  }
-) {
-  override get message() {
-    return `There is no ${this.what} called ${this.given}. There is: ${this.available.join(", ") || "none"}.`;
-  }
-}
-
-/** What any Jira function can fail with. AccountNotFound and SignInRequired need a person. */
-export const Failure = Schema.Union([
-  service.Failure,
-  SiteNotFound,
-  ChoiceNotFound,
-]);
-
-const IssueKey = Schema.String.check(
-  Schema.isPattern(/^(?:[A-Za-z][A-Za-z0-9_]*-[0-9]+|[0-9]+)$/u)
-).annotate({ description: "The issue's key, such as PROJ-12, or its id." });
-const ProjectKey = Schema.String.check(
-  Schema.isPattern(/^[A-Za-z0-9_]{1,64}$/u)
-).annotate({ description: "The project's key, such as PROJ, or its id." });
-const NumericId = Schema.String.check(Schema.isPattern(/^[0-9]{1,20}$/u));
-const FieldId = Schema.String.check(
-  Schema.isPattern(/^[A-Za-z0-9_.:-]{1,100}$/u)
-);
-
-const limit = Schema.optionalKey(
-  Schema.Int.check(Schema.isBetween({ maximum: 100, minimum: 1 })).annotate({
-    description:
-      "Most to answer; the worker's page_size setting (25) unless given.",
-  })
-);
-const startAt = Schema.optionalKey(
-  Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)).annotate({
-    description: "Pass next_start_at from the last answer to read on.",
-  })
-);
-const NextStart = Schema.NullOr(Schema.Int).annotate({
-  description: "Pass as start_at to read the next page; null on the last.",
-});
-
-const Extra = Schema.Record(Schema.String, Schema.Json);
-const fieldsWanted = Schema.optionalKey(
-  Schema.Array(FieldId).annotate({
-    description:
-      "More fields to read, by id (customfield_10020) or name as Jira's REST API knows it; answered under extra, as Jira gives them.",
-  })
-);
-const fieldsToSet = Schema.optionalKey(
-  Extra.annotate({
-    description:
-      'More fields to set, by id, in Jira\'s REST shape: {"customfield_10020": 3}. jira::create-fields::list says which there are and what they take.',
-  })
-);
-const text = (description: string) =>
-  Schema.String.check(Schema.isMaxLength(32_000)).annotate({ description });
-
-export const Person = Schema.Struct({
-  account_id: Schema.String,
-  name: Schema.String,
-});
+export { ChoiceNotFound, Failure, Person } from "./contracts/shared.ts";
+export {
+  downloadAttachment,
+  exportIssues,
+  getReport,
+  listNotifications,
+  listRules,
+  NotOffered,
+  redactIssue,
+  runRule,
+  setBoardColumns,
+  setLanguage,
+  setRuleEnabled,
+  subscribeFilter,
+} from "./contracts/routes.ts";
+export { addWorklog, listWorklogs, Worklog } from "./contracts/worklogs.ts";
 
 /** An issue as a list shows it. */
 export const IssueSummary = Schema.Struct({

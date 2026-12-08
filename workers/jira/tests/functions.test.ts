@@ -4,8 +4,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { productTestWorker } from "atlassian/testing";
-import { Effect, Layer } from "effect";
+import { Effect } from "effect";
 import { call, waitFor } from "iii-effect";
 
 import {
@@ -29,56 +28,7 @@ import {
   updateComment,
   updateIssue,
 } from "../src/contracts.ts";
-import { served } from "../src/functions.ts";
-import { service } from "../src/service.ts";
-import { settings } from "../src/settings.ts";
-import { fakeJira } from "./fake-jira.ts";
-
-const worker = (
-  options: {
-    readonly sites?: number;
-    readonly default_site?: string;
-    /** The account is an API token rather than a sign-in. */
-    readonly token?: boolean;
-    readonly noDefault?: boolean;
-  } = {}
-) => {
-  const jira = fakeJira(options);
-  return {
-    jira,
-    ...productTestWorker({
-      fake: jira.answer,
-      functions: served.pipe(
-        Layer.provide(
-          settings.of({
-            default_site: options.default_site ?? "",
-            page_size: 25,
-          })
-        )
-      ),
-      product: "jira",
-      service,
-      sites: Object.fromEntries(
-        jira.sites.map((site) => [new URL(site.url).host, site.id])
-      ),
-      ...(options.token === undefined ? {} : { token: options.token }),
-      ...(options.noDefault === undefined
-        ? {}
-        : { noDefault: options.noDefault }),
-    }),
-  };
-};
-
-const ok = <A>(
-  result:
-    | { _tag: "Success"; success: A }
-    | { _tag: "Failure"; failure: unknown }
-): A => {
-  if (result._tag === "Failure") {
-    assert.fail(`expected success, got ${String(result.failure)}`);
-  }
-  return result.success;
-};
+import { ok, worker } from "./worker.ts";
 
 await test("the sites are the account's, and a call goes to the one site under its cloud id", async () => {
   const { run, sent } = worker();
