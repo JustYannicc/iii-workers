@@ -6,7 +6,7 @@ description: >-
 
 # google-admin
 
-This worker administers a Google Workspace through Google's Admin SDK (Directory, Reports and Data Transfer APIs), as a Google account that administers it. The account is one a person connected by signing in through `connect`, with Google Admin turned on for it; the worker holds no token. Google refuses all of it to anyone but an administrator, and each call also needs the admin privilege for what it touches.
+This worker administers a Google Workspace through Google's Admin SDK (Directory, Reports and Data Transfer APIs), as a Google account that administers it. The account is one a person connected by signing in through `connect`, with Google Admin turned on for it; the worker holds no token. Google answers 403 to an account without an admin role, and each call also needs the admin privilege for what it touches.
 
 It needs `connect` running on the same engine. It is off by default: it runs only where someone added it, and only the administrator's account turns it on.
 
