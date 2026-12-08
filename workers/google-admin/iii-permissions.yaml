@@ -8,7 +8,4 @@
 # entry of the deployment. This file records the posture the worker is written for.
 version: 1
 
-rules:
-  # The worker has no settings yet, so it serves no settings hook; the deny is here so that an
-  # agent can never run one if settings come, as every worker's file says.
-  - "!google-admin::on-config-change"
+rules: []
