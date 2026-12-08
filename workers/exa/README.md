@@ -2,6 +2,8 @@
 
 [Exa](https://exa.ai)'s web search as functions on the engine: find pages by meaning, answer a question with citations, and read pages from Exa's copy of the web. It works for any Exa key connected through [`signalbox-connect`](../connect).
 
+iii has no search layer to sit behind: its `web` worker only fetches, and no stock or registry worker searches the web with a choice of engines. So this is a service worker of its own; if iii adds a stock `search` contract, Exa becomes one provider of it ([docs/upstream.md](../../docs/upstream.md)).
+
 The worker holds no key. It tells connect how Exa is reached, and sends every request through `connect::request`, which adds the account's key in Exa's `x-api-key` header and sends it only to `https://api.exa.ai`.
 
 ## Connect a key
