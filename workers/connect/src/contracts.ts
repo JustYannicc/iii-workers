@@ -61,6 +61,12 @@ const OAuth2 = Schema.Struct({
         "The service replaces the refresh token at every renewal. A renewal that returns none then means the old one is spent, and it is not used again.",
     })
   ),
+  scope_param: Schema.optionalKey(
+    Schema.String.annotate({
+      description:
+        "The consent page's parameter for the scopes, when it is not scope: Slack takes a person's own scopes as user_scope.",
+    })
+  ),
   scope_separator: Schema.optionalKey(
     Schema.String.annotate({
       description: "What joins the scopes; a space unless the service differs.",
@@ -71,6 +77,12 @@ const OAuth2 = Schema.Struct({
       "What this service needs, as the service spells it in its answers. In a suite, a sign-in asks for the scopes of the services a person turns on, and no more.",
   }),
   token_endpoint: Schema.optionalKey(Schema.String),
+  token_path: Schema.optionalKey(
+    Schema.String.annotate({
+      description:
+        "Where the person's token is in the token endpoint's answer, when it is not at the top: Slack puts it under authed_user.",
+    })
+  ),
   type: Schema.Literal("oauth2"),
 });
 
@@ -98,6 +110,15 @@ export const Service = Schema.Struct({
       description:
         "The only origin connect::request sends this service's tokens to: https://api.todoist.com for Todoist.",
     }),
+    token_refused: Schema.optionalKey(
+      Schema.Struct({
+        field: Schema.String,
+        values: Schema.Array(Schema.String),
+      }).annotate({
+        description:
+          "For an API that answers a refused token with 200: the answer's field and the values that mean the token was refused, such as Slack's error with invalid_auth and token_revoked. Connect treats such an answer as a 401.",
+      })
+    ),
     headers: Schema.optionalKey(
       Schema.Record(Schema.String, Schema.String).annotate({
         description:
