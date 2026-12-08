@@ -39,6 +39,8 @@ export const SCOPES = [
   "read:project:jira",
   "read:issue-details:jira",
   "read:jql:jira",
+  // Which projects the person holds a permission in (jira::api::get-bulk-permissions).
+  "read:permission:jira",
 ] as const;
 
 const described = atlassian({ id: "jira", name: "Jira", scopes: SCOPES });
