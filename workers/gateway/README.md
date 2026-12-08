@@ -57,7 +57,7 @@ It listens on `listen` and relays every request to the first instance's `traffic
 
 ### iii's own models through it
 
-iii's `llm-router` takes each provider's address and key from its configuration entry (`default-llm-router` under Compose). Pointing the stock Anthropic and OpenAI providers at the front door gives every agent on the engine, the harness included, the proxy's models, with no sign-in on the engine:
+iii's `llm-router` takes each provider's address and key from its configuration entry (`default-llm-router` under Compose). Pointing iii's stock providers at the front door gives every agent on the engine, the harness included, the proxy's models, with no sign-in on the engine. One provider per family the proxy serves, each on the surface it speaks:
 
 ```json
 {
@@ -71,13 +71,19 @@ iii's `llm-router` takes each provider's address and key from its configuration 
       "openai": {
         "api_key": "secret://PROXY_CLIENT_KEY",
         "api_url": "http://127.0.0.1:8317/v1/responses"
+      },
+      "xai": {
+        "api_key": "secret://PROXY_CLIENT_KEY",
+        "api_url": "http://127.0.0.1:8317/v1/chat/completions"
       }
     }
   }
 }
 ```
 
-`PROXY_CLIENT_KEY` is a client key of the proxy (one of its `api-keys`), stored in iii's `secrets` worker with `llm-router` as its consumer: the router resolves it for its providers. The proxy's `/v1/models` fills the router's catalog, so the console's setup lists both providers as connected. The proxy answers token-count requests (`…/input_tokens`) with 404; the providers then count locally.
+`PROXY_CLIENT_KEY` is a client key of the proxy (one of its `api-keys`), stored in iii's `secrets` worker with `llm-router` as its consumer: the router resolves it for its providers. The proxy's `/v1/models` fills the router's catalog, so the console's setup lists the providers as connected. Each provider keeps its own family from that list: `provider-openai` the GPT chat models, `provider-xai` the Grok chat models (`provider-xai` must be running on the engine). `provider-anthropic` 1.3.8 takes every row it is given, and on its Anthropic surface CLIProxyAPI lists all of its models, the other vendors' under rewritten `claude-fable-5-dd-…` names; until iii-hq/workers#2109 is released the router shows those under `anthropic` too (they answer, under the wrong provider). The proxy answers token-count requests (`…/input_tokens`) with 404; the providers then count locally.
+
+A family with no stock provider of its own that can be pointed here (Gemini, whose `provider-gemini` speaks the Interactions API, or an OpenAI-compatible upstream configured in the proxy) is still reachable through the proxy's OpenAI surface: a provider that speaks Chat Completions, such as `provider-openrouter`, pointed at `…/v1/chat/completions`.
 
 ## Settings
 
