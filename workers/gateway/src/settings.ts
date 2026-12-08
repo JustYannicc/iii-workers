@@ -18,6 +18,16 @@ const InstanceSettings = Schema.Struct({
     description:
       "What the instance is called in calls, events and errors. Callers name it; which proxy it is stays here.",
   }),
+  trafficUrl: Schema.optionalKey(
+    Schema.String.check(
+      Schema.isPattern(/^https?:\/\/[^\s/]+\/?$/u, {
+        expected: "an http:// or https:// address with no path",
+      })
+    ).annotate({
+      description:
+        "Where the front door sends model traffic: the proxy's own address. Absent: the url above, for an instance whose management API is the proxy itself.",
+    })
+  ),
   url: Schema.String.check(
     Schema.isPattern(/^https?:\/\/[^\s/]+(?:\/[^\s]*)?$/u, {
       expected: "an http:// or https:// address",
@@ -31,7 +41,7 @@ export type Instance = typeof InstanceSettings.Type;
 
 export const settings = defineSettings({
   description:
-    "The CLIProxyAPI instances signalbox-gateway reads, and how long a read may take.",
+    "The CLIProxyAPI instances signalbox-gateway reads and relays to, where its front door listens, and the limits on both.",
   schema: Schema.Struct({
     instances: Schema.Array(InstanceSettings)
       .annotate({
@@ -39,6 +49,37 @@ export const settings = defineSettings({
           "The instances, the first one the default. Replacing or adding a proxy is a change here.",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
+    connectSeconds: Schema.Int.check(
+      Schema.isBetween({ maximum: 120, minimum: 1 })
+    )
+      .annotate({
+        description:
+          "How long the front door waits for the proxy to accept a connection.",
+      })
+      .pipe(Schema.withDecodingDefaultKey(Effect.succeed(10))),
+    listen: Schema.String.check(
+      Schema.isPattern(/^(?:(?:\[[0-9a-f:.]+\]|[^\s:[\]]+):\d{1,5})?$/iu, {
+        expected: "host:port, such as 127.0.0.1:8317, or empty",
+      })
+    )
+      .annotate({
+        description:
+          "Where the front door listens, host:port. Loopback keeps it to this machine; bind another address to reach it from elsewhere. Empty turns the front door off.",
+      })
+      .pipe(Schema.withDecodingDefaultKey(Effect.succeed("127.0.0.1:8317"))),
+    streamIdleSeconds: Schema.Int.check(
+      Schema.isBetween({ maximum: 3600, minimum: 1 })
+    )
+      .annotate({
+        description:
+          "How long an answer may be silent before the front door cuts it.",
+      })
+      .pipe(Schema.withDecodingDefaultKey(Effect.succeed(120))),
+    streamTotalMinutes: Schema.Int.check(
+      Schema.isBetween({ maximum: 240, minimum: 1 })
+    )
+      .annotate({ description: "The longest one answer may stream." })
+      .pipe(Schema.withDecodingDefaultKey(Effect.succeed(25))),
     requestSeconds: Schema.Finite.check(
       Schema.isBetween({ maximum: 120, minimum: 1 })
     )
@@ -49,3 +90,6 @@ export const settings = defineSettings({
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(15))),
   }),
 });
+
+/** What reading the settings needs: the settings layer. */
+export type CurrentSettings = Effect.Services<typeof settings.get>;

@@ -98,8 +98,12 @@ export const harness = (
     Layer.provide(Layer.succeed(HttpClient.HttpClient)(client)),
     Layer.provide(
       settings.of({
+        connectSeconds: 10,
         instances: options.instances ?? [instance],
+        listen: "",
         requestSeconds: 5,
+        streamIdleSeconds: 120,
+        streamTotalMinutes: 25,
       })
     ),
     Layer.provideMerge(

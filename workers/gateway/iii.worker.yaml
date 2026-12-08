@@ -1,7 +1,7 @@
 iii: v1
 name: signalbox-gateway
 language: javascript
-description: Reads CLIProxyAPI instances through their management API, accounts with their limits, models and usage.
+description: The model front door in front of CLIProxyAPI. Relays model traffic and records each turn, and reads accounts with their limits, models and usage.
 deploy: bundle
 manifest: package.json
 license: Apache-2.0

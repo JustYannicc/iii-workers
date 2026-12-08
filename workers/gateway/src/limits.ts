@@ -154,8 +154,9 @@ export const readLimits = (
   return {
     ...present({ observedAt: observed, status }),
     signals: kept,
-    windows: [...windows.values()].toSorted((a, b) =>
-      a.name.localeCompare(b.name)
-    ),
+    // A window of 0 minutes is one the plan does not have (Codex sends secondary as 0 then).
+    windows: [...windows.values()]
+      .filter((window) => window.windowMinutes !== 0)
+      .toSorted((a, b) => a.name.localeCompare(b.name)),
   };
 };

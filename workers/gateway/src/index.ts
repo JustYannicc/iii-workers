@@ -3,6 +3,7 @@ import { FetchHttpClient } from "effect/http";
 import { layer, runMain, serve } from "iii-effect";
 
 import manifest from "../package.json" with { type: "json" };
+import { frontDoorLayer } from "./front-door.ts";
 import {
   accountsListLive,
   modelsListLive,
@@ -11,6 +12,7 @@ import {
 } from "./handlers.ts";
 import { ManagementKeys } from "./management.ts";
 import { settings } from "./settings.ts";
+import { conversation, turnLive } from "./turns.ts";
 
 // The fetch this process started with. Once connected, the iii SDK wraps globalThis.fetch to trace
 // every request with its full URL, query included, and an account's name in a models request
@@ -23,13 +25,23 @@ const http = FetchHttpClient.layer.pipe(
 // The worker's name is the package name; the engine address comes from III_URL, else the local default.
 const worker = layer({
   description:
-    "Reads CLIProxyAPI instances through their management API: accounts with their limits, models and usage.",
+    "The model front door: relays model traffic to CLIProxyAPI and records each turn, and reads its accounts with their limits, models and usage.",
   name: manifest.name,
   version: manifest.version,
 });
 
 runMain(
-  serve(statusLive, accountsListLive, modelsListLive, usageReadLive).pipe(
+  Layer.mergeAll(
+    serve(
+      statusLive,
+      accountsListLive,
+      modelsListLive,
+      usageReadLive,
+      turnLive
+    ),
+    frontDoorLayer
+  ).pipe(
+    Layer.provide(conversation.layer),
     Layer.provide(ManagementKeys.layer),
     Layer.provide(http),
     Layer.provide(settings.layer),

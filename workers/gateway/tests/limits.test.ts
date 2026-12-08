@@ -107,3 +107,31 @@ await test("other vendors keep their signals and have no windows", () => {
   assert.deepEqual(limits.windows, []);
   assert.deepEqual(limits.signals, { "Retry-After": "30" });
 });
+
+await test("Codex with one window: primary is the week, a secondary of 0 minutes is no window", () => {
+  const limits = readLimits(
+    "codex",
+    {
+      "X-Codex-Active-Limit": "premium",
+      "X-Codex-Plan-Type": "plus",
+      "X-Codex-Primary-Reset-After-Seconds": "3600",
+      "X-Codex-Primary-Reset-At": "1798000000",
+      "X-Codex-Primary-Used-Percent": "22",
+      "X-Codex-Primary-Window-Minutes": "10080",
+      "X-Codex-Secondary-Reset-After-Seconds": "0",
+      "X-Codex-Secondary-Used-Percent": "0",
+      "X-Codex-Secondary-Window-Minutes": "0",
+    },
+    "2026-03-14T12:00:00Z"
+  );
+  assert.deepEqual(limits.windows, [
+    {
+      leftPercent: 78,
+      name: "primary",
+      resetsAt: "2026-12-23T04:26:40.000Z",
+      usedPercent: 22,
+      windowMinutes: 10_080,
+    },
+  ]);
+  assert.equal(limits.signals["X-Codex-Active-Limit"], "premium");
+});

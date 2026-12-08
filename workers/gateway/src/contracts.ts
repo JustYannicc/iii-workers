@@ -4,6 +4,8 @@
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect";
 
+export { Turn, turn } from "./turn-contract.ts";
+
 // Failures. Each names the instance by its name from the settings, never by address or key.
 
 export class UnknownInstance extends Schema.TaggedError<UnknownInstance>()(
