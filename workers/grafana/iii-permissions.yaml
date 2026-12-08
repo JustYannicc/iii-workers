@@ -4,7 +4,9 @@
 # grafana::datasources::query is a POST but sends only a PromQL or LogQL expr, which no data source
 # writes with. grafana::datasources::run sends any query model, and a SQL data source whose
 # database user may write would run an UPDATE; it is left out of this list with the other writes
-# (an annotation, creating or expiring a silence), so they need approval.
+# (grafana::api::send, an annotation, creating or expiring a silence, asking Grafana Assistant,
+# installing a plugin), so they need approval. grafana::api::get needs approval too: a GET through
+# Grafana's data source and plugin proxies reaches other systems, which decide what it does.
 #
 # No process loads this file at runtime: the live policy is the approval-gate configuration
 # entry of the deployment. This file records the posture the worker is written for.
@@ -21,3 +23,10 @@ rules:
   - grafana::alert-rules::get
   - grafana::alerts::list
   - grafana::annotations::list
+  - grafana::dashboards::render
+  # Planned reads: they fail with NeedsAnotherRoute until their route is built.
+  - grafana::cloud::stacks::list
+  - grafana::oncall::now
+  - grafana::synthetics::checks::list
+  - grafana::k6::tests::list
+  - grafana::admin::users::list

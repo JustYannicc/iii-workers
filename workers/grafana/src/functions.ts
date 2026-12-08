@@ -13,6 +13,12 @@ import {
   queryDatasourceLive,
   runQueryLive,
 } from "./datasources.ts";
+import {
+  apiGetLive,
+  apiSendLive,
+  renderDashboardLive,
+  routesLive,
+} from "./reach-live.ts";
 
 export const functions = [
   searchDashboardsLive,
@@ -27,4 +33,8 @@ export const functions = [
   createAnnotationLive,
   createSilenceLive,
   expireSilenceLive,
+  renderDashboardLive,
+  apiGetLive,
+  apiSendLive,
+  ...routesLive,
 ] as const;
