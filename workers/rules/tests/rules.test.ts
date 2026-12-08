@@ -122,9 +122,9 @@ await test("caller names become kinds by the first matching line", () => {
     );
   assert.equal(of("harness"), "agent");
   assert.equal(of("mcp-server"), "agent");
-  // A call the door forwards for an MCP host is an agent's, not another of our workers'.
-  assert.equal(of("signalbox-door", "door::mcp"), "agent");
-  assert.equal(of("door", "door::mcp"), "agent");
+  // A call mcp-apps forwards for an MCP host is an agent's, not another of our workers'.
+  assert.equal(of("mcp-apps", "mcp-apps::mcp"), "agent");
+  assert.equal(of("any-name", "mcp-apps::mcp"), "agent");
   assert.equal(of("http"), "web");
   assert.equal(of("queue"), "schedule");
   assert.equal(of("iii-engine", "cron::on-tick"), "schedule");
@@ -377,7 +377,7 @@ await test("a rule that fails to answer refuses the call, without quoting its se
   const decided = await Effect.runPromise(
     call(
       decide,
-      question("mail::read", "signalbox-reader", {
+      question("mail::read", "reader", {
         account: "work",
         effect: "read",
       })

@@ -307,7 +307,7 @@ Today a worker opts in with `guard()`. A later, announced change makes the guard
 2. Make sure its callers have a kind in the rules' `callerKinds` setting: a caller name no line matches is `unknown`, and `unknown` and `agent` calls are held when no rule answers.
 3. Expect its functions to refuse while `rules` is not running, except those listed in `runWhenRulesAway`.
 
-The package's own `<worker>::on-config-change` is unguarded: it only re-reads the worker's own settings. So is `<worker>::ui-read`: it hands out the worker's view files, which are public by design (see [Views](#views)), and a view that needed the rules to open would fail while they are away. A function with a view asks the rules like any other, and so does every function a view calls. The door's `door::mcp` is unguarded too: it forwards an MCP host's requests, and each function it calls asks the rules itself, with `door::mcp` as the calling function, which the rules' default `callerKinds` count as an agent.
+The package's own `<worker>::on-config-change` is unguarded: it only re-reads the worker's own settings. So is `<worker>::ui-read`: it hands out the worker's view files, which are public by design (see [Views](#views)), and a view that needed the rules to open would fail while they are away. A function with a view asks the rules like any other, and so does every function a view calls. `mcp-apps::mcp` is unguarded too: it forwards an MCP host's requests, and each function it calls asks the rules itself, with `mcp-apps::mcp` as the calling function, which the rules' default `callerKinds` count as an agent.
 
 ## Testing
 
