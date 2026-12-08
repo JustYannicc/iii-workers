@@ -1,0 +1,25 @@
+// How Google Meet signs people in and where its API lives. Meet is one service of the Google
+// suite: one Google sign-in serves Gmail, Drive, Meet and any other Google service a person
+// turns on.
+import { defineService, suites } from "signalbox-connect/service";
+
+export const service = defineService(
+  suites.google({
+    // Meet REST API v2. Every function here is in v2 itself, none in a preview surface:
+    // https://developers.google.com/workspace/meet/api/reference/rest
+    base_url: "https://meet.googleapis.com",
+    id: "meet",
+    name: "Google Meet",
+    scopes: [
+      // Reads every conference the person took part in: records, participants, recordings,
+      // transcripts, smart notes, and spaces and their members.
+      "https://www.googleapis.com/auth/meetings.space.readonly",
+      // Makes spaces, ends their conferences and manages their members. Google allows those
+      // only on spaces this app made.
+      "https://www.googleapis.com/auth/meetings.space.created",
+      // Changes the settings of any of the person's spaces, such as the one a calendar event
+      // made, not only those this app made.
+      "https://www.googleapis.com/auth/meetings.space.settings",
+    ],
+  })
+);
