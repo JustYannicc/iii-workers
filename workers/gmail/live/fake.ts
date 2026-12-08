@@ -2,121 +2,9 @@
 // engine with packages/google-suite/live/stand-in.ts. Enough of each route to exercise every
 // function of the worker; nothing here is Gmail's real behaviour beyond the shapes.
 import type { Fake } from "../../../packages/google-suite/live/fake.ts";
-
-interface Header {
-  name: string;
-  value: string;
-}
-interface Stored {
-  id: string;
-  threadId: string;
-  labelIds: string[];
-  internalDate: string;
-  snippet: string;
-  payload: Record<string, unknown> & { headers: Header[] };
-}
-interface Mailbox {
-  messages: Map<string, Stored>;
-  drafts: Map<string, Stored>;
-  filters: Map<string, Record<string, unknown>>;
-  labels: { id: string; name: string; type: "system" | "user" }[];
-  next: number;
-}
-
-const b64 = (text: string) => Buffer.from(text, "utf-8").toString("base64url");
-
-const seed = (account: string): Mailbox => {
-  const me = `${account}@example.com`;
-  const message = (
-    id: string,
-    thread: string,
-    from: string,
-    subject: string,
-    text: string,
-    minutesAgo: number,
-    extra: Record<string, unknown> = {}
-  ): Stored => ({
-    id,
-    internalDate: String(
-      Date.parse("2026-12-08T09:00:00Z") - minutesAgo * 60_000
-    ),
-    labelIds: ["INBOX", "UNREAD"],
-    payload: {
-      body: { data: b64(text), size: text.length },
-      headers: [
-        { name: "From", value: from },
-        { name: "To", value: me },
-        { name: "Subject", value: subject },
-        { name: "Date", value: "Tue, 8 Dec 2026 09:00:00 +0000" },
-        { name: "Message-ID", value: `<${id}@example.com>` },
-      ],
-      mimeType: "text/plain",
-      ...extra,
-    },
-    snippet: text.slice(0, 40),
-    threadId: thread,
-  });
-  const csv = "item,cost\nsoil,12\n";
-  const messages = [
-    message(
-      `${account}-m1`,
-      `${account}-t1`,
-      "Ada <ada@example.com>",
-      "Plants",
-      "Did you water the plants?",
-      30
-    ),
-    message(
-      `${account}-m2`,
-      `${account}-t2`,
-      "Billing <billing@example.com>",
-      "Invoice",
-      "",
-      90,
-      {
-        body: { size: 0 },
-        mimeType: "multipart/mixed",
-        parts: [
-          {
-            mimeType: "multipart/alternative",
-            parts: [
-              {
-                body: { data: b64("<p>Your <b>invoice</b> is attached.</p>") },
-                mimeType: "text/html",
-              },
-            ],
-          },
-          {
-            body: { attachmentId: "att-csv", size: csv.length },
-            filename: "invoice.csv",
-            mimeType: "text/csv",
-            partId: "1",
-          },
-          {
-            body: { attachmentId: "att-pdf", size: 52_000 },
-            filename: "invoice.pdf",
-            mimeType: "application/pdf",
-            partId: "2",
-          },
-        ],
-      }
-    ),
-  ];
-  return {
-    drafts: new Map(),
-    filters: new Map(),
-    labels: [
-      { id: "INBOX", name: "INBOX", type: "system" },
-      { id: "UNREAD", name: "UNREAD", type: "system" },
-      { id: "STARRED", name: "STARRED", type: "system" },
-      { id: "SENT", name: "SENT", type: "system" },
-      { id: "TRASH", name: "TRASH", type: "system" },
-      { id: "Label_1", name: "Receipts", type: "user" },
-    ],
-    messages: new Map(messages.map((each) => [each.id, each])),
-    next: 1,
-  };
-};
+import { b64, seed } from "./fake-seed.ts";
+import type { Mailbox, Stored } from "./fake-seed.ts";
+import { answerSettings } from "./fake-settings.ts";
 
 const boxes = new Map<string, Mailbox>();
 const boxOf = (account: string) => {
@@ -242,6 +130,16 @@ const messages: Route = (
       resultSizeEstimate: found.length,
     });
   }
+  if ((id === "import" || id === "insert") && method === "POST") {
+    const placed = fromRaw(box, text(body, "raw") ?? "");
+    placed.labelIds = strings(body, "labelIds");
+    box.messages.set(placed.id, placed);
+    return ok({
+      id: placed.id,
+      labelIds: placed.labelIds,
+      threadId: placed.threadId,
+    });
+  }
   if (id === "batchModify") {
     for (const each of strings(body, "ids")) {
       const message = box.messages.get(each);
@@ -269,6 +167,19 @@ const messages: Route = (
 };
 
 const threads: Route = (box, [, id, verb], { body }) => {
+  if (id === undefined) {
+    const byThread = new Map<string, Stored>();
+    for (const message of box.messages.values()) {
+      byThread.set(message.threadId, message);
+    }
+    return ok({
+      threads: [...byThread.values()].map((each) => ({
+        historyId: "100",
+        id: each.threadId,
+        snippet: each.snippet,
+      })),
+    });
+  }
   const thread = [...box.messages.values()].filter(
     (each) => each.threadId === id
   );
@@ -288,11 +199,28 @@ const threads: Route = (box, [, id, verb], { body }) => {
     : ok({ id });
 };
 
-const labels: Route = (box, [, id]) => {
+const labels: Route = (box, [, id], { body, method }) => {
+  if (id === undefined && method === "POST") {
+    const made = {
+      id: `Label_${(box.next += 1)}`,
+      name: text(body, "name") ?? "",
+      type: "user" as const,
+    };
+    box.labels.push(made);
+    return ok(made);
+  }
   if (id === undefined) {
     return ok({ labels: box.labels });
   }
   const label = box.labels.find((each) => each.id === id);
+  if (label !== undefined && method === "DELETE") {
+    box.labels.splice(box.labels.indexOf(label), 1);
+    return NO_CONTENT;
+  }
+  if (label !== undefined && method === "PATCH") {
+    label.name = text(body, "name") ?? label.name;
+    return ok(label);
+  }
   const having = [...box.messages.values()].filter((each) =>
     each.labelIds.includes(id)
   );
@@ -307,23 +235,14 @@ const labels: Route = (box, [, id]) => {
       });
 };
 
-const settings: Route = (box, [, what, id], { account, body, method }) => {
-  if (what === "sendAs") {
-    return ok({
-      sendAs: [
-        {
-          displayName: account,
-          isDefault: true,
-          isPrimary: true,
-          sendAsEmail: `${account}@example.com`,
-        },
-        {
-          displayName: `${account} team`,
-          sendAsEmail: `team-${account}@example.com`,
-          verificationStatus: "accepted",
-        },
-      ],
-    });
+const settings: Route = (box, [, what, id, ...rest], request) => {
+  const { body, method } = request;
+  const kept = answerSettings(box.settings, [what, id, ...rest], request);
+  if (kept !== undefined) {
+    return kept;
+  }
+  if (what !== "filters") {
+    return notFound();
   }
   if (method === "POST") {
     const created = {
@@ -378,10 +297,45 @@ const drafts: Route = (box, [, id], { body, method }) => {
     box.drafts.delete(draftId);
     return NO_CONTENT;
   }
+  if (method === "PUT") {
+    const message = field(body, "message");
+    const replaced = fromRaw(box, text(message, "raw") ?? "", draft.threadId);
+    box.drafts.set(draftId, replaced);
+    return ok({ id: draftId, message: replaced });
+  }
   return ok({ id: draftId, message: draft });
 };
 
+const profile: Route = (box, _, { account }) =>
+  ok({
+    emailAddress: `${account}@example.com`,
+    historyId: String(100 + box.next),
+    messagesTotal: box.messages.size,
+    threadsTotal: new Set(
+      [...box.messages.values()].map((each) => each.threadId)
+    ).size,
+  });
+
+const history: Route = (box, _, { query }) =>
+  ok({
+    history: [...box.messages.values()].map((each, index) => ({
+      id: String(Number(query?.startHistoryId ?? 0) + index + 1),
+      messagesAdded: [{ message: { id: each.id, threadId: each.threadId } }],
+    })),
+    historyId: String(100 + box.next),
+  });
+
+const watch: Route = (box) =>
+  ok({
+    expiration: String(Date.parse("2026-12-15T09:00:00Z")),
+    historyId: String(100 + box.next),
+  });
+
 const ROUTES: Readonly<Record<string, Route>> = {
+  history,
+  profile,
+  stop: () => NO_CONTENT,
+  watch,
   drafts,
   labels,
   messages,

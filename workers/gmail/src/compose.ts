@@ -1,21 +1,16 @@
-// Drafts: a message composed from the caller's fields (and, for a reply, from the
+// Composing: a message built from the caller's fields (and, for a reply, from the
 // message replied to), built into RFC 5322 here and handed to Gmail as `raw`.
 import { Effect } from "effect";
-import { EvlogLogger, implement } from "iii-effect";
-import { ServiceRefused } from "signalbox-connect/service";
+import { EvlogLogger } from "iii-effect";
 
 import { htmlToText } from "./body.ts";
 import {
-  createDraft,
-  deleteDraft,
-  DraftNotFound,
   InvalidMessage,
   MOST_RAW_BYTES,
-  sendDraft,
   TooLarge,
 } from "./compose-contracts.ts";
 import type { Compose } from "./compose-contracts.ts";
-import { Draft, header, ME, Message, SendAsList } from "./google.ts";
+import { header, ME, Message, SendAsList } from "./google.ts";
 import type { SendAs } from "./google.ts";
 import {
   compose,
@@ -245,69 +240,3 @@ export const prepare = (input: Compose) =>
       ...(threading === undefined ? {} : { threadId: threading.thread_id }),
     };
   });
-
-const sent = (message: typeof Message.Type) => ({
-  id: message.id,
-  label_ids: message.labelIds ?? [],
-  thread_id: message.threadId,
-});
-
-const noted = (fields: Record<string, string>) =>
-  Effect.gen(function* note() {
-    const log = yield* EvlogLogger;
-    log.set({ gmail: fields });
-  });
-
-export const createDraftLive = implement(createDraft, (input) =>
-  Effect.gen(function* create() {
-    const message = yield* prepare(input);
-    const draft = yield* service
-      .send({
-        account: input.account,
-        body: { message },
-        method: "POST",
-        path: `${ME}/drafts`,
-      })
-      .pipe(service.as(Draft));
-    yield* noted({ draft_id: draft.id, message_id: draft.message.id });
-    return {
-      id: draft.id,
-      message_id: draft.message.id,
-      thread_id: draft.message.threadId,
-    };
-  })
-);
-
-/** Gmail's 404 for a draft is the draft being gone; every other refusal stays what it is. */
-const gone =
-  (id: string) =>
-  <E>(error: E): E | DraftNotFound =>
-    error instanceof ServiceRefused && error.status === 404
-      ? new DraftNotFound({ id })
-      : error;
-
-export const sendDraftLive = implement(sendDraft, ({ account, id }) =>
-  service
-    // https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.drafts/send
-    .send({ account, body: { id }, method: "POST", path: `${ME}/drafts/send` })
-    .pipe(
-      Effect.mapError(gone(id)),
-      service.as(Message),
-      Effect.tap((message) => noted({ draft_id: id, message_id: message.id })),
-      Effect.map(sent)
-    )
-);
-
-export const deleteDraftLive = implement(deleteDraft, ({ account, id }) =>
-  service
-    .send({
-      account,
-      method: "DELETE",
-      path: `${ME}/drafts/${encodeURIComponent(id)}`,
-    })
-    .pipe(
-      Effect.mapError(gone(id)),
-      Effect.tap(() => noted({ draft_id: id })),
-      Effect.as({ id })
-    )
-);

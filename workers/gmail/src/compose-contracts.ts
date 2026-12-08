@@ -141,6 +141,20 @@ export const createDraft = defineFunction({
   }),
 });
 
+export const updateDraft = defineFunction({
+  ...writes,
+  description:
+    "Replaces a draft of a Gmail account with a new message, composed as gmail::drafts::create composes it; the draft keeps its id. Fails with DraftNotFound when the draft is gone.",
+  error: Schema.Union([ComposeFailure, DraftNotFound]),
+  id: "gmail::drafts::update",
+  input: Schema.Struct({ ...Compose.fields, id: Id }),
+  output: Schema.Struct({
+    id: Schema.String,
+    message_id: Schema.String,
+    thread_id: Schema.String,
+  }),
+});
+
 const DraftFailure = Schema.Union([Failure, DraftNotFound]);
 
 export const sendDraft = defineFunction({
