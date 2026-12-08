@@ -1,17 +1,37 @@
 # signalbox-todoist
 
-Todoist's tasks, projects, sections, labels and comments as functions on the engine, for any Todoist account connected through [`signalbox-connect`](../connect). It is the first service built on connect and the one to copy for the next.
+Todoist's tasks, projects, sections, labels and comments as functions on the engine, for any Todoist account connected through [`signalbox-connect`](https://github.com/JustYannicc/iii-workers/tree/main/workers/connect). It is the first service built on connect and the one to copy for the next.
 
 The worker holds no token and has no settings. It tells connect how Todoist signs people in, and sends every request through `connect::request`, which adds the account's token and renews it.
 
-## Connect an account
+## Install
+
+```sh
+iii call compose::add worker=signalbox-todoist worker=signalbox-connect
+```
+
+## Quickstart
+
+With an account connected (below):
+
+```sh
+iii call todoist::tasks::list filter='today | overdue'
+# { "tasks": [ { "id": "…", "content": "…", "due": { "date": "2026-12-08", … }, "priority": 1, … } ], "next_cursor": null }
+
+iii call todoist::tasks::create content='Water the plants' due_string=tomorrow
+# { "id": "…", "content": "Water the plants", "due": { "date": "2026-12-09", "string": "tomorrow", … }, "checked": false, … }
+```
+
+## Configuration
+
+No settings: Todoist accounts are connected through `signalbox-connect`.
 
 With both workers running, open `<public_url>/connect`, press **Connect Todoist** and agree at Todoist. Todoist lets an app register itself, so there is no OAuth app to create and nothing to configure.
 
 A second account is the same button with another name. It has to be a different Todoist login: sign out of Todoist in the browser first, or Todoist signs the first one in again and connect refuses it.
 
 ```sh
-pnpm call connect::accounts::sign-in '{"service":"todoist","account":"work"}'   # the link to open
+iii call connect::accounts::sign-in service=todoist account=work   # the link to open
 ```
 
 ## Functions
@@ -53,7 +73,7 @@ pnpm call todoist::tasks::create '{"content":"Water the plants","due_string":"to
 ## Writing the next service
 
 1. Start with `pnpm new-service <service> <Name>`, which names the package `<service>`.
-2. Describe the service in `src/service.ts`: where it signs people in, which scopes, whether its refresh tokens rotate, its API's origin, and the request that says who signed in. Ask for the scopes the functions need and no more: adding one later means every connected account signs in again. [connect's README](../connect/README.md#adding-a-service) explains each field, including what to do when the service does not let an app register itself.
+2. Describe the service in `src/service.ts`: where it signs people in, which scopes, whether its refresh tokens rotate, its API's origin, and the request that says who signed in. Ask for the scopes the functions need and no more: adding one later means every connected account signs in again. [connect's README](https://github.com/JustYannicc/iii-workers/blob/main/workers/connect/README.md#adding-a-service) explains each field, including what to do when the service does not let an app register itself.
 3. Write one contract per operation in `src/contracts.ts`. Name functions `<service>::<things>::<verb>` with the verbs `list`, `get`, `create`, `update`, `delete`, plus the service's own where it has them (`close`). Give every input `account` and every output a schema of the fields you stand behind.
 4. Implement each with one `todoist.send(…)`, decoded with `todoist.as(schema)`.
 5. Test the handlers against a stand-in for `connect::request`, as `tests/tasks.test.ts` does.

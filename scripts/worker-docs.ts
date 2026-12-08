@@ -113,10 +113,59 @@ export const unknownIds = (
   return [...new Set(problems)];
 };
 
+// iii's README contract (iii-hq/workers worker-readme.md): Install, then a quickstart (named
+// Quickstart or something more specific), then Configuration; a long page may put a table of
+// contents first.
+const CONTENTS = "Table of contents";
+// A link out of the worker's folder 404s on the registry page; one inside it is iii's own usage.
+const ESCAPING_LINK = /\]\((?<target>(?:\.\.\/|\/)[^)]*)\)/gu;
+
+/** The text outside fenced blocks and inline code, where a `](` is a link. */
+const prose = (markdown: string) =>
+  markdown.replaceAll(/^```[\s\S]*?^```/gmu, "").replaceAll(/`[^`\n]*`/gu, "");
+
+const pageProblems = (readme: string, name: string): string[] => {
+  const problems: string[] = [];
+  const headings = [...sections(readme).keys()].filter(
+    (heading) => heading !== CONTENTS
+  );
+  const [install, quickstart, configuration] = headings;
+  if (
+    install !== "Install" ||
+    quickstart === undefined ||
+    quickstart === "Configuration" ||
+    configuration !== "Configuration"
+  ) {
+    problems.push(
+      `README.md's first sections are ${headings.slice(0, 3).join(", ")}; a registry page starts with Install, a quickstart, Configuration (iii's worker-readme.md). Fix: after the title and one paragraph, put these three sections first, in this order, as workers/greeter/README.md does: ## Install (a sh block: iii call compose::add worker=${name}, plus the workers of this repository it needs), ## Quickstart or a more specific name (one to three iii call examples with their results), ## Configuration (its settings, or "No settings." and how accounts connect). Keep every other section after them`
+    );
+  }
+  const installs = (sections(readme).get("Install") ?? "")
+    .split("\n")
+    .filter((line) => line.trim().startsWith("iii call compose::add "));
+  if (
+    !installs.some((line) =>
+      line.trim().split(/\s+/u).includes(`worker=${name}`)
+    )
+  ) {
+    problems.push(
+      `README.md Install does not say iii call compose::add worker=${name}. Fix: that command in a sh block under ## Install, with the workers it needs as more worker= arguments`
+    );
+  }
+  for (const match of prose(readme).matchAll(ESCAPING_LINK)) {
+    problems.push(
+      `README.md links to ${match.groups?.target ?? ""}, outside the worker's folder, which 404s on the registry. Fix: link to https://github.com/JustYannicc/iii-workers/tree/main/… instead`
+    );
+  }
+  return problems;
+};
+
 /** README.md, the worker's page on the registry. */
-export const readmeProblems = (readme: string, name: string): string[] =>
-  readme.startsWith(`# ${name}\n`)
+export const readmeProblems = (readme: string, name: string): string[] => {
+  const title = readme.startsWith(`# ${name}\n`)
     ? []
     : [
         `README.md does not start with # ${name}. Fix: make that its first line`,
       ];
+  return [...title, ...pageProblems(readme, name)];
+};

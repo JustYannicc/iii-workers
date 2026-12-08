@@ -1,14 +1,37 @@
 # google-admin
 
-A Google Workspace's administration as functions on the engine, for the Google account that administers it, connected through [`signalbox-connect`](../connect): users, groups and members, org units, domains, admin roles, custom user fields, sign-in security, the Workspace account itself, ChromeOS and mobile devices, printers, rooms and buildings, the audit log and usage reports, and data transfers. Every function goes through Google's Admin SDK (Directory, Reports and Data Transfer APIs).
+A Google Workspace's administration as functions on the engine, for the Google account that administers it, connected through [`signalbox-connect`](https://github.com/JustYannicc/iii-workers/tree/main/workers/connect): users, groups and members, org units, domains, admin roles, custom user fields, sign-in security, the Workspace account itself, ChromeOS and mobile devices, printers, rooms and buildings, the audit log and usage reports, and data transfers. Every function goes through Google's Admin SDK (Directory, Reports and Data Transfer APIs).
 
 Google Admin is a service of the Google suite, and it is **off by default**: the worker runs only where someone adds it, and connect's sign-in page leaves **Google Admin** unticked (`opt_in`), so a Google sign-in asks for its scopes only when a person ticks it. Google gives those scopes only to a Workspace administrator, so tick it for that one account. The worker holds no token and has no settings.
 
 iii has no layer for a Workspace directory (no stock worker manages users or groups), so this is a service of its own.
 
-## Connect an account
+## Install
 
-Whoever runs the engine has set up the Google OAuth app (connect's README, "Setting up a suite that needs an OAuth app") with the **Admin SDK API** enabled; it carries the Directory, Reports and Data Transfer APIs. Then the administrator opens `<public_url>/connect` and, on their Google account, presses **Turn on Google Admin**, or:
+```sh
+iii call compose::add worker=google-admin worker=signalbox-connect
+```
+
+## Quickstart
+
+With the Workspace administrator's Google account connected and Google Admin turned on for it (see Configuration):
+
+```sh
+iii call google-admin::users::list query='name:Ada' limit=10
+# { "users": [ { "id": "…", "email": "ada@example.com", "name": "Ada Lovelace", "is_admin": false, "suspended": false,
+#   "org_unit": "/Sales", "created_at": "…", "last_login_at": "…" } ], "next_page_token": null }
+
+iii call google-admin::members::add group=sales@example.com member=ada@example.com
+# { "id": "…", "email": "ada@example.com", "role": "MEMBER", "type": "USER", "status": "ACTIVE", "delivery_settings": "ALL_MAIL" }
+```
+
+## Configuration
+
+No settings.
+
+### Connect an account
+
+Whoever runs the engine has set up the Google OAuth app ([connect's README, "Setting up a suite that needs an OAuth app"](https://github.com/JustYannicc/iii-workers/blob/main/workers/connect/README.md#setting-up-a-suite-that-needs-an-oauth-app)) with the **Admin SDK API** enabled; it carries the Directory, Reports and Data Transfer APIs. Then the administrator opens `<public_url>/connect` and, on their Google account, presses **Turn on Google Admin**, or:
 
 ```sh
 pnpm call connect::accounts::sign-in '{"service":"google-admin","account":"<the admin account>"}'
@@ -225,4 +248,4 @@ Every function needs approval: the writes change a whole Workspace, and the read
 | `src/contracts.ts` | Every contract, for workers that call this one (`google-admin/contracts`) |
 | `src/served.ts` | Every handler, served together |
 | `tests/` | Every function against a stand-in for connect, in Google's documented shapes (`tests/cases/`) |
-| `live/fake.ts`, `live/calls.ts` | A fake Admin SDK answering those cases, and a script that calls every function once on a local engine (see [`google-suite`](../../packages/google-suite/README.md#proving-a-google-worker-without-a-google-account)) |
+| `live/fake.ts`, `live/calls.ts` | A fake Admin SDK answering those cases, and a script that calls every function once on a local engine (see [`google-suite`](https://github.com/JustYannicc/iii-workers/blob/main/packages/google-suite/README.md#proving-a-google-worker-without-a-google-account)) |

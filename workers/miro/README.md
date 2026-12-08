@@ -1,10 +1,32 @@
 # miro
 
-Miro boards and what is on them as functions on the engine, for any Miro account connected through [`signalbox-connect`](../connect).
+Miro boards and what is on them as functions on the engine, for any Miro account connected through [`signalbox-connect`](https://github.com/JustYannicc/iii-workers/tree/main/workers/connect).
 
 The worker holds no token and has no settings. It tells connect how Miro signs people in, and sends every request through `connect::request`, which adds the account's token.
 
-## Set up once: a Miro app
+## Install
+
+```sh
+iii call compose::add worker=miro worker=signalbox-connect
+```
+
+## Quickstart
+
+With a Miro app set up and an account connected (below):
+
+```sh
+iii call miro::boards::list limit=5
+# { "boards": [ { "id": "uXjVOD6Lu8c=", "name": "…", "description": "…", "owner": { "id": "…", "name": "…" }, "team": { … }, "view_link": "…", … } ], "next_offset": 5, "total": … }
+
+iii call miro::boards::read board_id=uXjVOD6Lu8c=
+# { "board": { … }, "text": "## <frame title>\n- sticky note: …", "items": [ { "id": "…", "type": "sticky_note", "text": "…", "parent_id": "…", … } ], "truncated": false }
+```
+
+## Configuration
+
+No settings: Miro accounts are connected through `signalbox-connect`.
+
+### Set up once: a Miro app
 
 Miro lets no app register itself, so whoever runs the engine creates one Miro app and gives it to connect. After that everyone connects with one click.
 
@@ -14,12 +36,12 @@ Miro lets no app register itself, so whoever runs the engine creates one Miro ap
 4. Put its client secret in the secret store with `signalbox-connect` as its reader, then:
 
 ```sh
-pnpm call connect::clients::set '{"service":"miro","client_id":"…","client_secret":"secret://MIRO_CLIENT_SECRET"}'
+iii call connect::clients::set service=miro client_id=… client_secret=secret://MIRO_CLIENT_SECRET
 ```
 
 An app that is not shared on Miro's marketplace can only be installed in the team it was made in, and by people in that team; Miro calls that a draft app. Installing it in another team needs the app shared, or its own app.
 
-## Connect an account
+### Connect an account
 
 Open `<public_url>/connect`, give the account a name, and press **Connect Miro**. Miro asks which team to give access to: a token reaches the boards of that one team. To reach a second team, connect again under another name, signed in as another Miro user; connect keeps one Miro user to one account name.
 

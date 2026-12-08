@@ -1,19 +1,34 @@
 # sample-service
 
-Sample Service's items as functions on the engine, for any Sample Service account connected through [`signalbox-connect`](../connect).
+Sample Service's items as functions on the engine, for any Sample Service account connected through [`signalbox-connect`](https://github.com/JustYannicc/iii-workers/tree/main/workers/connect).
 
 This is the template `pnpm new-service` copies: a service that takes an API key, with one function.
 
 The worker holds no key and has no settings. It tells connect how Sample Service is reached, and sends every request through `connect::request`, which adds the account's key.
 
-## Connect an account
+## Install
 
-With both workers running, put the key in the engine's secret store and allow `signalbox-connect` to read it. Then open `<public_url>/connect`, give the account a name and the key's place, such as `secret://SAMPLE_SERVICE_KEY`, and press **Link Sample Service key**. The key itself is never typed on the page or into a chat.
+```sh
+iii call compose::add worker=sample-service worker=signalbox-connect
+```
+
+## Quickstart
+
+With an account connected (below):
+
+```sh
+iii call sample-service::items::list limit=5
+# { "items": [ … ] }
+```
+
+## Configuration
+
+No settings: Sample Service accounts are connected through `signalbox-connect`. With both workers running, put the key in the engine's secret store and allow `signalbox-connect` to read it. Then open `<public_url>/connect`, give the account a name and the key's place, such as `secret://SAMPLE_SERVICE_KEY`, and press **Link Sample Service key**. The key itself is never typed on the page or into a chat.
 
 An agent can link one the same way:
 
 ```sh
-pnpm call connect::accounts::link '{"service":"sample-service","secret":"secret://SAMPLE_SERVICE_KEY"}'
+iii call connect::accounts::link service=sample-service secret=secret://SAMPLE_SERVICE_KEY
 ```
 
 ## Functions
@@ -23,12 +38,6 @@ Every function takes `account`, the name of a connected Sample Service account, 
 | Function                      | Does                |
 | ----------------------------- | ------------------- |
 | `sample-service::items::list` | The account's items |
-
-```sh
-pnpm --filter signalbox-connect dev
-pnpm --filter sample-service dev
-pnpm call sample-service::items::list '{"limit":5}'
-```
 
 ## Failures
 

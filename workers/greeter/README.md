@@ -2,21 +2,25 @@
 
 Greets a name, directly or through a second function, and shows the greeting in a view. Use it to check that an engine accepts a worker, routes a call to it, shows one call chain as one trace, and that an MCP host draws a worker's view.
 
-## Functions
+## Install
 
-| Function | Input | Returns | Fails with |
-| --- | --- | --- | --- |
-| `greeter::greet` | `{ "name": string }` | `{ "message": string }` | `BlankName` |
-| `greeter::welcome` | `{ "name": string }` | `{ "message": string }` | `BlankName`, `CallFailed` |
-| `greeter::shout` | `{ "message": string }` | `{ "message": string }` |  |
+```sh
+iii call compose::add worker=greeter
+```
 
-`greeter::welcome` calls `greeter::greet`, so both invocations share one trace. `greeter::shout` puts a message in capitals; only the greeting's view calls it. `BlankName` means the name was empty or only spaces; `CallFailed` means `greeter::greet` failed for another reason (timed out, not running).
+## Quickstart
 
-## View
+```sh
+iii call greeter::greet name=Ada
+# { "message": "Hello, Ada" }
 
-`greeter::greet` has a view, `views/greet.html`: MCP hosts that call it through [`signalbox-door`](../door) at `/mcp/greeter` draw the greeting with a "Shout it" button, which calls `greeter::shout`. `greeter::shout` is marked for views only (`visibility: ["app"]`), so MCP hosts do not offer it to the model. `greeter::ui-read` hands out the view's HTML.
+iii call greeter::welcome name=Ada
+# { "message": "Hello, Ada, welcome aboard" }
+```
 
-## Settings
+`greeter::welcome` calls `greeter::greet`, so both invocations share one trace, with one wide event for each.
+
+## Configuration
 
 Entry `greeter` in iii's configuration worker. Change it with `configuration::set` (or by editing the engine's `config/greeter.yaml`); the next call uses the new value, without a restart. The configuration worker checks every change against the schema below.
 
@@ -27,6 +31,20 @@ Entry `greeter` in iii's configuration worker. Change it with `configuration::se
 ```json
 { "id": "greeter", "value": { "greeting": "Hi" } }
 ```
+
+## Functions
+
+| Function | Does | Fails with |
+| --- | --- | --- |
+| `greeter::greet` | A greeting for a name | `BlankName` |
+| `greeter::welcome` | A greeting through `greeter::greet`, and a welcome | `BlankName`, `CallFailed` |
+| `greeter::shout` | A message in capitals |  |
+
+`greeter::shout` puts a message in capitals; only the greeting's view calls it. `BlankName` means the name was empty or only spaces; `CallFailed` means `greeter::greet` failed for another reason (timed out, not running).
+
+## View
+
+`greeter::greet` has a view, `views/greet.html`: MCP hosts that call it through [`signalbox-door`](https://github.com/JustYannicc/iii-workers/tree/main/workers/door) at `/mcp/greeter` draw the greeting with a "Shout it" button, which calls `greeter::shout`. `greeter::shout` is marked for views only (`visibility: ["app"]`), so MCP hosts do not offer it to the model. `greeter::ui-read` hands out the view's HTML.
 
 ## Permissions
 

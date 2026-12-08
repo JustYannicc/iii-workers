@@ -1,14 +1,60 @@
 # firecrawl
 
-[Firecrawl](https://firecrawl.dev) as functions on the engine: search the web, list or crawl a whole site, and have a model pull structured data out of a page, for any Firecrawl key connected through [`signalbox-connect`](../connect).
+[Firecrawl](https://firecrawl.dev) as functions on the engine: search the web, list or crawl a whole site, and have a model pull structured data out of a page, for any Firecrawl key connected through [`signalbox-connect`](https://github.com/JustYannicc/iii-workers/tree/main/workers/connect).
 
 The worker holds no key. It tells connect how Firecrawl is reached and sends every request through `connect::request`, which adds the account's key.
+
+## Install
+
+```sh
+iii call compose::add worker=firecrawl worker=signalbox-connect
+```
+
+## Quickstart
+
+With a Firecrawl key connected ([below](#connect-an-account)):
+
+```sh
+iii call firecrawl::search query="iii engine workers" limit=5
+# { "web": [{ "url": "…", "title": "…", "description": "…", "markdown": null }, …], "news": [], "credits_used": … }
+
+iii call firecrawl::crawl url=https://iii.dev/docs limit=20
+# { "crawl_id": "…", "limit": 20 }
+
+iii call firecrawl::crawl::items crawl_id=<crawl_id>
+# { "status": "scraping", "completed": 7, "total": 9, "items": [ … ], "next_after": 7, "credits_used": …, "expires_at": "…" }
+```
+
+## Configuration
+
+| Setting | Default | What it changes |
+| --- | --- | --- |
+| `crawl_pages` | `50` | Pages a crawl takes when the caller gives no `limit`, or `crawl_pages_most` if that is lower |
+| `crawl_pages_most` | `1000` | The most any crawl may ask for; more is refused with `TooManyPages` before Firecrawl is called |
+| `search_read_most` | `20` | The most results a search with `read: true` may fetch, web and news together; more is refused with `TooManyPages` |
+| `map_links` | `500` | Links a map returns when the caller gives no `limit`, or `map_links_most` if that is lower |
+| `map_links_most` | `5000` | The most links any map may ask for; more is refused with `TooManyPages` |
+| `crawl_read_pages` | `20` | Pages `firecrawl::crawl::items` returns per call; `next_after` points at the rest |
+
+Change them while the worker runs: `iii call configuration::set id=firecrawl value='{"crawl_pages_most":200}'`.
+
+### Connect an account
+
+With both workers running, put the key in the engine's secret store and allow `signalbox-connect` to read it. Then open `<public_url>/connect`, give the account a name and the key's place, such as `secret://FIRECRAWL_KEY`, and press **Link Firecrawl key**. The key itself is never typed on the page or into a chat.
+
+An agent can link one the same way:
+
+```sh
+iii call connect::accounts::link service=firecrawl secret=secret://FIRECRAWL_KEY
+```
+
+Firecrawl has no request that says whose a key is, so a key is linked without being tried: a wrong key shows up on the first call, as `SignInRequired`. Two accounts are told apart by where their keys are kept.
 
 ## Where it sits among iii's workers
 
 iii's stock [`web`](https://github.com/iii-hq/workers/tree/main/web) and [`browser`](https://github.com/iii-hq/workers/tree/main/browser) workers fetch and render pages: `web::fetch` is a general HTTP client, and `browser` adds JavaScript rendering, a stealth tier and a breadth-first `browser::crawl`. Neither has a place for a hosted service that reads and crawls pages for you (`browser`'s compat mode can render one page in a remote browser, below, but that browser is still driven from the engine), so Firecrawl is a worker of its own beside them, as the registry's [`tabstack`](https://iii.dev/registry) is for Tabstack's hosted browsing. Its names follow theirs: `firecrawl::crawl` and `firecrawl::crawl::items` page like `browser::crawl` and `browser::crawl::items` (`after`, `next_after`), and `firecrawl::extract-json` is named like `tabstack::extract-json`.
 
-Reading one known link is `web::fetch` or [`reader::read`](../reader), which turns pages, PDFs, documents, video and posts into Markdown on the engine, for free. This worker covers what they do not:
+Reading one known link is `web::fetch` or [`reader::read`](https://github.com/JustYannicc/iii-workers/tree/main/workers/reader), which turns pages, PDFs, documents, video and posts into Markdown on the engine, for free. This worker covers what they do not:
 
 | Need | Function |
 | --- | --- |
@@ -25,18 +71,6 @@ Reading one known link is `web::fetch` or [`reader::read`](../reader), which tur
 - **How long it lasts.** `browser::crawl` holds the call until the crawl ends and keeps its pages in the worker's memory: the last 32 crawls, for an hour, 32 MiB each, gone on a restart. `firecrawl::crawl` returns at once and Firecrawl keeps the pages for 24 hours.
 
 For a few pages of a site that does not fight back, `browser::crawl` is the cheaper choice.
-
-## Connect an account
-
-With both workers running, put the key in the engine's secret store and allow `signalbox-connect` to read it. Then open `<public_url>/connect`, give the account a name and the key's place, such as `secret://FIRECRAWL_KEY`, and press **Link Firecrawl key**. The key itself is never typed on the page or into a chat.
-
-An agent can link one the same way:
-
-```sh
-pnpm call connect::accounts::link '{"service":"firecrawl","secret":"secret://FIRECRAWL_KEY"}'
-```
-
-Firecrawl has no request that says whose a key is, so a key is linked without being tried: a wrong key shows up on the first call, as `SignInRequired`. Two accounts are told apart by where their keys are kept.
 
 ## Functions
 
@@ -64,19 +98,6 @@ pnpm call firecrawl::crawl::items '{"crawl_id":"…"}'
 A crawl finishes at Firecrawl in its own time; `firecrawl::crawl::items` says `scraping` until it is `completed`, `failed` or `cancelled`. Firecrawl keeps its pages for 24 hours.
 
 A search or an extract gives Firecrawl 25 seconds, so that Firecrawl stops before connect gives up on the request at 30: a page that takes longer fails with Firecrawl's own answer instead of being charged for and then retried.
-
-## Settings
-
-| Setting | Default | What it changes |
-| --- | --- | --- |
-| `crawl_pages` | `50` | Pages a crawl takes when the caller gives no `limit`, or `crawl_pages_most` if that is lower |
-| `crawl_pages_most` | `1000` | The most any crawl may ask for; more is refused with `TooManyPages` before Firecrawl is called |
-| `search_read_most` | `20` | The most results a search with `read: true` may fetch, web and news together; more is refused with `TooManyPages` |
-| `map_links` | `500` | Links a map returns when the caller gives no `limit`, or `map_links_most` if that is lower |
-| `map_links_most` | `5000` | The most links any map may ask for; more is refused with `TooManyPages` |
-| `crawl_read_pages` | `20` | Pages `firecrawl::crawl::items` returns per call; `next_after` points at the rest |
-
-Change them while the worker runs: `pnpm call configuration::set '{"id":"firecrawl","value":{"crawl_pages_most":200}}'`.
 
 ## Failures
 

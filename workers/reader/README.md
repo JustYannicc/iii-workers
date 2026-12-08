@@ -2,6 +2,62 @@
 
 Give it a link, get back what the link says: readable Markdown with its title, its source and what kind of thing it was. One function, `reader::read`, for any agent, workflow or app on the engine, so nothing else has to know whether a link is an article, a PDF, a video or a post.
 
+## Install
+
+```sh
+iii call compose::add worker=signalbox-reader worker=signalbox-media
+```
+
+`signalbox-media` reads video and audio; without it, pages, files and posts still read. It needs an image built on its host first: see [its README](https://github.com/JustYannicc/iii-workers/tree/main/workers/media#what-it-needs). The stock workers the reader calls (`web`, `browser`, `pdf`, `document`) are added as [What it needs](#what-it-needs) shows.
+
+## Quickstart
+
+```sh
+iii call reader::read link=https://en.wikipedia.org/wiki/Podman
+# { "status": "done", "kind": "page", "title": "…", "url": "https://en.wikipedia.org/wiki/Podman", "text": "…", "total_chars": …, "next_offset": null, "warnings": [], "steps": [ … ], … }
+
+iii call reader::read link=https://www.youtube.com/watch?v=jNQXAC9IVRw timestamps=true
+# { "status": "done", "kind": "video", "text": "[0:00] …", "warnings": [ … ], … }
+
+iii call reader::status
+# { "abilities": [ { "reads": "…", "ready": true, "note": "…" }, … ] }
+```
+
+A read that takes longer than `wait_seconds` answers `{ "status": "working", "stage": "…", … }`: call again with the same link for the text ([Long reads](#long-reads)).
+
+## Configuration
+
+Every setting can be changed while the worker runs, with `configuration::set` on the entry `signalbox-reader` (the container's name under Compose, such as `default-reader`).
+
+| Setting | Default | For |
+| --- | --- | --- |
+| `waitSeconds` | 20 | How long `reader::read` waits before answering `working` |
+| `maxChars` | 60000 | Characters one answer returns |
+| `keepPageHours`, `keepMediaHours`, `keepPostHours` | 24, 8760, 1 | How long a read is kept, by kind; 0 keeps nothing. The media worker keeps its transcripts too, by its own `keepTextHours` |
+| `useBrowser` | true | Open pages a plain request cannot read in the browser |
+| `stealth` | false | Also try the browser worker's stealthy tier on a bot check |
+| `minWords` | 120 | Fewer words than this from a plain request sends the page to the browser; fewer still after that, and the answer warns |
+| `fetchTimeoutSeconds`, `browserTimeoutSeconds`, `browserSettleSeconds` | 30, 45, 3 | Time for a request, for a page to load, and for its scripts after that |
+| `maxDownloadMb` | 40 | The largest page or file fetched. The `web` worker's `max_response_bytes` (5 MiB by default) applies too: raise both for large PDFs |
+| `mediaSites` | `[]` | More host names whose links are video or audio |
+
+Whether audio is put into words, how long it may be, and the limits of the container are the media worker's settings.
+
+### Moving from 0.1
+
+Until 0.1 the reader ran the media tools itself. Their settings and environment are the media worker's now, under its own names, and stored values are not carried over: set them again on the media worker's entry.
+
+| 0.1 reader | Media worker |
+| --- | --- |
+| `transcribe` | `speech` |
+| `maxAudioMinutes`, `fineModelMinutes` | the same names |
+| `mediaTimeoutMinutes`, `mediaCpus`, `mediaMemoryGb` | `timeoutMinutes`, `cpus`, `memoryGb` |
+| `READER_CONTAINER_COMMAND`, `READER_CONTAINER_ARGS`, `READER_MEDIA_IMAGE`, `READER_MEDIA_CONCURRENCY` | `MEDIA_CONTAINER_COMMAND`, `MEDIA_CONTAINER_ARGS`, `MEDIA_IMAGE`, `MEDIA_CONCURRENCY` |
+
+The image is `signalbox-media:1`, built from `workers/media/container`. A stored reader entry that still holds the old settings is read as before; the old keys are ignored.
+
+## What it reads
+
 | The link is | How it is read | Typical time |
 | --- | --- | --- |
 | A web page | Fetched by the `web` worker, reduced to its main content by [defuddle](https://github.com/kepano/defuddle) | 1 s |
@@ -113,37 +169,6 @@ What belongs to the machine and not to how the reader reads comes from the worke
 **Testing the guard.** The tests in `tests/` use documentation addresses (`203.0.113.0/24`, `2001:db8::/32`) and the first numbers of the reserved ranges, against stand-ins in the test process: nothing leaves the machine. To try it on a running engine, give `reader::read` a reserved address as the link: `http://127.0.0.1/`, `http://192.168.0.0/`. Do not use the host's own name or address with a public redirect or echo service to see a redirect refused: that service is handed the address. The redirect path is the same code the tests cover. <!-- check-public: allow reserved and documentation addresses, nobody's machine -->
 
 YouTube and many video sites refuse datacenter addresses with a "sign in to confirm you're not a bot" page; such reads fail with `refused`. Neither the reader nor the media worker passes cookies or an account.
-
-## Settings
-
-Every setting can be changed while the worker runs, with `configuration::set` on the entry `signalbox-reader` (the container's name under Compose, such as `default-reader`).
-
-| Setting | Default | For |
-| --- | --- | --- |
-| `waitSeconds` | 20 | How long `reader::read` waits before answering `working` |
-| `maxChars` | 60000 | Characters one answer returns |
-| `keepPageHours`, `keepMediaHours`, `keepPostHours` | 24, 8760, 1 | How long a read is kept, by kind; 0 keeps nothing. The media worker keeps its transcripts too, by its own `keepTextHours` |
-| `useBrowser` | true | Open pages a plain request cannot read in the browser |
-| `stealth` | false | Also try the browser worker's stealthy tier on a bot check |
-| `minWords` | 120 | Fewer words than this from a plain request sends the page to the browser; fewer still after that, and the answer warns |
-| `fetchTimeoutSeconds`, `browserTimeoutSeconds`, `browserSettleSeconds` | 30, 45, 3 | Time for a request, for a page to load, and for its scripts after that |
-| `maxDownloadMb` | 40 | The largest page or file fetched. The `web` worker's `max_response_bytes` (5 MiB by default) applies too: raise both for large PDFs |
-| `mediaSites` | `[]` | More host names whose links are video or audio |
-
-Whether audio is put into words, how long it may be, and the limits of the container are the media worker's settings.
-
-### Moving from 0.1
-
-Until 0.1 the reader ran the media tools itself. Their settings and environment are the media worker's now, under its own names, and stored values are not carried over: set them again on the media worker's entry.
-
-| 0.1 reader | Media worker |
-| --- | --- |
-| `transcribe` | `speech` |
-| `maxAudioMinutes`, `fineModelMinutes` | the same names |
-| `mediaTimeoutMinutes`, `mediaCpus`, `mediaMemoryGb` | `timeoutMinutes`, `cpus`, `memoryGb` |
-| `READER_CONTAINER_COMMAND`, `READER_CONTAINER_ARGS`, `READER_MEDIA_IMAGE`, `READER_MEDIA_CONCURRENCY` | `MEDIA_CONTAINER_COMMAND`, `MEDIA_CONTAINER_ARGS`, `MEDIA_IMAGE`, `MEDIA_CONCURRENCY` |
-
-The image is `signalbox-media:1`, built from `workers/media/container`. A stored reader entry that still holds the old settings is read as before; the old keys are ignored.
 
 ## What it does not do
 

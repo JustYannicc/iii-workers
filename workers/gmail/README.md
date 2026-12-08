@@ -1,8 +1,58 @@
 # gmail
 
-A person's Gmail as functions on the engine: everything a person does in Gmail itself, from searching every connected account at once to snoozing, scheduling a send, blocking a sender and changing the vacation responder. Where Google's API offers it, a function calls it; where it does not, the worker takes another route behind a function of the same kind, or the function refuses with `NotOffered`, naming what is missing and the route planned for it, so no gap is silent. Any Google account connected through [`signalbox-connect`](../connect) serves it; the worker holds no token.
+A person's Gmail as functions on the engine: everything a person does in Gmail itself, from searching every connected account at once to snoozing, scheduling a send, blocking a sender and changing the vacation responder. Where Google's API offers it, a function calls it; where it does not, the worker takes another route behind a function of the same kind, or the function refuses with `NotOffered`, naming what is missing and the route planned for it, so no gap is silent. Any Google account connected through [`signalbox-connect`](https://github.com/JustYannicc/iii-workers/tree/main/workers/connect) serves it; the worker holds no token.
 
-Gmail is a service of the Google suite. One Google sign-in serves Gmail, [Google Drive](../google-drive) and any other Google service a person turns on; turning one on later asks Google only for what it adds.
+Gmail is a service of the Google suite. One Google sign-in serves Gmail, [Google Drive](https://github.com/JustYannicc/iii-workers/tree/main/workers/google-drive) and any other Google service a person turns on; turning one on later asks Google only for what it adds.
+
+## Install
+
+```sh
+iii call compose::add worker=gmail worker=signalbox-connect
+```
+
+## Quickstart
+
+With a Google account connected and Gmail turned on for it (see Configuration):
+
+```sh
+iii call gmail::messages::search query='is:unread newer_than:2d' limit=5
+# { "messages": [ { "account": "work", "id": "…", "thread_id": "…", "from": "Ada <ada@example.com>", "to": "…",
+#   "subject": "Plants", "date": "…", "received_at": "2026-12-08T09:12:00.000Z", "label_ids": ["INBOX", "UNREAD"],
+#   "snippet": "…" } ], "missed": [] }
+
+iii call gmail::messages::read account=work id=<id>
+# { "id": "…", "thread_id": "…", "from": "…", "to": "…", "cc": null, "subject": "Plants", "date": "…", "received_at": "…",
+#   "label_ids": [ … ], "snippet": "…", "text": "Hi,\n…", "truncated": false,
+#   "attachments": [ { "filename": "plan.pdf", "mime_type": "application/pdf", "size": 48213, "attachment_id": "…", "part_id": "1" } ] }
+```
+
+## Configuration
+
+| Setting | Default | For |
+| --- | --- | --- |
+| `maxBodyChars` | 20000 | Characters of a message's text, a text attachment or Show original returned; longer ones are cut and say `truncated` |
+| `maxAttachmentMegabytes` | 10 | The largest attachment whose bytes `gmail::attachments::get` returns |
+| `maxMessageMegabytes` | 10 | The largest message a draft, import or insert may be; Gmail takes up to 25 |
+| `searchLimit` | 20 | Messages a search returns from each account when the caller gives no `limit` |
+
+Change them with `configuration::set` on the entry `gmail`.
+
+### Connect an account
+
+Google lets no app register itself, so whoever runs the engine sets up one Google OAuth app once ([connect's README, "Setting up a suite that needs an OAuth app"](https://github.com/JustYannicc/iii-workers/blob/main/workers/connect/README.md#setting-up-a-suite-that-needs-an-oauth-app)) and turns on the Gmail API in its Google Cloud project. After that, a person opens `<public_url>/connect`, ticks Gmail under **Google**, presses **Connect Google** and agrees at Google.
+
+```sh
+pnpm call connect::accounts::sign-in '{"service":"gmail","account":"work"}'   # the link to open
+```
+
+Gmail asks Google for two scopes, besides who signed in:
+
+| Scope | For |
+| --- | --- |
+| `https://www.googleapis.com/auth/gmail.modify` | Reading, labels, trash, drafts and sending them, history, import and insert, watch |
+| `https://www.googleapis.com/auth/gmail.settings.basic` | Filters, and the IMAP, POP, language, vacation, send-as, S/MIME and client-side encryption settings |
+
+An account connected with `gmail.readonly` only signs in again.
 
 ## Gmail and the `email` worker
 
@@ -92,28 +142,11 @@ Every row is something a person can do or see in Gmail on the web or the phone. 
 
 A **browser** route is iii's stock `browser` worker driving Gmail's own page behind the same function, so a caller cannot tell the difference. It needs the Google account signed in once in the browser worker's profile by a person; nothing here signs in to anything, and none of these routes is built yet.
 
-## Connect an account
-
-Google lets no app register itself, so whoever runs the engine sets up one Google OAuth app once (connect's README, "An OAuth app for a suite") and turns on the Gmail API in its Google Cloud project. After that, a person opens `<public_url>/connect`, ticks Gmail under **Google**, presses **Connect Google** and agrees at Google.
-
-```sh
-pnpm call connect::accounts::sign-in '{"service":"gmail","account":"work"}'   # the link to open
-```
-
-Gmail asks Google for two scopes, besides who signed in:
-
-| Scope | For |
-| --- | --- |
-| `https://www.googleapis.com/auth/gmail.modify` | Reading, labels, trash, drafts and sending them, history, import and insert, watch |
-| `https://www.googleapis.com/auth/gmail.settings.basic` | Filters, and the IMAP, POP, language, vacation, send-as, S/MIME and client-side encryption settings |
-
-An account connected with `gmail.readonly` only signs in again.
-
 ## Running it
 
 Every function takes `account`, the name of a connected Google account, and uses the default account without it. `gmail::messages::search` and `gmail::labels::list` instead ask every connected account with Gmail on, name the account on each result, and list in `missed` the accounts they could not ask. The settings, send-as, S/MIME, client-side encryption, profile, history and watch functions pass Google's own fields under Google's names.
 
-Scheduled sends and snoozes run on [`iii-effect-workflow`](../../packages/iii-effect-workflow): the engine needs iii's `state` and `cron` workers. The wait survives the worker's restart: on a local engine, sends due while the worker was killed (`kill -9`) went out on its first sweep after it came back (the pull request has the run). The automations helper (`iii-effect-flow`, a draft in PR #32) can take the waiting over later; the functions stay as they are.
+Scheduled sends and snoozes run on [`iii-effect-workflow`](https://github.com/JustYannicc/iii-workers/tree/main/packages/iii-effect-workflow): the engine needs iii's `state` and `cron` workers. The wait survives the worker's restart: on a local engine, sends due while the worker was killed (`kill -9`) went out on its first sweep after it came back (the pull request has the run). The automations helper (`iii-effect-flow`, a draft in PR #32) can take the waiting over later; the functions stay as they are.
 
 ```sh
 pnpm --filter signalbox-connect dev
@@ -159,15 +192,6 @@ When the time comes the run moves the row from `waiting` to `sending` (stamping 
 ### Changing messages
 
 `gmail::messages::modify` changes labels on up to 1000 messages in one request, then moves each to or out of the trash; `gmail::threads::modify` changes and trashes each conversation in turn. Archive, read, star, importance, tabs and spam are label changes (`INBOX`, `UNREAD`, `STARRED`, `IMPORTANT`, `CATEGORY_*`, `SPAM`). Label names are resolved first, so an unknown one changes nothing (`LabelNotFound`), and changes that would add and remove the same label (`archive: true` with `spam: false`) are refused (`ConflictingChanges`). A failure after that can leave some ids changed: call again, as each change is safe to repeat.
-
-### Settings of the worker
-
-| Setting | Default | For |
-| --- | --- | --- |
-| `maxBodyChars` | 20000 | Characters of a message's text, a text attachment or Show original returned; longer ones are cut and say `truncated` |
-| `maxAttachmentMegabytes` | 10 | The largest attachment whose bytes `gmail::attachments::get` returns |
-| `maxMessageMegabytes` | 10 | The largest message a draft, import or insert may be; Gmail takes up to 25 |
-| `searchLimit` | 20 | Messages a search returns from each account when the caller gives no `limit` |
 
 ## Failures
 

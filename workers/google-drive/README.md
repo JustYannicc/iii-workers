@@ -1,21 +1,46 @@
 # google-drive
 
-A person's Google Drive as functions on the engine, for any Google account connected through [`signalbox-connect`](../connect), My Drive and shared drives alike:
+A person's Google Drive as functions on the engine, for any Google account connected through [`signalbox-connect`](https://github.com/JustYannicc/iii-workers/tree/main/workers/connect), My Drive and shared drives alike:
 
 - find files in every connected account at once, and read Docs as Markdown, Sheets as CSV, Slides and text files as text;
 - make, rename, star, move, copy, trash and delete files and folders, and set their labels;
 - share them and answer requests for access, run approvals, comment and reply, keep or publish versions;
 - run shared drives, and follow what changed.
 
-Drive is a service of the Google suite. One Google sign-in serves Drive, [Gmail](../gmail) and any other Google service a person turns on; turning one on later asks Google only for what it adds. The worker holds no token.
+Drive is a service of the Google suite. One Google sign-in serves Drive, [Gmail](https://github.com/JustYannicc/iii-workers/tree/main/workers/gmail) and any other Google service a person turns on; turning one on later asks Google only for what it adds. The worker holds no token.
 
-## Drive and the `storage` worker
+## Install
 
-Of iii's stock workers, `storage` is the layer Drive sits nearest: it keeps plain bytes in buckets (S3, GCS, R2, a local folder), and Drive is meant to become one such bucket later, through a provider seam `storage` does not have yet. `document` turns Office files into Markdown and edits nothing; an Office file from `google-drive::files::download` can go there. `browser` is the planned route for what Google's API lacks. `email` and `media` hold nothing of Drive's. What stays here is what none of them has a place for: searching Drive, Google's own formats read as text, sharing and access requests, comments and approvals, versions, labels and shared drives.
+```sh
+iii call compose::add worker=google-drive worker=signalbox-connect
+```
 
-## Connect an account
+## Quickstart
 
-Google lets no app register itself, so whoever runs the engine sets up one Google OAuth app once (connect's README, "An OAuth app for a suite"), with the **Google Drive API** enabled in its Google Cloud project. After that, a person opens `<public_url>/connect`, ticks Google Drive under **Google**, presses **Connect Google** and agrees at Google. An account that already has Gmail shows **Turn on Google Drive** instead.
+With a Google account connected and Drive turned on for it (see Configuration):
+
+```sh
+iii call google-drive::files::search text=budget limit=5
+# { "files": [ { "id": "…", "name": "Budget 2026", "mime_type": "application/vnd.google-apps.spreadsheet",
+#   "modified_at": "…", "web_link": "https://docs.google.com/spreadsheets/d/…/edit", "account": "work" } ],
+#   "missed": [], "incomplete": false }
+
+iii call google-drive::files::read id=https://docs.google.com/document/d/<id>/edit
+# { "id": "…", "name": "Plan", "mime_type": "application/vnd.google-apps.document", "format": "markdown",
+#   "text": "# Plan\n…", "truncated": false }
+```
+
+## Configuration
+
+| Setting | Default | Does |
+| --- | --- | --- |
+| `maxChars` | 100000 | Characters `google-drive::files::read` returns when the caller gives no `max_chars`; the rest is cut and `truncated` is true |
+
+Change it with `configuration::set` on the entry `google-drive`. The worker also offers google-drive::on-config-change, which re-reads its settings on the configuration worker's notice; it is denied to agents.
+
+### Connect an account
+
+Google lets no app register itself, so whoever runs the engine sets up one Google OAuth app once ([connect's README, "Setting up a suite that needs an OAuth app"](https://github.com/JustYannicc/iii-workers/blob/main/workers/connect/README.md#setting-up-a-suite-that-needs-an-oauth-app)), with the **Google Drive API** enabled in its Google Cloud project. After that, a person opens `<public_url>/connect`, ticks Google Drive under **Google**, presses **Connect Google** and agrees at Google. An account that already has Gmail shows **Turn on Google Drive** instead.
 
 Drive asks Google for two scopes, besides who signed in (`openid`, `userinfo.email`):
 
@@ -31,6 +56,10 @@ Drive asks Google for two scopes, besides who signed in (`openid`, `userinfo.ema
 ```sh
 pnpm call connect::accounts::sign-in '{"service":"google-drive","account":"work"}'   # the link to open
 ```
+
+## Drive and the `storage` worker
+
+Of iii's stock workers, `storage` is the layer Drive sits nearest: it keeps plain bytes in buckets (S3, GCS, R2, a local folder), and Drive is meant to become one such bucket later, through a provider seam `storage` does not have yet. `document` turns Office files into Markdown and edits nothing; an Office file from `google-drive::files::download` can go there. `browser` is the planned route for what Google's API lacks. `email` and `media` hold nothing of Drive's. What stays here is what none of them has a place for: searching Drive, Google's own formats read as text, sharing and access requests, comments and approvals, versions, labels and shared drives.
 
 ## Functions
 
@@ -134,14 +163,6 @@ How the search is built:
 The browser route is iii's stock `browser` worker driving drive.google.com in a browser profile where the account is signed in, behind the same function, so a caller cannot tell the difference. It needs a person to sign in to Google once in that profile, and that person's consent to an agent acting through their signed-in browser.
 
 Not possible from a server at all: making files available offline, scanning with the phone's camera, printing, and Drive for desktop's sync, which belong to a person's own device (`google-drive::files::download` covers printing).
-
-## Settings
-
-| Setting | Default | Does |
-| --- | --- | --- |
-| `maxChars` | 100000 | Characters `google-drive::files::read` returns when the caller gives no `max_chars`; the rest is cut and `truncated` is true |
-
-Change it with `configuration::set` on the entry `google-drive`. The worker also offers google-drive::on-config-change, which re-reads its settings on the configuration worker's notice; it is denied to agents.
 
 ## Failures
 

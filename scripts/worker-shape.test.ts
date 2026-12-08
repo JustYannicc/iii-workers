@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
+  readmeProblems as readmeFixes,
   skillProblems as skillFixes,
   unknownIds as unknownIdFixes,
 } from "./worker-docs.ts";
@@ -26,6 +27,7 @@ const manifestProblems = problemsOf(manifestFixes);
 const permissionProblems = problemsOf(permissionFixes);
 const skillProblems = problemsOf(skillFixes);
 const unknownIds = problemsOf(unknownIdFixes);
+const readmeProblems = problemsOf(readmeFixes);
 
 const fn = (id: string, extra: Partial<Registered> = {}): Registered => ({
   description: "Does one thing.",
@@ -203,5 +205,74 @@ await test("docs may not name a function of the worker it does not register", ()
       [fn("notes::list")]
     ),
     ["README.md names notes::gone, which the worker does not register"]
+  );
+});
+
+await test("a README is a registry page: Install, Quickstart, Configuration first, absolute links", () => {
+  const page = `# notes
+
+Keeps notes.
+
+## Install
+
+\`\`\`sh
+iii call compose::add worker=notes
+\`\`\`
+
+## Quickstart
+
+Call it.
+
+## Configuration
+
+None.
+
+## Functions
+
+See [the door](https://example.org/door).
+`;
+  assert.deepEqual(readmeProblems(page, "notes"), []);
+  assert.deepEqual(
+    readmeProblems(
+      page
+        .replace("## Quickstart", "## Usage")
+        .replace("https://example.org/door", "../door"),
+      "notes"
+    ),
+    [
+      "README.md links to ../door, outside the worker's folder, which 404s on the registry",
+    ]
+  );
+});
+
+await test("a README may name its quickstart, link inside its folder and show code", () => {
+  const page = `# notes
+
+Keeps notes.
+
+## Table of contents
+
+## Install
+
+\`\`\`sh
+iii call compose::add worker=notes worker=state
+\`\`\`
+
+## Write a note
+
+See [the source](src/index.ts) and \`handlers[id](input)\`.
+
+\`\`\`ts
+fns[0](../x);
+\`\`\`
+
+## Configuration
+
+None.
+`;
+  assert.deepEqual(readmeProblems(page, "notes"), []);
+  assert.deepEqual(
+    readmeProblems(page.replace("worker=notes ", "worker=notes-old "), "notes"),
+    ["README.md Install does not say iii call compose::add worker=notes"]
   );
 });

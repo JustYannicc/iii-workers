@@ -1,14 +1,39 @@
 # google-contacts
 
-The people a person keeps in Google Contacts as functions on the engine, for any Google account connected through [`signalbox-connect`](../connect): find someone by name, email address or phone number across every connected Google account; read, list, create, change and delete saved contacts and their photos; manage contact groups (labels) and who is in them; list other contacts and save one; and search the Workspace directory of a person's organization. It works through Google's People API.
+The people a person keeps in Google Contacts as functions on the engine, for any Google account connected through [`signalbox-connect`](https://github.com/JustYannicc/iii-workers/tree/main/workers/connect): find someone by name, email address or phone number across every connected Google account; read, list, create, change and delete saved contacts and their photos; manage contact groups (labels) and who is in them; list other contacts and save one; and search the Workspace directory of a person's organization. It works through Google's People API.
 
-iii ships no people layer: no stock worker reads an address book. [docs/upstream.md](../../docs/upstream.md#layers-a-service-plugs-into) proposes one, a stock `contacts` worker that forwards to a provider's worker (this one for Google), offering the same search, get, list and changes. Until it exists, this worker answers under its own name, `google-contacts::`, so it never takes the ids a stock `contacts` worker would use.
+iii ships no people layer: no stock worker reads an address book. [docs/upstream.md](https://github.com/JustYannicc/iii-workers/blob/main/docs/upstream.md#layers-a-service-plugs-into) proposes one, a stock `contacts` worker that forwards to a provider's worker (this one for Google), offering the same search, get, list and changes. Until it exists, this worker answers under its own name, `google-contacts::`, so it never takes the ids a stock `contacts` worker would use.
 
-Contacts is a service of the Google suite. One Google sign-in serves it, [Gmail](../gmail), [Google Drive](../google-drive) and any other Google service a person turns on; turning one on later asks Google only for what it adds. The worker holds no token and has no settings.
+Contacts is a service of the Google suite. One Google sign-in serves it, [Gmail](https://github.com/JustYannicc/iii-workers/tree/main/workers/gmail), [Google Drive](https://github.com/JustYannicc/iii-workers/tree/main/workers/google-drive) and any other Google service a person turns on; turning one on later asks Google only for what it adds. The worker holds no token and has no settings.
 
-## Connect an account
+## Install
 
-Google lets no app register itself, so whoever runs the engine sets up one Google OAuth app once (connect's README, "An OAuth app for a suite") and enables the **People API** in its Google Cloud project. After that, a person opens `<public_url>/connect`, ticks Google Contacts under **Google**, presses **Connect Google** and agrees at Google. An account that already has Gmail or Drive shows **Turn on Google Contacts** instead.
+```sh
+iii call compose::add worker=google-contacts worker=signalbox-connect
+```
+
+## Quickstart
+
+With a Google account connected and Google Contacts turned on for it (see Configuration):
+
+```sh
+iii call google-contacts::people::search query=ada
+# { "people": [ { "account": "work", "source": "contacts", "resource_name": "people/c…", "name": "Ada Lovelace",
+#   "emails": [ { "type": "work", "value": "ada@example.com" } ], "phones": [ … ], "organizations": [ … ],
+#   "photo_url": null } ], "missed": [] }
+
+iii call google-contacts::people::get account=work resource_name=people/c<id>
+# { "resource_name": "people/c…", "name": "Ada Lovelace", "etag": "…", "emails": [ … ], "phones": [ … ], "addresses": [ … ],
+#   "birthdays": [ { "date": "1815-12-10", "text": null } ], "labels": ["contactGroups/myContacts"], "biographies": [ … ], … }
+```
+
+## Configuration
+
+No settings.
+
+### Connect an account
+
+Google lets no app register itself, so whoever runs the engine sets up one Google OAuth app once ([connect's README, "Setting up a suite that needs an OAuth app"](https://github.com/JustYannicc/iii-workers/blob/main/workers/connect/README.md#setting-up-a-suite-that-needs-an-oauth-app)) and enables the **People API** in its Google Cloud project. After that, a person opens `<public_url>/connect`, ticks Google Contacts under **Google**, presses **Connect Google** and agrees at Google. An account that already has Gmail or Drive shows **Turn on Google Contacts** instead.
 
 ```sh
 pnpm call connect::accounts::sign-in '{"service":"google-contacts","account":"work"}'   # the link to open

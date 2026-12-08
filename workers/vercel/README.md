@@ -1,10 +1,30 @@
 # vercel
 
-Vercel's teams, projects, deployments, build logs and environment variable names as functions on the engine, for any Vercel access token linked through [`signalbox-connect`](../connect). Every function only reads.
+Vercel's teams, projects, deployments, build logs and environment variable names as functions on the engine, for any Vercel access token linked through [`signalbox-connect`](https://github.com/JustYannicc/iii-workers/tree/main/workers/connect). Every function only reads.
 
 The worker holds no token and has no settings. It tells connect how Vercel is reached, and sends every request through `connect::request`, which adds the account's token.
 
-## Connect an account
+## Install
+
+```sh
+iii call compose::add worker=vercel worker=signalbox-connect
+```
+
+## Quickstart
+
+With a token linked (below):
+
+```sh
+iii call vercel::deployments::list project=shop state=ERROR limit=5
+# { "deployments": [ { "id": "dpl_…", "readyState": "ERROR", "url": "shop-abc123.vercel.app", "commit": { "ref": "main", … }, … } ], "next_cursor": "…" }
+
+iii call vercel::deployments::events deployment=dpl_…
+# { "events": [ { "type": "stderr", "text": "…", "created": 1765180800000 }, … ] }
+```
+
+## Configuration
+
+No settings: Vercel access tokens are linked through `signalbox-connect`.
 
 Create an access token at Vercel (Account Settings, Tokens). Its scope decides what it reaches:
 
@@ -19,7 +39,7 @@ Put the token in the engine's secret store and allow `signalbox-connect` to read
 An agent can link one the same way:
 
 ```sh
-pnpm call connect::accounts::link '{"service":"vercel","secret":"secret://VERCEL_TOKEN"}'
+iii call connect::accounts::link service=vercel secret=secret://VERCEL_TOKEN
 ```
 
 One person is one account: connect refuses a second token of the same Vercel user under another name. For several teams, link one full-account token and name the team on each call.
