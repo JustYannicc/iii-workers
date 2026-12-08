@@ -1,0 +1,160 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import { Effect, Layer, Ref } from "effect";
+import type { WideEvent } from "evlog";
+import { call, serve, testLayer } from "iii-effect";
+import type { IIIWorker } from "iii-effect";
+
+import manifest from "../package.json" with { type: "json" };
+import { preCall, status } from "../src/contracts.ts";
+import { firstMatch, matchesGlob } from "../src/globs.ts";
+import { hook, preCallLive, statusLive } from "../src/guard.ts";
+import { DEFAULT_DENY, settings } from "../src/settings.ts";
+
+interface HookSource {
+  readonly function_id: string;
+  readonly args: Record<string, unknown>;
+}
+const isHookSource = (source: unknown): source is HookSource =>
+  typeof source === "object" &&
+  source !== null &&
+  "function_id" in source &&
+  "args" in source;
+
+const run = async <A, E>(
+  effect: Effect.Effect<A, E, IIIWorker>,
+  deny: readonly string[] = DEFAULT_DENY
+) => {
+  const events: WideEvent[] = [];
+  const observers: unknown[] = [];
+  const hooked = Ref.makeUnsafe(false);
+  const worker = hook(hooked).pipe(
+    Layer.provideMerge(serve(preCallLive, statusLive(hooked))),
+    Layer.provide(settings.of({ deny })),
+    Layer.provideMerge(
+      testLayer({
+        name: manifest.name,
+        onEvent: (event) => {
+          events.push(event);
+        },
+        onObserve: (observer) => {
+          observers.push(observer.source);
+        },
+      })
+    )
+  );
+  const result = await Effect.runPromise(
+    Effect.result(effect).pipe(Effect.provide(worker))
+  );
+  return { events, observers, result };
+};
+
+// What the harness sends: the envelope and the call, here with arguments the guard must not keep.
+// Built as a value, not a literal at the call, so its extra fields pass as they would on the wire.
+const hookInput = (function_id: string) => {
+  const input = {
+    agent_id: "default",
+    call: {
+      arguments: {
+        command: "cat ~/.config/iii/secrets/x.key",
+        token: "MARKER-not-a-secret-guard",
+      },
+      function_id,
+    },
+    point: "pre_call",
+    session_id: "s-1",
+  };
+  return input;
+};
+
+await test("denies a function on the list, with the glob that matched", async () => {
+  const { result } = await run(call(preCall, hookInput("shell::exec")));
+  assert.ok(result._tag === "Success");
+  assert.equal(result.success.decision, "deny");
+  assert.match(
+    result.success.reason ?? "",
+    /shell::exec .*agent-guard: shell::\*/u
+  );
+});
+
+await test("lets a function off the list continue", async () => {
+  const { result } = await run(call(preCall, hookInput("reader::read")));
+  assert.ok(result._tag === "Success");
+  assert.deepEqual(result.success, { decision: "continue" });
+});
+
+await test("the default list covers every way around step A that review found", () => {
+  for (const id of [
+    "secrets::access",
+    "secrets::resolve",
+    "shell::exec",
+    "coder::read-file",
+    "browser::evaluate",
+    "fp::pipe",
+    "document::to-markdown",
+    "pdf::text",
+    "harness::send",
+    "ade::compose::edit",
+    "directory::kits::apply",
+    "directory::download-kit",
+    "directory::agents::create",
+    "session::append",
+    "engine::traces::list",
+    "configuration::set",
+    "compose::add",
+    "connect::request",
+  ]) {
+    assert.ok(firstMatch(DEFAULT_DENY, id, "default") !== undefined, id);
+  }
+  for (const id of [
+    "reader::read",
+    "todoist::tasks::list",
+    "harness::spawn",
+    "connect::accounts::list",
+  ]) {
+    assert.equal(firstMatch(DEFAULT_DENY, id, "default"), undefined, id);
+  }
+});
+
+await test("globs: a bare pattern holds in every namespace, a qualified one in its own", () => {
+  assert.ok(matchesGlob("shell::*", "shell::exec", "laptop"));
+  assert.ok(matchesGlob("laptop/shell::*", "shell::exec", "laptop"));
+  assert.equal(matchesGlob("laptop/shell::*", "shell::exec", "default"), false);
+  assert.equal(matchesGlob("shell::exec", "shell::exec-x", "default"), false);
+  assert.ok(
+    matchesGlob("session::append*", "session::append-message", undefined)
+  );
+  assert.equal(matchesGlob("a.b::*", "aXb::c", undefined), false);
+});
+
+await test("reads the list at each call: a call off the default list is denied when the list names it", async () => {
+  const { result } = await run(call(preCall, hookInput("reader::read")), [
+    "reader::*",
+  ]);
+  assert.ok(result._tag === "Success");
+  assert.equal(result.success.decision, "deny");
+});
+
+await test("registers one pre-call hook for every function, fail closed, reading only the id and namespace", async () => {
+  const { observers, result } = await run(call(status, {}));
+  assert.ok(result._tag === "Success");
+  assert.equal(result.success.hooked, true);
+  assert.equal(observers.length, 1);
+  const [source] = observers;
+  assert.ok(isHookSource(source));
+  assert.equal(source.function_id, "harness::hook::on-pre-call");
+  assert.deepEqual(source.args.functions, ["*"]);
+  assert.equal(source.args.on_error, "fail_closed");
+  assert.deepEqual(source.args.input, ["call.function_id", "call.namespace"]);
+  assert.equal(source.args.sessions, undefined);
+});
+
+await test("the wide event names the function and decision, never the call's arguments", async () => {
+  const { events } = await run(call(preCall, hookInput("shell::exec")));
+  const text = JSON.stringify(events);
+  assert.ok(text.includes('"function":"shell::exec"'));
+  assert.ok(text.includes('"decision":"deny"'));
+  assert.equal(text.includes("MARKER-not-a-secret-guard"), false);
+  assert.equal(text.includes("cat ~/.config"), false);
+});

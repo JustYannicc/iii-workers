@@ -1,0 +1,53 @@
+# agent-guard
+
+Keeps every agent session on an engine away from the functions on its list. It is the agent harness's `on-pre-call` hook for every session and every function, so it holds for sessions that bring their own list of functions too, such as the console's chats, which allow everything.
+
+Why it is needed on a stock engine: the harness's own `default_functions` deny list applies only to sessions that bring no list, and an agent can start a session with any list it likes through `harness::send`. A hook applies to all of them.
+
+## What it denies by default
+
+Every function by which an agent reaches a secret, a shell or the files on the host, or the engine itself, by another worker's hand:
+
+| Glob | Why |
+| --- | --- |
+| `secrets::*` | `secrets::access` checks no caller: a session can make itself a reader of any secret and read it |
+| `shell::*`, `coder::*` | The `ide` worker runs commands and reads and writes files on the host |
+| `browser::*` | `file://` pages, pages on the host's own addresses, and any script in a page |
+| `fp::*` | A pipe runs its steps with fp's own authority, shell and browser steps included |
+| `document::*`, `pdf::*` | Read any file on the host by path |
+| `harness::send`, `harness::compact` | Start a session with any list of functions |
+| `ade::*` | The console's worker edits a worker's run script and adds it through Compose |
+| `directory::kits::*`, `directory::download-kit` | Install registry workers through Compose |
+| `directory::agents::*`, `directory::system-prompts::*`, `session::append*`, `session::store::*`, `session::update-message` | Plant instructions that later sessions read |
+| `engine::traces::*`, `engine::logs::*` | Call payloads as recorded |
+| `configuration::*`, `state::*`, `compose::*` | Any worker's settings (this one's included), raw state, adding workers |
+| `connect::request`, `connect::services::register`, `connect::accounts::remove`, `connect::accounts::set-default`, `connect::tokens::*` | Act as any connected account, or change where its tokens go; agents use a service's own functions |
+
+`harness::spawn` stays open: a child session's list is narrowed from its parent's.
+
+## Functions
+
+| Function | Input | Returns |
+| --- | --- | --- |
+| `agent-guard::pre-call` | The harness's hook input; the guard asks for `call.function_id` and `call.namespace` only | `{ "decision": "continue" \| "deny", "reason"?: string }` |
+| `agent-guard::status` | `{}` | `{ "hooked": boolean, "deny": string[] }` |
+
+The hook is registered with `functions: ["*"]`, no `sessions` glob (every session), `on_error: fail_closed`, a 3-second timeout and priority -1000, so it runs before other pre-call hooks. The harness hands the guard only the two fields it asks for: a call's arguments never reach this worker.
+
+## Settings
+
+Entry `agent-guard` (under Compose, `<namespace>-agent-guard`). One setting, `deny`: the globs above by default. `*` is any run of characters; a bare pattern matches the id in every namespace; `namespace/pattern` in one namespace only. The list is read at every call, so a change applies to the next one.
+
+## What it does not do
+
+- **It guards agents only.** A worker, the console's own pages and anything else connected to the engine call functions directly, not through the harness.
+- **If it is not running, there is no hook.** The harness asks the hooks that are registered; with the guard stopped, calls go through. A slow or failing guard denies (`fail_closed`). Run it under a supervisor that restarts it, and check `agent-guard::status`.
+- **It is a list.** A worker added later offers functions the list does not name. A function that hands out power by another worker's hand needs adding here.
+
+## Permissions
+
+Agents may read `agent-guard::status`. `agent-guard::pre-call` is the harness's to call, and the settings reload function `iii-effect` adds is the configuration worker's.
+
+## Observability
+
+Each decision is one wide event: `guard.function`, `guard.decision`, `guard.matched` (the glob) and `guard.session`. Never a call's arguments.
