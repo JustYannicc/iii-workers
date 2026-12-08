@@ -1,0 +1,16 @@
+# Agent permissions for the photos worker. First match wins.
+#
+# Reading a session and what was picked in it shows only what the person chose to share in
+# Google's own page, so these may run without approval.
+#
+# photos::sessions::create makes a session on Google's side (Google limits how many a person may
+# have) and photos::sessions::delete deletes one: both are writes and not listed, so each needs
+# approval.
+#
+# No process loads this file at runtime: the live policy is the approval-gate configuration
+# entry of the deployment. This file records the posture the worker is written for.
+version: 1
+
+rules:
+  - photos::sessions::get
+  - photos::media::list
