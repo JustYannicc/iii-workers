@@ -1,0 +1,10 @@
+{
+  "extends": "@iii-dev/console-ui/tsconfig.worker-ui.json",
+  "compilerOptions": {
+    "allowImportingTsExtensions": true,
+    "noUncheckedIndexedAccess": true,
+    "verbatimModuleSyntax": true,
+    "lib": ["ES2023", "DOM", "DOM.Iterable"]
+  },
+  "include": ["page.tsx", "src"]
+}

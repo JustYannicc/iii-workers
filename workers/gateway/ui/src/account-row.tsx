@@ -1,0 +1,219 @@
+// One account: its name, plan and state, each limit window as a thin meter, its pauses and the
+// vendor's last refusal, and what can be done with it.
+import { Button } from "@iii-dev/console-ui";
+import { Power, PowerOff, RotateCw, Trash2 } from "lucide-react";
+
+import { accountState, modelCooldowns } from "./account-state.ts";
+import type { AccountState, Tone } from "./account-state.ts";
+import { InlineError, Meter, ToneChip } from "./bits.tsx";
+import { percentText, planName } from "./format.ts";
+import { isHeld, leftShare, limitsRead, windowLabel } from "./limits.ts";
+import type { Account, LimitWindow } from "./types.ts";
+
+type When = (at: string) => string;
+
+const stateChip = (
+  state: AccountState,
+  when: When
+): { tone: Tone; text: string } => {
+  switch (state.kind) {
+    case "available": {
+      return { text: "Available", tone: "ok" };
+    }
+    case "cooling": {
+      return { text: `Cooling down until ${when(state.until)}`, tone: "warn" };
+    }
+    case "off": {
+      return { text: "Turned off", tone: "muted" };
+    }
+    case "sign-in": {
+      return { text: "Needs sign-in", tone: "warn" };
+    }
+    case "unavailable": {
+      return { text: "Unavailable", tone: "warn" };
+    }
+    default: {
+      return state satisfies never;
+    }
+  }
+};
+
+const windowNote = (window: LimitWindow, now: number, when: When) => {
+  if (!isHeld(window, now)) {
+    return "reset since this reading";
+  }
+  const share = leftShare(window);
+  if (share === null) {
+    return window.status ?? "no figure";
+  }
+  return window.resetsAt === undefined
+    ? `${percentText(share)} left`
+    : `${percentText(share)} left · resets ${when(window.resetsAt)}`;
+};
+
+const WindowLine = ({
+  account,
+  window,
+  now,
+  when,
+}: {
+  account: Account;
+  window: LimitWindow;
+  now: number;
+  when: When;
+}) => {
+  const label = windowLabel(window);
+  const share = leftShare(window);
+  return (
+    <div className="gateway-ui-window">
+      <span className="gateway-ui-window-name">{label}</span>
+      {isHeld(window, now) && share !== null ? (
+        <Meter label={`${account.label} ${label} left`} share={share} />
+      ) : (
+        <span aria-hidden="true" className="gateway-ui-meter" />
+      )}
+      <span className="gateway-ui-quiet">{windowNote(window, now, when)}</span>
+    </div>
+  );
+};
+
+const noLimitsText = (account: Account) => {
+  if (!limitsRead(account.kind)) {
+    return "Limits aren't read for this lab.";
+  }
+  return account.limits.observedAt === undefined
+    ? "No limit readings yet: it has not answered since the proxy started."
+    : "The vendor's last answer carried no limits.";
+};
+
+export interface RowActions {
+  readonly busy: "toggle" | "remove" | null;
+  readonly error: string | null;
+  readonly onToggle: () => void;
+  readonly onRemove: () => void;
+  /** Absent for a vendor the proxy cannot sign in to itself. */
+  readonly onSignIn?: () => void;
+}
+
+const toggleLabel = (enabled: boolean, busy: boolean) => {
+  if (busy) {
+    return enabled ? "Turning off…" : "Turning on…";
+  }
+  return enabled ? "Turn off" : "Turn on";
+};
+
+const Actions = ({
+  account,
+  signedOut,
+  actions,
+}: {
+  account: Account;
+  signedOut: boolean;
+  actions: RowActions;
+}) => {
+  const busy = actions.busy !== null;
+  return (
+    <div className="gateway-ui-actions">
+      <Button
+        disabled={busy}
+        onClick={actions.onToggle}
+        size="sm"
+        variant="secondary"
+      >
+        {account.enabled ? (
+          <PowerOff aria-hidden="true" size={16} />
+        ) : (
+          <Power aria-hidden="true" size={16} />
+        )}
+        {toggleLabel(account.enabled, actions.busy === "toggle")}
+      </Button>
+      {actions.onSignIn !== undefined && (
+        <Button
+          disabled={busy}
+          onClick={actions.onSignIn}
+          size="sm"
+          variant={signedOut ? "primary" : "secondary"}
+        >
+          <RotateCw aria-hidden="true" size={16} />
+          Sign in again
+        </Button>
+      )}
+      <Button
+        disabled={busy}
+        onClick={actions.onRemove}
+        size="sm"
+        variant="secondary"
+      >
+        <Trash2 aria-hidden="true" size={16} />
+        {actions.busy === "remove" ? "Removing…" : "Remove"}
+      </Button>
+      {actions.error !== null && <InlineError message={actions.error} />}
+    </div>
+  );
+};
+
+export const AccountRow = ({
+  account,
+  now,
+  when,
+  actions,
+}: {
+  account: Account;
+  now: number;
+  when: When;
+  actions: RowActions;
+}) => {
+  const state = accountState(account, now);
+  const chip = stateChip(state, when);
+  const { windows } = account.limits;
+  return (
+    <li
+      aria-label={account.label}
+      className="gateway-ui-account"
+      data-state={state.kind}
+    >
+      <div className="gateway-ui-account-head">
+        <div className="gateway-ui-cell">
+          <span className="gateway-ui-account-name">{account.label}</span>
+          {account.plan !== undefined && (
+            <span className="gateway-ui-quiet">{planName(account.plan)}</span>
+          )}
+        </div>
+        <ToneChip tone={chip.tone}>{chip.text}</ToneChip>
+      </div>
+      <div className="gateway-ui-windows">
+        {windows.length === 0 && (
+          <span className="gateway-ui-quiet">{noLimitsText(account)}</span>
+        )}
+        {windows.map((window) => (
+          <WindowLine
+            account={account}
+            key={window.name}
+            now={now}
+            when={when}
+            window={window}
+          />
+        ))}
+      </div>
+      {modelCooldowns(account, now).map((cooldown) => (
+        <p
+          className="gateway-ui-quiet"
+          key={`${cooldown.model ?? cooldown.scope}-${cooldown.retryAt}`}
+        >
+          {cooldown.model ?? "A model"} rests until {when(cooldown.retryAt)}
+          {cooldown.reason === "quota"
+            ? ": its limit is reached"
+            : ` (${cooldown.reason})`}
+        </p>
+      ))}
+      {account.lastError !== undefined && (
+        <p className="gateway-ui-last-error">{account.lastError}</p>
+      )}
+      <Actions
+        account={account}
+        actions={actions}
+        signedOut={state.kind === "sign-in"}
+      />
+    </li>
+  );
+};
