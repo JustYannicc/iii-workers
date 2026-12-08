@@ -1,33 +1,34 @@
 ---
-name: signalbox-drive
+name: drive
 description: >-
-  Finds files in a person's Google Drive and reads Docs, Sheets, Slides and text files as text. Use it when a person asks for a document, wants to know what a file says, or an automation needs the content of their files.
+  Finds files in a person's Google Drive, across all their Google accounts at once, and reads Docs (as Markdown), Sheets, Slides and text files as text. Use it when a person asks for a document, wants to know what a file says, pastes a Docs or Drive link, or an automation needs the content of their files.
 ---
 
-# signalbox-drive
+# drive
 
-This worker reads Google Drive. Each function acts in one Google account that a person connected by signing in through `signalbox-connect`; the worker itself holds no token. A person can connect several Google accounts and give each a name, such as `personal` and `work`. Every function takes that name as `account`, and uses the default account when it is left out.
+This worker reads Google Drive, My Drive and shared drives alike. Each function acts in a Google account that a person connected by signing in through `signalbox-connect`; the worker itself holds no token. A person can connect several Google accounts and give each a name, such as `personal` and `work`. `drive::files::search` looks in all of them unless one is named; the other functions take the name as `account` and use the default account when it is left out.
 
 It needs `signalbox-connect` running on the same engine and a Google account with Drive turned on.
 
 ## When to Use
 
-- A person asks for a document by name or content: `drive::files::list` with `query` such as `name contains 'budget'` or `fullText contains 'invoice'`.
-- A person asks what a document says: `drive::files::read` with its id.
-- A person names which of their Google accounts: pass it as `account`.
-- A function fails with `AccountNotFound` or `SignInRequired`: give the person the `sign_in_url` it carries. If the reason says Drive is not turned on, the link turns it on.
+- A person asks for a document and does not say where: `drive::files::search` with plain words as `text`, such as `budget 2026`. Each result says which account it is in; pass that `account` on when reading it.
+- A search needs dates, owners or folders: `drive::files::search` or `drive::files::list` with Drive's own language as `query`, such as `modifiedTime > '2026-11-01T00:00:00'`.
+- A person asks what a document says, or pastes a link from Docs, Sheets, Slides or Drive: `drive::files::read` with the id or the link.
+- A long document: `drive::files::read` returns up to 100,000 characters unless `max_chars` says otherwise, and says `truncated` when it cut.
+- A function fails with `AccountNotFound` or `SignInRequired`, or a search lists an account in `missed` with a `sign_in_url`: give the person that link. If the reason says Drive is not turned on, the link turns it on.
 
 ## Boundaries
 
-- It only reads. It cannot create, change, share or delete files.
-- `drive::files::download` hands over bytes for another function to use; for what a document says, `drive::files::read` is the one. Files over connect's limit (10 MB by default) fail with `AnswerTooLarge`.
-- `drive::files::read` reads Google Docs, Sheets (the first sheet, as CSV), Slides and text files, up to 100,000 characters. Images, PDFs and other files fail with `NotText`; give the person the file's `web_link`.
-- A search is Drive's own query language, with values in single quotes.
-- Lists come in pages: pass `next_page_token` back as `page_token` until it is null.
+- It only reads. It cannot create, change, share, move or delete files, or read comments, permissions or revisions.
+- `drive::files::read` reads Google Docs as Markdown, Sheets as CSV of the first sheet only, Slides as plain text, and text files as they are. PDFs, images, Office files and other binary files fail with `NotText`, because connect cannot pass bytes on yet; give the person the file's `web_link`. For a public web page, use `reader::read`.
+- Words found by content come back in Drive's order of relevance per account, then the newest of them; a file that matches but ranks low in a large Drive can be missing. Narrow the words or add a `type` rather than raising `limit`.
+- `drive::files::search` answers one merged list, without further pages; `drive::files::list` pages through one account with `next_page_token`.
+- Trashed files are left out of a search, not of a list.
 
 ## Functions
 
-- `drive::files::list` — files, most recently changed first, matching a Drive search.
+- `drive::files::search` — files matching words or a Drive search in every connected account, newest first, each with its account.
+- `drive::files::list` — one account's files a page at a time, most recently changed first.
 - `drive::files::get` — what is known about one file: name, type, when it changed, where to open it.
-- `drive::files::read` — a Doc, Sheet, Slides or text file as text.
-- `drive::files::download` — any file as it is, base64-encoded, such as an image or a PDF to pass on.
+- `drive::files::read` — a Doc, Sheet, Slides or text file as text, by id or link; a shortcut is read as its file.

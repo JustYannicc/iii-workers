@@ -1,14 +1,13 @@
-# Agent permissions for the signalbox-drive worker. First match wins.
+# Agent permissions for the drive worker. First match wins.
 #
-# Every function only reads and changes nothing in Drive, so an agent may call them without
-# approval.
+# Every function only reads and changes nothing in Drive, but what it reads is a person's files:
+# their names, and with drive::files::read their content. Until a rule decides what an agent may
+# read unattended, none is listed here, so each call needs approval, as for gmail.
 #
 # No process loads this file at runtime: the live policy is the approval-gate configuration
 # entry of the deployment. This file records the posture the worker is written for.
 version: 1
 
 rules:
-  - drive::files::list
-  - drive::files::get
-  - drive::files::read
-  - drive::files::download
+  # Re-reads the worker's settings; only the configuration worker's event should run it.
+  - "!drive::on-config-change"
