@@ -35,7 +35,6 @@ export const SharedDrive = Schema.Struct({
       description: "Only organizers share folders.",
     }),
   }),
-  theme_id: Schema.NullOr(Schema.String),
 });
 
 const AsAdmin = Schema.optionalKey(

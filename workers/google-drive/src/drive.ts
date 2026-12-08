@@ -106,7 +106,9 @@ export const detailed = (file: typeof DriveFileDetails.Type): FileDetails => ({
   created_at: file.createdTime ?? null,
   description: file.description ?? null,
   drive_id: file.driveId ?? null,
-  editors_can_share: file.writersCanShare ?? true,
+  // Drive gives writersCanShare only outside shared drives.
+  editors_can_share:
+    file.writersCanShare ?? (file.driveId === undefined ? true : null),
   folder_color: file.folderColorRgb ?? null,
   locked: (file.contentRestrictions ?? []).some(
     (each) => each.readOnly === true
@@ -172,7 +174,6 @@ export const listPage = (
 /** Drive's sort keys for each order a person picks in Drive. */
 export const ORDERS = {
   created: "createdTime desc",
-  folders_first: "folder,modifiedTime desc",
   largest: "quotaBytesUsed desc",
   modified: "modifiedTime desc",
   name: "name_natural",

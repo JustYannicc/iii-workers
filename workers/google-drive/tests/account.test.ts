@@ -30,7 +30,6 @@ const SHARED = {
   id: "sd1",
   kind: "drive#drive",
   name: "Team",
-  themeId: "abacus",
 };
 
 await test("shared drives: list, get, create once, update, hide, unhide, delete", async () => {
@@ -43,7 +42,7 @@ await test("shared drives: list, get, create once, update, hide, unhide, delete"
       path: "/drive/v3/drives",
       query: {
         fields:
-          "nextPageToken,drives(id,name,colorRgb,themeId,createdTime,hidden,restrictions)",
+          "nextPageToken,drives(id,name,colorRgb,createdTime,hidden,restrictions)",
         q: "name contains 'Team'",
         useDomainAdminAccess: "true",
       },
@@ -62,7 +61,6 @@ await test("shared drives: list, get, create once, update, hide, unhide, delete"
       members_only: false,
       sharing_folders_requires_organizer: false,
     },
-    theme_id: "abacus",
   });
   await expectCall(getDrive, { id: "sd1" }, SHARED, {
     method: "GET",
@@ -73,7 +71,7 @@ await test("shared drives: list, get, create once, update, hide, unhide, delete"
     method: "POST",
     path: "/drive/v3/drives",
     query: {
-      fields: "id,name,colorRgb,themeId,createdTime,hidden,restrictions",
+      fields: "id,name,colorRgb,createdTime,hidden,restrictions",
       requestId: "req-1",
     },
   });

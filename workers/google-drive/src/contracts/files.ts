@@ -43,7 +43,10 @@ export const FileDetails = Schema.Struct({
   drive_id: Schema.NullOr(Schema.String).annotate({
     description: "The shared drive it is in; null in My Drive.",
   }),
-  editors_can_share: Schema.Boolean,
+  editors_can_share: Schema.NullOr(Schema.Boolean).annotate({
+    description:
+      "Editors may share it; null in a shared drive, where the drive's restrictions decide.",
+  }),
   folder_color: Schema.NullOr(Schema.String),
   locked: Schema.Boolean,
   owned_by_me: Schema.Boolean,
@@ -53,7 +56,8 @@ export const FileDetails = Schema.Struct({
   shared: Schema.Boolean,
   shortcut_to: Schema.NullOr(Schema.String),
   size: Schema.NullOr(Schema.String).annotate({
-    description: "Bytes, as text; null for Google's own formats and folders.",
+    description:
+      "Bytes, as text; null where Drive gives none, such as for folders and shortcuts.",
   }),
   starred: Schema.Boolean,
   trashed: Schema.Boolean,
@@ -91,10 +95,9 @@ export const listFiles = defineFunction({
         "shared",
         "name",
         "largest",
-        "folders_first",
       ]).annotate({
         description:
-          "modified (newest first, the default), opened (Recent), created, shared (when shared with me), name, largest (Storage), folders_first.",
+          "modified (newest first, the default), opened (Recent), created (Google warns it can time out on very large Drives), shared (when shared with me), name, largest (Storage).",
       })
     ),
     page_token: Schema.optionalKey(Schema.String),
