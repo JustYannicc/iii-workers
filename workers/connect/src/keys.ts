@@ -101,7 +101,7 @@ const userOf = (
  * A key is one account's, and never an OAuth app's client secret: linked again under another
  * name or site, it could be sent where its owner never meant it to go.
  */
-const stillFree = Effect.fnUntraced(function* stillFree(
+export const stillFree = Effect.fnUntraced(function* stillFree(
   secret: string,
   suite: string,
   account: string

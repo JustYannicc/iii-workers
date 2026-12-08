@@ -1,0 +1,267 @@
+// An account signed in elsewhere comes in without a new sign-in: its refresh token is exported
+// into the secret store, and connect takes it from there by reference.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import { Effect, Exit, Schema } from "effect";
+
+import { findAccount, services, signsInAt } from "../src/accounts.ts";
+import { requestLive } from "../src/functions.ts";
+import { importLive } from "../src/importer.ts";
+import { operatorClients } from "../src/oauth.ts";
+import { tokenName } from "../src/token-store.ts";
+import { connect, makeWorld, open } from "./harness.ts";
+import { startProvider } from "./provider.ts";
+
+const provider = await startProvider();
+// A service that keeps its refresh token, as Google does, and is described so.
+provider.rotates = false;
+const keeps = {
+  ...provider.service,
+  auth: { ...provider.service.auth, rotating_refresh_tokens: false },
+};
+
+const failure = <A, E>(exit: Exit.Exit<A, E>): E => {
+  assert.ok(Exit.isFailure(exit), "expected a failure");
+  const [reason] = exit.cause.reasons;
+  assert.ok(reason !== undefined && reason._tag === "Fail");
+  return reason.error;
+};
+
+/** A sign-in made somewhere else: its refresh token and the app it was issued to. */
+const elsewhere = async () => {
+  const world = makeWorld();
+  const { close, run } = open(world);
+  const exit = await run(connect(provider, "main"));
+  await close();
+  assert.ok(Exit.isSuccess(exit));
+  const grant = Schema.decodeUnknownSync(
+    Schema.fromJsonString(
+      Schema.Struct({ client_id: Schema.String, refresh_token: Schema.String })
+    )
+  )(world.secrets.get(tokenName("tasks", "main")) ?? "{}");
+  const { client_id: clientId, refresh_token: refreshToken } = grant;
+  return { clientId, refreshToken };
+};
+
+await test("an exported sign-in becomes an account without signing in again", async () => {
+  provider.person = { email: "ada@example.com", id: "u-1" };
+  const { clientId, refreshToken } = await elsewhere();
+  const world = makeWorld();
+  world.secrets.set("IMPORT_TASKS_MAIN", refreshToken);
+  const { close, run } = open(world);
+  const consents = provider.registrations;
+  const exit = await run(
+    Effect.gen(function* imported() {
+      yield* services.set(keeps.id, keeps);
+      yield* operatorClients.set("tasks", {
+        client_id: clientId,
+        signs_in_at: signsInAt(provider.service.auth),
+      });
+      const account = yield* importLive.handler({
+        client_id: clientId,
+        labels: ["personal"],
+        refresh_token: "secret://IMPORT_TASKS_MAIN",
+        service: "tasks",
+      });
+      const answer = yield* requestLive.handler({
+        method: "GET",
+        path: "/api/items",
+        service: "tasks",
+      });
+      return { account, answer, stored: yield* findAccount("tasks", "main") };
+    })
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit));
+  const { account, answer, stored } = exit.value;
+  assert.equal(account.identity.name, "ada@example.com");
+  assert.deepEqual(account.labels, ["personal"]);
+  assert.equal(stored.client_id, clientId);
+  assert.equal(answer.status, 200);
+  assert.equal(
+    provider.registrations,
+    consents,
+    "nobody signed in or registered again"
+  );
+  assert.equal(
+    world.secrets.has("IMPORT_TASKS_MAIN"),
+    false,
+    "the exported copy is gone"
+  );
+  assert.ok(world.secrets.has(tokenName("tasks", "main")));
+});
+
+await test("a sign-in from another app, or one the service no longer accepts, is refused", async () => {
+  provider.person = { email: "bo@example.com", id: "u-2" };
+  const { clientId, refreshToken } = await elsewhere();
+  const world = makeWorld();
+  world.secrets.set("IMPORT_TASKS_MAIN", refreshToken);
+  const { close, run } = open(world);
+  const exit = await run(
+    Effect.gen(function* refusals() {
+      yield* services.set(keeps.id, keeps);
+      const noApp = yield* Effect.exit(
+        importLive.handler({
+          client_id: clientId,
+          refresh_token: "secret://IMPORT_TASKS_MAIN",
+          service: "tasks",
+        })
+      );
+      yield* operatorClients.set("tasks", {
+        client_id: clientId,
+        signs_in_at: signsInAt(provider.service.auth),
+      });
+      provider.revoked = true;
+      const dead = yield* Effect.exit(
+        importLive.handler({
+          client_id: clientId,
+          refresh_token: "secret://IMPORT_TASKS_MAIN",
+          service: "tasks",
+        })
+      );
+      provider.revoked = false;
+      return { dead, noApp };
+    })
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit));
+  const noApp = failure(exit.value.noApp);
+  assert.ok(noApp._tag === "SignInFailed" && noApp.kind === "not_set_up");
+  assert.match(
+    failure(exit.value.dead).message,
+    /no longer accepts that sign-in/u
+  );
+});
+
+await test("only a secret made for the import is read, never a key or an app's secret", async () => {
+  provider.person = { email: "cy@example.com", id: "u-3" };
+  const { clientId, refreshToken } = await elsewhere();
+  const world = makeWorld();
+  world.secrets.set("TASKS_KEY", refreshToken);
+  world.secrets.set("IMPORT_APP_SECRET", "s3cret");
+  const { close, run } = open(world);
+  const exit = await run(
+    Effect.gen(function* ownership() {
+      yield* services.set(provider.service.id, provider.service);
+      yield* operatorClients.set("tasks", {
+        client_id: clientId,
+        client_secret: "secret://IMPORT_APP_SECRET",
+        signs_in_at: signsInAt(provider.service.auth),
+      });
+      const attempt = (reference: string) =>
+        Effect.exit(
+          importLive.handler({
+            client_id: clientId,
+            refresh_token: reference,
+            service: "tasks",
+          })
+        );
+      return {
+        appSecret: yield* attempt("secret://IMPORT_APP_SECRET"),
+        notAnExport: yield* attempt("secret://TASKS_KEY"),
+      };
+    })
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit));
+  assert.match(failure(exit.value.notAnExport).message, /IMPORT_/u);
+  assert.match(failure(exit.value.appSecret).message, /client secret/u);
+  assert.ok(world.secrets.has("TASKS_KEY"), "nothing deleted");
+  assert.ok(world.secrets.has("IMPORT_APP_SECRET"), "nothing deleted");
+});
+
+await test("a refused import of a rotating sign-in leaves the renewed token to try again with", async () => {
+  provider.rotates = true;
+  provider.person = { email: "di@example.com", id: "u-4" };
+  const { clientId, refreshToken } = await elsewhere();
+  const world = makeWorld();
+  world.secrets.set("IMPORT_TASKS_MAIN", refreshToken);
+  const { close, run } = open(world);
+  // Described as needing a scope the sign-in was not granted: refused after the renewal.
+  const wider = {
+    ...provider.service,
+    auth: {
+      ...provider.service.auth,
+      scopes: [...provider.service.auth.scopes, "admin"],
+    },
+  };
+  const exit = await run(
+    Effect.gen(function* rotating() {
+      yield* services.set(wider.id, wider);
+      yield* operatorClients.set("tasks", {
+        client_id: clientId,
+        signs_in_at: signsInAt(provider.service.auth),
+      });
+      const attempt = () =>
+        importLive.handler({
+          client_id: clientId,
+          refresh_token: "secret://IMPORT_TASKS_MAIN",
+          service: "tasks",
+        });
+      const refusedOnce = yield* Effect.exit(attempt());
+      const left = world.secrets.get("IMPORT_TASKS_MAIN");
+      yield* services.set(provider.service.id, provider.service);
+      const again = yield* attempt();
+      return { again, left, refusedOnce };
+    })
+  );
+  provider.rotates = false;
+  await close();
+  assert.ok(Exit.isSuccess(exit));
+  const { again, left, refusedOnce } = exit.value;
+  assert.match(failure(refusedOnce).message, /not granted/u);
+  assert.ok(
+    left !== undefined && left !== refreshToken,
+    "the renewed refresh token was put back where the export was"
+  );
+  assert.equal(again.identity.name, "di@example.com");
+  assert.equal(world.secrets.has("IMPORT_TASKS_MAIN"), false);
+});
+
+await test("an export changed while it was renewed is left alone, and the renewed sign-in kept beside it", async () => {
+  provider.rotates = true;
+  provider.person = { email: "ed@example.com", id: "u-5" };
+  const { clientId, refreshToken } = await elsewhere();
+  const world = makeWorld();
+  world.secrets.set("IMPORT_TASKS_MAIN", refreshToken);
+  const { close, run } = open(world);
+  const wider = {
+    ...provider.service,
+    auth: {
+      ...provider.service.auth,
+      scopes: [...provider.service.auth.scopes, "admin"],
+    },
+  };
+  // The exporter writes the export again while connect renews it.
+  const renewals = provider.refreshes;
+  const exit = await run(
+    Effect.gen(function* changed() {
+      yield* services.set(wider.id, wider);
+      yield* operatorClients.set("tasks", {
+        client_id: clientId,
+        signs_in_at: signsInAt(provider.service.auth),
+      });
+      provider.onRefresh = () => {
+        world.secrets.set("IMPORT_TASKS_MAIN", "written-meanwhile");
+      };
+      const result = yield* Effect.exit(
+        importLive.handler({
+          client_id: clientId,
+          refresh_token: "secret://IMPORT_TASKS_MAIN",
+          service: "tasks",
+        })
+      );
+      provider.onRefresh = undefined;
+      return result;
+    })
+  );
+  provider.rotates = false;
+  await close();
+  assert.ok(Exit.isSuccess(exit));
+  assert.equal(provider.refreshes - renewals, 1);
+  assert.match(failure(exit.value).message, /IMPORT_TASKS_MAIN_RENEWED/u);
+  assert.equal(world.secrets.get("IMPORT_TASKS_MAIN"), "written-meanwhile");
+  const aside = world.secrets.get("IMPORT_TASKS_MAIN_RENEWED");
+  assert.ok(aside !== undefined && aside !== refreshToken);
+});
