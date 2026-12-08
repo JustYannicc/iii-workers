@@ -190,7 +190,7 @@ await test("an answer sends the question with the model and instructions, and na
   });
 });
 
-await test("reading pages returns their text and says which ones Exa could not give, and why", async () => {
+await test("reading pages asks for Exa's stored copies only, returns their text and says which ones Exa could not give, and why", async () => {
   const { run, sent } = exaWith({
     body: {
       results: [{ text: "Hello", title: "A", url: "https://example.com/a" }],
@@ -208,7 +208,6 @@ await test("reading pages returns their text and says which ones Exa could not g
   });
   const result = await run(
     call(readPages, {
-      max_age_hours: 24,
       urls: [
         "https://example.com/a",
         "https://example.com/gone",
@@ -217,7 +216,7 @@ await test("reading pages returns their text and says which ones Exa could not g
     })
   );
   assert.deepEqual(sent[0]?.body, {
-    maxAgeHours: 24,
+    maxAgeHours: -1,
     text: { maxCharacters: 20_000 },
     urls: [
       "https://example.com/a",
@@ -232,14 +231,7 @@ await test("reading pages returns their text and says which ones Exa could not g
       { reason: "CRAWL_NOT_FOUND, HTTP 404", url: "https://example.com/gone" },
       { reason: "no reason given", url: "https://example.com/odd" },
     ],
-    pages: [
-      {
-        source: "cached",
-        text: "Hello",
-        title: "A",
-        url: "https://example.com/a",
-      },
-    ],
+    pages: [{ text: "Hello", title: "A", url: "https://example.com/a" }],
   });
 });
 
@@ -263,6 +255,7 @@ await test("reading pages Exa gave nothing for, with no cost reported, is an ans
     })
   );
   assert.deepEqual(sent[0]?.body, {
+    maxAgeHours: -1,
     text: { maxCharacters: 1000 },
     urls: ["https://example.com/private"],
   });

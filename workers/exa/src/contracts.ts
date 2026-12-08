@@ -49,8 +49,6 @@ const NO_DATES: ReadonlySet<typeof Category.Type> = new Set([
   "people",
 ]);
 
-/** Where the text of a page came from. */
-export const Source = Schema.Literals(["cached", "crawled"]);
 const Country = Schema.String.check(Schema.isPattern(/^[A-Z]{2}$/u));
 const Cost = Schema.Finite.annotate({
   description: "What Exa says the call cost, in US dollars. An estimate.",
@@ -66,10 +64,6 @@ export const Page = Schema.Struct({
   published: optional(
     Schema.String,
     "When the page was published, as Exa estimates it."
-  ),
-  source: optional(
-    Source,
-    "From exa::pages::read only: whether the text is Exa's stored copy or was fetched for this call."
   ),
   text: optional(
     Schema.String,
@@ -195,15 +189,11 @@ export const Missed = Schema.Struct({
 
 export const readPages = defineFunction({
   description:
-    "The text of pages by their addresses, from Exa's copy of the web, or fetched again by Exa when max_age_hours says its copy is too old; each page's source says which. For reading one link prefer reader::read, which reads any page itself; use this for many pages at once, or for results of exa::web::search.",
+    "The text of up to 100 pages at once from Exa's stored copy of the web. Nothing fetches the sites themselves, so it reads pages that block automated visitors, at the age Exa last saw them; a page Exa never stored is listed as missed. To read a page as it is now, use reader::read.",
   error: Failure,
   id: "exa::pages::read",
   input: Schema.Struct({
     account,
-    max_age_hours: optional(
-      Schema.Int.check(Schema.isBetween({ maximum: 720, minimum: 0 })),
-      "Fetch a page again when Exa's copy is older than this many hours; 0 always tries. When that fetch fails, Exa returns its copy whatever its age, with source cached. Left out, Exa's copy is used whatever its age."
-    ),
     max_characters: optional(characters, "Most characters of text per page."),
     urls: Schema.Array(Url)
       .check(Schema.isMinLength(1), Schema.isMaxLength(100))

@@ -17,12 +17,12 @@ Reach for it when you need to find something on the web. When you already have a
 - You need to stay within some sites, or keep some out: `include_domains`, `exclude_domains`.
 - A person asks a factual question and wants a short answer with sources: `exa::web::answer`.
 - A research question needs many sources read and summed up: `exa::web::search` with `type` `deep-lite`, which returns a `synthesis` beside the pages.
-- You have many result addresses and want their text in one call: `exa::pages::read`.
+- You have many result addresses and want their text in one call, or `reader::read` was blocked by a site: `exa::pages::read`, from Exa's stored copy.
 - A function fails with `AccountNotFound` or `SignInRequired`: both carry a `sign_in_url`. Give that link to the person; a new key in the secret store is the only fix.
 
 ## Boundaries
 
-- One link to read is `reader::read`'s, not this worker's. `exa::pages::read` reads Exa's copy of a page, which may be old or missing. `max_age_hours` asks for a fresh one, but when Exa cannot fetch the page it still returns its old copy: check each page's `source` (`cached` or `crawled`).
+- One link to read is `reader::read`'s, not this worker's. `exa::pages::read` reads only Exa's stored copy of a page, which may be old or missing, and never the site itself. Use it for many pages at once, or for a site that blocks the reader.
 - Every call spends the Exa team's credits. `deep` searches and the `exa-pro` model cost more; do not repeat a search to page through it, ask for more `results` instead.
 - `deep` searches can take longer than connect waits for an answer (30 seconds) and then fail with `ServiceUnavailable`; `deep-lite` stays well under it.
 - It does not run Exa's agent, Websets, monitors or batches.
@@ -32,4 +32,4 @@ Reach for it when you need to find something on the web. When you already have a
 
 - `exa::web::search` — find pages by meaning, with their most relevant passages or text, and a synthesis for deep searches.
 - `exa::web::answer` — a short answer to a question from a web search, with the pages it drew on.
-- `exa::pages::read` — the text of up to 100 pages by their addresses, and which ones Exa could not give.
+- `exa::pages::read` — the text of up to 100 pages from Exa's stored copy of the web, without fetching the sites, and which ones Exa has no copy of.

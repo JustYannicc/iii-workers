@@ -5,7 +5,7 @@ import { Effect, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 import { given } from "signalbox-connect/service";
 
-import { answer, readPages, search, Source } from "./contracts.ts";
+import { answer, readPages, search } from "./contracts.ts";
 import type { Page } from "./contracts.ts";
 import { exa } from "./service.ts";
 import { settings } from "./settings.ts";
@@ -51,7 +51,6 @@ const ContentsAnswer = Schema.Struct({
           )
         ),
         id: Schema.String,
-        source: Schema.optionalKey(Schema.String),
         status: Schema.String,
       })
     )
@@ -91,8 +90,6 @@ const reasonOf = (error: ExaStatus["error"]) => {
   ].filter((part) => part !== undefined);
   return parts.length === 0 ? "no reason given" : parts.join(", ");
 };
-
-const isSource = Schema.is(Source);
 
 /** A day alone as its first moment in UTC, as Exa's date-time fields want it. */
 const momentOf = (day: string | undefined) =>
@@ -206,13 +203,14 @@ export const readPagesLive = implement(readPages, (input) =>
     const found = yield* exa
       .send({
         account: input.account,
-        body: given({
-          maxAgeHours: input.max_age_hours,
+        body: {
+          // -1: Exa's stored copy only. Fetching a page as it is now is reader::read's job.
+          maxAgeHours: -1,
           text: {
             maxCharacters: input.max_characters ?? current.pageCharacters,
           },
           urls: input.urls,
-        }),
+        },
         method: "POST",
         path: "/contents",
       })
@@ -221,22 +219,11 @@ export const readPagesLive = implement(readPages, (input) =>
     const missed = statuses
       .filter(({ status }) => status !== "success")
       .map(({ error, id }) => ({ reason: reasonOf(error), url: id }));
-    // Whether each page is Exa's stored copy or was fetched now, by the address it was asked as.
-    const sources = new Map<string, typeof Source.Type>();
-    for (const { id, source } of statuses) {
-      if (isSource(source)) {
-        sources.set(id, source);
-      }
-    }
-    const pages = (found.results ?? []).map((page) => ({
-      ...pageOf(page),
-      ...some("source", sources.get(page.url)),
-    }));
+    const pages = (found.results ?? []).map(pageOf);
     const cost = found.costDollars?.total;
     log.set({
       pages: {
         asked: input.urls.length,
-        cached: pages.filter(({ source }) => source === "cached").length,
         cost_dollars: cost,
         missed: missed.length,
         read: pages.length,
