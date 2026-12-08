@@ -3,11 +3,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { scopeRefusal } from "atlassian";
 import { tables } from "atlassian/tables";
 import { call } from "iii-effect";
 
-import { generated } from "../src/api.ts";
-import { downloadAttachment } from "../src/contracts.ts";
+import { generated, PROVIDER_ONLY } from "../src/api.ts";
+import { downloadAttachment, NotOffered } from "../src/contracts.ts";
 import * as exported from "../src/contracts/generated.ts";
 import { SCOPES, service } from "../src/service.ts";
 import { ok, worker } from "./worker.ts";
@@ -64,25 +65,53 @@ await test("jira/contracts exports every generated contract by name, as scripts/
   assert.equal(exported.agileGetAllSprints.id, "jira::agile::get-all-sprints");
 });
 
-await test("the scopes asked for cover every platform and board operation a person can call", () => {
+await test("the scopes asked for cover every operation a person can call; the provider APIs are refused", () => {
   // The DevOps provider APIs (builds, deployments and the like) are for a provider app's own
-  // credential, not a person's; everything else is covered.
+  // credential, not a person's; everything else is covered by a scope set the service asks for.
   const devops =
     /^\/rest\/(?:devinfo|featureflags|deployments|builds|remotelinks|security|operations|devopscomponents)\//u;
-  const asked = new Set<string>(SCOPES);
+  const asked = [...SCOPES, "read:me", "offline_access"];
+  const refused: string[] = [];
   for (const table of [tables.jira, tables.jiraSoftware]) {
     for (const operation of table.operations) {
-      if (devops.test(operation.path)) {
-        continue;
+      const refusal = scopeRefusal(operation, asked, "jira");
+      if (refusal !== undefined) {
+        refused.push(operation.name);
       }
-      const missing = operation.scopes.filter((scope) => !asked.has(scope));
-      assert.deepEqual(missing, [], operation.name);
+      assert.equal(
+        refusal !== undefined ||
+          (operation.scopes.length === 0 && PROVIDER_ONLY.test(operation.path)),
+        devops.test(operation.path),
+        operation.name
+      );
     }
   }
-  assert.ok(SCOPES.length + 2 < 50);
+  // 31 refused for a DevOps scope, 13 more for naming none: all 44 provider operations.
+  assert.equal(refused.length, 31);
+  assert.ok(asked.length < 50);
   assert.deepEqual(service.service.api.headers, {
     "X-Atlassian-Token": "no-check",
   });
+});
+
+await test("a provider operation is refused unsent with NotOffered naming what it needs", async () => {
+  const { run, sent } = worker();
+  for (const [id, input, needs] of [
+    [
+      "jira::agile::get-build-by-key",
+      { buildNumber: 1, pipelineId: "p" },
+      /read:build-info:jira/u,
+    ],
+    ["jira::agile::get-incident-by-id", { incidentId: "i" }, /provider app/u],
+  ] as const) {
+    // oxlint-disable-next-line no-await-in-loop -- one call after the other keeps the failure readable
+    const result = await run(call(spec(id), input));
+    assert.equal(result._tag, "Failure", id);
+    const failure = result._tag === "Failure" ? result.failure : undefined;
+    assert.ok(failure instanceof NotOffered, `${id}: ${String(failure)}`);
+    assert.match(`${failure.reason} ${failure.route}`, needs);
+  }
+  assert.deepEqual(sent, []);
 });
 
 await test("a generated read goes to the site's prefix as the account", async () => {
