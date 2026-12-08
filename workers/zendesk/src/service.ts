@@ -4,16 +4,38 @@
 // Connect's README explains each field.
 import { defineService } from "connect/service";
 
+// Fields withheld from the answers of these endpoints only: the collection (`/x.json`) and every
+// path under it (`/x`, `/x/7.json`).
+const atEndpoints = (paths: readonly string[], fields: readonly string[]) =>
+  paths.flatMap((path) => [
+    { fields, path },
+    { fields, path: `${path}.json` },
+  ]);
+
 // The account's own address. The only origin its token is ever sent to.
 const SITE = "https://{site}.zendesk.com";
 
 export const service = defineService({
   api: {
     base_url: SITE,
-    // Zendesk hands out credentials of its own in some answers: an OAuth client's secret, a
-    // webhook's signing secret, a new token. Connect blanks these fields in every answer, so
-    // zendesk::api::* cannot carry one to a caller. (Not `token`: an upload's token is not one.)
-    withhold: ["secret", "full_token", "refresh_token"],
+    // Zendesk puts credentials in some answers: OAuth client secrets, signing secrets, OAuth and
+    // API tokens, a target's password or token, a webhook's authentication. Connect blanks these
+    // fields, so no function can pass one on. Names that are only ever a credential are blanked
+    // everywhere; `token`, `password` and `data` only where Zendesk uses them for one (an
+    // upload's `token` elsewhere is not a credential). Paths are listed with and without `.json`.
+    withhold: [
+      "secret",
+      "full_token",
+      "refresh_token",
+      "access_token",
+      "client_secret",
+      "shared_secret",
+      "private_key",
+      ...atEndpoints(["/api/v2/api_tokens", "/api/v2/oauth/tokens"], ["token"]),
+      ...atEndpoints(["/api/v2/targets"], ["token", "password", "api_token"]),
+      ...atEndpoints(["/api/v2/target_failures"], ["raw_request"]),
+      ...atEndpoints(["/api/v2/webhooks"], ["data"]),
+    ],
   },
   auth: {
     // Zendesk has no OAuth discovery and lets no app register itself: an admin of the Zendesk

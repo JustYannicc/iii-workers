@@ -4,6 +4,7 @@
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect";
 
+import { NotOffered } from "./not-offered.ts";
 import { service } from "./service.ts";
 import {
   Attachment,
@@ -401,20 +402,11 @@ export const createUpload = defineFunction({
 // Everything else in Zendesk's Support API v2: triggers, automations, SLAs, organizations, groups,
 // users, custom objects and the rest of its 693 operations. The path is fixed under /api/v2 of the
 // account's own subdomain.
-// Paths that mint or show Zendesk's own credentials are refused here: API tokens, OAuth clients
-// and tokens, and webhook signing secrets have functions of their own that never return one.
-const CREDENTIALS =
-  /^\/api\/v2\/(?:api_tokens|oauth)(?:[/.]|$)|signing_secret/u;
 const ApiPath = Schema.String.check(
-  Schema.isPattern(/^\/api\/v2(?:\/[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*)+$/u),
-  Schema.makeFilter((path: string) =>
-    CREDENTIALS.test(path)
-      ? "a path that mints or shows Zendesk credentials is refused"
-      : undefined
-  )
+  Schema.isPattern(/^\/api\/v2(?:\/[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*)+$/u)
 ).annotate({
   description:
-    "A path of Zendesk's Support API v2, such as /api/v2/organizations/12.json, as in Zendesk's API reference. Paths for API tokens, OAuth clients and tokens, and webhook signing secrets are refused: use zendesk::api-tokens::*, zendesk::oauth-clients::*, zendesk::oauth-tokens::* and zendesk::webhooks::signing-secret.",
+    "A path of Zendesk's Support API v2, such as /api/v2/organizations/12.json, as in Zendesk's API reference. Paths of Zendesk's own credentials (API tokens, OAuth, signing secrets, and passwords for a write) refuse with NotOffered: use zendesk::api-tokens::*, zendesk::oauth-clients::*, zendesk::oauth-tokens::*, zendesk::webhooks::signing-secret and zendesk::me::password::change.",
 });
 const ApiQuery = optional(
   Schema.Record(Schema.String, Schema.String),
@@ -428,8 +420,8 @@ const ApiAnswer = Schema.Struct({
 
 export const apiRead = defineFunction({
   description:
-    "Reads anything in Zendesk's Support API v2 the typed functions do not cover (GET), such as organizations, groups, SLA policies, triggers or satisfaction ratings. Changes nothing.",
-  error: Failure,
+    "Reads anything in Zendesk's Support API v2 the typed functions do not cover (GET), such as organizations, groups, SLA policies, triggers or satisfaction ratings. Changes nothing. Credentials in Zendesk's answers are blanked.",
+  error: Schema.Union([Failure, NotOffered]),
   id: "zendesk::api::read",
   input: Schema.Struct({ account, path: ApiPath, query: ApiQuery }),
   output: ApiAnswer,
@@ -438,8 +430,8 @@ export const apiRead = defineFunction({
 
 export const apiWrite = defineFunction({
   description:
-    "Changes anything in Zendesk's Support API v2 the typed functions do not cover (POST, PUT, PATCH or DELETE), such as merging tickets, editing an organization or a trigger. Acts in the person's name.",
-  error: Failure,
+    "Changes anything in Zendesk's Support API v2 the typed functions do not cover (POST, PUT, PATCH or DELETE), such as merging tickets, editing an organization or a trigger. Acts in the person's name. A body that carries a credential (a password, token or secret, a webhook's authentication) refuses with NotOffered: a credential reaches Zendesk only by secret:// reference, which waits on connect.",
+  error: Schema.Union([Failure, NotOffered]),
   id: "zendesk::api::write",
   input: Schema.Struct({
     account,
