@@ -1,0 +1,430 @@
+// Turns Atlassian's published OpenAPI documents into the operation tables the product workers
+// serve as typed functions (src/api.ts). Each document is pinned in openapi/sources.json by its
+// address and sha256: a document Atlassian changed is refused with its new hash, for a person to
+// read the change and pin it. Operations Atlassian keeps for Connect or Forge apps, or for basic
+// authentication only, are listed there with the reason and left out.
+//   pnpm --filter atlassian openapi            fetch, check and write every table
+//   pnpm --filter atlassian openapi <dir>      read the documents from <dir>/<document>.json
+import { createHash } from "node:crypto";
+import { readFileSync, writeFileSync } from "node:fs";
+
+import { JsonSchema, SchemaRepresentation } from "effect";
+
+interface Source {
+  readonly document: string;
+  readonly worker: string;
+  readonly segment: string;
+  readonly title: string;
+  readonly url: string;
+  readonly sha256: string;
+  readonly base: string;
+  readonly queries: readonly string[];
+  readonly excluded: readonly {
+    readonly operationId: string;
+    readonly method: string;
+    readonly path: string;
+    readonly reason: string;
+  }[];
+}
+
+type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
+type Node = Record<string, Json>;
+
+const here = new URL("../openapi/", import.meta.url);
+// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- this package's own file, written to this shape
+const { documents: sources } = JSON.parse(
+  readFileSync(new URL("sources.json", here), "utf-8")
+) as { documents: Source[] };
+const fromDir = process.argv.at(2);
+
+const METHODS = ["get", "post", "put", "patch", "delete"] as const;
+const READ_METHODS = new Set(["get"]);
+// The keywords the importer understands and the functions keep; the rest (examples, OpenAPI's
+// discriminator, xml, readOnly) is dropped.
+const KEEP = new Set([
+  "type",
+  "properties",
+  "required",
+  "items",
+  "additionalProperties",
+  "enum",
+  "allOf",
+  "anyOf",
+  "oneOf",
+  "$ref",
+  "description",
+  "format",
+  "minimum",
+  "maximum",
+  "minLength",
+  "maxLength",
+  "minItems",
+  "maxItems",
+  "uniqueItems",
+]);
+const MOST_DESCRIPTION = 300;
+
+const isNode = (value: unknown): value is Node =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+/** `getIssue` → `get-issue`; `getIssueADFLimit` → `get-issue-adf-limit`. */
+export const kebab = (operationId: string) =>
+  operationId
+    .replaceAll(/(?<lower>[a-z0-9])(?<upper>[A-Z])/gu, "$<lower>-$<upper>")
+    .replaceAll(/(?<run>[A-Z]+)(?<next>[A-Z][a-z])/gu, "$<run>-$<next>")
+    .replaceAll(/[^A-Za-z0-9]+/gu, "-")
+    .replaceAll(/^-|-$/gu, "")
+    .toLowerCase();
+
+// Descriptions keep a link's words and drop its address: Atlassian's addresses go stale, and
+// one cut short at the length limit reads as a host that does not exist.
+const unlink = (text: string) =>
+  text
+    .replaceAll(/\[(?<words>[^\]]*)\]\([^)]*\)/gu, "$<words>")
+    .replaceAll(/<a\b[^>]*>(?<words>[\s\S]*?)<\/a>/giu, "$<words>")
+    .replaceAll(/https?:\/\/\S+/gu, "")
+    .replaceAll(/[ \t]{2,}/gu, " ");
+
+const shorten = (raw: string) => {
+  const text = unlink(raw);
+  return text.length > MOST_DESCRIPTION
+    ? `${text.slice(0, MOST_DESCRIPTION - 1).trimEnd()}…`
+    : text;
+};
+
+// One kept keyword of a schema, cleaned: refs renamed into $defs, children cleaned, enums kept
+// to the primitive members the importer takes, descriptions shortened.
+const cleanKey = (
+  key: string,
+  value: Json,
+  refs: Set<string>,
+  inner: (child: Json | undefined) => Node
+): Json | undefined => {
+  if (key === "$ref" && typeof value === "string") {
+    const name = value.replace("#/components/schemas/", "");
+    refs.add(name);
+    return `#/$defs/${name.replaceAll("~", "~0").replaceAll("/", "~1")}`;
+  }
+  if (key === "properties" && isNode(value)) {
+    return Object.fromEntries(
+      Object.entries(value).map(([name, child]) => [name, inner(child)])
+    );
+  }
+  if ((key === "items" || key === "additionalProperties") && isNode(value)) {
+    return inner(value);
+  }
+  if (["allOf", "anyOf", "oneOf"].includes(key) && Array.isArray(value)) {
+    return value.map(inner);
+  }
+  if (key === "enum" && Array.isArray(value)) {
+    const members = value.filter(
+      (member) => !isNode(member) && !Array.isArray(member)
+    );
+    return members.length > 0 ? members : undefined;
+  }
+  if (key === "description" && typeof value === "string") {
+    return shorten(value);
+  }
+  return value;
+};
+
+/** An OpenAPI 3.0 schema as JSON Schema 2020-12, with only what the importer needs. */
+const clean = (schema: Json | undefined, refs: Set<string>): Node => {
+  if (!isNode(schema)) {
+    return {};
+  }
+
+  const out: Node = {};
+  for (const [key, value] of Object.entries(schema)) {
+    const kept = KEEP.has(key)
+      ? cleanKey(key, value, refs, (child) => clean(child, refs))
+      : undefined;
+    if (kept !== undefined) {
+      out[key] = kept;
+    }
+  }
+  if (schema.nullable === true && typeof out.type === "string") {
+    out.type = [out.type, "null"];
+  }
+  // A $ref beside other keywords: OpenAPI 3.0 ignores the siblings.
+  if (typeof out.$ref === "string") {
+    return out.description === undefined
+      ? { $ref: out.$ref }
+      : { $ref: out.$ref, description: out.description };
+  }
+  return out;
+};
+
+const fetchDocument = async (source: Source): Promise<string> => {
+  if (fromDir !== undefined) {
+    return readFileSync(`${fromDir}/${source.document}.json`, "utf-8");
+  }
+  const response = await fetch(source.url);
+  if (!response.ok) {
+    throw new Error(`${source.url} answered ${response.status}`);
+  }
+  return await response.text();
+};
+
+interface Operation {
+  name: string;
+  operationId: string;
+  method: string;
+  path: string;
+  summary: string;
+  effect: "read" | "write";
+  body: "json" | "multipart" | "none";
+  params: { name: string; in: "path" | "query"; required: boolean }[];
+  scopes: string[];
+  experimental: boolean;
+  input: Node;
+}
+
+const FILES: Node = {
+  description: "The files to send, each as base64 with its name and type.",
+  items: {
+    properties: {
+      base64: { type: "string" },
+      content_type: { type: "string" },
+      name: { type: "string" },
+    },
+    required: ["base64", "content_type", "name"],
+    type: "object",
+  },
+  minItems: 1,
+  type: "array",
+};
+
+/** A document's shared parts, and what an operation's input reaches into them. */
+interface Context {
+  readonly parameters: Node;
+  readonly bodies: Node;
+  readonly refs: Set<string>;
+}
+
+const deref = (value: Json | undefined, from: Node): Json | undefined =>
+  isNode(value) && typeof value.$ref === "string"
+    ? from[value.$ref.split("/").at(-1) ?? ""]
+    : value;
+
+/** The path and query parameters, into the input's properties and required list. */
+const parametersInto = (
+  context: Context,
+  raws: readonly Json[],
+  input: { properties: Node; required: string[] }
+) => {
+  const params: Operation["params"] = [];
+  for (const raw of raws) {
+    const param = deref(raw, context.parameters);
+    if (
+      !isNode(param) ||
+      typeof param.name !== "string" ||
+      (param.in !== "path" && param.in !== "query")
+    ) {
+      continue;
+    }
+    const schema = clean(param.schema, context.refs);
+    if (
+      typeof param.description === "string" &&
+      schema.description === undefined
+    ) {
+      schema.description = shorten(param.description);
+    }
+    input.properties[param.name] = schema;
+    const isRequired = param.in === "path" || param.required === true;
+    if (isRequired) {
+      input.required.push(param.name);
+    }
+    params.push({ in: param.in, name: param.name, required: isRequired });
+  }
+  return params;
+};
+
+/** The request body: JSON under `body`, or files under `files` for a multipart upload. */
+const bodyInto = (
+  context: Context,
+  raw: Json | undefined,
+  input: { properties: Node; required: string[] }
+): Operation["body"] => {
+  const requestBody = deref(raw, context.bodies);
+  if (!isNode(requestBody) || !isNode(requestBody.content)) {
+    return "none";
+  }
+  const { content } = requestBody;
+  const json = Object.keys(content).find((type) => type.includes("json"));
+  const jsonContent = json === undefined ? undefined : content[json];
+  if (isNode(jsonContent)) {
+    input.properties.body = clean(jsonContent.schema, context.refs);
+    if (requestBody.required === true) {
+      input.required.push("body");
+    }
+    return "json";
+  }
+  if (Object.keys(content).some((type) => type.startsWith("multipart/"))) {
+    input.properties.files = FILES;
+    input.required.push("files");
+    return "multipart";
+  }
+  return "none";
+};
+
+/** The OAuth scopes an operation names in its security requirements. */
+const scopesOf = (op: Node) => {
+  const security = Array.isArray(op.security) ? op.security : [];
+  const scopes = security.flatMap((entry) =>
+    isNode(entry)
+      ? Object.values(entry).flatMap((list) =>
+          Array.isArray(list)
+            ? list.filter((scope): scope is string => typeof scope === "string")
+            : []
+        )
+      : []
+  );
+  return [...new Set(scopes)];
+};
+
+const summaryOf = (op: Node, operationId: string) =>
+  shorten(
+    [op.summary, op.description].find(
+      (each): each is string => typeof each === "string" && each !== ""
+    ) ?? operationId
+  );
+
+// A GET reads; so does a POST the source names a query, such as a JQL search. The rest write.
+const effectOf = (
+  method: string,
+  operationId: string,
+  queries: ReadonlySet<string>
+): Operation["effect"] =>
+  READ_METHODS.has(method) || queries.has(operationId) ? "read" : "write";
+
+// A name not yet taken in the document; an operation id repeated gets its method added.
+const unique = (seen: Set<string>, wanted: string, method: string) => {
+  let name = wanted;
+  while (seen.has(name)) {
+    name = `${name}-${method}`;
+  }
+  seen.add(name);
+  return name;
+};
+
+const build = (source: Source, document: string) => {
+  const parsed: unknown = JSON.parse(document);
+  const spec = isNode(parsed) ? parsed : {};
+  const components = isNode(spec.components) ? spec.components : {};
+  const schemas = isNode(components.schemas) ? components.schemas : {};
+  const context: Context = {
+    bodies: isNode(components.requestBodies) ? components.requestBodies : {},
+    parameters: isNode(components.parameters) ? components.parameters : {},
+    refs: new Set<string>(),
+  };
+  const excluded = new Set(source.excluded.map((each) => each.operationId));
+  const queries = new Set(source.queries);
+  const operations: Operation[] = [];
+  const seen = new Set<string>();
+  const paths = isNode(spec.paths) ? spec.paths : {};
+  for (const [path, item] of Object.entries(paths)) {
+    const shared =
+      isNode(item) && Array.isArray(item.parameters) ? item.parameters : [];
+    for (const method of METHODS) {
+      const op = isNode(item) ? item[method] : undefined;
+      if (
+        !isNode(op) ||
+        typeof op.operationId !== "string" ||
+        excluded.has(op.operationId)
+      ) {
+        continue;
+      }
+      const name = unique(seen, kebab(op.operationId), method);
+      const input = { properties: {} as Node, required: [] as string[] };
+      const params = parametersInto(
+        context,
+        [...shared, ...(Array.isArray(op.parameters) ? op.parameters : [])],
+        input
+      );
+      const body = bodyInto(context, op.requestBody, input);
+      operations.push({
+        body,
+        effect: effectOf(method, op.operationId, queries),
+        experimental: op["x-experimental"] === true,
+        input: { ...input, type: "object" },
+        method: method.toUpperCase(),
+        name,
+        operationId: op.operationId,
+        params,
+        path: `${source.base}${path}`,
+        scopes: scopesOf(op),
+        summary: summaryOf(op, op.operationId),
+      });
+    }
+  }
+  // Every definition an input reaches, and the ones those reach.
+  const defs: Node = {};
+  const pending = [...context.refs];
+  while (pending.length > 0) {
+    const name = pending.pop() ?? "";
+    if (!(name in defs)) {
+      const more = new Set<string>();
+      defs[name] = clean(schemas[name], more);
+      pending.push(...more);
+    }
+  }
+  return { defs, operations };
+};
+
+/** Operations whose input the importer refuses take their body as any JSON instead, and say so. */
+const loosen = (defs: Node, operations: Operation[]) => {
+  const loosened: string[] = [];
+  for (const operation of operations) {
+    try {
+      SchemaRepresentation.fromJsonSchemaDocument(
+        JsonSchema.fromSchemaDraft2020_12({ ...operation.input, $defs: defs }),
+        { patterns: "ignore" }
+      );
+    } catch {
+      const { properties } = operation.input;
+      if (!isNode(properties)) {
+        continue;
+      }
+      for (const [name, schema] of Object.entries(properties)) {
+        try {
+          SchemaRepresentation.fromJsonSchemaDocument(
+            JsonSchema.fromSchemaDraft2020_12({
+              ...(isNode(schema) ? schema : {}),
+              $defs: defs,
+            }),
+            { patterns: "ignore" }
+          );
+        } catch {
+          properties[name] = {
+            description: "Any JSON, as Atlassian's documentation describes it.",
+          };
+        }
+      }
+      loosened.push(operation.name);
+    }
+  }
+  return loosened;
+};
+
+for (const source of sources) {
+  // oxlint-disable-next-line no-await-in-loop -- one document at a time, each reported as it is checked
+  const text = await fetchDocument(source);
+  const sha256 = createHash("sha256").update(text).digest("hex");
+  if (sha256 !== source.sha256) {
+    console.error(
+      `${source.document}: Atlassian changed ${source.url} (sha256 ${sha256}, pinned ${source.sha256}). Read the change, then pin the new hash in openapi/sources.json.`
+    );
+    process.exitCode = 1;
+    continue;
+  }
+  const { defs, operations } = build(source, text);
+  const loosened = loosen(defs, operations);
+  writeFileSync(
+    new URL(`${source.document}.json`, here),
+    `${JSON.stringify({ defs, document: source.document, loosened, operations, segment: source.segment, sha256, title: source.title, url: source.url, worker: source.worker })}\n`
+  );
+  console.log(
+    `${source.document}: ${operations.length} operations (${operations.filter((op) => op.effect === "read").length} reads), ${source.excluded.length} left out, ${loosened.length} with a loosened input`
+  );
+}

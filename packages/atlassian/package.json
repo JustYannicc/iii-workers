@@ -7,11 +7,13 @@
   "exports": {
     ".": "./src/index.ts",
     "./stand-in": "./src/stand-in.ts",
-    "./testing": "./src/testing.ts"
+    "./testing": "./src/testing.ts",
+    "./tables": "./src/tables.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "test": "node --test \"tests/*.test.ts\""
+    "test": "node --test \"tests/*.test.ts\"",
+    "openapi": "node scripts/openapi.ts"
   },
   "dependencies": {
     "effect": "4.2.0",
