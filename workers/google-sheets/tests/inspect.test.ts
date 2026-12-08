@@ -8,7 +8,6 @@ import { call } from "iii-effect";
 
 import {
   askGemini,
-  exportSpreadsheet,
   getCells,
   getValues,
   getStructure,
@@ -181,7 +180,6 @@ await test("what Google's API does not offer fails with NotOffered naming the ro
   const { run, sent } = withConnect(functions(), { body: {}, status: 200 });
   const results = [
     await run(call(restoreVersion, { spreadsheet_id: ID, version_id: "12" })),
-    await run(call(exportSpreadsheet, { format: "xlsx", spreadsheet_id: ID })),
     await run(call(askGemini, { prompt: "Sum it up", spreadsheet_id: ID })),
   ];
   for (const result of results) {

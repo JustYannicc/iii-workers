@@ -235,17 +235,31 @@ export const extractChips = defineFunction({
 
 export const exportSpreadsheet = defineFunction({
   ...reads,
-  ...refusing(
-    "Downloads the spreadsheet, or one tab, as a file: xlsx, ods, pdf, csv or tsv (File > Download, File > Print to PDF). The first tab as CSV text works now through google-drive's read."
-  ),
+  description:
+    "Downloads a Google Sheet as a file, base64-encoded, through the google-drive worker: xlsx or pdf of the whole spreadsheet, or csv of its first tab. One tab (sheet_id), ods, tsv and zipped HTML are not offered yet: they fail with NotOffered, which names the planned route. Larger than connect passes on is AnswerTooLarge.",
+  error: Schema.Union([Failure, NotOffered]),
   id: "google-sheets::spreadsheets::export",
   input: Schema.Struct({
     account,
-    format: Schema.Literals(["xlsx", "ods", "pdf", "csv", "tsv"]),
+    format: Schema.Literals([
+      "xlsx",
+      "ods",
+      "pdf",
+      "csv",
+      "tsv",
+      "zip",
+    ]).annotate({
+      description:
+        "zip is the spreadsheet as HTML pages, zipped, as File > Download offers.",
+    }),
     sheet_id: Schema.optionalKey(sheet_id),
     spreadsheet_id,
   }),
-  output: Schema.Struct({ base64: Schema.String, content_type: Schema.String }),
+  output: Schema.Struct({
+    base64: Schema.String,
+    content_type: Schema.String,
+    file_name: Schema.String,
+  }),
 });
 
 export const publishSpreadsheet = defineFunction({

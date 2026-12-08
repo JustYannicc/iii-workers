@@ -1,0 +1,241 @@
+// Downloading a spreadsheet and making one from a file: each checks or makes a Google Sheet
+// through the google-drive worker's functions, which stand in here and record what they were asked.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import { Effect, Layer } from "effect";
+import {
+  downloadFile,
+  getFile,
+  readFile,
+  uploadFile,
+} from "google-drive/contracts";
+import { call, implement, serve } from "iii-effect";
+import { AnswerTooLarge, ServiceRefused } from "signalbox-connect/service";
+import { withConnect } from "signalbox-connect/testing";
+
+import {
+  exportSpreadsheet,
+  importSpreadsheet,
+  NotOffered,
+} from "../src/contracts.ts";
+import { functions, ID } from "./harness.ts";
+
+const SHEET = "application/vnd.google-apps.spreadsheet";
+const XLSX =
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+
+// A Google Sheet as google-drive::files::get answers it.
+const DETAILS = {
+  created_at: "2026-12-01T09:00:00Z",
+  description: null,
+  drive_id: null,
+  editors_can_share: true,
+  folder_color: null,
+  id: ID,
+  locked: false,
+  mime_type: SHEET,
+  modified_at: "2026-12-08T09:00:00Z",
+  name: "Budget",
+  owned_by_me: true,
+  parents: ["folderA"],
+  shared: false,
+  shortcut_to: null,
+  size: null,
+  starred: false,
+  trashed: false,
+  viewed_at: null,
+  viewers_can_copy: true,
+  web_link: `https://docs.google.com/spreadsheets/d/${ID}/edit`,
+};
+
+const drive = (options: { mimeType?: string; tooLarge?: boolean } = {}) => {
+  const asked: { id: string; input: unknown }[] = [];
+  const stands = serve(
+    implement(getFile, (input) =>
+      Effect.sync(() => {
+        asked.push({ id: getFile.id, input });
+        return { ...DETAILS, mime_type: options.mimeType ?? SHEET };
+      })
+    ),
+    implement(downloadFile, (input) => {
+      asked.push({ id: downloadFile.id, input });
+      return options.tooLarge === true
+        ? Effect.fail(
+            new AnswerTooLarge({
+              bytes: 30_000_000,
+              most: 10_485_760,
+              service: "google-drive",
+            })
+          )
+        : Effect.succeed({
+            base64: "UEsDBA==",
+            id: ID,
+            mime_type: input.as === "office" ? XLSX : "application/pdf",
+            // Drive names an export as the file, without the format's extension.
+            name: "Budget",
+            size: 4,
+          });
+    }),
+    implement(readFile, (input) =>
+      Effect.sync(() => {
+        asked.push({ id: readFile.id, input });
+        return {
+          format: "csv" as const,
+          id: ID,
+          mime_type: SHEET,
+          name: "Budget",
+          text: "item,cost\nTrain,120",
+          truncated: false,
+        };
+      })
+    ),
+    implement(uploadFile, (input) =>
+      Effect.sync(() => {
+        asked.push({ id: uploadFile.id, input });
+        return {
+          ...DETAILS,
+          id: "newSheet1",
+          mime_type:
+            input.convert_to === "spreadsheet" ? SHEET : input.content_type,
+          name: input.name ?? "x",
+          web_link: null,
+        };
+      })
+    )
+  );
+  // Google's own API is never asked: everything goes through google-drive.
+  const { run, sent } = withConnect(Layer.mergeAll(functions(), stands), {
+    body: {},
+    status: 500,
+  });
+  const changes = () => asked.filter((each) => each.id !== getFile.id);
+  return { changes, run, sent };
+};
+
+await test("xlsx and pdf come from Drive's download, csv of the first tab from Drive's read", async () => {
+  const { changes, run, sent } = drive();
+  const xlsx = await run(
+    call(exportSpreadsheet, {
+      account: "work",
+      format: "xlsx",
+      spreadsheet_id: ID,
+    })
+  );
+  const pdf = await run(
+    call(exportSpreadsheet, { format: "pdf", spreadsheet_id: ID })
+  );
+  const csv = await run(
+    call(exportSpreadsheet, { format: "csv", spreadsheet_id: ID })
+  );
+  assert.ok(
+    xlsx._tag === "Success" && pdf._tag === "Success" && csv._tag === "Success"
+  );
+  assert.deepEqual(xlsx.success, {
+    base64: "UEsDBA==",
+    content_type: XLSX,
+    file_name: "Budget.xlsx",
+  });
+  assert.equal(pdf.success.file_name, "Budget.pdf");
+  assert.equal(
+    Buffer.from(csv.success.base64, "base64").toString("utf-8"),
+    "item,cost\nTrain,120"
+  );
+  assert.equal(csv.success.file_name, "Budget.csv");
+  assert.deepEqual(
+    changes().map((each) => [each.id, each.input]),
+    [
+      [downloadFile.id, { account: "work", as: "office", id: ID }],
+      [downloadFile.id, { as: "pdf", id: ID }],
+      [readFile.id, { id: ID, max_chars: 2_000_000 }],
+    ]
+  );
+  assert.equal(sent.length, 0);
+});
+
+await test("one tab, ods, tsv and zipped HTML fail with NotOffered naming the route; too large is AnswerTooLarge", async () => {
+  const { changes, run } = drive();
+  const results = [
+    await run(
+      call(exportSpreadsheet, {
+        format: "csv",
+        sheet_id: 5,
+        spreadsheet_id: ID,
+      })
+    ),
+    await run(call(exportSpreadsheet, { format: "ods", spreadsheet_id: ID })),
+    await run(call(exportSpreadsheet, { format: "tsv", spreadsheet_id: ID })),
+    await run(call(exportSpreadsheet, { format: "zip", spreadsheet_id: ID })),
+  ];
+  for (const result of results) {
+    assert.ok(
+      result._tag === "Failure" && result.failure instanceof NotOffered,
+      JSON.stringify(result)
+    );
+  }
+  const [oneTab] = results;
+  assert.ok(oneTab?._tag === "Failure" && oneTab.failure instanceof NotOffered);
+  assert.match(oneTab.failure.route, /docs\.google\.com/u);
+  assert.deepEqual(changes(), []);
+  const big = await drive({ tooLarge: true }).run(
+    call(exportSpreadsheet, { format: "xlsx", spreadsheet_id: ID })
+  );
+  assert.ok(big._tag === "Failure" && big.failure instanceof AnswerTooLarge);
+});
+
+await test("an export of something that is not a Google Sheet is refused before downloading", async () => {
+  const { changes, run } = drive({ mimeType: XLSX });
+  const result = await run(
+    call(exportSpreadsheet, { format: "pdf", spreadsheet_id: ID })
+  );
+  assert.ok(
+    result._tag === "Failure" && result.failure instanceof ServiceRefused
+  );
+  assert.match(result.failure.message, /not a Google Sheet/u);
+  assert.deepEqual(changes(), []);
+});
+
+await test("a file becomes a new Google Sheet through Drive's converting upload", async () => {
+  const { changes, run } = drive();
+  const made = await run(
+    call(importSpreadsheet, {
+      account: "work",
+      base64: "aXRlbSxjb3N0",
+      content_type: "text/csv",
+      folder_id: "folderB",
+      title: "Costs",
+    })
+  );
+  assert.ok(made._tag === "Success");
+  assert.deepEqual(made.success, {
+    spreadsheet_id: "newSheet1",
+    url: "https://docs.google.com/spreadsheets/d/newSheet1/edit",
+  });
+  assert.deepEqual(changes(), [
+    {
+      id: uploadFile.id,
+      input: {
+        account: "work",
+        base64: "aXRlbSxjb3N0",
+        content_type: "text/csv",
+        convert_to: "spreadsheet",
+        name: "Costs",
+        parent_id: "folderB",
+      },
+    },
+  ]);
+});
+
+await test("importing into an existing spreadsheet checks it, then fails with NotOffered naming the route", async () => {
+  const { changes, run } = drive();
+  const result = await run(
+    call(importSpreadsheet, {
+      base64: "YSxi",
+      content_type: "text/csv",
+      into: { mode: "new-tab", spreadsheet_id: ID },
+    })
+  );
+  assert.ok(result._tag === "Failure" && result.failure instanceof NotOffered);
+  assert.match(result.failure.route, /google-sheets::tabs::copy/u);
+  assert.deepEqual(changes(), []);
+});
