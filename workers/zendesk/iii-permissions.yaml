@@ -1,0 +1,27 @@
+# Agent permissions for the zendesk worker. First match wins.
+#
+# Reading changes nothing, so an agent may read tickets, conversations, views, people, fields,
+# macros, files and anything under /api/v2 with GET without approval. Everything that writes acts
+# in the person's name in Zendesk, and a public reply emails a customer: opening or changing a
+# ticket, a reply or note, an upload, applying a macro and zendesk::api::write are left out of
+# this list, so they need approval.
+#
+# No process loads this file at runtime: the live policy is the approval-gate configuration
+# entry of the deployment. This file records the posture the worker is written for.
+version: 1
+
+rules:
+  # Re-reads the worker's settings; only the configuration worker's event should run it.
+  - "!zendesk::on-config-change"
+  - zendesk::me::get
+  - zendesk::tickets::list
+  - zendesk::tickets::get
+  - zendesk::comments::list
+  - zendesk::attachments::download
+  - zendesk::search
+  - zendesk::views::list
+  - zendesk::views::tickets
+  - zendesk::users::get
+  - zendesk::ticket-fields::list
+  - zendesk::macros::list
+  - zendesk::api::read
