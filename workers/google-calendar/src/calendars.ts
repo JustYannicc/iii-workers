@@ -143,11 +143,16 @@ const lookOf = (input: {
   given({
     backgroundColor: input.color,
     foregroundColor:
-      input.color === undefined ? undefined : (input.text_color ?? "#000000"),
+      input.text_color ?? (input.color === undefined ? undefined : "#000000"),
     hidden: input.hidden,
     selected: input.selected,
     summaryOverride: input.summary_override,
   });
+
+const rgb = (input: { color?: string; text_color?: string }) =>
+  input.color === undefined && input.text_color === undefined
+    ? undefined
+    : true;
 
 export const getListEntryLive = implement(getListEntry, (input) =>
   service
@@ -167,8 +172,8 @@ export const addListEntryLive = implement(addListEntry, (input) =>
         body: { id: input.calendar_id, ...lookOf(input) },
         method: "POST",
         path: `${V3}/users/me/calendarList`,
-        // Colours as #rrggbb; Google picks the nearest of its own.
-        query: { colorRgbFormat: input.color === undefined ? undefined : true },
+        // Colours as #rrggbb; Google keeps them and sets colorId to the nearest of its own.
+        query: { colorRgbFormat: rgb(input) },
       })
     ),
     service.as(CalendarEntry),
@@ -184,7 +189,7 @@ export const updateListEntryLive = implement(updateListEntry, (input) =>
         body: lookOf(input),
         method: "PATCH",
         path: entryPath(input.calendar_id),
-        query: { colorRgbFormat: input.color === undefined ? undefined : true },
+        query: { colorRgbFormat: rgb(input) },
       })
     ),
     service.as(CalendarEntry),
