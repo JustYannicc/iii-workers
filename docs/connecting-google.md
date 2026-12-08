@@ -1,0 +1,56 @@
+# Connecting the Google suite
+
+What an engine needs before its Google workers act for real accounts: `gmail`, `google-drive`, `google-docs`, `google-sheets`, `google-slides`, `google-forms`, `google-calendar`, `google-contacts`, `google-meet`, `google-photos` and `google-admin`. Every one of them was proven against a stand-in for connect and a fake of its Google API (see [`packages/google-suite`](https://github.com/JustYannicc/iii-workers/blob/main/packages/google-suite/README.md#proving-a-google-worker-without-a-google-account)); none has signed in to Google. This page is for whoever runs the engine and for the people who connect their accounts.
+
+## One OAuth client for the whole suite
+
+Google lets no app register itself, so the engine's operator registers one OAuth client once and gives it to connect; every Google service of the suite then signs in through it. The steps are connect's ([Setting up a suite that needs an OAuth app](https://github.com/JustYannicc/iii-workers/blob/main/workers/connect/README.md#setting-up-a-suite-that-needs-an-oauth-app)); for Google:
+
+1. In a Google Cloud project, **APIs & Services → Library**, enable: Gmail API, Google Drive API, Google Docs API, Google Sheets API, Google Slides API, Google Forms API, Google Calendar API, People API, Google Meet REST API, Google Photos Picker API, Photos Library API, Admin SDK API. An API that is off makes its service's calls fail with Google's 403, while the sign-in itself works.
+2. **OAuth consent screen**: user type _External_ (or _Internal_ for a single Workspace), and the scopes below.
+3. **Credentials → Create OAuth client ID**, type _Web application_, authorized redirect URI `<public_url>/connect/callback`, where `public_url` is connect's setting: the address a person's browser reaches the engine's `http` worker at, over HTTPS (`connect::clients::list` shows the exact address). Google refuses a redirect that is not HTTPS unless it is `localhost`.
+4. Put the client secret in the secret store with `signalbox-connect` as its reader, and give connect the client: `connect::clients::set {"service":"google","client_id":"…","client_secret":"secret://GOOGLE_CLIENT_SECRET"}`.
+
+**Publishing state.** An app in _Testing_ has its sign-ins end after seven days and only listed test users can sign in. Published but unverified, every consent shows a warning and the app is capped at 100 users. Several scopes below are _restricted_ (`drive`, the Gmail scopes): verification for them includes a security assessment. Choose before connecting anyone.
+
+## Scopes per service
+
+Every sign-in also asks for `openid` and `https://www.googleapis.com/auth/userinfo.email`, which tell connect who signed in. The rest, all under `https://www.googleapis.com/auth/`:
+
+| Service (connect id) | Worker | Scopes | Turned on |
+| --- | --- | --- | --- |
+| `gmail` | `gmail` | `gmail.modify`, `gmail.settings.basic` | by default |
+| `google-drive` | `google-drive` | `drive`, `drive.apps.readonly` | by default |
+| `google-docs` | `google-docs` | `documents` | by default; its file functions also need `google-drive` on |
+| `google-sheets` | `google-sheets` | `spreadsheets` | by default |
+| `google-slides` | `google-slides` | `presentations` | by default; rename, copy, share and export need `google-drive` on |
+| `google-forms` | `google-forms` | `forms.body`, `forms.responses.readonly` | by default; rename, copy, share need `google-drive` on |
+| `google-calendar` | `google-calendar` | `calendar.events`, `calendar.events.freebusy`, `calendar.calendarlist`, `calendar.calendars`, `calendar.acls`, `calendar.settings.readonly` | by default |
+| `google-contacts` | `google-contacts` | `contacts`, `contacts.other.readonly` | by default |
+| `google-contacts-directory` | `google-contacts` | `directory.readonly` | **opt-in**: Workspace accounts only |
+| `google-meet` | `google-meet` | `meetings.space.readonly`, `meetings.space.created`, `meetings.space.settings` | by default |
+| `google-photos` | `google-photos` | `photospicker.mediaitems.readonly` | by default |
+| `google-photos-library` | `google-photos` | `photoslibrary.appendonly`, `photoslibrary.readonly.appcreateddata`, `photoslibrary.edit.appcreateddata` | by default |
+| `google-admin` | `google-admin` | `admin.directory.user`, `admin.directory.user.security`, `admin.directory.group`, `admin.directory.orgunit`, `admin.directory.domain`, `admin.directory.rolemanagement`, `admin.directory.userschema`, `admin.directory.customer`, `admin.directory.device.chromeos`, `admin.directory.device.mobile`, `admin.chrome.printers`, `admin.directory.resource.calendar`, `admin.reports.audit.readonly`, `admin.reports.usage.readonly`, `admin.datatransfer` | **opt-in**: a Workspace administrator only |
+
+A service appears on connect's page only while its worker runs. Turning a service on later asks Google only for what it adds (`include_granted_scopes`). Connect does not re-check an account's scopes when a service starts asking for more: an account connected before a scope was added gets Google's 403 instead of a sign-in link, and signs in again. So connect the accounts once the worker versions to be run are settled.
+
+## What only the account's owner can do
+
+- **Consent, once per Google account**: open `<public_url>/connect`, name the account (`personal`, `work`), tick the Google services to turn on, press **Connect Google**, choose the account at Google and agree. Untick what that account should not have.
+- **The opt-in services**, ticked only where they apply: Google Admin on the account that administers a Workspace (Google refuses its scopes to anyone else); Contacts directory on Workspace accounts (a consumer account may be refused `directory.readonly`).
+- **A Workspace's own controls**: a Workspace administrator may have to allow the app (Admin console → Security → API controls) before its users can consent, especially for restricted scopes.
+
+## Beyond the API: routes that need more than a sign-in
+
+Each worker lists, beside what it does through Google's API, the capabilities a person has in the product that the API lacks. Those that are not built yet are functions that refuse with the route named. Three routes need setup on the engine, not in a worker:
+
+- **Mail through iii's `email` worker** (plain sending, folders, new-mail events by IMAP IDLE): a Gmail account is an `email` account on `imap.gmail.com:993` and `smtp.gmail.com:587`. Today that takes an app password in `email`'s configuration. With an OAuth login (offered upstream as [iii-hq/workers#2112](https://github.com/iii-hq/workers/pull/2112)), it takes something that answers `auth::get_token` for `email::<account>` with the account's Google access token, with the extra scope `https://mail.google.com/`, given to `email` only.
+- **Google's own pages through iii's `browser` worker** (for example Photos' own library, Meet in-call actions, some Gmail, Calendar, Docs and Admin console settings): the account must be signed in to Google in the browser worker's profile by a person. That is a full session on the engine, far more than any OAuth scope; decide per account before doing it.
+- **Push notifications** (Gmail, Calendar and Drive watches): a public HTTPS address Google can reach, through iii's `http` and `tunnel` workers. Until then the workers read changes again on request.
+
+## On the engine
+
+- Run `signalbox-connect` with `public_url` set (and iii's `state`, `secrets`, `http`, `cron`), then the Google workers wanted. `gmail` also needs iii's `state` and `cron` for scheduled send.
+- Add `gmail::workflow::sweep` to the `deny` setting of the [`agent-guard`](https://github.com/JustYannicc/iii-workers/blob/main/workers/agent-guard/README.md#settings) worker: `iii-effect-workflow` registers it, so `gmail`'s `iii-permissions.yaml` cannot name it.
+- A Drive folder as a `storage` bucket (offered upstream as [iii-hq/workers#2114](https://github.com/iii-hq/workers/pull/2114)) needs that `storage` and `google-drive` serving its provider contract; not built yet.
