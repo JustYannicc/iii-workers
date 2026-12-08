@@ -26,6 +26,7 @@ import { NotOffered } from "./planned/refusal.ts";
 import {
   listAccessLevels,
   listAlerts,
+  listSamlApps,
   listSettings,
   listSsoProfiles,
   listVaultMatters,
@@ -130,12 +131,17 @@ const plans = [
   ),
   refuse(
     listSsoProfiles,
-    "single sign-on profiles and which org units use them",
+    "single sign-on profiles and which org units or groups use them",
     "Google's Cloud Identity Inbound SSO API (cloudidentity.googleapis.com, scope cloud-identity.inboundsso.readonly), as a service of its own in connect"
   ),
   refuse(
     updateAppAccess,
-    "controlling which third-party apps may reach the Workspace's data, and SAML apps",
+    "controlling which third-party apps may reach the Workspace's data through OAuth",
+    "iii's browser worker on admin.google.com, signed in to the administrator's account in its profile"
+  ),
+  refuse(
+    listSamlApps,
+    "the SAML apps the Workspace signs people in to",
     "iii's browser worker on admin.google.com, signed in to the administrator's account in its profile"
   ),
   refuse(

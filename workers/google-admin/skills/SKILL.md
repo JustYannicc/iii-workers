@@ -27,7 +27,7 @@ It needs `signalbox-connect` running on the same engine. It is off by default: i
 - Users, groups and members come back in this worker's own field names; everything else, and every `changes` given, uses Google's field names from its reference.
 - Lists come in pages: pass `next_page_token` back as `page_token` until it is null.
 - Watching for changes is not here: Google delivers a watch to a public HTTPS address the engine does not have. Read again instead.
-- Licences, group access settings, domain verification, billing, recovery settings, support cases, Chrome policies and browsers, endpoint devices, alerts, organization export, data migration, Vault, security and app settings, SSO, third-party app access and access levels are not built yet. Their functions exist and fail with `NotOffered`, which names the planned route; tell the person, and that the Admin console does it meanwhile.
+- Licences, group access settings, domain verification, billing, recovery settings, support cases, Chrome policies and browsers, endpoint devices, alerts, organization export, data migration, Vault, security and app settings, SSO, third-party app access, SAML apps and access levels are not built yet. Their functions exist and fail with `NotOffered`, which names the planned route; tell the person, and that the Admin console does it meanwhile.
 
 ## Functions
 
@@ -157,13 +157,14 @@ It needs `signalbox-connect` running on the same engine. It is off by default: i
 - `google-admin::chrome-browsers::list` — Lists the Chrome browsers the Workspace manages, optionally under one org unit or matching a search. Not built yet: fails with NotOffered, which names the planned route.
 - `google-admin::endpoint-devices::list` — Lists company-owned devices and Windows, Mac and Linux endpoints, optionally matching a filter (Android and iOS: google-admin::mobile-devices::list). Not built yet: fails with NotOffered, which names the planned route.
 - `google-admin::licenses::list` — Lists the Workspace licences of one product, optionally one plan or one user. Not built yet: fails with NotOffered, which names the planned route.
+- `google-admin::saml-apps::list` — Lists the SAML apps the Workspace signs people in to, and whether each is on. Not built yet: fails with NotOffered, which names the planned route.
 - `google-admin::settings::list` — Lists security and app settings and where each applies: two-step enforcement, password policy, Drive and Calendar sharing and more. Not built yet: fails with NotOffered, which names the planned route.
 - `google-admin::sso-profiles::list` — Lists single sign-on profiles and the identity provider each uses. Not built yet: fails with NotOffered, which names the planned route.
 - `google-admin::subscriptions::list` — Lists the Workspace's subscriptions: plan, seats, renewal and billing state. Not built yet: fails with NotOffered, which names the planned route.
 - `google-admin::vault::matters::list` — Lists Vault matters, the cases holds and exports belong to. Not built yet: fails with NotOffered, which names the planned route.
 - `google-admin::data-export::start` — Starts an export of the whole organization's data; Google emails the super admins when it is ready. Not built yet: fails with NotOffered, which names the planned route.
 - `google-admin::data-migration::start` — Starts migrating mail, calendars or contacts into Workspace users from another provider. Not built yet: fails with NotOffered, which names the planned route.
-- `google-admin::app-access::update` — Sets whether a third-party app may reach the Workspace's data: trusted, limited or blocked, for the Workspace or one org unit. Not built yet: fails with NotOffered, which names the planned route.
+- `google-admin::app-access::update` — Sets whether a third-party app may reach the Workspace's data through OAuth: trusted, limited or blocked, for the Workspace or one org unit. Not built yet: fails with NotOffered, which names the planned route.
 - `google-admin::chrome-policies::update` — Sets Chrome policies for the users, browsers or devices of one org unit. Not built yet: fails with NotOffered, which names the planned route.
 - `google-admin::recovery::update` — Lets super admins recover their own account by email or phone, or stops it. Not built yet: fails with NotOffered, which names the planned route.
 - `google-admin::settings::update` — Changes one security, app or Gmail setting for the Workspace, one org unit or one group. Not built yet: fails with NotOffered, which names the planned route.

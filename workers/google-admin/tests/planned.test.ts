@@ -4,10 +4,16 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
+import { Predicate } from "effect";
 import { call } from "iii-effect";
 import { withConnect } from "signalbox-connect/testing";
 
-import { listLicenses, NotOffered } from "../src/contracts.ts";
+import {
+  listLicenses,
+  NotOffered,
+  startDataMigration,
+  updateGroupSettings,
+} from "../src/contracts.ts";
 import { plannedContracts, plannedRoutes } from "../src/planned.ts";
 import { served } from "../src/served.ts";
 import { plannedCases } from "./cases/planned.ts";
@@ -37,16 +43,16 @@ for (const { contract, input } of plannedCases) {
   });
 }
 
-await test("eighteen console capabilities are planned, each under its own name, each with a case", () => {
+await test("nineteen console capabilities are planned, each under its own name, each with a case", () => {
   const ids = plannedContracts.map((contract) => contract.id);
-  assert.equal(new Set(ids).size, 18);
+  assert.equal(new Set(ids).size, 19);
   assert.deepEqual(
     plannedCases.map((each) => each.contract.id).toSorted(),
     ids.toSorted()
   );
 });
 
-await test("a refusing function checks its input as it will once built", async () => {
+await test("a refusing function's input schema refuses what its route could not use", async () => {
   const { run, sent } = withConnect(served, { body: {}, status: 200 });
   const result = await run(
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the missing product_id is the point
@@ -57,6 +63,32 @@ await test("a refusing function checks its input as it will once built", async (
       result.failure._tag === "CallFailed" &&
       result.failure.code === "invalid_input"
   );
+  assert.deepEqual(sent, []);
+  // A user's licence is read per plan, a group's settings by address, and IMAP carries mail only.
+  for (const [contract, input] of [
+    [listLicenses, { product_id: "Google-Apps", user: "ada@example.com" }],
+    [updateGroupSettings, { changes: {}, group: "g1" }],
+    [
+      startDataMigration,
+      {
+        data: ["mail", "calendar"],
+        source: "imap",
+        users: [{ from: "ada@example.org", to: "ada@example.com" }],
+      },
+    ],
+  ] as const) {
+    // oxlint-disable-next-line no-await-in-loop -- one stand-in at a time keeps what each sent apart
+    const refused = await run(
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- each pairs a contract with an input it must refuse
+      call(contract as never, input as never)
+    );
+    assert.ok(
+      refused._tag === "Failure" &&
+        Predicate.hasProperty(refused.failure, "code") &&
+        refused.failure.code === "invalid_input",
+      contract.id
+    );
+  }
   assert.deepEqual(sent, []);
 });
 
