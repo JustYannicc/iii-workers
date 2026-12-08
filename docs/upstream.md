@@ -109,7 +109,39 @@ The items below came out of running Effect's modules on the engine ([effect-on-i
 
 **`secrets`**
 
-**Check the caller on `secrets::access`, `set` and `delete`.** On 0.27.1 a worker added itself to another worker's secret with `secrets::access` and could then resolve it, replaced the secret with `secrets::set`, and deleted it with `secrets::delete`. On `main` those three functions still do not read the engine-stamped caller id at all (`secrets/src/functions.rs`); only `compare-and-set` does, and `access` with `store: "env"` shares any variable of the project's `.env` or of the secrets worker's environment the same way. The consumer list therefore stops agents (through `iii-permissions.yaml`) but not workers. Requiring the caller to be a current consumer, or the console, for those three calls would make the list an access control. Why upstream: only the secrets worker can refuse.
+**Check the caller on `secrets::access`, `set`, `delete` and `import`.** On 0.27.1 a worker added itself to another worker's secret with `secrets::access` and could then resolve it, replaced the secret with `secrets::set`, and deleted it with `secrets::delete`. At `c5c9e5b` (8 December 2026) those functions, and `import`, still do not read the engine-stamped caller id at all (`secrets/src/functions.rs`); only `compare-and-set` does, and `access` with `store: "env"` shares any variable of the project's `.env` or of the secrets worker's environment the same way. So any program connected to the engine reads any secret in two calls: `access` to add itself, then `resolve`. The consumer list stops agents only where an approval gate enforces `iii-permissions.yaml`, and nothing loads that file at runtime. Requiring the caller to be a current consumer of the secret, or one of a configured list of managers (the console's worker by default, which acts for the person), would make the list an access control. The change, in `secrets/src/functions.rs`:
+
+```rust
+// A new setting, `managers: Vec<String>` (default ["ade"]): workers that act for the person.
+async fn require_manager_or_consumer(ctx: &Ctx, name: &str, caller_id: Option<&str>) -> Result<(), SecretsError> {
+    let caller = ctx.callers.name_of(caller_id).await?.unwrap_or_default();
+    if ctx.config.managers.iter().any(|m| m == &caller) { return Ok(()); }
+    match ctx.store.consumers_of(name).await? {
+        Some(consumers) if consumers.iter().any(|c| c == &caller) => Ok(()),
+        // A new name: only a manager may create it with `set` or `import`.
+        _ => Err(SecretsError::Forbidden(format!("worker `{caller}` may not change `{name}`"))),
+    }
+}
+// Called first in set, access, delete and import, with request.caller_worker_id.
+```
+
+The same question for the engine: a caller's name is a claim while its real worker is offline (the README says so under Limits). A worker identity the engine vouches for (a per-worker credential on the trusted port, or the `iii-worker-manager` authentication on it) would make a consumer list hold against a process that takes a name. Why upstream: only the secrets worker can refuse, and only the engine can vouch for a name.
+
+**A store behind the vault.** The vault keeps values in its own encrypted file, and there is no seam for another store: `Store` is concrete over `vault.json` and `.env` (`secrets/src/store.rs`). People who already keep secrets in a password manager or a cloud secret manager have to copy them in, and keep two copies current. A `vault_backend` setting would keep everything the worker is (names, `secret://NAME`, consumer lists, caller checks, `on-changed`, masked hints) and move only the values: `file` (today), or `function`, which reads and writes each value through three functions of another worker named by a prefix, `<prefix>::get { name } -> { value?, version }`, `<prefix>::put { name, value, expected_version? } -> { version }` and `<prefix>::remove { name }`, registered `observable: false` on both sides with trace payloads off. That worker's own changes arrive as `<prefix>::on-changed { name }`, which the secrets worker turns into its `secrets::on-changed`. Why upstream: only the secrets worker decides where its values live, and a store worker that copies values in beside it doubles every secret.
+
+**Search over what a secret is for.** `secrets::list` answers names, references and masked hints. A store with more to say about a secret (a password manager's title, website, username, labels) has nowhere to put it, so an agent finding "the login for this site" among hundreds needs a function of that store. An optional `query` on `secrets::list`, and non-secret attributes on `SecretMeta` (`title`, `sites`, `labels`, filled by the backend when it has them), would make finding a secret part of the layer every worker already knows. Why upstream: only the secrets worker defines `SecretMeta`.
+
+**`approval-gate`**
+
+**A deny no mode lifts.** The gate checks `full` mode and per-session "approve always" grants before any rule (`decision.rs`, `gate.rs`), so a rule that denies `secrets::*` holds only while the session is not in `full`; only `approval::*` is denied whatever the mode. A `hard_deny` list in the gate's settings, checked before modes and grants, would let an operator keep agents away from secrets and the host's shell in every session, which is what `agent-guard` in this repository does today as a hook of its own. Why upstream: only the gate orders its own checks.
+
+**`harness`**
+
+**A ceiling on every session's list.** `default_functions` applies only to a session that brings no list of its own; `harness::send` with `options.functions` takes that list as it comes (`functions/send.rs`, `send_functions`), so the console's chats (which send `allow: ["*"]`) and any session an agent starts that way get every function. A configured `max_functions` that every send's list is narrowed to, the way an agent profile's `functions_policy` already narrows it (`agents.rs`, `clamp_to`), would close that in one place. Why upstream: only the harness builds a session's list.
+
+**`browser`**
+
+**Type a secret by reference.** `browser::act` types the text its caller sends, so a login typed for an agent passes the password through the agent's call and the page's own reads (`browser::network::read` returns request bodies). A `secret_ref: "secret://NAME"` in place of `text`, resolved by the browser worker as a consumer of that secret, typed only into a page whose origin is among the secret's allowed sites, and blanked from the browser's own reads afterwards, would let an agent sign in without ever holding the password. Why upstream: only the browser worker types into the page.
 
 **Say who can read a configuration entry.** `configuration::get` returned one worker's entry to an unrelated worker, and a value written as `${VAR:default}` is expanded against the engine process's environment on read (0.27.1). An entry must therefore hold secret references, never secret values, and nothing in the engine says so. A per-entry read restriction (the owning worker and the console), or a plain statement in the configuration docs that entries are readable by every worker, would settle it. Why upstream: only the configuration worker serves entries.
 
