@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { Layer } from "effect";
 import { call } from "iii-effect";
 import { withConnect } from "signalbox-connect/testing";
 import type { Answer } from "signalbox-connect/testing";
@@ -20,7 +21,12 @@ import {
   updateAlbum,
   updateLibraryItem,
 } from "../src/contracts.ts";
-import { functions } from "../src/functions.ts";
+import { functions as served } from "../src/functions.ts";
+import { settings } from "../src/settings.ts";
+
+const functions = served.pipe(
+  Layer.provide(settings.of({ batchConcurrency: 10 }))
+);
 
 const ok = (body: unknown): Answer => ({ body, status: 200 });
 
@@ -334,4 +340,52 @@ await test("a refused combination says what was expected", async () => {
   );
   assert.ok(result._tag === "Failure");
   assert.match(result.failure.message, /either album_id or filters/u);
+});
+
+await test("an empty album, whose count Google leaves out, holds 0 items", async () => {
+  const { run } = withConnect(functions, ok({ id: "album-2", title: "New" }));
+  const result = await run(call(createAlbum, { title: "New" }));
+  assert.ok(result._tag === "Success");
+  assert.equal(result.success.item_count, 0);
+});
+
+await test("a rate limit while reading many items fails the call instead of reading as missing", async () => {
+  const { run } = withConnect(functions, {
+    body: { error: { code: 429, message: "Quota exceeded." } },
+    status: 429,
+  });
+  const result = await run(
+    call(batchGetLibraryItems, { ids: ["item-1", "item-2"] })
+  );
+  assert.ok(
+    result._tag === "Failure" && result.failure._tag === "ServiceRefused"
+  );
+});
+
+await test("ambiguous inputs are refused before anything is sent", async () => {
+  const { run, sent } = withConnect(functions, ok({}));
+  const results = [
+    await run(
+      call(addEnrichment, {
+        after_item_id: "item-1",
+        at_start: true,
+        enrichment: { kind: "text", text: "Both" },
+        id: "album-1",
+      })
+    ),
+    await run(
+      call(addEnrichment, {
+        enrichment: { kind: "location", place: { latitude: 1, name: "Half" } },
+        id: "album-1",
+      })
+    ),
+    await run(
+      call(removeAlbumItems, { id: "album-1", item_ids: ["item-1", "item-1"] })
+    ),
+  ];
+  assert.deepEqual(
+    results.map((each) => each._tag),
+    ["Failure", "Failure", "Failure"]
+  );
+  assert.deepEqual(sent, []);
 });

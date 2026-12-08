@@ -15,12 +15,10 @@ import {
 import { GoogleItem, itemOf, ItemPage } from "./library-shapes.ts";
 import { note } from "./note.ts";
 import { library } from "./service.ts";
+import { settings } from "./settings.ts";
 
 const itemPath = (id: string) => `/v1/mediaItems/${encodeURIComponent(id)}`;
 const Item = library.as(GoogleItem);
-
-// How many items batch-get reads at once.
-const AT_ONCE = 10;
 
 const page = Effect.map((answer: typeof ItemPage.Type) => ({
   items: (answer.mediaItems ?? []).map(itemOf),
@@ -40,27 +38,43 @@ export const getLibraryItemLive = implement(getLibraryItem, ({ account, id }) =>
 export const batchGetLibraryItemsLive = implement(
   batchGetLibraryItems,
   ({ account, ids }) =>
-    Effect.forEach(
-      ids,
-      (id) =>
-        readOne(account, id).pipe(
-          Effect.map((item) => ({ id, item: itemOf(item), reason: null })),
-          // Google's refusal for this one item, as batchGet answers it per item; connect being
-          // away, or the sign-in, is every item's and the caller's.
-          Effect.catchTag("ServiceRefused", (refused) =>
-            Effect.succeed({ id, item: null, reason: refused.message })
+    settings.get
+      .pipe(
+        Effect.flatMap(({ batchConcurrency }) =>
+          Effect.forEach(
+            ids,
+            (id) =>
+              readOne(account, id).pipe(
+                Effect.map((item) => ({
+                  id,
+                  item: itemOf(item),
+                  reason: null,
+                })),
+                // What batchGet answers per item: this id is unknown or malformed. A rate limit, an
+                // outage or the sign-in is every item's, so it fails the call.
+                Effect.catchTag("ServiceRefused", (refused) =>
+                  refused.status === 400 || refused.status === 404
+                    ? Effect.succeed({
+                        id,
+                        item: null,
+                        reason: refused.message,
+                      })
+                    : Effect.fail(refused)
+                )
+              ),
+            { concurrency: batchConcurrency }
           )
+        )
+      )
+      .pipe(
+        Effect.tap((results) =>
+          note({
+            count: results.length,
+            missing: results.filter((each) => each.item === null).length,
+          })
         ),
-      { concurrency: AT_ONCE }
-    ).pipe(
-      Effect.tap((results) =>
-        note({
-          count: results.length,
-          missing: results.filter((each) => each.item === null).length,
-        })
-      ),
-      Effect.map((results) => ({ results }))
-    )
+        Effect.map((results) => ({ results }))
+      )
 );
 
 export const listLibraryItemsLive = implement(listLibraryItems, (input) =>

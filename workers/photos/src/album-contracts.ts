@@ -16,7 +16,15 @@ import {
 } from "./library-shapes.ts";
 
 const ItemIds = Schema.Array(Id)
-  .check(Schema.isMinLength(1), Schema.isMaxLength(50))
+  .check(
+    Schema.isMinLength(1),
+    Schema.isMaxLength(50),
+    // Google refuses a list that names an item twice.
+    Schema.makeFilter(
+      (ids: readonly string[]) => new Set(ids).size === ids.length,
+      { expected: "each item once" }
+    )
+  )
   .annotate({
     description:
       "Up to 50 media items this app uploaded, by the ids photos::library-items answers.",
@@ -32,7 +40,13 @@ const Place = Schema.Struct({
   name: Schema.String.annotate({
     description: "The name shown, such as Lisbon.",
   }),
-});
+}).check(
+  Schema.makeFilter(
+    (place: { readonly latitude?: number; readonly longitude?: number }) =>
+      (place.latitude === undefined) === (place.longitude === undefined),
+    { expected: "both latitude and longitude, or neither" }
+  )
+);
 
 /** What an enrichment says: a line of text, a place, or a journey from one place to another. */
 export const Enrichment = Schema.Union([
@@ -130,7 +144,21 @@ export const addEnrichment = defineFunction({
         description: "Put it first; the end of the album unless given.",
       })
     ),
-  }),
+  }).check(
+    Schema.makeFilter(
+      (input: {
+        readonly after_enrichment_id?: string;
+        readonly after_item_id?: string;
+        readonly at_start?: boolean;
+      }) =>
+        [input.after_enrichment_id, input.after_item_id, input.at_start].filter(
+          (each) => each !== undefined
+        ).length <= 1,
+      {
+        expected: "at most one of after_item_id, after_enrichment_id, at_start",
+      }
+    )
+  ),
   output: Schema.Struct({ enrichment_id: Schema.String }),
 });
 
