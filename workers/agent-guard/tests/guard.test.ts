@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { Effect, Layer, Ref } from "effect";
+import { Effect, Layer, Ref, Schema } from "effect";
 import type { WideEvent } from "evlog";
-import { call, serve, testLayer } from "iii-effect";
+import { call, defineFunction, implement, serve, testLayer } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 
 import manifest from "../package.json" with { type: "json" };
@@ -22,15 +22,46 @@ const isHookSource = (source: unknown): source is HookSource =>
   "function_id" in source &&
   "args" in source;
 
+// The engine's observer list, as a stand-in: `targets` are the active observers' targets.
+const observersOf = (targets: readonly string[]) =>
+  implement(
+    defineFunction({
+      description: "Stand-in for engine::observers::list.",
+      id: "engine::observers::list",
+      input: Schema.Struct({ function_id: Schema.String }),
+      output: Schema.Struct({
+        observers: Schema.Array(
+          Schema.Struct({
+            state: Schema.String,
+            target: Schema.Struct({ function_id: Schema.String }),
+          })
+        ),
+      }),
+    }),
+    () =>
+      Effect.succeed({
+        observers: targets.map((functionId) => ({
+          state: "active",
+          target: { function_id: functionId },
+        })),
+      })
+  );
+
 const run = async <A, E>(
   effect: Effect.Effect<A, E, IIIWorker>,
-  deny: readonly string[] = DEFAULT_DENY
+  deny: readonly string[] = DEFAULT_DENY,
+  targets: readonly string[] = [
+    "agent-guard::pre-call",
+    "shell::turns::on-pre-call",
+  ]
 ) => {
   const events: WideEvent[] = [];
   const observers: unknown[] = [];
   const hooked = Ref.makeUnsafe(false);
   const worker = hook(hooked).pipe(
-    Layer.provideMerge(serve(preCallLive, statusLive(hooked))),
+    Layer.provideMerge(
+      serve(preCallLive, statusLive(hooked), observersOf(targets))
+    ),
     Layer.provide(settings.of({ deny })),
     Layer.provideMerge(
       testLayer({
@@ -95,6 +126,14 @@ await test("the default list covers every way around step A that review found", 
     "document::to-markdown",
     "pdf::text",
     "harness::send",
+    "harness::observe",
+    "engine::queue::enqueue",
+    "iii::durable::publish",
+    "sandbox::exec",
+    "storage::saveBucket",
+    "router::provider::register",
+    "router::provider::resolve",
+    "provider::openai::stream",
     "ade::compose::edit",
     "directory::kits::apply",
     "directory::download-kit",
@@ -148,6 +187,20 @@ await test("registers one pre-call hook for every function, fail closed, reading
   assert.equal(source.args.on_error, "fail_closed");
   assert.deepEqual(source.args.input, ["call.function_id", "call.namespace"]);
   assert.equal(source.args.sessions, undefined);
+});
+
+await test("status says not hooked when the engine has no active observer for the guard, or two", async () => {
+  const cases = [[], ["agent-guard::pre-call", "agent-guard::pre-call"]];
+  const runs = await Promise.all(
+    cases.map(
+      async (targets) => await run(call(status, {}), DEFAULT_DENY, targets)
+    )
+  );
+  for (const [index, { result }] of runs.entries()) {
+    assert.ok(result._tag === "Success");
+    assert.equal(result.success.hooked, false);
+    assert.equal(result.success.observers, cases[index]?.length);
+  }
 });
 
 await test("the wide event names the function and decision, never the call's arguments", async () => {

@@ -32,7 +32,10 @@ export const status = defineFunction({
   id: "agent-guard::status",
   input: Schema.Struct({}),
   output: Schema.Struct({
+    /** As the engine reports it: one active observer of the pre-call hook targets this worker. */
     hooked: Schema.Boolean,
+    /** How many active observers of the hook target `agent-guard::pre-call`. One is right. */
+    observers: Schema.Int,
     deny: Schema.Array(Schema.String),
   }),
   readOnly: true,
