@@ -73,14 +73,16 @@ export {
   changeOwner,
   createAppointmentSchedule,
   createTask,
+  emailGuests,
   listRooms,
   listTasks,
+  printCalendar,
   proposeTime,
   restoreEvent,
   secretAddress,
   subscribeUrl,
   updateSetting,
-} from "./planned.ts";
+} from "./planned-contracts.ts";
 export {
   duplicateEvent,
   exportCalendar,
