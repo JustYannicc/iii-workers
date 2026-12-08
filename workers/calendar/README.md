@@ -1,0 +1,96 @@
+# calendar
+
+A person's Google Calendar as functions on the engine, for any Google account connected through [`signalbox-connect`](../connect): the agenda and when they are busy across every connected account at once, their calendars, one event, and, with approval, creating an event and answering an invitation.
+
+iii ships no calendar worker, so this one is the calendar layer, with Google Calendar as its first backend: its function ids name no provider (`calendar::agenda`, `calendar::free-busy`), and another calendar service would answer through the same contracts.
+
+Calendar is a service of the Google suite. One Google sign-in serves Calendar, [Gmail](../gmail), [Google Drive](../drive) and any other Google service a person turns on; turning one on later asks Google only for what it adds. The worker holds no token.
+
+## Connect an account
+
+Whoever runs the engine sets up one Google OAuth app once (connect's README, "An OAuth app for a suite"), with the **Google Calendar API** enabled in its Google Cloud project. After that, a person opens `<public_url>/connect`, ticks Calendar under **Google**, presses **Connect Google** and agrees at Google.
+
+```sh
+pnpm call connect::accounts::sign-in '{"service":"calendar","account":"work"}'   # the link to open
+```
+
+Calendar asks Google for three scopes, the narrowest that cover the functions:
+
+| Scope | For |
+| --- | --- |
+| `https://www.googleapis.com/auth/calendar.events` | Reading events on every calendar, creating them, answering invitations |
+| `https://www.googleapis.com/auth/calendar.calendarlist.readonly` | The calendars in the person's list, which are shown, their time zones |
+| `https://www.googleapis.com/auth/calendar.events.freebusy` | Busy times on calendars the account can see |
+
+None lets the worker share a calendar, delete one or change its settings. Adding a scope later makes every connected account sign in again.
+
+## Functions
+
+Every function takes `account`, the name of a connected Google account. `calendar::agenda`, `calendar::calendars::list` and `calendar::free-busy` ask every account with Calendar on when it is left out, and list the ones they could not ask in `missed`, with a sign-in link where a person has to act; the others use the default account.
+
+| Function | Does |
+| --- | --- |
+| `calendar::agenda` | Events between two times from every calendar shown in Google Calendar, of every account, sorted by start; each carries its account and calendar, whether it is all-day, and the account's own answer |
+| `calendar::calendars::list` | Each account's calendars: id, name, primary, time zone, access role, shown or hidden, colour |
+| `calendar::free-busy` | Busy intervals between two times, merged across accounts, and each account's and calendar's own; no event titles |
+| `calendar::events::get` | One event: when, title, place, description, guests and their answers, video link |
+| `calendar::events::create` | Creates an event: all-day, at a local time in the calendar's time zone, or at a moment with its offset; guests, a Google Meet link, reminders, whom Google emails |
+| `calendar::events::respond` | Accepts, declines or tentatively accepts an invitation as the account, with an optional note; the other guests stay as they are |
+
+```sh
+pnpm --filter signalbox-connect dev
+pnpm --filter calendar dev
+pnpm call calendar::agenda '{"days":2}'
+pnpm call calendar::free-busy '{"from":"2026-12-09T08:00:00+01:00","to":"2026-12-09T18:00:00+01:00"}'
+pnpm call calendar::events::create '{"summary":"Plants","start":"2026-12-09T10:00","end":"2026-12-09T10:30","meet":true}'
+```
+
+The agenda expands repeating events into their single occurrences. An all-day event's `end_date` is the day after its last day, as Google counts it; a timed event's `start` and `end` carry their offset.
+
+## Settings
+
+Changed in iii while the worker runs (`pnpm call configuration::set '{"id":"calendar","value":{…}}'`).
+
+| Setting | Default | For |
+| --- | --- | --- |
+| `agendaDays` | 7 | How many days `calendar::agenda` and `calendar::free-busy` look ahead without `to` |
+| `mostEvents` | 250 | The most events the agenda reads from one calendar; more and it says `truncated` |
+| `concurrency` | 4 | How many accounts are asked at once, and how many calendars of one account |
+
+## Failures
+
+| Failure | Means | What helps |
+| --- | --- | --- |
+| `AccountNotFound` | No Google account is connected, or none has that name | A person opens its `sign_in_url` |
+| `SignInRequired` | The sign-in was revoked, or Calendar is not turned on for the account | A person opens its `sign_in_url` |
+| `ServiceUnavailable` | Google or connect could not be reached; the sign-in is kept | Try again later |
+| `ServiceRefused` | Google Calendar answered with an error, such as 404 for an unknown event | Read its `reason` |
+| `UnexpectedAnswer` | Google Calendar answered with something this worker cannot read; a create or answer may have happened | Look with `calendar::events::get` or the agenda before trying again |
+| `BadTimes` | The times cannot make a range or an event: an end not after the start, a day mixed with a time | Fix the times |
+| `NotInvited` | `calendar::events::respond` on an event the account is not a guest of | Nothing to answer |
+
+A calendar of an account that fails while the account's others answer is in the agenda's `missed_calendars`, not a failure.
+
+## What is not here, and why
+
+- **Changing or deleting events, quick add, moving events, calendars, sharing (ACLs), settings, colours, watch channels.** Signalbox had these as generated wrappers over Google's API that nothing called. They are not carried over (no generated-tool importer is planned); add one by hand when it is wanted, with the scope it needs, knowing every account then signs in again.
+- **Free slots.** `calendar::free-busy` answers busy intervals; finding a free hour within working hours is the caller's.
+- **Repeating events from `calendar::events::create`** (recurrence rules) and **attachments**.
+- **Changing an event only if nobody else changed it** (`If-Match` with its etag): connect sends no per-call headers yet. `calendar::events::respond` sends only the account's own guest entry, so another guest's answer is never overwritten.
+
+## Permissions
+
+`calendar::free-busy` may run without approval: it shows when a person is busy, not what they do. Every other read shows event titles, guests and calendar names, so it needs approval until a rule decides what an agent may read unattended, as with Gmail. Creating an event and answering an invitation act in the person's name and may email others: they always need approval.
+
+## Files
+
+| File | For |
+| --- | --- |
+| `src/service.ts` | Calendar in the Google suite: its address and scopes |
+| `src/settings.ts` | What a person can tune |
+| `src/contracts.ts` | The functions' contracts, an event, a calendar, the failures |
+| `src/google.ts` | What Google answers and how it is shaped |
+| `src/agenda.ts` | The agenda, the calendars and busy times, across accounts |
+| `src/events.ts` | One event: read, create, answer |
+| `tests/` | The handlers against stand-ins for connect |
+| `live/fake.ts` | A fake Google Calendar for proving the worker on a local engine with `packages/google-suite/live/stand-in.ts` |
