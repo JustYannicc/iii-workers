@@ -41,8 +41,39 @@ const failureText = (failure: unknown): string => {
   return String(failure);
 };
 
+/**
+ * An MCP server's tool result as mcp-client hands it on, back in MCP's own shape: its blocks
+ * (an image's `mime` is MCP's `mimeType`), and `structuredContent` and `_meta` as the server sent them.
+ */
+const resultOf = (
+  output: Readonly<Record<string, unknown>>,
+  content: readonly unknown[]
+) => ({
+  content: content.map((block) =>
+    isRecord(block) && block.type === "image" && typeof block.mime === "string"
+      ? { data: block.data, mimeType: block.mime, type: "image" }
+      : block
+  ),
+  ...(isRecord(output.structuredContent)
+    ? { structuredContent: output.structuredContent }
+    : {}),
+  ...(isRecord(output._meta) ? { _meta: output._meta } : {}),
+});
+
+/** An MCP server's own annotations as it gave them; else `readOnlyHint` for a read-only function. */
+const annotationsOf = (tool: Offered) => {
+  if (tool.annotations !== undefined) {
+    return { annotations: tool.annotations };
+  }
+  return tool.readOnly ? { annotations: { readOnlyHint: true } } : {};
+};
+
 const toolOf = (tool: Offered, schemas: Partial<FunctionInfo>) => {
-  const output = objectSchema(schemas.response_schema);
+  // An MCP server's tool gets no outputSchema: mcp-client leaves out a structuredContent larger
+  // than it hands on, and an MCP host would refuse that result as breaking the schema.
+  const output = tool.toolResult
+    ? undefined
+    : objectSchema(schemas.response_schema);
   const ui = {
     ...(tool.view === undefined ? {} : { resourceUri: tool.view.uri }),
     visibility: tool.visibility,
@@ -51,9 +82,9 @@ const toolOf = (tool: Offered, schemas: Partial<FunctionInfo>) => {
     description: tool.description,
     inputSchema: objectSchema(schemas.request_schema) ?? { type: "object" },
     name: tool.name,
-    title: tool.id,
+    title: tool.title ?? tool.id,
     ...(output === undefined ? {} : { outputSchema: output }),
-    ...(tool.readOnly ? { annotations: { readOnlyHint: true } } : {}),
+    ...annotationsOf(tool),
     // The flat key is the standard's older spelling, which some MCP hosts still read.
     _meta: {
       ui,
@@ -132,10 +163,14 @@ const answer = (
         return yield* call(anyFunction(tool.id), params.arguments ?? {}, {
           timeout,
         }).pipe(
-          Effect.map((output) => ({
-            content: [{ text: JSON.stringify(output), type: "text" }],
-            ...(isRecord(output) ? { structuredContent: output } : {}),
-          })),
+          Effect.map((output) =>
+            tool.toolResult && isRecord(output) && Array.isArray(output.content)
+              ? resultOf(output, output.content)
+              : {
+                  content: [{ text: JSON.stringify(output), type: "text" }],
+                  ...(isRecord(output) ? { structuredContent: output } : {}),
+                }
+          ),
           Effect.catch((error) => {
             log.set({ door: { failed: failureText(error) } });
             return Effect.succeed({

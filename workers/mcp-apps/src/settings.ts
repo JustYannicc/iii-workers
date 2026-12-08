@@ -20,6 +20,16 @@ export const settings = defineSettings({
           "Apps (worker names) the door does not offer, such as an imported app whose views are someone else's code.",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
+    mcpClient: Schema.String.annotate({
+      description:
+        "The name of iii's mcp-client worker, whose servers the door offers at mcp::<server>.",
+    }).pipe(Schema.withDecodingDefaultKey(Effect.succeed("mcp-client"))),
+    openServers: Schema.Array(Schema.String)
+      .annotate({
+        description:
+          "MCP servers reached through mcp-client (their names in it) that the door offers at mcp::<server>. A server's views are its own code, and its read-only marks decide what they may call, so none has an address until a person names it here.",
+      })
+      .pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
     origins: Schema.Array(Schema.String)
       .annotate({
         description:
