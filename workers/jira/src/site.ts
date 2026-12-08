@@ -17,7 +17,8 @@ export const preferredSite = settings.get.pipe(
 );
 
 /**
- * The site a call means, and its requests: `send` as the call's account, `root` the site's prefix
+ * The site a call means, and its requests: `send` as the call's account, `download` the same for
+ * an answer that is a file, `root` the site's prefix
  * `/ex/jira/<cloud id>` every Jira document's paths go under, `api` the platform REST prefix
  * `<root>/rest/api/3`, `issue(key)` an issue's address under it, `browse(key)` where a person
  * opens it. `keys` go on the wide event: ids and keys, never text. It is also the `at` of the
@@ -44,6 +45,8 @@ export const siteOf = Effect.fn("jira.siteOf")(function* siteOf(
       `${chosen.url.replace(/\/+$/u, "")}/browse/${encodeURIComponent(key)}`,
     issue: (key: string) => `${api}/issue/${encodeURIComponent(key)}`,
     root,
+    download: (request: Omit<ServiceCall, "account">) =>
+      service.download({ ...request, account }),
     send: (request: Omit<ServiceCall, "account">) =>
       service.send({ ...request, account }),
   };

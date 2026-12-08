@@ -7,6 +7,7 @@ import { tables } from "atlassian/tables";
 import { call } from "iii-effect";
 
 import { generated } from "../src/api.ts";
+import { downloadAttachment } from "../src/contracts.ts";
 import * as exported from "../src/contracts/generated.ts";
 import { SCOPES, service } from "../src/service.ts";
 import { ok, worker } from "./worker.ts";
@@ -155,48 +156,55 @@ await test("a refused generated call reaches the caller as ServiceRefused", asyn
   assert.match(JSON.stringify(result), /ServiceRefused/u);
 });
 
-await test("an upload goes to the issue's attachments as a write", async () => {
+await test("an upload reaches Jira as multipart bytes, and the file downloads back", async () => {
   const { jira, run, sent } = worker();
   const added = ok(
     await run(
       call(spec("jira::api::add-attachment"), {
         files: [
           {
-            base64: Buffer.from("hello").toString("base64"),
+            base64: Buffer.from("hello\r\nworld").toString("base64"),
             content_type: "text/plain",
-            name: "a.txt",
+            name: "notes.txt",
           },
         ],
         issueIdOrKey: "PROJ-1",
       })
     )
   );
-  assert.match(JSON.stringify(added), /"id":"\d+"/u);
-  assert.equal(sent.at(-1)?.method, "POST");
+  const upload = sent.at(-1);
+  assert.equal(upload?.method, "POST");
   assert.equal(
-    sent.at(-1)?.path,
+    upload?.path,
     "/ex/jira/cloud-1/rest/api/3/issue/PROJ-1/attachments"
   );
-  assert.equal(jira.more.attachments.length, 1);
+  assert.match(upload?.content_type ?? "", /^multipart\/form-data; boundary=/u);
   assert.equal(spec("jira::api::add-attachment").readOnly, undefined);
+  const [stored] = jira.more.attachments;
+  assert.ok(stored !== undefined);
+  assert.match(JSON.stringify(added), new RegExp(`"id":"${stored.id}"`, "u"));
+
+  const file = ok(await run(call(downloadAttachment, { id: stored.id })));
+  assert.deepEqual(file, {
+    base64: Buffer.from("hello\r\nworld").toString("base64"),
+    content_type: "text/plain",
+    name: "notes.txt",
+    size: 12,
+  });
+  assert.deepEqual(sent.at(-1), {
+    account: "work",
+    answer: "base64",
+    method: "GET",
+    path: `/ex/jira/cloud-1/rest/api/3/attachment/content/${stored.id}`,
+    query: { redirect: "false" },
+    service: "jira",
+  });
+  assert.equal(downloadAttachment.readOnly, true);
 });
 
-await test(
-  "an upload's bytes reach connect as multipart",
-  {
-    todo: "connect on main sends JSON bodies only; service.send carries bytes once pull request 20 is on main",
-  },
-  async () => {
-    const { run, sent } = worker();
-    await run(
-      call(spec("jira::api::add-attachment"), {
-        files: [{ base64: "aGk=", content_type: "text/plain", name: "a.txt" }],
-        issueIdOrKey: "PROJ-1",
-      })
-    );
-    assert.match(
-      JSON.stringify(sent.at(-1)),
-      /multipart\/form-data; boundary=/u
-    );
-  }
-);
+await test("an attachment that is not there fails as Jira refuses it", async () => {
+  const { run } = worker();
+  const result = await run(call(downloadAttachment, { id: "999" }));
+  assert.equal(result._tag, "Failure");
+  assert.match(JSON.stringify(result), /ServiceRefused/u);
+});

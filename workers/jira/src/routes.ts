@@ -6,7 +6,6 @@ import { EvlogLogger, implement } from "iii-effect";
 import type { FunctionSpec } from "iii-effect";
 
 import {
-  downloadAttachment,
   exportIssues,
   getReport,
   listNotifications,
@@ -25,9 +24,12 @@ import type { Failure } from "./contracts.ts";
 const BROWSER =
   "iii's browser worker on the Jira site's own page, with the account signed in to Atlassian in the browser worker's profile (a person signs in there once; nothing here signs in)";
 
-/** An Atlassian API token, which connect sends as Basic email:token once pull request 20 is on main. */
+/**
+ * An Atlassian API token. Connect sends one as basic auth (api_key with in: basic), but a suite has
+ * one sign-in kind and the Atlassian suite's is OAuth, so no Jira account can be a token yet.
+ */
 const TOKEN =
-  "an API token account of the Atlassian suite through connect (auth api_key with in: basic, which pull request 20 adds), the same functions sent with the person's API token instead of a sign-in";
+  "an API token account of the Atlassian suite, once connect lets a suite take either a sign-in or an API token (api_key with in: basic) per account; connect sends such a token already, but a suite has one sign-in kind and the Atlassian suite's is OAuth";
 
 const AUTOMATION =
   "Atlassian's Automation REST API (api.atlassian.com/automation/public/jira/<cloud id>/rest/v1), which refuses OAuth 2.0 and Forge apps and takes an API token";
@@ -47,12 +49,6 @@ const refuse = <I, O>(
   );
 
 export const routes = [
-  refuse(
-    downloadAttachment,
-    "download an attachment",
-    "Jira answers an attachment's content as the file's bytes, and connect passes only JSON and text on main.",
-    "connect's service.download (pull request 20): GET /rest/api/3/attachment/content/<id>?redirect=false through it, the name and type from /rest/api/3/attachment/<id>."
-  ),
   refuse(
     exportIssues,
     "export issues as a file",

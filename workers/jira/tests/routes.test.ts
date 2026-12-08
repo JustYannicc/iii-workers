@@ -7,7 +7,6 @@ import { Effect } from "effect";
 import { call, waitFor } from "iii-effect";
 
 import {
-  downloadAttachment,
   exportIssues,
   getReport,
   listNotifications,
@@ -24,11 +23,6 @@ import { worker } from "./worker.ts";
 
 // Each case: the function's id, a call of it, and what its route names.
 const cases = [
-  [
-    downloadAttachment.id,
-    Effect.asVoid(call(downloadAttachment, { id: "10" })),
-    /pull request 20/u,
-  ],
   [
     exportIssues.id,
     Effect.asVoid(call(exportIssues, { format: "csv", jql: "project = PROJ" })),
@@ -117,13 +111,7 @@ for (const [id, calling, route] of cases) {
 }
 
 await test("a route's reads are readOnly and its writes are not", () => {
-  for (const read of [
-    downloadAttachment,
-    exportIssues,
-    getReport,
-    listNotifications,
-    listRules,
-  ]) {
+  for (const read of [exportIssues, getReport, listNotifications, listRules]) {
     assert.equal(read.readOnly, true, read.id);
   }
   for (const write of [
