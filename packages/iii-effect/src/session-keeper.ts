@@ -12,6 +12,7 @@ import {
   Stream,
 } from "effect";
 
+import { engineName } from "./engine-name.ts";
 import { CurrentInvocation, IIIWorker } from "./service.ts";
 import { emitSession, reportDropped } from "./session-event.ts";
 import { runLane } from "./session-lane.ts";
@@ -48,6 +49,8 @@ export const keepSessions = (options: {
     const { idle, name } = options;
     const idleMillis = Duration.toMillis(idle);
     const worker = yield* IIIWorker;
+    const self = yield* engineName(worker);
+    // The scope keeps the package name: renaming it would orphan the sessions already open.
     const store = sessionStore(worker, `sessions.${worker.name}.${name}`);
     const entries = new Map<string, Entry>();
     // Keys in the scope that hold no session: not read again.
@@ -61,13 +64,13 @@ export const keepSessions = (options: {
       dequeued: (count) => {
         pending -= count;
       },
-      emit: (session, end) => emitSession(name, worker.name, session, end),
+      emit: (session, end) => emitSession(name, self, session, end),
       health: (why) => {
         failing = why;
       },
       idle,
       report: (entry, why, touches, what) =>
-        reportDropped(name, worker.name, entry.key, why, touches, what),
+        reportDropped(name, self, entry.key, why, touches, what),
       settled: (entry) => {
         // Kept while a record may be left (an end that failed): it knows what was emitted.
         if (

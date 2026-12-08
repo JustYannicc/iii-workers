@@ -7,6 +7,7 @@ import { EvlogLogger, set } from "evlog/effect";
 
 import { registration } from "./contract.ts";
 import type { AnySpec, FunctionSpec } from "./contract.ts";
+import { engineName } from "./engine-name.ts";
 import { checkOwnership } from "./ownership.ts";
 import { makeRunning } from "./running.ts";
 import { CurrentInvocation, IIIWorker, InvocationNotes } from "./service.ts";
@@ -211,6 +212,7 @@ export function serve(
   return Layer.effectDiscard(
     Effect.gen(function* serveFunctions() {
       const worker = yield* IIIWorker;
+      const self = yield* engineName(worker);
       const notes = yield* InvocationNotes;
       const context = yield* Effect.context<unknown>();
       const runFork = Effect.runForkWith(context);
@@ -227,7 +229,7 @@ export function serve(
             runFork(
               invocation(
                 servable,
-                worker.name,
+                self,
                 payload,
                 incoming,
                 state.closing,
@@ -271,6 +273,7 @@ export function serve(
       yield* Effect.forkScoped(
         checkOwnership(
           worker,
+          self,
           served.map(({ spec }) => spec.id)
         )
       );

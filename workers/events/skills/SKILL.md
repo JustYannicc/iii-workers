@@ -13,7 +13,7 @@ Events are kept in a file the worker owns, for the days and up to the size its s
 ## When to Use
 
 - Something went wrong, or needs explaining, and you know a value of it: an order number, an email address, a link, an id, a piece of an error message. Search with `equals` or `contains` and no `field`.
-- You want the failures of one function, the slow calls of a worker, or everything in a time window: combine conditions on `iii.function`, `iii.worker`, `outcome`, `durationMs` with `from` and `to`.
+- You want the failures of one function, the slow calls of a worker, or everything in a time window: combine conditions on `iii.function`, `iii.worker` (the worker's name as the engine lists it), `outcome`, `durationMs` with `from` and `to`.
 - The question is how many, or which most: `events::count` with the same conditions, grouped by a field.
 - You have one event and want the rest of its story: search `traceId` for every wide event of the chain, or call `engine::traces::tree` with the event's `trace` for the spans.
 - You do not know what fields exist: `events::fields` lists them with their most common values.
