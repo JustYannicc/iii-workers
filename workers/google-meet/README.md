@@ -37,7 +37,7 @@ Every function takes `account`, the name of a connected Google account, and uses
 | `google-meet::transcript-entries::list`, `google-meet::transcript-entries::get` | What was said, entry by entry, each cut at `entryTextLimit` |
 | `google-meet::smart-notes::list`, `google-meet::smart-notes::get` | Gemini's notes and their Google Doc id |
 | `google-meet::spaces::create` | Makes a space with its own link, with the settings given |
-| `google-meet::spaces::get` | A space by id or meeting code: link, settings, the conference going on |
+| `google-meet::spaces::get` | A space by id or meeting code: link, dial-in numbers and PIN, settings, the conference going on |
 | `google-meet::spaces::update` | Changes only the settings given, at least one |
 | `google-meet::spaces::end-conference` | Ends the call going on in a space this app made |
 | `google-meet::members::list`, `google-meet::members::get` | Members of a space this app made |
@@ -52,6 +52,26 @@ pnpm call google-drive::files::read '{"account":"work","id":"<document_id>"}'
 ```
 
 Google deletes a conference record, and everything under it, 30 days after the conference ends; the Drive and Docs files stay.
+
+## Not built yet
+
+What a person does inside a call is not in the Meet REST API. Each such thing has its function already; it fails with `NotOffered`, naming what is missing and the route planned, so the gap is never silent.
+
+| Function | A person can | Route planned |
+| --- | --- | --- |
+| `google-meet::conferences::join` | Take part: be heard and seen, share a screen, raise a hand, react, captions | iii's browser worker in the call on meet.google.com; to receive the call's audio and video, Google's Meet Media API (open only to its Developer Preview program) |
+| `google-meet::participants::admit` | Let in people who ask to join | The browser worker in the call |
+| `google-meet::participants::remove` | Remove someone from a call | The browser worker in the call |
+| `google-meet::participants::mute` | Mute someone, or everyone | The browser worker in the call |
+| `google-meet::chat::send`, `google-meet::chat::list` | Write and read the call's chat | The browser worker in the call |
+| `google-meet::recordings::start`, `google-meet::recordings::stop` | Start or stop a recording, transcript or Gemini's notes during a call | The browser worker in the call; ahead of a call, `google-meet::spaces::update` turns them on for a space |
+| `google-meet::polls::create` | Run a poll or Q&A | The browser worker in the call |
+| `google-meet::breakout-rooms::set` | Set up breakout rooms | The browser worker in the call |
+| `google-meet::live-streams::start` | Live stream a call | The browser worker in the call |
+
+The browser route needs iii's `browser` worker with a profile in which a person has signed in to the Google account once; Google refuses most automated sign-ins, so a person does it by hand. Nothing here signs in.
+
+Scheduling a meeting with a Meet link is `google-calendar::events::create` with `meet: true`. Not possible for any route: choosing a camera, microphone and speakers, or a background, belongs to the person's own device.
 
 ## Settings
 
@@ -78,7 +98,7 @@ Reading conferences, recordings, participant sessions and spaces changes nothing
 
 ## Not here
 
-- **A recording's bytes.** A recording is an MP4 in the person's Drive, and Google serves it only with the account's token. Connect answers with parsed JSON or text, never bytes, and `media::download` fetches a link without any token, so the file cannot reach the media worker yet. Connect's pending change for files (`service.download`, base64 answers up to 10 MB, with `google-drive::files::download` beside it) carries bytes from Drive, but most recordings are larger than 10 MB, and the media worker takes a file from storage, not base64. Each recording answers its `drive_file_id` and `play_link` for when it can.
+- **A recording's bytes.** A recording is an MP4 in the person's Drive, and Google serves it only with the account's token. Connect answers with parsed JSON or text, never bytes, and `media::download` fetches a link without any token, so the file cannot reach the media worker yet. Connect's pending change for files (`service.download`, base64 answers up to 10 MB by default, with `google-drive::files::download` beside it) carries bytes from Drive, but most recordings are larger than 10 MB, and the media worker takes a file from storage, not base64. Each recording answers its `drive_file_id` and `play_link` for when it can.
 - **Transcript Docs as text** are `google-drive::files::read` with the `document_id`, which needs Drive turned on for the account.
 - **Events** when a conference starts or a transcript is ready come from Google Workspace Events, not this API.
 

@@ -21,6 +21,7 @@ import {
   getRecording,
   getSpace,
   getTranscriptEntry,
+  joinConference,
   listConferences,
   listTranscriptEntries,
   ServiceRefused,
@@ -477,4 +478,53 @@ await test("adding a member sends the email and role to the space", async () => 
   });
   assert.ok(result._tag === "Success");
   assert.equal(result.success.id, "m2");
+});
+
+await test("a space says how to dial in by phone and by SIP", async () => {
+  const { run } = meet(
+    ok({
+      ...space,
+      gatewaySipAccess: [
+        {
+          sipAccessCode: "1234567890123",
+          uri: "sip:room-1@example.com",
+        },
+      ],
+      phoneAccess: [
+        {
+          languageCode: "en-US",
+          phoneNumber: "+12025550123",
+          pin: "123456789",
+          regionCode: "US",
+        },
+      ],
+    })
+  );
+  const result = await run(call(getSpace, { space_id: "s1" }));
+  assert.ok(result._tag === "Success");
+  assert.deepEqual(result.success.phone_access, [
+    {
+      language: "en-US",
+      number: "+12025550123",
+      pin: "123456789",
+      region: "US",
+    },
+  ]);
+  assert.deepEqual(result.success.sip_access, [
+    {
+      access_code: "1234567890123",
+      uri: "sip:room-1@example.com",
+    },
+  ]);
+});
+
+await test("taking part in a call is not built yet, and says the route planned", async () => {
+  const { run, sent } = meet(ok({}));
+  const result = await run(call(joinConference, { account: "work" }));
+  assert.ok(result._tag === "Failure" && result.failure._tag === "NotOffered");
+  assert.match(
+    result.failure.message,
+    /^Google's API does not offer taking part in a call.*planned route: iii's browser worker/u
+  );
+  assert.deepEqual(sent, []);
 });
