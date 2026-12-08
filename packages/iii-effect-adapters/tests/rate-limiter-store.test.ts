@@ -1,6 +1,6 @@
+/* oxlint-disable no-await-in-loop -- node:test runs these cases one after another on purpose. */
 // RateLimiterStore on an in-memory state worker: Effect's own RateLimiter suite on TestClock, a
 // limit shared exactly by two workers, the bound on lost races, and error mapping.
-/* oxlint-disable no-await-in-loop -- node:test runs these cases one after another on purpose. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 

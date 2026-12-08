@@ -50,5 +50,6 @@ CI runs it on every worker; each failure names its fix. [docs/iii-way.md](docs/i
 | `## Functions` lists every function that is not internal; no JSON blocks; under 120 lines | ``- `<id>` — what it is for`` per function |
 | README: `# <worker>`, a paragraph, then `## Install` (`iii call compose::add worker=<worker>`, plus the workers of this repository it needs), a quickstart section, `## Configuration`; links out of the worker's folder are absolute | Put those three sections first, as `workers/greeter/README.md` does |
 | README and skill name only functions the worker registers | Correct the id |
+| A file-level `oxlint-disable` (in any `.ts` file of the repository) is on line 1 | Move it above the comments and imports; an import sort may have pushed it down |
 
 The root `README.md`'s tables are written by `pnpm readme` from the workers' manifests; CI on `main` reruns it after every merge and commits the result, so nobody updates them by hand.

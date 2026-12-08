@@ -9,6 +9,7 @@ import { pathToFileURL } from "node:url";
 
 import { registration } from "../packages/iii-effect/src/contract.ts";
 import type { AnySpec } from "../packages/iii-effect/src/contract.ts";
+import { lintDirectiveProblems } from "./lint-directives.ts";
 import { LAYER_NOUNS, STOCK } from "./templates.ts";
 import { readmeProblems, skillProblems, unknownIds } from "./worker-docs.ts";
 import {
@@ -200,7 +201,11 @@ const results = await Promise.all(
     return found.map((problem) => `workers/${folder}: ${problem}`);
   })
 );
-const problems = results.flat();
+// Across the repository, not one worker: lint directives a formatter may have pushed down.
+const problems = [
+  ...results.flat(),
+  ...(given.length > 0 ? [] : lintDirectiveProblems(root)),
+];
 for (const problem of problems) {
   console.error(problem);
 }
