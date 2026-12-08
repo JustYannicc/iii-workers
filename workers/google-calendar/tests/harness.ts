@@ -22,7 +22,7 @@ export const at = (value: unknown, ...keys: string[]): unknown => {
 
 export const account = (
   name: string,
-  services: string[] = ["calendar"],
+  services: string[] = ["google-calendar"],
   status: Account["status"] = "connected"
 ): Account => ({
   account: name,
