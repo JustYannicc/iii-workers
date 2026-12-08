@@ -1,0 +1,10 @@
+# Agent permissions for the admin worker. First match wins.
+#
+# Every function only reads, but what it reads is a whole Workspace's people and groups. Until a
+# rule decides what an agent may read unattended, none is listed here, so each call needs approval.
+#
+# No process loads this file at runtime: the live policy is the approval-gate configuration
+# entry of the deployment. This file records the posture the worker is written for.
+version: 1
+
+rules: []
