@@ -9,13 +9,13 @@ import { Id } from "signalbox-connect/service";
 import {
   Album,
   AlbumId,
-  ItemId,
   libraryAccount as account,
   LibraryFailure as Failure,
   LibraryItem,
   NextPage,
   PageToken,
 } from "./library-shapes.ts";
+import { service } from "./service.ts";
 
 /** The function's route is not built: Google's API lacks it, or connect cannot carry it yet. */
 export class NotOffered extends Schema.TaggedError<NotOffered>()("NotOffered", {
@@ -39,10 +39,27 @@ const Limit = (most: number) =>
   Schema.optionalKey(
     Schema.Int.check(Schema.isBetween({ maximum: most, minimum: 1 }))
   );
-const ItemIds = Schema.Array(ItemId).check(
+// The person's own items and albums are named by the ids their own lists answer; the
+// Library API's ids reach only what this app made, so the two are kept apart.
+const OwnItemId = Id.annotate({
+  description:
+    "An item of the person's library, as google-photos::library::list or ::search answers it.",
+});
+const OwnItemIds = Schema.Array(OwnItemId).check(
   Schema.isMinLength(1),
   Schema.isMaxLength(50)
 );
+const OwnAlbumId = Id.annotate({
+  description:
+    "An album of the person's, as google-photos::my-albums::list answers it; that list includes the albums this app made.",
+});
+
+/** At least one of `keys` is given. */
+const someOf = (keys: readonly string[], expected: string) =>
+  Schema.makeFilter(
+    (input: object) => keys.some((key) => Object.hasOwn(input, key)),
+    { expected }
+  );
 const Day = Schema.String.check(Schema.isPattern(/^\d{4}-\d{2}-\d{2}$/u));
 const Email = Schema.String.check(Schema.isPattern(/^[^\s@]+@[^\s@]+$/u));
 const Count = Schema.Struct({ count: Schema.Int });
@@ -99,7 +116,7 @@ export const trashLibrary = defineFunction({
   id: "google-photos::library::trash",
   input: Schema.Struct({
     account,
-    item_ids: ItemIds,
+    item_ids: OwnItemIds,
     restore: Schema.optionalKey(
       Schema.Boolean.annotate({ description: "Restore instead of trashing." })
     ),
@@ -117,7 +134,7 @@ export const updateLibrary = defineFunction({
     account,
     archived: Schema.optionalKey(Schema.Boolean),
     favorite: Schema.optionalKey(Schema.Boolean),
-    item_ids: ItemIds,
+    item_ids: OwnItemIds,
     location: Schema.optionalKey(
       Schema.Struct({
         latitude: Schema.Finite.check(
@@ -132,7 +149,12 @@ export const updateLibrary = defineFunction({
     taken_at: Schema.optionalKey(
       Schema.String.annotate({ description: "An RFC 3339 time." })
     ),
-  }),
+  }).check(
+    someOf(
+      ["archived", "favorite", "location", "taken_at"],
+      "something to change"
+    )
+  ),
   output: Count,
 });
 
@@ -161,7 +183,7 @@ export const editLibrary = defineFunction({
     filter: Schema.optionalKey(
       Schema.String.annotate({ description: "A filter's name, such as Vivid." })
     ),
-    item_id: ItemId,
+    item_id: OwnItemId,
     rotate: Schema.optionalKey(Schema.Literals([90, 180, 270])),
   }),
   output: LibraryItem,
@@ -197,21 +219,23 @@ export const updateMyAlbum = defineFunction({
   id: "google-photos::my-albums::update",
   input: Schema.Struct({
     account,
-    add_item_ids: Schema.optionalKey(ItemIds),
-    id: AlbumId,
-    remove_item_ids: Schema.optionalKey(ItemIds),
+    add_item_ids: Schema.optionalKey(OwnItemIds),
+    id: OwnAlbumId,
+    remove_item_ids: Schema.optionalKey(OwnItemIds),
     title: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(500))),
-  }),
+  }).check(
+    someOf(["add_item_ids", "remove_item_ids", "title"], "something to change")
+  ),
   output: Album,
 });
 
 export const deleteAlbum = defineFunction({
   ...writes,
   ...refusing(
-    "Deletes an album, this app's or the person's own; its photos stay in the library."
+    "Deletes an album of the person's, one this app made among them; its photos stay in the library."
   ),
   id: "google-photos::albums::delete",
-  input: Schema.Struct({ account, id: AlbumId }),
+  input: Schema.Struct({ account, id: OwnAlbumId }),
   output: Schema.Struct({ id: Schema.String }),
 });
 
@@ -221,13 +245,22 @@ export const share = defineFunction({
   id: "google-photos::sharing::share",
   input: Schema.Struct({
     account,
-    album_id: Schema.optionalKey(AlbumId),
-    item_ids: Schema.optionalKey(ItemIds),
+    album_id: Schema.optionalKey(OwnAlbumId),
+    item_ids: Schema.optionalKey(OwnItemIds),
     link: Schema.optionalKey(
       Schema.Boolean.annotate({ description: "Make a link anyone can open." })
     ),
     with: Schema.optionalKey(Schema.Array(Email)),
-  }),
+  }).check(
+    Schema.makeFilter(
+      (input: {
+        readonly album_id?: string;
+        readonly item_ids?: readonly string[];
+      }) => (input.album_id === undefined) !== (input.item_ids === undefined),
+      { expected: "an album_id or item_ids, not both" }
+    ),
+    someOf(["link", "with"], "a link, people to share with, or both")
+  ),
   output: Schema.Struct({
     link: Schema.NullOr(Schema.String),
     shared_with: Schema.Array(Schema.String),
@@ -249,7 +282,7 @@ export const leaveSharedAlbum = defineFunction({
   ...writes,
   ...refusing("Leaves an album shared with the person."),
   id: "google-photos::shared-albums::leave",
-  input: Schema.Struct({ account, id: AlbumId }),
+  input: Schema.Struct({ account, id: OwnAlbumId }),
   output: Schema.Struct({ id: Schema.String }),
 });
 
@@ -276,7 +309,7 @@ export const listMemories = defineFunction({
   ...reads,
   ...refusing("Lists a person's memories and highlights, with their items."),
   id: "google-photos::memories::list",
-  input: Schema.Struct({ account, limit: Limit(50) }),
+  input: Schema.Struct({ account, limit: Limit(50), page_token: PageToken }),
   output: Schema.Struct({
     memories: Schema.Array(
       Schema.Struct({
@@ -285,6 +318,7 @@ export const listMemories = defineFunction({
         title: Schema.NullOr(Schema.String),
       })
     ),
+    next_page_token: NextPage,
   }),
 });
 
@@ -296,7 +330,7 @@ export const createCreation = defineFunction({
   id: "google-photos::creations::create",
   input: Schema.Struct({
     account,
-    item_ids: Schema.Array(Id).check(
+    item_ids: Schema.Array(OwnItemId).check(
       Schema.isMinLength(2),
       Schema.isMaxLength(50)
     ),
@@ -313,7 +347,7 @@ export const orderPrints = defineFunction({
   id: "google-photos::prints::order",
   input: Schema.Struct({
     account,
-    item_ids: ItemIds,
+    item_ids: OwnItemIds,
     product: Schema.Literals(["prints", "photo_book", "canvas"]),
     size: Schema.optionalKey(
       Schema.String.annotate({
@@ -339,7 +373,9 @@ export const updateSettings = defineFunction({
         description: "Share the library with this partner; null stops sharing.",
       })
     ),
-  }),
+  }).check(
+    someOf(["face_groups", "memories", "partner"], "a setting to change")
+  ),
   output: Schema.Struct({ done: Schema.Boolean }),
 });
 
@@ -350,10 +386,21 @@ export const downloadMedia = defineFunction({
   ),
   id: "google-photos::media::download",
   input: Schema.Struct({
-    account,
+    // The Picker's own account field: a picked item's bytes answer the Picker's token.
+    account: service.account,
     base_url: Schema.String.check(
       Schema.isPattern(/^https:\/\/lh3\.googleusercontent\.com\//u)
-    ).annotate({ description: "As google-photos::media::list answers it." }),
+    ).annotate({
+      description:
+        "As google-photos::media::list answers it, or google-photos::library-items::* for an item this app uploaded.",
+    }),
+    source: Schema.Literals(["picked", "library"]).annotate({
+      description:
+        "picked for an item from google-photos::media::list, library for one this app uploaded: each answers to its own service's token.",
+    }),
+    type: Schema.Literals(["PHOTO", "VIDEO"]).annotate({
+      description: "Google sends a video's bytes only when asked for a video.",
+    }),
     height: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
     width: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
   }),
