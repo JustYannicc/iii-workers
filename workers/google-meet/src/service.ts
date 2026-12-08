@@ -8,7 +8,7 @@ export const service = defineService(
     // Meet REST API v2. Every function here is in v2 itself, none in a preview surface:
     // https://developers.google.com/workspace/meet/api/reference/rest
     base_url: "https://meet.googleapis.com",
-    id: "meet",
+    id: "google-meet",
     name: "Google Meet",
     scopes: [
       // Reads every conference the person took part in: records, participants, recordings,

@@ -1,5 +1,5 @@
 iii: v1
-name: meet
+name: google-meet
 language: javascript
 description: Reads a person's Google Meet conferences, recordings, transcripts and notes, and makes and manages meeting spaces, for any Google account connected through signalbox-connect.
 deploy: bundle

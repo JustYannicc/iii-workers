@@ -1,6 +1,6 @@
 // What the worker offers: ids, typed input and output, typed failures. Every function takes
 // `account`, the name of a connected Google account; without it the default account is used,
-// except meet::conferences::list, which then asks every account.
+// except google-meet::conferences::list, which then asks every account.
 export {
   getSmartNote,
   getRecording,

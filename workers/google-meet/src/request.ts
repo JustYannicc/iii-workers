@@ -20,11 +20,11 @@ export const paths = {
 
 export { at };
 
-/** Put ids and counts on the invocation's wide event, under `meet`. */
+/** Put ids and counts on the invocation's wide event, under `google-meet`. */
 export const note = (fields: Readonly<Record<string, string | number>>) =>
   Effect.gen(function* noted() {
     const log = yield* EvlogLogger;
-    log.set({ meet: fields });
+    log.set({ "google-meet": fields });
   });
 
 /** One resource, decoded with Google's shape. */

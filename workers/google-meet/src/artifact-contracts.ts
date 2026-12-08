@@ -1,6 +1,6 @@
 // What a conference leaves behind: recordings in Drive, transcripts and smart notes in Docs, and
 // the transcript's spoken entries. All read. The files themselves are read elsewhere: a
-// transcript or smart note with drive::files::read, a recording's bytes not at all yet (see the
+// transcript or smart note with google-drive::files::read, a recording's bytes not at all yet (see the
 // README, "Not here").
 import { Schema } from "effect";
 import { reads } from "google-suite";
@@ -20,7 +20,7 @@ import {
 } from "./shared.ts";
 
 const TranscriptId = IdOf(
-  "A transcript's id, as meet::transcripts::list answers it."
+  "A transcript's id, as google-meet::transcripts::list answers it."
 );
 
 export const listRecordings = defineFunction({
@@ -28,7 +28,7 @@ export const listRecordings = defineFunction({
   description:
     "Lists the recordings of a conference, oldest first, each with its MP4 file in Google Drive.",
   error: Failure,
-  id: "meet::recordings::list",
+  id: "google-meet::recordings::list",
   input: Schema.Struct({
     account,
     conference_id: ConferenceId,
@@ -45,12 +45,12 @@ export const getRecording = defineFunction({
   ...reads,
   description: "Reads one recording of a conference and where its file is.",
   error: Failure,
-  id: "meet::recordings::get",
+  id: "google-meet::recordings::get",
   input: Schema.Struct({
     account,
     conference_id: ConferenceId,
     recording_id: IdOf(
-      "A recording's id, as meet::recordings::list answers it."
+      "A recording's id, as google-meet::recordings::list answers it."
     ),
   }),
   output: Recording,
@@ -59,9 +59,9 @@ export const getRecording = defineFunction({
 export const listTranscripts = defineFunction({
   ...reads,
   description:
-    "Lists the transcripts of a conference, oldest first, each with its Google Doc. Read the words with meet::transcript-entries::list, or the Doc with drive::files::read.",
+    "Lists the transcripts of a conference, oldest first, each with its Google Doc. Read the words with google-meet::transcript-entries::list, or the Doc with google-drive::files::read.",
   error: Failure,
-  id: "meet::transcripts::list",
+  id: "google-meet::transcripts::list",
   input: Schema.Struct({
     account,
     conference_id: ConferenceId,
@@ -78,7 +78,7 @@ export const getTranscript = defineFunction({
   ...reads,
   description: "Reads one transcript of a conference and where its Doc is.",
   error: Failure,
-  id: "meet::transcripts::get",
+  id: "google-meet::transcripts::get",
   input: Schema.Struct({
     account,
     conference_id: ConferenceId,
@@ -92,7 +92,7 @@ export const listTranscriptEntries = defineFunction({
   description:
     "Reads what was said in a transcript, in order: each entry is one person speaking, with when and in which language. Each entry's text is cut at the entryTextLimit setting.",
   error: Failure,
-  id: "meet::transcript-entries::list",
+  id: "google-meet::transcript-entries::list",
   input: Schema.Struct({
     account,
     conference_id: ConferenceId,
@@ -110,12 +110,12 @@ export const getTranscriptEntry = defineFunction({
   ...reads,
   description: "Reads one entry of a transcript: who spoke, when, and what.",
   error: Failure,
-  id: "meet::transcript-entries::get",
+  id: "google-meet::transcript-entries::get",
   input: Schema.Struct({
     account,
     conference_id: ConferenceId,
     entry_id: IdOf(
-      "An entry's id, as meet::transcript-entries::list answers it."
+      "An entry's id, as google-meet::transcript-entries::list answers it."
     ),
     transcript_id: TranscriptId,
   }),
@@ -125,9 +125,9 @@ export const getTranscriptEntry = defineFunction({
 export const listSmartNotes = defineFunction({
   ...reads,
   description:
-    "Lists the notes Gemini took in a conference, oldest first, each with its Google Doc for drive::files::read.",
+    "Lists the notes Gemini took in a conference, oldest first, each with its Google Doc for google-drive::files::read.",
   error: Failure,
-  id: "meet::smart-notes::list",
+  id: "google-meet::smart-notes::list",
   input: Schema.Struct({
     account,
     conference_id: ConferenceId,
@@ -145,12 +145,12 @@ export const getSmartNote = defineFunction({
   description:
     "Reads one of Gemini's notes of a conference and where its Doc is.",
   error: Failure,
-  id: "meet::smart-notes::get",
+  id: "google-meet::smart-notes::get",
   input: Schema.Struct({
     account,
     conference_id: ConferenceId,
     smart_note_id: IdOf(
-      "A smart note's id, as meet::smart-notes::list answers it."
+      "A smart note's id, as google-meet::smart-notes::list answers it."
     ),
   }),
   output: DocArtifact,

@@ -14,10 +14,10 @@ export const { account } = service;
 export const IdOf = (description: string) => Id.annotate({ description });
 
 export const ConferenceId = IdOf(
-  "A conference's id, as meet::conferences::list answers it."
+  "A conference's id, as google-meet::conferences::list answers it."
 );
 export const SpaceId = IdOf(
-  "A meeting space's id, as meet::spaces::create and meet::spaces::get answer it."
+  "A meeting space's id, as google-meet::spaces::create and google-meet::spaces::get answer it."
 );
 /** Google takes a meeting code in place of the id only to read a space. */
 export const SpaceIdOrCode = IdOf(
@@ -87,7 +87,7 @@ const State = Schema.String.annotate({
 export const Recording = Schema.Struct({
   drive_file_id: Schema.NullOr(Schema.String).annotate({
     description:
-      "The MP4 file in Google Drive, once state is FILE_GENERATED. drive::files::get describes it.",
+      "The MP4 file in Google Drive, once state is FILE_GENERATED. google-drive::files::get describes it.",
   }),
   ended_at: When,
   id: Schema.String,
@@ -107,7 +107,7 @@ export const DocArtifact = Schema.Struct({
   }),
   document_id: Schema.NullOr(Schema.String).annotate({
     description:
-      "The Google Doc, once state is FILE_GENERATED. drive::files::read reads it as text.",
+      "The Google Doc, once state is FILE_GENERATED. google-drive::files::read reads it as text.",
   }),
   ended_at: When,
   id: Schema.String,
@@ -123,7 +123,7 @@ export const TranscriptEntry = Schema.Struct({
   }),
   participant_id: Schema.NullOr(Schema.String).annotate({
     description:
-      "Who spoke: a participant of the conference, for meet::participants::get.",
+      "Who spoke: a participant of the conference, for google-meet::participants::get.",
   }),
   started_at: When,
   text: Schema.String,
