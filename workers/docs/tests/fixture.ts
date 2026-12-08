@@ -1,0 +1,144 @@
+// A document as Google answers documents.get with includeTabsContent: a heading, a paragraph with
+// an image in it, a one-cell table, a last empty line, a named range, a header, and a nested tab.
+// https://developers.google.com/workspace/docs/api/reference/rest/v1/documents#Document
+import { Layer } from "effect";
+import { serve } from "iii-effect";
+
+import { getDocumentLive, getTextLive } from "../src/read.ts";
+import { settings } from "../src/settings.ts";
+import type { DocsSettings } from "../src/settings.ts";
+import { handlers } from "../src/write.ts";
+
+const run = (start: number, content: string) => ({
+  endIndex: start + content.length,
+  startIndex: start,
+  textRun: { content, textStyle: {} },
+});
+
+export const BODY = [
+  { endIndex: 1, sectionBreak: { sectionStyle: {} } },
+  {
+    endIndex: 7,
+    paragraph: {
+      elements: [run(1, "Hello\n")],
+      paragraphStyle: { namedStyleType: "HEADING_1" },
+    },
+    startIndex: 1,
+  },
+  {
+    endIndex: 10,
+    paragraph: {
+      elements: [
+        {
+          endIndex: 8,
+          inlineObjectElement: { inlineObjectId: "kix.image1" },
+          startIndex: 7,
+        },
+        run(8, "x\n"),
+      ],
+      paragraphStyle: { namedStyleType: "NORMAL_TEXT" },
+    },
+    startIndex: 7,
+  },
+  {
+    endIndex: 20,
+    startIndex: 10,
+    table: {
+      columns: 1,
+      rows: 1,
+      tableRows: [
+        {
+          endIndex: 19,
+          startIndex: 11,
+          tableCells: [
+            {
+              content: [
+                {
+                  endIndex: 19,
+                  paragraph: { elements: [run(13, "cell!\n")] },
+                  startIndex: 13,
+                },
+              ],
+              endIndex: 19,
+              startIndex: 12,
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    endIndex: 21,
+    paragraph: { elements: [run(20, "\n")] },
+    startIndex: 20,
+  },
+];
+
+export const DOCUMENT = {
+  documentId: "doc1",
+  revisionId: "rev1",
+  tabs: [
+    {
+      childTabs: [
+        {
+          documentTab: {
+            body: {
+              content: [
+                { endIndex: 1, sectionBreak: {} },
+                {
+                  endIndex: 4,
+                  paragraph: { elements: [run(1, "ab\n")] },
+                  startIndex: 1,
+                },
+              ],
+            },
+          },
+          tabProperties: {
+            index: 0,
+            nestingLevel: 1,
+            parentTabId: "t.0",
+            tabId: "t.notes",
+            title: "Notes",
+          },
+        },
+      ],
+      documentTab: {
+        body: { content: BODY },
+        documentStyle: { marginTop: { magnitude: 72, unit: "PT" } },
+        headers: { "kix.header1": { content: [], headerId: "kix.header1" } },
+        namedRanges: {
+          greeting: {
+            name: "greeting",
+            namedRanges: [
+              {
+                name: "greeting",
+                namedRangeId: "kix.range1",
+                ranges: [{ endIndex: 6, startIndex: 1, tabId: "t.0" }],
+              },
+            ],
+          },
+        },
+      },
+      tabProperties: { index: 0, tabId: "t.0", title: "Tab 1" },
+    },
+  ],
+  title: "Garden plans",
+};
+
+/** Every function, on fixed settings. */
+export const functions = (given: Partial<DocsSettings> = {}) =>
+  serve(getDocumentLive, getTextLive, ...handlers).pipe(
+    Layer.provide(
+      settings.of({ getMaxChars: 100_000, textMaxChars: 100_000, ...given })
+    )
+  );
+
+/** What batchUpdate answers, with the revision after the edit. */
+export const edited = (replies: unknown[] = [{}]) => ({
+  body: {
+    documentId: "doc1",
+    replies,
+    writeControl: { requiredRevisionId: "rev2" },
+  },
+  status: 200,
+});
