@@ -6,7 +6,7 @@ import { EvlogLogger } from "iii-effect";
 import { htmlToText } from "./body.ts";
 import {
   InvalidMessage,
-  MOST_RAW_BYTES,
+  MOST_MESSAGE_BYTES,
   TooLarge,
 } from "./compose-contracts.ts";
 import type { Compose } from "./compose-contracts.ts";
@@ -275,8 +275,9 @@ export const prepare = (input: Compose) =>
         reply: reply !== undefined,
       },
     });
-    if (raw.length > MOST_RAW_BYTES) {
-      return yield* new TooLarge({ bytes: raw.length, most: MOST_RAW_BYTES });
+    const size = Buffer.byteLength(built, "utf-8");
+    if (size > MOST_MESSAGE_BYTES) {
+      return yield* new TooLarge({ bytes: size, most: MOST_MESSAGE_BYTES });
     }
     return {
       raw,

@@ -293,7 +293,7 @@ await test("a file is attached from base64, and a message too large is refused b
     call(createDraft, {
       attachments: [
         {
-          data: Buffer.alloc(4 * 1024 * 1024).toString("base64"),
+          data: Buffer.alloc(26 * 1024 * 1024).toString("base64"),
           filename: "big.bin",
           mime_type: "application/octet-stream",
         },
@@ -590,4 +590,38 @@ await test("a forward with HTML carries the forwarded message in the HTML too", 
     /^<p>FYI<\/p><br><br><div style="white-space:pre-wrap">---------- Forwarded message ---------/u
   );
   assert.match(html, /The &lt;plan&gt;\./u);
+});
+
+await test("a message over 5 MiB goes to Gmail's upload endpoint, a reply's thread in its metadata", async () => {
+  const { run, sent } = gmail(routes);
+  const result = await run(
+    call(createDraft, {
+      attachments: [
+        {
+          data: Buffer.alloc(4 * 1024 * 1024, 7).toString("base64"),
+          filename: "big.bin",
+          mime_type: "application/octet-stream",
+        },
+      ],
+      body: "Here it is",
+      reply_to_message_id: "m1",
+    })
+  );
+  assert.ok(result._tag === "Success");
+  const upload = sent.find((each) => each.method === "POST");
+  assert.equal(upload?.path, "/upload/gmail/v1/users/me/drafts");
+  assert.deepEqual(upload?.query, { uploadType: "multipart" });
+  assert.equal(upload?.body, undefined);
+  const contentType = upload?.content_type ?? "";
+  const boundary = /boundary=(?<b>\S+)$/u.exec(contentType)?.groups?.b ?? "";
+  assert.match(contentType, /^multipart\/related; boundary=/u);
+  const bytes = Buffer.from(upload?.body_base64 ?? "", "base64").toString(
+    "latin1"
+  );
+  const parts = bytes.split(`--${boundary}`);
+  assert.equal(parts.length, 4, "preamble, metadata, message, closing");
+  assert.match(parts[1] ?? "", /Content-Type: application\/json/u);
+  assert.match(parts[1] ?? "", /"threadId":"t1"/u);
+  assert.match(parts[2] ?? "", /^\r\nContent-Type: message\/rfc822\r\n\r\n/u);
+  assert.match(parts[2] ?? "", /^Subject: Re: Plants$/mu);
 });

@@ -5,7 +5,7 @@ import { given } from "signalbox-connect/service";
 
 import {
   InvalidMessage,
-  MOST_RAW_BYTES,
+  MOST_MESSAGE_BYTES,
   TooLarge,
 } from "./compose-contracts.ts";
 import { ME } from "./google.ts";
@@ -23,6 +23,7 @@ import {
 } from "./mailbox-contracts.ts";
 import { service } from "./service.ts";
 import { asIs, thin } from "./thin.ts";
+import { messageRequest } from "./upload.ts";
 
 const BASE64 = /^[A-Za-z0-9+/_-]*={0,2}$/u;
 
@@ -51,21 +52,27 @@ const place = (verb: "import" | "insert") => (input: Placing) =>
     }
     const raw = Buffer.from(data, "base64").toString("base64url");
     log.set({ gmail: { bytes: raw.length } });
-    if (raw.length > MOST_RAW_BYTES) {
-      return yield* new TooLarge({ bytes: raw.length, most: MOST_RAW_BYTES });
+    const size = Buffer.from(data, "base64").length;
+    if (size > MOST_MESSAGE_BYTES) {
+      return yield* new TooLarge({ bytes: size, most: MOST_MESSAGE_BYTES });
     }
+    const labels = given({ labelIds: input.label_ids });
     const message = yield* service
-      .send({
-        account: input.account,
-        body: given({ labelIds: input.label_ids, raw }),
-        method: "POST",
-        path: `${ME}/messages/${verb}`,
-        query: {
-          internalDateSource: input.internal_date_source,
-          neverMarkSpam: input.never_mark_spam,
-          processForCalendar: input.process_for_calendar,
-        },
-      })
+      .send(
+        messageRequest({
+          account: input.account,
+          json: (encoded) => ({ ...labels, raw: encoded }),
+          metadata: labels,
+          method: "POST",
+          path: `${ME}/messages/${verb}`,
+          query: {
+            internalDateSource: input.internal_date_source,
+            neverMarkSpam: input.never_mark_spam,
+            processForCalendar: input.process_for_calendar,
+          },
+          raw,
+        })
+      )
       .pipe(service.as(Placed));
     log.set({ gmail: { message_id: message.id } });
     return {
