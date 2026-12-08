@@ -1,0 +1,309 @@
+// An agent's writes. Each is one commit by the agent on the vault's current revision, under the
+// single-writer lock, so it always lands; then every device is told. obsidian::edit alone works on
+// an older revision (the one the text was read at) and may conflict. The wide event has the path
+// and the commit, never the text.
+import { randomUUID } from "node:crypto";
+
+import { Effect } from "effect";
+import { EvlogLogger, implement } from "iii-effect";
+
+import { current, agent, vaultIo } from "./context.ts";
+import {
+  append,
+  appendDaily,
+  Conflicted,
+  create,
+  edit,
+  move,
+  NoteExists,
+  NoteNotFound,
+  remove,
+  restore,
+  RevisionNotFound,
+} from "./contracts.ts";
+import { dailyPath, today } from "./daily.ts";
+import { announce } from "./devices.ts";
+import { absorbFolder, land } from "./folder.ts";
+import { gitText } from "./git.ts";
+import { indexNotes } from "./links.ts";
+import { commitEdits, exclusively, fileAt, isAncestor } from "./repository.ts";
+import type { Edit } from "./repository.ts";
+import { allNotes, notePath, staysInside } from "./vault.ts";
+import type { Folder } from "./vault.ts";
+
+interface Planned {
+  readonly path: string;
+  readonly edits: readonly Edit[];
+  readonly created: boolean;
+  /** Bytes of the note after the write; 0 when it was deleted. */
+  readonly size: number;
+}
+
+type Context = Effect.Success<typeof current> & {
+  readonly head: string | undefined;
+};
+
+/**
+ * The spelling on disk of a note path given in any case or Unicode form, else the path itself;
+ * BadPath when it would lead through a symlink out of the vault.
+ */
+const spelled = (folder: Folder, path: string) =>
+  Effect.gen(function* spelledEffect() {
+    const found = indexNotes(yield* allNotes(folder)).exact(path) ?? path;
+    yield* staysInside(folder, found, path);
+    return found;
+  });
+
+const textAt = (dir: string, head: string | undefined, path: string) =>
+  head === undefined ? Effect.succeed(undefined) : fileAt(dir, head, path);
+
+const separated = (text: string) => (text.endsWith("\n") ? text : `${text}\n`);
+
+/** Plans and lands one write on the current revision, then tells the devices. */
+const write = <E>(
+  label: string,
+  plan: (context: Context) => Effect.Effect<Planned, E>
+) =>
+  Effect.gen(function* writeEffect() {
+    const log = yield* EvlogLogger;
+    const context = yield* current;
+    const author = agent(context.values.agentName);
+    const { landing, planned } = yield* vaultIo(
+      exclusively(
+        Effect.gen(function* landWrite() {
+          const head = yield* absorbFolder(context.dir);
+          const plannedHere = yield* plan({ ...context, head });
+          log.set({
+            obsidian: { effect: "write", path: plannedHere.path, write: label },
+          });
+          const commit = yield* commitEdits(context.dir, {
+            author,
+            base: head,
+            edits: plannedHere.edits,
+            message: `${label} ${plannedHere.path}`,
+            operation: `agent-${randomUUID()}`,
+          });
+          return {
+            landing: yield* land(context.dir, commit, author),
+            planned: plannedHere,
+          };
+        })
+      )
+    );
+    yield* announce(context.dir, landing.head);
+    log.set({
+      obsidian: {
+        commit: landing.head,
+        created: planned.created,
+        size: planned.size,
+      },
+    });
+    return {
+      commit: landing.head,
+      created: planned.created,
+      path: planned.path,
+      size: planned.size,
+    };
+  });
+
+const appendTo = (context: Context, path: string, text: string) =>
+  Effect.gen(function* appendToEffect() {
+    const before = yield* textAt(context.dir, context.head, path);
+    const start =
+      before === undefined || before.length === 0 || before.at(-1) === 10
+        ? ""
+        : "\n";
+    const content = Buffer.concat([
+      before ?? Buffer.alloc(0),
+      Buffer.from(`${start}${separated(text)}`),
+    ]);
+    return {
+      created: before === undefined,
+      edits: [{ content, path }],
+      path,
+      size: content.length,
+    } satisfies Planned;
+  });
+
+export const appendLive = implement(append, ({ path: given, text }) =>
+  write("obsidian::append", (context) =>
+    Effect.gen(function* planAppend() {
+      const path = yield* spelled(context.folder, yield* notePath(given));
+      if ((yield* textAt(context.dir, context.head, path)) === undefined) {
+        return yield* new NoteNotFound({ path: given });
+      }
+      return yield* appendTo(context, path, text);
+    })
+  )
+);
+
+export const appendDailyLive = implement(appendDaily, ({ date, text }) =>
+  write("obsidian::daily::append", (context) =>
+    Effect.gen(function* planDaily() {
+      const { dailyFolder, dailyFormat, timeZone } = context.values;
+      const day = date ?? today(timeZone);
+      const path = yield* spelled(
+        context.folder,
+        yield* notePath(dailyPath(day, dailyFolder, dailyFormat))
+      );
+      return yield* appendTo(context, path, text);
+    })
+  )
+);
+
+export const createLive = implement(create, ({ content, path: given }) =>
+  write("obsidian::create", (context) =>
+    Effect.gen(function* planCreate() {
+      const path = yield* spelled(context.folder, yield* notePath(given));
+      if ((yield* textAt(context.dir, context.head, path)) !== undefined) {
+        return yield* new NoteExists({ path });
+      }
+      const bytes = Buffer.from(content);
+      return {
+        created: true,
+        edits: [{ content: bytes, path }],
+        path,
+        size: bytes.length,
+      } satisfies Planned;
+    })
+  )
+);
+
+export const moveLive = implement(move, ({ path: given, to }) =>
+  write("obsidian::move", (context) =>
+    Effect.gen(function* planMove() {
+      const path = yield* spelled(context.folder, yield* notePath(given));
+      const target = yield* spelled(context.folder, yield* notePath(to));
+      const bytes = yield* textAt(context.dir, context.head, path);
+      if (bytes === undefined) {
+        return yield* new NoteNotFound({ path: given });
+      }
+      const existing = yield* spelled(context.folder, target);
+      if (
+        existing !== path &&
+        (yield* textAt(context.dir, context.head, existing)) !== undefined
+      ) {
+        return yield* new NoteExists({ path: existing });
+      }
+      return {
+        created: true,
+        edits: [
+          { content: null, path },
+          { content: bytes, path: target },
+        ],
+        path: target,
+        size: bytes.length,
+      } satisfies Planned;
+    })
+  )
+);
+
+export const removeLive = implement(remove, ({ path: given }) =>
+  write("obsidian::delete", (context) =>
+    Effect.gen(function* planRemove() {
+      const path = yield* spelled(context.folder, yield* notePath(given));
+      if ((yield* textAt(context.dir, context.head, path)) === undefined) {
+        return yield* new NoteNotFound({ path: given });
+      }
+      return {
+        created: false,
+        edits: [{ content: null, path }],
+        path,
+        size: 0,
+      } satisfies Planned;
+    })
+  )
+);
+
+/** Fails with RevisionNotFound unless `revision` is a commit in main's history. */
+const known = (dir: string, head: string | undefined, revision: string) =>
+  Effect.gen(function* knownEffect() {
+    const kind = yield* gitText(dir, ["cat-file", "-t", revision], {
+      accept: [128],
+    });
+    const inHistory =
+      kind === "commit" &&
+      head !== undefined &&
+      (yield* isAncestor(dir, revision, head));
+    if (!inHistory) {
+      yield* new RevisionNotFound({ revision });
+    }
+  });
+
+export const restoreLive = implement(restore, ({ path: given, revision }) =>
+  write("obsidian::restore", (context) =>
+    Effect.gen(function* planRestore() {
+      const path = yield* spelled(context.folder, yield* notePath(given));
+      yield* known(context.dir, context.head, revision);
+      const bytes = yield* fileAt(context.dir, revision, path);
+      if (bytes === undefined) {
+        return yield* new NoteNotFound({ path: given });
+      }
+      const created =
+        (yield* textAt(context.dir, context.head, path)) === undefined;
+      return {
+        created,
+        edits: [{ content: bytes, path }],
+        path,
+        size: bytes.length,
+      } satisfies Planned;
+    })
+  )
+);
+
+export const editLive = implement(edit, ({ content, path: given, revision }) =>
+  Effect.gen(function* editHandler() {
+    const log = yield* EvlogLogger;
+    const context = yield* current;
+    const author = agent(context.values.agentName);
+    const path = yield* notePath(given);
+    yield* staysInside(context.folder, path, given);
+    log.set({
+      obsidian: { effect: "write", path, revision, write: "obsidian::edit" },
+    });
+    const landing = yield* vaultIo(
+      exclusively(
+        Effect.gen(function* landEdit() {
+          const head = yield* absorbFolder(context.dir);
+          yield* known(context.dir, head, revision);
+          if ((yield* fileAt(context.dir, revision, path)) === undefined) {
+            return yield* new NoteNotFound({ path: given });
+          }
+          const commit = yield* commitEdits(context.dir, {
+            author,
+            base: revision,
+            edits: [{ content: Buffer.from(content), path }],
+            message: `obsidian::edit ${path}`,
+            operation: `agent-${randomUUID()}`,
+          });
+          return yield* land(context.dir, commit, author);
+        })
+      )
+    );
+    if (landing.status === "conflict") {
+      log.set({ obsidian: { conflict: landing.conflict } });
+      return yield* new Conflicted({
+        conflict: landing.conflict,
+        paths: landing.paths,
+      });
+    }
+    yield* announce(context.dir, landing.head);
+    log.set({ obsidian: { commit: landing.head } });
+    return {
+      commit: landing.head,
+      created: false,
+      path,
+      size: Buffer.byteLength(content),
+    };
+  })
+);
+
+export const writes = [
+  appendLive,
+  appendDailyLive,
+  createLive,
+  editLive,
+  moveLive,
+  removeLive,
+  restoreLive,
+] as const;

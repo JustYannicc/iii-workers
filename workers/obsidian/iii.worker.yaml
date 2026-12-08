@@ -1,7 +1,7 @@
 iii: v1
 name: obsidian
 language: javascript
-description: A folder of Markdown notes, such as an Obsidian vault, to search, read, follow links in and write to.
+description: An Obsidian vault as a Git repository the engine holds, with search, links, tags, writes, history and device sync.
 deploy: bundle
 manifest: package.json
 license: Apache-2.0

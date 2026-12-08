@@ -814,6 +814,9 @@ importers:
       '@types/node':
         specifier: ^24.10.0
         version: 24.19.4
+      iii-browser-sdk:
+        specifier: 0.27.1
+        version: 0.27.1
       typescript:
         specifier: 7.0.2
         version: 7.0.2
@@ -1972,6 +1975,9 @@ packages:
     resolution: {integrity: sha512-eKCa6bwnJhvxj14kZk5NCPc6Hb6BdsU9DZcOnmQKSnO1VKrfV0zCvtttPZUsBvjmNDn8rpcJfpwSYnHBjc95MQ==}
     engines: {node: '>=18.18.0'}
 
+  iii-browser-sdk@0.27.1:
+    resolution: {integrity: sha512-hCTg9qAuvfoghZ7cwpYmkSWbBXY0QuT+7h2WWQUNPdY9aSj5jFXxs6aEvVLBZujyaPMCsp2XGOuXcJe9GROf8A==}
+
   iii-sdk@0.27.1:
     resolution: {integrity: sha512-Essx8B8+cGkwhxwzBGqdrbw7wAd2orE9vIQmJfDohCmF9OV8FJwUqqmTy2qnuS8yWHIdNY8z2xPjPBjdBoRyuw==}
 
@@ -2952,6 +2958,8 @@ snapshots:
       entities: 7.0.1
 
   human-signals@8.0.1: {}
+
+  iii-browser-sdk@0.27.1: {}
 
   iii-sdk@0.27.1:
     dependencies:

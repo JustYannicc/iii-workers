@@ -52,9 +52,21 @@ export const settings = defineSettings({
           "Folders left out of list, search and backlinks, relative to the notes folder, such as Templates. Folders whose name starts with a dot are always left out.",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
+    agentName: Schema.NonEmptyString.annotate({
+      description:
+        "The name an agent's changes carry in the vault's history, such as Agent or Claude.",
+    }).pipe(Schema.withDecodingDefaultKey(Effect.succeed("Agent"))),
+    maxFileBytes: Schema.Int.check(
+      Schema.isBetween({ maximum: 1_073_741_824, minimum: 1 })
+    )
+      .annotate({
+        description:
+          "The largest file a device may push, in bytes; larger ones stay on the device.",
+      })
+      .pipe(Schema.withDecodingDefaultKey(Effect.succeed(52_428_800))),
     folder: Schema.String.annotate({
       description:
-        "The absolute path of the notes folder (an Obsidian vault) on the machine this worker runs on. Empty until set: every function fails with FolderNotSet.",
+        "The absolute path of the vault folder on the machine this worker runs on. The worker keeps it as a Git repository (made on first use) and is its only writer. Empty until set: every function fails with FolderNotSet.",
     }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(""))),
     searchLimit: Schema.Int.check(
       Schema.isBetween({ maximum: 200, minimum: 1 })

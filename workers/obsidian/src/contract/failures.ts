@@ -1,0 +1,167 @@
+/* oxlint-disable max-classes-per-file -- the ways a call fails, a few lines each, imported from one place. */
+// Every typed failure of the worker's functions, and the schemas the contracts share.
+import { Schema } from "effect";
+
+export class FolderNotSet extends Schema.TaggedError<FolderNotSet>()(
+  "FolderNotSet",
+  { setting: Schema.Literal("folder") }
+) {
+  override get message() {
+    return `No vault folder is set: set ${this.setting} in the obsidian settings`;
+  }
+}
+
+export class FolderUnavailable extends Schema.TaggedError<FolderUnavailable>()(
+  "FolderUnavailable",
+  { code: Schema.String }
+) {
+  override get message() {
+    return `The vault could not be read or written (${this.code})`;
+  }
+}
+
+export class BadPath extends Schema.TaggedError<BadPath>()("BadPath", {
+  path: Schema.String,
+  reason: Schema.String,
+}) {
+  override get message() {
+    return `${JSON.stringify(this.path)} is not a note path: ${this.reason}`;
+  }
+}
+
+export class NoteNotFound extends Schema.TaggedError<NoteNotFound>()(
+  "NoteNotFound",
+  { path: Schema.String }
+) {
+  override get message() {
+    return `No note ${JSON.stringify(this.path)}`;
+  }
+}
+
+export class NoteExists extends Schema.TaggedError<NoteExists>()("NoteExists", {
+  path: Schema.String,
+}) {
+  override get message() {
+    return `A note ${JSON.stringify(this.path)} already exists`;
+  }
+}
+
+export class RevisionNotFound extends Schema.TaggedError<RevisionNotFound>()(
+  "RevisionNotFound",
+  { revision: Schema.String }
+) {
+  override get message() {
+    return `No revision ${this.revision} in the vault's history`;
+  }
+}
+
+export class Conflicted extends Schema.TaggedError<Conflicted>()("Conflicted", {
+  conflict: Schema.String,
+  paths: Schema.Array(Schema.String),
+}) {
+  override get message() {
+    return `The change conflicts with a newer one and waits as conflict ${this.conflict}`;
+  }
+}
+
+export class ConflictNotFound extends Schema.TaggedError<ConflictNotFound>()(
+  "ConflictNotFound",
+  { conflict: Schema.String }
+) {
+  override get message() {
+    return `No conflict ${this.conflict}`;
+  }
+}
+
+export class ChoicesIncomplete extends Schema.TaggedError<ChoicesIncomplete>()(
+  "ChoicesIncomplete",
+  { missing: Schema.Array(Schema.String) }
+) {
+  override get message() {
+    return `Say which side to keep for every conflicting path; ${this.missing.length} missing`;
+  }
+}
+
+export class OperationReused extends Schema.TaggedError<OperationReused>()(
+  "OperationReused",
+  { operation: Schema.String }
+) {
+  override get message() {
+    return `Operation ${this.operation} was already used for a different change`;
+  }
+}
+
+export class FileTooLarge extends Schema.TaggedError<FileTooLarge>()(
+  "FileTooLarge",
+  { path: Schema.String, size: Schema.Int, limit: Schema.Int }
+) {
+  override get message() {
+    return `${JSON.stringify(this.path)} is ${this.size} bytes; the limit is ${this.limit}`;
+  }
+}
+
+/** The vault cannot be reached: the setting is empty, or the folder or Git failed. */
+export const VaultFailures = [FolderNotSet, FolderUnavailable] as const;
+
+export const Commit = Schema.String.check(
+  Schema.isPattern(/^[0-9a-f]{40}$/u)
+).annotate({
+  description: "A commit id of the vault's history, 40 hex characters",
+});
+
+export const Path = Schema.String.annotate({
+  description:
+    "A note's path relative to the vault, with or without .md, such as Projects/Plan.",
+});
+
+export const PathOrName = Schema.String.annotate({
+  description:
+    "A note's path relative to the vault, or its name as in a [[link]], such as Projects/Plan or Plan.",
+});
+
+export const Limit = Schema.Int.check(
+  Schema.isBetween({ maximum: 1000, minimum: 1 })
+);
+
+export const Lines = Schema.Array(
+  Schema.Struct({
+    line: Schema.Int.annotate({ description: "Line number, from 1" }),
+    text: Schema.String.annotate({
+      description: "The line, cut to 200 characters",
+    }),
+  })
+);
+
+export const Summary = Schema.Struct({
+  modified: Schema.String.annotate({
+    description: "Last change, as an ISO 8601 time",
+  }),
+  path: Schema.String.annotate({
+    description: "Path relative to the vault, with .md",
+  }),
+  size: Schema.Int.annotate({ description: "Size in bytes" }),
+  title: Schema.String.annotate({ description: "The file name without .md" }),
+});
+
+export const Written = Schema.Struct({
+  commit: Commit.annotate({
+    description: "The vault's revision after the write",
+  }),
+  created: Schema.Boolean.annotate({
+    description: "The note did not exist before this call",
+  }),
+  path: Schema.String.annotate({
+    description: "Path relative to the vault, with .md",
+  }),
+  size: Schema.Int.annotate({
+    description: "Size in bytes after the write; 0 when deleted",
+  }),
+});
+
+const isDay = (day: string): boolean =>
+  /^\d{4}-\d{2}-\d{2}$/u.test(day) &&
+  new Date(`${day}T00:00:00Z`).toISOString().startsWith(day);
+
+export const Day = Schema.String.check(
+  Schema.makeFilter((day: string) => isDay(day) || "a date as YYYY-MM-DD")
+);
