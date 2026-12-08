@@ -20,6 +20,8 @@ It needs `connect` running on the same engine and at least one connected Grafana
 - Someone asks a question the data answers (error rate, latency, log lines with an error): `grafana::datasources::list` for the data source's uid, then `grafana::datasources::query` with PromQL or LogQL.
 - Someone asks what happened at a time (deploys, incidents): `grafana::annotations::list`.
 - Someone asks to mark a deploy, or to quiet an alert during work: `grafana::annotations::create` or `grafana::silences::create`. Both change the Grafana and need approval.
+- Someone asks who may use Grafana, or wants someone added: `grafana::invites::list`, `grafana::invites::create`.
+- Someone asks where alerts go: `grafana::contact-points::list`.
 - Someone wants to see a graph as it looks: `grafana::dashboards::render` with the dashboard's uid and the panel's id.
 - Anything the named functions do not cover (folders, playlists, teams, contact points, notification policies, saving a dashboard's JSON, a data source's own API through Grafana's proxy): `grafana::api::get` to read any endpoint, `grafana::api::send` to change one. Both need approval. Grafana's HTTP API reference names the paths.
 - A function fails with `NeedsAnotherRoute`: tell the person what is missing and the `route` it names; nothing was sent.
@@ -28,7 +30,7 @@ It needs `connect` running on the same engine and at least one connected Grafana
 ## Boundaries
 
 - It cannot connect a Grafana. A person links an address and a token on connect's page, or with `connect::accounts::link`. Never ask anyone to paste a token into a chat.
-- It never hands over a credential: `grafana::api::get` and `send` refuse making tokens or API keys, invitations and their links, and contact points' decrypted secrets. A person does those on Grafana's page.
+- It never hands over a credential. Invitations are listed without their codes, contact points with their secrets null. `grafana::api::get` and `send` refuse paths that would answer with one; making a token and keeping a contact point's secrets fail with `NeedsAnotherRoute` until connect can keep them in the secret store.
 - OnCall, Synthetic Monitoring, k6, the Grafana Cloud account, server administration, installing plugins and Grafana Assistant are not reachable through a stack's API yet; their functions fail with `NeedsAnotherRoute`.
 - A panel query whose data source is a dashboard variable, such as `${datasource}`, names the variable, not the data source: read the variable's value in the dashboard's `variables` and look its uid up with `grafana::datasources::list`.
 - Variables inside a query's text, such as `$job` or `$__rate_interval`, are sent as written; Grafana fills in only its own built-in ones. Replace a dashboard's variables before running its query.
@@ -51,6 +53,9 @@ It needs `connect` running on the same engine and at least one connected Grafana
 - `grafana::annotations::create` — write an annotation, such as a deploy. A write.
 - `grafana::silences::create` — silence alerts matching labels for some minutes. A write.
 - `grafana::silences::expire` — end a silence now. A write.
+- `grafana::invites::list` — pending invitations, without their codes or links.
+- `grafana::invites::create` — invite someone by email with a role. A write.
+- `grafana::contact-points::list` — contact points and their settings, secrets blanked and named.
 - `grafana::api::get` — read any endpoint of Grafana's HTTP API. Needs approval.
 - `grafana::api::send` — change anything Grafana's HTTP API can change. A write.
-- `grafana::cloud::stacks::list`, `grafana::oncall::now`, `grafana::synthetics::checks::list`, `grafana::k6::tests::list`, `grafana::admin::users::list`, `grafana::assistant::ask`, `grafana::plugins::install` — planned; each fails with `NeedsAnotherRoute`, naming its route.
+- `grafana::cloud::stacks::list`, `grafana::oncall::now`, `grafana::synthetics::checks::list`, `grafana::k6::tests::list`, `grafana::admin::users::list`, `grafana::assistant::ask`, `grafana::plugins::install`, `grafana::service-accounts::tokens::create`, `grafana::contact-points::secrets::keep`, `grafana::invites::revoke` — planned; each fails with `NeedsAnotherRoute`, naming its route.

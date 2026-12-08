@@ -13,6 +13,7 @@ import {
   queryDatasourceLive,
   runQueryLive,
 } from "./datasources.ts";
+import { keepLive } from "./keep-live.ts";
 import {
   apiGetLive,
   apiSendLive,
@@ -37,4 +38,5 @@ export const functions = [
   apiGetLive,
   apiSendLive,
   ...routesLive,
+  ...keepLive,
 ] as const;
