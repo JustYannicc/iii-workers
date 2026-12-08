@@ -23,6 +23,7 @@ import { identityBinding, whoIs } from "./api.ts";
 import { isOAuth, linkKey, SignInFailed } from "./contracts.ts";
 import type { Service } from "./contracts.ts";
 import { Credentials } from "./credentials.ts";
+import { operatorClients } from "./oauth.ts";
 import { atSite, siteOf } from "./sites.ts";
 import { keyName } from "./token-store.ts";
 
@@ -38,10 +39,12 @@ const whoseKey = Effect.fnUntraced(function* whoseKey(
   secret: string
 ) {
   const key = yield* (yield* Credentials).trial(service, trial).pipe(
-    Effect.catchTag("SignInRequired", () =>
+    Effect.catchTag("SignInRequired", ({ reason }) =>
       Effect.fail(
         refused(
-          `connect could not find ${secret} in the secret store. Check the name, and that connect may read it.`
+          reason.includes("is not in the secret store")
+            ? `connect could not find ${secret} in the secret store. Check the name, and that connect may read it.`
+            : reason
         )
       )
     ),
@@ -72,13 +75,19 @@ const userOf = (
   service: Service,
   user: string | undefined
 ): Effect.Effect<string | undefined, SignInFailed> => {
-  if (service.auth.type !== "api_key" || service.auth.in !== "basic") {
+  const client = service.auth.type === "client_credentials";
+  if (
+    !client &&
+    (service.auth.type !== "api_key" || service.auth.in !== "basic")
+  ) {
     return Effect.succeed(undefined);
   }
   if (user === undefined) {
     return Effect.fail(
       refused(
-        `${service.name} takes the key with a user: say which, such as the account's email.`
+        client
+          ? `${service.name} takes a client: say its client id, with its secret by reference.`
+          : `${service.name} takes the key with a user: say which, such as the account's email.`
       )
     );
   }
@@ -86,6 +95,33 @@ const userOf = (
     ? Effect.fail(refused("A user cannot hold a colon."))
     : Effect.succeed(user);
 };
+
+/**
+ * A key is one account's, and never an OAuth app's client secret: linked again under another
+ * name or site, it could be sent where its owner never meant it to go.
+ */
+const stillFree = Effect.fnUntraced(function* stillFree(
+  secret: string,
+  suite: string,
+  account: string
+) {
+  const clients = yield* operatorClients.list;
+  if (clients.some((client) => client.client_secret === secret)) {
+    return yield* refused(
+      `${secret} is an OAuth app's client secret, not a key.`
+    );
+  }
+  const holder = (yield* accountsOf()).find(
+    (record) =>
+      record.secret === secret &&
+      (record.service !== suite || record.account !== account)
+  );
+  return holder === undefined
+    ? undefined
+    : yield* refused(
+        `${secret} is already linked as ${holder.service} "${holder.account}". Remove that account first to use the key here.`
+      );
+});
 
 /** Link the key the secret store holds under `secret` as an account of the service's suite. */
 export const link = (input: typeof linkKey.input.Type) =>
@@ -109,18 +145,7 @@ export const link = (input: typeof linkKey.input.Type) =>
     log.set({ connect: { account, service: given.id } });
     const others = yield* accountsOf(suite);
     const existing = others.find((record) => record.account === account);
-    // A key is one account's: linked again under another name or site, it could be sent where
-    // its owner never meant it to go.
-    const holder = (yield* accountsOf()).find(
-      (record) =>
-        record.secret === input.secret &&
-        (record.service !== suite || record.account !== account)
-    );
-    if (holder !== undefined) {
-      return yield* refused(
-        `${input.secret} is already linked as ${holder.service} "${holder.account}". Remove that account first to use the key here.`
-      );
-    }
+    yield* stillFree(input.secret, suite, account);
     const site = yield* siteOf(given, account, existing, input.site);
     const service = atSite(given, site);
     const user = yield* userOf(service, input.user ?? existing?.user);

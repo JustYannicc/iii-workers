@@ -10,6 +10,7 @@ import {
   onOf,
   publicUrl,
   services,
+  signsInAt,
   signInUrl,
   suiteName,
   suiteOf,
@@ -26,7 +27,7 @@ import {
   setClient,
 } from "./contracts.ts";
 import type { Service } from "./contracts.ts";
-import { operatorClients } from "./oauth.ts";
+import { operatorClients, operatorSet } from "./oauth.ts";
 import { atSite, isSite, whyNotSite } from "./sites.ts";
 import { keyName } from "./token-store.ts";
 
@@ -110,6 +111,7 @@ export const whyNot = (given: Service): string | undefined => {
           auth.registration_endpoint,
         ]
       : []),
+    ...(auth.type === "client_credentials" ? [auth.token_endpoint] : []),
   ].filter((address) => address !== undefined);
   const unsafe = addresses.find((address) => !safeAddress(address));
   if (unsafe !== undefined) {
@@ -132,6 +134,10 @@ export const whyNot = (given: Service): string | undefined => {
   }
   if (auth.type === "api_key") {
     return whyNotKey(auth);
+  }
+  // A client's own tokens say nothing of a person; identity is optional, as for a key.
+  if (auth.type === "client_credentials") {
+    return undefined;
   }
   if (identity === undefined) {
     return "a service people sign in to needs identity, to tell whose account a sign-in is";
@@ -248,6 +254,9 @@ const clientStates = Effect.fnUntraced(function* clientStates() {
     Effect.fnUntraced(function* stateOf({ members, name, suite }) {
       const [first] = members;
       const operator = yield* operatorClients.get(suite);
+      // Set only when it would be used: at where the suite signs in now.
+      const used =
+        first !== undefined && isOAuth(first) && (yield* operatorSet(first));
       const registers =
         first?.auth.type === "oauth2" && first.auth.client.type === "dynamic";
       return {
@@ -257,7 +266,7 @@ const clientStates = Effect.fnUntraced(function* clientStates() {
         name,
         redirect_uri: redirect,
         services: members.map((member) => member.id),
-        state: clientState(Option.isSome(operator), registers),
+        state: clientState(used, registers),
         suite,
       };
     }),
@@ -309,13 +318,23 @@ export const setClientLive = implement(setClient, (input) =>
         reason: `${input.client_secret} names a sign-in; a client secret is kept under a name of its own`,
       });
     }
+    const asKey = (yield* accountsOf()).find(
+      (record) =>
+        input.client_secret !== undefined &&
+        record.secret === input.client_secret
+    );
+    if (asKey !== undefined) {
+      return yield* new ServiceRejected({
+        reason: `${input.client_secret} is the key of ${asKey.service} "${asKey.account}", not a client secret`,
+      });
+    }
     // Accounts signed in with the app used before keep it until they sign in again.
     yield* operatorClients.set(suite, {
       client_id: input.client_id,
       ...(input.client_secret === undefined
         ? {}
         : { client_secret: input.client_secret }),
-      issuer: service.auth.issuer,
+      signs_in_at: signsInAt(service.auth),
     });
     const state = (yield* clientStates()).find(
       (client) => client.suite === suite

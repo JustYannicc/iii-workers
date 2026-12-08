@@ -42,6 +42,13 @@ export interface Provider {
   readonly consent: (authorizeUrl: string) => Record<string, string>;
   /** Answer as Slack does: tokens under authed_user, scopes in user_scope, a refused token as 200. */
   slack: boolean;
+  /** Clients of a person's own that may get tokens by themselves, by id. */
+  readonly clients: Map<
+    string,
+    { secret: string; person: { id: string; email: string } }
+  >;
+  /** Tokens given to such clients. */
+  machineTokens: number;
   /** Scopes the person unticks on the consent page. */
   withhold: string[];
   /** The scopes the last consent page asked for. */
@@ -108,6 +115,11 @@ export const startProvider = async (): Promise<Provider> => {
     keys: new Map<string, { id: string; email: string }>(),
     withhold: [] as string[],
     slack: false,
+    clients: new Map<
+      string,
+      { secret: string; person: { id: string; email: string } }
+    >(),
+    machineTokens: 0,
     away: [] as Record<string, string | string[] | undefined>[],
     down: false,
     lifetime: 3600,
@@ -157,12 +169,37 @@ export const startProvider = async (): Promise<Provider> => {
     );
   };
 
+  // A client of the person's own asks for a token with its secret, as Tailscale's do.
+  const machine = (request: IncomingMessage, response: ServerResponse) => {
+    const basic = (request.headers.authorization ?? "").replace(/^Basic /u, "");
+    const [id, secret] = Buffer.from(basic, "base64")
+      .toString("utf-8")
+      .split(":");
+    // RFC 6749 2.3.1: both are form-encoded inside basic auth.
+    const owner =
+      id === undefined ? undefined : state.clients.get(decodeURIComponent(id));
+    if (
+      owner === undefined ||
+      owner.secret !== decodeURIComponent(secret ?? "")
+    ) {
+      json(response, 401, { error: "invalid_client" });
+      return;
+    }
+    state.machineTokens += 1;
+    const { refresh_token: _none, ...answer } = issue(owner.person, "");
+    json(response, 200, answer);
+  };
+
   const token = async (request: IncomingMessage, response: ServerResponse) => {
     const form = new URLSearchParams(await read(request));
     state.tokenRequests += 1;
     state.clientSecrets.push(form.get("client_secret") ?? "");
     if (state.down) {
       response.writeHead(503).end("down");
+      return;
+    }
+    if (form.get("grant_type") === "client_credentials") {
+      machine(request, response);
       return;
     }
     if (form.get("grant_type") === "authorization_code") {

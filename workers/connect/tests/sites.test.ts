@@ -34,6 +34,12 @@ const desk: OAuthService = {
   site: SITE,
 };
 
+const hostedLike = (): OAuthService => ({
+  ...desk,
+  api: { base_url: "https://{site}" },
+  auth: { ...desk.auth, issuer: "https://{site}" },
+});
+
 const failure = <A, E>(exit: Exit.Exit<A, E>): E => {
   assert.ok(Exit.isFailure(exit), "expected a failure");
   const [reason] = exit.cause.reasons;
@@ -63,6 +69,27 @@ await test("a description with {site} needs a site description, and every addres
   };
   assert.equal(isSite(anywhere, "localhost"), true);
   assert.equal(isSite(anywhere, "evil"), false);
+  // A label filled in as a whole host is judged as a host: no IP numbers, no bare names.
+  const whole: OAuthService = {
+    ...hostedLike(),
+    site: { example: "git", kind: "label", name: "host" },
+  };
+  for (const inside of ["localhost", "2130706433", "intranet"]) {
+    assert.equal(isSite(whole, inside), false, inside);
+  }
+  assert.match(
+    whyNot({
+      ...desk,
+      auth: {
+        ...desk.auth,
+        issuer: "https://login.example.com",
+        token_endpoint: "https://{site}.example.com/token",
+      },
+      site: { example: "acme", kind: "label", name: "subdomain" },
+      api: { base_url: "https://{site}.example.com" },
+    }) ?? "",
+    /issuer must hold \{site\}/u
+  );
   const hosted: OAuthService = {
     ...desk,
     api: { base_url: "https://{site}" },
@@ -78,6 +105,8 @@ await test("a description with {site} needs a site description, and every addres
     // check-public: allow-next-line a name the test proves is refused
     "printer.local",
     "Git.Example.com",
+    "0x7f.1",
+    "1.0x7f",
   ]) {
     assert.equal(isSite(hosted, inside), false, inside);
   }

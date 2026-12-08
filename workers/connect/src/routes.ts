@@ -18,12 +18,14 @@ import {
   AccountLabel,
   callbackPage,
   homePage,
+  isOAuth,
   linkPage,
   SecretReference,
   startPage,
 } from "./contracts.ts";
+import type { Service } from "./contracts.ts";
 import { link } from "./keys.ts";
-import { operatorClients } from "./oauth.ts";
+import { operatorSet } from "./oauth.ts";
 import * as pages from "./pages.ts";
 import { settings } from "./settings.ts";
 import { SignIns } from "./sign-in.ts";
@@ -50,9 +52,9 @@ export const homePageLive = implement(homePage, ({ headers }) =>
         const [first] = members;
         const needsSetUp =
           first !== undefined &&
-          first.auth.type === "oauth2" &&
+          isOAuth(first) &&
           first.auth.client.type === "operator" &&
-          Option.isNone(yield* operatorClients.get(suite));
+          !(yield* operatorSet(first));
         return {
           accounts: records.filter((record) => record.service === suite),
           id: suite,
@@ -62,9 +64,7 @@ export const homePageLive = implement(homePage, ({ headers }) =>
             id,
             name: called,
           })),
-          ...(first?.auth.type === "api_key" && first.auth.in === "basic"
-            ? { keyUser: true }
-            : {}),
+          ...keyUserOf(first),
           ...(first?.site === undefined
             ? {}
             : { site: { example: first.site.example, name: first.site.name } }),
@@ -82,6 +82,18 @@ export const homePageLive = implement(homePage, ({ headers }) =>
 );
 
 const isLabel = Schema.is(AccountLabel);
+
+/** What the page calls the user a key goes with: an email for basic auth, a client id for a client. */
+const keyUserOf = (
+  service: Service | undefined
+): { readonly keyUser?: string } => {
+  if (service?.auth.type === "client_credentials") {
+    return { keyUser: "The client's id" };
+  }
+  return service?.auth.type === "api_key" && service.auth.in === "basic"
+    ? { keyUser: "The user it goes with, such as your email" }
+    : {};
+};
 
 /** The site a form gave, as a field of a call, or no field when it was left empty. */
 const siteField = (value: string | undefined): { readonly site?: string } => {

@@ -68,6 +68,7 @@ export const checkAccount = Effect.fn("connect.check")(function* checkAccount(
           Effect.as({
             body: null,
             content_type: null,
+            credentialed: true,
             headers: {},
             status: 200,
           })

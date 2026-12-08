@@ -19,6 +19,7 @@ import {
   linkOf,
   needsSignIn,
   signedInAt,
+  signInBinding,
   suiteName,
   onOf,
   originOf,
@@ -29,7 +30,7 @@ import {
 } from "./accounts.ts";
 import type { AccountRecord, AccountsEnv } from "./accounts.ts";
 import { isOAuth, ServiceUnavailable, SignInRequired } from "./contracts.ts";
-import type { OAuthService, Service } from "./contracts.ts";
+import type { MachineService, OAuthService, Service } from "./contracts.ts";
 import { decodeGrant, encodeGrant, expiry, grantOf } from "./grant.ts";
 import type { Grant } from "./grant.ts";
 import { OAuth } from "./oauth.ts";
@@ -274,7 +275,11 @@ export const credentialsLive: Layer.Layer<
           `${service.name}'s address changed since this key was linked. Link it again to confirm it.`
         );
       }
-      if (rejected !== undefined) {
+      // A client's own token that was refused is only stale: a fresh one is asked for below.
+      if (
+        rejected !== undefined &&
+        service.auth.type !== "client_credentials"
+      ) {
         return yield* fail(`${service.name} refused the key.`);
       }
       const name = keyName(record.secret);
@@ -289,6 +294,25 @@ export const credentialsLive: Layer.Layer<
           `The key it points to (${record.secret}) is not in the secret store.`
         );
       }
+      if (service.auth.type === "client_credentials") {
+        if (record.user === undefined) {
+          return yield* fail("No client id is linked with its secret.");
+        }
+        const machine: MachineService = { ...service, auth: service.auth };
+        return yield* machineToken(
+          machine,
+          record.user,
+          value.value,
+          rejected
+        ).pipe(
+          Effect.catchTag("OAuthRejected", ({ reason }) =>
+            fail(`${service.name} refused the client: ${reason}`)
+          ),
+          Effect.catchTag("OAuthUnavailable", ({ reason }) =>
+            unavailable(service.id)({ message: reason })
+          )
+        );
+      }
       // Basic auth sends the key with the account's user; the two are put together here.
       if (service.auth.type === "api_key" && service.auth.in === "basic") {
         return record.user === undefined
@@ -297,6 +321,44 @@ export const credentialsLive: Layer.Layer<
       }
       return value.value;
     });
+
+    // Tokens of clients that get their own, in memory only: a restart asks for a new one.
+    const machines = new Map<
+      string,
+      { readonly token: Redacted.Redacted; readonly until: number }
+    >();
+    const machineToken = (
+      service: MachineService,
+      clientId: string,
+      clientSecret: Redacted.Redacted,
+      rejected: Redacted.Redacted | undefined
+    ) => {
+      const name = `${service.id}|${clientId}`;
+      return Effect.gen(function* freshMachineToken() {
+        const at = yield* Clock.currentTimeMillis;
+        const known = machines.get(name);
+        const stale =
+          known === undefined ||
+          known.until <= at ||
+          (rejected !== undefined &&
+            Redacted.value(rejected) === Redacted.value(known.token));
+        if (!stale) {
+          return known.token;
+        }
+        const tokens = yield* oauth.machine({
+          clientId,
+          clientSecret,
+          service,
+        });
+        const { renew_ahead_seconds: ahead } = yield* settings.get;
+        const lasts = Option.getOrElse(tokens.expiresIn, () => 3600);
+        machines.set(name, {
+          token: tokens.accessToken,
+          until: at + Math.max(0, lasts - ahead) * 1000,
+        });
+        return tokens.accessToken;
+      }).pipe(Semaphore.withPermits(lockOf(`machine:${name}`), 1));
+    };
 
     // Runs under the account's lock.
     const renew = Effect.fn("credentials.renew")(function* renew(
@@ -465,6 +527,8 @@ export const credentialsLive: Layer.Layer<
         yield* updateAccount(record, (account) => ({
           ...Struct.omit(account, ["last_error"]),
           ...expiry(renewed),
+          // An account from before this was kept is bound from its first renewal on.
+          ...(account.signed_in_at === undefined ? signInBinding(service) : {}),
           renewed_at: new Date(renewedAt).toISOString(),
         }));
         return renewed;
