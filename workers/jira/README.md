@@ -95,7 +95,7 @@ Descriptions, comments and worklog comments are written as plain text (blank lin
 
 ### Generated: every documented operation
 
-`jira::api::<operation>` for each of the 595 operations of the [Jira platform REST API v3](https://developer.atlassian.com/cloud/jira/platform/rest/v3/) (291 reads), and `jira::agile::<operation>` for each of the 105 of [Jira Software](https://developer.atlassian.com/cloud/jira/software/rest/) (53 reads): 61 for boards, backlogs, sprints and epics, 44 for the DevOps provider APIs. `<operation>` is Atlassian's operationId in kebab case: `getIssue` is `jira::api::get-issue`, `getAllSprints` is `jira::agile::get-all-sprints`. The input is the operation's documented path and query parameters by their documented names, `body` for a JSON body, `files: [{ base64, content_type, name }]` for an upload; `file: { base64, content_type }` for an operation that takes an image's bytes (an avatar). The answer is Jira's JSON in its documented shape, read leniently: nothing is required and any value may be null, so an answer that drifts from Atlassian's documents still passes whole. A query parameter Atlassian documents as an object takes text. Reads, and the POSTs that only search, are `readOnly`.
+`jira::api::<operation>` for each of the 595 operations of the [Jira platform REST API v3](https://developer.atlassian.com/cloud/jira/platform/rest/v3/) (297 reads), and `jira::agile::<operation>` for each of the 105 of [Jira Software](https://developer.atlassian.com/cloud/jira/software/rest/) (53 reads): 61 for boards, backlogs, sprints and epics, 44 for the DevOps provider APIs. `<operation>` is Atlassian's operationId in kebab case: `getIssue` is `jira::api::get-issue`, `getAllSprints` is `jira::agile::get-all-sprints`. The input is the operation's documented path and query parameters by their documented names, `body` for a JSON body, `files: [{ base64, content_type, name }]` for an upload; `file: { base64, content_type }` for an operation that takes an image's bytes (an avatar). The answer is Jira's JSON in its documented shape, read leniently: nothing is required and any value may be null, so an answer that drifts from Atlassian's documents still passes whole. A query parameter Atlassian documents as an object takes text, and a list Atlassian takes as the name repeated is sent that way. A path value that is empty, `.` or `..` is refused unsent. Reads, and the POSTs that only search, are `readOnly`.
 
 Find one with `engine::functions::list` and filter by prefix, or read Atlassian's reference for the operation's name:
 
@@ -105,7 +105,7 @@ pnpm call jira::api::link-issues '{"body":{"type":{"name":"Blocks"},"inwardIssue
 pnpm call jira::agile::move-issues-to-sprint-and-rank '{"sprintId":7,"body":{"issues":["PROJ-1"]}}'
 ```
 
-An attachment's bytes come from `jira::attachments::download`: the generated `jira::api::get-attachment-content` is not marked as answering a file, so it reads the bytes as text ([Needs from atlassian](#needs-from-atlassian)).
+An attachment's bytes come from `jira::attachments::download`, with its name and size; the generated `jira::api::get-attachment-content`, its thumbnail and the avatar images answer the file's bytes through connect's download too.
 
 ### Not offered yet: their routes
 
@@ -295,7 +295,7 @@ A generated function's input is checked against Atlassian's documented parameter
 
 ## Permissions
 
-`iii-permissions.yaml` denies the worker's own `on-config-change` hook to agents first, then lists every read: the hand-written ones, the reads among the route functions, and the 344 generated reads. Everything else writes in the person's name, where colleagues see it, and needs approval; some of it, such as `jira::api::delete-project-asynchronously` or a bulk delete, cannot be undone. `scripts/permissions.ts` writes the file from the served functions (`pnpm --filter jira permissions`), and a test fails when the two disagree.
+`iii-permissions.yaml` denies the worker's own `on-config-change` hook to agents first, then lists every read: the hand-written ones, the reads among the route functions, and the 350 generated reads. Everything else writes in the person's name, where colleagues see it, and needs approval; some of it, such as `jira::api::delete-project-asynchronously` or a bulk delete, cannot be undone. `scripts/permissions.ts` writes the file from the served functions (`pnpm --filter jira permissions`), and a test fails when the two disagree.
 
 ## Needs from Connect
 
@@ -303,14 +303,6 @@ Connect's pull request 20 is in: uploads (`bytes` in `service.send`), downloads 
 
 - **More than one sign-in kind in a suite.** Connect requires every service of a suite to sign in the same way (`auth` alike but for scopes) and an account to be of its service's one kind. The Atlassian suite signs in with OAuth, so an Atlassian API token cannot be an account of it, and neither can Jira's OAuth credentials for on-premises tools. What would close it: a service (or suite) that accepts several `auth` kinds, such as `oauth2` and `api_key` with `in: "basic"`, the kind kept on each account and used by `connect::request` for it, and `connect::accounts::list` saying which kind an account is (the atlassian package already reads a token account by its `secret`). That unblocks `jira::issues::redact`, `jira::preferences::set-language` and the three `jira::automation::rules::*` functions (Atlassian's Automation API refuses OAuth apps), and, with client credentials as a third kind, the 44 refused provider functions.
 - A second registration of Jira as a token-only service in a suite of its own would work today, but it would split one person's Atlassian accounts in two and their sites with them; this worker does not do it.
-
-### Needs from atlassian
-
-- **Operations naming no OAuth scope.** The 13 Operations and DevOps components operations of Jira Software name none, so `apiFunctions` lets them through and a person's token would meet a 401. In a document whose operations otherwise name scopes, the package should refuse such an operation itself; this worker does it in `src/api.ts` until then.
-- **File answers.** No Jira operation is marked `file`: `getAttachmentContent`, `getAttachmentThumbnail` and the avatar images (`getAvatarImageByID`, `getAvatarImageByOwner`, `getAvatarImageByType`) answer bytes, and their generated functions read them as text. `jira::attachments::download` covers attachments.
-- **Provider paths.** Jira's OAuth credentials for on-premises tools call the DevOps APIs at `/jira/<api>/<version>/cloud/<cloud id>/…` (`POST /rest/builds/0.1/bulk` is `POST /jira/builds/0.1/cloud/<cloud id>/bulk`), not under `/ex/jira/<cloud id>/rest/…`. Once such an account exists, the generator or `at` needs that mapping.
-- **Formatting.** The operation tables as written by the generator are not what `pnpm fix` writes, so `pnpm check` fails on the five `openapi/*.json` files.
-- **The catalog's blank lines.** The formatter sets the catalog markers apart with blank lines that `catalogBlock` does not write; `tests/skill.test.ts` removes them before comparing.
 
 ## Prove it without an Atlassian account
 
