@@ -16,6 +16,7 @@ import { call, EvlogLogger } from "iii-effect";
 import {
   AccountLabel,
   AccountNotFound,
+  AnswerTooLarge,
   getAccount,
   registerService,
   request,
@@ -25,6 +26,7 @@ import {
 import type { Service } from "./contracts.ts";
 
 export type { Service } from "./contracts.ts";
+export { AnswerTooLarge } from "./contracts.ts";
 
 /** The service answered with a status outside 2xx. */
 export class ServiceRefused extends Schema.TaggedError<ServiceRefused>()(
@@ -100,7 +102,16 @@ export interface ServiceCall {
   /** A path under the service's base_url, with every id in it passed through encodeURIComponent. */
   readonly path: string;
   readonly query?: Query;
+  /** Sent as JSON. */
   readonly body?: unknown;
+  /** In place of `body`: bytes to send as they are, such as a file to upload. */
+  readonly bytes?: { readonly base64: string; readonly content_type: string };
+}
+
+/** A file or an image as the service answered it. */
+export interface Download {
+  readonly base64: string;
+  readonly content_type: string | null;
 }
 
 /** Everything a service worker shares across its functions, made from its description. */
@@ -111,16 +122,25 @@ export const defineService = (service: Service) => {
     ServiceUnavailable,
     ServiceRefused,
     UnexpectedAnswer,
+    AnswerTooLarge,
   ] as const;
 
-  /** Send a request as an account and return the answer's body. A non-2xx answer is `ServiceRefused`. */
-  const send = Effect.fn(`${service.id}.send`)(function* send(
-    input: ServiceCall
+  // One request through connect; a non-2xx answer is `ServiceRefused`.
+  const exchange = Effect.fn(`${service.id}.send`)(function* exchange(
+    input: ServiceCall,
+    answer: "json" | "base64"
   ) {
     const log = yield* EvlogLogger;
     const response = yield* call(request, {
       ...(input.account === undefined ? {} : { account: input.account }),
+      ...(answer === "json" ? {} : { answer }),
       ...(input.body === undefined ? {} : { body: input.body }),
+      ...(input.bytes === undefined
+        ? {}
+        : {
+            body_base64: input.bytes.base64,
+            content_type: input.bytes.content_type,
+          }),
       method: input.method,
       path: input.path,
       ...(input.query === undefined ? {} : { query: queryOf(input.query) }),
@@ -150,13 +170,31 @@ export const defineService = (service: Service) => {
     });
     if (response.status < 200 || response.status >= 300) {
       return yield* new ServiceRefused({
-        reason: reasonOf(response.body),
+        // A refusal asked for as bytes is still usually words.
+        reason: reasonOf(
+          answer === "base64" && typeof response.body === "string"
+            ? Buffer.from(response.body, "base64").toString("utf-8")
+            : response.body
+        ),
         service: service.name,
         status: response.status,
       });
     }
-    return response.body;
+    return response;
   });
+
+  /** Send a request as an account and return the answer's body. A non-2xx answer is `ServiceRefused`. */
+  const send = (input: ServiceCall) =>
+    exchange(input, "json").pipe(Effect.map((response) => response.body));
+
+  /** Fetch a file or an image as it is. Larger than connect's most_answer_megabytes: `AnswerTooLarge`. */
+  const download = (input: ServiceCall) =>
+    exchange(input, "base64").pipe(
+      Effect.map((response): Download => ({
+        base64: typeof response.body === "string" ? response.body : "",
+        content_type: response.content_type,
+      }))
+    );
 
   return {
     /** The field every function takes to pick an account. */
@@ -220,6 +258,7 @@ export const defineService = (service: Service) => {
         ),
         Effect.catchTag("UnknownService", Effect.die)
       ),
+    download,
     send,
     service,
   };

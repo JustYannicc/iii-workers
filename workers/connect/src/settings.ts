@@ -20,6 +20,13 @@ const Fields = Schema.Struct({
     }),
     24
   ),
+  most_answer_megabytes: withDefault(
+    Schema.Finite.check(Schema.isGreaterThan(0)).annotate({
+      description:
+        "The largest answer connect hands on, in megabytes. Every answer travels through the engine as one message; a file larger than this fails with AnswerTooLarge.",
+    }),
+    10
+  ),
   public_url: withDefault(
     Schema.String.annotate({
       description:

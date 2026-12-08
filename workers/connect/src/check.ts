@@ -65,7 +65,7 @@ export const checkAccount = Effect.fn("connect.check")(function* checkAccount(
     asked === undefined
       ? credentials
           .token(service, record)
-          .pipe(Effect.as({ body: null, status: 200 }))
+          .pipe(Effect.as({ body: null, content_type: null, status: 200 }))
       : sendAs(service, record, asked)
   ).pipe(Effect.result);
   const at = yield* now;

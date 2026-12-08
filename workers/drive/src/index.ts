@@ -2,7 +2,12 @@ import { Layer } from "effect";
 import { layer, runMain, serve } from "iii-effect";
 
 import manifest from "../package.json" with { type: "json" };
-import { getFileLive, listFilesLive, readFileLive } from "./files.ts";
+import {
+  downloadFileLive,
+  getFileLive,
+  listFilesLive,
+  readFileLive,
+} from "./files.ts";
 import { service } from "./service.ts";
 
 const worker = layer({
@@ -15,7 +20,7 @@ const worker = layer({
 // The functions, and the description connect needs, registered when the worker starts.
 runMain(
   Layer.mergeAll(
-    serve(listFilesLive, getFileLive, readFileLive),
+    serve(listFilesLive, getFileLive, readFileLive, downloadFileLive),
     service.registered
   ).pipe(Layer.provide(worker))
 );

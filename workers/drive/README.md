@@ -21,6 +21,7 @@ Every function takes `account`, the name of a connected Google account, and uses
 | `drive::files::list` | Files, most recently changed first, by Drive search |
 | `drive::files::get` | What is known about one file |
 | `drive::files::read` | A Doc, Sheet, Slides or text file as text, up to 100,000 characters |
+| `drive::files::download` | Any file as it is, base64-encoded; a Doc or Slides as PDF, a Sheet as an Excel file |
 
 ```sh
 pnpm --filter signalbox-connect dev
@@ -38,7 +39,9 @@ pnpm call drive::files::read '{"id":"<id from the list>"}'
 | `ServiceUnavailable` | Google or connect could not be reached; the sign-in is kept | Try again later |
 | `ServiceRefused` | Drive answered with an error, such as 404 for an unknown file | Read its `reason` |
 | `UnexpectedAnswer` | Drive answered with something this worker cannot read | Report it |
-| `NotText` | `drive::files::read` on an image, a PDF or another file that is not text | Use its `web_link` instead |
+| `NotText` | `drive::files::read` on an image, a PDF or another file that is not text | Use `drive::files::download`, or its `web_link` |
+| `NotDownloadable` | `drive::files::download` on a form, a folder or another Google item with no file | Use its `web_link` |
+| `AnswerTooLarge` | The file is larger than connect hands on (its `most_answer_megabytes` setting, 10 by default) | Use its `web_link` |
 
 ## Permissions
 

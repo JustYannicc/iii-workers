@@ -78,6 +78,12 @@ const json = (response: ServerResponse, status: number, body: unknown) => {
   response.end(JSON.stringify(body));
 };
 
+/** The file the stand-in API serves: every byte value once, then a PNG's signature. */
+export const FILE = Buffer.concat([
+  Buffer.from(Array.from({ length: 256 }, (_, index) => index)),
+  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+]);
+
 export const startProvider = async (): Promise<Provider> => {
   let issued = 0;
   const codes = new Map<
@@ -217,6 +223,28 @@ export const startProvider = async (): Promise<Provider> => {
     }
     if (url.pathname === "/api/me") {
       json(response, 200, person);
+      return;
+    }
+    // A file as it is: every byte value, so nothing may be read as text on the way.
+    if (url.pathname === "/api/file") {
+      response.writeHead(200, { "content-type": "image/png" });
+      response.end(FILE);
+      return;
+    }
+    // What arrived, as bytes: its type, length and a digest.
+    if (url.pathname === "/api/upload") {
+      const chunks: Buffer[] = [];
+      for await (const chunk of request) {
+        if (chunk instanceof Uint8Array) {
+          chunks.push(Buffer.from(chunk));
+        }
+      }
+      const received = Buffer.concat(chunks);
+      json(response, 200, {
+        bytes: received.length,
+        sha256: createHash("sha256").update(received).digest("hex"),
+        type: request.headers["content-type"],
+      });
       return;
     }
     const sent = await read(request);

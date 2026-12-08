@@ -11,6 +11,8 @@ import { getAccount, request } from "./contracts.ts";
 export interface Answer {
   readonly status: number;
   readonly body: unknown;
+  /** The answer's Content-Type; none unless given. */
+  readonly content_type?: string | null;
 }
 
 /** One request a function asked connect to send. */
@@ -32,7 +34,12 @@ export const withConnect = (
       Effect.sync(() => {
         sent.push(input);
         const reply = typeof answer === "function" ? answer(input) : answer;
-        return { account: input.account ?? "work", labels, ...reply };
+        return {
+          account: input.account ?? "work",
+          content_type: null,
+          labels,
+          ...reply,
+        };
       })
     ),
     implement(getAccount, (input) =>
