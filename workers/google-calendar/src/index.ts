@@ -1,15 +1,14 @@
 import { Layer } from "effect";
-import { layer, runMain, serve } from "iii-effect";
+import { layer, runMain } from "iii-effect";
 
 import manifest from "../package.json" with { type: "json" };
-import { agendaLive, freeBusyLive, listCalendarsLive } from "./agenda.ts";
-import { createEventLive, getEventLive, respondLive } from "./events.ts";
+import { functions } from "./served.ts";
 import { service } from "./service.ts";
 import { settings } from "./settings.ts";
 
 const worker = layer({
   description:
-    "Reads a person's Google Calendar agenda and availability across every connected Google account, creates events and answers invitations.",
+    "A person's Google Calendar across every connected Google account, with the agenda and busy times, events with their recurrence and Meet links, invitations, calendars, sharing and settings.",
   name: manifest.name,
   version: manifest.version,
 });
@@ -17,14 +16,7 @@ const worker = layer({
 // The functions, and the description connect needs, registered when the worker starts.
 runMain(
   Layer.mergeAll(
-    serve(
-      agendaLive,
-      listCalendarsLive,
-      freeBusyLive,
-      getEventLive,
-      createEventLive,
-      respondLive
-    ).pipe(Layer.provide(settings.layer)),
+    functions.pipe(Layer.provide(settings.layer)),
     service.registered
   ).pipe(Layer.provide(worker))
 );

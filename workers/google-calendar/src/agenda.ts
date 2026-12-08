@@ -9,6 +9,7 @@ import { agenda, BadTimes, freeBusy, listCalendars } from "./contracts.ts";
 import {
   CalendarList,
   EventList,
+  entryOf,
   eventsPath,
   FreeBusyAnswer,
   merged,
@@ -216,17 +217,7 @@ export const listCalendarsLive = implement(listCalendars, (input) =>
       { concurrency: current.concurrency }
     );
     const calendars = results.flatMap(({ account, value }) =>
-      value.map((entry) => ({
-        access_role: entry.accessRole,
-        account,
-        color: entry.backgroundColor ?? null,
-        hidden: entry.hidden ?? false,
-        id: entry.id,
-        primary: entry.primary ?? false,
-        selected: entry.selected ?? false,
-        summary: entry.summaryOverride ?? entry.summary ?? entry.id,
-        time_zone: entry.timeZone ?? null,
-      }))
+      value.map((entry) => ({ ...entryOf(entry), account }))
     );
     log.set({ calendars: { count: calendars.length } });
     return { calendars, missed };

@@ -1,7 +1,7 @@
 iii: v1
 name: google-calendar
 language: javascript
-description: Reads a person's Google Calendar agenda and availability across every connected Google account, creates events and answers invitations.
+description: A person's Google Calendar across every connected Google account, with the agenda and busy times, events with their recurrence and Meet links, invitations, calendars, sharing and settings.
 deploy: bundle
 manifest: package.json
 license: Apache-2.0

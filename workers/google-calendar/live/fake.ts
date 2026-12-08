@@ -1,373 +1,225 @@
 // A fake Google Calendar for the stand-in (packages/google-suite/live/stand-in.ts): each account's
-// calendars and events in memory, answered in the shapes Google documents
+// calendars, events, sharing and settings in memory, answered in the shapes Google documents
 // (https://developers.google.com/workspace/calendar/api/v3/reference). Made-up people only.
 //
 //   node packages/google-suite/live/stand-in.ts workers/google-calendar/live/fake.ts
 import { Schema } from "effect";
-import type { Answer, Sent } from "signalbox-connect/testing";
+import type { Answer } from "signalbox-connect/testing";
 
 import type { Fake } from "../../../packages/google-suite/live/fake.ts";
+import { events, freeBusy } from "./fake-events.ts";
+import { calendarOf, empty, notFound, ok, state } from "./fake-state.ts";
+import type { Asked, Calendar } from "./fake-state.ts";
 
-interface Attendee {
-  email: string;
-  responseStatus: string;
-  self?: boolean;
-  organizer?: boolean;
-  comment?: string;
-}
-interface FakeEvent {
-  id: string;
-  summary: string;
-  start: { date?: string; dateTime?: string; timeZone?: string };
-  end: { date?: string; dateTime?: string; timeZone?: string };
-  attendees?: Attendee[];
-  organizer: { email: string; self?: boolean };
-  hangoutLink?: string;
-  htmlLink: string;
-  status: string;
-  transparency?: string;
-}
-interface Calendar {
-  entry: Record<string, unknown> & { id: string; timeZone: string };
-  events: FakeEvent[];
-}
+const Fields = Schema.Record(Schema.String, Schema.Unknown);
+const fieldsOf = (body: unknown) =>
+  Schema.decodeUnknownSync(Fields)(body ?? {});
+const text = (value: unknown) =>
+  typeof value === "string" ? value : undefined;
 
-const HOUR = 3_600_000;
-const today = new Date();
-today.setUTCHours(0, 0, 0, 0);
-const at = (days: number, hours: number) =>
-  new Date(today.getTime() + days * 24 * HOUR + hours * HOUR)
-    .toISOString()
-    .replace(".000Z", "Z");
-const day = (days: number) => at(days, 0).slice(0, 10);
-
-let next = 0;
-const event = (
-  owner: string,
-  summary: string,
-  start: FakeEvent["start"],
-  end: FakeEvent["end"],
-  more: Partial<FakeEvent> = {}
-): FakeEvent => {
-  next += 1;
-  const id = `ev${next}`;
-  return {
-    end,
-    htmlLink: `https://calendar.example.com/event?eid=${id}`,
-    id,
-    organizer: { email: owner, self: true },
-    start,
-    status: "confirmed",
-    summary,
-    ...more,
-  };
-};
-
-const seed = (): Record<string, Record<string, Calendar>> => ({
-  personal: {
-    "ada@example.com": {
-      entry: {
-        accessRole: "owner",
-        backgroundColor: "#9fe1e7",
-        id: "ada@example.com",
-        primary: true,
-        selected: true,
-        summary: "ada@example.com",
-        timeZone: "Europe/Zurich",
-      },
-      events: [
-        event(
-          "ada@example.com",
-          "Water the plants",
-          { dateTime: at(1, 8) },
-          { dateTime: at(1, 9) }
-        ),
-        event(
-          "ada@example.com",
-          "Holiday",
-          { date: day(2) },
-          { date: day(3) },
-          { transparency: "transparent" }
-        ),
-      ],
-    },
-    "hidden@example.org": {
-      entry: {
-        accessRole: "reader",
-        hidden: true,
-        id: "hidden@example.org",
-        selected: true,
-        summary: "Hidden",
-        timeZone: "Europe/Zurich",
-      },
-      events: [
-        event(
-          "someone@example.com",
-          "Never shown",
-          { dateTime: at(1, 10) },
-          { dateTime: at(1, 11) }
-        ),
-      ],
-    },
-  },
-  work: {
-    "ada@example.net": {
-      entry: {
-        accessRole: "owner",
-        id: "ada@example.net",
-        primary: true,
-        selected: true,
-        summary: "Ada",
-        timeZone: "America/New_York",
-      },
-      events: [
-        event(
-          "bo@example.net",
-          "Planning",
-          { dateTime: at(1, 8.5) },
-          { dateTime: at(1, 10) },
-          {
-            attendees: [
-              {
-                email: "bo@example.net",
-                organizer: true,
-                responseStatus: "accepted",
-              },
-              {
-                email: "ada@example.net",
-                responseStatus: "needsAction",
-                self: true,
-              },
-            ],
-            organizer: { email: "bo@example.net" },
-          }
-        ),
-      ],
-    },
-    "team@example.org": {
-      entry: {
-        accessRole: "writer",
-        id: "team@example.org",
-        selected: true,
-        summary: "Team",
-        timeZone: "America/New_York",
-      },
-      events: [
-        event(
-          "bo@example.net",
-          "Team lunch",
-          { dateTime: at(1, 12) },
-          { dateTime: at(1, 13) }
-        ),
-      ],
-    },
-  },
-});
-
-const state = seed();
-
-const calendarOf = (account: string, id: string) => {
-  const calendars = state[account] ?? {};
-  return id === "primary"
-    ? Object.values(calendars).find((each) => each.entry.primary === true)
-    : calendars[id];
-};
-
-const startOf = (each: FakeEvent) =>
-  Date.parse(each.start.dateTime ?? `${each.start.date}T00:00:00Z`);
-const endOf = (each: FakeEvent) =>
-  Date.parse(each.end.dateTime ?? `${each.end.date}T00:00:00Z`);
-
-const notFound: Answer = {
-  body: {
-    error: {
-      code: 404,
-      errors: [{ domain: "global", reason: "notFound" }],
-      message: "Not Found",
-    },
-  },
-  status: 404,
-};
-const ok = (body: unknown): Answer => ({ body, status: 200 });
-
-type Asked = Sent & { readonly account: string };
-
-// What the worker sends, read back with the shapes Google documents for each request.
-const Time = Schema.Struct({
-  date: Schema.optionalKey(Schema.String),
-  dateTime: Schema.optionalKey(Schema.String),
-  timeZone: Schema.optionalKey(Schema.String),
-});
-const FreeBusyRequest = Schema.Struct({
-  items: Schema.Array(Schema.Struct({ id: Schema.String })),
-  timeMax: Schema.String,
-  timeMin: Schema.String,
-});
-const NewEvent = Schema.Struct({
-  attendees: Schema.optionalKey(
-    Schema.Array(Schema.Struct({ email: Schema.String }))
-  ),
-  conferenceData: Schema.optionalKey(Schema.Unknown),
-  end: Time,
-  start: Time,
-  summary: Schema.optionalKey(Schema.String),
-});
-const Patch = Schema.Struct({
-  attendees: Schema.optionalKey(
-    Schema.Array(
-      Schema.Struct({
-        comment: Schema.optionalKey(Schema.String),
-        email: Schema.String,
-        responseStatus: Schema.String,
-      })
-    )
-  ),
-});
-
-const calendarList = ({ account, query = {} }: Asked, id?: string) => {
-  if (id !== undefined) {
-    const found = calendarOf(account, id);
+const calendarList = (asked: Asked, id?: string): Answer => {
+  const calendars = state[asked.account]?.calendars ?? {};
+  if (id === undefined && asked.method === "POST") {
+    const fields = fieldsOf(asked.body);
+    const found = Object.values(calendars).find(
+      (each) => each.entry.id === fields.id
+    );
     return found === undefined ? notFound : ok(found.entry);
   }
-  return ok({
-    items: Object.values(state[account] ?? {})
-      .map((each) => each.entry)
-      .filter((entry) => query.showHidden === "true" || entry.hidden !== true),
-    kind: "calendar#calendarList",
-  });
-};
-
-const freeBusy = ({ account, body }: Asked) => {
-  const asked = Schema.decodeUnknownSync(FreeBusyRequest)(body);
-  const [from, to] = [Date.parse(asked.timeMin), Date.parse(asked.timeMax)];
-  const busyOf = (found: Calendar) =>
-    found.events
-      .filter(
-        (each) =>
-          each.transparency !== "transparent" &&
-          startOf(each) < to &&
-          endOf(each) > from
-      )
-      .map((each) => ({
-        end: new Date(endOf(each)).toISOString(),
-        start: new Date(startOf(each)).toISOString(),
-      }));
-  const calendars = Object.fromEntries(
-    asked.items.map(({ id }) => {
-      const found = calendarOf(account, id);
-      return [
-        id,
-        found === undefined
-          ? { busy: [], errors: [{ domain: "global", reason: "notFound" }] }
-          : { busy: busyOf(found) },
-      ];
-    })
-  );
-  return ok({
-    calendars,
-    kind: "calendar#freeBusy",
-    timeMax: asked.timeMax,
-    timeMin: asked.timeMin,
-  });
-};
-
-const listEvents = (calendar: Calendar, { query = {} }: Asked) => {
-  const from = Date.parse(query.timeMin ?? "");
-  const to = Date.parse(query.timeMax ?? "");
-  const words = query.q?.toLowerCase();
-  return ok({
-    items: calendar.events
-      .filter(
-        (each) =>
-          (Number.isNaN(to) || startOf(each) < to) &&
-          (Number.isNaN(from) || endOf(each) > from)
-      )
-      .filter(
-        (each) =>
-          words === undefined || each.summary.toLowerCase().includes(words)
-      )
-      .toSorted((a, b) => startOf(a) - startOf(b)),
-    kind: "calendar#events",
-    timeZone: calendar.entry.timeZone,
-  });
-};
-
-const createEvent = (calendar: Calendar, { body, query = {} }: Asked) => {
-  const given = Schema.decodeUnknownSync(NewEvent)(body);
-  const meet =
-    given.conferenceData !== undefined && query.conferenceDataVersion === "1";
-  const created = event(
-    calendar.entry.id,
-    given.summary ?? "",
-    given.start,
-    given.end,
-    {
-      ...(given.attendees === undefined
-        ? {}
-        : {
-            attendees: given.attendees.map((each) => ({
-              email: each.email,
-              responseStatus: "needsAction",
-            })),
-          }),
-      ...(meet ? { hangoutLink: `https://meet.example.com/${next + 1}` } : {}),
-    }
-  );
-  calendar.events.push(created);
-  return ok(created);
-};
-
-const patchEvent = (found: FakeEvent, { body }: Asked) => {
-  for (const given of Schema.decodeUnknownSync(Patch)(body).attendees ?? []) {
-    const guest = found.attendees?.find((each) => each.email === given.email);
-    if (guest !== undefined) {
-      Object.assign(guest, given);
-    }
+  if (id === undefined) {
+    return ok({
+      items: Object.values(calendars)
+        .map((each) => each.entry)
+        .filter(
+          (entry) => asked.query?.showHidden === "true" || entry.hidden !== true
+        ),
+      kind: "calendar#calendarList",
+    });
   }
-  return ok(found);
-};
-
-const events = (asked: Asked, calendarId: string, eventId?: string) => {
-  const calendar = calendarOf(asked.account, calendarId);
-  if (calendar === undefined) {
-    return notFound;
-  }
-  if (eventId === undefined) {
-    return asked.method === "POST"
-      ? createEvent(calendar, asked)
-      : listEvents(calendar, asked);
-  }
-  const found = calendar.events.find((each) => each.id === eventId);
+  const found = calendarOf(asked.account, id);
   if (found === undefined) {
     return notFound;
   }
-  return asked.method === "PATCH" ? patchEvent(found, asked) : ok(found);
+  if (asked.method === "PATCH") {
+    Object.assign(found.entry, fieldsOf(asked.body));
+  }
+  if (asked.method === "DELETE") {
+    found.entry.hidden = true;
+    found.entry.selected = false;
+    return empty;
+  }
+  return ok(found.entry);
 };
 
-const fake: Fake = {
-  answer: (asked) => {
-    // /calendar/v3/<where>/<id>/<what>/<more>
-    const parts = asked.path.split("/").map((part) => decodeURIComponent(part));
-    const [where, id, what, more] = parts.slice(3);
-    if (where === "users" && what === "calendarList") {
-      return calendarList(asked, more);
-    }
-    if (asked.path === "/calendar/v3/freeBusy") {
-      return freeBusy(asked);
-    }
-    return where === "calendars" && id !== undefined && what === "events"
-      ? events(asked, id, more)
+const calendars = (asked: Asked, id?: string, action?: string): Answer => {
+  const mine = state[asked.account]?.calendars;
+  if (mine === undefined) {
+    return notFound;
+  }
+  if (id === undefined) {
+    const fields = fieldsOf(asked.body);
+    const newId = `c${Object.keys(mine).length + 1}@example.org`;
+    const made: Calendar = {
+      acl: [],
+      entry: {
+        accessRole: "owner",
+        id: newId,
+        selected: true,
+        summary: text(fields.summary),
+        timeZone: text(fields.timeZone) ?? "UTC",
+      },
+      events: [],
+      info: {
+        dataOwner: `${asked.account}@example.com`,
+        id: newId,
+        summary: text(fields.summary) ?? newId,
+        timeZone: text(fields.timeZone) ?? "UTC",
+      },
+    };
+    mine[newId] = made;
+    return ok(made.info);
+  }
+  const found = calendarOf(asked.account, id);
+  if (found === undefined) {
+    return notFound;
+  }
+  if (action === "clear") {
+    found.events = [];
+    return empty;
+  }
+  if (action === "transferOwnership") {
+    return asked.query?.useAdminAccess === "true"
+      ? empty
       : {
-          body: {
-            error: {
-              code: 404,
-              message: `The fake has no route for ${asked.method} ${asked.path}.`,
-            },
-          },
-          status: 404,
+          body: { error: { code: 403, message: "Admin access required." } },
+          status: 403,
         };
-  },
-  service: "google-calendar",
+  }
+  if (action === "acl") {
+    return acl(found, asked);
+  }
+  if (asked.method === "PATCH") {
+    Object.assign(found.info, fieldsOf(asked.body));
+  }
+  if (asked.method === "DELETE") {
+    if (found.entry.primary === true) {
+      return {
+        body: {
+          error: { code: 400, message: "Cannot delete primary calendar." },
+        },
+        status: 400,
+      };
+    }
+    const { [found.entry.id]: _gone, ...kept } = mine;
+    state[asked.account] = {
+      ...state[asked.account],
+      calendars: kept,
+      settings: state[asked.account]?.settings ?? [],
+    };
+    return empty;
+  }
+  return ok(found.info);
 };
+
+const acl = (calendar: Calendar, asked: Asked): Answer => {
+  const parts = asked.path.split("/");
+  const ruleId =
+    parts[6] === undefined ? undefined : decodeURIComponent(parts[6]);
+  if (ruleId === undefined && asked.method === "POST") {
+    const fields = Schema.decodeUnknownSync(
+      Schema.Struct({
+        role: Schema.String,
+        scope: Schema.Struct({
+          type: Schema.String,
+          value: Schema.optionalKey(Schema.String),
+        }),
+      })
+    )(asked.body);
+    const rule = {
+      ...fields,
+      id:
+        fields.scope.value === undefined
+          ? "default"
+          : `${fields.scope.type}:${fields.scope.value}`,
+    };
+    calendar.acl.push(rule);
+    return ok(rule);
+  }
+  if (ruleId === undefined) {
+    return ok({ items: calendar.acl, kind: "calendar#acl" });
+  }
+  const rule = calendar.acl.find((each) => each.id === ruleId);
+  if (rule === undefined) {
+    return notFound;
+  }
+  if (asked.method === "PATCH") {
+    rule.role = text(fieldsOf(asked.body).role) ?? rule.role;
+  }
+  if (asked.method === "DELETE") {
+    calendar.acl = calendar.acl.filter((each) => each !== rule);
+    return empty;
+  }
+  return ok(rule);
+};
+
+// https://developers.google.com/workspace/calendar/api/v3/reference/colors#resource
+const colors = ok({
+  calendar: {
+    "1": { background: "#ac725e", foreground: "#1d1d1d" },
+    "2": { background: "#d06b64", foreground: "#1d1d1d" },
+  },
+  event: { "1": { background: "#a4bdfc", foreground: "#1d1d1d" } },
+  kind: "calendar#colors",
+  updated: "2012-02-14T00:00:00.000Z",
+});
+
+const settings = (asked: Asked, id?: string): Answer => {
+  const all = state[asked.account]?.settings ?? [];
+  if (id === undefined) {
+    return ok({
+      items: all.map((each) => ({ ...each, kind: "calendar#setting" })),
+      kind: "calendar#settings",
+    });
+  }
+  const found = all.find((each) => each.id === id);
+  return found === undefined
+    ? notFound
+    : ok({ ...found, kind: "calendar#setting" });
+};
+
+const route = (asked: Asked): Answer => {
+  // /calendar/v3/<where>/<a>/<b>/<c>/<d>
+  const parts = asked.path.split("/").map((part) => decodeURIComponent(part));
+  const [where, a, b, c, d] = parts.slice(3);
+  if (where === "users" && b === "calendarList") {
+    return calendarList(asked, c);
+  }
+  if (where === "users" && b === "settings") {
+    return settings(asked, c);
+  }
+  if (where === "colors") {
+    return colors;
+  }
+  if (where === "freeBusy") {
+    return freeBusy(asked);
+  }
+  if (where === "calendars" && b === "events" && a !== undefined) {
+    return events(asked, a, parts.slice(6));
+  }
+  if (where === "calendars") {
+    return calendars(asked, a, b ?? d);
+  }
+  return {
+    body: {
+      error: {
+        code: 404,
+        message: `The fake has no route for ${asked.method} ${asked.path}.`,
+      },
+    },
+    status: 404,
+  };
+};
+
+const fake: Fake = { answer: route, service: "google-calendar" };
 
 export default fake;
