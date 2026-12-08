@@ -1,4 +1,4 @@
-// Accounts signed in elsewhere, such as in Signalbox, brought in so the person does not sign in
+// Accounts signed in elsewhere, in another product, brought in so the person does not sign in
 // again. Whoever exports one puts its refresh token in the secret store and names it here; the
 // token only works with the OAuth app it was issued to, which must be the one set for the suite.
 // It is renewed once, the service says who it is, and from then on it is an account like any

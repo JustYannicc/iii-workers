@@ -102,7 +102,7 @@ The client id is kept in `state` (`connect.operator-clients`, per suite); the se
 
 ## Bringing in accounts signed in elsewhere
 
-An account another system signed in (Signalbox, say) comes in without a new sign-in, as long as connect uses the same OAuth app: a refresh token only works with the app it was issued to.
+An account another product signed in comes in without a new sign-in, as long as connect uses the same OAuth app: a refresh token only works with the app it was issued to.
 
 1. Give connect that app with `connect::clients::set`, its secret by reference.
 2. Export the account's refresh token into the secret store under a name starting `IMPORT_`, readable by connect and made for this import alone. The export is the other system's business; nothing passes through a call. Connect refuses any other name, and a secret that is an app's client secret or another account's key, since it sends the value to the token endpoint and deletes it afterwards.
