@@ -1,5 +1,5 @@
 // What a person pastes for a file: its id, or the link Drive, Docs, Sheets or Slides shows. The
-// id is taken out of the link here, so drive::files::read is one call for either.
+// id is taken out of the link here, so google-drive::files::read is one call for either.
 
 /** A file id as Drive spells them; anything else could be read as part of the address. */
 export const ID = /^[A-Za-z0-9_-]+$/u;

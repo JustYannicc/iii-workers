@@ -1,0 +1,304 @@
+// Comments and replies. Drive answers them only with the fields asked for, so each request names
+// them. Their words never go on the wide event.
+import { Effect, Schema } from "effect";
+import { implement } from "iii-effect";
+import { given } from "signalbox-connect/service";
+
+import {
+  createComment,
+  createReply,
+  deleteComment,
+  deleteReply,
+  getComment,
+  getReply,
+  listComments,
+  listReplies,
+  updateComment,
+  updateReply,
+} from "./contracts.ts";
+import { ask, at, note, person, User } from "./drive.ts";
+
+// https://developers.google.com/workspace/drive/api/reference/rest/v3/replies#Reply
+const REPLY_FIELDS =
+  "id,author,content,createdTime,modifiedTime,action,deleted";
+const GoogleReply = Schema.Struct({
+  action: Schema.optionalKey(Schema.String),
+  author: Schema.optionalKey(User),
+  content: Schema.optionalKey(Schema.String),
+  createdTime: Schema.String,
+  deleted: Schema.optionalKey(Schema.Boolean),
+  id: Schema.String,
+  modifiedTime: Schema.optionalKey(Schema.String),
+});
+
+// https://developers.google.com/workspace/drive/api/reference/rest/v3/comments#Comment
+const COMMENT_FIELDS = `id,author,content,createdTime,modifiedTime,resolved,deleted,quotedFileContent,replies(${REPLY_FIELDS})`;
+const GoogleComment = Schema.Struct({
+  author: Schema.optionalKey(User),
+  content: Schema.optionalKey(Schema.String),
+  createdTime: Schema.String,
+  deleted: Schema.optionalKey(Schema.Boolean),
+  id: Schema.String,
+  modifiedTime: Schema.optionalKey(Schema.String),
+  quotedFileContent: Schema.optionalKey(
+    Schema.Struct({ value: Schema.optionalKey(Schema.String) })
+  ),
+  replies: Schema.optionalKey(Schema.Array(GoogleReply)),
+  resolved: Schema.optionalKey(Schema.Boolean),
+});
+
+const actionOf = (action: string | undefined) => {
+  if (action === "resolve") {
+    return "resolve" as const;
+  }
+  return action === "reopen" ? ("reopen" as const) : null;
+};
+
+const reply = (found: typeof GoogleReply.Type) => ({
+  action: actionOf(found.action),
+  author: person(found.author ?? {}),
+  content: found.content ?? "",
+  created_at: found.createdTime,
+  deleted: found.deleted ?? false,
+  id: found.id,
+  modified_at: found.modifiedTime ?? found.createdTime,
+});
+
+const comment = (found: typeof GoogleComment.Type) => ({
+  author: person(found.author ?? {}),
+  content: found.content ?? "",
+  created_at: found.createdTime,
+  deleted: found.deleted ?? false,
+  id: found.id,
+  modified_at: found.modifiedTime ?? found.createdTime,
+  quoted: found.quotedFileContent?.value ?? null,
+  replies: (found.replies ?? []).map(reply),
+  resolved: found.resolved ?? false,
+});
+
+const comments = (fileId: string, ...rest: readonly string[]) =>
+  at("files", fileId, "comments", ...rest);
+
+const oneComment = (
+  input: { readonly account?: string; readonly file_id: string },
+  request: {
+    method: "GET" | "POST" | "PATCH";
+    path: string;
+    body?: unknown;
+    query?: Readonly<Record<string, string | boolean | undefined>>;
+  }
+) =>
+  ask(GoogleComment, {
+    account: input.account,
+    ...request,
+    query: { ...request.query, fields: COMMENT_FIELDS },
+  }).pipe(
+    Effect.tap((found) =>
+      note({
+        comment: {
+          file_id: input.file_id,
+          id: found.id,
+          replies: found.replies?.length ?? 0,
+        },
+      })
+    ),
+    Effect.map(comment)
+  );
+
+// https://developers.google.com/workspace/drive/api/reference/rest/v3/comments/list
+export const listCommentsLive = implement(listComments, (input) =>
+  ask(
+    Schema.Struct({
+      comments: Schema.optionalKey(Schema.Array(GoogleComment)),
+      nextPageToken: Schema.optionalKey(Schema.String),
+    }),
+    {
+      account: input.account,
+      method: "GET",
+      path: comments(input.file_id),
+      query: {
+        fields: `nextPageToken,comments(${COMMENT_FIELDS})`,
+        includeDeleted: input.include_deleted,
+        pageSize: input.limit,
+        pageToken: input.page_token,
+        startModifiedTime: input.since,
+      },
+    }
+  ).pipe(
+    Effect.tap((page) =>
+      note({
+        comments: { count: page.comments?.length ?? 0, file_id: input.file_id },
+      })
+    ),
+    Effect.map((page) => ({
+      comments: (page.comments ?? []).map(comment),
+      next_page_token: page.nextPageToken ?? null,
+    }))
+  )
+);
+
+// https://developers.google.com/workspace/drive/api/reference/rest/v3/comments/get
+export const getCommentLive = implement(getComment, (input) =>
+  oneComment(input, {
+    method: "GET",
+    path: comments(input.file_id, input.id),
+    query: { includeDeleted: input.include_deleted },
+  })
+);
+
+// https://developers.google.com/workspace/drive/api/reference/rest/v3/comments/create
+export const createCommentLive = implement(createComment, (input) =>
+  oneComment(input, {
+    body: given({
+      content: input.content,
+      quotedFileContent:
+        input.quoted === undefined
+          ? undefined
+          : { mimeType: "text/plain", value: input.quoted },
+    }),
+    method: "POST",
+    path: comments(input.file_id),
+  })
+);
+
+// https://developers.google.com/workspace/drive/api/reference/rest/v3/comments/update
+export const updateCommentLive = implement(updateComment, (input) =>
+  oneComment(input, {
+    body: { content: input.content },
+    method: "PATCH",
+    path: comments(input.file_id, input.id),
+  })
+);
+
+// https://developers.google.com/workspace/drive/api/reference/rest/v3/comments/delete
+export const deleteCommentLive = implement(deleteComment, (input) =>
+  ask(Schema.Unknown, {
+    account: input.account,
+    method: "DELETE",
+    path: comments(input.file_id, input.id),
+  }).pipe(
+    Effect.tap(() =>
+      note({ comment: { deleted: true, file_id: input.file_id, id: input.id } })
+    ),
+    Effect.as({ id: input.id })
+  )
+);
+
+const replies = (
+  input: { readonly file_id: string; readonly comment_id: string },
+  ...rest: readonly string[]
+) => comments(input.file_id, input.comment_id, "replies", ...rest);
+
+const oneReply = (
+  input: {
+    readonly account?: string;
+    readonly file_id: string;
+    readonly comment_id: string;
+  },
+  request: {
+    method: "GET" | "POST" | "PATCH";
+    path: string;
+    body?: unknown;
+    query?: Readonly<Record<string, string | boolean | undefined>>;
+  }
+) =>
+  ask(GoogleReply, {
+    account: input.account,
+    ...request,
+    query: { ...request.query, fields: REPLY_FIELDS },
+  }).pipe(
+    Effect.tap((found) =>
+      note({
+        reply: {
+          action: found.action ?? null,
+          comment_id: input.comment_id,
+          file_id: input.file_id,
+          id: found.id,
+        },
+      })
+    ),
+    Effect.map(reply)
+  );
+
+// https://developers.google.com/workspace/drive/api/reference/rest/v3/replies/list
+export const listRepliesLive = implement(listReplies, (input) =>
+  ask(
+    Schema.Struct({
+      nextPageToken: Schema.optionalKey(Schema.String),
+      replies: Schema.optionalKey(Schema.Array(GoogleReply)),
+    }),
+    {
+      account: input.account,
+      method: "GET",
+      path: replies(input),
+      query: {
+        fields: `nextPageToken,replies(${REPLY_FIELDS})`,
+        includeDeleted: input.include_deleted,
+        pageSize: input.limit,
+        pageToken: input.page_token,
+      },
+    }
+  ).pipe(
+    Effect.tap((page) =>
+      note({
+        replies: {
+          comment_id: input.comment_id,
+          count: page.replies?.length ?? 0,
+          file_id: input.file_id,
+        },
+      })
+    ),
+    Effect.map((page) => ({
+      next_page_token: page.nextPageToken ?? null,
+      replies: (page.replies ?? []).map(reply),
+    }))
+  )
+);
+
+// https://developers.google.com/workspace/drive/api/reference/rest/v3/replies/get
+export const getReplyLive = implement(getReply, (input) =>
+  oneReply(input, {
+    method: "GET",
+    path: replies(input, input.id),
+    query: { includeDeleted: input.include_deleted },
+  })
+);
+
+// https://developers.google.com/workspace/drive/api/reference/rest/v3/replies/create
+export const createReplyLive = implement(createReply, (input) =>
+  oneReply(input, {
+    body: given({ action: input.action, content: input.content }),
+    method: "POST",
+    path: replies(input),
+  })
+);
+
+// https://developers.google.com/workspace/drive/api/reference/rest/v3/replies/update
+export const updateReplyLive = implement(updateReply, (input) =>
+  oneReply(input, {
+    body: { content: input.content },
+    method: "PATCH",
+    path: replies(input, input.id),
+  })
+);
+
+// https://developers.google.com/workspace/drive/api/reference/rest/v3/replies/delete
+export const deleteReplyLive = implement(deleteReply, (input) =>
+  ask(Schema.Unknown, {
+    account: input.account,
+    method: "DELETE",
+    path: replies(input, input.id),
+  }).pipe(
+    Effect.tap(() =>
+      note({
+        reply: {
+          comment_id: input.comment_id,
+          deleted: true,
+          file_id: input.file_id,
+          id: input.id,
+        },
+      })
+    ),
+    Effect.as({ id: input.id })
+  )
+);

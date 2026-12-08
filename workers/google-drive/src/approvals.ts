@@ -1,0 +1,174 @@
+// Approvals on a file. Reviewers' addresses go to Google and back to the caller, never onto the
+// wide event.
+import { Effect, Schema } from "effect";
+import { implement } from "iii-effect";
+import { given } from "signalbox-connect/service";
+
+import {
+  approveApproval,
+  cancelApproval,
+  commentApproval,
+  declineApproval,
+  getApproval,
+  listApprovals,
+  reassignApproval,
+  startApproval,
+} from "./contracts.ts";
+import { ask, at, note, person, User } from "./drive.ts";
+
+// https://developers.google.com/workspace/drive/api/reference/rest/v3/approvals#Approval
+const Time = Schema.optionalKey(Schema.String);
+const GoogleApproval = Schema.Struct({
+  approvalId: Schema.String,
+  approvedRevisionId: Schema.optionalKey(Schema.String),
+  completeTime: Time,
+  createTime: Time,
+  dueTime: Time,
+  initiator: Schema.optionalKey(User),
+  modifyTime: Time,
+  reviewerResponses: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({
+        response: Schema.optionalKey(Schema.String),
+        reviewer: Schema.optionalKey(User),
+      })
+    )
+  ),
+  status: Schema.optionalKey(Schema.String),
+  targetFileId: Schema.optionalKey(Schema.String),
+});
+
+const approval = (fileId: string) => (found: typeof GoogleApproval.Type) => ({
+  approved_revision_id: found.approvedRevisionId ?? null,
+  completed_at: found.completeTime ?? null,
+  created_at: found.createTime ?? null,
+  due_at: found.dueTime ?? null,
+  file_id: found.targetFileId ?? fileId,
+  id: found.approvalId,
+  initiator: found.initiator === undefined ? null : person(found.initiator),
+  modified_at: found.modifyTime ?? null,
+  reviewers: (found.reviewerResponses ?? []).map((each) => ({
+    response: each.response ?? "NO_RESPONSE",
+    reviewer: person(each.reviewer ?? {}),
+  })),
+  status: found.status ?? "STATUS_UNSPECIFIED",
+});
+
+const noted = (fileId: string, found: typeof GoogleApproval.Type) =>
+  note({
+    approval: {
+      file_id: fileId,
+      id: found.approvalId,
+      reviewers: found.reviewerResponses?.length ?? 0,
+      status: found.status ?? null,
+    },
+  });
+
+const one = (
+  input: { readonly account?: string; readonly file_id: string },
+  request: { method: "GET" | "POST"; path: string; body?: unknown }
+) =>
+  ask(GoogleApproval, { account: input.account, ...request }).pipe(
+    Effect.tap((found) => noted(input.file_id, found)),
+    Effect.map(approval(input.file_id))
+  );
+
+const on = (input: { readonly file_id: string; readonly id: string }) =>
+  at("files", input.file_id, "approvals", input.id);
+
+// https://developers.google.com/workspace/drive/api/reference/rest/v3/approvals/list
+export const listApprovalsLive = implement(listApprovals, (input) =>
+  ask(
+    Schema.Struct({
+      items: Schema.optionalKey(Schema.Array(GoogleApproval)),
+      nextPageToken: Schema.optionalKey(Schema.String),
+    }),
+    {
+      account: input.account,
+      method: "GET",
+      path: at("files", input.file_id, "approvals"),
+      query: { pageSize: input.limit, pageToken: input.page_token },
+    }
+  ).pipe(
+    Effect.tap((page) =>
+      note({
+        approvals: { count: page.items?.length ?? 0, file_id: input.file_id },
+      })
+    ),
+    Effect.map((page) => ({
+      approvals: (page.items ?? []).map(approval(input.file_id)),
+      next_page_token: page.nextPageToken ?? null,
+    }))
+  )
+);
+
+// https://developers.google.com/workspace/drive/api/reference/rest/v3/approvals/get
+export const getApprovalLive = implement(getApproval, (input) =>
+  one(input, { method: "GET", path: on(input) })
+);
+
+// https://developers.google.com/workspace/drive/api/reference/rest/v3/approvals/start
+export const startApprovalLive = implement(startApproval, (input) =>
+  one(input, {
+    body: given({
+      dueTime: input.due_at,
+      fileContentChangeBehavior:
+        input.on_change === undefined
+          ? undefined
+          : { keep: "NO_APPROVAL_ACTION", reset: "RESET_APPROVAL" }[
+              input.on_change
+            ],
+      lockFile: input.lock_file,
+      message: input.message,
+      reviewerEmails: input.reviewers,
+    }),
+    method: "POST",
+    path: `${at("files", input.file_id, "approvals")}:start`,
+  })
+);
+
+// https://developers.google.com/workspace/drive/api/reference/rest/v3/approvals/approve (and
+// decline, cancel, comment: the same request with another verb)
+const answered =
+  (verb: "approve" | "decline" | "cancel" | "comment") =>
+  (input: {
+    readonly account?: string;
+    readonly file_id: string;
+    readonly id: string;
+    readonly message?: string;
+  }) =>
+    one(input, {
+      body: given({ message: input.message }),
+      method: "POST",
+      path: `${on(input)}:${verb}`,
+    });
+
+export const approveApprovalLive = implement(
+  approveApproval,
+  answered("approve")
+);
+export const declineApprovalLive = implement(
+  declineApproval,
+  answered("decline")
+);
+export const cancelApprovalLive = implement(cancelApproval, answered("cancel"));
+export const commentApprovalLive = implement(
+  commentApproval,
+  answered("comment")
+);
+
+// https://developers.google.com/workspace/drive/api/reference/rest/v3/approvals/reassign
+export const reassignApprovalLive = implement(reassignApproval, (input) =>
+  one(input, {
+    body: given({
+      addReviewers: input.add?.map((email) => ({ addedReviewerEmail: email })),
+      message: input.message,
+      replaceReviewers: input.replace?.map((each) => ({
+        addedReviewerEmail: each.to,
+        removedReviewerEmail: each.from,
+      })),
+    }),
+    method: "POST",
+    path: `${on(input)}:reassign`,
+  })
+);
