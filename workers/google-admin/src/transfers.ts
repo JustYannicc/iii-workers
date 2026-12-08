@@ -110,7 +110,7 @@ export const getTransfer = defineFunction({
 export const createTransfer = defineFunction({
   ...writes,
   description:
-    "Transfers one user's data in the applications given to another user. Google copies it; the first user keeps theirs until deleted.",
+    "Transfers ownership of one user's data in the applications given (such as Drive files and calendars) to another user, such as before deleting the first.",
   error: Failure,
   id: "google-admin::transfers::create",
   input: Schema.Struct({

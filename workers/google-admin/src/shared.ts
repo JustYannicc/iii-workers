@@ -50,6 +50,18 @@ export const nextPageToken = Schema.optionalKey(Schema.String);
 
 export const PageToken = Schema.optionalKey(Schema.String);
 
+/**
+ * An org unit's id, as org-units::get gives it (id:03ph8a2z1) or bare. The Reports API wants the
+ * id: form, role assignments and Chrome printing the bare one; each function sends its own.
+ */
+export const OrgUnitId = Schema.String.check(
+  Schema.isPattern(/^(?:id:)?[A-Za-z0-9_-]+$/u)
+).annotate({
+  description: "An org unit's id, such as id:03ph8a2z1 (the id: is optional).",
+});
+export const bareId = (id: string) => id.replace(/^id:/u, "");
+export const prefixedId = (id: string) => `id:${bareId(id)}`;
+
 /** A text field Google may leave out. */
 export const optional = Schema.optionalKey(Schema.String);
 

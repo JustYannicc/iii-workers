@@ -95,11 +95,17 @@ export const reports: readonly Case[] = [
   {
     answer: { usageReports: [usage] },
     contract: admin.userUsage,
-    input: { date: "2026-12-01", user: "ada@example.com" },
+    input: {
+      date: "2026-12-01",
+      groups: ["01abc", "id:02def"],
+      org_unit_id: "03ph8a2z1",
+      user: "ada@example.com",
+    },
     output: { next_page_token: null, reports: [usage], warnings: [] },
     sent: {
       method: "GET",
       path: `${R}/usage/users/ada%40example.com/dates/2026-12-01`,
+      query: { groupIdFilter: "id:01abc,id:02def", orgUnitID: "id:03ph8a2z1" },
     },
   },
   {
