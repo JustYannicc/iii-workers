@@ -29,6 +29,10 @@ import {
 const BROWSER =
   "iii's browser worker on Google's own page, with the account signed in to Google in the browser worker's profile (a person signs in there once; nothing here signs in)";
 
+/** A google-apps-script service on connect, with its own origin and the script scopes. */
+const SCRIPT =
+  "the Apps Script API (script.googleapis.com, scopes script.projects and the script's own) as a google-apps-script service on connect, running a script bound to the spreadsheet";
+
 const refuse = <I, O>(
   contract: FunctionSpec<I, O, NotOffered | typeof Failure.Type>,
   capability: string,
@@ -77,8 +81,8 @@ export const routes = [
   refuse(
     insertImage,
     "an image over cells",
-    "The Sheets API places charts over cells but not images. An image in a cell works now: =IMAGE(url) through google-sheets::values::update with USER_ENTERED.",
-    `${BROWSER}: Insert > Image > Insert image over cells.`
+    "The Sheets API places charts over cells but not images; Apps Script's Sheet.insertImage does, behind a second origin. An image in a cell works now: =IMAGE(url) through google-sheets::values::update with USER_ENTERED.",
+    `${SCRIPT} (Sheet.insertImage), or ${BROWSER}: Insert > Image > Insert image over cells.`
   ),
   refuse(
     insertDrawing,
@@ -90,13 +94,13 @@ export const routes = [
     createScript,
     "an Apps Script project, macros, custom functions",
     "The Apps Script API makes a project bound to a spreadsheet (projects.create with parentId), but it lives at script.googleapis.com, a second origin connect cannot send to from this service, and needs the script.projects scope this worker does not ask for.",
-    "a google-apps-script service on connect (its own origin and scope), called by this function."
+    `${SCRIPT} (projects.create with parentId).`
   ),
   refuse(
     linkForm,
     "a form linked to the spreadsheet",
-    "The Forms API makes forms but cannot set where their responses go.",
-    `${BROWSER}: Tools > Create a new form, or in Forms: Responses > Link to Sheets.`
+    "The Forms API makes forms but cannot set where their responses go; Apps Script's Form.setDestination can, behind a second origin.",
+    `${SCRIPT} (Form.setDestination), or ${BROWSER}: Tools > Create a new form.`
   ),
   refuse(
     setNotifications,
@@ -125,13 +129,13 @@ export const routes = [
   refuse(
     exportSpreadsheet,
     "download or print",
-    "Drive exports a spreadsheet as xlsx, ods, pdf, csv, tsv or html, but the answer is a file: connect passes only JSON and text today (bytes come with connect's pull request #20), and print settings live on docs.google.com, a second origin.",
-    "google-drive's download (Drive files.export) once connect carries bytes; print settings through Google's export address on docs.google.com as a second origin."
+    "Drive exports a spreadsheet as xlsx, ods or pdf, which are files, and connect passes only JSON and text today; Drive's csv and tsv cover the first tab only (the first tab as CSV works now through google-drive's read). One tab, and print settings, need Google's export address on docs.google.com, a second origin.",
+    "google-drive's download (Drive files.export) once connect carries bytes; one tab and print settings through Google's export address on docs.google.com as a second origin."
   ),
   refuse(
     publishSpreadsheet,
     "publish to the web",
     "Publishing is Drive's (revisions.update with published), which needs a Drive scope this worker does not ask for.",
-    "google-drive, which holds Drive's scopes: revisions.update { published, publishAuto } on the spreadsheet's head revision."
+    "google-drive, which holds Drive's scopes: revisions.list, then revisions.update { published, publishAuto } on the latest revision."
   ),
 ] as const;

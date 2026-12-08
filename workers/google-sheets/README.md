@@ -59,7 +59,7 @@ pnpm call google-sheets::values::append '{"account":"work","spreadsheet_id":"<id
 
 ### How much a read returns
 
-A read returns at most `maxCells` cells (10,000 unless set) over all its ranges (the values functions and `google-sheets::spreadsheets::get-by-data-filter`). Whole rows are kept up to it (whole columns, when read with `major_dimension` `COLUMNS`), and the first row of the answer always, however wide. A range cut short says `truncated: true`, and `rest_range` names what was left out, such as `Sheet1!A101:D1000`, to read next.
+A read returns at most `maxCells` cells (10,000 unless set) over all its ranges (the values functions, `google-sheets::cells::get` and `google-sheets::spreadsheets::get-by-data-filter`). Cell details carry formats and rules besides values, so `google-sheets::cells::get` is heavier per cell: keep its ranges small. Whole rows are kept up to it (whole columns, when read with `major_dimension` `COLUMNS`), and the first row of the answer always, however wide. A range cut short says `truncated: true`, and `rest_range` names what was left out, such as `Sheet1!A101:D1000`, to read next.
 
 The cap trims what the worker answers, not what Google sends it: a whole tab of a million cells still travels from Google through connect, and may run into connect's 30-second limit. Ask for a bounded range (`Sheet1!A1:F500`) when a tab is big; `google-sheets::spreadsheets::get` gives each tab's size.
 
@@ -78,6 +78,7 @@ pnpm call configuration::set '{"id":"google-sheets","value":{"maxCells":2000}}'
 | `ServiceUnavailable` | Google or connect could not be reached; the sign-in is kept | Try again later |
 | `ServiceRefused` | Google answered with an error: 404 for a spreadsheet the account cannot open, 400 for a range it cannot parse | Read its `reason` |
 | `UnexpectedAnswer` | Google answered with something this worker cannot read | For a write, look before sending it again: it may have happened |
+| `NotOffered` | Google's API does not offer this yet; it names why and the planned route | Tell the person; see "What Google's API does not offer" |
 
 ## Permissions
 
@@ -92,16 +93,16 @@ What a person can do in Google Sheets and the API cannot is a function all the s
 | `google-sheets::versions::restore`, `google-sheets::versions::name` | iii's browser worker on Google's page (File > Version history): Drive's revisions API lists and exports versions but cannot restore or name one |
 | `google-sheets::cells::history` | Browser worker: right-click > Show edit history |
 | `google-sheets::named-functions::list`, `google-sheets::named-functions::create` | Browser worker: Data > Named functions |
-| `google-sheets::images::insert` | Browser worker: Insert > Image over cells. An image in a cell works now: `=IMAGE(url)` through `google-sheets::values::update` with `USER_ENTERED` |
+| `google-sheets::images::insert` | Apps Script's `Sheet.insertImage` through a `google-apps-script` service, or the browser worker (Insert > Image over cells). An image in a cell works now: `=IMAGE(url)` through `google-sheets::values::update` with `USER_ENTERED` |
 | `google-sheets::drawings::insert` | Browser worker: Insert > Drawing |
-| `google-sheets::scripts::create` | A `google-apps-script` service on connect (script.googleapis.com, scope `script.projects`) |
-| `google-sheets::forms::link` | Browser worker: Tools > Create a new form; the Forms API cannot set a response destination |
+| `google-sheets::scripts::create` | The Apps Script API as a `google-apps-script` service on connect (script.googleapis.com, its own origin and scopes): `projects.create` with the spreadsheet as parent |
+| `google-sheets::forms::link` | Apps Script's `Form.setDestination` through a `google-apps-script` service, or the browser worker (Tools > Create a new form); the Forms API cannot set a response destination |
 | `google-sheets::notifications::set` | Browser worker: Tools > Notification settings |
 | `google-sheets::spelling::check` | Browser worker: Tools > Spelling |
 | `google-sheets::gemini::ask` | Browser worker: the Gemini side panel |
 | `google-sheets::chips::extract` | Browser worker: Data > Data extraction |
-| `google-sheets::spreadsheets::export` | google-drive's download (Drive `files.export`) once connect carries bytes (connect's pull request #20); print settings through Google's export address on docs.google.com |
-| `google-sheets::spreadsheets::publish` | google-drive, which holds Drive's scopes: `revisions.update` with `published` |
+| `google-sheets::spreadsheets::export` | google-drive's download (Drive `files.export`) once connect carries bytes; one tab and print settings through Google's export address on docs.google.com. The first tab as CSV text works now through google-drive's read |
+| `google-sheets::spreadsheets::publish` | google-drive, which holds Drive's scopes: `revisions.list`, then `revisions.update` with `published` on the latest revision |
 
 A browser route needs the account signed in to Google in the browser worker's profile, once, by a person; nothing here signs in. Sharing, comments, the list of versions, copying, moving and trashing a spreadsheet, and finding one by name are Drive's, in google-drive.
 

@@ -5,7 +5,7 @@
 import { Effect, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 
-import { cap, columnLetters } from "./cells.ts";
+import { cap, columnLetters, restOf } from "./cells.ts";
 import { getCells, getStructure } from "./contracts.ts";
 import type { CellInfo } from "./contracts/cells.ts";
 import { spreadsheetPath } from "./google.ts";
@@ -117,6 +117,7 @@ export const getCellsLive = implement(getCells, (input) =>
         path: spreadsheetPath(input.spreadsheet_id),
         query: {
           fields: CELL_FIELDS,
+          // The fields mask is what brings the grid data; Google ignores includeGridData with one.
           includeGridData: true,
           ranges: input.range,
         },
@@ -143,10 +144,13 @@ export const getCellsLive = implement(getCells, (input) =>
     });
     return {
       // Open-ended rows (A51:D) read on to the end of the range's columns.
-      rest_range:
-        capped.truncated && sheet !== undefined
-          ? `${quoted(sheet.properties.title)}!${columnLetters(startColumn + 1)}${startRow + capped.kept.length + 1}:${columnLetters(startColumn + width)}`
-          : null,
+      rest_range: capped.truncated
+        ? (restOf(input.range, "ROWS", capped.kept.length) ??
+          // A tab's name or a named range: from the next row on, to the tab's end.
+          (sheet === undefined
+            ? null
+            : `${quoted(sheet.properties.title)}!${columnLetters(startColumn + 1)}${startRow + capped.kept.length + 1}:${columnLetters(startColumn + width)}`))
+        : null,
       rows: capped.kept,
       sheet_id: sheet?.properties.sheetId ?? 0,
       start_column: startColumn,
@@ -159,7 +163,9 @@ export const getCellsLive = implement(getCells, (input) =>
 // https://developers.google.com/workspace/sheets/api/reference/rest/v4/spreadsheets#Spreadsheet
 // and #Sheet: what a spreadsheet and each tab hold besides cells.
 const StructureAnswer = Schema.Struct({
+  dataSourceSchedules: Objects,
   dataSources: Objects,
+  developerMetadata: Objects,
   namedRanges: Objects,
   properties: GoogleObject,
   sheets: Schema.optionalKey(
@@ -190,7 +196,7 @@ const StructureAnswer = Schema.Struct({
 });
 
 const STRUCTURE_FIELDS =
-  "spreadsheetId,properties,namedRanges,dataSources,sheets(properties,merges,conditionalFormats,filterViews,protectedRanges,basicFilter,charts,bandedRanges,developerMetadata,rowGroups,columnGroups,slicers,tables)";
+  "spreadsheetId,properties,namedRanges,dataSources,dataSourceSchedules,developerMetadata,sheets(properties,merges,conditionalFormats,filterViews,protectedRanges,basicFilter,charts,bandedRanges,developerMetadata,rowGroups,columnGroups,slicers,tables)";
 
 export const getStructureLive = implement(getStructure, (input) =>
   Effect.gen(function* structure() {
@@ -233,7 +239,9 @@ export const getStructureLive = implement(getStructure, (input) =>
       tabs: tabs.length,
     });
     return {
+      data_source_schedules: answer.dataSourceSchedules ?? [],
       data_sources: answer.dataSources ?? [],
+      developer_metadata: answer.developerMetadata ?? [],
       named_ranges: answer.namedRanges ?? [],
       properties: answer.properties,
       spreadsheet_id: answer.spreadsheetId,

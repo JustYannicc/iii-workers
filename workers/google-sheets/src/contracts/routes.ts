@@ -21,6 +21,21 @@ export class NotOffered extends Schema.TaggedError<NotOffered>()("NotOffered", {
 
 const Done = Schema.Struct({ done: Schema.Boolean });
 
+const offset = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
+
+/** Where an image or a drawing over the cells sits: its top-left cell, counted from 0. */
+const Anchor = Schema.Struct({
+  column: offset,
+  offset_x: Schema.optionalKey(offset.annotate({ description: "Pixels." })),
+  offset_y: Schema.optionalKey(offset.annotate({ description: "Pixels." })),
+  row: offset,
+  sheet_id,
+});
+const Size = Schema.Struct({
+  height: offset.annotate({ description: "Pixels." }),
+  width: offset.annotate({ description: "Pixels." }),
+});
+
 /** What every refusing function shares: its failures, and a description that says it refuses. */
 const refusing = (description: string) => ({
   description: `${description} Not offered yet: fails with NotOffered, which names the planned route.`,
@@ -57,7 +72,11 @@ export const cellHistory = defineFunction({
     "Lists who changed a cell, when, and from what to what (Show edit history)."
   ),
   id: "google-sheets::cells::history",
-  input: Schema.Struct({ account, range: Range, spreadsheet_id }),
+  input: Schema.Struct({
+    account,
+    cell: Range.annotate({ description: "One cell, such as Sheet1!B4." }),
+    spreadsheet_id,
+  }),
   output: Schema.Struct({
     edits: Schema.Array(
       Schema.Struct({
@@ -104,8 +123,9 @@ export const insertImage = defineFunction({
   id: "google-sheets::images::insert",
   input: Schema.Struct({
     account,
+    anchor: Anchor,
     image_url: Schema.String,
-    sheet_id,
+    size: Schema.optionalKey(Size),
     spreadsheet_id,
   }),
   output: Done,
@@ -115,7 +135,15 @@ export const insertDrawing = defineFunction({
   ...writes,
   ...refusing("Places a drawing over the cells of a tab."),
   id: "google-sheets::drawings::insert",
-  input: Schema.Struct({ account, sheet_id, spreadsheet_id }),
+  input: Schema.Struct({
+    account,
+    anchor: Anchor,
+    drawing: Schema.String.annotate({
+      description: "What to draw: shapes, lines and text, in words.",
+    }),
+    size: Schema.optionalKey(Size),
+    spreadsheet_id,
+  }),
   output: Done,
 });
 
@@ -208,12 +236,13 @@ export const extractChips = defineFunction({
 export const exportSpreadsheet = defineFunction({
   ...reads,
   ...refusing(
-    "Downloads the spreadsheet as a file (xlsx, ods, pdf, csv, tsv, html), or prints it to PDF with page settings (File > Download, File > Print)."
+    "Downloads the spreadsheet, or one tab, as a file: xlsx, ods, pdf, csv or tsv (File > Download, File > Print to PDF). The first tab as CSV text works now through google-drive's read."
   ),
   id: "google-sheets::spreadsheets::export",
   input: Schema.Struct({
     account,
-    format: Schema.Literals(["xlsx", "ods", "pdf", "csv", "tsv", "html"]),
+    format: Schema.Literals(["xlsx", "ods", "pdf", "csv", "tsv"]),
+    sheet_id: Schema.optionalKey(sheet_id),
     spreadsheet_id,
   }),
   output: Schema.Struct({ base64: Schema.String, content_type: Schema.String }),
