@@ -27,8 +27,8 @@ import {
 export { ServiceRefused, UnexpectedAnswer } from "signalbox-connect/service";
 export { SiteNotFound } from "atlassian";
 export { ChoiceNotFound, Failure, Person } from "./contracts/shared.ts";
+export { downloadAttachment } from "./contracts/attachments.ts";
 export {
-  downloadAttachment,
   exportIssues,
   getReport,
   listNotifications,
