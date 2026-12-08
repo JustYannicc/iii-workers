@@ -3,10 +3,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { Effect, Exit, Schema } from "effect";
+import { Effect, Exit, Option, Schema } from "effect";
 
 import { findAccount, services, signsInAt } from "../src/accounts.ts";
 import { requestLive } from "../src/functions.ts";
+import { checkImportLive } from "../src/import-check.ts";
 import { importLive } from "../src/importer.ts";
 import { operatorClients } from "../src/oauth.ts";
 import { tokenName } from "../src/token-store.ts";
@@ -264,4 +265,132 @@ await test("an export changed while it was renewed is left alone, and the renewe
   assert.equal(world.secrets.get("IMPORT_TASKS_MAIN"), "written-meanwhile");
   const aside = world.secrets.get("IMPORT_TASKS_MAIN_RENEWED");
   assert.ok(aside !== undefined && aside !== refreshToken);
+});
+
+await test("a spent export is removed when the renewed sign-in is kept beside it", async () => {
+  provider.rotates = true;
+  provider.person = { email: "fa@example.com", id: "u-6" };
+  const { clientId, refreshToken } = await elsewhere();
+  const world = makeWorld();
+  world.secrets.set("IMPORT_TASKS_MAIN", refreshToken);
+  const { close, run } = open(world);
+  const wider = {
+    ...provider.service,
+    auth: {
+      ...provider.service.auth,
+      scopes: [...provider.service.auth.scopes, "admin"],
+    },
+  };
+  const exit = await run(
+    Effect.gen(function* spent() {
+      yield* services.set(wider.id, wider);
+      yield* operatorClients.set("tasks", {
+        client_id: clientId,
+        signs_in_at: signsInAt(provider.service.auth),
+      });
+      // The export cannot be written back: the store refuses that one write.
+      provider.onRefresh = () => {
+        world.failNextWrite = true;
+      };
+      const result = yield* Effect.exit(
+        importLive.handler({
+          client_id: clientId,
+          refresh_token: "secret://IMPORT_TASKS_MAIN",
+          service: "tasks",
+        })
+      );
+      provider.onRefresh = undefined;
+      return result;
+    })
+  );
+  provider.rotates = false;
+  await close();
+  assert.ok(Exit.isSuccess(exit));
+  assert.match(failure(exit.value).message, /IMPORT_TASKS_MAIN_RENEWED/u);
+  assert.equal(
+    world.secrets.has("IMPORT_TASKS_MAIN"),
+    false,
+    "the spent export is gone"
+  );
+  assert.ok(world.secrets.has("IMPORT_TASKS_MAIN_RENEWED"));
+});
+
+await test("a dry run says what an import needs and would do, renews nothing and shows no value", async () => {
+  provider.person = { email: "gu@example.com", id: "u-7" };
+  const { clientId, refreshToken } = await elsewhere();
+  const world = makeWorld();
+  world.secrets.set("IMPORT_TASKS_MAIN", refreshToken);
+  world.secrets.set("TASKS_KEY", refreshToken);
+  const { close, run } = open(world);
+  const before = {
+    asked: provider.tokenRequests,
+    calls: provider.apiCalls.length,
+  };
+  const exit = await run(
+    Effect.gen(function* dryRun() {
+      yield* services.set(keeps.id, keeps);
+      const plan = (reference: string) =>
+        checkImportLive.handler({
+          client_id: clientId,
+          refresh_token: reference,
+          service: "tasks",
+        });
+      const noApp = yield* plan("secret://IMPORT_TASKS_MAIN");
+      yield* operatorClients.set("tasks", {
+        client_id: clientId,
+        signs_in_at: signsInAt(keeps.auth),
+      });
+      return {
+        notAnExport: yield* plan("secret://TASKS_KEY"),
+        noApp,
+        ready: yield* plan("secret://IMPORT_TASKS_MAIN"),
+      };
+    })
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit));
+  const { noApp, notAnExport, ready } = exit.value;
+  const failedChecks = (plan: typeof ready) =>
+    plan.checks.filter((check) => !check.ok).map((check) => check.check);
+  assert.equal(ready.ready, true);
+  assert.equal(ready.account, "main");
+  assert.equal(ready.replaces, false);
+  assert.deepEqual(failedChecks(noApp), ["app"]);
+  assert.deepEqual(failedChecks(notAnExport), ["export"]);
+  assert.equal(provider.tokenRequests, before.asked, "nothing was renewed");
+  assert.equal(
+    provider.apiCalls.length,
+    before.calls,
+    "the service was not called"
+  );
+  assert.ok(
+    !JSON.stringify([noApp, notAnExport, ready]).includes(refreshToken),
+    "no value in the answer"
+  );
+  assert.ok(world.secrets.has("IMPORT_TASKS_MAIN"), "the export stays");
+});
+
+await test("a dry run binds nothing: an app set before apps were bound stays unbound", async () => {
+  provider.person = { email: "ha@example.com", id: "u-8" };
+  const { clientId, refreshToken } = await elsewhere();
+  const world = makeWorld();
+  world.secrets.set("IMPORT_TASKS_MAIN", refreshToken);
+  const { close, run } = open(world);
+  const exit = await run(
+    Effect.gen(function* unbound() {
+      yield* services.set(keeps.id, keeps);
+      yield* operatorClients.set("tasks", { client_id: clientId });
+      const plan = yield* checkImportLive.handler({
+        client_id: clientId,
+        refresh_token: "secret://IMPORT_TASKS_MAIN",
+        service: "tasks",
+      });
+      return { app: yield* operatorClients.get("tasks"), plan };
+    })
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit));
+  assert.equal(exit.value.plan.ready, true);
+  assert.ok(Option.isSome(exit.value.app));
+  assert.equal(exit.value.app.value.signs_in_at, undefined);
 });

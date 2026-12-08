@@ -37,6 +37,7 @@ It needs iii's `state`, `secrets`, `http` and `cron` workers, and its `public_ur
 - `connect::accounts::sign-in` — the link a person opens to connect an account or sign one in again. Name the account to add another one.
 - `connect::accounts::link` — connect an account of a service that uses an API key. Pass the key's `secret://` reference, never the key; connect must be allowed to read it.
 - `connect::accounts::import` — bring in an account signed in elsewhere without signing in again: the refresh token exported into the secret store, named by `secret://` reference, and the OAuth client id it was issued to, which must be the app set for the suite. The exported copy is deleted once connect has its own.
+- `connect::accounts::import-check` — the dry run of an import: what it needs and would do, checked without renewing the token or sending anything; shows no value.
 - `connect::accounts::check` and `connect::accounts::check-all` — ask the service whether one account, or every account that is due, still works; renews on the way.
 - `connect::accounts::set-default` — choose the account calls use when they name none. It is the first one connected until this is called.
 - `connect::accounts::rename` — give an account another name; calls have to use the new one.
