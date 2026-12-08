@@ -22,7 +22,7 @@ import {
   withSeconds,
 } from "./google.ts";
 import { service } from "./service.ts";
-import { kindOf, meetRequest, timesOf } from "./times.ts";
+import { calendarZone, kindOf, meetRequest, timesOf } from "./times.ts";
 
 export const PRIMARY = "primary";
 
@@ -164,37 +164,56 @@ export const updateEventLive = implement(updateEvent, (input) =>
     const log = yield* EvlogLogger;
     const calendarId = input.calendar_id ?? PRIMARY;
     log.set({ event_id: input.id });
-    const times = yield* timesOf(input.account, calendarId, input);
-    // A guest kept keeps their entry, answer and all: the list replaces the event's whole list.
-    const attendees =
-      input.attendees === undefined
-        ? undefined
-        : yield* read(input.account, calendarId, input.id).pipe(
-            Effect.map((event) =>
-              (input.attendees ?? []).map(
-                (email) =>
-                  event.attendees?.find(
-                    (each) => each.email?.toLowerCase() === email.toLowerCase()
-                  ) ?? { email }
-              )
-            )
-          );
+    const noTimes = input.start === undefined && input.end === undefined;
+    const repeatOnly = noTimes && (input.recurrence ?? []).length > 0;
     const meet = input.meet === true;
+    // Read first only when the change depends on what is there.
+    const current =
+      input.attendees !== undefined || meet || repeatOnly
+        ? yield* read(input.account, calendarId, input.id)
+        : undefined;
+    const times = yield* timesOf(input.account, calendarId, input, {
+      replacing: true,
+    });
+    // A zone alone, or a repeat added to a timed event written without one (Google needs it):
+    // the zone on both ends, which a patch merges in beside their times.
+    let zoneOnly: { timeZone: string } | undefined;
+    if (noTimes && input.time_zone !== undefined) {
+      zoneOnly = { timeZone: input.time_zone };
+    } else if (
+      repeatOnly &&
+      current?.start?.dateTime !== undefined &&
+      current.start.timeZone === undefined
+    ) {
+      zoneOnly = { timeZone: yield* calendarZone(input.account, calendarId) };
+    }
+    // A guest kept keeps their entry, answer and all: the list replaces the event's whole list.
+    const attendees = input.attendees?.map(
+      (email) =>
+        current?.attendees?.find(
+          (each) => each.email?.toLowerCase() === email.toLowerCase()
+        ) ?? { email }
+    );
+    // A new Meet link only where there is none: another would change the link guests have.
+    const addMeet =
+      meet &&
+      current?.hangoutLink === undefined &&
+      (current?.conferenceData?.entryPoints ?? []).length === 0;
     const event = yield* service
       .send({
         account: input.account,
         body: given({
           attendees,
-          conferenceData: meet ? meetRequest(randomUUID()) : undefined,
+          conferenceData: addMeet ? meetRequest(randomUUID()) : undefined,
           description: input.description,
-          end: times.end,
+          end: times.end ?? zoneOnly,
           location: input.location,
           recurrence: input.recurrence,
           reminders:
             input.reminders === undefined
               ? undefined
               : { overrides: input.reminders, useDefault: false },
-          start: times.start,
+          start: times.start ?? zoneOnly,
           summary: input.summary,
           transparency:
             input.busy === undefined ? undefined : transparencyOf(input.busy),
@@ -202,7 +221,7 @@ export const updateEventLive = implement(updateEvent, (input) =>
         method: "PATCH",
         path: eventsPath(calendarId, input.id),
         query: {
-          conferenceDataVersion: meet ? 1 : undefined,
+          conferenceDataVersion: addMeet ? 1 : undefined,
           sendUpdates: input.send_updates,
         },
       })

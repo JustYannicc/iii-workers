@@ -43,7 +43,8 @@ const look = {
   ),
   text_color: Schema.optionalKey(
     Color.annotate({
-      description: "The colour of its text, as #rrggbb; #000000 unless given.",
+      description:
+        "The colour of its text, as #rrggbb; #000000 when only color is given.",
     })
   ),
 };
