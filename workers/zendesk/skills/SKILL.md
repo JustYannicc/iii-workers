@@ -33,7 +33,8 @@ It needs `connect` running on the same engine and at least one connected Zendesk
 - Every function that writes acts in the person's name and needs approval; a public reply reaches a customer by email.
 - Zendesk's search returns at most 1000 results across pages; narrow the query rather than paging far.
 - It carries out what lives under `/api/v2` of the account's subdomain: Support, and through `zendesk::api::read` the Help Center's articles and Talk's call logs. Explore reports, billing, messaging and live chat, who is viewing a ticket and sidebar apps have functions that refuse with `NotOffered` and name their route.
-- It never creates or shows a credential: creating an API token or OAuth client and reading a webhook's signing secret refuse until connect can put them straight into the secret store.
+- It never creates or shows a credential: creating an OAuth client, a new client secret and a webhook's signing secret refuse until connect can put them straight into the secret store. Zendesk no longer creates API tokens at all, and turns the rest off on 2027-04-30.
+- Removing the OAuth client or sign-in connect itself uses for this Zendesk ends this account's connection until someone signs in again.
 - `zendesk::api::*` take paths under `/api/v2` only and return Zendesk's answer untyped; prefer a typed function when one fits.
 
 ## Functions
@@ -57,15 +58,15 @@ It needs `connect` running on the same engine and at least one connected Zendesk
 - `zendesk::api::read` — any other GET of Zendesk's Support API v2.
 - `zendesk::api::write` — any other POST, PUT, PATCH or DELETE of Zendesk's Support API v2. A write.
 - `zendesk::api-tokens::list` — the account's API tokens, never their values.
-- `zendesk::api-tokens::create` — create an API token kept straight in the secret store; refuses with `NotOffered` until connect can.
+- `zendesk::api-tokens::create` — refuses with `NotOffered`: Zendesk stopped creating API tokens; use `zendesk::oauth-clients::create`.
 - `zendesk::api-tokens::update` — describe an API token, or turn it off or on. A write.
-- `zendesk::api-tokens::delete` — remove an API token. A write.
+- `zendesk::api-tokens::delete` — turn an API token off and remove it. A write.
 - `zendesk::oauth-clients::list` — the account's OAuth clients, never their secrets.
 - `zendesk::oauth-clients::create` — create an OAuth client kept in the secret store; refuses with `NotOffered` until connect can.
 - `zendesk::oauth-clients::update` — rename an OAuth client or change where it sends people back. A write.
 - `zendesk::oauth-clients::new-secret` — give an OAuth client a new secret, kept in the secret store; refuses with `NotOffered` until connect can.
 - `zendesk::oauth-clients::delete` — remove an OAuth client and every sign-in through it. A write.
-- `zendesk::oauth-tokens::list` — the sign-ins OAuth clients hold, never a token.
+- `zendesk::oauth-tokens::list` — the sign-ins OAuth clients hold: the person's own, or with `all` every user's (admins). Never a token.
 - `zendesk::oauth-tokens::revoke` — end one sign-in. A write.
 - `zendesk::webhooks::signing-secret` — keep a webhook's signing secret in the secret store; refuses with `NotOffered` until connect can.
 - `zendesk::reports::get` — an Explore report's tables; refuses with `NotOffered` (route: the browser worker).

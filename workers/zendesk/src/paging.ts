@@ -69,7 +69,11 @@ const MOST_PAGES = 20;
  * `next_page` says whether there is more, and `items` takes the entries out of it.
  */
 export const listAll = <P extends { readonly next_page?: string | null }, A>(
-  input: { readonly account?: string | undefined; readonly path: string },
+  input: {
+    readonly account?: string | undefined;
+    readonly path: string;
+    readonly query?: Readonly<Record<string, string>>;
+  },
   page: Schema.Codec<P, unknown>,
   items: (answer: P) => readonly A[]
 ) =>
@@ -81,7 +85,7 @@ export const listAll = <P extends { readonly next_page?: string | null }, A>(
           account: input.account,
           method: "GET",
           path: input.path,
-          query: { page: number, per_page: 100 },
+          query: { ...input.query, page: number, per_page: 100 },
         })
         .pipe(service.as(page));
       all.push(...items(found));

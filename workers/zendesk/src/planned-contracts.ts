@@ -158,7 +158,7 @@ export const changePassword = defineFunction({
 
 export const createApiToken = defineFunction({
   ...refusing(
-    "Creates a Zendesk API token and keeps it in the secret store under store_as; returns only where it is kept."
+    "Would create a Zendesk API token kept in the secret store under store_as. Zendesk stopped creating API tokens on 2026-10-27 and turns every remaining one off on 2027-04-30: use an OAuth client."
   ),
   id: "zendesk::api-tokens::create",
   input: Schema.Struct({

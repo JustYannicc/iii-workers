@@ -1,7 +1,8 @@
 // Zendesk's own credentials, as an admin sees them in Admin Center: API tokens, OAuth clients and
-// the tokens they gave out. Listing and removing them works; nothing here ever returns a token or
-// a secret (connect withholds `secret` and `full_token` from every answer as well). Creating one
-// is in planned-contracts.ts: it waits on connect to put the new credential into the secret store.
+// the sign-ins they gave out. Listing, editing and removing them works. Each handler copies out
+// only the fields its output names, so no token or secret is returned; connect also withholds
+// `secret`, `full_token` and `refresh_token` from every answer. Zendesk ended API tokens: none
+// can be created since 2026-10-27, and every remaining one is turned off on 2027-04-30.
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect";
 
@@ -10,10 +11,14 @@ import { ZendeskId } from "./shapes.ts";
 
 const { account, Failure } = service;
 const Removed = Schema.Struct({ removed: Schema.Boolean });
+const Complete = Schema.Boolean.annotate({
+  description:
+    "false when the list was cut after 2000 entries; true when it is all of them.",
+});
 
 export const listApiTokens = defineFunction({
   description:
-    "Lists the Zendesk account's API tokens: which exist, what each is for, whether it is active. Admins only; never a token's value.",
+    "Lists the Zendesk account's API tokens: which exist, what each is for, whether it is active. Admins only; never a token's value. Zendesk turns every API token off on 2027-04-30 and drops these calls then.",
   error: Failure,
   id: "zendesk::api-tokens::list",
   input: Schema.Struct({ account }),
@@ -32,7 +37,7 @@ export const listApiTokens = defineFunction({
 
 export const deleteApiToken = defineFunction({
   description:
-    "Removes a Zendesk API token, so whatever used it can no longer reach the account.",
+    "Removes a Zendesk API token, so whatever used it can no longer reach the account. Zendesk removes only a token that is off, so an active one is turned off first.",
   error: Failure,
   id: "zendesk::api-tokens::delete",
   input: Schema.Struct({ account, id: ZendeskId }),
@@ -64,6 +69,7 @@ export const listOAuthClients = defineFunction({
   id: "zendesk::oauth-clients::list",
   input: Schema.Struct({ account }),
   output: Schema.Struct({
+    complete: Complete,
     clients: Schema.Array(
       Schema.Struct({
         created_at: Schema.String,
@@ -79,7 +85,7 @@ export const listOAuthClients = defineFunction({
 
 export const deleteOAuthClient = defineFunction({
   description:
-    "Removes a Zendesk OAuth client; every sign-in made through it stops working.",
+    "Removes a Zendesk OAuth client; every sign-in made through it stops working. If it is the client connect signs in with for this Zendesk, this account's own connection ends too, until an admin makes a new client and the operator gives it to connect.",
   error: Failure,
   id: "zendesk::oauth-clients::delete",
   input: Schema.Struct({ account, id: ZendeskId }),
@@ -107,11 +113,20 @@ export const updateOAuthClient = defineFunction({
 
 export const listOAuthTokens = defineFunction({
   description:
-    "Lists the sign-ins OAuth clients hold on the Zendesk account: which client, whose, with what scopes, last used when. Never a token.",
+    "Lists the sign-ins OAuth clients hold on the Zendesk account: which client, whose, with what scopes, last used when. The person's own unless all is true, which admins may ask for. Never a token.",
   error: Failure,
   id: "zendesk::oauth-tokens::list",
-  input: Schema.Struct({ account }),
+  input: Schema.Struct({
+    account,
+    all: Schema.optionalKey(
+      Schema.Boolean.annotate({
+        description:
+          "true for every user's sign-ins on the account (admins only); the person's own unless given.",
+      })
+    ),
+  }),
   output: Schema.Struct({
+    complete: Complete,
     tokens: Schema.Array(
       Schema.Struct({
         client_id: Schema.NullOr(Schema.Int),
@@ -128,7 +143,7 @@ export const listOAuthTokens = defineFunction({
 
 export const revokeOAuthToken = defineFunction({
   description:
-    "Ends one sign-in an OAuth client holds on the Zendesk account, as removing an app from a profile does.",
+    "Ends one sign-in an OAuth client holds on the Zendesk account, as removing an app from a profile does. If it is the sign-in connect holds for this account, this account's own connection ends too, until the person signs in again.",
   error: Failure,
   id: "zendesk::oauth-tokens::revoke",
   input: Schema.Struct({ account, id: ZendeskId }),

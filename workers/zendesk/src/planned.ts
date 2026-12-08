@@ -84,7 +84,7 @@ export const plannedLive = [
     refuse(
       "setting up two-factor sign-in",
       "not_possible",
-      "Zendesk proves the second factor with the person's own device, on its own sign-in pages; whether it is on is zendesk::users::get or zendesk::api::read /api/v2/users/me.json"
+      "Zendesk proves the second factor with the person's own device, on its own sign-in pages; whether it is on is two_factor_auth_enabled in zendesk::api::read /api/v2/users/me.json"
     )
   ),
   implement(changePassword, () =>
@@ -95,7 +95,11 @@ export const plannedLive = [
     )
   ),
   implement(createApiToken, () =>
-    refuse("creating an API token", "needs_connect", SECRET_STORE)
+    refuse(
+      "creating an API token",
+      "not_possible",
+      "Zendesk stopped creating API tokens on 2026-10-27 and turns every remaining one off on 2027-04-30; an OAuth client does what a token did (zendesk::oauth-clients::create)"
+    )
   ),
   implement(createOAuthClient, () =>
     refuse("creating an OAuth client", "needs_connect", SECRET_STORE)
