@@ -12,6 +12,8 @@ import { account } from "./shared.ts";
 export class NotOffered extends Schema.TaggedError<NotOffered>()("NotOffered", {
   capability: Schema.String,
   route: Schema.String,
+  // The same shape as google-photos' NotOffered; here it is always not_in_api.
+  why: Schema.Literals(["not_in_api", "needs_connect"]),
 }) {
   override get message() {
     return `Google's API does not offer ${this.capability}; planned route: ${this.route}.`;
@@ -43,7 +45,10 @@ const plan = (
   { route = IN_CALL, write = true }: { route?: string; write?: boolean } = {}
 ) => {
   const contract = contractOf(id, capability, write);
-  plans.push({ contract, refusal: new NotOffered({ capability, route }) });
+  plans.push({
+    contract,
+    refusal: new NotOffered({ capability, route, why: "not_in_api" }),
+  });
   return contract;
 };
 
@@ -51,7 +56,9 @@ export const joinConference = plan(
   "google-meet::conferences::join",
   "taking part in a call: being heard and seen, sharing a screen, raising a hand, reacting, captions",
   {
-    route: `${IN_CALL}; to receive the call's audio and video, Google's Meet Media API, open only to its Developer Preview program`,
+    // Google's Meet Media API, which received a call's audio and video, was a Developer Preview
+    // that Google discontinued; its endpoints shut down on 15 January 2027.
+    route: IN_CALL,
   }
 );
 export const admitParticipant = plan(
@@ -66,14 +73,18 @@ export const muteParticipant = plan(
   "google-meet::participants::mute",
   "muting someone, or everyone"
 );
+// A Workspace meeting with continuous meeting chat keeps its chat in a Google Chat space linked
+// to the calendar event, which the Chat API may reach; that route is not checked yet.
+const CHAT = `${IN_CALL}; for a Workspace meeting with continuous meeting chat, the Google Chat space linked to its calendar event, through the Chat API`;
 export const sendChat = plan(
   "google-meet::chat::send",
-  "writing in a call's chat"
+  "writing in a call's chat",
+  { route: CHAT }
 );
 export const listChat = plan(
   "google-meet::chat::list",
   "reading a call's chat",
-  { write: false }
+  { route: CHAT, write: false }
 );
 export const startRecording = plan(
   "google-meet::recordings::start",
