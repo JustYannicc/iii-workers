@@ -314,13 +314,28 @@ await test("import and insert put a raw message in as base64url, within the size
   assert.deepEqual(sent[0]?.query, { neverMarkSpam: "true" });
   await run(call(insertMessage, { internal_date_source: "dateHeader", raw }));
   assert.equal(sent[1]?.path, `${ME}/messages/insert`);
+  const uploaded = await run(
+    call(insertMessage, {
+      label_ids: ["INBOX"],
+      raw: Buffer.alloc(6 * 1024 * 1024, 65).toString("base64"),
+    })
+  );
+  assert.ok(uploaded._tag === "Success");
+  assert.equal(sent[2]?.path, `/upload${ME}/messages/insert`);
+  assert.deepEqual(sent[2]?.query, { uploadType: "multipart" });
+  assert.match(
+    Buffer.from(sent[2]?.body_base64 ?? "", "base64")
+      .toString("latin1")
+      .slice(0, 300),
+    /\{"labelIds":\["INBOX"\]\}/u
+  );
   const big = await run(
     call(insertMessage, {
-      raw: Buffer.alloc(4 * 1024 * 1024).toString("base64"),
+      raw: Buffer.alloc(26 * 1024 * 1024).toString("base64"),
     })
   );
   assert.ok(big._tag === "Failure" && big.failure instanceof TooLarge);
-  assert.equal(sent.length, 2);
+  assert.equal(sent.length, 3);
 });
 
 await test("watch asks Gmail to publish to a Pub/Sub topic, and stop ends it", async () => {

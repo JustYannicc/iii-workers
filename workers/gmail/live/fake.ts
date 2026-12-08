@@ -366,8 +366,57 @@ const ROUTES: Readonly<Record<string, Route>> = {
   threads,
 };
 
+/** A MIME part's content: what follows its blank line. */
+const contentOf = (part: string | undefined) =>
+  (part ?? "")
+    .slice((part ?? "").indexOf("\r\n\r\n") + 4)
+    .replace(/\r\n$/u, "");
+
+/**
+ * An upload (multipart/related: JSON metadata, then the message) as the JSON request it stands
+ * for, with the message as `raw` where the JSON request carries it.
+ */
+const fromUpload = (request: Request): Request => {
+  if (
+    !request.path.startsWith("/upload/") ||
+    request.body_base64 === undefined
+  ) {
+    return request;
+  }
+  const boundary =
+    /boundary=(?<b>\S+)/u.exec(request.content_type ?? "")?.groups?.b ?? "";
+  const parts = Buffer.from(request.body_base64, "base64")
+    .toString("latin1")
+    .split(`--${boundary}`);
+  const metadata: unknown = JSON.parse(contentOf(parts[1]) || "{}");
+  const raw = Buffer.from(contentOf(parts[2]), "latin1").toString("base64url");
+  const inner = field(metadata, "message");
+  return {
+    ...request,
+    body:
+      inner === undefined
+        ? {
+            ...(typeof metadata === "object" && metadata !== null
+              ? metadata
+              : {}),
+            raw,
+          }
+        : {
+            ...(typeof metadata === "object" && metadata !== null
+              ? metadata
+              : {}),
+            message: {
+              ...(typeof inner === "object" && inner !== null ? inner : {}),
+              raw,
+            },
+          },
+    path: request.path.slice("/upload".length),
+  };
+};
+
 const fake: Fake = {
-  answer: (request) => {
+  answer: (upload) => {
+    const request = fromUpload(upload);
     const parts = request.path
       .replace(/^\/gmail\/v1\/users\/me/u, "")
       .split("/")
