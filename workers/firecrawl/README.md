@@ -6,7 +6,7 @@ The worker holds no key. It tells connect how Firecrawl is reached and sends eve
 
 ## Where it sits among iii's workers
 
-iii's stock [`web`](https://github.com/iii-hq/workers/tree/main/web) and [`browser`](https://github.com/iii-hq/workers/tree/main/browser) workers fetch and render pages on the engine's own machine: `web::fetch` is a general HTTP client, and `browser` adds JavaScript rendering, a stealth tier and a local breadth-first `browser::crawl`. Neither takes a remote backend, so Firecrawl is not wired in behind them; it is a worker of its own beside them, as the registry's [`tabstack`](https://iii.dev/registry) is for Tabstack's hosted browsing. Its names follow theirs: `firecrawl::crawl` and `firecrawl::crawl::items` page like `browser::crawl` and `browser::crawl::items` (`after`, `next_after`), and `firecrawl::extract-json` is named like `tabstack::extract-json`.
+iii's stock [`web`](https://github.com/iii-hq/workers/tree/main/web) and [`browser`](https://github.com/iii-hq/workers/tree/main/browser) workers fetch and render pages: `web::fetch` is a general HTTP client, and `browser` adds JavaScript rendering, a stealth tier and a breadth-first `browser::crawl`. Neither has a place for a hosted service that reads and crawls pages for you (`browser`'s compat mode can render one page in a remote browser, below, but that browser is still driven from the engine), so Firecrawl is a worker of its own beside them, as the registry's [`tabstack`](https://iii.dev/registry) is for Tabstack's hosted browsing. Its names follow theirs: `firecrawl::crawl` and `firecrawl::crawl::items` page like `browser::crawl` and `browser::crawl::items` (`after`, `next_after`), and `firecrawl::extract-json` is named like `tabstack::extract-json`.
 
 Reading one known link is `web::fetch` or [`reader::read`](../reader), which turns pages, PDFs, documents, video and posts into Markdown on the engine, for free. This worker covers what they do not:
 
@@ -18,7 +18,13 @@ Reading one known link is `web::fetch` or [`reader::read`](../reader), which tur
 | Fields out of a page (a price, a list of people, a table) as JSON | `firecrawl::extract-json` |
 | How many credits are left | `firecrawl::credits` |
 
-`browser::crawl` crawls too, on the engine's own machine, up to its in-memory limits. `firecrawl::crawl` runs at Firecrawl, uses the site's sitemap, gets past more bot checks, and costs credits instead of the engine's time and bandwidth.
+`browser::crawl` crawls too, for free. What `firecrawl::crawl` adds over it, from `browser`'s source (`c5c9e5b`):
+
+- **Where the work runs.** `browser::crawl` fetches every page from the engine's host, with its address, its CPU and its bandwidth. In `security_mode: compat` (Tier-1 Linux builds only) it can send its requests through a `proxy`, but it passes no `cdp_url` to its browser fetcher (`crawl::fetch_payload`), so it never renders in a remote browser; only `browser::dynamic-fetch`, `browser::stealthy-fetch` and scraping sessions take one, per call, in compat mode. `firecrawl::crawl` runs entirely at Firecrawl, behind its addresses and its handling of bot checks.
+- **What it finds.** `browser::crawl` follows links breadth-first from the start, limited to domains and depth (20 pages and depth 2 unless asked). `firecrawl::crawl` also reads the sitemap, filters paths by pattern, and can take the whole domain.
+- **How long it lasts.** `browser::crawl` holds the call until the crawl ends and keeps its pages in the worker's memory: the last 32 crawls, for an hour, 32 MiB each, gone on a restart. `firecrawl::crawl` returns at once and Firecrawl keeps the pages for 24 hours.
+
+For a few pages of a site that does not fight back, `browser::crawl` is the cheaper choice.
 
 ## Connect an account
 
