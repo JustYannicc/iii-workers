@@ -1,10 +1,10 @@
+import { ServiceRefused, UnexpectedAnswer } from "connect/service";
 // Downloading a spreadsheet as a file and making one from a file: each through the google-drive
 // worker, which holds Drive's origin and scopes. What google-drive cannot do yet fails with
 // NotOffered, naming the route.
 import { Effect } from "effect";
 import { downloadFile, readFile, uploadFile } from "google-drive/contracts";
 import { EvlogLogger, implement } from "iii-effect";
-import { ServiceRefused, UnexpectedAnswer } from "signalbox-connect/service";
 
 import {
   exportSpreadsheet,

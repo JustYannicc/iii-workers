@@ -1,3 +1,4 @@
+import { ServiceRefused } from "connect/service";
 // The handlers of a presentation as a file in Drive: each checks the file is a Google Slides
 // presentation, then calls the google-drive worker's function and answers in this worker's words.
 import { Effect } from "effect";
@@ -9,7 +10,6 @@ import {
   updateFile,
 } from "google-drive/contracts";
 import { implement } from "iii-effect";
-import { ServiceRefused } from "signalbox-connect/service";
 
 import {
   copyPresentation,

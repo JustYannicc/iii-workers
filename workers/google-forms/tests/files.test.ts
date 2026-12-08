@@ -3,6 +3,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { ServiceRefused } from "connect/service";
+import { withConnect } from "connect/testing";
 import { Effect, Layer } from "effect";
 import {
   copyFile,
@@ -11,8 +13,6 @@ import {
   updateFile,
 } from "google-drive/contracts";
 import { call, implement, serve } from "iii-effect";
-import { ServiceRefused } from "signalbox-connect/service";
-import { withConnect } from "signalbox-connect/testing";
 
 import {
   copyForm,
