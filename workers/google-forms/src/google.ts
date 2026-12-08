@@ -47,6 +47,15 @@ export const GoogleForm = Schema.Struct({
   publishSettings: Schema.optionalKey(PublishSettings),
   responderUri: Schema.optionalKey(Schema.String),
   revisionId: Schema.optionalKey(Schema.String),
+  // https://developers.google.com/workspace/forms/api/reference/rest/v1/forms#FormSettings
+  settings: Schema.optionalKey(
+    Schema.Struct({
+      emailCollectionType: Schema.optionalKey(Schema.String),
+      quizSettings: Schema.optionalKey(
+        Schema.Struct({ isQuiz: Schema.optionalKey(Schema.Boolean) })
+      ),
+    })
+  ),
 });
 export type GoogleForm = typeof GoogleForm.Type;
 
