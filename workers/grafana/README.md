@@ -43,6 +43,9 @@ Every function takes `account`, the name of a connected Grafana, and uses the de
 | `grafana::annotations::create` | Write an annotation (a write) | `annotations:create` |
 | `grafana::silences::create` | Silence matching alerts for some minutes (a write) | `alert.instances:create` |
 | `grafana::silences::expire` | End a silence (a write) | `alert.instances:write` |
+| `grafana::invites::list` | Pending invitations, without their codes or links | `org.users:add` |
+| `grafana::invites::create` | Invite someone by email with a role (a write); Grafana must be able to send email | `org.users:add` |
+| `grafana::contact-points::list` | Contact points with their settings, secrets blanked and named | `alert.notifications:read` |
 | `grafana::api::get` | Any endpoint of the HTTP API, read with GET (needs approval) | what that endpoint needs |
 | `grafana::api::send` | Any endpoint, changed with POST, PUT, PATCH or DELETE (a write) | what that endpoint needs |
 
@@ -56,9 +59,12 @@ These wait for another route and fail with `NeedsAnotherRoute { capability, rout
 | `grafana::k6::tests::list` | k6 load tests | The k6 Cloud API and its token |
 | `grafana::admin::users::list` | Server administration | A server admin's sign-in, sent as basic auth; a service account cannot be one |
 | `grafana::assistant::ask` | Grafana Assistant (a write: it may change the stack) | iii's `browser` worker on Grafana's page |
+| `grafana::invites::revoke` | Withdrawing an email's pending invitation (a write) | Connect masking the invitation's code in the path it logs |
+| `grafana::service-accounts::tokens::create` | Making a token, kept in the secret store, its `secret://` name returned (a write) | Connect keeping a field of an answer in the secret store |
+| `grafana::contact-points::secrets::keep` | A contact point's secrets kept in the secret store, `secret://` names returned (a write) | Connect keeping a field of an answer in the secret store |
 | `grafana::plugins::install` | Installing, updating or removing a plugin (a write) | A server admin's sign-in on a Grafana run by its owner; the Grafana Cloud API on Cloud |
 
-`grafana::api::get` and `grafana::api::send` refuse what would hand a credential to the caller: making a token or an API key (any path ending in `token`, `tokens` or `keys`, decoded and in any case), a migration's grafana.com token, invitations and their join links, and contact points with `decrypt`. They also refuse Grafana's one GET that deletes, a snapshot's delete link. A person does these on Grafana's own page and links what they make through connect.
+A credential never reaches an agent or a function's answer. `grafana::api::get` and `grafana::api::send` refuse what would hand one over: making a token or an API key (any path ending in `token`, `tokens` or `keys`, decoded and in any case), a migration's grafana.com token, `/api/org/invites` (whose answers carry join codes), and `decrypt`. They also refuse Grafana's one GET that deletes, a snapshot's delete link. The capabilities stay: `grafana::invites::list` and `grafana::invites::create` manage invitations without showing a code, withdrawing one waits for connect to keep its code out of its log, `grafana::contact-points::list` reads contact points with secrets blanked, and making a token or keeping a contact point's secrets waits for connect to put the value straight into the secret store.
 
 ```sh
 pnpm --filter signalbox-connect dev
@@ -77,7 +83,7 @@ The typed alerting functions read Grafana's own alerting: Grafana-managed rules 
 
 Everything in Grafana's web app (open source, Enterprise and Cloud), and which route does it. "Through the API" works today. "Through another route" has its function, failing with `NeedsAnotherRoute` until the route is built, except a second organisation, which is a second account and works today.
 
-| Area | Capability | Through the API (66) | Through another route (9) | Not possible (8) |
+| Area | Capability | Through the API (68) | Through another route (12) | Not possible (5) |
 | --- | --- | --- | --- | --- |
 | Find | Search dashboards by title, tag, folder, starred | `grafana::dashboards::search` |  |  |
 | Find | Browse folders and nested folders | `grafana::api::get` `/api/folders` |  |  |
@@ -126,9 +132,10 @@ Everything in Grafana's web app (open source, Enterprise and Cloud), and which r
 | Alerting | Alert groups as notifications group them | `grafana::api::get` `/api/alertmanager/grafana/api/v2/alerts/groups` |  |  |
 | Alerting | Silence alerts; end a silence | `grafana::silences::create`, `grafana::silences::expire` |  |  |
 | Alerting | List and edit silences | `grafana::api::get` `/api/alertmanager/grafana/api/v2/silences`, `grafana::api::send` |  |  |
-| Alerting | Contact points: list, make, edit | `grafana::api::send` POST, PUT `/api/v1/provisioning/contact-points` |  |  |
+| Alerting | Contact points: list them with their settings, secrets blanked | `grafana::contact-points::list` |  |  |
+| Alerting | Contact points: make, edit, delete | `grafana::api::send` POST, PUT, DELETE `/api/v1/provisioning/contact-points…` |  |  |
 | Alerting | Test a contact point | `grafana::api::send` POST `/api/alertmanager/grafana/config/api/v1/receivers/test` |  |  |
-| Alerting | See contact points' secrets decrypted |  |  | They are credentials; `grafana::api::get` refuses `decrypt`. A person reads them on Grafana's page |
+| Alerting | Contact points' secrets (webhook addresses, keys), kept for later use |  | `grafana::contact-points::secrets::keep`: connect keeping each in the secret store and answering with its `secret://` name, so the value never reaches the caller (Needs from Connect) |  |
 | Alerting | Alertmanager settings and external Alertmanagers | `grafana::api::get` `/api/v1/ngalert/admin_config`, `grafana::api::send` |  |  |
 | Alerting | Alertmanager configuration history and restore | `grafana::api::get` `/api/alertmanager/grafana/config/history`, `grafana::api::send` |  |  |
 | Alerting | Notification policies | `grafana::api::send` PUT `/api/v1/provisioning/policies` |  |  |
@@ -151,10 +158,11 @@ Everything in Grafana's web app (open source, Enterprise and Cloud), and which r
 | Apps | Frontend Observability, Kubernetes Monitoring, Asserts | Their data through `grafana::datasources::query` and `grafana::datasources::run`; their settings through `grafana::api::get` and `send` on `/api/plugins/:id/resources/…` |  |  |
 | Apps | Grafana Assistant |  | `grafana::assistant::ask`: the browser worker on Grafana's page |  |
 | Administration | Users of the organisation: add an existing user, change role, remove | `grafana::api::get` `/api/org/users`, `grafana::api::send` `/api/org/users…` |  |  |
-| Administration | Invite someone new to the organisation; see pending invitations |  |  | An invitation's link lets anyone holding it join; `grafana::api::get` and `send` refuse `/api/org/invites`. A person invites on Grafana's page |
+| Administration | Invite someone to the organisation by email; see pending invitations | `grafana::invites::create` (Grafana needs to be able to send email), `grafana::invites::list` (without codes or links) |  |  |
+| Administration | Withdraw a pending invitation |  | `grafana::invites::revoke`: Grafana takes the invitation's code in the path, which connect logs; it waits for connect to mask it (Needs from Connect) |  |
 | Administration | Teams and their members | `grafana::api::get` `/api/teams/search`, `grafana::api::send` |  |  |
-| Administration | Service accounts: list, make, change role | `grafana::api::get` `/api/serviceaccounts/search`, `grafana::api::send` |  |  |
-| Administration | Make a service account token or API key |  |  | It would hand a credential to the agent; `grafana::api::send` refuses the path. A person makes it on Grafana's page and links it through connect |
+| Administration | Service accounts: list, make, change role; list and delete their tokens | `grafana::api::get` `/api/serviceaccounts/search`, `grafana::api::get` `/api/serviceaccounts/:id/tokens`, `grafana::api::send` |  |  |
+| Administration | Make a service account token |  | `grafana::service-accounts::tokens::create`: connect keeping the token in the secret store and answering with its `secret://` name, so the value never reaches the caller (Needs from Connect) |  |
 | Administration | Organisation settings and preferences (home dashboard, theme, timezone) | `grafana::api::get` `/api/org/preferences`, `grafana::api::send` |  |  |
 | Administration | Custom roles and role assignments (Enterprise, Cloud) | `grafana::api::get` `/api/access-control/roles`, `grafana::api::send` |  |  |
 | Administration | Another organisation of the same Grafana |  | A second account, linked with a token of that organisation's service account; every function takes `account`. Works today |  |
@@ -209,7 +217,7 @@ The typed reads, `grafana::dashboards::render` and the planned reads may be call
 
 - `grafana::api::get`: a GET through Grafana's data source and plugin proxies reaches other systems, which decide what it does.
 - `grafana::datasources::run`: a SQL data source may let a query change data.
-- `grafana::api::send`, writing an annotation, creating or expiring a silence, `grafana::assistant::ask` and `grafana::plugins::install`.
+- `grafana::api::send`, writing an annotation, creating or expiring a silence, creating or revoking an invitation, `grafana::service-accounts::tokens::create`, `grafana::contact-points::secrets::keep`, `grafana::assistant::ask` and `grafana::plugins::install`.
 
 ## Files
 
@@ -222,6 +230,7 @@ The typed reads, `grafana::dashboards::render` and the planned reads may be call
 | `src/alerts.ts` | Alert rules, firing alerts, silences |
 | `src/annotations.ts` | Annotations |
 | `src/reach.ts`, `src/reach-live.ts` | Any endpoint, a drawn dashboard, and the capabilities that wait for another route |
+| `src/keep.ts`, `src/keep-live.ts` | Invitations, contact points and tokens, with their credentials kept out of every answer |
 | `src/fields.ts` | Reading Grafana's loosely shaped fields |
 | `live/fake-grafana.ts` | A stand-in Grafana for proving the worker on an engine |
 | `src/settings.ts` | The settings above |

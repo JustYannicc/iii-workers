@@ -24,6 +24,8 @@ rules:
   - grafana::alerts::list
   - grafana::annotations::list
   - grafana::dashboards::render
+  - grafana::invites::list
+  - grafana::contact-points::list
   # Planned reads: they fail with NeedsAnotherRoute until their route is built.
   - grafana::cloud::stacks::list
   - grafana::oncall::now

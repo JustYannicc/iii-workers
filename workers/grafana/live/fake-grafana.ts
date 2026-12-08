@@ -33,6 +33,8 @@ const annotations: Record<string, unknown>[] = [
   },
 ];
 const silences = new Map<string, unknown>();
+// Pending invitations: code to email.
+const invites = new Map<string, string>();
 const Fields = Schema.Record(Schema.String, Schema.Unknown);
 const Queries = Schema.Struct({
   queries: Schema.Array(
@@ -159,6 +161,41 @@ const routes: Record<string, Handler> = {
       },
     ],
   ],
+  "PATCH /api/org/invites/": (url) => {
+    const code = url.pathname.split("/").at(-2) ?? "";
+    return invites.delete(code)
+      ? [200, { message: "Invite revoked" }]
+      : [404, { message: "Invite not found" }];
+  },
+  "GET /api/org/invites": () => [
+    200,
+    [...invites.entries()].map(([code, email]) => ({
+      code,
+      email,
+      emailSent: true,
+      role: "Viewer",
+      url: `http://127.0.0.1:${port}/invite/${code}`,
+    })),
+  ],
+  "GET /api/v1/provisioning/contact-points": () => [
+    200,
+    [
+      {
+        disableResolveMessage: false,
+        name: "ops",
+        settings: { recipient: "#ops", url: "[REDACTED]" },
+        type: "slack",
+        uid: "ops",
+      },
+    ],
+  ],
+  "POST /api/org/invites": (_url, body) => {
+    const { loginOrEmail } = Schema.decodeUnknownSync(
+      Schema.Struct({ loginOrEmail: Schema.String })
+    )(body);
+    invites.set(`code-${invites.size + 1}`, loginOrEmail);
+    return [200, { message: `Sent invite to ${loginOrEmail}` }];
+  },
   "GET /api/folders": () => [
     200,
     [{ id: 1, title: "Platform", uid: "platform" }],
