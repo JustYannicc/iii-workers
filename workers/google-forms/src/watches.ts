@@ -4,13 +4,13 @@ import { Effect } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 import { given } from "signalbox-connect/service";
 
+import { formPath } from "./api.ts";
 import {
   createWatch,
   deleteWatch,
   listWatches,
   renewWatch,
 } from "./contracts.ts";
-import { formPath } from "./forms.ts";
 import { GoogleWatch, WatchList } from "./google.ts";
 import { service } from "./service.ts";
 

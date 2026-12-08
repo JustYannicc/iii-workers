@@ -66,6 +66,22 @@ const at = (form: Form, index: number, inserting = false) => {
 };
 
 const applyOne = (form: Form, request: Request): Record<string, unknown> => {
+  if ("updateSettings" in request) {
+    // Only the fields the mask names change, as Google does.
+    const { settings, updateMask } = request.updateSettings;
+    const next = { ...form.settings };
+    for (const field of updateMask.split(",")) {
+      if (field === "quizSettings.isQuiz") {
+        next.quizSettings = settings.quizSettings;
+      } else if (field === "emailCollectionType") {
+        next.emailCollectionType = settings.emailCollectionType;
+      } else {
+        throw new RefusedError(`Unknown field in updateMask: ${field}`);
+      }
+    }
+    form.settings = next;
+    return {};
+  }
   if ("updateFormInfo" in request) {
     form.info = { ...form.info, ...request.updateFormInfo.info };
     return {};

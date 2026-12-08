@@ -1,4 +1,4 @@
-/* oxlint-disable no-redeclare -- a schema and its type share a name. */
+/* oxlint-disable no-redeclare, max-classes-per-file -- a schema and its type share a name; the failures every Forms contract may name. */
 // What every Forms contract shares: the account, the form id, failures, and the shape of a form.
 import { Schema } from "effect";
 import { Id } from "signalbox-connect/service";
@@ -36,7 +36,7 @@ export const Item = Schema.Struct({
   kind: Schema.Literals([...KINDS.map(([, kind]) => kind), "other"]),
   question_ids: Schema.Array(Schema.String).annotate({
     description:
-      "The ids answers name this item's questions by (question_id in forms::responses::*): one for a question, one per row for a grid, none for anything else.",
+      "The ids answers name this item's questions by (question_id in google-forms::responses::*): one for a question, one per row for a grid, none for anything else.",
   }),
   title: Schema.NullOr(Schema.String),
 });
@@ -47,7 +47,17 @@ export const Form = Schema.Struct({
     description: "The name the form has in Drive.",
   }),
   edit_link: Schema.String,
+  email_collection: Schema.NullOr(
+    Schema.Literals(["none", "verified", "responder_input"])
+  ).annotate({
+    description:
+      "Whether it collects addresses: none, verified (of the signed-in responder) or responder_input (typed in); null when Google does not say.",
+  }),
+  embed_link: Schema.NullOr(Schema.String).annotate({
+    description: "The responder link to put in an <iframe> on a web page.",
+  }),
   id: Schema.String,
+  is_quiz: Schema.Boolean,
   items: Schema.Array(Item),
   linked_sheet_id: Schema.NullOr(Schema.String).annotate({
     description: "The spreadsheet the answers are collected in, if any.",
@@ -63,3 +73,35 @@ export const Form = Schema.Struct({
   title: Schema.String,
 });
 export type Form = typeof Form.Type;
+
+/** What a change answers: the form, and its revision after the change. */
+export const Changed = Schema.Struct({
+  id: Schema.String,
+  revision_id: Schema.NullOr(Schema.String).annotate({
+    description:
+      "The form's revision after the change; pass as required_revision_id to change it only if nobody did since.",
+  }),
+});
+
+/**
+ * Something a person can do in Google Forms that Google's API does not offer. The function stands
+ * under the name it will keep, and says which route will do it.
+ */
+export class NeedsAnotherRoute extends Schema.TaggedError<NeedsAnotherRoute>()(
+  "NeedsAnotherRoute",
+  { capability: Schema.String, route: Schema.String }
+) {
+  override get message() {
+    return `Google's Forms API does not offer ${this.capability}; planned route: ${this.route}.`;
+  }
+}
+
+/** A form has no item with this id. */
+export class ItemNotFound extends Schema.TaggedError<ItemNotFound>()(
+  "ItemNotFound",
+  { form_id: Schema.String, item_id: Schema.String }
+) {
+  override get message() {
+    return `The form ${this.form_id} has no item ${this.item_id}.`;
+  }
+}

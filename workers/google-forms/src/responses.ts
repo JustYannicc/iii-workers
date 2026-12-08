@@ -3,8 +3,8 @@
 import { Effect } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 
+import { formPath } from "./api.ts";
 import { getResponse, listResponses } from "./contracts.ts";
-import { formPath } from "./forms.ts";
 import { GoogleResponse, ResponseList } from "./google.ts";
 import type { GoogleAnswer } from "./google.ts";
 import { service } from "./service.ts";

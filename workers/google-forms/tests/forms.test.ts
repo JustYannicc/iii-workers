@@ -69,7 +69,10 @@ await test("a form is read with its publish state and its items by kind", async 
     description: "Tell us when you can come.",
     document_title: "Party form",
     edit_link: "https://docs.google.com/forms/d/f1/edit",
+    email_collection: null,
+    embed_link: "https://docs.google.com/forms/d/e/f1-r/viewform?embedded=true",
     id: "f1",
+    is_quiz: false,
     items: [
       { id: "a1", kind: "question", question_ids: ["q1"], title: "Your name" },
       { id: "a2", kind: "page_break", question_ids: [], title: "Details" },

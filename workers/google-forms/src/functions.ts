@@ -7,7 +7,15 @@ import {
   getFormLive,
   setPublishSettingsLive,
 } from "./forms.ts";
+import {
+  createQuestionLive,
+  deleteItemLive,
+  moveItemLive,
+  setSettingsLive,
+  updateFormLive,
+} from "./items.ts";
 import { getResponseLive, listResponsesLive } from "./responses.ts";
+import { routesLive } from "./routes.ts";
 import {
   createWatchLive,
   deleteWatchLive,
@@ -20,10 +28,16 @@ export const functions = serve(
   createFormLive,
   batchUpdateLive,
   setPublishSettingsLive,
+  updateFormLive,
+  setSettingsLive,
+  createQuestionLive,
+  moveItemLive,
+  deleteItemLive,
   listResponsesLive,
   getResponseLive,
   createWatchLive,
   listWatchesLive,
   renewWatchLive,
-  deleteWatchLive
+  deleteWatchLive,
+  ...routesLive
 );
