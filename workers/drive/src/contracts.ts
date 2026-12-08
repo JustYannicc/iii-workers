@@ -1,4 +1,4 @@
-/* oxlint-disable no-redeclare -- a schema and its type share a name. */
+/* oxlint-disable no-redeclare, max-classes-per-file -- a schema and its type share a name; the failures are one-line classes. */
 // What the worker offers: ids, typed input and output, typed failures. Every function takes
 // `account`, the name of a connected Google account; without it the default account is used.
 import { Schema } from "effect";
@@ -15,6 +15,16 @@ export class NotText extends Schema.TaggedError<NotText>()("NotText", {
 }) {
   override get message() {
     return `The file is ${this.mime_type}, which cannot be read as text.`;
+  }
+}
+
+/** A Google item that has no file to download, such as a form or a folder. */
+export class NotDownloadable extends Schema.TaggedError<NotDownloadable>()(
+  "NotDownloadable",
+  { mime_type: Schema.String }
+) {
+  override get message() {
+    return `The item is ${this.mime_type}, which has no file to download.`;
   }
 }
 
@@ -70,6 +80,24 @@ export const getFile = defineFunction({
   id: "drive::files::get",
   input: Schema.Struct({ account, id: Id }),
   output: File,
+});
+
+export const downloadFile = defineFunction({
+  description:
+    "Downloads a file of a Google Drive account as it is, base64-encoded: an image, a PDF, any file. A Google Doc or Slides comes as PDF, a Sheet as an Excel file. Files larger than connect allows fail with AnswerTooLarge.",
+  error: Schema.Union([Failure, NotDownloadable]),
+  id: "drive::files::download",
+  input: Schema.Struct({ account, id: Id }),
+  output: Schema.Struct({
+    base64: Schema.String.annotate({
+      description: "The file's bytes, base64-encoded.",
+    }),
+    mime_type: Schema.String.annotate({
+      description:
+        "The type of what was downloaded, which for a Google file is the type it was exported as.",
+    }),
+    name: Schema.String,
+  }),
 });
 
 export const readFile = defineFunction({

@@ -57,6 +57,7 @@ It needs iii's `state`, `secrets`, `http` and `cron` workers on the engine.
 | Setting | Default | What it changes |
 | --- | --- | --- |
 | `public_url` | the http worker's address | Where sign-in links point and where services send people back |
+| `most_answer_megabytes` | `10` | The largest answer handed on. Every answer travels through the engine as one message; a larger one fails with `AnswerTooLarge` |
 | `app_name` | `Signalbox` | The name on a service's consent page when the worker registers itself there |
 | `check_every_hours` | `24` | How often each account is checked against its service |
 | `renew_ahead_seconds` | `120` | How long before a token runs out it is renewed |
@@ -151,8 +152,9 @@ makes `workers/notes`, package `notes`: a service worker that passes every check
 
 | From `defineService(description)` | For |
 | --- | --- |
-| `service.send({ account, method, path, query?, body? })` | One request as the account; the answer's body, or `ServiceRefused` for a non-2xx status, its `reason` taken from the answer's `error_description`, `message`, `error` or `error.message`. Query values left undefined are not sent; numbers and booleans are sent as text. `body` is sent as JSON |
+| `service.send({ account, method, path, query?, body? })` | One request as the account; the answer's body, or `ServiceRefused` for a non-2xx status, its `reason` taken from the answer's `error_description`, `message`, `error` or `error.message`. Query values left undefined are not sent; numbers and booleans are sent as text. `body` is sent as JSON; `bytes: { base64, content_type }` in its place uploads a file as it is |
 | `service.find(account?)` | The account a call would use, with its labels, without calling the service: for a rule's facts before the call |
+| `service.download({ account, method, path, query? })` | A file or an image as it is: `{ base64, content_type }`. Larger than `most_answer_megabytes`: `AnswerTooLarge` |
 | `service.as(schema)` | Decode an answer; a mismatch is `UnexpectedAnswer` |
 | `service.account`, `service.Failure` | The input field and the failures every function shares |
 | `service.registered` | A layer that registers the description with connect when the worker starts |

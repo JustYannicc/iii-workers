@@ -6,10 +6,26 @@ import { test } from "node:test";
 import { call, serve } from "iii-effect";
 import { withConnect } from "signalbox-connect/testing";
 
-import { listFiles, NotText, readFile } from "../src/contracts.ts";
-import { getFileLive, listFilesLive, readFileLive } from "../src/files.ts";
+import {
+  downloadFile,
+  listFiles,
+  NotDownloadable,
+  NotText,
+  readFile,
+} from "../src/contracts.ts";
+import {
+  downloadFileLive,
+  getFileLive,
+  listFilesLive,
+  readFileLive,
+} from "../src/files.ts";
 
-const functions = serve(listFilesLive, getFileLive, readFileLive);
+const functions = serve(
+  listFilesLive,
+  getFileLive,
+  readFileLive,
+  downloadFileLive
+);
 
 const DOC = {
   id: "d1",
@@ -79,5 +95,47 @@ await test("a file that is not text is refused without downloading it", async ()
   });
   const result = await run(call(readFile, { id: "d1" }));
   assert.ok(result._tag === "Failure" && result.failure instanceof NotText);
+  assert.equal(sent.length, 1);
+});
+
+await test("a file is downloaded as it is; a Google Doc as PDF", async () => {
+  const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0, 255]).toString("base64");
+  const image = withConnect(functions, (request) =>
+    request.answer === "base64"
+      ? { body: png, content_type: "image/png", status: 200 }
+      : {
+          body: { ...DOC, mimeType: "image/png", name: "plant.png" },
+          status: 200,
+        }
+  );
+  const got = await image.run(call(downloadFile, { id: "d1" }));
+  assert.ok(got._tag === "Success");
+  assert.deepEqual(got.success, {
+    base64: png,
+    mime_type: "image/png",
+    name: "plant.png",
+  });
+  assert.deepEqual(image.sent[1]?.query, { alt: "media" });
+
+  const doc = withConnect(functions, (request) =>
+    request.answer === "base64"
+      ? { body: "JVBERi0=", content_type: "application/pdf", status: 200 }
+      : { body: DOC, status: 200 }
+  );
+  const exported = await doc.run(call(downloadFile, { id: "d1" }));
+  assert.ok(exported._tag === "Success");
+  assert.equal(exported.success.mime_type, "application/pdf");
+  assert.equal(doc.sent[1]?.path, "/drive/v3/files/d1/export");
+});
+
+await test("a form or a folder has nothing to download", async () => {
+  const { run, sent } = withConnect(functions, {
+    body: { ...DOC, mimeType: "application/vnd.google-apps.form" },
+    status: 200,
+  });
+  const result = await run(call(downloadFile, { id: "d1" }));
+  assert.ok(
+    result._tag === "Failure" && result.failure instanceof NotDownloadable
+  );
   assert.equal(sent.length, 1);
 });

@@ -11,3 +11,4 @@ rules:
   - drive::files::list
   - drive::files::get
   - drive::files::read
+  - drive::files::download

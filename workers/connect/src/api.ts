@@ -5,12 +5,14 @@ import { HttpClient, HttpClientRequest } from "effect/http";
 
 import type { AccountRecord } from "./accounts.ts";
 import {
+  AnswerTooLarge,
   RequestRefused,
   ServiceUnavailable,
   SignInRequired,
 } from "./contracts.ts";
 import type { Service } from "./contracts.ts";
 import { Credentials } from "./credentials.ts";
+import { settings } from "./settings.ts";
 
 export interface ApiRequest {
   readonly method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
@@ -19,12 +21,18 @@ export interface ApiRequest {
   readonly url?: string;
   readonly query?: Readonly<Record<string, string>> | undefined;
   readonly body?: unknown;
+  /** Bytes to send in place of `body`, base64-encoded, of type `content_type`. */
+  readonly body_base64?: string | undefined;
+  readonly content_type?: string | undefined;
+  /** json (the default): parse JSON, pass text on. base64: pass the bytes on, base64-encoded. */
+  readonly answer?: "json" | "base64" | undefined;
 }
 
 export interface ApiResponse {
   readonly status: number;
-  /** Parsed JSON, or text, or null when the response was empty. */
+  /** Parsed JSON, or text, or null when the response was empty; base64 when asked for. */
   readonly body: unknown;
+  readonly content_type: string | null;
 }
 
 const TIMEOUT = "30 seconds";
@@ -197,6 +205,35 @@ const parse = (text: string, contentType: string | undefined): unknown => {
   return text;
 };
 
+/** The request with its body: JSON, or bytes as they are. Never both. */
+const withBody = (
+  base: HttpClientRequest.HttpClientRequest,
+  request: ApiRequest
+): Effect.Effect<HttpClientRequest.HttpClientRequest, RequestRefused> => {
+  if (request.body_base64 === undefined) {
+    return Effect.succeed(
+      request.body === undefined
+        ? base
+        : HttpClientRequest.bodyJsonUnsafe(base, request.body)
+    );
+  }
+  if (request.body !== undefined || request.content_type === undefined) {
+    return Effect.fail(
+      new RequestRefused({
+        reason:
+          "body_base64 goes with content_type and without body: send JSON or bytes, not both",
+      })
+    );
+  }
+  return Effect.succeed(
+    HttpClientRequest.bodyUint8Array(
+      base,
+      Buffer.from(request.body_base64, "base64"),
+      request.content_type
+    )
+  );
+};
+
 /** Send one request with the given token. Any HTTP status is an answer; only transport fails. */
 export const send = Effect.fn("connect.send")(function* send(
   service: Service,
@@ -210,25 +247,46 @@ export const send = Effect.fn("connect.send")(function* send(
     credential(service, token),
     HttpClientRequest.acceptJson
   );
-  const outgoing =
-    request.body === undefined
-      ? base
-      : HttpClientRequest.bodyJsonUnsafe(base, request.body);
+  const outgoing = yield* withBody(base, request);
+  const { most_answer_megabytes: megabytes } = yield* settings.get;
+  const most = Math.floor(megabytes * 1024 * 1024);
+  const tooLarge = (bytes: number) =>
+    new AnswerTooLarge({ bytes, most, service: service.id });
   return yield* Effect.gen(function* exchange() {
     const response = yield* client.execute(outgoing);
-    const text = yield* response.text;
+    const type = response.headers["content-type"] ?? null;
+    // A size the service announces is refused before anything is read.
+    const announced = Number(response.headers["content-length"] ?? Number.NaN);
+    if (announced > most) {
+      return yield* tooLarge(announced);
+    }
+    const bytes = new Uint8Array(yield* response.arrayBuffer);
+    if (bytes.byteLength > most) {
+      return yield* tooLarge(bytes.byteLength);
+    }
+    const body =
+      request.answer === "base64"
+        ? Buffer.from(bytes).toString("base64")
+        : withhold(
+            parse(new TextDecoder().decode(bytes), type ?? undefined),
+            service.api.withhold ?? []
+          );
     return {
-      body: withhold(
-        parse(text, response.headers["content-type"]),
-        service.api.withhold ?? []
-      ),
+      body,
+      content_type: type,
       status: response.status,
     } satisfies ApiResponse;
   }).pipe(
     Effect.timeout(TIMEOUT),
-    Effect.mapError(
+    Effect.catchIf(
+      (failure) => failure._tag !== "AnswerTooLarge",
       (failure) =>
-        new ServiceUnavailable({ reason: failure.message, service: service.id })
+        Effect.fail(
+          new ServiceUnavailable({
+            reason: failure.message,
+            service: service.id,
+          })
+        )
     )
   );
 });

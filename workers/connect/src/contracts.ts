@@ -287,6 +287,16 @@ export class RequestRefused extends Schema.TaggedError<RequestRefused>()(
   }
 }
 
+/** The service's answer is larger than connect hands on (the most_answer_megabytes setting). */
+export class AnswerTooLarge extends Schema.TaggedError<AnswerTooLarge>()(
+  "AnswerTooLarge",
+  { bytes: Schema.Int, most: Schema.Int, service: Schema.String }
+) {
+  override get message() {
+    return `${this.service}'s answer is ${this.bytes} bytes, more than the ${this.most} connect hands on. The request was sent and may have taken effect.`;
+  }
+}
+
 /** A sign-in that did not finish. `kind` is for logs; `reason` is written for the person. */
 export class SignInFailed extends Schema.TaggedError<SignInFailed>()(
   "SignInFailed",
@@ -538,6 +548,7 @@ export const RequestFailure = Schema.Union([
   SignInRequired,
   ServiceUnavailable,
   RequestRefused,
+  AnswerTooLarge,
 ]);
 
 export const request = defineFunction({
@@ -547,8 +558,25 @@ export const request = defineFunction({
   id: "connect::request",
   input: Schema.Struct({
     account: Schema.optionalKey(AccountLabel),
+    answer: Schema.optionalKey(
+      Schema.Literals(["json", "base64"]).annotate({
+        description:
+          "How the answer's body comes back: json (the default) parses JSON and passes text on as text; base64 passes the bytes on as they are, base64-encoded, for a file or an image.",
+      })
+    ),
     body: Schema.optionalKey(
       Schema.Unknown.annotate({ description: "Sent as JSON." })
+    ),
+    body_base64: Schema.optionalKey(
+      Schema.String.annotate({
+        description:
+          "In place of body: bytes to send as they are, base64-encoded, with content_type. For uploading a file.",
+      })
+    ),
+    content_type: Schema.optionalKey(
+      Schema.String.annotate({
+        description: "The type of body_base64, such as image/png.",
+      })
     ),
     method: Schema.Literals(["GET", "POST", "PUT", "PATCH", "DELETE"]),
     path: Schema.String.annotate({
@@ -563,7 +591,11 @@ export const request = defineFunction({
       description: "The account the request was made as.",
     }),
     body: Schema.Unknown.annotate({
-      description: "Parsed JSON, or text, or null when the response was empty.",
+      description:
+        "Parsed JSON, or text, or null when the response was empty. With answer base64, the bytes base64-encoded.",
+    }),
+    content_type: Schema.NullOr(Schema.String).annotate({
+      description: "The answer's Content-Type, when the service gave one.",
     }),
     labels: Schema.Array(Schema.String).annotate({
       description:

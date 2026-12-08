@@ -109,6 +109,7 @@ await test("a request carries the account's token and returns the service's answ
       path: "/api/items",
       query: { a: "1" },
     },
+    content_type: "application/json",
     labels: ["work"],
     status: 200,
   });

@@ -49,8 +49,8 @@ const whoseKey = Effect.fnUntraced(function* whoseKey(
     )
   );
   const answer = yield* whoIs(service, key).pipe(
-    Effect.mapError(({ reason }) =>
-      refused(`${service.name} could not be reached: ${reason}`)
+    Effect.mapError(({ message }) =>
+      refused(`${service.name} could not be asked whose the key is: ${message}`)
     )
   );
   if (Option.isSome(answer) && answer.value.identity === undefined) {

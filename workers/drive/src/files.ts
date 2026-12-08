@@ -3,7 +3,14 @@
 import { Effect, Schema } from "effect";
 import { implement } from "iii-effect";
 
-import { getFile, listFiles, NotText, readFile } from "./contracts.ts";
+import {
+  downloadFile,
+  getFile,
+  listFiles,
+  NotDownloadable,
+  NotText,
+  readFile,
+} from "./contracts.ts";
 import { service } from "./service.ts";
 
 const FIELDS = "id,name,mimeType,modifiedTime,webViewLink";
@@ -71,6 +78,38 @@ const metadata = (account: string | undefined, id: string) =>
 
 export const getFileLive = implement(getFile, ({ account, id }) =>
   metadata(account, id).pipe(Effect.map(shaped))
+);
+
+// Google's own formats have no bytes of their own; they are exported as the nearest file.
+const EXPORT_FILES: Readonly<Record<string, string>> = {
+  "application/vnd.google-apps.document": "application/pdf",
+  "application/vnd.google-apps.presentation": "application/pdf",
+  "application/vnd.google-apps.spreadsheet":
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+};
+
+export const downloadFileLive = implement(downloadFile, ({ account, id }) =>
+  Effect.gen(function* download() {
+    const file = yield* metadata(account, id);
+    const exportAs = EXPORT_FILES[file.mimeType];
+    if (
+      exportAs === undefined &&
+      file.mimeType.startsWith("application/vnd.google-apps.")
+    ) {
+      return yield* new NotDownloadable({ mime_type: file.mimeType });
+    }
+    const downloaded = yield* service.download({
+      account,
+      method: "GET",
+      path: exportAs === undefined ? path(id) : `${path(id)}/export`,
+      query: exportAs === undefined ? { alt: "media" } : { mimeType: exportAs },
+    });
+    return {
+      base64: downloaded.base64,
+      mime_type: exportAs ?? downloaded.content_type ?? file.mimeType,
+      name: file.name,
+    };
+  })
 );
 
 export const readFileLive = implement(readFile, ({ account, id }) =>
