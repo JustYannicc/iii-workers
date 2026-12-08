@@ -73,7 +73,7 @@ Every function only reads and none returns a secret, so agents may call them all
 
 ## Not here
 
-Vercel's API has several hundred operations; these eight read what is deployed and why it failed. Deploying, cancelling, promoting, rolling back, domains, DNS, Edge Config, log drains, firewall, analytics and the rest come back with connect's importer for generated tools, or as functions written here when wanted; anything that changes Vercel then needs approval.
+Vercel's API has several hundred operations; these eight read what is deployed and why it failed. Deploying, cancelling, promoting, rolling back, domains, DNS, Edge Config, log drains, firewall, analytics and the rest come back with connect's importer for generated tools, or as functions written here when wanted; anything that changes Vercel then needs approval. A write that ships something ends in `::deploy` or `::promote`, as iii's own deploy does (`iii-cloud::deploy`), so iii's `opengantry`, which treats those endings as promote-class, gates it like any other deploy.
 
 ## Files
 
