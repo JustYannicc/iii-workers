@@ -1,0 +1,97 @@
+# firecrawl
+
+[Firecrawl](https://firecrawl.dev) as functions on the engine: search the web, list or crawl a whole site, and have a model pull structured data out of a page, for any Firecrawl key connected through [`signalbox-connect`](../connect).
+
+The worker holds no key. It tells connect how Firecrawl is reached and sends every request through `connect::request`, which adds the account's key.
+
+## What it is for, and what it is not
+
+Reading one link as text is [`reader::read`](../reader): it already turns pages, PDFs, documents, video and posts into Markdown, on the engine, for free. This worker covers what the reader does not do:
+
+| Need | Function |
+| --- | --- |
+| Find pages you do not have links for yet | `firecrawl::web::search` |
+| Every address of a site, without reading them | `firecrawl::sites::map` |
+| A whole site, or a part of it, as Markdown | `firecrawl::crawls::start`, `firecrawl::crawls::get` |
+| Fields out of a page (a price, a list of people, a table) as JSON | `firecrawl::pages::extract` |
+| How many credits are left | `firecrawl::credits::get` |
+
+iii's `browser` worker can also crawl, on the engine's own machine (`browser::crawl`). Firecrawl's crawl runs at Firecrawl, uses the site's sitemap, gets past more bot checks, and costs credits instead of the engine's time and bandwidth.
+
+## Connect an account
+
+With both workers running, put the key in the engine's secret store and allow `signalbox-connect` to read it. Then open `<public_url>/connect`, give the account a name and the key's place, such as `secret://FIRECRAWL_KEY`, and press **Link Firecrawl key**. The key itself is never typed on the page or into a chat.
+
+An agent can link one the same way:
+
+```sh
+pnpm call connect::accounts::link '{"service":"firecrawl","secret":"secret://FIRECRAWL_KEY"}'
+```
+
+Firecrawl has no request that says whose a key is, so a key is linked without being tried: a wrong key shows up on the first call, as `SignInRequired`. Two accounts are told apart by where their keys are kept.
+
+## Functions
+
+Every function takes `account`, the name of a connected Firecrawl account, and uses the default account without it.
+
+| Function | Does | Changes |
+| --- | --- | --- |
+| `firecrawl::web::search` | Web results, and news with `news: true`; each page's Markdown with `read: true` | Nothing; costs credits, one per result read |
+| `firecrawl::pages::extract` | One page's data as JSON, following a `prompt`, a JSON `schema`, or both | Nothing; costs credits |
+| `firecrawl::sites::map` | A site's addresses, with titles where known | Nothing; costs a credit |
+| `firecrawl::crawls::start` | Starts a crawl and returns its `id` | Starts a job that spends a credit per page |
+| `firecrawl::crawls::get` | The crawl's state and its pages so far, a part at a time (`skip`, `next_skip`) | Nothing |
+| `firecrawl::crawls::cancel` | Stops a crawl | Stops a job |
+| `firecrawl::credits::get` | Credits left in this billing period | Nothing |
+
+```sh
+pnpm --filter signalbox-connect dev
+pnpm --filter firecrawl dev
+pnpm call firecrawl::web::search '{"query":"iii engine workers","limit":5}'
+pnpm call firecrawl::pages::extract '{"url":"https://iii.dev","prompt":"The product name and its one-line pitch"}'
+pnpm call firecrawl::crawls::start '{"url":"https://iii.dev/docs","limit":20}'
+pnpm call firecrawl::crawls::get '{"id":"…"}'
+```
+
+A crawl finishes at Firecrawl in its own time; `firecrawl::crawls::get` says `scraping` until it is `completed`, `failed` or `cancelled`. Firecrawl keeps its pages for 24 hours.
+
+A search or an extract gives Firecrawl 25 seconds, so that Firecrawl stops before connect gives up on the request at 30: a page that takes longer fails with Firecrawl's own answer instead of being charged for and then retried.
+
+## Settings
+
+| Setting | Default | What it changes |
+| --- | --- | --- |
+| `crawl_pages` | `50` | Pages a crawl takes when the caller gives no `limit`, or `crawl_pages_most` if that is lower |
+| `crawl_pages_most` | `1000` | The most any crawl may ask for; more is refused with `TooManyPages` before Firecrawl is called |
+| `search_read_most` | `20` | The most results a search with `read: true` may fetch, web and news together; more is refused with `TooManyPages` |
+| `map_links` | `500` | Links a map returns when the caller gives no `limit`, or `map_links_most` if that is lower |
+| `map_links_most` | `5000` | The most links any map may ask for; more is refused with `TooManyPages` |
+| `crawl_read_pages` | `20` | Pages `firecrawl::crawls::get` returns per call; `next_skip` points at the rest |
+
+Change them while the worker runs: `pnpm call configuration::set '{"id":"firecrawl","value":{"crawl_pages_most":200}}'`.
+
+## Failures
+
+| Failure | Means | What helps |
+| --- | --- | --- |
+| `AccountNotFound` | No Firecrawl account is connected, or none has that name | A person opens its `sign_in_url` |
+| `SignInRequired` | Firecrawl refused the key, or the key is gone from the secret store | A person links a working key |
+| `ServiceUnavailable` | Firecrawl or connect could not be reached | Try again later |
+| `ServiceRefused` | Firecrawl answered with an error, such as `402` for no credits left | Read its `reason` |
+| `UnexpectedAnswer` | Firecrawl answered with something this worker cannot read | For a crawl, look with `firecrawl::crawls::get` before starting it again |
+| `TooManyPages` | A crawl, a reading search or a map asked for more than its setting (`crawl_pages_most`, `search_read_most`, `map_links_most`); nothing was spent | Ask for fewer, or raise the setting it names |
+
+## Permissions
+
+Search, extract, map, reading a crawl and credits change nothing at Firecrawl, so agents may call them without approval; what they can spend is bounded by `search_read_most` and by one page per extract. Starting and cancelling a crawl need approval: a crawl can spend up to `crawl_pages_most` credits.
+
+## Files
+
+| File | For |
+| --- | --- |
+| `src/service.ts` | How Firecrawl is reached and where the key goes |
+| `src/settings.ts`, `src/limits.ts` | The settings above, and the caps and request options every call shares |
+| `src/contracts.ts` | The functions' contracts |
+| `src/answers.ts` | What Firecrawl answers, as far as this worker reads it |
+| `src/web.ts`, `src/crawls.ts` | The handlers |
+| `tests/` | The handlers against a stand-in for connect |

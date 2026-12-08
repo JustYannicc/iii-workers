@@ -1,0 +1,21 @@
+# Agent permissions for the firecrawl worker. First match wins.
+#
+# Searching, extracting, mapping, reading a crawl and reading credits change nothing at Firecrawl,
+# so an agent may call them without approval. What they spend is bounded: a search reads at most
+# the search_read_most setting's pages, an extract one page, a map costs one credit. Starting a crawl can
+# spend a credit per page up to the crawl_pages_most setting, and cancelling one stops a job: both
+# are left out of this list and need approval. The worker's own settings observer is never an
+# agent's to call.
+#
+# No process loads this file at runtime: the live policy is the approval-gate configuration
+# entry of the deployment. This file records the posture the worker is written for.
+version: 1
+
+rules:
+  # Re-reads the worker's settings; only the configuration worker's event should run it.
+  - "!firecrawl::on-config-change"
+  - firecrawl::web::search
+  - firecrawl::pages::extract
+  - firecrawl::sites::map
+  - firecrawl::crawls::get
+  - firecrawl::credits::get
