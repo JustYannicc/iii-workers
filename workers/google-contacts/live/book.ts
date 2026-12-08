@@ -224,7 +224,13 @@ export const objectOf = (value: unknown): Record<string, unknown> =>
 export const textOf = (value: unknown) =>
   typeof value === "string" ? value : "";
 
-export const ok = (body: unknown): Answer => ({ body, status: 200 });
+/** A 200 answer as JSON, without the fields left undefined (Google omits them). */
+export const ok = (body: Record<string, unknown>): Answer => ({
+  body: Object.fromEntries(
+    Object.entries(body).filter(([, value]) => value !== undefined)
+  ),
+  status: 200,
+});
 export const refused = (status: number, message: string): Answer => ({
   body: { error: { code: status, message } },
   status,
