@@ -1,0 +1,386 @@
+{
+  "documents": [
+    {
+      "document": "jira",
+      "worker": "jira",
+      "segment": "api",
+      "title": "Jira platform REST API v3",
+      "url": "https://developer.atlassian.com/cloud/jira/platform/swagger-v3.v3.json",
+      "sha256": "c075ce5e2b274425b24b735103858391e9a827d63b195fcf3976e03239854a35",
+      "base": "",
+      "queries": [
+        "getCustomFieldsConfigurations",
+        "getBulkChangelogs",
+        "getCommentsByIds",
+        "analyseExpression",
+        "evaluateJiraExpression",
+        "evaluateJSISJiraExpression",
+        "getCustomFieldContextsForProjectsAndIssueTypes",
+        "getBulkPinStatus",
+        "getIsWatchingIssueBulk",
+        "getChangeLogsByIds",
+        "getAutoCompletePost",
+        "matchIssues",
+        "parseJqlQueries",
+        "sanitiseJqlQueries",
+        "getBulkPermissions",
+        "getPermittedProjects",
+        "validatePolicyApplication",
+        "searchForIssuesUsingJqlPost",
+        "countIssues",
+        "searchAndReconsileIssuesUsingJqlPost",
+        "validateCreateWorkflows",
+        "validateUpdateWorkflows",
+        "getRequiredWorkflowSchemeMappings",
+        "getWorklogsForIds"
+      ],
+      "excluded": [
+        {
+          "operationId": "updateMultipleCustomFieldValues",
+          "method": "POST",
+          "path": "/rest/api/3/app/field/value",
+          "reason": "Connect/Forge app ownership or asApp authentication is required."
+        },
+        {
+          "operationId": "updateCustomFieldValue",
+          "method": "PUT",
+          "path": "/rest/api/3/app/field/{fieldIdOrKey}/value",
+          "reason": "Connect/Forge app ownership or asApp authentication is required."
+        },
+        {
+          "operationId": "getPrecomputations",
+          "method": "GET",
+          "path": "/rest/api/3/jql/function/computation",
+          "reason": "Connect/Forge app ownership or asApp authentication is required."
+        },
+        {
+          "operationId": "updatePrecomputations",
+          "method": "POST",
+          "path": "/rest/api/3/jql/function/computation",
+          "reason": "Connect/Forge app ownership or asApp authentication is required."
+        },
+        {
+          "operationId": "getPrecomputationsByID",
+          "method": "POST",
+          "path": "/rest/api/3/jql/function/computation/search",
+          "reason": "Connect/Forge app ownership or asApp authentication is required."
+        },
+        {
+          "operationId": "setLocale",
+          "method": "PUT",
+          "path": "/rest/api/3/mypreferences/locale",
+          "reason": "The official operation has no OAuth 2.0 authorization alternative."
+        },
+        {
+          "operationId": "redact",
+          "method": "POST",
+          "path": "/rest/api/3/redact",
+          "reason": "The official operation has no OAuth 2.0 authorization alternative."
+        },
+        {
+          "operationId": "getRedactionStatus",
+          "method": "GET",
+          "path": "/rest/api/3/redact/status/{jobId}",
+          "reason": "The official operation has no OAuth 2.0 authorization alternative."
+        },
+        {
+          "operationId": "getUiModifications",
+          "method": "GET",
+          "path": "/rest/api/3/uiModifications",
+          "reason": "Connect/Forge app ownership or asApp authentication is required."
+        },
+        {
+          "operationId": "createUiModification",
+          "method": "POST",
+          "path": "/rest/api/3/uiModifications",
+          "reason": "Connect/Forge app ownership or asApp authentication is required."
+        },
+        {
+          "operationId": "deleteUiModification",
+          "method": "DELETE",
+          "path": "/rest/api/3/uiModifications/{uiModificationId}",
+          "reason": "Connect/Forge app ownership or asApp authentication is required."
+        },
+        {
+          "operationId": "updateUiModification",
+          "method": "PUT",
+          "path": "/rest/api/3/uiModifications/{uiModificationId}",
+          "reason": "Connect/Forge app ownership or asApp authentication is required."
+        },
+        {
+          "operationId": "getUserEmail",
+          "method": "GET",
+          "path": "/rest/api/3/user/email",
+          "reason": "The official operation has no OAuth 2.0 authorization alternative."
+        },
+        {
+          "operationId": "getUserEmailBulk",
+          "method": "GET",
+          "path": "/rest/api/3/user/email/bulk",
+          "reason": "The official operation has no OAuth 2.0 authorization alternative."
+        },
+        {
+          "operationId": "getWorkflowTransitionRuleConfigurations",
+          "method": "GET",
+          "path": "/rest/api/3/workflow/rule/config",
+          "reason": "Connect/Forge app ownership or asApp authentication is required."
+        },
+        {
+          "operationId": "updateWorkflowTransitionRuleConfigurations",
+          "method": "PUT",
+          "path": "/rest/api/3/workflow/rule/config",
+          "reason": "Connect/Forge app ownership or asApp authentication is required."
+        },
+        {
+          "operationId": "deleteWorkflowTransitionRuleConfigurations",
+          "method": "PUT",
+          "path": "/rest/api/3/workflow/rule/config/delete",
+          "reason": "The official operation has no OAuth 2.0 authorization alternative."
+        },
+        {
+          "operationId": "AddonPropertiesResource.getAddonProperties_get",
+          "method": "GET",
+          "path": "/rest/atlassian-connect/1/addons/{addonKey}/properties",
+          "reason": "Connect/Forge app ownership or asApp authentication is required."
+        },
+        {
+          "operationId": "AddonPropertiesResource.deleteAddonProperty_delete",
+          "method": "DELETE",
+          "path": "/rest/atlassian-connect/1/addons/{addonKey}/properties/{propertyKey}",
+          "reason": "Connect/Forge app ownership or asApp authentication is required."
+        },
+        {
+          "operationId": "AddonPropertiesResource.getAddonProperty_get",
+          "method": "GET",
+          "path": "/rest/atlassian-connect/1/addons/{addonKey}/properties/{propertyKey}",
+          "reason": "Connect/Forge app ownership or asApp authentication is required."
+        },
+        {
+          "operationId": "AddonPropertiesResource.putAddonProperty_put",
+          "method": "PUT",
+          "path": "/rest/atlassian-connect/1/addons/{addonKey}/properties/{propertyKey}",
+          "reason": "Connect/Forge app ownership or asApp authentication is required."
+        },
+        {
+          "operationId": "DynamicModulesResource.removeModules_delete",
+          "method": "DELETE",
+          "path": "/rest/atlassian-connect/1/app/module/dynamic",
+          "reason": "Connect/Forge app ownership or asApp authentication is required."
+        },
+        {
+          "operationId": "DynamicModulesResource.getModules_get",
+          "method": "GET",
+          "path": "/rest/atlassian-connect/1/app/module/dynamic",
+          "reason": "Connect/Forge app ownership or asApp authentication is required."
+        },
+        {
+          "operationId": "DynamicModulesResource.registerModules_post",
+          "method": "POST",
+          "path": "/rest/atlassian-connect/1/app/module/dynamic",
+          "reason": "Connect/Forge app ownership or asApp authentication is required."
+        },
+        {
+          "operationId": "AppIssueFieldValueUpdateResource.updateIssueFields_put",
+          "method": "PUT",
+          "path": "/rest/atlassian-connect/1/migration/field",
+          "reason": "Connect/Forge app ownership or asApp authentication is required."
+        },
+        {
+          "operationId": "MigrationResource.updateEntityPropertiesValue_put",
+          "method": "PUT",
+          "path": "/rest/atlassian-connect/1/migration/properties/{entityType}",
+          "reason": "Connect/Forge app ownership or asApp authentication is required."
+        },
+        {
+          "operationId": "MigrationResource.workflowRuleSearch_post",
+          "method": "POST",
+          "path": "/rest/atlassian-connect/1/migration/workflow/rule/search",
+          "reason": "Connect/Forge app ownership or asApp authentication is required."
+        },
+        {
+          "operationId": "ConnectToForgeMigrationFetchTaskResource.fetchMigrationTask_get",
+          "method": "GET",
+          "path": "/rest/atlassian-connect/1/migration/{connectKey}/{jiraIssueFieldsKey}/task",
+          "reason": "Connect/Forge app ownership or asApp authentication is required."
+        },
+        {
+          "operationId": "ConnectToForgeMigrationTaskSubmissionResource.submitTask_post",
+          "method": "POST",
+          "path": "/rest/atlassian-connect/1/migration/{connectKey}/{jiraIssueFieldsKey}/task",
+          "reason": "Connect/Forge app ownership or asApp authentication is required."
+        },
+        {
+          "operationId": "ServiceRegistryResource.services_get",
+          "method": "GET",
+          "path": "/rest/atlassian-connect/1/service-registry",
+          "reason": "Connect/Forge app ownership or asApp authentication is required."
+        },
+        {
+          "operationId": "getForgeAppPropertyKeys",
+          "method": "GET",
+          "path": "/rest/forge/1/app/properties",
+          "reason": "Connect/Forge app ownership or asApp authentication is required."
+        },
+        {
+          "operationId": "deleteForgeAppProperty",
+          "method": "DELETE",
+          "path": "/rest/forge/1/app/properties/{propertyKey}",
+          "reason": "Connect/Forge app ownership or asApp authentication is required."
+        },
+        {
+          "operationId": "getForgeAppProperty",
+          "method": "GET",
+          "path": "/rest/forge/1/app/properties/{propertyKey}",
+          "reason": "Connect/Forge app ownership or asApp authentication is required."
+        },
+        {
+          "operationId": "putForgeAppProperty",
+          "method": "PUT",
+          "path": "/rest/forge/1/app/properties/{propertyKey}",
+          "reason": "Connect/Forge app ownership or asApp authentication is required."
+        },
+        {
+          "operationId": "getWorklogsByIssueIdAndWorklogId",
+          "method": "POST",
+          "path": "/rest/internal/api/latest/worklog/bulk",
+          "reason": "The official operation has no OAuth 2.0 authorization alternative."
+        }
+      ]
+    },
+    {
+      "document": "jira-software",
+      "worker": "jira",
+      "segment": "agile",
+      "title": "Jira Software REST API (boards, sprints, backlog)",
+      "url": "https://developer.atlassian.com/cloud/jira/software/swagger.v3.json",
+      "sha256": "01d888e057c7b6aab7752c6e7c9eb253625975d0b3eba86259de9815a3dcbdfe",
+      "base": "",
+      "queries": [],
+      "excluded": []
+    },
+    {
+      "document": "confluence-v2",
+      "worker": "confluence",
+      "segment": "api",
+      "title": "Confluence REST API v2",
+      "url": "https://developer.atlassian.com/cloud/confluence/openapi-v2.v3.json",
+      "sha256": "40535e2a2c01547d53d824d68299098c9073e5bf7ed98a71634706759becfa31",
+      "base": "/wiki/api/v2",
+      "queries": [
+        "convertContentIdsToContentTypes",
+        "createBulkUserLookup",
+        "checkAccessByEmail"
+      ],
+      "excluded": [
+        {
+          "operationId": "getAdminKey",
+          "method": "GET",
+          "path": "/admin-key",
+          "reason": "The official operation has no OAuth 2.0 authorization alternative."
+        },
+        {
+          "operationId": "enableAdminKey",
+          "method": "POST",
+          "path": "/admin-key",
+          "reason": "The official operation has no OAuth 2.0 authorization alternative."
+        },
+        {
+          "operationId": "disableAdminKey",
+          "method": "DELETE",
+          "path": "/admin-key",
+          "reason": "The official operation has no OAuth 2.0 authorization alternative."
+        },
+        {
+          "operationId": "getForgeAppProperties",
+          "method": "GET",
+          "path": "/app/properties",
+          "reason": "Connect/Forge app ownership or asApp authentication is required."
+        },
+        {
+          "operationId": "getForgeAppProperty",
+          "method": "GET",
+          "path": "/app/properties/{propertyKey}",
+          "reason": "Connect/Forge app ownership or asApp authentication is required."
+        },
+        {
+          "operationId": "putForgeAppProperty",
+          "method": "PUT",
+          "path": "/app/properties/{propertyKey}",
+          "reason": "Connect/Forge app ownership or asApp authentication is required."
+        },
+        {
+          "operationId": "deleteForgeAppProperty",
+          "method": "DELETE",
+          "path": "/app/properties/{propertyKey}",
+          "reason": "Connect/Forge app ownership or asApp authentication is required."
+        }
+      ]
+    },
+    {
+      "document": "confluence-v1",
+      "worker": "confluence",
+      "segment": "api-v1",
+      "title": "Confluence REST API v1",
+      "url": "https://developer.atlassian.com/cloud/confluence/swagger.v3.json",
+      "sha256": "06af2acc09b67d96dbfa1aeb2b92422d8c183cb6d511cb5f250c05e399d80231",
+      "base": "",
+      "queries": ["checkContentPermission"],
+      "excluded": [
+        {
+          "operationId": "getPrivacyUnsafeUserEmail",
+          "method": "GET",
+          "path": "/wiki/rest/api/user/email",
+          "reason": "The official operation has no OAuth 2.0 authorization alternative."
+        },
+        {
+          "operationId": "getPrivacyUnsafeUserEmailBulk",
+          "method": "GET",
+          "path": "/wiki/rest/api/user/email/bulk",
+          "reason": "The official operation has no OAuth 2.0 authorization alternative."
+        },
+        {
+          "operationId": "getModules",
+          "method": "GET",
+          "path": "/wiki/rest/atlassian-connect/1/app/module/dynamic",
+          "reason": "Connect/Forge app ownership or asApp authentication is required."
+        },
+        {
+          "operationId": "registerModules",
+          "method": "POST",
+          "path": "/wiki/rest/atlassian-connect/1/app/module/dynamic",
+          "reason": "Connect/Forge app ownership or asApp authentication is required."
+        },
+        {
+          "operationId": "removeModules",
+          "method": "DELETE",
+          "path": "/wiki/rest/atlassian-connect/1/app/module/dynamic",
+          "reason": "Connect/Forge app ownership or asApp authentication is required."
+        }
+      ]
+    },
+    {
+      "document": "jira-service-management",
+      "worker": "jira-service-management",
+      "segment": "api",
+      "title": "Jira Service Management REST API",
+      "url": "https://developer.atlassian.com/cloud/jira/service-desk/swagger.v3.json",
+      "sha256": "44e74145d9c3e473b4afaee48a33183d58ac5bc3048ef96a12f80e031d2826fd",
+      "base": "",
+      "queries": ["validateCustomerRequest", "checkRequestTypePermissions"],
+      "excluded": [
+        {
+          "operationId": "createCustomer",
+          "method": "POST",
+          "path": "/rest/servicedeskapi/customer/skip-permission-check",
+          "reason": "The official operation has no OAuth 2.0 authorization alternative."
+        },
+        {
+          "operationId": "addCustomers",
+          "method": "POST",
+          "path": "/rest/servicedeskapi/servicedesk/{serviceDeskId}/customer/skip-permission-check",
+          "reason": "The official operation has no OAuth 2.0 authorization alternative."
+        }
+      ]
+    }
+  ]
+}

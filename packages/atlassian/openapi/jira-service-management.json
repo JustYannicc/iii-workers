@@ -1,0 +1,2594 @@
+{
+  "defs": {
+    "RequestTypePermissionCheckRequestDTO": {
+      "additionalProperties": false,
+      "properties": {
+        "accountId": {
+          "description": "The account ID of a user.",
+          "type": "string"
+        },
+        "permissions": {
+          "description": "List of requested permissions.",
+          "items": {
+            "enum": ["canCreateRequest", "canAdminister"],
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "requestTypeIds": {
+          "description": "List of request type IDs.",
+          "items": { "format": "int32", "type": "integer" },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "RequestTypeCreateDTO": {
+      "additionalProperties": false,
+      "properties": {
+        "description": {
+          "description": "Description of the request type on the service desk.",
+          "type": "string"
+        },
+        "helpText": {
+          "description": "Help text for the request type on the service desk.",
+          "type": "string"
+        },
+        "issueTypeId": {
+          "description": "ID of the request type to add to the service desk.",
+          "type": "string"
+        },
+        "name": {
+          "description": "Name of the request type on the service desk.",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "OrganizationServiceDeskUpdateDTO": {
+      "additionalProperties": true,
+      "properties": {
+        "organizationId": {
+          "description": "List of organizations, specified by 'ID' field values, to add to or remove from the service desk.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "serviceDeskId": {
+          "description": "Service desk Id for which, organization needs to be updated",
+          "type": "string"
+        }
+      },
+      "required": ["organizationId"],
+      "type": "object"
+    },
+    "ServiceDeskCustomerInviteDTO": {
+      "additionalProperties": false,
+      "properties": {
+        "displayName": {
+          "description": "Customer's name for display in the UI.",
+          "type": "string"
+        },
+        "email": {
+          "description": "Customer's email address.",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "ServiceDeskCustomerDTO": {
+      "additionalProperties": false,
+      "properties": {
+        "accountIds": {
+          "description": "List of users, specified by account IDs, to add to or remove from a service desk.",
+          "items": { "type": "string" },
+          "type": "array",
+          "uniqueItems": true
+        },
+        "usernames": {
+          "description": "This property is no longer available and will be removed from the documentation soon. See the deprecation notice for details. Use `accountIds` instead.",
+          "items": { "type": "string" },
+          "type": "array",
+          "uniqueItems": true
+        }
+      },
+      "type": "object"
+    },
+    "CSATFeedbackFullDTO": {
+      "additionalProperties": false,
+      "properties": {
+        "comment": {
+          "allOf": [{ "$ref": "#/$defs/AdditionalCommentDTO" }],
+          "description": "(Optional) The comment provided with this feedback."
+        },
+        "rating": {
+          "description": "A numeric representation of the rating, this must be an integer value between 1 and 5.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "type": {
+          "description": "Indicates the type of feedback, supported values: `csat`.",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "AdditionalCommentDTO": {
+      "additionalProperties": false,
+      "properties": {
+        "body": { "description": "Content of the comment.", "type": "string" }
+      },
+      "type": "object"
+    },
+    "CustomerTransitionExecutionDTO": {
+      "additionalProperties": false,
+      "properties": {
+        "additionalComment": {
+          "allOf": [{ "$ref": "#/$defs/AdditionalCommentDTO" }],
+          "description": "Comment explaining the reason for the transition."
+        },
+        "id": {
+          "description": "ID of the transition to be performed.",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "RequestParticipantUpdateDTO": {
+      "additionalProperties": false,
+      "properties": {
+        "accountIds": {
+          "description": "List of users, specified by account IDs, to add to or remove as participants in the request.",
+          "items": { "type": "string" },
+          "type": "array"
+        },
+        "usernames": {
+          "description": "This property is no longer available and will be removed from the documentation soon. See the deprecation notice for details. Use `accountIds` instead.",
+          "items": { "type": "string" },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "CommentCreateDTO": {
+      "additionalProperties": false,
+      "properties": {
+        "body": { "description": "Content of the comment.", "type": "string" },
+        "public": {
+          "description": "Indicates whether the comment is public (true) or private/internal (false).",
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
+    "AttachmentCreateDTO": {
+      "additionalProperties": false,
+      "properties": {
+        "additionalComment": {
+          "allOf": [{ "$ref": "#/$defs/AdditionalCommentDTO" }],
+          "description": "Additional content of the comment"
+        },
+        "public": {
+          "description": "Controls whether the comment and its attachments are visible to customers",
+          "type": "boolean"
+        },
+        "temporaryAttachmentIds": {
+          "description": "List of IDs for the temporary attachments to be added to the customer request.",
+          "items": { "type": "string" },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "ApprovalDecisionRequestDTO": {
+      "additionalProperties": false,
+      "properties": {
+        "decision": {
+          "description": "Response to the approval request.",
+          "enum": ["approve", "decline"],
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "RequestCreateDTO": {
+      "additionalProperties": false,
+      "properties": {
+        "channel": {
+          "description": "(Experimental) Shows extra information for the request channel.",
+          "type": "string"
+        },
+        "form": {
+          "allOf": [{ "$ref": "#/$defs/Form" }],
+          "description": "Provides answers to the form associated with a request type. Omit Jira fields from `requestFieldValues` if they're linked to form answers. For form answers in ADF format, set `isAdfRequest` to true."
+        },
+        "isAdfRequest": {
+          "description": "(Experimental) Whether to accept rich text fields in Atlassian Document Format (ADF).",
+          "type": "boolean"
+        },
+        "raiseOnBehalfOf": {
+          "description": "The `accountId` of the customer that the request is being raised on behalf of.",
+          "type": "string"
+        },
+        "requestFieldValues": {
+          "additionalProperties": {},
+          "description": "JSON map of Jira field IDs and their values representing the content of the request.",
+          "type": "object"
+        },
+        "requestParticipants": {
+          "description": "List of customers to participate in the request, as a list of `accountId` values.",
+          "items": { "type": "string" },
+          "type": "array"
+        },
+        "requestTypeId": {
+          "description": "ID of the request type for the request.",
+          "type": "string"
+        },
+        "serviceDeskId": {
+          "description": "ID of the service desk in which to create the request.",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "Form": {
+      "additionalProperties": true,
+      "properties": {
+        "answers": {
+          "additionalProperties": { "$ref": "#/$defs/FormAnswer" },
+          "description": "JSON mapping of form field answers containing form field IDs and corresponding values.",
+          "type": "object"
+        }
+      },
+      "type": "object"
+    },
+    "FormAnswer": {
+      "additionalProperties": false,
+      "properties": {
+        "adf": {
+          "allOf": [{ "$ref": "#/$defs/JsonNode" }],
+          "description": "Answer in Atlassian Document Format (ADF)"
+        },
+        "choices": {
+          "description": "IDs of selected choices",
+          "items": { "type": "string" },
+          "type": "array"
+        },
+        "date": {
+          "description": "Answer in date format (yyyy-MM-dd)",
+          "type": "string"
+        },
+        "files": {
+          "description": "The IDs of files to be attached to the form that are obtained by calling the ‘attach temporary file’ endpoint on the corresponding service desk.",
+          "items": { "type": "string" },
+          "type": "array"
+        },
+        "text": {
+          "description": "Answer in free text format",
+          "type": "string"
+        },
+        "time": {
+          "description": "Answer in timestamp format (HH:mm)",
+          "type": "string"
+        },
+        "users": {
+          "description": "IDs of selected users",
+          "items": { "type": "string" },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "JsonNode": {
+      "additionalProperties": false,
+      "properties": {
+        "array": { "type": "boolean" },
+        "bigDecimal": { "type": "boolean" },
+        "bigInteger": { "type": "boolean" },
+        "bigIntegerValue": { "type": "integer" },
+        "binary": { "type": "boolean" },
+        "binaryValue": {
+          "items": { "format": "byte", "type": "string" },
+          "type": "array"
+        },
+        "boolean": { "type": "boolean" },
+        "booleanValue": { "type": "boolean" },
+        "containerNode": { "type": "boolean" },
+        "decimalValue": { "type": "number" },
+        "double": { "type": "boolean" },
+        "doubleValue": { "format": "double", "type": "number" },
+        "elements": { "type": "object" },
+        "fieldNames": { "type": "object" },
+        "fields": { "type": "object" },
+        "floatingPointNumber": { "type": "boolean" },
+        "int": { "type": "boolean" },
+        "intValue": { "format": "int32", "type": "integer" },
+        "integralNumber": { "type": "boolean" },
+        "long": { "type": "boolean" },
+        "longValue": { "format": "int64", "type": "integer" },
+        "missingNode": { "type": "boolean" },
+        "null": { "type": "boolean" },
+        "number": { "type": "boolean" },
+        "numberType": {
+          "enum": [
+            "INT",
+            "LONG",
+            "BIG_INTEGER",
+            "FLOAT",
+            "DOUBLE",
+            "BIG_DECIMAL"
+          ],
+          "type": "string"
+        },
+        "numberValue": { "type": "number" },
+        "object": { "type": "boolean" },
+        "pojo": { "type": "boolean" },
+        "textValue": { "type": "string" },
+        "textual": { "type": "boolean" },
+        "valueAsBoolean": { "type": "boolean" },
+        "valueAsDouble": { "format": "double", "type": "number" },
+        "valueAsInt": { "format": "int32", "type": "integer" },
+        "valueAsLong": { "format": "int64", "type": "integer" },
+        "valueAsText": { "type": "string" },
+        "valueNode": { "type": "boolean" }
+      },
+      "type": "object"
+    },
+    "UsersOrganizationUpdateDTO": {
+      "additionalProperties": true,
+      "properties": {
+        "accountIds": {
+          "description": "List of customers, specific by account IDs, to add to or remove from the organization.",
+          "items": { "type": "string" },
+          "type": "array"
+        },
+        "organizationId": {
+          "description": "The organizationId in which users need to be added",
+          "format": "int32",
+          "type": "integer"
+        },
+        "usernames": {
+          "description": "This property is no longer available and will be removed from the documentation soon. See the deprecation notice for details. Use `accountIds` instead.",
+          "items": { "type": "string" },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "OrganizationCreateDTO": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "description": "Name of the organization. Must contain 1-200 characters.",
+          "type": "string"
+        }
+      },
+      "required": ["name"],
+      "type": "object"
+    }
+  },
+  "document": "jira-service-management",
+  "loosened": [],
+  "operations": [
+    {
+      "body": "none",
+      "effect": "read",
+      "experimental": false,
+      "input": {
+        "properties": {
+          "start": {
+            "format": "int32",
+            "type": "integer",
+            "description": "The starting index of the returned workspace IDs. Base index: 0 See the Pagination section for more details."
+          },
+          "limit": {
+            "format": "int32",
+            "type": "integer",
+            "description": "The maximum number of workspace IDs to return per page. Default: 50 See the Pagination section for more details."
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
+      "method": "GET",
+      "name": "get-assets-workspaces",
+      "operationId": "getAssetsWorkspaces",
+      "params": [
+        { "in": "query", "name": "start", "required": false },
+        { "in": "query", "name": "limit", "required": false }
+      ],
+      "path": "/rest/servicedeskapi/assets/workspace",
+      "scopes": ["read:servicedesk-request"],
+      "summary": "Get assets workspaces"
+    },
+    {
+      "body": "none",
+      "effect": "write",
+      "experimental": false,
+      "input": {
+        "properties": {
+          "accountId": {
+            "type": "string",
+            "description": "The account ID of the user, which uniquely identifies the portal-only account. For example, *qm:a713c8ea-1075-4e30-9d96-891a7d181739:5ad6d3581db05e2a66fa80b*."
+          }
+        },
+        "required": ["accountId"],
+        "type": "object"
+      },
+      "method": "PUT",
+      "name": "revoke-portal-only-access-for-user",
+      "operationId": "revokePortalOnlyAccessForUser",
+      "params": [{ "in": "path", "name": "accountId", "required": true }],
+      "path": "/rest/servicedeskapi/customer/user/{accountId}/revoke-portal-only-access",
+      "scopes": ["manage:servicedesk-customer"],
+      "summary": "Revoke portal only access for user"
+    },
+    {
+      "body": "none",
+      "effect": "read",
+      "experimental": false,
+      "input": { "properties": {}, "required": [], "type": "object" },
+      "method": "GET",
+      "name": "get-info",
+      "operationId": "getInfo",
+      "params": [],
+      "path": "/rest/servicedeskapi/info",
+      "scopes": [],
+      "summary": "Get info"
+    },
+    {
+      "body": "none",
+      "effect": "read",
+      "experimental": false,
+      "input": {
+        "properties": {
+          "start": { "format": "int32", "type": "integer" },
+          "limit": { "format": "int32", "type": "integer" }
+        },
+        "required": [],
+        "type": "object"
+      },
+      "method": "GET",
+      "name": "get-insight-workspaces",
+      "operationId": "getInsightWorkspaces",
+      "params": [
+        { "in": "query", "name": "start", "required": false },
+        { "in": "query", "name": "limit", "required": false }
+      ],
+      "path": "/rest/servicedeskapi/insight/workspace",
+      "scopes": ["read:servicedesk-request"],
+      "summary": "Get insight workspaces"
+    },
+    {
+      "body": "none",
+      "effect": "read",
+      "experimental": false,
+      "input": {
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "The string used to filter the articles (required)."
+          },
+          "highlight": {
+            "type": "boolean",
+            "description": "If set to true matching query term in the title and excerpt will be highlighted using the `@@@hl@@@term@@@endhl@@@` syntax. Default: false."
+          },
+          "start": {
+            "format": "int32",
+            "type": "integer",
+            "description": "(Deprecated) The starting index of the returned objects. Base index: 0."
+          },
+          "limit": {
+            "format": "int32",
+            "type": "integer",
+            "description": "The maximum number of items to return per page. Default: 50."
+          },
+          "cursor": {
+            "type": "string",
+            "description": "Pointer to a set of search results, returned as part of the next or prev URL from the previous search call."
+          },
+          "prev": {
+            "type": "boolean",
+            "description": "Should navigate to the previous page. Defaulted to false. Set to true as part of prev URL from the previous search call."
+          }
+        },
+        "required": ["query", "highlight"],
+        "type": "object"
+      },
+      "method": "GET",
+      "name": "get-articles",
+      "operationId": "getArticles",
+      "params": [
+        { "in": "query", "name": "query", "required": true },
+        { "in": "query", "name": "highlight", "required": true },
+        { "in": "query", "name": "start", "required": false },
+        { "in": "query", "name": "limit", "required": false },
+        { "in": "query", "name": "cursor", "required": false },
+        { "in": "query", "name": "prev", "required": false }
+      ],
+      "path": "/rest/servicedeskapi/knowledgebase/article",
+      "scopes": ["read:servicedesk-request"],
+      "summary": "Get articles"
+    },
+    {
+      "body": "none",
+      "effect": "read",
+      "experimental": false,
+      "input": {
+        "properties": { "pageId": { "format": "int64", "type": "integer" } },
+        "required": ["pageId"],
+        "type": "object"
+      },
+      "method": "GET",
+      "name": "view-article",
+      "operationId": "viewArticle",
+      "params": [{ "in": "path", "name": "pageId", "required": true }],
+      "path": "/rest/servicedeskapi/knowledgebase/article/view/{pageId}",
+      "scopes": ["read:servicedesk-request"],
+      "summary": "View knowledge base article"
+    },
+    {
+      "body": "none",
+      "effect": "read",
+      "experimental": false,
+      "input": {
+        "properties": {
+          "start": {
+            "format": "int32",
+            "type": "integer",
+            "description": "The starting index of the returned objects. Base index: 0. See the Pagination section for more details."
+          },
+          "limit": {
+            "format": "int32",
+            "type": "integer",
+            "description": "The maximum number of organizations to return per page. Default: 50. See the Pagination section for more details."
+          },
+          "accountId": {
+            "type": "string",
+            "description": "The account ID of the user, which uniquely identifies the user across all Atlassian products. For example, *5b10ac8d82e05b22cc7d4ef5*."
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
+      "method": "GET",
+      "name": "get-organizations",
+      "operationId": "getOrganizations",
+      "params": [
+        { "in": "query", "name": "start", "required": false },
+        { "in": "query", "name": "limit", "required": false },
+        { "in": "query", "name": "accountId", "required": false }
+      ],
+      "path": "/rest/servicedeskapi/organization",
+      "scopes": ["manage:servicedesk-customer"],
+      "summary": "Get organizations"
+    },
+    {
+      "body": "json",
+      "effect": "write",
+      "experimental": false,
+      "input": {
+        "properties": { "body": { "$ref": "#/$defs/OrganizationCreateDTO" } },
+        "required": ["body"],
+        "type": "object"
+      },
+      "method": "POST",
+      "name": "create-organization",
+      "operationId": "createOrganization",
+      "params": [],
+      "path": "/rest/servicedeskapi/organization",
+      "scopes": ["manage:servicedesk-customer"],
+      "summary": "Create organization"
+    },
+    {
+      "body": "none",
+      "effect": "read",
+      "experimental": false,
+      "input": {
+        "properties": {
+          "organizationId": {
+            "format": "int32",
+            "type": "integer",
+            "description": "The ID of the organization."
+          }
+        },
+        "required": ["organizationId"],
+        "type": "object"
+      },
+      "method": "GET",
+      "name": "get-organization",
+      "operationId": "getOrganization",
+      "params": [{ "in": "path", "name": "organizationId", "required": true }],
+      "path": "/rest/servicedeskapi/organization/{organizationId}",
+      "scopes": ["manage:servicedesk-customer"],
+      "summary": "Get organization"
+    },
+    {
+      "body": "none",
+      "effect": "write",
+      "experimental": false,
+      "input": {
+        "properties": {
+          "organizationId": {
+            "format": "int32",
+            "type": "integer",
+            "description": "The ID of the organization."
+          }
+        },
+        "required": ["organizationId"],
+        "type": "object"
+      },
+      "method": "DELETE",
+      "name": "delete-organization",
+      "operationId": "deleteOrganization",
+      "params": [{ "in": "path", "name": "organizationId", "required": true }],
+      "path": "/rest/servicedeskapi/organization/{organizationId}",
+      "scopes": ["manage:servicedesk-customer"],
+      "summary": "Delete organization"
+    },
+    {
+      "body": "none",
+      "effect": "read",
+      "experimental": false,
+      "input": {
+        "properties": {
+          "organizationId": {
+            "type": "string",
+            "description": "The ID of the organization from which keys will be returned."
+          }
+        },
+        "required": ["organizationId"],
+        "type": "object"
+      },
+      "method": "GET",
+      "name": "get-properties-keys",
+      "operationId": "getPropertiesKeys",
+      "params": [{ "in": "path", "name": "organizationId", "required": true }],
+      "path": "/rest/servicedeskapi/organization/{organizationId}/property",
+      "scopes": ["manage:servicedesk-customer"],
+      "summary": "Get properties keys"
+    },
+    {
+      "body": "none",
+      "effect": "read",
+      "experimental": false,
+      "input": {
+        "properties": {
+          "organizationId": {
+            "type": "string",
+            "description": "The ID of the organization from which the property will be returned."
+          },
+          "propertyKey": {
+            "type": "string",
+            "description": "The key of the property to return."
+          }
+        },
+        "required": ["organizationId", "propertyKey"],
+        "type": "object"
+      },
+      "method": "GET",
+      "name": "get-property",
+      "operationId": "getProperty",
+      "params": [
+        { "in": "path", "name": "organizationId", "required": true },
+        { "in": "path", "name": "propertyKey", "required": true }
+      ],
+      "path": "/rest/servicedeskapi/organization/{organizationId}/property/{propertyKey}",
+      "scopes": ["manage:servicedesk-customer"],
+      "summary": "Get property"
+    },
+    {
+      "body": "json",
+      "effect": "write",
+      "experimental": false,
+      "input": {
+        "properties": {
+          "organizationId": {
+            "type": "string",
+            "description": "The ID of the organization on which the property will be set."
+          },
+          "propertyKey": {
+            "type": "string",
+            "description": "The key of the organization's property. The maximum length of the key is 255 bytes."
+          },
+          "body": {}
+        },
+        "required": ["organizationId", "propertyKey", "body"],
+        "type": "object"
+      },
+      "method": "PUT",
+      "name": "set-property",
+      "operationId": "setProperty",
+      "params": [
+        { "in": "path", "name": "organizationId", "required": true },
+        { "in": "path", "name": "propertyKey", "required": true }
+      ],
+      "path": "/rest/servicedeskapi/organization/{organizationId}/property/{propertyKey}",
+      "scopes": ["manage:servicedesk-customer"],
+      "summary": "Set property"
+    },
+    {
+      "body": "none",
+      "effect": "write",
+      "experimental": false,
+      "input": {
+        "properties": {
+          "organizationId": {
+            "type": "string",
+            "description": "The ID of the organization from which the property will be removed."
+          },
+          "propertyKey": {
+            "type": "string",
+            "description": "The key of the property to remove."
+          }
+        },
+        "required": ["organizationId", "propertyKey"],
+        "type": "object"
+      },
+      "method": "DELETE",
+      "name": "delete-property",
+      "operationId": "deleteProperty",
+      "params": [
+        { "in": "path", "name": "organizationId", "required": true },
+        { "in": "path", "name": "propertyKey", "required": true }
+      ],
+      "path": "/rest/servicedeskapi/organization/{organizationId}/property/{propertyKey}",
+      "scopes": ["manage:servicedesk-customer"],
+      "summary": "Delete property"
+    },
+    {
+      "body": "none",
+      "effect": "read",
+      "experimental": false,
+      "input": {
+        "properties": {
+          "organizationId": {
+            "format": "int32",
+            "type": "integer",
+            "description": "The ID of the organization."
+          },
+          "start": {
+            "format": "int32",
+            "type": "integer",
+            "description": "The starting index of the returned objects. Base index: 0. See the Pagination section for more details."
+          },
+          "limit": {
+            "format": "int32",
+            "type": "integer",
+            "description": "The maximum number of users to return per page. Default: 50. See the Pagination section for more details."
+          }
+        },
+        "required": ["organizationId"],
+        "type": "object"
+      },
+      "method": "GET",
+      "name": "get-users-in-organization",
+      "operationId": "getUsersInOrganization",
+      "params": [
+        { "in": "path", "name": "organizationId", "required": true },
+        { "in": "query", "name": "start", "required": false },
+        { "in": "query", "name": "limit", "required": false }
+      ],
+      "path": "/rest/servicedeskapi/organization/{organizationId}/user",
+      "scopes": ["manage:servicedesk-customer"],
+      "summary": "Get users in organization"
+    },
+    {
+      "body": "json",
+      "effect": "write",
+      "experimental": false,
+      "input": {
+        "properties": {
+          "organizationId": {
+            "format": "int32",
+            "type": "integer",
+            "description": "The ID of the organization."
+          },
+          "body": { "$ref": "#/$defs/UsersOrganizationUpdateDTO" }
+        },
+        "required": ["organizationId", "body"],
+        "type": "object"
+      },
+      "method": "POST",
+      "name": "add-users-to-organization",
+      "operationId": "addUsersToOrganization",
+      "params": [{ "in": "path", "name": "organizationId", "required": true }],
+      "path": "/rest/servicedeskapi/organization/{organizationId}/user",
+      "scopes": ["manage:servicedesk-customer"],
+      "summary": "Add users to organization"
+    },
+    {
+      "body": "json",
+      "effect": "write",
+      "experimental": false,
+      "input": {
+        "properties": {
+          "organizationId": {
+            "format": "int32",
+            "type": "integer",
+            "description": "The ID of the organization."
+          },
+          "body": { "$ref": "#/$defs/UsersOrganizationUpdateDTO" }
+        },
+        "required": ["organizationId", "body"],
+        "type": "object"
+      },
+      "method": "DELETE",
+      "name": "remove-users-from-organization",
+      "operationId": "removeUsersFromOrganization",
+      "params": [{ "in": "path", "name": "organizationId", "required": true }],
+      "path": "/rest/servicedeskapi/organization/{organizationId}/user",
+      "scopes": ["manage:servicedesk-customer"],
+      "summary": "Remove users from organization"
+    },
+    {
+      "body": "none",
+      "effect": "read",
+      "experimental": false,
+      "input": {
+        "properties": {
+          "searchTerm": {
+            "type": "string",
+            "description": "Filters customer requests where the request summary matches the `searchTerm`. Wildcards can be used in the `searchTerm` parameter."
+          },
+          "requestOwnership": {
+            "items": { "type": "string" },
+            "type": "array",
+            "description": "Filters customer requests using the following values:\n\n * `OWNED_REQUESTS` returns customer requests where the user is the creator.\n * `PARTICIPATED_REQUESTS` returns customer requests where the user is a participant.\n * `ORGANIZATION` returns customer requests for an organization of which the user…"
+          },
+          "requestStatus": {
+            "type": "string",
+            "description": "Filters customer requests where the request is closed, open, or either of the two where:\n\n * `CLOSED_REQUESTS` returns customer requests that are closed.\n * `OPEN_REQUESTS` returns customer requests that are open.\n * `ALL_REQUESTS` returns all customer requests."
+          },
+          "approvalStatus": {
+            "type": "string",
+            "description": "Filters results to customer requests based on their approval status:\n\n * `MY_PENDING_APPROVAL` returns customer requests pending the user's approval.\n * `MY_HISTORY_APPROVAL` returns customer requests where the user was an approver.\n\n**Note**: Valid only when used with requestOwnership=APPROVER."
+          },
+          "organizationId": {
+            "format": "int32",
+            "type": "integer",
+            "description": "Filters customer requests that belong to a specific organization (note that the user must be a member of that organization). **Note**: Valid only when used with requestOwnership=ORGANIZATION."
+          },
+          "serviceDeskId": {
+            "format": "int32",
+            "type": "integer",
+            "description": "Filters customer requests by service desk."
+          },
+          "requestTypeId": {
+            "format": "int32",
+            "type": "integer",
+            "description": "Filters customer requests by request type. Note that the `serviceDeskId` must be specified for the service desk in which the request type belongs."
+          },
+          "expand": {
+            "items": { "type": "string" },
+            "type": "array",
+            "description": "A multi-value parameter indicating which properties of the customer request to expand, where:\n\n * `serviceDesk` returns additional details for each service desk.\n * `requestType` returns additional details for each request type.\n * `participant` returns the participant details, if any, for each cus…"
+          },
+          "start": {
+            "format": "int32",
+            "type": "integer",
+            "description": "The starting index of the returned objects. Base index: 0. See the Pagination section for more details."
+          },
+          "limit": {
+            "format": "int32",
+            "type": "integer",
+            "description": "The maximum number of items to return per page. Default: 50. See the Pagination section for more details."
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
+      "method": "GET",
+      "name": "get-customer-requests",
+      "operationId": "getCustomerRequests",
+      "params": [
+        { "in": "query", "name": "searchTerm", "required": false },
+        { "in": "query", "name": "requestOwnership", "required": false },
+        { "in": "query", "name": "requestStatus", "required": false },
+        { "in": "query", "name": "approvalStatus", "required": false },
+        { "in": "query", "name": "organizationId", "required": false },
+        { "in": "query", "name": "serviceDeskId", "required": false },
+        { "in": "query", "name": "requestTypeId", "required": false },
+        { "in": "query", "name": "expand", "required": false },
+        { "in": "query", "name": "start", "required": false },
+        { "in": "query", "name": "limit", "required": false }
+      ],
+      "path": "/rest/servicedeskapi/request",
+      "scopes": ["read:servicedesk-request"],
+      "summary": "Get customer requests"
+    },
+    {
+      "body": "json",
+      "effect": "write",
+      "experimental": false,
+      "input": {
+        "properties": { "body": { "$ref": "#/$defs/RequestCreateDTO" } },
+        "required": ["body"],
+        "type": "object"
+      },
+      "method": "POST",
+      "name": "create-customer-request",
+      "operationId": "createCustomerRequest",
+      "params": [],
+      "path": "/rest/servicedeskapi/request",
+      "scopes": ["write:servicedesk-request"],
+      "summary": "Create customer request"
+    },
+    {
+      "body": "json",
+      "effect": "read",
+      "experimental": false,
+      "input": {
+        "properties": { "body": { "$ref": "#/$defs/RequestCreateDTO" } },
+        "required": ["body"],
+        "type": "object"
+      },
+      "method": "POST",
+      "name": "validate-customer-request",
+      "operationId": "validateCustomerRequest",
+      "params": [],
+      "path": "/rest/servicedeskapi/request/validate",
+      "scopes": ["write:servicedesk-request"],
+      "summary": "Validate customer request"
+    },
+    {
+      "body": "none",
+      "effect": "read",
+      "experimental": false,
+      "input": {
+        "properties": {
+          "issueIdOrKey": {
+            "type": "string",
+            "description": "The ID or Key of the customer request to be returned"
+          },
+          "expand": {
+            "items": { "type": "string" },
+            "type": "array",
+            "description": "A multi-value parameter indicating which properties of the customer request to expand, where:\n\n * `serviceDesk` returns additional service desk details.\n * `requestType` returns additional customer request type details.\n * `participant` returns the participant details.\n * `sla` returns the SLA info…"
+          }
+        },
+        "required": ["issueIdOrKey"],
+        "type": "object"
+      },
+      "method": "GET",
+      "name": "get-customer-request-by-id-or-key",
+      "operationId": "getCustomerRequestByIdOrKey",
+      "params": [
+        { "in": "path", "name": "issueIdOrKey", "required": true },
+        { "in": "query", "name": "expand", "required": false }
+      ],
+      "path": "/rest/servicedeskapi/request/{issueIdOrKey}",
+      "scopes": ["read:servicedesk-request"],
+      "summary": "Get customer request by id or key"
+    },
+    {
+      "body": "none",
+      "effect": "read",
+      "experimental": false,
+      "input": {
+        "properties": {
+          "start": {
+            "format": "int32",
+            "type": "integer",
+            "description": "The starting index of the returned objects. Base index: 0. See the Pagination section for more details."
+          },
+          "limit": {
+            "format": "int32",
+            "type": "integer",
+            "description": "The maximum number of approvals to return per page. Default: 50. See the Pagination section for more details."
+          },
+          "issueIdOrKey": {
+            "type": "string",
+            "description": "The ID or key of the customer request to be queried for its approvals."
+          }
+        },
+        "required": ["issueIdOrKey"],
+        "type": "object"
+      },
+      "method": "GET",
+      "name": "get-approvals",
+      "operationId": "getApprovals",
+      "params": [
+        { "in": "query", "name": "start", "required": false },
+        { "in": "query", "name": "limit", "required": false },
+        { "in": "path", "name": "issueIdOrKey", "required": true }
+      ],
+      "path": "/rest/servicedeskapi/request/{issueIdOrKey}/approval",
+      "scopes": ["read:servicedesk-request"],
+      "summary": "Get approvals"
+    },
+    {
+      "body": "none",
+      "effect": "read",
+      "experimental": false,
+      "input": {
+        "properties": {
+          "issueIdOrKey": {
+            "type": "string",
+            "description": "The ID or key of the customer request the approval is on."
+          },
+          "approvalId": {
+            "format": "int32",
+            "type": "integer",
+            "description": "The ID of the approval to be returned."
+          }
+        },
+        "required": ["issueIdOrKey", "approvalId"],
+        "type": "object"
+      },
+      "method": "GET",
+      "name": "get-approval-by-id",
+      "operationId": "getApprovalById",
+      "params": [
+        { "in": "path", "name": "issueIdOrKey", "required": true },
+        { "in": "path", "name": "approvalId", "required": true }
+      ],
+      "path": "/rest/servicedeskapi/request/{issueIdOrKey}/approval/{approvalId}",
+      "scopes": ["read:servicedesk-request"],
+      "summary": "Get approval by id"
+    },
+    {
+      "body": "json",
+      "effect": "write",
+      "experimental": false,
+      "input": {
+        "properties": {
+          "issueIdOrKey": {
+            "type": "string",
+            "description": "The ID or key of the customer request to be updated."
+          },
+          "approvalId": {
+            "format": "int32",
+            "type": "integer",
+            "description": "The ID of the approval to be updated."
+          },
+          "body": { "$ref": "#/$defs/ApprovalDecisionRequestDTO" }
+        },
+        "required": ["issueIdOrKey", "approvalId", "body"],
+        "type": "object"
+      },
+      "method": "POST",
+      "name": "answer-approval",
+      "operationId": "answerApproval",
+      "params": [
+        { "in": "path", "name": "issueIdOrKey", "required": true },
+        { "in": "path", "name": "approvalId", "required": true }
+      ],
+      "path": "/rest/servicedeskapi/request/{issueIdOrKey}/approval/{approvalId}",
+      "scopes": ["write:servicedesk-request"],
+      "summary": "Answer approval"
+    },
+    {
+      "body": "none",
+      "effect": "read",
+      "experimental": false,
+      "input": {
+        "properties": {
+          "issueIdOrKey": {
+            "type": "string",
+            "description": "The ID or key of the customer request from which the attachments will be listed."
+          },
+          "start": {
+            "format": "int32",
+            "type": "integer",
+            "description": "The starting index of the returned attachment. Base index: 0. See the Pagination section for more details."
+          },
+          "limit": {
+            "format": "int32",
+            "type": "integer",
+            "description": "The maximum number of comments to return per page. Default: 50. See the Pagination section for more details."
+          }
+        },
+        "required": ["issueIdOrKey", "start", "limit"],
+        "type": "object"
+      },
+      "method": "GET",
+      "name": "get-attachments-for-request",
+      "operationId": "getAttachmentsForRequest",
+      "params": [
+        { "in": "path", "name": "issueIdOrKey", "required": true },
+        { "in": "query", "name": "start", "required": true },
+        { "in": "query", "name": "limit", "required": true }
+      ],
+      "path": "/rest/servicedeskapi/request/{issueIdOrKey}/attachment",
+      "scopes": ["read:servicedesk-request"],
+      "summary": "Get attachments for request"
+    },
+    {
+      "body": "json",
+      "effect": "write",
+      "experimental": false,
+      "input": {
+        "properties": {
+          "issueIdOrKey": {
+            "type": "string",
+            "description": "The ID or key of the customer request to which the attachment will be added."
+          },
+          "body": { "$ref": "#/$defs/AttachmentCreateDTO" }
+        },
+        "required": ["issueIdOrKey", "body"],
+        "type": "object"
+      },
+      "method": "POST",
+      "name": "create-comment-with-attachment",
+      "operationId": "createCommentWithAttachment",
+      "params": [{ "in": "path", "name": "issueIdOrKey", "required": true }],
+      "path": "/rest/servicedeskapi/request/{issueIdOrKey}/attachment",
+      "scopes": ["write:servicedesk-request"],
+      "summary": "Create comment with attachment"
+    },
+    {
+      "body": "none",
+      "effect": "read",
+      "experimental": false,
+      "input": {
+        "properties": {
+          "issueIdOrKey": {
+            "type": "string",
+            "description": "The ID or key for the customer request the attachment is associated with"
+          },
+          "attachmentId": {
+            "format": "int64",
+            "type": "integer",
+            "description": "The ID for the attachment"
+          }
+        },
+        "required": ["issueIdOrKey", "attachmentId"],
+        "type": "object"
+      },
+      "method": "GET",
+      "name": "get-attachment-content",
+      "operationId": "getAttachmentContent",
+      "params": [
+        { "in": "path", "name": "issueIdOrKey", "required": true },
+        { "in": "path", "name": "attachmentId", "required": true }
+      ],
+      "path": "/rest/servicedeskapi/request/{issueIdOrKey}/attachment/{attachmentId}",
+      "scopes": ["read:servicedesk-request"],
+      "summary": "Get attachment content"
+    },
+    {
+      "body": "none",
+      "effect": "read",
+      "experimental": false,
+      "input": {
+        "properties": {
+          "issueIdOrKey": {
+            "type": "string",
+            "description": "The ID or key for the customer request the attachment is associated with"
+          },
+          "attachmentId": {
+            "format": "int64",
+            "type": "integer",
+            "description": "The ID of the attachment."
+          }
+        },
+        "required": ["issueIdOrKey", "attachmentId"],
+        "type": "object"
+      },
+      "method": "GET",
+      "name": "get-attachment-thumbnail",
+      "operationId": "getAttachmentThumbnail",
+      "params": [
+        { "in": "path", "name": "issueIdOrKey", "required": true },
+        { "in": "path", "name": "attachmentId", "required": true }
+      ],
+      "path": "/rest/servicedeskapi/request/{issueIdOrKey}/attachment/{attachmentId}/thumbnail",
+      "scopes": ["read:servicedesk-request"],
+      "summary": "Get attachment thumbnail"
+    },
+    {
+      "body": "none",
+      "effect": "read",
+      "experimental": false,
+      "input": {
+        "properties": {
+          "issueIdOrKey": {
+            "type": "string",
+            "description": "The ID or key of the customer request whose comments will be retrieved."
+          },
+          "public": {
+            "type": "boolean",
+            "description": "Specifies whether to return public comments or not. Default: true."
+          },
+          "internal": {
+            "type": "boolean",
+            "description": "Specifies whether to return internal comments or not. Default: true."
+          },
+          "expand": {
+            "items": { "type": "string" },
+            "type": "array",
+            "description": "A multi-value parameter indicating which properties of the comment to expand:\n\n * `attachment` returns the attachment details, if any, for each comment. (If you want to get all attachments for a request, use servicedeskapi/request/\\{issueIdOrKey\\}/attachment.)\n * `renderedBody` (Experimental) retur…"
+          },
+          "start": {
+            "format": "int32",
+            "type": "integer",
+            "description": "The starting index of the returned comments. Base index: 0. See the Pagination section for more details."
+          },
+          "limit": {
+            "format": "int32",
+            "type": "integer",
+            "description": "The maximum number of comments to return per page. Default: 50. See the Pagination section for more details."
+          }
+        },
+        "required": ["issueIdOrKey"],
+        "type": "object"
+      },
+      "method": "GET",
+      "name": "get-request-comments",
+      "operationId": "getRequestComments",
+      "params": [
+        { "in": "path", "name": "issueIdOrKey", "required": true },
+        { "in": "query", "name": "public", "required": false },
+        { "in": "query", "name": "internal", "required": false },
+        { "in": "query", "name": "expand", "required": false },
+        { "in": "query", "name": "start", "required": false },
+        { "in": "query", "name": "limit", "required": false }
+      ],
+      "path": "/rest/servicedeskapi/request/{issueIdOrKey}/comment",
+      "scopes": ["read:servicedesk-request"],
+      "summary": "Get request comments"
+    },
+    {
+      "body": "json",
+      "effect": "write",
+      "experimental": false,
+      "input": {
+        "properties": {
+          "issueIdOrKey": {
+            "type": "string",
+            "description": "The ID or key of the customer request to which the comment will be added."
+          },
+          "body": { "$ref": "#/$defs/CommentCreateDTO" }
+        },
+        "required": ["issueIdOrKey", "body"],
+        "type": "object"
+      },
+      "method": "POST",
+      "name": "create-request-comment",
+      "operationId": "createRequestComment",
+      "params": [{ "in": "path", "name": "issueIdOrKey", "required": true }],
+      "path": "/rest/servicedeskapi/request/{issueIdOrKey}/comment",
+      "scopes": ["write:servicedesk-request"],
+      "summary": "Create request comment"
+    },
+    {
+      "body": "none",
+      "effect": "read",
+      "experimental": false,
+      "input": {
+        "properties": {
+          "issueIdOrKey": {
+            "type": "string",
+            "description": "The ID or key of the customer request that contains the comment."
+          },
+          "commentId": {
+            "format": "int64",
+            "type": "integer",
+            "description": "The ID of the comment to retrieve."
+          },
+          "expand": {
+            "items": { "type": "string" },
+            "type": "array",
+            "description": "A multi-value parameter indicating which properties of the comment to expand:\n\n * `attachment` returns the attachment details, if any, for the comment. (If you want to get all attachments for a request, use servicedeskapi/request/\\{issueIdOrKey\\}/attachment.)\n * `renderedBody` (Experimental) return…"
+          }
+        },
+        "required": ["issueIdOrKey", "commentId"],
+        "type": "object"
+      },
+      "method": "GET",
+      "name": "get-request-comment-by-id",
+      "operationId": "getRequestCommentById",
+      "params": [
+        { "in": "path", "name": "issueIdOrKey", "required": true },
+        { "in": "path", "name": "commentId", "required": true },
+        { "in": "query", "name": "expand", "required": false }
+      ],
+      "path": "/rest/servicedeskapi/request/{issueIdOrKey}/comment/{commentId}",
+      "scopes": ["read:servicedesk-request"],
+      "summary": "Get request comment by id"
+    },
+    {
+      "body": "none",
+      "effect": "read",
+      "experimental": true,
+      "input": {
+        "properties": {
+          "issueIdOrKey": {
+            "type": "string",
+            "description": "The ID or key of the customer request that contains the comment."
+          },
+          "commentId": {
+            "format": "int64",
+            "type": "integer",
+            "description": "The ID of the comment."
+          },
+          "start": {
+            "format": "int32",
+            "type": "integer",
+            "description": "The starting index of the returned comments. Base index: 0. See the Pagination section for more details."
+          },
+          "limit": {
+            "format": "int32",
+            "type": "integer",
+            "description": "The maximum number of comments to return per page. Default: 50. See the Pagination section for more details."
+          }
+        },
+        "required": ["issueIdOrKey", "commentId"],
+        "type": "object"
+      },
+      "method": "GET",
+      "name": "get-comment-attachments",
+      "operationId": "getCommentAttachments",
+      "params": [
+        { "in": "path", "name": "issueIdOrKey", "required": true },
+        { "in": "path", "name": "commentId", "required": true },
+        { "in": "query", "name": "start", "required": false },
+        { "in": "query", "name": "limit", "required": false }
+      ],
+      "path": "/rest/servicedeskapi/request/{issueIdOrKey}/comment/{commentId}/attachment",
+      "scopes": [
+        "read:request.attachment:jira-service-management",
+        "read:request.comment:jira-service-management",
+        "read:user:jira"
+      ],
+      "summary": "Get comment attachments"
+    },
+    {
+      "body": "none",
+      "effect": "read",
+      "experimental": false,
+      "input": {
+        "properties": {
+          "issueIdOrKey": {
+            "type": "string",
+            "description": "The ID or key of the customer request to be queried for subscription status."
+          }
+        },
+        "required": ["issueIdOrKey"],
+        "type": "object"
+      },
+      "method": "GET",
+      "name": "get-subscription-status",
+      "operationId": "getSubscriptionStatus",
+      "params": [{ "in": "path", "name": "issueIdOrKey", "required": true }],
+      "path": "/rest/servicedeskapi/request/{issueIdOrKey}/notification",
+      "scopes": ["read:servicedesk-request"],
+      "summary": "Get subscription status"
+    },
+    {
+      "body": "none",
+      "effect": "write",
+      "experimental": false,
+      "input": {
+        "properties": {
+          "issueIdOrKey": {
+            "type": "string",
+            "description": "The ID or key of the customer request to be subscribed to."
+          }
+        },
+        "required": ["issueIdOrKey"],
+        "type": "object"
+      },
+      "method": "PUT",
+      "name": "subscribe",
+      "operationId": "subscribe",
+      "params": [{ "in": "path", "name": "issueIdOrKey", "required": true }],
+      "path": "/rest/servicedeskapi/request/{issueIdOrKey}/notification",
+      "scopes": ["write:servicedesk-request"],
+      "summary": "Subscribe"
+    },
+    {
+      "body": "none",
+      "effect": "write",
+      "experimental": false,
+      "input": {
+        "properties": {
+          "issueIdOrKey": {
+            "type": "string",
+            "description": "The ID or key of the customer request to be unsubscribed from."
+          }
+        },
+        "required": ["issueIdOrKey"],
+        "type": "object"
+      },
+      "method": "DELETE",
+      "name": "unsubscribe",
+      "operationId": "unsubscribe",
+      "params": [{ "in": "path", "name": "issueIdOrKey", "required": true }],
+      "path": "/rest/servicedeskapi/request/{issueIdOrKey}/notification",
+      "scopes": ["write:servicedesk-request"],
+      "summary": "Unsubscribe"
+    },
+    {
+      "body": "none",
+      "effect": "read",
+      "experimental": false,
+      "input": {
+        "properties": {
+          "issueIdOrKey": {
+            "type": "string",
+            "description": "The ID or key of the customer request to be queried for its participants."
+          },
+          "start": {
+            "format": "int32",
+            "type": "integer",
+            "description": "The starting index of the returned objects. Base index: 0. See the Pagination section for more details."
+          },
+          "limit": {
+            "format": "int32",
+            "type": "integer",
+            "description": "The maximum number of request types to return per page. Default: 50. See the Pagination section for more details."
+          }
+        },
+        "required": ["issueIdOrKey"],
+        "type": "object"
+      },
+      "method": "GET",
+      "name": "get-request-participants",
+      "operationId": "getRequestParticipants",
+      "params": [
+        { "in": "path", "name": "issueIdOrKey", "required": true },
+        { "in": "query", "name": "start", "required": false },
+        { "in": "query", "name": "limit", "required": false }
+      ],
+      "path": "/rest/servicedeskapi/request/{issueIdOrKey}/participant",
+      "scopes": ["read:servicedesk-request"],
+      "summary": "Get request participants"
+    },
+    {
+      "body": "json",
+      "effect": "write",
+      "experimental": false,
+      "input": {
+        "properties": {
+          "issueIdOrKey": {
+            "type": "string",
+            "description": "The ID or key of the customer request to have participants added."
+          },
+          "body": { "$ref": "#/$defs/RequestParticipantUpdateDTO" }
+        },
+        "required": ["issueIdOrKey", "body"],
+        "type": "object"
+      },
+      "method": "POST",
+      "name": "add-request-participants",
+      "operationId": "addRequestParticipants",
+      "params": [{ "in": "path", "name": "issueIdOrKey", "required": true }],
+      "path": "/rest/servicedeskapi/request/{issueIdOrKey}/participant",
+      "scopes": ["write:servicedesk-request"],
+      "summary": "Add request participants"
+    },
+    {
+      "body": "json",
+      "effect": "write",
+      "experimental": false,
+      "input": {
+        "properties": {
+          "issueIdOrKey": {
+            "type": "string",
+            "description": "The ID or key of the customer request to have participants removed."
+          },
+          "body": { "$ref": "#/$defs/RequestParticipantUpdateDTO" }
+        },
+        "required": ["issueIdOrKey", "body"],
+        "type": "object"
+      },
+      "method": "DELETE",
+      "name": "remove-request-participants",
+      "operationId": "removeRequestParticipants",
+      "params": [{ "in": "path", "name": "issueIdOrKey", "required": true }],
+      "path": "/rest/servicedeskapi/request/{issueIdOrKey}/participant",
+      "scopes": ["write:servicedesk-request"],
+      "summary": "Remove request participants"
+    },
+    {
+      "body": "none",
+      "effect": "read",
+      "experimental": false,
+      "input": {
+        "properties": {
+          "issueIdOrKey": {
+            "type": "string",
+            "description": "The ID or key of the customer request whose SLAs will be retrieved."
+          },
+          "start": {
+            "format": "int32",
+            "type": "integer",
+            "description": "The starting index of the returned objects. Base index: 0. See the Pagination section for more details."
+          },
+          "limit": {
+            "format": "int32",
+            "type": "integer",
+            "description": "The maximum number of request types to return per page. Default: 50. See the Pagination section for more details."
+          }
+        },
+        "required": ["issueIdOrKey"],
+        "type": "object"
+      },
+      "method": "GET",
+      "name": "get-sla-information",
+      "operationId": "getSlaInformation",
+      "params": [
+        { "in": "path", "name": "issueIdOrKey", "required": true },
+        { "in": "query", "name": "start", "required": false },
+        { "in": "query", "name": "limit", "required": false }
+      ],
+      "path": "/rest/servicedeskapi/request/{issueIdOrKey}/sla",
+      "scopes": ["read:jira-work"],
+      "summary": "Get sla information"
+    },
+    {
+      "body": "none",
+      "effect": "read",
+      "experimental": false,
+      "input": {
+        "properties": {
+          "issueIdOrKey": {
+            "type": "string",
+            "description": "The ID or key of the customer request whose SLAs will be retrieved."
+          },
+          "slaMetricId": {
+            "format": "int64",
+            "type": "integer",
+            "description": "The ID or key of the SLAs metric to be retrieved."
+          }
+        },
+        "required": ["issueIdOrKey", "slaMetricId"],
+        "type": "object"
+      },
+      "method": "GET",
+      "name": "get-sla-information-by-id",
+      "operationId": "getSlaInformationById",
+      "params": [
+        { "in": "path", "name": "issueIdOrKey", "required": true },
+        { "in": "path", "name": "slaMetricId", "required": true }
+      ],
+      "path": "/rest/servicedeskapi/request/{issueIdOrKey}/sla/{slaMetricId}",
+      "scopes": ["read:jira-work"],
+      "summary": "Get sla information by id"
+    },
+    {
+      "body": "none",
+      "effect": "read",
+      "experimental": false,
+      "input": {
+        "properties": {
+          "issueIdOrKey": {
+            "type": "string",
+            "description": "The ID or key of the customer request to be retrieved."
+          },
+          "start": {
+            "format": "int32",
+            "type": "integer",
+            "description": "The starting index of the returned objects. Base index: 0. See the Pagination section for more details."
+          },
+          "limit": {
+            "format": "int32",
+            "type": "integer",
+            "description": "The maximum number of items to return per page. Default: 50. See the Pagination section for more details."
+          }
+        },
+        "required": ["issueIdOrKey"],
+        "type": "object"
+      },
+      "method": "GET",
+      "name": "get-customer-request-status",
+      "operationId": "getCustomerRequestStatus",
+      "params": [
+        { "in": "path", "name": "issueIdOrKey", "required": true },
+        { "in": "query", "name": "start", "required": false },
+        { "in": "query", "name": "limit", "required": false }
+      ],
+      "path": "/rest/servicedeskapi/request/{issueIdOrKey}/status",
+      "scopes": ["read:servicedesk-request"],
+      "summary": "Get customer request status"
+    },
+    {
+      "body": "none",
+      "effect": "read",
+      "experimental": false,
+      "input": {
+        "properties": {
+          "issueIdOrKey": {
+            "type": "string",
+            "description": "The ID or key of the customer request whose transitions will be retrieved."
+          },
+          "start": {
+            "format": "int32",
+            "type": "integer",
+            "description": "The starting index of the returned objects. Base index: 0. See the Pagination section for more details."
+          },
+          "limit": {
+            "format": "int32",
+            "type": "integer",
+            "description": "The maximum number of items to return per page. Default: 50. See the Pagination section for more details."
+          }
+        },
+        "required": ["issueIdOrKey"],
+        "type": "object"
+      },
+      "method": "GET",
+      "name": "get-customer-transitions",
+      "operationId": "getCustomerTransitions",
+      "params": [
+        { "in": "path", "name": "issueIdOrKey", "required": true },
+        { "in": "query", "name": "start", "required": false },
+        { "in": "query", "name": "limit", "required": false }
+      ],
+      "path": "/rest/servicedeskapi/request/{issueIdOrKey}/transition",
+      "scopes": ["read:servicedesk-request"],
+      "summary": "Get customer transitions"
+    },
+    {
+      "body": "json",
+      "effect": "write",
+      "experimental": false,
+      "input": {
+        "properties": {
+          "issueIdOrKey": {
+            "type": "string",
+            "description": "ID or key of the issue to transition"
+          },
+          "body": { "$ref": "#/$defs/CustomerTransitionExecutionDTO" }
+        },
+        "required": ["issueIdOrKey", "body"],
+        "type": "object"
+      },
+      "method": "POST",
+      "name": "perform-customer-transition",
+      "operationId": "performCustomerTransition",
+      "params": [{ "in": "path", "name": "issueIdOrKey", "required": true }],
+      "path": "/rest/servicedeskapi/request/{issueIdOrKey}/transition",
+      "scopes": ["write:servicedesk-request"],
+      "summary": "Perform customer transition"
+    },
+    {
+      "body": "none",
+      "effect": "read",
+      "experimental": true,
+      "input": {
+        "properties": {
+          "requestIdOrKey": {
+            "type": "string",
+            "description": "The id or the key of the request to post the feedback on"
+          }
+        },
+        "required": ["requestIdOrKey"],
+        "type": "object"
+      },
+      "method": "GET",
+      "name": "get-feedback",
+      "operationId": "getFeedback",
+      "params": [{ "in": "path", "name": "requestIdOrKey", "required": true }],
+      "path": "/rest/servicedeskapi/request/{requestIdOrKey}/feedback",
+      "scopes": ["read:servicedesk-request"],
+      "summary": "Get feedback"
+    },
+    {
+      "body": "json",
+      "effect": "write",
+      "experimental": true,
+      "input": {
+        "properties": {
+          "requestIdOrKey": {
+            "type": "string",
+            "description": "The id or the key of the request to post the feedback on"
+          },
+          "body": { "$ref": "#/$defs/CSATFeedbackFullDTO" }
+        },
+        "required": ["requestIdOrKey", "body"],
+        "type": "object"
+      },
+      "method": "POST",
+      "name": "post-feedback",
+      "operationId": "postFeedback",
+      "params": [{ "in": "path", "name": "requestIdOrKey", "required": true }],
+      "path": "/rest/servicedeskapi/request/{requestIdOrKey}/feedback",
+      "scopes": ["write:servicedesk-request"],
+      "summary": "Post feedback"
+    },
+    {
+      "body": "none",
+      "effect": "write",
+      "experimental": true,
+      "input": {
+        "properties": {
+          "requestIdOrKey": {
+            "type": "string",
+            "description": "The id or the key of the request to post the feedback on"
+          }
+        },
+        "required": ["requestIdOrKey"],
+        "type": "object"
+      },
+      "method": "DELETE",
+      "name": "delete-feedback",
+      "operationId": "deleteFeedback",
+      "params": [{ "in": "path", "name": "requestIdOrKey", "required": true }],
+      "path": "/rest/servicedeskapi/request/{requestIdOrKey}/feedback",
+      "scopes": ["write:servicedesk-request"],
+      "summary": "Delete feedback"
+    },
+    {
+      "body": "none",
+      "effect": "read",
+      "experimental": true,
+      "input": {
+        "properties": {
+          "searchQuery": {
+            "type": "string",
+            "description": "String to be used to filter the results."
+          },
+          "serviceDeskId": {
+            "items": { "format": "int32", "type": "integer" },
+            "type": "array",
+            "description": "Filter the request types by service desk Ids provided. Multiple values of the query parameter are supported. For example, `serviceDeskId=1&serviceDeskId=2` will return request types only for service desks 1 and 2."
+          },
+          "start": {
+            "format": "int32",
+            "type": "integer",
+            "description": "The starting index of the returned objects. Base index: 0. See the Pagination section for more details."
+          },
+          "limit": {
+            "format": "int32",
+            "type": "integer",
+            "description": "The maximum number of items to return per page. Default: 50. See the Pagination section for more details."
+          },
+          "expand": { "items": { "type": "string" }, "type": "array" },
+          "includeHiddenRequestTypesInSearch": {
+            "type": "boolean",
+            "description": "Whether to include hidden request types when searching with `searchQuery`."
+          },
+          "restrictionStatus": {
+            "type": "string",
+            "description": "Request type restriction status (`open` or `restricted`) used to filter the results."
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
+      "method": "GET",
+      "name": "get-all-request-types",
+      "operationId": "getAllRequestTypes",
+      "params": [
+        { "in": "query", "name": "searchQuery", "required": false },
+        { "in": "query", "name": "serviceDeskId", "required": false },
+        { "in": "query", "name": "start", "required": false },
+        { "in": "query", "name": "limit", "required": false },
+        { "in": "query", "name": "expand", "required": false },
+        {
+          "in": "query",
+          "name": "includeHiddenRequestTypesInSearch",
+          "required": false
+        },
+        { "in": "query", "name": "restrictionStatus", "required": false }
+      ],
+      "path": "/rest/servicedeskapi/requesttype",
+      "scopes": ["read:servicedesk-request"],
+      "summary": "Get all request types"
+    },
+    {
+      "body": "none",
+      "effect": "read",
+      "experimental": false,
+      "input": {
+        "properties": {
+          "start": {
+            "format": "int32",
+            "type": "integer",
+            "description": "The starting index of the returned objects. Base index: 0. See the Pagination section for more details."
+          },
+          "limit": {
+            "format": "int32",
+            "type": "integer",
+            "description": "The maximum number of items to return per page. Default: 50. See the Pagination section for more details."
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
+      "method": "GET",
+      "name": "get-service-desks",
+      "operationId": "getServiceDesks",
+      "params": [
+        { "in": "query", "name": "start", "required": false },
+        { "in": "query", "name": "limit", "required": false }
+      ],
+      "path": "/rest/servicedeskapi/servicedesk",
+      "scopes": ["read:servicedesk-request"],
+      "summary": "Get service desks"
+    },
+    {
+      "body": "none",
+      "effect": "read",
+      "experimental": false,
+      "input": {
+        "properties": {
+          "serviceDeskId": {
+            "type": "string",
+            "description": "The ID of the service desk to return. This can alternatively be a project identifier."
+          }
+        },
+        "required": ["serviceDeskId"],
+        "type": "object"
+      },
+      "method": "GET",
+      "name": "get-service-desk-by-id",
+      "operationId": "getServiceDeskById",
+      "params": [{ "in": "path", "name": "serviceDeskId", "required": true }],
+      "path": "/rest/servicedeskapi/servicedesk/{serviceDeskId}",
+      "scopes": ["read:servicedesk-request"],
+      "summary": "Get service desk by id"
+    },
+    {
+      "body": "multipart",
+      "effect": "write",
+      "experimental": false,
+      "input": {
+        "properties": {
+          "serviceDeskId": {
+            "type": "string",
+            "description": "The ID of the Service Desk to which the file will be attached. This can alternatively be a project identifier."
+          },
+          "files": {
+            "description": "The files to send, each as base64 with its name and type.",
+            "items": {
+              "properties": {
+                "base64": { "type": "string" },
+                "content_type": { "type": "string" },
+                "name": { "type": "string" }
+              },
+              "required": ["base64", "content_type", "name"],
+              "type": "object"
+            },
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": ["serviceDeskId", "files"],
+        "type": "object"
+      },
+      "method": "POST",
+      "name": "attach-temporary-file",
+      "operationId": "attachTemporaryFile",
+      "params": [{ "in": "path", "name": "serviceDeskId", "required": true }],
+      "path": "/rest/servicedeskapi/servicedesk/{serviceDeskId}/attachTemporaryFile",
+      "scopes": ["write:servicedesk-request"],
+      "summary": "Attach temporary file"
+    },
+    {
+      "body": "none",
+      "effect": "read",
+      "experimental": true,
+      "input": {
+        "properties": {
+          "serviceDeskId": {
+            "type": "string",
+            "description": "The ID of the service desk the customer list should be returned from. This can alternatively be a project identifier."
+          },
+          "query": {
+            "type": "string",
+            "description": "The string used to filter the customer list."
+          },
+          "start": {
+            "format": "int32",
+            "type": "integer",
+            "description": "The starting index of the returned objects. Base index: 0. See the Pagination section for more details."
+          },
+          "limit": {
+            "format": "int32",
+            "type": "integer",
+            "description": "The maximum number of users to return per page. Default: 50. See the Pagination section for more details."
+          }
+        },
+        "required": ["serviceDeskId"],
+        "type": "object"
+      },
+      "method": "GET",
+      "name": "get-customers",
+      "operationId": "getCustomers",
+      "params": [
+        { "in": "path", "name": "serviceDeskId", "required": true },
+        { "in": "query", "name": "query", "required": false },
+        { "in": "query", "name": "start", "required": false },
+        { "in": "query", "name": "limit", "required": false }
+      ],
+      "path": "/rest/servicedeskapi/servicedesk/{serviceDeskId}/customer",
+      "scopes": ["manage:servicedesk-customer"],
+      "summary": "Get customers"
+    },
+    {
+      "body": "json",
+      "effect": "write",
+      "experimental": true,
+      "input": {
+        "properties": {
+          "serviceDeskId": {
+            "type": "string",
+            "description": "The ID of the service desk the customers should be removed from. This can alternatively be a project identifier."
+          },
+          "body": { "$ref": "#/$defs/ServiceDeskCustomerDTO" }
+        },
+        "required": ["serviceDeskId", "body"],
+        "type": "object"
+      },
+      "method": "DELETE",
+      "name": "remove-customers",
+      "operationId": "removeCustomers",
+      "params": [{ "in": "path", "name": "serviceDeskId", "required": true }],
+      "path": "/rest/servicedeskapi/servicedesk/{serviceDeskId}/customer",
+      "scopes": ["manage:servicedesk-customer"],
+      "summary": "Remove customers"
+    },
+    {
+      "body": "json",
+      "effect": "write",
+      "experimental": true,
+      "input": {
+        "properties": {
+          "serviceDeskId": {
+            "type": "string",
+            "description": "The ID of the service desk to which the newly created customer should be added."
+          },
+          "strictConflictStatusCode": {
+            "type": "boolean",
+            "description": "Optional boolean flag to return 409 Conflict status code when a customer with the same email already exists."
+          },
+          "body": { "$ref": "#/$defs/ServiceDeskCustomerInviteDTO" }
+        },
+        "required": ["serviceDeskId", "body"],
+        "type": "object"
+      },
+      "method": "POST",
+      "name": "invite-customer",
+      "operationId": "inviteCustomer",
+      "params": [
+        { "in": "path", "name": "serviceDeskId", "required": true },
+        { "in": "query", "name": "strictConflictStatusCode", "required": false }
+      ],
+      "path": "/rest/servicedeskapi/servicedesk/{serviceDeskId}/customer/invite",
+      "scopes": ["manage:servicedesk-customer"],
+      "summary": "Invite customer"
+    },
+    {
+      "body": "none",
+      "effect": "read",
+      "experimental": false,
+      "input": {
+        "properties": {
+          "serviceDeskId": { "type": "string" },
+          "query": {
+            "type": "string",
+            "description": "The string used to filter the articles (required)."
+          },
+          "highlight": {
+            "type": "boolean",
+            "description": "If set to true matching query term in the title and excerpt will be highlighted using the `@@@hl@@@term@@@endhl@@@` syntax. Default: false."
+          },
+          "start": {
+            "format": "int32",
+            "type": "integer",
+            "description": "(Deprecated) The starting index of the returned objects. Base index: 0."
+          },
+          "limit": {
+            "format": "int32",
+            "type": "integer",
+            "description": "The maximum number of items to return per page. Default: 50. See the section for more details."
+          },
+          "cursor": {
+            "type": "string",
+            "description": "Pointer to a set of search results, returned as part of the next or prev URL from the previous search call."
+          },
+          "prev": {
+            "type": "boolean",
+            "description": "Should navigate to the previous page. Defaulted to false. Set to true as part of prev URL from the previous search call."
+          }
+        },
+        "required": ["serviceDeskId", "query"],
+        "type": "object"
+      },
+      "method": "GET",
+      "name": "get-articles-get",
+      "operationId": "getArticles",
+      "params": [
+        { "in": "path", "name": "serviceDeskId", "required": true },
+        { "in": "query", "name": "query", "required": true },
+        { "in": "query", "name": "highlight", "required": false },
+        { "in": "query", "name": "start", "required": false },
+        { "in": "query", "name": "limit", "required": false },
+        { "in": "query", "name": "cursor", "required": false },
+        { "in": "query", "name": "prev", "required": false }
+      ],
+      "path": "/rest/servicedeskapi/servicedesk/{serviceDeskId}/knowledgebase/article",
+      "scopes": ["read:knowledgebase:jira-service-management"],
+      "summary": "Get articles"
+    },
+    {
+      "body": "none",
+      "effect": "read",
+      "experimental": false,
+      "input": {
+        "properties": {
+          "serviceDeskId": {
+            "type": "string",
+            "description": "The ID of the service desk from which the organization list will be returned. This can alternatively be a project identifier."
+          },
+          "start": {
+            "format": "int32",
+            "type": "integer",
+            "description": "The starting index of the returned objects. Base index: 0. See the Pagination section for more details."
+          },
+          "limit": {
+            "format": "int32",
+            "type": "integer",
+            "description": "The maximum number of items to return per page. Default: 50. See the Pagination section for more details."
+          },
+          "accountId": {
+            "type": "string",
+            "description": "The account ID of the user, which uniquely identifies the user across all Atlassian products. For example, *5b10ac8d82e05b22cc7d4ef5*."
+          }
+        },
+        "required": ["serviceDeskId"],
+        "type": "object"
+      },
+      "method": "GET",
+      "name": "get-organizations-get",
+      "operationId": "getOrganizations",
+      "params": [
+        { "in": "path", "name": "serviceDeskId", "required": true },
+        { "in": "query", "name": "start", "required": false },
+        { "in": "query", "name": "limit", "required": false },
+        { "in": "query", "name": "accountId", "required": false }
+      ],
+      "path": "/rest/servicedeskapi/servicedesk/{serviceDeskId}/organization",
+      "scopes": ["manage:servicedesk-customer"],
+      "summary": "Get organizations"
+    },
+    {
+      "body": "json",
+      "effect": "write",
+      "experimental": false,
+      "input": {
+        "properties": {
+          "serviceDeskId": {
+            "type": "string",
+            "description": "The ID of the service desk to which the organization will be added. This can alternatively be a project identifier."
+          },
+          "body": { "$ref": "#/$defs/OrganizationServiceDeskUpdateDTO" }
+        },
+        "required": ["serviceDeskId", "body"],
+        "type": "object"
+      },
+      "method": "POST",
+      "name": "add-organization",
+      "operationId": "addOrganization",
+      "params": [{ "in": "path", "name": "serviceDeskId", "required": true }],
+      "path": "/rest/servicedeskapi/servicedesk/{serviceDeskId}/organization",
+      "scopes": ["manage:servicedesk-customer"],
+      "summary": "Add organization"
+    },
+    {
+      "body": "json",
+      "effect": "write",
+      "experimental": false,
+      "input": {
+        "properties": {
+          "serviceDeskId": {
+            "type": "string",
+            "description": "The ID of the service desk from which the organization will be removed. This can alternatively be a project identifier."
+          },
+          "body": { "$ref": "#/$defs/OrganizationServiceDeskUpdateDTO" }
+        },
+        "required": ["serviceDeskId", "body"],
+        "type": "object"
+      },
+      "method": "DELETE",
+      "name": "remove-organization",
+      "operationId": "removeOrganization",
+      "params": [{ "in": "path", "name": "serviceDeskId", "required": true }],
+      "path": "/rest/servicedeskapi/servicedesk/{serviceDeskId}/organization",
+      "scopes": ["manage:servicedesk-customer"],
+      "summary": "Remove organization"
+    },
+    {
+      "body": "none",
+      "effect": "read",
+      "experimental": false,
+      "input": {
+        "properties": {
+          "serviceDeskId": {
+            "type": "string",
+            "description": "ID of the service desk whose queues will be returned. This can alternatively be a project identifier."
+          },
+          "includeCount": {
+            "type": "boolean",
+            "description": "Specifies whether to include each queue's customer request (issue) count in the response."
+          },
+          "start": {
+            "format": "int32",
+            "type": "integer",
+            "description": "The starting index of the returned objects. Base index: 0. See the Pagination section for more details."
+          },
+          "limit": {
+            "format": "int32",
+            "type": "integer",
+            "description": "The maximum number of items to return per page. Default: 50. See the Pagination section for more details."
+          }
+        },
+        "required": ["serviceDeskId"],
+        "type": "object"
+      },
+      "method": "GET",
+      "name": "get-queues",
+      "operationId": "getQueues",
+      "params": [
+        { "in": "path", "name": "serviceDeskId", "required": true },
+        { "in": "query", "name": "includeCount", "required": false },
+        { "in": "query", "name": "start", "required": false },
+        { "in": "query", "name": "limit", "required": false }
+      ],
+      "path": "/rest/servicedeskapi/servicedesk/{serviceDeskId}/queue",
+      "scopes": ["read:jira-work"],
+      "summary": "Get queues"
+    },
+    {
+      "body": "none",
+      "effect": "read",
+      "experimental": false,
+      "input": {
+        "properties": {
+          "serviceDeskId": {
+            "type": "string",
+            "description": "ID of the service desk whose queues will be returned. This can alternatively be a project identifier."
+          },
+          "queueId": {
+            "format": "int64",
+            "type": "integer",
+            "description": "ID of the required queue."
+          },
+          "includeCount": {
+            "type": "boolean",
+            "description": "Specifies whether to include each queue's customer request (issue) count in the response."
+          }
+        },
+        "required": ["serviceDeskId", "queueId"],
+        "type": "object"
+      },
+      "method": "GET",
+      "name": "get-queue",
+      "operationId": "getQueue",
+      "params": [
+        { "in": "path", "name": "serviceDeskId", "required": true },
+        { "in": "path", "name": "queueId", "required": true },
+        { "in": "query", "name": "includeCount", "required": false }
+      ],
+      "path": "/rest/servicedeskapi/servicedesk/{serviceDeskId}/queue/{queueId}",
+      "scopes": ["read:jira-work"],
+      "summary": "Get queue"
+    },
+    {
+      "body": "none",
+      "effect": "read",
+      "experimental": false,
+      "input": {
+        "properties": {
+          "serviceDeskId": {
+            "type": "string",
+            "description": "The ID of the service desk containing the queue to be queried. This can alternatively be a project identifier."
+          },
+          "queueId": {
+            "format": "int64",
+            "type": "integer",
+            "description": "The ID of the queue whose customer requests will be returned."
+          },
+          "start": {
+            "format": "int32",
+            "type": "integer",
+            "description": "The starting index of the returned objects. Base index: 0. See the Pagination section for more details."
+          },
+          "limit": {
+            "format": "int32",
+            "type": "integer",
+            "description": "The maximum number of items to return per page. Default: 50. See the Pagination section for more details."
+          }
+        },
+        "required": ["serviceDeskId", "queueId"],
+        "type": "object"
+      },
+      "method": "GET",
+      "name": "get-issues-in-queue",
+      "operationId": "getIssuesInQueue",
+      "params": [
+        { "in": "path", "name": "serviceDeskId", "required": true },
+        { "in": "path", "name": "queueId", "required": true },
+        { "in": "query", "name": "start", "required": false },
+        { "in": "query", "name": "limit", "required": false }
+      ],
+      "path": "/rest/servicedeskapi/servicedesk/{serviceDeskId}/queue/{queueId}/issue",
+      "scopes": ["read:jira-work"],
+      "summary": "Get issues in queue"
+    },
+    {
+      "body": "none",
+      "effect": "read",
+      "experimental": false,
+      "input": {
+        "properties": {
+          "serviceDeskId": {
+            "type": "string",
+            "description": "The ID of the service desk whose customer request types are to be returned. This can alternatively be a project identifier."
+          },
+          "groupId": {
+            "format": "int32",
+            "type": "integer",
+            "description": "Filters results to those in a customer request type group."
+          },
+          "expand": { "items": { "type": "string" }, "type": "array" },
+          "searchQuery": {
+            "type": "string",
+            "description": "The string to be used to filter the results."
+          },
+          "start": {
+            "format": "int32",
+            "type": "integer",
+            "description": "The starting index of the returned objects. Base index: 0. See the Pagination section for more details."
+          },
+          "limit": {
+            "format": "int32",
+            "type": "integer",
+            "description": "The maximum number of items to return per page. Default: 50. See the Pagination section for more details."
+          },
+          "includeHiddenRequestTypesInSearch": {
+            "type": "boolean",
+            "description": "Whether to include hidden request types when searching with `searchQuery`."
+          },
+          "restrictionStatus": {
+            "type": "string",
+            "description": "Request type restriction status (`open` or `restricted`) used to filter the results."
+          }
+        },
+        "required": ["serviceDeskId"],
+        "type": "object"
+      },
+      "method": "GET",
+      "name": "get-request-types",
+      "operationId": "getRequestTypes",
+      "params": [
+        { "in": "path", "name": "serviceDeskId", "required": true },
+        { "in": "query", "name": "groupId", "required": false },
+        { "in": "query", "name": "expand", "required": false },
+        { "in": "query", "name": "searchQuery", "required": false },
+        { "in": "query", "name": "start", "required": false },
+        { "in": "query", "name": "limit", "required": false },
+        {
+          "in": "query",
+          "name": "includeHiddenRequestTypesInSearch",
+          "required": false
+        },
+        { "in": "query", "name": "restrictionStatus", "required": false }
+      ],
+      "path": "/rest/servicedeskapi/servicedesk/{serviceDeskId}/requesttype",
+      "scopes": ["read:servicedesk-request"],
+      "summary": "Get request types"
+    },
+    {
+      "body": "json",
+      "effect": "write",
+      "experimental": true,
+      "input": {
+        "properties": {
+          "serviceDeskId": {
+            "type": "string",
+            "description": "The ID of the service desk where the customer request type is to be created. This can alternatively be a project identifier."
+          },
+          "body": { "$ref": "#/$defs/RequestTypeCreateDTO" }
+        },
+        "required": ["serviceDeskId", "body"],
+        "type": "object"
+      },
+      "method": "POST",
+      "name": "create-request-type",
+      "operationId": "createRequestType",
+      "params": [{ "in": "path", "name": "serviceDeskId", "required": true }],
+      "path": "/rest/servicedeskapi/servicedesk/{serviceDeskId}/requesttype",
+      "scopes": [
+        "read:requesttype:jira-service-management",
+        "write:requesttype:jira-service-management"
+      ],
+      "summary": "Create request type"
+    },
+    {
+      "body": "json",
+      "effect": "read",
+      "experimental": true,
+      "input": {
+        "properties": {
+          "serviceDeskId": { "type": "string" },
+          "body": { "$ref": "#/$defs/RequestTypePermissionCheckRequestDTO" }
+        },
+        "required": ["serviceDeskId", "body"],
+        "type": "object"
+      },
+      "method": "POST",
+      "name": "check-request-type-permissions",
+      "operationId": "checkRequestTypePermissions",
+      "params": [{ "in": "path", "name": "serviceDeskId", "required": true }],
+      "path": "/rest/servicedeskapi/servicedesk/{serviceDeskId}/requesttype/permissions/check",
+      "scopes": ["read:servicedesk-request"],
+      "summary": "Check request type permissions"
+    },
+    {
+      "body": "none",
+      "effect": "read",
+      "experimental": false,
+      "input": {
+        "properties": {
+          "serviceDeskId": {
+            "type": "string",
+            "description": "The ID of the service desk whose customer request type is to be returned. This can alternatively be a project identifier."
+          },
+          "requestTypeId": {
+            "type": "string",
+            "description": "The ID of the customer request type to be returned."
+          },
+          "expand": { "items": { "type": "string" }, "type": "array" }
+        },
+        "required": ["serviceDeskId", "requestTypeId"],
+        "type": "object"
+      },
+      "method": "GET",
+      "name": "get-request-type-by-id",
+      "operationId": "getRequestTypeById",
+      "params": [
+        { "in": "path", "name": "serviceDeskId", "required": true },
+        { "in": "path", "name": "requestTypeId", "required": true },
+        { "in": "query", "name": "expand", "required": false }
+      ],
+      "path": "/rest/servicedeskapi/servicedesk/{serviceDeskId}/requesttype/{requestTypeId}",
+      "scopes": ["read:servicedesk-request"],
+      "summary": "Get request type by id"
+    },
+    {
+      "body": "none",
+      "effect": "write",
+      "experimental": true,
+      "input": {
+        "properties": {
+          "serviceDeskId": {
+            "type": "string",
+            "description": "The ID or project identifier of the service desk."
+          },
+          "requestTypeId": {
+            "format": "int32",
+            "type": "integer",
+            "description": "The ID of the request type."
+          }
+        },
+        "required": ["serviceDeskId", "requestTypeId"],
+        "type": "object"
+      },
+      "method": "DELETE",
+      "name": "delete-request-type",
+      "operationId": "deleteRequestType",
+      "params": [
+        { "in": "path", "name": "serviceDeskId", "required": true },
+        { "in": "path", "name": "requestTypeId", "required": true }
+      ],
+      "path": "/rest/servicedeskapi/servicedesk/{serviceDeskId}/requesttype/{requestTypeId}",
+      "scopes": ["manage:jira-project"],
+      "summary": "Delete request type"
+    },
+    {
+      "body": "none",
+      "effect": "read",
+      "experimental": false,
+      "input": {
+        "properties": {
+          "serviceDeskId": {
+            "type": "string",
+            "description": "The ID of the service desk containing the request types whose fields are to be returned. This can alternatively be a project identifier."
+          },
+          "requestTypeId": {
+            "format": "int32",
+            "type": "integer",
+            "description": "The ID of the request types whose fields are to be returned."
+          },
+          "expand": {
+            "items": { "type": "string" },
+            "type": "array",
+            "description": "Use expand to include additional information in the response. This parameter accepts `hiddenFields` that returns hidden fields associated with the request type."
+          }
+        },
+        "required": ["serviceDeskId", "requestTypeId"],
+        "type": "object"
+      },
+      "method": "GET",
+      "name": "get-request-type-fields",
+      "operationId": "getRequestTypeFields",
+      "params": [
+        { "in": "path", "name": "serviceDeskId", "required": true },
+        { "in": "path", "name": "requestTypeId", "required": true },
+        { "in": "query", "name": "expand", "required": false }
+      ],
+      "path": "/rest/servicedeskapi/servicedesk/{serviceDeskId}/requesttype/{requestTypeId}/field",
+      "scopes": ["read:servicedesk-request"],
+      "summary": "Get request type fields"
+    },
+    {
+      "body": "none",
+      "effect": "read",
+      "experimental": true,
+      "input": {
+        "properties": {
+          "requestTypeId": {
+            "format": "int32",
+            "type": "integer",
+            "description": "The ID of the request type for which keys will be retrieved."
+          },
+          "serviceDeskId": {
+            "type": "string",
+            "description": "The ID of the service desk which contains the request type. This can alternatively be a project identifier."
+          }
+        },
+        "required": ["requestTypeId", "serviceDeskId"],
+        "type": "object"
+      },
+      "method": "GET",
+      "name": "get-properties-keys-get",
+      "operationId": "getPropertiesKeys",
+      "params": [
+        { "in": "path", "name": "requestTypeId", "required": true },
+        { "in": "path", "name": "serviceDeskId", "required": true }
+      ],
+      "path": "/rest/servicedeskapi/servicedesk/{serviceDeskId}/requesttype/{requestTypeId}/property",
+      "scopes": ["read:servicedesk-request"],
+      "summary": "Get properties keys"
+    },
+    {
+      "body": "none",
+      "effect": "read",
+      "experimental": true,
+      "input": {
+        "properties": {
+          "serviceDeskId": {
+            "type": "string",
+            "description": "The ID of the service desk which contains the request type. This can alternatively be a project identifier."
+          },
+          "requestTypeId": {
+            "format": "int32",
+            "type": "integer",
+            "description": "The ID of the request type from which the property will be retrieved."
+          },
+          "propertyKey": {
+            "type": "string",
+            "description": "The key of the property to return."
+          }
+        },
+        "required": ["serviceDeskId", "requestTypeId", "propertyKey"],
+        "type": "object"
+      },
+      "method": "GET",
+      "name": "get-property-get",
+      "operationId": "getProperty",
+      "params": [
+        { "in": "path", "name": "serviceDeskId", "required": true },
+        { "in": "path", "name": "requestTypeId", "required": true },
+        { "in": "path", "name": "propertyKey", "required": true }
+      ],
+      "path": "/rest/servicedeskapi/servicedesk/{serviceDeskId}/requesttype/{requestTypeId}/property/{propertyKey}",
+      "scopes": ["read:servicedesk-request"],
+      "summary": "Get property"
+    },
+    {
+      "body": "none",
+      "effect": "write",
+      "experimental": true,
+      "input": {
+        "properties": {
+          "serviceDeskId": {
+            "type": "string",
+            "description": "The ID of the service desk which contains the request type. This can alternatively be a project identifier."
+          },
+          "requestTypeId": {
+            "format": "int32",
+            "type": "integer",
+            "description": "The ID of the request type on which the property will be set."
+          },
+          "propertyKey": {
+            "type": "string",
+            "description": "The key of the request type property. The maximum length of the key is 255 bytes."
+          }
+        },
+        "required": ["serviceDeskId", "requestTypeId", "propertyKey"],
+        "type": "object"
+      },
+      "method": "PUT",
+      "name": "set-property-put",
+      "operationId": "setProperty",
+      "params": [
+        { "in": "path", "name": "serviceDeskId", "required": true },
+        { "in": "path", "name": "requestTypeId", "required": true },
+        { "in": "path", "name": "propertyKey", "required": true }
+      ],
+      "path": "/rest/servicedeskapi/servicedesk/{serviceDeskId}/requesttype/{requestTypeId}/property/{propertyKey}",
+      "scopes": ["manage:jira-project"],
+      "summary": "Set property"
+    },
+    {
+      "body": "none",
+      "effect": "write",
+      "experimental": true,
+      "input": {
+        "properties": {
+          "serviceDeskId": {
+            "type": "string",
+            "description": "The ID of the service desk which contains the request type. This can alternatively be a project identifier."
+          },
+          "requestTypeId": {
+            "format": "int32",
+            "type": "integer",
+            "description": "The ID of the request type for which the property will be removed."
+          },
+          "propertyKey": {
+            "type": "string",
+            "description": "The key of the property to remove."
+          }
+        },
+        "required": ["serviceDeskId", "requestTypeId", "propertyKey"],
+        "type": "object"
+      },
+      "method": "DELETE",
+      "name": "delete-property-delete",
+      "operationId": "deleteProperty",
+      "params": [
+        { "in": "path", "name": "serviceDeskId", "required": true },
+        { "in": "path", "name": "requestTypeId", "required": true },
+        { "in": "path", "name": "propertyKey", "required": true }
+      ],
+      "path": "/rest/servicedeskapi/servicedesk/{serviceDeskId}/requesttype/{requestTypeId}/property/{propertyKey}",
+      "scopes": ["manage:jira-project"],
+      "summary": "Delete property"
+    },
+    {
+      "body": "none",
+      "effect": "read",
+      "experimental": false,
+      "input": {
+        "properties": {
+          "serviceDeskId": {
+            "type": "string",
+            "description": "The ID of the service desk whose customer request type groups are to be returned. This can alternatively be a project identifier."
+          },
+          "start": {
+            "format": "int32",
+            "type": "integer",
+            "description": "The starting index of the returned objects. Base index: 0. See the Pagination section for more details."
+          },
+          "limit": {
+            "format": "int32",
+            "type": "integer",
+            "description": "The maximum number of items to return per page. Default: 50. See the Pagination section for more details."
+          }
+        },
+        "required": ["serviceDeskId"],
+        "type": "object"
+      },
+      "method": "GET",
+      "name": "get-request-type-groups",
+      "operationId": "getRequestTypeGroups",
+      "params": [
+        { "in": "path", "name": "serviceDeskId", "required": true },
+        { "in": "query", "name": "start", "required": false },
+        { "in": "query", "name": "limit", "required": false }
+      ],
+      "path": "/rest/servicedeskapi/servicedesk/{serviceDeskId}/requesttypegroup",
+      "scopes": ["read:servicedesk-request"],
+      "summary": "Get request type groups"
+    }
+  ],
+  "segment": "api",
+  "sha256": "44e74145d9c3e473b4afaee48a33183d58ac5bc3048ef96a12f80e031d2826fd",
+  "title": "Jira Service Management REST API",
+  "url": "https://developer.atlassian.com/cloud/jira/service-desk/swagger.v3.json",
+  "worker": "jira-service-management"
+}

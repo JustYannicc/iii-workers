@@ -1,0 +1,155 @@
+// The generated functions: every table builds into contracts, and a call becomes the request
+// Atlassian documents. No engine and no Atlassian: the sender records what it is asked.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import { Effect, Layer, Schema } from "effect";
+import { call, serve, testLayer } from "iii-effect";
+import type { IIIWorker } from "iii-effect";
+
+import { apiFunctions, multipart } from "../src/api.ts";
+import type { OperationTable } from "../src/api.ts";
+import { tables } from "../src/tables.ts";
+
+class Refused extends Schema.TaggedError<Refused>()("Refused", {}) {}
+
+const sent: unknown[] = [];
+const at = () =>
+  Effect.succeed({
+    root: "/ex/jira/cloud-1",
+    send: (request: unknown) =>
+      Effect.sync(() => {
+        sent.push(request);
+        return { ok: true };
+      }),
+  });
+
+await test("every table builds into one function per operation, reads marked readOnly", () => {
+  for (const [name, table] of Object.entries(tables)) {
+    const built = apiFunctions({ at, failure: Refused, table });
+    assert.equal(built.length, table.operations.length, name);
+    const reads = table.operations.filter((op) => op.effect === "read").length;
+    assert.equal(
+      built.filter((each) => each.spec.readOnly === true).length,
+      reads,
+      name
+    );
+    for (const each of built) {
+      assert.match(
+        each.spec.id,
+        /^[a-z0-9-]+::[a-z0-9-]+::[a-z0-9-]+$/u,
+        `${name}: ${each.spec.id}`
+      );
+    }
+  }
+});
+
+const byName = (table: OperationTable, name: string) => {
+  const found = apiFunctions({ at, failure: Refused, table }).find((each) =>
+    each.spec.id.endsWith(`::${name}`)
+  );
+  assert.ok(found, name);
+  return found;
+};
+
+const run = async <A, E>(
+  implementation: ReturnType<typeof byName>,
+  effect: Effect.Effect<A, E, IIIWorker>
+) =>
+  await Effect.runPromise(
+    Effect.result(effect).pipe(
+      Effect.provide(
+        serve(implementation).pipe(Layer.provideMerge(testLayer()))
+      )
+    )
+  );
+
+await test("a call fills the path, joins list queries and sends the body as documented", async () => {
+  sent.length = 0;
+  const getIssue = byName(tables.jira, "get-issue");
+  const result = await run(
+    getIssue,
+    call(getIssue.spec, {
+      expand: "names",
+      fields: ["summary", "status"],
+      issueIdOrKey: "PROJ 1",
+    })
+  );
+  assert.equal(result._tag, "Success");
+  assert.deepEqual(sent[0], {
+    method: "GET",
+    path: "/ex/jira/cloud-1/rest/api/3/issue/PROJ%201",
+    query: { expand: "names", fields: "summary,status" },
+  });
+  const editIssue = byName(tables.jira, "edit-issue");
+  assert.equal(editIssue.spec.readOnly, undefined);
+  await run(
+    editIssue,
+    call(editIssue.spec, {
+      body: { fields: { summary: "New" } },
+      issueIdOrKey: "PROJ-1",
+    })
+  );
+  assert.deepEqual(sent[1], {
+    body: { fields: { summary: "New" } },
+    method: "PUT",
+    path: "/ex/jira/cloud-1/rest/api/3/issue/PROJ-1",
+  });
+});
+
+await test("a POST that only reads, such as a JQL search, is readOnly", () => {
+  assert.equal(
+    byName(tables.jira, "search-and-reconsile-issues-using-jql-post").spec
+      .readOnly,
+    true
+  );
+});
+
+await test("an upload is sent as multipart bytes, a part per file", async () => {
+  sent.length = 0;
+  const addAttachment = byName(tables.jira, "add-attachment");
+  await run(
+    addAttachment,
+    call(addAttachment.spec, {
+      files: [
+        {
+          base64: Buffer.from("hello").toString("base64"),
+          content_type: "text/plain",
+          name: "a.txt",
+        },
+      ],
+      issueIdOrKey: "PROJ-1",
+    })
+  );
+  const request = Schema.decodeUnknownSync(
+    Schema.Struct({
+      bytes: Schema.Struct({
+        base64: Schema.String,
+        content_type: Schema.String,
+      }),
+    })
+  )(sent[0]);
+  assert.match(request.bytes.content_type, /^multipart\/form-data; boundary=/u);
+  const text = Buffer.from(request.bytes.base64, "base64").toString();
+  assert.match(text, /name="file"; filename="a.txt"/u);
+  assert.match(text, /\r\n\r\nhello\r\n/u);
+});
+
+await test("multipart names cannot break out of their header", () => {
+  const body = Buffer.from(
+    multipart([
+      { base64: "", content_type: "text/plain\r\nX: y", name: 'a"\r\nb' },
+    ]).base64,
+    "base64"
+  ).toString();
+  assert.match(body, /filename="a___b"/u);
+  assert.doesNotMatch(body, /\r\nX: y/u);
+});
+
+await test("an input that does not match the documented parameters is refused before sending", async () => {
+  sent.length = 0;
+  const getIssue = byName(tables.jira, "get-issue");
+  const result = await run(getIssue, call(getIssue.spec, { fields: 3 }));
+  assert.equal(result._tag, "Failure");
+  assert.deepEqual(sent, []);
+});
