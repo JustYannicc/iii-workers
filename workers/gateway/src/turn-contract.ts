@@ -1,0 +1,63 @@
+// One model turn the front door relayed, as facts: who asked, which model, how it went, the
+// tokens. Never the text of the request or the answer, never a key.
+import { Schema } from "effect";
+import { defineFunction } from "iii-effect";
+
+const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
+
+export const Turn = Schema.Struct({
+  client: Schema.String.annotate({
+    description:
+      "The caller's key, as key-<first 6 of its SHA-256>; never the key",
+  }),
+  conversation: Schema.String.annotate({
+    description:
+      "The conversation the turn belongs to: the tool's thread id when it sends one (hashed), else the client and tool",
+  }),
+  durationMs: Schema.Int,
+  firstByteMs: Schema.optionalKey(Schema.Int),
+  instance: Schema.String,
+  method: Schema.String,
+  model: Schema.optionalKey(Schema.String),
+  outcome: Schema.Literals([
+    "completed",
+    "client-gone",
+    "upstream-failed",
+    "timed-out",
+  ]),
+  path: Schema.String.annotate({
+    description: "The request's path, without its query",
+  }),
+  proxyTrace: Schema.optionalKey(
+    Schema.String.annotate({
+      description:
+        "The proxy's X-Cpa-Trace-Id, to find its own record of the request",
+    })
+  ),
+  status: Schema.optionalKey(Schema.Int),
+  streamed: Schema.Boolean,
+  tokens: Schema.optionalKey(
+    Schema.Struct({
+      cacheRead: Schema.optionalKey(Count),
+      cacheWrite: Schema.optionalKey(Count),
+      input: Schema.optionalKey(Count),
+      output: Schema.optionalKey(Count),
+    })
+  ),
+  tool: Schema.optionalKey(
+    Schema.String.annotate({
+      description: "The caller's user agent, its first word",
+    })
+  ),
+  websocket: Schema.Boolean,
+});
+export type TurnFacts = typeof Turn.Type;
+
+export const turn = defineFunction({
+  description:
+    "Records one model turn the front door relayed: caller, model, outcome, timings and tokens, never text. Called by the gateway itself; observe it to react to turns.",
+  id: "gateway::turn",
+  input: Turn,
+  output: Schema.Struct({}),
+  private: true,
+});
