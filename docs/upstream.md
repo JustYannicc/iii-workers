@@ -317,6 +317,38 @@ Ready to file with iii as one issue against the `slack` worker. Read at `iii-hq/
 >
 > **What we do meanwhile.** Nothing beside it. Without 1 and 2 the worker cannot use a person's sign-in from the accounts worker. A person who accepts the token in configuration can set their user token as both `bot_token` and `user_token` (`validate` only checks that it is not empty): every `slack::*` function whose method takes a user token then acts as them, in one workspace per namespace (`auth.test` accepts one), with no bridge. `assistant.threads.*` take only bot tokens, and `views.*` need a `trigger_id` or an App Home that an app without a bridge does not have.
 
+## To iii: layers and conventions
+
+These came out of comparing our workers with iii's ([iii-way.md](iii-way.md)), checked against iii-hq/workers at `c5c9e5b` and the 0.27 docs on 8 December 2026.
+
+**A server for `auth::get_token`, and the contract written down.** `email` asks `auth::get_token { provider: "email::<account>" }` for a login when its settings hold none and accepts `{ type: "api_key", username, password }` (`email/src/provider/mod.rs`); `provider-claude-code` and `provider-openai-codex` ask it too. No stock worker answers it: the store meant to is marked "(future)" (`provider-claude-code/src/auth.rs`). Documenting the request and the credential shapes (an API key, a password, an OAuth access token with its expiry) would let an accounts worker, ours is `connect`, be the backend every stock worker gets logins from. Why upstream: the contract is iii's, and only iii can make its workers ask for it.
+
+**Sign in to `email` with OAuth (XOAUTH2).** `email` logs in with a password only (`email/src/provider/smtp.rs`, `imap/connection.rs`), so a Google or Microsoft account cannot sit behind it, and a Gmail worker has to repeat `email::list` and `email::get`. Accepting `{ type: "oauth", username, access_token }` from `auth::get_token` and using XOAUTH2 for IMAP and SMTP would make every account a person connected once usable by every worker that uses email. Why upstream: only `email` speaks IMAP and SMTP.
+
+**A login per call in `slack` and `github`.** Each runs as one identity from its settings (`slack`'s `bot_token` and `user_token`; `github`'s `token`, passed to `gh` as `GH_TOKEN`). Asking `auth::get_token` for a named account, as `email` does, would let a person's own accounts be used through the stock workers instead of a second Slack or GitHub worker; for Slack it is written up above as its own issue. Why upstream: only those workers choose their token.
+
+**A store interface in `secrets`.** The store is a closed choice of the vault (`secret://`) and `env://` (`secrets/src/api.rs`, `names.rs`). A store kind other workers can provide (an `op://` 1Password store, a cloud vault), registered the way `llm-router` takes providers, would keep `secrets` the one layer every worker asks while the values live where a person already keeps them. Why upstream: only `secrets` resolves references.
+
+**A remote browser as a configured engine.** `browser`'s engines are local binaries (`browser/src/config.rs`); a cloud browser enters only through `browser::sessions::attach { cdp_url }`, which is off unless `allow_attach` is set and is described as reaching the real profile, and attached tabs are not kept. An engine whose setting is a CDP address would let a hosted browser serve every `browser::*` function. Why upstream: only `browser` chooses its engine.
+
+**Keep a tool's `_meta` in `mcp-client`.** It drops the `_meta` of imported tools (`mcp-client/src/reconcile.rs`), so an MCP server's views (MCP Apps, `ui://` resources) cannot reach iii. Keeping it on the function's metadata would let a view-aware door show them, and make a second MCP importer pointless. Why upstream: only `mcp-client` imports.
+
+**A call gate for every caller.** The only hook before a call runs is the harness's `on-pre-call`, which sees calls the harness makes; `rbac-proxy`'s middleware sees calls through the proxy. Calls between workers on the engine's port, observer deliveries, queue and cron pass neither, so a policy (ours is `rules`) has to be compiled into each handler. An engine-level gate that asks a configured function continue, deny or hold before any call would let policy live in one worker. Why upstream: only the engine routes every call.
+
+**Check bundle workers' schemas too.** iii's CI boots binary workers and fails a function without a typed request and response schema (`collect_worker_interface.py --assert-typed-schemas`), but skips JavaScript bundles, and the Node SDK derives no schema. Offering the same check for bundles (or a typed `registerFunction` that derives schemas, as the Rust and Go SDKs do) would keep the registry from showing "unknown" for Node workers. `pnpm check:worker` does it here. Why upstream: the rule is iii's.
+
+**Refuse names the registry's rule forbids.** `registry check` passed a bundle named `Signalbox.Hello` (0.9.0), although names are lowercase letters, digits, `-` and `_`. Refusing it offline would catch it before publishing. Why upstream: only the CLI checks bundles.
+
+**Docs that disagree with each other or with the code** (0.27.x docs, iii-hq/workers `main`):
+
+- The manifest page says unknown keys are an error; Compose in 0.27.1 reads `name`, `scripts.start`, `runtime.base_image` and `iii_engine_version` and ignores the rest. iii's own manifests use keys the page does not list (`language`, `bin`, `config`, `targets`).
+- The manifest page asks for semver ranges in `dependencies`; all 207 entries in iii's own manifests are `"latest"`.
+- `worker-readme.md` says the Configuration section shows "the `config.yaml` block"; the configuration SOP says integrated workers ship no `config.yaml`.
+- `DOCUMENTATION_GUIDELINES.md` says agents read `SKILL.md` from the worker bundle; the registry CLI's README says to leave skills out of the bundle and publish them with `--skills`, and iii's own bundles carry none.
+- The configuration page says the console builds a form from an entry's schema; the console worker's page says there is no generated form.
+- The workers README says each worker ships a skill; the guidelines and CI make it optional, and 46 of 94 have none.
+- `template/` in iii-hq/workers reads as a worker template; it is a Harness development stack. Naming it so would save a wrong turn.
+
 ## To Effect
 
 **Export what a third-party `WorkflowEngine` needs.** `WorkflowEngine.layerMemory` imports `RetryingExecution` from `effect/workflow/internal/retry.ts` and `reuseOrForkScope` from `internal/scope.ts`, and the package maps `./workflow/internal/*` to `null` (4.2.0). An engine outside Effect cannot clear the retrying state for a child started inside `Activity.retry`, and has to fork a new scope on each replay instead of reusing one. Exporting both, or the engine-side steps that use them, from `WorkflowEngine` would let other engines behave like the shipped ones. Why upstream: only Effect can make internal modules public.
