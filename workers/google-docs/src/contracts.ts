@@ -15,7 +15,15 @@ import {
   requiredRevisionId,
 } from "./fields.ts";
 
-export { Edited, Failure, NotOffered, Tab, TabNotFound } from "./fields.ts";
+export {
+  Edited,
+  Failure,
+  NotOffered,
+  PatternTooSlow,
+  SegmentNotFound,
+  Tab,
+  TabNotFound,
+} from "./fields.ts";
 export {
   createDropdownDefinition,
   deleteDropdownDefinition,
@@ -39,32 +47,50 @@ export {
   updateComment,
 } from "./comments.ts";
 export {
-  addReaction,
-  checkChecklistItem,
-  checkSpelling,
-  compareDocuments,
   createBookmark,
-  duplicateTab,
-  editImage,
   insertBuildingBlock,
   insertChart,
-  insertCitation,
   insertColumnBreak,
   insertDrawing,
   insertEquation,
   insertHorizontalLine,
-  insertImageFromDrive,
   insertPageNumbers,
   insertTableOfContents,
   nameVersion,
-  restartListNumbering,
   restoreVersion,
   setDocumentLanguage,
   setWatermark,
+} from "./planned-editor.ts";
+export {
+  addReaction,
+  checkChecklistItem,
+  checkSpelling,
+  compareDocuments,
+  duplicateTab,
+  editImage,
+  insertCitation,
+  insertImageFromDrive,
+  restartListNumbering,
   sortTable,
   translateDocument,
   updatePreferences,
-} from "./planned.ts";
+} from "./planned-tools.ts";
+export {
+  copyDocument,
+  documentActivity,
+  documentDetails,
+  emailDocument,
+  exportDocument,
+  listVersions,
+  moveDocument,
+  publishDocument,
+  renameDocument,
+  requestApproval,
+  runExtension,
+  shareDocument,
+  starDocument,
+  trashDocument,
+} from "./planned-files.ts";
 export {
   createFooter,
   createFootnote,

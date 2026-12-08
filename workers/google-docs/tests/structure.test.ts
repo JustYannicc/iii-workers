@@ -172,9 +172,8 @@ await test("tabs are made with their properties, renamed with only what changes,
   assert.deepEqual(deleted.request, { deleteTab: { tabId: "t.abc" } });
 });
 
-await test("an image is replaced by address, cropped when asked, and a positioned one removed", async () => {
+await test("an image is replaced by address with Google's one method, and a positioned one removed", async () => {
   const replaced = await once(replaceImage, {
-    crop: true,
     document_id: "doc1",
     object_id: "kix.image1",
     uri: "https://example.com/new.png",
@@ -192,5 +191,31 @@ await test("an image is replaced by address, cropped when asked, and a positione
   });
   assert.deepEqual(removed.request, {
     deletePositionedObject: { objectId: "kix.pos1" },
+  });
+});
+
+await test("a header for one tab names it through the first section break, and a named style's mask always names its type", async () => {
+  const header = await once(
+    createHeader,
+    { document_id: "doc1", tab_id: "t.notes" },
+    [{ createHeader: { headerId: "kix.h2" } }]
+  );
+  assert.deepEqual(header.request, {
+    createHeader: {
+      sectionBreakLocation: { index: 0, tabId: "t.notes" },
+      type: "DEFAULT",
+    },
+  });
+  const styled = await once(updateNamedStyle, {
+    document_id: "doc1",
+    fields: "textStyle.bold",
+    named_style_type: "HEADING_2",
+    text_style: { bold: true },
+  });
+  assert.deepEqual(styled.request, {
+    updateNamedStyle: {
+      fields: "namedStyleType,textStyle.bold",
+      namedStyle: { namedStyleType: "HEADING_2", textStyle: { bold: true } },
+    },
   });
 });

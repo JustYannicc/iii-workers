@@ -32,6 +32,26 @@ export class NotOffered extends Schema.TaggedError<NotOffered>()("NotOffered", {
   }
 }
 
+/** A regular expression that took too long, as some can on some text. */
+export class PatternTooSlow extends Schema.TaggedError<PatternTooSlow>()(
+  "PatternTooSlow",
+  { milliseconds: Schema.Int }
+) {
+  override get message() {
+    return `The pattern took longer than ${this.milliseconds} ms and was stopped; write it without nested repetition such as (a+)+.`;
+  }
+}
+
+/** The document has no header, footer or footnote with that id. */
+export class SegmentNotFound extends Schema.TaggedError<SegmentNotFound>()(
+  "SegmentNotFound",
+  { segment_id: Schema.String }
+) {
+  override get message() {
+    return `The tab has no header, footer or footnote ${this.segment_id}; google-docs::documents::get lists their ids.`;
+  }
+}
+
 export const documentId = Id.annotate({
   description:
     "The document's id, as in its address docs.google.com/document/d/<id>/edit.",
@@ -198,7 +218,11 @@ export const target = {
 /** An edit that can also be made in a header, footer or footnote. */
 export const inSegment = { ...target, segment_id: segmentId };
 
-/** A change to the document's make-up rather than its content, which Google cannot suggest. */
+/**
+ * An edit offered without `suggest`: Google refuses some requests in Suggesting mode (tabs, named
+ * ranges, column widths, deleting headers and footers), and this worker offers suggestions only
+ * for the document's content and formatting.
+ */
 export const plain = {
   account,
   document_id: documentId,
@@ -228,7 +252,7 @@ export const fieldMask = Schema.optionalKey(
 /** A table, by the index it starts at (google-docs::documents::text lists them). */
 export const tableStart = Index.annotate({
   description:
-    "Where the table starts, as start_index in the tables of google-docs::documents::text.",
+    "Where the table starts, as start_index in the tables of google-docs::documents::text (with segment_id for a table in a header, footer or footnote).",
 });
 
 /** A count from zero, such as a row or column of a table. */
@@ -239,3 +263,6 @@ export const insertIndex = Place.annotate({
   description:
     "The index to insert at, inside an existing paragraph: from 1 in the body, from 0 in a header, footer or footnote.",
 });
+
+/** An edit in the body or a segment that Google cannot make as a suggestion. */
+export const plainInSegment = { ...plain, segment_id: segmentId };

@@ -3,12 +3,13 @@
 // document's id and the kinds of requests sent, never their text.
 import { Effect, Schema } from "effect";
 import { EvlogLogger } from "iii-effect";
-import { given } from "signalbox-connect/service";
+import { given, UnexpectedAnswer } from "signalbox-connect/service";
 
 import { service } from "./service.ts";
 
 // https://developers.google.com/workspace/docs/api/reference/rest/v1/documents/batchUpdate#response-body
 const BatchAnswer = Schema.Struct({
+  commentUpdateState: Schema.optionalKey(Schema.String),
   documentId: Schema.String,
   replies: Schema.optionalKey(Schema.Array(Schema.Unknown)),
   suggestionResponses: Schema.optionalKey(
@@ -67,6 +68,16 @@ export const edit = (
         path: `/v1/documents/${encodeURIComponent(target.document_id)}:batchUpdate`,
       })
       .pipe(service.as(BatchAnswer));
+    // Google may commit the edit and still fail to save its comment or suggestion threads.
+    // https://developers.google.com/workspace/docs/api/how-tos/suggestions
+    if (answer.commentUpdateState === "ALL_FAILED_UNKNOWN_REASON") {
+      log.set({ document: { threads_saved: false } });
+      return yield* new UnexpectedAnswer({
+        reason:
+          "Google applied the edit but saved none of its comment or suggestion threads (commentUpdateState ALL_FAILED_UNKNOWN_REASON); read the document before trying again",
+        service: service.service.name,
+      });
+    }
     return {
       edited: {
         document_id: answer.documentId,
