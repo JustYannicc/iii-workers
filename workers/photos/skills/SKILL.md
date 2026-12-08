@@ -16,7 +16,7 @@ Each function acts in one Google account connected through `signalbox-connect`; 
 - Waiting for them: `photos::sessions::get` every `poll_every_seconds` until `picked` is true; stop after `stop_polling_after_seconds`.
 - Reading what they picked: `photos::media::list` with the session's id, page by page. When done, `photos::sessions::delete`, as Google asks.
 - A person wants an album the agent keeps, with notes, places or a map of a trip: `photos::albums::create`, then `photos::albums::add-enrichment`.
-- Finding items this app uploaded by day or content such as `FOOD`: `photos::library-items::search`.
+- Reading or describing media items this app uploaded: `photos::library-items::*`. This worker cannot upload yet, so for most accounts there are none; a person's own photos come from picking.
 - A function fails with `AccountNotFound` or `SignInRequired`: give the person the `sign_in_url` it carries.
 
 ## Boundaries
@@ -27,6 +27,7 @@ Each function acts in one Google account connected through `signalbox-connect`; 
 - It cannot share albums: Google removed that in 2025.
 - `photos::media::list` fails with a 400 `ServiceRefused` while the person is still picking.
 - `photos::library-items::search` takes an album or filters, not both.
+- A session ends at `expires_at`, or when deleted; what was picked in it is then out of reach.
 
 ## Functions
 

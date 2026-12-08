@@ -87,7 +87,8 @@ export const albumOf = (album: typeof GoogleAlbum.Type): Album => ({
   cover_base_url: album.coverPhotoBaseUrl ?? null,
   cover_item_id: album.coverPhotoMediaItemId ?? null,
   id: album.id,
-  item_count: intOf(album.mediaItemsCount),
+  // Google leaves the count out of an empty album.
+  item_count: intOf(album.mediaItemsCount ?? "0"),
   link: album.productUrl ?? null,
   title: album.title ?? null,
   writable: album.isWriteable ?? false,

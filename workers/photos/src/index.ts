@@ -4,6 +4,7 @@ import { layer, runMain } from "iii-effect";
 import manifest from "../package.json" with { type: "json" };
 import { functions } from "./functions.ts";
 import { library, service } from "./service.ts";
+import { settings } from "./settings.ts";
 
 const worker = layer({
   description:
@@ -15,7 +16,9 @@ const worker = layer({
 // The functions, and the two descriptions connect needs (the Picker and the Library live on
 // different origins), registered when the worker starts.
 runMain(
-  Layer.mergeAll(functions, service.registered, library.registered).pipe(
-    Layer.provide(worker)
-  )
+  Layer.mergeAll(
+    functions.pipe(Layer.provide(settings.layer)),
+    service.registered,
+    library.registered
+  ).pipe(Layer.provide(worker))
 );
