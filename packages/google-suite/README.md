@@ -28,7 +28,7 @@ A call that names no account uses the suite's default account, which the facts c
 
 ## Proving a Google worker without a Google account
 
-`live/stand-in.ts` plays connect and Google on an engine of your own: it serves `connect::request`, `connect::accounts::list` and `connect::services::register`, and answers each request from a fake of the service's API (`live/fake.ts`: the service id, and an answer per request, in the shapes Google documents). Two accounts, `personal` and `work`, have every faked service on; `STAND_IN_ACCOUNTS=a,b` names others.
+`live/stand-in.ts` plays connect and Google on an engine of your own: it serves `connect::request`, `connect::accounts::get`, `connect::accounts::list` and `connect::services::register`, and answers each request from a fake of the service's API (`live/fake.ts`: the service id, and an answer per request, in the shapes Google documents). Two accounts, `personal` and `work`, have every faked service on; `STAND_IN_ACCOUNTS=a,b` names others.
 
 ```sh
 # an engine on this machine only: config.yaml
