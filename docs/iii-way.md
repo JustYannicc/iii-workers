@@ -1,0 +1,314 @@
+# iii's way, and ours
+
+Workers here should slot in the way iii would build them: iii's stock workers are the layer, and a person's services sit behind them. This page has three parts:
+
+1. **The layer map**: every worker iii ships, and how a backend plugs into it.
+2. **Ours against the map**: each worker of ours, built or being built, against the stock worker that is its layer or its twin.
+3. **Conventions**: how we build a worker compared with how iii does, one difference per row.
+
+**Read the map before you build a worker.** If a stock worker does the job, use it. If your service is a backend of a stock layer, plug in behind it. A worker of ours must never make other workers call it instead of a stock function that exists for the same job.
+
+It was checked on 8 December 2026 against engine and `iii-sdk` 0.27.1, using:
+
+- the docs (https://iii.dev/docs/llms.txt, for 0.27.x);
+- the registry (https://iii.dev/registry, 119 workers) and `registry` CLI 0.9.0;
+- the templates `iii project init` clones (https://github.com/iii-hq/templates);
+- the source, READMEs, SOPs and CI of the 94 workers in https://github.com/iii-hq/workers at `c5c9e5b`.
+
+Each fact is marked by how it was learned:
+
+- **docs**: read in iii's docs or SOPs.
+- **source**: read in iii's code.
+- **run**: checked by running something, read-only against a live engine.
+
+## The layer map
+
+The kinds:
+
+- **layer**: a worker other workers call for a job (send mail, store a secret, run a model). Build on it; do not wrap or repeat it.
+- **provider**: a backend that registers behind a layer.
+- **service**: one outside product.
+- **infrastructure**: plumbing for the engine, agents or operators.
+- **agent runtime**: runs an agent or a coding CLI.
+- **console / tooling**: pages and developer tools.
+
+iii lets a backend plug in in three ways (source):
+
+1. **A router and provider workers.** The layer forwards to `<provider>::…` functions that providers register at run time. This is how `llm-router` (with `provider-*`), `judge` (with `judge-*`) and the engine's `sandbox::*` (with `sandbox-libkrun`) work, and `voice` reaches speech providers through `llm-router`. It is the only shape that takes a new backend without changing the stock worker, so **a new backend of a model or judgment layer is a `provider-<x>` or `judge-<x>` worker**.
+2. **A built-in list of backends, chosen in settings.** `state`, `queue`, `storage`, `database`, `secrets`, `browser` engines, `email`'s `smtp`/`imap`. Here a backend is a settings entry, not a worker (PlanetScale is a `database` entry). A backend the list lacks is an upstream change to that worker.
+3. **A credential hook.** `email` and two model providers ask `auth::get_token { provider }` for a login and accept what comes back. **No stock worker answers it**: that is the empty slot our `connect` should fill.
+
+Everything else takes no backend.
+
+| Worker | Kind | What it does | Functions | How a backend plugs in |
+| --- | --- | --- | --- | --- |
+| `state` | layer | Key-value store, compare-and-set, change events. | `state::get` `set` `update` `compare-and-set` `delete` `list` `list_keys` `on-changed` | Built-in adapters only: `kv` (memory or file) or `redis`, chosen in its settings. |
+| `queue` | layer | Durable function queues and topics, retries, dead letters. | `queue::define` `queue::on-message`; `CallAction.Enqueue` | Built-in adapters only: `builtin`, `redis`, `rabbitmq`. |
+| `cron` | layer | Schedules: observe `cron::on-tick` with `{ expression }`. | `cron::on-tick` | nothing: one scheduler |
+| `http` | layer | HTTP routes: observe `http::on-request` with `{ method, path }`. | `http::on-request` `http::status` | nothing: one server |
+| `pubsub` | layer | Deprecated: observe an event function, or use `queue`. | — | do not use |
+| `secrets` | layer | Encrypted secret store; `secret://NAME` and `env://NAME` references, resolved only for allowed consumers. | `secrets::get` `set` `access` `compare-and-set` `delete` `list` `on-changed` | Two built-in stores, the encrypted vault (`secret://`) and `env://`; no store interface. `env://` falls back to the secrets worker's own environment, so starting it under `op run` puts 1Password behind it without code (inferred, not run). |
+| `storage` | layer | Object storage: S3, GCS, R2, local files; signed URLs, object events. | `storage::putObject` `getObject` `presignUrl` `listObjects` `on-object-created` | Built-in `s3`, `gcs`, `r2`, `local`; any S3-compatible store through `endpoint_url`. |
+| `database` | layer | PostgreSQL, MySQL, SQLite: query, execute, transactions, row-change events. | `database::query` `execute` `beginTransaction` `on-row-changed` | Built-in drivers `postgres`, `mysql`, `sqlite`; a database is a settings entry (host, user, `password: secret://…`, TLS). Neon, Supabase and RDS are documented. |
+| `web` | layer | Outbound HTTP with an address guard; reads a page as markdown, text or HTML. | `web::fetch` | None, and there is no search function: `web::fetch` only. |
+| `browser` | layer | Shared Chromium with tabs: navigate, act, read, download. | `browser::dynamic-fetch` `stealthy-fetch` `act` `crawl` `download` … | Local engines only (`chromium`, `lightpanda`, `obscura`). A remote browser enters through `browser::sessions::attach { cdp_url }`, off unless `allow_attach` is set. |
+| `pdf` | layer | PDF to markdown, text and tables; says which pages need OCR. | `pdf::to-markdown` `classify` `extract-text` | nothing |
+| `document` | layer | Word, PowerPoint, Excel, EPUB, … to markdown. | `document::to-markdown` `detect` `ocr` | nothing |
+| `image-resize` | layer | Downscale JPEG, PNG, WebP. | `image_resize::resize` | nothing |
+| `email` | layer | Send over SMTP, read over IMAP with IDLE push. | `email::send` `list` `get` `move` `flag` `on-…` | Accounts are its own settings; `provider: smtp\|imap` only picks send-only or two-way. The one outside plug is the login: it asks `auth::get_token` for `email::<account>` and wants `{type: "api_key", username, password}`. No OAuth, so a Google sign-in cannot sit behind it yet. |
+| `voice` | layer | Speech to text (streaming, whisper.cpp), read-aloud. | `voice::*` | `stt.backend` / `tts.backend` setting; with `router` it calls `router::transcribe` / `router::speak`, so any `provider-*` that serves speech is its backend. The reference pattern. |
+| `llm-router` | layer | One front door to every model provider: chat, complete, embed, transcribe, speak. | `router::chat` `complete` `embed` `count_tokens` `transcribe` `speak` | A provider worker calls `router::provider::register` and serves `provider::<id>::stream`, `refresh_models`, `abort` (and `transcribe`, `speak`, `embed` where it can). |
+| `judge` | layer | Provider-neutral typed judgments: Noul, Choice, Score. | `judge::evaluate` `judge::cancel` `judge::models::list` | A provider worker serves `judge-<name>::evaluate`, `models::list`, `cancel`, marked internal; the hub finds them by id. |
+| `memory` | layer | Cross-session agent memory: banks, rules, recall. | `memory::*` | None: its own files in `data_dir`; it calls `router::complete` and `router::embed`. |
+| `session-manager` | layer | Durable store of conversation entries with events. | `session::create` `append` `get` `on-…` | — |
+| `approval-gate` | layer | Continue, deny or hold calls the harness makes; pending inbox. | `approval::gate` `resolve` `list-pending` `on-pending-created` | None: its rules are its own settings and it asks no other worker. Others write into those rules (as `mcp-client` does) or sit beside it on the harness hook. |
+| `kanban` | layer | File-backed board: tickets, comments, agent assignment. | `kanban::ticket::*` `on-change` `on-comment` | — |
+| `mcp-client` | layer | Registers MCP servers' tools as functions (`mcp::<server>::<tool>`), signs in to them. | `mcp::<server>::<tool>` `mcp-client::*` | Add a server in its settings; credentials as `secret://` or `env://`, or a browser sign-in. It writes `approval-gate` allow rules for read tools a person confirms. Drops a tool's `_meta`. |
+| `provider-*` | provider | 17 model providers behind `llm-router` (anthropic, openai, gemini, openrouter, llamacpp, elevenlabs, …). | `provider::<name>::stream` `refresh_models` `abort` … | IS a backend of `llm-router` |
+| `judge-*` | provider | Judge providers: clef, decider, laya, openai, semif, typesafe. | `judge-<name>::evaluate` `models::list` `cancel` | IS a backend of `judge` |
+| `sandbox-libkrun` | provider | libkrun backend of the engine's `sandbox::*` router. | `sandbox-libkrun::*` | IS a backend of `sandbox` |
+| `openwiki` | service | A markdown wiki generated from a git repository. | `openwiki::generate` `ask` `search` … | — |
+| `tailscale` | service | Tailscale: peers, exit nodes, Serve, Funnel, Taildrop, certs. | `tailscale::*` | — |
+| `slack` | service | Slack Web API as `slack::call`, and a harness bridge for a Slack app. | `slack::call` `notify` `events` `interactions` | None: one workspace's bot (`bot_token`), plus one optional `user_token`. No named accounts, no `auth::get_token`. |
+| `github` | service | GitHub CLI: typed queries and mutations, PR monitoring with webhooks. | `github::api` `github::exec` `on-called` | None: one `token` setting, passed to `gh` as `GH_TOKEN`. `github::api` reaches any REST endpoint. |
+| `telegram-bot` | service | Telegram bridge to the harness. | `telegram-bot::*` | — |
+| `whatsapp` | service | WhatsApp sessions and Meta Cloud API messaging. | `whatsapp::*` | — |
+| `memory-consolidate` | infrastructure | Scheduled dedup and verification of `memory`. | `memory-consolidate::run` `status` | — |
+| `context-manager` | infrastructure | Fits a history to a model: count, prune, compact. | `context::assemble` `compact` `count-tokens` `prune` | — |
+| `eval` | infrastructure | Monitors harness sessions, triages with `judge`. | `eval::*` | — |
+| `sentinel` | infrastructure | Groups failures from traces and logs, investigates them. | `sentinel::ingest` `investigate` `on-group-changed` | None: it observes `observability::on-span` and `on-log` and keeps evidence in `database`. |
+| `security-scan` | infrastructure | Report-only security reviews of repositories. | `security-scan::*` | — |
+| `rbac-proxy` | infrastructure | Auth, gating, namespacing and middleware on a port of its own for outside connections. | auth and middleware functions it calls | Policy workers plug in: `auth_function_id` (once per connection) and `middleware_function_id` (every call through the proxy; the function forwards the call itself). Calls on the engine's own port do not pass through it. |
+| `opengantry` | infrastructure | Governance middleware: verify before promote-class calls. | `gantry::verify` `middleware` | — |
+| `iii-directory` | infrastructure | Engine introspection, registry proxy, skills, prompts, agent profiles, function search. | `directory::skills::list` `get` `search_functions` … | — |
+| `mcp-server` | infrastructure | MCP server for the engine: `iii_call`, `iii_observe`, skills as resources. | tools `iii_call` `iii_observe` | None: 12 fixed gateway tools behind `rbac-proxy`; skills as `iii://` resources; no MCP Apps (`ui://`). |
+| `bridge` | infrastructure | Joins two engines: expose and forward functions. | `bridge::*` | — |
+| `mesh` | infrastructure | Joins engines and shares workers between them. | `mesh::*` | — |
+| `tunnel` | infrastructure | Expiring leases on public tunnels. | `tunnel::acquire` `release` `status` | — |
+| `ide` | infrastructure | Shell and filesystem: exec, background jobs, fs, scaffolds. | `shell::exec` `fs::*` `coder::*` | — |
+| `worktree` | infrastructure | Git worktrees for parallel agents. | `worktree::*` | — |
+| `tmux` | infrastructure | tmux sessions and panes. | `tmux::*` | — |
+| `code-runner` | infrastructure | Run Node and Python in V8 isolates and WASM. | `code-runner::*` | — |
+| `sandbox-code-runner` | infrastructure | Run Node and Python in microVMs. | `sandbox-code-runner::*` | — |
+| `fp` | infrastructure | Value transforms and pipelines between functions. | `fp::get` `pick` `pipe` … | — |
+| `system` | infrastructure | The host: CPU, memory, disks, processes. | `system::*` | — |
+| `harness` | agent runtime | The agent loop over session-manager, context-manager and llm-router; hooks before and after each call. | `harness::send` `harness::hook::on-pre-call` `on-post-call` … | Observe `harness::hook::on-pre-call` (or another of its six hooks) with `{ functions, priority, timeout_ms, on_error }`; observers run by priority and the first deny or hold wins. This is how `approval-gate`, `workflow`, `a2ui` and the registry's `ladder` plug in. It covers only calls the harness makes. |
+| `workflow` | agent runtime | Crash-resumable multi-agent workflows over harness turns. | `workflow::run` `list` `pause` `resume` `on-run-completed` | None: nodes are harness sessions; a `call` node may run only `fp::` transforms. Results through `notify` or `workflow::on-run-completed`. |
+| `hermes` | agent runtime | Hermes agent; sends to 27+ messaging platforms. | `hermes::run` `send` | — |
+| `claude-code` | agent runtime | Claude Code CLI as headless turns and a terminal page. | `claude::run` `start` `status` … | — |
+| `codex` | agent runtime | Codex CLI as headless turns. | `codex::run` … | — |
+| `cursor` | agent runtime | Cursor as a router provider and coding agent. | `cursor::run` … | — |
+| `devin` | agent runtime | Devin CLI and API. | `devin::run` … | — |
+| `grok` | agent runtime | Grok CLI. | `grok::run` … | — |
+| `opencode` | agent runtime | OpenCode. | `opencode::run` … | — |
+| `pi` | agent runtime | pi coding agent. | `pi::run` … | — |
+| `acp` | agent runtime | Agent Client Protocol surface for iii agents. | — | — |
+| `acp-client` | agent runtime | Launches ACP agent CLIs as harnesses. | `acp-client::*` | — |
+| `computer` | agent runtime | Drive a desktop: screenshot, click, type. | `computer::*` | — |
+| `ios-simulator` | agent runtime | iOS Simulators: boot, watch, touch. | `ios-simulator::*` | — |
+| `ade` | console / tooling | The web console. | `ade::*` | — |
+| `a2ui` | console / tooling | A2UI surfaces in chat and the console. | `a2ui::*` | — |
+| `canvas` | console / tooling | Diagrams in the console. | `canvas::*` | — |
+| `control-plane` | console / tooling | Read-only project overview. | `control-plane::*` | — |
+| `onboarding` | console / tooling | Console tour. | `learn-iii::*` | — |
+| `stories` | console / tooling | Component stories for React projects. | `stories::*` | — |
+| `vscode` | console / tooling | VS Code Server per workspace. | `vscode::*` | — |
+| `lsp` | console / tooling | Language server for iii calls in an editor. | — | — |
+| `iii-cloud` | console / tooling | Deploy a project to iii cloud. | `iii-cloud::*` | — |
+
+**On the registry** (docs): besides iii's own workers, three from others matter here: Mozilla's `tabstack` (pages to markdown, hosted web research), `ladder` (person-readable rules that gate harness calls through the pre-call hook: the closest thing to our `rules`) and `audit-log` (an append-only, hash-chained log of human decisions). Nothing covers calendars, documents, task trackers, connected accounts, web search, 1Password, cloud browsers or notes vaults.
+
+**Two folders in `iii-hq/workers` are not workers:**
+
+- `template/` is a Harness development stack that syncs `iii-hq/templates`. It is not a worker template, and nothing here started from it.
+- `kits/` holds kits: bundles of agent profiles, skills and required workers that the registry installs together (`registry kit init`).
+
+iii's worker template is `worker-node` in `iii-hq/templates`, which `iii project init` copies. Ours (`workers/greeter`) did not start from it; the conventions table says how they differ.
+
+## Ours against the map
+
+The verdicts:
+
+- **plugs in correctly**;
+- **should be a backend of X, and is not**;
+- **duplicates X**;
+- **nothing stock exists**.
+
+A service with nothing stock to sit behind still uses the stock layers for what they do: secrets, state, storage, http, cron.
+
+| Ours | Where | Stock layer or twin | Verdict | What to change |
+| --- | --- | --- | --- | --- |
+| `rules` and its guard | `worker/rules` (PR #8) | `approval-gate`, `rbac-proxy`, the registry's `ladder` | **For agent calls it duplicates `approval-gate` and `ladder`; it plugs into neither stock seam.** The guard lives inside each of our handlers, its hold is a refusal, and the planned inbox would be a second approval inbox. The guard was decided on purpose; this is what iii offers beside it. | (1) Agent calls: a `rules::gate` observing `harness::hook::on-pre-call` ahead of `approval::gate`, answering deny or continue, with `approval-gate` owning holds and the inbox; no inbox of ours. (2) Callers from outside: a `rules::middleware` for `rbac-proxy`'s `middleware_function_id`. (3) Worker-to-worker calls on the engine's port, observer deliveries, queue and cron: nothing stock covers them, so keep the guard for those, and propose an engine-wide call gate upstream. Read `ladder` first; send decisions to the registry's `audit-log`. A decision for Yannic. |
+| flow helper for automations, `iii-effect-workflow` | planned, main | `workflow` | **Nothing stock exists.** Stock `workflow` runs harness agent sessions; its `call` nodes may only run `fp::` transforms, and it has no durable sleep. | Keep, and say so in the README. Match its surface where it fits: an `on-run-completed` event and a `notify` option. |
+| `events` | main | engine observability (`engine::logs::list`), `sentinel` | **Nothing stock exists.** The engine keeps 1000 log records for an hour and filters by trace, span, severity and time only; `sentinel` keeps failures only. | Keep. Say in the README why it stores in SQLite itself rather than through `database`; point at `sentinel` for failure groups. Shrinks when the engine filters logs by attribute (docs/upstream.md). |
+| `door` and views | main | `mcp-server` | **Nothing stock exists.** `mcp-server` has 12 fixed gateway tools and no MCP Apps; `a2ui`, `canvas` and console pages are other things. | Keep for views. Add a sign-in (an http middleware setting) and refuse a public address without one, as `mcp-server` does with `rbac-proxy`. Plain agent access belongs to `mcp-server`. |
+| MCP importer | planned | `mcp-client` | **Duplicates `mcp-client`.** | Build nothing. If views from imported servers are the point, propose upstream that `mcp-client` keep a tool's `_meta`, which it drops today. |
+| sessions (`defineSession`) | main | `session-manager` | **Different job** despite the name: `session-manager` stores conversation entries. | Say so in `iii-effect`'s README, and put the harness's `iii.session.id` on wide events so the two can be joined. |
+| `gateway` front door | `worker/gateway-front-door` | `llm-router` + `provider-*` | **Should be a provider of `llm-router`, and is not.** It points the stock `anthropic` and `openai` providers at CLIProxyAPI by changing their `api_url`, so a real Anthropic or OpenAI key cannot sit beside it and both providers discover the same models (likely `AmbiguousModel`; not run). | A `provider-cliproxyapi` built like `provider-command-code`: register with `router::provider::register`, serve `provider::cliproxyapi::stream` and `refresh_models`, model ids `cliproxyapi/…`, the usage-limit details on its errors. The plain HTTP relay for coding tools outside iii can stay inside that worker. |
+| `gateway` accounts and limits | `worker/gateway` | none | **Nothing stock exists.** | Move into the same provider worker, as subscription providers keep their sign-in and limit functions. |
+| TypeSafe / Jev | planned | `judge-typesafe` | **Duplicates `judge-typesafe`.** | Build nothing: call `judge::evaluate` (provider `typesafe`) and put the key in `judge-typesafe`'s settings as `secret://…`. |
+| Obsidian | planned | none (`memory` has no storage seam; `openwiki` builds wikis from git repositories only) | **Nothing stock exists.** | Its own notes worker. What agents should remember goes to `memory::save`; model calls through `router::complete` and `router::embed`; no index or model keys of its own. |
+| Exa, Firecrawl | `service/exa`, `service/firecrawl` | none (`web` has no search); Mozilla's `tabstack` on the registry does hosted research | **Nothing stock exists, but two vendor APIs for one job.** `exa::pages::read` duplicates `reader::read` and `web::fetch`; Firecrawl's crawl and extract duplicate `browser::crawl` and `browser::extract`. | Give search one door in iii's router shape (`search::web` forwarding to `provider::<id>::search`, as `judge` does) with Exa and Firecrawl as providers, keys through `connect`. Drop `exa::pages::read`; keep Firecrawl's crawl only as a remote alternative, said as such. This is a design decision for Yannic. |
+| `reader` | main | `web`, `browser`, `pdf`, `document` | **Plugs in correctly**: it composes them and calls no model. | — |
+| `media` | main | `storage` (files), `voice` / `router::transcribe` (speech) | **Storage plugs in correctly. Speech duplicates `voice` and `router::transcribe`.** yt-dlp, captions and downloads: nothing stock exists. | A setting `speechBackend: local \| router`, where `router` calls `router::transcribe`; better, register media's Whisper as a transcribe provider so `voice`, `document` and `reader` share it. |
+| `connect` (requests) | main | `web` | Sends requests with its own HTTP client, past `web::fetch`'s address guard and caps. | Decide whether `connect::request` goes out through `web::fetch`; today it is limited to each service's base address. |
+| 1Password store | planned | `secrets` | **Should be a backend of `secrets`, which has no store interface.** | First run the secrets worker under `op run`, so `env://NAME` resolves from 1Password (verify by running it). Otherwise a worker that syncs items in through `secrets::set`; propose an `op://` store upstream. Never a `onepassword::get` that other workers call. |
+| PlanetScale | planned | `database` | **Should be a backend of `database`, and that is a settings entry, not a worker.** | A `databases.<name>` entry: `driver: mysql`, host, user, `password: secret://…`, `tls.mode: verify-full`. Check row-change capture on a real branch; it needs binlog rights PlanetScale may not grant. |
+| Kernel | planned | `browser` | **Should be a backend of `browser`.** | A small worker that starts and stops Kernel browsers and returns their `cdp_url`; callers then use `browser::sessions::attach` and every `browser::*` function works. Needs `allow_attach`. Propose a configured remote-browser engine upstream. |
+| `iii-effect-adapters` | main | `state`, `database`, `queue`, `secrets`, `cron`, `http` | **Plugs in correctly**: Effect clients of the stock layers, not backends. | — |
+| `connect` | main | none stock holds a person's accounts; `mcp-client` signs in to vendor MCP servers | **Nothing stock exists, but it leaves iii's credential slot empty.** | Serve `auth::get_token` and `auth::set_token`: `email` and two model providers already ask for them and no stock worker answers. Then connect is the backend every stock worker gets accounts from. Say in its README why it is not `mcp-client` (plain REST APIs, several named accounts per suite). |
+| `gmail` | main | `email` | **Should be a backend of `email`, and is not.** It repeats `email::list` and `email::get` for Gmail under its own names. | Today `email` cannot take a Google sign-in (passwords only). Keep `gmail` to what IMAP cannot do (labels, threads, Gmail search), never add a send, and say in its README that mail goes through `email`. Then propose XOAUTH2 in `email` upstream, with `connect` answering `auth::get_token` for `email::<account>`: one Google account connected once, used by every worker that uses email. |
+| `drive` | main | none (`storage` is object storage) | **Nothing stock exists.** | Hand file bytes to `document` and `pdf` for text instead of converting them itself. |
+| `todoist` (and `service/todoist-top-up`) | main, branch | none (`kanban` is a local board with no backend slot) | **Nothing stock exists.** | Fine. |
+| `google-suite` | `google/suite` | none | **Plugs in correctly**: a package inside connect's kit, not a worker. | — |
+| `miro`, `trello`, `vercel`, `google-maps` | branches | none | **Nothing stock exists.** | Vercel and Miro ship their own MCP servers: say why a typed worker beats `mcp-client` for them, or use `mcp-client`. |
+| Slack | planned | `slack` | **Duplicates `slack` if it is a bot or wraps the Web API; a different job only as a person's own accounts.** | If one personal token is enough, set stock `slack`'s `user_token` and build nothing. Otherwise a narrow connect service (search, history, post as me) under a name that cannot be mistaken for `slack::`, and propose `auth::get_token` for `slack` upstream. |
+| GitHub | planned | `github` | **Duplicates `github`.** It covers PRs, issues, runs, releases, search and any endpoint through `github::api`. | Build nothing. For a connected account, copy its token into `github`'s `token` setting for now, and propose per-call `auth::get_token` upstream. |
+| Atlassian, Grafana | planned | none; both vendors ship MCP servers (not checked) | **Nothing stock exists.** | Try the vendor's MCP server through `mcp-client` first. |
+| Spotify | planned | none | **Nothing stock exists.** | Fine as a connect service. |
+
+## Conventions
+
+How we build a worker compared with how iii does. Each row has a kind:
+
+- **same**: we do what iii does.
+- **on purpose**: we decided otherwise; the row says why and where.
+- **accident**: nobody decided it; fix it.
+- **rebuilt**: iii ships something that does this job; the row says whether to switch.
+- **ours only**: iii has no convention for it.
+
+A ✔ means `pnpm check:worker` ([#43](https://github.com/JustYannicc/iii-workers/pull/43)) fails a worker that departs from the row.
+
+| Kind       | Rows |
+| ---------- | ---- |
+| same       | 24   |
+| on purpose | 8    |
+| accident   | 21   |
+| rebuilt    | 4    |
+| ours only  | 3    |
+
+### Starting a worker
+
+| iii | Ours | Kind | Why, or what to do | Evidence |
+| --- | --- | --- | --- | --- |
+| `iii project init -t worker-node` clones `iii-hq/templates`: one worker on the raw SDK, hand-written JSON Schemas, `npm`, `tsx`, no linter. | `pnpm new-worker` / `pnpm new-service` copy `workers/greeter` / `workers/sample-service` and rename them. | on purpose | Effect 4 on `iii-effect`, pnpm, Ultracite and strict TypeScript are decided (AGENTS.md). The 0.27 CLI has no `iii worker init`; `iii project init` scaffolds a project, not a worker in an existing repository. | source, docs |
+| Folder: `iii.worker.yaml`, `README.md`, `package.json`, `src/`, non-empty `tests/`; `skills/SKILL.md` and `iii-permissions.yaml` optional (48 and 49 of 94). | The same, with `skills/SKILL.md` and `iii-permissions.yaml` required, plus `views/` when a function has a view. | same ✔ | Stricter than iii: an agent needs the skill and a person needs the permissions. | source |
+| Each Node worker is its own pnpm project with its own lockfile and `packageManager` pin. | One pnpm workspace for every worker and the shared packages. | on purpose | The workers share `iii-effect` and import each other's contracts (`workspace:*`); `pack-worker` bundles each into one file, so nothing of the workspace reaches the registry. | source |
+| Biome for Node workers; no typecheck in CI. | Ultracite (oxlint, oxfmt), strict `tsc` in CI. | on purpose | Decided (AGENTS.md). | source |
+| Tests: `node --test` on pure helpers (templates), vitest with an in-memory fake client (iii's TS workers). | `node --test` on `testLayer`, iii-effect's in-memory engine. | same ✔ | Same idea: tests run without an engine. iii's SDK ships no fake; ours lives in `iii-effect`. | source |
+| Bundle: esbuild into one file (`dist/bundle/index.mjs`), `scripts.start` runs it. | `pnpm pack-worker`: esbuild into `dist/index.js`, `scripts.start: node dist/index.js`. | same |  | source |
+
+### Manifest (`iii.worker.yaml`)
+
+| iii | Ours | Kind | Why, or what to do | Evidence |
+| --- | --- | --- | --- | --- |
+| `iii: v1`, `language: javascript`, `deploy: bundle`, `manifest: package.json`, `license` (SPDX), one-sentence `description` — in all 94 of iii's. | The same in every worker. | same ✔ |  | source |
+| `name` equals the folder (CI-enforced) and is bare: `state`, not `iii-state`. | New workers and the templates: the folder. The eight older workers: `signalbox-<folder>`. | accident | The plain-names rename (#18) fixed the templates and scaffolds; the older workers are being renamed. The check requires `name` = the package name; it requires `name` = folder once they are. | source |
+| `tags`: a non-empty list (CI-enforced). | Non-empty everywhere. | same ✔ |  | source |
+| `repo`: not in iii's own manifests; the publishing guide lists it. | Set to this repository. | same ✔ |  | docs |
+| `scripts.start` required, `scripts.setup` refused for a bundle. | The same; `pack-worker` refuses `setup`. | same ✔ |  | docs, source |
+| `scripts.install: npm install` so Compose can run the worker from source. | No `install`: the bundle has no dependencies. | on purpose | `pack-worker` puts every dependency in `dist/index.js`. | source |
+| `iii_engine_version: ">=0.26.0"`. | `">=0.27.0 <0.28.0"`, the minor of the pinned `iii-sdk`. | on purpose ✔ | One version line (AGENTS.md); iii's rule is the same ("keep the engine and SDKs on the same minor version"). | docs |
+| `dependencies`: every worker the worker calls, `<worker>: "latest"` (207 of 207 entries; the docs ask for a semver range). `compose::add` installs them from the registry. | None, except `connect`, which lists state, secrets, http and cron. `docs/publishing.md` says we declare none until the shape is documented. | accident | It is documented: `compose::add` "resolves the package graph" and starts dependencies first. Declare every registry worker a worker calls; never `configuration` or other engine-owned workers, which "must not be added as Compose package roots". | docs, source |
+| `config:` holds non-secret defaults for 26 of iii's workers; the configuration SOP calls committed config legacy and puts defaults in code. | Defaults in code, in the settings schema. | same | We follow the SOP. | docs |
+
+### Function ids
+
+| iii | Ours | Kind | Why, or what to do | Evidence |
+| --- | --- | --- | --- | --- |
+| `<worker>::<verb>` or `<worker>::<noun>::<verb>`, kebab-case; about 40 of 94 use a shorter domain than the worker name. | `<x>::<verb>` and `<x>::<things>::<verb>`. | same ✔ |  | docs, source |
+| One prefix per worker. | Two: contracts use `<x>::`, the ids `iii-effect` builds (`on-config-change`, `ui-read`) use `signalbox-<x>::`. | accident ✔ | Disappears with the rename, when `<x>` is the worker's name. The check then requires every id to start with `<name>::`. | source |
+| Events: `<worker>::on-<event>`, `private: true`, the handler returns the event. | The same (`media::on-job`, `connect::accounts::on-changed`). | same |  | docs, source |
+| `<worker>::on-config-change` with `metadata: { internal: true }`, so `engine::functions::list` leaves it out (69 workers). | Registered as an ordinary function: the live engine listed `events` and `reader` hooks beside their real functions. | accident | Fixed: `defineFunction` takes `internal: true` and the settings hook sets it ([#26](https://github.com/JustYannicc/iii-workers/pull/26), merged). | source, run |
+| `metadata: { internal: true }` on all plumbing: route and observer targets, console assets (81 workers). | Only `ui-read`. `connect::pages::*` (routes), `connect::tokens::on-store-changed` (an observer's target), `door::mcp` and `events`' `on-log` are listed. | accident | Marked `internal: true` in [#47](https://github.com/JustYannicc/iii-workers/pull/47). | source, run |
+| `metadata: { trace_hidden: true }` hides plumbing spans (23 workers). | Not used. | accident | Low value: a wide event per invocation already says what happened. Worth it only on a hot path such as `events`' `on-log`. | docs |
+| `private: true` for functions only the worker calls. | The same (`defineFunction({ private: true })`). | same |  | source |
+
+### Functions
+
+| iii | Ours | Kind | Why, or what to do | Evidence |
+| --- | --- | --- | --- | --- |
+| Every function has a `description`, `request_format` and `response_format` that say something (`type`, `properties`, …); CI boots binary workers and fails an untyped one. | `defineFunction` requires a description and derives both formats from Effect Schemas; it refuses `Schema.Number`. | same ✔ | Same rule, enforced at definition. | source |
+| The Node SDK derives no schema; templates write JSON Schema by hand, iii's TS workers use zod 4. | Effect Schema. | on purpose | Effect 4 is decided. | source |
+| The engine does not validate input or output against the schemas. | `serve` decodes input (`invalid_input`) and encodes output. | ours only |  | docs |
+| Expected failures: "return a structured value"; thrown errors reach the caller as `invocation_failed` with the message (iii's workers prefix it: `SET_ERROR: …`). | Typed failures as a JSON envelope in the message (`iii-effect/failure`), decoded by `call`. | on purpose | The SDK drops a thrown error's code (`handlerErrorBody`), so a typed failure needs the message. Recorded in docs/upstream.md ("Let a handler choose its error code"). | docs, source |
+| Callers name the callee by string and get `any`. | Callers import the callee's contract (`<package>/contracts`). | ours only ✔ |  | source |
+| `process.on('SIGTERM', () => iii.shutdown())` by hand in the template. | `runMain` (signals, drain, exit codes). | ours only | Same behaviour, wrapped. | source |
+
+### Settings
+
+| iii | Ours | Kind | Why, or what to do | Evidence |
+| --- | --- | --- | --- | --- |
+| `configuration::ensure` with a JSON Schema and defaults at start, observe `configuration::on-updated` filtered to the entry, re-read with `configuration::get`; hot reload by default. | `defineSettings` does exactly that. | same | iii's SDK has no helper; `worker-node-ade` writes it by hand. | docs, source |
+| Secrets as `secret://NAME` references the secrets worker resolves. | The same (`SecretRef`). | same |  | docs |
+| The 0.27 docs say the console builds a form from the schema; the current console page says it builds none without a worker's own form. | The template's settings comment told every copy the console shows a form. | accident | Fixed in the template ([#46](https://github.com/JustYannicc/iii-workers/pull/46)). | docs |
+| `<worker>::on-config-change` denied to agents in `iii-permissions.yaml` ("required for every integrated worker"). | The same in every worker with settings. | same ✔ |  | docs |
+
+### Permissions (`iii-permissions.yaml`)
+
+| iii | Ours | Kind | Why, or what to do | Evidence |
+| --- | --- | --- | --- | --- |
+| `version: 1`, `rules:`, first match wins, `'!id'` denies, no match needs approval; nothing loads the file at run time. | The same. | same ✔ |  | docs, source |
+| Event functions, reload hooks and plumbing denied. | Reload hooks and `media::on-job` denied; `connect`'s pages, `tokens::on-store-changed` and `accounts::on-changed` are not. | accident ✔ | Deny them in `connect`. | source |
+| Rules name only functions the worker has. | The same, unchecked. | same ✔ | The check fails a rule that names no function of the worker. | source |
+
+### README (the registry page)
+
+| iii | Ours | Kind | Why, or what to do | Evidence |
+| --- | --- | --- | --- | --- |
+| `# <name>`, one paragraph, `## Install` (`iii call compose::add worker=<name>`), `## Quickstart` (1–3 functions, ≤30 lines), `## Configuration`; a how-to, not a reference (`worker-readme.md`). | `# <name>`, then `## Functions`, `## View`, `## Settings`, `## Permissions`, `## Observability`; no Install, no Quickstart; Settings instead of Configuration. | accident ✔ | The README is the worker's page on the registry: a stranger needs Install and Quickstart first. The templates are converted ([#46](https://github.com/JustYannicc/iii-workers/pull/46)); our Functions, Permissions and Observability sections stay after iii's three. The eight older workers are on `README_NOT_YET`, which can only shrink. | docs, source |
+| Links absolute: a relative link out of the worker folder 404s on the registry. | `../door`, `../connect/README.md#…` in several READMEs. | accident ✔ | The templates link absolutely ([#46](https://github.com/JustYannicc/iii-workers/pull/46)); the older workers convert with their README. | docs |
+| Names the workers it needs through `dependencies`. | `docs/publishing.md` asks the README to name them instead; several don't. | accident | Moot once `dependencies` are declared (above). | source |
+
+### Versions and publishing
+
+| iii | Ours | Kind | Why, or what to do | Evidence |
+| --- | --- | --- | --- | --- |
+| Version in `package.json` only; immutable on the registry; CI fails a version lower than the base branch's. | Version in `package.json`; nothing stops a change without a bump. | accident | The check compares with `origin/main` and fails a worker whose files changed and whose version did not grow, once it is published. | docs, source |
+| `iii-sdk` pinned exactly on the engine's minor (theirs 0.27.0). | 0.27.1, exact. | same |  | source |
+| Publish: a `.tar.gz` with `iii.worker.yaml` at its root, `README.md`, `--skills ./skills`, functions read from the worker connected under its name. | `pnpm pack-worker` and `pnpm publish-worker` do that. | same |  | docs, run |
+| CHANGELOG optional (7 of 94). | None. | same |  | source |
+
+### Observability
+
+| iii | Ours | Kind | Why, or what to do | Evidence |
+| --- | --- | --- | --- | --- |
+| Rust `tracing`; Node `console.*` with a prefix; the SDK's `execute <fn>` span per call. | One evlog wide event per invocation, sent as an OpenTelemetry log record in the call's trace. | on purpose | Decided (AGENTS.md). | source |
+| `@iii-dev/helpers/observability`: `Logger`, `safeStringify`, `redactAndTruncate`. | `iii-effect`'s wide event does its own JSON-safe copy, cap and path stripping. | rebuilt | Keep: the helpers write one record per call, not one per invocation, and do not strip host paths. Nothing to switch. | source |
+| `engine::logs::list`: 1000 records in memory, no attribute filter. | `events` stores wide events in SQLite and searches any field. | rebuilt | Keep until the engine filters by attribute (docs/upstream.md, "Logs: filter by attribute"). | docs, run |
+
+### Skills (`skills/SKILL.md`)
+
+| iii | Ours | Kind | Why, or what to do | Evidence |
+| --- | --- | --- | --- | --- |
+| Who reads a skill: `iii-directory` installs it from the registry; harness agents see its `description` on every turn and read the body when they ask (`directory::skills::get`). The engine has no skills of its own. | Every worker has a skill, but none is on the registry, so no agent sees one: the live `directory::skills::get` for `reader` answered that it ships no skill doc. | accident | They appear once a worker is published (the rename thread publishes). Until then nothing in iii reads them. | docs, run |
+| Optional (48 of 94 have one). | Required. | same ✔ | Stricter than iii: the skill is how an agent picks a function. | docs |
+| One `skills/SKILL.md` per worker: front matter `name` (the worker's name) and `description` (what it solves, when to reach for it); `# <name>`, prose; `## When to Use`, `## Boundaries`, `## Functions` one line each; `## Observing events` when it hosts an event; no schemas; under about 120 lines. Topic guides beside it, never one file per function. | All ten follow the layout, 26 to 68 lines. | same ✔ |  | docs, source |
+| `## Functions` lists every function. | `connect` left out six (`accounts::link`, `accounts::label`, `clients::list`, `clients::set`, `pages::link`, `tokens::on-store-changed`). | accident ✔ | Fixed in [#43](https://github.com/JustYannicc/iii-workers/pull/43); the check fails a skill that leaves out a function that is not internal. | source |
+| The observing example runs on the pinned SDK. | `media`'s uses an old `registerFunction` form and a filter without `input.` and `$eq`. | accident | Fixed in [#47](https://github.com/JustYannicc/iii-workers/pull/47). | source |
+| The description says when to reach for the worker. | `media`, `reader` and `door` say only what they are; the template said "two-function" and has three, so every copy started wrong. | accident | Template fixed ([#46](https://github.com/JustYannicc/iii-workers/pull/46)); the three in [#47](https://github.com/JustYannicc/iii-workers/pull/47). | source |
+| Skills reach the registry through `registry publish --skills ./skills`; iii's own bundles do not carry `skills/` or `README.md` (the CLI's README says leave them out; nothing enforces it). | `pack-worker` puts both in the bundle and `publish-worker` passes `--skills ./skills`. | accident | Leave them out of the bundle once the rename has landed in `pack-worker`. | docs, source |
+
+### Registry
+
+| iii | Ours | Kind | Why, or what to do | Evidence |
+| --- | --- | --- | --- | --- |
+| `registry check` (offline) wants a `.tar.gz` with `iii.worker.yaml` at its root, `name`, `scripts.start`, no `scripts.setup`. | `signalbox-hello`'s bundle passes. | same |  | run |
+| A bundle without `scripts.install` warns on every start; iii's bundles set one. | None set. | accident | Set `install: ""`: there is nothing to install. | docs |
+| `registry publish` takes `--tag next` for a candidate and `--access` for a private `@org/name` (CLI 0.10). | `publish-worker` passes only `--publish` and drops every other flag silently. | accident | Pass the flags on, or refuse them. | source, run |
+| The version comes from the worker folder's `package.json`; private binaries are allowed to any organisation. | `docs/publishing.md` says the bundle's `package.json`, and that binaries need a verified organisation. | accident | Correct the doc. | docs |
+| Functions and their schemas are read from the worker connected under its registry name, internal and private ones included, and shown on the page. | The same; the check holds every registered function to a description and typed schemas. | same ✔ |  | docs, source |
+
+### Things we built that iii also has
+
+| iii | Ours | Kind | Why, or what to do | Evidence |
+| --- | --- | --- | --- | --- |
+| `@iii-dev/helpers/observability`: `Logger`, `safeStringify`, `redactAndTruncate`. | `iii-effect`'s wide event does its own JSON-safe copy, cap and path stripping. | rebuilt | Keep: the helpers write a record per call, not one per invocation, and keep host paths. Nothing to switch to. | source |
+| `iii-sdk/state`: types of the state worker's payloads. | `iii-effect/state`: contracts with schemas. | rebuilt | Keep: the types carry no schema and no typed call. | source |
+| Contract of `engine::functions::list`: none exported. | Defined twice (`door`, `reader`) and used in `iii-effect`. | accident | Export one from `iii-effect`. | source |
+
+## Keeping this true
+
+- `pnpm check:worker` runs in CI and fails a worker that departs from a ✔ row.
+- When iii ships a new worker or changes a convention, update this page in the same change as the code that follows it.
+- [docs/upstream.md](upstream.md) holds what we would ask iii to change.
