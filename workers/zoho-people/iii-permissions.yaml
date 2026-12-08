@@ -1,0 +1,39 @@
+# Agent permissions for the zoho-people worker. First match wins.
+#
+# Reading a person's attendance, time logs, jobs, leave, holidays, employee record and web-app pages
+# changes nothing, so an agent may do it without approval. Everything that writes to Zoho People
+# (check in or out, add, change or delete attendance entries, regularize, log, change or delete
+# time, create a timesheet, apply for or cancel leave) is left out and needs approval: it acts in
+# the person's name on their employer's records. So is zoho-people::pages::sign-in, which keeps a
+# Zoho sign-in in the browser worker's profile.
+#
+# No process loads this file at runtime: the live policy is the approval-gate configuration
+# entry of the deployment. This file records the posture the worker is written for. The same reads,
+# and only they, are marked readOnly on their contracts; tests/contracts.test.ts keeps the two in
+# step.
+version: 1
+
+rules:
+  # Re-reads the worker's settings; only the configuration worker's event should run it.
+  - "!zoho-people::on-config-change"
+  - zoho-people::attendance-entries::list
+  - zoho-people::attendance::get
+  - zoho-people::attendance::list
+  - zoho-people::clients::list
+  - zoho-people::comp-off::list
+  - zoho-people::employees::get
+  - zoho-people::holidays::list
+  - zoho-people::jobs::list
+  - zoho-people::leave-grants::list
+  - zoho-people::leave::balance
+  - zoho-people::leave::list
+  - zoho-people::on-duty::list
+  - zoho-people::on-duty::types
+  - zoho-people::pages::read
+  - zoho-people::permissions::list
+  - zoho-people::permissions::types
+  - zoho-people::projects::list
+  - zoho-people::remote-work::list
+  - zoho-people::time-logs::list
+  - zoho-people::timers::get
+  - zoho-people::timesheets::list

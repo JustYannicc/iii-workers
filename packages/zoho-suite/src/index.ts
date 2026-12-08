@@ -1,0 +1,79 @@
+// The Zoho suite: one sign-in for every Zoho product a person turns on (People today; Mail, CRM,
+// Projects and the others later), the way one Google account serves Gmail and Drive. A Zoho
+// account lives in one data centre, and both its sign-in and its products' addresses are on that
+// data centre's domain, so the data centre is the account's site in connect.
+import type { Service } from "connect/contracts";
+
+export { reads, writes } from "./marks.ts";
+
+/** Zoho's data centres, by the domain each one's addresses end in. */
+export const DATA_CENTRES = [
+  "zoho.com",
+  "zoho.eu",
+  "zoho.in",
+  "zoho.com.au",
+  "zoho.jp",
+  "zohocloud.ca",
+  "zoho.sa",
+  "zoho.com.cn",
+  "zoho.uk",
+  "zoho.ae",
+  "zoho.sg",
+] as const;
+
+/**
+ * Who signed in, asked of Zoho's accounts server: the same for every Zoho product, so a product
+ * needs no who-am-I of its own. It answers ZUID, Email and the person's names.
+ */
+const IDENTITY_SCOPES = ["AaaServer.profile.READ"];
+
+const SITE = {
+  example: "zoho.eu",
+  kind: "host",
+  name: `Your Zoho data centre: ${DATA_CENTRES.join(", ")}`,
+} as const;
+
+/**
+ * A Zoho product's description, with Zoho's sign-in filled in. `host` is the product's own part
+ * of its address (`people` for https://people.zoho.eu); `scopes` are the product's, spelled as
+ * Zoho spells them (ZOHOPEOPLE.attendance.ALL).
+ */
+export const zoho = (product: {
+  readonly id: string;
+  readonly name: string;
+  readonly host: string;
+  readonly scopes: readonly string[];
+  /** A product few accounts need: left unticked on connect's page. */
+  readonly opt_in?: boolean;
+}): Service => ({
+  api: {
+    base_url: `https://${product.host}.{site}`,
+  },
+  auth: {
+    authorization_endpoint: "https://accounts.{site}/oauth/v2/auth",
+    authorization_params: {
+      // A refresh token comes only with offline access, and Zoho gives one only on a fresh
+      // consent; without prompt=consent a second sign-in would come back without it.
+      access_type: "offline",
+      prompt: "consent",
+    },
+    // Zoho has no self-registration: whoever runs the engine registers one server-based client
+    // with Multi-DC turned on, and gives it once per data centre (connect::clients::set with site).
+    client: { type: "operator" },
+    issuer: "https://accounts.{site}",
+    scope_separator: ",",
+    scopes: [...IDENTITY_SCOPES, ...product.scopes],
+    token_endpoint: "https://accounts.{site}/oauth/v2/token",
+    type: "oauth2",
+  },
+  id: product.id,
+  identity: {
+    id: "ZUID",
+    name: "Email",
+    url: "https://accounts.{site}/oauth/user/info",
+  },
+  name: product.name,
+  ...(product.opt_in === true ? { opt_in: true } : {}),
+  site: SITE,
+  suite: { id: "zoho", name: "Zoho" },
+});

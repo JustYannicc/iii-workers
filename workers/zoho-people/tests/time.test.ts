@@ -1,0 +1,252 @@
+// Time tracking against a stand-in for connect and Zoho People.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import { call } from "iii-effect";
+
+import {
+  createTimeLog,
+  createTimesheet,
+  deleteTimeLogs,
+  listJobs,
+  listTimeLogs,
+} from "../src/contracts.ts";
+import { standIn, zoho } from "./stand-in.ts";
+
+const TIME_LOGS = {
+  response: {
+    message: "Data fetched successfully",
+    result: [
+      {
+        approvalStatus: "notsubmitted",
+        billingStatus: "billable",
+        clientId: "900000000000000005",
+        clientName: "Acme",
+        description: "Reviewed the release",
+        employeeMailId: "ada@example.com",
+        fromTime: 495,
+        hours: "03:45",
+        isCurrentlyRunning: false,
+        jobId: "900000000000000002",
+        jobName: "Release",
+        projectId: "900000000000000003",
+        projectName: "Platform",
+        taskName: "Review",
+        timelogId: "900000000000000007",
+        toTime: 720,
+        totaltime: 13_500,
+        type: "1",
+        workDate: "2026-03-05",
+      },
+      {
+        billingStatus: "non-billable",
+        hours: "01:30",
+        jobId: "900000000000000008",
+        jobName: "Meetings",
+        timelogId: "900000000000000009",
+        type: "0",
+        workDate: "2026-03-05",
+      },
+    ],
+    status: 0,
+    uri: "/api/timetracker/gettimelogs",
+  },
+};
+
+await test("time logs are asked for in ISO dates for the signed-in person, with job, project and client", async () => {
+  const { run, sent } = standIn(zoho(TIME_LOGS));
+  const result = await run(
+    call(listTimeLogs, {
+      from: "2026-03-01",
+      project_id: "900000000000000003",
+      to: "2026-03-07",
+    })
+  );
+  assert.ok(
+    result._tag === "Success",
+    String(result._tag === "Failure" && result.failure)
+  );
+  assert.equal(sent[0]?.path, "/people/api/timetracker/gettimelogs");
+  assert.deepEqual(sent[0]?.query, {
+    dateFormat: "yyyy-MM-dd",
+    fromDate: "2026-03-01",
+    limit: "200",
+    projectId: "900000000000000003",
+    toDate: "2026-03-07",
+    user: "ada@example.com",
+  });
+  assert.deepEqual(result.success, {
+    more: false,
+    time_logs: [
+      {
+        approval: "notsubmitted",
+        billable: true,
+        client: { id: "900000000000000005", name: "Acme" },
+        date: "2026-03-05",
+        description: "Reviewed the release",
+        employee: "ada@example.com",
+        from: "08:15",
+        hours: 3.75,
+        id: "900000000000000007",
+        job: { id: "900000000000000002", name: "Release" },
+        project: { id: "900000000000000003", name: "Platform" },
+        running: false,
+        to: "12:00",
+        work_item: "Review",
+      },
+      {
+        billable: false,
+        date: "2026-03-05",
+        hours: 1.5,
+        id: "900000000000000009",
+        job: { id: "900000000000000008", name: "Meetings" },
+        running: false,
+      },
+    ],
+  });
+});
+
+await test("more than a month of time logs is refused before anything is sent, as Zoho would", async () => {
+  const { run, sent } = standIn(zoho(TIME_LOGS));
+  const result = await run(
+    call(listTimeLogs, { from: "2026-03-01", to: "2026-04-15" })
+  );
+  assert.ok(result._tag === "Failure");
+  assert.deepEqual(sent, []);
+});
+
+await test("logging time sends hours or a range, never both", async () => {
+  const { run, sent } = standIn(
+    zoho({
+      response: { result: [{ timeLogId: "900000000000000011" }], status: 0 },
+    })
+  );
+  const logged = await run(
+    call(createTimeLog, {
+      billable: false,
+      date: "2026-03-05",
+      description: "Release review",
+      hours: 2.5,
+      job_id: "900000000000000002",
+    })
+  );
+  assert.ok(logged._tag === "Success");
+  assert.deepEqual(logged.success, { id: "900000000000000011" });
+  assert.equal(sent[0]?.method, "POST");
+  assert.deepEqual(sent[0]?.query, {
+    billingStatus: "non-billable",
+    dateFormat: "yyyy-MM-dd",
+    description: "Release review",
+    hours: "2.5",
+    jobId: "900000000000000002",
+    user: "ada@example.com",
+    workDate: "2026-03-05",
+  });
+  const wrong = [
+    { from: "08:00", hours: 1, to: "09:00" },
+    { from: "08:00" },
+    {},
+    { from: "10:00", to: "09:00" },
+  ];
+  const refused = await Promise.all(
+    wrong.map(
+      async (each) =>
+        await run(
+          call(createTimeLog, { date: "2026-03-05", job_id: "1", ...each })
+        )
+    )
+  );
+  for (const [index, each] of refused.entries()) {
+    assert.ok(each._tag === "Failure", JSON.stringify(wrong[index]));
+  }
+  assert.equal(sent.length, 1);
+});
+
+await test("deleting time logs sends their ids in one request", async () => {
+  const { run, sent } = standIn(
+    zoho({
+      response: { message: "Timelog(s) deleted successfully", status: 0 },
+    })
+  );
+  const result = await run(call(deleteTimeLogs, { ids: ["1", "2"] }));
+  assert.ok(result._tag === "Success");
+  assert.deepEqual(result.success, { deleted: 2 });
+  assert.deepEqual(sent[0]?.query, { timeLogId: "1,2" });
+});
+
+await test("jobs come with their project and client, and say when there are more", async () => {
+  const { run, sent } = standIn(
+    zoho({
+      data: [
+        {
+          billable_status: "BILLABLE",
+          client: { id: "900000000000000005", name: "Acme" },
+          end_date: "30-Sep-2026",
+          estimated_hours: "17:00",
+          id: "900000000000000002",
+          name: "Release",
+          project: { id: "900000000000000003", name: "Platform" },
+          start_date: "28-Sep-2026",
+          status: "IN_PROGRESS",
+          total_logged_hours: "05:00",
+        },
+      ],
+      is_next_available: true,
+      status: "success",
+    })
+  );
+  const result = await run(
+    call(listJobs, { search: "Rel", status: "in-progress" })
+  );
+  assert.ok(result._tag === "Success");
+  assert.deepEqual(sent[0]?.query, {
+    include_client_details: "true",
+    include_logged_hours: "true",
+    job_status: "IN_PROGRESS",
+    search_match_type: "CONTAINS",
+    search_text: "Rel",
+  });
+  assert.deepEqual(result.success, {
+    jobs: [
+      {
+        billable: true,
+        client: { id: "900000000000000005", name: "Acme" },
+        end: "2026-09-30",
+        estimated_hours: 17,
+        id: "900000000000000002",
+        logged_hours: 5,
+        name: "Release",
+        project: { id: "900000000000000003", name: "Platform" },
+        start: "2026-09-28",
+        status: "IN_PROGRESS",
+      },
+    ],
+    more: true,
+  });
+});
+
+await test("a timesheet is created for the range and sent for approval when asked", async () => {
+  const { run, sent } = standIn(
+    zoho({
+      response: { result: { timesheetId: ["900000000000000010"] }, status: 0 },
+    })
+  );
+  const result = await run(
+    call(createTimesheet, {
+      from: "2026-03-02",
+      name: "Week 10",
+      submit: true,
+      to: "2026-03-06",
+    })
+  );
+  assert.ok(result._tag === "Success");
+  assert.deepEqual(result.success, { ids: ["900000000000000010"] });
+  assert.deepEqual(sent[0]?.query, {
+    dateFormat: "yyyy-MM-dd",
+    fromDate: "2026-03-02",
+    sendforApproval: "true",
+    timesheetName: "Week 10",
+    toDate: "2026-03-06",
+    user: "ada@example.com",
+  });
+});

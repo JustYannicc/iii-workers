@@ -354,6 +354,22 @@ importers:
         specifier: 7.0.2
         version: 7.0.2
 
+  packages/zoho-suite:
+    dependencies:
+      connect:
+        specifier: workspace:*
+        version: link:../../workers/connect
+      effect:
+        specifier: 4.2.0
+        version: 4.2.0
+    devDependencies:
+      '@types/node':
+        specifier: ^24.10.0
+        version: 24.19.4
+      typescript:
+        specifier: 7.0.2
+        version: 7.0.2
+
   workers/agent-guard:
     dependencies:
       effect:
@@ -1103,6 +1119,34 @@ importers:
       iii-effect:
         specifier: workspace:*
         version: link:../../packages/iii-effect
+    devDependencies:
+      '@types/node':
+        specifier: ^24.10.0
+        version: 24.19.4
+      typescript:
+        specifier: 7.0.2
+        version: 7.0.2
+
+  workers/zoho-people:
+    dependencies:
+      connect:
+        specifier: workspace:*
+        version: link:../connect
+      effect:
+        specifier: 4.2.0
+        version: 4.2.0
+      evlog:
+        specifier: 2.39.0
+        version: 2.39.0(effect@4.2.0)(react@19.3.1)
+      iii-effect:
+        specifier: workspace:*
+        version: link:../../packages/iii-effect
+      iii-effect-adapters:
+        specifier: workspace:*
+        version: link:../../packages/iii-effect-adapters
+      zoho-suite:
+        specifier: workspace:*
+        version: link:../../packages/zoho-suite
     devDependencies:
       '@types/node':
         specifier: ^24.10.0

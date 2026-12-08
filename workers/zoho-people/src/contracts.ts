@@ -1,0 +1,97 @@
+// What the worker offers: every function's id, typed input and output, and typed failures.
+// Callers import them from zoho-people/contracts. Every function takes `account`, the name of a
+// connected Zoho account; without it the default account is used.
+export {
+  AttendanceDay,
+  Entry,
+  Punch,
+  ReportDay,
+  addAttendance,
+  checkIn,
+  checkOut,
+  deleteAttendance,
+  getAttendance,
+  listAttendance,
+  listEntries,
+  regularize,
+  updateAttendance,
+} from "./contracts/attendance.ts";
+export {
+  Balance,
+  Employee,
+  Holiday,
+  Leave,
+  LeaveDay,
+  LeaveType,
+  cancelLeave,
+  createLeave,
+  getEmployee,
+  leaveBalance,
+  listHolidays,
+  listLeave,
+} from "./contracts/leave.ts";
+export {
+  BrowserUnavailable,
+  Page,
+  WebFailure,
+  WebSignInRequired,
+  readPage,
+  signIn,
+} from "./contracts/pages.ts";
+export {
+  Job,
+  Project,
+  TimeLog,
+  Timesheet,
+  createTimeLog,
+  createTimesheet,
+  deleteTimeLogs,
+  listClients,
+  listJobs,
+  listProjects,
+  listTimeLogs,
+  listTimesheets,
+  updateTimeLog,
+} from "./contracts/time.ts";
+export {
+  NeedsAnotherRoute,
+  cancelLeaveDays,
+  changeSetting,
+  decideRequest,
+  endBreak,
+  startBreak,
+  withdrawTimesheet,
+} from "./contracts/routes.ts";
+export {
+  RunningTimer,
+  decideTimesheet,
+  getTimer,
+  pauseTimer,
+  resumeTimer,
+  startTimer,
+} from "./contracts/timers.ts";
+export {
+  CompOff,
+  Grant,
+  OnDuty,
+  Permission,
+  RemoteWork,
+  cancelCompOff,
+  cancelGrant,
+  cancelOnDuty,
+  cancelPermission,
+  cancelRemoteWork,
+  createCompOff,
+  createGrant,
+  createOnDuty,
+  createPermission,
+  createRemoteWork,
+  listCompOff,
+  listGrants,
+  listOnDuty,
+  listOnDutyTypes,
+  listPermissionTypes,
+  listPermissions,
+  listRemoteWork,
+} from "./contracts/requests.ts";
+export { Failure, ServiceRefused, UnexpectedAnswer } from "./shapes.ts";
