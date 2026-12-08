@@ -4,8 +4,15 @@ import { Effect, Schema } from "effect";
 import { everyAccount } from "google-suite";
 import { EvlogLogger, implement } from "iii-effect";
 
-import { getPerson, listPeople, searchPeople } from "./contracts.ts";
-import { detailsOf, GooglePerson, personOf, Text } from "./person.ts";
+import { getPeople, getPerson, listPeople, searchPeople } from "./contracts.ts";
+import {
+  DETAIL_FIELDS,
+  detailsOf,
+  GooglePerson,
+  LIST_FIELDS,
+  personOf,
+  Text,
+} from "./person.ts";
 import { service } from "./service.ts";
 import { warmOnce } from "./warm-up.ts";
 
@@ -22,11 +29,6 @@ const ConnectionsResponse = Schema.Struct({
   nextPageToken: Text,
   totalItems: Schema.optionalKey(Schema.Int),
 });
-
-/** What every person in a list is read with. */
-const LIST_FIELDS = "names,emailAddresses,phoneNumbers,organizations,photos";
-/** And one person on their own. */
-const DETAIL_FIELDS = `${LIST_FIELDS},addresses,birthdays,biographies`;
 
 // Each source has its own search, cache and field list: other contacts are read with names, email
 // addresses and phone numbers only (otherContacts.search's readMask allows no more).
@@ -120,20 +122,62 @@ export const searchPeopleLive = implement(searchPeople, (input) =>
   })
 );
 
+/** The path of a person by resource name (people/<id>), with the id passed through encoding. */
+export const personPath = (resourceName: string, suffix = "") =>
+  `/v1/people/${encodeURIComponent(resourceName.slice("people/".length))}${suffix}`;
+
+/** One person as Google answers it, read with `fields`. */
+export const readPerson = (
+  account: string | undefined,
+  resourceName: string,
+  fields: string = DETAIL_FIELDS
+) =>
+  service
+    .send({
+      account,
+      method: "GET",
+      path: personPath(resourceName),
+      query: { personFields: fields },
+    })
+    .pipe(service.as(GooglePerson));
+
 export const getPersonLive = implement(getPerson, (input) =>
   Effect.gen(function* get() {
     const log = yield* EvlogLogger;
-    const id = input.resource_name.slice("people/".length);
-    const person = yield* service
-      .send({
-        account: input.account,
-        method: "GET",
-        path: `/v1/people/${encodeURIComponent(id)}`,
-        query: { personFields: DETAIL_FIELDS },
-      })
-      .pipe(service.as(GooglePerson));
+    const person = yield* readPerson(input.account, input.resource_name);
     log.set({ people: { resource_name: input.resource_name } });
     return detailsOf(person);
+  })
+);
+
+// Google's people:batchGet takes the names as a repeated query parameter, which connect cannot
+// send yet, so each person is read on its own, a few at a time.
+export const getPeopleLive = implement(getPeople, (input) =>
+  Effect.gen(function* getMany() {
+    const log = yield* EvlogLogger;
+    const answers = yield* Effect.forEach(
+      input.resource_names,
+      (name) =>
+        readPerson(input.account, name).pipe(
+          Effect.map((person) => ({ person: detailsOf(person) })),
+          Effect.catchTag("ServiceRefused", (refused) =>
+            Effect.succeed({
+              missing: { reason: refused.message, resource_name: name },
+            })
+          )
+        ),
+      { concurrency: 8 }
+    );
+    const people = answers.flatMap((each) =>
+      "person" in each ? [each.person] : []
+    );
+    const missing = answers.flatMap((each) =>
+      "missing" in each ? [each.missing] : []
+    );
+    log.set({
+      people: { asked: input.resource_names.length, missing: missing.length },
+    });
+    return { missing, people };
   })
 );
 

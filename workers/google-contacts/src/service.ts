@@ -7,12 +7,14 @@ export const service = defineService(
     base_url: "https://people.googleapis.com",
     id: "google-contacts",
     name: "Google Contacts",
-    // Reading only: saved contacts, and "other contacts" (people a person wrote to but never
-    // saved), which have a scope of their own. Creating, changing or deleting contacts asks for
-    // https://www.googleapis.com/auth/contacts, and every account signs in again.
+    // contacts: read and change saved contacts and groups (it covers contacts.readonly).
+    // contacts.other.readonly: other contacts, people a person wrote to but never saved; contacts
+    // does not cover them. directory.readonly: the Workspace directory of the person's
+    // organization. Each was checked against its method's page in the People API reference.
     scopes: [
-      "https://www.googleapis.com/auth/contacts.readonly",
+      "https://www.googleapis.com/auth/contacts",
       "https://www.googleapis.com/auth/contacts.other.readonly",
+      "https://www.googleapis.com/auth/directory.readonly",
     ],
   })
 );
