@@ -722,6 +722,6 @@ await test("a change's wide event names the kinds of request, never the text sen
     })
   );
   const written = JSON.stringify(events.find(isChange));
-  assert.match(written, /"requests":\["insertText"\]/u);
+  assert.match(written, /"kinds":\["insertText"\],"requests":1/u);
   assert.equal(written.includes("Secret launch"), false);
 });
