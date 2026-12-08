@@ -13,7 +13,7 @@ import {
   personOf,
   Text,
 } from "./person.ts";
-import { directory, service } from "./service.ts";
+import { directory, directoryAccount, service } from "./service.ts";
 import { warmOnce } from "./warm-up.ts";
 
 // https://developers.google.com/people/api/rest/v1/SearchResponse
@@ -139,15 +139,18 @@ export const readPerson = (
   resourceName: string,
   fields: string = DETAIL_FIELDS
 ) => {
-  const through = isDirectoryPerson(resourceName) ? directory : service;
-  return through
-    .send({
-      account,
-      method: "GET",
-      path: personPath(resourceName),
-      query: { personFields: fields },
-    })
-    .pipe(through.as(GooglePerson));
+  const query = { personFields: fields };
+  const path = personPath(resourceName);
+  return isDirectoryPerson(resourceName)
+    ? directoryAccount(account).pipe(
+        Effect.flatMap((chosen) =>
+          directory.send({ account: chosen, method: "GET", path, query })
+        ),
+        directory.as(GooglePerson)
+      )
+    : service
+        .send({ account, method: "GET", path, query })
+        .pipe(service.as(GooglePerson));
 };
 
 export const getPersonLive = implement(getPerson, (input) =>

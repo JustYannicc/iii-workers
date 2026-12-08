@@ -5,7 +5,7 @@ import { EvlogLogger, implement } from "iii-effect";
 
 import { listDirectory, searchDirectory } from "./contracts/directory.ts";
 import { GooglePerson, LIST_FIELDS, personOf, Text } from "./person.ts";
-import { directory } from "./service.ts";
+import { directory, directoryAccount } from "./service.ts";
 
 const DIRECTORY_SOURCES = {
   profiles: "DIRECTORY_SOURCE_TYPE_DOMAIN_PROFILE",
@@ -22,9 +22,10 @@ const DirectoryAnswer = Schema.Struct({
 export const searchDirectoryLive = implement(searchDirectory, (input) =>
   Effect.gen(function* search() {
     const log = yield* EvlogLogger;
+    const account = yield* directoryAccount(input.account);
     const answer = yield* directory
       .send({
-        account: input.account,
+        account,
         method: "GET",
         path: "/v1/people:searchDirectoryPeople",
         query: {
@@ -52,9 +53,10 @@ export const listDirectoryLive = implement(listDirectory, (input) =>
   Effect.gen(function* list() {
     const log = yield* EvlogLogger;
     // https://developers.google.com/people/api/rest/v1/people/listDirectoryPeople#response-body
+    const account = yield* directoryAccount(input.account);
     const answer = yield* directory
       .send({
-        account: input.account,
+        account,
         method: "GET",
         path: "/v1/people:listDirectoryPeople",
         query: {
