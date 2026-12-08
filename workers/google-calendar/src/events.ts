@@ -1,79 +1,36 @@
-// One event at a time: read it, create it, answer its invitation.
+// Events read and written whole: one read, a calendar's list and a series' occurrences, created,
+// changed and imported.
 import { randomUUID } from "node:crypto";
 
-import { Effect, Schema } from "effect";
+import { Effect } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 import { given } from "signalbox-connect/service";
 
 import {
-  BadTimes,
   createEvent,
-  EventCancelled,
   getEvent,
-  NotInvited,
-  respond,
-} from "./contracts.ts";
+  importEvent,
+  listEvents,
+  listInstances,
+  updateEvent,
+} from "./event-contracts.ts";
 import {
+  EventList,
   eventsPath,
   GoogleEvent,
-  selfOf,
   shaped,
-  V3,
   withSeconds,
 } from "./google.ts";
 import { service } from "./service.ts";
+import { kindOf, meetRequest, timesOf } from "./times.ts";
 
-const PRIMARY = "primary";
+export const PRIMARY = "primary";
 
-const DAY = /^\d{4}-\d{2}-\d{2}$/u;
-const OFFSET = /(?:Z|[+-]\d{2}:\d{2})$/u;
-
-type Kind = "day" | "local" | "instant";
-const kindOf = (time: string): Kind => {
-  if (DAY.test(time)) {
-    return "day";
-  }
-  return OFFSET.test(time) ? "instant" : "local";
-};
-
-/** Why start and end cannot make an event, or undefined when they can. */
-const misfit = (start: string, end: string): string | undefined => {
-  const [from, to] = [kindOf(start), kindOf(end)];
-  if ((from === "day") !== (to === "day")) {
-    return "start and end must both be days (an all-day event) or both be times";
-  }
-  if (from === "day") {
-    return end > start
-      ? undefined
-      : "an all-day event ends on the day after its last day, so end must be after start";
-  }
-  if (from === to) {
-    const after =
-      from === "instant"
-        ? Date.parse(end) > Date.parse(start)
-        : withSeconds(end) > withSeconds(start);
-    return after ? undefined : "end must be after start";
-  }
-  return undefined;
-};
-
-// https://developers.google.com/workspace/calendar/api/v3/reference/calendarList/get#response
-const ZoneAnswer = Schema.Struct({
-  timeZone: Schema.optionalKey(Schema.String),
-});
-
-/** The calendar's own time zone, in which a local time is meant. */
-const zoneOf = (account: string | undefined, calendarId: string) =>
-  service
-    .send({
-      account,
-      method: "GET",
-      path: `${V3}/users/me/calendarList/${encodeURIComponent(calendarId)}`,
-      query: { fields: "timeZone" },
-    })
-    .pipe(service.as(ZoneAnswer));
-
-const read = (account: string | undefined, calendarId: string, id: string) =>
+export const read = (
+  account: string | undefined,
+  calendarId: string,
+  id: string
+) =>
   service
     .send({ account, method: "GET", path: eventsPath(calendarId, id) })
     .pipe(service.as(GoogleEvent));
@@ -92,47 +49,21 @@ export const createEventLive = implement(createEvent, (input) =>
   Effect.gen(function* create() {
     const log = yield* EvlogLogger;
     const calendarId = input.calendar_id ?? PRIMARY;
-    const reason = misfit(input.start, input.end);
-    if (reason !== undefined) {
-      return yield* new BadTimes({ reason });
-    }
-    const local = [input.start, input.end].some(
-      (each) => kindOf(each) === "local"
-    );
-    let zone = input.time_zone;
-    if (zone === undefined && local) {
-      zone = (yield* zoneOf(input.account, calendarId)).timeZone;
-      if (zone === undefined) {
-        return yield* new BadTimes({
-          reason:
-            "the calendar has no time zone for a local time; give time_zone",
-        });
-      }
-    }
-    const timeOf = (time: string) =>
-      kindOf(time) === "day"
-        ? { date: time }
-        : given({ dateTime: withSeconds(time), timeZone: zone });
+    const times = yield* timesOf(input.account, calendarId, input);
     const meet = input.meet === true;
     const body = given({
       attendees: input.attendees?.map((email) => ({ email })),
-      conferenceData: meet
-        ? {
-            createRequest: {
-              conferenceSolutionKey: { type: "hangoutsMeet" },
-              requestId: randomUUID(),
-            },
-          }
-        : undefined,
+      conferenceData: meet ? meetRequest(randomUUID()) : undefined,
       description: input.description,
-      end: timeOf(input.end),
+      end: times.end,
       id: input.id,
       location: input.location,
+      recurrence: input.recurrence,
       reminders:
         input.reminders === undefined
           ? undefined
           : { overrides: input.reminders, useDefault: false },
-      start: timeOf(input.start),
+      start: times.start,
       summary: input.summary,
     });
     const event = yield* service
@@ -150,6 +81,7 @@ export const createEventLive = implement(createEvent, (input) =>
     log.set({
       created: {
         all_day: kindOf(input.start) === "day",
+        repeats: (input.recurrence ?? []).length > 0,
         event_id: event.id,
         guests: input.attendees?.length ?? 0,
         meet,
@@ -159,43 +91,149 @@ export const createEventLive = implement(createEvent, (input) =>
   })
 );
 
-export const respondLive = implement(respond, (input) =>
-  Effect.gen(function* answer() {
+const pageOf = (calendarId: string) => (list: typeof EventList.Type) => ({
+  events: (list.items ?? []).map((event) => shaped(calendarId, event)),
+  next_page_token: list.nextPageToken ?? null,
+});
+
+export const listEventsLive = implement(listEvents, (input) =>
+  Effect.gen(function* list() {
     const log = yield* EvlogLogger;
     const calendarId = input.calendar_id ?? PRIMARY;
-    log.set({ responded: { event_id: input.id, response: input.response } });
-    const event = yield* read(input.account, calendarId, input.id);
-    if (event.status === "cancelled") {
-      return yield* new EventCancelled({ event_id: input.id });
-    }
-    const me = selfOf(event);
-    if (me === undefined) {
-      return yield* new NotInvited({ event_id: input.id });
-    }
-    // Only the account's own entry, with attendeesOmitted: Google then changes that guest's answer
-    // and keeps every other guest as they are
-    // (https://developers.google.com/workspace/calendar/api/v3/reference/events#attendeesOmitted).
-    const updated = yield* service
+    const single = input.single_events === true;
+    const page = yield* service
       .send({
         account: input.account,
-        body: {
-          attendees: [
-            given({
-              additionalGuests: me.additionalGuests,
-              comment: input.comment ?? me.comment,
-              displayName: me.displayName,
-              email: me.email,
-              optional: me.optional,
-              responseStatus: input.response,
-            }),
-          ],
-          attendeesOmitted: true,
+        method: "GET",
+        path: eventsPath(calendarId),
+        query: {
+          iCalUID: input.ical_uid,
+          maxResults: input.limit ?? 250,
+          // Google sorts by start only when each occurrence comes on its own.
+          orderBy: single ? "startTime" : undefined,
+          pageToken: input.page_token,
+          q: input.query,
+          showDeleted: input.show_deleted,
+          singleEvents: single,
+          timeMax: input.to === undefined ? undefined : withSeconds(input.to),
+          timeMin:
+            input.from === undefined ? undefined : withSeconds(input.from),
+          timeZone: input.time_zone,
+          updatedMin:
+            input.updated_since === undefined
+              ? undefined
+              : withSeconds(input.updated_since),
         },
+      })
+      .pipe(service.as(EventList), Effect.map(pageOf(calendarId)));
+    log.set({ events: { count: page.events.length } });
+    return page;
+  })
+);
+
+export const listInstancesLive = implement(listInstances, (input) =>
+  Effect.gen(function* instances() {
+    const log = yield* EvlogLogger;
+    const calendarId = input.calendar_id ?? PRIMARY;
+    const page = yield* service
+      .send({
+        account: input.account,
+        method: "GET",
+        path: `${eventsPath(calendarId, input.id)}/instances`,
+        query: {
+          maxResults: input.limit ?? 250,
+          pageToken: input.page_token,
+          showDeleted: input.show_deleted,
+          timeMax: input.to === undefined ? undefined : withSeconds(input.to),
+          timeMin:
+            input.from === undefined ? undefined : withSeconds(input.from),
+          timeZone: input.time_zone,
+        },
+      })
+      .pipe(service.as(EventList), Effect.map(pageOf(calendarId)));
+    log.set({ event_id: input.id, events: { count: page.events.length } });
+    return page;
+  })
+);
+
+/** Google's word for whether an event blocks time. */
+const transparencyOf = (busy: boolean) => (busy ? "opaque" : "transparent");
+
+export const updateEventLive = implement(updateEvent, (input) =>
+  Effect.gen(function* update() {
+    const log = yield* EvlogLogger;
+    const calendarId = input.calendar_id ?? PRIMARY;
+    log.set({ event_id: input.id });
+    const times = yield* timesOf(input.account, calendarId, input);
+    // A guest kept keeps their entry, answer and all: the list replaces the event's whole list.
+    const attendees =
+      input.attendees === undefined
+        ? undefined
+        : yield* read(input.account, calendarId, input.id).pipe(
+            Effect.map((event) =>
+              (input.attendees ?? []).map(
+                (email) =>
+                  event.attendees?.find(
+                    (each) => each.email?.toLowerCase() === email.toLowerCase()
+                  ) ?? { email }
+              )
+            )
+          );
+    const meet = input.meet === true;
+    const event = yield* service
+      .send({
+        account: input.account,
+        body: given({
+          attendees,
+          conferenceData: meet ? meetRequest(randomUUID()) : undefined,
+          description: input.description,
+          end: times.end,
+          location: input.location,
+          recurrence: input.recurrence,
+          reminders:
+            input.reminders === undefined
+              ? undefined
+              : { overrides: input.reminders, useDefault: false },
+          start: times.start,
+          summary: input.summary,
+          transparency:
+            input.busy === undefined ? undefined : transparencyOf(input.busy),
+        }),
         method: "PATCH",
         path: eventsPath(calendarId, input.id),
-        query: { sendUpdates: input.send_updates },
+        query: {
+          conferenceDataVersion: meet ? 1 : undefined,
+          sendUpdates: input.send_updates,
+        },
       })
       .pipe(service.as(GoogleEvent));
-    return shaped(calendarId, updated);
+    return shaped(calendarId, event);
+  })
+);
+
+export const importEventLive = implement(importEvent, (input) =>
+  Effect.gen(function* importOne() {
+    const log = yield* EvlogLogger;
+    const calendarId = input.calendar_id ?? PRIMARY;
+    const times = yield* timesOf(input.account, calendarId, input);
+    const event = yield* service
+      .send({
+        account: input.account,
+        body: given({
+          attendees: input.attendees?.map((email) => ({ email })),
+          description: input.description,
+          end: times.end,
+          iCalUID: input.ical_uid,
+          location: input.location,
+          recurrence: input.recurrence,
+          start: times.start,
+          summary: input.summary,
+        }),
+        method: "POST",
+        path: `${eventsPath(calendarId)}/import`,
+      })
+      .pipe(service.as(GoogleEvent));
+    log.set({ imported: { event_id: event.id } });
+    return shaped(calendarId, event);
   })
 );

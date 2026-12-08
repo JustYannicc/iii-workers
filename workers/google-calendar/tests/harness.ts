@@ -7,8 +7,7 @@ import { listAccounts } from "signalbox-connect/contracts";
 import type { Account } from "signalbox-connect/contracts";
 import type { Answer, Sent } from "signalbox-connect/testing";
 
-import { agendaLive, freeBusyLive, listCalendarsLive } from "../src/agenda.ts";
-import { createEventLive, getEventLive, respondLive } from "../src/events.ts";
+import { functions as served } from "../src/served.ts";
 import { settings } from "../src/settings.ts";
 
 /** A field deep in an unknown value, such as a request's body, or undefined. */
@@ -43,14 +42,7 @@ export const functions = (
   tuned: Partial<typeof settings.schema.Type> = {}
 ) =>
   Layer.mergeAll(
-    serve(
-      agendaLive,
-      listCalendarsLive,
-      freeBusyLive,
-      getEventLive,
-      createEventLive,
-      respondLive
-    ).pipe(
+    served.pipe(
       Layer.provide(
         settings.of({
           agendaDays: 7,
