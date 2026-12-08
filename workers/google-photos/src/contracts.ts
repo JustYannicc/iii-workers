@@ -158,8 +158,11 @@ export {
 export { Album, LibraryFailure, LibraryItem } from "./library-shapes.ts";
 export {
   createCreation,
+  deleteAlbum,
   downloadMedia,
   editLibrary,
+  joinSharedAlbum,
+  leaveSharedAlbum,
   listLibrary,
   listMemories,
   listMyAlbums,
@@ -170,6 +173,7 @@ export {
   share,
   trashLibrary,
   updateLibrary,
+  updateMyAlbum,
   updateSettings,
   uploadItems,
-} from "./planned.ts";
+} from "./planned-contracts.ts";

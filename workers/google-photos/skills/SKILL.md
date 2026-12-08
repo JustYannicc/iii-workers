@@ -42,5 +42,5 @@ Each function acts in one Google account connected through `signalbox-connect`; 
 - `google-photos::library-items::search` — items this app uploaded, by album, type, days or content.
 - `google-photos::library-items::update` — set an item's description.
 - `google-photos::library::list` / `google-photos::library::search` / `google-photos::library::trash` / `google-photos::library::update` / `google-photos::library::edit` — not built yet: fail with `NotOffered`.
-- `google-photos::my-albums::list` / `google-photos::sharing::share` / `google-photos::people::list` / `google-photos::memories::list` / `google-photos::creations::create` / `google-photos::prints::order` / `google-photos::settings::update` — not built yet: fail with `NotOffered`.
+- `google-photos::my-albums::list` / `google-photos::my-albums::update` / `google-photos::albums::delete` / `google-photos::sharing::share` / `google-photos::shared-albums::join` / `google-photos::shared-albums::leave` / `google-photos::people::list` / `google-photos::memories::list` / `google-photos::creations::create` / `google-photos::prints::order` / `google-photos::settings::update` — not built yet: fail with `NotOffered`.
 - `google-photos::media::download` / `google-photos::library-items::upload` — wait on connect carrying bytes: fail with `NotOffered`.
