@@ -61,6 +61,9 @@ export const DEFAULT_DENY: readonly string[] = [
   "connect::accounts::remove",
   "connect::accounts::set-default",
   "connect::tokens::*",
+  // Bring in an exported sign-in, or set an OAuth app's secret: whoever runs the engine does.
+  "connect::accounts::import*",
+  "connect::clients::set",
 ];
 
 export const settings = defineSettings({
