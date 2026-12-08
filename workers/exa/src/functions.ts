@@ -1,0 +1,247 @@
+/* oxlint-disable no-redeclare -- a schema and its type share a name. */
+// The handlers: each is one request through connect, decoded with Exa's own answer shape and
+// turned into the contract's. What a caller leaves out comes from the settings.
+import { Effect, Schema } from "effect";
+import { EvlogLogger, implement } from "iii-effect";
+import { given } from "signalbox-connect/service";
+
+import { answer, readPages, search, Source } from "./contracts.ts";
+import type { Page } from "./contracts.ts";
+import { exa } from "./service.ts";
+import { settings } from "./settings.ts";
+import type { Contents } from "./settings.ts";
+
+// Exa's answers, with only what the contracts use. Exa writes null for some fields it lacks.
+const maybe = Schema.optionalKey(Schema.NullOr(Schema.String));
+const ExaPage = Schema.Struct({
+  author: maybe,
+  highlights: Schema.optionalKey(Schema.Array(Schema.String)),
+  publishedDate: maybe,
+  text: Schema.optionalKey(Schema.String),
+  title: maybe,
+  url: Schema.String,
+});
+const ExaCost = Schema.optionalKey(
+  Schema.Struct({ total: Schema.optionalKey(Schema.Finite) })
+);
+const SearchAnswer = Schema.Struct({
+  costDollars: ExaCost,
+  output: Schema.optionalKey(
+    Schema.Struct({ content: Schema.optionalKey(Schema.Unknown) })
+  ),
+  results: Schema.Array(ExaPage),
+});
+const AnswerAnswer = Schema.Struct({
+  answer: Schema.String,
+  citations: Schema.optionalKey(Schema.Array(ExaPage)),
+  costDollars: ExaCost,
+});
+const ContentsAnswer = Schema.Struct({
+  costDollars: ExaCost,
+  results: Schema.optionalKey(Schema.Array(ExaPage)),
+  statuses: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({
+        error: Schema.optionalKey(
+          Schema.NullOr(
+            Schema.Struct({
+              httpStatusCode: Schema.optionalKey(Schema.NullOr(Schema.Finite)),
+              tag: Schema.optionalKey(Schema.String),
+            })
+          )
+        ),
+        id: Schema.String,
+        source: Schema.optionalKey(Schema.String),
+        status: Schema.String,
+      })
+    )
+  ),
+});
+
+type ExaPage = typeof ExaPage.Type;
+
+/** The field when it has a value, and nothing when Exa left it out or wrote null. */
+const some = <K extends string, V>(
+  key: K,
+  value: V | null | undefined
+): Partial<Record<K, V>> =>
+  value === null || value === undefined
+    ? {}
+    : // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a computed key widens to string; it is K
+      ({ [key]: value } as Partial<Record<K, V>>);
+
+const pageOf = (found: ExaPage): Page => ({
+  ...some("author", found.author),
+  ...some("highlights", found.highlights),
+  ...some("published", found.publishedDate),
+  ...some("text", found.text),
+  ...some("title", found.title),
+  url: found.url,
+});
+
+type ExaStatus = NonNullable<typeof ContentsAnswer.Type.statuses>[number];
+
+/** Why Exa could not give a page: its tag, and the status the page answered Exa with. */
+const reasonOf = (error: ExaStatus["error"]) => {
+  const parts = [
+    error?.tag,
+    typeof error?.httpStatusCode === "number"
+      ? `HTTP ${error.httpStatusCode}`
+      : undefined,
+  ].filter((part) => part !== undefined);
+  return parts.length === 0 ? "no reason given" : parts.join(", ");
+};
+
+const isSource = Schema.is(Source);
+
+/** A day alone as its first moment in UTC, as Exa's date-time fields want it. */
+const momentOf = (day: string | undefined) =>
+  day === undefined || day.includes("T") ? day : `${day}T00:00:00.000Z`;
+
+// What a search asks Exa to put on each result, by the contract's word for it.
+const contentsOf = (contents: typeof Contents.Type, maxCharacters: number) =>
+  ({
+    highlights: { highlights: true },
+    none: { highlights: false, text: false },
+    text: { text: { maxCharacters } },
+  })[contents];
+
+export const searchLive = implement(search, (input) =>
+  Effect.gen(function* searchHandler() {
+    const log = yield* EvlogLogger;
+    const current = yield* settings.get;
+    const type = input.type ?? current.searchType;
+    const contents = input.contents ?? current.searchContents;
+    const found = yield* exa
+      .send({
+        account: input.account,
+        body: given({
+          category: input.category,
+          contents: contentsOf(
+            contents,
+            input.max_characters ?? current.searchTextCharacters
+          ),
+          endPublishedDate: momentOf(input.published_before),
+          excludeDomains: input.exclude_domains,
+          includeDomains: input.include_domains,
+          numResults: input.results ?? current.results,
+          query: input.query,
+          startPublishedDate: momentOf(input.published_after),
+          type,
+          userLocation: input.location,
+        }),
+        method: "POST",
+        path: "/search",
+      })
+      .pipe(exa.as(SearchAnswer));
+    const synthesis = found.output?.content;
+    const cost = found.costDollars?.total;
+    log.set({
+      search: {
+        contents,
+        cost_dollars: cost,
+        query: input.query,
+        results: found.results.length,
+        type,
+      },
+    });
+    return {
+      ...some("cost_dollars", cost),
+      results: found.results.map(pageOf),
+      ...some(
+        "synthesis",
+        typeof synthesis === "string" ? synthesis : undefined
+      ),
+    };
+  })
+);
+
+export const answerLive = implement(answer, (input) =>
+  Effect.gen(function* answerHandler() {
+    const log = yield* EvlogLogger;
+    const current = yield* settings.get;
+    const model = input.model ?? current.answerModel;
+    const found = yield* exa
+      .send({
+        account: input.account,
+        body: given({
+          model,
+          query: input.query,
+          systemPrompt: input.instructions,
+          userLocation: input.location,
+        }),
+        method: "POST",
+        path: "/answer",
+      })
+      .pipe(exa.as(AnswerAnswer));
+    const citations = (found.citations ?? []).map(
+      ({ author, publishedDate, title, url }) => ({
+        ...some("author", author),
+        ...some("published", publishedDate),
+        ...some("title", title),
+        url,
+      })
+    );
+    const cost = found.costDollars?.total;
+    log.set({
+      answer: {
+        citations: citations.length,
+        cost_dollars: cost,
+        model,
+        query: input.query,
+      },
+    });
+    return {
+      answer: found.answer,
+      citations,
+      ...some("cost_dollars", cost),
+    };
+  })
+);
+
+export const readPagesLive = implement(readPages, (input) =>
+  Effect.gen(function* readPagesHandler() {
+    const log = yield* EvlogLogger;
+    const current = yield* settings.get;
+    const found = yield* exa
+      .send({
+        account: input.account,
+        body: given({
+          maxAgeHours: input.max_age_hours,
+          text: {
+            maxCharacters: input.max_characters ?? current.pageCharacters,
+          },
+          urls: input.urls,
+        }),
+        method: "POST",
+        path: "/contents",
+      })
+      .pipe(exa.as(ContentsAnswer));
+    const statuses = found.statuses ?? [];
+    const missed = statuses
+      .filter(({ status }) => status !== "success")
+      .map(({ error, id }) => ({ reason: reasonOf(error), url: id }));
+    // Whether each page is Exa's stored copy or was fetched now, by the address it was asked as.
+    const sources = new Map<string, typeof Source.Type>();
+    for (const { id, source } of statuses) {
+      if (isSource(source)) {
+        sources.set(id, source);
+      }
+    }
+    const pages = (found.results ?? []).map((page) => ({
+      ...pageOf(page),
+      ...some("source", sources.get(page.url)),
+    }));
+    const cost = found.costDollars?.total;
+    log.set({
+      pages: {
+        asked: input.urls.length,
+        cached: pages.filter(({ source }) => source === "cached").length,
+        cost_dollars: cost,
+        missed: missed.length,
+        read: pages.length,
+      },
+    });
+    return { ...some("cost_dollars", cost), missed, pages };
+  })
+);

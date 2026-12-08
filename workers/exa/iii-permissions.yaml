@@ -1,0 +1,17 @@
+# Agent permissions for the exa worker. First match wins.
+#
+# None of the functions changes anything at Exa or anywhere else: they search, answer and read
+# pages, so an agent may call them without approval, as it may call web::fetch. Each call does
+# spend the Exa team's credits (deep searches and exa-pro answers more); a deployment that wants
+# a person to approve spending takes them off this list, or caps spending in Exa's dashboard.
+#
+# No process loads this file at runtime: the live policy is the approval-gate configuration
+# entry of the deployment. This file records the posture the worker is written for.
+version: 1
+
+rules:
+  # Re-reads the worker's settings; only the configuration worker's event should run it.
+  - "!exa::on-config-change"
+  - exa::web::search
+  - exa::web::answer
+  - exa::pages::read
