@@ -2,6 +2,8 @@
 
 What every Google service worker (`gmail`, `google-drive`, `google-sheets`, `google-calendar` and the rest) shares beyond [connect's kit](../../workers/connect/README.md#adding-a-service).
 
+To connect real Google accounts (the OAuth client, scopes per service, the opt-in services, what only the account's owner can do), read [Connecting the Google suite](https://github.com/JustYannicc/iii-workers/blob/main/docs/connecting-google.md).
+
 ## `everyAccount(service, account, ask, { concurrency? })`
 
 Runs `ask` for the named account, or, with none named, for every connected Google account that has `service` turned on. It answers `{ results: [{ account, value }], missed: [{ account, reason, sign_in_url? }] }`.
