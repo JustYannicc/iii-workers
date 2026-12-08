@@ -176,16 +176,23 @@ const tenantSite = (host: string) =>
  * means: the site named, else `preferred` when the account reaches it, else the account's only
  * site.
  */
-export const makeSiteLookup = (kit: Kit, product: Product) =>
+export const makeSiteLookup = (
+  kit: Kit,
+  product: Product,
+  identifying?: readonly string[]
+) =>
   Effect.gen(function* buildSiteLookup() {
-    // A site serves the product when Atlassian granted one of the service's own scopes on it. An
-    // entry without scopes is taken at its word.
+    // A site serves the product when Atlassian granted one of the scopes that mark the product on
+    // it: `identifying` when given (a product that also asks for another product's scopes, as
+    // Service Management asks for Jira's, names its own), else the service's own scopes. An entry
+    // without scopes is taken at its word.
     const own = new Set(
-      kit.service.auth.type === "oauth2"
-        ? kit.service.auth.scopes.filter(
-            (scope) => !SUITE_SCOPES.includes(scope)
-          )
-        : []
+      identifying ??
+        (kit.service.auth.type === "oauth2"
+          ? kit.service.auth.scopes.filter(
+              (scope) => !SUITE_SCOPES.includes(scope)
+            )
+          : [])
     );
     const serves = (resource: typeof Resource.Type) =>
       resource.scopes === undefined ||
@@ -370,8 +377,12 @@ export class SiteLookup extends Context.Service<SiteLookup, SiteLookupShape>()(
 ) {}
 
 /** The site lookup of one product on a worker, with tenant_info over `fetch`. */
-export const sitesLayer = (kit: Kit, product: Product) =>
+export const sitesLayer = (
+  kit: Kit,
+  product: Product,
+  identifying?: readonly string[]
+) =>
   Layer.mergeAll(
-    Layer.effect(SiteLookup, makeSiteLookup(kit, product)),
+    Layer.effect(SiteLookup, makeSiteLookup(kit, product, identifying)),
     tenantLookupLive
   );

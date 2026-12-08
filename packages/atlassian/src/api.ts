@@ -29,6 +29,8 @@ export interface Operation {
   readonly input: JsonSchema.JsonSchema & {
     readonly properties?: Record<string, JsonSchema.JsonSchema>;
   };
+  /** The answer as documented, read leniently: nothing required, nulls allowed. */
+  readonly output: JsonSchema.JsonSchema;
 }
 
 /** One document's operations, with the definitions their inputs share. */
@@ -96,11 +98,9 @@ const filesOf = (files: unknown): readonly Upload[] =>
     decoded._tag === "Some" ? decoded.value : []
   );
 
-// The answer as JSON; connect hands back parsed JSON, text, or null for an empty answer.
-const asJson = (answer: unknown) =>
-  Schema.decodeUnknownEffect(Schema.Json)(answer ?? null).pipe(
-    Effect.orElseSucceed((): Schema.Json => null)
-  );
+// An operation that documents no answer (204) answers null, whatever comes back.
+const answersNothing = (operation: Operation) =>
+  JSON.stringify(operation.output) === JSON.stringify({ type: "null" });
 
 /** A multipart/form-data body holding `files` under the field `file`, as Atlassian takes uploads. */
 export const multipart = (files: readonly Upload[]) => {
@@ -144,25 +144,33 @@ export const apiFunctions = <F, R>(options: {
     ...operation.input,
     properties: { ...ROOT_FIELDS, ...operation.input.properties },
   }));
-  const inputs = SchemaRepresentation.fromJsonSchemaMultiDocument(
+  // Inputs and answers in one import, so the definitions they share are read once.
+  const imported = SchemaRepresentation.fromJsonSchemaMultiDocument(
     {
       definitions: table.defs,
       dialect: "draft-2020-12",
-      schemas: [roots[0] ?? {}, ...roots.slice(1)],
+      schemas: [
+        roots[0] ?? {},
+        ...roots.slice(1),
+        ...table.operations.map((operation) => operation.output),
+      ],
     },
     { patterns: "ignore" }
   );
+  const count = table.operations.length;
   const implementations = table.operations.map((operation, index) => {
-    const input = inputs[index] ?? Schema.Record(Schema.String, Schema.Json);
+    const input = imported[index] ?? Schema.Record(Schema.String, Schema.Json);
+    const output = imported[count + index] ?? Schema.Json;
     const contract = defineFunction({
       description: `${operation.summary} Atlassian's ${operation.method} ${operation.path}, from ${table.title}.`,
       error: options.failure,
       id: `${table.worker}::${table.segment}::${operation.name}`,
       // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- imported from the operation's documented parameters, an object of them; the handler reads it as one
       input: input as Schema.Codec<Record<string, unknown>, unknown>,
-      output: Schema.Json.annotate({
-        description: `Atlassian's answer to ${operation.operationId}, as its documentation describes it.`,
-      }),
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- imported from the operation's documented answer, read leniently; JSON either way
+      output: output.annotate({
+        description: `Atlassian's answer to ${operation.operationId}, as its documentation describes it: nothing in it is promised, and any value may be null.`,
+      }) as Schema.Codec<unknown, unknown>,
       ...(operation.effect === "read" ? { readOnly: true } : {}),
     });
     return implement(contract, (given) =>
@@ -204,7 +212,8 @@ export const apiFunctions = <F, R>(options: {
             ? { bytes: multipart(filesOf(given.files)) }
             : {}),
         };
-        return yield* at.send(request).pipe(Effect.flatMap(asJson));
+        const answer = yield* at.send(request);
+        return answersNothing(operation) ? null : (answer ?? null);
       })
     );
   });
