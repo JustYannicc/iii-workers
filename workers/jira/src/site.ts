@@ -17,9 +17,11 @@ export const preferredSite = settings.get.pipe(
 );
 
 /**
- * The site a call means, and its requests: `send` as the call's account, `api` the REST prefix
- * `/ex/jira/<cloud id>/rest/api/3`, `issue(key)` an issue's address under it, `browse(key)`
- * where a person opens it. `keys` go on the wide event: ids and keys, never text.
+ * The site a call means, and its requests: `send` as the call's account, `root` the site's prefix
+ * `/ex/jira/<cloud id>` every Jira document's paths go under, `api` the platform REST prefix
+ * `<root>/rest/api/3`, `issue(key)` an issue's address under it, `browse(key)` where a person
+ * opens it. `keys` go on the wide event: ids and keys, never text. It is also the `at` of the
+ * generated functions (api.ts), which need `root` and `send`.
  */
 export const siteOf = Effect.fn("jira.siteOf")(function* siteOf(
   input: { readonly account?: string; readonly site?: string },
@@ -34,12 +36,14 @@ export const siteOf = Effect.fn("jira.siteOf")(function* siteOf(
     yield* preferredSite
   );
   log.set({ jira: { site: chosen.id } });
-  const api = `/ex/jira/${encodeURIComponent(chosen.id)}/rest/api/3`;
+  const root = `/ex/jira/${encodeURIComponent(chosen.id)}`;
+  const api = `${root}/rest/api/3`;
   return {
     api,
     browse: (key: string) =>
       `${chosen.url.replace(/\/+$/u, "")}/browse/${encodeURIComponent(key)}`,
     issue: (key: string) => `${api}/issue/${encodeURIComponent(key)}`,
+    root,
     send: (request: Omit<ServiceCall, "account">) =>
       service.send({ ...request, account }),
   };

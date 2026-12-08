@@ -1,9 +1,11 @@
 // Every function the worker serves, with what they need: the settings and the site lookup.
-// index.ts runs them on the engine; tests serve them with a site lookup of their own.
+// index.ts runs them on the engine; tests serve them with a site lookup of their own. The
+// hand-written functions first, then the routes that refuse for now, then every generated one.
 import { sitesLayer } from "atlassian";
 import { Layer } from "effect";
 import { serve } from "iii-effect";
 
+import { generated } from "./api.ts";
 import {
   createCommentLive,
   deleteCommentLive,
@@ -26,9 +28,12 @@ import {
   listSitesLive,
   searchUsersLive,
 } from "./meta.ts";
+import { routes } from "./routes.ts";
 import { service } from "./service.ts";
+import { addWorklogLive, listWorklogsLive } from "./worklogs.ts";
 
-export const served = serve(
+/** The hand-written functions, the routes that refuse for now, and every generated one. */
+export const implementations = [
   listSitesLive,
   searchIssuesLive,
   getIssueLive,
@@ -44,8 +49,14 @@ export const served = serve(
   listProjectsLive,
   listIssueTypesLive,
   listCreateFieldsLive,
-  searchUsersLive
-);
+  searchUsersLive,
+  listWorklogsLive,
+  addWorklogLive,
+  ...routes,
+  ...generated,
+] as const;
+
+export const served = serve(...implementations);
 
 export const functions = served.pipe(
   Layer.provide(sitesLayer(service, "jira"))

@@ -1,5 +1,5 @@
 // Comments on an issue: list, add, change, delete. Their text never goes on the wide event.
-import { fromAdf, toAdf } from "atlassian";
+import { fromAdf } from "atlassian";
 import { Effect, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 
@@ -11,6 +11,7 @@ import {
 } from "./contracts.ts";
 import type { Comment } from "./contracts.ts";
 import { personOf, User } from "./jira-shapes.ts";
+import { textToAdf } from "./rich-text.ts";
 import { service } from "./service.ts";
 import { pageOf, siteOf } from "./site.ts";
 
@@ -69,7 +70,7 @@ export const createCommentLive = implement(createComment, (input) =>
     const at = yield* siteOf(input, { issue: input.key });
     const created = yield* at
       .send({
-        body: { body: toAdf(input.text) },
+        body: { body: textToAdf(input.text) },
         method: "POST",
         path: `${at.issue(input.key)}/comment`,
       })
@@ -84,7 +85,7 @@ export const updateCommentLive = implement(updateComment, (input) =>
     const at = yield* siteOf(input, { comment: input.id, issue: input.key });
     const changed = yield* at
       .send({
-        body: { body: toAdf(input.text) },
+        body: { body: textToAdf(input.text) },
         method: "PUT",
         path: `${at.issue(input.key)}/comment/${encodeURIComponent(input.id)}`,
       })
