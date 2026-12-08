@@ -229,6 +229,25 @@ importers:
         specifier: 7.0.2
         version: 7.0.2
 
+  packages/atlassian:
+    dependencies:
+      effect:
+        specifier: 4.2.0
+        version: 4.2.0
+      iii-effect:
+        specifier: workspace:*
+        version: link:../iii-effect
+      signalbox-connect:
+        specifier: workspace:*
+        version: link:../../workers/connect
+    devDependencies:
+      '@types/node':
+        specifier: ^24.10.0
+        version: 24.19.4
+      typescript:
+        specifier: 7.0.2
+        version: 7.0.2
+
   packages/google-suite:
     dependencies:
       effect:
@@ -747,6 +766,31 @@ importers:
       iii-effect:
         specifier: workspace:*
         version: link:../../packages/iii-effect
+    devDependencies:
+      '@types/node':
+        specifier: ^24.10.0
+        version: 24.19.4
+      typescript:
+        specifier: 7.0.2
+        version: 7.0.2
+
+  workers/jira:
+    dependencies:
+      atlassian:
+        specifier: workspace:*
+        version: link:../../packages/atlassian
+      effect:
+        specifier: 4.2.0
+        version: 4.2.0
+      evlog:
+        specifier: 2.39.0
+        version: 2.39.0(effect@4.2.0)
+      iii-effect:
+        specifier: workspace:*
+        version: link:../../packages/iii-effect
+      signalbox-connect:
+        specifier: workspace:*
+        version: link:../connect
     devDependencies:
       '@types/node':
         specifier: ^24.10.0
