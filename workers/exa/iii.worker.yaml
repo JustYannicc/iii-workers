@@ -1,0 +1,15 @@
+iii: v1
+name: exa
+language: javascript
+description: Exa's web search, answers with citations and page contents as functions, for any Exa key connected through connect.
+deploy: bundle
+manifest: package.json
+license: Apache-2.0
+repo: https://github.com/JustYannicc/iii-workers
+tags:
+  - signalbox
+  - search
+  - web
+scripts:
+  start: node dist/index.js
+iii_engine_version: ">=0.27.0 <0.28.0"

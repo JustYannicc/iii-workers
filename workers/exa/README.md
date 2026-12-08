@@ -1,0 +1,84 @@
+# exa
+
+[Exa](https://exa.ai)'s web search as functions on the engine: find pages by meaning, answer a question with citations, and read pages from Exa's copy of the web. It works for any Exa key connected through [`signalbox-connect`](../connect).
+
+The worker holds no key. It tells connect how Exa is reached, and sends every request through `connect::request`, which adds the account's key in Exa's `x-api-key` header and sends it only to `https://api.exa.ai`.
+
+## Connect a key
+
+Create a key in Exa's dashboard (API keys). Put it in the engine's secret store under a name of your own and allow `signalbox-connect` to read it. Then open `<public_url>/connect`, give the account a name and the key's place, such as `secret://EXA_KEY`, and press **Link Exa key**. The key itself is never typed on the page or into a chat.
+
+An agent can link one the same way:
+
+```sh
+pnpm call connect::accounts::link '{"service":"exa","secret":"secret://EXA_KEY"}'
+```
+
+Connect checks the key when it is linked and once a day by reading the key's team (`GET /websets/v0/teams/me`), and names the account after the team. The team is who the key belongs to, so one account per Exa team: a second key of the same team is refused as the same account again. Keys of different teams connect side by side under their own names. A key Exa refuses makes the account need a person; putting a working key in the store under the same name connects it again by itself.
+
+## Functions
+
+Every function takes `account`, the name of a connected Exa key, and uses the default one without it. None changes anything at Exa, but each spends the team's credits; each answer carries `cost_dollars`, Exa's own estimate.
+
+| Function | Does |
+| --- | --- |
+| `exa::web::search` | Finds pages by meaning (`POST /search`), with filters for sites, dates, category and country. Each result carries its most relevant passages, its text, or neither. A `deep-lite` or `deep` search also returns a `synthesis`. The `company` and `people` categories take no dates, and `people` no `exclude_domains`: Exa refuses them, so the worker refuses them first, before any credits are spent. A day alone (`2026-01-31`) is sent as its first moment in UTC |
+| `exa::web::answer` | Answers a question from a web search (`POST /answer`), with the pages it drew on |
+| `exa::pages::read` | The text of up to 100 pages by address (`POST /contents`), each with its `source` (`cached`, Exa's stored copy, or `crawled`, fetched for this call), and which pages Exa could not give, with its reason |
+
+```sh
+pnpm --filter signalbox-connect dev
+pnpm --filter exa dev
+pnpm call exa::web::search '{"query":"essays on deep modules in software design","results":3}'
+pnpm call exa::web::answer '{"query":"When was the Rust 1.0 release?"}'
+pnpm call exa::pages::read '{"urls":["https://exa.ai"]}'
+```
+
+### Search and the reader
+
+Turning one link into text is [`reader::read`](../reader)'s job: it reads any page itself, with no credits spent, and handles posts, PDFs, video and audio. `exa::pages::read` is here for many pages at once and for the results of a search, read from Exa's copy of the web, which may be old or missing (`max_age_hours` asks Exa to fetch it again; when that fetch fails Exa returns its old copy anyway, marked `cached`). The reader may later use it as one more way to read a page a plain request and a browser cannot; that is the reader's change.
+
+## Settings
+
+What a call gets when it does not say. Changed in iii while the worker runs, under the entry `exa`:
+
+| Setting | Default | What it changes |
+| --- | --- | --- |
+| `searchType` | `auto` | `auto`, `lite` (cheapest, fastest), `deep-lite` or `deep` |
+| `results` | `10` | How many pages a search returns, 1 to 100 |
+| `searchContents` | `highlights` | What each result carries: `none`, `highlights` or `text` |
+| `searchTextCharacters` | `4000` | Most characters of text per result when a search asks for text |
+| `pageCharacters` | `20000` | Most characters of text per page from `exa::pages::read` |
+| `answerModel` | `exa` | `exa`, or `exa-pro`, which searches more widely and costs more |
+
+```sh
+pnpm call configuration::set '{"id":"exa","value":{"searchType":"lite"}}'
+```
+
+## Failures
+
+| Failure | Means | What helps |
+| --- | --- | --- |
+| `AccountNotFound` | No Exa key is connected, or none has that name | A person opens its `sign_in_url` |
+| `SignInRequired` | Exa refused the key, or the key is gone from the secret store | A person puts a working key in the store |
+| `ServiceUnavailable` | Exa or connect could not be reached, or Exa took longer than connect waits (30 seconds), as a `deep` search can | Try again later, or a lighter search type |
+| `ServiceRefused` | Exa answered with an error: 402 when the team is out of credits or over its budget, 400 for a request it does not accept, 429 when too many run at once | Read its `reason` |
+| `UnexpectedAnswer` | Exa answered with something this worker cannot read | Nothing was changed; try again, or report it |
+
+## Permissions
+
+All three functions only read, so agents may call them without approval. They spend credits: a deployment that wants a person to approve that takes them off the list in `iii-permissions.yaml`, or sets a budget in Exa's dashboard.
+
+## What it leaves out
+
+Exa's API has more than this: its research agent, Websets (lists of companies or people built and enriched over time), monitors, batches, find-similar, and the team's webhooks and imports. None was in use; they come back with the importer for generated tools, or are added here by hand when wanted.
+
+## Files
+
+| File               | For                                            |
+| ------------------ | ---------------------------------------------- |
+| `src/service.ts`   | How Exa is reached and whose a key is          |
+| `src/settings.ts`  | The defaults a person can change               |
+| `src/contracts.ts` | The functions' contracts                       |
+| `src/functions.ts` | The handlers, and Exa's answers as they arrive |
+| `tests/`           | The handlers against a stand-in for connect    |
