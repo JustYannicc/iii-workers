@@ -2,11 +2,11 @@
 
 Workers for [iii](https://iii.dev) that make it usable for knowledge work, built for [Signalbox](https://signalbox.run). One folder per worker in [workers/](workers/).
 
-`workers/hello` is the smallest complete worker and the template for new ones. Workers are written in Effect with one evlog wide event per invocation, through [packages/iii-effect](packages/iii-effect).
+`workers/greeter` is the smallest complete worker and the template for new ones. Workers are written in Effect with one evlog wide event per invocation, through [packages/iii-effect](packages/iii-effect).
 
 | Worker | What it does |
 | --- | --- |
-| [signalbox-hello](workers/hello) | Greets a name: proves an engine end to end, and is the template. |
+| [greeter](workers/greeter) | Greets a name: proves an engine end to end, and is the template for new workers. |
 | [signalbox-events](workers/events) | Stores every wide event and finds them by any field, each with its trace id. |
 | [signalbox-reader](workers/reader) | Reads any link as text: pages, PDFs, office files, video and audio, posts on X. |
 | [signalbox-media](workers/media) | Video and audio from a link: its details, captions, speech put into words, and the file into storage. |
@@ -14,9 +14,9 @@ Workers for [iii](https://iii.dev) that make it usable for knowledge work, built
 ```sh
 pnpm install
 cp .env.example .env        # point III_URL at your engine
-pnpm --filter signalbox-hello dev
-pnpm call hello::greet '{"name":"Ada"}'   # prints the result, and the call's trace id on stderr
-pnpm new-worker inbox                     # starts workers/inbox, a renamed copy of the template
+pnpm --filter greeter dev
+pnpm call greeter::greet '{"name":"Ada"}'  # prints the result, and the call's trace id on stderr
+pnpm new-worker inbox                      # starts workers/inbox, a renamed copy of the template
 ```
 
 - [CONTEXT.md](CONTEXT.md): what the words mean here.

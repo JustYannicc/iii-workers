@@ -44,17 +44,17 @@
       const greeting = document.getElementById("greeting");
       const shouted = document.getElementById("shouted");
       iiiView().then((view) => {
-        // hello::greet's output, once the call finished: { message }.
+        // greeter::greet's output, once the call finished: { message }.
         view.onResult((output) => {
           greeting.textContent = output.message;
         });
         view.onError((message) => {
           greeting.textContent = message;
         });
-        // A view calls its own app's functions by id; hello::shout exists for this view alone.
+        // A view calls its own app's functions by id; greeter::shout exists for this view alone.
         document.getElementById("shout").addEventListener("click", async () => {
           try {
-            const { message } = await view.call("hello::shout", {
+            const { message } = await view.call("greeter::shout", {
               message: greeting.textContent,
             });
             shouted.textContent = message;

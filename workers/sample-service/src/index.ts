@@ -7,7 +7,7 @@ import { service } from "./service.ts";
 
 const worker = layer({
   description:
-    "Example's items as functions, for any Example account connected through signalbox-connect.",
+    "Sample Service's items as functions, for any Sample Service account connected through the connect worker.",
   name: manifest.name,
   version: manifest.version,
 });

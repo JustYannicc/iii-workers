@@ -24,7 +24,7 @@ export interface View {
   /** Runs with a message when the call failed or was cancelled (now, if it already has). */
   readonly onError: (listener: (message: string) => void) => () => void;
   /**
-   * Call a function of the same app by its id, such as `hello::shout`. Resolves with its output;
+   * Call a function of the same app by its id, such as `greeter::shout`. Resolves with its output;
    * rejects with the failure's message. The MCP host decides whether the call is made at all.
    */
   readonly call: (functionId: string, input: unknown) => Promise<unknown>;

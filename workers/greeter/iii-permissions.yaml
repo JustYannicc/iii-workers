@@ -1,4 +1,4 @@
-# Agent permissions for the signalbox-hello worker. First match wins.
+# Agent permissions for the greeter worker. First match wins.
 #
 # All three functions are pure and have no side effects, so an agent may call them without approval.
 #
@@ -8,10 +8,10 @@ version: 1
 
 rules:
   # Re-reads the worker's settings; only the configuration worker's event should run it.
-  - "!signalbox-hello::on-config-change"
-  - hello::greet
-  - hello::welcome
+  - "!greeter::on-config-change"
+  - greeter::greet
+  - greeter::welcome
   # Only the greeting's view calls it.
-  - hello::shout
+  - greeter::shout
   # Hands out the HTML of the worker's views; it holds nothing private.
-  - signalbox-hello::ui-read
+  - greeter::ui-read

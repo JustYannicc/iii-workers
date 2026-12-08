@@ -1,6 +1,6 @@
 // Call one function on the engine, print the result, and print the trace the call started so
 // its wide events can be found.
-//   pnpm call hello::greet '{"name":"Ada"}'
+//   pnpm call greeter::greet '{"name":"Ada"}'
 import { withSpan } from "@iii-dev/helpers/observability";
 import { registerWorker } from "iii-sdk";
 

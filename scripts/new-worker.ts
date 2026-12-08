@@ -1,8 +1,8 @@
-// Start a worker from the template: copy workers/hello to workers/<name> and rename it, so the
-// copy passes every check and packs as signalbox-<name> with functions <name>::<verb>.
+// Start a worker from the template: copy workers/greeter to workers/<name> and rename it, so the
+// copy passes every check and packs as <name> with functions <name>::<verb>.
 //   pnpm new-worker inbox ["What it does, in one sentence."]
 // A worker for an outside service's API is `pnpm new-service` instead.
-import { isName, oneLine, scaffold, stop } from "./scaffold.ts";
+import { isName, oneLine, requireFree, scaffold, stop } from "./scaffold.ts";
 
 const [givenName, given] = process.argv.slice(2);
 const name = isName(givenName)
@@ -13,25 +13,21 @@ const name = isName(givenName)
 // Until it is rewritten the copy greets, so the default description says so truthfully.
 const trimmed = given?.trim() ?? "";
 const description = oneLine(
-  trimmed === ""
-    ? `Greets a name; the starting point of signalbox-${name}.`
-    : trimmed,
+  trimmed === "" ? `Greets a name; the starting point of ${name}.` : trimmed,
   "description"
 );
+
+await requireFree(name);
 
 scaffold({
   description,
   name,
-  // Every place the template states its name: package, functions, paths, settings entry,
-  // manifest and worker layer.
-  renames: [
-    [/signalbox-hello/gu, `signalbox-${name}`],
-    [/\bhello::/gu, `${name}::`],
-    [/workers\/hello\b/gu, `workers/${name}`],
-  ],
-  template: "hello",
+  // The template's name is its package, function prefix, folder, settings entry, manifest and
+  // worker layer at once, and appears nowhere else.
+  renames: [[/\bgreeter\b/gu, name]],
+  template: "greeter",
 });
-console.log(`workers/${name} is signalbox-${name}, a renamed copy of the greeting template that
+console.log(`workers/${name} is ${name}, a renamed copy of the greeting template that
 passes every check as it is. To make it yours, change:
   src/contracts.ts        the functions: ids ${name}::<verb>, typed input, output, failures
   src/greet.ts            their handlers (rename the file to what it does)

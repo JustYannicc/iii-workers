@@ -99,7 +99,7 @@ export interface ObserveOptions {
 export class IIIWorker extends Context.Service<
   IIIWorker,
   {
-    /** Registry name of the worker, such as `signalbox-hello`. */
+    /** Registry name of the worker, such as `greeter`. */
     readonly name: string;
     /** Offer a function for as long as the scope lives. */
     readonly register: (

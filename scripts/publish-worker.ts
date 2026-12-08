@@ -1,10 +1,12 @@
 // Pack a worker and hand it to the iii registry CLI against the engine in III_URL (read from .env
 // by the pnpm script). A dry run unless `--publish` is given.
-//   pnpm publish-worker hello             # dry run
+//   pnpm publish-worker greeter           # dry run
 //   pnpm publish-worker inbox --publish   # the real thing; reads REGISTRY_API_KEY
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
+
+import { TEMPLATES } from "./templates.ts";
 
 const [folder, ...flags] = process.argv.slice(2);
 if (folder === undefined || folder === "") {
@@ -35,9 +37,9 @@ const name =
   typeof manifest === "object" && manifest !== null && "name" in manifest
     ? String(manifest.name)
     : "";
-if (real && name === "signalbox-hello") {
+if (real && TEMPLATES.includes(name)) {
   console.error(
-    "signalbox-hello is the template: dry-run it only, publishing would claim a public name for a test worker"
+    `${name} is a template: dry-run it only, publishing would claim a public name for a test worker`
   );
   process.exit(2);
 }

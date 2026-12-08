@@ -59,8 +59,8 @@ await test("welcome greets through greet: two events, one trace, the name on bot
   assert.ok(result._tag === "Success");
   assert.deepEqual(result.success, { message: "Hello, Ada, welcome aboard" });
   const [inner, outer] = events;
-  assert.equal(inner?.action, "hello::greet");
-  assert.equal(outer?.action, "hello::welcome");
+  assert.equal(inner?.action, "greeter::greet");
+  assert.equal(outer?.action, "greeter::welcome");
   assert.equal(inner?.traceId, outer?.traceId);
   assert.deepEqual(outer?.welcome, { greeted: true, name: "Ada" });
 });
@@ -81,7 +81,7 @@ await test("shout puts the message in capitals", async () => {
   assert.deepEqual(result.success, { message: "HELLO, ADA" });
 });
 
-await test("the worker hands out greet's view, which calls hello::shout", async () => {
+await test("the worker hands out greet's view, which calls greeter::shout", async () => {
   const { result } = await run(
     call(viewReader(manifest.name), {
       uri: `ui://${manifest.name}/greet.html`,

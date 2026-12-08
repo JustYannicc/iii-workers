@@ -1,5 +1,5 @@
 // Copy a template worker to workers/<name> and rename it, so the copy passes every check as it
-// is. Used by new-worker (from workers/hello) and new-service (from workers/example).
+// is. Used by new-worker (from workers/greeter) and new-service (from workers/sample-service).
 import { execFileSync } from "node:child_process";
 import {
   cpSync,
@@ -10,11 +10,48 @@ import {
 } from "node:fs";
 import path from "node:path";
 
+import { isPublished, STOCK, TEMPLATES } from "./templates.ts";
+
 export const root = path.resolve(import.meta.dirname, "..");
 
 /** A worker name: lowercase letters, digits and dashes. */
 export const isName = (name: string | undefined): name is string =>
   name !== undefined && /^[a-z][a-z0-9-]{0,31}$/u.test(name);
+
+/**
+ * Stop unless `name` is free: not one of iii's own workers, not a template, not published on the
+ * registry by anyone. A worker is named for what it does, a service worker for its service; when
+ * that word is taken, pick another plain word that still says it, never a product prefix.
+ */
+export const requireFree = async (name: string): Promise<void> => {
+  if (name.startsWith("signalbox-")) {
+    stop(
+      `name the worker for what it does, without a product prefix: ${name.slice("signalbox-".length)}`,
+      1
+    );
+  }
+  if (STOCK.includes(name)) {
+    stop(
+      `${name} is one of iii's own workers: an engine runs one worker per name, and the registry has it. Pick another plain word for what it does.`,
+      1
+    );
+  }
+  if (TEMPLATES.includes(name)) {
+    stop(`${name} is a template's name`, 1);
+  }
+  const published = await isPublished(name);
+  if (published === true) {
+    stop(
+      `${name} is published on the iii registry (https://iii.dev/registry/workers/${name}): names there are global. Pick another plain word for what it does.`,
+      1
+    );
+  }
+  if (published === undefined) {
+    console.warn(
+      `could not ask the registry whether ${name} is taken; check https://iii.dev/registry/workers/${name} before publishing`
+    );
+  }
+};
 
 /** Stop with a message for the person running the script. */
 export const stop = (message: string, code = 2): never => {
@@ -61,9 +98,13 @@ export const scaffold = (options: {
   if (existsSync(target)) {
     stop(`workers/${name} already exists`, 1);
   }
+  // The description goes in through a placeholder, after the template's renames, so they never
+  // touch what the person wrote.
+  const placeholder = "\u0000description\u0000";
   const renames: (readonly [RegExp | string, string])[] = [
-    [descriptionOf(template), options.description],
+    [descriptionOf(template), placeholder],
     ...options.renames,
+    [placeholder, options.description],
   ];
   const skipped = new Set(["node_modules", "build"]);
   cpSync(source, target, {

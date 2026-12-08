@@ -1,6 +1,6 @@
 // Build the bundle the iii registry accepts for one worker: a .tar.gz with iii.worker.yaml,
 // README.md, package.json, skills/ and dist/index.js at its root.
-//   pnpm pack-worker hello
+//   pnpm pack-worker greeter
 import {
   cpSync,
   existsSync,
@@ -16,6 +16,7 @@ import { pathToFileURL } from "node:url";
 import { build } from "esbuild";
 
 import { tarball } from "./tarball.ts";
+import { TEMPLATES } from "./templates.ts";
 
 const fail = (message: string): never => {
   console.error(message);
@@ -77,12 +78,9 @@ for (const [where, match] of stated) {
   }
 }
 
-// What a copy of the template must not keep: its name, its function prefix, its description.
-// Other workers' names are fine (a worker documents the workers it calls).
-const template = path.join(root, "workers/hello");
-const templateDescription = /^description:\s*(?<value>.+)$/mu.exec(
-  readFileSync(path.join(template, "iii.worker.yaml"), "utf-8")
-)?.groups?.value;
+// What a copy of a template must not keep: its function prefix, its name as a string (package,
+// worker layer, service id) or its description. Naming a template in prose is fine: connect's
+// README points at sample-service as an example.
 const textFiles = (relative: string): string[] =>
   readdirSync(path.join(dir, relative), { withFileTypes: true }).flatMap(
     (entry) => {
@@ -95,15 +93,23 @@ const textFiles = (relative: string): string[] =>
       return /\.(?:ts|md|ya?ml|json|html)$/u.test(entry.name) ? [child] : [];
     }
   );
-if (name !== "signalbox-hello") {
+for (const template of TEMPLATES.filter((each) => each !== name)) {
+  const templateDescription = /^description:\s*(?<value>.+)$/mu.exec(
+    readFileSync(
+      path.join(root, "workers", template, "iii.worker.yaml"),
+      "utf-8"
+    )
+  )?.groups?.value;
+  const leftover = new RegExp(
+    String.raw`(?<![a-z0-9-])${template}::|"${template}"`,
+    "u"
+  );
   for (const file of textFiles(".")) {
     const text = read(file);
-    for (const leftover of ["signalbox-hello", "`hello::", '"hello::']) {
-      if (text.includes(leftover)) {
-        fail(
-          `workers/${folder}/${file} still names the template (${leftover.replace(/^[`"]/u, "")}); this worker is ${name}`
-        );
-      }
+    if (leftover.test(text)) {
+      fail(
+        `workers/${folder}/${file} still names the template ${template}; this worker is ${name}`
+      );
     }
     if (
       templateDescription !== undefined &&
@@ -118,7 +124,11 @@ if (name !== "signalbox-hello") {
 
 // Every function README.md and SKILL.md document under this worker's prefix is in its contracts:
 // the registry page and the skill describe what the worker offers, not what the template did.
+// The worker's name is its prefix (a worker still named signalbox-<x> from before plain names
+// documents x::). iii-effect adds two functions of its own under the name: settings bring
+// `<name>::on-config-change`, views bring `<name>::ui-read`.
 const prefix = `${String(name).replace(/^signalbox-/u, "")}::`;
+const added = [`${name}::on-config-change`, `${name}::ui-read`];
 const contracts: unknown = await import(
   pathToFileURL(path.join(dir, "src/contracts.ts")).href
 );
@@ -134,7 +144,7 @@ const specs = Object.values(
     ? [value]
     : []
 );
-const offered = new Set(specs.map((spec) => spec.id));
+const offered = new Set([...specs.map((spec) => spec.id), ...added]);
 
 // Every view a contract names is a file in views/; each goes into the bundle as text.
 const viewNames = new Set(
