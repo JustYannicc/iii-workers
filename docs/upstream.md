@@ -61,6 +61,8 @@ A store seam on `kanban` would fit badly: its columns, agents, releases and ques
 
 Until a layer exists, a bridge would work without changing either worker: a worker that observes `kanban::on-change`, filtered by label or project, and creates or closes the matching Todoist task. Why upstream: only iii can name a layer that every registry worker calls.
 
+**A playback layer, so any worker can play music on a person's speakers.** iii has none. Searching the registry and `iii-hq/workers` on 8 December 2026 for spotify, music, playback, audio and player found nothing to sit behind: `voice` turns speech into text and text into speech, and plays its own replies, but has no seam for a music source or a speaker. So our `spotify` worker answers only its own `spotify::*` ids, and a registry worker that wanted to "play this playlist in the kitchen" would have to know Spotify. The native shape is a stock layer that fronts providers, as `llm-router` fronts model providers: `playback::devices`, `playback::state`, `playback::play` (a context or a list of items, on a device, from a position), `pause`, `next`, `volume`, `queue`, with `spotify` as one provider and a speaker system's own (Sonos grouping, which Spotify's Web API cannot do) as another. Why upstream: only iii can name a layer that every registry worker calls.
+
 The items below came out of running Effect's modules on the engine ([effect-on-iii.md](effect-on-iii.md)), grouped by the part of iii they concern.
 
 **The SDK and helpers**

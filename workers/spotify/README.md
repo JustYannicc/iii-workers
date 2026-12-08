@@ -1,0 +1,91 @@
+# spotify
+
+Spotify search, playlists and playback control as functions on the engine, for any Spotify account connected through [`signalbox-connect`](../connect).
+
+The worker holds no token and has no settings. It tells connect how Spotify signs people in and where its Web API is, and sends every request through `connect::request`, which adds the account's token.
+
+## Connect an account
+
+Spotify lets no app register itself, so whoever runs the engine creates one Spotify app once; after that a person connects with one click.
+
+1. At https://developer.spotify.com/dashboard, create an app with the **Web API**, and add `<public_url>/connect/callback` as a redirect URI. `connect::clients::list` shows the exact address. Spotify matches it exactly and accepts only HTTPS, or a loopback address such as `http://127.0.0.1:3111`.
+2. An app in development mode serves only the people added under **User Management**, at most five, and its owner needs Spotify Premium. Add each person who will connect.
+3. Put the app's client secret in the secret store, readable by `signalbox-connect`, and give connect the app:
+
+   ```sh
+   pnpm call secrets::set '{"name":"SPOTIFY_CLIENT_SECRET","value":"…","consumers":["signalbox-connect"]}'
+   pnpm call connect::clients::set '{"service":"spotify","client_id":"…","client_secret":"secret://SPOTIFY_CLIENT_SECRET"}'
+   ```
+
+4. The person opens `<public_url>/connect`, names the account and presses **Connect Spotify**, or follows the link `connect::accounts::sign-in` returns.
+
+The sign-in asks for ten scopes: `user-read-private` (who signed in), `playlist-read-private`, `playlist-read-collaborative`, `playlist-modify-public`, `playlist-modify-private`, `user-library-modify` and `user-follow-modify` (Spotify's API description lists both for removing a playlist from the library), `user-read-playback-state`, `user-read-currently-playing` and `user-modify-playback-state`. A function that needs more would mean every account signs in again.
+
+## Functions
+
+Every function takes `account`, the name of a connected Spotify account, and uses the default account without it. Wherever a function asks for a URI, the `open.spotify.com` link of the same thing works too.
+
+| Function | Does | Changes something |
+| --- | --- | --- |
+| `spotify::catalog::search` | Tracks, albums, artists or playlists matching a query; at most 10 of each per page |  |
+| `spotify::playlists::list` | The playlists in the account's library |  |
+| `spotify::playlists::get` | One playlist's details, its version (`snapshot_id`) and how many items it holds |  |
+| `spotify::playlists::create` | An empty playlist, private unless `public` is given | yes |
+| `spotify::playlists::remove` | Removes a playlist from the library (Spotify's Delete) | yes |
+| `spotify::playlist-items::list` | A playlist's tracks and episodes, in order |  |
+| `spotify::playlist-items::add` | Adds up to 100 items at a position or at the end | yes |
+| `spotify::playlist-items::reorder` | Moves a run of items | yes |
+| `spotify::playlist-items::replace` | Sets all of a playlist's items at once | yes |
+| `spotify::playlist-items::remove` | Removes every place each item appears | yes |
+| `spotify::devices::list` | The Spotify Connect devices that can play now |  |
+| `spotify::playback::get` | What plays, where, progress, shuffle and repeat; `null` when nothing does |  |
+| `spotify::playback::play` | Starts an album, playlist, artist or list of tracks, or resumes | yes |
+| `spotify::playback::pause`, `next`, `previous` | Pause, skip forward, skip back | yes |
+| `spotify::playback::shuffle`, `repeat`, `volume` | Shuffle on or off; repeat `off`, `track` or `context`; volume 0 to 100 | yes |
+| `spotify::playback::transfer` | Moves playback to another device | yes |
+| `spotify::queue::get` | What plays now and what comes next |  |
+| `spotify::queue::add` | Adds a track or episode to the queue | yes |
+
+Functions that change nothing are marked `readOnly` in their contracts.
+
+Playback commands answer `{ "accepted": true }` once Spotify took them. Spotify applies them on the device a moment later and does not promise to apply two in the order they were sent, so read `spotify::playback::get` when the result matters. They need Spotify Premium.
+
+```sh
+pnpm --filter signalbox-connect dev
+pnpm --filter spotify dev
+pnpm call spotify::catalog::search '{"query":"artist:Radiohead karma police"}'
+pnpm call spotify::devices::list
+```
+
+## Failures
+
+| Failure | Means | What helps |
+| --- | --- | --- |
+| `AccountNotFound` | No Spotify account is connected, or none has that name | A person opens its `sign_in_url` |
+| `SignInRequired` | The sign-in was revoked or has lapsed | A person signs in again at its `sign_in_url` |
+| `ServiceUnavailable` | Spotify or connect could not be reached | Try again later |
+| `ServiceRefused` | Spotify answered with an error. 404 "No active device found": nothing plays and no `device_id` was given. 403: the account has no Premium, or is not added to a development-mode app | Read its `reason` |
+| `UnexpectedAnswer` | Spotify answered with something this worker cannot read | For a change, look before sending it again: it may have happened |
+
+## Permissions
+
+Reads may run without approval; everything that changes a playlist or what plays needs it ([`iii-permissions.yaml`](iii-permissions.yaml)). A playlist change acts in the person's name where others may see it, and a playback command makes or stops sound in a room someone may be in.
+
+## What proves it
+
+- `pnpm --filter spotify test`: every function against a stand-in for connect: what it asks connect to send, and what it makes of Spotify's answers, including the empty answer of a command, `null` entries in search and the queue, and playlists that name their items `tracks` or `items`.
+- `node --env-file=.env workers/spotify/live/proof.ts`: on the engine in `III_URL`, with the real `signalbox-connect` started beside this worker and a stand-in for Spotify on loopback (`live/fake-spotify.ts`, written from Spotify's OAuth metadata and Web API description). It sets an operator app, signs in as a browser would, then searches, creates a playlist, adds by URI and by link, reorders, removes, finds a device, plays the playlist there from its second item, shuffles, sets the volume, queues, pauses and removes the playlist, and checks that a command with no active device fails with Spotify's reason. Afterwards it removes the account, the app, the secret and connect's records, and checks connect's output for any token. With `hold` it waits for Ctrl-C first, so `pnpm call spotify::…` can be tried by hand. It refuses to run while another `signalbox-connect` or `spotify` is on the engine.
+
+Not proven: the real Spotify. Development-mode limits, Spotify's own error texts, and which devices Spotify lists are as Spotify documents them.
+
+## Files
+
+| File | For |
+| --- | --- |
+| `src/service.ts` | How Spotify signs people in, where its API is, whose a sign-in is |
+| `src/shapes.ts` | Tracks, episodes, playlists, devices as handed out, and the references a caller gives |
+| `src/contracts.ts`, `src/playback.contracts.ts` | The functions' contracts: catalog and playlists; devices, playback and queue |
+| `src/library.ts`, `src/playback.ts` | The handlers |
+| `src/functions.ts` | Every function, served together |
+| `tests/` | The handlers against a stand-in for connect |
+| `live/` | A proof on a real engine with real connect against a local stand-in for Spotify |
