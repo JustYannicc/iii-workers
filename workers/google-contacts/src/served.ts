@@ -12,6 +12,7 @@ import {
   updatePersonLive,
   updatePhotoLive,
 } from "./changes.ts";
+import { exportPeopleLive, importPeopleLive } from "./files.ts";
 import { findDuplicatesLive, mergePeopleLive } from "./fix.ts";
 import {
   createGroupLive,
@@ -63,6 +64,8 @@ export const implementations = [
   listDirectoryLive,
   findDuplicatesLive,
   mergePeopleLive,
+  exportPeopleLive,
+  importPeopleLive,
   ...plannedLive,
 ] as const;
 

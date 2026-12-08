@@ -214,3 +214,31 @@ export const listPeopleLive = implement(listPeople, (input) =>
     };
   })
 );
+
+/** Every saved contact read with `fields`, page by page, up to `most`. */
+export const readEveryone = (
+  account: string | undefined,
+  most: number,
+  fields: string
+) =>
+  Effect.gen(function* everyone() {
+    const people: GooglePerson[] = [];
+    let token: string | undefined;
+    do {
+      const page = yield* service
+        .send({
+          account,
+          method: "GET",
+          path: "/v1/people/me/connections",
+          query: {
+            pageSize: Math.min(1000, most - people.length),
+            pageToken: token,
+            personFields: fields,
+          },
+        })
+        .pipe(service.as(ConnectionsResponse));
+      people.push(...(page.connections ?? []));
+      token = page.nextPageToken;
+    } while (token !== undefined && people.length < most);
+    return { complete: token === undefined, people };
+  });

@@ -23,7 +23,7 @@ import { functions } from "./support.ts";
 
 await test("every field of the edit form becomes the Person field Google writes", () => {
   const { body, mask } = bodyOf({
-    chat: [{ protocol: "jabber", username: "ada@chat.example.com" }],
+    chat: [{ protocol: "jabber", username: "ada.chat@example.com" }],
     custom_fields: [{ key: "Team", value: "Engines" }],
     events: [{ date: { day: 8, month: 7, year: 1835 }, type: "anniversary" }],
     file_as: "Lovelace, Ada",
@@ -55,7 +55,7 @@ await test("every field of the edit form becomes the Person field Google writes"
   assert.deepEqual(body, {
     events: [{ date: { day: 8, month: 7, year: 1835 }, type: "anniversary" }],
     fileAses: [{ value: "Lovelace, Ada" }],
-    imClients: [{ protocol: "jabber", username: "ada@chat.example.com" }],
+    imClients: [{ protocol: "jabber", username: "ada.chat@example.com" }],
     memberships: [
       {
         contactGroupMembership: {

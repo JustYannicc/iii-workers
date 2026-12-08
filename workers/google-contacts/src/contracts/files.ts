@@ -1,0 +1,73 @@
+// Export and import, as Google Contacts offers them: a vCard or CSV file out, and one in. Google's
+// API has neither, so the worker writes and reads the files itself. A file travels as text inside
+// the call, the way a person would download or pick it.
+import { Schema } from "effect";
+import { reads, writes } from "google-suite";
+import { defineFunction } from "iii-effect";
+
+import { account, ContactName, Failure, GroupName } from "./shared.ts";
+
+export const exportPeople = defineFunction({
+  ...reads,
+  description:
+    "Exports saved contacts as a file, as Google Contacts' Export does: vCard, Google CSV or Outlook CSV. All contacts unless some are named or a label is given. Answers the file's text.",
+  error: Failure,
+  id: "google-contacts::people::export",
+  input: Schema.Struct({
+    account,
+    format: Schema.Literals(["vcard", "google_csv", "outlook_csv"]),
+    label: Schema.optionalKey(
+      GroupName.annotate({ description: "Only the contacts with this label." })
+    ),
+    most_contacts: Schema.optionalKey(
+      Schema.Int.check(
+        Schema.isBetween({ maximum: 25_000, minimum: 1 })
+      ).annotate({
+        description: "Most contacts to export, 10000 unless given.",
+      })
+    ),
+    resource_names: Schema.optionalKey(
+      Schema.Array(ContactName).check(
+        Schema.isMinLength(1),
+        Schema.isMaxLength(200)
+      )
+    ),
+  }),
+  output: Schema.Struct({
+    complete: Schema.Boolean.annotate({
+      description: "False when there were more contacts than most_contacts.",
+    }),
+    content_type: Schema.String,
+    count: Schema.Int,
+    file_name: Schema.String,
+    text: Schema.String,
+  }),
+});
+
+export const importPeople = defineFunction({
+  ...writes,
+  description:
+    "Imports contacts from a vCard or CSV file's text (Google CSV, Outlook CSV), as Google Contacts' Import does: each becomes a saved contact, under a new label named for the import.",
+  error: Failure,
+  id: "google-contacts::people::import",
+  input: Schema.Struct({
+    account,
+    format: Schema.Literals(["vcard", "csv"]),
+    label_name: Schema.optionalKey(
+      Schema.NonEmptyString.annotate({
+        description:
+          "The label the imported contacts go under, Imported on and the date unless given.",
+      })
+    ),
+    text: Schema.NonEmptyString.check(Schema.isMaxLength(5_000_000)).annotate({
+      description: "The file's content as text, at most 5 MB.",
+    }),
+  }),
+  output: Schema.Struct({
+    created: Schema.Array(ContactName),
+    label: Schema.NullOr(GroupName),
+    skipped: Schema.Array(
+      Schema.Struct({ index: Schema.Int, reason: Schema.String })
+    ).annotate({ description: "Entries of the file that held no contact." }),
+  }),
+});
