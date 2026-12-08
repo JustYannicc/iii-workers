@@ -1,0 +1,153 @@
+// A spreadsheet as a whole: what it is, reading it from whichever account can open it, making
+// one, and changing its structure with Google's batchUpdate requests.
+import { Schema } from "effect";
+import { Missed, reads, writes } from "google-suite";
+import { defineFunction } from "iii-effect";
+
+import {
+  About,
+  account,
+  DataFilters,
+  Failure,
+  Range,
+  Rows,
+  spreadsheet_id,
+  Tab,
+  Values,
+} from "./shared.ts";
+
+export const getSpreadsheet = defineFunction({
+  ...reads,
+  description:
+    "Reads what a spreadsheet is: its title, locale, time zone, tabs with their sizes, and named ranges. Not its cells.",
+  error: Failure,
+  id: "google-sheets::spreadsheets::get",
+  input: Schema.Struct({ account, spreadsheet_id }),
+  output: About,
+});
+
+export const readSpreadsheet = defineFunction({
+  ...reads,
+  description:
+    "Reads a spreadsheet: its tabs (title, sheet id, size) and, given range, the values there as shown in the sheet. Without account, finds the connected Google accounts that can open it and reads it as the first of them.",
+  error: Failure,
+  id: "google-sheets::spreadsheets::read",
+  input: Schema.Struct({
+    account,
+    range: Schema.optionalKey(Range),
+    spreadsheet_id,
+  }),
+  output: Schema.Struct({
+    missed: Schema.Array(Missed).annotate({
+      description:
+        "Accounts that could not be asked, or cannot open the spreadsheet, and why.",
+    }),
+    spreadsheet: Schema.NullOr(
+      Schema.Struct({
+        account: Schema.String.annotate({
+          description: "The account it was read as.",
+        }),
+        accounts: Schema.Array(Schema.String).annotate({
+          description: "Every account asked that can open it.",
+        }),
+        tabs: Schema.Array(Tab),
+        title: Schema.String,
+        values: Schema.NullOr(Values).annotate({
+          description: "The range's values; null when no range was given.",
+        }),
+      })
+    ).annotate({
+      description:
+        "Null only when every account waits for a person to sign in again: see missed.",
+    }),
+  }),
+});
+
+export const getSpreadsheetByDataFilter = defineFunction({
+  ...reads,
+  description:
+    "Reads the parts of a spreadsheet that data filters select: its title, locale, time zone and named ranges, the tabs the filters touch (not the others), and the cells each filter selects as shown in the sheet. The cell cap is shared by all of them; to read on past it, use google-sheets::values::batch-get-by-data-filter, which names the rest.",
+  error: Failure,
+  id: "google-sheets::spreadsheets::get-by-data-filter",
+  input: Schema.Struct({ account, data_filters: DataFilters, spreadsheet_id }),
+  output: Schema.Struct({
+    ...About.fields,
+    grids: Schema.Array(
+      Schema.Struct({
+        rows: Rows.annotate({
+          description: "Formatted values, row by row, from start_row.",
+        }),
+        sheet_id: Schema.Int,
+        start_column: Schema.Int.annotate({ description: "Counted from 0." }),
+        start_row: Schema.Int.annotate({ description: "Counted from 0." }),
+        truncated: Schema.Boolean.annotate({
+          description:
+            "Over the worker's maxCells setting: whole rows were kept up to it.",
+        }),
+      })
+    ),
+  }),
+});
+
+export const createSpreadsheet = defineFunction({
+  ...writes,
+  description:
+    "Makes a new spreadsheet in the account's Drive, at its top level, with the tabs named (one tab, Sheet1, unless given).",
+  error: Failure,
+  id: "google-sheets::spreadsheets::create",
+  input: Schema.Struct({
+    account,
+    locale: Schema.optionalKey(
+      Schema.String.annotate({ description: "Such as en_US or de_CH." })
+    ),
+    tabs: Schema.optionalKey(
+      Schema.Array(
+        Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(100))
+      ).check(Schema.isMinLength(1), Schema.isMaxLength(200))
+    ),
+    time_zone: Schema.optionalKey(
+      Schema.String.annotate({ description: "Such as Europe/Zurich." })
+    ),
+    title: Schema.String.check(Schema.isMinLength(1)),
+  }),
+  output: About,
+});
+
+/** One of Google's batchUpdate requests: a single key naming its kind, and its body. */
+const Request = Schema.Record(Schema.String, Schema.Json)
+  .check(
+    Schema.makeFilter((request) => {
+      const kinds = Object.keys(request);
+      return (
+        (kinds.length === 1 && /^[a-z][A-Za-z]+$/u.test(kinds[0] ?? "")) ||
+        "one key, the request's kind, such as addSheet"
+      );
+    })
+  )
+  .annotate({
+    description:
+      "One Request as Google documents it: a single key naming its kind (addSheet, deleteSheet, updateSheetProperties, repeatCell, updateCells, mergeCells, updateBorders, insertDimension, deleteDimension, autoResizeDimensions, addConditionalFormatRule, setDataValidation, addProtectedRange, findReplace, sortRange, addChart, addNamedRange, createDeveloperMetadata and the rest), and its body in Google's own camelCase fields. https://developers.google.com/workspace/sheets/api/reference/rest/v4/spreadsheets/request",
+  });
+
+export const batchUpdateSpreadsheet = defineFunction({
+  ...writes,
+  description:
+    "Changes a spreadsheet's structure and formatting with Google's batchUpdate requests: tabs, formats, borders, merges, rows and columns, rules, protected ranges, charts, named ranges, developer metadata. Applied together or not at all, in order. For the common tab changes, google-sheets::tabs::* are simpler.",
+  error: Failure,
+  id: "google-sheets::spreadsheets::batch-update",
+  input: Schema.Struct({
+    account,
+    requests: Schema.Array(Request).check(
+      Schema.isMinLength(1),
+      Schema.isMaxLength(500)
+    ),
+    spreadsheet_id,
+  }),
+  output: Schema.Struct({
+    replies: Schema.Array(Schema.Record(Schema.String, Schema.Json)).annotate({
+      description:
+        "One per request, in order, as Google answers it, such as { addSheet: { properties } }; {} for a request with no reply.",
+    }),
+    spreadsheet_id: Schema.String,
+  }),
+});
