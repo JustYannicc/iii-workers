@@ -7,22 +7,18 @@ import type { FunctionSpec } from "iii-effect";
 
 import type { Failure } from "./contracts.ts";
 import {
-  copyForm,
   createFileUpload,
   deleteResponses,
   linkSheet,
   NeedsAnotherRoute,
   PLANNED,
-  renameForm,
   sendForm,
   setClosedMessage,
   setEmailNotifications,
   setResponseOptions,
   setTheme,
   setValidation,
-  shareForm,
   shortLink,
-  trashForm,
 } from "./contracts.ts";
 
 const refuse = <I, O>(
@@ -53,8 +49,4 @@ export const routesLive = [
   refuse(setEmailNotifications),
   refuse(shortLink),
   refuse(sendForm),
-  refuse(copyForm),
-  refuse(trashForm),
-  refuse(renameForm),
-  refuse(shareForm),
 ];

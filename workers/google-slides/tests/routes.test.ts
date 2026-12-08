@@ -9,7 +9,7 @@ import {
   BROWSER,
   createChart,
   DRIVE,
-  exportPresentation,
+  presentationHistory,
   NeedsAnotherRoute,
   PLANNED,
   ROUTES,
@@ -35,7 +35,7 @@ await test("a capability Google's API lacks fails with NeedsAnotherRoute and sen
     call(setTransition, { presentation_id: "deck-work", type: "fade" })
   );
   const exported = await run(
-    call(exportPresentation, { format: "pdf", presentation_id: "deck-work" })
+    call(presentationHistory, { presentation_id: "deck-work" })
   );
   const chart = await run(
     call(createChart, {

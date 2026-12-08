@@ -11,6 +11,12 @@ export {
   setPublishSettings,
 } from "./contracts/forms.ts";
 export {
+  copyForm,
+  renameForm,
+  shareForm,
+  trashForm,
+} from "./contracts/files.ts";
+export {
   createQuestion,
   deleteItem,
   moveItem,
@@ -26,13 +32,10 @@ export {
 } from "./contracts/responses.ts";
 export {
   BROWSER,
-  copyForm,
   createFileUpload,
   deleteResponses,
-  DRIVE,
   linkSheet,
   PLANNED,
-  renameForm,
   sendForm,
   ROUTES,
   setClosedMessage,
@@ -40,9 +43,7 @@ export {
   setResponseOptions,
   setTheme,
   setValidation,
-  shareForm,
   shortLink,
-  trashForm,
 } from "./contracts/routes.ts";
 export {
   Changed,

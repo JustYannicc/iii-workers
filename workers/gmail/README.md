@@ -215,7 +215,7 @@ Wide events carry ids, counts and account names, never subjects, text, addresses
 
 ## Permissions
 
-What the reads return is a person's mail and settings, and every other function sends, deletes or changes them, so none is open to agents without approval. `gmail::on-config-change` is denied: only the configuration worker runs it. The sweep that wakes scheduled sends and snoozes (the worker's name, then ::workflow::sweep) is registered by `iii-effect-workflow` rather than by a contract here, so `iii-permissions.yaml` cannot name it; deny it in the deployment's policy, as only cron and the worker's own clocks need to call it.
+What the reads return is a person's mail and settings, and every other function sends, deletes or changes them, so none is open to agents without approval. `gmail::on-config-change` is denied: only the configuration worker runs it. The sweep that wakes scheduled sends and snoozes (the worker's name, then ::workflow::sweep) is registered by `iii-effect-workflow` rather than by a contract here, so `iii-permissions.yaml` cannot name it. Deny it with the [`agent-guard`](../agent-guard) worker on the engine: add the line gmail::workflow::sweep (as it is, without quotes) to the `deny` setting of its entry `agent-guard` (`<namespace>-agent-guard` under Compose; the worker's README, "Settings"), keeping the defaults already there. Only cron and the worker's own clocks need to call it.
 
 ## Signalbox tools → where
 

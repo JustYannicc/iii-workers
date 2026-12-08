@@ -15,6 +15,13 @@ export {
   transformObject,
 } from "./contracts/editing.ts";
 export {
+  copyPresentation,
+  exportPresentation,
+  renamePresentation,
+  sharePresentation,
+  trashPresentation,
+} from "./contracts/files.ts";
+export {
   alignText,
   createLine,
   createVideo,
@@ -29,20 +36,17 @@ export {
 export {
   animateObject,
   BROWSER,
-  copyPresentation,
   createChart,
   createComment,
   createVideoFromDrive,
   createWordArt,
   cropImage,
   DRIVE,
-  exportPresentation,
   importSlides,
   listComments,
   PLANNED,
   presentationHistory,
   publishPresentation,
-  renamePresentation,
   resolveComment,
   restoreVersion,
   ROUTES,
@@ -50,8 +54,6 @@ export {
   setLayout,
   setTheme,
   setTransition,
-  sharePresentation,
-  trashPresentation,
   uploadImage,
 } from "./contracts/routes.ts";
 export {
