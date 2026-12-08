@@ -2,7 +2,7 @@
 
 A person's Google Forms as functions on the engine: read, create and change forms, publish, unpublish, open or close them, read the answers people sent, and have Google tell a Cloud Pub/Sub topic when a form or its answers change, for any Google account connected through [`signalbox-connect`](../connect).
 
-Forms is a service of the Google suite. One Google sign-in serves Forms, [Gmail](../gmail), [Drive](../drive) and any other Google service a person turns on; turning one on later asks Google only for what it adds. The worker holds no token and has no settings.
+Forms is a service of the Google suite. One Google sign-in serves Forms, [Gmail](../gmail), [Drive](../google-drive) and any other Google service a person turns on; turning one on later asks Google only for what it adds. The worker holds no token and has no settings.
 
 **iii's stock workers.** iii has no forms or surveys layer, so this worker has nothing to plug into: what it offers is its own.
 

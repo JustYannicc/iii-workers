@@ -2,7 +2,7 @@
 
 A person's Google Slides as functions on the engine: describe and read a presentation, render a slide, and make, move, fill, style and delete slides, shapes, images and tables, for any Google account connected through [`signalbox-connect`](../connect).
 
-Slides is a service of the Google suite. One Google sign-in serves Slides, [Gmail](../gmail), [Drive](../drive) and any other Google service a person turns on; turning one on later asks Google only for what it adds. The worker holds no token.
+Slides is a service of the Google suite. One Google sign-in serves Slides, [Gmail](../gmail), [Drive](../google-drive) and any other Google service a person turns on; turning one on later asks Google only for what it adds. The worker holds no token.
 
 **iii's stock workers.** None is a layer for this: iii's `document` worker turns Office files (a `.pptx`) into Markdown and edits nothing, and has no seam for another backend, so everything here is this worker's own. A deck as plain text is also `google-drive::files::read`. Once connect carries bytes, a `.pptx` in Drive can go to `document::to-markdown`.
 
