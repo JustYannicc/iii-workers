@@ -16,15 +16,16 @@ Every entry was checked on 8 December 2026 against iii `ba3b5fe` (0.28.0-rc.4), 
 
 | Status                    | Entries |
 | ------------------------- | ------: |
-| Filed                     |      10 |
+| Filed                     |      11 |
 | To file as a pull request |      42 |
-| To file as an issue       |      45 |
+| To file as an issue       |      44 |
 | Ours, not upstream        |      19 |
 | Withdrawn                 |      11 |
 | **All**                   | **127** |
 
 | Filing | Entry | State | Looked after by |
 | --- | --- | --- | --- |
+| [iii-hq/iii#2697](https://github.com/iii-hq/iii/issues/2697) | [Find a log record by what it holds](#find-a-log-record-by-what-it-holds) | open | iii logs issue (upstream/iii-logs-issue) |
 | [iii-hq/workers#2117](https://github.com/iii-hq/workers/pull/2117) | [`secrets`: say when the master key is missing or wrong](#secrets-say-when-the-master-key-is-missing-or-wrong) | open | the secrets thread, title to confirm |
 | [iii-hq/workers#2118](https://github.com/iii-hq/workers/pull/2118) | [`secrets`: a store behind the vault](#secrets-a-store-behind-the-vault) | draft tech spec for discussion | the secrets thread, title to confirm |
 | [iii-hq/workers#2116](https://github.com/iii-hq/workers/pull/2116) | [`approval-gate`: ask a policy function, and keep a floor no mode lifts](#approval-gate-ask-a-policy-function-and-keep-a-floor-no-mode-lifts) | open | Rules: the guard and rules::decide, first build |
@@ -171,7 +172,9 @@ iii ships four SDKs at one version and no framework layer for any of them. The c
 
 ### Find a log record by what it holds
 
-Status: **issue** to iii-hq/iii. The write-up is [below](#logs-filter-by-attribute-keep-more-than-1000); it is also where every engine change wide events need is grouped.
+Status: **filed** [iii-hq/iii#2697](https://github.com/iii-hq/iii/issues/2697), open; thread: iii logs issue (upstream/iii-logs-issue).
+
+The write-up is [below](#logs-filter-by-attribute-keep-more-than-1000); it is also where every engine change wide events need is grouped.
 
 ### Keep SDK metrics beyond the engine's memory
 
@@ -815,31 +818,43 @@ call_gate:
 
 ## Logs: filter by attribute, keep more than 1000
 
-The issue for iii-hq/iii that groups what wide events need from the engine. Checked on engine 0.27.1 and on `main` at `ba3b5fe` (0.28.0-rc.4); nothing in it changed between them. Its smaller companions, filed on their own and linked from it: [Default the OpenTelemetry service name to the worker name](#default-the-opentelemetry-service-name-to-the-worker-name), [Tell a worker when its connection comes back](#tell-a-worker-when-its-connection-comes-back), [Tie a configuration change to its notice](#tie-a-configuration-change-to-its-notice), [Telemetry per connection, not per process](#telemetry-per-connection-not-per-process).
+The issue for iii-hq/iii that groups what wide events need from the engine, as filed in [#2697](https://github.com/iii-hq/iii/issues/2697). Checked on engine 0.27.1 and on `main` at `ba3b5fe` (0.28.0-rc.4); nothing in it changed between them. Its smaller companions, filed on their own; none was filed by the time it went out, so each is linked from it in a comment once it is: [Default the OpenTelemetry service name to the worker name](#default-the-opentelemetry-service-name-to-the-worker-name), [Tell a worker when its connection comes back](#tell-a-worker-when-its-connection-comes-back), [Tie a configuration change to its notice](#tie-a-configuration-change-to-its-notice), [Telemetry per connection, not per process](#telemetry-per-connection-not-per-process).
 
-> ### `engine::logs::list`: filter by attribute, and say what is no longer there
+> ### `engine::logs::list`: filter by attribute, say what was evicted, and keep logs as long as traces
 >
-> **What we are doing.** Workers emit one structured log record per function invocation (a "wide event": the whole event as JSON in the body, its key fields as attributes, the invocation's trace and span ids on the record). The point of a wide event is to go from something a person knows (an order number, an account, a failed function) to that record, and from its trace id to the trace.
+> ## What
 >
-> **What stops it.**
+> `engine::logs::list` can't find a log record by what it holds, can't say what it no longer holds, and keeps records for minutes rather than as long as their traces. Four changes, most useful first:
 >
-> 1. `engine::logs::list` filters by `trace_id`, `span_id`, `severity_min`, `severity_text`, `start_time` and `end_time` (`observability/mod.rs:446-463`). It cannot filter by attribute, by `service_name` or by body. `engine::traces::list` already takes `attributes`, `exclude_attributes` and `service_name` (a case-insensitive substring); logs have no counterpart.
-> 2. The log store is a queue in memory of `logs_max_count` records (default 1000) kept for `logs_retention_seconds` (default 3600) (`config.rs:479-480`). On an engine with a few workers, 1000 records are minutes, not the hour: 38 minutes when quiet, 4 minutes after some test calls, and 3 seconds at 300 records a second. The engine's own `tracing` lines share the 1000. `total` is the number of matching records left, so a list that lost most of its window looks complete. Traces are kept on disk for 30 days; their log records are gone within the hour, and at once on a restart. Raising `logs_max_count` keeps more in memory, and `logs_exporter: otlp` sends records elsewhere, but neither gives a query over what is kept, and the exporter reads the same 1024-record broadcast and drops on lag (`otel.rs:5824-5828`).
-> 3. There is no cursor. A reader that wants "everything since I last looked" pages by `offset` over a store that shifts under it, or by overlapping time windows it must deduplicate.
+> 1. **Attribute filters on `engine::logs::list`**, like `engine::traces::list` has (`attributes`, `exclude_attributes`, `service_name`). If it took iii's filter language instead, with the record bound as `input` the way an `observability::on-log` observer's filter already sees it, it would also cover ranges and prefixes.
+> 2. **A response that says what is missing**: the timestamp of the oldest record still held, or a count of evicted records, so a full window can be told apart from a complete answer.
+> 3. **A cursor**: a sequence number on each record and `after: <sequence>`.
+> 4. **A log store on disk** next to `trace_storage`, with its own retention and size cap. If that's out of scope, 1 to 3 would make it practical for a worker to be that store.
 >
-> **What would help, in order of value.**
+> ## Why
 >
-> 1. **Attribute filters on `engine::logs::list`**, as `engine::traces::list` has them, and `service_name`. With iii's filter language it would also cover ranges and prefixes; that needs a path root for a log record, since the language's roots are `input`, `output`, `error`, `caller`, `metadata` and `@` (`crates/iii-filter/src/path.rs:20-29`).
-> 2. **A response that says what is missing**: the timestamp of the oldest record still held, or a count of evicted records, so a full window can be told from a complete answer.
-> 3. **A cursor**: a sequence number per record and `after: <sequence>`.
-> 4. **A log store on disk** beside `trace_storage`, with its own retention and size cap. If that is out of scope, 1 to 3 make it practical for a worker to be that store.
+> Some workers emit one structured record per invocation: the whole event as JSON in the body, its key fields as attributes, the invocation's trace and span ids on the record. The point is to go from something a person knows (an order number, an account, a failed function) to that record, and from its trace id to the trace. Today that breaks in three places.
 >
-> **Two smaller things.**
+> **No filter by content.** `engine::logs::list` filters by `trace_id`, `span_id`, `severity_min`, `severity_text`, `start_time` and `end_time` ([`LogsListInput`](https://github.com/iii-hq/iii/blob/ba3b5fe8b3c0b19e8be9b61b9dac67195d60b069/engine/src/workers/observability/mod.rs#L446-L463)). It can't filter by attribute, by `service_name` or by body. `engine::traces::list` takes `attributes`, `exclude_attributes` and `service_name` (a case-insensitive substring); logs have no counterpart.
 >
-> - `observability::on-log` reads the ingest broadcast (1024 records); a subscriber that lags skips records with a warning at most every 10 s, and the skipped records are not in the observer's `dropped` counts.
-> - The request schema of `observability::on-log` marks `trace_id`, `span_id` and the instrumentation scope's name and version as required strings (`event_formats.rs:90-114`); the engine sends `null` for them on records without a trace or scope.
+> **The window is short and doesn't say so.** The log store is an in-memory queue of `logs_max_count` records (default 1000) kept for `logs_retention_seconds` (default 3600) ([config](https://github.com/iii-hq/iii/blob/ba3b5fe8b3c0b19e8be9b61b9dac67195d60b069/engine/src/workers/observability/config.rs#L479-L480)), and the engine's own `tracing` lines share it. On 0.27.1 with a few workers, 1000 records covered 38 minutes when quiet (565 of them engine lines), 4 minutes after some test calls, and 3 seconds at 300 records a second. `total` counts the matching records still held, so a list that lost most of its window looks complete. Traces are kept on disk, by default for 30 days (up to 1 GiB); their log records are gone within the hour, and at once on a restart.
 >
-> **What a worker does meanwhile.** It observes `observability::on-log` with a filter on a marker attribute, stores each record in SQLite with an index over every field, and reads `engine::logs::list` after a start or a reconnect to catch up, deduplicating by body. It loses what the store no longer holds by then: at 300 records a second, a 5-second restart lost about 500 of 1500.
+> Raising `logs_max_count` keeps more in memory, and a stricter `level` keeps engine lines out, but neither gives a way to query by content. `logs_exporter: otlp` hands records to a collector, which is fine for anyone who runs one, but the exporter reads the same 1024-record broadcast and drops on lag ([`otel.rs`](https://github.com/iii-hq/iii/blob/ba3b5fe8b3c0b19e8be9b61b9dac67195d60b069/engine/src/workers/observability/otel.rs#L5824-L5828)), so the exported stream has gaps under load too.
+>
+> **No cursor.** A reader that wants "everything since I last looked" pages by `offset` over a store that shifts under it, or by overlapping time windows it has to deduplicate.
+>
+> ## Notes
+>
+> Checked on 0.27.1 and on `main` at `ba3b5fe` (0.28.0-rc.4); none of the above changed between them.
+>
+> Two smaller things in the same area:
+>
+> - The engine's single `observability::on-log` subscriber reads the same 1024-record broadcast. When it lags, every observer misses those records; the only sign is a warning at most every 10 s (since #2346), and the skipped records aren't in any observer's `dropped` counts.
+> - The request schema of `observability::on-log` marks `trace_id`, `span_id` and the instrumentation scope's name and version as required strings ([`LogEvent`](https://github.com/iii-hq/iii/blob/ba3b5fe8b3c0b19e8be9b61b9dac67195d60b069/engine/src/event_formats.rs#L88-L114)), but the engine sends `null` for them on records without a trace or scope.
+>
+> What a worker can do meanwhile: observe `observability::on-log` with a filter on a marker attribute, store each record in SQLite with an index over every field, and read `engine::logs::list` after a start or a reconnect to catch up, deduplicating by body. It still loses whatever the store no longer holds by then: at 300 records a second, a 5-second restart of that worker lost about 500 of 1500.
+>
+> Related: #1859 made `logs_max_count` and the exporter runtime-tunable; #2072 reported the lag-warning loop, fixed by #2346; #2365 fixed the on-log loop. Happy to split this into separate issues if that's easier to track.
 
 ## mcp-client: keep MCP Apps views and typed results
 
