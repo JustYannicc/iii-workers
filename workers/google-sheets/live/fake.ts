@@ -9,70 +9,13 @@ import { Option, Schema } from "effect";
 import type { Answer, Sent } from "signalbox-connect/testing";
 
 import type { Fake } from "../../../packages/google-suite/live/fake.ts";
-import { book, cellsOf, lookup, select, tab } from "./book.ts";
+import { book, cellsOf, lookup, resolve, select, shown, tab } from "./book.ts";
 import type { Book, Metadata } from "./book.ts";
+import { accounts } from "./seed.ts";
 import { metadataOf, propertiesOf } from "./shapes.ts";
 import { batchUpdate } from "./structure.ts";
 import { Body, error, ok, onRange, onValues, unparsable } from "./values.ts";
 import type { Asked } from "./values.ts";
-
-const shared = book("Shared plan", [
-  [
-    "Plan",
-    [
-      ["Step", "Owner"],
-      ["Draft", "Ada"],
-    ],
-  ],
-]);
-const accounts: Record<string, Record<string, Book>> = {
-  personal: {
-    "budget-2026": book(
-      "Budget 2026",
-      [
-        [
-          "Sheet1",
-          [
-            ["Month", "Spent"],
-            ["January", 120],
-            ["February", 95.5],
-          ],
-        ],
-        ["Notes and ideas", [["Remember the plants"]]],
-      ],
-      [
-        {
-          dimension: "ROWS",
-          index: 1,
-          metadataId: 1,
-          metadataKey: "month",
-          metadataValue: "january",
-          sheetId: 0,
-          visibility: "DOCUMENT",
-        },
-        {
-          metadataId: 2,
-          metadataKey: "source",
-          sheetId: 0,
-          visibility: "DOCUMENT",
-        },
-      ]
-    ),
-    "shared-sheet": shared,
-  },
-  work: {
-    "shared-sheet": shared,
-    "team-tracker": book("Team tracker", [
-      [
-        "Tasks",
-        [
-          ["Task", "Done"],
-          ["Ship sheets", false],
-        ],
-      ],
-    ]),
-  },
-};
 
 const spreadsheetOf = (
   id: string,
@@ -119,6 +62,43 @@ const spreadsheetOf = (
   spreadsheetId: id,
   spreadsheetUrl: `https://docs.google.com/spreadsheets/d/${id}/edit`,
 });
+
+// spreadsheets.get with one range and its grid data: the range's tab, its cells as shown.
+const gridOf = (sheet: Book, range: string) => {
+  const box = resolve(sheet, range);
+  if (box === undefined) {
+    return unparsable(range);
+  }
+  return ok({
+    sheets: [
+      {
+        data: [
+          {
+            rowData: cellsOf(box, "UNFORMATTED_VALUE").map((row) => ({
+              values: row.map((cell) =>
+                cell === ""
+                  ? {}
+                  : {
+                      formattedValue: shown(cell),
+                      userEnteredValue:
+                        typeof cell === "string" && cell.startsWith("=")
+                          ? { formulaValue: cell }
+                          : {},
+                    }
+              ),
+            })),
+            ...(box.c1 === 0 ? {} : { startColumn: box.c1 }),
+            ...(box.r1 === 0 ? {} : { startRow: box.r1 }),
+          },
+        ],
+        properties: {
+          title: box.tab.title,
+          ...(box.tab.sheetId === 0 ? {} : { sheetId: box.tab.sheetId }),
+        },
+      },
+    ],
+  });
+};
 
 const create = (sent: Sent, account: string) => {
   const Create = Schema.Struct({
@@ -213,7 +193,13 @@ const answer = (
   if (route.search !== undefined) {
     return search(asked);
   }
-  return sent.method === "GET" ? ok(spreadsheetOf(id, sheet)) : undefined;
+  if (sent.method !== "GET") {
+    return undefined;
+  }
+  return asked.query.ranges === undefined ||
+    asked.query.includeGridData !== "true"
+    ? ok(spreadsheetOf(id, sheet))
+    : gridOf(sheet, asked.query.ranges);
 };
 
 const copyTo = (

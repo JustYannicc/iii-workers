@@ -20,6 +20,8 @@ A spreadsheet is named by its id, the part after `/d/` in its address. Ranges ar
 - A person wants a tab added, renamed, copied elsewhere or removed: `google-sheets::tabs::*`, naming the tab by its sheet id from `google-sheets::spreadsheets::get`.
 - A person wants a header bold, columns resized, cells merged, a dropdown, a protected range or a chart: `google-sheets::spreadsheets::batch-update` with Google's Request objects.
 - An automation tags rows it wrote so it can find them again after people sort or insert rows: `createDeveloperMetadata` through batch-update, then the `*-by-data-filter` functions and `google-sheets::developer-metadata::search` with a `developer_metadata_lookup`.
+- A person asks what a cell's formula, note or link is, how it is formatted, or which dropdown it has: `google-sheets::cells::get`. What is frozen, protected, merged, filtered or charted: `google-sheets::spreadsheets::structure`.
+- A function fails with `NotOffered`: Google's API cannot do it yet; tell the person, with the route the failure names, and offer what can be done instead (an image in a cell with `=IMAGE(...)`, a download through google-drive).
 - A function fails with `AccountNotFound` or `SignInRequired`: give the person the `sign_in_url` it carries. If the reason says Sheets is not turned on, the link turns it on.
 
 ## Boundaries
@@ -29,7 +31,8 @@ A spreadsheet is named by its id, the part after `/d/` in its address. Ranges ar
 - In rows to write, `null` leaves a cell as it is and `""` empties it. `google-sheets::values::clear` empties values and keeps formatting.
 - `google-sheets::spreadsheets::batch-update` passes Google's requests through in Google's camelCase; the worker checks only that each is one kind with its body. All apply or none do. Prefer the named tab functions for tab changes.
 - Deleting a tab, or a `deleteSheet` request, takes its cells away; only Google Sheets' version history brings them back. Confirm with the person first.
-- It does not find spreadsheets by name, share them or read comments: those are Drive's.
+- It does not find spreadsheets by name, share them, list versions or read comments: those are Drive's, in google-drive.
+- Restoring or naming a version, a cell's edit history, named functions, images over cells, drawings, Apps Script, linking a form, notification settings, spelling, Gemini, data extraction, download and publish have functions that fail with `NotOffered` until their route is built.
 - A 404 means the account cannot open the spreadsheet: try another account, or read without `account`.
 
 ## Functions
@@ -43,4 +46,7 @@ A spreadsheet is named by its id, the part after `/d/` in its address. Ranges ar
 - `google-sheets::values::update`, `google-sheets::values::batch-update` and `google-sheets::values::batch-update-by-data-filter` — overwrite one range, several, or what data filters select.
 - `google-sheets::values::append` — add rows after the last row of the table in a range.
 - `google-sheets::values::clear`, `google-sheets::values::batch-clear` and `google-sheets::values::batch-clear-by-data-filter` — empty one range, several, or what data filters select.
+- `google-sheets::cells::get` — what a person sees in cells beyond values: formula, note, link, format, rule, smart chips.
+- `google-sheets::spreadsheets::structure` — settings, frozen rows, merges, conditional formats, filters, protected ranges, charts, groups and the rest, per tab.
+- `google-sheets::versions::restore`, `google-sheets::versions::name`, `google-sheets::cells::history`, `google-sheets::named-functions::list`, `google-sheets::named-functions::create`, `google-sheets::images::insert`, `google-sheets::drawings::insert`, `google-sheets::scripts::create`, `google-sheets::forms::link`, `google-sheets::notifications::set`, `google-sheets::spelling::check`, `google-sheets::gemini::ask`, `google-sheets::chips::extract`, `google-sheets::spreadsheets::export`, `google-sheets::spreadsheets::publish` — not offered by Google's API yet; each fails with `NotOffered` naming its planned route.
 - `google-sheets::developer-metadata::get` and `google-sheets::developer-metadata::search` — developer metadata by id, or by data filter.

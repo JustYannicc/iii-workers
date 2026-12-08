@@ -24,6 +24,7 @@ Every function takes `account`, the name of a connected Google account, and uses
 | --- | --- |
 | `google-sheets::spreadsheets::read` | A spreadsheet's tabs (title, sheet id, size) and, given a range, its values, found in whichever account can open it |
 | `google-sheets::spreadsheets::get` | Title, locale, time zone, tabs and named ranges; no cells |
+| `google-sheets::spreadsheets::structure` | How it is built, in Google's shapes: settings, theme, named ranges, data sources, and per tab frozen rows, gridlines, merges, conditional formats, filters and filter views, protected ranges, charts, alternating colors, groups, slicers, tables, developer metadata |
 | `google-sheets::spreadsheets::get-by-data-filter` | The same, and the cells data filters select, as shown, tab by tab |
 | `google-sheets::spreadsheets::create` | Makes a spreadsheet, with the tabs named (writes) |
 | `google-sheets::spreadsheets::batch-update` | Google's batchUpdate requests as they are: formatting, borders, merges, rows and columns, rules, protection, charts, named ranges, developer metadata; all or none (writes) |
@@ -31,6 +32,7 @@ Every function takes `account`, the name of a connected Google account, and uses
 | `google-sheets::tabs::rename` | Renames a tab (writes) |
 | `google-sheets::tabs::delete` | Deletes a tab and its cells (writes) |
 | `google-sheets::tabs::copy` | Copies a tab into another spreadsheet, or the same one (writes) |
+| `google-sheets::cells::get` | What a person sees in a range's cells beyond values: formula, note, link, format, dropdown or checkbox rule, smart chips |
 | `google-sheets::values::get` | The values of one range, with Google's render options |
 | `google-sheets::values::batch-get` | The values of several ranges at once |
 | `google-sheets::values::batch-get-by-data-filter` | The values data filters select |
@@ -81,9 +83,27 @@ pnpm call configuration::set '{"id":"google-sheets","value":{"maxCells":2000}}'
 
 The reads change nothing, but they read a person's spreadsheets, so none is open to agents without approval until a rule decides what an agent may read unattended. The writes change the spreadsheet in the person's name and always need approval: `google-sheets::tabs::delete` and a `deleteSheet` request in `google-sheets::spreadsheets::batch-update` take a tab and its cells away, and only Google Sheets' version history brings them back. The worker's own `on-config-change` function re-reads the settings; agents may not call it.
 
-## Not here
+## What Google's API does not offer
 
-Every Sheets API method has a function. What the worker leaves to others: finding a spreadsheet by name is Drive's search (`google-drive::files::list`); comments and sharing are Drive's; a Sheet as one CSV file is Drive's export (`google-drive::files::read`). The cell formats and notes in `spreadsheets.get`'s grid data are not read back: `google-sheets::spreadsheets::get-by-data-filter` gives the values as shown, and formats are set through `google-sheets::spreadsheets::batch-update`.
+What a person can do in Google Sheets and the API cannot is a function all the same, under the name it keeps once a route is built. Today each fails with `NotOffered` (`capability`, `reason`, `route`), so a caller sees the gap and what will close it.
+
+| Function | Planned route |
+| --- | --- |
+| `google-sheets::versions::restore`, `google-sheets::versions::name` | iii's browser worker on Google's page (File > Version history): Drive's revisions API lists and exports versions but cannot restore or name one |
+| `google-sheets::cells::history` | Browser worker: right-click > Show edit history |
+| `google-sheets::named-functions::list`, `google-sheets::named-functions::create` | Browser worker: Data > Named functions |
+| `google-sheets::images::insert` | Browser worker: Insert > Image over cells. An image in a cell works now: `=IMAGE(url)` through `google-sheets::values::update` with `USER_ENTERED` |
+| `google-sheets::drawings::insert` | Browser worker: Insert > Drawing |
+| `google-sheets::scripts::create` | A `google-apps-script` service on connect (script.googleapis.com, scope `script.projects`) |
+| `google-sheets::forms::link` | Browser worker: Tools > Create a new form; the Forms API cannot set a response destination |
+| `google-sheets::notifications::set` | Browser worker: Tools > Notification settings |
+| `google-sheets::spelling::check` | Browser worker: Tools > Spelling |
+| `google-sheets::gemini::ask` | Browser worker: the Gemini side panel |
+| `google-sheets::chips::extract` | Browser worker: Data > Data extraction |
+| `google-sheets::spreadsheets::export` | google-drive's download (Drive `files.export`) once connect carries bytes (connect's pull request #20); print settings through Google's export address on docs.google.com |
+| `google-sheets::spreadsheets::publish` | google-drive, which holds Drive's scopes: `revisions.update` with `published` |
+
+A browser route needs the account signed in to Google in the browser worker's profile, once, by a person; nothing here signs in. Sharing, comments, the list of versions, copying, moving and trashing a spreadsheet, and finding one by name are Drive's, in google-drive.
 
 ## Files
 
@@ -93,6 +113,8 @@ Every Sheets API method has a function. What the worker leaves to others: findin
 | `src/settings.ts` | `maxCells` |
 | `src/contracts.ts`, `src/contracts/` | The functions' contracts, one module per resource, and what they share |
 | `src/google.ts`, `src/google-spreadsheet.ts`, `src/google-filters.ts` | Google's answers the worker reads, and data filters and developer metadata in Google's shape |
+| `src/contracts/routes.ts`, `src/routes.ts` | What Google's API does not offer: contracts and the handlers that refuse with a route |
+| `src/inspect.ts` | Cell details and a spreadsheet's structure |
 | `src/cells.ts`, `src/answers.ts` | The cell cap and the range of what it left out; answers about values, shaped |
 | `src/spreadsheets.ts`, `src/structure.ts`, `src/values.ts`, `src/filters.ts`, `src/metadata.ts` | The handlers, by resource; `src/served.ts` serves them all |
 | `tests/` | The handlers against a stand-in for connect |

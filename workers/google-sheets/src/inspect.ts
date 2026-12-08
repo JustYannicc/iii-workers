@@ -1,0 +1,243 @@
+/* oxlint-disable no-redeclare -- a schema and its type share a name. */
+// What a person sees beyond values: the details of cells (formulas, notes, links, formats, rules,
+// chips) and how a spreadsheet is built. Both read spreadsheets.get with a fields mask. The wide
+// event gets ids and counts, never a cell, a note or a title.
+import { Effect, Schema } from "effect";
+import { EvlogLogger, implement } from "iii-effect";
+
+import { cap, columnLetters } from "./cells.ts";
+import { getCells, getStructure } from "./contracts.ts";
+import type { CellInfo } from "./contracts/cells.ts";
+import { spreadsheetPath } from "./google.ts";
+import { service } from "./service.ts";
+import { settings } from "./settings.ts";
+
+const GoogleObject = Schema.Record(Schema.String, Schema.Json);
+const Objects = Schema.optionalKey(Schema.Array(GoogleObject));
+
+// https://developers.google.com/workspace/sheets/api/reference/rest/v4/spreadsheets/cells#CellData
+const CellData = Schema.Struct({
+  chipRuns: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({
+        chip: Schema.optionalKey(
+          Schema.Struct({
+            personProperties: Schema.optionalKey(
+              Schema.Struct({ email: Schema.String })
+            ),
+            richLinkProperties: Schema.optionalKey(
+              Schema.Struct({ uri: Schema.String })
+            ),
+          })
+        ),
+        startIndex: Schema.optionalKey(Schema.Int),
+      })
+    )
+  ),
+  dataValidation: Schema.optionalKey(GoogleObject),
+  formattedValue: Schema.optionalKey(Schema.String),
+  hyperlink: Schema.optionalKey(Schema.String),
+  note: Schema.optionalKey(Schema.String),
+  userEnteredFormat: Schema.optionalKey(GoogleObject),
+  userEnteredValue: Schema.optionalKey(
+    Schema.Struct({ formulaValue: Schema.optionalKey(Schema.String) })
+  ),
+});
+type CellData = typeof CellData.Type;
+
+const CellsAnswer = Schema.Struct({
+  sheets: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({
+        data: Schema.optionalKey(
+          Schema.Array(
+            Schema.Struct({
+              rowData: Schema.optionalKey(
+                Schema.Array(
+                  Schema.Struct({
+                    values: Schema.optionalKey(Schema.Array(CellData)),
+                  })
+                )
+              ),
+              startColumn: Schema.optionalKey(Schema.Int),
+              startRow: Schema.optionalKey(Schema.Int),
+            })
+          )
+        ),
+        properties: Schema.Struct({
+          sheetId: Schema.optionalKey(Schema.Int),
+          title: Schema.String,
+        }),
+      })
+    )
+  ),
+});
+
+const CELL_FIELDS =
+  "sheets(properties(sheetId,title),data(startRow,startColumn,rowData(values(formattedValue,userEnteredValue(formulaValue),note,hyperlink,userEnteredFormat,dataValidation,chipRuns))))";
+
+/** A cell as a person sees it, or null when it holds nothing at all. */
+const infoOf = (cell: CellData): CellInfo | null => {
+  const info: CellInfo = {
+    chips: (cell.chipRuns ?? []).flatMap((run) =>
+      run.chip?.personProperties === undefined &&
+      run.chip?.richLinkProperties === undefined
+        ? []
+        : [
+            {
+              person_email: run.chip.personProperties?.email ?? null,
+              start_index: run.startIndex ?? 0,
+              uri: run.chip.richLinkProperties?.uri ?? null,
+            },
+          ]
+    ),
+    format: cell.userEnteredFormat ?? null,
+    formula: cell.userEnteredValue?.formulaValue ?? null,
+    hyperlink: cell.hyperlink ?? null,
+    note: cell.note ?? null,
+    validation: cell.dataValidation ?? null,
+    value: cell.formattedValue ?? null,
+  };
+  const empty =
+    info.chips.length === 0 &&
+    Object.entries(info).every(
+      ([key, value]) => key === "chips" || value === null
+    );
+  return empty ? null : info;
+};
+
+const quoted = (title: string) => `'${title.replaceAll("'", "''")}'`;
+
+export const getCellsLive = implement(getCells, (input) =>
+  Effect.gen(function* cells() {
+    const answer = yield* service
+      .send({
+        account: input.account,
+        method: "GET",
+        path: spreadsheetPath(input.spreadsheet_id),
+        query: {
+          fields: CELL_FIELDS,
+          includeGridData: true,
+          ranges: input.range,
+        },
+      })
+      .pipe(service.as(CellsAnswer));
+    const sheet = answer.sheets?.[0];
+    const grid = sheet?.data?.[0];
+    const rows = (grid?.rowData ?? []).map((row) =>
+      (row.values ?? []).map(infoOf)
+    );
+    const { maxCells } = yield* settings.get;
+    const capped = cap(rows, maxCells, true);
+    const startRow = grid?.startRow ?? 0;
+    const startColumn = grid?.startColumn ?? 0;
+    const width = Math.max(1, ...rows.map((row) => row.length));
+    const log = yield* EvlogLogger;
+    log.set({
+      cells: {
+        returned: capped.cells,
+        total: capped.total,
+        truncated: capped.truncated,
+      },
+      spreadsheet_id: input.spreadsheet_id,
+    });
+    return {
+      // Open-ended rows (A51:D) read on to the end of the range's columns.
+      rest_range:
+        capped.truncated && sheet !== undefined
+          ? `${quoted(sheet.properties.title)}!${columnLetters(startColumn + 1)}${startRow + capped.kept.length + 1}:${columnLetters(startColumn + width)}`
+          : null,
+      rows: capped.kept,
+      sheet_id: sheet?.properties.sheetId ?? 0,
+      start_column: startColumn,
+      start_row: startRow,
+      truncated: capped.truncated,
+    };
+  })
+);
+
+// https://developers.google.com/workspace/sheets/api/reference/rest/v4/spreadsheets#Spreadsheet
+// and #Sheet: what a spreadsheet and each tab hold besides cells.
+const StructureAnswer = Schema.Struct({
+  dataSources: Objects,
+  namedRanges: Objects,
+  properties: GoogleObject,
+  sheets: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({
+        bandedRanges: Objects,
+        basicFilter: Schema.optionalKey(GoogleObject),
+        charts: Objects,
+        columnGroups: Objects,
+        conditionalFormats: Objects,
+        developerMetadata: Objects,
+        filterViews: Objects,
+        merges: Objects,
+        properties: GoogleObject.check(
+          Schema.makeFilter(
+            (properties) =>
+              typeof properties.title === "string" || "a tab with a title"
+          )
+        ),
+        protectedRanges: Objects,
+        rowGroups: Objects,
+        slicers: Objects,
+        tables: Objects,
+      })
+    )
+  ),
+  spreadsheetId: Schema.String,
+});
+
+const STRUCTURE_FIELDS =
+  "spreadsheetId,properties,namedRanges,dataSources,sheets(properties,merges,conditionalFormats,filterViews,protectedRanges,basicFilter,charts,bandedRanges,developerMetadata,rowGroups,columnGroups,slicers,tables)";
+
+export const getStructureLive = implement(getStructure, (input) =>
+  Effect.gen(function* structure() {
+    const answer = yield* service
+      .send({
+        account: input.account,
+        method: "GET",
+        path: spreadsheetPath(input.spreadsheet_id),
+        query: { fields: STRUCTURE_FIELDS, includeGridData: false },
+      })
+      .pipe(service.as(StructureAnswer));
+    const tabs = (answer.sheets ?? []).map((sheet) => ({
+      banded_ranges: sheet.bandedRanges ?? [],
+      basic_filter: sheet.basicFilter ?? null,
+      charts: sheet.charts ?? [],
+      column_groups: sheet.columnGroups ?? [],
+      conditional_formats: sheet.conditionalFormats ?? [],
+      developer_metadata: sheet.developerMetadata ?? [],
+      filter_views: sheet.filterViews ?? [],
+      merges: sheet.merges ?? [],
+      properties: sheet.properties,
+      protected_ranges: sheet.protectedRanges ?? [],
+      row_groups: sheet.rowGroups ?? [],
+      // Google leaves sheetId out for the tab whose id is 0.
+      sheet_id:
+        typeof sheet.properties.sheetId === "number"
+          ? sheet.properties.sheetId
+          : 0,
+      slicers: sheet.slicers ?? [],
+      tables: sheet.tables ?? [],
+      title:
+        typeof sheet.properties.title === "string"
+          ? sheet.properties.title
+          : "",
+    }));
+    const log = yield* EvlogLogger;
+    log.set({
+      charts: tabs.reduce((sum, tab) => sum + tab.charts.length, 0),
+      spreadsheet_id: input.spreadsheet_id,
+      tabs: tabs.length,
+    });
+    return {
+      data_sources: answer.dataSources ?? [],
+      named_ranges: answer.namedRanges ?? [],
+      properties: answer.properties,
+      spreadsheet_id: answer.spreadsheetId,
+      tabs,
+    };
+  })
+);

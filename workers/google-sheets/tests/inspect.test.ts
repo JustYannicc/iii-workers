@@ -1,0 +1,187 @@
+// What a person sees beyond values, and what Google's API does not offer, against a stand-in for
+// connect: cell details, how a spreadsheet is built, and the functions that refuse with a route.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import { call } from "iii-effect";
+import { withConnect } from "signalbox-connect/testing";
+
+import {
+  askGemini,
+  exportSpreadsheet,
+  getCells,
+  getStructure,
+  NotOffered,
+  restoreVersion,
+} from "../src/contracts.ts";
+import { functions, ID } from "./harness.ts";
+
+await test("a range's cells come with formulas, notes, links, formats, rules and chips; empty ones are null", async () => {
+  const { run, sent } = withConnect(functions(), {
+    body: {
+      sheets: [
+        {
+          data: [
+            {
+              rowData: [
+                {
+                  values: [
+                    {
+                      formattedValue: "3",
+                      note: "Checked by Ada",
+                      userEnteredFormat: { textFormat: { bold: true } },
+                      userEnteredValue: { formulaValue: "=1+2" },
+                    },
+                    {},
+                    {
+                      chipRuns: [
+                        {},
+                        {
+                          chip: {
+                            personProperties: { email: "ada@example.com" },
+                          },
+                          startIndex: 4,
+                        },
+                      ],
+                      dataValidation: { condition: { type: "BOOLEAN" } },
+                      formattedValue: "Ask @",
+                      hyperlink: "https://example.com",
+                    },
+                  ],
+                },
+              ],
+              startColumn: 1,
+              startRow: 4,
+            },
+          ],
+          properties: { sheetId: 7, title: "Q1" },
+        },
+      ],
+    },
+    status: 200,
+  });
+  const result = await run(
+    call(getCells, { range: "'Q1'!B5:D5", spreadsheet_id: ID })
+  );
+  assert.equal(sent[0]?.path, `/v4/spreadsheets/${ID}`);
+  assert.equal(sent[0]?.query?.ranges, "'Q1'!B5:D5");
+  assert.equal(sent[0]?.query?.includeGridData, "true");
+  assert.match(sent[0]?.query?.fields ?? "", /note/u);
+  assert.ok(result._tag === "Success");
+  assert.deepEqual(result.success, {
+    rest_range: null,
+    rows: [
+      [
+        {
+          chips: [],
+          format: { textFormat: { bold: true } },
+          formula: "=1+2",
+          hyperlink: null,
+          note: "Checked by Ada",
+          validation: null,
+          value: "3",
+        },
+        null,
+        {
+          chips: [
+            { person_email: "ada@example.com", start_index: 4, uri: null },
+          ],
+          format: null,
+          formula: null,
+          hyperlink: "https://example.com",
+          note: null,
+          validation: { condition: { type: "BOOLEAN" } },
+          value: "Ask @",
+        },
+      ],
+    ],
+    sheet_id: 7,
+    start_column: 1,
+    start_row: 4,
+    truncated: false,
+  });
+});
+
+await test("cells over the cap keep whole rows and say where to read on", async () => {
+  const { run } = withConnect(functions(2), {
+    body: {
+      sheets: [
+        {
+          data: [
+            {
+              rowData: [
+                { values: [{ formattedValue: "a" }, { formattedValue: "b" }] },
+                { values: [{ formattedValue: "c" }] },
+              ],
+              startRow: 9,
+            },
+          ],
+          properties: { title: "It's" },
+        },
+      ],
+    },
+    status: 200,
+  });
+  const result = await run(
+    call(getCells, { range: "A10:B20", spreadsheet_id: ID })
+  );
+  assert.ok(result._tag === "Success");
+  assert.equal(result.success.rows.length, 1);
+  assert.equal(result.success.rest_range, "'It''s'!A11:B");
+});
+
+await test("a spreadsheet's structure comes back tab by tab in Google's own shapes", async () => {
+  const { run, sent } = withConnect(functions(), {
+    body: {
+      properties: { autoRecalc: "ON_CHANGE", title: "Budget" },
+      sheets: [
+        {
+          merges: [{ endColumnIndex: 2, endRowIndex: 1, startColumnIndex: 0 }],
+          properties: {
+            gridProperties: { frozenRowCount: 1 },
+            title: "Sheet1",
+          },
+          protectedRanges: [{ description: "Totals", protectedRangeId: 5 }],
+        },
+      ],
+      spreadsheetId: ID,
+    },
+    status: 200,
+  });
+  const result = await run(call(getStructure, { spreadsheet_id: ID }));
+  assert.equal(sent[0]?.query?.includeGridData, "false");
+  assert.match(sent[0]?.query?.fields ?? "", /protectedRanges/u);
+  assert.ok(result._tag === "Success");
+  assert.deepEqual(result.success.properties, {
+    autoRecalc: "ON_CHANGE",
+    title: "Budget",
+  });
+  const [tab] = result.success.tabs;
+  assert.equal(tab?.sheet_id, 0);
+  assert.equal(tab?.title, "Sheet1");
+  assert.equal(tab?.merges.length, 1);
+  assert.equal(tab?.protected_ranges.length, 1);
+  assert.equal(tab?.basic_filter, null);
+  assert.deepEqual(tab?.charts, []);
+});
+
+await test("what Google's API does not offer fails with NotOffered naming the route, and sends nothing", async () => {
+  const { run, sent } = withConnect(functions(), { body: {}, status: 200 });
+  const results = [
+    await run(call(restoreVersion, { spreadsheet_id: ID, version_id: "12" })),
+    await run(call(exportSpreadsheet, { format: "xlsx", spreadsheet_id: ID })),
+    await run(call(askGemini, { prompt: "Sum it up", spreadsheet_id: ID })),
+  ];
+  for (const result of results) {
+    assert.ok(
+      result._tag === "Failure" && result.failure instanceof NotOffered,
+      JSON.stringify(result)
+    );
+    assert.notEqual(result.failure.route, "");
+  }
+  assert.match(
+    results[0]?._tag === "Failure" ? results[0].failure.message : "",
+    /browser worker/u
+  );
+  assert.equal(sent.length, 0);
+});
