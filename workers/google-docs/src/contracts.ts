@@ -76,23 +76,24 @@ export {
   updatePreferences,
 } from "./planned-tools.ts";
 export {
-  copyDocument,
   documentActivity,
-  documentDetails,
-  listVersions,
-  moveDocument,
-  renameDocument,
+  emailDocument,
   runExtension,
-  starDocument,
-  trashDocument,
 } from "./planned-files.ts";
 export {
-  emailDocument,
+  copyDocument,
+  documentDetails,
+  ExportFormat,
   exportDocument,
+  listVersions,
+  moveDocument,
   publishDocument,
+  renameDocument,
   requestApproval,
   shareDocument,
-} from "./planned-sharing.ts";
+  starDocument,
+  trashDocument,
+} from "./files.ts";
 export {
   createFooter,
   createFootnote,

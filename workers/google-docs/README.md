@@ -6,7 +6,7 @@ Google Docs is a service of the Google suite. One Google sign-in serves [Gmail](
 
 ## Docs and iii's stock workers
 
-No stock iii worker is a layer for this. Checked: `document` and `pdf` read Office files and PDFs as Markdown and edit nothing; `storage` keeps bytes by key; `openwiki` is a wiki over git repositories; `canvas` keeps diagrams; `browser` and `web` drive pages and send HTTP requests, which makes them routes, not places a document lives. So everything a person does inside a Google Doc is here. What a person does with it as a file (copying, renaming, moving, sharing, version history, publishing, downloading) is Drive's API: each has a function here already that fails with `NotOffered` naming the Drive worker's function it will call.
+No stock iii worker is a layer for this. Checked: `document` and `pdf` read Office files and PDFs as Markdown and edit nothing; `storage` keeps bytes by key; `openwiki` is a wiki over git repositories; `canvas` keeps diagrams; `browser` and `web` drive pages and send HTTP requests, which makes them routes, not places a document lives. So everything a person does inside a Google Doc is here. What a person does with it as a file (copying, renaming, moving, sharing, version history, publishing, approvals, downloading) is Drive's API: the functions for it here call the [Drive worker](../google-drive)'s, which must run on the same engine with Drive turned on for the account.
 
 ## Connect an account
 
@@ -85,22 +85,26 @@ No Google API offers these; the route is iii's stock `browser` worker driving th
 | `google-docs::reactions::add` | Emoji reactions |
 | `google-docs::spelling::check`, `google-docs::documents::compare`, `google-docs::documents::translate`, `google-docs::citations::insert`, `google-docs::preferences::update` | Tools > Spelling and grammar, Compare documents, Translate document, Citations, Preferences |
 
-Another Google API offers these, under an address this worker does not reach (one origin per service); each will call the function named, in the Drive worker (`drive` on the engine today, becoming `google-drive`), the Gmail worker or an Apps Script worker:
+The document as a file. Google's Drive API does these, not the Docs API; each calls the [Drive worker](../google-drive)'s function named, so that worker must run on the same engine with Drive turned on for the account:
+
+| Function | What a person does | Calls |
+| --- | --- | --- |
+| `google-docs::documents::copy` | Make a copy; a new document from a template | `google-drive::files::copy` |
+| `google-docs::documents::rename`, `google-docs::documents::star`, `google-docs::documents::trash` | Rename; star; move to trash or restore | `google-drive::files::update` |
+| `google-docs::documents::move` | Move; add a shortcut | `google-drive::files::get`, then `google-drive::files::update` or `google-drive::files::create` |
+| `google-docs::documents::details` | File > Details | `google-drive::files::get` |
+| `google-docs::versions::list` | See version history | `google-drive::revisions::list` |
+| `google-docs::documents::publish` | Publish to the web | `google-drive::revisions::list`, then `google-drive::revisions::update` on the latest |
+| `google-docs::documents::share` | Share, general access, transfer ownership | `google-drive::permissions::create` |
+| `google-docs::approvals::request` | File > Approvals | `google-drive::approvals::start` |
+| `google-docs::documents::export` | Download as Markdown, PDF or Word; print (PDF) | `google-drive::files::read`, `google-drive::files::download`; .txt, .html, .odt, .rtf and .epub fail with `NotOffered` until the Drive worker exports them |
+
+Not offered yet, and needing another worker than Drive's:
 
 | Function | What a person does | Route |
 | --- | --- | --- |
-| `google-docs::documents::copy` | Make a copy; a new document from a template | `google-drive::files::copy` |
-| `google-docs::documents::rename`, `google-docs::documents::star` | Rename; star | `google-drive::files::update` |
-| `google-docs::documents::move` | Move; add a shortcut | `google-drive::files::update`; `google-drive::files::create` for a shortcut |
-| `google-docs::documents::trash` | Move to trash; restore | `google-drive::files::update` |
-| `google-docs::documents::share` | Share, general access, transfer ownership | `google-drive::permissions::create` |
-| `google-docs::documents::export` | Download as .txt, .html, Markdown, .pdf, .docx, .odt, .rtf, .epub; print | `files::read` for text and `files::download` for the rest (`drive::files::read` and `drive::files::download` today) |
-| `google-docs::documents::email` | Email collaborators; email as attachment | The Gmail worker's drafts, with the link or the Drive worker's export |
-| `google-docs::versions::list` | See version history | `google-drive::revisions::list` |
-| `google-docs::documents::publish` | Publish to the web | `google-drive::revisions::update` |
-| `google-docs::documents::details` | File > Details | `files::get` (`drive::files::get` today) |
-| `google-docs::documents::activity` | Activity dashboard | `google-drive::activity::list` |
-| `google-docs::approvals::request` | File > Approvals | `google-drive::approvals::start` |
+| `google-docs::documents::activity` | Activity dashboard | The Drive Activity API, which `google-drive::activity::list` does not offer yet either |
+| `google-docs::documents::email` | Email collaborators; email as attachment | The gmail worker's drafts, with the link or the Drive worker's export |
 | `google-docs::extensions::run` | Run an Apps Script function bound to the document | Apps Script `scripts.run`, in a worker of its own |
 
 ## Long documents
@@ -125,6 +129,7 @@ Change them with `configuration::set` on the entry `google-docs` while the worke
 | `UnexpectedAnswer` | Google answered with something this worker cannot read | For an edit, read the document before sending it again: it may have happened |
 | `TabNotFound` | The document has no tab with that `tab_id` | Pick one of the `tabs` it lists |
 | `NotOffered` | This worker cannot do it yet | Read its `reason` and `planned_route`; a person does it in the editor or Drive meanwhile |
+| `ServiceUnavailable` from a file function | The google-drive worker is not running on the engine | Start it, with Drive turned on for the account |
 | `SegmentNotFound` | The tab has no header, footer or footnote with that `segment_id` | Take one from `google-docs::documents::get` |
 | `PatternTooSlow` | A regular expression ran over half a second and was stopped | Write it without nested repetition |
 
@@ -152,7 +157,8 @@ Each call's event carries the document's id, the tab, counts (paragraphs, elemen
 | `src/fields.ts` | The fields and failures functions share |
 | `src/contracts.ts` | Creating a document and raw batch updates; every contract is exported from here |
 | `src/reading.ts`, `src/edits.ts`, `src/structure.ts`, `src/tables.ts`, `src/chips.ts`, `src/comments.ts` | The contracts, by what they do |
-| `src/planned.ts`, `src/planned-editor.ts`, `src/planned-tools.ts`, `src/planned-files.ts`, `src/planned-sharing.ts` | The functions that are not offered yet, and the one way they refuse |
+| `src/files.ts`, `src/files-live.ts` | The document as a file, through the Drive worker |
+| `src/planned.ts`, `src/planned-editor.ts`, `src/planned-tools.ts`, `src/planned-files.ts` | The functions that are not offered yet, and the one way they refuse |
 | `src/read.ts`, `src/write.ts`, `src/structure-live.ts`, `src/tables-live.ts`, `src/chips-live.ts`, `src/comments-live.ts` | Their handlers; `src/functions.ts` lists them all |
 | `src/document.ts`, `src/parts.ts`, `src/threads.ts` | Google's document, comments and suggestions, and how they become answers |
 | `src/batch.ts` | One batchUpdate per edit, and the pieces of a request |
