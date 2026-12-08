@@ -6,10 +6,18 @@ export const vercel = defineService({
   api: {
     // The only origin the account's key is ever sent to.
     base_url: "https://api.vercel.com",
-    // Vercel puts environment variable values in several answers (a project's `env`, the env
-    // list), and deploy hook addresses, which deploy on a bare POST, in a project's `link`. No
-    // function here returns them, and connect drops them before they leave it.
-    withhold: ["value", "deployHooks"],
+    // Secrets Vercel puts in its answers, which no function here returns and connect drops
+    // before they leave it: environment variable values (`value`, and `vsmValue`, `legacyValue`
+    // and `encryptedValue` beside it), deploy hook addresses, which deploy on a bare POST
+    // (`deployHooks`), and a project's automation bypass secrets, the keys of `protectionBypass`.
+    withhold: [
+      "value",
+      "vsmValue",
+      "legacyValue",
+      "encryptedValue",
+      "deployHooks",
+      "protectionBypass",
+    ],
   },
   // A Vercel access token the person created and keeps in the secret store, sent as a bearer.
   auth: {

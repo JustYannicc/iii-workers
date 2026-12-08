@@ -162,7 +162,7 @@ export const Deployment = Schema.Struct({
   ready: Schema.optionalKey(Millis),
   readyState: Schema.String.annotate({
     description:
-      "QUEUED, INITIALIZING, BUILDING, READY, ERROR, CANCELED or BLOCKED.",
+      "QUEUED, INITIALIZING, BUILDING, READY, ERROR, CANCELED, BLOCKED or DELETED.",
   }),
   readySubstate: Schema.optionalKey(Schema.String),
   regions: Schema.optionalKey(Schema.Array(Schema.String)),
@@ -182,7 +182,7 @@ export const Deployment = Schema.Struct({
 export type Deployment = typeof Deployment.Type;
 
 export const BuildEvent = Schema.Struct({
-  created: Millis,
+  created: Schema.optionalKey(Millis),
   level: Schema.optionalKey(Schema.String),
   text: Schema.optionalKey(Schema.String),
   type: Schema.String.annotate({
@@ -194,6 +194,11 @@ export type BuildEvent = typeof BuildEvent.Type;
 export const EnvVar = Schema.Struct({
   comment: Schema.optionalKey(Schema.String),
   createdAt: Schema.optionalKey(Millis),
+  customEnvironmentIds: Schema.optionalKey(
+    Schema.Array(Schema.String).annotate({
+      description: "Custom environments it is set for, beside target.",
+    })
+  ),
   gitBranch: Schema.optionalKey(Schema.String),
   id: Schema.optionalKey(Schema.String),
   key: Schema.String,
@@ -336,6 +341,14 @@ export const listEnv = defineFunction({
   error: Failure,
   id: "vercel::env::list",
   input: Schema.Struct({ account, project, team }),
-  output: Schema.Struct({ env: Schema.Array(EnvVar) }),
+  output: Schema.Struct({
+    env: Schema.Array(EnvVar),
+    hiddenProductionEnvCount: Schema.optionalKey(
+      Schema.Int.annotate({
+        description:
+          "Production variables Vercel did not list because the key may not see them.",
+      })
+    ),
+  }),
   readOnly: true,
 });

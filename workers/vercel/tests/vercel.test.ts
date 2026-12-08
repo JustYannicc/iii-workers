@@ -352,6 +352,57 @@ await test("read from the start, the build log keeps Vercel's order", async () =
   );
 });
 
+await test("an alias-assigned event, which has date instead of created, does not break the log", async () => {
+  const { run } = withConnect(
+    ok([
+      {
+        alias: ["shop.example.com"],
+        aliasError: null,
+        date: 5,
+        deploymentId: "dpl_2",
+        type: "alias-assigned",
+      },
+      { created: 4, payload: { text: "Build Completed" }, type: "stdout" },
+    ])
+  );
+  const result = await run(call(deploymentEvents, { deployment: "dpl_2" }));
+  assert.ok(result._tag === "Success");
+  assert.deepEqual(result.success.events, [
+    { created: 4, text: "Build Completed", type: "stdout" },
+    { created: 5, type: "alias-assigned" },
+  ]);
+});
+
+await test("variables set only for custom environments say which, and hidden production ones are counted", async () => {
+  const { run } = withConnect(
+    ok({
+      envs: [
+        {
+          customEnvironmentIds: ["env_staging"],
+          key: "STAGING_ONLY",
+          type: "encrypted",
+          value: "[withheld]",
+          vsmValue: "[withheld]",
+        },
+      ],
+      hiddenProductionEnvCount: 2,
+    })
+  );
+  const result = await run(call(listEnv, { project: "shop" }));
+  assert.ok(result._tag === "Success");
+  assert.deepEqual(result.success, {
+    env: [
+      {
+        customEnvironmentIds: ["env_staging"],
+        key: "STAGING_ONLY",
+        target: [],
+        type: "encrypted",
+      },
+    ],
+    hiddenProductionEnvCount: 2,
+  });
+});
+
 await test("environment variables are listed by name and environment, never with a value", async () => {
   const { run, sent } = withConnect(
     ok({
