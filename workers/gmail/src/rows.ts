@@ -21,6 +21,9 @@ export const unavailable = (failure: CallFailed) =>
 /** A row's id: 16 hex characters. */
 export const newId = () => randomBytes(8).toString("hex");
 
+/** Rounds a compare-and-set may lose before it is taken for a fault. */
+const MOST_ROUNDS = 20;
+
 export interface Row {
   readonly id: string;
   readonly account: string;
@@ -60,13 +63,39 @@ export const rowsIn = <A extends Row>(
     put: (row: A) =>
       call(stateSet, { key: row.id, scope, value: row }).pipe(Effect.asVoid),
     /**
-     * Replace `expected` with `next` only if the row is still `expected`: the run and a cancel
-     * both move a waiting row on, and only one of them may.
+     * Move a row on by compare-and-set: `decide` sees the row as it is stored and answers the
+     * next row, or undefined to leave it. The comparison is against the stored value itself, not
+     * its decoded copy, so a key this version does not know never makes it fail. Answers the row
+     * as it ends up and whether this call moved it.
      */
-    swap: (expected: A, next: A) =>
-      call(stateSwap, { expected, key: next.id, scope, value: next }).pipe(
-        Effect.map((answer) => answer.swapped)
-      ),
+    move: (id: string, decide: (row: A) => A | undefined) =>
+      Effect.gen(function* move() {
+        let stored: unknown = yield* call(stateGet, { key: id, scope });
+        for (let round = 0; round < MOST_ROUNDS; round += 1) {
+          const row = decode(stored);
+          if (row._tag === "None") {
+            return { moved: false, row: undefined };
+          }
+          const next = decide(row.value);
+          if (next === undefined) {
+            return { moved: false, row: row.value };
+          }
+          const answer = yield* call(stateSwap, {
+            expected: stored,
+            key: id,
+            scope,
+            value: next,
+          });
+          if (answer.swapped) {
+            return { moved: true, row: next };
+          }
+          stored = answer.current;
+        }
+        // Another writer won every round: nothing here writes that often, so it is a fault.
+        return yield* Effect.die(
+          new Error(`row ${id} of ${scope} kept changing under compare-and-set`)
+        );
+      }),
   };
 };
 
@@ -89,10 +118,19 @@ export const timeOf = (field: string, text: string) => {
 export const untilTime = (iso: string) =>
   Math.max(0, Date.parse(iso) - Date.now());
 
-/** Retries a state call through a short outage: up to about half a minute. */
+/**
+ * Retries a state call through an outage, every 5 seconds for 3 minutes: longer than the workflow
+ * journal's own minute, so a run that outlives the outage also outlives these calls.
+ */
 export const throughOutage = Schedule.max([
-  Schedule.exponential("500 millis"),
-  Schedule.recurs(6),
+  Schedule.spaced("5 seconds"),
+  Schedule.during("3 minutes"),
+]);
+
+/** Gmail retries: 2, 4, 8 and 16 seconds, about half a minute. */
+export const throughGmail = Schedule.max([
+  Schedule.exponential("2 seconds"),
+  Schedule.recurs(4),
 ]);
 
 const LOST = new Set(["ServiceUnavailable", "UnexpectedAnswer", "CallFailed"]);
