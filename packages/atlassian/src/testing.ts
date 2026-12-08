@@ -38,6 +38,8 @@ export const productTestWorker = (options: {
   readonly sites: Readonly<Record<string, string>>;
   readonly token?: boolean;
   readonly noDefault?: boolean;
+  /** The scopes that mark a site as the product's, as the worker passes to `sitesLayer`. */
+  readonly identifying?: readonly string[];
 }) => {
   const sent: Sent[] = [];
   const events: WideEvent[] = [];
@@ -98,7 +100,9 @@ export const productTestWorker = (options: {
   const sites = Layer.mergeAll(
     Layer.succeed(
       SiteLookup,
-      Effect.runSync(makeSiteLookup(options.service, options.product))
+      Effect.runSync(
+        makeSiteLookup(options.service, options.product, options.identifying)
+      )
     ),
     Layer.succeed(TenantLookup, {
       cloudId: (host) =>

@@ -14,13 +14,15 @@ import { tables } from "../src/tables.ts";
 class Refused extends Schema.TaggedError<Refused>()("Refused", {}) {}
 
 const sent: unknown[] = [];
+// What the fake Atlassian answers next; `{ ok: true }` unless a test sets it.
+let next: unknown = { ok: true };
 const at = () =>
   Effect.succeed({
     root: "/ex/jira/cloud-1",
     send: (request: unknown) =>
       Effect.sync(() => {
         sent.push(request);
-        return { ok: true };
+        return next;
       }),
   });
 
@@ -152,4 +154,47 @@ await test("an input that does not match the documented parameters is refused be
   const result = await run(getIssue, call(getIssue.spec, { fields: 3 }));
   assert.equal(result._tag, "Failure");
   assert.deepEqual(sent, []);
+});
+
+await test("every function declares its answer's shape, and a real answer is passed on whole", async () => {
+  for (const table of Object.values(tables)) {
+    for (const each of apiFunctions({ at, failure: Refused, table })) {
+      const format = Schema.toJsonSchemaDocument(each.spec.output).schema;
+      assert.ok(
+        ["type", "properties", "$ref", "anyOf", "allOf"].some(
+          (key) => key in format
+        ),
+        `${each.spec.id} answers an untyped schema`
+      );
+    }
+  }
+  // Atlassian's answer drifts from its document: nulls where a string is documented, fields it
+  // never documented, a fraction where an integer is. All of it comes back.
+  next = {
+    fields: { summary: null, undocumented: [1, 2] },
+    id: "10001",
+    key: "PROJ-1",
+    names: { summary: "Summary" },
+    somethingNew: { nested: true },
+  };
+  const getIssue = byName(tables.jira, "get-issue");
+  const result = await run(
+    getIssue,
+    call(getIssue.spec, { issueIdOrKey: "PROJ-1" })
+  );
+  assert.ok(result._tag === "Success");
+  assert.deepEqual(result.success, next);
+  next = { ok: true };
+});
+
+await test("an operation that documents no answer answers null", async () => {
+  next = "unexpected text";
+  const deleteIssue = byName(tables.jira, "delete-issue");
+  const result = await run(
+    deleteIssue,
+    call(deleteIssue.spec, { issueIdOrKey: "PROJ-1" })
+  );
+  assert.ok(result._tag === "Success");
+  assert.equal(result.success, null);
+  next = { ok: true };
 });
