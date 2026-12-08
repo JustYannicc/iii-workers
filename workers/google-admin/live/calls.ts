@@ -7,9 +7,9 @@ import { isDeepStrictEqual } from "node:util";
 
 import { Predicate } from "effect";
 
-import { plannedContracts } from "../src/planned.ts";
 import { devices } from "../tests/cases/devices.ts";
 import { people } from "../tests/cases/people.ts";
+import { plannedCases } from "../tests/cases/planned.ts";
 import { reports } from "../tests/cases/reports.ts";
 import { workspace } from "../tests/cases/workspace.ts";
 
@@ -35,9 +35,10 @@ for (const each of [...people, ...workspace, ...devices, ...reports]) {
     console.log(`${each.contract.id} FAILED ${String(error).slice(0, 300)}`);
   }
 }
-for (const contract of plannedContracts) {
+for (const { contract, input } of plannedCases) {
   try {
-    execFileSync("pnpm", ["-s", "call", contract.id, '{"account":"work"}'], {
+    const given = JSON.stringify({ account: "work", ...input });
+    execFileSync("pnpm", ["-s", "call", contract.id, given], {
       encoding: "utf-8",
       stdio: ["ignore", "pipe", "pipe"],
     });

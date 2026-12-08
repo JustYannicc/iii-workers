@@ -173,7 +173,7 @@ pnpm call google-admin::reports::activities '{"application":"login","event":"log
 
 Signalbox's Google Admin app had 139 tools generated from these APIs. 120 are functions here. 14 are covered by one: Google's full-replace `update` twins of the `patch` methods (users, photos, groups, members, org units, roles, schemas, the customer, ChromeOS devices, buildings, calendar resources, features) are what the `update` functions do with fields left out kept, feature `patch` is `features::rename`, and ChromeOS `action`, which Google deprecated, is `chromeos::change-status`. Five are not here: watching users, a user's aliases or the audit log, and stopping such a watch on either API. Google delivers a watch by calling a public HTTPS address, which the engine does not have; read `reports::activities` or `users::list` instead.
 
-Much of what the Admin console does has no place in these three APIs. Each such capability has its function already, under the name it will keep; it fails with `NotOffered` (`capability`, `route`, `why: "not_in_api"`), naming what is missing and the route planned, and sends nothing, so the gap is never silent. Another Google API means a service of its own in connect, with its own scope (Chrome browsers only a scope added here), so the administrator signs in again when it lands. The `browser` route needs the administrator signed in to admin.google.com in the browser worker's profile; nothing here signs in to anything.
+Much of what the Admin console does has no place in these three APIs. Each such capability has its function already, under the name and with the input and output it will keep, so a caller's code does not change when its route lands; it fails with `NotOffered` (`capability`, `route`, `why: "not_in_api"`), naming what is missing and the route planned, and sends nothing, so the gap is never silent. Another Google API means a service of its own in connect, with its own scope (Chrome browsers only a scope added here), so the administrator signs in again when it lands. The `browser` route needs the administrator signed in to admin.google.com in the browser worker's profile; nothing here signs in to anything.
 
 | Function | Reads or writes | Capability | Planned route |
 | --- | --- | --- | --- |
@@ -220,7 +220,7 @@ Every function needs approval: the writes change a whole Workspace, and the read
 | `src/service.ts` | Google Admin in the Google suite: its address and scopes |
 | `src/shared.ts` | Paths, keys, page sizes, and one request through connect |
 | `src/<resource>.ts` | One resource's contracts and handlers: `users`, `aliases`, `photos`, `groups`, `members`, `org-units`, `domains`, `roles`, `role-assignments`, `schemas`, `security`, `customer`, `chromeos`, `chromeos-commands`, `mobile`, `printers`, `printer-models`, `print-servers`, `buildings`, `calendar-resources`, `features`, `reports`, `transfers` |
-| `src/planned.ts` | The console capabilities not built yet, each refusing with `NotOffered` and its route |
+| `src/planned.ts`, `src/planned/` | The console capabilities not built yet: each contract with the input and output it will keep, and a handler refusing with `NotOffered` and its route |
 | `src/contracts.ts` | Every contract, for workers that call this one (`google-admin/contracts`) |
 | `src/served.ts` | Every handler, served together |
 | `tests/` | Every function against a stand-in for connect, in Google's documented shapes (`tests/cases/`) |
