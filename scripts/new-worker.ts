@@ -24,7 +24,11 @@ scaffold({
   name,
   // The template's name is its package, function prefix, folder, settings entry, manifest and
   // worker layer at once, and appears nowhere else.
-  renames: [[/\bgreeter\b/gu, name]],
+  renames: [
+    [/\bgreeter\b/gu, name],
+    // What the template shows is about the template, not the copy.
+    [/\n## What this template shows\n[\s\S]*$/gu, "\n"],
+  ],
   template: "greeter",
 });
 console.log(`workers/${name} is ${name}, a renamed copy of the greeting template that

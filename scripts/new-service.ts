@@ -33,6 +33,7 @@ scaffold({
     [/\bSample Service\b/gu, name],
     // A copy is not the template.
     [/\n\nThis is the template `pnpm new-service` copies[^\n]*/gu, ""],
+    [/\n## What this template shows\n[\s\S]*$/gu, "\n"],
   ],
   template: "sample-service",
 });
