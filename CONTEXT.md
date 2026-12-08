@@ -32,6 +32,6 @@
 
 **Guard**: what makes a function ask the rules (`rules::decide`) after its input is decoded and before its handler runs (`guard()` in `iii-effect`). An agent's call through the harness is decided first by iii's `approval-gate`, whose policy is the same rules (`rules::check`); the guard then only refuses what a rule refuses. Every other caller is decided by the guard, agents reaching in through MCP included, and their held calls are refused.
 
-**Hold**: a rule's answer that a person has to decide. An agent's held call waits in its turn, in `approval-gate`'s pending list, until he answers; a call held by the guard is refused, saying so, because nothing can wait for it.
+**Hold**: a rule's answer that a person has to decide. An agent's held call waits in its turn, in `approval-gate`'s pending list, until a person answers; a call held by the guard is refused, saying so, because nothing can wait for it.
 
 **Automation**: a workflow of plain steps with waits, started by an event. Distinct from iii's own `workflow` worker, which orchestrates agent sessions.

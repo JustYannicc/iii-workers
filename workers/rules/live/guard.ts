@@ -5,7 +5,7 @@
 // listed in runWhenRulesAway runs.
 //   node --env-file=.env workers/rules/live/guard.ts          the proof
 //   node --env-file=.env workers/rules/live/guard.ts bench    the cost of the guard per call
-// It starts rules and a throwaway guarded worker (signalbox-probe-rules), plays the
+// It starts rules and a throwaway guarded worker (probe-rules), plays the
 // callers from a third connection, prints each call's wide events as the engine stored them, and
 // removes what it added: observers, dead-lettered deliveries, the agent's session, and the rules'
 // settings (back to the defaults). It creates no configuration entry but the rules worker's own.
@@ -68,7 +68,7 @@ const PROOF = {
   // own, so its calls go ahead where no rule answers.
   callerKinds: [
     ...DEFAULT_CALLER_KINDS,
-    { kind: "worker", worker: "signalbox-probe-rules-caller" },
+    { kind: "worker", worker: "probe-rules-caller" },
   ],
   rules: {
     "held-account-writes": {
@@ -294,7 +294,7 @@ const startWorkers = (quiet: boolean) =>
     );
     yield* workerProcess("probe", "workers/rules/live/probe.ts", quiet);
     yield* waitFor(
-      "signalbox-probe-rules answers",
+      "probe-rules answers",
       answers(call(probePing, { account: "probe-work" }))
     );
     return rules;
@@ -504,7 +504,7 @@ const byAgent = (since: number) =>
     );
     const held = yield* asked(probeSend.id, { account: "probe-home" });
     yield* check(
-      "a send from the held account needs his approval",
+      "a send from the held account needs a person's approval",
       held.decision === "needs_approval" &&
         held.rule_id === "held-account-writes",
       JSON.stringify(held)
@@ -661,7 +661,7 @@ const callers = serve(
   Layer.provideMerge(
     layer({
       description: "Throwaway callers for the rules' live proof.",
-      name: "signalbox-probe-rules-caller",
+      name: "probe-rules-caller",
       telemetry: false,
       version: "0.0.0",
     })
