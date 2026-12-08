@@ -1,0 +1,194 @@
+// The functions on a test worker with a stand-in for connect: what they ask connect to send, and
+// what they make of the Directory API's documented answers. No engine, no connect, no Google.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import { call, serve } from "iii-effect";
+import { withConnect } from "signalbox-connect/testing";
+
+import {
+  getUser,
+  listGroups,
+  listMembers,
+  listUsers,
+  ServiceRefused,
+} from "../src/contracts.ts";
+import {
+  getGroupLive,
+  getUserLive,
+  listGroupsLive,
+  listMembersLive,
+  listUsersLive,
+} from "../src/directory.ts";
+
+const functions = serve(
+  listUsersLive,
+  getUserLive,
+  listGroupsLive,
+  getGroupLive,
+  listMembersLive
+);
+
+await test("listing users asks for the signed-in admin's own Workspace and shapes each user", async () => {
+  const { run, sent } = withConnect(functions, {
+    body: {
+      kind: "admin#directory#users",
+      nextPageToken: "p2",
+      users: [
+        {
+          creationTime: "2024-01-02T03:04:05.000Z",
+          id: "1001",
+          isAdmin: true,
+          lastLoginTime: "1970-01-01T00:00:00.000Z",
+          name: {
+            familyName: "Lovelace",
+            fullName: "Ada Lovelace",
+            givenName: "Ada",
+          },
+          orgUnitPath: "/",
+          primaryEmail: "ada@example.com",
+          suspended: false,
+        },
+      ],
+    },
+    status: 200,
+  });
+  const result = await run(
+    call(listUsers, { account: "admin", limit: 10, query: "isSuspended=false" })
+  );
+  assert.deepEqual(sent, [
+    {
+      account: "admin",
+      method: "GET",
+      path: "/admin/directory/v1/users",
+      query: {
+        customer: "my_customer",
+        maxResults: "10",
+        orderBy: "givenName",
+        query: "isSuspended=false",
+      },
+      service: "admin",
+    },
+  ]);
+  assert.ok(result._tag === "Success");
+  assert.deepEqual(result.success, {
+    next_page_token: "p2",
+    users: [
+      {
+        created_at: "2024-01-02T03:04:05.000Z",
+        email: "ada@example.com",
+        id: "1001",
+        is_admin: true,
+        last_login_at: null,
+        name: "Ada Lovelace",
+        org_unit: "/",
+        suspended: false,
+      },
+    ],
+  });
+});
+
+await test("a Workspace with no users answers an empty last page", async () => {
+  const { run } = withConnect(functions, { body: {}, status: 200 });
+  const result = await run(call(listUsers, {}));
+  assert.ok(result._tag === "Success");
+  assert.deepEqual(result.success, { next_page_token: null, users: [] });
+});
+
+await test("a user named by email address is escaped into the path", async () => {
+  const { run, sent } = withConnect(functions, {
+    body: { id: "1001", primaryEmail: "ada+x@example.com" },
+    status: 200,
+  });
+  const result = await run(call(getUser, { user: "ada+x@example.com" }));
+  assert.equal(
+    sent[0]?.path,
+    "/admin/directory/v1/users/ada%2Bx%40example.com"
+  );
+  assert.ok(result._tag === "Success");
+  assert.equal(result.success.is_admin, false);
+});
+
+await test("a key that could leave its path never reaches connect", async () => {
+  const { run, sent } = withConnect(functions, { body: {}, status: 200 });
+  const result = await run(call(getUser, { user: "../groups" }));
+  assert.ok(result._tag === "Failure");
+  assert.deepEqual(sent, []);
+});
+
+await test("a user's groups are asked by user, not for the whole Workspace", async () => {
+  const { run, sent } = withConnect(functions, {
+    body: {
+      groups: [
+        {
+          description: "Everyone in sales",
+          directMembersCount: "12",
+          email: "sales@example.com",
+          id: "g1",
+          name: "Sales",
+        },
+      ],
+    },
+    status: 200,
+  });
+  const result = await run(call(listGroups, { user: "ada@example.com" }));
+  assert.deepEqual(sent[0]?.query, {
+    maxResults: "100",
+    userKey: "ada@example.com",
+  });
+  assert.ok(result._tag === "Success");
+  assert.deepEqual(result.success.groups[0], {
+    description: "Everyone in sales",
+    direct_members: 12,
+    email: "sales@example.com",
+    id: "g1",
+    name: "Sales",
+  });
+});
+
+await test("members can be filtered by role, sent as Google's comma list", async () => {
+  const { run, sent } = withConnect(functions, {
+    body: {
+      members: [
+        {
+          email: "ada@example.com",
+          id: "1001",
+          role: "OWNER",
+          status: "ACTIVE",
+          type: "USER",
+        },
+      ],
+    },
+    status: 200,
+  });
+  const result = await run(
+    call(listMembers, {
+      group: "sales@example.com",
+      roles: ["OWNER", "MANAGER"],
+    })
+  );
+  assert.equal(
+    sent[0]?.path,
+    "/admin/directory/v1/groups/sales%40example.com/members"
+  );
+  assert.equal(sent[0]?.query?.roles, "OWNER,MANAGER");
+  assert.ok(result._tag === "Success");
+  assert.equal(result.success.members[0]?.role, "OWNER");
+});
+
+await test("an account that does not administer a Workspace gets Google's refusal", async () => {
+  const { run } = withConnect(functions, {
+    body: {
+      error: {
+        code: 403,
+        message: "Not Authorized to access this resource/api",
+      },
+    },
+    status: 403,
+  });
+  const result = await run(call(listUsers, {}));
+  assert.ok(
+    result._tag === "Failure" && result.failure instanceof ServiceRefused
+  );
+  assert.match(result.failure.message, /Not Authorized/u);
+});
