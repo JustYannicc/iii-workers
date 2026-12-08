@@ -135,7 +135,7 @@ A search across accounts lists an account that failed, or that waits for a perso
 
 ## Permissions
 
-The reads show other people's names, email addresses, phone numbers, postal addresses, birthdays and notes, and an organization's directory, so none is open to agents without approval until a rule decides what an agent may read unattended. Every write changes a person's address book and always needs approval. `google-contacts::on-config-change` is denied to agents.
+The reads show other people's names, email addresses, phone numbers, postal addresses, birthdays and notes, and an organization's directory, so none is open to agents without approval until a rule decides what an agent may read unattended. Every write changes a person's address book and always needs approval.
 
 ## Logs
 
