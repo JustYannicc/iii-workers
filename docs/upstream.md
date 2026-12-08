@@ -33,6 +33,8 @@ Proposals only: nothing here has been raised with evlog, iii or Effect. Each ite
 
 **Find a log record by what it holds.** Written up below as [its own section](#logs-filter-by-attribute-keep-more-than-1000), ready to file.
 
+**Let the `slack` worker act as a person, in more than one workspace, with its token by reference.** Written up below as [its own section](#slack-a-person-several-workspaces-a-token-by-reference), ready to file.
+
 **Tell a worker when its connection comes back.** The SDK reconnects and replays registrations and observers by itself but reports neither losing nor regaining the connection; `getConnectionState()` can only be polled. `iii-effect` polls it every 250 ms to re-read settings after a reconnect (the engine restarts by itself for updates, and a change made meanwhile is otherwise missed) and offers the result as `reconnects`; `signalbox-events` reads the engine's recent logs on each. An `onConnectionStateChange(listener)` on the client would replace the poll. Why upstream: only the SDK sees the socket.
 
 **Let a call name its caller.** The SDK takes a call's caller from its own `AsyncLocalStorage`, so code launched from a callback another invocation runs (a captured Effect context, a runtime made in a handler) is attributed to the wrong invocation while its trace is right. `iii-effect` takes a Node `AsyncLocalStorage.snapshot()` when an invocation starts, carries it in the Effect context, and runs each call inside it. A `caller` option on `call` (or an exported way to run code in an invocation's context) would make that explicit. Why upstream: only the SDK decides what a call asserts as its caller.
@@ -173,6 +175,30 @@ Ready to file with iii as one issue. Everything in it was checked on engine 0.27
 > - The request schema of `observability::on-log` marks `trace_id`, `span_id`, `instrumentation_scope_name` and `instrumentation_scope_version` as required strings; the engine sends `null` for them on records without a trace or scope.
 >
 > **What we do meanwhile.** A worker of ours observes `observability::on-log` with a filter on the marker attribute, stores each record in a SQLite file with an index over every field, and reads `engine::logs::list` after a start or a reconnect to catch up on what it missed, deduplicating by body. It loses what the 1000-record store no longer holds by then: at 300 records a second, a 5 second restart lost about 500 of 1500.
+
+## Slack: a person, several workspaces, a token by reference
+
+Ready to file with iii as one issue against the `slack` worker. Read at `iii-hq/workers` `c5c9e5b`, `slack` 0.2.6; nothing was run against Slack.
+
+> ### `slack`: act as a person, in several workspaces, with tokens from `secrets`
+>
+> **What we are doing.** People use Slack through agents as themselves: search what they can see, read their channels, direct messages and threads, post and react in their own name, in a work and a personal workspace. The sign-in is Slack's OAuth v2 with user scopes only (`user_scope`), so the token is a user token (`xoxp-`) and there is no bot. The sign-in is held by an accounts worker that renews tokens and keeps them in iii's `secrets` worker. We want this to be the `slack` worker, not a second Slack worker beside it.
+>
+> **What stops us.**
+>
+> 1. **A bot token is required, and the typed functions use it.** The worker refuses to start, or to reload, without `bot_token` (`src/main.rs:81-83`, `src/config.rs:172`, `src/configuration.rs:133`), and every typed function but `slack::search::messages` sends it (`src/clients/slack.rs:14-21`, through `src/functions/mod.rs:143`). The user token reaches Slack only through `slack::search::messages` (`src/functions/search.rs:34`) and `slack::call` with `as_user` (`src/functions/call.rs:34-35`). An app with user scopes alone has no bot token to give.
+> 2. **Tokens are plain values in the configuration entry.** `bot_token`, `user_token`, `app_token` and `signing_secret` are strings. A `${NAME}` template in the entry is expanded by the configuration worker from its own environment, and `configuration::get` hands the expanded token to every caller (`src/configuration.rs:73-82`, `src/config.rs:145-147`); a `--config` seed is expanded by the worker itself and stored that way as the entry's initial value (`src/config.rs:136`, `:219`, `src/configuration.rs:61-63`). A token kept in `secrets`, or renewed by something else, can only reach the worker through the entry or an environment, where anything that reads configuration sees it.
+> 3. **One workspace per namespace.** The entry holds one set of tokens. A second workspace needs a second instance with its own `III_CONFIG_NAME` and `III_NAMESPACE` (`src/configuration.rs:20-36`, `src/main.rs:58-69`), and every caller then has to address that namespace: the workspace is not an argument. (Not tried.)
+> 4. **Two methods people use have no typed function.** `users.conversations` (the conversations a person is in, which `conversations.list` does not give) and downloading a file (`url_private_download` on `files.slack.com`; `slack::call` always builds `https://slack.com/api/{method}`, `src/clients/slack.rs:12,42`).
+>
+> **What we would like, in order of value.**
+>
+> 1. **`as_user` on every typed function, and `user_token` on its own.** With a user token and no bot token, the Web API surface runs as the person and the bridge stays off, as it already does without `app_token` or `signing_secret`. With both, the bridge is the bot and `as_user: true` is the person. One worker then serves both uses.
+> 2. **Token fields that take `secret://NAME`**, read with `secrets::resolve` when a call is made rather than when the entry is loaded, so a renewed token is used at once and no token sits in configuration. A `secrets::on-changed` observer could replace the read per call.
+> 3. **Named workspaces.** A `workspaces` map (`work: { user_token, bot_token, … }`) with an optional `workspace` argument on every function, the first one when absent, and `slack::config-status` listing each. The bridge could stay on one of them.
+> 4. **`slack::users::conversations` and `slack::files::download`** (bytes as base64 with their type, refusing a file above a size limit). Slack warns that a remote file's `url_private` can point at any host, so the download sends the token only to Slack's own file host and checks each redirect.
+>
+> **What we do meanwhile.** Nothing beside it. Without 1 and 2 the worker cannot use a person's sign-in from the accounts worker. A person who accepts the token in configuration can set their user token as both `bot_token` and `user_token` (`validate` only checks that it is not empty): every `slack::*` function whose method takes a user token then acts as them, in one workspace per namespace (`auth.test` accepts one), with no bridge. `assistant.threads.*` take only bot tokens, and `views.*` need a `trigger_id` or an App Home that an app without a bridge does not have.
 
 ## To Effect
 
