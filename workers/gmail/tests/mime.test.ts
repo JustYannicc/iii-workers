@@ -122,8 +122,11 @@ await test("text, HTML and a file: mixed around alternative, each part where it 
   assert.match(parts[1] ?? "", /multipart\/alternative; boundary="=_b1"/u);
   assert.match(parts[1] ?? "", /text\/plain/u);
   assert.match(parts[1] ?? "", /text\/html/u);
-  assert.match(parts[2] ?? "", /Content-Type: text\/csv; name="=\?UTF-8\?B\?/u);
-  assert.match(parts[2] ?? "", /filename\*=UTF-8''%C3%9Cbersicht\.csv/u);
+  assert.match(
+    parts[2] ?? "",
+    /Content-Type: text\/csv;\r\n name="=\?UTF-8\?B\?/u
+  );
+  assert.match(parts[2] ?? "", /filename\*0\*=UTF-8''%C3%9Cbersicht\.csv/u);
   const file = (parts[2] ?? "").split("\r\n\r\n")[1] ?? "";
   assert.equal(Buffer.from(file, "base64").toString("utf-8"), "a,b\n1,2\n");
   assert.ok(message.trimEnd().endsWith("--=_b2--"));
@@ -178,5 +181,56 @@ await test("addresses as people write them", () => {
   assert.deepEqual(
     splitAddresses('"Lovelace, Ada" <ada@example.com>, bo@example.com'),
     ['"Lovelace, Ada" <ada@example.com>', "bo@example.com"]
+  );
+});
+
+await test("long names and file names fold, so no line passes 78 characters", () => {
+  const message = compose(
+    {
+      attachments: [
+        {
+          bytes: Buffer.from("x"),
+          filename: `${"ä".repeat(200)}.txt`,
+          mime_type: "text/plain",
+        },
+        {
+          bytes: Buffer.from("x"),
+          filename: `${"a".repeat(200)}.txt`,
+          mime_type: "text/plain",
+        },
+      ],
+      bcc: [],
+      cc: [],
+      subject: "s".repeat(300),
+      text: "",
+      to: [{ email: "ada@example.com", name: "A".repeat(300) }],
+    },
+    fixed
+  );
+  for (const line of message.split("\r\n")) {
+    assert.ok(
+      line.length <= 78,
+      `line of ${line.length}: ${line.slice(0, 40)}`
+    );
+  }
+  const pieces = [
+    ...message.matchAll(/filename\*\d+\*=(?:UTF-8'')?(?<piece>[^;\r]+)/gu),
+  ]
+    .map((each) => each.groups?.piece ?? "")
+    .join("");
+  assert.equal(
+    decodeURIComponent(pieces),
+    `${"ä".repeat(200)}.txt${"a".repeat(200)}.txt`
+  );
+  assert.equal(
+    decodeWords(headerOf(message, "To") ?? ""),
+    `${"A".repeat(300)} <ada@example.com>`
+  );
+});
+
+await test("an escaped quote inside a name does not split the list", () => {
+  assert.deepEqual(
+    splitAddresses(String.raw`"A \"x, y\" B" <a@example.com>, b@example.com`),
+    [String.raw`"A \"x, y\" B" <a@example.com>`, "b@example.com"]
   );
 });

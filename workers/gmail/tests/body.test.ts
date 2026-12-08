@@ -99,3 +99,34 @@ await test("links whose text is their address are not repeated", () => {
     "https://example.com"
   );
 });
+
+await test("HTML nested deeper than the call stack still reads", () => {
+  const html = `${"<div>".repeat(20_000)}deep${"</div>".repeat(20_000)}`;
+  assert.equal(htmlToText(html), "deep");
+});
+
+await test("in a mixed message the HTML body and a plain footer are both read, in order", () => {
+  const { text } = bodyOf({
+    mimeType: "multipart/mixed",
+    parts: [
+      { body: { data: b64("<p>The real body</p>") }, mimeType: "text/html" },
+      { body: { data: b64("-- list footer") }, mimeType: "text/plain" },
+    ],
+  });
+  assert.equal(text, "The real body\n\n-- list footer");
+});
+
+await test("a text attachment in another character set is listed with it", () => {
+  const { attachments } = bodyOf({
+    body: { attachmentId: "a1", size: 3 },
+    filename: "list.csv",
+    headers: [
+      {
+        name: "Content-Type",
+        value: 'text/csv; charset="ISO-8859-1"; name="list.csv"',
+      },
+    ],
+    mimeType: "text/csv",
+  });
+  assert.equal(attachments[0]?.mime_type, "text/csv; charset=ISO-8859-1");
+});

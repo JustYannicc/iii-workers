@@ -201,7 +201,7 @@ await test("a reply to one's own message goes to whom it was sent", async () => 
 });
 
 await test("from must be one of the account's verified send-as addresses", async () => {
-  const { run, sent } = gmail(routes);
+  const { eventOf, run, sent } = gmail(routes);
   const good = await run(
     call(createDraft, {
       body: "x",
@@ -220,8 +220,52 @@ await test("from must be one of the account's verified send-as addresses", async
       call(createDraft, { body: "x", from, to: ["ada@example.com"] })
     );
     assert.ok(bad._tag === "Failure" && bad.failure instanceof InvalidMessage);
-    assert.match(bad.failure.message, /bo@example\.com, bo-work@example\.com/u);
+    assert.deepEqual(bad.failure.allowed, [
+      "bo@example.com",
+      "bo-work@example.com",
+    ]);
   }
+  // What the caller wrote and the addresses allowed stay off the wide event.
+  const event = await eventOf("gmail::drafts::create");
+  assert.doesNotMatch(JSON.stringify(event), /@/u);
+});
+
+await test("failures that name a field never carry what it holds onto the wide event", async () => {
+  const { eventOf, run } = gmail(routes);
+  const bad = await run(
+    call(createDraft, {
+      attachments: [
+        { data: "!!", filename: "secret-plan.txt", mime_type: "text/plain" },
+      ],
+      to: ["ada@example.com", "ada@example"],
+    })
+  );
+  assert.ok(bad._tag === "Failure" && bad.failure instanceof InvalidMessage);
+  assert.equal(bad.failure.reason, "to[1] is not an email address");
+  const event = await eventOf("gmail::drafts::create");
+  assert.equal(event?.failure, "InvalidMessage");
+  assert.doesNotMatch(JSON.stringify(event), /ada@|secret-plan/u);
+});
+
+await test("a reply to mail sent to an alias comes from that alias", async () => {
+  const { run, sent } = gmail((request) =>
+    request.path.endsWith("/messages/m1")
+      ? ok({
+          ...ORIGINAL,
+          payload: {
+            headers: [
+              { name: "From", value: "Ada <ada@example.com>" },
+              { name: "To", value: "bo-work@example.com" },
+              { name: "Subject", value: "Plants" },
+            ],
+          },
+        })
+      : routes(request)
+  );
+  await run(call(createDraft, { body: "Yes", reply_to_message_id: "m1" }));
+  const message = rawOf(sent.find((each) => each.method === "POST"));
+  assert.equal(headerOf(message, "From"), "Bo at work <bo-work@example.com>");
+  assert.equal(headerOf(message, "To"), "Ada <ada@example.com>");
 });
 
 await test("a file is attached from base64, and a message too large is refused before Gmail", async () => {
