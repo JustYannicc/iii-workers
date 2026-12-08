@@ -67,8 +67,10 @@ const DriveFile = Schema.String.check(Schema.isPattern(/^[\w-]+$/u)).annotate({
   description: "A Drive file's id.",
 });
 const Seconds = Schema.Finite.check(
-  Schema.isBetween({ maximum: 60, minimum: 0 })
-);
+  Schema.isBetween({ maximum: 5, minimum: 0 })
+).annotate({
+  description: "Up to 5 seconds, as the editor's Motion panel allows.",
+});
 const Fraction = Schema.Finite.check(
   Schema.isBetween({ maximum: 1, minimum: 0 })
 );
@@ -90,7 +92,6 @@ const Comment = Schema.Struct({
   quoted_text: Schema.NullOr(Schema.String),
   replies: Schema.Array(Reply),
   resolved: Schema.Boolean,
-  slide_id: Schema.NullOr(Schema.String),
 });
 
 export const renamePresentation = defineFunction({
@@ -155,13 +156,13 @@ export const sharePresentation = defineFunction({
     type: Schema.Literals(["user", "group", "domain", "anyone"]),
   }).check(
     Schema.makeFilter((input) => {
-      const complete =
-        input.type === "user" || input.type === "group"
-          ? input.email !== undefined
-          : input.type !== "domain" || input.domain !== undefined;
-      return complete
+      const person = input.type === "user" || input.type === "group";
+      if (person !== (input.email !== undefined)) {
+        return "email goes with a user or group, and only with them";
+      }
+      return (input.type === "domain") === (input.domain !== undefined)
         ? true
-        : "a user or group needs email; a domain needs domain";
+        : "domain goes with type domain, and only with it";
     })
   ),
   output: Schema.Struct({ permission_id: Schema.String }),
@@ -185,7 +186,7 @@ export const exportPresentation = defineFunction({
 export const presentationHistory = defineFunction({
   ...refusingRead({
     capability: "version history",
-    does: "Lists a presentation's earlier versions: when, by whom, and their names.",
+    does: "Lists a presentation's earlier versions: when, and by whom. Names given to versions in the editor are not in Drive's list.",
     id: "google-slides::presentations::history",
     route: DRIVE,
   }),
@@ -196,7 +197,6 @@ export const presentationHistory = defineFunction({
         by: Schema.NullOr(Person),
         id: Schema.String,
         modified_at: Schema.String,
-        name: Schema.NullOr(Schema.String),
       })
     ),
   }),
@@ -210,8 +210,9 @@ export const restoreVersion = defineFunction({
     route: BROWSER,
   }),
   input: on({
-    version_id: Schema.String.annotate({
-      description: "From google-slides::presentations::history.",
+    modified_at: Schema.String.annotate({
+      description:
+        "When the version was saved, as google-slides::presentations::history gives it; the editor's version list is matched by time, as it shows no ids.",
     }),
   }),
   output: Changed,
@@ -254,7 +255,7 @@ export const listComments = defineFunction({
 export const createComment = defineFunction({
   ...refusingWrite({
     capability: "commenting",
-    does: "Adds a comment to a presentation, or a reply to one.",
+    does: "Adds a comment to a presentation as a whole, or a reply to one. Drive cannot place a comment on a slide or an element; the editor does not show such anchors.",
     id: "google-slides::comments::create",
     route: DRIVE,
   }),
@@ -262,7 +263,6 @@ export const createComment = defineFunction({
     reply_to: optional(
       Schema.String.annotate({ description: "A comment's id: reply to it." })
     ),
-    slide_id: optional(ObjectId),
     text: Schema.String.check(Schema.isMinLength(1)),
   }),
   output: Schema.Struct({ id: Schema.String }),
@@ -271,12 +271,13 @@ export const createComment = defineFunction({
 export const resolveComment = defineFunction({
   ...refusingWrite({
     capability: "resolving or reopening a comment",
-    does: "Resolves a comment, or reopens it.",
+    does: "Resolves a comment, or reopens it, with an optional reply.",
     id: "google-slides::comments::resolve",
     route: DRIVE,
   }),
   input: on({
     comment_id: Schema.String,
+    reply: optional(Schema.String),
     resolved: Schema.Boolean,
   }),
   output: Schema.Struct({ id: Schema.String, resolved: Schema.Boolean }),
@@ -417,7 +418,6 @@ export const createWordArt = defineFunction({
     route: BROWSER,
   }),
   input: on({
-    object_id: newObjectId,
     page_id: pageId,
     text: Schema.String.check(Schema.isMinLength(1)),
     ...placement,
@@ -438,7 +438,19 @@ export const cropImage = defineFunction({
     object_id: objectId,
     right: optional(Fraction),
     top: optional(Fraction),
-  }),
+  }).check(
+    Schema.makeFilter((input) => {
+      const { bottom = 0, left = 0, right = 0, top = 0 } = input;
+      if (left + right >= 1 || top + bottom >= 1) {
+        return "what is cropped from opposite sides must leave some image";
+      }
+      return [input.left, input.right, input.top, input.bottom].some(
+        (side) => side !== undefined
+      )
+        ? true
+        : "give at least one side";
+    })
+  ),
   output: Changed,
 });
 
@@ -447,7 +459,7 @@ export const uploadImage = defineFunction({
     capability: "inserting an image from Drive or from a file",
     does: "Puts an image from the person's Drive, or uploaded as bytes, on a slide.",
     id: "google-slides::images::upload",
-    route: `${DRIVE}: put the file in Drive, then insert it by link, once connect carries bytes in requests and the worker asks for drive.file`,
+    route: `${DRIVE}: bytes are uploaded to Drive, then inserted by link; a file already in Drive needs this worker to ask for drive.readonly (a restricted scope), as drive.file reaches only files the app made`,
   }),
   input: on({
     object_id: newObjectId,
@@ -469,7 +481,9 @@ export const createVideoFromDrive = defineFunction({
     capability: "inserting a video from Drive",
     does: "Puts a video from the person's Drive on a slide.",
     id: "google-slides::videos::create-from-drive",
-    route: SCOPE("drive.file"),
+    route: SCOPE(
+      "drive.readonly (a restricted scope: drive.file reaches only files the app made or a person picked)"
+    ),
   }),
   input: on({
     drive_file_id: DriveFile,
@@ -488,7 +502,7 @@ export const createChart = defineFunction({
     route: SCOPE("spreadsheets.readonly"),
   }),
   input: on({
-    chart_id: Schema.Int,
+    chart_id: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
     linked: optional(Schema.Boolean),
     object_id: newObjectId,
     page_id: pageId,
