@@ -106,6 +106,31 @@ const ApiKey = Schema.Struct({
   type: Schema.Literal("api_key"),
 });
 
+/**
+ * An OAuth client of the person's own that gets tokens by itself, with no one signing in
+ * (RFC 6749 client credentials), as Tailscale's API clients do.
+ */
+const ClientCredentials = Schema.Struct({
+  auth_method: Schema.optionalKey(
+    Schema.Literals(["basic", "post"]).annotate({
+      description:
+        "How the client proves itself at the token endpoint: basic auth (the default) or in the form.",
+    })
+  ),
+  scope_separator: Schema.optionalKey(Schema.String),
+  scopes: Schema.optionalKey(
+    Schema.Array(Schema.String).annotate({
+      description:
+        "What a token is asked for with, when the service wants scopes named.",
+    })
+  ),
+  token_endpoint: Schema.String.annotate({
+    description:
+      "Where tokens are asked for. The person links the client's id as the account's user, and its secret by reference.",
+  }),
+  type: Schema.Literal("client_credentials"),
+});
+
 /** How a service signs people in and where its API lives. A service worker registers one. */
 export const Service = Schema.Struct({
   api: Schema.Struct({
@@ -144,7 +169,7 @@ export const Service = Schema.Struct({
       })
     ),
   }),
-  auth: Schema.Union([OAuth2, ApiKey]),
+  auth: Schema.Union([OAuth2, ApiKey, ClientCredentials]),
   id: ServiceId,
   identity: Schema.optionalKey(
     Schema.Struct({
@@ -211,6 +236,10 @@ export type Service = typeof Service.Type;
 export type OAuthService = Service & { readonly auth: typeof OAuth2.Type };
 export const isOAuth = (service: Service): service is OAuthService =>
   service.auth.type === "oauth2";
+/** A service whose client gets its own tokens. */
+export type MachineService = Service & {
+  readonly auth: typeof ClientCredentials.Type;
+};
 
 export const AccountStatus = Schema.Literals(["connected", "needs_sign_in"]);
 

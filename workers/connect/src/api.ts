@@ -38,15 +38,26 @@ export interface ApiResponse {
   readonly content_type: string | null;
   /** The answer's headers a caller may need: paging, redirects, rate limits. */
   readonly headers: Readonly<Record<string, string>>;
+  /** Whether the answer came from where the credential went; false after a redirect away. */
+  readonly credentialed?: boolean;
 }
 
-// Headers passed back to the caller: none of them can carry a credential.
+// Headers passed back to the caller. A link or a location may echo a key in the query, so their
+// values are blanked like an answer's.
 const PASSED =
   /^(?:link|location|retry-after|x-ratelimit-.+|ratelimit(?:-.+)?)$/u;
 
-const passedOn = (headers: Readonly<Record<string, string>>) =>
+const passedOn = (
+  headers: Readonly<Record<string, string>>,
+  token: Redacted.Redacted
+) =>
   Object.fromEntries(
-    Object.entries(headers).filter(([name]) => PASSED.test(name.toLowerCase()))
+    Object.entries(headers)
+      .filter(([name]) => PASSED.test(name.toLowerCase()))
+      .map(([name, value]) => [
+        name,
+        scrubBytes(Buffer.from(value, "latin1"), token).toString("latin1"),
+      ])
   );
 
 /** The Accept a request goes with: its own, the description's, or JSON. */
@@ -196,7 +207,8 @@ const credential = (
   request: HttpClientRequest.HttpClientRequest
 ) => HttpClientRequest.HttpClientRequest) => {
   const { auth } = service;
-  if (auth.type === "oauth2") {
+  // A sign-in's token and a client's own token both go as a bearer token.
+  if (auth.type !== "api_key") {
     return HttpClientRequest.bearerToken(token);
   }
   // For basic, the key comes as user:key, put together where the account is known. A user
@@ -311,6 +323,9 @@ const follow = Effect.fnUntraced(function* follow(
   const own = new URL(service.api.base_url).origin;
   let response = yield* manual(client.execute(first));
   let at = new URL(first.url);
+  // Once a redirect has left the service, nothing of the credential goes out again, even if a
+  // later one points back: the foreign host could steer an authenticated request anywhere.
+  let carried = true;
   for (
     let hop = 0;
     hop < MOST_HOPS && REDIRECTS.has(response.status);
@@ -321,28 +336,32 @@ const follow = Effect.fnUntraced(function* follow(
       break;
     }
     const next = new URL(location, at);
-    if (next.protocol !== "https:" && !isLoopbackHttp(next.href)) {
+    // Plain HTTP only between addresses on this machine, for a service that is there itself.
+    if (
+      next.protocol !== "https:" &&
+      !(isLoopbackHttp(next.href) && isLoopbackHttp(service.api.base_url))
+    ) {
       break;
     }
+    carried &&= next.origin === own;
     // 307 and 308 repeat the request; the others turn it into a GET without a body.
     const repeat = response.status === 307 || response.status === 308;
     const plain = HttpClientRequest.make(repeat ? request.method : "GET")(
       next
     ).pipe(accepting(service, request));
-    const withCredential =
-      next.origin === own
-        ? plain.pipe(
-            HttpClientRequest.setHeaders(service.api.headers ?? {}),
-            credential(service, token)
-          )
-        : plain;
+    const withCredential = carried
+      ? plain.pipe(
+          HttpClientRequest.setHeaders(service.api.headers ?? {}),
+          credential(service, token)
+        )
+      : plain;
     const again = repeat
       ? yield* withBody(withCredential, request)
       : withCredential;
     response = yield* manual(client.execute(again));
     at = next;
   }
-  return response;
+  return { carried, response };
 });
 
 /**
@@ -381,24 +400,19 @@ const answerOf = (
   type: string | null
 ): { readonly body: unknown; readonly rewritten?: Buffer } => {
   const text = bytes.toString("utf-8");
-  const body = withhold(
-    parse(text, type ?? undefined),
-    service.api.withhold ?? []
-  );
-  if ((service.api.withhold ?? []).length === 0) {
-    return { body };
-  }
-  // Whatever type the service gave, JSON that holds a withheld field is rewritten without it.
+  // JSON is read as JSON whatever type the service gave it, so a withheld field or a refusal in
+  // the body is seen even under text/plain.
   let json: unknown;
   try {
     json = JSON.parse(text) as unknown;
   } catch {
-    return { body };
+    return { body: parse(text, type ?? undefined) };
   }
-  const kept = withhold(json, service.api.withhold ?? []);
-  return JSON.stringify(kept) === JSON.stringify(json)
-    ? { body }
-    : { body, rewritten: Buffer.from(JSON.stringify(kept), "utf-8") };
+  const fields = service.api.withhold ?? [];
+  const kept = withhold(json, fields);
+  return fields.length === 0 || JSON.stringify(kept) === JSON.stringify(json)
+    ? { body: kept }
+    : { body: kept, rewritten: Buffer.from(JSON.stringify(kept), "utf-8") };
 };
 
 /** The request with its body: JSON, or bytes as they are. Never both. */
@@ -449,7 +463,13 @@ export const send = Effect.fn("connect.send")(function* send(
   const tooLarge = (bytes: number) =>
     new AnswerTooLarge({ bytes, most, service: service.id });
   return yield* Effect.gen(function* exchange() {
-    const response = yield* follow(client, service, token, request, outgoing);
+    const { carried, response } = yield* follow(
+      client,
+      service,
+      token,
+      request,
+      outgoing
+    );
     const type = response.headers["content-type"] ?? null;
     // A size the service announces is refused before anything is read.
     const announced = Number(response.headers["content-length"] ?? Number.NaN);
@@ -475,7 +495,9 @@ export const send = Effect.fn("connect.send")(function* send(
           ? (read.rewritten ?? bytes).toString("base64")
           : read.body,
       content_type: type,
-      headers: passedOn(response.headers),
+      headers: passedOn(response.headers, token),
+      // A refusal from a host that never saw the credential says nothing about it.
+      credentialed: carried,
       status: statusOf(service, read.body, response.status),
     } satisfies ApiResponse;
   }).pipe(
@@ -506,12 +528,12 @@ export const sendAs = Effect.fn("connect.sendAs")(function* sendAs(
   const credentials = yield* Credentials;
   const token = yield* credentials.token(service, record);
   const first = yield* send(service, token, request);
-  if (first.status !== 401) {
+  if (first.status !== 401 || !first.credentialed) {
     return first;
   }
   const renewed = yield* credentials.token(service, record, token);
   const second = yield* send(service, renewed, request);
-  if (second.status !== 401) {
+  if (second.status !== 401 || !second.credentialed) {
     return second;
   }
   const reason = `${service.name} refused a sign-in that had just been renewed.`;

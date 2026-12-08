@@ -5,7 +5,7 @@ import { test } from "node:test";
 
 import { Effect, Exit } from "effect";
 
-import { findAccount, onOf, services } from "../src/accounts.ts";
+import { findAccount, onOf, services, signsInAt } from "../src/accounts.ts";
 import { sendAs } from "../src/api.ts";
 import { checkAccount, recoverKeys } from "../src/check.ts";
 import type { OAuthService, Service } from "../src/contracts.ts";
@@ -169,7 +169,7 @@ await test("a service that needs an operator's app cannot be signed in to until 
       yield* operatorClients.set("desk", {
         client_id: "operator-client",
         client_secret: "secret://DESK_CLIENT_SECRET",
-        issuer: provider.service.auth.issuer,
+        signs_in_at: signsInAt(provider.service.auth),
       });
       const { record } = yield* connect(provider, "main", operated);
       return { record, response: yield* get("desk") };
@@ -193,7 +193,7 @@ await test("a client secret can never be read from where a sign-in is kept", asy
       yield* operatorClients.set("tasks", {
         client_id: "operator-client",
         client_secret: `secret://${tokenName("tasks", "main")}`,
-        issuer: provider.service.auth.issuer,
+        signs_in_at: signsInAt(provider.service.auth),
       });
       return yield* connect(provider, "other");
     })
@@ -496,7 +496,7 @@ await test("an operator's app is used only at the issuer it was registered with"
       yield* operatorClients.set("desk", {
         client_id: "operator-client",
         client_secret: "secret://DESK_CLIENT_SECRET",
-        issuer: provider.service.auth.issuer,
+        signs_in_at: signsInAt(provider.service.auth),
       });
       return yield* Effect.exit((yield* SignIns).begin(moved, "main"));
     })
@@ -569,4 +569,106 @@ await test("a refresh token goes back only to where it came from", async () => {
     failure(exit.value.result).message,
     /signs people in somewhere else/u
   );
+});
+
+// A service whose API clients get their own tokens, as Tailscale's do.
+const fleet: Service = {
+  api: { base_url: provider.service.api.base_url },
+  auth: {
+    token_endpoint: `${provider.service.api.base_url}/token`,
+    type: "client_credentials",
+  },
+  id: "fleet",
+  identity: { id: "id", name: "email", path: "/api/me" },
+  name: "Fleet",
+};
+
+await test("a client of the person's own gets its token by itself, and a fresh one when refused", async () => {
+  provider.clients.set("client-7", { person: ADA, secret: "client-secret-7" });
+  const world = makeWorld();
+  world.secrets.set("FLEET_SECRET", "client-secret-7");
+  world.secrets.set("FLEET_WRONG", "not-the-secret");
+  const { close, run } = open(world);
+  const exit = await run(
+    Effect.gen(function* machine() {
+      yield* register(fleet);
+      const wrong = yield* Effect.exit(
+        link({
+          secret: "secret://FLEET_WRONG",
+          service: "fleet",
+          user: "client-7",
+        })
+      );
+      const linked = yield* link({
+        secret: "secret://FLEET_SECRET",
+        service: "fleet",
+        user: "client-7",
+      });
+      const before = provider.machineTokens;
+      const first = yield* get("fleet");
+      provider.expireAccessToken();
+      const second = yield* get("fleet");
+      return {
+        asked: provider.machineTokens - before,
+        first,
+        linked,
+        second,
+        wrong,
+      };
+    })
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit));
+  const { asked, first, linked, second, wrong } = exit.value;
+  assert.match(failure(wrong).message, /refused the client|could not read/u);
+  assert.equal(linked.identity.name, ADA.email);
+  assert.equal(first.status, 200);
+  assert.equal(second.status, 200);
+  assert.equal(
+    asked,
+    1,
+    "a refused token is fetched again once; the first was kept from linking"
+  );
+  assert.ok(
+    !JSON.stringify(world.records("connect.accounts")).includes(
+      "client-secret"
+    ),
+    "the secret is never kept with the account"
+  );
+});
+
+await test("an operator's app is not used where the token endpoint moved, though the issuer did not", async () => {
+  provider.person = ADA;
+  const operated: OAuthService = {
+    ...provider.service,
+    auth: { ...provider.service.auth, client: { type: "operator" } },
+    id: "desk",
+    name: "Desk",
+  };
+  const origin = provider.service.auth.issuer;
+  const moved: OAuthService = {
+    ...operated,
+    auth: {
+      ...operated.auth,
+      authorization_endpoint: `${origin}/authorize`,
+      token_endpoint: `${origin.replace("127.0.0.1", "localhost")}/token`,
+    },
+  };
+  const world = makeWorld();
+  world.secrets.set("DESK_CLIENT_SECRET", "s3cret");
+  const { close, run } = open(world);
+  const exit = await run(
+    Effect.gen(function* sameIssuer() {
+      yield* register(moved);
+      yield* operatorClients.set("desk", {
+        client_id: "operator-client",
+        client_secret: "secret://DESK_CLIENT_SECRET",
+        signs_in_at: signsInAt(operated.auth),
+      });
+      return yield* Effect.exit((yield* SignIns).begin(moved, "main"));
+    })
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit));
+  assert.equal(failure(exit.value).kind, "not_set_up");
 });

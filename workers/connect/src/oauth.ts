@@ -5,9 +5,9 @@ import { Context, Effect, Layer, Option, Redacted, Schema } from "effect";
 import type { IIIWorker } from "iii-effect";
 import * as oauth from "oauth4webapi";
 
-import { suiteName, suiteOf } from "./accounts.ts";
+import { signedInAt, suiteName, suiteOf } from "./accounts.ts";
 import { isLoopbackHttp } from "./addresses.ts";
-import type { OAuthService as Service } from "./contracts.ts";
+import type { MachineService, OAuthService as Service } from "./contracts.ts";
 import { collection } from "./records.ts";
 import { keyName, TokenStore } from "./token-store.ts";
 
@@ -62,6 +62,12 @@ export interface OAuthShape {
     readonly state: string;
     readonly verifier: string;
   }) => Effect.Effect<Tokens, OAuthRejected | OAuthUnavailable, IIIWorker>;
+  /** A token for a client of the person's own, asked for with its secret (client credentials). */
+  readonly machine: (input: {
+    readonly service: MachineService;
+    readonly clientId: string;
+    readonly clientSecret: Redacted.Redacted;
+  }) => Effect.Effect<Tokens, OAuthRejected | OAuthUnavailable>;
   /** Trade a refresh token for new tokens. `OAuthRejected` means the grant is dead. */
   readonly refresh: (input: {
     readonly service: Service;
@@ -91,11 +97,24 @@ export const OperatorClient = Schema.Struct({
   client_id: Schema.String,
   client_secret: Schema.optionalKey(Schema.String),
   /**
-   * The authorization server the app was registered with. Its id and secret go there and
-   * nowhere else: a service re-registered at another issuer, or an account at another site,
-   * does not get them.
+   * Where the app signs people in: the issuer and token endpoint it was set for. Its id and
+   * secret go there and nowhere else: a service registered again to sign in somewhere else, or an
+   * account at another site, does not get them.
    */
-  issuer: Schema.optionalKey(Schema.String),
+  signs_in_at: Schema.optionalKey(Schema.String),
+});
+
+/**
+ * Whether an operator's app is set that would be used: at where the service signs in, or, for a
+ * service whose sign-in is each account's own, at some site.
+ */
+export const operatorSet = Effect.fnUntraced(function* operatorSet(
+  service: Service
+) {
+  if (service.site !== undefined) {
+    return Option.isSome(yield* operatorClients.get(suiteOf(service)));
+  }
+  return Option.isSome(yield* operatorFor(service));
 });
 
 /** The operator's app for a service, if one is set for the issuer the service signs in at. */
@@ -104,7 +123,9 @@ export const operatorFor = Effect.fnUntraced(function* operatorFor(
 ) {
   const operator = yield* operatorClients.get(suiteOf(service));
   return operator.pipe(
-    Option.filter(({ issuer }) => issuer === service.auth.issuer)
+    Option.filter(
+      ({ signs_in_at: at }) => at !== undefined && at === signedInAt(service)
+    )
   );
 });
 export const operatorClients = collection(
@@ -166,6 +187,17 @@ const tokenAnswer =
     ) {
       // The person's token alone: a bot's refresh token beside it must not become theirs.
       return Response.json({ ...nested, token_type: "bearer" }, response);
+    }
+    // The place for the person's token is there but holds none: never take a token beside it,
+    // which would be the app's own.
+    if (typeof nested === "object" && nested !== null) {
+      return Response.json(
+        {
+          error: "invalid_grant",
+          error_description: `the answer held no token for the person under ${path ?? ""}`,
+        },
+        { headers: response.headers, status: 400 }
+      );
     }
     // A renewal answered at the top, as Slack does for a person's token, still says "user".
     if (
@@ -351,6 +383,36 @@ export const oauthLive: Layer.Layer<OAuth, never, TokenStore> = Layer.effect(
     });
 
     return OAuth.of({
+      machine: Effect.fn("oauth.machine")(function* machine(input) {
+        const { auth } = input.service;
+        const as: oauth.AuthorizationServer = {
+          issuer: new URL(auth.token_endpoint).origin,
+          token_endpoint: auth.token_endpoint,
+        };
+        const client = { client_id: input.clientId };
+        const secret = Redacted.value(input.clientSecret);
+        const clientProof =
+          auth.auth_method === "post"
+            ? oauth.ClientSecretPost(secret)
+            : oauth.ClientSecretBasic(secret);
+        const parameters = new URLSearchParams(
+          auth.scopes === undefined
+            ? {}
+            : { scope: auth.scopes.join(auth.scope_separator ?? " ") }
+        );
+        return yield* ask(async (signal) => {
+          const response = await oauth.clientCredentialsGrantRequest(
+            as,
+            client,
+            clientProof,
+            parameters,
+            transport(as.issuer, signal)
+          );
+          return tokensOf(
+            await oauth.processClientCredentialsResponse(as, client, response)
+          );
+        });
+      }),
       authorize: Effect.fn("oauth.authorize")(function* authorize(input) {
         const { service } = input;
         const as = yield* server(service);
