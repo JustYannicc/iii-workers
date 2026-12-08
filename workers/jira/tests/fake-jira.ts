@@ -1,20 +1,10 @@
+import type { Answer, Request } from "atlassian/stand-in";
 // A stand-in for Jira Cloud's REST API v3 under api.atlassian.com, from Atlassian's published
 // shapes: the sites an account reaches, issues with JQL search, create metadata, transitions,
 // comments, projects and users, kept in memory. It answers what connect::request would pass on:
 // a status and a parsed body. Tests use it through a stand-in for connect; stand-in.ts serves it
 // over HTTP for a proof on an engine.
 import { Option, Schema } from "effect";
-
-export interface Request {
-  readonly method: string;
-  readonly path: string;
-  readonly query?: Readonly<Record<string, string>> | undefined;
-  readonly body?: unknown;
-}
-export interface Answer {
-  readonly status: number;
-  readonly body: unknown;
-}
 
 interface StoredComment {
   body: unknown;

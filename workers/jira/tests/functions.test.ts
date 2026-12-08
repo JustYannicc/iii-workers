@@ -4,12 +4,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { makeSiteLookup, SiteLookup, TenantLookup } from "atlassian";
-import { Effect, Layer, Option } from "effect";
-import type { WideEvent } from "evlog";
-import { call, implement, serve, testLayer, waitFor } from "iii-effect";
-import type { IIIWorker } from "iii-effect";
-import { listAccounts, request } from "signalbox-connect/contracts";
+import { productTestWorker } from "atlassian/testing";
+import { Effect, Layer } from "effect";
+import { call, waitFor } from "iii-effect";
 
 import {
   ChoiceNotFound,
@@ -36,9 +33,6 @@ import { served } from "../src/functions.ts";
 import { service } from "../src/service.ts";
 import { settings } from "../src/settings.ts";
 import { fakeJira } from "./fake-jira.ts";
-import type { FakeJira } from "./fake-jira.ts";
-
-type Sent = typeof request.input.Type;
 
 const worker = (
   options: {
@@ -48,84 +42,27 @@ const worker = (
     readonly token?: boolean;
   } = {}
 ) => {
-  const jira: FakeJira = fakeJira(options);
-  const sent: Sent[] = [];
-  const events: WideEvent[] = [];
-  const looked: string[] = [];
-  // Whether connect::accounts::list answers.
-  const connectAnswers = { down: false };
-  const connect = serve(
-    implement(request, (input) =>
-      Effect.sync(() => {
-        sent.push(input);
-        // A token may not list its sites: Atlassian refuses it.
-        const answer =
-          options.token === true &&
-          input.path === "/oauth/token/accessible-resources"
-            ? { body: { message: "Unauthorized" }, status: 401 }
-            : jira.answer(input);
-        return { account: input.account ?? "work", ...answer };
-      })
-    ),
-    implement(listAccounts, () =>
-      connectAnswers.down
-        ? Effect.die("connect is away")
-        : Effect.succeed({
-            accounts: [
-              {
-                account: "work",
-                connected_at: "2026-12-08T10:00:00.000Z",
-                default: true,
-                identity: { id: "u-1", name: "ada@example.com" },
-                labels: [],
-                scopes: [],
-                service: "atlassian",
-                services: ["jira"],
-                sign_in_url: "https://engine.example.com/connect/start",
-                status: "connected" as const,
-                ...(options.token === true
-                  ? { secret: "secret://JIRA_TOKEN" }
-                  : {}),
-              },
-            ],
+  const jira = fakeJira(options);
+  return {
+    jira,
+    ...productTestWorker({
+      fake: jira.answer,
+      functions: served.pipe(
+        Layer.provide(
+          settings.of({
+            default_site: options.default_site ?? "",
+            page_size: 25,
           })
-    )
-  );
-  // The public tenant_info of the fake's sites, by host.
-  // One cache across the test's calls, as one worker keeps it across invocations.
-  const sites = Layer.mergeAll(
-    Layer.succeed(SiteLookup, Effect.runSync(makeSiteLookup(service, "jira"))),
-    Layer.succeed(TenantLookup, {
-      cloudId: (host) =>
-        Effect.sync(() => {
-          looked.push(host);
-          const site = jira.sites.find(
-            (each) => each.url === `https://${host}`
-          );
-          return Option.fromNullishOr(site?.id);
-        }),
-    })
-  );
-  const layer = Layer.mergeAll(
-    served.pipe(
-      Layer.provide(sites),
-      Layer.provide(
-        settings.of({ default_site: options.default_site ?? "", page_size: 25 })
-      )
-    ),
-    connect
-  ).pipe(
-    Layer.provideMerge(
-      testLayer({
-        onEvent: (event) => {
-          events.push(event);
-        },
-      })
-    )
-  );
-  const run = async <A, E>(effect: Effect.Effect<A, E, IIIWorker>) =>
-    await Effect.runPromise(Effect.result(effect).pipe(Effect.provide(layer)));
-  return { connectAnswers, events, jira, looked, run, sent };
+        )
+      ),
+      product: "jira",
+      service,
+      sites: Object.fromEntries(
+        jira.sites.map((site) => [new URL(site.url).host, site.id])
+      ),
+      ...(options.token === undefined ? {} : { token: options.token }),
+    }),
+  };
 };
 
 const ok = <A>(
