@@ -53,3 +53,20 @@ All three functions are pure, so agents may call them without approval; so may `
 ## Observability
 
 Each invocation is one wide event in the engine's logs (`engine::logs::list` with the call's trace id), with the name and the greeting word on it.
+
+## What this template shows
+
+`pnpm new-worker` copies this folder and drops this section. Each line is a convention in [AGENTS.md](https://github.com/JustYannicc/iii-workers/blob/main/AGENTS.md) and where the template shows it; `pnpm check:worker` holds the ones a script can judge, so a copy starts green. A pull request that changes a convention changes this template, this list and the check with it.
+
+| Convention | Where |
+| --- | --- |
+| A contract: id, typed input and output, typed failures | `src/contracts.ts` (`greet`, `BlankName`) |
+| A handler in Effect, with its business key on the wide event | `src/greet.ts` (`greetLive`) |
+| A call to another function through its contract, its failures passed on typed | `src/greet.ts` (`welcomeLive` calls `greet`) |
+| A setting a person changes while the worker runs, read on each call | `src/settings.ts`, read in `src/greet.ts` |
+| A view: one HTML file, `view:` on the contract, a function only the view calls (`visibility: ["app"]`), a function that changes nothing (`readOnly`) | `views/greet.html`, `src/contracts.ts` (`greet`, `shout`) |
+| Contracts other workers import | `package.json` (`exports: ./contracts`) |
+| Tests on `testLayer`, reading the wide events; a test that waits with `waitFor` for what it asserts | `tests/greet.test.ts` (the last test changes the setting and waits for the new greeting) |
+| Permissions: pure functions allowed, the reload hook denied | `iii-permissions.yaml` |
+| A skill in iii's layout | `skills/SKILL.md` |
+| A README that is a registry page: Install, Quickstart, Configuration first | this file |

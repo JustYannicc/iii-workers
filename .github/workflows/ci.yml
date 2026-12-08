@@ -31,6 +31,22 @@ jobs:
       # Every worker has to build into a bundle the registry accepts.
       - run: for dir in workers/*/; do pnpm pack-worker "$(basename "$dir")"; done
 
+  # A new worker starts correct: scaffold one worker and one service from the templates, as a
+  # thread would, and run every check on the untouched copies.
+  templates:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm check:templates
+
   # main, once check has passed: the README's tables come from the workers' manifests, so write
   # them and commit what changed. The only job that may write to the repository; no pull
   # request's code runs in it. A push with this token starts no new run.

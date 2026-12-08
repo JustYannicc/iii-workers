@@ -147,10 +147,20 @@ export const scaffold = (options: {
     )
   );
   // Link the workspace packages for the new folder, and format it: renaming shifts table columns.
-  execFileSync("pnpm", ["install", "--offline", "--reporter=silent"], {
-    cwd: root,
-    stdio: "inherit",
-  });
+  // A new worker adds itself to the lockfile, which CI's default frozen install would refuse.
+  execFileSync(
+    "pnpm",
+    [
+      "install",
+      "--prefer-offline",
+      "--no-frozen-lockfile",
+      "--reporter=silent",
+    ],
+    {
+      cwd: root,
+      stdio: "inherit",
+    }
+  );
   execFileSync("pnpm", ["exec", "oxfmt", `workers/${name}`], {
     cwd: root,
     stdio: "inherit",

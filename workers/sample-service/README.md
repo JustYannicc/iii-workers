@@ -61,3 +61,20 @@ Every function takes `account`, the name of a connected Sample Service account, 
 | `src/contracts.ts` | The functions' contracts and the shape of an item |
 | `src/functions.ts` | The handlers                                      |
 | `tests/`           | The handlers against a stand-in for connect       |
+
+## What this template shows
+
+`pnpm new-service` copies this folder and drops this section. Each line is a convention in [AGENTS.md](https://github.com/JustYannicc/iii-workers/blob/main/AGENTS.md) for a service worker, and where the template shows it; `pnpm check:worker` holds the ones a script can judge. A pull request that changes a convention changes this template, this list and the check with it.
+
+| Convention | Where |
+| --- | --- |
+| A service described once for connect: its address, how it signs in, whose a key is | `src/service.ts` |
+| A secret by reference: a person picks the key's `secret://` place on connect's page; no key is ever pasted or held here | `src/service.ts`, Configuration above |
+| One request through connect per function, decoded with the contract's schema | `src/functions.ts` |
+| Numbers as `Schema.Int` with bounds, an optional `account` that defaults | `src/contracts.ts` |
+| Typed failures shared with connect (`ServiceRefused`, …) | `src/contracts.ts` |
+| What the function learned on the wide event, beside the account connect's kit records | `src/functions.ts` |
+| Trace payloads off: a person's data stays out of the engine's traces | `src/index.ts` |
+| Tests against a stand-in for connect: what is sent, what comes back | `tests/functions.test.ts` |
+| Permissions: reads allowed, writes left to approval | `iii-permissions.yaml` |
+| A skill in iii's layout, and a README that is a registry page | `skills/SKILL.md`, this file |
