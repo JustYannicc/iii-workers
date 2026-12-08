@@ -1,5 +1,5 @@
 iii: v1
-name: calendar
+name: google-calendar
 language: javascript
 description: Reads a person's Google Calendar agenda and availability across every connected Google account, creates events and answers invitations.
 deploy: bundle
@@ -7,7 +7,6 @@ manifest: package.json
 license: Apache-2.0
 repo: https://github.com/JustYannicc/iii-workers
 tags:
-  - signalbox
   - google
   - calendar
   - scheduling

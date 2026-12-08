@@ -13,7 +13,7 @@ export const CalendarId = Schema.String.check(
   Schema.isPattern(/^(?=.*[A-Za-z0-9])[A-Za-z0-9._@#+-]+$/u)
 ).annotate({
   description:
-    "A calendar's id from calendar::calendars::list, or primary for the account's own calendar.",
+    "A calendar's id from google-calendar::calendars::list, or primary for the account's own calendar.",
 });
 
 /** A moment with its offset, as RFC 3339 writes it: 2026-12-09T10:00:00+01:00 or …Z. */
@@ -105,7 +105,7 @@ export const Event = Schema.Struct({
   location: Schema.NullOr(Schema.String),
   meet_link: Schema.NullOr(Schema.String).annotate({
     description:
-      "The video call's address, such as a Google Meet link. Google makes a requested Meet link in the background: when a new event has none yet, read it again with calendar::events::get.",
+      "The video call's address, such as a Google Meet link. Google makes a requested Meet link in the background: when a new event has none yet, read it again with google-calendar::events::get.",
   }),
   my_response: Schema.NullOr(Response).annotate({
     description:

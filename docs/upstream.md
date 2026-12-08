@@ -240,7 +240,16 @@ A provider seam (`provider: <worker>`, forwarding each `email::*` call to `email
 
 **`storage`: a bucket another worker serves.** `storage` builds its backends in (`s3`, `gcs`, `r2`, `local`). A `provider: worker` bucket that forwards `getObject`, `putObject`, `headObject`, `listObjects`, `deleteObject` and `copyObject` to `storage-<provider>::*` would let Google Drive, Dropbox or OneDrive be a bucket that any worker reads and writes by key, with the provider's own sign-in staying in the provider worker. Why upstream: only `storage` routes a bucket's calls. Drive's own things (search, Google formats read as text, sharing, shared drives) stay in `workers/drive`.
 
-**No calendar layer.** Nothing in the repository or the registry reads or writes a calendar. `workers/calendar` is written as that layer with Google as its first backend: provider-neutral ids (`calendar::agenda`, `calendar::free-busy`, `calendar::events::create`), accounts by name. A stock `calendar` worker with `calendar-<provider>` backends (Google, Microsoft, CalDAV) would let scheduling and briefing workers from the registry find free time without knowing whose calendar it is.
+**A calendar layer.** Nothing in iii or the registry reads or writes a calendar, so scheduling and briefing workers from the registry cannot find free time or put something in a person's calendar without knowing whose calendar service it is. The proposal: a stock `calendar` worker that names accounts and forwards each call to a `calendar-<provider>` backend (Google, Microsoft, CalDAV), as `judge` forwards to its providers. What it would offer, taken from `workers/google-calendar`:
+
+- `calendar::agenda`: events between two times from every calendar shown, of every account or one, sorted by when they start, each with its account, calendar, all-day or timed, and the account's own answer.
+- `calendar::calendars::list`: each account's calendars with ids, time zones, access and whether they are shown.
+- `calendar::free-busy`: busy intervals between two times, merged across accounts, and each account's own, with no titles.
+- `calendar::events::get`: one event with its guests and their answers.
+- `calendar::events::create`: an event at days, local times or moments, with guests, a video link and reminders.
+- `calendar::events::respond`: accept, decline or tentatively accept an invitation, keeping the other guests.
+
+Why upstream: the layer's names belong to iii, and a backend can only plug into a layer iii ships. Until then ours lives under `google-calendar::`, so it never collides with a stock `calendar`; once the layer exists, `google-calendar` becomes its Google backend.
 
 **A people layer, so any worker can ask who someone is.** iii has none: nothing in the repository or the registry reads an address book. Who is behind an email address or a phone number is what an inbox, a pipeline or a briefing asks, and the answer lives with whichever provider a person keeps their contacts at. The proposal: a stock `contacts` worker that names a person's address books as accounts and forwards each call to a `contacts-<provider>` backend (Google, Microsoft, CardDAV), as `judge` forwards to its providers. Its functions, taken from `workers/google-contacts`:
 

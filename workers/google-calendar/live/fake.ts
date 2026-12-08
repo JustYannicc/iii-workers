@@ -2,7 +2,7 @@
 // calendars and events in memory, answered in the shapes Google documents
 // (https://developers.google.com/workspace/calendar/api/v3/reference). Made-up people only.
 //
-//   node packages/google-suite/live/stand-in.ts workers/calendar/live/fake.ts
+//   node packages/google-suite/live/stand-in.ts workers/google-calendar/live/fake.ts
 import { Schema } from "effect";
 import type { Answer, Sent } from "signalbox-connect/testing";
 
@@ -367,7 +367,7 @@ const fake: Fake = {
           status: 404,
         };
   },
-  service: "calendar",
+  service: "google-calendar",
 };
 
 export default fake;

@@ -69,7 +69,7 @@ const { account } = service;
 const calendarId = Schema.optionalKey(
   CalendarId.annotate({
     description:
-      "Which calendar, from calendar::calendars::list; primary, the account's own, unless given.",
+      "Which calendar, from google-calendar::calendars::list; primary, the account's own, unless given.",
   })
 );
 
@@ -95,7 +95,7 @@ export const agenda = defineFunction({
   description:
     "Lists events between two times (now to the agendaDays setting unless given) from every calendar shown in Google Calendar, of every connected Google account or the one named, sorted by when they start. Repeating events come as their single occurrences.",
   error: Schema.Union([Failure, BadTimes]),
-  id: "calendar::agenda",
+  id: "google-calendar::agenda",
   input: Schema.Struct({
     account,
     calendar_ids: Schema.optionalKey(
@@ -141,7 +141,7 @@ export const listCalendars = defineFunction({
   description:
     "Lists the calendars in Google Calendar of every connected Google account, or the one named, with their ids, time zones, what the account may do with each and whether it is shown.",
   error: Failure,
-  id: "calendar::calendars::list",
+  id: "google-calendar::calendars::list",
   input: Schema.Struct({ account }),
   output: Schema.Struct({
     calendars: Schema.Array(Calendar),
@@ -154,7 +154,7 @@ export const freeBusy = defineFunction({
   description:
     "When a person is busy between two times (now to the agendaDays setting unless given), across every connected Google account or the one named: the busy intervals of all of them merged, and each account's own. Event titles are not read.",
   error: Schema.Union([Failure, BadTimes]),
-  id: "calendar::free-busy",
+  id: "google-calendar::free-busy",
   input: Schema.Struct({
     account,
     calendar_ids: Schema.optionalKey(
@@ -202,7 +202,7 @@ export const getEvent = defineFunction({
   description:
     "Reads one event of a Google Calendar: when, title, place, description, guests and what each answered, the video link.",
   error: Failure,
-  id: "calendar::events::get",
+  id: "google-calendar::events::get",
   input: Schema.Struct({ account, calendar_id: calendarId, id: Id }),
   output: Event,
 });
@@ -219,7 +219,7 @@ export const createEvent = defineFunction({
   description:
     "Creates an event in a Google Calendar. start and end are days (all-day; end is the day after the last day), local times in the calendar's time zone, or moments with their offset. It can invite guests, add a Google Meet link and set reminders.",
   error: Schema.Union([Failure, BadTimes]),
-  id: "calendar::events::create",
+  id: "google-calendar::events::create",
   input: Schema.Struct({
     account,
     attendees: Schema.optionalKey(
@@ -273,7 +273,7 @@ export const respond = defineFunction({
   description:
     "Answers an invitation in a Google Calendar as the guest whose calendar it is (the account's own unless calendar_id names another): accepted, declined or tentative, with an optional note to the organizer. The other guests and their answers stay as they are. An occurrence's id answers that occurrence; its recurring_event_id answers the whole series.",
   error: Schema.Union([Failure, NotInvited, EventCancelled]),
-  id: "calendar::events::respond",
+  id: "google-calendar::events::respond",
   input: Schema.Struct({
     account,
     calendar_id: calendarId,
