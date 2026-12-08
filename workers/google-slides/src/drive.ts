@@ -1,3 +1,5 @@
+import { ServiceUnavailable } from "connect/contracts";
+import { ServiceRefused, UnexpectedAnswer } from "connect/service";
 // Calling the google-drive worker for what Drive's API does with a presentation as a file. Its
 // worker not answering is ServiceUnavailable; a file that is not a Google Slides presentation is
 // refused before it is touched.
@@ -5,8 +7,6 @@ import { Effect } from "effect";
 import { getFile } from "google-drive/contracts";
 import { call, CallFailed, EvlogLogger } from "iii-effect";
 import type { FunctionSpec } from "iii-effect";
-import { ServiceUnavailable } from "signalbox-connect/contracts";
-import { ServiceRefused, UnexpectedAnswer } from "signalbox-connect/service";
 
 import { service } from "./service.ts";
 

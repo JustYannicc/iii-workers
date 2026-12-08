@@ -1,10 +1,10 @@
+import { Id } from "connect/service";
 // A form as a file in Drive: copying, renaming, the bin and sharing. Google's Forms API has none
 // of these, Google Drive's has them all, so each calls the google-drive worker's function after
 // checking the file is a Google Form.
 import { Schema } from "effect";
 import { writes } from "google-suite";
 import { defineFunction } from "iii-effect";
-import { Id } from "signalbox-connect/service";
 
 import { account, Failure, formId, NeedsAnotherRoute } from "./shared.ts";
 
