@@ -74,3 +74,89 @@ jobs:
             git pull --rebase origin main
             git push origin HEAD:main
           fi
+
+  # A pull request: every worker that publishes still matches the registry or has a new version,
+  # and every worker it can change starts on a throwaway engine and passes a registry dry run.
+  registry:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: A published version whose bytes changed needs a new version
+        run: pnpm registry-check
+      - id: changed
+        name: Workers this pull request can change
+        run: |
+          workers=$(node scripts/changed-workers.ts "origin/$GITHUB_BASE_REF")
+          echo "workers=${workers//$'\n'/ }" >> "$GITHUB_OUTPUT"
+      - if: steps.changed.outputs.workers != ''
+        uses: ./.github/actions/registry-engine
+      - if: steps.changed.outputs.workers != ''
+        name: Registry dry runs
+        env:
+          WORKERS: ${{ steps.changed.outputs.workers }}
+        run: |
+          failed=""
+          for worker in $WORKERS; do
+            echo "::group::$worker"
+            pnpm publish-worker "$worker" --start || failed="$failed $worker"
+            echo "::endgroup::"
+          done
+          if [ -n "$failed" ]; then
+            echo "::error::dry run failed:$failed"
+            exit 1
+          fi
+      - if: failure()
+        name: Engine logs
+        run: tail -n 100 "$RUNNER_TEMP"/iii-engine/*.log || true
+
+  # main: every worker that opts in ("iii": { "publish": true }) goes onto the registry, unless
+  # that version is there already with the same bytes. The registry environment holds
+  # REGISTRY_API_KEY and admits main only, so no pull request can read it.
+  publish:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: check
+    runs-on: ubuntu-latest
+    environment: registry
+    concurrency:
+      group: registry-publish
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - uses: ./.github/actions/registry-engine
+      - name: Publish
+        env:
+          REGISTRY_API_KEY: ${{ secrets.REGISTRY_API_KEY }}
+        run: |
+          if [ -z "$REGISTRY_API_KEY" ]; then
+            echo "::error::REGISTRY_API_KEY is not set in the registry environment"
+            exit 1
+          fi
+          workers=$(pnpm -s registry-check --list)
+          failed=""
+          for worker in $workers; do
+            echo "::group::$worker"
+            pnpm publish-worker "$worker" --publish --start || failed="$failed $worker"
+            echo "::endgroup::"
+          done
+          if [ -n "$failed" ]; then
+            echo "::error::publishing failed:$failed"
+            exit 1
+          fi
+      - if: failure()
+        name: Engine logs
+        run: tail -n 100 "$RUNNER_TEMP"/iii-engine/*.log || true

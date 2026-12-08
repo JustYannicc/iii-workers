@@ -12,10 +12,10 @@ import {
   writeFileSync,
 } from "node:fs";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
 
 import { build } from "esbuild";
 
+import { contractsOf } from "./contracts-of.ts";
 import { tarball } from "./tarball.ts";
 import { TEMPLATES } from "./templates.ts";
 
@@ -135,34 +135,12 @@ const built = textFiles("src").flatMap((file) =>
   )
 );
 const added = [`${prefix}on-config-change`, `${prefix}ui-read`, ...built];
-const contracts: unknown = await import(
-  pathToFileURL(path.join(dir, "src/contracts.ts")).href
-);
-const specs = Object.values(
-  typeof contracts === "object" && contracts !== null ? contracts : {}
-).flatMap((value: unknown) =>
-  typeof value === "object" &&
-  value !== null &&
-  "id" in value &&
-  typeof value.id === "string" &&
-  "input" in value &&
-  "output" in value
-    ? [value]
-    : []
-);
+const specs = await contractsOf(dir);
 const offered = new Set([...specs.map((spec) => spec.id), ...added]);
 
 // Every view a contract names is a file in views/; each goes into the bundle as text.
 const viewNames = new Set(
-  specs.flatMap((spec) =>
-    "view" in spec &&
-    typeof spec.view === "object" &&
-    spec.view !== null &&
-    "name" in spec.view &&
-    typeof spec.view.name === "string"
-      ? [spec.view.name]
-      : []
-  )
+  specs.flatMap((spec) => (spec.view === undefined ? [] : [spec.view]))
 );
 const views: Record<string, string> = {};
 for (const view of viewNames) {
