@@ -1,3 +1,4 @@
+import type { ServiceCall } from "connect/service";
 // Atlassian's REST APIs as typed functions, from the operation tables scripts/openapi.ts writes
 // out of Atlassian's own OpenAPI documents: one function per operation, `<worker>::<segment>::
 // <operation>` (`jira::api::get-issue`), its input the operation's path and query parameters and
@@ -8,7 +9,6 @@
 import type { JsonSchema } from "effect";
 import { Effect, Schema, SchemaRepresentation } from "effect";
 import { defineFunction, EvlogLogger, implement } from "iii-effect";
-import type { ServiceCall } from "signalbox-connect/service";
 
 /** One operation, as scripts/openapi.ts writes it. */
 export interface Operation {

@@ -1,6 +1,6 @@
 # jira
 
-Jira Cloud as functions on the engine, for any Atlassian account connected through [`signalbox-connect`](https://github.com/JustYannicc/iii-workers/tree/main/workers/connect): what a person does in Jira's web app, an agent can do and see the same. Every operation Atlassian documents for Jira and Jira Software is a typed function generated from Atlassian's own OpenAPI documents (700 of them, 656 callable with a person's sign-in); hand-written functions sit beside them where the raw API is hard for a person or an agent to use (text instead of Atlassian Document Format, names instead of ids); and what Atlassian's OAuth API does not offer has a function too, which fails with `NotOffered` naming the route that will carry it.
+Jira Cloud as functions on the engine, for any Atlassian account connected through [`connect`](https://github.com/JustYannicc/iii-workers/tree/main/workers/connect): what a person does in Jira's web app, an agent can do and see the same. Every operation Atlassian documents for Jira and Jira Software is a typed function generated from Atlassian's own OpenAPI documents (700 of them, 656 callable with a person's sign-in); hand-written functions sit beside them where the raw API is hard for a person or an agent to use (text instead of Atlassian Document Format, names instead of ids); and what Atlassian's OAuth API does not offer has a function too, which fails with `NotOffered` naming the route that will carry it.
 
 ## Install
 
@@ -55,7 +55,7 @@ Atlassian lets no app register itself for its REST APIs, so whoever runs the eng
 1. **Create → OAuth 2.0 integration.** Under **Permissions** add the **User identity API** (scope `read:me`) and the **Jira API** with the scopes [below](#scopes). Add the scopes of Confluence and Service Management too when those workers are used; each product's sign-in asks only for its own.
 2. **Authorization → Callback URL**: the address `connect::clients::list` shows, `<public_url>/connect/callback`. Atlassian takes HTTPS only.
 3. **Distribution**: turn sharing on, or only the app's owner can sign in.
-4. Put the app's secret in the token store with `signalbox-connect` as its reader, then `pnpm call connect::clients::set '{"service":"atlassian","client_id":"…","client_secret":"secret://ATLASSIAN_CLIENT_SECRET"}'`.
+4. Put the app's secret in the token store with `connect` as its reader, then `pnpm call connect::clients::set '{"service":"atlassian","client_id":"…","client_secret":"secret://ATLASSIAN_CLIENT_SECRET"}'`.
 
 Then a person opens `<public_url>/connect`, ticks Jira under **Atlassian**, presses **Connect Atlassian** and agrees at Atlassian. An account that already has Confluence shows **Turn on Jira** instead. An account connected before this version asked for fewer scopes: Jira shows as needing to be turned on again, and the link does it.
 
@@ -335,7 +335,7 @@ Connect's pull request 20 is in: uploads (`bytes` in `service.send`), downloads 
 
 ```sh
 node workers/jira/tests/stand-in.ts 4610
-ATLASSIAN_STAND_IN=http://127.0.0.1:4610 pnpm --filter signalbox-connect dev
+ATLASSIAN_STAND_IN=http://127.0.0.1:4610 pnpm --filter connect dev
 ATLASSIAN_STAND_IN=http://127.0.0.1:4610 pnpm --filter jira dev
 pnpm call connect::clients::set '{"service":"atlassian","client_id":"stand-in","client_secret":"secret://STAND_IN_SECRET"}'
 pnpm call connect::pages::start '{"headers":{},"query_params":{"service":"jira","account":"proof"}}'

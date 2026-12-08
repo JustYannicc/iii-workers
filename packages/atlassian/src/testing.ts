@@ -1,3 +1,5 @@
+import { AccountNotFound, listAccounts, request } from "connect/contracts";
+import type { defineService } from "connect/service";
 // Testing a product's worker without an engine, connect or Atlassian (`atlassian/testing`): its
 // functions on a test worker, with stand-ins for connect::request (answered by the product's
 // fake) and connect::accounts::list that keep accounts under the suite as connect does, for the
@@ -6,12 +8,6 @@ import { Effect, Layer, Option } from "effect";
 import type { WideEvent } from "evlog";
 import { implement, serve, testLayer } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
-import {
-  AccountNotFound,
-  listAccounts,
-  request,
-} from "signalbox-connect/contracts";
-import type { defineService } from "signalbox-connect/service";
 
 import { makeSiteLookup, SiteLookup, TenantLookup } from "./sites.ts";
 import type { Answer, Request } from "./stand-in.ts";

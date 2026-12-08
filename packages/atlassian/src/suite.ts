@@ -2,7 +2,7 @@
 // Management, each a service of its own that asks only for its own scopes. Every product's API
 // lives under one origin, api.atlassian.com; the site is a path segment (/ex/jira/<cloud id>/…),
 // so one account reaches every site its person can, and the site is chosen per call.
-import type { Service } from "signalbox-connect/service";
+import type { Service } from "connect/service";
 
 /** The one origin every product's API, the site list and the who-am-I live under. */
 export const ATLASSIAN_API = "https://api.atlassian.com";
