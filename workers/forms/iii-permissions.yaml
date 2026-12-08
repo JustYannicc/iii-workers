@@ -1,0 +1,11 @@
+# Agent permissions for the forms worker. First match wins.
+#
+# forms::forms::get changes nothing, but what it reads is a person's form. Until a rule decides
+# what an agent may read unattended, none is listed here. forms::forms::set-publish-settings
+# changes who can answer a form, in the person's name. So each call needs approval.
+#
+# No process loads this file at runtime: the live policy is the approval-gate configuration
+# entry of the deployment. This file records the posture the worker is written for.
+version: 1
+
+rules: []
