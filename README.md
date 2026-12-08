@@ -66,6 +66,7 @@ One outside product each, reached as the accounts a person connected through `co
 | [todoist](workers/todoist) | Todoist's tasks, projects, sections, labels and comments as functions, for any Todoist account connected through the connect worker. |
 | [trello](workers/trello) | Trello boards, lists and cards as functions, for any Trello account connected through Connect. |
 | [vercel](workers/vercel) | Vercel projects, deployments and their build logs as functions, for any Vercel account connected through connect. |
+| [zoho-people](workers/zoho-people) | Attendance, time logs, leave and holidays in Zoho People as functions, for any Zoho account connected through the connect worker. |
 
 ### Templates
 
@@ -88,6 +89,7 @@ Shared code the workers are built on; each is bundled into the workers that use 
 | [iii-effect](packages/iii-effect) | Write iii workers in Effect 4, with one evlog wide event per function invocation. |
 | [iii-effect-adapters](packages/iii-effect-adapters) | Parts of Effect 4.2.0 that run on an iii engine. |
 | [iii-effect-workflow](packages/iii-effect-workflow) | Effect workflows (`effect/workflow`) that outlive the worker running them. |
+| [zoho-suite](packages/zoho-suite) | What every Zoho service worker shares beyond connect's kit. |
 
 <!-- pnpm readme: to here -->
 
