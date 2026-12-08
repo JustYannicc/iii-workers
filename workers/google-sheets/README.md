@@ -9,8 +9,10 @@ Sheets is a service of the Google suite. One Google sign-in serves [Gmail](https
 ## Install
 
 ```sh
-iii call compose::add worker=google-sheets worker=connect
+iii call compose::add worker=google-sheets worker=connect worker=google-drive
 ```
+
+`google-drive` downloads a spreadsheet as a file and makes one from a file; without it `google-sheets::spreadsheets::export` and `::import` fail with `ServiceUnavailable`.
 
 ## Quickstart
 
@@ -56,6 +58,8 @@ Every function takes `account`, the name of a connected Google account, and uses
 | `google-sheets::spreadsheets::structure` | How it is built, in Google's shapes: settings, theme, named ranges, data sources, and per tab frozen rows, gridlines, merges, conditional formats, filters and filter views, protected ranges, charts, alternating colors, groups, slicers, tables, developer metadata |
 | `google-sheets::spreadsheets::get-by-data-filter` | The same, and the cells data filters select, as shown, tab by tab |
 | `google-sheets::spreadsheets::create` | Makes a spreadsheet, with the tabs named (writes) |
+| `google-sheets::spreadsheets::export` | Downloads it, base64: xlsx or pdf through `google-drive::files::download`, csv of the first tab through `google-drive::files::read`; one tab, ods, tsv and zipped HTML fail with `NotOffered` |
+| `google-sheets::spreadsheets::import` | Makes a new spreadsheet from an xlsx, xls, ods, csv or tsv file, through `google-drive::files::upload` converting it (up to 5 MB); into an existing spreadsheet fails with `NotOffered` (writes) |
 | `google-sheets::spreadsheets::batch-update` | Google's batchUpdate requests as they are: formatting, borders, merges, rows and columns, rules, protection, charts, named ranges, developer metadata; all or none (writes) |
 | `google-sheets::tabs::add` | Adds a tab (writes) |
 | `google-sheets::tabs::rename` | Renames a tab (writes) |
@@ -130,7 +134,7 @@ What a person can do in Google Sheets and the API cannot is a function all the s
 | `google-sheets::spelling::check` | Browser worker: Tools > Spelling |
 | `google-sheets::gemini::ask` | Browser worker: the Gemini side panel |
 | `google-sheets::chips::extract` | Browser worker: Data > Data extraction |
-| `google-sheets::spreadsheets::export` | google-drive's download (Drive `files.export`) once connect carries bytes; one tab and print settings through Google's export address on docs.google.com. The first tab as CSV text works now through google-drive's read |
+| `google-sheets::spreadsheets::export` (one tab, print settings, ods, tsv, zipped HTML) | One tab and print settings: Google's export address on docs.google.com as a second origin. ods, tsv and zipped HTML: `google-drive::files::download` once it takes those export types, which Drive's `files.export` offers. xlsx, pdf and the first tab as csv work now |
 | `google-sheets::activity::get` | Browser worker: Tools > Activity dashboard; the Drive Activity API reports edits, not views |
 | `google-sheets::timelines::create` | Browser worker: Insert > Timeline |
 | `google-sheets::add-ons::install` | Browser worker: Extensions > Add-ons |
@@ -138,14 +142,14 @@ What a person can do in Google Sheets and the API cannot is a function all the s
 | `google-sheets::spreadsheets::share` | google-drive: `google-drive::permissions::list`, then `::create`, `::update` or `::delete` |
 | `google-sheets::spreadsheets::move` | google-drive: `google-drive::files::update` with the new folder |
 | `google-sheets::spreadsheets::trash` | google-drive: `google-drive::files::update` with `trashed` |
-| `google-sheets::spreadsheets::import` | google-drive: `google-drive::files::upload` converting the file, once connect carries bytes; into an existing spreadsheet, its tab copied in with `google-sheets::tabs::copy`. CSV text into an existing tab works now: pasteData through `google-sheets::spreadsheets::batch-update` |
-| `google-sheets::spreadsheets::email` | `google-drive::files::download` once connect carries bytes, then a Gmail draft; a note to collaborators through the browser worker |
+| `google-sheets::spreadsheets::import` (into an existing spreadsheet) | `google-drive::files::upload` converting it to a new spreadsheet, then its tab copied in with `google-sheets::tabs::copy` and the new one trashed. A new spreadsheet from a file works now, and CSV text into an existing tab: pasteData through `google-sheets::spreadsheets::batch-update` |
+| `google-sheets::spreadsheets::email` | The file from `google-sheets::spreadsheets::export` (or `google-drive::files::download`), then a Gmail draft with it attached; a note to collaborators through the browser worker |
 | `google-sheets::versions::list` | google-drive: `google-drive::revisions::list` |
 | `google-sheets::comments::list` | google-drive: `google-drive::comments::list` |
 | `google-sheets::comments::add` | On the whole spreadsheet, google-drive: `google-drive::comments::create`, `::update`, `::delete`, `google-drive::replies::create`. On a cell, the browser worker: Drive cannot put a comment on a cell |
 | `google-sheets::chips::insert-file` | The `drive.file` scope added to google-sheets (every account signs in again), then `updateCells` with a rich link chip |
 
-A browser route needs the account signed in to Google in the browser worker's profile, once, by a person; nothing here signs in. Finding a spreadsheet by name and its file details are Drive's search and get (`google-drive::files::search`, `google-drive::files::get`; `drive::files::list` and `drive::files::get` until the Drive worker's rename lands).
+A browser route needs the account signed in to Google in the browser worker's profile, once, by a person; nothing here signs in. Finding a spreadsheet by name and its file details are Drive's search and get (`google-drive::files::search`, `google-drive::files::get`).
 
 ## Files
 

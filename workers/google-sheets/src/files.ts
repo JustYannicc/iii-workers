@@ -1,10 +1,9 @@
-// The handlers of a spreadsheet as a Drive file: each fails with NotOffered until google-drive's
-// route is built, naming the Drive call it will make.
+// The handlers of a spreadsheet as a Drive file that still fail with NotOffered, naming the Drive
+// call each will make. Export and import are built, in transfer.ts.
 import {
   addComment,
   copySpreadsheet,
   emailSpreadsheet,
-  importSpreadsheet,
   insertFileChip,
   listComments,
   listVersions,
@@ -53,18 +52,10 @@ export const fileRoutes = [
     viaDrive("google-drive::files::update with trashed")
   ),
   refuse(
-    importSpreadsheet,
-    "import a file",
-    `${DRIVE} The file is bytes, which connect passes only once it carries them.`,
-    viaDrive(
-      "google-drive::files::upload converting it to a Google Sheet; into an existing spreadsheet, its tab then copied in with google-sheets::tabs::copy or its values with google-sheets::values::update"
-    )
-  ),
-  refuse(
     emailSpreadsheet,
     "email the spreadsheet",
-    "The attachment is Drive's export, which is bytes connect does not carry yet; the mail is Gmail's; and a note to collaborators has no API.",
-    `google-drive::files::download for the file, then a Gmail draft sent through gmail; a note to collaborators through ${BROWSER} (File > Email > Email collaborators).`
+    "The mail is Gmail's, which google-sheets does not send, and a note to collaborators has no API.",
+    `google-drive::files::download for the file (or google-sheets::spreadsheets::export), then a Gmail draft with it attached, sent through gmail; a note to collaborators through ${BROWSER} (File > Email > Email collaborators).`
   ),
   refuse(
     listVersions,

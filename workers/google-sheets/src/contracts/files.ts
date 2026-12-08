@@ -7,8 +7,8 @@ import { Schema } from "effect";
 import { reads, writes } from "google-suite";
 import { defineFunction } from "iii-effect";
 
-import { Done, refusing } from "./routes.ts";
-import { account, Range, sheet_id, spreadsheet_id } from "./shared.ts";
+import { Done, NotOffered, refusing } from "./routes.ts";
+import { account, Failure, Range, sheet_id, spreadsheet_id } from "./shared.ts";
 
 const folder_id = Id.annotate({ description: "A Drive folder's id." });
 
@@ -133,9 +133,9 @@ export const trashSpreadsheet = defineFunction({
 
 export const importSpreadsheet = defineFunction({
   ...writes,
-  ...refusing(
-    "Makes a spreadsheet from an xlsx, xls, ods, csv or tsv file, or imports one into an existing spreadsheet as File > Import does: as a new tab, replacing the spreadsheet or a tab, appending to a tab, or at a cell."
-  ),
+  description:
+    "Makes a new Google Sheet from an xlsx, xls, ods, csv or tsv file, through the google-drive worker, which uploads it converted (up to 5 MB). Importing into an existing spreadsheet (into: new tab, replace, append, at a cell, as File > Import does) is not offered yet: it fails with NotOffered, which names the planned route.",
+  error: Schema.Union([Failure, NotOffered]),
   id: "google-sheets::spreadsheets::import",
   input: Schema.Struct({
     account,

@@ -15,7 +15,6 @@ import {
   checkSpelling,
   createNamedFunction,
   createScript,
-  exportSpreadsheet,
   extractChips,
   insertDrawing,
   insertImage,
@@ -128,12 +127,6 @@ export const routes = [
     "data extraction from smart chips",
     "The Sheets API reads and writes chips, but not the data extraction columns.",
     `${BROWSER}: Data > Data extraction.`
-  ),
-  refuse(
-    exportSpreadsheet,
-    "download or print",
-    "Drive exports a spreadsheet as xlsx, ods or pdf, which are files, and connect passes only JSON and text today; Drive's csv and tsv cover the first tab only (the first tab as CSV works now through google-drive's read). One tab, and print settings, need Google's export address on docs.google.com, a second origin.",
-    "google-drive's download (Drive files.export) once connect carries bytes; one tab and print settings through Google's export address on docs.google.com as a second origin."
   ),
   refuse(
     publishSpreadsheet,
