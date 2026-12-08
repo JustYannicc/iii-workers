@@ -1,10 +1,12 @@
 /* oxlint-disable no-redeclare, max-classes-per-file -- a schema and its type share a name; the failures are one-line classes. */
 // What the worker offers: ids, typed input and output, typed failures. Every function takes
 // `account`, the name of a connected Google account; without it the default account is used.
+// Every function only reads.
 import { Schema } from "effect";
+import { Missed, reads } from "google-suite";
 import { defineFunction } from "iii-effect";
-import { Id } from "signalbox-connect/service";
 
+import { ID, LINK } from "./links.ts";
 import { service } from "./service.ts";
 
 export { ServiceRefused, UnexpectedAnswer } from "signalbox-connect/service";
@@ -12,9 +14,10 @@ export { ServiceRefused, UnexpectedAnswer } from "signalbox-connect/service";
 /** A file that cannot be read as text, such as an image or a PDF. */
 export class NotText extends Schema.TaggedError<NotText>()("NotText", {
   mime_type: Schema.String,
+  web_link: Schema.NullOr(Schema.String),
 }) {
   override get message() {
-    return `The file is ${this.mime_type}, which cannot be read as text.`;
+    return `The file is ${this.mime_type}, which is not text. Reading its bytes waits for connect to pass binary answers on; open it at its web_link instead.`;
   }
 }
 
@@ -47,22 +50,27 @@ export const File = Schema.Struct({
 });
 export type File = typeof File.Type;
 
-export const listFiles = defineFunction({
+const Limit = (what: string) =>
+  Schema.Int.check(Schema.isBetween({ maximum: 100, minimum: 1 })).annotate({
+    description: `Most files ${what}, 20 unless given.`,
+  });
+
+const DriveQuery = Schema.String.annotate({
   description:
-    "Finds files in a Google Drive account, most recently changed first. query is Drive's own search language, such as name contains 'budget' or fullText contains 'invoice'.",
+    "Drive's own search language, such as name contains 'budget' or modifiedTime > '2026-01-01T00:00:00'. Values go in single quotes; a ' or \\ inside one is written \\' or \\\\.",
+});
+
+export const listFiles = defineFunction({
+  ...reads,
+  description:
+    "Finds files in one Google Drive account, shared drives included, a page at a time: most recently changed first, or by relevance when query has a fullText term (Drive cannot sort those).",
   error: Failure,
   id: "drive::files::list",
   input: Schema.Struct({
     account,
-    limit: Schema.optionalKey(
-      Schema.Int.check(Schema.isBetween({ maximum: 100, minimum: 1 })).annotate(
-        {
-          description: "Most files to return, 20 unless given.",
-        }
-      )
-    ),
+    limit: Schema.optionalKey(Limit("on a page")),
     page_token: Schema.optionalKey(Schema.String),
-    query: Schema.optionalKey(Schema.String),
+    query: Schema.optionalKey(DriveQuery),
   }),
   output: Schema.Struct({
     files: Schema.Array(File),
@@ -73,12 +81,61 @@ export const listFiles = defineFunction({
   }),
 });
 
+export const FileType = Schema.Literals([
+  "document",
+  "spreadsheet",
+  "presentation",
+  "pdf",
+  "image",
+  "folder",
+]);
+
+export const searchFiles = defineFunction({
+  ...reads,
+  description:
+    "Searches Google Drive in every connected Google account at once, or in the one named, shared drives included, and answers the newest files first, each with the account it is in. Give plain words as text, Drive's search language as query, or both. Trashed files are left out.",
+  error: Failure,
+  id: "drive::files::search",
+  input: Schema.Struct({
+    account,
+    limit: Schema.optionalKey(Limit("in the answer, across every account")),
+    query: Schema.optionalKey(DriveQuery),
+    text: Schema.optionalKey(
+      Schema.NonEmptyString.annotate({
+        description:
+          "Plain words, found in a file's name or content, such as budget 2026. Put a phrase in double quotes to match it exactly.",
+      })
+    ),
+    type: Schema.optionalKey(
+      FileType.annotate({ description: "Only files of this kind." })
+    ),
+  }),
+  output: Schema.Struct({
+    files: Schema.Array(
+      Schema.Struct({
+        ...File.fields,
+        account: Schema.String.annotate({
+          description: "The connected account the file is in.",
+        }),
+      })
+    ),
+    missed: Schema.Array(Missed).annotate({
+      description:
+        "Accounts that could not be searched, and why; empty when every account answered.",
+    }),
+  }),
+});
+
 export const getFile = defineFunction({
+  ...reads,
   description:
     "Reads what is known about one file of a Google Drive account, not its content.",
   error: Failure,
   id: "drive::files::get",
-  input: Schema.Struct({ account, id: Id }),
+  input: Schema.Struct({
+    account,
+    id: Schema.String.check(Schema.isPattern(ID)),
+  }),
   output: File,
 });
 
@@ -101,18 +158,41 @@ export const downloadFile = defineFunction({
 });
 
 export const readFile = defineFunction({
+  ...reads,
   description:
-    "Reads a file of a Google Drive account as text: a Google Doc or Slides as plain text, a Sheet as CSV of its first sheet, a text file as it is. Other files fail with NotText.",
+    "Reads a file of a Google Drive account as text: a Google Doc as Markdown, a Sheet as CSV of its first sheet, Slides as plain text, a text file as it is. A shortcut is followed to its file. Other files, such as PDFs and images, fail with NotText.",
   error: Schema.Union([Failure, NotText]),
   id: "drive::files::read",
-  input: Schema.Struct({ account, id: Id }),
+  input: Schema.Struct({
+    account,
+    id: Schema.Union([
+      Schema.String.check(Schema.isPattern(ID)),
+      Schema.String.check(Schema.isPattern(LINK)),
+    ]).annotate({
+      description:
+        "The file's id, or its link from Drive, Docs, Sheets or Slides, such as https://docs.google.com/document/d/<id>/edit.",
+    }),
+    max_chars: Schema.optionalKey(
+      Schema.Int.check(
+        Schema.isBetween({ maximum: 2_000_000, minimum: 1 })
+      ).annotate({
+        description:
+          "Most characters to return; the worker's setting (100,000 unless changed) when left out.",
+      })
+    ),
+  }),
   output: Schema.Struct({
+    format: Schema.Literals(["markdown", "csv", "text"]),
+    id: Schema.String.annotate({
+      description:
+        "The file that was read: a shortcut's target, not the shortcut.",
+    }),
     mime_type: Schema.String,
     name: Schema.String,
     text: Schema.String,
     truncated: Schema.Boolean.annotate({
       description:
-        "The text was longer than 100,000 characters and was cut there.",
+        "The text was longer than the most asked for and was cut there.",
     }),
   }),
 });

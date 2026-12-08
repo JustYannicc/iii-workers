@@ -406,6 +406,9 @@ importers:
       evlog:
         specifier: 2.39.0
         version: 2.39.0(effect@4.2.0)
+      google-suite:
+        specifier: workspace:*
+        version: link:../../packages/google-suite
       iii-effect:
         specifier: workspace:*
         version: link:../../packages/iii-effect
