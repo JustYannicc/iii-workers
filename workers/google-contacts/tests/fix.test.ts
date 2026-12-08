@@ -1,0 +1,217 @@
+// Merge & fix, and the functions for what Google's API does not offer yet.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import { Effect } from "effect";
+import { call } from "iii-effect";
+import { withConnect } from "signalbox-connect/testing";
+import type { Answer, Sent } from "signalbox-connect/testing";
+
+import {
+  emptyTrash,
+  findDuplicates,
+  listTrash,
+  mergePeople,
+  NotOffered,
+  undoChanges,
+  updateSettings,
+} from "../src/contracts.ts";
+import { DETAIL_FIELDS } from "../src/person.ts";
+import { functions } from "./support.ts";
+
+const person = (
+  id: string,
+  name: string,
+  more: Record<string, unknown> = {}
+) => ({
+  names: [{ displayName: name }],
+  resourceName: `people/c${id}`,
+  ...more,
+});
+
+await test("duplicates are contacts sharing an email, a phone number or a name, across pages", async () => {
+  const { run, sent } = withConnect(functions(), (asked) =>
+    asked.query?.pageToken === undefined
+      ? {
+          body: {
+            connections: [
+              person("1", "Ada Lovelace", {
+                emailAddresses: [{ value: "ada@example.com" }],
+                phoneNumbers: [{ value: "+41 79 123 45 67" }],
+              }),
+              person("2", "A. Lovelace", {
+                emailAddresses: [{ value: "ADA@example.com " }],
+              }),
+            ],
+            nextPageToken: "p2",
+          },
+          status: 200,
+        }
+      : {
+          body: {
+            connections: [
+              person("3", "Countess", {
+                phoneNumbers: [{ value: "079 123 45 67" }],
+              }),
+              person("4", "Alan Turing", {
+                phoneNumbers: [
+                  { type: "home", value: "+1 555 0100 77" },
+                  { type: "work", value: "+1 555 0100 77" },
+                ],
+              }),
+            ],
+          },
+          status: 200,
+        }
+  );
+  const result = await run(call(findDuplicates, {}));
+  assert.deepEqual(
+    sent.map((each) => each.query),
+    [
+      { pageSize: "1000", personFields: "names,emailAddresses,phoneNumbers" },
+      {
+        pageSize: "1000",
+        pageToken: "p2",
+        personFields: "names,emailAddresses,phoneNumbers",
+      },
+    ]
+  );
+  assert.ok(result._tag === "Success");
+  assert.deepEqual(result.success, {
+    complete: true,
+    groups: [
+      {
+        because: ["email", "phone"],
+        names: ["Ada Lovelace", "A. Lovelace", "Countess"],
+        resource_names: ["people/c1", "people/c2", "people/c3"],
+      },
+    ],
+    read: 4,
+  });
+});
+
+await test("a merge reads each contact, combines them into the first without repeats, then deletes the rest", async () => {
+  const ada = person("1", "Ada Lovelace", {
+    biographies: [{ value: "Met at the demo." }],
+    emailAddresses: [{ metadata: { primary: true }, value: "ada@example.com" }],
+    memberships: [
+      {
+        contactGroupMembership: {
+          contactGroupResourceName: "contactGroups/myContacts",
+        },
+      },
+    ],
+    metadata: { sources: [{ etag: "e1", id: "1", type: "CONTACT" }] },
+  });
+  const contacts: Record<string, unknown> = {
+    "/v1/people/c1": ada,
+    "/v1/people/c2": person("2", "A. Lovelace", {
+      biographies: [{ value: "Likes engines." }],
+      emailAddresses: [
+        { value: "Ada@Example.com" },
+        { value: "countess@example.com" },
+      ],
+      memberships: [
+        {
+          contactGroupMembership: {
+            contactGroupResourceName: "contactGroups/f1",
+          },
+        },
+      ],
+      phoneNumbers: [{ type: "mobile", value: "+1 555 0100" }],
+    }),
+  };
+  const { run, sent } = withConnect(functions(), (asked: Sent): Answer =>
+    asked.method === "GET"
+      ? { body: contacts[asked.path], status: 200 }
+      : {
+          body: asked.method === "PATCH" ? person("1", "Ada Lovelace") : {},
+          status: 200,
+        }
+  );
+  const result = await run(
+    call(mergePeople, { resource_names: ["people/c1", "people/c2"] })
+  );
+  assert.ok(result._tag === "Success");
+  assert.deepEqual(
+    sent.map((each) => `${each.method} ${each.path}`).toSorted(),
+    [
+      "GET /v1/people/c1",
+      "GET /v1/people/c2",
+      "PATCH /v1/people/c1:updateContact",
+      "POST /v1/people:batchDeleteContacts",
+    ]
+  );
+  assert.equal(sent[0]?.query?.sources, "READ_SOURCE_TYPE_CONTACT");
+  const update = sent.find((each) => each.method === "PATCH");
+  assert.deepEqual(update?.query, {
+    personFields: DETAIL_FIELDS,
+    updatePersonFields:
+      "biographies,emailAddresses,memberships,names,phoneNumbers",
+  });
+  assert.deepEqual(update?.body, {
+    ...ada,
+    biographies: [
+      {
+        contentType: "TEXT_PLAIN",
+        value: "Met at the demo.\n\nLikes engines.",
+      },
+    ],
+    emailAddresses: [
+      { value: "ada@example.com" },
+      { value: "countess@example.com" },
+    ],
+    memberships: [
+      {
+        contactGroupMembership: {
+          contactGroupResourceName: "contactGroups/myContacts",
+        },
+      },
+      {
+        contactGroupMembership: {
+          contactGroupResourceName: "contactGroups/f1",
+        },
+      },
+    ],
+    names: [{ displayName: "Ada Lovelace" }],
+    phoneNumbers: [{ type: "mobile", value: "+1 555 0100" }],
+  });
+  // The rest are deleted only after the kept contact holds everything.
+  assert.equal(sent.at(-1)?.path, "/v1/people:batchDeleteContacts");
+  assert.deepEqual(sent.at(-1)?.body, { resourceNames: ["people/c2"] });
+  assert.deepEqual(result.success.deleted, ["people/c2"]);
+});
+
+await test("a merge names at least two different contacts", async () => {
+  const { run, sent } = withConnect(functions(), { body: {}, status: 200 });
+  const results = await Promise.all([
+    run(call(mergePeople, { resource_names: ["people/c1"] })),
+    run(call(mergePeople, { resource_names: ["people/c1", "people/c1"] })),
+  ]);
+  assert.deepEqual(
+    results.map((each) => each._tag),
+    ["Failure", "Failure"]
+  );
+  assert.equal(sent.length, 0);
+});
+
+await test("what Google's API does not offer fails with NotOffered naming the route, and asks Google nothing", async () => {
+  const { run, sent } = withConnect(functions(), { body: {}, status: 200 });
+  const results = await run(
+    Effect.all([
+      Effect.flip(call(listTrash, {})),
+      Effect.flip(call(emptyTrash, {})),
+      Effect.flip(call(undoChanges, { to: "2026-12-01T00:00:00Z" })),
+      Effect.flip(call(updateSettings, { sort_by: "last_name" })),
+    ])
+  );
+  assert.ok(results._tag === "Success");
+  for (const failure of results.success) {
+    assert.ok(failure instanceof NotOffered);
+    assert.match(
+      failure.message,
+      /does not offer .+; planned route: iii's browser worker on contacts\.google\.com/u
+    );
+  }
+  assert.equal(sent.length, 0);
+});
