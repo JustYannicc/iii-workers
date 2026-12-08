@@ -147,7 +147,12 @@ export const redirect = (location: string): PageResponse => ({
 export interface SuiteView {
   readonly id: string;
   readonly name: string;
-  readonly services: readonly { readonly id: string; readonly name: string }[];
+  readonly services: readonly {
+    readonly id: string;
+    readonly name: string;
+    /** Left unticked: asked for only when the person ticks it. */
+    readonly optIn?: boolean;
+  }[];
   /** sign_in: a button to the service. key: a field for the key's name. */
   readonly takes: "sign_in" | "key";
   /** Nobody can sign in until whoever runs the engine sets up an OAuth app. */
@@ -232,7 +237,7 @@ const signInForm = (base: string, suite: SuiteView, more: boolean) => {
       ? `<fieldset><legend>Turn on</legend>${suite.services
           .map(
             (service) =>
-              `<label class="check"><input type="checkbox" name="on.${escape(service.id)}" value="1" checked> ${escape(service.name)}</label>`
+              `<label class="check"><input type="checkbox" name="on.${escape(service.id)}" value="1"${service.optIn === true ? "" : " checked"}> ${escape(service.name)}</label>`
           )
           .join("")}</fieldset>`
       : "";

@@ -226,3 +226,25 @@ await test("a service whose address is each account's own asks for it on the pag
     /Your Desk subdomain, such as acme<input[^>]*name="site" required/u
   );
 });
+
+await test("a product few accounts need is left unticked", () => {
+  const { body } = homePage(
+    BASE,
+    [
+      {
+        accounts: [],
+        id: "office",
+        name: "Office",
+        needsSetUp: false,
+        services: [
+          { id: "admin", name: "Admin", optIn: true },
+          { id: "mail", name: "Mail" },
+        ],
+        takes: "sign_in",
+      },
+    ],
+    false
+  );
+  assert.match(body, /name="on\.admin" value="1">/u);
+  assert.match(body, /name="on\.mail" value="1" checked>/u);
+});
