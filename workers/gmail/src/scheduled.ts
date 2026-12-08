@@ -61,11 +61,17 @@ const sendNow = (payload: {
     IIIWorker
   > {
     for (let attempt = 1; ; attempt += 1) {
-      const found = yield* rows.get(payload.id);
-      const row = found._tag === "Some" ? found.value : undefined;
-      const tried = row?.send_attempts ?? 0;
-      if (row !== undefined) {
-        yield* rows.put({ ...row, send_attempts: tried + 1 });
+      // Count the try on the row first, and only while it is still being sent: a row dismissed
+      // meanwhile is left as the person left it, and nothing more is sent.
+      let tried = 0;
+      const { moved } = yield* rows.move(payload.id, (row) => {
+        tried = row.send_attempts ?? 0;
+        return row.status === "sending"
+          ? { ...row, send_attempts: tried + 1 }
+          : undefined;
+      });
+      if (!moved) {
+        return { failure: "Dismissed", status: "failed" };
       }
       const result = yield* Effect.result(
         call(sendDraft, { account: payload.account, id: payload.draft_id })
@@ -92,28 +98,14 @@ const sendNow = (payload: {
 
 /** Move the waiting row to sending, unless a cancel moved it first. */
 const claim = (id: string) =>
-  Effect.gen(function* claimed(): Effect.fn.Return<
-    "go" | "stop",
-    CallFailed,
-    IIIWorker
-  > {
-    for (;;) {
-      const found = yield* rows.get(id);
-      if (found._tag === "None") {
-        return "stop";
-      }
-      const row = found.value;
-      if (row.status === "sending") {
-        return "go";
-      }
-      if (row.status !== "waiting") {
-        return "stop";
-      }
-      if (yield* rows.swap(row, { ...row, status: "sending" })) {
-        return "go";
-      }
-    }
-  });
+  rows
+    .move(id, (row) =>
+      row.status === "waiting" ? { ...row, status: "sending" } : undefined
+    )
+    .pipe(
+      // Moved now, or by this run before a crash: go. Anything else was cancelled or is gone.
+      Effect.map(({ row }) => (row?.status === "sending" ? "go" : "stop"))
+    );
 
 export const ScheduledSend = Workflow.make("ScheduledSend", {
   error: CallFailed,
@@ -149,20 +141,16 @@ export const ScheduledSendLive = ScheduledSend.toLayer((payload) =>
       name: "send",
       success: Outcome,
     });
+    // Only a row still sending takes the outcome, so a replayed record never undoes a dismissal.
     yield* Activity.make({
       error: CallFailed,
-      execute: rows.get(payload.id).pipe(
-        Effect.flatMap((row) =>
-          row._tag === "None"
-            ? Effect.void
-            : rows.put({
-                ...row.value,
-                ...outcome,
-                finished_at: new Date().toISOString(),
-              })
-        ),
-        Effect.retry(throughOutage)
-      ),
+      execute: rows
+        .move(payload.id, (row) =>
+          row.status === "sending"
+            ? { ...row, ...outcome, finished_at: new Date().toISOString() }
+            : undefined
+        )
+        .pipe(Effect.retry(throughOutage), Effect.asVoid),
       name: "record",
     });
     return outcome.status;
@@ -212,37 +200,45 @@ export const listScheduledLive = implement(listScheduled, (input) =>
   )
 );
 
+// A send still sending this long after its time was left there by a state outage longer than the
+// run's retries: it may or may not have gone out, and the person may dismiss it.
+const STALE_MS = 10 * 60 * 1000;
+
+const cancellable = (row: Scheduled) =>
+  row.status === "waiting" ||
+  row.status === "failed" ||
+  (row.status === "sending" && Date.now() - Date.parse(row.send_at) > STALE_MS);
+
 export const cancelScheduledLive = implement(cancelScheduled, ({ id }) =>
   Effect.gen(function* cancel() {
-    for (;;) {
-      const found = yield* rows.get(id).pipe(Effect.mapError(unavailable));
-      if (found._tag === "None") {
-        return yield* new ScheduleNotFound({ id });
-      }
-      const row = found.value;
-      // Only a waiting send can be stopped; a failed one is dismissed. One being sent, or done,
-      // is answered as it is.
-      if (row.status !== "waiting" && row.status !== "failed") {
-        return row;
-      }
-      const cancelled: Scheduled = {
-        ...row,
-        finished_at: new Date().toISOString(),
-        status: "cancelled",
-      };
-      if (yield* rows.swap(row, cancelled).pipe(Effect.mapError(unavailable))) {
-        if (row.status === "waiting") {
-          yield* ScheduledSend.interrupt(
-            yield* ScheduledSend.executionId({
-              account: row.account,
-              draft_id: row.draft_id,
-              id: row.id,
-              send_at: row.send_at,
-            })
-          );
-        }
-        return cancelled;
-      }
+    const before = yield* rows.get(id).pipe(Effect.mapError(unavailable));
+    if (before._tag === "None") {
+      return yield* new ScheduleNotFound({ id });
     }
+    const { moved, row } = yield* rows
+      .move(id, (each) =>
+        cancellable(each)
+          ? {
+              ...each,
+              finished_at: new Date().toISOString(),
+              status: "cancelled",
+            }
+          : undefined
+      )
+      .pipe(Effect.mapError(unavailable));
+    if (row === undefined) {
+      return yield* new ScheduleNotFound({ id });
+    }
+    if (moved && before.value.status === "waiting") {
+      yield* ScheduledSend.interrupt(
+        yield* ScheduledSend.executionId({
+          account: row.account,
+          draft_id: row.draft_id,
+          id: row.id,
+          send_at: row.send_at,
+        })
+      );
+    }
+    return row;
   })
 );
