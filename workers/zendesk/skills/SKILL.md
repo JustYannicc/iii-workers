@@ -23,14 +23,17 @@ It needs `connect` running on the same engine and at least one connected Zendesk
 - A custom field's id or allowed values are needed: `zendesk::ticket-fields::list`.
 - A customer's screenshot or file matters: `zendesk::attachments::download`. To send one: `zendesk::uploads::create`, then pass its token to `zendesk::comments::create`.
 - Anything else Zendesk's Support API offers (organizations, groups, merging tickets, SLA policies, triggers, satisfaction ratings): `zendesk::api::read` or `zendesk::api::write` with the path from Zendesk's API reference.
+- Someone asks which API tokens or OAuth apps reach their Zendesk, or wants one removed: `zendesk::api-tokens::list`, `zendesk::oauth-clients::list`, `zendesk::oauth-tokens::list`, and their `delete` or `revoke`.
 - A function fails with `AccountNotFound` or `SignInRequired`: give the person the `sign_in_url` it carries; only they can sign in.
+- A function fails with `NotOffered`: it is not carried out yet, or cannot be; tell the person its `route`, and do not try `zendesk::api::*` instead.
 
 ## Boundaries
 
 - It cannot connect an account. A person signs in on connect's page; never ask for a password or token in a chat.
 - Every function that writes acts in the person's name and needs approval; a public reply reaches a customer by email.
 - Zendesk's search returns at most 1000 results across pages; narrow the query rather than paging far.
-- It covers what lives under `/api/v2` of the account's subdomain: Support, and through `zendesk::api::read` the Help Center's articles and Talk's call logs. Messaging and live chat (another API and key), Explore reports (no API) and placing calls are not here.
+- It carries out what lives under `/api/v2` of the account's subdomain: Support, and through `zendesk::api::read` the Help Center's articles and Talk's call logs. Explore reports, billing, messaging and live chat, who is viewing a ticket and sidebar apps have functions that refuse with `NotOffered` and name their route.
+- It never creates or shows a credential: creating an API token or OAuth client and reading a webhook's signing secret refuse until connect can put them straight into the secret store.
 - `zendesk::api::*` take paths under `/api/v2` only and return Zendesk's answer untyped; prefer a typed function when one fits.
 
 ## Functions
@@ -45,11 +48,27 @@ It needs `connect` running on the same engine and at least one connected Zendesk
 - `zendesk::attachments::download` — one file from a comment, as base64.
 - `zendesk::uploads::create` — upload a file to attach to the next comment. A write.
 - `zendesk::search` — Zendesk's search across tickets, users, organizations and groups.
-- `zendesk::views::list` — the person's active views.
+- `zendesk::views::list` — the person's active views; `complete` is false past 2000.
 - `zendesk::views::tickets` — the tickets in one view, in its order.
 - `zendesk::users::get` — one user: contact details, role, organization, agents' notes.
 - `zendesk::ticket-fields::list` — the account's ticket fields and the choices of their drop-downs.
-- `zendesk::macros::list` — the macros the person can use.
+- `zendesk::macros::list` — the macros the person can use; `complete` is false past 2000.
 - `zendesk::macros::apply` — apply a macro to a ticket and save it. A write.
 - `zendesk::api::read` — any other GET of Zendesk's Support API v2.
 - `zendesk::api::write` — any other POST, PUT, PATCH or DELETE of Zendesk's Support API v2. A write.
+- `zendesk::api-tokens::list` — the account's API tokens, never their values.
+- `zendesk::api-tokens::create` — create an API token kept straight in the secret store; refuses with `NotOffered` until connect can.
+- `zendesk::api-tokens::delete` — remove an API token. A write.
+- `zendesk::oauth-clients::list` — the account's OAuth clients, never their secrets.
+- `zendesk::oauth-clients::create` — create an OAuth client kept in the secret store; refuses with `NotOffered` until connect can.
+- `zendesk::oauth-clients::delete` — remove an OAuth client and every sign-in through it. A write.
+- `zendesk::oauth-tokens::list` — the sign-ins OAuth clients hold, never a token.
+- `zendesk::oauth-tokens::revoke` — end one sign-in. A write.
+- `zendesk::webhooks::signing-secret` — keep a webhook's signing secret in the secret store; refuses with `NotOffered` until connect can.
+- `zendesk::reports::get` — an Explore report's tables; refuses with `NotOffered` (route: the browser worker).
+- `zendesk::billing::get` — the plan, seats and renewal; refuses with `NotOffered` (route: the browser worker).
+- `zendesk::conversations::list`, `zendesk::conversations::reply` — messaging and live chat; refuse with `NotOffered` (route: Sunshine Conversations as a second service).
+- `zendesk::tickets::viewers` — who else has a ticket open; refuses with `NotOffered` (route: the browser worker).
+- `zendesk::apps::read` — a Marketplace sidebar app's panel; refuses with `NotOffered` (route: the browser worker).
+- `zendesk::me::password::change` — change the password to one named by `secret://`; refuses with `NotOffered` until connect can.
+- `zendesk::calls::place`, `zendesk::me::two-factor::set-up` — refuse with `NotOffered`: a call is audio and a second factor is the person's own device.

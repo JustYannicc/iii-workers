@@ -6,7 +6,16 @@ import {
   downloadAttachmentLive,
   listCommentsLive,
 } from "./conversation.ts";
+import {
+  deleteApiTokenLive,
+  deleteOAuthClientLive,
+  listApiTokensLive,
+  listOAuthClientsLive,
+  listOAuthTokensLive,
+  revokeOAuthTokenLive,
+} from "./credentials.ts";
 import { applyMacroLive, listMacrosLive } from "./macros.ts";
+import { plannedLive } from "./planned.ts";
 import {
   createTicketLive,
   getTicketLive,
@@ -41,4 +50,11 @@ export const functions = [
   applyMacroLive,
   apiReadLive,
   apiWriteLive,
+  listApiTokensLive,
+  deleteApiTokenLive,
+  listOAuthClientsLive,
+  deleteOAuthClientLive,
+  listOAuthTokensLive,
+  revokeOAuthTokenLive,
+  ...plannedLive,
 ] as const;

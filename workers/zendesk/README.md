@@ -1,30 +1,59 @@
 # zendesk
 
-Zendesk Support as functions on the engine: tickets, their conversations, views, search, people, macros and files, for any Zendesk account connected through [`signalbox-connect`](../connect). What a person does in Zendesk's agent workspace, an agent can do here, as that person and within their role.
+Zendesk Support as functions on the engine, for any Zendesk account connected through [`signalbox-connect`](https://github.com/JustYannicc/iii-workers/tree/main/workers/connect): tickets and their conversations, views, search, people, fields, macros, files, and the account's own credentials. What a person does in Zendesk's agent workspace and Admin Center, an agent can do here, as that person and within their role. What the Support API does not carry has a function too, which refuses with `NotOffered` and names its route. The worker holds no token: every account has its own subdomain (`acme.zendesk.com`), connect keeps it with the account, and sends that account's token there and nowhere else.
 
-The worker holds no token. It tells connect how Zendesk signs people in and where its API lives, and sends every request through `connect::request`, which adds the account's token. Every Zendesk account has its own subdomain (`acme.zendesk.com`); connect asks for it when the account is connected, keeps it with the account, and sends that account's token to that subdomain and nowhere else.
+## Install
 
-## Connect an account
+```sh
+iii call compose::add worker=zendesk worker=signalbox-connect
+```
 
-Zendesk lets no app register itself, so an OAuth client is made once per Zendesk account, by one of its admins, and given to connect by whoever runs the engine:
+## Quickstart
 
-1. **In Zendesk** (an admin): Admin Center → Apps and integrations → APIs → OAuth Clients → Add OAuth client. Name it (people see it on the consent page), give it a unique identifier (this is the client id), kind **Confidential**, and the redirect address `connect::clients::list` shows (`<public_url>/connect/callback`). Save, and copy the secret it shows once. If the account limits a client's scopes, allow `read` and `write`.
-2. **On the engine**: put the secret in the secret store for `signalbox-connect`, then give connect the client for that subdomain:
+With an account connected (below):
+
+```sh
+iii call zendesk::views::list
+# { "complete": true, "views": [ { "id": 50, "personal": false, "title": "Open tickets" }, … ] }
+
+iii call zendesk::views::tickets id=50
+# { "next": null, "tickets": [ { "id": 7, "subject": "Printer jam", "status": "open", "link": "https://acme.zendesk.com/agent/tickets/7", … } ] }
+
+iii call zendesk::comments::create ticket_id=7 public=false body='Looking into it.' status=pending
+# { "id": 7, "status": "pending", … }   (a write: it waits for approval)
+```
+
+## Configuration
+
+Entry `zendesk` in iii's configuration worker:
+
+| Setting | Default | What it changes |
+| --- | --- | --- |
+| `pageSize` | `25` | How many tickets, comments or search results a page holds when the caller does not say (at most 100) |
+
+```json
+{ "id": "zendesk", "value": { "pageSize": 50 } }
+```
+
+Accounts are connected through `signalbox-connect`. Zendesk lets no app register itself, so an OAuth client is made once per Zendesk account by one of its admins, and given to connect by whoever runs the engine:
+
+1. **In Zendesk** (an admin): Admin Center → Apps and integrations → APIs → OAuth Clients → Add OAuth client. Name it (people see it on the consent page), give it a unique identifier (the client id), kind **Confidential**, and the redirect address `connect::clients::list` shows (`<public_url>/connect/callback`). Copy the secret it shows once. If the account limits a client's scopes, allow `read` and `write`.
+2. **On the engine**: put the secret in the secret store for `signalbox-connect`, and give connect the client for that subdomain:
 
    ```sh
-   pnpm call secrets::set '{"name":"ZENDESK_CLIENT_SECRET","value":"…","consumers":["signalbox-connect"]}'
-   pnpm call connect::clients::set '{"service":"zendesk","client_id":"<identifier>","client_secret":"secret://ZENDESK_CLIENT_SECRET","site":"acme"}'
+   iii call secrets::set name=ZENDESK_CLIENT_SECRET value=… consumers='["signalbox-connect"]'
+   iii call connect::clients::set service=zendesk client_id=<identifier> client_secret=secret://ZENDESK_CLIENT_SECRET site=acme
    ```
 
-3. **The person**: opens `<public_url>/connect`, types the subdomain, names the account and presses **Connect Zendesk**, then signs in at Zendesk and allows it. An agent can hand over the same thing as a link: `connect::accounts::sign-in` with `{"service":"zendesk","site":"acme"}`.
+3. **The person**: opens `<public_url>/connect`, types the subdomain, names the account and presses **Connect Zendesk**, then signs in at Zendesk and allows it. An agent hands over the same thing as a link: `connect::accounts::sign-in` with `service=zendesk site=acme`.
 
-The sign-in asks for Zendesk's `read` and `write` scopes and no more, not `impersonate`: the token acts as the person who signed in, with their role. Refresh tokens rotate and, by Zendesk's default, lapse after 30 days unused; connect checks every account daily, which renews it.
+The sign-in asks for `read` and `write` and not `impersonate`: the token acts as the person who signed in, with their role. Refresh tokens rotate and lapse after 30 days unused by Zendesk's default; connect checks every account daily, which renews it. A Marketplace global OAuth client works at every subdomain and is given to connect the same way, once per subdomain.
 
-A global OAuth client, which Zendesk grants to Marketplace apps and which works at every subdomain, is given to connect the same way, once per subdomain.
+Zendesk answers a token request with `201 Created`, and connect takes only `200` from a token endpoint today: until connect accepts it, no Zendesk account signs in.
 
 ## Functions
 
-Every function takes `account`, the name of a connected Zendesk account, and uses the default account without it.
+Every function takes `account`, the name of a connected Zendesk account, and uses the default account without it. Reads are `readOnly` and open to agents; the rest act in the person's name and wait for approval.
 
 | Function | Does | Writes |
 | --- | --- | --- |
@@ -38,30 +67,31 @@ Every function takes `account`, the name of a connected Zendesk account, and use
 | `zendesk::attachments::download` | One file from a comment, as base64 |  |
 | `zendesk::uploads::create` | Upload a file for the next comment | yes |
 | `zendesk::search` | Zendesk's search syntax across tickets, users, organizations and groups |  |
-| `zendesk::views::list` | The person's active views; `complete` is false if there were more than 2000 |  |
+| `zendesk::views::list` | The person's active views; `complete` is false past 2000 |  |
 | `zendesk::views::tickets` | The tickets in one view, in its order |  |
 | `zendesk::users::get` | One user: contact details, role, organization, agents' notes |  |
-| `zendesk::ticket-fields::list` | The account's ticket fields and the choices of their drop-downs (custom ticket statuses not among them) |  |
+| `zendesk::ticket-fields::list` | The ticket fields and the choices of their drop-downs |  |
 | `zendesk::macros::list` | The macros the person can use |  |
 | `zendesk::macros::apply` | Apply a macro and save the ticket, refused if it changed meanwhile | yes |
 | `zendesk::api::read` | Any other GET of the Support API v2 |  |
 | `zendesk::api::write` | Any other POST, PUT, PATCH or DELETE of the Support API v2 | yes |
+| `zendesk::api-tokens::list`, `zendesk::oauth-clients::list`, `zendesk::oauth-tokens::list` | The account's API tokens, OAuth clients and the sign-ins they hold, never a token or secret |  |
+| `zendesk::api-tokens::delete`, `zendesk::oauth-clients::delete`, `zendesk::oauth-tokens::revoke` | Remove one | yes |
 
-The typed functions cover what an agent does every day. The Support API has 693 operations (triggers, automations, SLA policies, organizations, groups, custom objects and more); `zendesk::api::read` and `zendesk::api::write` reach every one of them now, with the path from [Zendesk's API reference](https://developer.zendesk.com/api-reference/), under `/api/v2` of the account's own subdomain only. Their answer is Zendesk's JSON as it is, untyped.
+The typed functions cover what an agent does every day. The Support API has 693 operations; `zendesk::api::read` and `zendesk::api::write` reach the rest with the path from [Zendesk's API reference](https://developer.zendesk.com/api-reference/), under `/api/v2` of the account's own subdomain only, and answer Zendesk's JSON as it is. Paths that mint or show Zendesk's own credentials are refused there, and connect withholds `secret` and `full_token` from every answer: a credential never reaches a caller.
 
-```sh
-pnpm --filter signalbox-connect dev
-pnpm --filter zendesk dev
-pnpm call zendesk::views::list '{"account":"work"}'
-```
+These refuse with `NotOffered` (`capability`, `route`, and `why`: `not_in_api`, `needs_connect`, `other_api` or `not_possible`), send nothing, and keep the contract they will have once their route is built:
 
-## Settings
-
-| Setting | Default | What it changes |
-| --- | --- | --- |
-| `pageSize` | `25` | How many tickets, comments or search results a page holds when the caller does not say (at most 100) |
-
-Changed in iii while the worker runs: `pnpm call configuration::set '{"id":"zendesk","value":{"pageSize":50}}'`.
+| Function | Route |
+| --- | --- |
+| `zendesk::reports::get` | Explore has no reporting API: the stock `browser` worker reading the dashboard, or a scheduled export by email |
+| `zendesk::billing::get` | The stock `browser` worker on Admin Center's billing page |
+| `zendesk::conversations::list`, `zendesk::conversations::reply` | Messaging and live chat are the Sunshine Conversations API, its own host and key: a second service on connect |
+| `zendesk::tickets::viewers` | Who else has a ticket open: the stock `browser` worker reading the agent workspace's collision notice |
+| `zendesk::apps::read` | A Marketplace app's sidebar panel: the stock `browser` worker |
+| `zendesk::api-tokens::create`, `zendesk::oauth-clients::create`, `zendesk::webhooks::signing-secret` | Connect putting the new credential straight into the secret store and returning only `secret://NAME` |
+| `zendesk::me::password::change` | Connect reading the new password from the secret store into the request itself |
+| `zendesk::calls::place`, `zendesk::me::two-factor::set-up` | Not possible: a call is audio in the person's browser or phone; a second factor is their own device |
 
 ## Failures
 
@@ -72,10 +102,11 @@ Changed in iii while the worker runs: `pnpm call configuration::set '{"id":"zend
 | `ServiceUnavailable` | Zendesk or connect could not be reached | Try again later |
 | `ServiceRefused` | Zendesk answered with an error: 403 for what the role does not allow, 404, 409 for a ticket changed meanwhile, 422 for a value Zendesk will not take, 429 for its rate limit | Read its `reason` and `status` |
 | `UnexpectedAnswer` | Zendesk answered with something this worker cannot read | For a change, look before sending it again: it may have happened |
+| `NotOffered` | The capability's route is not built, or cannot be | Its `route` says which way it goes |
 
 ## Permissions
 
-Reads, including `zendesk::api::read`, are open to agents in `iii-permissions.yaml`; everything that writes needs approval, and `zendesk::on-config-change` is denied to agents.
+Reads, including `zendesk::api::read` and the credential lists, are open to agents in `iii-permissions.yaml`; everything that writes needs approval, and `zendesk::on-config-change` is denied to agents. A test holds the file to the contracts' `readOnly` marks.
 
 ## Proving it without a Zendesk
 
@@ -91,17 +122,19 @@ pnpm --filter zendesk dev
 III_DISABLE_TRACE_PAYLOADS=1 node --env-file-if-exists=.env workers/zendesk/live/prove.ts 39411 39412
 ```
 
-Zendesk answers a token request with `201 Created`; the stand-in does too unless started with `--answer-200`. Connect takes only `200` from a token endpoint today, so without the flag the sign-in fails as it would against Zendesk. `--short-tokens` makes access tokens last a minute, less than connect renews ahead of, so every call renews and the rotating refresh token is used again and again.
+Without `--answer-200` the stand-in answers token requests with `201`, as Zendesk does, and the sign-in fails as it would against Zendesk today. `--short-tokens` makes access tokens last a minute, less than connect renews ahead of, so every call renews and the rotating refresh token is used again and again.
 
 ## Files
 
 | File | For |
 | --- | --- |
 | `src/service.ts` | How Zendesk signs people in, where its API is, whose a token is |
-| `src/contracts.ts`, `src/shapes.ts` | The functions' contracts and what they return |
+| `src/contracts.ts`, `src/shapes.ts`, `src/credential-contracts.ts`, `src/planned-contracts.ts` | The functions' contracts and what they return |
+| `src/not-offered.ts` | `NotOffered`, and the shape of a function whose route is not built |
 | `src/raw.ts` | Zendesk's answers as read, and how they become the shapes |
 | `src/paging.ts` | Zendesk's two kinds of paging: by cursor for tickets and comments, by page number for configuration |
-| `src/tickets.ts`, `src/conversation.ts`, `src/workspace.ts`, `src/macros.ts`, `src/api.ts` | The handlers |
+| `src/tickets.ts`, `src/conversation.ts`, `src/workspace.ts`, `src/macros.ts`, `src/api.ts`, `src/credentials.ts` | The handlers |
+| `src/planned.ts` | The refusals, each with its route |
 | `src/settings.ts` | The settings |
 | `tests/` | The handlers against a stand-in for connect that answers as Zendesk does |
 | `live/` | The stand-in Zendesk and the proof through a real engine |
