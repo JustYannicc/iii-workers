@@ -22,7 +22,7 @@ Calendar asks Google for three scopes, the narrowest that cover the functions:
 | `https://www.googleapis.com/auth/calendar.calendarlist.readonly` | The calendars in the person's list, which are shown, their time zones |
 | `https://www.googleapis.com/auth/calendar.events.freebusy` | Busy times on calendars the account can see |
 
-None lets the worker share a calendar, delete one or change its settings. Adding a scope later makes every connected account sign in again.
+`calendar.events` is Google's narrowest scope that both reads every calendar's events and creates and answers them; it would also let a worker change or delete any event the account can edit, though this one only creates and answers. None of the three lets it share a calendar, delete one or change its settings. Adding a scope later makes every connected account sign in again.
 
 ## Functions
 
@@ -45,7 +45,9 @@ pnpm call calendar::free-busy '{"from":"2026-12-09T08:00:00+01:00","to":"2026-12
 pnpm call calendar::events::create '{"summary":"Plants","start":"2026-12-09T10:00","end":"2026-12-09T10:30","meet":true}'
 ```
 
-The agenda expands repeating events into their single occurrences. An all-day event's `end_date` is the day after its last day, as Google counts it; a timed event's `start` and `end` carry their offset.
+The agenda expands repeating events into their single occurrences and sorts them by the moment they start, whatever their calendars' time zones; an all-day event starts at midnight in its calendar's zone. An all-day event's `end_date` is the day after its last day, as Google counts it; a timed event's `start` and `end` carry their offset. An event its organizer deleted has `when: null` and status `cancelled`.
+
+A Meet link is made by Google in the background: a new event may come back with `meet_link: null`, and `calendar::events::get` shows it once it is there.
 
 ## Settings
 
@@ -63,17 +65,19 @@ Changed in iii while the worker runs (`pnpm call configuration::set '{"id":"cale
 | --- | --- | --- |
 | `AccountNotFound` | No Google account is connected, or none has that name | A person opens its `sign_in_url` |
 | `SignInRequired` | The sign-in was revoked, or Calendar is not turned on for the account | A person opens its `sign_in_url` |
-| `ServiceUnavailable` | Google or connect could not be reached; the sign-in is kept | Try again later |
+| `ServiceUnavailable` | Google or connect could not be reached; the sign-in is kept. For a create or an answer, the answer may have been lost after Google acted | Try again later; give a create its own `id` so a retry cannot make it twice |
 | `ServiceRefused` | Google Calendar answered with an error, such as 404 for an unknown event | Read its `reason` |
 | `UnexpectedAnswer` | Google Calendar answered with something this worker cannot read; a create or answer may have happened | Look with `calendar::events::get` or the agenda before trying again |
 | `BadTimes` | The times cannot make a range or an event: an end not after the start, a day mixed with a time | Fix the times |
 | `NotInvited` | `calendar::events::respond` on an event the account is not a guest of | Nothing to answer |
+| `EventCancelled` | `calendar::events::respond` on an event its organizer cancelled | Nothing to answer |
 
-A calendar of an account that fails while the account's others answer is in the agenda's `missed_calendars`, not a failure.
+A calendar of an account that fails while the account's others answer is in the agenda's `missed_calendars`, not a failure. A calendar `calendar::free-busy` cannot read is in its account's `calendars` with `errors`, is left out of the merged `busy`, and makes `complete` false.
 
 ## What is not here, and why
 
 - **Changing or deleting events, quick add, moving events, calendars, sharing (ACLs), settings, colours, watch channels.** Signalbox had these as generated wrappers over Google's API that nothing called. They are not carried over (no generated-tool importer is planned); add one by hand when it is wanted, with the scope it needs, knowing every account then signs in again.
+- **Leaving out working-location, focus-time or birthday entries.** Google filters them with a repeated `eventTypes` query, which connect cannot send yet; they come with the rest, each with its own title.
 - **Free slots.** `calendar::free-busy` answers busy intervals; finding a free hour within working hours is the caller's.
 - **Repeating events from `calendar::events::create`** (recurrence rules) and **attachments**.
 - **Changing an event only if nobody else changed it** (`If-Match` with its etag): connect sends no per-call headers yet. `calendar::events::respond` sends only the account's own guest entry, so another guest's answer is never overwritten.
@@ -88,7 +92,8 @@ A calendar of an account that fails while the account's others answer is in the 
 | --- | --- |
 | `src/service.ts` | Calendar in the Google suite: its address and scopes |
 | `src/settings.ts` | What a person can tune |
-| `src/contracts.ts` | The functions' contracts, an event, a calendar, the failures |
+| `src/contracts.ts` | The functions' contracts and failures |
+| `src/shapes.ts` | What they take and answer: calendar ids, times, an event, a calendar |
 | `src/google.ts` | What Google answers and how it is shaped |
 | `src/agenda.ts` | The agenda, the calendars and busy times, across accounts |
 | `src/events.ts` | One event: read, create, answer |

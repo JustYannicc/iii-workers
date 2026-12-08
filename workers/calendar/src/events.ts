@@ -8,6 +8,7 @@ import { given } from "signalbox-connect/service";
 import {
   BadTimes,
   createEvent,
+  EventCancelled,
   getEvent,
   NotInvited,
   respond,
@@ -125,6 +126,7 @@ export const createEventLive = implement(createEvent, (input) =>
         : undefined,
       description: input.description,
       end: timeOf(input.end),
+      id: input.id,
       location: input.location,
       reminders:
         input.reminders === undefined
@@ -163,6 +165,9 @@ export const respondLive = implement(respond, (input) =>
     const calendarId = input.calendar_id ?? PRIMARY;
     log.set({ responded: { event_id: input.id, response: input.response } });
     const event = yield* read(input.account, calendarId, input.id);
+    if (event.status === "cancelled") {
+      return yield* new EventCancelled({ event_id: input.id });
+    }
     const me = selfOf(event);
     if (me === undefined) {
       return yield* new NotInvited({ event_id: input.id });

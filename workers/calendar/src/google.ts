@@ -3,8 +3,8 @@
 // shapes. Everything else in an answer is dropped.
 import { Schema } from "effect";
 
-import { Response } from "./contracts.ts";
-import type { AgendaEvent, Event, When } from "./contracts.ts";
+import { Response } from "./shapes.ts";
+import type { Event, When } from "./shapes.ts";
 
 /** Under the service's base_url. */
 export const V3 = "/calendar/v3";
@@ -47,7 +47,8 @@ export const GoogleEvent = Schema.Struct({
     })
   ),
   description: Schema.optionalKey(Schema.String),
-  end: GoogleTime,
+  // A deleted event is only guaranteed its id (and status cancelled).
+  end: Schema.optionalKey(GoogleTime),
   hangoutLink: Schema.optionalKey(Schema.String),
   htmlLink: Schema.optionalKey(Schema.String),
   id: Schema.String,
@@ -56,7 +57,7 @@ export const GoogleEvent = Schema.Struct({
     Schema.Struct({ self: Schema.optionalKey(Schema.Boolean) })
   ),
   recurringEventId: Schema.optionalKey(Schema.String),
-  start: GoogleTime,
+  start: Schema.optionalKey(GoogleTime),
   status: Schema.optionalKey(Schema.String),
   summary: Schema.optionalKey(Schema.String),
   transparency: Schema.optionalKey(Schema.String),
@@ -67,6 +68,7 @@ export type GoogleEvent = typeof GoogleEvent.Type;
 export const EventList = Schema.Struct({
   items: Schema.optionalKey(Schema.Array(GoogleEvent)),
   nextPageToken: Schema.optionalKey(Schema.String),
+  timeZone: Schema.optionalKey(Schema.String),
 });
 
 // https://developers.google.com/workspace/calendar/api/v3/reference/calendarList#resource
@@ -115,19 +117,23 @@ const isResponse = Schema.is(Response);
 const responseOf = (value: string | undefined) =>
   isResponse(value) ? value : null;
 
-const whenOf = (event: GoogleEvent): When =>
-  event.start.date === undefined
-    ? {
-        all_day: false,
-        end: event.end.dateTime ?? "",
-        start: event.start.dateTime ?? "",
-        time_zone: event.start.timeZone ?? null,
-      }
+const whenOf = ({ end, start }: GoogleEvent): When | null => {
+  if (start?.date !== undefined) {
+    return {
+      all_day: true,
+      end_date: end?.date ?? start.date,
+      start_date: start.date,
+    };
+  }
+  return start?.dateTime === undefined
+    ? null
     : {
-        all_day: true,
-        end_date: event.end.date ?? event.start.date,
-        start_date: event.start.date,
+        all_day: false,
+        end: end?.dateTime ?? start.dateTime,
+        start: start.dateTime,
+        time_zone: start.timeZone ?? null,
       };
+};
 
 /** The account's own entry on the guest list, if it is a guest. */
 export const selfOf = (event: GoogleEvent) =>
@@ -163,16 +169,53 @@ export const shaped = (calendarId: string, event: GoogleEvent): Event => ({
   when: whenOf(event),
 });
 
-// By day (the day as the time is written), all-day events first on their day, then by the moment.
-const sortKey = (event: AgendaEvent): [string, number, number] =>
-  event.when.all_day
-    ? [event.when.start_date, 0, 0]
-    : [event.when.start.slice(0, 10), 1, Date.parse(event.when.start)];
+const zoneParts = (zone: string, at: number) => {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    day: "numeric",
+    hour: "numeric",
+    hourCycle: "h23",
+    minute: "numeric",
+    month: "numeric",
+    second: "numeric",
+    timeZone: zone,
+    year: "numeric",
+  }).formatToParts(new Date(at));
+  const part = (type: string) =>
+    Number(parts.find((each) => each.type === type)?.value ?? 0);
+  return Date.UTC(
+    part("year"),
+    part("month") - 1,
+    part("day"),
+    part("hour"),
+    part("minute"),
+    part("second")
+  );
+};
 
-export const byStart = (a: AgendaEvent, b: AgendaEvent) => {
-  const [dayA, kindA, atA] = sortKey(a);
-  const [dayB, kindB, atB] = sortKey(b);
-  return dayA.localeCompare(dayB) || kindA - kindB || atA - atB;
+/** Midnight at the start of `date` in `zone`, as a moment; UTC's when the zone is unknown. */
+export const midnight = (date: string, zone: string | undefined) => {
+  const utc = Date.parse(`${date}T00:00:00Z`);
+  if (zone === undefined) {
+    return utc;
+  }
+  try {
+    // The zone's offset near that midnight, then once more at the guess, for a day that changes it.
+    const guess = utc - (zoneParts(zone, utc) - utc);
+    return utc - (zoneParts(zone, guess) - guess);
+  } catch {
+    // A zone Intl does not know.
+    return utc;
+  }
+};
+
+/** When an event starts, as a moment: all-day ones at midnight in `zone`, deleted ones last. */
+export const startsAt = (when: When | null, zone: string | undefined) => {
+  if (when === null) {
+    return Number.POSITIVE_INFINITY;
+  }
+  return when.all_day
+    ? midnight(when.start_date, zone)
+    : Date.parse(when.start);
 };
 
 const DAY = 86_400_000;

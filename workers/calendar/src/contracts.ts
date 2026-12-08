@@ -1,4 +1,4 @@
-/* oxlint-disable no-redeclare, max-classes-per-file -- a schema and its type share a name; two failures of the worker's own. */
+/* oxlint-disable no-redeclare, max-classes-per-file -- a schema and its type share a name; three failures of the worker's own, a few lines each. */
 // What the worker offers: ids, typed input and output, typed failures. Every function takes
 // `account`, the name of a connected Google account; without it the default account is used, and
 // the functions that read across accounts ask every connected one.
@@ -8,6 +8,29 @@ import { defineFunction } from "iii-effect";
 import { Id } from "signalbox-connect/service";
 
 import { service } from "./service.ts";
+import {
+  AgendaEvent,
+  Calendar,
+  CalendarId,
+  Email,
+  Event,
+  EventTime,
+  Instant,
+  Interval,
+  MissedCalendar,
+  TimeZone,
+} from "./shapes.ts";
+
+// What callers read in the answers, from one import.
+export {
+  AgendaEvent,
+  Attendee,
+  Calendar,
+  CalendarId,
+  Event,
+  Response,
+  When,
+} from "./shapes.ts";
 
 export { ServiceRefused, UnexpectedAnswer } from "signalbox-connect/service";
 
@@ -29,22 +52,19 @@ export class NotInvited extends Schema.TaggedError<NotInvited>()("NotInvited", {
   }
 }
 
+/** The event was cancelled: there is nothing left to answer. */
+export class EventCancelled extends Schema.TaggedError<EventCancelled>()(
+  "EventCancelled",
+  { event_id: Schema.String }
+) {
+  override get message() {
+    return `Event ${this.event_id} was cancelled by its organizer, so there is no invitation to answer.`;
+  }
+}
+
 /** What any Calendar function can fail with. The first two say what a person has to do. */
 export const { Failure } = service;
 const { account } = service;
-
-/**
- * A calendar id as Google spells them: primary, an address such as ada@example.com (a shared
- * calendar has one too, under group.calendar.google.com), or a holiday calendar's, such as
- * en.usa#holiday@group.v.calendar.google.com. check-public: allow Google's public holiday calendar
- * No slash, and never only dots, so it stays one part of the address.
- */
-export const CalendarId = Schema.String.check(
-  Schema.isPattern(/^(?=.*[A-Za-z0-9])[A-Za-z0-9._@#+-]+$/u)
-).annotate({
-  description:
-    "A calendar's id from calendar::calendars::list, or primary for the account's own calendar.",
-});
 
 const calendarId = Schema.optionalKey(
   CalendarId.annotate({
@@ -52,33 +72,6 @@ const calendarId = Schema.optionalKey(
       "Which calendar, from calendar::calendars::list; primary, the account's own, unless given.",
   })
 );
-
-/** A moment with its offset, as RFC 3339 writes it: 2026-12-09T10:00:00+01:00 or …Z. */
-export const Instant = Schema.String.check(
-  Schema.isPattern(
-    /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})$/u
-  )
-).annotate({
-  description:
-    "A moment with its offset, as 2026-12-09T10:00:00+01:00 or 2026-12-09T09:00:00Z.",
-});
-
-/** A day, a local time of day, or a moment with its offset: when an event starts or ends. */
-export const EventTime = Schema.String.check(
-  Schema.isPattern(
-    /^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})?)?$/u
-  )
-).annotate({
-  description:
-    "2026-12-09 for an all-day event; 2026-12-09T10:00 for a time in the calendar's time zone (or time_zone's); 2026-12-09T10:00:00+01:00 for a moment with its offset.",
-});
-
-/** An IANA time zone name, such as Europe/Zurich or UTC. */
-export const TimeZone = Schema.String.check(
-  Schema.isPattern(/^[A-Za-z][A-Za-z0-9_+-]*(?:\/[A-Za-z0-9_+-]+)*$/u)
-).annotate({ description: "An IANA time zone, such as Europe/Zurich." });
-
-const Email = Schema.String.check(Schema.isPattern(/^[^\s@]+@[^\s@]+$/u));
 
 const range = {
   days: Schema.optionalKey(
@@ -96,103 +89,6 @@ const range = {
     })
   ),
 };
-
-/** What an event's guest said: Google's four answers. */
-export const Response = Schema.Literals([
-  "needsAction",
-  "accepted",
-  "tentative",
-  "declined",
-]);
-
-/** When an event is: a whole day or days, or a span of time. */
-export const When = Schema.Union([
-  Schema.Struct({
-    all_day: Schema.Literal(true),
-    end_date: Schema.String.annotate({
-      description:
-        "The day after the last day, as Google counts it: a one-day event on 2026-12-09 ends 2026-12-10.",
-    }),
-    start_date: Schema.String.annotate({ description: "The first day." }),
-  }),
-  Schema.Struct({
-    all_day: Schema.Literal(false),
-    end: Schema.String.annotate({
-      description: "When it ends, with its offset.",
-    }),
-    start: Schema.String.annotate({
-      description: "When it starts, with its offset.",
-    }),
-    time_zone: Schema.NullOr(Schema.String).annotate({
-      description: "The time zone the event was written in, when it has one.",
-    }),
-  }),
-]);
-export type When = typeof When.Type;
-
-export const Attendee = Schema.Struct({
-  email: Schema.NullOr(Schema.String),
-  name: Schema.NullOr(Schema.String),
-  optional: Schema.Boolean,
-  organizer: Schema.Boolean,
-  response: Schema.NullOr(Response),
-  self: Schema.Boolean.annotate({
-    description: "This guest is the account itself.",
-  }),
-});
-
-/** One event, with the fields this worker stands behind. */
-export const Event = Schema.Struct({
-  attendees: Schema.Array(Attendee),
-  busy: Schema.Boolean.annotate({
-    description:
-      "The event blocks time; false for one marked free (Google's transparency).",
-  }),
-  calendar_id: Schema.String,
-  description: Schema.NullOr(Schema.String),
-  html_link: Schema.NullOr(Schema.String).annotate({
-    description: "Where a person opens it in Google Calendar.",
-  }),
-  id: Schema.String,
-  location: Schema.NullOr(Schema.String),
-  meet_link: Schema.NullOr(Schema.String).annotate({
-    description: "The video call's address, such as a Google Meet link.",
-  }),
-  my_response: Schema.NullOr(Response).annotate({
-    description:
-      "What the account answered the invitation; null when it is not a guest, such as its own event without guests.",
-  }),
-  organizer_self: Schema.Boolean.annotate({
-    description: "The account organizes the event.",
-  }),
-  recurring_event_id: Schema.NullOr(Schema.String).annotate({
-    description:
-      "For one occurrence of a repeating event: the repeating event's id.",
-  }),
-  status: Schema.String.annotate({
-    description: "confirmed, tentative or cancelled.",
-  }),
-  summary: Schema.NullOr(Schema.String).annotate({
-    description: "The title; null when the calendar shows only busy times.",
-  }),
-  when: When,
-});
-export type Event = typeof Event.Type;
-
-export const AgendaEvent = Schema.Struct({
-  ...Event.fields,
-  account: Schema.String.annotate({
-    description: "The connected account the event was read from.",
-  }),
-});
-export type AgendaEvent = typeof AgendaEvent.Type;
-
-/** A calendar the agenda could not read, while the rest of its account answered. */
-export const MissedCalendar = Schema.Struct({
-  account: Schema.String,
-  calendar_id: Schema.String,
-  reason: Schema.String,
-});
 
 export const agenda = defineFunction({
   ...reads,
@@ -227,7 +123,7 @@ export const agenda = defineFunction({
   output: Schema.Struct({
     events: Schema.Array(AgendaEvent).annotate({
       description:
-        "By day, all-day events first, then by start time; every event carries its account and calendar.",
+        "By when they start, whatever the time zones of their calendars; an all-day event starts at midnight in its calendar's time zone (or time_zone's), before timed events starting then. Every event carries its account and calendar.",
     }),
     missed: Schema.Array(Missed).annotate({
       description: "Accounts that could not be asked, and why.",
@@ -235,35 +131,9 @@ export const agenda = defineFunction({
     missed_calendars: Schema.Array(MissedCalendar),
     truncated: Schema.Boolean.annotate({
       description:
-        "A calendar had more events than the mostEvents setting allows; narrow the range.",
+        "A calendar had more events than the mostEvents setting allows (Google offered another page); narrow the range.",
     }),
   }),
-});
-
-export const Calendar = Schema.Struct({
-  access_role: Schema.String.annotate({
-    description:
-      "owner, writer, reader or freeBusyReader: what the account may do with it.",
-  }),
-  account: Schema.String,
-  color: Schema.NullOr(Schema.String).annotate({
-    description: "Its colour in Google Calendar, as #rrggbb.",
-  }),
-  hidden: Schema.Boolean.annotate({
-    description: "Hidden from the list in Google Calendar.",
-  }),
-  id: Schema.String,
-  primary: Schema.Boolean.annotate({
-    description: "The account's own calendar.",
-  }),
-  selected: Schema.Boolean.annotate({
-    description: "Its events are shown in Google Calendar.",
-  }),
-  summary: Schema.String.annotate({
-    description:
-      "Its name, as the person renamed it for themselves if they did.",
-  }),
-  time_zone: Schema.NullOr(Schema.String),
 });
 
 export const listCalendars = defineFunction({
@@ -278,8 +148,6 @@ export const listCalendars = defineFunction({
     missed: Schema.Array(Missed),
   }),
 });
-
-const Interval = Schema.Struct({ end: Schema.String, start: Schema.String });
 
 export const freeBusy = defineFunction({
   ...reads,
@@ -317,7 +185,11 @@ export const freeBusy = defineFunction({
     ),
     busy: Schema.Array(Interval).annotate({
       description:
-        "Every busy interval of every calendar asked, overlapping ones merged, in UTC, by start.",
+        "Every busy interval of every calendar Google could read, overlapping ones merged, in UTC, by start. A calendar with errors is left out: check complete before reading a gap as free.",
+    }),
+    complete: Schema.Boolean.annotate({
+      description:
+        "Every calendar asked was read. When false, a calendar in accounts has errors and its busy times are not in busy.",
     }),
     from: Schema.String,
     missed: Schema.Array(Missed),
@@ -358,6 +230,12 @@ export const createEvent = defineFunction({
     calendar_id: calendarId,
     description: Schema.optionalKey(Schema.String),
     end: EventTime,
+    id: Schema.optionalKey(
+      Schema.String.check(Schema.isPattern(/^[a-v0-9]{5,1024}$/u)).annotate({
+        description:
+          "The new event's id, of the letters a to v and digits, 5 to 1024 of them. Give one to make a retry safe: Google refuses a second event with the same id (HTTP 409) rather than making it twice.",
+      })
+    ),
     location: Schema.optionalKey(Schema.String),
     meet: Schema.optionalKey(
       Schema.Boolean.annotate({ description: "Add a Google Meet link." })
@@ -393,8 +271,8 @@ export const createEvent = defineFunction({
 export const respond = defineFunction({
   ...writes,
   description:
-    "Answers an invitation in a Google Calendar as the account: accepted, declined or tentative, with an optional note to the organizer. The other guests and their answers stay as they are.",
-  error: Schema.Union([Failure, NotInvited]),
+    "Answers an invitation in a Google Calendar as the guest whose calendar it is (the account's own unless calendar_id names another): accepted, declined or tentative, with an optional note to the organizer. The other guests and their answers stay as they are. An occurrence's id answers that occurrence; its recurring_event_id answers the whole series.",
+  error: Schema.Union([Failure, NotInvited, EventCancelled]),
   id: "calendar::events::respond",
   input: Schema.Struct({
     account,

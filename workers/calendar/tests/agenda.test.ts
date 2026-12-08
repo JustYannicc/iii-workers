@@ -136,7 +136,7 @@ await test("the agenda reads every shown calendar of every account with Calendar
       each.account,
       each.calendar_id,
       each.id,
-      each.when.all_day,
+      each.when?.all_day,
       each.busy,
     ]),
     [
@@ -364,6 +364,7 @@ await test("busy times of every account, merged, and each account's own", async 
     errors: ["notFound"],
   });
   assert.equal(result.success.from, range.from);
+  assert.equal(result.success.complete, false);
 });
 
 await test("the wide event counts what was read and names no title, guest or calendar", async () => {
@@ -401,7 +402,67 @@ await test("the wide event counts what was read and names no title, guest or cal
     truncated: false,
   });
   const text = JSON.stringify(seen);
-  for (const secret of ["Dentist", "Standup", "example.com", "My team"]) {
+  for (const secret of [
+    "Dentist",
+    "Standup",
+    "My team",
+    "ada@example.com",
+    "ada@example.net",
+    "team@example.org",
+    "hidden@example.org",
+  ]) {
     assert.ok(!text.includes(secret), `${secret} reached a wide event`);
   }
+});
+
+await test("calendars in different time zones interleave by the moment their events start", async () => {
+  // Without time_zone Google writes each calendar's times in its own zone, and the day as written
+  // differs: 20:00 in New York on the 9th is after 00:30 in Zurich on the 10th.
+  const zoned: Record<string, unknown> = {
+    "ny@example.net": {
+      items: [
+        {
+          end: { dateTime: "2026-12-09T21:00:00-05:00" },
+          id: "ny-evening",
+          start: { dateTime: "2026-12-09T20:00:00-05:00" },
+        },
+      ],
+      timeZone: "America/New_York",
+    },
+    "zh@example.com": {
+      items: [
+        {
+          end: { date: "2026-12-11" },
+          id: "zh-day",
+          start: { date: "2026-12-10" },
+        },
+        {
+          end: { dateTime: "2026-12-10T01:00:00+01:00" },
+          id: "zh-night",
+          start: { dateTime: "2026-12-10T00:30:00+01:00" },
+        },
+      ],
+      timeZone: "Europe/Zurich",
+    },
+  };
+  const { run } = withConnect(
+    functions(accounts),
+    google((sent) => {
+      const id = decodeURIComponent(sent.path.split("/")[4] ?? "");
+      return zoned[id];
+    })
+  );
+  const result = await run(
+    call(agenda, {
+      ...range,
+      account: "personal",
+      calendar_ids: ["ny@example.net", "zh@example.com"],
+    })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  // Midnight in Zurich (23:00Z on the 9th), then 23:30Z, then 01:00Z on the 10th.
+  assert.deepEqual(
+    result.success.events.map((each) => each.id),
+    ["zh-day", "zh-night", "ny-evening"]
+  );
 });
