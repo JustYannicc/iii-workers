@@ -1,5 +1,5 @@
 // A spreadsheet as a file in Drive: copying, sharing, moving, trashing, importing, emailing, its
-// versions and its comments. Google's Drive API does each of these, with Drive's own origin and
+// versions and its comments. Google's Drive API does most of these, with Drive's own origin and
 // scopes, which this worker does not hold; until a route through google-drive is built, each
 // fails with NotOffered naming it. Each function takes the inputs it will keep.
 import { Schema } from "effect";
@@ -8,9 +8,34 @@ import { defineFunction } from "iii-effect";
 import { Id } from "signalbox-connect/service";
 
 import { Done, refusing } from "./routes.ts";
-import { account, Range, spreadsheet_id } from "./shared.ts";
+import { account, Range, sheet_id, spreadsheet_id } from "./shared.ts";
 
 const folder_id = Id.annotate({ description: "A Drive folder's id." });
+
+/** A struct whose optional fields are alternatives: exactly one of them is given. */
+const exactlyOne = <S extends Schema.Top & { readonly Type: object }>(
+  schema: S,
+  names: string
+) =>
+  schema.check(
+    Schema.makeFilter(
+      (value: object) =>
+        Object.keys(value).length === 1 || `exactly one of ${names}`
+    )
+  );
+
+const Cell = Range.annotate({ description: "One cell, such as Sheet1!B4." });
+
+const page_size = Schema.optionalKey(
+  Schema.Int.check(Schema.isBetween({ maximum: 100, minimum: 1 })).annotate({
+    description: "Most to return, 20 unless given.",
+  })
+);
+const page_token = Schema.optionalKey(Schema.String);
+const next_page_token = Schema.NullOr(Schema.String).annotate({
+  description:
+    "Pass as page_token to read the next page; null on the last page.",
+});
 
 export const copySpreadsheet = defineFunction({
   ...writes,
@@ -28,22 +53,56 @@ export const copySpreadsheet = defineFunction({
 export const shareSpreadsheet = defineFunction({
   ...writes,
   ...refusing(
-    "Shares the spreadsheet with a person, a group, a domain or anyone with the link, or changes their access (Share)."
+    "Gives a person, a group, a domain or anyone with the link access to the spreadsheet, changes it, or takes it away (role none) (Share)."
   ),
   id: "google-sheets::spreadsheets::share",
   input: Schema.Struct({
     account,
+    allow_discovery: Schema.optionalKey(
+      Schema.Boolean.annotate({
+        description:
+          "For a domain or anyone: findable in search, not only by link.",
+      })
+    ),
+    expires_at: Schema.optionalKey(
+      Schema.String.annotate({
+        description: "An ISO time; for a person or a group.",
+      })
+    ),
     message: Schema.optionalKey(Schema.String),
     notify: Schema.optionalKey(Schema.Boolean),
-    role: Schema.Literals(["reader", "commenter", "writer", "owner"]),
+    role: Schema.Literals([
+      "reader",
+      "commenter",
+      "writer",
+      "owner",
+      "none",
+    ]).annotate({
+      description:
+        "none takes access away; owner transfers ownership to a person.",
+    }),
     spreadsheet_id,
-    with: Schema.Union([
-      Schema.Struct({ email: Schema.String }),
-      Schema.Struct({ domain: Schema.String }),
-      Schema.Struct({ anyone_with_link: Schema.Literal(true) }),
-    ]),
-  }),
-  output: Schema.Struct({ permission_id: Schema.String }),
+    with: exactlyOne(
+      Schema.Struct({
+        anyone_with_link: Schema.optionalKey(Schema.Literal(true)),
+        domain: Schema.optionalKey(Schema.String),
+        group: Schema.optionalKey(Schema.String),
+        person: Schema.optionalKey(Schema.String),
+      }),
+      "person, group, domain and anyone_with_link"
+    ).annotate({
+      description:
+        "Exactly one of person (an email), group (a group's email), domain or anyone_with_link.",
+    }),
+  }).check(
+    Schema.makeFilter(
+      (input) =>
+        input.role !== "owner" ||
+        input.with.person !== undefined ||
+        "only a person can be made owner"
+    )
+  ),
+  output: Schema.Struct({ permission_id: Schema.NullOr(Schema.String) }),
 });
 
 export const moveSpreadsheet = defineFunction({
@@ -57,17 +116,25 @@ export const moveSpreadsheet = defineFunction({
 export const trashSpreadsheet = defineFunction({
   ...writes,
   ...refusing(
-    "Moves the spreadsheet to the trash, where Drive keeps it for 30 days (File > Move to trash)."
+    "Moves the spreadsheet to the trash, where Drive keeps it for 30 days, or takes it back out (File > Move to trash)."
   ),
   id: "google-sheets::spreadsheets::trash",
-  input: Schema.Struct({ account, spreadsheet_id }),
+  input: Schema.Struct({
+    account,
+    restore: Schema.optionalKey(
+      Schema.Boolean.annotate({
+        description: "true takes it out of the trash.",
+      })
+    ),
+    spreadsheet_id,
+  }),
   output: Done,
 });
 
 export const importSpreadsheet = defineFunction({
   ...writes,
   ...refusing(
-    "Makes a Google Sheet from an xlsx, ods or csv file (File > Import). CSV text into an existing tab works now: pasteData through google-sheets::spreadsheets::batch-update."
+    "Makes a spreadsheet from an xlsx, xls, ods, csv or tsv file, or imports one into an existing spreadsheet as File > Import does: as a new tab, replacing the spreadsheet or a tab, appending to a tab, or at a cell."
   ),
   id: "google-sheets::spreadsheets::import",
   input: Schema.Struct({
@@ -75,11 +142,30 @@ export const importSpreadsheet = defineFunction({
     base64: Schema.String.annotate({ description: "The file, base64." }),
     content_type: Schema.Literals([
       "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      "application/vnd.ms-excel",
       "application/vnd.oasis.opendocument.spreadsheet",
       "text/csv",
+      "text/tab-separated-values",
     ]),
     folder_id: Schema.optionalKey(folder_id),
-    title: Schema.String.check(Schema.isMinLength(1)),
+    into: Schema.optionalKey(
+      Schema.Struct({
+        cell: Schema.optionalKey(Cell),
+        mode: Schema.Literals([
+          "new-tab",
+          "replace-spreadsheet",
+          "replace-tab",
+          "append-to-tab",
+          "at-cell",
+        ]),
+        sheet_id: Schema.optionalKey(sheet_id),
+        spreadsheet_id,
+      }).annotate({
+        description:
+          "An existing spreadsheet to import into; left out, a new spreadsheet is made. replace-tab and append-to-tab need sheet_id, at-cell needs cell.",
+      })
+    ),
+    title: Schema.optionalKey(Schema.String.check(Schema.isMinLength(1))),
   }),
   output: Schema.Struct({ spreadsheet_id: Schema.String, url: Schema.String }),
 });
@@ -87,17 +173,43 @@ export const importSpreadsheet = defineFunction({
 export const emailSpreadsheet = defineFunction({
   ...writes,
   ...refusing(
-    "Emails the spreadsheet as an attachment, or a note to its collaborators (File > Email)."
+    "Emails the spreadsheet (File > Email): as an attachment, its content in the mail, or a note to its collaborators."
   ),
   id: "google-sheets::spreadsheets::email",
   input: Schema.Struct({
     account,
-    format: Schema.Literals(["xlsx", "ods", "pdf", "csv", "tsv"]),
+    format: Schema.optionalKey(
+      Schema.Literals(["xlsx", "ods", "pdf", "csv", "tsv"]).annotate({
+        description: "For an attachment.",
+      })
+    ),
     message: Schema.optionalKey(Schema.String),
+    mode: Schema.Literals(["attachment", "inline", "collaborators"]),
+    sheet_id: Schema.optionalKey(
+      sheet_id.annotate({
+        description:
+          "The tab to send; csv and tsv are one tab, the first unless given.",
+      })
+    ),
     spreadsheet_id,
     subject: Schema.String,
-    to: Schema.Array(Schema.String).check(Schema.isMinLength(1)),
-  }),
+    to: Schema.optionalKey(
+      Schema.Array(Schema.String).check(Schema.isMinLength(1)).annotate({
+        description: "Email addresses; not used for collaborators.",
+      })
+    ),
+  }).check(
+    Schema.makeFilter(
+      (input) =>
+        (input.mode === "attachment") === (input.format !== undefined) ||
+        "format is given exactly for an attachment"
+    ),
+    Schema.makeFilter(
+      (input) =>
+        (input.mode === "collaborators") !== (input.to !== undefined) ||
+        "to is given unless writing to the collaborators"
+    )
+  ),
   output: Done,
 });
 
@@ -107,8 +219,9 @@ export const listVersions = defineFunction({
     "Lists the spreadsheet's versions: when, and who made them (File > Version history)."
   ),
   id: "google-sheets::versions::list",
-  input: Schema.Struct({ account, spreadsheet_id }),
+  input: Schema.Struct({ account, page_size, page_token, spreadsheet_id }),
   output: Schema.Struct({
+    next_page_token,
     versions: Schema.Array(
       Schema.Struct({
         by: Schema.NullOr(Schema.String),
@@ -121,15 +234,20 @@ export const listVersions = defineFunction({
 
 const Comment = Schema.Struct({
   anchor: Schema.NullOr(Schema.String).annotate({
-    description: "The cell it is on, such as Sheet1!B4.",
+    description:
+      "Where it is, as Google gives it: Drive cannot turn a Sheets comment's anchor into a cell, so this is Google's own text. Null for a comment on the whole file.",
   }),
   author: Schema.String,
   created_at: Schema.String,
   id: Schema.String,
+  quoted: Schema.NullOr(
+    Schema.String.annotate({ description: "The cell content it was made on." })
+  ),
   replies: Schema.Array(
     Schema.Struct({
       author: Schema.String,
       created_at: Schema.String,
+      id: Schema.String,
       text: Schema.String,
     })
   ),
@@ -144,39 +262,86 @@ export const listComments = defineFunction({
   input: Schema.Struct({
     account,
     include_resolved: Schema.optionalKey(Schema.Boolean),
+    page_size,
+    page_token,
     spreadsheet_id,
   }),
-  output: Schema.Struct({ comments: Schema.Array(Comment) }),
+  output: Schema.Struct({ comments: Schema.Array(Comment), next_page_token }),
 });
 
 export const addComment = defineFunction({
   ...writes,
   ...refusing(
-    "Comments on a cell, replies to a comment, or resolves one (Insert > Comment). A +email in the text assigns it."
+    "Comments on a cell or on the whole spreadsheet, replies, edits, resolves, reopens or deletes a comment (Insert > Comment)."
   ),
   id: "google-sheets::comments::add",
   input: Schema.Struct({
     account,
-    cell: Schema.optionalKey(Range),
-    reply_to: Schema.optionalKey(Schema.String),
-    resolve: Schema.optionalKey(Schema.Boolean),
+    action: exactlyOne(
+      Schema.Struct({
+        delete: Schema.optionalKey(
+          Schema.Struct({
+            comment_id: Schema.String,
+            reply_id: Schema.optionalKey(Schema.String),
+          })
+        ),
+        edit: Schema.optionalKey(
+          Schema.Struct({
+            comment_id: Schema.String,
+            reply_id: Schema.optionalKey(Schema.String),
+            text: Schema.String,
+          })
+        ),
+        new: Schema.optionalKey(
+          Schema.Struct({
+            cell: Schema.optionalKey(
+              Cell.annotate({
+                description: "Left out: a comment on the whole spreadsheet.",
+              })
+            ),
+            text: Schema.String,
+          })
+        ),
+        reopen: Schema.optionalKey(
+          Schema.Struct({ comment_id: Schema.String })
+        ),
+        reply: Schema.optionalKey(
+          Schema.Struct({ comment_id: Schema.String, text: Schema.String })
+        ),
+        resolve: Schema.optionalKey(
+          Schema.Struct({
+            comment_id: Schema.String,
+            text: Schema.optionalKey(Schema.String),
+          })
+        ),
+      }),
+      "new, reply, edit, resolve, reopen and delete"
+    ),
     spreadsheet_id,
-    text: Schema.String,
   }),
-  output: Schema.Struct({ id: Schema.String }),
+  output: Schema.Struct({ id: Schema.NullOr(Schema.String) }),
 });
 
 export const insertFileChip = defineFunction({
   ...writes,
   ...refusing(
-    "Puts a smart chip for a Drive file in a cell (type @ and the file's name)."
+    "Puts a smart chip for a Drive file in a cell, inside its text where an @ stands (type @ and the file's name)."
   ),
   id: "google-sheets::chips::insert-file",
   input: Schema.Struct({
     account,
-    cell: Range,
-    file_url: Schema.String,
+    cell: Cell,
+    file_url: Schema.String.check(Schema.isMaxLength(2000)).annotate({
+      description:
+        "The Drive file's link; Google writes only Drive files as chips.",
+    }),
     spreadsheet_id,
+    text: Schema.optionalKey(
+      Schema.String.annotate({
+        description:
+          "The cell's text with an @ where the chip goes; the chip alone unless given. Writing it replaces the cell's other chips.",
+      })
+    ),
   }),
   output: Done,
 });
