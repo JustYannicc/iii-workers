@@ -1,0 +1,16 @@
+# Agent permissions for the miro worker. First match wins.
+#
+# Reading boards and what is on them changes nothing, so an agent may do it without approval.
+# Putting a sticky note or text on a board writes in the person's name where everyone on the board
+# sees it: those functions are left out of this list, so they need approval.
+#
+# No process loads this file at runtime: the live policy is the approval-gate configuration
+# entry of the deployment. This file records the posture the worker is written for.
+version: 1
+
+rules:
+  - miro::boards::list
+  - miro::boards::get
+  - miro::boards::read
+  - miro::items::list
+  - miro::items::get
