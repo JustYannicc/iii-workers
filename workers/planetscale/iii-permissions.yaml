@@ -1,0 +1,29 @@
+# Agent permissions for the planetscale worker. First match wins.
+#
+# Reading changes nothing, so an agent may call every read without approval. Creating and deleting
+# a branch change a person's databases and are left out, so they need approval.
+#
+# No process loads this file at runtime: the live policy is the approval-gate configuration
+# entry of the deployment. This file records the posture the worker is written for.
+version: 1
+
+rules:
+  - planetscale::organizations::list
+  - planetscale::databases::list
+  - planetscale::databases::get
+  - planetscale::branches::list
+  - planetscale::branches::get
+  - planetscale::metrics::get
+  - planetscale::metrics::instant
+  - planetscale::metrics::queries
+  - planetscale::insights::queries
+  - planetscale::insights::errors
+  - planetscale::changes::list
+  - planetscale::changes::get
+  - planetscale::parameters::list
+  - planetscale::roles::list
+  - planetscale::roles::get
+  - planetscale::backups::list
+  - planetscale::deploy-requests::list
+  - planetscale::deploy-requests::get
+  - planetscale::cluster-sizes::list
