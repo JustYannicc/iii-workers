@@ -10,7 +10,7 @@ export const getForm = defineFunction({
   description:
     "Reads one Google Form: its title, description, whether it is published and taking answers, where people answer it, and its questions and sections by title. Not its answers.",
   error: Failure,
-  id: "forms::forms::get",
+  id: "google-forms::google-forms::get",
   input: Schema.Struct({ account, id: formId }),
   output: Form,
 });
@@ -20,7 +20,7 @@ export const setPublishSettings = defineFunction({
   description:
     "Publishes or unpublishes a Google Form, and opens or closes it for answers. An unpublished form takes no answers. Legacy forms are refused.",
   error: Failure,
-  id: "forms::forms::set-publish-settings",
+  id: "google-forms::google-forms::set-publish-settings",
   input: Schema.Struct({
     accepting_responses: Schema.optionalKey(
       Schema.Boolean.annotate({
@@ -40,9 +40,9 @@ export const setPublishSettings = defineFunction({
 export const createForm = defineFunction({
   ...writes,
   description:
-    "Creates a Google Form with a title and nothing else, in the account's Drive; add questions with forms::forms::batch-update. Published and taking answers unless published is false.",
+    "Creates a Google Form with a title and nothing else, in the account's Drive; add questions with google-forms::google-forms::batch-update. Published and taking answers unless published is false.",
   error: Failure,
-  id: "forms::forms::create",
+  id: "google-forms::google-forms::create",
   input: Schema.Struct({
     account,
     document_title: Schema.optionalKey(
@@ -68,7 +68,7 @@ export const batchUpdate = defineFunction({
   description:
     'Changes a Google Form with Google\'s own batchUpdate requests: each one object named after its kind, such as {"createItem": {"item": {…}, "location": {"index": 0}}}, {"updateFormInfo": …}, {"updateSettings": …}, {"updateItem": …}, {"moveItem": …} or {"deleteItem": …}. All are applied, or none.',
   error: Failure,
-  id: "forms::forms::batch-update",
+  id: "google-forms::google-forms::batch-update",
   input: Schema.Struct({
     account,
     id: formId,
@@ -81,7 +81,7 @@ export const batchUpdate = defineFunction({
     required_revision_id: Schema.optionalKey(
       Schema.String.annotate({
         description:
-          "Change only if the form is still at this revision (revision_id from forms::forms::get); Google refuses it otherwise.",
+          "Change only if the form is still at this revision (revision_id from google-forms::google-forms::get); Google refuses it otherwise.",
       })
     ),
     requests: Schema.Array(Schema.Record(Schema.String, Schema.Json)).check(

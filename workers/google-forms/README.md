@@ -1,4 +1,4 @@
-# forms
+# google-forms
 
 A person's Google Forms as functions on the engine: read, create and change forms, publish, unpublish, open or close them, read the answers people sent, and have Google tell a Cloud Pub/Sub topic when a form or its answers change, for any Google account connected through [`signalbox-connect`](../connect).
 
@@ -11,7 +11,7 @@ Forms is a service of the Google suite. One Google sign-in serves Forms, [Gmail]
 Whoever runs the engine sets up one Google OAuth app once (connect's README, "Setting up a suite that needs an OAuth app") and turns on the **Google Forms API** in its Cloud project. After that, a person opens `<public_url>/connect`, ticks Google Forms under **Google**, presses **Connect Google** and agrees at Google. An account that already has another Google service shows **Turn on Google Forms** instead.
 
 ```sh
-pnpm call connect::accounts::sign-in '{"service":"forms","account":"work"}'   # the link to open
+pnpm call connect::accounts::sign-in '{"service":"google-forms","account":"work"}'   # the link to open
 ```
 
 The worker asks for two scopes besides who signed in, each the narrowest Google lists for the methods that need it:
@@ -29,27 +29,27 @@ Every function takes `account`, the name of a connected Google account, and uses
 
 | Function | Does |
 | --- | --- |
-| `forms::forms::get` | Title, description, whether it is published and takes answers, its responder link, and its questions and sections by title |
-| `forms::forms::create` | A new form with a title and nothing else; published unless `published` is false |
-| `forms::forms::batch-update` | Google's own batchUpdate requests: add, change, move or delete items, change the title, description or settings |
-| `forms::forms::set-publish-settings` | Publishes or unpublishes a form, and opens or closes it for answers |
-| `forms::responses::list` | The answers people sent, every question's answer, a page at a time, optionally only those after a time |
-| `forms::responses::get` | One person's answers |
-| `forms::watches::create` | Has Google tell a Cloud Pub/Sub topic when the form, or its answers, change, for seven days |
-| `forms::watches::list` | The form's watches |
-| `forms::watches::renew` | Seven more days for a watch, active again |
-| `forms::watches::delete` | Stops a watch |
+| `google-forms::google-forms::get` | Title, description, whether it is published and takes answers, its responder link, and its questions and sections by title |
+| `google-forms::google-forms::create` | A new form with a title and nothing else; published unless `published` is false |
+| `google-forms::google-forms::batch-update` | Google's own batchUpdate requests: add, change, move or delete items, change the title, description or settings |
+| `google-forms::google-forms::set-publish-settings` | Publishes or unpublishes a form, and opens or closes it for answers |
+| `google-forms::responses::list` | The answers people sent, every question's answer, a page at a time, optionally only those after a time |
+| `google-forms::responses::get` | One person's answers |
+| `google-forms::watches::create` | Has Google tell a Cloud Pub/Sub topic when the form, or its answers, change, for seven days |
+| `google-forms::watches::list` | The form's watches |
+| `google-forms::watches::renew` | Seven more days for a watch, active again |
+| `google-forms::watches::delete` | Stops a watch |
 
 ```sh
 pnpm --filter signalbox-connect dev
-pnpm --filter forms dev
-pnpm call forms::forms::get '{"id":"<id from the edit link>"}'
-pnpm call forms::forms::set-publish-settings '{"id":"<id>","published":true,"accepting_responses":false}'
-pnpm call forms::responses::list '{"form_id":"<id>","submitted_after":"2026-12-01T00:00:00Z"}'
+pnpm --filter google-forms dev
+pnpm call google-forms::google-forms::get '{"id":"<id from the edit link>"}'
+pnpm call google-forms::google-forms::set-publish-settings '{"id":"<id>","published":true,"accepting_responses":false}'
+pnpm call google-forms::responses::list '{"form_id":"<id>","submitted_after":"2026-12-01T00:00:00Z"}'
 ```
 
 - **Publishing.** `accepting_responses` is the same as `published` unless given. Google takes no answers on an unpublished form and refuses to be asked to, so with `published: false` the worker sends `false` for both whatever `accepting_responses` says.
-- **Creating.** Google takes only a title and a Drive name when a form is made; questions come after, with `forms::forms::batch-update` and requests such as `{"createItem": {"item": {...}, "location": {"index": 0}}}` (Google's [request reference](https://developers.google.com/workspace/forms/api/reference/rest/v1/forms/request)). A batch is applied whole or not at all, and `required_revision_id` makes it apply only to the revision read.
+- **Creating.** Google takes only a title and a Drive name when a form is made; questions come after, with `google-forms::google-forms::batch-update` and requests such as `{"createItem": {"item": {...}, "location": {"index": 0}}}` (Google's [request reference](https://developers.google.com/workspace/forms/api/reference/rest/v1/forms/request)). A batch is applied whole or not at all, and `required_revision_id` makes it apply only to the revision read.
 - **Answers.** Each answer carries its question's id, the values given (several for checkboxes), uploaded files by their Drive id, and a quiz grade when there is one. `submitted_after` takes a UTC time such as `2026-12-01T09:00:00Z`.
 - **Watches.** Google delivers to a Cloud Pub/Sub topic, not to the engine: the topic must exist in the Google Cloud project of the OAuth app the accounts sign in with, and allow `forms-notifications@system.gserviceaccount.com` to publish. A watch belongs to that project, one per event type (`schema` or `responses`) per form, and ends after seven days unless renewed. Getting its messages into the engine needs a subscriber on that topic, which is not part of this worker. <!-- check-public: allow Google's documented Forms notification account -->
 

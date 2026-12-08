@@ -54,7 +54,7 @@ await test("a form is read with its publish state and its items by kind", async 
   const { run, sent } = withConnect(functions, { body: FORM, status: 200 });
   const result = await run(call(getForm, { account: "work", id: "f1" }));
   assert.deepEqual(sent, [
-    { account: "work", method: "GET", path: "/v1/forms/f1", service: "forms" },
+    { account: "work", method: "GET", path: "/v1/forms/f1", service: "google-forms" },
   ]);
   assert.ok(result._tag === "Success");
   assert.deepEqual(result.success, {
@@ -103,7 +103,7 @@ await test("publishing sends both fields under the publishState mask, and the st
     },
     method: "POST",
     path: "/v1/forms/b-draft:setPublishSettings",
-    service: "forms",
+    service: "google-forms",
   });
   assert.ok(result._tag === "Success");
   assert.deepEqual(result.success, {

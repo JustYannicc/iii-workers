@@ -212,9 +212,6 @@ importers:
       ultracite:
         specifier: 8.3.2
         version: 8.3.2(oxfmt@0.80.0)(oxlint@1.96.0(oxlint-tsgolint@7.0.2009))
-      yaml:
-        specifier: 2.9.1
-        version: 2.9.1
 
   packages/address-guard:
     dependencies:
@@ -398,6 +395,28 @@ importers:
         specifier: 7.0.2
         version: 7.0.2
 
+  workers/drive:
+    dependencies:
+      effect:
+        specifier: 4.2.0
+        version: 4.2.0
+      evlog:
+        specifier: 2.39.0
+        version: 2.39.0(effect@4.2.0)
+      iii-effect:
+        specifier: workspace:*
+        version: link:../../packages/iii-effect
+      signalbox-connect:
+        specifier: workspace:*
+        version: link:../connect
+    devDependencies:
+      '@types/node':
+        specifier: ^24.10.0
+        version: 24.19.4
+      typescript:
+        specifier: 7.0.2
+        version: 7.0.2
+
   workers/events:
     dependencies:
       effect:
@@ -444,31 +463,6 @@ importers:
       evlog:
         specifier: 2.39.0
         version: 2.39.0(effect@4.2.0)
-      iii-effect:
-        specifier: workspace:*
-        version: link:../../packages/iii-effect
-      signalbox-connect:
-        specifier: workspace:*
-        version: link:../connect
-    devDependencies:
-      '@types/node':
-        specifier: ^24.10.0
-        version: 24.19.4
-      typescript:
-        specifier: 7.0.2
-        version: 7.0.2
-
-  workers/forms:
-    dependencies:
-      effect:
-        specifier: 4.2.0
-        version: 4.2.0
-      evlog:
-        specifier: 2.39.0
-        version: 2.39.0(effect@4.2.0)
-      google-suite:
-        specifier: workspace:*
-        version: link:../../packages/google-suite
       iii-effect:
         specifier: workspace:*
         version: link:../../packages/iii-effect
@@ -602,32 +596,7 @@ importers:
         specifier: 7.0.2
         version: 7.0.2
 
-  workers/google-drive:
-    dependencies:
-      effect:
-        specifier: 4.2.0
-        version: 4.2.0
-      evlog:
-        specifier: 2.39.0
-        version: 2.39.0(effect@4.2.0)
-      google-suite:
-        specifier: workspace:*
-        version: link:../../packages/google-suite
-      iii-effect:
-        specifier: workspace:*
-        version: link:../../packages/iii-effect
-      signalbox-connect:
-        specifier: workspace:*
-        version: link:../connect
-    devDependencies:
-      '@types/node':
-        specifier: ^24.10.0
-        version: 24.19.4
-      typescript:
-        specifier: 7.0.2
-        version: 7.0.2
-
-  workers/google-sheets:
+  workers/google-forms:
     dependencies:
       effect:
         specifier: 4.2.0
@@ -707,25 +676,6 @@ importers:
       signalbox-connect:
         specifier: workspace:*
         version: link:../connect
-    devDependencies:
-      '@types/node':
-        specifier: ^24.10.0
-        version: 24.19.4
-      typescript:
-        specifier: 7.0.2
-        version: 7.0.2
-
-  workers/obsidian:
-    dependencies:
-      effect:
-        specifier: 4.2.0
-        version: 4.2.0
-      evlog:
-        specifier: 2.39.0
-        version: 2.39.0(effect@4.2.0)
-      iii-effect:
-        specifier: workspace:*
-        version: link:../../packages/iii-effect
     devDependencies:
       '@types/node':
         specifier: ^24.10.0

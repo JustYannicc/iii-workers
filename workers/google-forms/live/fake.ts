@@ -257,7 +257,7 @@ const fake: Fake = {
     }
     return method === "GET" ? ok(formJson(form)) : noRoute(method, path);
   },
-  service: "forms",
+  service: "google-forms",
 };
 
 export default fake;
