@@ -6,7 +6,7 @@ description: >-
 
 # rules
 
-A person's rules for one engine, each a function with a sentence he wrote, the functions it looks at, and its parameters as settings; a rule answers continue, deny, hold, or skip when the call is not its business. The strictest answer wins (one deny stops the call, otherwise one hold), and when no rule answers, a default for the kind of caller decides.
+A person's rules for one engine, each a function with a sentence the person wrote, the functions it looks at, and its parameters as settings; a rule answers continue, deny, hold, or skip when the call is not its business. The strictest answer wins (one deny stops the call, otherwise one hold), and when no rule answers, a default for the kind of caller decides.
 
 Two things ask them. For an agent's call, iii's `approval-gate` asks `rules::check` when none of its own patterns match, and holds the call in the agent's turn until the person answers when the rules say hold. For a call from anything else (another worker, a schedule, a queued delivery, a web request, an agent reaching in through MCP), a function served with iii-effect's guard asks `rules::decide`; it cannot wait for a person, so a held call is refused and says a person is needed. For an agent's call through the harness the guard only refuses what a rule refuses: the gate already asked.
 

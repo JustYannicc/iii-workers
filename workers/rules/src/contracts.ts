@@ -49,7 +49,7 @@ export const check = defineFunction({
 export const list = defineFunction({
   description:
     "Lists the rules as a person reads them: each rule's sentence, its examples, which functions it looks at and whether it is on, with what happens when no rule answers and what runs while the rules are not running.",
-  // Before the rules have read their settings it fails, rather than show the defaults as his.
+  // Before the rules have read their settings it fails, rather than show the defaults as a person's.
   error: RulesNotReady,
   guard: { unguarded: "It only reads the rules' own settings." },
   id: "rules::list",

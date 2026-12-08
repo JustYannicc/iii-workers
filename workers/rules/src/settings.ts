@@ -114,7 +114,7 @@ const Settings = Schema.Struct({
   })
     .annotate({
       description:
-        "What happens to a call no rule has an answer for, by who is asking. continue: it runs. deny: it is refused. hold: a person decides. An agent's call waits for him in approval-gate; any other call is refused, saying a person is needed.",
+        "What happens to a call no rule has an answer for, by who is asking. continue: it runs. deny: it is refused. hold: a person decides. An agent's call waits for a person in approval-gate; any other call is refused, saying a person is needed.",
     })
     .pipe(Schema.withDecodingDefaultKey(Effect.succeed({}))),
 });

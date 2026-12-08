@@ -481,7 +481,7 @@ await test("rules::check: a write from a held account needs approval; an unmarke
   assert.ok(send._tag === "Success");
   assert.equal(send.success.decision, "needs_approval");
   assert.equal(send.success.rule_id, "held-account-writes");
-  // Unmarked and on no list: no rule answers, and an agent's default is to ask him.
+  // Unmarked and on no list: no rule answers, and an agent's default is to ask a person.
   const other = await gateAsks(agentCall("notes::write", { text: "x" }));
   assert.ok(other._tag === "Success");
   assert.equal(other.success.decision, "needs_approval");

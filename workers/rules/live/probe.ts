@@ -36,7 +36,7 @@ runMain(
     Layer.provide(
       layer({
         description: "Throwaway guarded functions for the rules' live proof.",
-        name: "signalbox-probe-rules",
+        name: "probe-rules",
         version: "0.0.0",
       })
     )
