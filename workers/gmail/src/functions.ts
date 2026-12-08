@@ -20,6 +20,7 @@ import { mailboxFunctions } from "./mailbox.ts";
 import {
   getAttachmentLive,
   getMessageLive,
+  getOriginalLive,
   listMessagesLive,
   readMessageLive,
   readThreadLive,
@@ -27,16 +28,29 @@ import {
 } from "./messages.ts";
 import { modifyMessagesLive, modifyThreadsLive } from "./modify.ts";
 import { preferenceFunctions } from "./preferences.ts";
+import { refusalFunctions } from "./refusals.ts";
 import {
   cancelScheduledLive,
   createScheduledLive,
   listScheduledLive,
 } from "./scheduled.ts";
 import { sendAsFunctions } from "./send-as.ts";
+import {
+  blockSenderLive,
+  listBlockedLive,
+  unblockSenderLive,
+  unsubscribeLive,
+} from "./senders.ts";
+import {
+  cancelSnoozedLive,
+  createSnoozedLive,
+  listSnoozedLive,
+} from "./snooze.ts";
 
 export const functions = serve(
   listMessagesLive,
   getMessageLive,
+  getOriginalLive,
   searchMessagesLive,
   readMessageLive,
   readThreadLive,
@@ -54,11 +68,19 @@ export const functions = serve(
   createScheduledLive,
   listScheduledLive,
   cancelScheduledLive,
+  createSnoozedLive,
+  listSnoozedLive,
+  cancelSnoozedLive,
   listFiltersLive,
   createFilterLive,
   deleteFilterLive,
   ...mailboxFunctions,
   ...preferenceFunctions,
   ...sendAsFunctions,
-  ...cseFunctions
+  ...cseFunctions,
+  blockSenderLive,
+  listBlockedLive,
+  unblockSenderLive,
+  unsubscribeLive,
+  ...refusalFunctions
 );

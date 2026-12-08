@@ -3,13 +3,13 @@ import { layer, runMain } from "iii-effect";
 
 import manifest from "../package.json" with { type: "json" };
 import { functions } from "./functions.ts";
-import { workflowLayer } from "./scheduled.ts";
 import { service } from "./service.ts";
 import { settings } from "./settings.ts";
+import { workflowLayer } from "./workflows.ts";
 
 const worker = layer({
   description:
-    "Searches, reads and sorts a person's Gmail, writes, sends and schedules drafts, and manages filters and settings, for any Google account connected through signalbox-connect.",
+    "Everything a person does in Gmail, for any Google account connected through signalbox-connect. Search, read, organise, snooze, block, write, schedule and send, and manage filters, labels and settings.",
   name: manifest.name,
   version: manifest.version,
 });

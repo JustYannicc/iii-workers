@@ -10,8 +10,8 @@ import type { Account } from "signalbox-connect/contracts";
 import type { Answer, Sent } from "signalbox-connect/testing";
 
 import { functions } from "../src/functions.ts";
-import { workflowLayer } from "../src/scheduled.ts";
 import { settings } from "../src/settings.ts";
+import { workflowLayer } from "../src/workflows.ts";
 
 export const account = (name: string, services = ["gmail"]): Account => ({
   account: name,
@@ -59,6 +59,7 @@ export const gmail = (
     functions.pipe(
       Layer.provide(
         settings.of({
+          maxAttachmentMegabytes: 10,
           maxBodyChars: options.maxBodyChars ?? 20_000,
           searchLimit: 20,
         })

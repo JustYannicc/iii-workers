@@ -172,7 +172,7 @@ export const readThread = defineFunction({
 export const getAttachment = defineFunction({
   ...reads,
   description:
-    "Reads a file attached to a message, as listed by gmail::messages::read or gmail::threads::read. A text file (text/*, JSON, CSV, XML) comes back as text; any other file only as its size, because its bytes cannot travel yet.",
+    "Reads a file attached to a message, as listed by gmail::messages::read or gmail::threads::read: its bytes as base64, up to the worker's maxAttachmentMegabytes setting, and a text file (text/*, JSON, CSV, XML) as text too.",
   error: Failure,
   id: "gmail::attachments::get",
   input: Schema.Struct({
@@ -184,14 +184,18 @@ export const getAttachment = defineFunction({
     }),
   }),
   output: Schema.Struct({
+    data: Schema.NullOr(Schema.String).annotate({
+      description:
+        "The file's bytes as base64; null when it is larger than the maxAttachmentMegabytes setting.",
+    }),
     mime_type: Schema.String,
     note: Schema.NullOr(Schema.String).annotate({
-      description: "Why there is no text, when there is none.",
+      description: "Why there is no text or no data, when there is none.",
     }),
-    size: Schema.NullOr(Schema.Int).annotate({
-      description: "Bytes; null when the file was not fetched.",
+    size: Schema.Int.annotate({ description: "Bytes." }),
+    text: Schema.NullOr(Schema.String).annotate({
+      description: "A text file's text, cut at the maxBodyChars setting.",
     }),
-    text: Schema.NullOr(Schema.String),
     truncated: Schema.Boolean,
   }),
 });
@@ -268,4 +272,18 @@ export const getDraft = defineFunction({
   id: "gmail::drafts::get",
   input: Schema.Struct({ account, id: Id }),
   output: Schema.Struct({ id: Schema.String, message: ReadMessage }),
+});
+
+export const getOriginal = defineFunction({
+  ...reads,
+  description:
+    "Reads a message exactly as it arrived, as Gmail's Show original does: every header and MIME part as RFC 5322 text, cut at the worker's maxBodyChars setting.",
+  error: Failure,
+  id: "gmail::messages::original",
+  input: Schema.Struct({ account, id: Id }),
+  output: Schema.Struct({
+    raw: Schema.String,
+    size: Schema.Int.annotate({ description: "Bytes of the whole message." }),
+    truncated: Schema.Boolean,
+  }),
 });
