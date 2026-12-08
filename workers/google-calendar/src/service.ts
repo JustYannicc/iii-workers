@@ -7,7 +7,7 @@ export const service = defineService(
   suites.google({
     // Calendar v3 lives under /calendar/v3 on this origin.
     base_url: "https://www.googleapis.com",
-    id: "calendar",
+    id: "google-calendar",
     name: "Google Calendar",
     // The narrowest set that covers the functions
     // (https://developers.google.com/workspace/calendar/api/auth):

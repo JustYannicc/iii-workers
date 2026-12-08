@@ -58,7 +58,7 @@ await test("reading an event shapes it, with the account's own answer and the vi
       account: "work",
       method: "GET",
       path: "/calendar/v3/calendars/primary/events/e1",
-      service: "calendar",
+      service: "google-calendar",
     },
   ]);
   assert.ok(result._tag === "Success");
@@ -165,7 +165,7 @@ await test("a local time is meant in the calendar's time zone, which is asked fo
     method: "GET",
     path: "/calendar/v3/users/me/calendarList/primary",
     query: { fields: "timeZone" },
-    service: "calendar",
+    service: "google-calendar",
   });
   const [, create] = sent;
   assert.equal(create?.method, "POST");
@@ -308,7 +308,7 @@ await test("answering an invitation patches only the account's own entry and kee
     method: "PATCH",
     path: "/calendar/v3/calendars/primary/events/e1",
     query: { sendUpdates: "all" },
-    service: "calendar",
+    service: "google-calendar",
   });
 });
 
