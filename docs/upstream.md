@@ -49,6 +49,18 @@ Proposals only: nothing here has been raised with evlog, iii or Effect. Each ite
 
 **Copies of one worker.** The engine allows one live process per worker name and namespace (a second gets `WORKER_NAMESPACE_CONFLICT` and the SDK stops it) and one exporter per function id (`FUNCTION_NAMESPACE_CONFLICT`). So two copies of a front-door worker cannot serve the same functions at once, and during a rolling restart the new process exits until the old one has gone. `iii-effect` sessions assume this: one process writes a worker's sessions, and would need a way to hand each key to one process before copies could share them. Letting several live instances of one worker share its function ids, with the engine choosing one per call, would make copies plain. Why upstream: only the engine routes calls.
 
+**A to-do layer, so any worker can file a task into a person's own list.** iii has no such layer. Searching the registry on 8 December 2026 for todoist, task, todo and reminder found nothing. The nearest stock worker, `kanban`, is a board for agent work kept in one `board.json` on the engine: its `store.rs` reads and writes that one file and has no provider seam. It has columns, agent assignment, dispatch, releases and questions, and no due dates. So a registry worker that files work with `kanban::ticket::create` puts it on that board, never in the person's Todoist, and our `todoist` worker answers only its own `todoist::*` ids.
+
+The native shape is a stock `tasks` layer that fronts providers, the way `llm-router` fronts model providers and `judge` fronts `judge-typesafe`:
+
+- `tasks::create`, `tasks::list`, `tasks::get`, `tasks::update`, `tasks::complete` over a title, notes, due date, priority, labels and a list.
+- Providers register behind it: `todoist`, a local list, Google Tasks. A setting picks the default list.
+- `todoist` would then implement the provider protocol and keep its own ids (`todoist::sections::list`, filters) only for what the layer has no place for.
+
+A store seam on `kanban` would fit badly: its columns, agents, releases and questions have no counterpart in Todoist, and Todoist's due dates have none in `kanban`.
+
+Until a layer exists, a bridge would work without changing either worker: a worker that observes `kanban::on-change`, filtered by label or project, and creates or closes the matching Todoist task. Why upstream: only iii can name a layer that every registry worker calls.
+
 The items below came out of running Effect's modules on the engine ([effect-on-iii.md](effect-on-iii.md)), grouped by the part of iii they concern.
 
 **The SDK and helpers**
