@@ -47,8 +47,8 @@ const accounts = serve(
   implement(listAccounts, (given) =>
     Effect.succeed({
       accounts: [
-        account("personal", ["meet", "gmail"]),
-        account("work", ["meet"]),
+        account("personal", ["google-meet", "gmail"]),
+        account("work", ["google-meet"]),
         account("other", ["drive"]),
       ].filter(
         (each) => given.service === undefined || each.service === given.service
@@ -211,7 +211,7 @@ await test("transcript entries are cut at the setting and say so", async () => {
     method: "GET",
     path: "/v2/conferenceRecords/c1/transcripts/t1/entries",
     query: { pageSize: "2" },
-    service: "meet",
+    service: "google-meet",
   });
   assert.ok(result._tag === "Success");
   assert.deepEqual(result.success.entries, [
@@ -288,7 +288,7 @@ await test("changing a space names exactly the settings given in the update mask
       updateMask:
         "config.accessType,config.moderationRestrictions.chatRestriction",
     },
-    service: "meet",
+    service: "google-meet",
   });
 });
 
@@ -313,7 +313,7 @@ await test("ending a conference posts to the space's custom method", async () =>
     body: {},
     method: "POST",
     path: "/v2/spaces/s1:endActiveConference",
-    service: "meet",
+    service: "google-meet",
   });
   assert.ok(result._tag === "Success");
   assert.deepEqual(result.success, { space_id: "s1" });
@@ -473,7 +473,7 @@ await test("adding a member sends the email and role to the space", async () => 
     body: { email: "bo@example.com", role: "COHOST" },
     method: "POST",
     path: "/v2/spaces/s1/members",
-    service: "meet",
+    service: "google-meet",
   });
   assert.ok(result._tag === "Success");
   assert.equal(result.success.id, "m2");

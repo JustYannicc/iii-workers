@@ -1,5 +1,5 @@
 // Conferences, participants and their sessions: one GET each, shaped into the function's output.
-// meet::conferences::list asks every account when none is named.
+// google-meet::conferences::list asks every account when none is named.
 import { Effect } from "effect";
 import { everyAccount } from "google-suite";
 import { implement } from "iii-effect";
@@ -30,7 +30,7 @@ export const listConferencesLive = implement(listConferences, (input) =>
       return yield* new PageNeedsAccount();
     }
     const { missed, results } = yield* everyAccount(
-      "meet",
+      "google-meet",
       input.account,
       (account) =>
         getPage(
