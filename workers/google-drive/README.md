@@ -26,6 +26,8 @@ Drive asks Google for two scopes, besides who signed in (`openid`, `userinfo.ema
 
 > **`drive` is a restricted scope**, as `drive.readonly` already was; `drive.apps.readonly` is sensitive ([Google's classification](https://developers.google.com/workspace/drive/api/guides/api-specific-auth)). An OAuth app may use them unreviewed while it is in testing (its test users) or internal to one Workspace organization; an app published to anyone needs Google's restricted-scope verification, and a security assessment when it stores or passes on what it reads. The non-sensitive `drive.file` would cover only files this app created or a person opened with it, which rules out searching, sharing and commenting on a person's existing files. An account connected while the worker asked for `drive.readonly` only signs in again to turn the new scopes on.
 
+**From `drive` to `google-drive`.** The worker was called `drive`, and registered a Connect service `drive`. Connect keeps a registration and has no way to drop one yet, so an engine that ran the old worker still lists a second Google Drive on its connect page, asking for `drive.readonly`. Accounts turn on `google-drive` anew; the old entry does nothing without its worker.
+
 ```sh
 pnpm call connect::accounts::sign-in '{"service":"google-drive","account":"work"}'   # the link to open
 ```
@@ -39,8 +41,8 @@ pnpm call connect::accounts::sign-in '{"service":"google-drive","account":"work"
 | Function | Does |
 | --- | --- |
 | `google-drive::files::search` | Files matching plain words (`text`), Drive's search language (`query`) or a `type`, newest first across accounts, each with its `account`; accounts that could not be asked are in `missed`, and `incomplete` says Drive could not search every shared drive |
-| `google-drive::files::list` | One account's files a page at a time, most recently changed first, or by relevance when `query` has a fullText term |
-| `google-drive::files::get` | What is known about one file |
+| `google-drive::files::list` | One account's files a page at a time: newest first, or by `order` as Drive's views sort (Recent: `opened`, Storage: `largest`, Shared with me: `shared`, `name`, `created`, `folders_first`); by relevance when `query` has a fullText term |
+| `google-drive::files::get` | What Drive's details panel shows: type, size, folders, owner or not, shared or not, created, last opened, star, trash, lock, folder color, who may share and copy |
 | `google-drive::files::read` | A file by id or by its Docs, Sheets, Slides or Drive link: a Doc as Markdown, a Sheet's first sheet as CSV, Slides and text files as text. A shortcut is read as its file |
 | `google-drive::labels::list` | The Workspace labels on a file, with their values |
 
@@ -48,8 +50,8 @@ pnpm call connect::accounts::sign-in '{"service":"google-drive","account":"work"
 
 | Function | Does |
 | --- | --- |
-| `google-drive::files::create` | An empty folder, Google Doc, Sheet or Slides, in a folder or My Drive |
-| `google-drive::files::update` | Rename, describe, star, move between folders, trash or untrash |
+| `google-drive::files::create` | An empty folder, Google Doc, Sheet, Slides or Drawing, or a shortcut to a file (`target_id`), in a folder or My Drive. Forms come from the google-forms worker |
+| `google-drive::files::update` | Rename, describe, star, color a folder, move between folders, trash or untrash, lock against edits, let editors share or not, let viewers download, print and copy or not |
 | `google-drive::files::copy` | A copy, under a new name or in another folder |
 | `google-drive::files::delete` | Delete for good, skipping the trash (`update` with `trashed` can be undone) |
 | `google-drive::files::empty-trash` | Empty the trash of My Drive or a shared drive, for good |
@@ -87,7 +89,7 @@ pnpm call connect::accounts::sign-in '{"service":"google-drive","account":"work"
 | --- | --- |
 | `google-drive::drives::list`, `::get` | Shared drives, optionally as a domain administrator (`as_admin`) |
 | `google-drive::drives::create` | A shared drive; the same `request_id` on a retry cannot make a second |
-| `google-drive::drives::update`, `::hide`, `::unhide` | Rename or recolor; hide from or show in the default view |
+| `google-drive::drives::update`, `::hide`, `::unhide` | Rename, recolor or restrict (members only, domain only, no downloads for viewers, who shares folders); hide from or show in the default view |
 | `google-drive::drives::delete` | Delete a shared drive for good; `with_items` deletes what is in it too (administrators) |
 | `google-drive::about::get` | Who the account is, its space and use |
 | `google-drive::apps::list`, `::get` | Apps connected to Drive, optionally only those that open some file types |
@@ -109,6 +111,22 @@ How the search is built:
 - Drive refuses to sort a search with a fullText term ([Drive's errors](https://developers.google.com/workspace/drive/api/guides/handle-errors)) and answers it by relevance. Such a search takes each account's `limit` most relevant files and sorts those by date. Without words Drive sorts, newest first.
 - A file two connected accounts can both see comes once for each account: either can read it.
 
+**What the API cannot do yet.** Each of these is a function that fails with `NotOffered`, naming why and the route planned, so a caller sees the gap rather than nothing:
+
+| Function | Why not yet | Planned route |
+| --- | --- | --- |
+| `google-drive::files::download`, `google-drive::files::upload`, `google-drive::revisions::download` | Connect passes on JSON and text, not bytes | Drive's own API once connect carries bytes |
+| `google-drive::folders::download` | No zip in Google's API, and no bytes | Each file through the API, zipped in the worker |
+| `google-drive::revisions::restore` | The API cannot restore a Google file's version | The browser route; for other files, download and upload again |
+| `google-drive::activity::list` | Drive Activity API is on `driveactivity.googleapis.com` | That API (scope `drive.activity.readonly`) once connect reaches a second address |
+| `google-drive::label-definitions::list` | Drive Labels API is on `drivelabels.googleapis.com` | That API (scope `drive.labels.readonly`), the same way |
+| `google-drive::files::create-app` | No API makes Sites or My Maps; Apps Script is on `script.googleapis.com` | The browser route; the Apps Script API once connect reaches a second address |
+| `google-drive::access::request`, `google-drive::users::block`, `google-drive::spam::list`, `google-drive::files::report`, `google-drive::settings::get`, `google-drive::settings::update`, `google-drive::computers::list`, `google-drive::signatures::request`, `google-drive::apps::install` | Not in Google's API | The browser route |
+
+The browser route is iii's stock `browser` worker driving drive.google.com in a browser profile where the account is signed in, behind the same function, so a caller cannot tell the difference. It needs a person to sign in to Google once in that profile, and a person's consent to an agent acting through their signed-in browser; nothing is signed in today.
+
+Not possible from a server at all: making files available offline, scanning with the phone's camera, printing, and Drive for desktop's sync, which belong to a person's own device (download covers printing once it exists).
+
 ## Settings
 
 | Setting | Default | Does |
@@ -126,6 +144,7 @@ Change it with `configuration::set` on the entry `google-drive`. The worker also
 | `ServiceUnavailable` | Google or connect could not be reached; the sign-in is kept | Try again later |
 | `ServiceRefused` | Drive answered with an error, such as 404 for an unknown file, 403 when the Drive API is not enabled, or an export over Drive's 10 MB limit | Read its `reason` |
 | `UnexpectedAnswer` | Drive answered with something this worker cannot read | Report it |
+| `NotOffered` | A capability the API cannot serve yet; `reason` says why, `route` what is planned | Tell the person; use the `web_link` meanwhile |
 | `NotText` | `google-drive::files::read` on a PDF, an image, an Office file or another file that is not text, or on a folder, form or site, which has no content to read | Open its `web_link`; list a folder with `query` `'<id>' in parents` |
 
 A search across accounts fails only when every account asked failed; otherwise the accounts that failed are in `missed`, with a `sign_in_url` when a person has to sign in again.
@@ -136,7 +155,7 @@ No function is open to agents without approval ([`iii-permissions.yaml`](iii-per
 
 ## What is not here, and why
 
-- **Bytes, in or out**: downloading a PDF, an image, an Office file or a version's content, exporting to docx, xlsx or pdf, and uploading a file (`files.create` and `files.update` with media). They wait for connect to carry bytes; connect's open change that does so adds a download function here.
+- **Bytes, in or out**: downloading a PDF, an image, an Office file or a version's content, exporting to docx, xlsx or pdf, and uploading a file (`files.create` and `files.update` with media). Their functions refuse until connect carries bytes; connect's open change that does so adds the download.
 - **Links with a `resourcekey`.** Some files shared by link before 2021 need the key in a header, and connect sends no headers per call; such a file answers 404.
 - **Watching for changes** (`files.watch`, `changes.watch`, `channels.stop`). Drive's push notifications need a public HTTPS address that Google calls; `google-drive::changes::list` from a saved token covers the same need by asking.
 - **Team drives** (`teamdrives.*`). Google replaced them with shared drives ([`drives`](https://developers.google.com/workspace/drive/api/reference/rest/v3/teamdrives)), which are here.
@@ -155,5 +174,7 @@ No function is open to agents without approval ([`iii-permissions.yaml`](iii-per
 | `src/permissions.ts`, `src/approvals.ts`, `src/comments.ts`, `src/revisions.ts` | Sharing and access requests; approvals; comments and replies; versions |
 | `src/drives.ts`, `src/account.ts` | Shared drives; about, apps, changes and operations |
 | `src/settings.ts` | What a person can change while the worker runs |
-| `live/fake.ts` | Drive for the local proof (`packages/google-suite`, "Proving a Google worker") |
+| `src/planned.ts`, `src/contracts/planned.ts` | What the API cannot do yet: functions that refuse with the planned route |
+| `live/fake.ts` | Drive for the local proof (`packages/google-suite`, "Proving a Google worker"): files |
+| `live/fake-store.ts`, `live/fake-sharing.ts`, `live/fake-review.ts`, `live/fake-account.ts`, `live/fake-kit.ts` | The rest of the fake: its memory; sharing; approvals, comments and versions; labels, shared drives and the account; what they share |
 | `tests/` | The handlers against a stand-in for connect |

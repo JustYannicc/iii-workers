@@ -3,6 +3,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { call } from "iii-effect";
+import { withConnect } from "signalbox-connect/testing";
+
 import {
   approveApproval,
   cancelApproval,
@@ -27,8 +30,11 @@ import {
   updateReply,
   updateRevision,
 } from "../src/contracts.ts";
-import { ADA, expectCall, USER } from "./harness.ts";
+import { ADA, expectCall, served, USER } from "./harness.ts";
 
+// Approvals answer only the fields asked for.
+const APPROVAL_FIELDS =
+  "approvalId,targetFileId,createTime,modifyTime,completeTime,dueTime,status,initiator,reviewerResponses,approvedRevisionId";
 const APPROVAL = {
   approvalId: "ap1",
   createTime: "2026-12-07T09:00:00Z",
@@ -71,6 +77,7 @@ await test("approvals: start with reviewers, then list, get, answer and reassign
       },
       method: "POST",
       path: "/drive/v3/files/file1/approvals:start",
+      query: { fields: APPROVAL_FIELDS },
     }
   );
   assert.deepEqual(started, {
@@ -97,7 +104,10 @@ await test("approvals: start with reviewers, then list, get, answer and reassign
     {
       method: "GET",
       path: "/drive/v3/files/file1/approvals",
-      query: { pageSize: "5" },
+      query: {
+        fields: `nextPageToken,items(${APPROVAL_FIELDS})`,
+        pageSize: "5",
+      },
     }
   );
   assert.equal(listed.approvals.length, 1);
@@ -345,4 +355,13 @@ await test("revisions: list, get, keep forever, delete", async () => {
     method: "DELETE",
     path: "/drive/v3/files/file1/revisions/v1",
   });
+});
+
+await test("a reply needs words, an action or both", async () => {
+  const { run, sent } = withConnect(served, { body: {}, status: 200 });
+  const result = await run(
+    call(createReply, { comment_id: "c1", file_id: "file1" })
+  );
+  assert.equal(result._tag, "Failure");
+  assert.equal(sent.length, 0);
 });

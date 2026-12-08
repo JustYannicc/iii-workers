@@ -15,7 +15,8 @@ It needs `signalbox-connect` on the same engine and a Google account with Drive 
 - A person asks for a document and does not say where: `google-drive::files::search` with plain words as `text`. Each result names its `account`; pass it on to the next call.
 - Dates, owners or folders: `query` in Drive's own language, such as `'<folder id>' in parents` or `modifiedTime > '2026-11-01T00:00:00'`.
 - What a document says, or a pasted Docs, Sheets, Slides or Drive link: `google-drive::files::read` with the id or the link. It returns as many characters as the worker's `maxChars` setting allows (100,000 unless changed), or `max_chars`, and says `truncated`.
-- Tidying: `google-drive::files::create` for a folder or an empty Doc, `google-drive::files::update` to rename, star, move (`add_parents` with `remove_parents`) or trash.
+- Tidying: `google-drive::files::create` for a folder, an empty Doc or a shortcut, `google-drive::files::update` to rename, star, color, move (`add_parents` with `remove_parents`), trash or lock.
+- Drive's own views are `google-drive::files::list` queries: Shared with me `sharedWithMe`, Starred `starred = true`, Trash `trashed = true`; Recent and Storage are `order` `opened` and `largest`.
 - Sharing: `google-drive::permissions::create` with `type` `user` and an email; Drive emails the person unless `notify` is false. `google-drive::access-proposals::list` shows who asked for access.
 - Review: `google-drive::comments::list` for open comments; `google-drive::replies::create` with `action` `resolve` closes one. `google-drive::approvals::start` asks named people to approve a file.
 - Watching without push: `google-drive::changes::start` once, keep the token, then `google-drive::changes::list` with it and keep `new_start_page_token`.
@@ -23,7 +24,8 @@ It needs `signalbox-connect` on the same engine and a Google account with Drive 
 
 ## Boundaries
 
-- No bytes in or out: PDFs, images and Office files cannot be downloaded, exported or uploaded yet. `google-drive::files::read` fails on them with `NotText`; give the person the `web_link`. A folder, form or site fails with `NotText` too. For a public web page, use `reader::read`.
+- No bytes in or out yet: `google-drive::files::download` and `google-drive::files::upload` fail with `NotOffered`, and `google-drive::files::read` fails on PDFs, images and Office files with `NotText`; give the person the `web_link`. A folder, form or site fails with `NotText` too. For a public web page, use `reader::read`.
+- Some things a person does in Drive are not in Google's API yet: activity, label definitions, requesting access, blocking, spam, reporting, settings, backed-up computers, eSignature, installing apps, Sites and My Maps, restoring a Google file's version. Their functions fail with `NotOffered`, whose `reason` and `route` say why and what is planned; tell the person rather than retrying.
 - `google-drive::files::delete`, `google-drive::files::empty-trash`, `google-drive::revisions::delete` and `google-drive::drives::delete` cannot be undone. Prefer `google-drive::files::update` with `trashed` true unless the person asked for deletion.
 - Making someone owner needs `transfer_ownership` true and moves the file out of the person's control.
 - Words found by content come back in Drive's order of relevance per account, then newest first; narrow the words rather than raising `limit`. When `incomplete` is true, Drive skipped some shared drives.
@@ -44,3 +46,4 @@ It needs `signalbox-connect` on the same engine and a Google account with Drive 
 - `google-drive::revisions::list`, `google-drive::revisions::get`, `google-drive::revisions::update`, `google-drive::revisions::delete` — a file's versions: keep, publish, delete.
 - `google-drive::drives::list`, `google-drive::drives::get`, `google-drive::drives::create`, `google-drive::drives::update`, `google-drive::drives::hide`, `google-drive::drives::unhide`, `google-drive::drives::delete` — shared drives.
 - `google-drive::about::get`, `google-drive::apps::list`, `google-drive::apps::get`, `google-drive::changes::start`, `google-drive::changes::list`, `google-drive::operations::get` — the account, its apps, what changed, long operations.
+- Not possible yet, each failing with `NotOffered`: `google-drive::files::download`, `google-drive::files::upload`, `google-drive::folders::download`, `google-drive::revisions::download`, `google-drive::revisions::restore`, `google-drive::activity::list`, `google-drive::label-definitions::list`, `google-drive::files::create-app`, `google-drive::access::request`, `google-drive::users::block`, `google-drive::spam::list`, `google-drive::files::report`, `google-drive::settings::get`, `google-drive::settings::update`, `google-drive::computers::list`, `google-drive::signatures::request`, `google-drive::apps::install`.

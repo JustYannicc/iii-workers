@@ -27,8 +27,10 @@ import {
 
 const MIME: Readonly<Record<typeof NewType.Type, string>> = {
   document: "application/vnd.google-apps.document",
+  drawing: "application/vnd.google-apps.drawing",
   folder: "application/vnd.google-apps.folder",
   presentation: "application/vnd.google-apps.presentation",
+  shortcut: "application/vnd.google-apps.shortcut",
   spreadsheet: "application/vnd.google-apps.spreadsheet",
 };
 
@@ -43,6 +45,10 @@ export const createFileLive = implement(createFile, (input) =>
       mimeType: MIME[input.type],
       name: input.name,
       parents: input.parent_id === undefined ? undefined : [input.parent_id],
+      shortcutDetails:
+        input.target_id === undefined
+          ? undefined
+          : { targetId: input.target_id },
     }),
     method: "POST",
     path: at("files"),
@@ -58,10 +64,20 @@ export const updateFileLive = implement(updateFile, (input) =>
   ask(DriveFileDetails, {
     account: input.account,
     body: given({
+      contentRestrictions:
+        input.locked === undefined
+          ? undefined
+          : [given({ readOnly: input.locked, reason: input.lock_reason })],
+      copyRequiresWriterPermission:
+        input.viewers_can_copy === undefined
+          ? undefined
+          : !input.viewers_can_copy,
       description: input.description,
+      folderColorRgb: input.folder_color,
       name: input.name,
       starred: input.starred,
       trashed: input.trashed,
+      writersCanShare: input.editors_can_share,
     }),
     method: "PATCH",
     path: at("files", input.id),
@@ -78,6 +94,7 @@ export const updateFileLive = implement(updateFile, (input) =>
           moved:
             input.add_parents !== undefined ||
             input.remove_parents !== undefined,
+          locked: input.locked ?? null,
           renamed: input.name !== undefined,
           trashed: input.trashed ?? null,
         },
