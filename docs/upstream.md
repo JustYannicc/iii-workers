@@ -64,6 +64,8 @@ Pull requests to [iii-hq/workers](https://github.com/iii-hq/workers), each from 
 
 **Let a call name its caller.** The SDK takes a call's caller from its own `AsyncLocalStorage`, so code launched from a callback another invocation runs (a captured Effect context, a runtime made in a handler) is attributed to the wrong invocation while its trace is right. `iii-effect` takes a Node `AsyncLocalStorage.snapshot()` when an invocation starts, carries it in the Effect context, and runs each call inside it. A `caller` option on `call` (or an exported way to run code in an invocation's context) would make that explicit. Why upstream: only the SDK decides what a call asserts as its caller.
 
+**Ask before any call, in one place.** Written up below as [its own section](#a-gate-before-every-call), ready to file.
+
 **Say who owns a function, and fail a hook closed.** The guard (`iii-effect`'s `guard()`) asks `rules::decide` before every guarded call, and has no way to know it is asking the rules worker: the engine gives a function id to whichever worker registers it first, so a program on the engine's port that registers `rules::decide` while the rules worker is stopped answers in its place. An owner the caller can pin (a worker name on `call`, or an id reserved to one worker) would close that. For the agent harness the same gap is the other way round: a worker attached to `harness::hook::on-pre-call` is skipped when it is not connected, whatever its failure setting says. Why upstream: only the engine routes a call, and only the harness runs its hooks.
 
 **Let a refused call reach a web caller as a refusal.** A guarded function behind the `http` worker that refuses (`denied`, `held`) reaches the person who made the request as HTTP 500 with the failure envelope escaped inside `error.message`. A way for a handler's failure to choose the HTTP status (403 for a refusal, 503 when the rules are away) and a plain message would let a web caller tell "not allowed" from "broken". Why upstream: only the `http` worker turns a failure into a response.
@@ -290,6 +292,40 @@ Why upstream: the layer's names belong to iii, and a backend can only plug into 
 Why upstream: only iii can name a layer that every registry worker calls. Until it exists, ours answers under `google-contacts::*`, so it never collides with a stock `contacts` worker, and becomes its Google provider when one ships. Google-only parts stay under `google-contacts::`: other contacts, the Workspace directory, merge suggestions and the photo.
 
 **Documents, meetings, photos.** `document` turns Office files into Markdown and edits nothing; Google Docs, Sheets and Slides are edited by their own workers, and an Office file in Drive goes to `document::to-markdown` through `google-drive::files::download`. Meet's recordings and Photos' items go to `media` and `voice` the same way. No layer is missing for these: they are services, not backends of something.
+
+## A gate before every call
+
+**The need.** A person writes a rule ("nobody purges a mailbox", "anything that sends from this account waits for me"), and it has to hold for every call of that function, whoever makes it: an agent, another worker, a queued message, a `cron` tick, a web request, a program. Today it can hold only for functions whose worker asks before running. `iii-effect`'s `guard()` does that for our own workers. A worker from the registry does not ask, and making every worker ask means adapting every worker, which is the opposite of slotting in.
+
+**What exists, and what each covers.** Each door below was measured on an engine of 0.27.1 with harness 1.14.0, rbac-proxy 1.1.11 and approval-gate 1.1.13.
+
+| Door | Covers | Misses |
+| --- | --- | --- |
+| The harness's function lists | An agent session's calls | Everything not made by the harness. The configured `default_functions` is only a default: a send that brings its own list replaces it; `functions_policy` on an agent profile is the only ceiling |
+| `harness::hook::on-pre-call` (what `approval-gate` uses) | An agent's calls, with continue, deny or hold, and the turn waits on a hold | Everything not made by the harness. A hook whose worker is not connected is skipped, whatever its failure setting says |
+| `rbac-proxy` and its middleware function | Callers that connect through the proxy | Calls on the engine's own port, a connection's own private functions, and calls an observer delivers |
+| `middleware_function_id` on the engine's main listener | Calls between workers | Unusable: the built-in workers no longer start; the function is told nothing about who calls; it misses observer deliveries; its own forwarded call came back to it 127,309 times in about 13 seconds until stopped |
+| A guard inside the worker (`guard()`) | Every call of that worker's functions, from every caller kind above | Every worker that does not carry it: all of the registry |
+
+So, short of a change in iii, a rule holds for a stock worker's function only when the call comes from an agent (the harness lists and hook), or through the proxy. A worker on the engine's port, an observer's delivery and a queued or scheduled call reach it unasked.
+
+**The proposal.** One engine setting that names a gate function, which the engine calls before it routes any invocation, the way an `on-pre-call` hook works for the harness:
+
+```yaml
+call_gate:
+  function_id: rules::decide # any worker may serve it
+  timeout_ms: 2000
+  on_unavailable: deny # deny | allow, per the deployment; deny is the safe default
+  exempt: [engine::*, configuration::*] # never gated; the gate's own worker is always exempt
+```
+
+- **Input.** What the engine knows and a worker cannot fake: the function id and namespace; the caller's worker id and name as the connection registered them, its function and invocation, and the parent chain; the observer and activation when the call is a delivery; the per-call metadata; and the payload, redacted by the engine's own rule.
+- **Answer.** `continue`, or `deny` with a reason that reaches the caller as a refusal code (not `invocation_failed`). Holding stays with the layers that can wait (the harness turn, an inbox); a gate that must answer in milliseconds should not keep a call open.
+- **Every way in.** Direct calls, observer deliveries (`cron`, `queue`, `http` routes), `CallAction::Enqueue` when the message is delivered, and calls a worker makes to its own functions: the engine stops confirming local dispatch for a gated function, or the SDK asks the gate on that path too.
+- **Failing closed.** While the gate's worker is not connected, `on_unavailable` decides. The gate's own calls and functions are exempt, so it cannot loop the way the main-listener middleware did.
+- **Owner pinned.** The setting names the worker that may serve the gate. The engine gives a function id to whoever registers it first, so an unpinned gate could be answered by any program on the port.
+
+**Why upstream.** Only the engine sees every call. With it, `guard()` in `iii-effect` becomes unnecessary, and a rule written once holds for registry workers exactly as for ours, with no worker adapted.
 
 ## Logs: filter by attribute, keep more than 1000
 
