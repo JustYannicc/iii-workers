@@ -2,14 +2,15 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { Effect } from "effect";
-import { call, implement, serve } from "iii-effect";
-import { listAccounts } from "signalbox-connect/contracts";
+import { Effect, Layer } from "effect";
+import type { WideEvent } from "evlog";
+import { call, implement, serve, testLayer, waitFor } from "iii-effect";
+import { listAccounts, request } from "signalbox-connect/contracts";
 import type { Account } from "signalbox-connect/contracts";
 import { withConnect } from "signalbox-connect/testing";
 import type { Answer, Sent } from "signalbox-connect/testing";
 
-import { searchFiles } from "../src/contracts.ts";
+import { searchFiles, ServiceRefused } from "../src/contracts.ts";
 import { searchFilesLive, searchOf } from "../src/search.ts";
 
 const account = (name: string, services: string[]): Account => ({
@@ -112,6 +113,7 @@ await test("searches every account with Drive on, newest first, each file with i
     ]
   );
   assert.deepEqual(result.success.missed, []);
+  assert.equal(result.success.incomplete, false);
 });
 
 await test("an account that fails is listed in missed and the others still answer", async () => {
@@ -148,4 +150,69 @@ await test("a named account is the only one searched, sorted by Drive when there
   assert.equal(sent[0]?.query?.orderBy, "modifiedTime desc");
   assert.ok(result._tag === "Success");
   assert.equal(result.success.files[0]?.account, "work");
+});
+
+await test("a search Drive could not finish in some shared drive says so", async () => {
+  const { run } = withConnect(serve(searchFilesLive, accounts(BOTH)), {
+    body: { files: [], incompleteSearch: true },
+    status: 200,
+  });
+  const result = await run(call(searchFiles, { text: "plan" }));
+  assert.ok(result._tag === "Success");
+  assert.equal(result.success.incomplete, true);
+});
+
+await test("when every account fails, the caller gets the failure, not an empty answer", async () => {
+  const { run } = withConnect(serve(searchFilesLive, accounts(BOTH)), {
+    body: { error: { code: 500, message: "Backend Error" } },
+    status: 500,
+  });
+  const result = await run(call(searchFiles, { text: "plan" }));
+  assert.ok(
+    result._tag === "Failure" && result.failure instanceof ServiceRefused
+  );
+});
+
+await test("the wide event says how the search was asked, never with what words", async () => {
+  const events: WideEvent[] = [];
+  const connect = serve(
+    implement(request, (sent) =>
+      Effect.succeed({
+        account: sent.account ?? "personal",
+        body: { files: [file("p1", "2026-11-01T00:00:00.000Z")] },
+        status: 200,
+      })
+    )
+  );
+  const layer = Layer.mergeAll(
+    serve(searchFilesLive, accounts(BOTH)),
+    connect
+  ).pipe(
+    Layer.provideMerge(
+      testLayer({
+        onEvent: (event) => {
+          events.push(event);
+        },
+      })
+    )
+  );
+  await Effect.runPromise(
+    call(searchFiles, { query: "starred = true", text: "secret plans" }).pipe(
+      Effect.provide(layer)
+    )
+  );
+  await Effect.runPromise(
+    waitFor("the search's wide event", () =>
+      events.some((each) => "search" in each)
+    )
+  );
+  const event = events.find((each) => "search" in each);
+  assert.deepEqual(event?.search, {
+    files: 2,
+    incomplete: false,
+    query: true,
+    text: true,
+    type: null,
+  });
+  assert.doesNotMatch(JSON.stringify(events), /secret plans|starred|Notes p1/u);
 });

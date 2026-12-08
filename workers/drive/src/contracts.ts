@@ -17,7 +17,10 @@ export class NotText extends Schema.TaggedError<NotText>()("NotText", {
   web_link: Schema.NullOr(Schema.String),
 }) {
   override get message() {
-    return `The file is ${this.mime_type}, which is not text. Reading its bytes waits for connect to pass binary answers on; open it at its web_link instead.`;
+    // Folders, Forms, Sites and the like have no content to download at all.
+    return this.mime_type.startsWith("application/vnd.google-apps.")
+      ? `The file is ${this.mime_type}, which has no content to read as text. A folder's files are listed with query '<id>' in parents.`
+      : `The file is ${this.mime_type}, which is not text. Reading its bytes waits for connect to pass binary answers on; open it at its web_link instead.`;
   }
 }
 
@@ -74,6 +77,10 @@ export const listFiles = defineFunction({
   }),
   output: Schema.Struct({
     files: Schema.Array(File),
+    incomplete: Schema.Boolean.annotate({
+      description:
+        "Drive could not search every shared drive, so files may be missing; a narrower query helps.",
+    }),
     next_page_token: Schema.NullOr(Schema.String).annotate({
       description:
         "Pass as page_token to read the next page; null on the last page.",
@@ -122,6 +129,10 @@ export const searchFiles = defineFunction({
     missed: Schema.Array(Missed).annotate({
       description:
         "Accounts that could not be searched, and why; empty when every account answered.",
+    }),
+    incomplete: Schema.Boolean.annotate({
+      description:
+        "In some account, Drive could not search every shared drive, so files may be missing; a narrower query helps.",
     }),
   }),
 });
