@@ -34,4 +34,10 @@
 
 **Hold**: a rule's answer that a person has to decide. An agent's held call waits in its turn, in `approval-gate`'s pending list, until a person answers; a call held by the guard is refused, saying so, because nothing can wait for it.
 
-**Automation**: a workflow of plain steps with waits, started by an event. Distinct from iii's own `workflow` worker, which orchestrates agent sessions.
+**Automation**: something that happens by itself, started by an event or a schedule: usually a worker with a flow, or a plain function when it is one call. Distinct from iii's own `workflow` worker, which orchestrates agent sessions.
+
+**Flow**: the stages a thing moves through and where each may go next, declared with `iii-effect-flow`. The declaration is also the automation's picture.
+
+**Stage**: one step of a flow: work (tried in the background), a question for the person, a wait until a time, or an end.
+
+**Record**: one thing a flow handles (a mail, a capture), kept in `state` with its stage, its data and its history.
