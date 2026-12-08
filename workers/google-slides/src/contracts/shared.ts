@@ -133,3 +133,70 @@ export const PageSummary = Schema.Struct({
   }),
 });
 export type PageSummary = typeof PageSummary.Type;
+
+export const requiredRevisionId = Schema.optionalKey(
+  Schema.String.annotate({
+    description:
+      "Change only if the presentation is still at this revision (a revision_id from an earlier answer); Google refuses it otherwise.",
+  })
+);
+
+export const Index = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
+
+export const pageId = ObjectId.annotate({
+  description: "The slide to put it on.",
+});
+
+/** Where an element goes on its slide, and how big it is. */
+export const placement = {
+  height_pt: Schema.optionalKey(Points),
+  width_pt: Schema.optionalKey(Points),
+  x_pt: Schema.optionalKey(
+    Points.annotate({
+      description:
+        "From the slide's left edge, in points; 0 when only y_pt is given. Without either, Google picks the place.",
+    })
+  ),
+  y_pt: Schema.optionalKey(
+    Points.annotate({
+      description:
+        "From the slide's top edge, in points; 0 when only x_pt is given. Without either, Google picks the place.",
+    })
+  ),
+};
+
+/** A size is both lengths or neither. */
+export const wholeSize = Schema.makeFilter(
+  (input: { readonly width_pt?: number; readonly height_pt?: number }) =>
+    (input.width_pt === undefined) === (input.height_pt === undefined)
+      ? true
+      : "give both width_pt and height_pt, or neither"
+);
+
+export const textRange = {
+  end_index: Schema.optionalKey(
+    Index.annotate({
+      description:
+        "Where the range ends, exclusive; the end of the text unless given.",
+    })
+  ),
+  start_index: Schema.optionalKey(
+    Index.annotate({
+      description:
+        "Where the range starts, counted from 0; the start unless given.",
+    })
+  ),
+};
+
+/**
+ * Something a person can do in Google Slides that Google's Slides API does not offer. The function
+ * stands under the name it will keep, and says which route will do it.
+ */
+export class NeedsAnotherRoute extends Schema.TaggedError<NeedsAnotherRoute>()(
+  "NeedsAnotherRoute",
+  { capability: Schema.String, route: Schema.String }
+) {
+  override get message() {
+    return `Google's Slides API does not offer ${this.capability}; planned route: ${this.route}.`;
+  }
+}
