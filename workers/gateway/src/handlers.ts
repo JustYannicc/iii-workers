@@ -1,0 +1,136 @@
+// The four reads. Each invocation's wide event names the instance and the accounts by label.
+import { Effect, Schema } from "effect";
+import { EvlogLogger, implement } from "iii-effect";
+
+import {
+  countByKind,
+  labelOf,
+  readAccounts,
+  toAccount,
+  toUsage,
+} from "./accounts.ts";
+import { accountsList, modelsList, status, usageRead } from "./contracts.ts";
+import { present } from "./fields.ts";
+import { connect } from "./management.ts";
+import { readModels } from "./models.ts";
+
+/** The invocation's wide event and the instance it names, connected, with the instance on the event. */
+const open = (name: string | undefined) =>
+  Effect.gen(function* openInstance() {
+    const log = yield* EvlogLogger;
+    const connection = yield* connect(name).pipe(
+      Effect.tapError((failure) =>
+        Effect.sync(() => {
+          if ("instance" in failure) {
+            log.set({ gateway: { instance: failure.instance } });
+          }
+        })
+      )
+    );
+    log.set({ gateway: { instance: connection.instance.name } });
+    return { connection, log };
+  });
+
+const Flag = Schema.Struct({ "usage-statistics-enabled": Schema.Boolean });
+const Strategy = Schema.Struct({ strategy: Schema.String });
+
+export const statusLive = implement(status, ({ instance: name }) =>
+  Effect.gen(function* statusHandler() {
+    const { connection, log } = yield* open(name);
+    const [{ entries, headers }, statistics, routing] = yield* Effect.all(
+      [
+        readAccounts(connection),
+        connection.read("usage-statistics-enabled", Flag),
+        connection.read("routing/strategy", Strategy),
+      ],
+      { concurrency: 3 }
+    );
+    const version = headers["x-cpa-version"];
+    log.set({
+      gateway: {
+        accounts: entries.map((entry) => labelOf(connection.instance, entry)),
+        routingStrategy: routing.body.strategy,
+        usageStatistics: statistics.body["usage-statistics-enabled"],
+        version: version ?? "unknown",
+      },
+    });
+    return {
+      accounts: countByKind(entries),
+      instance: connection.instance.name,
+      routingStrategy: routing.body.strategy,
+      usageStatistics: statistics.body["usage-statistics-enabled"],
+      ...present({
+        buildDate: headers["x-cpa-build-date"],
+        commit: headers["x-cpa-commit"],
+        version,
+      }),
+    };
+  })
+);
+
+export const accountsListLive = implement(accountsList, ({ instance: name }) =>
+  Effect.gen(function* accountsListHandler() {
+    const { connection, log } = yield* open(name);
+    const { entries, observedAt } = yield* readAccounts(connection);
+    const accounts = entries.map((entry) =>
+      toAccount(connection.instance, entry)
+    );
+    log.set({
+      gateway: {
+        accounts: accounts.map((account) => ({
+          available: account.available,
+          kind: account.kind,
+          label: account.label,
+          limits: account.limits.windows.map(
+            (window) => `${window.name}:${window.usedPercent ?? "?"}%`
+          ),
+        })),
+      },
+    });
+    return {
+      accounts,
+      instance: connection.instance.name,
+      observedAt: new Date(observedAt).toISOString(),
+    };
+  })
+);
+
+export const modelsListLive = implement(modelsList, ({ instance: name }) =>
+  Effect.gen(function* modelsListHandler() {
+    const { connection, log } = yield* open(name);
+    const { entries } = yield* readAccounts(connection);
+    log.set({
+      gateway: {
+        accounts: entries.map((entry) => labelOf(connection.instance, entry)),
+      },
+    });
+    const models = yield* readModels(connection, entries);
+    log.set({ gateway: { models: models.length } });
+    return { instance: connection.instance.name, models };
+  })
+);
+
+export const usageReadLive = implement(usageRead, ({ instance: name }) =>
+  Effect.gen(function* usageReadHandler() {
+    const { connection, log } = yield* open(name);
+    const { entries, observedAt } = yield* readAccounts(connection);
+    const accounts = entries.map((entry) =>
+      toUsage(connection.instance, entry, observedAt)
+    );
+    log.set({
+      gateway: {
+        accounts: accounts.map(({ failed, label, succeeded }) => ({
+          failed,
+          label,
+          succeeded,
+        })),
+      },
+    });
+    return {
+      accounts,
+      byKind: countByKind(entries),
+      instance: connection.instance.name,
+      observedAt: new Date(observedAt).toISOString(),
+    };
+  })
+);
