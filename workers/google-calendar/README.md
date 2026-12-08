@@ -74,13 +74,15 @@ Every function takes `account`, the name of a connected Google account. `google-
 
 ### Not offered by Google's API: functions that refuse and name their route
 
-Each of these is something a person does in Google Calendar that Google's API does not offer. Its function exists so a caller sees the gap; it fails with `NeedsAnotherRoute`, saying what is missing and the route planned for it.
+Each of these is something a person does in Google Calendar that Google's API does not offer. Its function exists already, with the input and output it will keep, so a caller's code does not change the day its route is built; today it fails with `NeedsAnotherRoute`, saying what is missing and the route planned for it, and sends nothing.
 
 | Function | What a person does | Planned route |
 | --- | --- | --- |
 | `google-calendar::events::restore` | Restore a deleted event from the bin | A patch to status `confirmed` once proven on a real account; else browser: Settings, Bin |
 | `google-calendar::events::propose-time` | Propose a new time to the organizer | Browser: the event's Propose a new time |
 | `google-calendar::events::change-owner` | Give an event to another person to own | Browser: the event's Change owner |
+| `google-calendar::events::email-guests` | Email an event's guests | iii's `email` worker (`email::send`) or the `gmail` worker, to the addresses `google-calendar::events::get` answers |
+| `google-calendar::calendars::print` | Print calendars as a PDF | Browser: Print, once connect carries bytes back; the events themselves come from `google-calendar::agenda` |
 | `google-calendar::appointment-schedules::create` | Make a booking page | Browser: Create, Appointment schedule |
 | `google-calendar::settings::update` | Change a Calendar setting | Browser: Settings |
 | `google-calendar::calendar-list::subscribe-url` | Subscribe to a calendar by its iCal address | Browser: Other calendars, From URL |
@@ -88,7 +90,7 @@ Each of these is something a person does in Google Calendar that Google's API do
 | `google-calendar::rooms::list` | Find a meeting room | `google-admin` with the Admin SDK's rooms, for administrators; browser for others |
 | `google-calendar::tasks::list`, `google-calendar::tasks::create` | See and add tasks | A `google-tasks` worker on the Google Tasks API |
 
-A browser route drives Google Calendar's own page through iii's `browser` worker, in a browser profile where the account is signed in to Google. Signing in there is a person's step, once per account; nothing in this worker signs in. Emailing an event's guests is iii's stock `email::send` to the addresses `google-calendar::events::get` answers.
+A browser route drives Google Calendar's own page through iii's `browser` worker, in a browser profile where the account is signed in to Google. Signing in there is a person's step, once per account; nothing in this worker signs in.
 
 ```sh
 pnpm --filter signalbox-connect dev
@@ -160,7 +162,7 @@ A calendar of an account that fails while the account's others answer is in the 
 | `src/ics.ts`, `src/ics-write.ts`, `src/ics-zones.ts` | Reading and writing iCalendar text; Windows zone names |
 | `src/time-math.ts` | Wall clocks in a zone, ranges, busy intervals merged |
 | `src/calendar-list.ts` | The calendar list handlers |
-| `src/planned.ts` | What Google's API does not offer: functions that refuse and name their route |
+| `src/planned-contracts.ts`, `src/planned.ts` | What Google's API does not offer: contracts with the input they will keep, and handlers that refuse naming their route |
 | `src/calendar-shapes.ts` | A calendar's shapes: list entry, the calendar itself, sharing, colours, settings |
 | `src/served.ts` | Every function the worker serves |
 | `tests/` | The handlers against stand-ins for connect |
