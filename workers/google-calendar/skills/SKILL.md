@@ -20,6 +20,9 @@ It needs `signalbox-connect` running on the same engine and a Google account wit
 - A person moves or renames a meeting, changes its guests or makes it repeat: `google-calendar::events::update` with only what changes; for a repeating event pass the series id to change every occurrence, or an occurrence's id for that one.
 - A person cancels a meeting: `google-calendar::events::delete`, with `send_updates` `all` to tell the guests.
 - A repeating event: `google-calendar::events::create` with `recurrence` lines such as `RRULE:FREQ=WEEKLY;BYDAY=MO;COUNT=10`; read a series with `google-calendar::events::list` (each series once, with its rules) and its dates with `google-calendar::events::instances`.
+- A person is away or needs to focus: `google-calendar::out-of-office::create` or `google-calendar::focus-time::create`, with `auto_decline` to decline invitations meanwhile; where they work: `google-calendar::working-location::set`.
+- A person wants an .ics file in or out: `google-calendar::events::import-ics` with the file's text, `google-calendar::calendars::export` for one.
+- A function fails with `NeedsAnotherRoute`: Google's API does not offer it; tell the person what it says and the planned route rather than trying another way.
 - A person shares a calendar or asks who sees it: `google-calendar::acl::list`, then `google-calendar::acl::create`, `google-calendar::acl::update` or `google-calendar::acl::delete`.
 - Check what a create or answer did: `google-calendar::events::get`.
 - A function fails with `AccountNotFound` or `SignInRequired`: give the person the `sign_in_url` it carries.
@@ -48,3 +51,6 @@ It needs `signalbox-connect` running on the same engine and a Google account wit
 - `google-calendar::calendar-list::get`, `google-calendar::calendar-list::add`, `google-calendar::calendar-list::update`, `google-calendar::calendar-list::remove` — which calendars the account has, shows and in what colour.
 - `google-calendar::acl::list`, `google-calendar::acl::get`, `google-calendar::acl::create`, `google-calendar::acl::update`, `google-calendar::acl::delete` — who a calendar is shared with.
 - `google-calendar::colors::get`, `google-calendar::settings::list`, `google-calendar::settings::get` — the palette and the account's settings.
+- `google-calendar::events::duplicate`, `google-calendar::events::import-ics`, `google-calendar::calendars::export` — copy an event; .ics files in and out.
+- `google-calendar::out-of-office::create`, `google-calendar::focus-time::create`, `google-calendar::working-location::set` — Google Calendar's own kinds of event.
+- `google-calendar::events::restore`, `google-calendar::events::propose-time`, `google-calendar::events::change-owner`, `google-calendar::appointment-schedules::create`, `google-calendar::settings::update`, `google-calendar::calendar-list::subscribe-url`, `google-calendar::calendars::secret-address`, `google-calendar::rooms::list`, `google-calendar::tasks::list`, `google-calendar::tasks::create`, `google-calendar::birthdays::create` — not offered by Google's API: each refuses with `NeedsAnotherRoute`, naming the planned route.
