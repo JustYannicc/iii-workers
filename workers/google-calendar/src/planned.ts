@@ -38,7 +38,7 @@ const BROWSER =
 // Google pushes each notice, with no body, to a public HTTPS address with a valid certificate
 // (https://developers.google.com/workspace/calendar/api/guides/push).
 const PUSH =
-  "a public HTTPS address for Google's notices: a route of iii's http worker (http::on-request with public_webhook) published by iii's tunnel worker (tunnel::acquire), which checks each notice's channel token and raises it as a google-calendar event for observers to list what changed with updated_since; or the same through connect once it takes a service's pushes";
+  "a public HTTPS address for Google's notices: a route of iii's http worker (http::on-request with public_webhook, with the http worker's webhook_listener turned on) published by iii's tunnel worker (tunnel::acquire), which checks each notice's channel token and raises it as a google-calendar event, so observers look again at what changed (events through updated_since, the rest listed whole, later through Google's sync tokens); and, as the tunnel's address can change (tunnel::on-changed with a new generation), every channel watched again at the new one. Or the same through connect once it takes a service's pushes";
 
 const NO_ADDRESS =
   "Google pushes changes only to a public HTTPS address, and none takes them for this worker yet.";

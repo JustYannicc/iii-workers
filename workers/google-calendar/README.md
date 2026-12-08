@@ -72,7 +72,7 @@ Every function takes `account`, the name of a connected Google account. `google-
 | `google-calendar::settings::list` | The account's Calendar settings |
 | `google-calendar::settings::get` | One setting by id |
 
-### Not offered by Google's API: functions that refuse and name their route
+### Not reachable yet: functions that refuse and name their route
 
 Each of these is something a person does in Google Calendar that Google's API does not offer, or (the watches) that needs a public address this worker does not have yet. Its function exists already, with the input and output it will keep, so a caller's code does not change the day its route is built; today it fails with `NeedsAnotherRoute`, saying what is missing and the route planned for it, and sends nothing.
 
@@ -89,7 +89,7 @@ Each of these is something a person does in Google Calendar that Google's API do
 | `google-calendar::calendars::secret-address` | Read a calendar's secret iCal address | Browser: the calendar's Integrate calendar |
 | `google-calendar::rooms::list` | Find a meeting room | `google-admin` with the Admin SDK's rooms, for administrators; browser for others |
 | `google-calendar::tasks::list`, `google-calendar::tasks::create` | See and add tasks | A `google-tasks` worker on the Google Tasks API |
-| `google-calendar::events::watch`, `google-calendar::acl::watch`, `google-calendar::calendar-list::watch`, `google-calendar::settings::watch` | Be told of changes as they happen | A public HTTPS address for Google's notices: a route of iii's `http` worker (`http::on-request` with `public_webhook`) published by iii's `tunnel` worker (`tunnel::acquire`), checking each notice's token and raising it as a google-calendar event; or the same through connect. Until then, list with `updated_since` |
+| `google-calendar::events::watch`, `google-calendar::acl::watch`, `google-calendar::calendar-list::watch`, `google-calendar::settings::watch` | Be told of changes as they happen | A public HTTPS address for Google's notices: a route of iii's `http` worker (`http::on-request` with `public_webhook`, its `webhook_listener` turned on) published by iii's `tunnel` worker (`tunnel::acquire`), checking each notice's token and raising it as a google-calendar event, and watching every channel again when the tunnel's address changes; or the same through connect. Until then, look again: events with `google-calendar::events::list` and `updated_since`; sharing, the calendar list and settings by listing them whole |
 | `google-calendar::channels::stop` | Stop being told | `channels.stop`, once the watch functions are built |
 
 A browser route drives Google Calendar's own page through iii's `browser` worker, in a browser profile where the account is signed in to Google. Signing in there is a person's step, once per account; nothing in this worker signs in.
@@ -163,7 +163,7 @@ A calendar of an account that fails while the account's others answer is in the 
 | `src/ics.ts`, `src/ics-write.ts`, `src/ics-zones.ts` | Reading and writing iCalendar text; Windows zone names |
 | `src/time-math.ts` | Wall clocks in a zone, ranges, busy intervals merged |
 | `src/calendar-list.ts` | The calendar list handlers |
-| `src/planned-contracts.ts`, `src/watch-contracts.ts`, `src/planned.ts` | What Google's API does not offer: contracts with the input they will keep, and handlers that refuse naming their route |
+| `src/planned-contracts.ts`, `src/watch-contracts.ts`, `src/planned.ts` | What is not reachable yet (what Google's API lacks, and watching for changes): contracts with the input they will keep, and handlers that refuse naming their route |
 | `src/calendar-shapes.ts` | A calendar's shapes: list entry, the calendar itself, sharing, colours, settings |
 | `src/served.ts` | Every function the worker serves |
 | `tests/` | The handlers against stand-ins for connect |

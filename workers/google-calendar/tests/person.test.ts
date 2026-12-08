@@ -443,7 +443,13 @@ await test("watching for changes refuses until a public address takes Google's n
     token: "account=work",
   };
   const results = await Promise.all([
-    run(call(watchEvents, { ...channel, calendar_id: "team@example.org" })),
+    run(
+      call(watchEvents, {
+        ...channel,
+        calendar_id: "team@example.org",
+        event_type: "outOfOffice",
+      })
+    ),
     run(call(watchAcl, channel)),
     run(call(watchCalendarList, channel)),
     run(call(watchSettings, {})),
@@ -461,6 +467,10 @@ await test("watching for changes refuses until a public address takes Google's n
   const wrong = await Promise.all([
     run(call(watchEvents, { address: "http://hooks.example.com/x" })),
     run(call(stopChannel, { channel_id: "c1", resource_id: "" })),
+    run(call(watchAcl, { channel_id: "x".repeat(65) })),
+    run(call(watchSettings, { channel_id: "has space" })),
+    run(call(watchCalendarList, { token: "t".repeat(257) })),
+    run(call(watchEvents, { expires_at: "next week" })),
   ]);
   for (const result of wrong) {
     assert.ok(

@@ -15,6 +15,8 @@ import {
   Failure,
   NeedsAnotherRoute,
   NotInvited,
+  refusing,
+  refusingTimes,
 } from "./common.ts";
 import {
   CalendarId,
@@ -24,20 +26,6 @@ import {
   Instant,
   TimeZone,
 } from "./shapes.ts";
-
-/**
- * What every refusing function shares: its failures, and a description that says it refuses. A
- * function whose route will check times or invitations declares those failures now, so its
- * contract does not change when the route is built.
- */
-const refusing = (description: string) => ({
-  description: `${description} Not offered yet: fails with NeedsAnotherRoute, which names the planned route.`,
-  error: Schema.Union([Failure, NeedsAnotherRoute]),
-});
-const refusingTimes = (description: string) => ({
-  ...refusing(description),
-  error: Schema.Union([Failure, NeedsAnotherRoute, BadTimes]),
-});
 
 const eventId = Id.annotate({ description: "The event's id." });
 const Minutes = Schema.Int.check(

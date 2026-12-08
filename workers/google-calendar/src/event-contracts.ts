@@ -17,6 +17,7 @@ import {
   Email,
   Event,
   EventTime,
+  EventType,
   Instant,
   RecurrenceLine,
   TimeZone,
@@ -146,14 +147,7 @@ export const listEvents = defineFunction({
       })
     ),
     event_type: Schema.optionalKey(
-      Schema.Literals([
-        "default",
-        "outOfOffice",
-        "focusTime",
-        "workingLocation",
-        "birthday",
-        "fromGmail",
-      ]).annotate({
+      EventType.annotate({
         description:
           "Only events of this kind, such as outOfOffice or workingLocation; every kind unless given.",
       })

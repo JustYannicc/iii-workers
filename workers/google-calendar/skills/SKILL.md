@@ -29,7 +29,7 @@ It needs `signalbox-connect` running on the same engine and a Google account wit
 
 ## Boundaries
 
-- It is not told of changes as they happen yet: the watch functions refuse until a public address takes Google's notices. List with `updated_since` to see what changed. It reads settings but cannot change them.
+- It is not told of changes as they happen yet: the watch functions refuse until a public address takes Google's notices. Meanwhile look again: `google-calendar::events::list` with `updated_since` for events; list sharing, the calendar list and settings whole. It reads settings but cannot change them.
 - `google-calendar::calendars::delete` and `google-calendar::calendars::clear` delete events for good; `google-calendar::acl::create` with `scope_type` `default` makes a calendar public.
 - `google-calendar::events::update` with `attendees` replaces the guest list; guests kept keep their answers.
 - An all-day event's end is the day after its last day, in what it answers and what it takes.

@@ -2,26 +2,22 @@
 // events, its sharing, the account's calendar list or its settings change, until the channel
 // expires or is stopped. Each function has its contract already, with the input and output it
 // will keep; today it fails with NeedsAnotherRoute, because no public address takes Google's
-// pushes yet. Until then a caller lists with updated_since.
+// pushes yet. Until then a caller looks again: events with google-calendar::events::list and
+// updated_since, sharing, the calendar list and settings by listing them whole.
 import { Schema } from "effect";
 import { writes } from "google-suite";
 import { defineFunction } from "iii-effect";
 
-import { account, calendarId, Failure, NeedsAnotherRoute } from "./common.ts";
-import { Instant } from "./shapes.ts";
-
-const refusing = (description: string) => ({
-  description: `${description} Not offered yet: fails with NeedsAnotherRoute, which names the planned route.`,
-  error: Schema.Union([Failure, NeedsAnotherRoute]),
-});
+import { account, calendarId, refusing } from "./common.ts";
+import { EventType, Instant } from "./shapes.ts";
 
 // https://developers.google.com/workspace/calendar/api/guides/push
-const ChannelId = Schema.String.check(Schema.isPattern(/^\S{1,64}$/u)).annotate(
-  {
-    description:
-      "The channel's id, unique among the account's channels, at most 64 characters, such as a UUID. One is made unless given.",
-  }
-);
+const ChannelId = Schema.String.check(
+  Schema.isPattern(/^[A-Za-z0-9\-_+/=]{1,64}$/u)
+).annotate({
+  description:
+    "The channel's id, unique among every channel made through this worker's Google project (all its accounts), at most 64 of letters, digits and -_+/=, such as a UUID. One is made unless given.",
+});
 
 const watching = {
   account,
@@ -35,7 +31,7 @@ const watching = {
   expires_at: Schema.optionalKey(
     Instant.annotate({
       description:
-        "When the channel should end; Google's longest unless given, and Google may end it sooner.",
+        "When the channel should end; Google's default, a week, unless given, and Google may end it sooner.",
     })
   ),
   token: Schema.optionalKey(
@@ -58,6 +54,9 @@ export const Channel = Schema.Struct({
       "What is watched, as Google names it; google-calendar::channels::stop takes it.",
   }),
   resource_uri: Schema.String,
+  token: Schema.NullOr(Schema.String).annotate({
+    description: "The token the watch was given, which every notice carries.",
+  }),
 });
 
 export const watchEvents = defineFunction({
@@ -66,7 +65,16 @@ export const watchEvents = defineFunction({
     "Watches a calendar's events: each change is pushed as it happens, as Google Calendar's own apps see it."
   ),
   id: "google-calendar::events::watch",
-  input: Schema.Struct({ ...watching, calendar_id: calendarId }),
+  input: Schema.Struct({
+    ...watching,
+    calendar_id: calendarId,
+    event_type: Schema.optionalKey(
+      EventType.annotate({
+        description:
+          "Only changes to events of this kind; every kind unless given. Google takes several as a repeated key, which connect cannot send yet.",
+      })
+    ),
+  }),
   output: Channel,
 });
 
