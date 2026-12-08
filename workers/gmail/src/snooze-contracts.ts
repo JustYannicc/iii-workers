@@ -1,0 +1,73 @@
+/* oxlint-disable no-redeclare -- a schema and its type share a name. */
+// Snoozing a conversation: out of the inbox now, back in it, unread, at a time. Gmail's API has no
+// snooze, so the worker does it the way Gmail does to the person's eye: archive, wait durably
+// (iii-effect-workflow), put back. It does not show in Gmail's own Snoozed list.
+import { Schema } from "effect";
+import { reads, writes } from "google-suite";
+import { defineFunction } from "iii-effect";
+import { AccountLabel } from "signalbox-connect/contracts";
+import { Id } from "signalbox-connect/service";
+
+import { InvalidTime, ScheduleNotFound } from "./scheduled-contracts.ts";
+import { service } from "./service.ts";
+
+const { Failure } = service;
+const opt = Schema.optionalKey;
+
+export const Snoozed = Schema.Struct({
+  account: Schema.String,
+  failure: opt(Schema.String),
+  finished_at: opt(Schema.String),
+  gmail_status: opt(Schema.Int),
+  id: Schema.String,
+  snoozed_at: Schema.String,
+  status: Schema.Literals(["waiting", "back", "failed", "cancelled"]).annotate({
+    description:
+      "waiting until until; back in the inbox; failed: Gmail refused to put it back; cancelled: put back early by gmail::snoozed::cancel.",
+  }),
+  thread_id: Schema.String,
+  until: Schema.String,
+});
+export type Snoozed = typeof Snoozed.Type;
+
+export const createSnoozed = defineFunction({
+  ...writes,
+  description:
+    "Snoozes a Gmail conversation: takes it out of the inbox now and puts it back, unread, at a time.",
+  error: Schema.Union([Failure, InvalidTime]),
+  id: "gmail::snoozed::create",
+  input: Schema.Struct({
+    account: AccountLabel.annotate({
+      description: "Which connected Google account, such as work.",
+    }),
+    thread_id: Id,
+    until: Schema.String.annotate({
+      description:
+        "When it comes back, as an ISO 8601 time with its offset, such as 2026-12-24T08:00:00+01:00.",
+    }),
+  }),
+  output: Snoozed,
+});
+
+export const listSnoozed = defineFunction({
+  ...reads,
+  description:
+    "Lists snoozed conversations, soonest back first: the ones waiting and failed, or with all every one.",
+  error: Failure,
+  id: "gmail::snoozed::list",
+  input: Schema.Struct({
+    account: opt(AccountLabel),
+    all: opt(Schema.Boolean),
+  }),
+  output: Schema.Struct({ snoozed: Schema.Array(Snoozed) }),
+});
+
+export const cancelSnoozed = defineFunction({
+  ...writes,
+  description:
+    "Unsnoozes a conversation: puts it back in the inbox now and stops the wait.",
+  error: Schema.Union([Failure, ScheduleNotFound]),
+  id: "gmail::snoozed::cancel",
+  input: Schema.Struct({ id: Id }),
+  output: Snoozed,
+});

@@ -123,6 +123,7 @@ await test("a new draft: its message built here, nothing asked of Gmail but to k
     attachments: 0,
     bytes: Buffer.from(message).toString("base64url").length,
     draft_id: "d1",
+    forward: false,
     message_id: "m9",
     recipients: 1,
     reply: false,
@@ -489,4 +490,69 @@ await test("a filter: criteria and label actions as Gmail keeps them", async () 
   assert.equal(result.success.criteria.subject, null);
   const listed = await run(call(listFilters, {}));
   assert.ok(listed._tag === "Success");
+});
+
+await test("a forward carries the original's headers, text and files, and Fwd: once", async () => {
+  const { run, sent } = gmail((request) => {
+    if (request.path.endsWith("/attachments/att-1")) {
+      return ok({ data: Buffer.from("a,b").toString("base64url"), size: 3 });
+    }
+    if (request.path.endsWith("/messages/m1")) {
+      return ok({
+        id: "m1",
+        payload: {
+          headers: [
+            { name: "From", value: "Ada <ada@example.com>" },
+            { name: "Subject", value: "Plan" },
+          ],
+          mimeType: "multipart/mixed",
+          parts: [
+            {
+              body: { data: Buffer.from("The plan.").toString("base64url") },
+              mimeType: "text/plain",
+            },
+            {
+              body: { attachmentId: "att-1", size: 3 },
+              filename: "plan.csv",
+              mimeType: "text/csv",
+            },
+          ],
+        },
+        threadId: "t1",
+      });
+    }
+    return routes(request);
+  });
+  const result = await run(
+    call(createDraft, {
+      body: "See below.",
+      forward_message_id: "m1",
+      to: ["cy@example.com"],
+    })
+  );
+  assert.ok(result._tag === "Success");
+  const message = rawOf(sent.find((each) => each.method === "POST"));
+  assert.equal(headerOf(message, "Subject"), "Fwd: Plan");
+  assert.match(
+    message,
+    /Content-Disposition: attachment; filename="plan\.csv"/u
+  );
+  const textPart = message.split("--=_")[1] ?? message;
+  const body = Buffer.from(
+    (
+      textPart
+        .split("\r\n\r\n")
+        .find((chunk) => /^[A-Za-z0-9+/=\r\n]+$/u.test(chunk)) ?? ""
+    ).replaceAll("\r\n", ""),
+    "base64"
+  ).toString("utf-8");
+  assert.match(
+    body,
+    /See below\.\r\n\r\n---------- Forwarded message ---------\r\nFrom: Ada <ada@example\.com>/u
+  );
+  assert.match(body, /The plan\./u);
+  const both = await run(
+    call(createDraft, { forward_message_id: "m1", reply_to_message_id: "m1" })
+  );
+  assert.ok(both._tag === "Failure" && both.failure instanceof InvalidMessage);
 });

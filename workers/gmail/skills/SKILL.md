@@ -1,50 +1,58 @@
 ---
 name: gmail
 description: >-
-  A person's Gmail in Gmail's own terms: search every connected Google account with Gmail's search language, read messages and conversations as text, archive, star, label or trash them, write drafts and replies from a send-as address and send them, and manage filters. Use it when a person asks about their Gmail, or an automation sorts mail or sends a prepared draft.
+  A person's Gmail, everything they can do in Gmail itself: search every connected Google account, read messages, conversations and attachments, archive, label, star, snooze, report spam, block and unsubscribe, write drafts, replies and forwards from a send-as address, send them now or at a time, and manage filters, labels and settings. Use it when a person asks about their Gmail or wants something done in it.
 ---
 
 # gmail
 
-This worker is Gmail through its own API. Each function acts in a Google account a person connected by signing in through `signalbox-connect`; the worker holds no token. A person can connect several Google accounts and name them, such as `personal` and `work`. Functions take that name as `account`; `gmail::messages::search` and `gmail::labels::list` without one ask every connected account and say which they could not ask in `missed`, the others use the default account.
+This worker is Gmail through its own API, plus routes of its own where the API stops short. Each function acts in a Google account a person connected by signing in through `signalbox-connect`; the worker holds no token. A person can connect several Google accounts and name them, such as `personal` and `work`. Functions take that name as `account`; `gmail::messages::search` and `gmail::labels::list` without one ask every connected account and say which they could not ask in `missed`, the others use the default account.
 
-Plain mail belongs to iii's stock `email` worker: sending a message now (`email::send`), reading a folder, and reacting to new mail (`email::on-new-mail`). Reach for this worker for what only Gmail has: its search language, messages and conversations by Gmail id, labels, drafts, send-as aliases, replies kept in their conversation, and filters. It needs `signalbox-connect` on the same engine and a Google account with Gmail turned on.
+Plain mail belongs to iii's stock `email` worker: sending a message now with no Gmail feature (`email::send`), reading a folder, reacting to new mail (`email::on-new-mail`). Reach for this worker for anything Gmail has: its search, Gmail ids, labels and tabs, drafts, send-as, scheduled sends, snooze, filters and settings. Scheduled sends and snoozes need iii's `state` and `cron` workers on the engine.
 
 ## When to Use
 
-- A person asks what is new, whether someone wrote, or about a subject: `gmail::messages::search` with a Gmail search such as `from:ada is:unread newer_than:7d`, then `gmail::messages::read` or `gmail::threads::read` for what is worth reading in full.
-- A person wants mail tidied: archive, mark read, star, trash or label with `gmail::messages::modify` or `gmail::threads::modify`; labels by name work.
-- A person wants a reply or a message written for them to check: `gmail::drafts::create` (with `reply_to_message_id`, and `reply_all` for everyone), then `gmail::drafts::send` once they agree.
-- Something must go out later: keep a draft now and call `gmail::drafts::send` at the time. `DraftNotFound` then means the person already sent or deleted it.
-- A person wants arriving mail sorted from now on: `gmail::filters::create`.
+- A person asks what is new, whether someone wrote, or about a subject: `gmail::messages::search` (`from:ada is:unread newer_than:7d`), then `gmail::messages::read` or `gmail::threads::read`.
+- A person wants mail tidied: `gmail::messages::modify` or `gmail::threads::modify` (archive, read, star, important, a tab, spam, trash, labels by name), `gmail::snoozed::create` to bring it back later.
+- A person wants a reply, a forward or a new message written: `gmail::drafts::create` (`reply_to_message_id` with `reply_all`, or `forward_message_id`), then `gmail::drafts::send` once they agree.
+- Something must go out at a time, or with a chance to take it back: `gmail::scheduled::create`; `gmail::scheduled::cancel` stops it.
+- A sender is unwanted: `gmail::senders::block`, or `gmail::messages::unsubscribe` for a list.
+- A setting: vacation, signature (`gmail::send-as::update`), IMAP, POP, language, filters, S/MIME.
 - A function fails with `AccountNotFound` or `SignInRequired`: give the person the `sign_in_url` it carries.
+- A function fails with `NotOffered`: Google's API does not offer it yet; tell the person to do it in Gmail and name the planned `route`.
 
 ## Boundaries
 
-- Sending a message straight away is `email::send`; here sending goes through a draft.
-- There is no scheduled send in Gmail's API; waiting until a time is an automation's job.
-- It never deletes a message for good: trash empties itself after 30 days. Drafts and filters it deletes are gone.
-- Attachments come back as text only when they are text; other files, and drafts over 5 MiB encoded, wait until connect carries bytes.
-- `from` on a draft must be the account's own address or a verified send-as alias.
+- Mute, report phishing, templates, confidential mode, delegates, adding send-as or forwarding addresses, turning forwarding on, display settings and permanent deletes refuse with `NotOffered`.
+- Scheduled sends and snoozes do not appear in Gmail's own Scheduled and Snoozed folders; list them here. Blocks appear under Gmail's filters.
+- `from` must be the account's own address or a verified send-as alias; `subject` on a reply starts a new conversation.
+- A message may be at most 5 MiB encoded (about 2.7 MiB of files). Attachment bytes come back up to the worker's `maxAttachmentMegabytes`.
+- Settings functions change by replacing: read first, send the whole set.
 - Text is cut at the worker's `maxBodyChars` setting and says `truncated`.
-- Filters it creates label, archive, mark read or star; forwarding is set in Gmail.
-- Gmail's settings beyond filters (vacation, IMAP, delegates, forwarding addresses) are not here.
 
 ## Functions
 
-- `gmail::messages::search` — Gmail search across every connected account, newest first, each message with its account.
-- `gmail::messages::list` — message ids of one account by search or label, page by page.
-- `gmail::messages::get` — one message's sender, recipients, subject, date, labels and first words.
-- `gmail::messages::read` — one message as text, with its attachments listed.
+- `gmail::messages::search` — Gmail search across every connected account, newest first.
+- `gmail::messages::list`, `gmail::threads::list` — message or conversation ids of one account by search or label.
+- `gmail::messages::get`, `gmail::messages::read`, `gmail::messages::original` — a message's summary; its text and attachments; its raw source.
 - `gmail::threads::read` — a whole conversation as text, oldest first.
-- `gmail::attachments::get` — a text attachment's text.
-- `gmail::messages::modify` — archive, read or unread, star, trash or label messages.
-- `gmail::threads::modify` — the same for whole conversations.
-- `gmail::labels::list` — the labels of every account, with counts when asked.
-- `gmail::drafts::create` — a draft: new, or a reply kept in its conversation.
-- `gmail::drafts::list` — drafts with their recipients and subject.
-- `gmail::drafts::send` — send a draft as it is.
-- `gmail::drafts::delete` — delete a draft.
-- `gmail::filters::list` — the account's filters.
-- `gmail::filters::create` — a filter for arriving mail.
-- `gmail::filters::delete` — delete a filter.
+- `gmail::attachments::get` — an attachment's bytes, and a text file's text.
+- `gmail::messages::modify`, `gmail::threads::modify` — archive, read, star, important, tab, spam, trash, labels.
+- `gmail::labels::list`, `gmail::labels::create`, `gmail::labels::update`, `gmail::labels::delete` — labels with counts; make, rename, colour, delete.
+- `gmail::drafts::create`, `gmail::drafts::update`, `gmail::drafts::get`, `gmail::drafts::list`, `gmail::drafts::send`, `gmail::drafts::delete` — drafts, replies and forwards; send one; `DraftNotFound` when it is gone.
+- `gmail::scheduled::create`, `gmail::scheduled::list`, `gmail::scheduled::cancel` — send a draft at a time; see and stop waiting sends.
+- `gmail::snoozed::create`, `gmail::snoozed::list`, `gmail::snoozed::cancel` — snooze a conversation and bring it back.
+- `gmail::senders::block`, `gmail::senders::blocked`, `gmail::senders::unblock`, `gmail::messages::unsubscribe` — block senders; leave a mailing list.
+- `gmail::filters::list`, `gmail::filters::create`, `gmail::filters::delete` — filters for arriving mail.
+- `gmail::settings::vacation::get`, `gmail::settings::vacation::update` — the vacation responder.
+- `gmail::settings::imap::get`, `gmail::settings::imap::update`, `gmail::settings::pop::get`, `gmail::settings::pop::update`, `gmail::settings::language::get`, `gmail::settings::language::update` — IMAP, POP, language.
+- `gmail::settings::auto-forwarding::get`, `gmail::settings::forwarding-addresses::list`, `gmail::settings::forwarding-addresses::get` — forwarding, read only.
+- `gmail::send-as::list`, `gmail::send-as::get`, `gmail::send-as::update` — send-as addresses, signatures, the default.
+- `gmail::send-as::smime::list`, `gmail::send-as::smime::get`, `gmail::send-as::smime::insert`, `gmail::send-as::smime::delete`, `gmail::send-as::smime::set-default` — S/MIME certificates.
+- `gmail::cse::identities::list`, `gmail::cse::identities::get`, `gmail::cse::identities::create`, `gmail::cse::identities::update`, `gmail::cse::identities::delete`, `gmail::cse::keypairs::list`, `gmail::cse::keypairs::get`, `gmail::cse::keypairs::create`, `gmail::cse::keypairs::enable`, `gmail::cse::keypairs::disable`, `gmail::cse::keypairs::obliterate` — client-side encryption.
+- `gmail::profile::get`, `gmail::history::list` — the mailbox's size and what changed since a point.
+- `gmail::watch::start`, `gmail::watch::stop` — change notices to a Google Cloud Pub/Sub topic.
+- `gmail::messages::import`, `gmail::messages::insert` — put a raw message in without sending it.
+- `gmail::threads::mute`, `gmail::messages::report-phishing`, `gmail::templates::list`, `gmail::templates::save`, `gmail::messages::send-confidential`, `gmail::settings::display::get`, `gmail::settings::display::update`, `gmail::settings::accounts::check-mail-from` — not offered by Google's API; refuse with `NotOffered` and the planned route.
+- `gmail::settings::auto-forwarding::update`, `gmail::settings::forwarding-addresses::create`, `gmail::settings::forwarding-addresses::delete`, `gmail::send-as::create`, `gmail::send-as::delete`, `gmail::send-as::verify`, `gmail::settings::delegates::list`, `gmail::settings::delegates::create`, `gmail::settings::delegates::delete` — open only to an administrator's service account; refuse with `NotOffered`.
+- `gmail::messages::delete-forever`, `gmail::trash::empty`, `gmail::spam::empty` — need the widest Gmail scope; refuse with `NotOffered`.

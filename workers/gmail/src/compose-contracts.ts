@@ -106,6 +106,12 @@ export const Compose = Schema.Struct({
         "With reply_to_message_id: reply to the sender and everyone else on the message, except the account's own addresses.",
     })
   ),
+  forward_message_id: Schema.optionalKey(
+    Id.annotate({
+      description:
+        "Forward this message: its headers and text go below body, its files are attached again (within the size limit), and its subject gets Fwd: unless subject is given. Not together with reply_to_message_id.",
+    })
+  ),
   reply_to_message_id: Schema.optionalKey(
     Id.annotate({
       description:

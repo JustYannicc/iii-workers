@@ -1,5 +1,5 @@
 // Reading mail: lists, searches across accounts, messages and conversations as text, attachments.
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
 import { everyAccount } from "google-suite";
 import { EvlogLogger, implement } from "iii-effect";
 
@@ -7,6 +7,7 @@ import { bodyOf, charsetIn, textOf } from "./body.ts";
 import {
   getAttachment,
   getMessage,
+  getOriginal,
   listMessages,
   readMessage,
   readThread,
@@ -178,38 +179,67 @@ const isText = (mime: string) => {
   );
 };
 
+/** One attachment's bytes, as Gmail sends them inside its JSON answer. */
+export const attachmentBytes = (
+  account: string | undefined,
+  messageId: string,
+  attachmentId: string
+) =>
+  service
+    .send({
+      account,
+      method: "GET",
+      path: `${messagePath(messageId)}/attachments/${encodeURIComponent(attachmentId)}`,
+    })
+    .pipe(
+      service.as(PartBody),
+      Effect.map((body) => Buffer.from(body.data ?? "", "base64url"))
+    );
+
 export const getAttachmentLive = implement(getAttachment, (input) =>
   Effect.gen(function* get() {
     const log = yield* EvlogLogger;
+    const { maxAttachmentMegabytes, maxBodyChars } = yield* settings.get;
+    const bytes = yield* attachmentBytes(
+      input.account,
+      input.message_id,
+      input.attachment_id
+    );
     const text = isText(input.mime_type);
-    log.set({ gmail: { text } });
-    // Other files are not fetched: their bytes could not be passed on.
-    if (!text) {
-      return {
-        mime_type: input.mime_type,
-        note: `A ${input.mime_type} file is not text, and its bytes cannot travel until connect carries binary answers. Open it in Gmail.`,
-        size: null,
-        text: null,
-        truncated: false,
-      };
-    }
-    const { maxBodyChars } = yield* settings.get;
-    const body = yield* service
-      .send({
-        account: input.account,
-        method: "GET",
-        path: `${messagePath(input.message_id)}/attachments/${encodeURIComponent(input.attachment_id)}`,
-      })
-      .pipe(service.as(PartBody));
-    const bytes = Buffer.from(body.data ?? "", "base64url");
-    const decoded = textOf(bytes, charsetIn(input.mime_type));
-    log.set({ gmail: { size: body.size ?? bytes.length } });
+    const fits = bytes.length <= maxAttachmentMegabytes * 1024 * 1024;
+    log.set({ gmail: { fits, size: bytes.length, text } });
+    const decoded = text ? textOf(bytes, charsetIn(input.mime_type)) : null;
     return {
+      data: fits ? bytes.toString("base64") : null,
       mime_type: input.mime_type,
-      note: null,
-      size: body.size ?? bytes.length,
-      text: decoded.slice(0, maxBodyChars),
-      truncated: decoded.length > maxBodyChars,
+      note: fits
+        ? null
+        : `The file is ${bytes.length} bytes, more than the maxAttachmentMegabytes setting (${maxAttachmentMegabytes}).`,
+      size: bytes.length,
+      text: decoded === null ? null : decoded.slice(0, maxBodyChars),
+      truncated: decoded !== null && decoded.length > maxBodyChars,
+    };
+  })
+);
+
+// https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.messages/get (format=raw)
+export const getOriginalLive = implement(getOriginal, ({ account, id }) =>
+  Effect.gen(function* original() {
+    const { maxBodyChars } = yield* settings.get;
+    const message = yield* service
+      .send({
+        account,
+        method: "GET",
+        path: messagePath(id),
+        query: { format: "raw" },
+      })
+      .pipe(service.as(Schema.Struct({ raw: Schema.String })));
+    const bytes = Buffer.from(message.raw, "base64url");
+    const text = bytes.toString("utf-8");
+    return {
+      raw: text.slice(0, maxBodyChars),
+      size: bytes.length,
+      truncated: text.length > maxBodyChars,
     };
   })
 );
