@@ -83,7 +83,7 @@ What a person can do in Google Photos that Google's API does not offer, or that 
 
 The browser route needs iii's `browser` worker with a profile in which a person has signed in to the Google account once; Google refuses most automated sign-ins, so a person does it by hand. Nothing here signs in.
 
-Not possible for any route: the **Locked Folder** stays on the person's phone behind its own lock and is not on the web, and **backup settings** belong to the Photos app on each phone.
+Not possible for any route: the **Locked Folder** opens only in the Photos app on a phone, behind that phone's lock, never on the web, and **backup settings** belong to the Photos app on each phone.
 
 ## Settings
 
