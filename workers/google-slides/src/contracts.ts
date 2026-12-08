@@ -43,6 +43,8 @@ export {
   presentationHistory,
   publishPresentation,
   renamePresentation,
+  resolveComment,
+  restoreVersion,
   ROUTES,
   SCOPE,
   setLayout,

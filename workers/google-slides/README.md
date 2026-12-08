@@ -85,7 +85,7 @@ Changed in iii while the worker runs (the package README of `iii-effect`, "Setti
 
 ### What Google's API does not offer
 
-Everything a person can do in Google Slides has a function here. Where Google's Slides API has no way to do it, the function stands under the name it will keep and fails with `NeedsAnotherRoute`, naming what is missing and the route planned for it, so an agent sees the gap instead of a silence.
+Everything a person can do in Google Slides has a function here. Where Google's Slides API has no way to do it, the function stands under the name it will keep, with the input and output it will have once its route is built, and until then fails with `NeedsAnotherRoute`, naming what is missing and the route planned for it, so an agent sees the gap instead of a silence.
 
 | Function | Does | Planned route |
 | --- | --- | --- |
@@ -95,8 +95,9 @@ Everything a person can do in Google Slides has a function here. Where Google's 
 | `google-slides::presentations::share` | Sharing with people or groups | Drive |
 | `google-slides::presentations::export` | Downloading as PPTX, PDF, ODP or text (a slide as a picture is `google-slides::pages::thumbnail`) | Drive, once connect carries bytes |
 | `google-slides::presentations::history` | Version history | Drive |
+| `google-slides::presentations::restore-version` | Restoring an earlier version | Browser |
 | `google-slides::presentations::publish` | Publishing to the web | Drive |
-| `google-slides::comments::list`, `google-slides::comments::create` | Reading and adding comments | Drive |
+| `google-slides::comments::list`, `google-slides::comments::create`, `google-slides::comments::resolve` | Reading, adding, resolving comments | Drive |
 | `google-slides::slides::import` | Importing slides from another presentation | Browser |
 | `google-slides::slides::set-layout` | Another layout for an existing slide | Browser |
 | `google-slides::slides::transition` | Slide transitions | Browser |
@@ -108,7 +109,7 @@ Everything a person can do in Google Slides has a function here. Where Google's 
 | `google-slides::videos::create-from-drive` | A video from Drive | The Slides API, once the worker asks for `drive.file` |
 | `google-slides::charts::create` | A chart from Google Sheets | The Slides API, once the worker asks for `spreadsheets.readonly` |
 
-- **Drive:** the Google Drive API through the `google-drive` worker, whose rename, copy, trash, permissions, export, revisions and comments functions are being ported; then these call them.
+- **Drive:** the Google Drive API through the `google-drive` worker, whose rename, copy, trash, permissions, export, revisions and comments functions are being ported; then these call them. Drive can list a deck's versions but not make one current again, so restoring takes the browser.
 - **Browser:** iii's `browser` worker driving Google's own Slides editor, behind the same function, so a caller cannot tell the difference. It needs the Google account signed in in the browser worker's profile, which a person does once on the machine the browser worker runs on; nothing here signs in.
 - **Scope:** another scope makes every connected account sign in again, so it waits until someone wants these.
 
