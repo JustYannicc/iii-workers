@@ -4,8 +4,11 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { test } from "node:test";
 
-import { Effect, Exit } from "effect";
+import { Effect, Exit, Schema } from "effect";
 
+import { services } from "../src/accounts.ts";
+import { withheldAt } from "../src/api.ts";
+import { Withheld } from "../src/contracts.ts";
 import { requestLive } from "../src/functions.ts";
 import { connect, makeWorld, open } from "./harness.ts";
 import { FILE, startProvider } from "./provider.ts";
@@ -191,4 +194,124 @@ await test("asking for base64 does not get around withheld fields or blanking", 
     email: "ada@example.com",
     token: "[withheld]",
   });
+});
+
+const tokenOf = (body: unknown): unknown =>
+  typeof body === "object" && body !== null
+    ? (Reflect.get(body, "token") as unknown)
+    : undefined;
+
+await test("a field withheld by endpoint is removed from that endpoint's answers only", async () => {
+  const { close, run } = open(makeWorld());
+  const byEndpoint = {
+    ...provider.service,
+    api: {
+      ...provider.service.api,
+      withhold: [{ fields: ["token"], path: "/api/*" }, "device_token"],
+    },
+  };
+  const narrow = {
+    ...provider.service,
+    api: {
+      ...provider.service.api,
+      withhold: [{ fields: ["token"], path: "/elsewhere" }],
+    },
+  };
+  const exit = await run(
+    Effect.gen(function* endpoints() {
+      yield* connect(provider, "main", byEndpoint);
+      const named = yield* requestLive.handler({
+        method: "GET",
+        path: "/api/profile",
+        service: "tasks",
+      });
+      yield* services.set(narrow.id, narrow);
+      const other = yield* requestLive.handler({
+        method: "GET",
+        path: "/api/profile",
+        service: "tasks",
+      });
+      return { named, other };
+    })
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit));
+  assert.equal(tokenOf(exit.value.named.body), "[withheld]");
+  assert.equal(tokenOf(exit.value.other.body), "permanent-key");
+});
+
+await test("withhold paths name a path and everything under it, * one segment", () => {
+  const entries = [
+    "always",
+    { fields: ["value"], path: "/api/v4/projects/*/variables" },
+  ];
+  assert.deepEqual(withheldAt(entries, "/api/v4/projects/7/variables"), [
+    "always",
+    "value",
+  ]);
+  assert.deepEqual(
+    withheldAt(entries, "/api/v4/projects/7/variables/KEY?x=1"),
+    ["always", "value"]
+  );
+  assert.deepEqual(withheldAt(entries, "/api/v4/projects/7"), ["always"]);
+  assert.deepEqual(withheldAt(entries, "/api/v4/projects/7/hooks"), ["always"]);
+  // However the path is spelled, as the service reads it.
+  for (const spelled of [
+    "/api/v4/projects/7/./variables",
+    "/api/v4/projects/7/x/../variables",
+    "/api/v4/projects/7/%76ariables",
+    "/api/v4//projects/7/variables",
+    "/api/v4/projects/7/%2e%2E/7/variables",
+    "/api/v4/projects/7/variables#x",
+    "/api/v4/projects/7/vari\tables",
+    "/api/v4/%70rojects/7/variables",
+  ]) {
+    assert.deepEqual(
+      withheldAt(entries, spelled),
+      ["always", "value"],
+      spelled
+    );
+  }
+});
+
+await test("a field withheld at an endpoint stays withheld when a redirect within the service leads there", async () => {
+  const { close, run } = open(makeWorld());
+  const atMe = {
+    ...provider.service,
+    api: {
+      ...provider.service.api,
+      withhold: [{ fields: ["email"], path: "/api/me" }],
+    },
+  };
+  const exit = await run(
+    Effect.gen(function* hop() {
+      yield* connect(provider, "main", atMe);
+      return yield* requestLive.handler({
+        method: "GET",
+        path: "/api/hop",
+        service: "tasks",
+      });
+    })
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit));
+  const { body } = exit.value;
+  assert.ok(typeof body === "object" && body !== null);
+  assert.equal(Reflect.get(body, "email"), "[withheld]");
+});
+
+const takes = (path: string) =>
+  Schema.is(Withheld)({ fields: ["value"], path });
+
+await test("a withhold path is path segments or * alone, never a dot segment", () => {
+  for (const fine of [
+    "/api/v4/projects/*/variables",
+    "/v1/x:batchGet",
+    "/a/b/",
+  ]) {
+    assert.equal(takes(fine), true, fine);
+  }
+  for (const refused of ["/a/./b", "/a/../b", "/v*", "a/b", "/", ""]) {
+    assert.equal(takes(refused), false, refused);
+  }
 });

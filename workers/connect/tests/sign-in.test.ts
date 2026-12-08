@@ -11,6 +11,7 @@ import {
   findAccount,
   needsSignIn,
 } from "../src/accounts.ts";
+import { requestLive } from "../src/functions.ts";
 import { whyNot } from "../src/services.ts";
 import { SignIns } from "../src/sign-in.ts";
 import { tokenName } from "../src/token-store.ts";
@@ -291,4 +292,29 @@ await test("a service is registered only with addresses a token may travel to", 
   // A service people sign in to has to say how to tell whose a sign-in is.
   const { identity: _identity, ...nameless } = service;
   assert.match(whyNot(nameless) ?? "", /needs identity/u);
+});
+
+await test("a token answered with 201, as Zendesk does, signs in and renews", async () => {
+  const { close, run } = open(makeWorld());
+  provider.tokenStatus = 201;
+  const exit = await run(
+    Effect.gen(function* created() {
+      const { record } = yield* connect(provider, "created");
+      const { refreshes } = provider;
+      provider.expireAccessToken();
+      const answer = yield* requestLive.handler({
+        account: "created",
+        method: "GET",
+        path: "/api/items",
+        service: "tasks",
+      });
+      return { answer, record, renewed: provider.refreshes - refreshes };
+    })
+  );
+  provider.tokenStatus = 200;
+  await close();
+  assert.ok(Exit.isSuccess(exit));
+  assert.equal(exit.value.record.status, "connected");
+  assert.equal(exit.value.renewed, 1);
+  assert.equal(exit.value.answer.status, 200);
 });

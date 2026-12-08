@@ -11,7 +11,7 @@ import {
   ServiceUnavailable,
   SignInRequired,
 } from "./contracts.ts";
-import type { Service } from "./contracts.ts";
+import type { Service, Withheld } from "./contracts.ts";
 import { Credentials } from "./credentials.ts";
 import { settings } from "./settings.ts";
 
@@ -230,6 +230,45 @@ const credential = (
 
 const WITHHELD = "[withheld]";
 
+/**
+ * A path's segments as the service reads them: dot segments resolved as the request URL resolves
+ * them, and each segment decoded, so `/a/./b`, `/a/x/../b` and `/a/%62` all name `/a/b`.
+ */
+const segmentsOf = (path: string): string[] =>
+  // check-public: allow-next-line a placeholder base, never fetched
+  new URL(path, "http://path.invalid").pathname
+    .split("/")
+    .filter((part) => part !== "")
+    .map((part) => {
+      try {
+        return decodeURIComponent(part);
+      } catch {
+        return part;
+      }
+    });
+
+/** Whether a request path is one of the endpoints a withhold path names. */
+const names = (pattern: string, path: string): boolean => {
+  const wanted = segmentsOf(pattern);
+  const asked = segmentsOf(path);
+  return (
+    asked.length >= wanted.length &&
+    wanted.every((part, at) => part === "*" || part === asked[at])
+  );
+};
+
+/** The fields withheld from the answer to a request for `path`. */
+export const withheldAt = (
+  entries: readonly Withheld[] | undefined,
+  path: string
+): string[] =>
+  (entries ?? []).flatMap((entry) => {
+    if (typeof entry === "string") {
+      return [entry];
+    }
+    return names(entry.path, path) ? [...entry.fields] : [];
+  });
+
 /** A copy of an answer without the fields a service says never to pass on, at any depth. */
 export const withhold = (body: unknown, fields: readonly string[]): unknown => {
   if (fields.length === 0 || typeof body !== "object" || body === null) {
@@ -361,7 +400,7 @@ const follow = Effect.fnUntraced(function* follow(
     response = yield* manual(client.execute(again));
     at = next;
   }
-  return { carried, response };
+  return { at, carried, response };
 });
 
 /**
@@ -401,6 +440,7 @@ const scrubBytes = (bytes: Buffer, token: Redacted.Redacted): Buffer => {
  */
 const answerOf = (
   service: Service,
+  paths: readonly string[],
   bytes: Buffer,
   type: string | null
 ): {
@@ -418,7 +458,11 @@ const answerOf = (
   } catch {
     return { body, judged: body };
   }
-  const kept = withhold(json, service.api.withhold ?? []);
+  // What the asked endpoint withholds, and the one a redirect within the service ended at.
+  const fields = [
+    ...new Set(paths.flatMap((path) => withheldAt(service.api.withhold, path))),
+  ];
+  const kept = withhold(json, fields);
   if (JSON.stringify(kept) === JSON.stringify(json)) {
     return { body: typeof body === "string" ? body : kept, judged: kept };
   }
@@ -477,7 +521,7 @@ export const send = Effect.fn("connect.send")(function* send(
   const tooLarge = (bytes: number) =>
     new AnswerTooLarge({ bytes, most, service: service.id });
   return yield* Effect.gen(function* exchange() {
-    const { carried, response } = yield* follow(
+    const { at, carried, response } = yield* follow(
       client,
       service,
       token,
@@ -502,7 +546,12 @@ export const send = Effect.fn("connect.send")(function* send(
       })
     );
     const bytes = scrubBytes(Buffer.concat(chunks), token);
-    const read = answerOf(service, bytes, type);
+    const read = answerOf(
+      service,
+      [request.path, `${at.pathname}${at.search}`],
+      bytes,
+      type
+    );
     return {
       body:
         request.answer === "base64"

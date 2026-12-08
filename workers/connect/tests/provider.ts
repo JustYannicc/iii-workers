@@ -22,6 +22,8 @@ export interface Provider {
   loseNextAnswer: boolean;
   /** Replace the refresh token at every renewal, as Todoist does. Off: it stays the same. */
   rotates: boolean;
+  /** The status a granted token answer comes with: 200, or 201 as Zendesk sends. */
+  tokenStatus: number;
   registrations: number;
   /** Renewals that were granted. */
   refreshes: number;
@@ -132,6 +134,7 @@ export const startProvider = async (): Promise<Provider> => {
     replays: 0,
     revoked: false,
     rotates: true,
+    tokenStatus: 200,
   };
   // Refresh tokens that were replaced, with the answer their replacement got. For a minute a
   // spent one gets that access token again, without a refresh token; after that it is a replay.
@@ -221,7 +224,7 @@ export const startProvider = async (): Promise<Provider> => {
       // As Slack does: the person's token under authed_user, called a user token.
       json(
         response,
-        200,
+        state.tokenStatus,
         state.slack
           ? {
               // The app's own bot token beside the person's: never theirs.
@@ -264,7 +267,7 @@ export const startProvider = async (): Promise<Provider> => {
         grant.scope
       );
       grants.delete(_kept);
-      json(response, 200, answer);
+      json(response, state.tokenStatus, answer);
       return;
     }
     // Rotation: a refresh token works once.
@@ -279,7 +282,7 @@ export const startProvider = async (): Promise<Provider> => {
     // Slack renews a person's token at the top of its answer, still calling it a user token.
     json(
       response,
-      200,
+      state.tokenStatus,
       state.slack ? { ...answer, ok: true, token_type: "user" } : answer
     );
   };
