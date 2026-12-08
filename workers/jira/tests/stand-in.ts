@@ -1,0 +1,143 @@
+// Atlassian on this machine, for proving the worker on an engine with no real account: the
+// sign-in (an authorize page that consents at once, and a token endpoint whose refresh tokens
+// rotate), the who-am-I, the site list and the fake Jira, all at one address.
+//   node workers/jira/tests/stand-in.ts 4610
+// then run connect and this worker with ATLASSIAN_STAND_IN=http://127.0.0.1:4610.
+import { createServer } from "node:http";
+import type { IncomingMessage, ServerResponse } from "node:http";
+
+import { Schema } from "effect";
+
+import { fakeJira } from "./fake-jira.ts";
+
+const port = Number(process.argv[2] ?? "4610");
+const jira = fakeJira();
+const ME = { account_id: "u-1", email: "ada@example.com", name: "Ada Example" };
+
+let issued = 0;
+const codes = new Map<string, string>();
+const access = new Set<string>();
+const refresh = new Map<string, string>();
+
+const read = async (request: IncomingMessage) => {
+  let text = "";
+  for await (const chunk of request) {
+    text += String(chunk);
+  }
+  return text;
+};
+
+const send = (response: ServerResponse, status: number, body: unknown) => {
+  if (body === null || status === 204) {
+    response.writeHead(status).end();
+    return;
+  }
+  response
+    .writeHead(status, { "content-type": "application/json" })
+    .end(JSON.stringify(body));
+};
+
+const TokenRequest = Schema.Record(Schema.String, Schema.String);
+
+const fieldsOf = (text: string, type: string | undefined) =>
+  type?.includes("json") === true
+    ? new Map(
+        Object.entries(
+          Schema.decodeUnknownSync(Schema.fromJsonString(TokenRequest))(text)
+        )
+      )
+    : new Map(new URLSearchParams(text));
+
+const tokens = (scope: string) => {
+  issued += 1;
+  const token = `access-${issued}`;
+  const renewal = `refresh-${issued}`;
+  access.add(token);
+  refresh.set(renewal, scope);
+  return {
+    access_token: token,
+    expires_in: 3600,
+    refresh_token: renewal,
+    scope,
+    token_type: "Bearer",
+  };
+};
+
+const signIn = async (request: IncomingMessage, response: ServerResponse) => {
+  const fields = fieldsOf(await read(request), request.headers["content-type"]);
+  const grant = fields.get("grant_type");
+  const scope =
+    grant === "authorization_code"
+      ? codes.get(fields.get("code") ?? "")
+      : refresh.get(fields.get("refresh_token") ?? "");
+  if (scope === undefined) {
+    send(response, 403, { error: "invalid_grant" });
+    return;
+  }
+  // Codes are used once; refresh tokens rotate.
+  codes.delete(fields.get("code") ?? "");
+  refresh.delete(fields.get("refresh_token") ?? "");
+  send(response, 200, tokens(scope));
+};
+
+const handle = async (request: IncomingMessage, response: ServerResponse) => {
+  const url = new URL(request.url ?? "/", `http://127.0.0.1:${port}`);
+  const log = (status: number) => {
+    console.log(`${request.method} ${url.pathname} ${status}`);
+  };
+  if (url.pathname === "/authorize") {
+    issued += 1;
+    const code = `code-${issued}`;
+    codes.set(code, url.searchParams.get("scope") ?? "");
+    const back = new URL(url.searchParams.get("redirect_uri") ?? "");
+    back.searchParams.set("code", code);
+    back.searchParams.set("state", url.searchParams.get("state") ?? "");
+    response.writeHead(302, { location: back.toString() }).end();
+    log(302);
+    return;
+  }
+  if (url.pathname === "/oauth/token" && request.method === "POST") {
+    await signIn(request, response);
+    log(response.statusCode);
+    return;
+  }
+  const bearer = request.headers.authorization?.replace(/^Bearer /u, "");
+  if (bearer === undefined || !access.has(bearer)) {
+    send(response, 401, { message: "Unauthorized" });
+    log(401);
+    return;
+  }
+  if (url.pathname === "/me") {
+    send(response, 200, ME);
+    log(200);
+    return;
+  }
+  const text = await read(request);
+  const answer = jira.answer({
+    body:
+      text === ""
+        ? undefined
+        : Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Unknown))(text),
+    method: request.method ?? "GET",
+    path: url.pathname,
+    query: Object.fromEntries(url.searchParams),
+  });
+  send(response, answer.status, answer.body);
+  log(answer.status);
+};
+
+const server = createServer((request, response) => {
+  const answer = async () => {
+    try {
+      await handle(request, response);
+    } catch (error) {
+      console.error(error);
+      send(response, 500, { message: "stand-in failed" });
+    }
+  };
+  void answer();
+});
+
+server.listen(port, "127.0.0.1", () => {
+  console.log(`Atlassian stand-in on http://127.0.0.1:${port}`);
+});

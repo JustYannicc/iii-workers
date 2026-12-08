@@ -1,0 +1,20 @@
+# Agent permissions for the jira worker. First match wins.
+#
+# Reading issues, comments, projects and create metadata changes nothing, so an agent may do it
+# without approval. Everything that writes to Jira (create, update, transition, delete, comment)
+# is left out and needs approval: it acts in the person's name where colleagues see it.
+#
+# No process loads this file at runtime: the live policy is the approval-gate configuration
+# entry of the deployment. This file records the posture the worker is written for.
+version: 1
+
+rules:
+  - jira::sites::list
+  - jira::issues::search
+  - jira::issues::get
+  - jira::transitions::list
+  - jira::comments::list
+  - jira::projects::list
+  - jira::issue-types::list
+  - jira::create-fields::list
+  - jira::users::search
