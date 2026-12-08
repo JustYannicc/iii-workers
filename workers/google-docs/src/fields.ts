@@ -18,6 +18,20 @@ export class TabNotFound extends Schema.TaggedError<TabNotFound>()(
   }
 }
 
+/**
+ * Google's API offers no way to do this yet. The function is here so the gap shows: it names the
+ * route planned for it.
+ */
+export class NotOffered extends Schema.TaggedError<NotOffered>()("NotOffered", {
+  capability: Schema.String,
+  planned_route: Schema.String,
+  reason: Schema.String,
+}) {
+  override get message() {
+    return `${this.capability}: ${this.reason} Planned route: ${this.planned_route}`;
+  }
+}
+
 export const documentId = Id.annotate({
   description:
     "The document's id, as in its address docs.google.com/document/d/<id>/edit.",
@@ -29,6 +43,20 @@ export const tabId = Schema.optionalKey(
   Schema.String.annotate({
     description:
       "Which tab, for a document with tabs (google-docs::documents::text lists them). The first tab when left out.",
+  })
+);
+
+export const segmentId = Schema.optionalKey(
+  Schema.String.annotate({
+    description:
+      "Work in this header, footer or footnote (its id, from google-docs::documents::get or the function that made it) instead of the body.",
+  })
+);
+
+export const suggest = Schema.optionalKey(
+  Schema.Boolean.annotate({
+    description:
+      "Make the change a suggestion, as in Suggesting mode, for the document's editors to accept or reject. false unless given.",
   })
 );
 
@@ -52,13 +80,17 @@ export const fromIndex = Schema.optionalKey(
   })
 );
 
+/** An index given to Google: from 1 in the body, from 0 in a header, footer or footnote. */
+const Place = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
+
 /** Where a range starts and ends, with the end after the start. */
 export const rangeFields = {
-  end_index: Index.annotate({
+  end_index: Place.annotate({
     description: "Where the range ends; the character at it is not included.",
   }),
-  start_index: Index.annotate({
-    description: "Where the range starts, included.",
+  start_index: Place.annotate({
+    description:
+      "Where the range starts, included: from 1 in the body, from 0 in a header, footer or footnote.",
   }),
 };
 
@@ -112,6 +144,10 @@ const revisionId = Schema.NullOr(Schema.String).annotate({
 export const editedFields = {
   document_id: Schema.String,
   revision_id: revisionId,
+  suggestion_ids: Schema.Array(Schema.String).annotate({
+    description:
+      "The suggestions this edit made; empty unless it was sent with suggest.",
+  }),
 };
 export const Edited = Schema.Struct(editedFields);
 export type Edited = typeof Edited.Type;
@@ -131,3 +167,75 @@ export const SuggestionsViewMode = Schema.Literals([
   "PREVIEW_SUGGESTIONS_ACCEPTED",
   "PREVIEW_WITHOUT_SUGGESTIONS",
 ]);
+
+/** Exactly one of a comment thread or a suggestion thread. */
+export const oneThread = Schema.makeFilter(
+  (input: { readonly comment_id?: string; readonly suggestion_id?: string }) =>
+    (input.comment_id === undefined) !== (input.suggestion_id === undefined) ||
+    "give either comment_id or suggestion_id, not both and not neither"
+);
+
+export const threadFields = {
+  comment_id: Schema.optionalKey(
+    Schema.String.annotate({ description: "The comment thread." })
+  ),
+  suggestion_id: Schema.optionalKey(
+    Schema.String.annotate({
+      description: "The suggestion thread, to talk about a suggestion.",
+    })
+  ),
+};
+
+/** Which document, at which revision, and whether as a suggestion: what every edit takes. */
+export const target = {
+  account,
+  document_id: documentId,
+  required_revision_id: requiredRevisionId,
+  suggest,
+  tab_id: tabId,
+};
+
+/** An edit that can also be made in a header, footer or footnote. */
+export const inSegment = { ...target, segment_id: segmentId };
+
+/** A change to the document's make-up rather than its content, which Google cannot suggest. */
+export const plain = {
+  account,
+  document_id: documentId,
+  required_revision_id: requiredRevisionId,
+  tab_id: tabId,
+};
+
+export const insertAt = Schema.optionalKey(
+  Place.annotate({
+    description:
+      "The index to insert at, inside an existing paragraph. The end of the body (or of the segment) when left out.",
+  })
+);
+
+export const styleOf = (example: string) =>
+  Schema.Record(Schema.String, Schema.Unknown).annotate({
+    description: `The style to set, in Google's own field names, such as ${example}.`,
+  });
+
+export const fieldMask = Schema.optionalKey(
+  Schema.String.annotate({
+    description:
+      "Which fields of style to set, comma-separated, such as bold,italic; a field named here but left out of style is reset. The fields given in style when left out.",
+  })
+);
+
+/** A table, by the index it starts at (google-docs::documents::text lists them). */
+export const tableStart = Index.annotate({
+  description:
+    "Where the table starts, as start_index in the tables of google-docs::documents::text.",
+});
+
+/** A count from zero, such as a row or column of a table. */
+export const Position = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
+
+/** The index to insert at, which must be given. */
+export const insertIndex = Place.annotate({
+  description:
+    "The index to insert at, inside an existing paragraph: from 1 in the body, from 0 in a header, footer or footnote.",
+});

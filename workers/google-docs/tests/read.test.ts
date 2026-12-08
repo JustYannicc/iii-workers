@@ -34,10 +34,28 @@ await test("text asks for every tab's content and gives each paragraph with its 
     end_index: 21,
     next_index: null,
     paragraphs: [
-      { end_index: 7, start_index: 1, style: "HEADING_1", text: "Hello\n" },
-      { end_index: 10, start_index: 7, style: "NORMAL_TEXT", text: "￼x\n" },
-      { end_index: 19, start_index: 13, style: null, text: "cell!\n" },
-      { end_index: 21, start_index: 20, style: null, text: "\n" },
+      {
+        cell: null,
+        end_index: 7,
+        start_index: 1,
+        style: "HEADING_1",
+        text: "Hello\n",
+      },
+      {
+        cell: null,
+        end_index: 10,
+        start_index: 7,
+        style: "NORMAL_TEXT",
+        text: "￼x\n",
+      },
+      {
+        cell: { column: 0, row: 0, table_start_index: 10 },
+        end_index: 19,
+        start_index: 13,
+        style: null,
+        text: "cell!\n",
+      },
+      { cell: null, end_index: 21, start_index: 20, style: null, text: "\n" },
     ],
     revision_id: "rev1",
     tab_id: "t.0",
@@ -50,6 +68,7 @@ await test("text asks for every tab's content and gives each paragraph with its 
         title: "Notes",
       },
     ],
+    tables: [{ columns: 1, end_index: 20, rows: 1, start_index: 10 }],
     title: "Garden plans",
   });
 });
@@ -62,7 +81,7 @@ await test("text reads a nested tab by its id", async () => {
   assert.ok(result._tag === "Success");
   assert.equal(result.success.tab_id, "t.notes");
   assert.deepEqual(result.success.paragraphs, [
-    { end_index: 4, start_index: 1, style: null, text: "ab\n" },
+    { cell: null, end_index: 4, start_index: 1, style: null, text: "ab\n" },
   ]);
 });
 
@@ -80,7 +99,13 @@ await test("a long text comes in parts that meet: next_index is where the next p
   const first = await run(call(getText, { document_id: "doc1" }));
   assert.ok(first._tag === "Success");
   assert.deepEqual(first.success.paragraphs, [
-    { end_index: 5, start_index: 1, style: "HEADING_1", text: "Hell" },
+    {
+      cell: null,
+      end_index: 5,
+      start_index: 1,
+      style: "HEADING_1",
+      text: "Hell",
+    },
   ]);
   assert.equal(first.success.next_index, 5);
   const second = await run(
@@ -88,8 +113,20 @@ await test("a long text comes in parts that meet: next_index is where the next p
   );
   assert.ok(second._tag === "Success");
   assert.deepEqual(second.success.paragraphs, [
-    { end_index: 7, start_index: 5, style: "HEADING_1", text: "o\n" },
-    { end_index: 9, start_index: 7, style: "NORMAL_TEXT", text: "￼x" },
+    {
+      cell: null,
+      end_index: 7,
+      start_index: 5,
+      style: "HEADING_1",
+      text: "o\n",
+    },
+    {
+      cell: null,
+      end_index: 9,
+      start_index: 7,
+      style: "NORMAL_TEXT",
+      text: "￼x",
+    },
   ]);
   assert.equal(second.success.next_index, 9);
 });

@@ -2,14 +2,13 @@ import { Layer } from "effect";
 import { layer, runMain, serve } from "iii-effect";
 
 import manifest from "../package.json" with { type: "json" };
-import { getDocumentLive, getTextLive } from "./read.ts";
+import { allHandlers } from "./functions.ts";
 import { service } from "./service.ts";
 import { settings } from "./settings.ts";
-import { handlers } from "./write.ts";
 
 const worker = layer({
   description:
-    "Reads, creates and edits a person's Google Docs, for any Google account connected through signalbox-connect.",
+    "Reads, creates and edits a person's Google Docs, comments and suggestions included, for any Google account connected through signalbox-connect.",
   name: manifest.name,
   version: manifest.version,
 });
@@ -18,9 +17,7 @@ const worker = layer({
 // starts.
 runMain(
   Layer.mergeAll(
-    serve(getDocumentLive, getTextLive, ...handlers).pipe(
-      Layer.provide(settings.layer)
-    ),
+    serve(...allHandlers).pipe(Layer.provide(settings.layer)),
     service.registered
   ).pipe(Layer.provide(worker))
 );
