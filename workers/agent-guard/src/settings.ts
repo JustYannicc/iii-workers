@@ -23,6 +23,20 @@ export const DEFAULT_DENY: readonly string[] = [
   // Start a session with any list of functions it likes.
   "harness::send",
   "harness::compact",
+  // Run a function later as the harness's delivery, which skips this hook.
+  "harness::observe",
+  // Run a function from a queue or a durable publish, outside the harness.
+  "engine::queue::*",
+  "iii::durable::*",
+  "iii::queue::*",
+  // A sandbox, its files and its commands.
+  "sandbox::*",
+  // A bucket can be pointed at a path on the host.
+  "storage::*",
+  // Register a provider whose key is any secret://NAME the router may read, then resolve it.
+  "router::provider::*",
+  "router::models::reconcile",
+  "provider::*",
   // The console's worker: edits a worker's run script and adds it through Compose.
   "ade::*",
   // Install registry workers through Compose.

@@ -1,23 +1,29 @@
 // The guard: the harness asks it before every function an agent calls, in every session, and it
 // answers deny for a function on its list. It reads only the function's id and namespace: the
 // hook is registered asking for those two fields, so a call's arguments never reach this worker.
-import { Effect, Layer, Ref } from "effect";
-import { EvlogLogger, implement, observe } from "iii-effect";
+import { Effect, Layer, Ref, Schema } from "effect";
+import {
+  call,
+  defineFunction,
+  EvlogLogger,
+  implement,
+  observe,
+} from "iii-effect";
 
 import { preCall, status } from "./contracts.ts";
 import { firstMatch } from "./globs.ts";
 import { settings } from "./settings.ts";
 
-export const preCallLive = implement(preCall, ({ call, session_id }) =>
+export const preCallLive = implement(preCall, ({ call: request, session_id }) =>
   Effect.gen(function* decide() {
     const log = yield* EvlogLogger;
     const { deny } = yield* settings.get;
-    const namespace = call.namespace ?? undefined;
-    const matched = firstMatch(deny, call.function_id, namespace);
+    const namespace = request.namespace ?? undefined;
+    const matched = firstMatch(deny, request.function_id, namespace);
     log.set({
       guard: {
         decision: matched === undefined ? "continue" : "deny",
-        function: call.function_id,
+        function: request.function_id,
         ...(matched === undefined ? {} : { matched }),
         ...(session_id === undefined ? {} : { session: session_id }),
       },
@@ -26,16 +32,50 @@ export const preCallLive = implement(preCall, ({ call, session_id }) =>
       ? { decision: "continue" as const }
       : {
           decision: "deny" as const,
-          reason: `${call.function_id} is not for agents on this engine (agent-guard: ${matched}). Ask the person to do it, or use a function made for it.`,
+          reason: `${request.function_id} is not for agents on this engine (agent-guard: ${matched}). Ask the person to do it, or use a function made for it.`,
         };
   })
 );
 
-export const statusLive = (hooked: Ref.Ref<boolean>) =>
+/** The engine's own list of observers, as `engine::functions::info` describes it on 0.27.1. */
+const listObservers = defineFunction({
+  description: "Observers, optionally of one function.",
+  id: "engine::observers::list",
+  input: Schema.Struct({ function_id: Schema.String }),
+  output: Schema.Struct({
+    observers: Schema.Array(
+      Schema.Struct({
+        state: Schema.String,
+        target: Schema.Struct({ function_id: Schema.String }),
+      })
+    ),
+  }),
+});
+
+/**
+ * Whether the hook is in place, as the engine has it now: a flag set at start would still say
+ * yes after the observer was disposed or refused. Reported falsy when the engine cannot say.
+ */
+export const statusLive = (registered: Ref.Ref<boolean>) =>
   implement(status, () =>
     Effect.gen(function* report() {
       const { deny } = yield* settings.get;
-      return { deny: [...deny], hooked: yield* Ref.get(hooked) };
+      const observers = yield* call(listObservers, {
+        function_id: "harness::hook::on-pre-call",
+      }).pipe(
+        Effect.map(
+          ({ observers: all }) =>
+            all.filter(
+              (o) => o.state === "active" && o.target.function_id === preCall.id
+            ).length
+        ),
+        Effect.orElseSucceed(() => 0)
+      );
+      return {
+        deny: [...deny],
+        hooked: observers === 1 && (yield* Ref.get(registered)),
+        observers,
+      };
     })
   );
 
