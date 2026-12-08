@@ -1,0 +1,187 @@
+# zoho-people
+
+Zoho People's attendance, time tracker, timers, timesheets, leave and holidays as functions on the engine, for any Zoho account connected through [`connect`](https://github.com/JustYannicc/iii-workers/tree/main/workers/connect). What Zoho's API leaves out, the worker does on Zoho People's own pages through iii's [`browser`](https://github.com/iii-hq/workers/tree/main/browser) worker, or refuses with the route that will do it named.
+
+## Install
+
+```sh
+iii call compose::add worker=zoho-people worker=connect worker=browser
+```
+
+`browser` is needed only for the web-app functions (`pages::*`, and check-in where Zoho refuses the person's role).
+
+## Quickstart
+
+With a Zoho account connected (below):
+
+```sh
+iii call zoho-people::attendance::get date=2026-03-05
+# { "date": "2026-03-05", "status": "Present", "first_in": "2026-03-05T08:15:00", "hours": 8.25, "punches": [ … ] }
+
+iii call zoho-people::time-logs::list from=2026-03-01 to=2026-03-07
+# { "time_logs": [ { "date": "2026-03-05", "hours": 3.75, "job": { "id": "…", "name": "Release" }, … } ], "more": false }
+
+iii call zoho-people::leave::balance
+# { "balances": [ { "type": { "name": "Vacation", "unit": "days", … }, "available": 24, "booked": 1 } ] }
+```
+
+## Configuration
+
+Entry `zoho-people` in iii's configuration worker; a change applies on the next call, without a restart.
+
+| Setting | Default | What it changes |
+| --- | --- | --- |
+| `date_format` | `dd-MMM-yyyy` | The organisation's date format, as in Zoho People's Settings > Company. Zoho takes and gives many dates in it |
+| `date_formats` | `{}` | Another format for one account, by its name: `{"work":"dd/MM/yyyy"}` |
+| `page_wait_seconds` | `20` | How long a page of the web app may take to open, and then to finish loading |
+| `sign_in_minutes` | `10` | How long `pages::sign-in` waits for the person |
+
+### Connect an account
+
+The worker holds no token. It describes Zoho People to connect as a product of the [Zoho suite](https://github.com/JustYannicc/iii-workers/tree/main/packages/zoho-suite), and sends every request through `connect::request`, which adds the account's token. One Zoho sign-in serves Zoho People and any other Zoho product a person turns on later.
+
+A Zoho account lives in one data centre: `zoho.com`, `zoho.eu`, `zoho.in`, `zoho.com.au`, `zoho.jp`, `zohocloud.ca`, `zoho.sa`, `zoho.com.cn`, `zoho.uk`, `zoho.ae` or `zoho.sg`. Its sign-in (`accounts.<data centre>`) and Zoho People (`people.<data centre>`) are both there, so the data centre is the account's **site** in connect: the person gives it when connecting, and the account keeps it.
+
+Zoho has no self-registration, so whoever runs the engine registers one OAuth client first:
+
+1. In Zoho's API console (`api-console.<data centre>`), add a **Server-based Application** with connect's redirect address, `<public_url>/connect/callback` (`connect::clients::list` shows it). Under **Settings**, turn on Multi-DC for every data centre people will connect from, and tick **Use the same OAuth credentials for all data centers**.
+2. Put its client secret in the secret store with `connect` as its reader, then give connect the client once per data centre: `iii call connect::clients::set service=zoho client_id=… client_secret=secret://ZOHO_CLIENT_SECRET site=zoho.eu`.
+
+Then a person opens `<public_url>/connect`, names the account (`work`), gives the data centre and presses **Connect Zoho**, or follows the link an agent gets from `iii call connect::accounts::sign-in service=zoho-people account=work site=zoho.eu`. Zoho asks them to agree to:
+
+| Scope | For |
+| --- | --- |
+| `AaaServer.profile.READ` | Who signed in: the account's name and email |
+| `ZOHOPEOPLE.attendance.ALL` | Attendance, entries, check-in and out, regularization |
+| `ZOHOPEOPLE.timetracker.ALL` | Time logs, timers, jobs, projects, clients, timesheets |
+| `ZOHOPEOPLE.leave.ALL` | Leave requests, balances, holidays |
+| `ZOHOPEOPLE.forms.READ` | The employee record, for a balance and `employees::get` |
+
+What a person may do still depends on their role in Zoho People: a scope never grants more than the web app would.
+
+### Sign in the browser, for the web app
+
+The browser worker's profile needs a Zoho sign-in of its own, made once by the person: `iii call zoho-people::pages::sign-in` opens Zoho People in a tab of the browser worker, which the iii console shows, and waits until the person has signed in there and pressed Continue. The worker never sees a password. The browser worker has one profile, so at each data centre it is signed in as one person: the sign-in is recorded against the connect account it was made for (in iii's `state` worker, scope `zoho-people.web`), and the web-app functions refuse any other account with `WebSignInRequired`. That record is the person's word when they press Continue; the page itself is not checked for who is signed in.
+
+## What a person can do in Zoho People, and how
+
+Of the 27 things below, 20 go through Zoho's API, 7 through another route (2 built, 5 that refuse with `NeedsAnotherRoute` naming the route until it is built), and none is impossible.
+
+| In Zoho People's web app | Through the API | Through another route | Not possible |
+| --- | --- | --- | --- |
+| See a day's attendance | `attendance::get` |  |  |
+| See attendance over a period, with overtime and shift | `attendance::list` |  |  |
+| See attendance entries | `attendance-entries::list` |  |  |
+| Check in or out | `attendance::check-in`, `::check-out` |  |  |
+| Add, change or delete entries | `attendance-entries::create`, `::update`, `::delete` |  |  |
+| Regularize a past day | `attendance::regularize` |  |  |
+| Log, change or delete time | `time-logs::list`, `::create`, `::update`, `::delete` |  |  |
+| Run a timer: start, pause, resume, see it | `timers::start`, `::pause`, `::resume`, `::get` |  |  |
+| See jobs, projects and clients | `jobs::list`, `projects::list`, `clients::list` |  |  |
+| Create a timesheet and send it for approval | `timesheets::list`, `::create` |  |  |
+| Approve or reject a timesheet | `timesheets::decide` |  |  |
+| Apply for leave, cancel it, see requests | `leave::create`, `::cancel`, `::list` |  |  |
+| See leave balances | `leave::balance` |  |  |
+| See holidays | `holidays::list` |  |  |
+| Ask to work from home, see and cancel such requests | `remote-work::create`, `::list`, `::cancel` |  |  |
+| Ask to be on duty away from the office, see and cancel such requests | `on-duty::types`, `::create`, `::list`, `::cancel` |  |  |
+| Apply for an hourly permission, see and cancel such requests | `permissions::types`, `::create`, `::list`, `::cancel` |  |  |
+| Ask for compensatory off for a day worked, see and cancel such requests | `comp-off::create`, `::list`, `::cancel` |  |  |
+| Ask for a leave grant, see and cancel such requests | `leave-grants::create`, `::list`, `::cancel` |  |  |
+| See an employee's record | `employees::get` |  |  |
+| Check in or out where Zoho refuses the role through its API |  | `attendance::check-in`, `::check-out` press the home page's button (built) |  |
+| See any page: approvals inbox, audit history, reports, team views, settings |  | `pages::read` (built) |  |
+| Start or end a break |  | `attendance::break-start`, `::break-end`: the home page's Break button (refuses until built) |  |
+| Approve or reject leave, regularization, permission, comp-off or leave grants |  | `approvals::decide`: the Approvals page, or Zoho Flow's Approve record (refuses until built) |  |
+| Withdraw a submitted timesheet |  | `timesheets::withdraw`: the timesheet's Withdraw action (refuses until built) |  |
+| Cancel some days of a leave |  | `leave::cancel-days`: the request's partial cancellation (refuses until built) |  |
+| Change the organisation's settings (admin) |  | `admin-settings::update`: the Settings pages (refuses until built) |  |
+
+## Functions
+
+Every function takes `account`; most take `employee`, another employee's email, and are about the person the account signed in as without it. Reads are marked read-only and open to agents; writes need approval.
+
+| Function | Does |
+| --- | --- |
+| `zoho-people::attendance::get` | One day: status, first in, last out, hours, breaks, every punch |
+| `zoho-people::attendance::list` | Day by day over a range, with overtime, shortfall and shift |
+| `zoho-people::attendance-entries::list` | Entries over a range, with their ids |
+| `zoho-people::attendance-entries::create` | Add a punch pair for any day (attendance admins) |
+| `zoho-people::attendance-entries::update`, `::delete` | Change or remove one entry |
+| `zoho-people::attendance::check-in`, `::check-out` | Punch now; through the web app's button when the API refuses the role (permission denied), once the browser is signed in; the note is not sent that way |
+| `zoho-people::attendance::regularize` | Ask for a past day to be corrected |
+| `zoho-people::attendance::break-start`, `::break-end` | Start or end a break (refuses until its route is built) |
+| `zoho-people::time-logs::list` | Time logged over at most 31 days |
+| `zoho-people::time-logs::create`, `::update`, `::delete` | Log, change or remove time |
+| `zoho-people::timers::get`, `::start`, `::pause`, `::resume` | The running timer, and running one; Zoho's stop is a pause |
+| `zoho-people::jobs::list`, `zoho-people::projects::list`, `zoho-people::clients::list` | What time is logged against |
+| `zoho-people::timesheets::list`, `::create` | Timesheets, and sending a period for approval |
+| `zoho-people::timesheets::decide` | Approve or reject a timesheet, whole or per time log |
+| `zoho-people::timesheets::withdraw` | Take a timesheet back from approval (refuses until its route is built) |
+| `zoho-people::leave::list`, `::balance` | Leave requests, and what is left of each type |
+| `zoho-people::leave::create`, `::cancel` | Apply for leave, cancel a request |
+| `zoho-people::leave::cancel-days` | Cancel some days of a leave (refuses until its route is built) |
+| `zoho-people::approvals::decide` | Approve or reject a leave, regularization, permission, comp-off or grant request (refuses until its route is built) |
+| `zoho-people::holidays::list` | The organisation's holidays |
+| `zoho-people::remote-work::list`, `::create`, `::cancel` | Work-from-home requests |
+| `zoho-people::on-duty::types`, `::list`, `::create`, `::cancel` | On-duty requests: time working away from the office |
+| `zoho-people::permissions::types`, `::list`, `::create`, `::cancel` | Hourly permissions: short absences within a day |
+| `zoho-people::comp-off::list`, `::create`, `::cancel` | Compensatory off for days worked |
+| `zoho-people::leave-grants::list`, `::create`, `::cancel` | Leave grants: extra leave of a grant type |
+| `zoho-people::employees::get` | An employee's record |
+| `zoho-people::admin-settings::update` | Change an organisation setting (refuses until its route is built) |
+| `zoho-people::pages::read` | A page of the web app as text, by its address after `zp#` |
+| `zoho-people::pages::sign-in` | Wait for the person to sign in in the browser worker |
+
+## Failures
+
+| Failure | Means | What helps |
+| --- | --- | --- |
+| `AccountNotFound` | No Zoho account is connected, or none has that name | A person opens its `sign_in_url` |
+| `SignInRequired` | Zoho refused the sign-in, or the person removed the app | A person signs in again at its `sign_in_url` |
+| `ServiceUnavailable` | Zoho or connect could not be reached | Try again later |
+| `ServiceRefused` | Zoho refused, with its reason: no permission, a rule (future day, holiday, over the attendance hours), or its rate limit | Read the reason; Zoho locks an endpoint for 2 to 10 minutes after its per-minute limit |
+| `UnexpectedAnswer` | Zoho answered with something this worker cannot read | For a change, look before sending it again: it may have happened |
+| `NeedsAnotherRoute` | Zoho's API cannot do this; its route is named and not built yet | The person does it in Zoho People's web app |
+| `BrowserUnavailable` | The browser worker is not running or could not open the page | Start `browser`; try again |
+| `WebSignInRequired` | The browser worker is not signed in to Zoho as this account | The person runs `pages::sign-in` once |
+
+## Permissions
+
+Reads are open to agents without approval; every write, and `pages::sign-in`, needs approval, since it acts in the person's name on their employer's records. `zoho-people::on-config-change` re-reads the settings when the configuration worker reports a change; agents may not call it.
+
+## Observability
+
+Each invocation is one wide event in the engine's logs (`engine::logs::list` with the call's trace id), with the account, the date format, Zoho's status and, for lists, how many rows could not be read; never a token.
+
+## Proving it without a Zoho account
+
+`live/` has a fake Zoho data centre: the accounts server (sign-in, tokens, who is signed in) and the part of the People API the proof uses, over HTTPS, in the shapes Zoho documents, with made-up ids. With a local engine running `state`, `secrets`, `http` and `cron`:
+
+```sh
+# check-public: allow-next-line a reserved test name, nobody's machine
+openssl req -x509 -newkey rsa:2048 -nodes -keyout key.pem -out cert.pem -days 2 -subj /CN=zoho.test -addext "subjectAltName=DNS:accounts.zoho.test,DNS:people.zoho.test"
+node workers/zoho-people/live/fake-zoho.ts cert.pem key.pem &
+NODE_EXTRA_CA_CERTS=cert.pem node --import ./workers/zoho-people/live/hosts.ts workers/connect/src/index.ts &
+(cd workers/zoho-people && node src/index.ts) &
+pnpm call secrets::set '{"name":"ZOHO_TEST_CLIENT_SECRET","value":"fake-client-secret","consumers":["connect"]}'
+pnpm call connect::clients::set '{"service":"zoho","client_id":"1000.FAKECLIENT","client_secret":"secret://ZOHO_TEST_CLIENT_SECRET","site":"zoho.test"}'
+pnpm call connect::accounts::sign-in '{"service":"zoho-people","account":"work","site":"zoho.test"}'   # open the link
+pnpm call zoho-people::attendance::get '{"date":"2026-03-05"}'
+```
+
+`live/hosts.ts`, loaded only into the proof's connect, makes names under `zoho.test` reach the fake on this machine and its port. The fake's consent page agrees at once.
+
+## Files
+
+| File | For |
+| --- | --- |
+| `src/service.ts` | Zoho People as a product of the Zoho suite |
+| `src/contracts/` | The functions' contracts, by area |
+| `src/attendance.ts`, `src/time.ts`, `src/timers.ts`, `src/leave.ts`, `src/requests.ts` | The handlers on Zoho's API |
+| `src/pages.ts`, `src/web/browser.ts` | The handlers on the web app, through iii's browser worker |
+| `src/routes.ts` | The functions that wait for another route |
+| `src/people.ts`, `src/answers.ts`, `src/dates.ts` | One request, Zoho's answers with their 18-digit ids kept exact, dates both ways |
+| `src/settings.ts` | The settings |
+| `tests/` | Every handler against a stand-in for connect, Zoho and the browser |
+| `live/` | A fake Zoho data centre for proving it on an engine |
