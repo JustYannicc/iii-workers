@@ -2,8 +2,9 @@ import { AccountNotFound, listAccounts, request } from "connect/contracts";
 import type { defineService } from "connect/service";
 // Testing a product's worker without an engine, connect or Atlassian (`atlassian/testing`): its
 // functions on a test worker, with stand-ins for connect::request (answered by the product's
-// fake) and connect::accounts::list that keep accounts under the suite as connect does, for the
-// public tenant_info, and every wide event collected.
+// fake, its withheld fields replaced as connect replaces them) and connect::accounts::list that
+// keep accounts under the suite as connect does, for the public tenant_info, and every wide event
+// collected.
 import { Effect, Layer, Option } from "effect";
 import type { WideEvent } from "evlog";
 import { implement, serve, testLayer } from "iii-effect";
@@ -12,6 +13,23 @@ import type { IIIWorker } from "iii-effect";
 import { makeSiteLookup, SiteLookup, TenantLookup } from "./sites.ts";
 import type { Answer, Request } from "./stand-in.ts";
 import type { Product } from "./suite.ts";
+import { withheldAt } from "./withheld.ts";
+
+/** As connect does: every withheld field is replaced in the answer, at any depth. */
+const withheld = (body: unknown, fields: readonly string[]): unknown => {
+  if (fields.length === 0 || typeof body !== "object" || body === null) {
+    return body;
+  }
+  if (Array.isArray(body)) {
+    return body.map((item: unknown) => withheld(item, fields));
+  }
+  return Object.fromEntries(
+    Object.entries(body).map(([key, value]: [string, unknown]) => [
+      key,
+      fields.includes(key) ? "[withheld]" : withheld(value, fields),
+    ])
+  );
+};
 
 /** One request a function asked connect to send. */
 export type Sent = typeof request.input.Type;
@@ -62,7 +80,11 @@ export const productTestWorker = (options: {
           input.path === "/oauth/token/accessible-resources"
             ? { body: { message: "Unauthorized" }, status: 401 }
             : options.fake(input);
-        return { account, ...answer };
+        const fields = withheldAt(
+          options.service.service.api.withhold,
+          input.path
+        );
+        return { account, ...answer, body: withheld(answer.body, fields) };
       })
     ),
     // Connect keeps accounts under the suite and lists them by it.

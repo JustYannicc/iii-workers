@@ -254,6 +254,140 @@ await test("an operation the service's scopes do not cover is refused unsent, na
   );
 });
 
+await test("an operation named in `refused` by its segment is refused unsent with its reason, whatever the scopes", async () => {
+  const reasons: string[] = [];
+  const getIssueWith = (
+    refused: Parameters<typeof apiFunctions>[0]["refused"]
+  ) => {
+    const [built] = apiFunctions({
+      at,
+      failure: Refused,
+      refuse: (_operation, refusal) => {
+        reasons.push(refusal.reason);
+        return new Refused();
+      },
+      ...(refused === undefined ? {} : { refused }),
+      scopes: ["read:jira-work"],
+      table: {
+        ...tables.jira,
+        operations: tables.jira.operations.filter(
+          (op) => op.name === "get-issue"
+        ),
+      },
+    });
+    assert.ok(built);
+    return built;
+  };
+  const reason = {
+    reason: "It answers a credential.",
+    route: "A secret store.",
+  };
+  sent.length = 0;
+  const refusedOne = getIssueWith({ "api::get-issue": reason });
+  const result = await run(
+    refusedOne,
+    call(refusedOne.spec, { issueIdOrKey: "PROJ-1" })
+  );
+  assert.ok(result._tag === "Failure" && result.failure instanceof Refused);
+  assert.deepEqual(reasons, ["It answers a credential."]);
+  assert.deepEqual(sent, []);
+  // Another table's operation of the same name is not this one.
+  const other = getIssueWith({ "agile::get-issue": reason });
+  const sentOn = await run(other, call(other.spec, { issueIdOrKey: "PROJ-1" }));
+  assert.equal(sentOn._tag, "Success");
+  assert.equal(sent.length, 1);
+});
+
+/** get-issue alone, its answer read with `withhold` as the service's. */
+const getIssueWithheld = (withhold: readonly string[]) => {
+  const [built] = apiFunctions({
+    at,
+    failure: Refused,
+    table: {
+      ...tables.jira,
+      operations: tables.jira.operations.filter(
+        (op) => op.name === "get-issue"
+      ),
+    },
+    withhold,
+  });
+  assert.ok(built);
+  return built;
+};
+
+await test("a field the service withholds takes any JSON in the answer, where Atlassian documents an object", async () => {
+  // connect answers [withheld] for `fields`, an object in Atlassian's document.
+  next = { fields: "[withheld]", id: "10001", key: "PROJ-1" };
+  const strict = getIssueWithheld([]);
+  const refusedAnswer = await run(
+    strict,
+    call(strict.spec, { issueIdOrKey: "PROJ-1" })
+  );
+  assert.equal(refusedAnswer._tag, "Failure");
+  const loose = getIssueWithheld(["fields"]);
+  const answered = await run(
+    loose,
+    call(loose.spec, { issueIdOrKey: "PROJ-1" })
+  );
+  assert.equal(answered._tag, "Success");
+  next = { ok: true };
+});
+
+/** create-issue alone, refusing with the reason it is given, sent with `withhold` as the service's. */
+const createIssueWithheld = (
+  withhold: Parameters<typeof apiFunctions>[0]["withhold"],
+  reasons: string[]
+) => {
+  const [built] = apiFunctions({
+    at,
+    failure: Refused,
+    refuse: (_operation, refusal) => {
+      reasons.push(refusal.reason);
+      return new Refused();
+    },
+    table: {
+      ...tables.jira,
+      operations: tables.jira.operations.filter(
+        (op) => op.name === "create-issue"
+      ),
+    },
+    ...(withhold === undefined ? {} : { withhold }),
+  });
+  assert.ok(built);
+  return built;
+};
+
+await test("a body carrying a credential the service withholds is refused unsent, naming it", async () => {
+  const reasons: string[] = [];
+  const body = {
+    fields: { project: { key: "PROJ" }, properties: [{ apiKey: "k-1" }] },
+  };
+  sent.length = 0;
+  const refusing = createIssueWithheld(["apiKey"], reasons);
+  const result = await run(refusing, call(refusing.spec, { body }));
+  assert.ok(result._tag === "Failure" && result.failure instanceof Refused);
+  assert.match(reasons[0] ?? "", /carries apiKey, a credential/u);
+  assert.deepEqual(sent, []);
+  // Withheld on this endpoint by path: refused all the same.
+  const here = createIssueWithheld(
+    [{ fields: ["apiKey"], path: "/ex/jira/*/rest/api/3/issue" }],
+    reasons
+  );
+  const refusedHere = await run(here, call(here.spec, { body }));
+  assert.ok(
+    refusedHere._tag === "Failure" && refusedHere.failure instanceof Refused
+  );
+  assert.deepEqual(sent, []);
+  // Withheld only on another endpoint: this one sends it.
+  const elsewhere = createIssueWithheld(
+    [{ fields: ["apiKey"], path: "/ex/jira/*/rest/api/3/webhook" }],
+    reasons
+  );
+  const sentOn = await run(elsewhere, call(elsewhere.spec, { body }));
+  assert.equal(sentOn._tag, "Success");
+  assert.equal(sent.length, 1);
+});
+
 await test("a path value of '', '.' or '..' is refused unsent: it would reach another address", async () => {
   sent.length = 0;
   const deleteComment = byName(tables.jira, "delete-comment");
