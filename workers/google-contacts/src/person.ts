@@ -1,19 +1,14 @@
 /* oxlint-disable no-redeclare -- a schema and its type share a name. */
 // Google's Person, as the People API answers it, and how it becomes this worker's person.
 import { Schema } from "effect";
-import { given } from "signalbox-connect/service";
 
-import type {
-  ContactFields,
-  Person,
-  PersonDetails,
-} from "./contracts/shared.ts";
+import type { Person, PersonDetails } from "./contracts/person.ts";
 
 /** What every person in a list is read with. */
 export const LIST_FIELDS =
   "names,emailAddresses,phoneNumbers,organizations,photos";
-/** And one person on their own, with the sources whose etag guards a change. */
-export const DETAIL_FIELDS = `${LIST_FIELDS},addresses,birthdays,biographies,metadata`;
+/** And one person on their own: everything of the edit form, and the sources an update needs. */
+export const DETAIL_FIELDS = `${LIST_FIELDS},addresses,birthdays,biographies,nicknames,fileAses,urls,relations,events,userDefined,imClients,sipAddresses,memberships,metadata`;
 
 // The parts of Google's Person this worker reads; the rest is dropped.
 // https://developers.google.com/people/api/rest/v1/people#Person
@@ -21,62 +16,39 @@ const Metadata = Schema.optionalKey(
   Schema.Struct({ primary: Schema.optionalKey(Schema.Boolean) })
 );
 export const Text = Schema.optionalKey(Schema.String);
+const Many = <F extends Schema.Struct.Fields>(fields: F) =>
+  Schema.optionalKey(
+    Schema.Array(Schema.Struct({ ...fields, metadata: Metadata }))
+  );
+const GoogleDate = Schema.optionalKey(
+  Schema.Struct({
+    day: Schema.optionalKey(Schema.Int),
+    month: Schema.optionalKey(Schema.Int),
+    year: Schema.optionalKey(Schema.Int),
+  })
+);
+
 export const GooglePerson = Schema.Struct({
-  addresses: Schema.optionalKey(
-    Schema.Array(
-      Schema.Struct({
-        city: Text,
-        country: Text,
-        formattedValue: Text,
-        metadata: Metadata,
-        postalCode: Text,
-        region: Text,
-        streetAddress: Text,
-        type: Text,
-      })
-    )
-  ),
-  biographies: Schema.optionalKey(
-    Schema.Array(
-      Schema.Struct({ contentType: Text, metadata: Metadata, value: Text })
-    )
-  ),
-  birthdays: Schema.optionalKey(
-    Schema.Array(
-      Schema.Struct({
-        date: Schema.optionalKey(
-          Schema.Struct({
-            day: Schema.optionalKey(Schema.Int),
-            month: Schema.optionalKey(Schema.Int),
-            year: Schema.optionalKey(Schema.Int),
-          })
-        ),
-        metadata: Metadata,
-        text: Text,
-      })
-    )
-  ),
-  emailAddresses: Schema.optionalKey(
-    Schema.Array(Schema.Struct({ metadata: Metadata, type: Text, value: Text }))
-  ),
-  names: Schema.optionalKey(
-    Schema.Array(Schema.Struct({ displayName: Text, metadata: Metadata }))
-  ),
-  organizations: Schema.optionalKey(
-    Schema.Array(Schema.Struct({ metadata: Metadata, name: Text, title: Text }))
-  ),
-  phoneNumbers: Schema.optionalKey(
-    Schema.Array(Schema.Struct({ metadata: Metadata, type: Text, value: Text }))
-  ),
-  photos: Schema.optionalKey(
-    Schema.Array(
-      Schema.Struct({
-        default: Schema.optionalKey(Schema.Boolean),
-        metadata: Metadata,
-        url: Text,
-      })
-    )
-  ),
+  addresses: Many({
+    city: Text,
+    country: Text,
+    formattedValue: Text,
+    postalCode: Text,
+    region: Text,
+    streetAddress: Text,
+    type: Text,
+  }),
+  biographies: Many({ contentType: Text, value: Text }),
+  birthdays: Many({ date: GoogleDate, text: Text }),
+  emailAddresses: Many({ type: Text, value: Text }),
+  events: Many({ date: GoogleDate, type: Text }),
+  fileAses: Many({ value: Text }),
+  imClients: Many({ protocol: Text, type: Text, username: Text }),
+  memberships: Many({
+    contactGroupMembership: Schema.optionalKey(
+      Schema.Struct({ contactGroupResourceName: Text })
+    ),
+  }),
   // A person's sources; a saved contact's CONTACT source carries the etag an update must match.
   metadata: Schema.optionalKey(
     Schema.Struct({
@@ -85,7 +57,26 @@ export const GooglePerson = Schema.Struct({
       ),
     })
   ),
+  names: Many({
+    displayName: Text,
+    familyName: Text,
+    givenName: Text,
+    honorificPrefix: Text,
+    honorificSuffix: Text,
+    middleName: Text,
+    phoneticFamilyName: Text,
+    phoneticGivenName: Text,
+    phoneticMiddleName: Text,
+  }),
+  nicknames: Many({ value: Text }),
+  organizations: Many({ department: Text, name: Text, title: Text }),
+  phoneNumbers: Many({ type: Text, value: Text }),
+  photos: Many({ default: Schema.optionalKey(Schema.Boolean), url: Text }),
+  relations: Many({ person: Text, type: Text }),
   resourceName: Schema.String,
+  sipAddresses: Many({ type: Text, value: Text }),
+  urls: Many({ type: Text, value: Text }),
+  userDefined: Many({ key: Text, value: Text }),
 });
 export type GooglePerson = typeof GooglePerson.Type;
 
@@ -101,6 +92,7 @@ const primaryFirst = <
       Number(a.metadata?.primary === true)
   );
 
+/** Entries that have a value, as `{ type, value }`. */
 const labelled = (
   entries:
     | readonly {
@@ -116,10 +108,23 @@ const labelled = (
       : [{ type: each.type ?? null, value: each.value }]
   );
 
+const values = (
+  entries:
+    | readonly {
+        readonly value?: string;
+        readonly metadata?: { readonly primary?: boolean };
+      }[]
+    | undefined
+) =>
+  primaryFirst(entries).flatMap((each) =>
+    each.value === undefined ? [] : [each.value]
+  );
+
 export const personOf = (person: GooglePerson): Person => ({
   emails: labelled(person.emailAddresses),
   name: primaryFirst(person.names)[0]?.displayName ?? null,
   organizations: primaryFirst(person.organizations).map((each) => ({
+    department: each.department ?? null,
     name: each.name ?? null,
     title: each.title ?? null,
   })),
@@ -139,8 +144,8 @@ const CONTENT_TYPES: Record<string, "text_plain" | "text_html"> = {
 
 const two = (value: number) => String(value).padStart(2, "0");
 
-/** A birthday as YYYY-MM-DD, --MM-DD without a year, or null without a month and day. */
-const dateOf = (
+/** A date as YYYY-MM-DD, --MM-DD without a year, or null without a month and day. */
+export const dateOf = (
   date: { year?: number; month?: number; day?: number } | undefined
 ) => {
   if (date?.month === undefined || date.day === undefined) {
@@ -157,9 +162,24 @@ export const etagOf = (person: GooglePerson): string | null =>
   person.metadata?.sources?.find((each) => each.type === "CONTACT")?.etag ??
   null;
 
+const namePartsOf = (person: GooglePerson) => {
+  const [name] = primaryFirst(person.names);
+  return name === undefined
+    ? null
+    : {
+        family: name.familyName ?? null,
+        given: name.givenName ?? null,
+        middle: name.middleName ?? null,
+        phonetic_family: name.phoneticFamilyName ?? null,
+        phonetic_given: name.phoneticGivenName ?? null,
+        phonetic_middle: name.phoneticMiddleName ?? null,
+        prefix: name.honorificPrefix ?? null,
+        suffix: name.honorificSuffix ?? null,
+      };
+};
+
 export const detailsOf = (person: GooglePerson): PersonDetails => ({
   ...personOf(person),
-  etag: etagOf(person),
   addresses: primaryFirst(person.addresses).map((each) => ({
     city: each.city ?? null,
     country: each.country ?? null,
@@ -183,6 +203,39 @@ export const detailsOf = (person: GooglePerson): PersonDetails => ({
     date: dateOf(each.date),
     text: each.text ?? null,
   })),
+  chat: primaryFirst(person.imClients).flatMap((each) =>
+    each.username === undefined
+      ? []
+      : [
+          {
+            protocol: each.protocol ?? null,
+            type: each.type ?? null,
+            username: each.username,
+          },
+        ]
+  ),
+  custom_fields: primaryFirst(person.userDefined).flatMap((each) =>
+    each.key === undefined ? [] : [{ key: each.key, value: each.value ?? "" }]
+  ),
+  etag: etagOf(person),
+  events: primaryFirst(person.events).map((each) => ({
+    date: dateOf(each.date),
+    type: each.type ?? null,
+  })),
+  file_as: values(person.fileAses)[0] ?? null,
+  internet_calls: labelled(person.sipAddresses),
+  labels: (person.memberships ?? []).flatMap((each) => {
+    const name = each.contactGroupMembership?.contactGroupResourceName;
+    return name === undefined ? [] : [name];
+  }),
+  name_parts: namePartsOf(person),
+  nicknames: values(person.nicknames),
+  relations: primaryFirst(person.relations).flatMap((each) =>
+    each.person === undefined
+      ? []
+      : [{ person: each.person, type: each.type ?? null }]
+  ),
+  websites: labelled(person.urls),
 });
 
 // https://developers.google.com/people/api/rest/v1/PersonResponse
@@ -191,68 +244,3 @@ export const PersonResponse = Schema.Struct({
   requestedResourceName: Text,
   status: Schema.optionalKey(Schema.Struct({ message: Text })),
 });
-
-const labelledIn = (
-  entries: readonly { readonly value: string; readonly type?: string }[]
-) => entries.map((each) => given({ type: each.type, value: each.value }));
-
-/**
- * The fields a write sets, as Google's Person, and the Person fields they replace (an update's
- * updatePersonFields). A field left out is in neither.
- */
-export const bodyOf = (fields: ContactFields) => {
-  const body: Record<string, unknown> = {};
-  if (fields.name !== undefined) {
-    body.names = [
-      given({
-        familyName: fields.name.family,
-        givenName: fields.name.given,
-        middleName: fields.name.middle,
-      }),
-    ];
-  }
-  if (fields.emails !== undefined) {
-    body.emailAddresses = labelledIn(fields.emails);
-  }
-  if (fields.phones !== undefined) {
-    body.phoneNumbers = labelledIn(fields.phones);
-  }
-  if (fields.organizations !== undefined) {
-    body.organizations = fields.organizations.map((each) =>
-      given({ department: each.department, name: each.name, title: each.title })
-    );
-  }
-  if (fields.addresses !== undefined) {
-    body.addresses = fields.addresses.map((each) =>
-      given({
-        city: each.city,
-        country: each.country,
-        postalCode: each.postal_code,
-        region: each.region,
-        streetAddress: each.street,
-        type: each.type,
-      })
-    );
-  }
-  if (fields.birthday !== undefined) {
-    body.birthdays =
-      fields.birthday === null
-        ? []
-        : [
-            {
-              date: given({
-                day: fields.birthday.day,
-                month: fields.birthday.month,
-                year: fields.birthday.year,
-              }),
-            },
-          ];
-  }
-  if (fields.notes !== undefined) {
-    body.biographies =
-      fields.notes === null
-        ? []
-        : [{ contentType: "TEXT_PLAIN", value: fields.notes }];
-  }
-  return { body, mask: Object.keys(body).toSorted() };
-};

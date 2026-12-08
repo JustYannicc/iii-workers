@@ -166,7 +166,14 @@ export const modifyMembers = defineFunction({
     add: Schema.optionalKey(Schema.Array(ContactName)),
     group: GroupName,
     remove: Schema.optionalKey(Schema.Array(ContactName)),
-  }),
+  }).check(
+    Schema.makeFilter((input) => {
+      const count = (input.add?.length ?? 0) + (input.remove?.length ?? 0);
+      return count >= 1 && count <= 1000
+        ? undefined
+        : "Add or remove between 1 and 1000 contacts in all.";
+    })
+  ),
   output: Schema.Struct({
     kept: Schema.Array(Schema.String).annotate({
       description:

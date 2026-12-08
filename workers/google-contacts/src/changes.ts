@@ -4,9 +4,11 @@
 import { Effect, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 
+import { bodyOf } from "./body.ts";
 import {
   Changed,
   createPeople,
+  ServiceRefused,
   createPerson,
   deletePeople,
   deletePerson,
@@ -18,7 +20,6 @@ import {
 import type { ContactFields } from "./contracts.ts";
 import { personPath } from "./people.ts";
 import {
-  bodyOf,
   DETAIL_FIELDS,
   detailsOf,
   etagOf,
@@ -35,16 +36,38 @@ type Change = ContactFields & {
 const Raw = Schema.Record(Schema.String, Schema.Unknown);
 
 /**
+ * Google's own refusal of a change made since the read (400, failedPrecondition on the etag), as
+ * the same Changed the worker's own check raises.
+ */
+const changedSince =
+  (resourceName: string) =>
+  <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    effect.pipe(
+      Effect.mapError((failure) =>
+        failure instanceof ServiceRefused &&
+        failure.status === 400 &&
+        /etag|precondition/iu.test(failure.reason)
+          ? new Changed({ resource_name: resourceName })
+          : failure
+      )
+    );
+
+/**
  * The contact as Google has it now, with the change laid over it, and the fields it replaces.
  * Fails with Changed when the caller's etag is not the contact's.
  */
 const prepare = (account: string | undefined, change: Change) =>
   Effect.gen(function* prepareChange() {
+    // The contact's own data only: a profile's entries sent back would put a second value in
+    // fields a contact may hold once (names, birthdays, notes), which Google refuses.
     const answer = yield* service.send({
       account,
       method: "GET",
       path: personPath(change.resource_name),
-      query: { personFields: DETAIL_FIELDS },
+      query: {
+        personFields: DETAIL_FIELDS,
+        sources: "READ_SOURCE_TYPE_CONTACT",
+      },
     });
     const current = yield* Effect.succeed(answer).pipe(
       service.as(GooglePerson)
@@ -125,7 +148,7 @@ export const updatePersonLive = implement(updatePerson, (input) =>
           updatePersonFields: mask.join(","),
         },
       })
-      .pipe(service.as(GooglePerson));
+      .pipe(service.as(GooglePerson), changedSince(input.resource_name));
     return detailsOf(updated);
   })
 );
@@ -138,21 +161,32 @@ export const updatePeopleLive = implement(updatePeople, (input) =>
       (change) => prepare(input.account, change),
       { concurrency: 8 }
     );
-    // One mask for the whole request: a contact that does not change a field gets it back as read.
-    const mask = [...new Set(prepared.flatMap((each) => each.mask))].toSorted();
-    log.set({ people: { asked: input.contacts.length, fields: mask } });
-    if (mask.length === 0) {
-      return { people: prepared.map((each) => detailsOf(each.current)) };
+    // A contact that changes nothing is answered as read and not sent. The rest share one mask:
+    // a contact that does not change a field another one changes gets it back as read.
+    const changing = prepared.flatMap((each, index) => {
+      const name = input.contacts[index]?.resource_name;
+      return each.mask.length === 0 || name === undefined
+        ? []
+        : [{ ...each, name }];
+    });
+    const unchanged = prepared.filter((each) => each.mask.length === 0);
+    const mask = [...new Set(changing.flatMap((each) => each.mask))].toSorted();
+    log.set({
+      people: {
+        asked: input.contacts.length,
+        changed: changing.length,
+        fields: mask,
+      },
+    });
+    if (changing.length === 0) {
+      return { people: unchanged.map((each) => detailsOf(each.current)) };
     }
     const answer = yield* service
       .send({
         account: input.account,
         body: {
           contacts: Object.fromEntries(
-            input.contacts.map((change, index) => [
-              change.resource_name,
-              prepared[index]?.person,
-            ])
+            changing.map((each) => [each.name, each.person])
           ),
           readMask: DETAIL_FIELDS,
           updateMask: mask.join(","),
@@ -167,12 +201,16 @@ export const updatePeopleLive = implement(updatePeople, (input) =>
               Schema.Record(Schema.String, PersonResponse)
             ),
           })
-        )
+        ),
+        changedSince(changing.map((each) => each.name).join(", "))
       );
     return {
-      people: Object.values(answer.updateResult ?? {}).flatMap((each) =>
-        each.person === undefined ? [] : [detailsOf(each.person)]
-      ),
+      people: [
+        ...Object.values(answer.updateResult ?? {}).flatMap((each) =>
+          each.person === undefined ? [] : [detailsOf(each.person)]
+        ),
+        ...unchanged.map((each) => detailsOf(each.current)),
+      ],
     };
   })
 );

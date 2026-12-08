@@ -4,14 +4,8 @@ import { Schema } from "effect";
 import { writes } from "google-suite";
 import { defineFunction } from "iii-effect";
 
-import {
-  account,
-  Changed,
-  ContactFields,
-  ContactName,
-  Failure,
-  PersonDetails,
-} from "./shared.ts";
+import { ContactFields, PersonDetails } from "./person.ts";
+import { account, Changed, ContactName, Failure } from "./shared.ts";
 
 const Etag = Schema.optionalKey(
   Schema.String.annotate({
@@ -75,7 +69,16 @@ export const updatePeople = defineFunction({
         resource_name: ContactName,
         ...ContactFields.fields,
       })
-    ).check(Schema.isMinLength(1), Schema.isMaxLength(200)),
+    ).check(
+      Schema.isMinLength(1),
+      Schema.isMaxLength(200),
+      Schema.makeFilter((contacts) =>
+        new Set(contacts.map((each) => each.resource_name)).size ===
+        contacts.length
+          ? undefined
+          : "Each contact may appear once; put all its changes in one entry."
+      )
+    ),
   }),
   output: Schema.Struct({ people: Schema.Array(PersonDetails) }),
 });

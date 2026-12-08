@@ -4,13 +4,12 @@ import { Schema } from "effect";
 import { reads, writes } from "google-suite";
 import { defineFunction } from "iii-effect";
 
+import { Person, PersonDetails } from "./person.ts";
 import {
   account,
   Failure,
   NextPage,
   OtherContactName,
-  Person,
-  PersonDetails,
   Total,
 } from "./shared.ts";
 

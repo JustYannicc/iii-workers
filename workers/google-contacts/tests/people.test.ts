@@ -16,6 +16,7 @@ import {
   searchPeople,
   ServiceRefused,
 } from "../src/contracts.ts";
+import { DETAIL_FIELDS } from "../src/person.ts";
 import { account, functions } from "./support.ts";
 
 const ada = {
@@ -130,7 +131,13 @@ await test("a search warms up each source once, then asks both with the fields e
           { type: "home", value: "ada@example.com" },
         ],
         name: "Ada Lovelace",
-        organizations: [{ name: "Analytical Engines", title: "Programmer" }],
+        organizations: [
+          {
+            department: null,
+            name: "Analytical Engines",
+            title: "Programmer",
+          },
+        ],
         phones: [{ type: "mobile", value: "+41 79 000 00 00" }],
         photo_url: null,
         resource_name: "people/c111",
@@ -292,8 +299,7 @@ await test("reading a contact asks for its details and shapes addresses, birthda
       method: "GET",
       path: "/v1/people/c111",
       query: {
-        personFields:
-          "names,emailAddresses,phoneNumbers,organizations,photos,addresses,birthdays,biographies,metadata",
+        personFields: DETAIL_FIELDS,
       },
       service: "google-contacts",
     },

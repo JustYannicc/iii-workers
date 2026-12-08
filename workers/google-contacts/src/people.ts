@@ -160,10 +160,13 @@ export const getPeopleLive = implement(getPeople, (input) =>
       (name) =>
         readPerson(input.account, name).pipe(
           Effect.map((person) => ({ person: detailsOf(person) })),
+          // Only a name Google does not know is missing; any other refusal is the caller's.
           Effect.catchTag("ServiceRefused", (refused) =>
-            Effect.succeed({
-              missing: { reason: refused.message, resource_name: name },
-            })
+            refused.status === 404
+              ? Effect.succeed({
+                  missing: { reason: refused.message, resource_name: name },
+                })
+              : Effect.fail(refused)
           )
         ),
       { concurrency: 8 }
