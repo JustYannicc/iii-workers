@@ -8,27 +8,22 @@ import type { FunctionSpec } from "iii-effect";
 import type { Failure } from "./contracts.ts";
 import {
   animateObject,
-  copyPresentation,
   createChart,
   createComment,
   createVideoFromDrive,
   createWordArt,
   cropImage,
-  exportPresentation,
   importSlides,
   listComments,
   NeedsAnotherRoute,
   PLANNED,
   presentationHistory,
   publishPresentation,
-  renamePresentation,
   resolveComment,
   restoreVersion,
   setLayout,
   setTheme,
   setTransition,
-  sharePresentation,
-  trashPresentation,
   uploadImage,
 } from "./contracts.ts";
 
@@ -50,11 +45,6 @@ const refuse = <I, O>(
 
 /** Every refusing function, served beside the others. */
 export const routesLive = [
-  refuse(renamePresentation),
-  refuse(copyPresentation),
-  refuse(trashPresentation),
-  refuse(sharePresentation),
-  refuse(exportPresentation),
   refuse(presentationHistory),
   refuse(restoreVersion),
   refuse(publishPresentation),

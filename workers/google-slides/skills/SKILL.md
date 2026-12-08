@@ -23,7 +23,7 @@ Every change is one Google batchUpdate, applied whole or not at all, and answers
 
 - It acts in one account at a time: a presentation id belongs to one account.
 - A long deck is described up to a set number of slides (50 unless changed); `slides_truncated` says so, and `google-slides::pages::get` reads the rest one at a time.
-- Images come from a public https address, PNG, JPEG or GIF under 50 MB. It cannot insert a private Drive file or uploaded bytes.
+- Images come from a public https address, PNG, JPEG or GIF under 50 MB. A private Drive file or uploaded bytes waits for another route (`google-slides::images::upload`).
 - A thumbnail is a link, valid 30 minutes, that shows the slide to anyone holding it. Give it only to the person who asked.
 - To read a deck as one plain text, `google-drive::files::read` also works. Comments, sharing and downloads go through Drive: their functions here fail with `NeedsAnotherRoute` until that route is built.
 - A 400 `ServiceRefused` after a read-then-change (`google-slides::notes::update`, `google-slides::objects::transform`) means someone changed the deck in between: call again.
@@ -37,6 +37,7 @@ Every change is one Google batchUpdate, applied whole or not at all, and answers
 - `google-slides::pages::get` — one slide, layout or master, described the same way.
 - `google-slides::pages::thumbnail` — a link to a PNG of a slide.
 - `google-slides::presentations::create` — a new deck with one slide.
+- `google-slides::presentations::rename`, `google-slides::presentations::copy`, `google-slides::presentations::trash`, `google-slides::presentations::share`, `google-slides::presentations::export` — the deck as a file in Drive, through the `google-drive` worker: title, copy, bin, sharing, and downloading as PowerPoint, PDF or text.
 - `google-slides::presentations::batch-update` — Google's own batchUpdate requests, for what the other functions do not do.
 - `google-slides::slides::create`, `google-slides::slides::move` — add a slide on a layout; move slides to a position.
 - `google-slides::objects::delete`, `google-slides::objects::duplicate`, `google-slides::objects::transform` — delete, copy, or move and scale a slide or element.
@@ -48,4 +49,4 @@ Every change is one Google batchUpdate, applied whole or not at all, and answers
 - `google-slides::objects::group`, `google-slides::objects::ungroup`, `google-slides::objects::alt-text`, `google-slides::objects::order` — group and ungroup elements, give them alt text, change their stacking order.
 - `google-slides::text::bullets`, `google-slides::text::align` — bulleted or numbered paragraphs; alignment.
 - `google-slides::lines::create`, `google-slides::videos::create` — a line; a YouTube video.
-- Waiting for another route, each failing with `NeedsAnotherRoute` until it is built: `google-slides::presentations::rename`, `google-slides::presentations::copy`, `google-slides::presentations::trash`, `google-slides::presentations::share`, `google-slides::presentations::export`, `google-slides::presentations::history`, `google-slides::presentations::publish`, `google-slides::comments::list`, `google-slides::comments::create`, `google-slides::comments::resolve` (the Drive API); `google-slides::presentations::restore-version`, `google-slides::slides::import`, `google-slides::slides::set-layout`, `google-slides::slides::transition`, `google-slides::objects::animate`, `google-slides::presentations::set-theme`, `google-slides::word-art::create`, `google-slides::images::crop` (a browser on Google's own editor); `google-slides::images::upload`, `google-slides::videos::create-from-drive`, `google-slides::charts::create` (another scope or bytes).
+- Waiting for another route, each failing with `NeedsAnotherRoute` until it is built: `google-slides::presentations::history`, `google-slides::presentations::publish`, `google-slides::comments::list`, `google-slides::comments::create`, `google-slides::comments::resolve` (google-drive's revisions and comments); `google-slides::presentations::restore-version`, `google-slides::slides::import`, `google-slides::slides::set-layout`, `google-slides::slides::transition`, `google-slides::objects::animate`, `google-slides::presentations::set-theme`, `google-slides::word-art::create`, `google-slides::images::crop` (a browser on Google's own editor); `google-slides::images::upload`, `google-slides::videos::create-from-drive`, `google-slides::charts::create` (another scope).

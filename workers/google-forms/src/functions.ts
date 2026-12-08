@@ -1,6 +1,7 @@
 // Every function the worker serves, in one layer, for the worker and its tests.
 import { serve } from "iii-effect";
 
+import { fileHandlers } from "./files.ts";
 import {
   batchUpdateLive,
   createFormLive,
@@ -41,5 +42,6 @@ export const functions = serve(
   listWatchesLive,
   renewWatchLive,
   deleteWatchLive,
+  ...fileHandlers,
   ...routesLive
 );

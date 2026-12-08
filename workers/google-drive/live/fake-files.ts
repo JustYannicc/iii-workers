@@ -69,6 +69,14 @@ export const DRIVES: Record<string, Stored[]> = {
       target: "1PersonalSpendingSheet00",
     },
     {
+      // A Google Form, for the google-forms worker's proof: Drive keeps it, Forms edits it.
+      content: "",
+      id: "1PersonalPartyForm0000000",
+      mimeType: "application/vnd.google-apps.form",
+      modifiedTime: "2026-12-03T10:00:00.000Z",
+      name: "Summer party",
+    },
+    {
       content: "%PDF-1.7",
       id: "1PersonalScannedReceipt0",
       mimeType: "application/pdf",

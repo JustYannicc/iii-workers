@@ -1,0 +1,116 @@
+// A presentation as a file in Drive: renaming, copying, the bin, sharing and downloading. Google's
+// Slides API has none of these, Google Drive's has them, so each calls the google-drive worker's
+// function after checking the file is a Google Slides presentation.
+import { Schema } from "effect";
+import { reads, writes } from "google-suite";
+import { defineFunction } from "iii-effect";
+
+import {
+  account,
+  Failure,
+  NeedsAnotherRoute,
+  presentationId,
+} from "./shared.ts";
+
+const on = <const F extends Schema.Struct.Fields>(fields: F) =>
+  Schema.Struct({ account, presentation_id: presentationId, ...fields });
+
+const optional = Schema.optionalKey;
+const Title = Schema.String.check(Schema.isMinLength(1));
+const Email = Schema.String.check(Schema.isPattern(/^[^@\s]+@[^@\s]+$/u));
+const Folder = Schema.String.check(Schema.isPattern(/^[\w-]+$/u)).annotate({
+  description: "A Drive folder's id.",
+});
+
+export const renamePresentation = defineFunction({
+  ...writes,
+  description:
+    "Changes a presentation's title, which is its name in Drive, through the google-drive worker.",
+  error: Failure,
+  id: "google-slides::presentations::rename",
+  input: on({ title: Title }),
+  output: Schema.Struct({
+    presentation_id: Schema.String,
+    title: Schema.String,
+  }),
+});
+
+export const copyPresentation = defineFunction({
+  ...writes,
+  description:
+    "Copies a presentation, slides, notes and theme, into a new one, through the google-drive worker.",
+  error: Failure,
+  id: "google-slides::presentations::copy",
+  input: on({
+    folder_id: optional(
+      Folder.annotate({
+        description: "A Drive folder; the original's unless given.",
+      })
+    ),
+    title: optional(
+      Title.annotate({ description: 'Google\'s "Copy of …" unless given.' })
+    ),
+  }),
+  output: Schema.Struct({
+    edit_link: Schema.String,
+    presentation_id: Schema.String,
+  }),
+});
+
+export const trashPresentation = defineFunction({
+  ...writes,
+  description:
+    "Moves a presentation to the bin in Drive, or out of it again, through the google-drive worker.",
+  error: Failure,
+  id: "google-slides::presentations::trash",
+  input: on({
+    restore: optional(
+      Schema.Boolean.annotate({ description: "true takes it out of the bin." })
+    ),
+  }),
+  output: Schema.Struct({
+    presentation_id: Schema.String,
+    trashed: Schema.Boolean,
+  }),
+});
+
+export const sharePresentation = defineFunction({
+  ...writes,
+  description:
+    "Shares a presentation with a person, group, domain or anyone with the link, as viewer, commenter or editor, through the google-drive worker. Drive emails people and groups unless notify is false.",
+  error: Failure,
+  id: "google-slides::presentations::share",
+  input: on({
+    domain: optional(Schema.String),
+    email: optional(Email),
+    message: optional(Schema.String),
+    notify: optional(Schema.Boolean),
+    role: Schema.Literals(["viewer", "commenter", "editor"]),
+    type: Schema.Literals(["user", "group", "domain", "anyone"]),
+  }).check(
+    Schema.makeFilter((input) => {
+      const person = input.type === "user" || input.type === "group";
+      if (person !== (input.email !== undefined)) {
+        return "email goes with a user or group, and only with them";
+      }
+      return (input.type === "domain") === (input.domain !== undefined)
+        ? true
+        : "domain goes with type domain, and only with it";
+    })
+  ),
+  output: Schema.Struct({ permission_id: Schema.String }),
+});
+
+export const exportPresentation = defineFunction({
+  ...reads,
+  description:
+    "Downloads a presentation as PowerPoint (pptx), PDF or plain text (txt), base64-encoded, through the google-drive worker; larger than connect passes on is AnswerTooLarge. ODP fails with NeedsAnotherRoute: google-drive does not export it yet. A slide as a picture is google-slides::pages::thumbnail.",
+  error: Schema.Union([Failure, NeedsAnotherRoute]),
+  id: "google-slides::presentations::export",
+  input: on({ format: Schema.Literals(["pptx", "pdf", "odp", "txt"]) }),
+  output: Schema.Struct({
+    base64: Schema.String,
+    content_type: Schema.String,
+    file_name: Schema.String,
+  }),
+});

@@ -4,8 +4,10 @@
 # deletes or changes them, so no function is open: each call needs approval. A rule may later
 # let an agent read unattended. The settings hook is denied. The sweep that wakes scheduled sends
 # and snoozes (gmail::workflow::sweep) is registered by iii-effect-workflow, not by a contract
-# here, so this file cannot name it: deny it in the deployment's policy, since only cron and the
-# worker's own clocks need to call it.
+# here, so this file cannot name it. Deny it with the agent-guard worker on the engine: add the
+# line gmail::workflow::sweep to the deny setting of its entry agent-guard
+# (<namespace>-agent-guard under Compose; workers/agent-guard/README.md, "Settings"), keeping its
+# defaults. Only cron and the worker's own clocks need to call it.
 #
 # No process loads this file at runtime: the live policy is the approval-gate configuration
 # entry of the deployment. This file records the posture the worker is written for.

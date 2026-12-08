@@ -13,6 +13,7 @@ import {
   moveSlidesLive,
   transformObjectLive,
 } from "./editing.ts";
+import { fileHandlers } from "./files.ts";
 import {
   alignTextLive,
   createLineLive,
@@ -70,5 +71,6 @@ export const functions = serve(
   alignTextLive,
   createLineLive,
   createVideoLive,
+  ...fileHandlers,
   ...routesLive
 );

@@ -59,10 +59,6 @@ const on = <const F extends Schema.Struct.Fields>(fields: F) =>
   Schema.Struct({ account, presentation_id: presentationId, ...fields });
 
 const optional = Schema.optionalKey;
-const Email = Schema.String.check(Schema.isPattern(/^[^@\s]+@[^@\s]+$/u));
-const Folder = Schema.String.check(Schema.isPattern(/^[\w-]+$/u)).annotate({
-  description: "A Drive folder's id.",
-});
 const DriveFile = Schema.String.check(Schema.isPattern(/^[\w-]+$/u)).annotate({
   description: "A Drive file's id.",
 });
@@ -92,95 +88,6 @@ const Comment = Schema.Struct({
   quoted_text: Schema.NullOr(Schema.String),
   replies: Schema.Array(Reply),
   resolved: Schema.Boolean,
-});
-
-export const renamePresentation = defineFunction({
-  ...refusingWrite({
-    capability: "renaming a presentation",
-    does: "Changes a presentation's title, which is its name in Drive.",
-    id: "google-slides::presentations::rename",
-    route: DRIVE,
-  }),
-  input: on({ title: Schema.String.check(Schema.isMinLength(1)) }),
-  output: Schema.Struct({
-    presentation_id: Schema.String,
-    title: Schema.String,
-  }),
-});
-
-export const copyPresentation = defineFunction({
-  ...refusingWrite({
-    capability: "making a copy",
-    does: "Copies a presentation into a new one, slides, notes and theme.",
-    id: "google-slides::presentations::copy",
-    route: DRIVE,
-  }),
-  input: on({ folder_id: optional(Folder), title: optional(Schema.String) }),
-  output: Schema.Struct({
-    edit_link: Schema.String,
-    presentation_id: Schema.String,
-  }),
-});
-
-export const trashPresentation = defineFunction({
-  ...refusingWrite({
-    capability: "moving a presentation to the bin",
-    does: "Moves a presentation to the bin in Drive, or out of it again.",
-    id: "google-slides::presentations::trash",
-    route: DRIVE,
-  }),
-  input: on({
-    restore: optional(
-      Schema.Boolean.annotate({ description: "true takes it out of the bin." })
-    ),
-  }),
-  output: Schema.Struct({
-    presentation_id: Schema.String,
-    trashed: Schema.Boolean,
-  }),
-});
-
-export const sharePresentation = defineFunction({
-  ...refusingWrite({
-    capability: "sharing",
-    does: "Shares a presentation with a person, group, domain or anyone with the link, as viewer, commenter or editor.",
-    id: "google-slides::presentations::share",
-    route: DRIVE,
-  }),
-  input: on({
-    domain: optional(Schema.String),
-    email: optional(Email),
-    message: optional(Schema.String),
-    notify: optional(Schema.Boolean),
-    role: Schema.Literals(["viewer", "commenter", "editor"]),
-    type: Schema.Literals(["user", "group", "domain", "anyone"]),
-  }).check(
-    Schema.makeFilter((input) => {
-      const person = input.type === "user" || input.type === "group";
-      if (person !== (input.email !== undefined)) {
-        return "email goes with a user or group, and only with them";
-      }
-      return (input.type === "domain") === (input.domain !== undefined)
-        ? true
-        : "domain goes with type domain, and only with it";
-    })
-  ),
-  output: Schema.Struct({ permission_id: Schema.String }),
-});
-
-export const exportPresentation = defineFunction({
-  ...refusingRead({
-    capability: "downloading a presentation as a file",
-    does: "Downloads a presentation as PPTX, PDF, ODP or plain text. A slide as a picture is google-slides::pages::thumbnail.",
-    id: "google-slides::presentations::export",
-    route: `${DRIVE} (files.export), once connect carries bytes in answers`,
-  }),
-  input: on({ format: Schema.Literals(["pptx", "pdf", "odp", "txt"]) }),
-  output: Schema.Struct({
-    base64: Schema.String,
-    content_type: Schema.String,
-    file_name: Schema.String,
-  }),
 });
 
 export const presentationHistory = defineFunction({
@@ -459,7 +366,8 @@ export const uploadImage = defineFunction({
     capability: "inserting an image from Drive or from a file",
     does: "Puts an image from the person's Drive, or uploaded as bytes, on a slide.",
     id: "google-slides::images::upload",
-    route: `${DRIVE}: bytes are uploaded to Drive, then inserted by link; a file already in Drive needs this worker to ask for drive.readonly (a restricted scope), as drive.file reaches only files the app made`,
+    route:
+      "google-drive::files::upload for bytes, then Slides' createImage from Drive, once this worker's sign-in carries a Drive scope that reaches the file (drive.readonly, a restricted scope; drive.file reaches only files the app made); making the file public so Google can fetch it would expose a person's image",
   }),
   input: on({
     object_id: newObjectId,
@@ -514,11 +422,6 @@ export const createChart = defineFunction({
 
 /** Every function that waits for another route, for the worker to serve. */
 export const ROUTES = [
-  renamePresentation,
-  copyPresentation,
-  trashPresentation,
-  sharePresentation,
-  exportPresentation,
   presentationHistory,
   restoreVersion,
   publishPresentation,

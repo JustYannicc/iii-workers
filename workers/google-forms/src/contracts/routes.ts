@@ -18,8 +18,6 @@ import {
 /** iii's browser worker driving Google's own form editor, signed in as the account. */
 export const BROWSER =
   "iii's browser worker on Google's own form editor, once the account is signed in in the browser worker's profile";
-/** The Google Drive API, through the google-drive worker. */
-export const DRIVE = "the Google Drive API, through the google-drive worker";
 
 /** The capability and route of each refusing function, by its id, for its handler. */
 export const PLANNED = new Map<string, { capability: string; route: string }>();
@@ -50,10 +48,10 @@ const on = <const F extends Schema.Struct.Fields>(fields: F) =>
 
 const itemId = Id.annotate({ description: "The item's id." });
 const optional = Schema.optionalKey;
+const Email = Schema.String.check(Schema.isPattern(/^[^@\s]+@[^@\s]+$/u));
 const Color = Schema.String.check(
   Schema.isPattern(/^#[0-9A-Fa-f]{6}$/u)
 ).annotate({ description: "As #RRGGBB." });
-const Email = Schema.String.check(Schema.isPattern(/^[^@\s]+@[^@\s]+$/u));
 const Index = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
 const TextStyle = Schema.Struct({
   family: optional(
@@ -324,78 +322,6 @@ export const sendForm = defineFunction({
   output: Schema.Struct({ sent_to: Schema.Array(Schema.String) }),
 });
 
-export const copyForm = defineFunction({
-  ...refusingWrite({
-    capability: "making a copy",
-    does: "Copies a form, questions and settings, into a new one, without its responses.",
-    id: "google-forms::forms::copy",
-    route: DRIVE,
-  }),
-  input: on({
-    folder_id: optional(
-      Id.annotate({
-        description: "A Drive folder; the original's unless given.",
-      })
-    ),
-    name: optional(Schema.String),
-  }),
-  output: Schema.Struct({ edit_link: Schema.String, id: Schema.String }),
-});
-
-export const trashForm = defineFunction({
-  ...refusingWrite({
-    capability: "moving a form to the bin",
-    does: "Moves a form to the bin in Drive, or out of it again.",
-    id: "google-forms::forms::trash",
-    route: DRIVE,
-  }),
-  input: on({
-    restore: optional(
-      Schema.Boolean.annotate({ description: "true takes it out of the bin." })
-    ),
-  }),
-  output: Schema.Struct({ id: Schema.String, trashed: Schema.Boolean }),
-});
-
-export const renameForm = defineFunction({
-  ...refusingWrite({
-    capability: "renaming a form in Drive",
-    does: "Changes the name a form has in Drive (its title is google-forms::forms::update).",
-    id: "google-forms::forms::rename",
-    route: DRIVE,
-  }),
-  input: on({ name: Schema.String.check(Schema.isMinLength(1)) }),
-  output: Schema.Struct({ id: Schema.String, name: Schema.String }),
-});
-
-export const shareForm = defineFunction({
-  ...refusingWrite({
-    capability: "adding editors and choosing who may respond",
-    does: "Adds an editor to a form, or lets a person, group, domain or anyone with the link respond.",
-    id: "google-forms::forms::share",
-    route: DRIVE,
-  }),
-  input: on({
-    domain: optional(Schema.String),
-    email: optional(Email),
-    message: optional(Schema.String),
-    notify: optional(Schema.Boolean),
-    role: Schema.Literals(["editor", "responder"]),
-    type: Schema.Literals(["user", "group", "domain", "anyone"]),
-  }).check(
-    Schema.makeFilter((input) => {
-      const person = input.type === "user" || input.type === "group";
-      if (person !== (input.email !== undefined)) {
-        return "email goes with a user or group, and only with them";
-      }
-      return (input.type === "domain") === (input.domain !== undefined)
-        ? true
-        : "domain goes with type domain, and only with it";
-    })
-  ),
-  output: Schema.Struct({ permission_id: Schema.String }),
-});
-
 /** Every function that waits for another route, for the worker to serve. */
 export const ROUTES = [
   createFileUpload,
@@ -408,8 +334,4 @@ export const ROUTES = [
   setEmailNotifications,
   shortLink,
   sendForm,
-  copyForm,
-  trashForm,
-  renameForm,
-  shareForm,
 ] as const;
