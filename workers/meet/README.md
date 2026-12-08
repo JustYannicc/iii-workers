@@ -1,0 +1,98 @@
+# meet
+
+A person's Google Meet as functions on the engine: past and ongoing conferences, who took part, recordings, transcripts and Gemini's notes, and meeting spaces and their members, for any Google account connected through [`signalbox-connect`](../connect).
+
+Meet is a service of the Google suite. One Google sign-in serves [Gmail](../gmail), [Google Drive](../drive), Meet and any other Google service a person turns on; turning one on later asks Google only for what it adds. The worker holds no token.
+
+**Where it sits in iii.** iii has no meetings layer, so this worker is it. What a meeting leaves behind belongs to other workers: a transcript or smart note is a Google Doc, read as text with `drive::files::read`; a recording is an MP4 in Drive, for [`signalbox-media`](../media) or iii's `voice` worker to put into words once connect can carry its bytes (see [Not here](#not-here)).
+
+## Connect an account
+
+Whoever runs the engine sets up one Google OAuth app once (connect's README, "An OAuth app for a suite") and turns on the **Google Meet REST API** in its Google Cloud project. A person then opens `<public_url>/connect`, ticks Meet under **Google**, presses **Connect Google** and agrees at Google.
+
+```sh
+pnpm call connect::accounts::sign-in '{"service":"meet","account":"work"}'   # the link to open
+```
+
+Meet asks for three scopes, besides Google's own for who signed in:
+
+| Scope | For |
+| --- | --- |
+| `https://www.googleapis.com/auth/meetings.space.readonly` | Reading every conference the person can see, and their spaces and members |
+| `https://www.googleapis.com/auth/meetings.space.created` | Making spaces, ending their calls and managing their members; Google allows these only on spaces this app made |
+| `https://www.googleapis.com/auth/meetings.space.settings` | Changing the settings of any of the person's spaces, such as the one a calendar event made |
+
+## Functions
+
+Every function takes `account`, the name of a connected Google account, and uses the default account without it; `meet::conferences::list` without it asks every account with Meet on. Ids are the last part of Google's resource names (`conferenceRecords/abc` is `abc`). Every function calls Meet REST API v2; none is in a preview program.
+
+| Function | Does |
+| --- | --- |
+| `meet::conferences::list` | Conferences, newest first, by Meet's filter; across every account when none is named, `limit` per account |
+| `meet::conferences::get` | One conference: its space, start and end |
+| `meet::participants::list`, `meet::participants::get` | Who took part, their name in the call, first join and last leave |
+| `meet::participant-sessions::list`, `meet::participant-sessions::get` | Each time one participant joined and left |
+| `meet::recordings::list`, `meet::recordings::get` | Recordings and their MP4 file id in Drive |
+| `meet::transcripts::list`, `meet::transcripts::get` | Transcripts and their Google Doc id |
+| `meet::transcript-entries::list`, `meet::transcript-entries::get` | What was said, entry by entry, each cut at `entryTextLimit` |
+| `meet::smart-notes::list`, `meet::smart-notes::get` | Gemini's notes and their Google Doc id |
+| `meet::spaces::create` | Makes a space with its own link, with the settings given |
+| `meet::spaces::get` | A space by id or meeting code: link, settings, the conference going on |
+| `meet::spaces::update` | Changes only the settings given, at least one |
+| `meet::spaces::end-conference` | Ends the call going on in a space this app made |
+| `meet::members::list`, `meet::members::get` | Members of a space this app made |
+| `meet::members::create`, `meet::members::update`, `meet::members::batch-update`, `meet::members::delete` | Adds a member by email, changes roles (one or up to 500), removes one |
+
+```sh
+pnpm --filter signalbox-connect dev
+pnpm --filter meet dev
+pnpm call meet::conferences::list '{"filter":"start_time>=\"2026-12-01T00:00:00Z\""}'
+pnpm call meet::transcripts::list '{"account":"work","conference_id":"<id from the list>"}'
+pnpm call drive::files::read '{"account":"work","id":"<document_id>"}'
+```
+
+Google deletes a conference record, and everything under it, 30 days after the conference ends; the Drive and Docs files stay.
+
+## Settings
+
+Changed while the worker runs with `configuration::set` on the entry `meet`.
+
+| Setting | Default | For |
+| --- | --- | --- |
+| `entryTextLimit` | 5000 | The most characters of one transcript entry returned; longer ones are cut and marked `truncated` |
+
+## Failures
+
+| Failure | Means | What helps |
+| --- | --- | --- |
+| `AccountNotFound` | No Google account is connected, or none has that name | A person opens its `sign_in_url` |
+| `SignInRequired` | The sign-in was revoked, or Meet is not turned on for the account | A person opens its `sign_in_url` |
+| `ServiceUnavailable` | Google or connect could not be reached; the sign-in is kept | Try again later |
+| `ServiceRefused` | Meet answered with an error: 404 for an unknown id, 403 for a space this app did not make | Read its `reason` |
+| `UnexpectedAnswer` | Meet answered with something this worker cannot read | For a change, look before sending it again: it may have happened |
+| `PageNeedsAccount` | `meet::conferences::list` got a `page_token` without its account | Pass the account from `next_pages` with it |
+
+## Permissions
+
+Reading conferences, recordings, participant sessions and spaces changes nothing and names nobody, so agents may call those without approval. Participants and members name people; transcripts, transcript entries and smart notes are what people said (a transcript's `document_id` reads as text through `drive::files::read`, which is open, so the gate is here). Those need approval, as does every function that makes, changes or ends something in the person's name. `iii-permissions.yaml` lists the open ones.
+
+## Not here
+
+- **A recording's bytes.** A recording is an MP4 in the person's Drive, and Google serves it only with the account's token. Connect answers with parsed JSON or text, never bytes, and `media::download` fetches a link without any token, so the file cannot reach the media worker yet. Each recording answers its `drive_file_id` and `play_link` for when it can.
+- **Transcript Docs as text** are `drive::files::read` with the `document_id`, which needs Drive turned on for the account.
+- **Events** when a conference starts or a transcript is ready come from Google Workspace Events, not this API.
+
+## Proving it without a Google account
+
+`live/fake.ts` is an in-memory Meet for the stand-in in [`google-suite`](../../packages/google-suite#proving-a-google-worker-without-a-google-account): each account has one ended conference with a participant, a recording, a transcript and a smart note, and spaces and members made through the worker are kept while it runs.
+
+## Files
+
+| File | For |
+| --- | --- |
+| `src/service.ts`, `src/settings.ts` | Meet in the Google suite: its address and scopes; the settings |
+| `src/contracts.ts` | The contracts, from `src/conference-contracts.ts`, `src/artifact-contracts.ts`, `src/space-contracts.ts`, with the shapes in `src/shared.ts` |
+| `src/conferences.ts`, `src/artifacts.ts`, `src/spaces.ts` | The handlers |
+| `src/google.ts`, `src/request.ts` | Meet's answers and how they become outputs; paths, pages and the wide event |
+| `tests/` | The handlers against a stand-in for connect |
+| `live/fake.ts` | Meet faked for a proof on a local engine |
