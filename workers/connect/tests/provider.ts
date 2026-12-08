@@ -24,6 +24,8 @@ export interface Provider {
   rotates: boolean;
   /** The status a granted token answer comes with: 200, or 201 as Zendesk sends. */
   tokenStatus: number;
+  /** Called on each renewal, before it is answered: for a test of what happens meanwhile. */
+  onRefresh: (() => void) | undefined;
   registrations: number;
   /** Renewals that were granted. */
   refreshes: number;
@@ -135,6 +137,7 @@ export const startProvider = async (): Promise<Provider> => {
     revoked: false,
     rotates: true,
     tokenStatus: 200,
+    onRefresh: undefined as (() => void) | undefined,
   };
   // Refresh tokens that were replaced, with the answer their replacement got. For a minute a
   // spent one gets that access token again, without a refresh token; after that it is a replay.
@@ -196,6 +199,12 @@ export const startProvider = async (): Promise<Provider> => {
     state.machineTokens += 1;
     const { refresh_token: _none, ...answer } = issue(owner.person, "");
     json(response, 200, answer);
+  };
+
+  // A renewal granted: counted, and whatever the test does meanwhile.
+  const granted = () => {
+    state.refreshes += 1;
+    state.onRefresh?.();
   };
 
   const token = async (request: IncomingMessage, response: ServerResponse) => {
@@ -260,7 +269,7 @@ export const startProvider = async (): Promise<Provider> => {
       refuseRenewal(response);
       return;
     }
-    state.refreshes += 1;
+    granted();
     if (!state.rotates) {
       const { refresh_token: _kept, ...answer } = issue(
         grant.person,

@@ -61,6 +61,7 @@ Two rules keep names honest, per suite. Signing in again under an existing name 
 | `connect::accounts::list` | Accounts with their state, services and labels, never their tokens |
 | `connect::accounts::sign-in` | The link a person opens to connect, reconnect, or turn a service on |
 | `connect::accounts::get` | Which account a call would use, with its labels and state, without calling the service |
+| `connect::accounts::import` | Bring in an account signed in elsewhere, by its exported refresh token's reference |
 | `connect::accounts::link` | Connect an account of a key service, by where its key is kept (`secret://NAME`) |
 | `connect::accounts::check`, `connect::accounts::check-all` | Ask the service whether a sign-in or key still works |
 | `connect::accounts::set-default`, `connect::accounts::rename`, `connect::accounts::remove`, `connect::accounts::label` | Choose the default account, give one another name, forget one, put labels on one |
@@ -98,6 +99,16 @@ Some services let an app register itself (Todoist): nothing to set up. Others, G
 The client id is kept in `state` (`connect.operator-clients`, per suite); the secret stays in the store and is read only when a token is asked for. Setting another app later leaves accounts on the old one working until they sign in again.
 
 **Google.** In Google Cloud Console: a project; **APIs & Services → Library**, enable each API the suite's services use (Gmail API, Google Drive API); **OAuth consent screen**, user type _External_ in _Testing_ with the people who will connect added as test users, or _Internal_ for a Workspace; add the services' scopes; **Credentials → Create credentials → OAuth client ID**, type _Web application_, with the redirect address above. Google refuses a redirect that is not HTTPS unless it is `localhost`. An app in _Testing_ has its refresh tokens expire after seven days; publishing it lifts that, and Google reviews apps that ask for restricted scopes such as `gmail.readonly` and `drive.readonly`.
+
+## Bringing in accounts signed in elsewhere
+
+An account another system signed in (Signalbox, say) comes in without a new sign-in, as long as connect uses the same OAuth app: a refresh token only works with the app it was issued to.
+
+1. Give connect that app with `connect::clients::set`, its secret by reference.
+2. Export the account's refresh token into the secret store under a name starting `IMPORT_`, readable by connect and made for this import alone. The export is the other system's business; nothing passes through a call. Connect refuses any other name, and a secret that is an app's client secret or another account's key, since it sends the value to the token endpoint and deletes it afterwards.
+3. `connect::accounts::import {"service": "google", "account": "work", "client_id": "…", "refresh_token": "secret://IMPORT_GOOGLE_WORK", "labels": ["work"]}`.
+
+Connect renews the token once at the service, asks who it is, applies the same rules as a sign-in (an account keeps its person, a person has one account per suite), turns on the services of the suite whose scopes it was granted (a product marked `opt_in`, such as Google Admin, only when named or on already), keeps the account as if it had been signed in here, its labels kept when none are given, and deletes the exported copy. A service that replaces its refresh token at every renewal (Todoist, Atlassian, GitLab) invalidates the other system's copy the moment connect renews: stop the other system using it first. When an import is refused after that renewal, the new refresh token is put back under the export's name, so the import can be tried again with the same reference. If the export changed meanwhile, or cannot be written, it is left alone and the new token goes beside it, under `<name>_RENEWED`, which the refusal names.
 
 ## Accounts that are API keys
 
