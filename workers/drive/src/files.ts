@@ -106,7 +106,8 @@ export const downloadFileLive = implement(downloadFile, ({ account, id }) =>
     });
     return {
       base64: downloaded.base64,
-      mime_type: exportAs ?? downloaded.content_type ?? file.mimeType,
+      // Drive's own word for the type; a download's header may add a charset to it.
+      mime_type: exportAs ?? file.mimeType,
       name: file.name,
     };
   })

@@ -90,6 +90,7 @@ Picking the key is meant to be a search of the person's secret store with a clic
 - **When a service refuses a token.** A `401` renews the token once and sends the request again. A refused request did nothing, so this is safe for any method.
 - **On a schedule.** Each account is checked against its service every `check_every_hours`, which also renews it, so a sign-in that was revoked is found before something needs it.
 - **When a service is unreachable.** The sign-in is kept, the call fails with `ServiceUnavailable`, and nobody is asked to do anything. The service is asked once more at once, then not again for `renew_again_seconds`, however many calls are waiting.
+- **A token that never expires.** A service that gives no refresh token and no expiry (a GitHub OAuth app, Slack without rotation) is used until it refuses; then the account needs a person at once.
 - **When a working sign-in comes back.** An account that needs a person is tried again whenever its sign-in changes in the token store. If the service accepts it, the account is connected again by itself. A sign-in in the store with no account behind it, as after the engine's records were lost and the store was restored from a copy, becomes an account again the same way: the stored sign-in names its OAuth client, and the service says who it is.
 
 A service that replaces the refresh token at every renewal will not give a lost one again, so a renewal is never dropped once it has been asked for: nothing can interrupt it between the request and the save, and if the token store will not take the new sign-in, connect keeps using it from memory and offers it to the store on every later call and when it stops.
@@ -143,7 +144,7 @@ makes `workers/notes`, package `notes`: a service worker that passes every check
 1. **Describe the service** in `src/service.ts` (fields below). Ask for the scopes the functions need and no more: adding one later means every connected account signs in again.
 2. **Write one contract per operation** in `src/contracts.ts`: `<service>::<things>::<verb>` with the verbs `list`, `get`, `create`, `update`, `delete`, plus the service's own where it has them. Give every input `account` and the shared `Failure`, both from the service, and every output a schema of the fields you stand behind. Ids that go into a path get a pattern such as `^[A-Za-z0-9_-]+$`, and are passed through `encodeURIComponent`.
 3. **Implement each** with one `service.send(…)`, decoded with `service.as(schema)`.
-4. **Test** with `withConnect(functions, answer, labels?)` from `signalbox-connect/testing`: assert what was sent and what came back. `labels` are the labels every account has, for a function that looks at them.
+4. **Test** with `withConnect(functions, answer, { service: service.service })` from `signalbox-connect/testing`: assert what was sent and what came back. Given the description, the stand-in fails the test where connect would refuse: a description it would not register, a path it would not send, a 200 the description calls a failure. `answer` may be a function of the request, or one of connect's own failures (`new SignInRequired({…})`, `new AnswerTooLarge({…})`); for a download, answer `{ status: 200, body: "<base64>", content_type }` when `sent.answer === "base64"`, as `workers/drive/tests/files.test.ts` does. `labels` and `account` set what `service.find` sees, such as a site.
 5. **Document** in README, `skills/SKILL.md` and `iii-permissions.yaml`: reads may be open to agents, anything that writes in a person's name needs approval. Without `identity` a key is linked untested: say so rather than promising a bad key is caught when it is linked.
 6. **Check**: `pnpm fix` formats and fixes what it can; `pnpm check`, `pnpm check:public`, `pnpm typecheck` and `pnpm test` must pass. `check:public` reads a host on an unusual suffix as private; a real service's public address gets `check-public: allow <reason>` on its line.
 7. **Prove it**: with connect and the worker running, connect an account on the page and `pnpm call <service>::<things>::list`.
@@ -154,7 +155,7 @@ makes `workers/notes`, package `notes`: a service worker that passes every check
 | --- | --- |
 | `service.send({ account, method, path, query?, body? })` | One request as the account; the answer's body, or `ServiceRefused` for a non-2xx status, its `reason` taken from the answer's `error_description`, `message`, `error` or `error.message`. Query values left undefined are not sent; numbers and booleans are sent as text. `body` is sent as JSON; `bytes: { base64, content_type }` in its place uploads a file as it is |
 | `service.find(account?)` | The account a call would use, with its labels, without calling the service: for a rule's facts before the call |
-| `service.download({ account, method, path, query? })` | A file or an image as it is: `{ base64, content_type }`. Larger than `most_answer_megabytes`: `AnswerTooLarge` |
+| `service.download({ account, method, path, query? })` | A file or an image as it is: `{ base64, content_type }`. Larger than `most_answer_megabytes`: `AnswerTooLarge`. For an endpoint that answers with the file's bytes, such as Drive's `alt=media`; an API that wraps a file in JSON (Gmail attachments, base64url `data`) is read with `send`. The limit counts that JSON too |
 | `service.as(schema)` | Decode an answer; a mismatch is `UnexpectedAnswer` |
 | `service.account`, `service.Failure` | The input field and the failures every function shares |
 | `service.registered` | A layer that registers the description with connect when the worker starts |
@@ -196,6 +197,26 @@ defineService({
   name: "Todoist",
 });
 
+// An operator's app at a service without discovery, shaped like GitHub
+defineService({
+  api: {
+    base_url: "https://api.github.com",
+    headers: { "X-GitHub-Api-Version": "2022-11-28" },
+  },
+  auth: {
+    authorization_endpoint: "https://github.com/login/oauth/authorize",
+    client: { type: "operator" },
+    issuer: "https://github.com",
+    scope_separator: " ",
+    scopes: ["repo", "read:user"],
+    token_endpoint: "https://github.com/login/oauth/access_token",
+    type: "oauth2",
+  },
+  id: "github",
+  identity: { id: "id", name: "login", path: "/user" },
+  name: "GitHub",
+});
+
 // A service of a suite, from workers/gmail
 defineService(
   suites.google({
@@ -212,7 +233,7 @@ defineService(
 - `auth.type: "api_key"`: `in` is `header` or `query`, `name` the header or parameter, `prefix` what goes before the key, such as `Bearer ` with its space. `in: "basic"` sends HTTP basic auth with the account's `user` and the key as the password, as Atlassian wants: the person gives the user (usually their email) when linking, and it is kept on the account. Zendesk's API tokens are basic auth too, with `email/token` as the user.
 - `auth.type: "oauth2"` (authorization code with PKCE):
   - `client` is `{ "type": "dynamic" }` when the service lets an app register itself (RFC 7591): nobody creates an OAuth app. Otherwise `{ "type": "operator" }`: whoever runs the engine sets one up once ([above](#setting-up-a-suite-that-needs-an-oauth-app)). An app the operator set is used for either kind.
-  - `issuer` is where the endpoints are discovered (RFC 8414). A service without discovery gives `authorization_endpoint` and `token_endpoint`, and `registration_endpoint` when it registers apps.
+  - `issuer` is where the endpoints are discovered (RFC 8414). A service without discovery gives `authorization_endpoint` and `token_endpoint`, and `registration_endpoint` when it registers apps. Without discovery it is still given: the service's sign-in origin, such as `https://github.com`; an operator's app is bound to it.
   - `scopes` are what this service needs, spelled as the service spells them in its token answers. A sign-in asks for the scopes of the services being turned on, and a service is turned on only if all its scopes were granted.
   - `rotating_refresh_tokens` is `true` when each renewal returns a new refresh token.
   - `authorization_params` are extra parameters for the consent page.
@@ -222,6 +243,8 @@ defineService(
 - `suite: { id, name }` makes the service part of a suite. Every service of a suite must sign in the same way: the same `auth` but for `scopes`. Connect refuses one that differs.
 
 Every address in a description must be HTTPS, or `localhost`.
+
+Not supported yet, and worth a line under "Needs from Connect" in a service's pull request when it needs one: a second origin that takes the same token (Slack's `files.slack.com`), OAuth client credentials (Tailscale), interactive sign-in (AWS), turning PKCE off for a provider that refuses it, and request signing (AWS, HMAC).
 
 ## Trust
 
