@@ -55,7 +55,7 @@ Google deletes a conference record, and everything under it, 30 days after the c
 
 ## Not built yet
 
-What a person does inside a call is not in the Meet REST API. Each such thing has its function already; it fails with `NotOffered`, naming what is missing and the route planned, so the gap is never silent.
+What a person does inside a call is not in the Meet REST API, and a recording's bytes do not pass through connect yet. Each such thing has its function already, with the input and output it will keep; it fails with `NotOffered`, naming what is missing and the route planned, so the gap is never silent and a caller's code does not change the day the route is built.
 
 | Function | A person can | Route planned |
 | --- | --- | --- |
@@ -68,6 +68,7 @@ What a person does inside a call is not in the Meet REST API. Each such thing ha
 | `google-meet::polls::create` | Run a poll or Q&A | The browser worker in the call |
 | `google-meet::breakout-rooms::set` | Set up breakout rooms | The browser worker in the call |
 | `google-meet::live-streams::start` | Live stream a call | The browser worker in the call |
+| `google-meet::recordings::download` | Download a recording | `google-drive::files::download` with the recording's `drive_file_id`, once connect carries bytes (its files change answers base64 up to 10 MB by default, and most recordings are larger) and they can go into iii's storage worker for `media` |
 
 The browser route needs iii's `browser` worker with a profile in which a person has signed in to the Google account once; Google refuses most automated sign-ins, so a person does it by hand. Nothing here signs in.
 

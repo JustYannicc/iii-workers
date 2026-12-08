@@ -48,6 +48,7 @@ export { ServiceRefused, UnexpectedAnswer } from "signalbox-connect/service";
 export {
   admitParticipant,
   createPoll,
+  downloadRecording,
   joinConference,
   listChat,
   muteParticipant,
@@ -58,4 +59,4 @@ export {
   startLiveStream,
   startRecording,
   stopRecording,
-} from "./planned.ts";
+} from "./planned-contracts.ts";
