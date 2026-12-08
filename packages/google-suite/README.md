@@ -35,11 +35,13 @@ A call that names no account uses the suite's default account, which the facts c
 #     config: { host: 127.0.0.1, port: 49360 }
 iii -c config.yaml
 export III_URL=ws://127.0.0.1:49360
-node packages/google-suite/live/stand-in.ts workers/gmail/live/fake.ts &
-pnpm --filter gmail dev &
-pnpm call gmail::messages::search '{"query":"is:unread"}'
+node packages/google-suite/live/stand-in.ts workers/<service>/live/fake.ts &
+(cd workers/<service> && node src/index.ts) &
+pnpm call <service>::<things>::<verb> '{}'
 ```
 
-The stand-in refuses an `III_URL` that is not on this machine: on a shared engine it would take connect's function ids away from the real connect.
+It answers as connect does where a worker could tell: a service that did not register, or whose description is not in the `google` suite, is `UnknownService` or `ServiceRejected`; an unknown account is `AccountNotFound` for the suite. A fake's 401 is passed on as an answer: connect's renew-and-retry is not played.
+
+It refuses an `III_URL` that is not on this machine or is on the default port 49134, and stops before registering anything when the engine already serves `connect::request`: on a shared engine it would take connect's function ids away from the real connect, and a tunnel to one looks local.
 
 When connect's kit grows a fan-out and the marks, this package moves there.

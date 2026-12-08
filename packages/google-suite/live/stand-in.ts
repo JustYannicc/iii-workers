@@ -4,28 +4,41 @@
 //
 //   III_URL=ws://127.0.0.1:49360 node packages/google-suite/live/stand-in.ts workers/gmail/live/fake.ts
 //
-// It refuses any engine that is not on this machine: on a shared engine it would take connect's
-// function ids from the real connect. Each fake module default-exports a `Fake`.
+// It refuses any engine that is not on this machine, the default port (where a real engine
+// listens), and any engine where connect::request is already served: on a shared engine it would
+// take connect's function ids from the real connect. A tunnel to a remote engine looks like this
+// machine, so the last check is the one that holds. Each fake module default-exports a `Fake`.
 import { pathToFileURL } from "node:url";
 
-import { Effect, Layer, Predicate } from "effect";
-import { implement, layer, runMain, serve } from "iii-effect";
+import { Effect, Layer, Predicate, Schema } from "effect";
+import {
+  call,
+  defineFunction,
+  implement,
+  layer,
+  runMain,
+  serve,
+} from "iii-effect";
 import {
   AccountNotFound,
   listAccounts,
   registerService,
   request,
+  ServiceRejected,
+  UnknownService,
 } from "signalbox-connect/contracts";
 import type { Account } from "signalbox-connect/contracts";
 
 import type { Fake } from "./fake.ts";
 
 const url = process.env.III_URL ?? "";
-if (
-  !/^wss?:\/\/(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?(?:\/|$)/u.test(url)
-) {
+const local =
+  /^wss?:\/\/(?:127\.0\.0\.1|localhost|\[::1\]):(?<port>\d+)(?:\/|$)/u.exec(
+    url
+  );
+if (local === null || local.groups?.port === "49134") {
   console.error(
-    "stand-in: set III_URL to an engine on this machine, such as ws://127.0.0.1:49360. It never joins a shared engine."
+    "stand-in: set III_URL to an engine of your own on this machine, on a port other than 49134, such as ws://127.0.0.1:49360. It never joins a shared engine."
   );
   process.exit(2);
 }
@@ -56,10 +69,24 @@ const fakes: Fake[] = await Promise.all(
 );
 
 // Two made-up accounts, each with every faked service on; STAND_IN_ACCOUNTS names others.
-const names = (process.env.STAND_IN_ACCOUNTS ?? "personal,work")
-  .split(",")
-  .map((each) => each.trim())
-  .filter((each) => each !== "");
+const names = [
+  ...new Set(
+    (process.env.STAND_IN_ACCOUNTS ?? "personal,work")
+      .split(",")
+      .map((each) => each.trim())
+      .filter((each) => each !== "")
+  ),
+];
+// Connect's own rule for an account's name (AccountLabel).
+const LABEL = /^[a-z0-9][a-z0-9-]{0,31}$/u;
+const badName = names.find((each) => !LABEL.test(each));
+if (badName !== undefined || names.length === 0) {
+  console.error(
+    `stand-in: STAND_IN_ACCOUNTS takes account names (lowercase letters, digits, dashes), such as personal,work${badName === undefined ? "" : `; ${badName} is not one`}.`
+  );
+  process.exit(2);
+}
+const SUITE = "google";
 const accounts: Account[] = names.map((name, index) => ({
   account: name,
   connected_at: "2026-12-01T00:00:00.000Z",
@@ -67,27 +94,34 @@ const accounts: Account[] = names.map((name, index) => ({
   identity: { id: `stand-in-${name}`, name: `${name}@example.com` },
   labels: [],
   scopes: [],
-  service: "google",
+  service: SUITE,
   services: fakes.map((fake) => fake.service),
   sign_in_url: `http://127.0.0.1:3111/connect/start?account=${name}`,
   status: "connected",
 }));
 
-const notFound = (service: string, account: string | undefined) =>
-  new AccountNotFound({
-    ...(account === undefined ? {} : { account }),
-    available: names,
-    service,
-    sign_in_url: "http://127.0.0.1:3111/connect",
-  });
+// What registered, as connect keeps it: a request for any other service is UnknownService.
+const registered = new Set<string>();
 
 const requestLive = implement(request, (sent) => {
+  const fake = fakes.find((each) => each.service === sent.service);
+  if (fake === undefined || !registered.has(sent.service)) {
+    return Effect.fail(
+      new UnknownService({ known: [...registered], service: sent.service })
+    );
+  }
   const account = sent.account ?? names[0];
   if (account === undefined || !names.includes(account)) {
-    return Effect.fail(notFound(sent.service, sent.account));
+    return Effect.fail(
+      new AccountNotFound({
+        ...(sent.account === undefined ? {} : { account: sent.account }),
+        available: names,
+        service: SUITE,
+        sign_in_url: "http://127.0.0.1:3111/connect",
+      })
+    );
   }
-  const fake = fakes.find((each) => each.service === sent.service);
-  const answer = fake?.answer({ ...sent, account }) ?? {
+  const answer = fake.answer({ ...sent, account }) ?? {
     body: {
       error: {
         code: 404,
@@ -102,20 +136,55 @@ const requestLive = implement(request, (sent) => {
 const listAccountsLive = implement(listAccounts, (given) =>
   Effect.succeed({
     accounts: accounts.filter(
-      (each) => given.service === undefined || each.service === given.service
+      (each) =>
+        (given.service === undefined || each.service === given.service) &&
+        // Every stand-in account is connected; none waits for a person.
+        given.needs_person !== true
     ),
   })
 );
 
-const registerLive = implement(registerService, (service) =>
-  Effect.succeed({
+const registerLive = implement(registerService, (service) => {
+  if (service.suite?.id !== SUITE) {
+    return Effect.fail(
+      new ServiceRejected({
+        reason: `${service.id} is not in the ${SUITE} suite; the stand-in only plays Google`,
+      })
+    );
+  }
+  registered.add(service.id);
+  return Effect.succeed({
     service: service.id,
     sign_in_url: `http://127.0.0.1:3111/connect/start?service=${service.id}`,
+  });
+});
+
+// The engine's own listing, to see whether connect is already there.
+const listFunctions = defineFunction({
+  description: "The engine's functions.",
+  id: "engine::functions::list",
+  input: Schema.Struct({}),
+  output: Schema.Struct({
+    functions: Schema.Array(Schema.Struct({ function_id: Schema.String })),
+  }),
+});
+
+const functions = Layer.unwrap(
+  Effect.gen(function* whenAlone() {
+    const listed = yield* call(listFunctions, {}).pipe(Effect.orDie);
+    if (listed.functions.some((each) => each.function_id === request.id)) {
+      return yield* Effect.die(
+        new Error(
+          `stand-in: ${request.id} is already served on this engine, so this is not an engine of your own; stopping without registering anything.`
+        )
+      );
+    }
+    return serve(requestLive, listAccountsLive, registerLive);
   })
 );
 
 runMain(
-  serve(requestLive, listAccountsLive, registerLive).pipe(
+  functions.pipe(
     Layer.provide(
       layer({
         description:
