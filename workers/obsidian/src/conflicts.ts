@@ -1,0 +1,136 @@
+// Writes that could not land: each a commit on refs/conflicts/<id>, waiting for a person to say,
+// path by path, which side to keep. A resolution is a commit with main and the kept write as its
+// parents, so history shows both sides and nothing is lost.
+import { randomUUID } from "node:crypto";
+import { rm } from "node:fs/promises";
+import nodePath from "node:path";
+
+import { Effect } from "effect";
+
+import { ChoicesIncomplete, ConflictNotFound } from "./contract/failures.ts";
+import { absorbFolder, landTo } from "./folder.ts";
+import { git, gitText } from "./git.ts";
+import {
+  blobAt,
+  commitTree,
+  conflictRef,
+  headOf,
+  isAncestor,
+  mergeOf,
+} from "./repository.ts";
+import type { Author } from "./repository.ts";
+
+export interface Conflict {
+  readonly conflict: string;
+  readonly commit: string;
+  readonly author: string;
+  readonly time: string;
+  readonly paths: readonly string[];
+}
+
+/** Every waiting conflict, with the paths it conflicts on against main now. */
+export const conflictsOf = (dir: string) =>
+  Effect.gen(function* conflictsOfEffect() {
+    const head = yield* headOf(dir);
+    const listed = yield* gitText(dir, [
+      "for-each-ref",
+      "--format=%(refname:lstrip=2)%00%(objectname)%00%(authorname)%00%(authordate:iso-strict)",
+      "refs/conflicts/",
+    ]);
+    const conflicts: Conflict[] = [];
+    for (const row of listed === "" ? [] : listed.split("\n")) {
+      const [conflict = "", commit = "", author = "", time = ""] =
+        row.split("\0");
+      // A write that conflicted once and landed on a retry is no longer waiting.
+      if (head !== undefined && (yield* isAncestor(dir, commit, head))) {
+        yield* git(dir, ["update-ref", "-d", conflictRef(conflict)], {
+          accept: [1],
+        });
+        continue;
+      }
+      const paths =
+        head === undefined ? [] : (yield* mergeOf(dir, head, commit)).paths;
+      conflicts.push({ author, commit, conflict, paths, time });
+    }
+    return conflicts;
+  });
+
+export interface Choice {
+  readonly path: string;
+  /** `vault`: main's version; `write`: the conflicting write's; `text`: the given text. */
+  readonly keep: "vault" | "write" | "text";
+  readonly text?: string | undefined;
+}
+
+/**
+ * Lands a conflict with a choice per conflicting path: the merge of main and the write, with
+ * each conflicting path set as chosen. Run it inside `exclusively`.
+ */
+export const resolveConflict = (
+  dir: string,
+  conflict: string,
+  choices: readonly Choice[],
+  author: Author
+) =>
+  Effect.gen(function* resolveConflictEffect() {
+    const commit = yield* gitText(
+      dir,
+      ["rev-parse", "--verify", "-q", conflictRef(conflict)],
+      { accept: [1] }
+    );
+    const head = yield* absorbFolder(dir);
+    if (commit === "" || head === undefined) {
+      return yield* new ConflictNotFound({ conflict });
+    }
+    const merged = yield* mergeOf(dir, head, commit);
+    const chosen = new Map(choices.map((choice) => [choice.path, choice]));
+    const missing = merged.paths.filter((path) => !chosen.has(path));
+    if (missing.length > 0) {
+      return yield* new ChoicesIncomplete({ missing });
+    }
+    const index = nodePath.join(dir, ".git", `obsidian-index-${randomUUID()}`);
+    const env = { GIT_INDEX_FILE: index };
+    const tree = yield* Effect.gen(function* buildTree() {
+      yield* git(dir, ["read-tree", merged.tree], { env });
+      const lines: string[] = [];
+      for (const path of merged.paths) {
+        const choice = chosen.get(path);
+        const blob =
+          choice?.keep === "text"
+            ? yield* gitText(dir, ["hash-object", "-w", "--stdin"], {
+                input: choice.text ?? "",
+              })
+            : yield* blobAt(
+                dir,
+                choice?.keep === "write" ? commit : head,
+                path
+              );
+        lines.push(
+          blob === undefined
+            ? `0 ${"0".repeat(40)}\t${path}`
+            : `100644 ${blob}\t${path}`
+        );
+      }
+      yield* git(dir, ["update-index", "-z", "--index-info"], {
+        env,
+        input: lines.map((line) => `${line}\0`).join(""),
+      });
+      return yield* gitText(dir, ["write-tree"], { env });
+    }).pipe(
+      Effect.ensuring(
+        Effect.promise(async () => {
+          await rm(index, { force: true });
+        })
+      )
+    );
+    const resolution = yield* commitTree(
+      dir,
+      tree,
+      [head, commit],
+      `Resolve conflict ${conflict}`,
+      author
+    );
+    yield* landTo(dir, resolution, head);
+    yield* git(dir, ["update-ref", "-d", conflictRef(conflict)]);
+    return { commit: resolution, paths: merged.paths };
+  });

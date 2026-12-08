@@ -1,8 +1,9 @@
 # Agent permissions for the obsidian worker. First match wins.
 #
-# The reads change nothing, so an agent may call them without approval. The three writes
-# (obsidian::append, obsidian::daily::append, obsidian::create) are left out and need approval: they change
-# a person's notes, and every device that syncs the folder shows the change.
+# The reads change nothing, so an agent may call them without approval. Every write (create,
+# append, daily::append, edit, move, delete, restore, conflicts::resolve) is left out and needs
+# approval: it changes a person's notes on every device. The device functions are for the
+# Obsidian plugin on a person's devices, never for an agent.
 #
 # No process loads this file at runtime: the live policy is the approval-gate configuration
 # entry of the deployment. This file records the posture the worker is written for.
@@ -11,7 +12,19 @@ version: 1
 rules:
   # Re-reads the worker's settings; only the configuration worker's event should run it.
   - "!obsidian::on-config-change"
+  - "!obsidian::sync::hello"
+  - "!obsidian::sync::changes"
+  - "!obsidian::sync::read"
+  - "!obsidian::sync::push"
+  - "!obsidian::sync::status"
   - obsidian::list
   - obsidian::search
   - obsidian::read
   - obsidian::backlinks
+  - obsidian::graph
+  - obsidian::tags
+  - obsidian::daily::read
+  - obsidian::history
+  - obsidian::changes
+  - obsidian::conflicts::list
+  - obsidian::devices

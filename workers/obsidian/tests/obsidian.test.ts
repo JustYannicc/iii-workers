@@ -33,10 +33,10 @@ import {
   search,
 } from "../src/contracts.ts";
 import { dailyPath, formatDate } from "../src/daily.ts";
-import { functions } from "../src/functions.ts";
 import { indexNotes } from "../src/links.ts";
 import { settings } from "../src/settings.ts";
 import type { Settings } from "../src/settings.ts";
+import { all } from "./vault-fixture.ts";
 
 // A throwaway vault, made fresh for this file: no one's real notes are read or written.
 const SECRET_WORD = "zebracorn";
@@ -84,13 +84,15 @@ const run = async <A, E>(
   overrides: Partial<Settings> = {}
 ) => {
   const events: WideEvent[] = [];
-  const worker = serve(...functions).pipe(
+  const worker = serve(...all).pipe(
     Layer.provide(
       settings.of({
         dailyFolder: "Daily",
         dailyFormat: "YYYY-MM-DD",
         excluded: ["Archive"],
         folder: root,
+        agentName: "Agent",
+        maxFileBytes: 1_000_000,
         searchLimit: 20,
         timeZone: "UTC",
         ...overrides,
@@ -292,19 +294,19 @@ await test("append adds text on a new line of an existing note, and marks the ev
     call(append, { path: "Inbox", text: "- second" })
   );
   assert.ok(result._tag === "Success");
-  assert.deepEqual(result.success, {
-    created: false,
-    path: "Inbox.md",
-    size: 20,
-  });
+  assert.equal(result.success.path, "Inbox.md");
+  assert.equal(result.success.size, 20);
+  assert.match(result.success.commit, /^[0-9a-f]{40}$/u);
   assert.equal(await contents("Inbox.md"), "first line\n- second\n");
   await succeeds(call(append, { path: "Inbox.md", text: "- third\n" }));
   assert.equal(await contents("Inbox.md"), "first line\n- second\n- third\n");
   assert.deepEqual(events[0]?.obsidian, {
+    commit: result.success.commit,
+    created: false,
     effect: "write",
     path: "Inbox.md",
     size: 20,
-    write: "append",
+    write: "obsidian::append",
   });
   assert.equal(JSON.stringify(events).includes("second"), false);
   const missing = await fails(call(append, { path: "Inbx", text: "x" }));
@@ -315,11 +317,9 @@ await test("daily::append creates the day's note, then appends to it", async () 
   const first = await succeeds(
     call(appendDaily, { date: "2026-12-08", text: "- woke up" })
   );
-  assert.deepEqual(first, {
-    created: true,
-    path: "Daily/2026-12-08.md",
-    size: 10,
-  });
+  assert.equal(first.created, true);
+  assert.equal(first.path, "Daily/2026-12-08.md");
+  assert.equal(first.size, 10);
   const second = await succeeds(
     call(appendDaily, { date: "2026-12-08", text: "- coffee" })
   );
@@ -352,11 +352,9 @@ await test("create makes the note and its folders, and never replaces one", asyn
     call(create, { content: "# Idea\n", path: "Ideas/2026/New idea" })
   );
   assert.ok(result._tag === "Success");
-  assert.deepEqual(result.success, {
-    created: true,
-    path: "Ideas/2026/New idea.md",
-    size: 7,
-  });
+  assert.equal(result.success.created, true);
+  assert.equal(result.success.path, "Ideas/2026/New idea.md");
+  assert.equal(result.success.size, 7);
   assert.equal(await contents("Ideas/2026/New idea.md"), "# Idea\n");
   assert.equal(JSON.stringify(events).includes("# Idea"), false);
   const again = await fails(

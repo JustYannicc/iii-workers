@@ -1,8 +1,8 @@
 # obsidian
 
-A folder of Markdown notes as functions: list, search, read a note with its links, find what links to a note, append to a note or the daily note, and create a note. The folder is any folder of `.md` files; an [Obsidian](https://obsidian.md) vault is the case it is written for, so links are read the way Obsidian reads them (`[[Name]]`, `[[Folder/Name|label]]`, `[[Name#heading]]`, embeds, and Markdown links to `.md` files).
+An [Obsidian](https://obsidian.md) vault held by the engine as a Git repository: agents read, search, follow links and tags in it, write to it and go back through its history, and each device's Obsidian syncs with it through a plugin that is itself an iii worker. What a person sees in Obsidian (search, backlinks, the graph, tags, the daily note, version history, sync status) has a function, so an agent sees the same.
 
-The worker reads and writes plain files. It has no copy of the notes and no index of its own: every call reads the folder as it is at that moment. Keeping the folder in step with other devices (Obsidian Sync, Git, Syncthing, iCloud) is not its job; run it on a machine that has the folder, and whatever syncs that folder carries the worker's writes to the other devices.
+The vault is a folder on the machine the worker runs on, named in the `folder` setting. On first use the worker makes it a Git repository with a `main` branch and is its only writer from then on: every change, an agent's or a device's, is a commit. A folder that already holds another Git repository is refused, never taken over. Files and folders whose name starts with a dot (`.obsidian`, `.trash`), symlinks and nested repositories are never part of the vault. The worker needs the `git` binary, 2.38 or later.
 
 ## Install
 
@@ -10,19 +10,24 @@ The worker reads and writes plain files. It has no copy of the notes and no inde
 iii call compose::add worker=obsidian
 ```
 
+The machine it runs on needs the `git` binary, 2.38 or later, and the vault folder.
+
 ## Quickstart
 
-Point the worker at the notes folder first (see Configuration), then:
+Point the worker at the vault folder first (see Configuration), then:
 
 ```sh
-iii call configuration::set id=obsidian value='{"folder":"/srv/notes/vault"}'
+iii call configuration::set id=obsidian value='{"folder":"/srv/vault"}'
 
 iii call obsidian::search query="weekly review" limit=5
 # { "matches": [ { "path": "Projects/Weekly review.md", "title": "Weekly review", "modified": "2026-12-07T18:02:11.000Z",
 #   "size": 2048, "lines": [ { "line": 1, "text": "# Weekly review" } ] } ], "total": 1 }
 
 iii call obsidian::daily::append text="Called the plumber"
-# { "path": "2026-12-08.md", "created": true, "size": 19 }
+# { "path": "2026-12-08.md", "created": true, "size": 19, "commit": "6f1c…" }
+
+iii call obsidian::history path="2026-12-08" limit=1
+# { "entries": [ { "commit": "6f1c…", "author": "Agent", "message": "obsidian::daily::append 2026-12-08.md", … } ] }
 ```
 
 ## Configuration
@@ -31,18 +36,20 @@ Entry `obsidian` in iii's configuration worker. Change it with `configuration::s
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| `folder` | empty | Absolute path of the notes folder on the machine the worker runs on. Until it is set every function fails with `FolderNotSet` |
-| `excluded` | `[]` | Folders left out of list, search and backlinks, such as `Templates` |
+| `folder` | empty | Absolute path of the vault folder on the machine the worker runs on. Until it is set every function fails with `FolderNotSet` |
+| `agentName` | `Agent` | The name an agent's changes carry in history |
+| `maxFileBytes` | `52428800` | The largest file a device may push |
+| `excluded` | `[]` | Folders left out of list, search, graph, tags and the notes scanned for backlinks, such as `Templates` |
 | `dailyFolder` | empty | The folder daily notes are in, such as `Daily`; empty for the top level |
-| `dailyFormat` | `YYYY-MM-DD` | A daily note's name: `YYYY`, `YY`, `MM`, `M`, `DD`, `D`, other characters as they are (`/` makes folders), letters in `[brackets]`. Match Obsidian's Daily notes Date format; month and weekday names (`MMMM`, `dddd`) are refused |
-| `timeZone` | `UTC` | Which day is today for `obsidian::daily::append`, as an IANA name |
+| `dailyFormat` | `YYYY-MM-DD` | A daily note's name: `YYYY`, `YY`, `MM`, `M`, `DD`, `D`, other characters as they are (`/` makes folders), letters in `[brackets]`. Month and weekday names (`MMMM`, `dddd`) are refused |
+| `timeZone` | `UTC` | Which day is today for the daily note, as an IANA name |
 | `searchLimit` | `20` | How many notes `obsidian::search` returns when the call does not say |
 
 ```json
 {
   "id": "obsidian",
   "value": {
-    "folder": "/srv/notes/vault",
+    "folder": "/srv/vault",
     "dailyFolder": "Daily",
     "timeZone": "Europe/Zurich"
   }
@@ -51,47 +58,71 @@ Entry `obsidian` in iii's configuration worker. Change it with `configuration::s
 
 ## Where it sits in iii
 
-iii ships no worker for a person's notes, so this is a worker of its own rather than a backend of a stock one. The stock workers closest to it, read on 8 December 2026, each own their data in a form a vault cannot take: `memory` keeps short facts in its own JSON lines and slug-named rules, `openwiki` generates pages from a git repository into `state`, `storage`'s local backend stores objects under hashed names, and `ide`'s `fs::*` reads any file with a shell beside it, but knows nothing of notes or links. None of them lets another worker serve as its store. The seam that would let `memory::recall` find notes is proposed in [docs/upstream.md](https://github.com/JustYannicc/iii-workers/blob/main/docs/upstream.md).
+iii ships no worker for a person's notes, and none of the stock workers can hold a vault: `worktree` runs Git for agents' branches and has no outside clients, `storage`'s local backend stores objects under hashed names and sees only its own writes, `state` holds small values, `memory` keeps its own records, `openwiki` builds pages from a code repository. The seam that would let `memory::recall` find notes is proposed in [docs/upstream.md](https://github.com/JustYannicc/iii-workers/blob/main/docs/upstream.md).
 
 ## Functions
 
+What a person sees in Obsidian, and the functions that show it:
+
 | Function | Input | Returns | Fails with |
 | --- | --- | --- | --- |
-| `obsidian::list` | `{ "folder"?: string, "limit"?: int }` | `{ "notes": Note[], "total": int }`, newest first | `FolderNotSet`, `FolderUnavailable`, `BadPath` |
-| `obsidian::search` | `{ "query": string, "limit"?: int }` | `{ "matches": (Note & { "lines" })[], "total": int }` | `FolderNotSet`, `FolderUnavailable` |
-| `obsidian::read` | `{ "path": string }` | `Note & { "content", "links", "unresolved" }` | `FolderNotSet`, `FolderUnavailable`, `BadPath`, `NoteNotFound` |
-| `obsidian::backlinks` | `{ "path": string }` | `{ "path", "backlinks": (Note & { "lines" })[] }` | `FolderNotSet`, `FolderUnavailable`, `BadPath`, `NoteNotFound` |
-| `obsidian::append` | `{ "path": string, "text": string }` | `{ "path", "created": false, "size" }` | `FolderNotSet`, `FolderUnavailable`, `BadPath`, `NoteNotFound` |
-| `obsidian::daily::append` | `{ "text": string, "date"?: "YYYY-MM-DD" }` | `{ "path", "created", "size" }` | `FolderNotSet`, `FolderUnavailable`, `BadPath` |
-| `obsidian::create` | `{ "path": string, "content": string }` | `{ "path", "created": true, "size" }` | `FolderNotSet`, `FolderUnavailable`, `BadPath`, `NoteExists` |
+| `obsidian::list` | `{ "folder"?, "limit"? }` | `{ "notes": Note[], "total" }`, newest first | `BadPath` |
+| `obsidian::search` | `{ "query", "limit"? }` | `{ "matches": (Note & { "lines" })[], "total" }` |  |
+| `obsidian::read` | `{ "path" }` | `Note & { "content", "properties", "tags", "links", "unresolved", "revision" }` | `BadPath`, `NoteNotFound` |
+| `obsidian::backlinks` | `{ "path" }` | `{ "path", "backlinks": (Note & { "lines" })[] }` | `BadPath`, `NoteNotFound` |
+| `obsidian::graph` | `{ "path"?, "depth"? }` | `{ "notes", "links": { "from", "to" }[] }` | `BadPath`, `NoteNotFound` |
+| `obsidian::tags` | `{}` | `{ "tags": { "tag", "notes" }[] }` |  |
+| `obsidian::daily::read` | `{ "date"? }` | `Note & { "content", "revision" }` | `NoteNotFound` |
+| `obsidian::history` | `{ "path"?, "limit"?, "before"? }` | `{ "entries": { "commit", "parents", "author", "time", "message" }[] }` | `BadPath` |
+| `obsidian::changes` | `{ "from"?, "to"? }` | `{ "changes": { "path", "change" }[] }` | `RevisionNotFound` |
+| `obsidian::conflicts::list` | `{}` | `{ "conflicts": { "conflict", "author", "time", "paths" }[] }` |  |
+| `obsidian::devices` | `{}` | `{ "devices": { "device", "name", "seen", "revision" }[] }` |  |
 
-A `Note` is `{ "path", "title", "modified", "size" }`: the path relative to the folder with `.md`, the file name without it, the last change as an ISO 8601 time, and the size in bytes. `lines` are the matching lines, `{ "line", "text" }`, each cut to 200 characters.
+What a person does, as writes (each a commit, so `obsidian::restore` undoes it):
 
-- **Paths.** Relative to the folder, `.md` optional. `obsidian::read` and `obsidian::backlinks` also take a note's name as in a `[[link]]`, brackets, heading and label included or not. Paths compare as the disk does: in any case and either Unicode form. The writes take the exact path only, so a name that matches two notes never writes to the wrong one.
-- **Search.** A note matches when every word of the query is in its path or its text, case-insensitively. Words in the note's path count most; then how often each word occurs.
-- **Links.** A name means the note of that exact path if there is one, else the note of that name beside the linking note, else the one with the shortest path: Obsidian's rule. Links inside code, and links to attachments (images, PDFs, canvases), are left out.
-- **Left out:** every file or folder whose name starts with a dot (`.obsidian`, `.trash`, `.git`) and every symlink, always; the folders in the `excluded` setting from list, search and the notes scanned for backlinks, while `obsidian::read` and links still reach them. Reading or writing a hidden path, a symlinked note, or a path that leaves the folder through `..` or a symlink is refused with `BadPath`.
+| Function | Input | Fails with |
+| --- | --- | --- |
+| `obsidian::create` | `{ "path", "content" }` | `BadPath`, `NoteExists` |
+| `obsidian::append` | `{ "path", "text" }` | `BadPath`, `NoteNotFound` |
+| `obsidian::daily::append` | `{ "text", "date"? }` | `BadPath` |
+| `obsidian::edit` | `{ "path", "content", "revision" }` | `BadPath`, `NoteNotFound`, `RevisionNotFound`, `Conflicted` |
+| `obsidian::move` | `{ "path", "to" }` | `BadPath`, `NoteNotFound`, `NoteExists` |
+| `obsidian::delete` | `{ "path" }` | `BadPath`, `NoteNotFound` |
+| `obsidian::restore` | `{ "path", "revision" }` | `BadPath`, `NoteNotFound`, `RevisionNotFound` |
+| `obsidian::conflicts::resolve` | `{ "conflict", "choices": { "path", "keep", "text"? }[] }` | `ConflictNotFound`, `ChoicesIncomplete` |
 
-`FolderNotSet`: the `folder` setting is empty. `FolderUnavailable` carries the file system's error code (`ENOENT`, `EACCES`); nothing else about the folder.
+Each write returns `{ "path", "created", "size", "commit" }` (the resolution `{ "commit", "paths" }`). A `Note` is `{ "path", "title", "modified", "size" }`. Every function can also fail with `FolderNotSet` (the setting is empty) or `FolderUnavailable` (the folder or Git failed; it carries an error code, never the folder's content).
 
-### Writes
+- **Paths** are relative to the vault, `.md` optional; `read`, `backlinks` and `graph` also take a note's name as in a `[[link]]`. Paths compare as the disk does, in any case and either Unicode form. A path that leaves the vault, through `..` or a symlink, or names a hidden file is refused with `BadPath`.
+- **Links and tags are read as Obsidian reads them**: `[[Name]]`, `[[Folder/Name|label]]`, `[[Name#heading]]`, embeds and Markdown links; a name means the exact path, else the note beside the linking one, else the shortest path. Tags come from the `tags` property and from `#tags` in the text; `#project` in a search finds `project` and `project/…`.
+- **An edit is a change to the revision it was read at** (`revision` from `obsidian::read`). Changes made since to other lines are kept; a change to the same lines lands nothing and fails with `Conflicted`, and waits in `obsidian::conflicts::list` until a person resolves it, keeping the vault's version, the conflicting one, or new text. Both sides stay in history.
+- **The folder follows `main` without ever being reset.** The worker records which commit the folder was last brought to (`refs/obsidian/folder`). Before each write, what differs from it (a change made in the folder by hand, outside the worker) is committed and merged like any write, and the folder is then moved to `main` with a two-tree `read-tree`, which leaves untouched files alone and stops rather than overwrite a file edited meanwhile. A process stopped between moving `main` and moving the folder leaves that record behind, and the next write finishes the move.
+- **Who changed what** is in history: an agent's changes carry the `agentName` setting and the function that made them, a device's its name.
 
-`obsidian::append`, `obsidian::daily::append` and `obsidian::create` change files; the four reads are marked `readOnly`, these three are not, so MCP hosts ask before calling them. Each write is one file operation that cannot overwrite an edit made at the same moment elsewhere:
+## Device sync
 
-- `obsidian::append` opens the existing note once for appending (`O_APPEND`, never `O_CREAT`, never through a symlink) and adds the text on a new line. The note's earlier text is never rewritten, and a note renamed a moment before is not brought back.
-- `obsidian::create` creates the file only if it does not exist (`O_EXCL`), so it never replaces a note, even one another device created a moment before.
-- `obsidian::daily::append` tries to create the day's note and appends when it exists. Obsidian's daily note template is not applied to a note this worker creates.
+Each device's Obsidian runs a plugin that connects to the engine as an iii worker (`iii-browser-sdk`, on laptop and phone alike). Only the plugin calls these:
 
-What the worker cannot do is see a conflict a sync tool makes later: if a phone edits the same note before the folder's sync picks up the worker's append, the sync tool decides what survives (Obsidian Sync merges Markdown; Git and Syncthing may keep a conflict copy).
+| Function | What it does |
+| --- | --- |
+| `obsidian::sync::hello` | A device announces its id and name; returns the vault's revision |
+| `obsidian::sync::changes` | The files changed since the revision the device has, in pages, each with its blob id |
+| `obsidian::sync::read` | A file's bytes at a revision: UTF-8 text whole, else base64 in parts |
+| `obsidian::sync::push` | The device's edits as one operation on the revision it edited: landed, merged with changes since, or kept as a conflict |
+| `obsidian::sync::status` | What became of an operation whose answer was lost |
+
+A push is committed and recorded under its operation id, with a fingerprint of the request, before anything lands, so retrying the same id returns the first result and never applies the edits twice; the same id with other edits fails with `OperationReused`. A device with nothing yet pushes with `base: null`, which means the vault's first commit, so a note both sides have meets as a conflict, never an overwrite. A pushed path is taken as the device wrote it and spelled as the vault already spells it in any case or Unicode form. Files above `maxFileBytes` fail with `FileTooLarge`. `obsidian::sync::changes` pages against one revision: pass the first page's `head` back as `to` with the cursor. After every change lands, the worker calls `obsidian-device::<device>::on-head` on every other device it knows, in the background: a hint to pull. iii delivers such calls at most once and a sleeping phone misses them, so a device also compares its revision with the vault's whenever it connects or comes back.
+
+How a device reaches the engine and how the engine knows which device is calling is the deployment's: a device off the server connects through iii's `rbac-proxy` with a sign-in per device. Until that exists, the device's id is what it says.
 
 ## Permissions
 
-The four reads may run without approval. The three writes are left out of `iii-permissions.yaml`, so they need approval. `obsidian::on-config-change` re-reads the settings when the configuration worker reports a change; agents may not call it.
+The reads may run without approval. Every write needs approval, so the rules can hold an agent's edit, move or delete for a person. The device functions are for devices: agents may not call `obsidian::sync::push` or `obsidian::sync::hello`. `obsidian::on-config-change` re-reads the settings when the configuration worker reports a change; agents may not call it.
 
 ## Observability
 
-Each invocation is one wide event in the engine's logs (`engine::logs::list` with the call's trace id) under `obsidian`: the note's path, counts (links, matches, sizes), and for a write `effect: "write"` and which write. A note's text and a search's words are never on it; a search records only the query's length and number of words.
+Each invocation is one wide event in the engine's logs (`engine::logs::list` with the call's trace id) under `obsidian`: the path, the revision or commit, counts, the device and operation of a push, and for a write `effect: "write"` and which function wrote. A note's text, a push's bytes and a search's words are never on it. The worker also turns off the SDK's copying of every function's input and output into traces (`III_DISABLE_TRACE_PAYLOADS`), which here would be the notes themselves; it sets this itself, whatever the environment says. The commit on the event names the change in `obsidian::history`.
 
 ## Limits
 
-Every call reads the folder from disk, and `obsidian::search` and `obsidian::backlinks` read every note. That is quick for thousands of notes and slow for hundreds of thousands; there is no index. Notes are read as UTF-8.
+Every read reads the working tree; `obsidian::search`, `obsidian::backlinks`, `obsidian::graph` and `obsidian::tags` read every note. That is quick for thousands of notes and slow for hundreds of thousands; there is no index. A file is pushed whole in one call, up to `maxFileBytes`.

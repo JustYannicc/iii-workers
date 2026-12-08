@@ -1,0 +1,257 @@
+// The writes, the history and the conflicts. Every write is a commit in the vault's history, so
+// each can be undone with obsidian::restore; none is `readOnly`, so MCP hosts ask first and the
+// rules can hold them.
+import { Schema } from "effect";
+import { defineFunction } from "iii-effect";
+
+import {
+  BadPath,
+  ChoicesIncomplete,
+  Commit,
+  Conflicted,
+  ConflictNotFound,
+  Day,
+  Limit,
+  NoteExists,
+  NoteNotFound,
+  Path,
+  RevisionNotFound,
+  VaultFailures,
+  Written,
+} from "./failures.ts";
+
+const Text = Schema.NonEmptyString.annotate({ description: "Markdown to add" });
+
+export const append = defineFunction({
+  description:
+    "Writes: adds text to the end of an existing note, on a new line. Takes the note's exact path.",
+  error: Schema.Union([...VaultFailures, BadPath, NoteNotFound]),
+  id: "obsidian::append",
+  input: Schema.Struct({ path: Path, text: Text }),
+  output: Written,
+});
+
+export const appendDaily = defineFunction({
+  description:
+    "Writes: adds text to the end of a day's daily note, today's when no date is given, creating the note when it does not exist.",
+  error: Schema.Union([...VaultFailures, BadPath]),
+  id: "obsidian::daily::append",
+  input: Schema.Struct({
+    date: Schema.optionalKey(
+      Day.annotate({
+        description:
+          "The day, as YYYY-MM-DD; today in the timeZone setting when absent",
+      })
+    ),
+    text: Text,
+  }),
+  output: Written,
+});
+
+export const create = defineFunction({
+  description:
+    "Writes: creates a new note, and its folders when they do not exist. Fails when a note of that path exists.",
+  error: Schema.Union([...VaultFailures, BadPath, NoteExists]),
+  id: "obsidian::create",
+  input: Schema.Struct({
+    content: Schema.String.annotate({ description: "The note's Markdown" }),
+    path: Path,
+  }),
+  output: Written,
+});
+
+export const edit = defineFunction({
+  description:
+    "Writes: replaces a note's text with new text, as a change to the revision it was read at (from obsidian::read). Changes made since then elsewhere in the note are kept; a change to the same lines fails with Conflicted and waits for a person.",
+  error: Schema.Union([
+    ...VaultFailures,
+    BadPath,
+    NoteNotFound,
+    RevisionNotFound,
+    Conflicted,
+  ]),
+  id: "obsidian::edit",
+  input: Schema.Struct({
+    content: Schema.String.annotate({
+      description: "The note's whole new Markdown",
+    }),
+    path: Path,
+    revision: Commit.annotate({
+      description: "The revision obsidian::read returned with the text",
+    }),
+  }),
+  output: Written,
+});
+
+export const move = defineFunction({
+  description:
+    "Writes: renames or moves a note. Links to it are not rewritten. Fails when a note is at the new path.",
+  error: Schema.Union([...VaultFailures, BadPath, NoteNotFound, NoteExists]),
+  id: "obsidian::move",
+  input: Schema.Struct({
+    path: Path,
+    to: Path.annotate({ description: "The new path, relative to the vault" }),
+  }),
+  output: Written,
+});
+
+export const remove = defineFunction({
+  description:
+    "Writes: deletes a note. Its history keeps it; obsidian::restore brings it back.",
+  error: Schema.Union([...VaultFailures, BadPath, NoteNotFound]),
+  id: "obsidian::delete",
+  input: Schema.Struct({ path: Path }),
+  output: Written,
+});
+
+export const restore = defineFunction({
+  description:
+    "Writes: makes a note what it was at an earlier revision (from obsidian::history), as a new change; brings back a deleted note.",
+  error: Schema.Union([
+    ...VaultFailures,
+    BadPath,
+    NoteNotFound,
+    RevisionNotFound,
+  ]),
+  id: "obsidian::restore",
+  input: Schema.Struct({
+    path: Path,
+    revision: Commit.annotate({
+      description: "The revision to take the note from",
+    }),
+  }),
+  output: Written,
+});
+
+const Entry = Schema.Struct({
+  author: Schema.String.annotate({
+    description: "Who made it: a device's name, or Agent",
+  }),
+  commit: Commit,
+  message: Schema.String.annotate({
+    description: "What it was, such as obsidian::append",
+  }),
+  parents: Schema.Array(Schema.String),
+  time: Schema.String.annotate({ description: "When, as an ISO 8601 time" }),
+});
+
+export const history = defineFunction({
+  description:
+    "The vault's history, or one note's, newest first: each change with who made it and when.",
+  error: Schema.Union([...VaultFailures, BadPath]),
+  id: "obsidian::history",
+  input: Schema.Struct({
+    before: Schema.optionalKey(
+      Commit.annotate({
+        description: "Only changes older than this one, to page",
+      })
+    ),
+    limit: Schema.optionalKey(
+      Limit.annotate({ description: "At most this many; 50 when absent" })
+    ),
+    path: Schema.optionalKey(
+      Path.annotate({ description: "Only changes to this note" })
+    ),
+  }),
+  output: Schema.Struct({ entries: Schema.Array(Entry) }),
+  readOnly: true,
+});
+
+export const changes = defineFunction({
+  description:
+    "The notes that differ between two revisions of the vault: each path, and whether it was added, changed or deleted.",
+  error: Schema.Union([...VaultFailures, RevisionNotFound]),
+  id: "obsidian::changes",
+  input: Schema.Struct({
+    from: Schema.optionalKey(
+      Commit.annotate({
+        description: "The earlier revision; the start of history when absent",
+      })
+    ),
+    to: Schema.optionalKey(
+      Commit.annotate({
+        description: "The later revision; the current one when absent",
+      })
+    ),
+  }),
+  output: Schema.Struct({
+    changes: Schema.Array(
+      Schema.Struct({
+        change: Schema.Literals(["added", "changed", "deleted"]),
+        path: Schema.String,
+      })
+    ),
+  }),
+  readOnly: true,
+});
+
+const ConflictInfo = Schema.Struct({
+  author: Schema.String.annotate({
+    description: "Whose change could not land",
+  }),
+  conflict: Schema.String.annotate({
+    description: "The conflict's id, for obsidian::conflicts::resolve",
+  }),
+  paths: Schema.Array(Schema.String).annotate({
+    description: "The notes both sides changed",
+  }),
+  time: Schema.String,
+});
+
+export const conflicts = defineFunction({
+  description:
+    "Changes that could not land because the same lines changed elsewhere first; each waits for a person to choose.",
+  error: Schema.Union([...VaultFailures]),
+  id: "obsidian::conflicts::list",
+  input: Schema.Struct({}),
+  output: Schema.Struct({ conflicts: Schema.Array(ConflictInfo) }),
+  readOnly: true,
+});
+
+export const resolve = defineFunction({
+  description:
+    "Writes: settles a conflict, per note keeping the vault's version, the conflicting change's, or new text. Both sides stay in history.",
+  error: Schema.Union([...VaultFailures, ConflictNotFound, ChoicesIncomplete]),
+  id: "obsidian::conflicts::resolve",
+  input: Schema.Struct({
+    choices: Schema.Array(
+      Schema.Struct({
+        keep: Schema.Literals(["vault", "write", "text"]).annotate({
+          description:
+            "vault: the vault's version; write: the conflicting change's; text: the given text",
+        }),
+        path: Schema.String,
+        text: Schema.optionalKey(Schema.String),
+      })
+    ),
+    conflict: Schema.String.check(Schema.isPattern(/^[0-9a-f]{12}$/u)).annotate(
+      {
+        description: "The conflict's id, from obsidian::conflicts::list",
+      }
+    ),
+  }),
+  output: Schema.Struct({ commit: Commit, paths: Schema.Array(Schema.String) }),
+});
+
+export const devices = defineFunction({
+  description:
+    "The devices that sync the vault: each one's name, when it last synced and to which revision.",
+  error: Schema.Union([...VaultFailures]),
+  id: "obsidian::devices",
+  input: Schema.Struct({}),
+  output: Schema.Struct({
+    devices: Schema.Array(
+      Schema.Struct({
+        device: Schema.String,
+        name: Schema.String,
+        revision: Schema.NullOr(Schema.String).annotate({
+          description: "The revision it last pulled",
+        }),
+        seen: Schema.String.annotate({
+          description: "When it last called, as an ISO 8601 time",
+        }),
+      })
+    ),
+  }),
+  readOnly: true,
+});

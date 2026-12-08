@@ -5,48 +5,30 @@ import nodePath from "node:path";
 import { Effect } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 
-import {
-  append,
-  appendDaily,
-  backlinks,
-  BadPath,
-  create,
-  list,
-  NoteNotFound,
-  read,
-  search,
-} from "./contracts.ts";
-import { dailyPath, today } from "./daily.ts";
+import { current } from "./context.ts";
+import { backlinks, list, NoteNotFound, read, search } from "./contracts.ts";
 import { indexNotes, linkName, linksIn, same } from "./links.ts";
-import { settings } from "./settings.ts";
+import { hasTag, propertiesOf, tagsOf } from "./markdown.ts";
 import {
   allNotes,
-  appendTo,
-  createNote,
   describeAll,
   isExcluded,
   notePath,
-  openFolder,
   readAll,
   readNote,
-  separated,
 } from "./vault.ts";
 import type { Folder, NoteFile } from "./vault.ts";
 
 /** The notes list, search and backlinks look at: all but those in excluded folders. */
-const visible = (folder: Folder, paths: readonly string[]) =>
+export const visible = (folder: Folder, paths: readonly string[]) =>
   paths.filter((path) => !isExcluded(folder, path));
 
-/** The current settings and the folder they name, checked. */
-const current = Effect.gen(function* currentEffect() {
-  const values = yield* settings.get;
-  const folder = yield* openFolder(values.folder, values.excluded);
-  return { folder, values };
-});
-
-const titleOf = (path: string) =>
+export const titleOf = (path: string) =>
   nodePath.posix.basename(path, nodePath.posix.extname(path));
-const summary = (file: NoteFile) => ({ ...file, title: titleOf(file.path) });
+export const summary = (file: NoteFile) => ({
+  ...file,
+  title: titleOf(file.path),
+});
 const cut = (text: string) =>
   text.length > 200 ? `${text.slice(0, 199)}…` : text;
 
@@ -56,7 +38,7 @@ interface Lines {
 }
 
 /** Each note with its summary added, in the given order; a note gone since is left out. */
-const withSummaries = (folder: Folder, notes: readonly Lines[]) =>
+export const withSummaries = (folder: Folder, notes: readonly Lines[]) =>
   describeAll(
     folder,
     notes.map(({ path }) => path)
@@ -75,7 +57,7 @@ const withSummaries = (folder: Folder, notes: readonly Lines[]) =>
  * name resolves to as a link from the top of the folder. Notes in excluded folders count: a link
  * still leads there.
  */
-const find = (folder: Folder, given: string) =>
+export const find = (folder: Folder, given: string) =>
   Effect.gen(function* findEffect() {
     const path = yield* notePath(linkName(given));
     const paths = yield* allNotes(folder);
@@ -160,10 +142,18 @@ export const searchLive = implement(search, ({ limit, query }) =>
       folder,
       visible(folder, yield* allNotes(folder))
     );
+    const wanted = words.filter(
+      (word) => word.startsWith("#") && word.length > 1
+    );
+    const plain = words.filter((word) => !wanted.includes(word));
     const scored = notes.flatMap(({ path, text }) => {
       const name = path.toLowerCase();
       const body = text.toLowerCase();
-      if (!words.every((word) => name.includes(word) || body.includes(word))) {
+      if (!plain.every((word) => name.includes(word) || body.includes(word))) {
+        return [];
+      }
+      const noted = wanted.length === 0 ? [] : tagsOf(text);
+      if (!wanted.every((word) => hasTag(noted, word.slice(1)))) {
         return [];
       }
       const score = words.reduce(
@@ -191,9 +181,9 @@ export const searchLive = implement(search, ({ limit, query }) =>
 export const readLive = implement(read, ({ path: given }) =>
   Effect.gen(function* readHandler() {
     const log = yield* EvlogLogger;
-    const { folder } = yield* current;
+    const { folder, head } = yield* current;
     const { index, path } = yield* find(folder, given);
-    log.set({ obsidian: { path } });
+    log.set({ obsidian: { path, revision: head } });
     const note = yield* readNote(folder, path);
     const links: string[] = [];
     const unresolved: string[] = [];
@@ -217,6 +207,10 @@ export const readLive = implement(read, ({ path: given }) =>
       ...summary(note),
       content: note.text,
       links: unique,
+      properties: propertiesOf(note.text),
+      // The working tree is main once its own changes are absorbed, so this is the text's revision.
+      revision: head ?? "",
+      tags: tagsOf(note.text),
       unresolved: [...new Set(unresolved)],
     };
   })
@@ -268,58 +262,4 @@ export const backlinksLive = implement(backlinks, ({ path: given }) =>
   })
 );
 
-export const appendLive = implement(append, ({ path: given, text }) =>
-  Effect.gen(function* appendHandler() {
-    const log = yield* EvlogLogger;
-    const { folder } = yield* current;
-    const path = yield* notePath(given);
-    log.set({ obsidian: { effect: "write", path, write: "append" } });
-    const written = yield* appendTo(folder, path, text);
-    log.set({ obsidian: { size: written.size } });
-    return written;
-  })
-);
-
-export const appendDailyLive = implement(appendDaily, ({ date, text }) =>
-  Effect.gen(function* appendDailyHandler() {
-    const log = yield* EvlogLogger;
-    const { folder, values } = yield* current;
-    const day = date ?? today(values.timeZone);
-    const path = yield* notePath(
-      dailyPath(day, values.dailyFolder, values.dailyFormat)
-    );
-    log.set({ obsidian: { date: day, effect: "write", path, write: "daily" } });
-    // Create when absent, append when present: each step is one atomic file operation, so a
-    // note another device created a moment ago is appended to, never replaced.
-    const written = yield* createNote(folder, path, separated(text)).pipe(
-      Effect.catchTag("NoteExists", () => appendTo(folder, path, text)),
-      Effect.catchTag("NoteNotFound", () =>
-        Effect.fail(new BadPath({ path, reason: "a folder, not a note" }))
-      )
-    );
-    log.set({ obsidian: { created: written.created, size: written.size } });
-    return written;
-  })
-);
-
-export const createLive = implement(create, ({ content, path: given }) =>
-  Effect.gen(function* createHandler() {
-    const log = yield* EvlogLogger;
-    const { folder } = yield* current;
-    const path = yield* notePath(given);
-    log.set({ obsidian: { effect: "write", path, write: "create" } });
-    const written = yield* createNote(folder, path, content);
-    log.set({ obsidian: { size: written.size } });
-    return written;
-  })
-);
-
-export const functions = [
-  listLive,
-  searchLive,
-  readLive,
-  backlinksLive,
-  appendLive,
-  appendDailyLive,
-  createLive,
-] as const;
+export const reads = [listLive, searchLive, readLive, backlinksLive] as const;

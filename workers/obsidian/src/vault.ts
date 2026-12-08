@@ -1,16 +1,8 @@
-// The notes folder on disk: every path an agent gives is checked to stay inside it, and every
-// write either appends (O_APPEND, so an edit Obsidian or a sync tool makes at the same moment is
-// kept) or creates without replacing, and never through a symlink. Nothing here reads settings
-// or logs; the handlers do.
+// The vault's working tree on disk, read: every path a caller gives is checked to stay inside it,
+// and no file is read through a symlink. Writes go through the repository (repository.ts), never
+// to these files directly. Nothing here reads settings or logs; the handlers do.
 import { constants } from "node:fs";
-import {
-  mkdir,
-  open,
-  readdir,
-  realpath,
-  stat,
-  writeFile,
-} from "node:fs/promises";
+import { open, readdir, realpath, stat } from "node:fs/promises";
 import nodePath from "node:path";
 
 import { Effect } from "effect";
@@ -19,7 +11,6 @@ import {
   BadPath,
   FolderNotSet,
   FolderUnavailable,
-  NoteExists,
   NoteNotFound,
 } from "./contracts.ts";
 import { same } from "./links.ts";
@@ -55,9 +46,6 @@ const io = <A>(run: () => Promise<A>) =>
 // Open flags are a bit set; neither creates a file, and both refuse a symlink in the note's place.
 // oxlint-disable-next-line no-bitwise -- combining open flags
 const READ_NO_SYMLINK = constants.O_RDONLY | constants.O_NOFOLLOW;
-const APPEND_NO_SYMLINK =
-  // oxlint-disable-next-line no-bitwise -- combining open flags
-  constants.O_RDWR | constants.O_APPEND | constants.O_NOFOLLOW;
 
 const unavailable = (code: string) => new FolderUnavailable({ code });
 
@@ -113,31 +101,63 @@ export const openFolder = (folder: string, excluded: readonly string[]) =>
   });
 
 /**
- * A path an agent gave, as a note path relative to the folder: no absolute paths, no `..`, no
- * part starting with a dot (Obsidian's settings, .git, .trash), `.md` added when absent.
+ * A path a caller gave, as a file path relative to the vault: no absolute paths, no `..`, no part
+ * starting with a dot (Obsidian's settings, .git, .trash), Unicode NFC.
  */
-export const notePath = (given: string) =>
-  Effect.gen(function* notePathEffect() {
+export const filePath = (given: string) =>
+  Effect.gen(function* filePathEffect() {
     const bad = (reason: string) => new BadPath({ path: given, reason });
     const trimmed = given.trim().replaceAll("\\", "/");
     if (trimmed === "" || trimmed.includes("\0")) {
       return yield* bad("empty");
     }
     if (trimmed.startsWith("/") || /^[a-z]:/iu.test(trimmed)) {
-      return yield* bad("absolute; give it relative to the notes folder");
+      return yield* bad("absolute; give it relative to the vault");
     }
     const parts = trimmed
       .split("/")
       .filter((part) => part !== "" && part !== ".");
     if (parts.includes("..")) {
-      return yield* bad("leaves the notes folder");
+      return yield* bad("leaves the vault");
     }
     if (parts.some((part) => part.startsWith("."))) {
       return yield* bad("a hidden file or folder");
     }
-    const joined = parts.join("/").normalize("NFC");
-    return joined.toLowerCase().endsWith(".md") ? joined : `${joined}.md`;
+    return parts.join("/").normalize("NFC");
   });
+
+/**
+ * A path a device sent, taken exactly as written, since it names a file on the device's disk: no
+ * trimming or rewriting, and refused when it is empty, absolute, has an empty part, `..`, a
+ * backslash or a part starting with a dot.
+ */
+export const devicePath = (given: string) =>
+  Effect.gen(function* devicePathEffect() {
+    const parts = given.split("/");
+    const wrong =
+      given === "" ||
+      given.includes("\0") ||
+      given.includes("\\") ||
+      parts.some(
+        (part) =>
+          part === "" || part === "." || part === ".." || part.startsWith(".")
+      );
+    if (wrong) {
+      return yield* new BadPath({
+        path: given,
+        reason: "not a path inside the vault",
+      });
+    }
+    return given;
+  });
+
+/** A note's path: a file path with `.md` added when absent. */
+export const notePath = (given: string) =>
+  filePath(given).pipe(
+    Effect.map((joined) =>
+      joined.toLowerCase().endsWith(".md") ? joined : `${joined}.md`
+    )
+  );
 
 const absolute = (folder: Folder, path: string) =>
   `${folder.root}${nodePath.sep}${path.split("/").join(nodePath.sep)}`;
@@ -146,7 +166,7 @@ const inside = (folder: Folder, real: string) =>
   real === folder.root || real.startsWith(`${folder.root}${nodePath.sep}`);
 
 /** Fails with BadPath when the nearest existing part of `path` is a symlink out of the folder. */
-const staysInside = (folder: Folder, path: string, given: string) =>
+export const staysInside = (folder: Folder, path: string, given: string) =>
   Effect.gen(function* staysInsideEffect() {
     const realOf = (candidate: string) =>
       unlessMissing(
@@ -257,58 +277,3 @@ export const readAll = (folder: Folder, paths: readonly string[]) =>
 
 export const separated = (text: string) =>
   text.endsWith("\n") ? text : `${text}\n`;
-
-/**
- * Adds text at the end of an existing note, starting on a new line. One open file for the check,
- * the last byte and the write: no O_CREAT, so a note renamed a moment ago is not recreated, and
- * O_NOFOLLOW, so a symlink put in its place is refused.
- */
-export const appendTo = (folder: Folder, path: string, text: string) =>
-  Effect.gen(function* appendToEffect() {
-    yield* staysInside(folder, path, path);
-    const size = yield* io(async () => {
-      const handle = await open(absolute(folder, path), APPEND_NO_SYMLINK);
-      try {
-        const before = await handle.stat();
-        if (!before.isFile()) {
-          throw Object.assign(new Error("not a file"), { code: "EISDIR" });
-        }
-        const last = Buffer.alloc(1);
-        if (before.size > 0) {
-          await handle.read(last, 0, 1, before.size - 1);
-        }
-        const gap = before.size === 0 || last[0] === 10 ? "" : "\n";
-        await handle.write(`${gap}${separated(text)}`);
-        const after = await handle.stat();
-        return after.size;
-      } finally {
-        await handle.close();
-      }
-    }).pipe(Effect.mapError(noteFailure(path)));
-    return { created: false, path, size };
-  });
-
-/** Creates a note that does not exist, and its folders. Never replaces a note. */
-export const createNote = (folder: Folder, path: string, content: string) =>
-  Effect.gen(function* createNoteEffect() {
-    yield* staysInside(folder, path, path);
-    const target = absolute(folder, path);
-    const parent = nodePath.posix.dirname(path);
-    if (parent !== ".") {
-      yield* io(
-        async () => await mkdir(absolute(folder, parent), { recursive: true })
-      ).pipe(Effect.mapError(unavailable));
-      yield* staysInside(folder, parent, path);
-    }
-    yield* io(async () => {
-      await writeFile(target, content, { flag: "wx" });
-    }).pipe(
-      Effect.mapError((code) =>
-        code === "EEXIST" ? new NoteExists({ path }) : unavailable(code)
-      )
-    );
-    const after = yield* describe(folder, path).pipe(
-      Effect.mapError(unavailable)
-    );
-    return { created: true, path, size: after.size };
-  });
