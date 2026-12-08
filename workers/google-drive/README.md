@@ -41,7 +41,7 @@ pnpm call connect::accounts::sign-in '{"service":"google-drive","account":"work"
 | Function | Does |
 | --- | --- |
 | `google-drive::files::search` | Files matching plain words (`text`), Drive's search language (`query`) or a `type`, newest first across accounts, each with its `account`; accounts that could not be asked are in `missed`, and `incomplete` says Drive could not search every shared drive |
-| `google-drive::files::list` | One account's files a page at a time: newest first, or by `order` as Drive's views sort (Recent: `opened`, Storage: `largest`, Shared with me: `shared`, `name`, `created`, `folders_first`); by relevance when `query` has a fullText term |
+| `google-drive::files::list` | One account's files a page at a time: newest first, or by `order` as Drive's views sort (Recent: `opened`, Storage: `largest`, Shared with me: `shared`, `name`, `created`); by relevance when `query` has a fullText term |
 | `google-drive::files::get` | What Drive's details panel shows: type, size, folders, owner or not, shared or not, created, last opened, star, trash, lock, folder color, who may share and copy |
 | `google-drive::files::read` | A file by id or by its Docs, Sheets, Slides or Drive link: a Doc as Markdown, a Sheet's first sheet as CSV, Slides and text files as text. A shortcut is read as its file |
 | `google-drive::labels::list` | The Workspace labels on a file, with their values |
@@ -50,7 +50,7 @@ pnpm call connect::accounts::sign-in '{"service":"google-drive","account":"work"
 
 | Function | Does |
 | --- | --- |
-| `google-drive::files::create` | An empty folder, Google Doc, Sheet, Slides or Drawing, or a shortcut to a file (`target_id`), in a folder or My Drive. Forms come from the google-forms worker |
+| `google-drive::files::create` | An empty folder, Google Doc, Sheet, Slides or Drawing, or a shortcut to a file (`target_id`), in a folder or My Drive. |
 | `google-drive::files::update` | Rename, describe, star, color a folder, move between folders, trash or untrash, lock against edits, let editors share or not, let viewers download, print and copy or not |
 | `google-drive::files::copy` | A copy, under a new name or in another folder |
 | `google-drive::files::delete` | Delete for good, skipping the trash (`update` with `trashed` can be undone) |
@@ -123,7 +123,7 @@ How the search is built:
 | `google-drive::files::create-app` | No API makes Sites or My Maps; Apps Script is on `script.googleapis.com` | The browser route; the Apps Script API once connect reaches a second address |
 | `google-drive::access::request`, `google-drive::users::block`, `google-drive::spam::list`, `google-drive::files::report`, `google-drive::settings::get`, `google-drive::settings::update`, `google-drive::computers::list`, `google-drive::signatures::request`, `google-drive::apps::install` | Not in Google's API | The browser route |
 
-The browser route is iii's stock `browser` worker driving drive.google.com in a browser profile where the account is signed in, behind the same function, so a caller cannot tell the difference. It needs a person to sign in to Google once in that profile, and a person's consent to an agent acting through their signed-in browser; nothing is signed in today.
+The browser route is iii's stock `browser` worker driving drive.google.com in a browser profile where the account is signed in, behind the same function, so a caller cannot tell the difference. It needs a person to sign in to Google once in that profile, and that person's consent to an agent acting through their signed-in browser.
 
 Not possible from a server at all: making files available offline, scanning with the phone's camera, printing, and Drive for desktop's sync, which belong to a person's own device (download covers printing once it exists).
 

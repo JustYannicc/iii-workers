@@ -26,7 +26,7 @@ export const NewType = Schema.Literals([
 export const createFile = defineFunction({
   ...writes,
   description:
-    "Creates an empty folder, Google Doc, Sheet, Slides or Drawing in a Google Drive account, or a shortcut to another file (with target_id), in My Drive or in a folder. A Google Form is made by the google-forms worker; uploading a file's bytes is not possible yet.",
+    "Creates an empty folder, Google Doc, Sheet, Slides or Drawing in a Google Drive account, or a shortcut to another file (with target_id), in My Drive or in a folder. Uploading a file's bytes is not possible yet.",
   error: Failure,
   id: "google-drive::files::create",
   input: Schema.Struct({
@@ -74,7 +74,7 @@ export const updateFile = defineFunction({
     editors_can_share: Schema.optionalKey(
       Schema.Boolean.annotate({
         description:
-          "Editors may change who it is shared with; true by default.",
+          "Editors may change who it is shared with; true by default. Not for files in shared drives, whose restrictions decide it.",
       })
     ),
     folder_color: Schema.optionalKey(
@@ -95,7 +95,13 @@ export const updateFile = defineFunction({
         description: "Commenters and viewers may download, print and copy it.",
       })
     ),
-  }),
+  }).check(
+    Schema.makeFilter((change) =>
+      change.lock_reason === undefined || change.locked === true
+        ? undefined
+        : "lock_reason goes with locked true: Drive keeps a reason only on a lock."
+    )
+  ),
   output: FileDetails,
 });
 
