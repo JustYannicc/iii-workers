@@ -21,10 +21,9 @@ Each function acts in one Google account connected through `signalbox-connect`; 
 
 ## Boundaries
 
-- It cannot search or browse a person's own library yet; it sees only what they picked in a session, and what this app made. `google-photos::library::*`, `::my-albums::list`, `::sharing::share`, `::people::list`, `::memories::list`, `::creations::create`, `::prints::order`, `::settings::update`, `::media::download` and `::library-items::upload` exist and fail with `NotOffered`, which names the planned route: offer the person picking instead, or tell them the route.
+- It sees only what the person picked in a session, and what this app made. Browsing or searching their own library, their own albums, sharing, people, memories, edits, prints, settings, downloads and uploads are not built yet: the functions marked "not built yet" below fail with `NotOffered`, which names the planned route. Offer picking instead, or tell the person the route.
 - Picked items cannot go into the app's albums: Google lets an app add only items it uploaded, and this worker cannot upload yet.
-- It does not download photos or videos. A `base_url` needs the account's token and lasts an hour.
-- It cannot share albums: Google removed that in 2025.
+- A `base_url` needs the account's token and lasts an hour.
 - `google-photos::media::list` fails with a 400 `ServiceRefused` while the person is still picking.
 - `google-photos::library-items::search` takes an album or filters, not both.
 - A session ends at `expires_at`, or when deleted; what was picked in it is then out of reach.
