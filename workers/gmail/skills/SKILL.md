@@ -26,7 +26,7 @@ Plain mail belongs to iii's stock `email` worker: sending a message now with no 
 - Mute, report phishing, templates, confidential mode, storage used, delegates, adding send-as or forwarding addresses, changing send-as addresses other than the account's own, turning forwarding on, display settings and permanent deletes refuse with `NotOffered`. Each already takes the input it will keep.
 - Scheduled sends and snoozes do not appear in Gmail's own Scheduled and Snoozed folders; list them here. Blocks appear under Gmail's filters.
 - `from` must be the account's own address or a verified send-as alias; `subject` on a reply starts a new conversation.
-- A message may be at most 25 MB, Gmail's own limit. Attachment bytes come back up to the worker's `maxAttachmentMegabytes`.
+- A message may be as large as the worker's `maxMessageMegabytes` setting (10 unless changed; Gmail takes 25). Attachment bytes come back up to `maxAttachmentMegabytes`.
 - Settings functions change by replacing: read first, send the whole set.
 - Text is cut at the worker's `maxBodyChars` setting and says `truncated`.
 

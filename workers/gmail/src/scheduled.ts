@@ -100,7 +100,9 @@ const sendNow = (payload: {
 const claim = (id: string) =>
   rows
     .move(id, (row) =>
-      row.status === "waiting" ? { ...row, status: "sending" } : undefined
+      row.status === "waiting"
+        ? { ...row, sending_since: new Date().toISOString(), status: "sending" }
+        : undefined
     )
     .pipe(
       // Moved now, or by this run before a crash: go. Anything else was cancelled or is gone.
@@ -200,14 +202,16 @@ export const listScheduledLive = implement(listScheduled, (input) =>
   )
 );
 
-// A send still sending this long after its time was left there by a state outage longer than the
-// run's retries: it may or may not have gone out, and the person may dismiss it.
+// A send still sending this long after the run claimed it was left there by a state outage longer
+// than the run's retries: it may or may not have gone out, and the person may dismiss it.
 const STALE_MS = 10 * 60 * 1000;
 
+const stale = (row: Scheduled) =>
+  row.status === "sending" &&
+  Date.now() - Date.parse(row.sending_since ?? row.send_at) > STALE_MS;
+
 const cancellable = (row: Scheduled) =>
-  row.status === "waiting" ||
-  row.status === "failed" ||
-  (row.status === "sending" && Date.now() - Date.parse(row.send_at) > STALE_MS);
+  row.status === "waiting" || row.status === "failed" || stale(row);
 
 export const cancelScheduledLive = implement(cancelScheduled, ({ id }) =>
   Effect.gen(function* cancel() {

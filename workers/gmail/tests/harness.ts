@@ -61,6 +61,7 @@ export const gmail = (
         settings.of({
           maxAttachmentMegabytes: 10,
           maxBodyChars: options.maxBodyChars ?? 20_000,
+          maxMessageMegabytes: 25,
           searchLimit: 20,
         })
       ),

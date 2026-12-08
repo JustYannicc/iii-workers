@@ -41,7 +41,7 @@ Every row is something a person can do or see in Gmail on the web or the phone. 
 | Reply, reply all | `gmail::drafts::create` (`reply_to_message_id`, `reply_all`) |  |  |
 | Forward, with its files | `gmail::drafts::create` (`forward_message_id`) |  |  |
 | Send from another address | `gmail::drafts::create` (`from`) |  |  |
-| Attach files, up to Gmail's 25 MB | `gmail::drafts::create` (`attachments`; over 5 MiB by Gmail's upload endpoint) |  |  |
+| Attach files, up to Gmail's 25 MB | `gmail::drafts::create` (`attachments`; over 5 MiB by Gmail's upload endpoint; up to the `maxMessageMegabytes` setting) |  |  |
 | Rich text | `gmail::drafts::create` (`html`) |  |  |
 | Save, edit, open, delete drafts | `gmail::drafts::create`, `::update`, `::get`, `::list`, `::delete` |  |  |
 | Schedule send, see and cancel scheduled mail |  | built: `gmail::scheduled::create`, `::list`, `::cancel` (durable wait, then `gmail::drafts::send`) |  |
@@ -133,7 +133,7 @@ A message's text is its plain-text part; a message with only HTML has it turned 
 - A reply (`reply_to_message_id`) joins the original's conversation (`threadId`, `In-Reply-To`, `References`), goes to its `Reply-To` or sender (to whom it was sent, when the original is the account's own), comes from the send-as alias the original was sent to, and takes `Re: ` once. `reply_all` adds everyone in the original's To and Cc except the account's own addresses. `to`, `cc` and `from`, when given, are used instead. A `subject` given instead starts a new conversation: Gmail keeps a reply in its conversation only when the subjects match.
 - A forward (`forward_message_id`) puts the original's headers and text below `body`, attaches its files again, and takes `Fwd: ` once.
 - `from` must be the account's own address or a verified send-as alias; anything else is refused with the ones it may use in `allowed`.
-- A message may be at most 25 MB, Gmail's own limit; a larger one fails with `TooLarge` before anything is sent. Up to 5 MiB encoded it travels as `raw` in JSON; a larger one goes to Gmail's upload endpoint as `multipart/related` (the thread a reply stays in, then the message), as bytes through connect. `gmail::messages::import` and `::insert` do the same.
+- A message may be as large as the `maxMessageMegabytes` setting (10 unless changed; Gmail takes up to 25); a larger one fails with `TooLarge` before anything is sent. A message crosses the engine and connect as base64, a third larger, within connect's 30-second call, so raise the setting only where the uplink to Google is fast. Up to 5 MiB encoded it travels as `raw` in JSON; a larger one goes to Gmail's upload endpoint as `multipart/related` (the thread a reply stays in, then the message), as bytes through connect. `gmail::messages::import` and `::insert` do the same.
 
 `gmail::drafts::send` sends the draft as it is then. It fails with `DraftNotFound` when the draft is gone, which Gmail answers with 404; every other refusal stays `ServiceRefused` with Gmail's status.
 
@@ -146,11 +146,11 @@ A message's text is its plain-text part; a message with only HTML has it turned 
 - any other refusal: listed as `failed` with the failure and Gmail's status, and the draft is still there.
 - a lost answer (`ServiceUnavailable`, `UnexpectedAnswer`, a call that timed out) or Gmail briefly unwell (429, 5xx): asked again, five tries over about half a minute. Every try is counted on the row (`send_attempts`) before Gmail is asked, so a `DraftNotFound` after any earlier try, even one made before the worker crashed, counts as `sent`. After the last try it is `failed`; if the answers were lost it may have gone out, and `gmail::drafts::get` answers `DraftNotFound` if it did.
 
-When the time comes the run moves the row from `waiting` to `sending` before it asks Gmail, and `gmail::scheduled::cancel` moves it from `waiting` to `cancelled`: both by compare-and-set, so exactly one of them wins. A cancel that comes too late answers `sending`, `sent` or `gone`, as it is. `gmail::scheduled::list` shows waiting, sending and failed sends, and with `all` every one; cancelling a failed one dismisses it and leaves the draft. Undo send is the same: schedule a few seconds ahead and cancel within them. Scheduled sends do not show in Gmail's own Scheduled folder.
+When the time comes the run moves the row from `waiting` to `sending` (stamping `sending_since`) before it asks Gmail, and `gmail::scheduled::cancel` moves it from `waiting` to `cancelled`: both by compare-and-set against the stored row, so exactly one of them wins, and a cancel interrupts only a run still waiting. A cancel that comes too late answers `sending`, `sent` or `gone`, as it is. A send still `sending` ten minutes after it began was left there by an outage longer than the run's retries (three minutes): it may have gone out, and cancelling dismisses it. `gmail::scheduled::list` shows waiting, sending and failed sends, and with `all` every one; cancelling a failed one dismisses it and leaves the draft. Undo send is the same: schedule a few seconds ahead and cancel within them. Scheduled sends do not show in Gmail's own Scheduled folder.
 
 ### Snooze
 
-`gmail::snoozed::create` writes its row, archives the conversation and puts it back in the inbox, unread, at `until`; `gmail::snoozed::cancel` puts it back at once (and dismisses one that failed to come back). The row is moved on once, by the run or by a cancel. They do not show in Gmail's own Snoozed folder.
+`gmail::snoozed::create` writes its row, archives the conversation and puts it back in the inbox, unread, at `until`. If Gmail refuses the archive the row is taken back out; if the answer was lost the row stays `failed`, and cancelling it puts the conversation back. At the time the run moves the row `waiting` to `returning` before it puts the conversation back, and `gmail::snoozed::cancel` moves it `waiting` to `cancelled`, stops the run and puts the conversation back at once; a cancel asked again does both again, which is safe. They do not show in Gmail's own Snoozed folder.
 
 ### Blocking and unsubscribing
 
@@ -166,6 +166,7 @@ When the time comes the run moves the row from `waiting` to `sending` before it 
 | --- | --- | --- |
 | `maxBodyChars` | 20000 | Characters of a message's text, a text attachment or Show original returned; longer ones are cut and say `truncated` |
 | `maxAttachmentMegabytes` | 10 | The largest attachment whose bytes `gmail::attachments::get` returns |
+| `maxMessageMegabytes` | 10 | The largest message a draft, import or insert may be; Gmail takes up to 25 |
 | `searchLimit` | 20 | Messages a search returns from each account when the caller gives no `limit` |
 
 ## Failures
@@ -178,7 +179,7 @@ When the time comes the run moves the row from `waiting` to `sending` before it 
 | `ServiceRefused` | Gmail answered with an error, such as 404 for an unknown message | Read its `reason` and `status` |
 | `UnexpectedAnswer` | Gmail answered with something this worker cannot read; a change may have happened | Look before trying again |
 | `InvalidMessage` | A draft could not be written: an address, a file, a `from` that is not the account's | Read its `reason` (the field) and `allowed` |
-| `TooLarge` | A message is over Gmail's 25 MB | Send a link instead |
+| `TooLarge` | A message is over the `maxMessageMegabytes` setting | Send a link instead, or raise the setting (Gmail takes up to 25 MB) |
 | `DraftNotFound` | The draft was sent or deleted | Nothing left to do |
 | `LabelNotFound` | A label named (in `label`) is not the account's; nothing was changed | `gmail::labels::list` |
 | `ConflictingChanges` | The changes would add and remove the same label (`label_ids`); nothing was changed | Ask for one or the other |

@@ -21,9 +21,15 @@ export const Snoozed = Schema.Struct({
   gmail_status: opt(Schema.Int),
   id: Schema.String,
   snoozed_at: Schema.String,
-  status: Schema.Literals(["waiting", "back", "failed", "cancelled"]).annotate({
+  status: Schema.Literals([
+    "waiting",
+    "returning",
+    "back",
+    "failed",
+    "cancelled",
+  ]).annotate({
     description:
-      "waiting until until; back in the inbox; failed: Gmail refused to put it back; cancelled: put back early by gmail::snoozed::cancel.",
+      "waiting until until; returning: being put back now; back in the inbox; failed: Gmail refused to archive it or to put it back; cancelled: put back early by gmail::snoozed::cancel.",
   }),
   thread_id: Schema.String,
   until: Schema.String,

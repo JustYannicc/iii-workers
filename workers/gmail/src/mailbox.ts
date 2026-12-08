@@ -3,11 +3,7 @@ import { Effect, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 import { given } from "signalbox-connect/service";
 
-import {
-  InvalidMessage,
-  MOST_MESSAGE_BYTES,
-  TooLarge,
-} from "./compose-contracts.ts";
+import { InvalidMessage, TooLarge } from "./compose-contracts.ts";
 import { ME } from "./google.ts";
 import {
   getProfile,
@@ -22,6 +18,7 @@ import {
   Watching,
 } from "./mailbox-contracts.ts";
 import { service } from "./service.ts";
+import { settings } from "./settings.ts";
 import { asIs, thin } from "./thin.ts";
 import { messageRequest } from "./upload.ts";
 
@@ -50,11 +47,13 @@ const place = (verb: "import" | "insert") => (input: Placing) =>
     if (!BASE64.test(data)) {
       return yield* new InvalidMessage({ reason: "raw is not base64" });
     }
-    const raw = Buffer.from(data, "base64").toString("base64url");
+    const bytes = Buffer.from(data, "base64");
+    const raw = bytes.toString("base64url");
     log.set({ gmail: { bytes: raw.length } });
-    const size = Buffer.from(data, "base64").length;
-    if (size > MOST_MESSAGE_BYTES) {
-      return yield* new TooLarge({ bytes: size, most: MOST_MESSAGE_BYTES });
+    const { maxMessageMegabytes } = yield* settings.get;
+    const most = Math.floor(maxMessageMegabytes * 1_000_000);
+    if (bytes.length > most) {
+      return yield* new TooLarge({ bytes: bytes.length, most });
     }
     const labels = given({ labelIds: input.label_ids });
     const message = yield* service

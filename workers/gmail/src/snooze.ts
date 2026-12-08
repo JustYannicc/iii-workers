@@ -68,6 +68,24 @@ export const SnoozeLive = Snooze.toLayer((payload) =>
       duration: Duration.millis(untilTime(payload.until)),
       name: "until",
     });
+    // The row moves waiting -> returning first, as a scheduled send's does: a snooze cancelled
+    // meanwhile is left alone, and never put back a second time.
+    const go = yield* Activity.make({
+      error: CallFailed,
+      execute: rows
+        .move(payload.id, (row) =>
+          row.status === "waiting" ? { ...row, status: "returning" } : undefined
+        )
+        .pipe(
+          Effect.retry(throughOutage),
+          Effect.map(({ row }) => (row?.status === "returning" ? "go" : "stop"))
+        ),
+      name: "claim",
+      success: Schema.Literals(["go", "stop"]),
+    });
+    if (go === "stop") {
+      return "cancelled";
+    }
     // Putting a conversation back is safe to repeat, so the activity retries on its own.
     const outcome = yield* Activity.make({
       execute: backInInbox(payload.account, payload.thread_id).pipe(
@@ -86,12 +104,11 @@ export const SnoozeLive = Snooze.toLayer((payload) =>
       name: "back",
       success: Outcome,
     });
-    // Only a row still waiting takes the outcome: a cancel that came first keeps its own.
     yield* Activity.make({
       error: CallFailed,
       execute: rows
         .move(payload.id, (row) =>
-          row.status === "waiting"
+          row.status === "returning"
             ? { ...row, ...outcome, finished_at: new Date().toISOString() }
             : undefined
         )
@@ -141,8 +158,21 @@ export const createSnoozedLive = implement(createSnoozed, (input) =>
     yield* rows.put(row).pipe(Effect.mapError(unavailable));
     // No snooze without the conversation archived: a refused archive takes its row back out.
     yield* put(input.account, input.thread_id, { archive: true }).pipe(
-      Effect.tapError(() =>
-        call(stateTake, { key: row.id, scope: SCOPE }).pipe(Effect.ignore)
+      // Refused by Gmail (a 4xx other than 429): nothing was archived, so there is no snooze.
+      // Anything else may have archived it: the row stays, failed, and a cancel puts it back.
+      Effect.tapError((failure) =>
+        (failure._tag === "ServiceRefused" &&
+        failure.status >= 400 &&
+        failure.status < 500 &&
+        failure.status !== 429
+          ? call(stateTake, { key: row.id, scope: SCOPE })
+          : rows.put({
+              ...row,
+              failure: failure._tag,
+              finished_at: new Date().toISOString(),
+              status: "failed",
+            })
+        ).pipe(Effect.ignore)
       )
     );
     yield* Snooze.execute(payloadOf(row), { discard: true });
@@ -163,11 +193,7 @@ export const listSnoozedLive = implement(listSnoozed, (input) =>
 
 export const cancelSnoozedLive = implement(cancelSnoozed, ({ id }) =>
   Effect.gen(function* cancel() {
-    const before = yield* rows.get(id).pipe(Effect.mapError(unavailable));
-    if (before._tag === "None") {
-      return yield* new ScheduleNotFound({ id });
-    }
-    const { moved, row } = yield* rows
+    const { row } = yield* rows
       .move(id, (each) =>
         each.status === "waiting" || each.status === "failed"
           ? {
@@ -181,12 +207,10 @@ export const cancelSnoozedLive = implement(cancelSnoozed, ({ id }) =>
     if (row === undefined) {
       return yield* new ScheduleNotFound({ id });
     }
-    if (moved && before.value.status === "waiting") {
-      yield* Snooze.interrupt(yield* Snooze.executionId(payloadOf(row)));
-    }
-    // Back in the inbox for any cancelled snooze, again on a retry: putting back is safe to repeat,
-    // and a cancel whose first put-back failed must not leave the conversation archived.
+    // For every cancelled snooze, again on a retry: stopping the run and putting the conversation
+    // back are both safe to repeat, and a cancel whose first answer was lost must still do both.
     if (row.status === "cancelled") {
+      yield* Snooze.interrupt(yield* Snooze.executionId(payloadOf(row)));
       yield* put(row.account, row.thread_id, { archive: false, read: false });
     }
     return row;
