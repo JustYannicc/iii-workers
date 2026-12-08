@@ -1,6 +1,6 @@
 # google-calendar
 
-A person's Google Calendar as functions on the engine, for any Google account connected through [`signalbox-connect`](../connect): the agenda and when they are busy across every connected account at once; events read, listed with their recurrence and occurrences, and, with approval, created (repeating, with a Meet link), changed, moved, imported, answered and deleted; calendars, the calendar list, sharing, colours and settings.
+A person's Google Calendar as functions on the engine, for any Google account connected through [`signalbox-connect`](../connect): the agenda and when they are busy across every connected account at once; events read, listed with their recurrence and occurrences, and, with approval, created (repeating, with a Meet link, a colour, attachments), changed, moved, copied, imported from and exported to .ics, answered and deleted; out of office, focus time and working location; calendars with their working hours and labels, the calendar list, sharing, colours and settings. What Google's API does not offer has a function too, which refuses and names the route planned for it.
 
 iii ships no calendar worker yet, so there is no layer for Google Calendar to plug into: this worker is Google Calendar's own, under `google-calendar::`, so it never takes the name of a stock `calendar` worker iii may ship. Its contracts are written the way such a layer would offer them (an agenda, the calendars, busy times, an event read, created and answered), so it can become that layer's Google backend; the proposal is in [docs/upstream.md](../../docs/upstream.md#layers-a-service-plugs-into).
 
@@ -37,24 +37,30 @@ Every function takes `account`, the name of a connected Google account. `google-
 | `google-calendar::free-busy` | Busy intervals between two times, merged across accounts, and each account's and calendar's own; no event titles |
 | `google-calendar::calendars::list` | Each account's calendars: id, name, primary, time zone, access role, shown or hidden, colour |
 | `google-calendar::events::get` | One event: when, title, place, description, guests and their answers, video link, recurrence |
-| `google-calendar::events::list` | One calendar's events, a page at a time: repeating events once with their recurrence rules, or each occurrence on its own; by time, words, UID or last change |
+| `google-calendar::events::list` | One calendar's events, a page at a time: repeating events once with their recurrence rules, or each occurrence on its own; by time, words, kind, UID or last change; deleted ones too |
 | `google-calendar::events::instances` | The occurrences of one repeating event |
-| `google-calendar::events::create` | Creates an event: all-day, at a local time in the calendar's time zone, or at a moment with its offset; recurrence rules (RRULE, EXDATE…), guests, a Google Meet link, reminders, whom Google emails, its own id for a safe retry |
-| `google-calendar::events::update` | Changes the fields given: reschedule, rename, guests (answers kept), recurrence, reminders, free or busy, add a Meet link |
+| `google-calendar::events::create` | Creates an event: all-day, at a local time in the calendar's time zone, or at a moment with its offset; recurrence rules (RRULE, EXDATE…), guests and optional guests, what guests may do, a Google Meet link, reminders, colour or label, privacy, Drive attachments, whom Google emails, its own id for a safe retry |
+| `google-calendar::events::update` | Changes the fields given: reschedule (all-day and timed either way), rename, guests (answers kept), recurrence, reminders, free or busy, colour, privacy, attachments, a Meet link where it has none |
 | `google-calendar::events::respond` | Accepts, declines or tentatively accepts an invitation as the account, with an optional note; the other guests stay as they are |
 | `google-calendar::events::move` | Moves an event to another of the account's calendars |
 | `google-calendar::events::delete` | Cancels and deletes an event, or one occurrence |
 | `google-calendar::events::import` | Puts a copy of an event from elsewhere into a calendar by its iCalendar UID, inviting nobody |
 | `google-calendar::events::quick-add` | Creates an event from a sentence, as Google's quick add reads it |
-| `google-calendar::calendars::get` | A calendar itself: name, description, place, time zone, owner |
+| `google-calendar::events::duplicate` | Copies an event, as Google Calendar's Duplicate does, at its times or new ones, in its calendar or another |
+| `google-calendar::events::import-ics` | Imports the events of an .ics file, each by its UID |
+| `google-calendar::calendars::export` | A calendar as an .ics file |
+| `google-calendar::out-of-office::create` | Out of office between two times, declining invitations if asked (Workspace) |
+| `google-calendar::focus-time::create` | Focus time, declining invitations and muting Chat if asked (Workspace) |
+| `google-calendar::working-location::set` | Where the account works: home, an office, elsewhere |
+| `google-calendar::calendars::get` | A calendar itself: name, description, place, time zone, owner, working hours, event labels, public iCal and embed addresses |
 | `google-calendar::calendars::create` | Makes a secondary calendar |
-| `google-calendar::calendars::update` | Renames a calendar or changes its description, place or time zone |
+| `google-calendar::calendars::update` | Renames a calendar or changes its description, place, time zone, event labels or working hours |
 | `google-calendar::calendars::delete` | Deletes a secondary calendar and its events |
 | `google-calendar::calendars::clear` | Deletes every event of the primary calendar |
 | `google-calendar::calendars::transfer` | Gives a secondary calendar to another person of the same Workspace organization (administrators only) |
 | `google-calendar::calendar-list::get` | One calendar as the account's list has it |
 | `google-calendar::calendar-list::add` | Adds a calendar the account may see to its list |
-| `google-calendar::calendar-list::update` | Shows, hides, recolours or renames a calendar for the account |
+| `google-calendar::calendar-list::update` | Shows, hides, recolours or renames a calendar for the account; its default reminders and what Google emails about it |
 | `google-calendar::calendar-list::remove` | Takes a calendar off the account's list; the calendar stays |
 | `google-calendar::acl::list` | Who a calendar is shared with, and how |
 | `google-calendar::acl::get` | One sharing rule |
@@ -64,6 +70,25 @@ Every function takes `account`, the name of a connected Google account. `google-
 | `google-calendar::colors::get` | The colours Google Calendar offers, by id |
 | `google-calendar::settings::list` | The account's Calendar settings |
 | `google-calendar::settings::get` | One setting by id |
+
+### Not offered by Google's API: functions that refuse and name their route
+
+Each of these is something a person does in Google Calendar that Google's API does not offer. Its function exists so a caller sees the gap; it fails with `NeedsAnotherRoute`, saying what is missing and the route planned for it.
+
+| Function | What a person does | Planned route |
+| --- | --- | --- |
+| `google-calendar::events::restore` | Restore a deleted event from the bin | Browser: Settings, Bin |
+| `google-calendar::events::propose-time` | Propose a new time to the organizer | Browser: the event's Propose a new time |
+| `google-calendar::events::change-owner` | Give an event to another person to own | Browser: the event's Change owner |
+| `google-calendar::appointment-schedules::create` | Make a booking page | Browser: Create, Appointment schedule |
+| `google-calendar::settings::update` | Change a Calendar setting | Browser: Settings |
+| `google-calendar::calendar-list::subscribe-url` | Subscribe to a calendar by its iCal address | Browser: Other calendars, From URL |
+| `google-calendar::calendars::secret-address` | Read a calendar's secret iCal address | Browser: the calendar's Integrate calendar |
+| `google-calendar::rooms::list` | Find a meeting room | `google-admin` with the Admin SDK's rooms, for administrators; browser for others |
+| `google-calendar::tasks::list`, `google-calendar::tasks::create` | See and add tasks | A `google-tasks` worker on the Google Tasks API |
+| `google-calendar::birthdays::create` | Add a birthday | `google-contacts`, setting the contact's birthday |
+
+A browser route drives Google Calendar's own page through iii's `browser` worker, in a browser profile where the account is signed in to Google. Signing in there is a person's step, once per account; nothing in this worker signs in. Emailing an event's guests is iii's stock `email::send` to the addresses `google-calendar::events::get` answers.
 
 ```sh
 pnpm --filter signalbox-connect dev
@@ -105,15 +130,14 @@ A calendar of an account that fails while the account's others answer is in the 
 ## What is not here, and why
 
 - **Watching for changes** (events, sharing, the calendar list and settings) **and stopping a watch.** Google pushes a change to a public HTTPS address the watcher names; connect has no address that takes those pushes and hands them to a worker yet. Until it has, a caller lists with `updated_since` to see what changed.
-- **Leaving out working-location, focus-time or birthday entries.** Google filters them with a repeated `eventTypes` query, which connect cannot send yet; they come with the rest, each with its own title.
+- **Several event kinds at once.** `google-calendar::events::list` filters by one kind (`event_type`); Google takes several as a repeated `eventTypes` key, which connect cannot send yet. The agenda gives every kind.
 - **Free slots.** `google-calendar::free-busy` answers busy intervals; finding a free hour within working hours is the caller's.
-- **Attachments.** An event's attachments are Drive files by link; adding one is a Drive matter.
-- **Writing the account's settings.** Google's API reads settings only.
+- **Uploading an attachment.** An event takes Drive files by link (`attachments`); putting a file into Drive is the Drive worker's.
 - **Changing an event only if nobody else changed it** (`If-Match` with its etag): connect sends no per-call headers yet. `google-calendar::events::respond` sends only the account's own guest entry, so another guest's answer is never overwritten.
 
 ## Permissions
 
-`google-calendar::free-busy` and `google-calendar::colors::get` may run without approval: one shows when a person is busy, not what they do, the other only Google's palette. Every other read shows event titles, guests, calendar names, who a calendar is shared with or the account's settings, so it needs approval until a rule decides what an agent may read unattended, as with Gmail. Every write acts in the person's name, may email others, and some cannot be undone (`google-calendar::calendars::delete` and `google-calendar::calendars::clear` delete events for good; `google-calendar::acl::create` with `default` makes a calendar public): they always need approval.
+`google-calendar::free-busy` and `google-calendar::colors::get` may run without approval: one shows when a person is busy, not what they do, the other only Google's palette. The functions that refuse with `NeedsAnotherRoute` do nothing, and keep the posture of what they stand for. Every other read shows event titles, guests, calendar names, who a calendar is shared with or the account's settings, so it needs approval until a rule decides what an agent may read unattended, as with Gmail. Every write acts in the person's name, may email others, and some cannot be undone (`google-calendar::calendars::delete` and `google-calendar::calendars::clear` delete events for good; `google-calendar::acl::create` with `default` makes a calendar public): they always need approval.
 
 ## Files
 
@@ -130,6 +154,11 @@ A calendar of an account that fails while the account's others answer is in the 
 | `src/agenda.ts` | The agenda, the calendars and busy times, across accounts |
 | `src/events.ts`, `src/event-actions.ts`, `src/times.ts` | The event handlers, and how start and end become Google's |
 | `src/calendars.ts`, `src/access.ts` | The calendar, list, sharing, colour and setting handlers |
+| `src/event-update.ts`, `src/event-extras.ts` | Changing an event; what an event carries beyond its time |
+| `src/special-contracts.ts`, `src/special-events.ts` | Out of office, focus time, working location |
+| `src/route-contracts.ts`, `src/routes.ts`, `src/ics.ts` | Copying an event, .ics in and out |
+| `src/planned.ts` | What Google's API does not offer: functions that refuse and name their route |
+| `src/calendar-shapes.ts` | A calendar's shapes: list entry, the calendar itself, sharing, colours, settings |
 | `src/served.ts` | Every function the worker serves |
 | `tests/` | The handlers against stand-ins for connect |
 | `live/` | A fake Google Calendar for proving the worker on a local engine with `packages/google-suite/live/stand-in.ts` |
