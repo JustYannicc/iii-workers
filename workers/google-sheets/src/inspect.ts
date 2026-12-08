@@ -125,9 +125,8 @@ export const getCellsLive = implement(getCells, (input) =>
       .pipe(service.as(CellsAnswer));
     const sheet = answer.sheets?.[0];
     const grid = sheet?.data?.[0];
-    const rows = (grid?.rowData ?? []).map((row) =>
-      (row.values ?? []).map(infoOf)
-    );
+    // Capped as Google answered, so only the rows kept are shaped cell by cell.
+    const rows = (grid?.rowData ?? []).map((row) => row.values ?? []);
     const { maxCells } = yield* settings.get;
     const capped = cap(rows, maxCells, true);
     const startRow = grid?.startRow ?? 0;
@@ -155,7 +154,7 @@ export const getCellsLive = implement(getCells, (input) =>
             ? null
             : `${quoted(sheet.properties.title)}!${columnLetters(startColumn + 1)}${startRow + capped.kept.length + 1}:${columnLetters(startColumn + width)}`))
         : null,
-      rows: capped.kept,
+      rows: capped.kept.map((row) => row.map(infoOf)),
       sheet_id: sheet?.properties.sheetId ?? 0,
       start_column: startColumn,
       start_row: startRow,
