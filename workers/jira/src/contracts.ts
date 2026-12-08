@@ -42,6 +42,10 @@ export {
   subscribeFilter,
 } from "./contracts/routes.ts";
 export { addWorklog, listWorklogs, Worklog } from "./contracts/worklogs.ts";
+// Each generated function's contract, by name (jira::api::get-issue is apiGetIssue), for callers
+// and for the repository's checks. Written by scripts/contracts.ts.
+// oxlint-disable-next-line no-barrel-file -- 700 generated names; listing them again here would only repeat the generated file
+export * from "./contracts/generated.ts";
 
 /** An issue as a list shows it. */
 export const IssueSummary = Schema.Struct({
