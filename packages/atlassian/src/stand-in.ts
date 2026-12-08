@@ -13,6 +13,9 @@ export interface Request {
   readonly path: string;
   readonly query?: Readonly<Record<string, string>> | undefined;
   readonly body?: unknown;
+  /** An upload, as connect passes one on: the bytes base64-encoded, and their type. */
+  readonly body_base64?: string;
+  readonly content_type?: string;
 }
 /** The fake's answer: a status and a body sent as JSON. */
 export interface Answer {
@@ -24,11 +27,26 @@ export interface Answer {
 }
 
 const read = async (request: IncomingMessage) => {
-  let text = "";
+  const chunks: Buffer[] = [];
   for await (const chunk of request) {
-    text += String(chunk);
+    chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk)));
   }
-  return text;
+  return Buffer.concat(chunks);
+};
+
+/** A request's body as the fake reads it: JSON parsed, anything else as base64 bytes. */
+const bodyOf = (raw: Buffer, type: string | undefined) => {
+  if (raw.length === 0) {
+    return {};
+  }
+  if (type === undefined || type.includes("json")) {
+    return {
+      body: Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Unknown))(
+        raw.toString("utf-8")
+      ),
+    };
+  }
+  return { body_base64: raw.toString("base64"), content_type: type };
 };
 
 const send = (response: ServerResponse, status: number, body: unknown) => {
@@ -84,8 +102,9 @@ export const serveStandIn = (
   };
 
   const signIn = async (request: IncomingMessage, response: ServerResponse) => {
+    const raw = await read(request);
     const fields = fieldsOf(
-      await read(request),
+      raw.toString("utf-8"),
       request.headers["content-type"]
     );
     const grant = fields.get("grant_type");
@@ -135,14 +154,9 @@ export const serveStandIn = (
       log(200);
       return;
     }
-    const text = await read(request);
+    const raw = await read(request);
     const answer = fake({
-      body:
-        text === ""
-          ? undefined
-          : Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Unknown))(
-              text
-            ),
+      ...bodyOf(raw, request.headers["content-type"]),
       method: request.method ?? "GET",
       path: url.pathname,
       query: Object.fromEntries(url.searchParams),
