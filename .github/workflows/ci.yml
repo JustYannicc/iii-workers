@@ -23,6 +23,8 @@ jobs:
       - run: pnpm check:public
       # Every worker keeps the shape docs/iii-way.md agrees on.
       - run: pnpm check:worker
+      # Every entry in docs/upstream.md has one status, and its tables are current.
+      - run: pnpm upstream --check
       - run: pnpm typecheck
       - run: pnpm exec tsc --noEmit -p tsconfig.json
       - run: pnpm test
