@@ -1,0 +1,99 @@
+// Crawls run at Firecrawl: start one, read what it has so far, stop it. A crawl is capped by the
+// worker's settings before Firecrawl is asked, since every page costs a credit.
+import { Effect } from "effect";
+import { EvlogLogger, implement } from "iii-effect";
+import { given } from "signalbox-connect/service";
+
+import {
+  CancelAnswer,
+  CrawlAnswer,
+  CrawlStarted,
+  orNull,
+  skipOf,
+  titleOf,
+  urlOf,
+} from "./answers.ts";
+import { cancelCrawl, getCrawl, startCrawl } from "./contracts.ts";
+import { atMost, MARKDOWN } from "./limits.ts";
+import { service } from "./service.ts";
+import { settings } from "./settings.ts";
+
+const crawl = (id: string) => `/v2/crawl/${encodeURIComponent(id)}`;
+
+export const startCrawlLive = implement(startCrawl, (input) =>
+  Effect.gen(function* startCrawlHandler() {
+    const log = yield* EvlogLogger;
+    const current = yield* settings.get;
+    // A default above the most allowed is lowered to it: a caller who asked for nothing is not
+    // refused for a pair of settings they did not choose.
+    const limit =
+      input.limit ?? Math.min(current.crawl_pages, current.crawl_pages_most);
+    log.set({ firecrawl: { limit, url: input.url } });
+    yield* atMost(limit, "crawl_pages_most");
+    const started = yield* service
+      .send({
+        account: input.account,
+        body: given({
+          allowSubdomains: input.subdomains,
+          crawlEntireDomain: input.entire_domain,
+          excludePaths: input.exclude_paths,
+          includePaths: input.include_paths,
+          limit,
+          maxDiscoveryDepth: input.depth,
+          scrapeOptions: MARKDOWN,
+          sitemap: input.sitemap,
+          url: input.url,
+        }),
+        method: "POST",
+        path: "/v2/crawl",
+      })
+      .pipe(service.as(CrawlStarted));
+    log.set({ firecrawl: { crawl: started.id } });
+    return { id: started.id, limit };
+  })
+);
+
+export const getCrawlLive = implement(getCrawl, ({ account, id, skip }) =>
+  Effect.gen(function* getCrawlHandler() {
+    const log = yield* EvlogLogger;
+    log.set({ firecrawl: { crawl: id } });
+    const most = (yield* settings.get).crawl_read_pages;
+    const answer = yield* service
+      .send({ account, method: "GET", path: crawl(id), query: { skip } })
+      .pipe(service.as(CrawlAnswer));
+    // Firecrawl hands out up to 10 MB of Markdown at once; a caller gets a few pages at a time,
+    // and the next call asks Firecrawl from right after them.
+    const read = answer.data ?? [];
+    const pages = read.slice(0, most).map((page) => ({
+      error: orNull(page.metadata?.error),
+      markdown: orNull(page.markdown),
+      status_code: orNull(page.metadata?.statusCode),
+      title: titleOf(page.metadata),
+      url: urlOf(page.metadata),
+    }));
+    const nextSkip =
+      read.length > most ? (skip ?? 0) + most : skipOf(answer.next);
+    log.set({ firecrawl: { pages: pages.length, status: answer.status } });
+    return {
+      completed: orNull(answer.completed),
+      credits_used: orNull(answer.creditsUsed),
+      expires_at: orNull(answer.expiresAt),
+      next_skip: nextSkip,
+      pages,
+      status: answer.status,
+      total: orNull(answer.total),
+    };
+  })
+);
+
+export const cancelCrawlLive = implement(cancelCrawl, ({ account, id }) =>
+  Effect.gen(function* cancelCrawlHandler() {
+    const log = yield* EvlogLogger;
+    log.set({ firecrawl: { crawl: id } });
+    const answer = yield* service
+      .send({ account, method: "DELETE", path: crawl(id) })
+      .pipe(service.as(CancelAnswer));
+    log.set({ firecrawl: { status: answer.status } });
+    return { id, status: answer.status };
+  })
+);
