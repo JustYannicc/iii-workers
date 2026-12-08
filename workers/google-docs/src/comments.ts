@@ -28,10 +28,15 @@ const thread = {
   required_revision_id: requiredRevisionId,
 };
 
-const content = Schema.String.check(
-  Schema.isMinLength(1),
-  Schema.isMaxLength(2048)
-);
+/** Google's limit is 2048 bytes of UTF-8, which a script other than Latin reaches sooner. */
+const utf8 = (most: number) =>
+  Schema.makeFilter(
+    (text: string) =>
+      new TextEncoder().encode(text).length <= most ||
+      `longer than ${most} bytes of UTF-8`
+  );
+
+const content = Schema.String.check(Schema.isMinLength(1), utf8(2048));
 
 export const Post = Schema.Struct({
   action: Schema.NullOr(Schema.String).annotate({
@@ -84,7 +89,18 @@ export const SuggestionThread = Schema.Struct({
 
 const cut = Schema.Boolean.annotate({
   description:
-    "There were more threads than one answer carries (the getMaxChars setting); these are the first.",
+    "There were more threads than one answer carries (the getMaxChars setting); pass next as from for the rest.",
+});
+
+const from = Schema.optionalKey(
+  Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)).annotate({
+    description:
+      "Skip this many threads: the next of the answer before. 0 unless given.",
+  })
+);
+
+const next = Schema.NullOr(Schema.Int).annotate({
+  description: "Pass as from to read on; null when every thread was answered.",
 });
 
 export const listComments = defineFunction({
@@ -96,16 +112,23 @@ export const listComments = defineFunction({
   input: Schema.Struct({
     account,
     document_id: documentId,
+    from,
     status: Schema.optionalKey(
       Schema.Literals(["OPEN", "RESOLVED"]).annotate({
         description: "Only these; every comment when left out.",
       })
     ),
-    tab_id: tabId,
+    tab_id: Schema.optionalKey(
+      Schema.String.annotate({
+        description:
+          "Only comments on this tab, and those whose text was deleted, which are on no tab any more.",
+      })
+    ),
   }),
   output: Schema.Struct({
     comments: Schema.Array(CommentThread),
     cut,
+    next,
     revision_id: Schema.NullOr(Schema.String),
   }),
 });
@@ -119,6 +142,7 @@ export const listSuggestions = defineFunction({
   input: Schema.Struct({
     account,
     document_id: documentId,
+    from,
     status: Schema.optionalKey(
       Schema.Literals(["OPEN", "ACCEPTED", "REJECTED"]).annotate({
         description: "Only these; every suggestion when left out.",
@@ -127,13 +151,17 @@ export const listSuggestions = defineFunction({
   }),
   output: Schema.Struct({
     cut,
+    next,
     revision_id: Schema.NullOr(Schema.String),
     suggestions: Schema.Array(SuggestionThread),
   }),
 });
 
 const assignee = Schema.optionalKey(
-  Schema.String.check(Schema.isPattern(/^[^@\s]+@[^@\s]+$/u)).annotate({
+  Schema.String.check(
+    Schema.isPattern(/^[^@\s]+@[^@\s]+$/u),
+    utf8(2048)
+  ).annotate({
     description: "Assign the comment to this person, who is notified.",
   })
 );
@@ -174,6 +202,20 @@ export const replyComment = defineFunction({
         input.content !== undefined ||
         input.action !== undefined ||
         "give content, action, or both"
+    ),
+    // Google refuses an assignee on a suggestion, or with a resolve or reopen.
+    Schema.makeFilter(
+      (input: {
+        readonly assignee_email?: string;
+        readonly action?: string;
+        readonly suggestion_id?: string;
+      }) =>
+        input.assignee_email === undefined ||
+        (input.action === undefined && input.suggestion_id === undefined) || {
+          issue:
+            "assignee_email goes with a reply to a comment that changes nothing else",
+          path: ["assignee_email"],
+        }
     )
   ),
   output: Schema.Struct({ ...editedFields, post_id: Schema.String }),

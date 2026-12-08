@@ -1,7 +1,9 @@
 // Every function the worker serves, in one list for the worker and its tests.
 import { chipHandlers } from "./chips-live.ts";
 import { commentHandlers } from "./comments-live.ts";
-import { plannedHandlers } from "./planned.ts";
+import { insertRefusals } from "./planned-editor.ts";
+import { fileRefusals } from "./planned-files.ts";
+import { toolRefusals } from "./planned-tools.ts";
 import {
   countDocumentLive,
   findTextLive,
@@ -22,5 +24,7 @@ export const allHandlers = [
   ...tableHandlers,
   ...chipHandlers,
   ...commentHandlers,
-  ...plannedHandlers,
+  ...insertRefusals,
+  ...toolRefusals,
+  ...fileRefusals,
 ] as const;

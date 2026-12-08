@@ -125,6 +125,7 @@ await test("comments are read with comments included and suggestions inline, wit
       },
     ],
     cut: false,
+    next: null,
     revision_id: "rev1",
   });
 });
@@ -250,4 +251,91 @@ await test("an edit made as a suggestion asks Google for SUGGEST and answers the
   });
   assert.ok(result._tag === "Success");
   assert.deepEqual(result.success.suggestion_ids, ["suggest.2"]);
+});
+
+await test("long thread lists come in pages that meet, at least one thread each", async () => {
+  const many = {
+    body: {
+      ...WITH_THREADS.body,
+      comments: Array.from({ length: 30 }, (_, n) => ({
+        anchorId: "kix.none",
+        commentId: `c${n}`,
+        headPost: post(`p${n}`, "x".repeat(60)),
+        status: "OPEN",
+      })),
+    },
+    status: 200,
+  };
+  const { run } = withConnect(functions({ getMaxChars: 1000 }), many);
+  const pageAt = async (start: number) =>
+    await run(call(listComments, { document_id: "doc1", from: start }));
+  const seen: string[] = [];
+  let from: number | null = 0;
+  let pages = 0;
+  while (from !== null && pages < 40) {
+    // oxlint-disable-next-line no-await-in-loop -- each page starts where the one before ended
+    const page = await pageAt(from);
+    assert.ok(page._tag === "Success");
+    assert.ok(page.success.comments.length > 0);
+    seen.push(...page.success.comments.map((each) => each.comment_id));
+    from = page.success.next;
+    pages += 1;
+  }
+  assert.ok(pages > 1);
+  assert.deepEqual(
+    seen,
+    Array.from({ length: 30 }, (_, n) => `c${n}`)
+  );
+});
+
+await test("an edit whose comment threads Google did not save fails, saying the edit may have happened", async () => {
+  const { run } = withConnect(functions(), {
+    body: {
+      commentUpdateState: "ALL_FAILED_UNKNOWN_REASON",
+      documentId: "doc1",
+      replies: [{ insertComment: { commentThread: { commentId: "c9" } } }],
+      writeControl: { requiredRevisionId: "rev2" },
+    },
+    status: 200,
+  });
+  const result = await run(
+    call(createComment, {
+      content: "Check",
+      document_id: "doc1",
+      end_index: 3,
+      start_index: 1,
+    })
+  );
+  assert.ok(
+    result._tag === "Failure" && result.failure._tag === "UnexpectedAnswer"
+  );
+  assert.match(result.failure.message, /ALL_FAILED_UNKNOWN_REASON/u);
+});
+
+await test("comments are limited in UTF-8 bytes as Google counts, and an assignee goes only where Google takes one", async () => {
+  const long = await once(createComment, {
+    content: "字".repeat(700),
+    document_id: "doc1",
+    end_index: 3,
+    start_index: 1,
+  });
+  assert.equal(long.result._tag, "Failure");
+  const resolving = await once(replyComment, {
+    action: "RESOLVE",
+    assignee_email: "bo@example.com",
+    comment_id: "c1",
+    document_id: "doc1",
+  });
+  assert.equal(resolving.result._tag, "Failure");
+  const onSuggestion = await once(replyComment, {
+    assignee_email: "bo@example.com",
+    content: "yours",
+    document_id: "doc1",
+    suggestion_id: "suggest.1",
+  });
+  assert.equal(onSuggestion.result._tag, "Failure");
+  assert.equal(
+    long.sent.length + resolving.sent.length + onSuggestion.sent.length,
+    0
+  );
 });

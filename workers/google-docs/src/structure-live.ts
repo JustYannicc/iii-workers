@@ -45,13 +45,19 @@ export const updateDocumentStyleLive = implement(updateDocumentStyle, (input) =>
 export const updateNamedStyleLive = implement(updateNamedStyle, (input) =>
   one(input, {
     updateNamedStyle: {
-      fields:
-        input.fields ??
-        [
-          "namedStyleType",
-          ...prefixed("textStyle", input.text_style),
-          ...prefixed("paragraphStyle", input.paragraph_style),
-        ].join(","),
+      // Google wants namedStyleType in every mask.
+      fields: [
+        "namedStyleType",
+        ...(input.fields === undefined
+          ? [
+              ...prefixed("textStyle", input.text_style),
+              ...prefixed("paragraphStyle", input.paragraph_style),
+            ]
+          : input.fields
+              .split(",")
+              .map((field) => field.trim())
+              .filter((field) => field !== "" && field !== "namedStyleType")),
+      ].join(","),
       namedStyle: given({
         namedStyleType: input.named_style_type,
         paragraphStyle: input.paragraph_style,
@@ -85,9 +91,11 @@ const sectionOf = (input: {
   readonly section_break_index?: number | undefined;
   readonly tab_id?: string | undefined;
 }) =>
-  input.section_break_index === undefined
+  // A header has no tab of its own: it is the tab of the section break it starts at, the first
+  // one (index 0) when no section is named.
+  input.section_break_index === undefined && input.tab_id === undefined
     ? {}
-    : { sectionBreakLocation: at(input.section_break_index, input) };
+    : { sectionBreakLocation: at(input.section_break_index ?? 0, input) };
 
 const HeaderReply = Schema.Struct({
   createHeader: Schema.Struct({ headerId: Schema.String }),
@@ -208,7 +216,8 @@ export const replaceImageLive = implement(replaceImage, (input) =>
     replaceImage: {
       imageObjectId: input.object_id,
       uri: input.uri,
-      ...(input.crop === true ? { imageReplaceMethod: "CENTER_CROP" } : {}),
+      // Google's only method: fill the old image's box and crop what is over.
+      imageReplaceMethod: "CENTER_CROP",
       ...given({ tabId: input.tab_id }),
     },
   })

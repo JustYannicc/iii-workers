@@ -166,6 +166,27 @@ export const pickTab = (
 export const bodyOf = (tab: GoogleTab): readonly unknown[] =>
   tab.documentTab?.body?.content ?? [];
 
+/** A header's, footer's or footnote's elements, or undefined when the tab has none by that id. */
+export const segmentOf = (
+  tab: GoogleTab,
+  id: string
+): readonly unknown[] | undefined => {
+  const found = [
+    tab.documentTab?.headers,
+    tab.documentTab?.footers,
+    tab.documentTab?.footnotes,
+  ]
+    .map((each) => each?.[id])
+    .find((each) => each !== undefined);
+  if (found === undefined) {
+    return undefined;
+  }
+  const content = Predicate.hasProperty(found, "content")
+    ? found.content
+    : undefined;
+  return Array.isArray(content) ? (content as unknown[]) : [];
+};
+
 export const indexOf = (element: unknown, name: string) => {
   const value = Predicate.hasProperty(element, name) ? element[name] : 0;
   return typeof value === "number" ? value : 0;
