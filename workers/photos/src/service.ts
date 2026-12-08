@@ -4,7 +4,11 @@
 //
 // Since 31 March 2025 Google's Library API reaches only what an app uploaded itself; a person's
 // own photos are reached through the Picker API, where they choose what to share in Google's
-// own page. This service is the Picker: https://developers.google.com/photos/picker/reference/rest
+// own page. `service` is the Picker: https://developers.google.com/photos/picker/reference/rest
+// `library` is the Library API for what this app itself made (albums, and media items it
+// uploaded): https://developers.google.com/photos/library/reference/rest. It lives on another
+// origin, and connect sends a service's token to one origin only, so it is a second service of
+// the suite, turned on by itself.
 import { defineService, suites } from "signalbox-connect/service";
 
 export const service = defineService(
@@ -15,6 +19,24 @@ export const service = defineService(
     // Only what the person picks, read only.
     scopes: [
       "https://www.googleapis.com/auth/photospicker.mediaitems.readonly",
+    ],
+  })
+);
+
+export const library = defineService(
+  suites.google({
+    base_url: "https://photoslibrary.googleapis.com",
+    id: "photos-library",
+    name: "Google Photos Library",
+    // What Google still allows since 31 March 2025, all limited to what this app made:
+    // https://developers.google.com/photos/overview/authorization
+    scopes: [
+      // Make albums, add to them, add enrichments.
+      "https://www.googleapis.com/auth/photoslibrary.appendonly",
+      // Read albums and media items this app made.
+      "https://www.googleapis.com/auth/photoslibrary.readonly.appcreateddata",
+      // Rename albums, set covers, remove items, describe items this app made.
+      "https://www.googleapis.com/auth/photoslibrary.edit.appcreateddata",
     ],
   })
 );

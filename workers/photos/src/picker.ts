@@ -1,7 +1,7 @@
 // The handlers: one request each through connect, decoded with what the Picker answers and shaped
 // into the function's output. The wide event gets the session id and a count, never file names.
 import { Effect, Schema } from "effect";
-import { EvlogLogger, implement } from "iii-effect";
+import { implement } from "iii-effect";
 
 import {
   createSession,
@@ -9,6 +9,7 @@ import {
   getSession,
   listMedia,
 } from "./contracts.ts";
+import { note } from "./note.ts";
 import { service } from "./service.ts";
 
 const Text = Schema.optionalKey(Schema.String);
@@ -64,12 +65,6 @@ const sessionOf = (session: typeof PickingSession.Type) => ({
   poll_every_seconds: secondsOf(session.pollingConfig?.pollInterval),
   stop_polling_after_seconds: secondsOf(session.pollingConfig?.timeoutIn),
 });
-
-const note = (fields: Readonly<Record<string, string | number | boolean>>) =>
-  Effect.gen(function* noted() {
-    const log = yield* EvlogLogger;
-    log.set({ photos: fields });
-  });
 
 const sessionPath = (id: string) => `/v1/sessions/${encodeURIComponent(id)}`;
 

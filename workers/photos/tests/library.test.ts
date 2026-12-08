@@ -1,0 +1,337 @@
+// The Library functions on a test worker with a stand-in for connect: what they ask connect to
+// send through the photos-library service, and what they make of Google's answers, in the shapes
+// Google documents. No engine, no connect, no Google.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import { call } from "iii-effect";
+import { withConnect } from "signalbox-connect/testing";
+import type { Answer } from "signalbox-connect/testing";
+
+import {
+  addAlbumItems,
+  addEnrichment,
+  batchGetLibraryItems,
+  createAlbum,
+  getLibraryItem,
+  listAlbums,
+  removeAlbumItems,
+  searchLibraryItems,
+  updateAlbum,
+  updateLibraryItem,
+} from "../src/contracts.ts";
+import { functions } from "../src/functions.ts";
+
+const ok = (body: unknown): Answer => ({ body, status: 200 });
+
+const album = {
+  coverPhotoBaseUrl: "https://lh3.googleusercontent.com/cover-1",
+  coverPhotoMediaItemId: "item-1",
+  id: "album-1",
+  isWriteable: true,
+  mediaItemsCount: "2",
+  productUrl: "https://photos.google.com/lr/album/album-1",
+  title: "Garden",
+};
+
+const item = {
+  baseUrl: "https://lh3.googleusercontent.com/item-1",
+  description: "Tomatoes in July",
+  filename: "IMG_0001.jpg",
+  id: "item-1",
+  mediaMetadata: {
+    creationTime: "2026-07-14T18:02:11Z",
+    height: "3024",
+    photo: { cameraMake: "Example" },
+    width: "4032",
+  },
+  mimeType: "image/jpeg",
+  productUrl: "https://photos.google.com/lr/photo/item-1",
+};
+
+await test("making an album sends its title to the Library and answers it with numbers as numbers", async () => {
+  const { run, sent } = withConnect(functions, ok(album));
+  const result = await run(
+    call(createAlbum, { account: "personal", title: "Garden" })
+  );
+  assert.deepEqual(sent, [
+    {
+      account: "personal",
+      body: { album: { title: "Garden" } },
+      method: "POST",
+      path: "/v1/albums",
+      service: "photos-library",
+    },
+  ]);
+  assert.ok(result._tag === "Success");
+  assert.deepEqual(result.success, {
+    cover_base_url: "https://lh3.googleusercontent.com/cover-1",
+    cover_item_id: "item-1",
+    id: "album-1",
+    item_count: 2,
+    link: "https://photos.google.com/lr/album/album-1",
+    title: "Garden",
+    writable: true,
+  });
+});
+
+await test("listing albums pages through them, and an empty library is an empty list", async () => {
+  const { run, sent } = withConnect(functions, ok({}));
+  const result = await run(call(listAlbums, { limit: 5, page_token: "p2" }));
+  assert.deepEqual(sent[0]?.query, { pageSize: "5", pageToken: "p2" });
+  assert.ok(result._tag === "Success");
+  assert.deepEqual(result.success, { albums: [], next_page_token: null });
+});
+
+await test("changing an album names only what was given in the update mask", async () => {
+  const { run, sent } = withConnect(functions, ok(album));
+  await run(call(updateAlbum, { id: "album-1", title: "Garden 2026" }));
+  assert.deepEqual(sent[0], {
+    body: { title: "Garden 2026" },
+    method: "PATCH",
+    path: "/v1/albums/album-1",
+    query: { updateMask: "title" },
+    service: "photos-library",
+  });
+});
+
+await test("changing an album with nothing to change is refused before anything is sent", async () => {
+  const { run, sent } = withConnect(functions, ok(album));
+  const result = await run(call(updateAlbum, { id: "album-1" }));
+  assert.ok(result._tag === "Failure");
+  assert.deepEqual(sent, []);
+});
+
+await test("a map enrichment after an item is sent as Google's journey, with a place without coordinates by name only", async () => {
+  const { run, sent } = withConnect(
+    functions,
+    ok({ enrichmentItem: { id: "enrichment-1" } })
+  );
+  const result = await run(
+    call(addEnrichment, {
+      after_item_id: "item-1",
+      enrichment: {
+        from: { latitude: 38.72, longitude: -9.14, name: "Lisbon" },
+        kind: "map",
+        to: { name: "Porto" },
+      },
+      id: "album-1",
+    })
+  );
+  assert.equal(sent[0]?.path, "/v1/albums/album-1:addEnrichment");
+  assert.deepEqual(sent[0]?.body, {
+    albumPosition: {
+      position: "AFTER_MEDIA_ITEM",
+      relativeMediaItemId: "item-1",
+    },
+    newEnrichmentItem: {
+      mapEnrichment: {
+        destination: { locationName: "Porto" },
+        origin: {
+          latlng: { latitude: 38.72, longitude: -9.14 },
+          locationName: "Lisbon",
+        },
+      },
+    },
+  });
+  assert.ok(result._tag === "Success");
+  assert.deepEqual(result.success, { enrichment_id: "enrichment-1" });
+});
+
+await test("a text enrichment goes to the end unless asked for the start", async () => {
+  const { run, sent } = withConnect(
+    functions,
+    ok({ enrichmentItem: { id: "e2" } })
+  );
+  await run(
+    call(addEnrichment, {
+      at_start: true,
+      enrichment: { kind: "text", text: "Summer" },
+      id: "album-1",
+    })
+  );
+  await run(
+    call(addEnrichment, {
+      enrichment: { kind: "text", text: "Autumn" },
+      id: "album-1",
+    })
+  );
+  assert.deepEqual(
+    sent.map((each) => each.body),
+    [
+      {
+        albumPosition: { position: "FIRST_IN_ALBUM" },
+        newEnrichmentItem: { textEnrichment: { text: "Summer" } },
+      },
+      {
+        albumPosition: { position: "LAST_IN_ALBUM" },
+        newEnrichmentItem: { textEnrichment: { text: "Autumn" } },
+      },
+    ]
+  );
+});
+
+await test("adding and removing items sends their ids to the album's batch methods", async () => {
+  const { run, sent } = withConnect(functions, ok({}));
+  const added = await run(
+    call(addAlbumItems, { id: "album-1", item_ids: ["item-1", "item-2"] })
+  );
+  const removed = await run(
+    call(removeAlbumItems, { id: "album-1", item_ids: ["item-2"] })
+  );
+  assert.deepEqual(
+    sent.map(({ body, path }) => ({ body, path })),
+    [
+      {
+        body: { mediaItemIds: ["item-1", "item-2"] },
+        path: "/v1/albums/album-1:batchAddMediaItems",
+      },
+      {
+        body: { mediaItemIds: ["item-2"] },
+        path: "/v1/albums/album-1:batchRemoveMediaItems",
+      },
+    ]
+  );
+  assert.ok(added._tag === "Success" && removed._tag === "Success");
+  assert.deepEqual(
+    [added.success, removed.success],
+    [{ added: 2 }, { removed: 1 }]
+  );
+});
+
+await test("an item says whether it is a photo or a video, and its size as numbers", async () => {
+  const { run, sent } = withConnect(functions, ok(item));
+  const result = await run(call(getLibraryItem, { id: "item-1" }));
+  assert.equal(sent[0]?.path, "/v1/mediaItems/item-1");
+  assert.ok(result._tag === "Success");
+  assert.deepEqual(result.success, {
+    base_url: "https://lh3.googleusercontent.com/item-1",
+    created_at: "2026-07-14T18:02:11Z",
+    description: "Tomatoes in July",
+    filename: "IMG_0001.jpg",
+    height: 3024,
+    id: "item-1",
+    link: "https://photos.google.com/lr/photo/item-1",
+    mime_type: "image/jpeg",
+    type: "PHOTO",
+    width: 4032,
+  });
+});
+
+await test("reading many items answers each, and one Google cannot find does not sink the rest", async () => {
+  const { run, sent } = withConnect(functions, (request) =>
+    request.path.endsWith("/gone")
+      ? {
+          body: {
+            error: { code: 404, message: "Requested entity was not found." },
+          },
+          status: 404,
+        }
+      : ok(item)
+  );
+  const result = await run(
+    call(batchGetLibraryItems, { ids: ["item-1", "gone"] })
+  );
+  assert.equal(sent.length, 2);
+  assert.ok(result._tag === "Success");
+  assert.deepEqual(
+    result.success.results.map(({ id, item: found, reason }) => ({
+      found: found !== null,
+      id,
+      reason,
+    })),
+    [
+      { found: true, id: "item-1", reason: null },
+      {
+        found: false,
+        id: "gone",
+        reason:
+          "Google Photos Library answered HTTP 404: Requested entity was not found.",
+      },
+    ]
+  );
+});
+
+await test("a search sends only the filters given, with a day range and the oldest first", async () => {
+  const { run, sent } = withConnect(functions, ok({ mediaItems: [item] }));
+  const result = await run(
+    call(searchLibraryItems, {
+      categories: ["FOOD", "GARDENS"],
+      from: "2026-07-01",
+      oldest_first: true,
+      type: "PHOTO",
+    })
+  );
+  assert.deepEqual(sent[0], {
+    body: {
+      filters: {
+        contentFilter: { includedContentCategories: ["FOOD", "GARDENS"] },
+        dateFilter: {
+          ranges: [
+            {
+              endDate: { day: 31, month: 12, year: 9999 },
+              startDate: { day: 1, month: 7, year: 2026 },
+            },
+          ],
+        },
+        mediaTypeFilter: { mediaTypes: ["PHOTO"] },
+      },
+      orderBy: "MediaMetadata.creation_time",
+    },
+    method: "POST",
+    path: "/v1/mediaItems:search",
+    service: "photos-library",
+  });
+  assert.ok(result._tag === "Success");
+  assert.equal(result.success.items.length, 1);
+});
+
+await test("a search by album sends the album alone, and an album with filters is refused", async () => {
+  const { run, sent } = withConnect(functions, ok({}));
+  await run(call(searchLibraryItems, { album_id: "album-1" }));
+  const both = await run(
+    call(searchLibraryItems, { album_id: "album-1", type: "VIDEO" })
+  );
+  assert.deepEqual(
+    sent.map((each) => each.body),
+    [{ albumId: "album-1" }]
+  );
+  assert.ok(both._tag === "Failure");
+});
+
+await test("describing an item changes only its description", async () => {
+  const { run, sent } = withConnect(functions, ok(item));
+  await run(
+    call(updateLibraryItem, { description: "Tomatoes in July", id: "item-1" })
+  );
+  assert.deepEqual(sent[0], {
+    body: { description: "Tomatoes in July" },
+    method: "PATCH",
+    path: "/v1/mediaItems/item-1",
+    query: { updateMask: "description" },
+    service: "photos-library",
+  });
+});
+
+await test("an id that is not an id never becomes part of the address", async () => {
+  const { run, sent } = withConnect(functions, ok({}));
+  const results = [
+    await run(call(getLibraryItem, { id: "../albums" })),
+    await run(call(addAlbumItems, { id: "album-1:share", item_ids: ["i"] })),
+    await run(call(batchGetLibraryItems, { ids: ["ok", "../x"] })),
+  ];
+  assert.deepEqual(
+    results.map((each) => each._tag),
+    ["Failure", "Failure", "Failure"]
+  );
+  assert.deepEqual(sent, []);
+});
+
+await test("a refused combination says what was expected", async () => {
+  const { run } = withConnect(functions, ok({}));
+  const result = await run(
+    call(searchLibraryItems, { album_id: "album-1", type: "VIDEO" })
+  );
+  assert.ok(result._tag === "Failure");
+  assert.match(result.failure.message, /either album_id or filters/u);
+});
