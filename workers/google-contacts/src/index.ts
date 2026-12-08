@@ -3,7 +3,7 @@ import { layer, runMain } from "iii-effect";
 
 import manifest from "../package.json" with { type: "json" };
 import { served } from "./served.ts";
-import { service } from "./service.ts";
+import { directory, service } from "./service.ts";
 
 // The SDK copies every function's input and output into its traces, and reads this each time it
 // does. For this worker that would be people's names, addresses and numbers, and whole address
@@ -18,4 +18,10 @@ const worker = layer({
 });
 
 // The functions, and the description connect needs, registered when the worker starts.
-runMain(Layer.mergeAll(served, service.registered).pipe(Layer.provide(worker)));
+// Two descriptions: Google Contacts, and the Workspace directory that only Workspace accounts turn
+// on (opt-in on connect's page).
+runMain(
+  Layer.mergeAll(served, service.registered, directory.registered).pipe(
+    Layer.provide(worker)
+  )
+);

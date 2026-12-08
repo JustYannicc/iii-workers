@@ -43,13 +43,12 @@ export {
   modifyMembers,
   updateGroup,
 } from "./contracts/groups.ts";
+export { copyOtherContact, listOtherContacts } from "./contracts/others.ts";
 export {
   DirectorySource,
-  copyOtherContact,
   listDirectory,
-  listOtherContacts,
   searchDirectory,
-} from "./contracts/others.ts";
+} from "./contracts/directory.ts";
 export { findDuplicates, mergePeople } from "./contracts/fix.ts";
 export {
   addDelegate,

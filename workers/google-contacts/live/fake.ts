@@ -7,11 +7,18 @@ import { BOOKS, refused } from "./book.ts";
 import { answerGroups } from "./groups.ts";
 import { answerPeople } from "./people.ts";
 
+/** What only directory.readonly reaches; live/directory-fake.ts answers it. */
+const DIRECTORY =
+  /^\/v1\/people(?::searchDirectoryPeople|:listDirectoryPeople|\/\d+)$/u;
+
 const fake: Fake = {
   answer: (sent) => {
     const book = BOOKS[sent.account];
     if (book === undefined) {
       return refused(401, "The fake knows no such account.");
+    }
+    if (DIRECTORY.test(sent.path)) {
+      return refused(403, "Request had insufficient authentication scopes.");
     }
     return (
       answerPeople(book, sent) ??
