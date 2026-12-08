@@ -24,12 +24,18 @@ Layers and tools beside iii's own workers.
 | [gateway](workers/gateway) | The model front door in front of CLIProxyAPI. Relays model traffic and records each turn, and reads accounts with their limits, models and usage. |
 | [mcp-apps](workers/mcp-apps) | Offers each app's functions that have a view to MCP hosts, one MCP address per app. |
 | [media](workers/media) | Gets video and audio from a link - its details, the file, its captions and its speech put into words. |
-| [obsidian](workers/obsidian) | A folder of Markdown notes, such as an Obsidian vault, to search, read, follow links in and write to. |
+| [obsidian](workers/obsidian) | An Obsidian vault as a Git repository the engine holds, with search, links, tags, writes, history and device sync. |
 | [reader](workers/reader) | Reads a link and returns what it says as text - pages, PDFs, office files, video and audio, posts on X. |
 
 ### Services
 
 One outside product each, reached as the accounts a person connected through `connect`.
+
+#### Atlassian
+
+| Worker | What it does |
+| --- | --- |
+| [jira](workers/jira) | Jira Cloud for any Atlassian account connected through connect. Issues, comments, worklogs, attachments, filters, boards, sprints, dashboards and projects, and every documented Jira and Jira Software operation as a typed function. |
 
 #### Google
 
@@ -77,6 +83,7 @@ Shared code the workers are built on; each is bundled into the workers that use 
 | Package | What it does |
 | --- | --- |
 | [address-guard](packages/address-guard) | Keeps a worker that opens links from being used to reach what only its host can reach. |
+| [atlassian](packages/atlassian) | What the Atlassian suite's service workers share. |
 | [google-suite](packages/google-suite) | What every Google service worker (`gmail`, `google-drive`, `google-sheets`, `google-calendar` and the rest) shares beyond connect's kit. |
 | [iii-effect](packages/iii-effect) | Write iii workers in Effect 4, with one evlog wide event per function invocation. |
 | [iii-effect-adapters](packages/iii-effect-adapters) | Parts of Effect 4.2.0 that run on an iii engine. |
