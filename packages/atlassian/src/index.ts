@@ -1,5 +1,5 @@
-export { apiFunctions, multipart } from "./api.ts";
-export type { Operation, OperationTable, Sender } from "./api.ts";
+export { apiFunctions, multipart, scopeRefusal } from "./api.ts";
+export type { Operation, OperationTable, Refusal, Sender } from "./api.ts";
 export { fromAdf, toAdf } from "./adf.ts";
 export {
   CATALOG_END,

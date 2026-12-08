@@ -176,7 +176,8 @@ interface Operation {
   body: "json" | "multipart" | "bytes" | "none";
   tag: string;
   params: { name: string; in: "path" | "query"; required: boolean }[];
-  scopes: string[];
+  scopes: string[][];
+  file: boolean;
   experimental: boolean;
   input: Node;
   output: Node;
@@ -289,19 +290,44 @@ const bodyInto = (
   return "none";
 };
 
-/** The OAuth scopes an operation names in its security requirements. */
-const scopesOf = (op: Node) => {
-  const security = Array.isArray(op.security) ? op.security : [];
-  const scopes = security.flatMap((entry) =>
-    isNode(entry)
-      ? Object.values(entry).flatMap((list) =>
-          Array.isArray(list)
-            ? list.filter((scope): scope is string => typeof scope === "string")
-            : []
-        )
-      : []
-  );
-  return [...new Set(scopes)];
+// The strings of a list; anything else is none.
+const strings = (list: Json | undefined) =>
+  Array.isArray(list)
+    ? list.filter((scope): scope is string => typeof scope === "string")
+    : [];
+
+/**
+ * The scope sets any one of which lets an OAuth token call the operation: Atlassian's
+ * `x-atlassian-oauth2-scopes` (classic and granular alternatives), else its OAuth security
+ * requirements. Basic-auth-only and unauthenticated entries are not sets.
+ */
+const scopeSetsOf = (op: Node): string[][] => {
+  const listed = op["x-atlassian-oauth2-scopes"];
+  const sets = Array.isArray(listed)
+    ? listed.flatMap((entry) => (isNode(entry) ? [strings(entry.scopes)] : []))
+    : (Array.isArray(op.security) ? op.security : []).flatMap((entry) =>
+        isNode(entry)
+          ? Object.entries(entry)
+              .filter(([scheme]) => scheme !== "basicAuth")
+              .map(([, list]) => strings(list))
+          : []
+      );
+  return sets.filter((set) => set.length > 0);
+};
+
+/** Whether a successful answer is a file's bytes rather than JSON. */
+const answersFile = (op: Node, responses: Node) => {
+  const all = isNode(op.responses) ? op.responses : {};
+  return Object.entries(all).some(([code, raw]) => {
+    const answer = deref(raw, responses);
+    return (
+      /^2\d\d$/u.test(code) &&
+      isNode(answer) &&
+      isNode(answer.content) &&
+      Object.keys(answer.content).length > 0 &&
+      !Object.keys(answer.content).some((type) => type.includes("json"))
+    );
+  });
 };
 
 const summaryOf = (op: Node, operationId: string) =>
@@ -325,6 +351,22 @@ const effectOf = (
 // function must not refuse an answer Atlassian gave.
 const ANSWER = "Answer.";
 const NULL: Node = { type: "null" };
+/** A file's bytes, as connect's download gives them. */
+const FILE_ANSWER: Node = {
+  properties: {
+    base64: {
+      description: "The file's bytes, base64-encoded.",
+      type: "string",
+    },
+    content_type: {
+      description: "The file's type, when Atlassian gave one.",
+      type: ["string", "null"],
+    },
+  },
+  required: ["base64", "content_type"],
+  type: "object",
+};
+
 /** Any JSON: what an operation documents no shape for. */
 export const ANY_ANSWER: Node = {
   type: ["object", "array", "string", "number", "boolean", "null"],
@@ -487,12 +529,15 @@ const build = (source: Source, document: string) => {
         experimental: op["x-experimental"] === true,
         input: { ...input, type: "object" },
         method: method.toUpperCase(),
-        output: answerOf(op, responses, answerRefs),
+        file: answersFile(op, responses),
+        output: answersFile(op, responses)
+          ? FILE_ANSWER
+          : answerOf(op, responses, answerRefs),
         name,
         operationId: op.operationId,
         params,
         path: `${source.base}${path}`,
-        scopes: scopesOf(op),
+        scopes: scopeSetsOf(op),
         summary: summaryOf(op, op.operationId),
         tag:
           Array.isArray(op.tags) && typeof op.tags[0] === "string"
