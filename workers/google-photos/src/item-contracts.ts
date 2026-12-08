@@ -1,6 +1,6 @@
 // Media items this app uploaded to a person's Google Photos, through the Library API (service
-// photos-library). Since Google's 2025 change an app sees only the items it uploaded itself; a
-// person's own photos are reached by picking (photos::sessions::create).
+// google-photos-library). Since Google's 2025 change an app sees only the items it uploaded itself; a
+// person's own photos are reached by picking (google-photos::sessions::create).
 import { Schema } from "effect";
 import { reads, writes } from "google-suite";
 import { defineFunction } from "iii-effect";
@@ -63,7 +63,7 @@ export const getLibraryItem = defineFunction({
   description:
     "Reads one media item this app uploaded: type, file name, when taken, size, description, and where the bytes are.",
   error: Failure,
-  id: "photos::library-items::get",
+  id: "google-photos::library-items::get",
   input: Schema.Struct({ account, id: ItemId }),
   output: LibraryItem,
 });
@@ -73,7 +73,7 @@ export const batchGetLibraryItems = defineFunction({
   description:
     "Reads up to 50 media items this app uploaded at once; each answers its item, or why it could not be read.",
   error: Failure,
-  id: "photos::library-items::batch-get",
+  id: "google-photos::library-items::batch-get",
   input: Schema.Struct({
     account,
     ids: Schema.Array(Id).check(Schema.isMinLength(1), Schema.isMaxLength(50)),
@@ -96,7 +96,7 @@ export const listLibraryItems = defineFunction({
   description:
     "Lists the media items this app uploaded to a person's Google Photos.",
   error: Failure,
-  id: "photos::library-items::list",
+  id: "google-photos::library-items::list",
   input: Schema.Struct({
     account,
     limit: Schema.optionalKey(
@@ -114,7 +114,7 @@ export const searchLibraryItems = defineFunction({
   description:
     "Finds media items this app uploaded: those in one of its albums, or by type, days taken and content such as FOOD or RECEIPTS. An album cannot be combined with the other filters.",
   error: Failure,
-  id: "photos::library-items::search",
+  id: "google-photos::library-items::search",
   input: Schema.Struct({
     account,
     album_id: Schema.optionalKey(AlbumId),
@@ -175,7 +175,7 @@ export const updateLibraryItem = defineFunction({
   description:
     "Sets the description of a media item this app uploaded, as shown in its info in Google Photos.",
   error: Failure,
-  id: "photos::library-items::update",
+  id: "google-photos::library-items::update",
   input: Schema.Struct({
     account,
     description: Schema.String.check(Schema.isMaxLength(999)),

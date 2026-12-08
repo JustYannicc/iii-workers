@@ -48,7 +48,7 @@ await test("starting a session asks for at most the items given and answers the 
       body: { pickingConfig: { maxItemCount: "3" } },
       method: "POST",
       path: "/v1/sessions",
-      service: "photos",
+      service: "google-photos",
     },
   ]);
   assert.ok(result._tag === "Success");

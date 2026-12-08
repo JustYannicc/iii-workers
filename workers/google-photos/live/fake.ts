@@ -110,7 +110,7 @@ const fake: Fake = {
     session.reads += 1;
     return ok(shown(session));
   },
-  service: "photos",
+  service: "google-photos",
 };
 
 export default fake;

@@ -1,5 +1,5 @@
 iii: v1
-name: photos
+name: google-photos
 language: javascript
 description: Lets a person pick photos and videos from Google Photos and reads what they picked, and keeps albums of its own, for any Google account connected through signalbox-connect.
 deploy: bundle

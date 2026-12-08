@@ -1,4 +1,4 @@
-// Albums this app made: one request each through the photos-library service.
+// Albums this app made: one request each through the google-photos-library service.
 import { Effect, Schema } from "effect";
 import { implement } from "iii-effect";
 
