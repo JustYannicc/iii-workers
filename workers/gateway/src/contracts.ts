@@ -1,83 +1,30 @@
-/* oxlint-disable max-classes-per-file -- the five ways a read fails, a few lines each. */
-// What the worker offers: four reads of a CLIProxyAPI instance's management API. A worker that
-// calls them imports this file (`import { accountsList } from "gateway/contracts"`).
+// What the worker offers: reads of a CLIProxyAPI instance's management API, the accounts page's
+// writes, and the turns its front door records. A worker that calls them imports this file
+// (`import { accountsList } from "gateway/contracts"`).
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect";
 
-export { Turn, turn } from "./turn-contract.ts";
+import { ReadFailure } from "./failures.ts";
 
-// Failures. Each names the instance by its name from the settings, never by address or key.
-
-export class UnknownInstance extends Schema.TaggedError<UnknownInstance>()(
-  "UnknownInstance",
-  { instance: Schema.String, known: Schema.Array(Schema.String) }
-) {
-  override get message() {
-    return this.known.length === 0
-      ? "No instance is configured: add one to the gateway's instances setting"
-      : `No instance named ${JSON.stringify(this.instance)}; configured: ${this.known.join(", ")}`;
-  }
-}
-
-export class KeyUnavailable extends Schema.TaggedError<KeyUnavailable>()(
-  "KeyUnavailable",
-  { code: Schema.String, instance: Schema.String }
-) {
-  override get message() {
-    return `The management key of ${this.instance} did not resolve (${this.code})`;
-  }
-}
-
-export class ManagementRefused extends Schema.TaggedError<ManagementRefused>()(
-  "ManagementRefused",
-  {
-    instance: Schema.String,
-    reason: Schema.String,
-    remembered: Schema.Boolean.annotate({
-      description:
-        "true: this key was refused before and nothing was sent this time, because CLIProxyAPI bans an address after 5 refused keys",
-    }),
-    status: Schema.Int,
-  }
-) {
-  override get message() {
-    return this.status === 401
-      ? `${this.instance} refused the management key: ${this.reason}`
-      : `${this.instance} refused management access (${this.status}): ${this.reason}`;
-  }
-}
-
-export class InstanceUnreachable extends Schema.TaggedError<InstanceUnreachable>()(
-  "InstanceUnreachable",
-  { instance: Schema.String, reason: Schema.String }
-) {
-  override get message() {
-    return `${this.instance} could not be reached: ${this.reason}`;
-  }
-}
-
-export class UnexpectedAnswer extends Schema.TaggedError<UnexpectedAnswer>()(
-  "UnexpectedAnswer",
-  {
-    instance: Schema.String,
-    path: Schema.String,
-    reason: Schema.String,
-    status: Schema.Int,
-  }
-) {
-  override get message() {
-    return `${this.instance} answered ${this.path} with ${this.status}: ${this.reason}`;
-  }
-}
-
-/** Everything a read of an instance can fail with. */
-export const ReadFailure = Schema.Union([
-  UnknownInstance,
+export {
+  InstanceUnreachable,
   KeyUnavailable,
   ManagementRefused,
-  InstanceUnreachable,
+  ReadFailure,
   UnexpectedAnswer,
-]);
+  UnknownInstance,
+} from "./failures.ts";
+export { Turn, turn } from "./turn-contract.ts";
+export {
+  AccountNotFound,
+  removeAccount,
+  setEnabled,
+  SignInRefused,
+  signInCancel,
+  signInFinish,
+  signInStart,
+  signInStatus,
+} from "./accounts-contract.ts";
 
 // Input and output.
 

@@ -13,6 +13,14 @@ import {
 import type { IIIWorker } from "iii-effect";
 
 import {
+  removeAccountLive,
+  setEnabledLive,
+  signInCancelLive,
+  signInFinishLive,
+  signInStartLive,
+  signInStatusLive,
+} from "../src/account-actions.ts";
+import {
   accountsListLive,
   modelsListLive,
   statusLive,
@@ -26,9 +34,18 @@ export const KEY = "test-management-key-value";
 
 export interface Seen {
   readonly authorization: string | undefined;
+  /** The JSON body the request carried, parsed; undefined for none. */
+  readonly body: unknown;
   readonly method: string;
   readonly url: URL;
 }
+
+const jsonBody = (body: { readonly _tag: string }): unknown =>
+  body._tag === "Uint8Array" &&
+  "body" in body &&
+  body.body instanceof Uint8Array
+    ? JSON.parse(new TextDecoder().decode(body.body))
+    : undefined;
 
 /** An answer by path under /v0/management/: a status, a JSON body, headers; or a broken connection. */
 export type Answer =
@@ -65,6 +82,7 @@ export const harness = (
   const client = HttpClient.make((request, url) => {
     seen.push({
       authorization: request.headers.authorization,
+      body: jsonBody(request.body),
       method: request.method,
       url,
     });
@@ -87,6 +105,12 @@ export const harness = (
     accountsListLive,
     modelsListLive,
     usageReadLive,
+    setEnabledLive,
+    removeAccountLive,
+    signInStartLive,
+    signInFinishLive,
+    signInStatusLive,
+    signInCancelLive,
     implement(resolve, ({ ref }) =>
       Effect.sync(() => {
         resolves += 1;
