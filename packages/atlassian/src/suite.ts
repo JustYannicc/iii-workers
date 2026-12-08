@@ -1,0 +1,58 @@
+// The Atlassian suite: one sign-in at Atlassian serves Jira, Confluence and Jira Service
+// Management, each a service of its own that asks only for its own scopes. Every product's API
+// lives under one origin, api.atlassian.com; the site is a path segment (/ex/jira/<cloud id>/…),
+// so one account reaches every site its person can, and the site is chosen per call.
+import type { Service } from "signalbox-connect/service";
+
+/** The one origin every product's API, the site list and the who-am-I live under. */
+export const ATLASSIAN_API = "https://api.atlassian.com";
+const ATLASSIAN_AUTH = "https://auth.atlassian.com";
+
+// A stand-in for Atlassian on this machine (http://127.0.0.1:<port>), serving the sign-in, the
+// API and the who-am-I at one address, for proving the workers on an engine with no real account.
+// Connect sends tokens only to the origin an account was connected for, so an account connected
+// to a stand-in never reaches Atlassian, and the other way round. Never set where people sign in.
+const standIn = process.env.ATLASSIAN_STAND_IN;
+const api = standIn ?? ATLASSIAN_API;
+const auth = standIn ?? ATLASSIAN_AUTH;
+
+// What every product needs besides its own scopes: who signed in, and a refresh token.
+export const SUITE_SCOPES: readonly string[] = ["read:me", "offline_access"];
+
+/** The products' path segment under /ex/, as Atlassian spells it. */
+export type Product = "jira" | "confluence";
+
+/**
+ * A product's description for connect. The OAuth app is the operator's (Atlassian lets no app
+ * register itself for its REST APIs), registered once at developer.atlassian.com with every
+ * product's scopes; each product's sign-in asks for its own.
+ */
+export const atlassian = (product: {
+  readonly id: string;
+  readonly name: string;
+  readonly scopes: readonly string[];
+}): Service => ({
+  api: { base_url: api },
+  auth: {
+    authorization_endpoint: `${auth}/authorize`,
+    // audience names the API the token is for; prompt=consent is how Atlassian's consent page
+    // asks again, which turning on a second product needs.
+    authorization_params: { audience: "api.atlassian.com", prompt: "consent" },
+    client: { type: "operator" },
+    issuer: auth,
+    // Atlassian replaces the refresh token at every renewal.
+    rotating_refresh_tokens: true,
+    scopes: [...SUITE_SCOPES, ...product.scopes],
+    token_endpoint: `${auth}/oauth/token`,
+    type: "oauth2",
+  },
+  id: product.id,
+  // The Atlassian account behind the sign-in, the same for every product.
+  identity: {
+    id: "account_id",
+    name: "email",
+    url: `${api}/me`,
+  },
+  name: product.name,
+  suite: { id: "atlassian", name: "Atlassian" },
+});
