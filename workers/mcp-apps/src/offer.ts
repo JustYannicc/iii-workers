@@ -17,6 +17,11 @@ export interface Offered {
   readonly readOnly: boolean;
   /** The view shown with its result, and the function that hands the view out. */
   readonly view: { readonly uri: string; readonly reader: string } | undefined;
+  /** Its output is an MCP tool result already (an MCP server's tool): passed on as it is. */
+  readonly toolResult: boolean;
+  /** An MCP server's own title and annotations for the tool, passed on as the server gave them. */
+  readonly title?: string | undefined;
+  readonly annotations?: Readonly<Record<string, unknown>> | undefined;
 }
 
 export interface Offer {
@@ -121,6 +126,7 @@ export const offerOf = (
         id,
         name,
         readOnly,
+        toolResult: false,
         view,
         visibility,
       });
