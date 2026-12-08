@@ -75,14 +75,13 @@ Everything a person can do in Google Forms has a function here. Where Google's F
 | `google-forms::responses::link-sheet` | The spreadsheet responses go to | Browser |
 | `google-forms::notifications::set-email` | The owner's email about each new response | Browser |
 | `google-forms::forms::short-link` | The short `forms.gle` link | Browser |
-| `google-forms::forms::send` | Emailing the form to people | Email |
+| `google-forms::forms::send` | Emailing the form from the account, as the editor's Send does | Browser |
 | `google-forms::forms::copy` | Making a copy | Drive |
 | `google-forms::forms::trash` | Moving it to the bin | Drive |
 | `google-forms::forms::rename` | Its name in Drive | Drive |
 | `google-forms::forms::share` | Editors, and who may respond | Drive |
 
 - **Browser:** iii's `browser` worker driving Google's own form editor, behind the same function, so a caller cannot tell the difference. It needs the Google account signed in in the browser worker's profile, which a person does once on the machine the browser worker runs on; nothing here signs in. Planned, not built.
-- **Email:** iii's `email` worker (`email::send`) with the form's responder link, once this worker calls it.
 - **Drive:** the Google Drive API through the `google-drive` worker, whose copy, trash, rename and permissions functions are being ported; then these call them. Planned, not built.
 
 Printing a form is the only thing left out: it sends the page to a person's own printer.
