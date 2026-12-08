@@ -5,7 +5,7 @@ import { Schema } from "effect";
 import { reads, writes } from "google-suite";
 import { defineFunction } from "iii-effect";
 
-import { account, Failure, FileId, Id } from "./common.ts";
+import { account, Base64, Failure, FileId, Id } from "./common.ts";
 import { FileDetails, FileOrLink } from "./files.ts";
 import { NotOffered } from "./planned.ts";
 
@@ -18,10 +18,6 @@ export class NotDownloadable extends Schema.TaggedError<NotDownloadable>()(
     return `The item is ${this.mime_type}, which has no file to download.`;
   }
 }
-
-const Base64 = Schema.String.check(
-  Schema.isPattern(/^[A-Za-z0-9+/]*={0,2}$/u)
-).annotate({ description: "Bytes, base64-encoded." });
 
 const Downloaded = Schema.Struct({
   base64: Base64,
@@ -45,7 +41,7 @@ export const downloadFile = defineFunction({
     as: Schema.optionalKey(
       Schema.Literals(["pdf", "office", "png"]).annotate({
         description:
-          "For a Google file: pdf (the default for Docs, Slides and Drawings), office (Word, Excel, PowerPoint; the default for Sheets), or png for a Drawing. Ignored for other files.",
+          "For a Google file: pdf (the default for Docs, Slides and Drawings), office (Word, Excel, PowerPoint; the default for Sheets), or png for a Drawing; a format the file has not (png for a Doc, office for a Drawing) gives PDF. Ignored for other files.",
       })
     ),
     id: FileOrLink,
@@ -56,13 +52,17 @@ export const downloadFile = defineFunction({
 export const uploadFile = defineFunction({
   ...writes,
   description:
-    "Uploads a file into a Google Drive account, in My Drive or a folder, optionally converting it to a Google Doc, Sheet or Slides; or, with replace_id, uploads a new version of an existing file. As large as connect passes on (about 10 MB unless its setting says otherwise).",
+    "Uploads a file into a Google Drive account, in My Drive or a folder, optionally converting it to a Google Doc, Sheet or Slides; or, with replace_id, uploads a new version of an existing file where it is. One multipart request, which Google means for files of 5 MB or less; resumable upload, for larger files, is not used.",
   error: Failure,
   id: "google-drive::files::upload",
   input: Schema.Struct({
     account,
     base64: Base64,
-    content_type: Schema.String.annotate({
+    content_type: Schema.String.check(
+      Schema.isPattern(
+        /^[A-Za-z0-9!#$&^_.+-]+\/[A-Za-z0-9!#$&^_.+-]+(?:; ?[^\r\n]*)?$/u
+      )
+    ).annotate({
       description: "Such as application/pdf or image/png.",
     }),
     convert_to: Schema.optionalKey(
@@ -78,16 +78,26 @@ export const uploadFile = defineFunction({
           "Needed for a new file; a new version keeps its name unless given.",
       })
     ),
-    parent_id: Schema.optionalKey(Id),
+    parent_id: Schema.optionalKey(
+      Id.annotate({
+        description:
+          "For a new file: the folder to put it in; My Drive unless given. Not with replace_id: move a file with google-drive::files::update.",
+      })
+    ),
     replace_id: Schema.optionalKey(
       FileId.annotate({ description: "Upload a new version of this file." })
     ),
   }).check(
-    Schema.makeFilter((upload) =>
-      upload.replace_id !== undefined || upload.name !== undefined
+    Schema.makeFilter((upload) => {
+      if (upload.replace_id === undefined) {
+        return upload.name === undefined
+          ? "A new file needs a name."
+          : undefined;
+      }
+      return upload.parent_id === undefined
         ? undefined
-        : "A new file needs a name."
-    )
+        : "parent_id goes with a new file; a new version stays where its file is.";
+    })
   ),
   output: FileDetails,
 });

@@ -16,7 +16,7 @@ export class NotText extends Schema.TaggedError<NotText>()("NotText", {
     // Folders, Forms, Sites and the like have no content to download at all.
     return this.mime_type.startsWith("application/vnd.google-apps.")
       ? `The file is ${this.mime_type}, which has no content to read as text. A folder's files are listed with query '<id>' in parents.`
-      : `The file is ${this.mime_type}, which is not text. Reading its bytes waits for connect to pass binary answers on; open it at its web_link instead.`;
+      : `The file is ${this.mime_type}, which is not text. Fetch its bytes with google-drive::files::download, or open it at its web_link.`;
   }
 }
 

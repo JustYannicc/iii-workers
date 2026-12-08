@@ -226,3 +226,22 @@ await test("a Google file's version cannot be restored through the API, and says
   assert.match(result.failure.route, /browser/u);
   assert.equal(sent.length, 1);
 });
+
+await test("an upload refuses what would break it before anything is sent", async () => {
+  const { run, sent } = withConnect(
+    served,
+    { body: DOC, status: 200 },
+    { service: service.service }
+  );
+  for (const input of [
+    { base64: PNG, content_type: "image/png", parent_id: "f1", replace_id: ID },
+    { base64: PNG, content_type: "image/png\r\nX: y", name: "a.png" },
+    { base64: PNG, content_type: "", name: "a.png" },
+    { base64: "abcde", content_type: "image/png", name: "a.png" },
+  ]) {
+    // oxlint-disable-next-line no-await-in-loop -- one stand-in, in order.
+    const result = await run(call(uploadFile, input));
+    assert.equal(result._tag, "Failure", JSON.stringify(input));
+  }
+  assert.equal(sent.length, 0);
+});
