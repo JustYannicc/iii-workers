@@ -14,6 +14,7 @@ import {
   namedRangeTarget,
   oneTarget,
   rangeChecked,
+  styleChecked,
   rangeFields,
   requiredRevisionId,
   tabId,
@@ -80,12 +81,7 @@ export const appendText = defineFunction({
     "Adds text at the end of a Google Doc's body, or of one tab. Start it with a line break to make it a paragraph of its own.",
   error: Failure,
   id: "docs::text::append",
-  input: Schema.Struct({
-    account,
-    document_id: documentId,
-    tab_id: tabId,
-    text: Schema.String,
-  }),
+  input: Schema.Struct({ ...target, text: Schema.String }),
   output: Edited,
 });
 
@@ -108,6 +104,7 @@ export const replaceAllText = defineFunction({
       })
     ),
     replace_with: Schema.String,
+    required_revision_id: requiredRevisionId,
     tab_ids: tabIds,
   }),
   output: Schema.Struct({
@@ -139,7 +136,7 @@ export const updateTextStyle = defineFunction({
     style: style(
       '{ "bold": true, "fontSize": { "magnitude": 14, "unit": "PT" }, "link": { "url": "https://example.com" } }'
     ),
-  }).check(rangeChecked),
+  }).check(rangeChecked, styleChecked),
   output: Edited,
 });
 
@@ -156,7 +153,7 @@ export const updateParagraphStyle = defineFunction({
     style: style(
       '{ "namedStyleType": "HEADING_1" } or { "alignment": "CENTER" }'
     ),
-  }).check(rangeChecked),
+  }).check(rangeChecked, styleChecked),
   output: Edited,
 });
 
@@ -252,6 +249,7 @@ export const deleteNamedRange = defineFunction({
     account,
     document_id: documentId,
     ...namedRangeTarget,
+    required_revision_id: requiredRevisionId,
     tab_ids: tabIds,
   }).check(oneTarget),
   output: Edited,
@@ -267,6 +265,7 @@ export const replaceNamedRange = defineFunction({
     account,
     document_id: documentId,
     ...namedRangeTarget,
+    required_revision_id: requiredRevisionId,
     tab_ids: tabIds,
     text: Schema.String,
   }).check(oneTarget),

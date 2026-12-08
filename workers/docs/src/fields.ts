@@ -70,6 +70,19 @@ export const rangeChecked = Schema.makeFilter(
     }
 );
 
+/** A style with something in it, or fields naming what to reset. */
+export const styleChecked = Schema.makeFilter(
+  (input: {
+    readonly style: Readonly<Record<string, unknown>>;
+    readonly fields?: string;
+  }) =>
+    Object.keys(input.style).length > 0 ||
+    (input.fields ?? "") !== "" || {
+      issue: "give style at least one field, or name in fields what to reset",
+      path: ["style"],
+    }
+);
+
 /** Exactly one of a named range's name or its id. */
 export const oneTarget = Schema.makeFilter(
   (input: { readonly name?: string; readonly named_range_id?: string }) =>

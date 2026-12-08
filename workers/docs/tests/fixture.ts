@@ -9,7 +9,7 @@ import { settings } from "../src/settings.ts";
 import type { DocsSettings } from "../src/settings.ts";
 import { handlers } from "../src/write.ts";
 
-const run = (start: number, content: string) => ({
+export const textRun = (start: number, content: string) => ({
   endIndex: start + content.length,
   startIndex: start,
   textRun: { content, textStyle: {} },
@@ -20,7 +20,7 @@ export const BODY = [
   {
     endIndex: 7,
     paragraph: {
-      elements: [run(1, "Hello\n")],
+      elements: [textRun(1, "Hello\n")],
       paragraphStyle: { namedStyleType: "HEADING_1" },
     },
     startIndex: 1,
@@ -34,7 +34,7 @@ export const BODY = [
           inlineObjectElement: { inlineObjectId: "kix.image1" },
           startIndex: 7,
         },
-        run(8, "x\n"),
+        textRun(8, "x\n"),
       ],
       paragraphStyle: { namedStyleType: "NORMAL_TEXT" },
     },
@@ -55,7 +55,7 @@ export const BODY = [
               content: [
                 {
                   endIndex: 19,
-                  paragraph: { elements: [run(13, "cell!\n")] },
+                  paragraph: { elements: [textRun(13, "cell!\n")] },
                   startIndex: 13,
                 },
               ],
@@ -69,7 +69,7 @@ export const BODY = [
   },
   {
     endIndex: 21,
-    paragraph: { elements: [run(20, "\n")] },
+    paragraph: { elements: [textRun(20, "\n")] },
     startIndex: 20,
   },
 ];
@@ -87,7 +87,7 @@ export const DOCUMENT = {
                 { endIndex: 1, sectionBreak: {} },
                 {
                   endIndex: 4,
-                  paragraph: { elements: [run(1, "ab\n")] },
+                  paragraph: { elements: [textRun(1, "ab\n")] },
                   startIndex: 1,
                 },
               ],
@@ -139,6 +139,25 @@ export const edited = (replies: unknown[] = [{}]) => ({
     documentId: "doc1",
     replies,
     writeControl: { requiredRevisionId: "rev2" },
+  },
+  status: 200,
+});
+
+/** A one-tab document with this body and these named ranges, as Google answers it. */
+export const documentWith = (
+  content: readonly unknown[],
+  namedRanges: Readonly<Record<string, unknown>> = {}
+) => ({
+  body: {
+    documentId: "doc2",
+    revisionId: "rev1",
+    tabs: [
+      {
+        documentTab: { body: { content }, namedRanges },
+        tabProperties: { index: 0, tabId: "t.0", title: "Tab 1" },
+      },
+    ],
+    title: "Long",
   },
   status: 200,
 });
