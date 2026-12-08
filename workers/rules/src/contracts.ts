@@ -1,17 +1,50 @@
-// What the worker offers beside the rules themselves. `rules::decide` is iii-effect's contract
-// (`decide`), so every guard and this worker agree on it; each rule is `rules::<id>`
-// (`src/rules/`). A worker that calls these imports this file.
+// What the worker offers. `rules::check` is approval-gate's policy for an agent's call;
+// `rules::decide` is iii-effect's contract (`decide`), the guard's question for any other caller;
+// each rule is `rules::<id>` (`src/rules/`), which both ask. A worker that calls these imports this
+// file.
 import { Schema } from "effect";
-import { Answer, defineFunction } from "iii-effect";
+import { Answer, defineFunction, RulesNotReady } from "iii-effect";
 
 import { RuleAnswerKind, RuleMode } from "./rule.ts";
-import { heldAccountWrites, neverRun } from "./rules/index.ts";
+import { heldAccountWrites, neverRun, readsGoAhead } from "./rules/index.ts";
 
 export { decide } from "iii-effect";
 
-/** Each rule as a function, `rules::<id>`: what rules::decide asks. */
+/** Each rule as a function, `rules::<id>`: what rules::check and rules::decide ask. */
 export const neverRunRule = neverRun.contract;
 export const heldAccountWritesRule = heldAccountWrites.contract;
+export const readsGoAheadRule = readsGoAhead.contract;
+
+/**
+ * The policy approval-gate asks for an agent's call none of its inline rules match (its `policy`
+ * setting): the rules' answer for a caller of kind agent.
+ */
+export const check = defineFunction({
+  description:
+    "Approval-gate's policy: allow, deny or needs_approval for one agent call that none of the gate's inline rules match. The rules decide as for any agent; a call counts as reading when its function is marked read-only. Asking changes nothing.",
+  // Before the rules have read their settings it fails, and the gate denies the call.
+  error: RulesNotReady,
+  guard: {
+    unguarded: "It is approval-gate's question; asking it runs nothing.",
+  },
+  id: "rules::check",
+  input: Schema.Struct({
+    args: Schema.Json.annotate({
+      description:
+        "The call's arguments, credentials already redacted by the gate.",
+    }),
+    function_id: Schema.String.annotate({
+      description: "The function the agent wants to call.",
+    }),
+    namespace: Schema.optionalKey(Schema.String),
+    session_id: Schema.String.annotate({ description: "The agent's session." }),
+  }),
+  output: Schema.Struct({
+    decision: Schema.Literals(["allow", "deny", "needs_approval"]),
+    reason: Schema.optionalKey(Schema.String),
+    rule_id: Schema.optionalKey(Schema.String),
+  }),
+});
 
 export const list = defineFunction({
   description:

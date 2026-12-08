@@ -3,11 +3,11 @@
 // run while the rules are not running, and each rule's own settings. Nothing personal has a
 // default here: account names and lists are filled in on the engine.
 import { Effect, Schema } from "effect";
-import { Answer, defineSettings } from "iii-effect";
+import { Answer, defineSettings, RulesNotReady } from "iii-effect";
 
-import { CallerKindSchema, RuleMode, WHO } from "./rule.ts";
+import { CallerKindSchema, HARNESS, RuleMode, WHO } from "./rule.ts";
 import type { CallerKind } from "./rule.ts";
-import { heldAccountWrites, neverRun } from "./rules/index.ts";
+import { heldAccountWrites, neverRun, readsGoAhead } from "./rules/index.ts";
 
 const Fallback = (kind: CallerKind, answer: typeof Answer.Type, note = "") =>
   Answer.annotate({
@@ -25,7 +25,6 @@ export const DEFAULT_CALLER_KINDS = [
   { kind: "schedule", worker: "queue" },
   { kind: "schedule", worker: "cron" },
   { function: "cron::*", kind: "schedule", worker: "iii-engine" },
-  { kind: "worker", worker: "signalbox-*" },
   { kind: "program", worker: "iii-workers-call-*" },
 ] as const;
 
@@ -65,9 +64,18 @@ const Settings = Schema.Struct({
     "never-run": neverRun.params.pipe(
       Schema.withDecodingDefaultKey(Effect.succeed({}))
     ),
+    "reads-go-ahead": readsGoAhead.params.pipe(
+      Schema.withDecodingDefaultKey(Effect.succeed({}))
+    ),
   })
     .annotate({ description: "Each rule's own settings, under its name." })
     .pipe(Schema.withDecodingDefaultKey(Effect.succeed({}))),
+  decidedByGate: Schema.Array(Schema.String)
+    .annotate({
+      description:
+        "The programs whose calls approval-gate decides before they are made: the agent harness. The guard lets their calls through without asking the rules again. * stands for any run of characters. Empty: the guard asks for these calls too.",
+    })
+    .pipe(Schema.withDecodingDefaultKey(Effect.succeed([HARNESS]))),
   runWhenRulesAway: Schema.Array(Schema.String)
     .annotate({
       description:
@@ -84,7 +92,9 @@ const Settings = Schema.Struct({
       "deny",
       " Only right after it connects; deny tells it to try again."
     ),
-    unknown: Fallback("unknown", "hold"),
+    // Our workers have plain names, so no line can name them all: a caller no line names is taken
+    // for another worker. What protects a function is a rule, which does not ask who calls.
+    unknown: Fallback("unknown", "continue"),
     web: Fallback("web", "continue"),
     worker: Fallback("worker", "continue"),
   })
@@ -101,4 +111,18 @@ export const settings = defineSettings({
   description:
     "The rules: whether they apply, who is asking, what happens when no rule answers, what runs while the rules are not running, and each rule's own settings.",
   schema: Settings,
+});
+
+/**
+ * The settings once the stored value has been read. Until then the defaults would answer, looser
+ * than what a person set, so a decision fails with RulesNotReady: the guard counts it as the rules
+ * being away, and approval-gate denies the call.
+ */
+export const settingsRead = Effect.gen(function* settingsAreRead() {
+  if (!(yield* settings.loaded)) {
+    return yield* new RulesNotReady({
+      reason: "the rules have not read their settings since they started",
+    });
+  }
+  return yield* settings.get;
 });

@@ -108,7 +108,7 @@ export interface GuardOptions {
   /**
    * The rules worker's settings entry. When the rules are away, the guard reads its
    * `runWhenRulesAway` there (the engine serves settings while the rules worker is stopped).
-   * Default `signalbox-rules`; under Compose the entry is `default-signalbox-rules`.
+   * Default `rules`; under Compose the entry is `default-rules`.
    */
   readonly rulesEntry?: string;
 }
@@ -132,7 +132,7 @@ export const Guarding = Context.Reference<GuardPolicy | undefined>(
  */
 export const guard = (options: GuardOptions = {}): Layer.Layer<never> =>
   Layer.succeed(Guarding, {
-    rulesEntry: options.rulesEntry ?? "signalbox-rules",
+    rulesEntry: options.rulesEntry ?? "rules",
     timeout: Duration.fromInputUnsafe(options.timeout ?? "2 seconds"),
   });
 
@@ -244,11 +244,17 @@ const ask = (spec: AnySpec, policy: GuardPolicy, input: unknown) =>
     const started = performance.now();
     const log = yield* EvlogLogger;
     // A function whose facts throw has a bug: it fails as one, naming no value of its input.
-    const facts = yield* Effect.try({
+    const stated = yield* Effect.try({
       catch: (error) =>
         new Error(`${spec.id}: its facts for the rules threw ${nameOf(error)}`),
       try: (): GuardFacts => spec.guarding?.facts(input) ?? {},
     }).pipe(Effect.orDie);
+    // A contract that does not say whether the call writes is read from `readOnly`, as the gate's
+    // policy reads it from the engine: a function that does not say it only reads counts as a write.
+    const facts: GuardFacts = {
+      ...stated,
+      effect: stated.effect ?? (spec.readOnly === true ? "read" : "write"),
+    };
     const asked = yield* call(decide, yield* question(spec, input, facts), {
       timeout: policy.timeout,
     }).pipe(

@@ -17,9 +17,12 @@ export const CallerKindSchema = Schema.Literals([
   "unidentified",
 ]).annotate({
   description:
-    "Who is asking. agent: an AI model acting (through the agent harness, or from outside through MCP). schedule: a timer or a queued message. web: a web request. program: something a person ran by hand. worker: another of our apps. automation: an automation (none is named yet). unknown: a caller none of the names fit. unidentified: a caller with no name yet, only right after it connects.",
+    "Who is asking. agent: an AI model acting (through the agent harness, or from outside through MCP). schedule: a timer or a queued message. web: a web request. program: something a person ran by hand. worker: another of our apps, for lines that name one (a name no line matches is unknown, which by default goes ahead the same). automation: an automation (none is named yet). unknown: a caller none of the names fit. unidentified: a caller with no name yet, only right after it connects.",
 });
 export type CallerKind = typeof CallerKindSchema.Type;
+
+/** The agent harness's worker name: its calls are approval-gate's to decide. */
+export const HARNESS = "harness";
 
 /** Who is asking, in words, for the settings form and for the reasons a person reads. */
 export const WHO: Record<CallerKind, string> = {

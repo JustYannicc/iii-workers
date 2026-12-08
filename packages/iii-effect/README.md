@@ -237,7 +237,9 @@ Serve the functions on `testLayer({ name })` with `viewFiles(new URL("../views/"
 
 ## Guard
 
-With `guard()` provided, every function a worker serves asks the rules before it runs: after its input decoded and before its handler, it calls `rules::decide` (the `decide` contract, served by [`signalbox-rules`](../../workers/rules)) and runs only when the answer is `continue`. Without `guard()` nothing is asked and `serve` behaves exactly as before; the guard is off by default until an announced change turns it on (see [Turning the guard on](#turning-the-guard-on)).
+With `guard()` provided, every function a worker serves asks the rules before it runs: after its input decoded and before its handler, it calls `rules::decide` (the `decide` contract, served by [`rules`](../../workers/rules)) and runs only when the answer is `continue`. Without `guard()` nothing is asked and `serve` behaves exactly as before; the guard is off by default until an announced change turns it on (see [Turning the guard on](#turning-the-guard-on)).
+
+The guard is for calls that do not come from an agent: another worker, a schedule, a queued delivery, a web request, a program. An agent's call is decided before it is made by iii's `approval-gate`, the agent harness's pre-call hook, which asks the same rules (`rules::check`) and holds the call in the agent's turn until a person answers. The rules let a call from the harness through without asking again (their `decidedByGate` setting).
 
 ```ts
 import { guard } from "iii-effect";
@@ -245,13 +247,13 @@ import { guard } from "iii-effect";
 runMain(
   serve(reserveLive).pipe(
     Layer.provide(settings.layer),
-    Layer.provide(guard()), // options: timeout (2 seconds), rulesEntry ("signalbox-rules")
+    Layer.provide(guard()), // options: timeout (2 seconds), rulesEntry ("rules")
     Layer.provide(worker)
   )
 );
 ```
 
-A contract tells the rules what only the function knows, or says why it runs without asking:
+A contract tells the rules what only the function knows, or says why it runs without asking. Whether a call only reads is taken from the contract's `readOnly` when its facts do not say, and a function that does not say it only reads counts as a write, as the gate's policy reads it from the engine:
 
 ```ts
 export const send = defineFunction({
@@ -291,7 +293,7 @@ A caller that is not on this package (`pnpm call`, an HTTP client through the `h
 
 A secret in a URL's path (some webhook addresses are one) is not recognised. A secret a worker holds by reference (`SecretRef`, `secret://NAME`) travels as that reference and is never resolved on this path. Neither the guard nor `rules::decide` puts the input or the metadata on a wide event; the SDK's own trace of each call records its payload, redacted by the engine's rule only (`III_DISABLE_TRACE_PAYLOADS=1` turns that off for a worker). A rule's reason goes to the caller and onto both events, so a rule says what it saw in words (the function, the account), never by quoting input. A `facts` function that throws fails the call naming only the error's name, because its message may quote the input.
 
-**When the rules are away.** The guard reads `runWhenRulesAway` (function names, `*` for any run of characters) from the rules worker's settings entry through the engine's own configuration worker, which answers while the rules worker is stopped. A person loosens one function there; every other guarded function refuses until the rules are back. Settings that cannot be read in `timeout`, or that do not decode, loosen nothing. The entry is `signalbox-rules`; under Compose the rules worker's entry is `default-signalbox-rules`, so pass `guard({ rulesEntry: "default-signalbox-rules" })` there, or nothing is ever loosened.
+**When the rules are away.** The guard reads `runWhenRulesAway` (function names, `*` for any run of characters) from the rules worker's settings entry through the engine's own configuration worker, which answers while the rules worker is stopped. A person loosens one function there; every other guarded function refuses until the rules are back. Settings that cannot be read in `timeout`, or that do not decode, loosen nothing. The entry is `rules`; under Compose the rules worker's entry is `default-rules`, so pass `guard({ rulesEntry: "default-rules" })` there, or nothing is ever loosened.
 
 **What it does not see, and what it trusts.** Calls to functions served without `guard()`, and calls to workers not on this package, are not checked. A function calling a neighbour in the same worker is checked when the neighbour is served under `guard()`. The caller's name is the last link of a chain: a call an agent puts on a queue arrives as `queue`, and one that passes through another worker arrives as that worker. A program picks its own name when it connects. The guard trusts whoever serves `rules::decide` in its namespace: the engine gives a function id to the first worker that registers it, so a program on the engine's port that registers `rules::decide` while the rules worker is stopped answers in its place.
 
@@ -302,8 +304,8 @@ A secret in a URL's path (some webhook addresses are one) is not recognised. A s
 Today a worker opts in with `guard()`. A later, announced change makes the guard the default for every `serve`. What a worker does before then:
 
 1. Declare `guard: { unguarded: "…" }` on each function that must run when the rules cannot be asked, and `guard: { facts }` on each function whose rules need to know read or write, or the account.
-2. Make sure its callers have a kind in the rules' `callerKinds` setting: a caller name no line matches is `unknown`, and `unknown` and `agent` calls are held when no rule answers.
-3. Expect its functions to refuse while `signalbox-rules` is not running, except those listed in `runWhenRulesAway`.
+2. Make sure its callers have a kind in the rules' `callerKinds` setting: a caller name no line matches is `unknown`, which goes ahead when no rule answers; `agent` calls are held.
+3. Expect its functions to refuse while `rules` is not running, except those listed in `runWhenRulesAway`.
 
 The package's own `<worker>::on-config-change` is unguarded: it only re-reads the worker's own settings. So is `<worker>::ui-read`: it hands out the worker's view files, which are public by design (see [Views](#views)), and a view that needed the rules to open would fail while they are away. A function with a view asks the rules like any other, and so does every function a view calls. The door's `door::mcp` is unguarded too: it forwards an MCP host's requests, and each function it calls asks the rules itself, with `door::mcp` as the calling function, which the rules' default `callerKinds` count as an agent.
 

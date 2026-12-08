@@ -510,3 +510,35 @@ await test("ui-read hands out a view without asking the rules, even with them aw
     /view files/u
   );
 });
+
+await test("a contract that states no facts is read from readOnly; one that says neither counts as a write", async () => {
+  const lookup = defineFunction({
+    description: "Looks something up.",
+    id: "test::lookup",
+    input: Schema.Struct({}),
+    output: Schema.Struct({ ok: Schema.Boolean }),
+    readOnly: true,
+  });
+  const change = defineFunction({
+    description: "Changes something.",
+    id: "test::change",
+    input: Schema.Struct({}),
+    output: Schema.Struct({ ok: Schema.Boolean }),
+  });
+  const asked: Asked[] = [];
+  await run(
+    Effect.all([call(lookup, {}), call(change, {})]),
+    serve(
+      implement(lookup, () => Effect.succeed({ ok: true })),
+      implement(change, () => Effect.succeed({ ok: true })),
+      rulesAnswering(CONTINUE, asked)
+    )
+  );
+  assert.deepEqual(
+    asked.map(({ facts, function: id }) => ({ facts, id })),
+    [
+      { facts: { effect: "read" }, id: "test::lookup" },
+      { facts: { effect: "write" }, id: "test::change" },
+    ]
+  );
+});

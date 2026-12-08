@@ -2,6 +2,7 @@ import { Layer } from "effect";
 import { layer, runMain, serve } from "iii-effect";
 
 import manifest from "../package.json" with { type: "json" };
+import { checkLive } from "./check.ts";
 import { decideLive, listLive, rulesLive } from "./decide.ts";
 import { settings } from "./settings.ts";
 
@@ -9,13 +10,13 @@ import { settings } from "./settings.ts";
 // It serves no guard() of its own: it is what the guards ask.
 const worker = layer({
   description:
-    "Rules a person can read, answering continue, deny or hold before a guarded function runs.",
+    "Rules a person can read, answering continue, deny or hold for a call about to run, as the policy of approval-gate for agents and of the guard for everyone else.",
   name: manifest.name,
   version: manifest.version,
 });
 
 runMain(
-  serve(decideLive, listLive, ...rulesLive).pipe(
+  serve(decideLive, checkLive, listLive, ...rulesLive).pipe(
     Layer.provide(settings.layer),
     Layer.provide(worker)
   )

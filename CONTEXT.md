@@ -30,8 +30,8 @@
 
 **Rule**: a function that answers continue, deny or hold before a call runs, or skip when the call is not its business. Its sentence is what a person reads.
 
-**Guard**: what makes a function ask the rules (`rules::decide`) after its input is decoded and before its handler runs, whoever calls it (`guard()` in `iii-effect`).
+**Guard**: what makes a function ask the rules (`rules::decide`) after its input is decoded and before its handler runs, for a call that does not come from an agent (`guard()` in `iii-effect`). An agent's call is decided by iii's `approval-gate`, whose policy is the same rules (`rules::check`).
 
-**Hold**: a rule's answer that a person has to decide. For now a held call is refused, saying so; the Inbox is where it will wait.
+**Hold**: a rule's answer that a person has to decide. An agent's held call waits in its turn, in `approval-gate`'s pending list, until he answers; a call held by the guard is refused, saying so, because nothing can wait for it.
 
 **Automation**: a workflow of plain steps with waits, started by an event. Distinct from iii's own `workflow` worker, which orchestrates agent sessions.
