@@ -39,7 +39,7 @@ const Raw = Schema.Record(Schema.String, Schema.Unknown);
  * Google's own refusal of a change made since the read (400, failedPrecondition on the etag), as
  * the same Changed the worker's own check raises.
  */
-const changedSince =
+export const changedSince =
   (resourceName: string) =>
   <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     effect.pipe(

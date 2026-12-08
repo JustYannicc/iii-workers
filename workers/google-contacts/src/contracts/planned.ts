@@ -1,0 +1,171 @@
+// What a person can do in Google Contacts that Google's People API does not offer. Each has its
+// function already, with the input and output it will have, and fails with NotOffered naming the
+// route that will serve it, so the gap is visible to a caller instead of missing.
+import { Schema } from "effect";
+import { reads, writes } from "google-suite";
+import { defineFunction } from "iii-effect";
+
+import { Person } from "./person.ts";
+import { account, ContactName, Failure, OtherContactName } from "./shared.ts";
+
+/** Google's API does not offer this yet; `route` is how this worker will do it. */
+export class NotOffered extends Schema.TaggedError<NotOffered>()("NotOffered", {
+  capability: Schema.String,
+  route: Schema.String,
+}) {
+  override get message() {
+    return `Google's People API does not offer ${this.capability}; planned route: ${this.route}.`;
+  }
+}
+
+const error = Schema.Union([Failure, NotOffered]);
+const Names = <S extends Schema.Top>(name: S) =>
+  Schema.Array(name).check(Schema.isMinLength(1), Schema.isMaxLength(500));
+
+export const listTrash = defineFunction({
+  ...reads,
+  description:
+    "Lists the contacts in Google Contacts' Trash, deleted in the last 30 days. Not offered by Google's API yet: fails with NotOffered naming the planned route.",
+  error,
+  id: "google-contacts::trash::list",
+  input: Schema.Struct({ account }),
+  output: Schema.Struct({ people: Schema.Array(Person) }),
+});
+
+export const restoreTrash = defineFunction({
+  ...writes,
+  description:
+    "Restores contacts from Google Contacts' Trash. Not offered by Google's API yet: fails with NotOffered naming the planned route.",
+  error,
+  id: "google-contacts::trash::restore",
+  input: Schema.Struct({ account, resource_names: Names(ContactName) }),
+  output: Schema.Struct({ restored: Schema.Array(ContactName) }),
+});
+
+export const emptyTrash = defineFunction({
+  ...writes,
+  description:
+    "Deletes contacts in the Trash forever, the ones named or all of them. Not offered by Google's API yet: fails with NotOffered naming the planned route.",
+  error,
+  id: "google-contacts::trash::empty",
+  input: Schema.Struct({
+    account,
+    resource_names: Schema.optionalKey(Names(ContactName)),
+  }),
+  output: Schema.Struct({ deleted: Schema.Int }),
+});
+
+export const undoChanges = defineFunction({
+  ...writes,
+  description:
+    "Puts every contact back as it was at a moment in the last 30 days, as Google Contacts' Undo changes does. Not offered by Google's API yet: fails with NotOffered naming the planned route.",
+  error,
+  id: "google-contacts::changes::undo",
+  input: Schema.Struct({
+    account,
+    to: Schema.String.annotate({
+      description: "The moment to go back to, as an ISO time.",
+    }),
+  }),
+  output: Schema.Struct({ undone_to: Schema.String }),
+});
+
+export const contactHistory = defineFunction({
+  ...reads,
+  description:
+    "Lists who changed a contact and when, as Google Contacts shows under History. Not offered by Google's API yet: fails with NotOffered naming the planned route.",
+  error,
+  id: "google-contacts::people::history",
+  input: Schema.Struct({ account, resource_name: ContactName }),
+  output: Schema.Struct({
+    changes: Schema.Array(
+      Schema.Struct({ at: Schema.String, what: Schema.String })
+    ),
+  }),
+});
+
+export const frequentPeople = defineFunction({
+  ...reads,
+  description:
+    "Lists the people a person contacts most, as Google Contacts' Frequently contacted does. Not offered by Google's API yet: fails with NotOffered naming the planned route.",
+  error,
+  id: "google-contacts::people::frequent",
+  input: Schema.Struct({ account }),
+  output: Schema.Struct({ people: Schema.Array(Person) }),
+});
+
+export const deleteOtherContacts = defineFunction({
+  ...writes,
+  description:
+    "Deletes other contacts, people Google collected from mail. Not offered by Google's API yet: fails with NotOffered naming the planned route.",
+  error,
+  id: "google-contacts::other-contacts::delete",
+  input: Schema.Struct({ account, resource_names: Names(OtherContactName) }),
+  output: Schema.Struct({ deleted: Schema.Array(OtherContactName) }),
+});
+
+const Settings = Schema.Struct({
+  name_format: Schema.Literals(["first_name_first", "last_name_first"]),
+  save_from_interactions: Schema.Boolean.annotate({
+    description:
+      "Whether Google saves people the person interacts with as other contacts.",
+  }),
+  sort_by: Schema.Literals(["first_name", "last_name"]),
+});
+
+export const getSettings = defineFunction({
+  ...reads,
+  description:
+    "Reads Google Contacts' settings: how names are shown and sorted, and whether people one interacts with are saved. Not offered by Google's API yet: fails with NotOffered naming the planned route.",
+  error,
+  id: "google-contacts::settings::get",
+  input: Schema.Struct({ account }),
+  output: Settings,
+});
+
+export const updateSettings = defineFunction({
+  ...writes,
+  description:
+    "Changes Google Contacts' settings. Not offered by Google's API yet: fails with NotOffered naming the planned route.",
+  error,
+  id: "google-contacts::settings::update",
+  input: Schema.Struct({
+    account,
+    name_format: Schema.optionalKey(Settings.fields.name_format),
+    save_from_interactions: Schema.optionalKey(Schema.Boolean),
+    sort_by: Schema.optionalKey(Settings.fields.sort_by),
+  }),
+  output: Settings,
+});
+
+const Email = Schema.String.check(Schema.isPattern(/^[^\s@]+@[^\s@]+$/u));
+
+export const listDelegates = defineFunction({
+  ...reads,
+  description:
+    "Lists who else may manage a Workspace account's contacts (contact delegation). Not offered by Google's API to a person yet: fails with NotOffered naming the planned route.",
+  error,
+  id: "google-contacts::delegates::list",
+  input: Schema.Struct({ account }),
+  output: Schema.Struct({ delegates: Schema.Array(Email) }),
+});
+
+export const addDelegate = defineFunction({
+  ...writes,
+  description:
+    "Lets another person of the same Workspace organization manage this account's contacts. Not offered by Google's API to a person yet: fails with NotOffered naming the planned route.",
+  error,
+  id: "google-contacts::delegates::add",
+  input: Schema.Struct({ account, email: Email }),
+  output: Schema.Struct({ delegates: Schema.Array(Email) }),
+});
+
+export const removeDelegate = defineFunction({
+  ...writes,
+  description:
+    "Stops another person managing this account's contacts. Not offered by Google's API to a person yet: fails with NotOffered naming the planned route.",
+  error,
+  id: "google-contacts::delegates::remove",
+  input: Schema.Struct({ account, email: Email }),
+  output: Schema.Struct({ delegates: Schema.Array(Email) }),
+});
