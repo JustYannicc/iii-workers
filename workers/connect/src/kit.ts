@@ -23,7 +23,7 @@ import {
   ServiceUnavailable,
   SignInRequired,
 } from "./contracts.ts";
-import type { Service } from "./contracts.ts";
+import type { Service, Withheld } from "./contracts.ts";
 
 export type { Service } from "./contracts.ts";
 export { AnswerTooLarge } from "./contracts.ts";
@@ -310,7 +310,7 @@ export const suites = {
     readonly name: string;
     readonly base_url: string;
     readonly scopes: readonly string[];
-    readonly withhold?: readonly string[];
+    readonly withhold?: readonly Withheld[];
     /** A product few accounts need, such as Admin: left unticked on the page. */
     readonly opt_in?: boolean;
   }): Service => ({

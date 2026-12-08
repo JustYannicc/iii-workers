@@ -174,6 +174,26 @@ const transport = (issuer: string, signal: AbortSignal) => {
  * (Slack, GitHub) is turned into the 400 the standard asks for, so a refused renewal ends the
  * sign-in instead of reading as an outage.
  */
+const carries = (value: unknown) =>
+  typeof value === "object" &&
+  value !== null &&
+  typeof Reflect.get(value, "access_token") === "string";
+
+/**
+ * A token is a token whatever 2xx it comes with (Zendesk answers 201). oauth4webapi takes 200
+ * only, so such an answer is handed on as 200.
+ */
+const asOk = (
+  response: Response,
+  body: unknown,
+  nested: unknown
+): Response | ResponseInit =>
+  response.status > 200 &&
+  response.status < 300 &&
+  (carries(body) || carries(nested))
+    ? { headers: response.headers, status: 200, statusText: "OK" }
+    : response;
+
 const tokenAnswer =
   (path: string | undefined) =>
   async (
@@ -193,13 +213,14 @@ const tokenAnswer =
     }
     const nested: unknown =
       path === undefined ? undefined : Reflect.get(body, path);
+    const answered = asOk(response, body, nested);
     if (
       typeof nested === "object" &&
       nested !== null &&
       typeof Reflect.get(nested, "access_token") === "string"
     ) {
       // The person's token alone: a bot's refresh token beside it must not become theirs.
-      return Response.json({ ...nested, token_type: "bearer" }, response);
+      return Response.json({ ...nested, token_type: "bearer" }, answered);
     }
     // The place for the person's token is there but holds none: never take a token beside it,
     // which would be the app's own.
@@ -217,7 +238,7 @@ const tokenAnswer =
       path !== undefined &&
       typeof Reflect.get(body, "access_token") === "string"
     ) {
-      return Response.json({ ...body, token_type: "bearer" }, response);
+      return Response.json({ ...body, token_type: "bearer" }, answered);
     }
     const error: unknown = Reflect.get(body, "error");
     if (
@@ -234,7 +255,7 @@ const tokenAnswer =
         { headers: response.headers, status: 400 }
       );
     }
-    return new Response(text, response);
+    return new Response(text, answered);
   };
 
 /** How a token request is sent for a service: over loopback HTTP only to this machine. */

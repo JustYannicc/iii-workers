@@ -131,6 +131,28 @@ const ClientCredentials = Schema.Struct({
   type: Schema.Literal("client_credentials"),
 });
 
+/**
+ * A field removed from answers: by name, from every answer; or only from the answers of some
+ * endpoints, for a field such as GitLab's `value` that is a secret in one answer and harmless in
+ * the rest.
+ */
+export const Withheld = Schema.Union([
+  Schema.String,
+  Schema.Struct({
+    fields: Schema.Array(Schema.String),
+    path: Schema.String.check(
+      // Segments of path characters, or * alone; never . or .., which name no endpoint.
+      Schema.isPattern(
+        /^(?:\/(?:\*|(?!\.\.?(?:\/|$))[A-Za-z0-9_.~:@%+,=-]+))+\/?$/u
+      )
+    ).annotate({
+      description:
+        "The endpoints, as a path under base_url: it names every path that starts with its segments, and * stands for any one segment. /api/v4/projects/*/variables names /api/v4/projects/7/variables and /api/v4/projects/7/variables/KEY.",
+    }),
+  }),
+]);
+export type Withheld = typeof Withheld.Type;
+
 /** How a service signs people in and where its API lives. A service worker registers one. */
 export const Service = Schema.Struct({
   api: Schema.Struct({
@@ -163,9 +185,9 @@ export const Service = Schema.Struct({
       })
     ),
     withhold: Schema.optionalKey(
-      Schema.Array(Schema.String).annotate({
+      Schema.Array(Withheld).annotate({
         description:
-          "Field names removed from every answer wherever they appear, for an API that hands out a credential of its own, such as a permanent token in a profile.",
+          "Fields removed from answers wherever they appear, for an API that hands out a credential of its own, such as a permanent token in a profile. A name is removed from every answer; { path, fields } only from the answers of the endpoints the path names.",
       })
     ),
   }),
