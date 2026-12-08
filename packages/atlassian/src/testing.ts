@@ -1,0 +1,108 @@
+// Testing a product's worker without an engine, connect or Atlassian (`atlassian/testing`): its
+// functions on a test worker, with stand-ins for connect::request (answered by the product's
+// fake), for connect::accounts::list (one account, `work`, signed in or an API token) and for the
+// public tenant_info, and every wide event collected.
+import { Effect, Layer, Option } from "effect";
+import type { WideEvent } from "evlog";
+import { implement, serve, testLayer } from "iii-effect";
+import type { IIIWorker } from "iii-effect";
+import { listAccounts, request } from "signalbox-connect/contracts";
+import type { defineService } from "signalbox-connect/service";
+
+import { makeSiteLookup, SiteLookup, TenantLookup } from "./sites.ts";
+import type { Answer, Request } from "./stand-in.ts";
+import type { Product } from "./suite.ts";
+
+/** One request a function asked connect to send. */
+export type Sent = typeof request.input.Type;
+
+/**
+ * Serve `functions` (their settings provided) for the product of `service`, with connect's
+ * requests answered by `fake`. `sites` maps a site's host to its cloud id, for API token
+ * accounts. Calls run as the account `work`; with `token`, it is an API token, and Atlassian
+ * refuses it the site list as it would.
+ */
+export const productTestWorker = (options: {
+  readonly functions: Layer.Layer<
+    never,
+    never,
+    IIIWorker | SiteLookup | TenantLookup
+  >;
+  readonly service: ReturnType<typeof defineService>;
+  readonly product: Product;
+  readonly fake: (request: Request) => Answer;
+  readonly sites: Readonly<Record<string, string>>;
+  readonly token?: boolean;
+}) => {
+  const sent: Sent[] = [];
+  const events: WideEvent[] = [];
+  const looked: string[] = [];
+  // Whether connect::accounts::list answers; a test turns it off.
+  const connectAnswers = { down: false };
+  const connect = serve(
+    implement(request, (input) =>
+      Effect.sync(() => {
+        sent.push(input);
+        const answer =
+          options.token === true &&
+          input.path === "/oauth/token/accessible-resources"
+            ? { body: { message: "Unauthorized" }, status: 401 }
+            : options.fake(input);
+        return { account: input.account ?? "work", ...answer };
+      })
+    ),
+    implement(listAccounts, () =>
+      connectAnswers.down
+        ? Effect.die("connect is away")
+        : Effect.succeed({
+            accounts: [
+              {
+                account: "work",
+                connected_at: "2026-12-08T10:00:00.000Z",
+                default: true,
+                identity: { id: "u-1", name: "ada@example.com" },
+                labels: [],
+                scopes: [],
+                service: "atlassian",
+                services: [options.service.id],
+                sign_in_url: "https://engine.example.com/connect/start",
+                status: "connected" as const,
+                ...(options.token === true
+                  ? { secret: "secret://ATLASSIAN_TOKEN" }
+                  : {}),
+              },
+            ],
+          })
+    )
+  );
+  // One lookup across the test's calls, as one worker keeps it across invocations.
+  const sites = Layer.mergeAll(
+    Layer.succeed(
+      SiteLookup,
+      Effect.runSync(makeSiteLookup(options.service, options.product))
+    ),
+    Layer.succeed(TenantLookup, {
+      cloudId: (host) =>
+        Effect.sync(() => {
+          looked.push(host);
+          return Option.fromNullishOr(options.sites[host]);
+        }),
+    })
+  );
+  const layer = Layer.mergeAll(
+    options.functions.pipe(Layer.provide(sites)),
+    connect
+  ).pipe(
+    Layer.provideMerge(
+      testLayer({
+        onEvent: (event) => {
+          events.push(event);
+        },
+      })
+    )
+  );
+  /** Run an effect, usually a `call` of one of the functions, and get its result. */
+  const run = async <A, E>(effect: Effect.Effect<A, E, IIIWorker>) =>
+    await Effect.runPromise(Effect.result(effect).pipe(Effect.provide(layer)));
+  return { connectAnswers, events, looked, run, sent };
+};
