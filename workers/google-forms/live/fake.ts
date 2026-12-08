@@ -55,6 +55,9 @@ class RefusedError extends Error {
   override name = "RefusedError";
 }
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
 const at = (form: Form, index: number, inserting = false) => {
   if (index < 0 || index > form.items.length - (inserting ? 0 : 1)) {
     throw new RefusedError(`No item at index ${index}.`);
@@ -70,8 +73,31 @@ const applyOne = (form: Form, request: Request): Record<string, unknown> => {
   if ("createItem" in request) {
     const itemId = newId("i");
     const index = at(form, request.createItem.location.index, true);
-    form.items.splice(index, 0, { ...request.createItem.item, itemId });
-    return { createItem: { itemId, questionId: [newId("q")] } };
+    // A question gets an id of its own, which answers name it by; other items get none.
+    const { item } = request.createItem;
+    const question = item.questionItem;
+    const questionId = isRecord(question) ? newId("q") : undefined;
+    form.items.splice(index, 0, {
+      ...item,
+      itemId,
+      ...(isRecord(question) && questionId !== undefined
+        ? {
+            questionItem: {
+              ...question,
+              question: {
+                ...(isRecord(question.question) ? question.question : {}),
+                questionId,
+              },
+            },
+          }
+        : {}),
+    });
+    return {
+      createItem: {
+        itemId,
+        ...(questionId === undefined ? {} : { questionId: [questionId] }),
+      },
+    };
   }
   if ("deleteItem" in request) {
     form.items.splice(at(form, request.deleteItem.location.index), 1);
@@ -82,7 +108,11 @@ const applyOne = (form: Form, request: Request): Record<string, unknown> => {
       at(form, request.moveItem.originalLocation.index),
       1
     );
-    form.items.splice(request.moveItem.newLocation.index, 0, item ?? {});
+    form.items.splice(
+      at(form, request.moveItem.newLocation.index, true),
+      0,
+      item ?? {}
+    );
     return {};
   }
   if ("updateItem" in request) {
@@ -150,6 +180,30 @@ const createForm = (
 };
 
 // https://developers.google.com/workspace/forms/api/reference/rest/v1/forms.responses/list
+// A page token is the filter and the index the next page starts at; Google refuses a token used
+// with another filter.
+const pageOf = <A>(
+  matching: readonly A[],
+  filter: string | undefined,
+  query: Readonly<Record<string, string>> | undefined
+) => {
+  const [tokenFilter = "", tokenStart = "0"] = (query?.pageToken ?? "").split(
+    "|"
+  );
+  // Google refuses a token used with another filter: no page.
+  const valid =
+    query?.pageToken === undefined || tokenFilter === (filter ?? "");
+  const start = Number(tokenStart);
+  const size = Number(query?.pageSize ?? "5000");
+  const next = start + size < matching.length ? start + size : undefined;
+  return valid
+    ? {
+        items: matching.slice(start, start + size),
+        next: next === undefined ? undefined : `${filter ?? ""}|${next}`,
+      }
+    : undefined;
+};
+
 const listResponses = (
   form: Form,
   query: Readonly<Record<string, string>> | undefined
@@ -159,10 +213,22 @@ const listResponses = (
   if (filter !== undefined && after === undefined) {
     return refuse(400, `Unsupported filter: ${filter}`);
   }
-  const responses = form.responses.filter(
-    (each) => after === undefined || String(each.lastSubmittedTime) > after
+  const page = pageOf(
+    form.responses.filter(
+      (each) =>
+        after === undefined ||
+        Date.parse(String(each.lastSubmittedTime)) > Date.parse(after)
+    ),
+    filter,
+    query
   );
-  return ok(responses.length === 0 ? {} : { responses });
+  if (page === undefined) {
+    return refuse(400, "The page token was made for another filter.");
+  }
+  return ok({
+    ...(page.items.length === 0 ? {} : { responses: page.items }),
+    ...(page.next === undefined ? {} : { nextPageToken: page.next }),
+  });
 };
 
 const responses = (

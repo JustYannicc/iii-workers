@@ -8,9 +8,10 @@ export const service = defineService(
     base_url: "https://forms.googleapis.com",
     id: "google-forms",
     name: "Google Forms",
-    // forms.body: read, create and change forms, set how they are published, and keep watches
-    // (forms.body.readonly would only read). forms.responses.readonly: read the answers. Each is
-    // the narrowest Google lists for those methods; a Drive scope would reach far more.
+    // forms.body: read, create and change forms and set how they are published (forms.body.readonly
+    // would only read). forms.responses.readonly: read the answers. Watches need the read scope of
+    // what they watch: forms.body for schema, forms.responses.readonly for responses. Each is the
+    // narrowest Google lists for those methods; a Drive scope would reach far more.
     scopes: [
       "https://www.googleapis.com/auth/forms.body",
       "https://www.googleapis.com/auth/forms.responses.readonly",

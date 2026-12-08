@@ -37,7 +37,10 @@ const FORM = {
     { itemId: "a3", textItem: {} },
     {
       itemId: "a4",
-      questionGroupItem: { grid: {}, questions: [] },
+      questionGroupItem: {
+        grid: {},
+        questions: [{ questionId: "g1" }, { questionId: "g2" }],
+      },
       title: "Rate",
     },
   ],
@@ -54,7 +57,12 @@ await test("a form is read with its publish state and its items by kind", async 
   const { run, sent } = withConnect(functions, { body: FORM, status: 200 });
   const result = await run(call(getForm, { account: "work", id: "f1" }));
   assert.deepEqual(sent, [
-    { account: "work", method: "GET", path: "/v1/forms/f1", service: "google-forms" },
+    {
+      account: "work",
+      method: "GET",
+      path: "/v1/forms/f1",
+      service: "google-forms",
+    },
   ]);
   assert.ok(result._tag === "Success");
   assert.deepEqual(result.success, {
@@ -63,10 +71,15 @@ await test("a form is read with its publish state and its items by kind", async 
     edit_link: "https://docs.google.com/forms/d/f1/edit",
     id: "f1",
     items: [
-      { id: "a1", kind: "question", title: "Your name" },
-      { id: "a2", kind: "page_break", title: "Details" },
-      { id: "a3", kind: "text", title: null },
-      { id: "a4", kind: "question_group", title: "Rate" },
+      { id: "a1", kind: "question", question_ids: ["q1"], title: "Your name" },
+      { id: "a2", kind: "page_break", question_ids: [], title: "Details" },
+      { id: "a3", kind: "text", question_ids: [], title: null },
+      {
+        id: "a4",
+        kind: "question_group",
+        question_ids: ["g1", "g2"],
+        title: "Rate",
+      },
     ],
     linked_sheet_id: "sheet1",
     publish_state: { accepting_responses: false, published: true },
@@ -253,6 +266,12 @@ await test("a batch of Google's requests is passed on with its revision, and the
     result.success.form?.items.map((item) => item.title),
     ["Any allergies?", "Which day suits you?", "About you"]
   );
+  // The new question's id comes back in the reply, and on the item, as answers will name it.
+  const [created] = result.success.replies;
+  assert.deepEqual(created?.createItem, {
+    itemId: result.success.form?.items[0]?.id,
+    questionId: result.success.form?.items[0]?.question_ids,
+  });
   // The same revision again is stale now: Google's refusal, passed on.
   const stale = await run(
     call(batchUpdate, {

@@ -1,4 +1,4 @@
-// Watches against the fake: one per event type per form, renewed for seven days, deleted.
+// Watches against the fake: one per account and event type on a form, renewed for seven days, deleted.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
@@ -36,7 +36,7 @@ await test("a watch is made on a topic, listed, renewed and deleted", async () =
   assert.equal(made.success.topic, TOPIC);
   assert.equal(made.success.state, "ACTIVE");
   assert.equal(made.success.error, null);
-  // One watch per event type per form.
+  // One watch per account and event type on a form.
   const again = await run(
     call(createWatch, { ...base, event_type: "responses", topic: TOPIC })
   );

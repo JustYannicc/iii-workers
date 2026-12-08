@@ -69,17 +69,20 @@ await test("one response's answers become a list by question, with text, files a
 
 await test("listing asks for the answers after a time, a page at a time", async () => {
   const { run, sent } = forms();
-  const all = await run(
-    call(listResponses, { account: "r", form_id: "r-party" })
+  const base = { account: "r", form_id: "r-party" };
+  const first = await run(call(listResponses, { ...base, limit: 1 }));
+  assert.ok(first._tag === "Success");
+  assert.deepEqual(
+    first.success.responses.map((each) => each.id),
+    ["ACYDBNa1"]
+  );
+  const token = first.success.next_page_token;
+  assert.equal(typeof token, "string");
+  const second = await run(
+    call(listResponses, { ...base, limit: 1, page_token: token ?? "" })
   );
   const newer = await run(
-    call(listResponses, {
-      account: "r",
-      form_id: "r-party",
-      limit: 10,
-      page_token: "next1",
-      submitted_after: "2026-12-01T12:00:00Z",
-    })
+    call(listResponses, { ...base, submitted_after: "2026-12-01T12:00:00Z" })
   );
   const none = await run(
     call(listResponses, { account: "r", form_id: "r-draft" })
@@ -87,29 +90,59 @@ await test("listing asks for the answers after a time, a page at a time", async 
   assert.deepEqual(
     sent.map((each) => each.query),
     [
-      {},
-      {
-        filter: "timestamp > 2026-12-01T12:00:00Z",
-        pageSize: "10",
-        pageToken: "next1",
-      },
+      { pageSize: "1" },
+      { pageSize: "1", pageToken: token },
+      { filter: "timestamp > 2026-12-01T12:00:00Z" },
       {},
     ]
   );
   assert.ok(
-    all._tag === "Success" &&
+    second._tag === "Success" &&
       newer._tag === "Success" &&
       none._tag === "Success"
   );
   assert.deepEqual(
-    all.success.responses.map((each) => each.id),
-    ["ACYDBNa1", "ACYDBNb2"]
+    second.success.responses.map((each) => each.id),
+    ["ACYDBNb2"]
   );
+  assert.equal(second.success.next_page_token, null);
   assert.deepEqual(
     newer.success.responses.map((each) => each.id),
     ["ACYDBNb2"]
   );
   assert.deepEqual(none.success, { next_page_token: null, responses: [] });
+});
+
+await test("a graded answer Google leaves empty is wrong and worth 0; one without a grade was not graded", async () => {
+  const { run } = forms({
+    body: {
+      answers: {
+        q1: {
+          grade: {},
+          questionId: "q1",
+          textAnswers: { answers: [{ value: "Green" }] },
+        },
+        q2: { questionId: "q2", textAnswers: { answers: [{ value: "x" }] } },
+      },
+      createTime: "2026-12-01T09:00:00Z",
+      lastSubmittedTime: "2026-12-01T09:00:00Z",
+      responseId: "r2",
+    },
+    status: 200,
+  });
+  const result = await run(call(getResponse, { form_id: "f1", id: "r2" }));
+  assert.ok(result._tag === "Success");
+  assert.deepEqual(
+    result.success.answers.map((each) => [
+      each.question_id,
+      each.correct,
+      each.score,
+    ]),
+    [
+      ["q1", false, 0],
+      ["q2", null, null],
+    ]
+  );
 });
 
 await test("a time that is not UTC, or an id that would change the address, is refused before anything is sent", async () => {
