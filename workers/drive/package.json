@@ -1,5 +1,5 @@
 {
-  "name": "signalbox-drive",
+  "name": "drive",
   "version": "0.0.1",
   "private": true,
   "license": "Apache-2.0",
@@ -15,6 +15,7 @@
   "dependencies": {
     "effect": "4.2.0",
     "evlog": "2.39.0",
+    "google-suite": "workspace:*",
     "iii-effect": "workspace:*",
     "signalbox-connect": "workspace:*"
   },

@@ -1,141 +1,283 @@
-// The functions on a test worker with a stand-in for connect: what they ask connect to send, and
-// what they make of Drive's answers. No engine, no connect, no Google.
+// One account's files on a test worker with a stand-in for connect: what the functions ask
+// connect to send, and what they make of Drive's answers. No engine, no connect, no Google.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { call, serve } from "iii-effect";
+import { Effect, Layer } from "effect";
+import type { WideEvent } from "evlog";
+import { call, implement, serve, testLayer, waitFor } from "iii-effect";
+import { request } from "signalbox-connect/contracts";
 import { withConnect } from "signalbox-connect/testing";
+import type { Answer, Sent } from "signalbox-connect/testing";
 
-import {
-  downloadFile,
-  listFiles,
-  NotDownloadable,
-  NotText,
-  readFile,
-} from "../src/contracts.ts";
-import {
-  downloadFileLive,
-  getFileLive,
-  listFilesLive,
-  readFileLive,
-} from "../src/files.ts";
+import { listFiles, NotText, readFile } from "../src/contracts.ts";
+import { getFileLive, listFilesLive, readFileLive } from "../src/files.ts";
+import { settings } from "../src/settings.ts";
 
-const functions = serve(
-  listFilesLive,
-  getFileLive,
-  readFileLive,
-  downloadFileLive
-);
+const functions = (maxChars = 100_000) =>
+  serve(listFilesLive, getFileLive, readFileLive).pipe(
+    Layer.provide(settings.of({ maxChars }))
+  );
 
+const ID = "1AbCdEfGhIjKlMnOpQrStUvWxYz";
 const DOC = {
-  id: "d1",
+  id: ID,
   kind: "drive#file",
   mimeType: "application/vnd.google-apps.document",
   modifiedTime: "2026-12-01T09:00:00.000Z",
   name: "Budget",
-  webViewLink: "https://docs.google.com/document/d/d1/edit",
+  webViewLink: `https://docs.google.com/document/d/${ID}/edit`,
 };
 
-await test("finding files passes Drive's search and keeps the contract's fields", async () => {
-  const { run, sent } = withConnect(functions, {
-    body: { files: [DOC], nextPageToken: "n2" },
+const META = {
+  fields: "id,name,mimeType,modifiedTime,webViewLink,shortcutDetails(targetId)",
+  supportsAllDrives: "true",
+};
+
+/** Drive as one account: metadata by id, and the content of each file. */
+const drive =
+  (files: Record<string, object>, content: Record<string, string>) =>
+  (sent: Sent): Answer => {
+    const [, id, rest] =
+      /^\/drive\/v3\/files\/(?<id>[^/]+)(?<rest>\/export)?$/u.exec(sent.path) ??
+      [];
+    const file = id === undefined ? undefined : files[id];
+    if (file === undefined || id === undefined) {
+      return {
+        body: { error: { code: 404, message: "File not found." } },
+        status: 404,
+      };
+    }
+    const wantsContent = rest !== undefined || sent.query?.alt === "media";
+    return wantsContent
+      ? { body: content[id] ?? "", status: 200 }
+      : { body: file, status: 200 };
+  };
+
+await test("a page of files covers shared drives and is newest first", async () => {
+  const { run, sent } = withConnect(functions(), {
+    body: { files: [DOC], kind: "drive#fileList", nextPageToken: "n2" },
     status: 200,
   });
   const result = await run(
     call(listFiles, { limit: 5, query: "name contains 'budget'" })
   );
-  assert.equal(sent[0]?.path, "/drive/v3/files");
-  assert.equal(sent[0]?.query?.q, "name contains 'budget'");
-  assert.equal(sent[0]?.query?.pageSize, "5");
+  assert.deepEqual(sent[0]?.query, {
+    corpora: "allDrives",
+    fields: "nextPageToken,files(id,name,mimeType,modifiedTime,webViewLink)",
+    includeItemsFromAllDrives: "true",
+    orderBy: "modifiedTime desc",
+    pageSize: "5",
+    q: "name contains 'budget'",
+    supportsAllDrives: "true",
+  });
   assert.ok(result._tag === "Success");
   assert.deepEqual(result.success, {
     files: [
       {
-        id: "d1",
+        id: ID,
         mime_type: "application/vnd.google-apps.document",
         modified_at: "2026-12-01T09:00:00.000Z",
         name: "Budget",
-        web_link: "https://docs.google.com/document/d/d1/edit",
+        web_link: `https://docs.google.com/document/d/${ID}/edit`,
       },
     ],
     next_page_token: "n2",
   });
 });
 
-await test("a Google Doc is read by exporting it as plain text", async () => {
-  const { run, sent } = withConnect(functions, (request) =>
-    request.path.endsWith("/export")
-      ? { body: "Rent 1200\nFood 400", status: 200 }
-      : { body: DOC, status: 200 }
+await test("a search with a fullText term asks for no order, which Drive refuses", async () => {
+  const { run, sent } = withConnect(functions(), {
+    body: { files: [] },
+    status: 200,
+  });
+  await run(call(listFiles, { query: "fullText contains 'invoice'" }));
+  assert.equal(sent[0]?.query?.orderBy, undefined);
+});
+
+await test("a Google Doc is read as Markdown", async () => {
+  const { run, sent } = withConnect(
+    functions(),
+    drive({ [ID]: DOC }, { [ID]: "# Budget\n\n| Rent | 1200 |" })
   );
-  const result = await run(call(readFile, { id: "d1" }));
+  const result = await run(call(readFile, { id: ID }));
   assert.deepEqual(
-    sent.map((request) => [request.path, request.query]),
+    sent.map((each) => [each.path, each.query]),
     [
-      [
-        "/drive/v3/files/d1",
-        { fields: "id,name,mimeType,modifiedTime,webViewLink" },
-      ],
-      ["/drive/v3/files/d1/export", { mimeType: "text/plain" }],
+      [`/drive/v3/files/${ID}`, META],
+      [`/drive/v3/files/${ID}/export`, { mimeType: "text/markdown" }],
     ]
   );
   assert.ok(result._tag === "Success");
   assert.deepEqual(result.success, {
+    format: "markdown",
+    id: ID,
     mime_type: "application/vnd.google-apps.document",
     name: "Budget",
-    text: "Rent 1200\nFood 400",
+    text: "# Budget\n\n| Rent | 1200 |",
     truncated: false,
   });
 });
 
-await test("a file that is not text is refused without downloading it", async () => {
-  const { run, sent } = withConnect(functions, {
-    body: { ...DOC, mimeType: "image/png" },
-    status: 200,
-  });
-  const result = await run(call(readFile, { id: "d1" }));
+await test("a Docs, Sheets or Drive link is read as the file it names", async () => {
+  const links = [
+    `https://docs.google.com/document/d/${ID}/edit?tab=t.0`,
+    `https://docs.google.com/document/u/1/d/${ID}/edit`,
+    `https://docs.google.com/spreadsheets/d/${ID}/edit#gid=0`,
+    `https://drive.google.com/file/d/${ID}/view`,
+    `https://drive.google.com/open?id=${ID}`,
+  ];
+  await Promise.all(
+    links.map(async (link) => {
+      const { run, sent } = withConnect(
+        functions(),
+        drive({ [ID]: DOC }, { [ID]: "text" })
+      );
+      const result = await run(call(readFile, { id: link }));
+      assert.ok(result._tag === "Success", link);
+      assert.equal(sent[0]?.path, `/drive/v3/files/${ID}`, link);
+    })
+  );
+});
+
+await test("a shortcut is followed to its file, and a Sheet is its first sheet as CSV", async () => {
+  const SHEET = "1SheetSheetSheetSheetSheet";
+  const { run, sent } = withConnect(
+    functions(),
+    drive(
+      {
+        [ID]: {
+          ...DOC,
+          mimeType: "application/vnd.google-apps.shortcut",
+          shortcutDetails: {
+            targetId: SHEET,
+            targetMimeType: "application/vnd.google-apps.spreadsheet",
+          },
+        },
+        [SHEET]: {
+          ...DOC,
+          id: SHEET,
+          mimeType: "application/vnd.google-apps.spreadsheet",
+        },
+      },
+      { [SHEET]: "a,b\n1,2" }
+    )
+  );
+  const result = await run(call(readFile, { id: ID }));
+  assert.deepEqual(
+    sent.map((each) => each.path),
+    [
+      `/drive/v3/files/${ID}`,
+      `/drive/v3/files/${SHEET}`,
+      `/drive/v3/files/${SHEET}/export`,
+    ]
+  );
+  assert.equal(sent[2]?.query?.mimeType, "text/csv");
+  assert.ok(result._tag === "Success");
+  assert.equal(result.success.id, SHEET);
+  assert.equal(result.success.format, "csv");
+  assert.equal(result.success.text, "a,b\n1,2");
+});
+
+await test("a text file is downloaded as it is, from any drive", async () => {
+  const { run, sent } = withConnect(
+    functions(),
+    drive({ [ID]: { ...DOC, mimeType: "text/plain" } }, { [ID]: "notes" })
+  );
+  const result = await run(call(readFile, { id: ID }));
+  assert.deepEqual(sent[1]?.query, { alt: "media", supportsAllDrives: "true" });
+  assert.ok(result._tag === "Success");
+  assert.deepEqual(
+    [result.success.format, result.success.text],
+    ["text", "notes"]
+  );
+});
+
+await test("text is cut at the setting, or at what the caller asks for", async () => {
+  const long = "x".repeat(2500);
+  const { run } = withConnect(
+    functions(1000),
+    drive({ [ID]: DOC }, { [ID]: long })
+  );
+  const bySetting = await run(call(readFile, { id: ID }));
+  assert.ok(bySetting._tag === "Success");
+  assert.equal(bySetting.success.text.length, 1000);
+  assert.equal(bySetting.success.truncated, true);
+  const byCaller = await run(call(readFile, { id: ID, max_chars: 10 }));
+  assert.ok(byCaller._tag === "Success");
+  assert.equal(byCaller.success.text, "x".repeat(10));
+  const whole = await run(call(readFile, { id: ID, max_chars: 2500 }));
+  assert.ok(whole._tag === "Success");
+  assert.equal(whole.success.truncated, false);
+});
+
+await test("a file that is not text is refused without downloading it, with where to open it", async () => {
+  const { run, sent } = withConnect(
+    functions(),
+    drive({ [ID]: { ...DOC, mimeType: "application/pdf" } }, {})
+  );
+  const result = await run(call(readFile, { id: ID }));
   assert.ok(result._tag === "Failure" && result.failure instanceof NotText);
+  assert.equal(result.failure.mime_type, "application/pdf");
+  assert.equal(result.failure.web_link, DOC.webViewLink);
+  assert.match(result.failure.message, /binary/u);
   assert.equal(sent.length, 1);
 });
 
-await test("a file is downloaded as it is; a Google Doc as PDF", async () => {
-  const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0, 255]).toString("base64");
-  const image = withConnect(functions, (request) =>
-    request.answer === "base64"
-      ? { body: png, content_type: "image/png", status: 200 }
-      : {
-          body: { ...DOC, mimeType: "image/png", name: "plant.png" },
-          status: 200,
-        }
+await test("an id that could leave the files path, or a link elsewhere, reaches nothing", async () => {
+  const ids = [
+    "../x",
+    "a/b",
+    "https://evil.example.com/document/d/1AbCdEfGhIjKlMnOpQrSt/edit",
+    "https://docs.google.com/document/d/../../x/edit",
+    "https://docs.google.com/spreadsheets/d/e/2PACX-1vQ/pubhtml",
+  ];
+  await Promise.all(
+    ids.map(async (id) => {
+      const { run, sent } = withConnect(functions(), drive({}, {}));
+      const result = await run(call(readFile, { id }));
+      assert.equal(result._tag, "Failure", id);
+      assert.equal(sent.length, 0, id);
+    })
   );
-  const got = await image.run(call(downloadFile, { id: "d1" }));
-  assert.ok(got._tag === "Success");
-  assert.deepEqual(got.success, {
-    base64: png,
-    mime_type: "image/png",
-    name: "plant.png",
-  });
-  assert.deepEqual(image.sent[1]?.query, { alt: "media" });
-
-  const doc = withConnect(functions, (request) =>
-    request.answer === "base64"
-      ? { body: "JVBERi0=", content_type: "application/pdf", status: 200 }
-      : { body: DOC, status: 200 }
-  );
-  const exported = await doc.run(call(downloadFile, { id: "d1" }));
-  assert.ok(exported._tag === "Success");
-  assert.equal(exported.success.mime_type, "application/pdf");
-  assert.equal(doc.sent[1]?.path, "/drive/v3/files/d1/export");
 });
 
-await test("a form or a folder has nothing to download", async () => {
-  const { run, sent } = withConnect(functions, {
-    body: { ...DOC, mimeType: "application/vnd.google-apps.form" },
-    status: 200,
-  });
-  const result = await run(call(downloadFile, { id: "d1" }));
-  assert.ok(
-    result._tag === "Failure" && result.failure instanceof NotDownloadable
+await test("the wide event says which file and how much, never its name or text", async () => {
+  const events: WideEvent[] = [];
+  const connect = serve(
+    implement(request, (sent) =>
+      Effect.succeed({
+        account: "work",
+        ...drive({ [ID]: DOC }, { [ID]: "Rent 1200" })(sent),
+      })
+    )
   );
-  assert.equal(sent.length, 1);
+  const layer = Layer.mergeAll(functions(), connect).pipe(
+    Layer.provideMerge(
+      testLayer({
+        onEvent: (event) => {
+          events.push(event);
+        },
+      })
+    )
+  );
+  await Effect.runPromise(
+    call(readFile, { id: ID }).pipe(Effect.provide(layer))
+  );
+  await Effect.runPromise(
+    waitFor("the read's wide event", () =>
+      events.some((each) => "file" in each)
+    )
+  );
+  const event = events.find((each) => "file" in each);
+  assert.deepEqual(event?.file, {
+    chars: 9,
+    id: ID,
+    link: false,
+    mime_type: "application/vnd.google-apps.document",
+    shortcut: false,
+    truncated: false,
+  });
+  const written = JSON.stringify(events);
+  assert.doesNotMatch(written, /Budget|Rent 1200/u);
 });
