@@ -12,6 +12,7 @@ import {
   updatePersonLive,
   updatePhotoLive,
 } from "./changes.ts";
+import { findDuplicatesLive, mergePeopleLive } from "./fix.ts";
 import {
   createGroupLive,
   deleteGroupLive,
@@ -33,6 +34,7 @@ import {
   listPeopleLive,
   searchPeopleLive,
 } from "./people.ts";
+import { plannedLive } from "./planned.ts";
 import { WarmedUp } from "./warm-up.ts";
 
 export const implementations = [
@@ -59,6 +61,9 @@ export const implementations = [
   copyOtherContactLive,
   searchDirectoryLive,
   listDirectoryLive,
+  findDuplicatesLive,
+  mergePeopleLive,
+  ...plannedLive,
 ] as const;
 
 /** The functions on a worker, each process with its own warm-up memory. */

@@ -50,3 +50,19 @@ export {
   listOtherContacts,
   searchDirectory,
 } from "./contracts/others.ts";
+export { findDuplicates, mergePeople } from "./contracts/fix.ts";
+export {
+  addDelegate,
+  contactHistory,
+  deleteOtherContacts,
+  emptyTrash,
+  frequentPeople,
+  getSettings,
+  listDelegates,
+  listTrash,
+  NotOffered,
+  removeDelegate,
+  restoreTrash,
+  undoChanges,
+  updateSettings,
+} from "./contracts/planned.ts";
