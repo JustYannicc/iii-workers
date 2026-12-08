@@ -11,7 +11,6 @@ import {
   ConferenceId,
   Failure,
   IdOf,
-  Limit,
   NextPage,
   PageToken,
   SpaceIdOrCode,
@@ -54,6 +53,24 @@ export const joinConference = defineFunction({
     space_id: SpaceIdOrCode,
   }),
   output: Schema.Struct({ conference_id: Schema.String }),
+});
+
+export const leaveConference = defineFunction({
+  ...writes,
+  ...refusing("Leaves a call the account joined."),
+  id: "google-meet::conferences::leave",
+  input: Schema.Struct({ account, conference_id: ConferenceId }),
+  output: Schema.Struct({ conference_id: Schema.String }),
+});
+
+export const listWaiting = defineFunction({
+  ...reads,
+  ...refusing(
+    "Lists the people asking to join a call the account hosts, by the names they show."
+  ),
+  id: "google-meet::participants::waiting",
+  input: Schema.Struct({ account, conference_id: ConferenceId }),
+  output: Schema.Struct({ names: Schema.Array(Schema.String) }),
 });
 
 export const admitParticipant = defineFunction({
@@ -120,12 +137,21 @@ export const listChat = defineFunction({
   input: Schema.Struct({
     account,
     conference_id: ConferenceId,
-    limit: Limit(100),
+    limit: Schema.optionalKey(
+      Schema.Int.check(Schema.isBetween({ maximum: 100, minimum: 1 })).annotate(
+        {
+          description: "Most messages to return, up to 100.",
+        }
+      )
+    ),
     page_token: PageToken,
   }),
   output: Schema.Struct({
     messages: Schema.Array(
       Schema.Struct({
+        display_name: Schema.NullOr(Schema.String).annotate({
+          description: "The sender's name as the call shows it.",
+        }),
         participant_id: Schema.NullOr(Schema.String),
         sent_at: When,
         text: Schema.String,
