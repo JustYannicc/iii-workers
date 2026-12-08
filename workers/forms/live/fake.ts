@@ -1,81 +1,35 @@
-// A fake of the Google Forms API for the stand-in (packages/google-suite/live): each account has a
-// published form, a draft that was never published, and a legacy form, in memory, answered in the
-// shapes Google documents. Only what this worker calls is here.
+// A fake of the Google Forms API for the stand-in (packages/google-suite/live): forms, their
+// answers and watches per account, in memory (live/store.ts), answered in the shapes Google
+// documents. Bodies are decoded strictly, so a field Google does not know is refused. Only what
+// this worker calls is here.
 // https://developers.google.com/workspace/forms/api/reference/rest/v1/forms
 import { Schema } from "effect";
 
 import type { Fake } from "../../../packages/google-suite/live/fake.ts";
-
-interface Form {
-  formId: string;
-  info: { title: string; documentTitle: string; description?: string };
-  items: Record<string, unknown>[];
-  publishSettings?: {
-    publishState?: { isPublished: boolean; isAcceptingResponses: boolean };
-  };
-  responderUri: string;
-  revisionId: string;
-}
-
-const seed = (account: string): Map<string, Form> => {
-  const form = (id: string, title: string, extra: Partial<Form>): Form => ({
-    formId: id,
-    info: { documentTitle: title, title },
-    items: [
-      {
-        itemId: "1a2b3c4d",
-        questionItem: { question: { questionId: "q1", textQuestion: {} } },
-        title: "Which day suits you?",
-      },
-      { itemId: "2b3c4d5e", pageBreakItem: {}, title: "About you" },
-      {
-        itemId: "3c4d5e6f",
-        questionItem: { question: { choiceQuestion: {}, questionId: "q2" } },
-        title: "How many people?",
-      },
-    ],
-    responderUri: `https://docs.google.com/forms/d/e/${id}-r/viewform`,
-    revisionId: "00000001",
-    ...extra,
-  });
-  return new Map(
-    [
-      form(`${account}-party`, "Summer party", {
-        publishSettings: {
-          publishState: { isAcceptingResponses: true, isPublished: true },
-        },
-      }),
-      form(`${account}-draft`, "Draft survey", { publishSettings: {} }),
-      form(`${account}-legacy`, "Old sign-up", {}),
-    ].map((each) => [each.formId, each])
-  );
-};
-
-const accounts = new Map<string, Map<string, Form>>();
-const formsOf = (account: string) => {
-  const known = accounts.get(account) ?? seed(account);
-  accounts.set(account, known);
-  return known;
-};
+import {
+  BatchBody,
+  CreateBody,
+  CreateWatch,
+  Request,
+  SetPublishSettings,
+} from "./google-requests.ts";
+import { blankForm, formJson, formsOf, newId, nextRevision } from "./store.ts";
+import type { Form } from "./store.ts";
 
 const refuse = (status: number, message: string) => ({
   body: { error: { code: status, message } },
   status,
 });
 
-// https://developers.google.com/workspace/forms/api/reference/rest/v1/forms/setPublishSettings#request-body
-const SetPublishSettings = Schema.Struct({
-  publishSettings: Schema.Struct({
-    publishState: Schema.Struct({
-      isAcceptingResponses: Schema.Boolean,
-      isPublished: Schema.Boolean,
-    }),
-  }),
-  updateMask: Schema.optionalKey(Schema.Literals(["publishState", "*"])),
-});
+const ok = (body: unknown) => ({ body, status: 200 });
 
 const noRoute = (method: string, path: string) =>
   refuse(404, `The stand-in has no route for ${method} ${path}.`);
+
+const strict = { onExcessProperty: "error" } as const;
+
+const decode = <A>(schema: Schema.Codec<A, unknown>, body: unknown) =>
+  Schema.decodeUnknownResult(schema, strict)(body);
 
 const setPublishSettings = (form: Form, body: unknown) => {
   if (form.publishSettings === undefined) {
@@ -84,9 +38,7 @@ const setPublishSettings = (form: Form, body: unknown) => {
       "Legacy forms aren't supported because they don't have the publishSettings field."
     );
   }
-  const decoded = Schema.decodeUnknownResult(SetPublishSettings, {
-    onExcessProperty: "error",
-  })(body);
+  const decoded = decode(SetPublishSettings, body);
   if (decoded._tag === "Failure") {
     return refuse(400, `Invalid request: ${decoded.failure.message}`);
   }
@@ -95,33 +47,215 @@ const setPublishSettings = (form: Form, body: unknown) => {
     return refuse(400, "An unpublished form cannot accept responses.");
   }
   form.publishSettings = { publishState: { ...state } };
-  return {
-    body: { formId: form.formId, publishSettings: form.publishSettings },
-    status: 200,
-  };
+  return ok({ formId: form.formId, publishSettings: form.publishSettings });
 };
 
+/** Why a request cannot apply; nothing of the batch is applied then. */
+class RefusedError extends Error {
+  override name = "RefusedError";
+}
+
+const at = (form: Form, index: number, inserting = false) => {
+  if (index < 0 || index > form.items.length - (inserting ? 0 : 1)) {
+    throw new RefusedError(`No item at index ${index}.`);
+  }
+  return index;
+};
+
+const applyOne = (form: Form, request: Request): Record<string, unknown> => {
+  if ("updateFormInfo" in request) {
+    form.info = { ...form.info, ...request.updateFormInfo.info };
+    return {};
+  }
+  if ("createItem" in request) {
+    const itemId = newId("i");
+    const index = at(form, request.createItem.location.index, true);
+    form.items.splice(index, 0, { ...request.createItem.item, itemId });
+    return { createItem: { itemId, questionId: [newId("q")] } };
+  }
+  if ("deleteItem" in request) {
+    form.items.splice(at(form, request.deleteItem.location.index), 1);
+    return {};
+  }
+  if ("moveItem" in request) {
+    const [item] = form.items.splice(
+      at(form, request.moveItem.originalLocation.index),
+      1
+    );
+    form.items.splice(request.moveItem.newLocation.index, 0, item ?? {});
+    return {};
+  }
+  if ("updateItem" in request) {
+    const index = at(form, request.updateItem.location.index);
+    form.items[index] = { ...form.items[index], ...request.updateItem.item };
+    return {};
+  }
+  return {};
+};
+
+const batchUpdate = (forms: Map<string, Form>, form: Form, body: unknown) => {
+  const given = decode(BatchBody, body);
+  if (given._tag === "Failure") {
+    return refuse(400, `Invalid request: ${given.failure.message}`);
+  }
+  const required = given.success.writeControl?.requiredRevisionId;
+  if (required !== undefined && required !== form.revisionId) {
+    return refuse(400, "The required revision ID is not the latest.");
+  }
+  // All or nothing: work on a copy and keep it only if every request applied.
+  const copy = structuredClone(form);
+  try {
+    const replies = given.success.requests.map((request) =>
+      applyOne(copy, Schema.decodeUnknownSync(Request, strict)(request))
+    );
+    copy.revisionId = nextRevision(copy);
+    forms.set(copy.formId, copy);
+    return ok({
+      ...(given.success.includeFormInResponse === true
+        ? { form: formJson(copy) }
+        : {}),
+      replies,
+      writeControl: { requiredRevisionId: copy.revisionId },
+    });
+  } catch (error) {
+    if (error instanceof RefusedError || Schema.isSchemaError(error)) {
+      return refuse(400, `Invalid requests: ${error.message}`);
+    }
+    throw error;
+  }
+};
+
+const createForm = (
+  forms: Map<string, Form>,
+  body: unknown,
+  query: Readonly<Record<string, string>> | undefined
+) => {
+  const given = decode(CreateBody, body);
+  if (given._tag === "Failure") {
+    return refuse(400, `Only info.title and info.documentTitle may be set.`);
+  }
+  const { info } = given.success;
+  const form = blankForm(newId("form"), {
+    documentTitle: info.documentTitle ?? info.title,
+    title: info.title,
+  });
+  form.publishSettings = {
+    publishState:
+      query?.unpublished === "true"
+        ? { isAcceptingResponses: false, isPublished: false }
+        : { isAcceptingResponses: true, isPublished: true },
+  };
+  forms.set(form.formId, form);
+  return ok(formJson(form));
+};
+
+// https://developers.google.com/workspace/forms/api/reference/rest/v1/forms.responses/list
+const listResponses = (
+  form: Form,
+  query: Readonly<Record<string, string>> | undefined
+) => {
+  const filter = query?.filter;
+  const after = /^timestamp > (?<time>\S+)$/u.exec(filter ?? "")?.groups?.time;
+  if (filter !== undefined && after === undefined) {
+    return refuse(400, `Unsupported filter: ${filter}`);
+  }
+  const responses = form.responses.filter(
+    (each) => after === undefined || String(each.lastSubmittedTime) > after
+  );
+  return ok(responses.length === 0 ? {} : { responses });
+};
+
+const responses = (
+  form: Form,
+  rest: string,
+  query?: Record<string, string>
+) => {
+  if (rest === "") {
+    return listResponses(form, query);
+  }
+  const found = form.responses.find(
+    (each) => each.responseId === decodeURIComponent(rest.slice(1))
+  );
+  return found === undefined
+    ? refuse(404, "Requested entity was not found.")
+    : ok({ ...found, formId: form.formId });
+};
+
+const SEVEN_DAYS = 7 * 24 * 60 * 60 * 1000;
+
+const createWatch = (form: Form, body: unknown) => {
+  const given = decode(CreateWatch, body);
+  if (given._tag === "Failure") {
+    return refuse(400, `Invalid request: ${given.failure.message}`);
+  }
+  const { watch, watchId } = given.success;
+  if (form.watches.some((each) => each.eventType === watch.eventType)) {
+    return refuse(409, `A ${watch.eventType} watch already exists.`);
+  }
+  const now = Date.now();
+  const made = {
+    ...watch,
+    createTime: new Date(now).toISOString(),
+    expireTime: new Date(now + SEVEN_DAYS).toISOString(),
+    id: watchId ?? newId("w"),
+    state: "ACTIVE" as const,
+  };
+  form.watches.push(made);
+  return ok(made);
+};
+
+const watches = (form: Form, method: string, rest: string, body: unknown) => {
+  if (rest === "") {
+    return method === "POST"
+      ? createWatch(form, body)
+      : ok(form.watches.length === 0 ? {} : { watches: form.watches });
+  }
+  const renewing = rest.endsWith(":renew");
+  const id = decodeURIComponent(rest.slice(1).replace(/:renew$/u, ""));
+  const watch = form.watches.find((each) => each.id === id);
+  if (watch === undefined) {
+    return refuse(404, "Requested entity was not found.");
+  }
+  if (renewing) {
+    watch.expireTime = new Date(Date.now() + SEVEN_DAYS).toISOString();
+    watch.state = "ACTIVE";
+    return ok(watch);
+  }
+  form.watches = form.watches.filter((each) => each !== watch);
+  return ok({});
+};
+
+const PATH =
+  /^\/v1\/forms\/(?<form>[^/:]+)(?<action>:setPublishSettings|:batchUpdate)?(?:\/(?<kind>responses|watches)(?<rest>\/[^/]+)?)?$/u;
+
 const fake: Fake = {
-  answer: ({ account, body, method, path }) => {
-    const match =
-      /^\/v1\/forms\/(?<form>[^/:]+)(?<publish>:setPublishSettings)?$/u.exec(
-        path
-      );
+  answer: ({ account, body, method, path, query }) => {
+    const forms = formsOf(account);
+    if (path === "/v1/forms" && method === "POST") {
+      return createForm(forms, body, query);
+    }
+    const match = PATH.exec(path);
     if (match === null) {
       return noRoute(method, path);
     }
-    const form = formsOf(account).get(
-      decodeURIComponent(match.groups?.form ?? "")
-    );
+    const form = forms.get(decodeURIComponent(match.groups?.form ?? ""));
     if (form === undefined) {
       return refuse(404, "Requested entity was not found.");
     }
-    if (method === "GET" && match.groups?.publish === undefined) {
-      return { body: form, status: 200 };
+    const { action, kind, rest = "" } = match.groups ?? {};
+    if (kind === "responses") {
+      return responses(form, rest, query);
     }
-    return method === "POST" && match.groups?.publish !== undefined
-      ? setPublishSettings(form, body)
-      : noRoute(method, path);
+    if (kind === "watches") {
+      return watches(form, method, rest, body);
+    }
+    if (action === ":setPublishSettings") {
+      return setPublishSettings(form, body);
+    }
+    if (action === ":batchUpdate") {
+      return batchUpdate(forms, form, body);
+    }
+    return method === "GET" ? ok(formJson(form)) : noRoute(method, path);
   },
   service: "forms",
 };
