@@ -118,7 +118,7 @@ export const createSlide = defineFunction({
   description:
     "Adds a slide to a Google Slides presentation, at the end unless insertion_index says where, on a predefined layout or one of the deck's own.",
   error: Failure,
-  id: "google-slides::google-slides::create",
+  id: "google-slides::slides::create",
   input: Schema.Struct({
     account,
     insertion_index: Schema.optionalKey(
@@ -156,7 +156,7 @@ export const moveSlides = defineFunction({
   description:
     "Moves slides of a Google Slides presentation so that they start at insertion_index, keeping their order.",
   error: Failure,
-  id: "google-slides::google-slides::move",
+  id: "google-slides::slides::move",
   input: Schema.Struct({
     account,
     insertion_index: Index.annotate({

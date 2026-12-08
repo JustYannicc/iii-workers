@@ -28,8 +28,8 @@ Every function takes `account`, the name of a connected Google account, and uses
 | `google-slides::pages::thumbnail` | A link to a PNG of a slide, valid 30 minutes |
 | `google-slides::presentations::create` | A new presentation with one slide |
 | `google-slides::presentations::batch-update` | Google's own batchUpdate requests, for anything the functions below do not do |
-| `google-slides::google-slides::create` | Adds a slide, on a predefined layout or one of the deck's |
-| `google-slides::google-slides::move` | Moves slides to a position, keeping their order |
+| `google-slides::slides::create` | Adds a slide, on a predefined layout or one of the deck's |
+| `google-slides::slides::move` | Moves slides to a position, keeping their order |
 | `google-slides::objects::delete` | Deletes a slide or element |
 | `google-slides::objects::duplicate` | Copies a slide or element |
 | `google-slides::objects::transform` | Moves or scales an element, to a place or by an amount |
