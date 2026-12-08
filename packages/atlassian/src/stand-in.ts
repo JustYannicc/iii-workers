@@ -159,7 +159,13 @@ export const serveStandIn = (
       ...bodyOf(raw, request.headers["content-type"]),
       method: request.method ?? "GET",
       path: url.pathname,
-      query: Object.fromEntries(url.searchParams),
+      // A name repeated (`fields=a&fields=b`) reaches the fake as one comma-joined value.
+      query: Object.fromEntries(
+        [...new Set(url.searchParams.keys())].map((name) => [
+          name,
+          url.searchParams.getAll(name).join(","),
+        ])
+      ),
     });
     if (answer.content_type !== undefined && typeof answer.body === "string") {
       // A download: the bytes as they are, under their own type.
