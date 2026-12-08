@@ -7,7 +7,14 @@ export const service = defineService(
     base_url: "https://gmail.googleapis.com",
     id: "gmail",
     name: "Gmail",
-    // Reading only. Sending, labelling or deleting asks for more, and every account signs in again.
-    scopes: ["https://www.googleapis.com/auth/gmail.readonly"],
+    // gmail.modify: reading, labels, trash, drafts, sending a draft and listing the send-as
+    // addresses; it cannot delete a message for good, which nothing here does. gmail.settings.basic:
+    // creating and deleting filters, which gmail.modify does not cover. Adding a scope later makes
+    // every account sign in again.
+    // https://developers.google.com/workspace/gmail/api/auth/scopes
+    scopes: [
+      "https://www.googleapis.com/auth/gmail.modify",
+      "https://www.googleapis.com/auth/gmail.settings.basic",
+    ],
   })
 );
