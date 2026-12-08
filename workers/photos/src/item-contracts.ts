@@ -1,0 +1,185 @@
+// Media items this app uploaded to a person's Google Photos, through the Library API (service
+// photos-library). Since Google's 2025 change an app sees only the items it uploaded itself; a
+// person's own photos are reached by picking (photos::sessions::create).
+import { Schema } from "effect";
+import { reads, writes } from "google-suite";
+import { defineFunction } from "iii-effect";
+import { Id } from "signalbox-connect/service";
+
+import {
+  AlbumId,
+  ItemId,
+  libraryAccount as account,
+  LibraryFailure as Failure,
+  LibraryItem,
+  NextPage,
+  PageToken,
+} from "./library-shapes.ts";
+
+const Page = Schema.Struct({
+  items: Schema.Array(LibraryItem),
+  next_page_token: NextPage,
+});
+
+const Day = Schema.String.check(
+  Schema.isPattern(/^\d{4}-\d{2}-\d{2}$/u)
+).annotate({ description: "A day, such as 2026-07-14." });
+
+/** Google's content categories, which search may include or exclude. */
+export const CATEGORIES = [
+  "ANIMALS",
+  "ARTS",
+  "BIRTHDAYS",
+  "CITYSCAPES",
+  "CRAFTS",
+  "DOCUMENTS",
+  "FASHION",
+  "FLOWERS",
+  "FOOD",
+  "GARDENS",
+  "HOLIDAYS",
+  "HOUSES",
+  "LANDMARKS",
+  "LANDSCAPES",
+  "NIGHT",
+  "PEOPLE",
+  "PERFORMANCES",
+  "PETS",
+  "RECEIPTS",
+  "SCREENSHOTS",
+  "SELFIES",
+  "SPORT",
+  "TRAVEL",
+  "UTILITY",
+  "WEDDINGS",
+  "WHITEBOARDS",
+] as const;
+const Categories = Schema.optionalKey(
+  Schema.Array(Schema.Literals(CATEGORIES)).check(Schema.isMaxLength(10))
+);
+
+export const getLibraryItem = defineFunction({
+  ...reads,
+  description:
+    "Reads one media item this app uploaded: type, file name, when taken, size, description, and where the bytes are.",
+  error: Failure,
+  id: "photos::library-items::get",
+  input: Schema.Struct({ account, id: ItemId }),
+  output: LibraryItem,
+});
+
+export const batchGetLibraryItems = defineFunction({
+  ...reads,
+  description:
+    "Reads up to 50 media items this app uploaded at once; each answers its item, or why it could not be read.",
+  error: Failure,
+  id: "photos::library-items::batch-get",
+  input: Schema.Struct({
+    account,
+    ids: Schema.Array(Id).check(Schema.isMinLength(1), Schema.isMaxLength(50)),
+  }),
+  output: Schema.Struct({
+    results: Schema.Array(
+      Schema.Struct({
+        id: Schema.String,
+        item: Schema.NullOr(LibraryItem),
+        reason: Schema.NullOr(Schema.String).annotate({
+          description: "Why the item could not be read; null when it was.",
+        }),
+      })
+    ),
+  }),
+});
+
+export const listLibraryItems = defineFunction({
+  ...reads,
+  description:
+    "Lists the media items this app uploaded to a person's Google Photos.",
+  error: Failure,
+  id: "photos::library-items::list",
+  input: Schema.Struct({
+    account,
+    limit: Schema.optionalKey(
+      Schema.Int.check(Schema.isBetween({ maximum: 100, minimum: 1 })).annotate(
+        { description: "Most items to return, up to 100; 25 unless given." }
+      )
+    ),
+    page_token: PageToken,
+  }),
+  output: Page,
+});
+
+export const searchLibraryItems = defineFunction({
+  ...reads,
+  description:
+    "Finds media items this app uploaded: those in one of its albums, or by type, days taken and content such as FOOD or RECEIPTS. An album cannot be combined with the other filters.",
+  error: Failure,
+  id: "photos::library-items::search",
+  input: Schema.Struct({
+    account,
+    album_id: Schema.optionalKey(AlbumId),
+    categories: Categories.annotate({
+      description: "Only items showing any of these, up to 10.",
+    }),
+    excluded_categories: Categories.annotate({
+      description: "No items showing any of these, up to 10.",
+    }),
+    from: Schema.optionalKey(Day),
+    include_archived: Schema.optionalKey(Schema.Boolean),
+    limit: Schema.optionalKey(
+      Schema.Int.check(Schema.isBetween({ maximum: 100, minimum: 1 })).annotate(
+        { description: "Most items to return, up to 100; 25 unless given." }
+      )
+    ),
+    oldest_first: Schema.optionalKey(
+      Schema.Boolean.annotate({
+        description:
+          "Oldest first; newest first unless given. Only with from or to.",
+      })
+    ),
+    page_token: PageToken,
+    to: Schema.optionalKey(Day),
+    type: Schema.optionalKey(Schema.Literals(["PHOTO", "VIDEO"])),
+  }).check(
+    // Google refuses an album together with filters.
+    Schema.makeFilter(
+      (input: {
+        readonly album_id?: string;
+        readonly categories?: readonly string[];
+        readonly excluded_categories?: readonly string[];
+        readonly from?: string;
+        readonly include_archived?: boolean;
+        readonly to?: string;
+        readonly type?: string;
+      }) =>
+        input.album_id === undefined ||
+        [
+          input.categories,
+          input.excluded_categories,
+          input.from,
+          input.include_archived,
+          input.to,
+          input.type,
+        ].every((each) => each === undefined),
+      {
+        description: "Either album_id, or filters; not both.",
+        expected: "either album_id or filters, not both",
+      }
+    )
+  ),
+  output: Page,
+});
+
+export const updateLibraryItem = defineFunction({
+  ...writes,
+  description:
+    "Sets the description of a media item this app uploaded, as shown in its info in Google Photos.",
+  error: Failure,
+  id: "photos::library-items::update",
+  input: Schema.Struct({
+    account,
+    description: Schema.String.check(Schema.isMaxLength(999)),
+    id: ItemId,
+  }),
+  output: LibraryItem,
+});

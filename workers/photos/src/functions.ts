@@ -1,0 +1,45 @@
+// Every function the worker serves, in one layer the worker and its tests share: the Picker for
+// a person's own photos, the Library for what this app made.
+import { serve } from "iii-effect";
+
+import {
+  addAlbumItemsLive,
+  addEnrichmentLive,
+  createAlbumLive,
+  getAlbumLive,
+  listAlbumsLive,
+  removeAlbumItemsLive,
+  updateAlbumLive,
+} from "./albums.ts";
+import {
+  batchGetLibraryItemsLive,
+  getLibraryItemLive,
+  listLibraryItemsLive,
+  searchLibraryItemsLive,
+  updateLibraryItemLive,
+} from "./library-items.ts";
+import {
+  createSessionLive,
+  deleteSessionLive,
+  getSessionLive,
+  listMediaLive,
+} from "./picker.ts";
+
+export const functions = serve(
+  createSessionLive,
+  getSessionLive,
+  deleteSessionLive,
+  listMediaLive,
+  createAlbumLive,
+  getAlbumLive,
+  listAlbumsLive,
+  updateAlbumLive,
+  addEnrichmentLive,
+  addAlbumItemsLive,
+  removeAlbumItemsLive,
+  getLibraryItemLive,
+  batchGetLibraryItemsLive,
+  listLibraryItemsLive,
+  searchLibraryItemsLive,
+  updateLibraryItemLive
+);
