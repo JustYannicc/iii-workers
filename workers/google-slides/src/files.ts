@@ -74,7 +74,7 @@ export const sharePresentationLive = implement(sharePresentation, (input) =>
   Effect.gen(function* share() {
     const { file } = yield* thePresentation(input);
     const permission = yield* drive(createPermission, {
-      ...(file.account === undefined ? {} : { account: file.account }),
+      account: file.account,
       file_id: file.id,
       role: ROLES[input.role],
       type: input.type,

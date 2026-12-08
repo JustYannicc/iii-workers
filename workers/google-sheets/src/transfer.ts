@@ -3,15 +3,15 @@
 // NotOffered, naming the route.
 import { Effect } from "effect";
 import { downloadFile, readFile, uploadFile } from "google-drive/contracts";
-import { implement } from "iii-effect";
-import { ServiceRefused } from "signalbox-connect/service";
+import { EvlogLogger, implement } from "iii-effect";
+import { ServiceRefused, UnexpectedAnswer } from "signalbox-connect/service";
 
 import {
   exportSpreadsheet,
   importSpreadsheet,
   NotOffered,
 } from "./contracts.ts";
-import { accountOf, drive, GOOGLE_SHEET, theSpreadsheet } from "./drive.ts";
+import { accountFor, drive, GOOGLE_SHEET, theSpreadsheet } from "./drive.ts";
 
 /** A file name safe to save: no slashes, and the format's extension. */
 const fileName = (name: string, extension: string) => {
@@ -61,7 +61,8 @@ const firstTabCsv = (
 
 export const exportSpreadsheetLive = implement(exportSpreadsheet, (input) =>
   Effect.gen(function* exported() {
-    const { details, file } = yield* theSpreadsheet(input);
+    const log = yield* EvlogLogger;
+    log.set({ "google-sheets": { format: input.format } });
     if (input.sheet_id !== undefined) {
       return yield* new NotOffered({
         capability: "downloading one tab",
@@ -82,6 +83,7 @@ export const exportSpreadsheetLive = implement(exportSpreadsheet, (input) =>
         route: `google-drive::files::download, once it takes ${DRIVE_EXPORTS[input.format]}.`,
       });
     }
+    const { details, file } = yield* theSpreadsheet(input);
     if (input.format === "csv") {
       return yield* firstTabCsv(file, details.name);
     }
@@ -112,7 +114,7 @@ export const importSpreadsheetLive = implement(importSpreadsheet, (input) =>
     if (input.into !== undefined) {
       // The spreadsheet named must be one, before saying what is missing for it.
       yield* theSpreadsheet({
-        ...accountOf(input),
+        ...input,
         spreadsheet_id: input.into.spreadsheet_id,
       });
       return yield* new NotOffered({
@@ -124,18 +126,20 @@ export const importSpreadsheetLive = implement(importSpreadsheet, (input) =>
       });
     }
     const made = yield* drive(uploadFile, {
-      ...accountOf(input),
+      account: yield* accountFor(input),
       base64: input.base64,
       content_type: input.content_type,
       convert_to: "spreadsheet",
       name: input.title ?? "Imported spreadsheet",
       ...(input.folder_id === undefined ? {} : { parent_id: input.folder_id }),
     });
+    const log = yield* EvlogLogger;
+    log.set({ "google-sheets": { made: made.id } });
     if (made.mime_type !== GOOGLE_SHEET) {
-      return yield* new ServiceRefused({
-        reason: `Drive kept the file as ${made.mime_type} rather than making it a Google Sheet`,
+      // The file was made all the same: say which, so it is not uploaded twice.
+      return yield* new UnexpectedAnswer({
+        reason: `Drive stored the upload as ${made.mime_type} (file ${made.id}) instead of converting it to a Google Sheet`,
         service: "Google Drive",
-        status: 400,
       });
     }
     return {
