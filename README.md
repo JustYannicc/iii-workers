@@ -36,7 +36,9 @@ One outside product each, reached as the accounts a person connected through `co
 
 | Worker | What it does |
 | --- | --- |
+| [confluence](workers/confluence) | Every operation of Confluence Cloud's REST APIs as a function, with pages, blog posts and comments read and written as text, for any Atlassian account connected through connect. |
 | [jira](workers/jira) | Jira Cloud for any Atlassian account connected through connect. Issues, comments, worklogs, attachments, filters, boards, sprints, dashboards and projects, and every documented Jira and Jira Software operation as a typed function. |
+| [jira-service-management](workers/jira-service-management) | Jira Service Management for any Atlassian account connected through connect, as a customer or an agent, with every operation of its REST API, Assets and Operations API as a typed function. |
 
 #### Google
 
