@@ -130,7 +130,14 @@ const requestLive = implement(request, (sent) => {
     },
     status: 404,
   };
-  return Effect.succeed({ account, ...answer });
+  return Effect.succeed({
+    account,
+    body: answer.body,
+    content_type: answer.content_type ?? null,
+    headers: answer.headers ?? {},
+    labels: [],
+    status: answer.status,
+  });
 });
 
 const listAccountsLive = implement(listAccounts, (given) =>
