@@ -30,7 +30,7 @@ Reading:
 | `google-docs::documents::get` | Google's own structural elements, named ranges, header, footer and footnote ids and page setup |
 | `google-docs::text::find` | Where some text or a regular expression is, as Edit > Find shows; at most 1000 matches and `textMaxChars` of matched text, and a pattern that runs over half a second is stopped |
 | `google-docs::documents::count` | Words, characters and paragraphs, as Tools > Word count shows |
-| `google-docs::comments::list`, `google-docs::suggestions::list` | The comment threads with their ranges, and the suggested edits, as the comments panel shows them, in pages (`from`, `next`) |
+| `google-docs::comments::list`, `google-docs::suggestions::list` | The comment threads with their ranges, and the suggested edits, as the comments panel shows them, oldest first, in pages (`after`, `next`); a thread too large for one answer comes alone with `replies_cut` |
 
 Writing and formatting:
 
@@ -85,23 +85,23 @@ No Google API offers these; the route is iii's stock `browser` worker driving th
 | `google-docs::reactions::add` | Emoji reactions |
 | `google-docs::spelling::check`, `google-docs::documents::compare`, `google-docs::documents::translate`, `google-docs::citations::insert`, `google-docs::preferences::update` | Tools > Spelling and grammar, Compare documents, Translate document, Citations, Preferences |
 
-Another Google API offers these, under an address this worker does not reach (one origin per service); each will call the worker that holds that API:
+Another Google API offers these, under an address this worker does not reach (one origin per service); each will call the function named, in the Drive worker (`drive` on the engine today, becoming `google-drive`), the Gmail worker or an Apps Script worker:
 
 | Function | What a person does | Route |
 | --- | --- | --- |
-| `google-docs::documents::copy` | Make a copy; a new document from a template | Drive `files.copy` |
-| `google-docs::documents::rename`, `google-docs::documents::star` | Rename; star | Drive `files.update` |
-| `google-docs::documents::move` | Move; add a shortcut | Drive `files.update`, shortcuts |
-| `google-docs::documents::trash` | Move to trash; restore | Drive `files.update` |
-| `google-docs::documents::share` | Share, general access, transfer ownership | Drive `permissions.create` |
-| `google-docs::documents::export` | Download as .txt, .html, Markdown, .pdf, .docx, .odt, .rtf, .epub; print | Drive `files.export`; bytes once connect carries them |
-| `google-docs::documents::email` | Email collaborators; email as attachment | Gmail drafts, with the link or Drive's export |
-| `google-docs::versions::list` | See version history | Drive `revisions.list` |
-| `google-docs::documents::publish` | Publish to the web | Drive `revisions.update` |
-| `google-docs::documents::details` | File > Details | Drive `files.get` |
-| `google-docs::documents::activity` | Activity dashboard | Drive Activity API |
-| `google-docs::approvals::request` | File > Approvals | Drive approvals |
-| `google-docs::extensions::run` | Run an Apps Script function bound to the document | Apps Script `scripts.run` |
+| `google-docs::documents::copy` | Make a copy; a new document from a template | `google-drive::files::copy` |
+| `google-docs::documents::rename`, `google-docs::documents::star` | Rename; star | `google-drive::files::update` |
+| `google-docs::documents::move` | Move; add a shortcut | `google-drive::files::update`; `google-drive::files::create` for a shortcut |
+| `google-docs::documents::trash` | Move to trash; restore | `google-drive::files::update` |
+| `google-docs::documents::share` | Share, general access, transfer ownership | `google-drive::permissions::create` |
+| `google-docs::documents::export` | Download as .txt, .html, Markdown, .pdf, .docx, .odt, .rtf, .epub; print | `files::read` for text and `files::download` for the rest (`drive::files::read` and `drive::files::download` today) |
+| `google-docs::documents::email` | Email collaborators; email as attachment | The Gmail worker's drafts, with the link or the Drive worker's export |
+| `google-docs::versions::list` | See version history | `google-drive::revisions::list` |
+| `google-docs::documents::publish` | Publish to the web | `google-drive::revisions::update` |
+| `google-docs::documents::details` | File > Details | `files::get` (`drive::files::get` today) |
+| `google-docs::documents::activity` | Activity dashboard | `google-drive::activity::list` |
+| `google-docs::approvals::request` | File > Approvals | `google-drive::approvals::start` |
+| `google-docs::extensions::run` | Run an Apps Script function bound to the document | Apps Script `scripts.run`, in a worker of its own |
 
 ## Long documents
 
@@ -152,7 +152,7 @@ Each call's event carries the document's id, the tab, counts (paragraphs, elemen
 | `src/fields.ts` | The fields and failures functions share |
 | `src/contracts.ts` | Creating a document and raw batch updates; every contract is exported from here |
 | `src/reading.ts`, `src/edits.ts`, `src/structure.ts`, `src/tables.ts`, `src/chips.ts`, `src/comments.ts` | The contracts, by what they do |
-| `src/planned.ts`, `src/planned-editor.ts`, `src/planned-tools.ts`, `src/planned-files.ts` | The functions that are not offered yet, and the one way they refuse |
+| `src/planned.ts`, `src/planned-editor.ts`, `src/planned-tools.ts`, `src/planned-files.ts`, `src/planned-sharing.ts` | The functions that are not offered yet, and the one way they refuse |
 | `src/read.ts`, `src/write.ts`, `src/structure-live.ts`, `src/tables-live.ts`, `src/chips-live.ts`, `src/comments-live.ts` | Their handlers; `src/functions.ts` lists them all |
 | `src/document.ts`, `src/parts.ts`, `src/threads.ts` | Google's document, comments and suggestions, and how they become answers |
 | `src/batch.ts` | One batchUpdate per edit, and the pieces of a request |

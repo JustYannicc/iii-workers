@@ -124,6 +124,7 @@ export const commentOf = (comment: GoogleComment, anchors: AnchorMap) => {
       tab_id: range.tabId ?? null,
     })),
     replies: (comment.replies ?? []).map(postOf),
+    replies_cut: false,
     status: comment.status ?? "OPEN",
   };
 };
@@ -131,6 +132,7 @@ export const commentOf = (comment: GoogleComment, anchors: AnchorMap) => {
 export const suggestionOf = (suggestion: typeof GoogleSuggestion.Type) => ({
   head: suggestion.headPost === undefined ? null : postOf(suggestion.headPost),
   replies: (suggestion.replies ?? []).map(postOf),
+  replies_cut: false,
   status: suggestion.status ?? "OPEN",
   suggestion_id: suggestion.suggestionId,
   summary: suggestion.summaryText ?? "",

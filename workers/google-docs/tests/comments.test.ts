@@ -121,6 +121,7 @@ await test("comments are read with comments included and suggestions inline, wit
             updated_at: null,
           },
         ],
+        replies_cut: false,
         status: "OPEN",
       },
     ],
@@ -253,39 +254,75 @@ await test("an edit made as a suggestion asks Google for SUGGEST and answers the
   assert.deepEqual(result.success.suggestion_ids, ["suggest.2"]);
 });
 
-await test("long thread lists come in pages that meet, at least one thread each", async () => {
-  const many = {
-    body: {
-      ...WITH_THREADS.body,
-      comments: Array.from({ length: 30 }, (_, n) => ({
-        anchorId: "kix.none",
-        commentId: `c${n}`,
-        headPost: post(`p${n}`, "x".repeat(60)),
-        status: "OPEN",
-      })),
-    },
-    status: 200,
-  };
-  const { run } = withConnect(functions({ getMaxChars: 1000 }), many);
-  const pageAt = async (start: number) =>
-    await run(call(listComments, { document_id: "doc1", from: start }));
-  const seen: string[] = [];
-  let from: number | null = 0;
-  let pages = 0;
-  while (from !== null && pages < 40) {
-    // oxlint-disable-next-line no-await-in-loop -- each page starts where the one before ended
-    const page = await pageAt(from);
-    assert.ok(page._tag === "Success");
-    assert.ok(page.success.comments.length > 0);
-    seen.push(...page.success.comments.map((each) => each.comment_id));
-    from = page.success.next;
-    pages += 1;
-  }
-  assert.ok(pages > 1);
-  assert.deepEqual(
-    seen,
-    Array.from({ length: 30 }, (_, n) => `c${n}`)
+const thread = (n: number, extra: object = {}) => ({
+  anchorId: "kix.none",
+  commentId: `c${String(n).padStart(2, "0")}`,
+  headPost: post(`p${n}`, "x".repeat(60), {
+    createTime: `2026-12-08T09:${String(n).padStart(2, "0")}:00Z`,
+  }),
+  status: "OPEN",
+  ...extra,
+});
+
+const answerWith = (comments: unknown[]) => ({
+  body: { ...WITH_THREADS.body, comments },
+  status: 200,
+});
+
+await test("long thread lists come oldest first in pages that meet, and a thread resolved between pages skips none", async () => {
+  const all = Array.from({ length: 30 }, (_, n) => thread(n));
+  // The threads as Google answers them, in no promised order.
+  const asked = all.toReversed();
+  const first = withConnect(
+    functions({ getMaxChars: 1000 }),
+    answerWith(asked)
   );
+  const page = await first.run(
+    call(listComments, { document_id: "doc1", status: "OPEN" })
+  );
+  assert.ok(page._tag === "Success");
+  const firstIds = page.success.comments.map((each) => each.comment_id);
+  assert.ok(firstIds.length > 0 && firstIds.length < 30);
+  assert.deepEqual(
+    firstIds,
+    all.slice(0, firstIds.length).map((each) => each.commentId)
+  );
+  // Every thread of the first page is resolved before the next is asked for.
+  const resolved = asked.map((each) =>
+    firstIds.includes(each.commentId) ? { ...each, status: "RESOLVED" } : each
+  );
+  const second = withConnect(
+    functions({ getMaxChars: 1000 }),
+    answerWith(resolved)
+  );
+  const after = page.success.next ?? "";
+  const rest = await second.run(
+    call(listComments, { after, document_id: "doc1", status: "OPEN" })
+  );
+  assert.ok(rest._tag === "Success");
+  assert.equal(
+    rest.success.comments[0]?.comment_id,
+    all[firstIds.length]?.commentId
+  );
+});
+
+await test("a thread larger than an answer comes alone, with its last replies left out and said so", async () => {
+  const replies = Array.from({ length: 40 }, (_, n) =>
+    post(`r${n}`, "y".repeat(100))
+  );
+  const { run } = withConnect(
+    functions({ getMaxChars: 1000 }),
+    answerWith([thread(1, { replies }), thread(2)])
+  );
+  const page = await run(call(listComments, { document_id: "doc1" }));
+  assert.ok(page._tag === "Success");
+  assert.equal(page.success.comments.length, 1);
+  const [only] = page.success.comments;
+  assert.ok(only !== undefined);
+  assert.equal(only.replies_cut, true);
+  assert.ok(only.replies.length < 40);
+  assert.ok(JSON.stringify(only).length <= 1000);
+  assert.ok(page.success.next !== null);
 });
 
 await test("an edit whose comment threads Google did not save fails, saying the edit may have happened", async () => {

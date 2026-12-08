@@ -3,7 +3,7 @@
 // setting.
 import { runInNewContext } from "node:vm";
 
-import { Effect, Schema } from "effect";
+import { Effect, Predicate, Schema } from "effect";
 
 import type { Element } from "./document.ts";
 import { indexOf } from "./document.ts";
@@ -113,7 +113,16 @@ export const findIn = (
   limits: { readonly most: number; readonly mostChars: number }
 ) =>
   Effect.try({
-    catch: () => new PatternTooSlow({ milliseconds: MOST_PATTERN_MS }),
+    // Only running out of time is the pattern's fault; anything else is a fault here.
+    catch: (error) => {
+      if (
+        Predicate.hasProperty(error, "code") &&
+        error.code === "ERR_SCRIPT_EXECUTION_TIMEOUT"
+      ) {
+        return new PatternTooSlow({ milliseconds: MOST_PATTERN_MS });
+      }
+      throw error;
+    },
     try: () =>
       runInNewContext(
         SEARCH,

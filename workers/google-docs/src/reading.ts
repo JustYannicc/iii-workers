@@ -158,7 +158,8 @@ export const getText = defineFunction({
     ...read,
     paragraphs: Schema.Array(Paragraph),
     tables: Schema.Array(Table).annotate({
-      description: "The tab's tables, in order, whatever part this is.",
+      description:
+        "The tables of the body, or of the header, footer or footnote read, in order, whatever part this is.",
     }),
   }),
 });
