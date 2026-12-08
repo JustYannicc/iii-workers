@@ -23,6 +23,15 @@ How the answers combine:
 
 A rule protects something without asking who calls: every write to a held account stops, whether an agent or a timer makes it. Who is asking matters only to the defaults, and the defaults are not a protection: a program picks its own name when it connects, and a call that passes through another of our apps counts as that app. What keeps an agent away from a function is a rule, or the agent harness's own function lists.
 
+## Where this sits beside iii's own layers
+
+- **`iii-permissions.yaml`**, in every worker, is the author's posture for agents: which functions an agent may call, may not, or only with approval. It is fixed per worker. These rules are a person's, for one deployment, changed in settings.
+- **The agent harness's function lists** decide what an agent session may call at all. They come before any rule.
+- **iii's `approval-gate`** holds an agent's call in its turn until a person answers, keeps the queue of what waits (`approval::list-pending`), and decides by an inline list of patterns. Its spec has it ask a separate policy function (`policy::check_permissions`), which the shipped worker does not; with that consult back, these rules are meant to be its policy for agents, so an agent's call is decided once and held by the gate (see `docs/upstream.md`).
+- **The guard** (`guard()` in `iii-effect`) asks these rules for every caller of a function that opts in, which is what the gate cannot see: another worker, a queued delivery, a `cron` tick, a web request, a program.
+
+Until the gate asks a policy function, a deployment that installs `approval-gate` runs it in mode `full` beside the guard, or the same agent call is decided twice. The guard asks after the gate: a call a person approved in the gate would be refused if a rule here holds it.
+
 ## Functions
 
 | Function | Input | Returns |
