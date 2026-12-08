@@ -19,9 +19,12 @@ Every entry was checked on 8 December 2026 against iii `ba3b5fe` (0.28.0-rc.4), 
 | Filed                     |      14 |
 | To file as a pull request |      69 |
 | To file as an issue       |      17 |
+| Filed                     |      13 |
+| To file as a pull request |      71 |
+| To file as an issue       |      18 |
 | Ours, not upstream        |      19 |
 | Withdrawn                 |      11 |
-| **All**                   | **130** |
+| **All**                   | **132** |
 
 | Filing | Entry | State |
 | --- | --- | --- |
@@ -511,6 +514,18 @@ The agentic spec's expiry sweep (`expires_at`, `approval::sweep`; `tech-specs/20
 Status: **pr** to iii-hq/workers (`claude-code`); after checking it does not collide with #1944, which touches the same file.
 
 With `approval_gate: true`, the `claude-code` worker asks `policy::check_permissions` before every tool call and denies on any failure (`claude-code/src/run.ts:251-266`), but no worker registers that function (only an older spec names it), so every tool call is denied as "approval gate unreachable". `approval-gate` has `approval::evaluate`, which runs the gate's own decision ladder without writing a pending record. Asking it instead, with `allow` passing and anything else denied with the gate's reason, makes the option work; holding a call for a person through `harness::ask` is a later piece. Running Claude Code and Codex as harnesses needs nothing of ours: `acp-client` already offers them (`acp-claude`, `acp-codex`) to `harness::send`, with their permission prompts as `harness::ask` cards.
+
+### `approval-gate`: a question a worker asks
+
+Status: **pr** to iii-hq/workers (`approval-gate`): an `approval::request` a worker can call, listed and answered beside held calls.
+
+The pending list holds only calls the harness held for an agent (a session, a turn, a call id); a worker cannot add a record, and the answer is allow or deny. A question an automation asks ("send this reply?", with options or typed text, answered days later) has no stock home, so `iii-effect-flow` hands each question to a function its author names (`askWith`). A request with a key, a title, options and the function to call with the answer, in the same list and console, would give a flow the stock place. Related: [`control-plane`: show what waits for a person](#control-plane-show-what-waits-for-a-person).
+
+### `workflow`: automations that are not agents
+
+Status: **issue** to iii-hq/workers (`workflow`): whether the orchestrator should run plain steps is theirs to decide before any code; its function node is limited to `fp::` transforms on purpose.
+
+The stock `workflow` worker (0.3.16) runs a graph of agent sessions; a function node takes only `fp::` value transforms ("The call runs without a session, so no approval gate or pre-call hook would see another function"). Offered "when a mail arrives, draft a reply, ask me, remind me once, send it" and "read a batch three at a time, retry, honour a hold" on a scratch engine, it refused function nodes calling anything else, and every other node costs a model turn. Plain automations on it would need: a node that calls any function with the run as caller, so the rules see it; retries on failure, not only on timeout; a wait until a time; a wait for an event or a person's answer, carrying a value; a start from an event, keyed by the source's id; holds and concurrency caps across runs; ended runs kept longer than 24 hours; and parked time not counted toward `timeout_ms`. Meanwhile automations are workers on `iii-effect-flow`, over stock `state`, `cron` and `configuration`, beside a stock `workflow` on the same engine. Nothing of ours waits on this.
 
 ### `harness`: a ceiling on every session's list
 
