@@ -3,9 +3,8 @@
 // API and OAuth endpoints do (authorization code with PKCE, client secret in the body, refresh
 // tokens that rotate). For proving the worker through a real engine and connect before any
 // Zendesk is connected. A token is good only at the port that issued it.
-//   FAKE_ZENDESK_CLIENT_SECRET=… node workers/zendesk/live/fake-zendesk.ts <port-a> <port-b> [--answer-200] [--short-tokens]
-// Zendesk answers a token request with 201 Created; --answer-200 answers 200 instead, which is
-// what connect accepts today (see "Proving it without a Zendesk" in the README).
+//   FAKE_ZENDESK_CLIENT_SECRET=… node workers/zendesk/live/fake-zendesk.ts <port-a> <port-b> [--short-tokens]
+// It answers a token request with 201 Created, as Zendesk does.
 import { createHash, randomBytes } from "node:crypto";
 import { createServer } from "node:http";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -14,13 +13,12 @@ import { buffer, text } from "node:stream/consumers";
 const CLIENT_ID = "proof-client";
 const CLIENT_SECRET = process.env.FAKE_ZENDESK_CLIENT_SECRET ?? "";
 const ports = process.argv.slice(2).filter((arg) => /^\d+$/u.test(arg));
-const tokenStatus = process.argv.includes("--answer-200") ? 200 : 201;
 // --short-tokens: access tokens that last a minute, less than connect renews ahead of, so every
 // call renews and the rotating refresh token is used again and again.
 const expiresIn = process.argv.includes("--short-tokens") ? 60 : 1800;
 if (ports.length === 0 || CLIENT_SECRET === "") {
   console.error(
-    "usage: FAKE_ZENDESK_CLIENT_SECRET=… node fake-zendesk.ts <port> [<port>…] [--answer-200] [--short-tokens]"
+    "usage: FAKE_ZENDESK_CLIENT_SECRET=… node fake-zendesk.ts <port> [<port>…] [--short-tokens]"
   );
   process.exit(2);
 }
@@ -137,7 +135,7 @@ const issue = (at: Desk): Reply => {
   at.access.add(access);
   at.refresh.add(refresh);
   return [
-    tokenStatus,
+    201,
     {
       access_token: access,
       expires_in: expiresIn,
@@ -567,6 +565,4 @@ for (const [index, port] of ports.entries()) {
     }).listen(Number(port), host);
   }
 }
-console.log(
-  `fake Zendesk on ${ports.join(", ")}; token answers ${tokenStatus}`
-);
+console.log(`fake Zendesk on ${ports.join(", ")}`);

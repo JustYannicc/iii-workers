@@ -35,7 +35,7 @@ It needs `connect` running on the same engine and at least one connected Zendesk
 - It carries out what lives under `/api/v2` of the account's subdomain: Support, and through `zendesk::api::read` the Help Center's articles and Talk's call logs. Explore reports, billing, messaging and live chat, who is viewing a ticket and sidebar apps have functions that refuse with `NotOffered` and name their route.
 - It never creates or shows a credential: creating an OAuth client, a new client secret and a webhook's signing secret refuse until connect can put them straight into the secret store. Zendesk no longer creates API tokens at all, and turns the rest off on 2027-04-30.
 - Removing the OAuth client or sign-in connect itself uses for this Zendesk ends this account's connection until someone signs in again.
-- `zendesk::api::*` take paths under `/api/v2` only and return Zendesk's answer untyped; prefer a typed function when one fits.
+- `zendesk::api::*` take paths under `/api/v2` only and return Zendesk's answer untyped, with its credentials blanked; prefer a typed function when one fits. A write that would carry a credential (a password, a token, a webhook's authentication) refuses with `NotOffered`: a credential reaches Zendesk only by `secret://` reference.
 
 ## Functions
 

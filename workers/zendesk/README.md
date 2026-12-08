@@ -49,7 +49,7 @@ Accounts are connected through `connect`. Zendesk lets no app register itself, s
 
 The sign-in asks for `read` and `write` and not `impersonate`: the token acts as the person who signed in, with their role. Refresh tokens rotate and lapse after 30 days unused by Zendesk's default; connect checks every account daily, which renews it. A Marketplace global OAuth client works at every subdomain and is given to connect the same way, once per subdomain.
 
-Zendesk answers a token request with `201 Created`, and connect takes only `200` from a token endpoint today: until connect accepts it, no Zendesk account signs in.
+Zendesk answers a token request with `201 Created`, which connect takes like any 2xx.
 
 ## Functions
 
@@ -79,7 +79,13 @@ Every function takes `account`, the name of a connected Zendesk account, and use
 | `zendesk::api-tokens::update`, `zendesk::oauth-clients::update` | Describe, turn off or on, rename, change where a client sends people back | yes |
 | `zendesk::api-tokens::delete`, `zendesk::oauth-clients::delete`, `zendesk::oauth-tokens::revoke` | Remove one (an API token is turned off first, as Zendesk requires). Removing the client or sign-in connect itself uses ends this account's connection | yes |
 
-The typed functions cover what an agent does every day. The Support API has 693 operations; `zendesk::api::read` and `zendesk::api::write` reach the rest with the path from [Zendesk's API reference](https://developer.zendesk.com/api-reference/), under `/api/v2` of the account's own subdomain only, and answer Zendesk's JSON as it is. Paths that mint or show Zendesk's own credentials are refused there, and connect withholds `secret`, `full_token` and `refresh_token` from every answer; the credential functions copy out only the fields they name. A credential never reaches a caller.
+The typed functions cover what an agent does every day. The Support API has 693 operations; `zendesk::api::read` and `zendesk::api::write` reach the rest with the path from [Zendesk's API reference](https://developer.zendesk.com/api-reference/), under `/api/v2` of the account's own subdomain only, and answer Zendesk's JSON as it is.
+
+No credential passes through either:
+
+- Paths of Zendesk's own credentials (`api_tokens`, `oauth`, `signing_secret`) refuse with `NotOffered`, reading or writing; the typed credential functions cover them and never return one.
+- A write to a `password` path refuses, and so does a write whose body holds a credential at any depth: `password`, `token`, `secret`, `api_token`, `access_token`, `refresh_token`, `client_secret`, `shared_secret`, `private_key`, `signing_secret`, or a webhook's `authentication` with its `data`. Creating a user with a password, an HTTP target with one, or a webhook with a bearer token is therefore refused; a credential reaches Zendesk only by `secret://` reference, which waits on connect.
+- Connect blanks credentials in every answer: `secret`, `full_token`, `refresh_token`, `access_token`, `client_secret`, `shared_secret` and `private_key` everywhere; `token` from API and OAuth tokens; `token`, `password` and `api_token` from targets; `raw_request` from target failures; a webhook's `authentication.data`. An upload's `token`, which is not a credential, stays.
 
 Zendesk ended API tokens: none can be created since 2026-10-27, and every remaining one is turned off on 2027-04-30, when the `zendesk::api-tokens::*` calls stop working. OAuth clients do what tokens did.
 
@@ -119,13 +125,13 @@ Reads, including `zendesk::api::read` and the credential lists, are open to agen
 
 ```sh
 export FAKE_ZENDESK_CLIENT_SECRET=$(openssl rand -hex 16)
-node workers/zendesk/live/fake-zendesk.ts 39411 39412 --answer-200 --short-tokens
+node workers/zendesk/live/fake-zendesk.ts 39411 39412 --short-tokens
 pnpm --filter connect dev    # connect first, then the worker
 pnpm --filter zendesk dev
 III_DISABLE_TRACE_PAYLOADS=1 node --env-file-if-exists=.env workers/zendesk/live/prove.ts 39411 39412
 ```
 
-Without `--answer-200` the stand-in answers token requests with `201`, as Zendesk does, and the sign-in fails as it would against Zendesk today. `--short-tokens` makes access tokens last a minute, less than connect renews ahead of, so every call renews and the rotating refresh token is used again and again.
+The stand-in answers token requests with `201`, as Zendesk does. `--short-tokens` makes access tokens last a minute, less than connect renews ahead of, so every call renews and the rotating refresh token is used again and again.
 
 ## Files
 

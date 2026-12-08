@@ -275,6 +275,17 @@ const everyFunction = async () => {
     path: "/api/v2/tickets/8.json",
   });
   check("api::write", has(written, "body.ticket.priority", "low"), written);
+  const password = await attempt("zendesk::api::write", {
+    ...deskA,
+    body: { password: "never-sent" },
+    method: "PUT",
+    path: "/api/v2/users/42/password.json",
+  });
+  check(
+    "api::write refuses to send a password",
+    "error" in password && password.error.includes("NotOffered"),
+    password
+  );
   const tokens = await call("zendesk::api-tokens::list", deskA);
   check(
     "api-tokens::list shows no token value",

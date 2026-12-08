@@ -13,6 +13,7 @@ import {
   listMacros,
   listTicketFields,
   listViews,
+  NotOffered,
   search,
   viewTickets,
 } from "../src/contracts.ts";
@@ -366,4 +367,104 @@ await test("Zendesk's own drop-downs list their choices too", async () => {
   });
   const { fields } = success(await run(call(listTicketFields, {})));
   assert.deepEqual(fields[0]?.options, [{ name: "Urgent", value: "urgent" }]);
+});
+
+await test("no credential goes out through zendesk::api::write: password paths and credential fields refuse", async () => {
+  const { run, sent } = zendesk({});
+  const writes = [
+    {
+      body: { password: "x" },
+      method: "PUT",
+      path: "/api/v2/users/9/password.json",
+    },
+    {
+      body: { user: { email: "a@example.com", password: "x" } },
+      method: "POST",
+      path: "/api/v2/users.json",
+    },
+    {
+      body: { users: [{ id: 9, password: "x" }] },
+      method: "PUT",
+      path: "/api/v2/users/update_many.json",
+    },
+    {
+      body: {
+        webhook: {
+          authentication: { data: { token: "x" }, type: "bearer_token" },
+          endpoint: "https://example.com/hook",
+        },
+      },
+      method: "POST",
+      path: "/api/v2/webhooks",
+    },
+    {
+      body: { target: { password: "x", type: "http_target" } },
+      method: "POST",
+      path: "/api/v2/targets.json",
+    },
+    { body: {}, method: "POST", path: "/api/v2/API_TOKENS.json" },
+  ] as const;
+  const results = await Promise.all(
+    writes.map(async (write) => await run(call(apiWrite, write)))
+  );
+  for (const result of results) {
+    assert.ok(
+      result._tag === "Failure" && result.failure instanceof NotOffered,
+      JSON.stringify(result)
+    );
+  }
+  assert.equal(sent.length, 0);
+});
+
+await test("credentials in Zendesk's answers are blanked, where Zendesk uses each field for one", async () => {
+  const { run } = zendesk({
+    "GET /api/v2/targets.json": ok({
+      targets: [
+        {
+          id: 1,
+          password: "p",
+          token: "t",
+          type: "http_target",
+          username: "u",
+        },
+      ],
+    }),
+    "GET /api/v2/webhooks/01H": ok({
+      webhook: {
+        authentication: {
+          add_position: "header",
+          data: { token: "t" },
+          type: "bearer_token",
+        },
+        id: "01H",
+      },
+    }),
+  });
+  const targets = success(
+    await run(call(apiRead, { path: "/api/v2/targets.json" }))
+  );
+  assert.deepEqual(targets.body, {
+    targets: [
+      {
+        id: 1,
+        password: "[withheld]",
+        token: "[withheld]",
+        type: "http_target",
+        username: "u",
+      },
+    ],
+  });
+  const hook = success(
+    await run(call(apiRead, { path: "/api/v2/webhooks/01H" }))
+  );
+  assert.deepEqual(hook.body, {
+    webhook: {
+      authentication: {
+        add_position: "header",
+        data: "[withheld]",
+        type: "bearer_token",
+      },
+      id: "01H",
+    },
+  });
 });
