@@ -4,11 +4,11 @@ import { Effect, Schema } from "effect";
 import { defineSettings } from "iii-effect";
 
 export const settings = defineSettings({
-  description: "How hello::greet greets.",
+  description: "How greeter::greet greets.",
   schema: Schema.Struct({
     greeting: Schema.NonEmptyString.annotate({
       description:
-        "The word hello::greet puts before the name, such as Hello or Hi.",
+        "The word greeter::greet puts before the name, such as Hello or Hi.",
     }).pipe(Schema.withDecodingDefaultKey(Effect.succeed("Hello"))),
   }),
 });

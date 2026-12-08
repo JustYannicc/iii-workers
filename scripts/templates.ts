@@ -1,0 +1,136 @@
+// Names a new worker may not take. Registry names are global and the first publisher keeps one,
+// and an engine runs one worker per name, so a worker named like one of iii's own cannot be
+// published and cannot run beside it.
+
+/** The workers `pnpm new-worker` and `pnpm new-service` copy. Never published; no copy keeps their names. */
+export const TEMPLATES: readonly string[] = ["greeter", "sample-service"];
+
+/**
+ * iii's own workers: every manifest in github.com/iii-hq/workers, and those iii publishes from
+ * elsewhere, as of 8 December 2026. `isPublished` also asks the registry, which knows newer ones.
+ */
+export const STOCK: readonly string[] = [
+  "a2ui",
+  "acp",
+  "acp-client",
+  "ade",
+  "approval-gate",
+  "bridge",
+  "browser",
+  "canvas",
+  "claude-code",
+  "code-runner",
+  "codex",
+  "compose-ui",
+  "computer",
+  "configuration",
+  "context-manager",
+  "control-plane",
+  "cron",
+  "cursor",
+  "database",
+  "devin",
+  "document",
+  "email",
+  "eval",
+  "fp",
+  "github",
+  "grok",
+  "harness",
+  "harness-e2e",
+  "hello-node",
+  "hello-python",
+  "hermes",
+  "http",
+  "ide",
+  "iii-cloud",
+  "iii-directory",
+  "iii-observability",
+  "iii-sandbox",
+  "iii-worker-manager",
+  "image-resize",
+  "ios-simulator",
+  "judge",
+  "judge-clef",
+  "judge-decider",
+  "judge-laya",
+  "judge-openai",
+  "judge-semif",
+  "judge-typesafe",
+  "kanban",
+  "llm-router",
+  "lsp",
+  "mcp-client",
+  "mcp-server",
+  "memory",
+  "memory-consolidate",
+  "mesh",
+  "onboarding",
+  "opencode",
+  "opengantry",
+  "openwiki",
+  "pdf",
+  "pi",
+  "provider-anthropic",
+  "provider-antigravity",
+  "provider-claude-code",
+  "provider-command-code",
+  "provider-deepseek",
+  "provider-elevenlabs",
+  "provider-gemini",
+  "provider-github-copilot",
+  "provider-kimi",
+  "provider-llamacpp",
+  "provider-openai",
+  "provider-openai-codex",
+  "provider-opencode-go",
+  "provider-openrouter",
+  "provider-sarvam",
+  "provider-xai",
+  "provider-zai",
+  "pubsub",
+  "queue",
+  "rbac-proxy",
+  "sandbox-code-runner",
+  "sandbox-libkrun",
+  "secrets",
+  "security-scan",
+  "sentinel",
+  "session-manager",
+  "slack",
+  "state",
+  "storage",
+  "stories",
+  "system",
+  "tailscale",
+  "telegram-bot",
+  "tmux",
+  "tunnel",
+  "voice",
+  "vscode",
+  "web",
+  "whatsapp",
+  "workflow",
+  "worktree",
+];
+
+/**
+ * Whether the registry has a public worker of this name: its page answers 200. Undefined when
+ * the registry could not be asked (offline), which the caller reports without stopping.
+ */
+export const isPublished = async (
+  name: string
+): Promise<boolean | undefined> => {
+  try {
+    const response = await fetch(`https://iii.dev/registry/workers/${name}`, {
+      method: "HEAD",
+      signal: AbortSignal.timeout(5000),
+    });
+    if (response.status === 404) {
+      return false;
+    }
+    return response.ok ? true : undefined;
+  } catch {
+    return undefined;
+  }
+};

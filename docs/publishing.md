@@ -1,6 +1,6 @@
 # Publishing a worker to the iii registry
 
-Checked against https://iii.dev/registry/publish on 4 December 2026, with `registry` 0.9.0. A dry run of `workers/hello` against a live engine passed that day.
+Checked against https://iii.dev/registry/publish on 4 December 2026, with `registry` 0.9.0. A dry run of `workers/hello` (now `workers/greeter`) against a live engine passed that day.
 
 ## What the registry accepts
 
@@ -11,11 +11,11 @@ Checked against https://iii.dev/registry/publish on 4 December 2026, with `regis
 
 ## What each worker folder needs
 
-`iii.worker.yaml`, `README.md` (it becomes the worker's page), `package.json` and `skills/SKILL.md`. The manifest's `name` equals the package name, `scripts.start` is set, and `scripts.setup` is absent. `workers/hello` has all of it.
+`iii.worker.yaml`, `README.md` (it becomes the worker's page), `package.json` and `skills/SKILL.md`. The manifest's `name` equals the package name, `scripts.start` is set, and `scripts.setup` is absent. `workers/greeter` has all of it.
 
 ## What the bundle holds
 
-`pnpm pack-worker` checks that the package name, the manifest's `name`, the skill's `name` and the README's title agree; that a copy of the template keeps none of its names (`signalbox-hello`, `hello::`) or its description; and that every function README.md and SKILL.md document under the worker's prefix is in `src/contracts.ts`. Then it builds:
+`pnpm pack-worker` checks that the package name, the manifest's `name`, the skill's `name` and the README's title agree; that a copy of a template keeps none of its names (`greeter::`, `"greeter"`, and the same for `sample-service`) or its description; and that every function README.md and SKILL.md document under the worker's prefix is in `src/contracts.ts`. Then it builds:
 
 - `dist/index.js`: the worker and every dependency in one file, so nothing is installed.
 - `package.json`: written for the bundle with the name, version, license and description, and no dependencies. The registry reads the version from it; a `workspace:` range from the source manifest would mean nothing outside this repository.
@@ -34,7 +34,7 @@ pnpm publish-worker <folder> --publish   # packs, then publishes; reads REGISTRY
 
 The worker has to be running and connected to the engine while publishing: the registry reads its functions and their schemas from there. A dry run needs no API key; a real publish reads `REGISTRY_API_KEY`. `--tag next` publishes a candidate that version ranges skip.
 
-`workers/hello` is a template. Dry-run it only: publishing it would claim a public name for a test worker, and `pnpm publish-worker hello --publish` refuses.
+`workers/greeter` and `workers/sample-service` are templates. Dry-run them only: publishing one would claim a public name for a test worker, and `pnpm publish-worker greeter --publish` refuses.
 
 ## Dependencies on other workers
 

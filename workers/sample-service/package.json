@@ -1,5 +1,5 @@
 {
-  "name": "signalbox-hello",
+  "name": "sample-service",
   "version": "0.0.1",
   "private": true,
   "license": "Apache-2.0",
@@ -15,7 +15,8 @@
   "dependencies": {
     "effect": "4.2.0",
     "evlog": "2.39.0",
-    "iii-effect": "workspace:*"
+    "iii-effect": "workspace:*",
+    "signalbox-connect": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "^24.10.0",

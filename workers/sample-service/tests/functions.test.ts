@@ -1,5 +1,5 @@
 // The functions on a test worker with a stand-in for connect: what they ask connect to send, and
-// what they make of the answer. No engine, no connect, no Example.
+// what they make of the answer. No engine, no connect, no Sample Service.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
@@ -23,7 +23,7 @@ await test("listing items asks connect for the account's items and keeps the con
       method: "GET",
       path: "/v1/items",
       query: { limit: "5" },
-      service: "example",
+      service: "sample-service",
     },
   ]);
   assert.ok(result._tag === "Success");
@@ -41,6 +41,6 @@ await test("an answer the service refuses reaches the caller as a typed failure 
   );
   assert.equal(
     result.failure.message,
-    "Example answered HTTP 403: not allowed"
+    "Sample Service answered HTTP 403: not allowed"
   );
 });

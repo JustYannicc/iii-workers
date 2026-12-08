@@ -1,6 +1,6 @@
 /* oxlint-disable no-redeclare -- a schema and its type share a name. */
 // What the worker offers: ids, typed input and output, typed failures. Every function takes
-// `account`, the name of a connected Example account; without it the default account is used.
+// `account`, the name of a connected Sample Service account; without it the default account is used.
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect";
 
@@ -8,7 +8,7 @@ import { service } from "./service.ts";
 
 export { ServiceRefused, UnexpectedAnswer } from "signalbox-connect/service";
 
-/** What any Example function can fail with. The first two say what a person has to do. */
+/** What any Sample Service function can fail with. The first two say what a person has to do. */
 export const { Failure } = service;
 const { account } = service;
 
@@ -20,9 +20,9 @@ export const Item = Schema.Struct({
 export type Item = typeof Item.Type;
 
 export const listItems = defineFunction({
-  description: "Lists the items of one Example account.",
+  description: "Lists the items of one Sample Service account.",
   error: Failure,
-  id: "example::items::list",
+  id: "sample-service::items::list",
   input: Schema.Struct({
     account,
     limit: Schema.optionalKey(

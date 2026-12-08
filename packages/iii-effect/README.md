@@ -1,6 +1,6 @@
 # iii-effect
 
-Write iii workers in [Effect](https://effect.website) 4, with one [evlog](https://evlog.dev) wide event per function invocation. Every worker in this repository uses it; [`workers/hello`](../../workers/hello) is the example to copy.
+Write iii workers in [Effect](https://effect.website) 4, with one [evlog](https://evlog.dev) wide event per function invocation. Every worker in this repository uses it; [`workers/greeter`](../../workers/greeter) is the example to copy.
 
 ## A worker in four steps
 
@@ -59,7 +59,7 @@ const worker = layer({
 runMain(serve(reserveLive).pipe(Layer.provide(worker)));
 ```
 
-`pnpm new-worker <name>` copies [`workers/hello`](../../workers/hello) into a renamed worker that passes every check; start there.
+`pnpm new-worker <name>` copies [`workers/greeter`](../../workers/greeter) into a renamed worker that passes every check; start there.
 
 **Numbers are `Schema.Finite` or `Schema.Int`, never `Schema.Number`.** `Schema.Number`'s JSON form admits the strings `"NaN"`, `"Infinity"` and `"-Infinity"`, so the engine, the console and every agent would accept them, and the field's description disappears. `defineFunction` and `defineSettings` throw at startup on a schema that admits them, naming the place.
 
@@ -135,16 +135,16 @@ A function can show its result to a person: name a view on its contract, and MCP
 
 ```ts
 export const greet = defineFunction({
-  id: "hello::greet",
+  id: "greeter::greet",
   description: "Greets the given name and shows the greeting in a view.",
   input: Name,
   output: Message,
-  view: "greet", // workers/hello/views/greet.html
+  view: "greet", // workers/greeter/views/greet.html
   readOnly: true, // it changes nothing, so its view may call it again
 });
 
 export const shout = defineFunction({
-  id: "hello::shout",
+  id: "greeter::shout",
   description: "Puts a message in capitals. Only the greeting's view calls it.",
   input: Message,
   output: Message,
@@ -167,7 +167,7 @@ One complete HTML document, with its scripts and styles inline. Every view gets 
     view.onResult((output) => (greeting.textContent = output.message)); // the function's output
     view.onError((message) => (greeting.textContent = message)); // it failed or was cancelled
     shout.onclick = async () => {
-      const { message } = await view.call("hello::shout", {
+      const { message } = await view.call("greeter::shout", {
         message: greeting.textContent,
       });
       greeting.textContent = message;
@@ -227,11 +227,11 @@ Whatever shows it, a view reaches every address its `csp` names. One that names 
 
 ### Seeing a view
 
-Run the worker and the door, then point an MCP host at the app's address: `http://<the http worker>/mcp/<worker>` (by default port 3111 on the engine's machine). The [reference host](https://github.com/modelcontextprotocol/ext-apps/tree/main/examples/basic-host) shows one without any account: `SERVERS='["http://127.0.0.1:3111/mcp/signalbox-hello"]' npm start`. A view's file is read again on every open, so an edit shows on the next call without a restart.
+Run the worker and the door, then point an MCP host at the app's address: `http://<the http worker>/mcp/<worker>` (by default port 3111 on the engine's machine). The [reference host](https://github.com/modelcontextprotocol/ext-apps/tree/main/examples/basic-host) shows one without any account: `SERVERS='["http://127.0.0.1:3111/mcp/greeter"]' npm start`. A view's file is read again on every open, so an edit shows on the next call without a restart.
 
 ### Testing a view
 
-Serve the functions on `testLayer({ name })` with `viewFiles(new URL("../views/", import.meta.url))` (views are otherwise read from `views/` in the folder the worker starts in), and `call(viewReader(name), { uri })` to get the HTML, where `name` is the worker's name (its package name) and `uri` is `ui://<name>/<view>.html`; `workers/hello/tests` does this. `pnpm pack-worker` inlines every named view into `dist/index.js`, so the bundle has no `views/` folder, and fails when one is missing.
+Serve the functions on `testLayer({ name })` with `viewFiles(new URL("../views/", import.meta.url))` (views are otherwise read from `views/` in the folder the worker starts in), and `call(viewReader(name), { uri })` to get the HTML, where `name` is the worker's name (its package name) and `uri` is `ui://<name>/<view>.html`; `workers/greeter/tests` does this. `pnpm pack-worker` inlines every named view into `dist/index.js`, so the bundle has no `views/` folder, and fails when one is missing.
 
 ## Testing
 

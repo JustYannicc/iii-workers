@@ -1,6 +1,6 @@
 // What the worker offers: ids, typed input and output, typed failures. The engine shows the
 // JSON Schemas derived from these, and a worker that calls them imports this file
-// (`import { greet } from "signalbox-hello/contracts"`).
+// (`import { greet } from "greeter/contracts"`).
 import { Schema } from "effect";
 import { CallFailed, defineFunction } from "iii-effect";
 
@@ -21,7 +21,7 @@ export const greet = defineFunction({
   description:
     "Greets the given name and shows the greeting in a view. Used to check the engine end to end.",
   error: BlankName,
-  id: "hello::greet",
+  id: "greeter::greet",
   input: Name,
   output: Message,
   // It changes nothing, so the view may call it again.
@@ -32,7 +32,7 @@ export const greet = defineFunction({
 
 export const shout = defineFunction({
   description: "Puts a message in capitals. Only the greeting's view calls it.",
-  id: "hello::shout",
+  id: "greeter::shout",
   input: Message,
   output: Message,
   readOnly: true,
@@ -42,10 +42,10 @@ export const shout = defineFunction({
 
 export const welcome = defineFunction({
   description:
-    "Greets the given name through hello::greet and welcomes them. Used to follow a call across functions.",
-  // Its own failure, and hello::greet failing for any other reason (timed out, not running).
+    "Greets the given name through greeter::greet and welcomes them. Used to follow a call across functions.",
+  // Its own failure, and greeter::greet failing for any other reason (timed out, not running).
   error: Schema.Union([BlankName, CallFailed]),
-  id: "hello::welcome",
+  id: "greeter::welcome",
   input: Name,
   output: Message,
 });

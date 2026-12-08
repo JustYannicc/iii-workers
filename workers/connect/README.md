@@ -4,7 +4,7 @@ Connects accounts of outside services, keeps them working, and sends requests as
 
 Services that share a sign-in form a **suite**: one Google account serves Gmail, Drive and every other Google service a person turns on for it. A service on its own is a suite of one.
 
-It is written with Effect and evlog through [`iii-effect`](../../packages/iii-effect). Each service is a small worker of its own, started with `pnpm new-service` (see [Adding a service](#adding-a-service)): [`signalbox-todoist`](../todoist) signs in by itself, [`signalbox-gmail`](../gmail) and [`signalbox-drive`](../drive) share the Google suite, and [`signalbox-example`](../example), the template, takes an API key.
+It is written with Effect and evlog through [`iii-effect`](../../packages/iii-effect). Each service is a small worker of its own, started with `pnpm new-service` (see [Adding a service](#adding-a-service)): [`signalbox-todoist`](../todoist) signs in by itself, [`signalbox-gmail`](../gmail) and [`signalbox-drive`](../drive) share the Google suite, and [`sample-service`](../sample-service), the template, takes an API key.
 
 ## What a person does
 
@@ -133,10 +133,10 @@ The worker sets `III_DISABLE_TRACE_PAYLOADS=1` for itself: iii's SDK otherwise c
 ## Adding a service
 
 ```sh
-pnpm new-service notes Notes "Reads and writes a person's notes, for any Notes account connected through signalbox-connect."
+pnpm new-service notes Notes "Reads and writes a person's notes, for any Notes account connected through connect."
 ```
 
-makes `workers/notes`, package `signalbox-notes`: a service worker that passes every check as it is, with a description of the service, one function (`notes::items::list` in `src/functions.ts`), its test on a stand-in for connect, README, skill and permissions. It points at a placeholder API until `src/service.ts` says where the real one is. The description is one line without `"`, `: ` or ` #`. Then:
+makes `workers/notes`, package `notes`: a service worker that passes every check as it is, with a description of the service, one function (`notes::items::list` in `src/functions.ts`), its test on a stand-in for connect, README, skill and permissions. It points at a placeholder API until `src/service.ts` says where the real one is. The description is one line without `"`, `: ` or ` #`. Then:
 
 1. **Describe the service** in `src/service.ts` (fields below). Ask for the scopes the functions need and no more: adding one later means every connected account signs in again.
 2. **Write one contract per operation** in `src/contracts.ts`: `<service>::<things>::<verb>` with the verbs `list`, `get`, `create`, `update`, `delete`, plus the service's own where it has them. Give every input `account` and the shared `Failure`, both from the service, and every output a schema of the fields you stand behind. Ids that go into a path get a pattern such as `^[A-Za-z0-9_-]+$`, and are passed through `encodeURIComponent`.

@@ -1,5 +1,5 @@
 iii: v1
-name: signalbox-hello
+name: greeter
 language: javascript
 description: Proves a worker can register with the engine and be called.
 deploy: bundle

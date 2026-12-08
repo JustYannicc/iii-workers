@@ -1,7 +1,7 @@
 iii: v1
-name: signalbox-example
+name: sample-service
 language: javascript
-description: Example's items as functions, for any Example account connected through signalbox-connect.
+description: Sample Service's items as functions, for any Sample Service account connected through the connect worker.
 deploy: bundle
 manifest: package.json
 license: Apache-2.0

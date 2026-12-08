@@ -59,7 +59,7 @@ export const watchConnection = (
   });
 
 export interface WorkerOptions {
-  /** Registry name of the worker, such as `signalbox-hello`: the package name. */
+  /** Registry name of the worker, such as `greeter`: the package name. */
   readonly name: string;
   /** The worker's version, its package version: `service.version` on its spans and logs. */
   readonly version: string;

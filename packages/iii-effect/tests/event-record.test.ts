@@ -9,14 +9,14 @@ import { MAX_EVENT_BYTES, prepareEvent } from "../src/event-safe.ts";
 import { at } from "./events.ts";
 
 const event: WideEvent = {
-  action: "hello::greet",
+  action: "greeter::greet",
   durationMs: 3,
   environment: "test",
   greeting: { name: "Ada" },
-  iii: { caller: { worker: "caller" }, function: "hello::greet" },
+  iii: { caller: { worker: "caller" }, function: "greeter::greet" },
   level: "info",
   outcome: "success",
-  service: "signalbox-hello",
+  service: "greeter",
   spanId: "00f067aa0ba902b7",
   tags: ["a", "b"],
   timestamp: "2026-12-04T12:00:00.000Z",
@@ -38,10 +38,10 @@ await test("a wide event becomes a log record in its own trace, its key fields a
   assert.ok(log.context !== undefined);
   assert.equal(trace.getSpanContext(log.context)?.traceId, event.traceId);
   assert.deepEqual(log.attributes, {
-    action: "hello::greet",
+    action: "greeter::greet",
     "evlog.wide_event": true,
     "iii.caller.worker": "caller",
-    "iii.function": "hello::greet",
+    "iii.function": "greeter::greet",
     outcome: "success",
   });
 });
