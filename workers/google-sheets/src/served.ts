@@ -26,6 +26,7 @@ import {
   deleteTabLive,
   renameTabLive,
 } from "./structure.ts";
+import { transferHandlers } from "./transfer.ts";
 import {
   appendValuesLive,
   batchClearValuesLive,
@@ -61,5 +62,6 @@ export const served = serve(
   getDeveloperMetadataLive,
   searchDeveloperMetadataLive,
   ...routes,
-  ...fileRoutes
+  ...fileRoutes,
+  ...transferHandlers
 );

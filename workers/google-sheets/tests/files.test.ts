@@ -10,7 +10,6 @@ import {
   addComment,
   copySpreadsheet,
   emailSpreadsheet,
-  importSpreadsheet,
   insertFileChip,
   listComments,
   listVersions,
@@ -36,13 +35,6 @@ await test("every Drive-side function refuses with its route, and sends nothing"
       call(moveSpreadsheet, { folder_id: "folder-1", spreadsheet_id: ID })
     ),
     await run(call(trashSpreadsheet, { spreadsheet_id: ID })),
-    await run(
-      call(importSpreadsheet, {
-        base64: "YSxi",
-        content_type: "text/csv",
-        into: { mode: "new-tab", spreadsheet_id: ID },
-      })
-    ),
     await run(
       call(emailSpreadsheet, {
         format: "pdf",

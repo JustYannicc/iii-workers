@@ -21,7 +21,7 @@ A spreadsheet is named by its id, the part after `/d/` in its address. Ranges ar
 - A person wants a header bold, columns resized, cells merged, a dropdown, a protected range or a chart: `google-sheets::spreadsheets::batch-update` with Google's Request objects.
 - An automation tags rows it wrote so it can find them again after people sort or insert rows: `createDeveloperMetadata` through batch-update, then the `*-by-data-filter` functions and `google-sheets::developer-metadata::search` with a `developer_metadata_lookup`.
 - A person asks what a cell's formula, note or link is, how it is formatted, or which dropdown it has: `google-sheets::cells::get`. What is frozen, protected, merged, filtered or charted: `google-sheets::spreadsheets::structure`.
-- A function fails with `NotOffered`: the worker cannot do it yet; tell the person, with the route the failure names, and offer what works now (an image in a cell with `=IMAGE(...)`, the first tab as CSV through google-drive's read).
+- A function fails with `NotOffered`: the worker cannot do it yet; tell the person, with the route the failure names, and offer what works now (an image in a cell with `=IMAGE(...)`, a download as xlsx, pdf or csv with `google-sheets::spreadsheets::export`).
 - A function fails with `AccountNotFound` or `SignInRequired`: give the person the `sign_in_url` it carries. If the reason says Sheets is not turned on, the link turns it on.
 
 ## Boundaries
@@ -31,8 +31,8 @@ A spreadsheet is named by its id, the part after `/d/` in its address. Ranges ar
 - In rows to write, `null` leaves a cell as it is and `""` empties it. `google-sheets::values::clear` empties values and keeps formatting.
 - `google-sheets::spreadsheets::batch-update` passes Google's requests through in Google's camelCase; the worker checks only that each is one kind with its body. All apply or none do. Prefer the named tab functions for tab changes.
 - Deleting a tab, or a `deleteSheet` request, takes its cells away; only Google Sheets' version history brings them back. Confirm with the person first.
-- It does not find spreadsheets by name: that is Drive's search. Sharing, copying, moving, trashing, importing, emailing, versions and comments have functions here that fail with `NotOffered` until their route through google-drive is built.
-- Restoring or naming a version, a cell's edit history, named functions, images over cells, drawings, Apps Script, linking a form, notification settings, spelling, Gemini, data extraction, download, publish, the activity dashboard, timelines and add-ons have functions that fail with `NotOffered` until their route is built.
+- It does not find spreadsheets by name: that is Drive's search. Sharing, copying, moving, trashing, emailing, versions and comments have functions here that fail with `NotOffered` until their route through google-drive is built; importing into an existing spreadsheet too.
+- Restoring or naming a version, a cell's edit history, named functions, images over cells, drawings, Apps Script, linking a form, notification settings, spelling, Gemini, data extraction, downloading one tab or as ods, tsv or zipped HTML, publish, the activity dashboard, timelines and add-ons have functions that fail with `NotOffered` until their route is built.
 - A 404 means the account cannot open the spreadsheet: try another account, or read without `account`.
 
 ## Functions
@@ -58,12 +58,14 @@ A spreadsheet is named by its id, the part after `/d/` in its address. Ranges ar
 - `google-sheets::spelling::check` — spelling suggestions; not offered yet.
 - `google-sheets::gemini::ask` — Gemini in Sheets; not offered yet.
 - `google-sheets::chips::extract` — data extraction from smart chips; not offered yet.
-- `google-sheets::spreadsheets::export` and `google-sheets::spreadsheets::publish` — download a file, or publish to the web; not offered yet.
+- `google-sheets::spreadsheets::export` — download it as xlsx, pdf, or the first tab as csv, through google-drive (needs google-drive running).
+- `google-sheets::spreadsheets::publish` — publish to the web; not offered yet.
 - `google-sheets::activity::get` — who viewed the spreadsheet; not offered yet.
 - `google-sheets::timelines::create` — a timeline view; not offered yet.
 - `google-sheets::add-ons::install` — install an add-on; not offered yet.
 - `google-sheets::spreadsheets::copy`, `google-sheets::spreadsheets::share`, `google-sheets::spreadsheets::move` and `google-sheets::spreadsheets::trash` — the spreadsheet as a Drive file; not offered yet.
-- `google-sheets::spreadsheets::import` and `google-sheets::spreadsheets::email` — make a sheet from a file, or email it as one; not offered yet.
+- `google-sheets::spreadsheets::import` — make a new sheet from an xlsx, xls, ods, csv or tsv file, through google-drive; into an existing one not offered yet.
+- `google-sheets::spreadsheets::email` — email it as a file; not offered yet.
 - `google-sheets::versions::list` — the list of versions; not offered yet.
 - `google-sheets::comments::list` and `google-sheets::comments::add` — read, add, reply to and resolve comments; not offered yet.
 - `google-sheets::chips::insert-file` — a file smart chip; not offered yet.
