@@ -20,6 +20,15 @@ import {
 import type { GoogleItem, PublishSettings } from "./google.ts";
 import { service } from "./service.ts";
 
+/** The question ids of an item: its question, or each question of a grid. */
+const questionIdsOf = (item: GoogleItem) =>
+  [
+    item.questionItem?.question?.questionId,
+    ...(item.questionGroupItem?.questions ?? []).map(
+      (question) => question.questionId
+    ),
+  ].filter((id): id is string => id !== undefined);
+
 const kindOf = (item: GoogleItem) =>
   KINDS.find(([field]) => item[field] !== undefined)?.[1] ?? "other";
 
@@ -45,6 +54,7 @@ const formOf = (form: GoogleForm): Form => ({
   items: (form.items ?? []).map((item) => ({
     id: item.itemId ?? null,
     kind: kindOf(item),
+    question_ids: questionIdsOf(item),
     title: item.title ?? null,
   })),
   linked_sheet_id: form.linkedSheetId ?? null,
@@ -91,6 +101,16 @@ export const createFormLive = implement(createForm, (input) =>
   })
 );
 
+// https://developers.google.com/workspace/forms/api/reference/rest/v1/forms/request
+const REQUEST_KINDS = new Set([
+  "createItem",
+  "deleteItem",
+  "moveItem",
+  "updateFormInfo",
+  "updateItem",
+  "updateSettings",
+]);
+
 // https://developers.google.com/workspace/forms/api/reference/rest/v1/forms/batchUpdate
 export const batchUpdateLive = implement(batchUpdate, (input) =>
   Effect.gen(function* batchUpdateHandler() {
@@ -98,8 +118,16 @@ export const batchUpdateLive = implement(batchUpdate, (input) =>
     log.set({
       forms: {
         form: input.id,
-        // The kinds of request, such as createItem: never their content.
-        requests: input.requests.flatMap((request) => Object.keys(request)),
+        // The kinds of request Google knows, such as createItem, and how many: never their
+        // content, nor a key the caller made up.
+        requests: input.requests.length,
+        kinds: [
+          ...new Set(
+            input.requests.flatMap((request) =>
+              Object.keys(request).filter((key) => REQUEST_KINDS.has(key))
+            )
+          ),
+        ],
       },
     });
     const answer = yield* service

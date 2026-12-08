@@ -9,15 +9,17 @@ import { GoogleResponse, ResponseList } from "./google.ts";
 import type { GoogleAnswer } from "./google.ts";
 import { service } from "./service.ts";
 
+// Google leaves out a false or a 0, so a grade that is there but empty is a wrong answer worth
+// nothing; no grade at all is an answer that was not graded.
 const answerOf = (questionId: string, answer: GoogleAnswer) => ({
-  correct: answer.grade?.correct ?? null,
+  correct: answer.grade === undefined ? null : (answer.grade.correct ?? false),
   files: (answer.fileUploadAnswers?.answers ?? []).map((file) => ({
     file_id: file.fileId,
     file_name: file.fileName ?? "",
     mime_type: file.mimeType ?? "",
   })),
   question_id: answer.questionId ?? questionId,
-  score: answer.grade?.score ?? null,
+  score: answer.grade === undefined ? null : (answer.grade.score ?? 0),
   text: (answer.textAnswers?.answers ?? []).flatMap((each) =>
     each.value === undefined ? [] : [each.value]
   ),

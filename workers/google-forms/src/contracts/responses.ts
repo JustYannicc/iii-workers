@@ -22,12 +22,12 @@ export const Answer = Schema.Struct({
   ),
   question_id: Schema.String.annotate({
     description:
-      "The question's id, as google-forms::google-forms::batch-update and Google's form JSON name it.",
+      "The question it answers: one of an item's question_ids in google-forms::forms::get.",
   }),
   score: Schema.NullOr(Schema.Finite),
   text: Schema.Array(Schema.String).annotate({
     description:
-      "The values given: one for a choice, several for checkboxes, a number for a scale, 1986-05-19 14:51 for a date, HH:MM for a time.",
+      "The values given: one for a choice, several for checkboxes, a number for a scale; a date as MM-DD, YYYY-MM-DD, MM-DD HH:MM or YYYY-MM-DD HH:MM; a time or a duration as HH:MM.",
   }),
 });
 
@@ -51,7 +51,7 @@ export type FormResponse = typeof FormResponse.Type;
 export const listResponses = defineFunction({
   ...reads,
   description:
-    "Lists the answers people sent to a Google Form, with every question's answer, oldest first as Google gives them. submitted_after returns only newer ones.",
+    "Lists the answers people sent to a Google Form, with every question's answer, in no order Google promises. submitted_after returns only those submitted later: to check for new ones, pass the latest submitted_at seen.",
   error: Failure,
   id: "google-forms::responses::list",
   input: Schema.Struct({
