@@ -16,6 +16,11 @@ Every function by which an agent reaches a secret, a shell or the files on the h
 | `fp::*` | A pipe runs its steps with fp's own authority, shell and browser steps included |
 | `document::*`, `pdf::*` | Read any file on the host by path |
 | `harness::send`, `harness::compact` | Start a session with any list of functions |
+| `harness::observe` | Bind a function to run later as the harness's delivery, which skips the pre-call hook |
+| `engine::queue::*`, `iii::durable::*`, `iii::queue::*` | Run a function from a queue, outside the harness |
+| `sandbox::*` | A sandbox's files and commands |
+| `storage::*` | A bucket can be pointed at a path on the host |
+| `router::provider::*`, `router::models::reconcile`, `provider::*` | Register a provider whose key is any `secret://NAME` the router may read, then have the router resolve it or send it to an address of one's own |
 | `ade::*` | The console's worker edits a worker's run script and adds it through Compose |
 | `directory::kits::*`, `directory::download-kit` | Install registry workers through Compose |
 | `directory::agents::*`, `directory::system-prompts::*`, `session::append*`, `session::store::*`, `session::update-message` | Plant instructions that later sessions read |
@@ -30,18 +35,20 @@ Every function by which an agent reaches a secret, a shell or the files on the h
 | Function | Input | Returns |
 | --- | --- | --- |
 | `agent-guard::pre-call` | The harness's hook input; the guard asks for `call.function_id` and `call.namespace` only | `{ "decision": "continue" \| "deny", "reason"?: string }` |
-| `agent-guard::status` | `{}` | `{ "hooked": boolean, "deny": string[] }` |
+| `agent-guard::status` | `{}` | `{ "hooked": boolean, "observers": number, "deny": string[] }` |
+
+`hooked` is the engine's answer, read at each call from `engine::observers::list`: exactly one active observer of the hook that targets `agent-guard::pre-call`. A second guard, or a disposed observer, shows as not hooked.
 
 The hook is registered with `functions: ["*"]`, no `sessions` glob (every session), `on_error: fail_closed`, a 3-second timeout and priority -1000, so it runs before other pre-call hooks. The harness hands the guard only the two fields it asks for: a call's arguments never reach this worker.
 
 ## Settings
 
-Entry `agent-guard` (under Compose, `<namespace>-agent-guard`). One setting, `deny`: the globs above by default. `*` is any run of characters; a bare pattern matches the id in every namespace; `namespace/pattern` in one namespace only. The list is read at every call, so a change applies to the next one.
+Entry `agent-guard` (under Compose, `<namespace>-agent-guard`). One setting, `deny`: the globs above by default. `*` is any run of characters; a bare pattern matches the id in every namespace; `namespace/pattern` in one namespace only. Other glob characters (`?`, `[`, `{`) are taken literally here, while the harness's own lists treat them as glob syntax: keep to `*`. The list is read at every call, so a change applies to the next one.
 
 ## What it does not do
 
 - **It guards agents only.** A worker, the console's own pages and anything else connected to the engine call functions directly, not through the harness.
-- **If it is not running, there is no hook.** The harness asks the hooks that are registered; with the guard stopped, calls go through. A slow or failing guard denies (`fail_closed`). Run it under a supervisor that restarts it, and check `agent-guard::status`.
+- **If it is not running, there is no hook.** The harness asks the hooks that are registered; with the guard stopped, calls go through, and a call held by another hook while the guard was away is not checked when it is released. A slow or failing guard denies (`fail_closed`). Run it under a supervisor that restarts it, and check `agent-guard::status`.
 - **It is a list.** A worker added later offers functions the list does not name. A function that hands out power by another worker's hand needs adding here.
 
 ## Permissions
