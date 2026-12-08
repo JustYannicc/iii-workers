@@ -1,6 +1,40 @@
 # jira
 
-Jira Cloud as functions on the engine, for any Atlassian account connected through [`signalbox-connect`](../connect): what a person does in Jira's web app, an agent can do and see the same. Every operation Atlassian documents for Jira and Jira Software is a typed function generated from Atlassian's own OpenAPI documents (700 of them, 656 callable with a person's sign-in); hand-written functions sit beside them where the raw API is hard for a person or an agent to use (text instead of Atlassian Document Format, names instead of ids); and what Atlassian's OAuth API does not offer has a function too, which fails with `NotOffered` naming the route that will carry it.
+Jira Cloud as functions on the engine, for any Atlassian account connected through [`signalbox-connect`](https://github.com/JustYannicc/iii-workers/tree/main/workers/connect): what a person does in Jira's web app, an agent can do and see the same. Every operation Atlassian documents for Jira and Jira Software is a typed function generated from Atlassian's own OpenAPI documents (700 of them, 656 callable with a person's sign-in); hand-written functions sit beside them where the raw API is hard for a person or an agent to use (text instead of Atlassian Document Format, names instead of ids); and what Atlassian's OAuth API does not offer has a function too, which fails with `NotOffered` naming the route that will carry it.
+
+## Install
+
+```sh
+iii call compose::add worker=connect worker=jira
+```
+
+It needs [connect](https://github.com/JustYannicc/iii-workers/tree/main/workers/connect) on the same engine, which holds the Atlassian accounts and adds their credentials to each request.
+
+## Quickstart
+
+```sh
+iii call jira::issues::search --json '{"jql":"assignee = currentUser() AND statusCategory != Done ORDER BY updated DESC"}'
+# { "issues": [ { "key": "PROJ-12", "summary": "…", "status": "In Progress", "url": "https://<site>.atlassian.net/browse/PROJ-12", … } ], "next_page_token": null }
+
+iii call jira::issues::transition --json '{"key":"PROJ-12","to":"Done","comment":"Shipped."}'
+# { "key": "PROJ-12", "transition": { "id": "31", "name": "Done", "to": "Done" } }
+
+iii call jira::api::get-issue --json '{"issueIdOrKey":"PROJ-12","fields":["summary","status"]}'
+# Jira's own answer for the issue, as its REST API documents it
+```
+
+## Configuration
+
+Entry `jira` in iii's configuration worker; a change applies to the next call, without a restart. An account is connected through connect (see Connect an account, below).
+
+| Setting | Default | What it changes |
+| --- | --- | --- |
+| `default_site` | empty | The site a call uses when it names none and the account reaches several, or always for an API token account (by name or address, not cloud id) |
+| `page_size` | `25` | How many a hand-written list answers when the call does not say (1 to 100) |
+
+`pnpm call configuration::set '{"id":"jira","value":{"default_site":"example","page_size":25}}'`
+
+## How it works
 
 Jira is a service of the Atlassian suite. One Atlassian sign-in serves Jira, Confluence and Jira Service Management, each turned on by itself; turning one on later asks Atlassian only for what it adds. The worker holds no token. It sends every request through `connect::request`, which adds the account's token and renews it.
 
@@ -267,15 +301,6 @@ Where an operator does want one, the route is an app credential through connect 
 | `getUserEmail`, `getUserEmailBulk` | A token account. A person's email as Jira shows it, within their profile visibility, is in `jira::api::get-user` now |
 | `deleteWorkflowTransitionRuleConfigurations` | A token account; it deletes an app's transition rules, as above |
 | `getWorklogsByIssueIdAndWorklogId` | Internal; `jira::api::get-worklogs-for-ids` reads the same worklogs now |
-
-## Settings
-
-| Setting | Default | What it changes |
-| --- | --- | --- |
-| `default_site` | empty | The site a call uses when it names none and the account reaches several, or always for an API token account (by name or address, not cloud id) |
-| `page_size` | `25` | How many a hand-written list answers when the call does not say (1 to 100) |
-
-`pnpm call configuration::set '{"id":"jira","value":{"default_site":"example","page_size":25}}'`
 
 ## Failures
 
