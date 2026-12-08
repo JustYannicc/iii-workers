@@ -12,7 +12,12 @@ import {
 } from "../src/accounts.ts";
 import { sendAs, urlOf, withhold } from "../src/api.ts";
 import { checkAll, recover } from "../src/check.ts";
-import { renameAccountLive, requestLive } from "../src/functions.ts";
+import {
+  getAccountLive,
+  labelAccountLive,
+  renameAccountLive,
+  requestLive,
+} from "../src/functions.ts";
 import { tokenName } from "../src/token-store.ts";
 import { connect, makeWorld, open } from "./harness.ts";
 import type { World } from "./harness.ts";
@@ -75,18 +80,28 @@ await test("a request carries the account's token and returns the service's answ
   const exit = await run(
     Effect.gen(function* plain() {
       yield* connect(provider, "main");
-      return yield* requestLive.handler({
+      yield* labelAccountLive.handler({
+        account: "main",
+        labels: ["work"],
+        service: "tasks",
+      });
+      // What a rule would ask before the call: the default account, with its labels.
+      const before = yield* getAccountLive.handler({ service: "tasks" });
+      const answer = yield* requestLive.handler({
         body: { title: "x" },
         method: "POST",
         path: "/api/items",
         query: { a: "1" },
         service: "tasks",
       });
+      return { answer, before };
     })
   );
   await close();
   assert.ok(Exit.isSuccess(exit));
-  assert.deepEqual(exit.value, {
+  assert.equal(exit.value.before.account, "main");
+  assert.deepEqual(exit.value.before.labels, ["work"]);
+  assert.deepEqual(exit.value.answer, {
     account: "main",
     body: {
       body: { title: "x" },
@@ -94,6 +109,7 @@ await test("a request carries the account's token and returns the service's answ
       path: "/api/items",
       query: { a: "1" },
     },
+    labels: ["work"],
     status: 200,
   });
 });

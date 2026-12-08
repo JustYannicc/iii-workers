@@ -463,6 +463,15 @@ export const linkKey = defineFunction({
   output: Account,
 });
 
+export const getAccount = defineFunction({
+  description:
+    "Says which account a call for a service would use, with its labels and state: the one named, or the default. For a worker that has to know before it acts, such as a rule deciding on a personal account.",
+  error: Schema.Union([UnknownService, AccountNotFound]),
+  id: "connect::accounts::get",
+  input: AccountRef,
+  output: Account,
+});
+
 export const labelAccount = defineFunction({
   description:
     "Sets the labels of one account, such as personal or work, replacing the ones it had.",
@@ -555,6 +564,10 @@ export const request = defineFunction({
     }),
     body: Schema.Unknown.annotate({
       description: "Parsed JSON, or text, or null when the response was empty.",
+    }),
+    labels: Schema.Array(Schema.String).annotate({
+      description:
+        "The labels of the account the request was made as, such as personal or work.",
     }),
     status: Schema.Int,
   }),

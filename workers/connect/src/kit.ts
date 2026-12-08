@@ -16,6 +16,7 @@ import { call, EvlogLogger } from "iii-effect";
 import {
   AccountLabel,
   AccountNotFound,
+  getAccount,
   registerService,
   request,
   ServiceUnavailable,
@@ -141,7 +142,11 @@ export const defineService = (service: Service) => {
       })
     );
     log.set({
-      [service.id]: { account: response.account, status: response.status },
+      [service.id]: {
+        account: response.account,
+        labels: response.labels,
+        status: response.status,
+      },
     });
     if (response.status < 200 || response.status >= 300) {
       return yield* new ServiceRefused({
@@ -196,6 +201,25 @@ export const defineService = (service: Service) => {
         Effect.forkScoped
       )
     ),
+    /**
+     * The account a call would use, with its labels and state, without calling the service: the
+     * one named, or the default. What a rule needs to know before the call runs.
+     */
+    find: (account?: string) =>
+      call(getAccount, {
+        ...(account === undefined ? {} : { account }),
+        service: service.id,
+      }).pipe(
+        Effect.catchTag("CallFailed", ({ message }) =>
+          Effect.fail(
+            new ServiceUnavailable({
+              reason: `connect did not answer: ${message}`,
+              service: service.id,
+            })
+          )
+        ),
+        Effect.catchTag("UnknownService", Effect.die)
+      ),
     send,
     service,
   };
