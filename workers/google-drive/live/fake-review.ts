@@ -1,6 +1,6 @@
+import type { Answer } from "connect/testing";
 // The Drive fake's review: approvals, comments and replies.
 import { Predicate } from "effect";
-import type { Answer } from "signalbox-connect/testing";
 
 import { bodyOf, notFound, NOW, ok, userOf } from "./fake-kit.ts";
 import type { Request, Route } from "./fake-kit.ts";

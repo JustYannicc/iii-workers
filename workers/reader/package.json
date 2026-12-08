@@ -1,5 +1,5 @@
 {
-  "name": "signalbox-reader",
+  "name": "reader",
   "version": "0.2.0",
   "private": true,
   "license": "Apache-2.0",
@@ -19,7 +19,7 @@
     "evlog": "2.39.0",
     "iii-effect": "workspace:*",
     "linkedom": "0.18.15",
-    "signalbox-media": "workspace:*"
+    "media": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "^24.10.0",

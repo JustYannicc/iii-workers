@@ -1,3 +1,4 @@
+import { ServiceRefused } from "connect/service";
 // The handlers of a Google Doc's versions, sharing, approvals and downloads: each calls the
 // google-drive worker's function and answers in this worker's words.
 import { Effect } from "effect";
@@ -10,7 +11,6 @@ import {
   updateRevision,
 } from "google-drive/contracts";
 import { implement } from "iii-effect";
-import { ServiceRefused } from "signalbox-connect/service";
 
 import { accountOf, drive, notADoc, theDocument } from "./drive.ts";
 import { NotOffered } from "./fields.ts";

@@ -9,7 +9,7 @@ import { workflowLayer } from "./workflows.ts";
 
 const worker = layer({
   description:
-    "Everything a person does in Gmail, for any Google account connected through signalbox-connect. Search, read, organise, snooze, block, write, schedule and send, and manage filters, labels and settings.",
+    "Everything a person does in Gmail, for any Google account connected through the connect worker. Search, read, organise, snooze, block, write, schedule and send, and manage filters, labels and settings.",
   name: manifest.name,
   version: manifest.version,
 });

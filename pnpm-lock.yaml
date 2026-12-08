@@ -231,6 +231,9 @@ importers:
 
   packages/google-suite:
     dependencies:
+      connect:
+        specifier: workspace:*
+        version: link:../../workers/connect
       effect:
         specifier: 4.2.0
         version: 4.2.0
@@ -240,9 +243,6 @@ importers:
       iii-effect:
         specifier: workspace:*
         version: link:../iii-effect
-      signalbox-connect:
-        specifier: workspace:*
-        version: link:../../workers/connect
     devDependencies:
       '@types/node':
         specifier: ^24.10.0
@@ -376,28 +376,6 @@ importers:
         specifier: 7.0.2
         version: 7.0.2
 
-  workers/door:
-    dependencies:
-      effect:
-        specifier: 4.2.0
-        version: 4.2.0
-      evlog:
-        specifier: 2.39.0
-        version: 2.39.0(effect@4.2.0)
-      iii-effect:
-        specifier: workspace:*
-        version: link:../../packages/iii-effect
-      iii-effect-adapters:
-        specifier: workspace:*
-        version: link:../../packages/iii-effect-adapters
-    devDependencies:
-      '@types/node':
-        specifier: ^24.10.0
-        version: 24.19.4
-      typescript:
-        specifier: 7.0.2
-        version: 7.0.2
-
   workers/events:
     dependencies:
       effect:
@@ -416,6 +394,9 @@ importers:
 
   workers/exa:
     dependencies:
+      connect:
+        specifier: workspace:*
+        version: link:../connect
       effect:
         specifier: 4.2.0
         version: 4.2.0
@@ -425,9 +406,6 @@ importers:
       iii-effect:
         specifier: workspace:*
         version: link:../../packages/iii-effect
-      signalbox-connect:
-        specifier: workspace:*
-        version: link:../connect
     devDependencies:
       '@types/node':
         specifier: ^24.10.0
@@ -438,6 +416,9 @@ importers:
 
   workers/firecrawl:
     dependencies:
+      connect:
+        specifier: workspace:*
+        version: link:../connect
       effect:
         specifier: 4.2.0
         version: 4.2.0
@@ -447,9 +428,6 @@ importers:
       iii-effect:
         specifier: workspace:*
         version: link:../../packages/iii-effect
-      signalbox-connect:
-        specifier: workspace:*
-        version: link:../connect
     devDependencies:
       '@types/node':
         specifier: ^24.10.0
@@ -482,6 +460,9 @@ importers:
 
   workers/gmail:
     dependencies:
+      connect:
+        specifier: workspace:*
+        version: link:../connect
       effect:
         specifier: 4.2.0
         version: 4.2.0
@@ -500,9 +481,6 @@ importers:
       linkedom:
         specifier: 0.18.15
         version: 0.18.15
-      signalbox-connect:
-        specifier: workspace:*
-        version: link:../connect
     devDependencies:
       '@types/node':
         specifier: ^24.10.0
@@ -513,6 +491,9 @@ importers:
 
   workers/google-admin:
     dependencies:
+      connect:
+        specifier: workspace:*
+        version: link:../connect
       effect:
         specifier: 4.2.0
         version: 4.2.0
@@ -525,9 +506,6 @@ importers:
       iii-effect:
         specifier: workspace:*
         version: link:../../packages/iii-effect
-      signalbox-connect:
-        specifier: workspace:*
-        version: link:../connect
     devDependencies:
       '@types/node':
         specifier: ^24.10.0
@@ -538,6 +516,9 @@ importers:
 
   workers/google-calendar:
     dependencies:
+      connect:
+        specifier: workspace:*
+        version: link:../connect
       effect:
         specifier: 4.2.0
         version: 4.2.0
@@ -550,9 +531,6 @@ importers:
       iii-effect:
         specifier: workspace:*
         version: link:../../packages/iii-effect
-      signalbox-connect:
-        specifier: workspace:*
-        version: link:../connect
     devDependencies:
       '@types/node':
         specifier: ^24.10.0
@@ -563,6 +541,9 @@ importers:
 
   workers/google-contacts:
     dependencies:
+      connect:
+        specifier: workspace:*
+        version: link:../connect
       effect:
         specifier: 4.2.0
         version: 4.2.0
@@ -575,9 +556,6 @@ importers:
       iii-effect:
         specifier: workspace:*
         version: link:../../packages/iii-effect
-      signalbox-connect:
-        specifier: workspace:*
-        version: link:../connect
     devDependencies:
       '@types/node':
         specifier: ^24.10.0
@@ -588,6 +566,9 @@ importers:
 
   workers/google-docs:
     dependencies:
+      connect:
+        specifier: workspace:*
+        version: link:../connect
       effect:
         specifier: 4.2.0
         version: 4.2.0
@@ -603,9 +584,6 @@ importers:
       iii-effect:
         specifier: workspace:*
         version: link:../../packages/iii-effect
-      signalbox-connect:
-        specifier: workspace:*
-        version: link:../connect
     devDependencies:
       '@types/node':
         specifier: ^24.10.0
@@ -616,6 +594,9 @@ importers:
 
   workers/google-drive:
     dependencies:
+      connect:
+        specifier: workspace:*
+        version: link:../connect
       effect:
         specifier: 4.2.0
         version: 4.2.0
@@ -628,9 +609,6 @@ importers:
       iii-effect:
         specifier: workspace:*
         version: link:../../packages/iii-effect
-      signalbox-connect:
-        specifier: workspace:*
-        version: link:../connect
     devDependencies:
       '@types/node':
         specifier: ^24.10.0
@@ -641,6 +619,9 @@ importers:
 
   workers/google-forms:
     dependencies:
+      connect:
+        specifier: workspace:*
+        version: link:../connect
       effect:
         specifier: 4.2.0
         version: 4.2.0
@@ -653,9 +634,6 @@ importers:
       iii-effect:
         specifier: workspace:*
         version: link:../../packages/iii-effect
-      signalbox-connect:
-        specifier: workspace:*
-        version: link:../connect
     devDependencies:
       '@types/node':
         specifier: ^24.10.0
@@ -666,6 +644,9 @@ importers:
 
   workers/google-meet:
     dependencies:
+      connect:
+        specifier: workspace:*
+        version: link:../connect
       effect:
         specifier: 4.2.0
         version: 4.2.0
@@ -678,9 +659,6 @@ importers:
       iii-effect:
         specifier: workspace:*
         version: link:../../packages/iii-effect
-      signalbox-connect:
-        specifier: workspace:*
-        version: link:../connect
     devDependencies:
       '@types/node':
         specifier: ^24.10.0
@@ -691,6 +669,9 @@ importers:
 
   workers/google-photos:
     dependencies:
+      connect:
+        specifier: workspace:*
+        version: link:../connect
       effect:
         specifier: 4.2.0
         version: 4.2.0
@@ -703,9 +684,6 @@ importers:
       iii-effect:
         specifier: workspace:*
         version: link:../../packages/iii-effect
-      signalbox-connect:
-        specifier: workspace:*
-        version: link:../connect
     devDependencies:
       '@types/node':
         specifier: ^24.10.0
@@ -716,6 +694,9 @@ importers:
 
   workers/google-sheets:
     dependencies:
+      connect:
+        specifier: workspace:*
+        version: link:../connect
       effect:
         specifier: 4.2.0
         version: 4.2.0
@@ -728,9 +709,6 @@ importers:
       iii-effect:
         specifier: workspace:*
         version: link:../../packages/iii-effect
-      signalbox-connect:
-        specifier: workspace:*
-        version: link:../connect
     devDependencies:
       '@types/node':
         specifier: ^24.10.0
@@ -741,6 +719,9 @@ importers:
 
   workers/google-slides:
     dependencies:
+      connect:
+        specifier: workspace:*
+        version: link:../connect
       effect:
         specifier: 4.2.0
         version: 4.2.0
@@ -753,9 +734,6 @@ importers:
       iii-effect:
         specifier: workspace:*
         version: link:../../packages/iii-effect
-      signalbox-connect:
-        specifier: workspace:*
-        version: link:../connect
     devDependencies:
       '@types/node':
         specifier: ^24.10.0
@@ -766,6 +744,9 @@ importers:
 
   workers/grafana:
     dependencies:
+      connect:
+        specifier: workspace:*
+        version: link:../connect
       effect:
         specifier: 4.2.0
         version: 4.2.0
@@ -775,9 +756,6 @@ importers:
       iii-effect:
         specifier: workspace:*
         version: link:../../packages/iii-effect
-      signalbox-connect:
-        specifier: workspace:*
-        version: link:../connect
     devDependencies:
       '@types/node':
         specifier: ^24.10.0
@@ -797,6 +775,28 @@ importers:
       iii-effect:
         specifier: workspace:*
         version: link:../../packages/iii-effect
+    devDependencies:
+      '@types/node':
+        specifier: ^24.10.0
+        version: 24.19.4
+      typescript:
+        specifier: 7.0.2
+        version: 7.0.2
+
+  workers/mcp-apps:
+    dependencies:
+      effect:
+        specifier: 4.2.0
+        version: 4.2.0
+      evlog:
+        specifier: 2.39.0
+        version: 2.39.0(effect@4.2.0)
+      iii-effect:
+        specifier: workspace:*
+        version: link:../../packages/iii-effect
+      iii-effect-adapters:
+        specifier: workspace:*
+        version: link:../../packages/iii-effect-adapters
     devDependencies:
       '@types/node':
         specifier: ^24.10.0
@@ -829,6 +829,9 @@ importers:
 
   workers/miro:
     dependencies:
+      connect:
+        specifier: workspace:*
+        version: link:../connect
       effect:
         specifier: 4.2.0
         version: 4.2.0
@@ -838,9 +841,6 @@ importers:
       iii-effect:
         specifier: workspace:*
         version: link:../../packages/iii-effect
-      signalbox-connect:
-        specifier: workspace:*
-        version: link:../connect
     devDependencies:
       '@types/node':
         specifier: ^24.10.0
@@ -870,6 +870,9 @@ importers:
 
   workers/planetscale:
     dependencies:
+      connect:
+        specifier: workspace:*
+        version: link:../connect
       effect:
         specifier: 4.2.0
         version: 4.2.0
@@ -879,9 +882,6 @@ importers:
       iii-effect:
         specifier: workspace:*
         version: link:../../packages/iii-effect
-      signalbox-connect:
-        specifier: workspace:*
-        version: link:../connect
     devDependencies:
       '@types/node':
         specifier: ^24.10.0
@@ -910,7 +910,7 @@ importers:
       linkedom:
         specifier: 0.18.15
         version: 0.18.15
-      signalbox-media:
+      media:
         specifier: workspace:*
         version: link:../media
     devDependencies:
@@ -923,6 +923,9 @@ importers:
 
   workers/sample-service:
     dependencies:
+      connect:
+        specifier: workspace:*
+        version: link:../connect
       effect:
         specifier: 4.2.0
         version: 4.2.0
@@ -932,9 +935,6 @@ importers:
       iii-effect:
         specifier: workspace:*
         version: link:../../packages/iii-effect
-      signalbox-connect:
-        specifier: workspace:*
-        version: link:../connect
     devDependencies:
       '@types/node':
         specifier: ^24.10.0
@@ -945,6 +945,9 @@ importers:
 
   workers/spotify:
     dependencies:
+      connect:
+        specifier: workspace:*
+        version: link:../connect
       effect:
         specifier: 4.2.0
         version: 4.2.0
@@ -954,9 +957,6 @@ importers:
       iii-effect:
         specifier: workspace:*
         version: link:../../packages/iii-effect
-      signalbox-connect:
-        specifier: workspace:*
-        version: link:../connect
     devDependencies:
       '@types/node':
         specifier: ^24.10.0
@@ -967,6 +967,9 @@ importers:
 
   workers/todoist:
     dependencies:
+      connect:
+        specifier: workspace:*
+        version: link:../connect
       effect:
         specifier: 4.2.0
         version: 4.2.0
@@ -976,9 +979,6 @@ importers:
       iii-effect:
         specifier: workspace:*
         version: link:../../packages/iii-effect
-      signalbox-connect:
-        specifier: workspace:*
-        version: link:../connect
     devDependencies:
       '@types/node':
         specifier: ^24.10.0
@@ -989,6 +989,9 @@ importers:
 
   workers/trello:
     dependencies:
+      connect:
+        specifier: workspace:*
+        version: link:../connect
       effect:
         specifier: 4.2.0
         version: 4.2.0
@@ -998,9 +1001,6 @@ importers:
       iii-effect:
         specifier: workspace:*
         version: link:../../packages/iii-effect
-      signalbox-connect:
-        specifier: workspace:*
-        version: link:../connect
     devDependencies:
       '@types/node':
         specifier: ^24.10.0
@@ -1011,6 +1011,9 @@ importers:
 
   workers/vercel:
     dependencies:
+      connect:
+        specifier: workspace:*
+        version: link:../connect
       effect:
         specifier: 4.2.0
         version: 4.2.0
@@ -1020,9 +1023,6 @@ importers:
       iii-effect:
         specifier: workspace:*
         version: link:../../packages/iii-effect
-      signalbox-connect:
-        specifier: workspace:*
-        version: link:../connect
     devDependencies:
       '@types/node':
         specifier: ^24.10.0

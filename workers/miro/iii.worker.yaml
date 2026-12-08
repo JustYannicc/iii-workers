@@ -1,13 +1,12 @@
 iii: v1
 name: miro
 language: javascript
-description: Miro boards and what is on them as functions, for any Miro account connected through signalbox-connect.
+description: Miro boards and what is on them as functions, for any Miro account connected through the connect worker.
 deploy: bundle
 manifest: package.json
 license: Apache-2.0
 repo: https://github.com/JustYannicc/iii-workers
 tags:
-  - signalbox
   - miro
   - whiteboard
 scripts:

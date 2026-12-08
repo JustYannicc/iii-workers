@@ -86,7 +86,7 @@ export interface SignInsShape {
 }
 
 export class SignIns extends Context.Service<SignIns, SignInsShape>()(
-  "signalbox-connect/SignIns"
+  "connect/SignIns"
 ) {}
 
 export const signInsLive: Layer.Layer<SignIns, never, OAuth | Credentials> =

@@ -2,10 +2,10 @@
 // Writing mail in Gmail's own way: a draft (a new message or a reply kept in its conversation,
 // from a send-as address), sent or deleted later. Plain sending is the stock email worker's
 // email::send; a draft sent at a time is what an automation does with gmail::drafts::send.
+import { Id } from "connect/service";
 import { Schema } from "effect";
 import { writes } from "google-suite";
 import { defineFunction } from "iii-effect";
-import { Id } from "signalbox-connect/service";
 
 import { service } from "./service.ts";
 

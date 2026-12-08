@@ -5,14 +5,14 @@
 // A person's photos are reached by picking: google-photos::sessions::create gives a link, the person
 // opens it and picks in Google's own page, google-photos::sessions::get says when they are done, and
 // google-photos::media::list reads what they picked.
+import { Id } from "connect/service";
 import { Schema } from "effect";
 import { reads, writes } from "google-suite";
 import { defineFunction } from "iii-effect";
-import { Id } from "signalbox-connect/service";
 
 import { service } from "./service.ts";
 
-export { ServiceRefused, UnexpectedAnswer } from "signalbox-connect/service";
+export { ServiceRefused, UnexpectedAnswer } from "connect/service";
 
 /** What any Photos function can fail with. The first two say what a person has to do. */
 export const { Failure } = service;

@@ -77,7 +77,7 @@ export interface OAuthShape {
 }
 
 export class OAuth extends Context.Service<OAuth, OAuthShape>()(
-  "signalbox-connect/OAuth"
+  "connect/OAuth"
 ) {}
 
 /** A client this worker registered with a service, kept so every sign-in reuses it. */

@@ -1,6 +1,6 @@
 // How Firecrawl is reached and how a key is put on a request: everything connect needs to offer
 // "Link Firecrawl key". Connect's README explains each field.
-import { defineService } from "signalbox-connect/service";
+import { defineService } from "connect/service";
 
 export const service = defineService({
   api: {

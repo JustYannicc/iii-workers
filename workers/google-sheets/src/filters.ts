@@ -1,9 +1,9 @@
+import { given } from "connect/service";
 // The handlers of google-sheets::values::*-by-data-filter: the cells data filters select, read, written
 // and cleared. A filter is sent in Google's shape (google-filters.ts); answers are shaped as
 // their A1 counterparts (answers.ts).
 import { Effect } from "effect";
 import { implement } from "iii-effect";
-import { given } from "signalbox-connect/service";
 
 import { cappedAll, noteWrite, updatedAll } from "./answers.ts";
 import {

@@ -1,14 +1,14 @@
 ---
-name: signalbox-todoist
+name: todoist
 description: >-
   Reads and changes a person's Todoist: tasks, projects, sections, labels and comments, for any of their connected Todoist accounts. Use it when a person asks what is on their list, wants something added, changed or finished, or when an automation needs their tasks.
 ---
 
-# signalbox-todoist
+# todoist
 
-This worker turns Todoist into functions. Each one acts in one Todoist account that a person connected by signing in through `signalbox-connect`; the worker itself holds no token. A person can connect several accounts and give each a name, such as `personal` and `work`. Every function takes that name as `account`, and uses the person's default account when it is left out.
+This worker turns Todoist into functions. Each one acts in one Todoist account that a person connected by signing in through `connect`; the worker itself holds no token. A person can connect several accounts and give each a name, such as `personal` and `work`. Every function takes that name as `account`, and uses the person's default account when it is left out.
 
-Use it for Todoist and nothing else: it knows Todoist's own vocabulary (projects, sections, labels, priorities from 1 to 4, due dates written the way a person says them). It needs `signalbox-connect` running on the same engine and at least one connected Todoist account.
+Use it for Todoist and nothing else: it knows Todoist's own vocabulary (projects, sections, labels, priorities from 1 to 4, due dates written the way a person says them). It needs `connect` running on the same engine and at least one connected Todoist account.
 
 ## When to Use
 

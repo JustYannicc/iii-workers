@@ -1,9 +1,9 @@
+import { given } from "connect/service";
+import type { ServiceCall } from "connect/service";
 // Devices, playback and the queue. Spotify answers a command with 204 and nothing else: it took
 // the command, and the device applies it a moment later.
 import { Effect, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
-import { given } from "signalbox-connect/service";
-import type { ServiceCall } from "signalbox-connect/service";
 
 import {
   addToQueue,

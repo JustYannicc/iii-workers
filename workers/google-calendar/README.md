@@ -1,6 +1,6 @@
 # google-calendar
 
-A person's Google Calendar as functions on the engine, for any Google account connected through [`signalbox-connect`](https://github.com/JustYannicc/iii-workers/tree/main/workers/connect): the agenda and when they are busy across every connected account at once; events read, listed with their recurrence and occurrences, and, with approval, created (repeating, with a Meet link, a colour, attachments), changed, moved, copied, imported from and exported to .ics, answered and deleted; out of office, focus time and working location; calendars with their working hours and labels, the calendar list, sharing, colours and settings. What Google's API does not offer has a function too, which refuses and names the route planned for it.
+A person's Google Calendar as functions on the engine, for any Google account connected through [`connect`](https://github.com/JustYannicc/iii-workers/tree/main/workers/connect): the agenda and when they are busy across every connected account at once; events read, listed with their recurrence and occurrences, and, with approval, created (repeating, with a Meet link, a colour, attachments), changed, moved, copied, imported from and exported to .ics, answered and deleted; out of office, focus time and working location; calendars with their working hours and labels, the calendar list, sharing, colours and settings. What Google's API does not offer has a function too, which refuses and names the route planned for it.
 
 iii ships no calendar worker yet, so there is no layer for Google Calendar to plug into: this worker is Google Calendar's own, under `google-calendar::`, so it never takes the name of a stock `calendar` worker iii may ship. Its contracts are written the way such a layer would offer them (an agenda, the calendars, busy times, an event read, created and answered), so it can become that layer's Google backend; the proposal is in [docs/upstream.md](https://github.com/JustYannicc/iii-workers/blob/main/docs/upstream.md#layers-a-service-plugs-into).
 
@@ -9,7 +9,7 @@ Calendar is a service of the Google suite. One Google sign-in serves Calendar, [
 ## Install
 
 ```sh
-iii call compose::add worker=google-calendar worker=signalbox-connect
+iii call compose::add worker=google-calendar worker=connect
 ```
 
 ## Quickstart
@@ -128,7 +128,7 @@ Each of these is something a person does in Google Calendar that Google's API do
 A browser route drives Google Calendar's own page through iii's `browser` worker, in a browser profile where the account is signed in to Google. Signing in there is a person's step, once per account; nothing in this worker signs in.
 
 ```sh
-pnpm --filter signalbox-connect dev
+pnpm --filter connect dev
 pnpm --filter google-calendar dev
 pnpm call google-calendar::agenda '{"days":2}'
 pnpm call google-calendar::free-busy '{"from":"2026-12-09T08:00:00+01:00","to":"2026-12-09T18:00:00+01:00"}'

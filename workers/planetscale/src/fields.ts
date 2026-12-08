@@ -1,8 +1,8 @@
 /* oxlint-disable no-redeclare -- a schema and its type share a name. */
 // The input fields the functions share: the account, where a call points (organization, database,
 // branch), paging and time ranges, and the failures every function has.
+import { Id } from "connect/service";
 import { Schema } from "effect";
-import { Id } from "signalbox-connect/service";
 
 import { planetscale } from "./service.ts";
 

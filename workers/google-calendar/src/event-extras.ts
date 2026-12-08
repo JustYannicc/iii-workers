@@ -1,7 +1,7 @@
+import { given } from "connect/service";
 // What an event can carry beyond its time, title and guests, the same on create and update: its
 // colour or label, who may see it, what guests may do, optional guests and Drive attachments.
 import { Schema } from "effect";
-import { given } from "signalbox-connect/service";
 
 import { Email } from "./shapes.ts";
 

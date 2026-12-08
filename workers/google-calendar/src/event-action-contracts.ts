@@ -1,9 +1,9 @@
+import { Id } from "connect/service";
 // What is done to an event as a whole: answer its invitation, delete it, move it, or make one from
 // a sentence.
 import { Schema } from "effect";
 import { writes } from "google-suite";
 import { defineFunction } from "iii-effect";
-import { Id } from "signalbox-connect/service";
 
 import {
   account,

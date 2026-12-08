@@ -1,20 +1,20 @@
-# signalbox-connect
+# connect
 
 Connects accounts of outside services, keeps them working, and sends requests as them. A person clicks **Connect**, signs in at the service and comes back, or picks where an API key is kept in the secret store; no token or key is typed or pasted anywhere, and none ever leaves this worker. Each account has a name, so one service can have several (`personal`, `work`), and the service's functions take the name as their `account` argument.
 
 Services that share a sign-in form a **suite**: one Google account serves Gmail, Drive and every other Google service a person turns on for it. A service on its own is a suite of one.
 
-It is written with Effect and evlog through [`iii-effect`](https://github.com/JustYannicc/iii-workers/tree/main/packages/iii-effect). Each service is a small worker of its own, started with `pnpm new-service` (see [Adding a service](#adding-a-service)): [`signalbox-todoist`](https://github.com/JustYannicc/iii-workers/tree/main/workers/todoist) signs in by itself, [`signalbox-gmail`](https://github.com/JustYannicc/iii-workers/tree/main/workers/gmail) and [`google-drive`](https://github.com/JustYannicc/iii-workers/tree/main/workers/google-drive) share the Google suite, and [`sample-service`](https://github.com/JustYannicc/iii-workers/tree/main/workers/sample-service), the template, takes an API key.
+It is written with Effect and evlog through [`iii-effect`](https://github.com/JustYannicc/iii-workers/tree/main/packages/iii-effect). Each service is a small worker of its own, started with `pnpm new-service` (see [Adding a service](#adding-a-service)): [`todoist`](https://github.com/JustYannicc/iii-workers/tree/main/workers/todoist) signs in by itself, [`gmail`](https://github.com/JustYannicc/iii-workers/tree/main/workers/gmail) and [`google-drive`](https://github.com/JustYannicc/iii-workers/tree/main/workers/google-drive) share the Google suite, and [`sample-service`](https://github.com/JustYannicc/iii-workers/tree/main/workers/sample-service), the template, takes an API key.
 
 ## Install
 
 ```sh
-iii call compose::add worker=signalbox-connect
+iii call compose::add worker=connect
 ```
 
 ## Quickstart
 
-With a service worker running beside it, such as `signalbox-todoist`:
+With a service worker running beside it, such as `todoist`:
 
 ```sh
 iii call connect::services::list
@@ -39,7 +39,7 @@ A person opens the `url`; `connect::accounts::list` then shows the account as `c
 | `renew_again_seconds` | `10` | After a service could not be reached to renew, how long calls for that account fail at once before it is asked again |
 | `sign_in_minutes` | `10` | How long a person has to finish a sign-in |
 
-They are changed in iii while the worker runs, for example `pnpm call configuration::set '{"id":"signalbox-connect","value":{"public_url":"https://engine.example.com"}}'`. A change is picked up without a restart. At start the worker serves nothing until it has read its stored settings once, or for ten seconds if the engine does not answer: a sign-in link built from the default `public_url` would point at the wrong machine.
+They are changed in iii while the worker runs, for example `pnpm call configuration::set '{"id":"connect","value":{"public_url":"https://engine.example.com"}}'`. A change is picked up without a restart. At start the worker serves nothing until it has read its stored settings once, or for ten seconds if the engine does not answer: a sign-in link built from the default `public_url` would point at the wrong machine.
 
 ## What a person does
 
@@ -78,8 +78,8 @@ Two rules keep names honest, per suite. Signing in again under an existing name 
 ## Run
 
 ```sh
-pnpm --filter signalbox-connect dev
-pnpm --filter signalbox-todoist dev          # a service to connect
+pnpm --filter connect dev
+pnpm --filter todoist dev          # a service to connect
 pnpm call connect::services::list
 ```
 
@@ -92,7 +92,7 @@ It needs iii's `state`, `secrets`, `http` and `cron` workers on the engine.
 Some services let an app register itself (Todoist): nothing to set up. Others, Google among them, need an OAuth app that whoever runs the engine registers once. After that everyone on the engine connects with one click and never sees a client id. Until then the page says that nobody can sign in yet, and `connect::clients::list` lists the suite as `needed` with the redirect address to register.
 
 1. Register an app at the service with `<public_url>/connect/callback` as its redirect address. `connect::clients::list` shows the exact address.
-2. Put its client secret in the token store under a name of your own, with `signalbox-connect` as its reader, such as `secrets::set` `{"name":"GOOGLE_CLIENT_SECRET","value":"…","consumers":["signalbox-connect"]}`. Names starting with `connect.` are sign-ins and are refused.
+2. Put its client secret in the token store under a name of your own, with `connect` as its reader, such as `secrets::set` `{"name":"GOOGLE_CLIENT_SECRET","value":"…","consumers":["connect"]}`. Names starting with `connect.` are sign-ins and are refused.
 3. Give connect the app: `pnpm call connect::clients::set '{"service":"google","client_id":"…","client_secret":"secret://GOOGLE_CLIENT_SECRET"}'`. For a service with sites, add the `site` the app was registered at. The app is used only where it was set: at the issuer and token endpoint the suite had then. A description registered again to sign in somewhere else does not get it, and `connect::clients::list` shows the suite as needing an app again.
 
 The client id is kept in `state` (`connect.operator-clients`, per suite); the secret stays in the store and is read only when a token is asked for. Setting another app later leaves accounts on the old one working until they sign in again.
@@ -101,7 +101,7 @@ The client id is kept in `state` (`connect.operator-clients`, per suite); the se
 
 ## Accounts that are API keys
 
-A service whose description says `auth.type: "api_key"` is connected by linking a key, not by signing in. The key lives in the secret store under a name the person chose, readable by `signalbox-connect`; the account keeps only the reference. Connect reads the key at every request and puts it in the header or query parameter the description names, so a key changed in the store is used at once. A key the service refuses makes the account `needs_sign_in`; putting a working key in its place in the store connects the account again by itself.
+A service whose description says `auth.type: "api_key"` is connected by linking a key, not by signing in. The key lives in the secret store under a name the person chose, readable by `connect`; the account keeps only the reference. Connect reads the key at every request and puts it in the header or query parameter the description names, so a key changed in the store is used at once. A key the service refuses makes the account `needs_sign_in`; putting a working key in its place in the store connects the account again by itself.
 
 Picking the key is meant to be a search of the person's secret store with a click on the entry, as a password manager's browser extension does. That picker belongs to the secret store; until it exists, the page takes the name the key is kept under.
 
@@ -157,7 +157,7 @@ The worker sets `III_DISABLE_TRACE_PAYLOADS=1` for itself: iii's SDK otherwise c
 ## Adding a service
 
 ```sh
-pnpm new-service notes Notes "Reads and writes a person's notes, for any Notes account connected through connect."
+pnpm new-service notes Notes "Reads and writes a person's notes, for any Notes account connected through the connect worker."
 ```
 
 makes `workers/notes`, package `notes`: a service worker that passes every check as it is, with a description of the service, one function (`notes::items::list` in `src/functions.ts`), its test on a stand-in for connect, README, skill and permissions. It points at a placeholder API until `src/service.ts` says where the real one is. The description is one line without `"`, `: ` or ` #`. Then:
@@ -165,12 +165,12 @@ makes `workers/notes`, package `notes`: a service worker that passes every check
 1. **Describe the service** in `src/service.ts` (fields below). Ask for the scopes the functions need and no more: adding one later means every connected account signs in again.
 2. **Write one contract per operation** in `src/contracts.ts`: `<service>::<things>::<verb>` with the verbs `list`, `get`, `create`, `update`, `delete`, plus the service's own where it has them. Give every input `account` and the shared `Failure`, both from the service, and every output a schema of the fields you stand behind. Ids that go into a path get a pattern such as `^[A-Za-z0-9_-]+$`, and are passed through `encodeURIComponent`.
 3. **Implement each** with one `service.send(…)`, decoded with `service.as(schema)`.
-4. **Test** with `withConnect(functions, answer, { service: service.service })` from `signalbox-connect/testing`: assert what was sent and what came back. Given the description, the stand-in fails the test where connect would refuse: a description it would not register, a path it would not send, a 200 the description calls a failure. `answer` may be a function of the request, or one of connect's own failures (`new SignInRequired({…})`, `new AnswerTooLarge({…})`); for a download, answer `{ status: 200, body: "<base64>", content_type }` when `sent.answer === "base64"`, as `workers/google-drive/tests/bytes.test.ts` does. `labels` and `account` set what `service.find` sees, such as a site.
+4. **Test** with `withConnect(functions, answer, { service: service.service })` from `connect/testing`: assert what was sent and what came back. Given the description, the stand-in fails the test where connect would refuse: a description it would not register, a path it would not send, a 200 the description calls a failure. `answer` may be a function of the request, or one of connect's own failures (`new SignInRequired({…})`, `new AnswerTooLarge({…})`); for a download, answer `{ status: 200, body: "<base64>", content_type }` when `sent.answer === "base64"`, as `workers/google-drive/tests/bytes.test.ts` does. `labels` and `account` set what `service.find` sees, such as a site.
 5. **Document** in README, `skills/SKILL.md` and `iii-permissions.yaml`: reads may be open to agents, anything that writes in a person's name needs approval. Without `identity` a key is linked untested: say so rather than promising a bad key is caught when it is linked.
 6. **Check**: `pnpm fix` formats and fixes what it can; `pnpm check`, `pnpm check:public`, `pnpm typecheck` and `pnpm test` must pass. `check:public` reads a host on an unusual suffix as private; a real service's public address gets `check-public: allow <reason>` on its line.
 7. **Prove it**: with connect and the worker running, connect an account on the page and `pnpm call <service>::<things>::list`.
 
-`signalbox-connect/service` is all a service worker imports from connect:
+`connect/service` is all a service worker imports from connect:
 
 | From `defineService(description)` | For |
 | --- | --- |
@@ -278,8 +278,8 @@ Anything connected to the engine can call `connect::request`, and so act as any 
 
 | File | For |
 | --- | --- |
-| `src/contracts.ts` | Every function's contract, the `Service` and `Account` shapes, the failures (`signalbox-connect/contracts`) |
-| `src/kit.ts`, `src/testing.ts` | What service workers import: `signalbox-connect/service` and `signalbox-connect/testing` |
+| `src/contracts.ts` | Every function's contract, the `Service` and `Account` shapes, the failures (`connect/contracts`) |
+| `src/kit.ts`, `src/testing.ts` | What service workers import: `connect/service` and `connect/testing` |
 | `src/token-store.ts` | The token store interface and its iii `secrets` implementation |
 | `src/records.ts`, `src/accounts.ts` | What is kept in `state`, suites, and which account a call means |
 | `src/services.ts` | Registering a service, and the OAuth apps an operator sets |

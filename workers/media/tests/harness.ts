@@ -184,7 +184,7 @@ export const makeWorld = async (test: TestContext, world: World = {}) => {
     ...HOST_DEFAULTS,
     // Names are not looked up in tests.
     allowPrivateAddresses: world.allowPrivateAddresses ?? true,
-    dataDir: path.join(tmpdir(), `signalbox-media-test-${process.pid}`),
+    dataDir: path.join(tmpdir(), `media-test-${process.pid}`),
   });
   const functions = serve(
     detailsLive,

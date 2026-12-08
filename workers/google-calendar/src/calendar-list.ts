@@ -1,8 +1,8 @@
+import { given } from "connect/service";
 // An account's list of calendars: which it has, shows, and in what colour, its default reminders
 // and what Google emails about it.
 import { Effect } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
-import { given } from "signalbox-connect/service";
 
 import {
   addListEntry,

@@ -56,7 +56,7 @@ const chatEvents = async (): Promise<Record<string, unknown>[]> => {
     Layer.provide(chat.layer),
     Layer.provideMerge(
       testLayer({
-        name: "signalbox-probe-chat",
+        name: "probe-chat",
         onEvent: (event) => {
           events.push(event);
         },
@@ -84,7 +84,7 @@ const chatEvents = async (): Promise<Record<string, unknown>[]> => {
   return events;
 };
 
-const target = onLog("signalbox-events::on-log");
+const target = onLog("events::on-log");
 
 await test("a session of iii-effect is followed both ways, and on to the session that continues it", async (t) => {
   const events = await chatEvents();

@@ -1,10 +1,10 @@
 /* oxlint-disable no-redeclare -- a schema and its type share a name. */
 // Albums this app made in a person's Google Photos, through the Library API (service
 // google-photos-library). Google lets an app see and change only the albums it made itself.
+import { Id } from "connect/service";
 import { Schema } from "effect";
 import { reads, writes } from "google-suite";
 import { defineFunction } from "iii-effect";
-import { Id } from "signalbox-connect/service";
 
 import {
   Album,

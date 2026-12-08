@@ -8,7 +8,7 @@ import { settings } from "./settings.ts";
 
 const worker = layer({
   description:
-    "Reads and edits a person's Google Slides presentations, for any Google account connected through signalbox-connect.",
+    "Reads and edits a person's Google Slides presentations, for any Google account connected through the connect worker.",
   name: manifest.name,
   version: manifest.version,
 });

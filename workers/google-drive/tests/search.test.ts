@@ -2,13 +2,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { listAccounts, request } from "connect/contracts";
+import type { Account } from "connect/contracts";
+import { withConnect } from "connect/testing";
+import type { Answer, Sent } from "connect/testing";
 import { Effect, Layer } from "effect";
 import type { WideEvent } from "evlog";
 import { call, implement, serve, testLayer, waitFor } from "iii-effect";
-import { listAccounts, request } from "signalbox-connect/contracts";
-import type { Account } from "signalbox-connect/contracts";
-import { withConnect } from "signalbox-connect/testing";
-import type { Answer, Sent } from "signalbox-connect/testing";
 
 import { searchFiles, ServiceRefused } from "../src/contracts.ts";
 import { searchFilesLive, searchOf } from "../src/search.ts";

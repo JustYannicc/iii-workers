@@ -2,8 +2,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { withConnect } from "connect/testing";
 import { call } from "iii-effect";
-import { withConnect } from "signalbox-connect/testing";
 
 import {
   Changed,

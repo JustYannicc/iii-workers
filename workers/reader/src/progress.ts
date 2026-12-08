@@ -21,7 +21,7 @@ export const newProgress = (kind: Kind | null): ProgressState => ({
 
 /** The progress of the read this fiber belongs to. */
 export class Progress extends Context.Service<Progress, ProgressState>()(
-  "signalbox-reader/Progress"
+  "reader/Progress"
 ) {}
 
 /** Say what the read is doing now, and for how many seconds when that can be told. */

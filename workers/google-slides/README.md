@@ -1,6 +1,6 @@
 # google-slides
 
-A person's Google Slides as functions on the engine: describe and read a presentation, render a slide, and make, move, fill, style and delete slides, shapes, images and tables, for any Google account connected through [`signalbox-connect`](https://github.com/JustYannicc/iii-workers/tree/main/workers/connect).
+A person's Google Slides as functions on the engine: describe and read a presentation, render a slide, and make, move, fill, style and delete slides, shapes, images and tables, for any Google account connected through [`connect`](https://github.com/JustYannicc/iii-workers/tree/main/workers/connect).
 
 Slides is a service of the Google suite. One Google sign-in serves Slides, [Gmail](https://github.com/JustYannicc/iii-workers/tree/main/workers/gmail), [Drive](https://github.com/JustYannicc/iii-workers/tree/main/workers/google-drive) and any other Google service a person turns on; turning one on later asks Google only for what it adds. The worker holds no token.
 
@@ -9,7 +9,7 @@ Slides is a service of the Google suite. One Google sign-in serves Slides, [Gmai
 ## Install
 
 ```sh
-iii call compose::add worker=google-slides worker=signalbox-connect
+iii call compose::add worker=google-slides worker=connect
 ```
 
 ## Quickstart
@@ -82,7 +82,7 @@ Every function takes `account`, the name of a connected Google account, and uses
 | `google-slides::videos::create` | A YouTube video |
 
 ```sh
-pnpm --filter signalbox-connect dev
+pnpm --filter connect dev
 pnpm --filter google-slides dev
 pnpm call google-slides::presentations::read '{"presentation_id":"<id from the deck link>"}'
 pnpm call google-slides::notes::update '{"presentation_id":"<id>","slide_id":"<object id>","text":"Open with the numbers."}'

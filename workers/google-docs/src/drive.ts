@@ -1,3 +1,5 @@
+import { ServiceUnavailable } from "connect/contracts";
+import { ServiceRefused } from "connect/service";
 // Calling the google-drive worker for what Drive's API does with a Google Doc as a file. Its
 // worker not answering is ServiceUnavailable; a file that is not a Google Doc is refused as Docs
 // would refuse it.
@@ -5,8 +7,6 @@ import { Effect } from "effect";
 import { getFile } from "google-drive/contracts";
 import { call, CallFailed, EvlogLogger } from "iii-effect";
 import type { FunctionSpec } from "iii-effect";
-import { ServiceUnavailable } from "signalbox-connect/contracts";
-import { ServiceRefused } from "signalbox-connect/service";
 
 export const GOOGLE_DOC = "application/vnd.google-apps.document";
 

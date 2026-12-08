@@ -1,12 +1,12 @@
 // Proof on the engine in III_URL: the spotify worker's functions, served by the worker named
-// spotify, reach a stand-in Spotify through the real signalbox-connect, after a sign-in with an
+// spotify, reach a stand-in Spotify through the real connect, after a sign-in with an
 // operator's app done the way a browser does it.
 //   node --env-file=.env workers/spotify/live/proof.ts          the proof, then clean up
 //   node --env-file=.env workers/spotify/live/proof.ts hold     the same, then wait for Ctrl-C so
 //                                                                `pnpm call spotify::…` can be tried
-// It starts the stand-in on loopback (live/fake-spotify.ts), signalbox-connect as a child process,
+// It starts the stand-in on loopback (live/fake-spotify.ts), connect as a child process,
 // and the worker in this process with its description pointed at the stand-in. It refuses to run
-// while another signalbox-connect or spotify is connected to the engine. At the end it removes
+// while another connect or spotify is connected to the engine. At the end it removes
 // what it added: the account and its sign-in, the operator app, the client secret, and connect's
 // records of the service. Nothing reaches the real Spotify.
 import { spawn } from "node:child_process";
@@ -15,17 +15,17 @@ import { closeSync, existsSync, openSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { Effect, Layer, Schedule } from "effect";
-import { call, layer } from "iii-effect";
-import { stateKeys, stateTake } from "iii-effect/state";
 import {
   callbackPage,
   listServices,
   removeAccount,
   setClient,
   startPage,
-} from "signalbox-connect/contracts";
-import { defineService } from "signalbox-connect/service";
+} from "connect/contracts";
+import { defineService } from "connect/service";
+import { Effect, Layer, Schedule } from "effect";
+import { call, layer } from "iii-effect";
+import { stateKeys, stateTake } from "iii-effect/state";
 
 import {
   addPlaylistItems,
@@ -105,7 +105,7 @@ const keysNow = Effect.all(SCOPES.map(keysIn), {
 const preflight = Effect.gen(function* preflight() {
   const { workers } = yield* call(workersList, {});
   const busy = workers.flatMap((w) =>
-    w.name === "signalbox-connect" || w.name === "spotify" ? [w.name] : []
+    w.name === "connect" || w.name === "spotify" ? [w.name] : []
   );
   if (busy.length > 0) {
     yield* Effect.fail(
@@ -156,7 +156,7 @@ const startConnect = Effect.gen(function* startConnect() {
 // service's redirect, land on the callback.
 const signIn = Effect.gen(function* signIn() {
   yield* call(secretsSet, {
-    consumers: ["signalbox-connect"],
+    consumers: ["connect"],
     name: SECRET,
     value: fake.clientSecret,
   });

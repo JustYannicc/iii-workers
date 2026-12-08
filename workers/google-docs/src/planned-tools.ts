@@ -1,3 +1,4 @@
+import { Id } from "connect/service";
 // What a person does in the Docs editor's Format and Tools menus, image options, tables, tabs and
 // reactions that
 // that no Google API offers. Each function has the input and output it will keep once iii's browser
@@ -5,7 +6,6 @@
 // https://developers.google.com/workspace/docs/api/reference/rest/v1/documents/request
 import { Schema } from "effect";
 import { reads, writes } from "google-suite";
-import { Id } from "signalbox-connect/service";
 
 import {
   account,

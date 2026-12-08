@@ -1,6 +1,6 @@
 // How PlanetScale signs people in and where its API lives: everything connect needs to offer
 // "Connect PlanetScale". The functions in this worker only ever name the service and an account.
-import { defineService } from "signalbox-connect/service";
+import { defineService } from "connect/service";
 
 export const planetscale = defineService({
   api: {

@@ -1,8 +1,8 @@
 /* oxlint-disable no-redeclare -- a schema and its type share a name. */
 // The things Todoist hands back, with the fields this worker stands behind. Todoist sends more;
 // whatever is not named here is dropped when an answer is decoded.
+import { Id } from "connect/service";
 import { Schema } from "effect";
-import { Id } from "signalbox-connect/service";
 
 export const NextCursor = Schema.NullOr(Schema.String).annotate({
   description: "Pass as cursor to read the next page; null on the last page.",

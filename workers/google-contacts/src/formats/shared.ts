@@ -1,7 +1,7 @@
+import { given } from "connect/service";
 // What vCard and CSV readers share: dates in the forms files write them, and an entry read from a
 // file checked into the fields a write accepts.
 import { Predicate, Result, Schema } from "effect";
-import { given } from "signalbox-connect/service";
 
 import { ContactFields } from "../contracts/person.ts";
 

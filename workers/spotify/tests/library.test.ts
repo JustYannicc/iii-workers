@@ -3,9 +3,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { withConnect } from "connect/testing";
 import { Result } from "effect";
 import { call } from "iii-effect";
-import { withConnect } from "signalbox-connect/testing";
 
 import {
   addPlaylistItems,

@@ -5,7 +5,7 @@ import { test } from "node:test";
 
 import { Effect, Layer } from "effect";
 import { call, implement, serve, testLayer } from "iii-effect";
-import { status as mediaStatus } from "signalbox-media/contracts";
+import { status as mediaStatus } from "media/contracts";
 
 import { status } from "../src/contracts.ts";
 import { listFunctions, statusLive } from "../src/status.ts";

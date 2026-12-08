@@ -4,11 +4,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { Service } from "connect/contracts";
+import { withConnect } from "connect/testing";
+import type { Answer, Sent } from "connect/testing";
 import { Schema } from "effect";
 import { call, serve } from "iii-effect";
-import { Service } from "signalbox-connect/contracts";
-import { withConnect } from "signalbox-connect/testing";
-import type { Answer, Sent } from "signalbox-connect/testing";
 
 import {
   createBranch,

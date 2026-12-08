@@ -161,7 +161,7 @@ export const sessionWorker = (options: {
             }
             return result;
           }),
-        name: "signalbox-test",
+        name: "test",
         onEvent: (event) => {
           options.events.push(event);
         },
@@ -191,7 +191,7 @@ export const sessionsIn = (events: readonly WideEvent[]) =>
 export const turnsIn = (events: readonly WideEvent[]) =>
   events.filter((event) => event.action === turn.id);
 
-export const SCOPE = "sessions.signalbox-test.chat";
+export const SCOPE = "sessions.test.chat";
 
 /** The keys the in-memory state worker holds under the session scope. */
 export const storedKeys = (state: MemoryState) => {

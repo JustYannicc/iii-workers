@@ -1,4 +1,4 @@
-# Agent permissions for the signalbox-media worker. First match wins.
+# Agent permissions for the media worker. First match wins.
 #
 # media::details, media::captions and media::transcript only read: they open a link the agent
 # names, or a file in storage, and return what they found. They are allowed without approval, as
@@ -23,7 +23,7 @@ version: 1
 
 rules:
   # Re-reads the worker's settings; only the configuration worker's event should run it.
-  - "!signalbox-media::on-config-change"
+  - "!media::on-config-change"
   - "!media::on-job"
   - media::details
   - media::captions

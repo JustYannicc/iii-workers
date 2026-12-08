@@ -174,14 +174,14 @@ import { cronForInterval, schedule } from "iii-effect-adapters/schedule";
 
 import { worker } from "./shop.ts";
 
-// Every 5 minutes; `pnpm call signalbox-shop::sweep '{}'` runs it now.
+// Every 5 minutes; `pnpm call shop::sweep '{}'` runs it now.
 const sweep = schedule(
   {
-    id: "signalbox-shop::sweep",
+    id: "shop::sweep",
     cron: Result.getOrThrow(cronForInterval("5 minutes")),
     description: "Releases stale reservations.",
     // Fires nobody observed (worker, cron worker or engine down): run once.
-    missed: { run: "once", scope: "signalbox-shop-jobs" },
+    missed: { run: "once", scope: "shop-jobs" },
   },
   ({ missed, scheduled }) =>
     Effect.log(`sweep for ${scheduled.toISOString()}, catch-up: ${missed}`)
@@ -230,8 +230,8 @@ import { worker } from "./shop.ts";
 
 // Producer and consumer share this value: a definition is replaced whole.
 export const shipments = defineQueue({
-  name: "signalbox-shop-shipments",
-  id: "signalbox-shop::ship",
+  name: "shop-shipments",
+  id: "shop::ship",
   description: "Ships one order.",
   payload: Schema.Struct({ order: Schema.String }),
   config: { max_retries: 5, backoff_ms: 2000, concurrency: 4 },

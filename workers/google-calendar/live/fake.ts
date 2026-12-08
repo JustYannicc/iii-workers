@@ -1,10 +1,10 @@
+import type { Answer } from "connect/testing";
 // A fake Google Calendar for the stand-in (packages/google-suite/live/stand-in.ts): each account's
 // calendars, events, sharing and settings in memory, answered in the shapes Google documents
 // (https://developers.google.com/workspace/calendar/api/v3/reference). Made-up people only.
 //
 //   node packages/google-suite/live/stand-in.ts workers/google-calendar/live/fake.ts
 import { Schema } from "effect";
-import type { Answer } from "signalbox-connect/testing";
 
 import type { Fake } from "../../../packages/google-suite/live/fake.ts";
 import { events, freeBusy } from "./fake-events.ts";

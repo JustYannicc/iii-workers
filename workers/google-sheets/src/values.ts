@@ -1,9 +1,9 @@
+import { given } from "connect/service";
 // The handlers of google-sheets::values::* by A1 range: each is one request through connect, decoded
 // with what Google answers and shaped into the function's output (answers.ts). Reads are kept
 // under the maxCells setting; the wide event gets the spreadsheet's id and counts.
 import { Effect } from "effect";
 import { implement } from "iii-effect";
-import { given } from "signalbox-connect/service";
 
 import { cappedAll, noteWrite, updated, updatedAll } from "./answers.ts";
 import {

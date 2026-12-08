@@ -1,10 +1,10 @@
+import { Id } from "connect/service";
 // What a person can do in Google Photos that no route reaches yet. Each has its contract already,
 // with the input and output it will keep, so a caller's code does not change the day its route
 // is built; today it fails with NotOffered, naming what is missing and the route planned.
 import { Schema } from "effect";
 import { reads, writes } from "google-suite";
 import { defineFunction } from "iii-effect";
-import { Id } from "signalbox-connect/service";
 
 import {
   Album,

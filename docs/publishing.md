@@ -6,7 +6,7 @@ Checked against https://iii.dev/registry/publish on 4 December 2026, with `regis
 
 - **Bundle workers** (Node.js or Python, one `.tar.gz`): any organization can publish these. The TypeScript workers here are bundles.
 - **Binary workers**: verified organizations only.
-- Worker names are unique across the whole registry, which is why these start with `signalbox-`.
+- Worker names are unique across the whole registry, and the first publisher keeps one. A worker here is named for what it does (`reader`) and a service worker for its service (`todoist`); `pnpm new-worker` and `pnpm new-service` refuse a name iii's own workers have or anyone has published. A name under an organisation's handle (`"@org/name"`) starts private and the free plan holds three private packages, so the workers here are public and plain.
 - A version is immutable. Different bytes need a new version in the worker's `package.json`.
 
 ## What each worker folder needs

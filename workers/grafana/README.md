@@ -11,7 +11,7 @@ Grafana also ships an MCP server, [`mcp-grafana`](https://github.com/grafana/mcp
 ## Install
 
 ```sh
-iii call compose::add worker=grafana worker=signalbox-connect
+iii call compose::add worker=grafana worker=connect
 ```
 
 ## Quickstart

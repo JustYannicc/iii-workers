@@ -4,10 +4,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { withConnect as connectStandIn } from "connect/testing";
+import type { Answer, Sent } from "connect/testing";
 import { Layer } from "effect";
 import { call, serve } from "iii-effect";
-import { withConnect as connectStandIn } from "signalbox-connect/testing";
-import type { Answer, Sent } from "signalbox-connect/testing";
 
 import { skipOf } from "../src/answers.ts";
 import {

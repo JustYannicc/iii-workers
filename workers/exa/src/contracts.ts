@@ -14,7 +14,7 @@ import {
   SearchType,
 } from "./settings.ts";
 
-export { ServiceRefused, UnexpectedAnswer } from "signalbox-connect/service";
+export { ServiceRefused, UnexpectedAnswer } from "connect/service";
 
 /** What any Exa function can fail with. The first two say what a person has to do. */
 export const { Failure } = exa;

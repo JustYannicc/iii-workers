@@ -1,8 +1,8 @@
 // One function, one request: what it asks connect to send, and what it makes of Google's answer.
 import assert from "node:assert/strict";
 
+import { withConnect } from "connect/testing";
 import { call } from "iii-effect";
-import { withConnect } from "signalbox-connect/testing";
 
 import { served } from "../../src/served.ts";
 

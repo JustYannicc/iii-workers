@@ -1,8 +1,8 @@
+import { given } from "connect/service";
 // Changing a document: each edit is one documents.batchUpdate (batch.ts), and creating one is
 // documents.create. The wide event gets the document's id and what was asked, never its text.
 import { Effect, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
-import { given } from "signalbox-connect/service";
 
 import {
   edit,

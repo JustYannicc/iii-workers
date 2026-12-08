@@ -1,10 +1,10 @@
 ---
-name: signalbox-events
+name: events
 description: >-
   Finds wide events on the engine by any field (an order number, an account, a link, a failure) and gives each event's trace id, for going from something known to what happened.
 ---
 
-# signalbox-events
+# events
 
 Every function call on an engine whose workers use `iii-effect` leaves one wide event: everything that call learned, with its outcome and its trace id. The engine keeps only the newest of them for an hour and can list them by trace, time and severity, so the question "what happened to order 1042" has no answer there. This worker stores every wide event as it arrives and answers that question: `events::search` finds events by what is known about them, and each one carries the trace id that `engine::traces::tree` turns into the whole call chain.
 
@@ -27,7 +27,7 @@ Events are kept in a file the worker owns, for the days and up to the size its s
 - Events from before the worker first ran, older than its retention, or emitted while it was away and already gone from the engine's recent logs are not there. Its own events (one per search) are never stored. A session's own event exists only once the session has ended.
 - Fields its `neverStore` setting names (passwords, tokens, cookies by default) are removed before storing and cannot be searched. Everything else a handler put on an event is stored as it is and readable by any caller of these functions.
 - `equals` is exact and case-sensitive; `contains` ignores case and sees the first 256 characters of a value. `atLeast` and `atMost` compare numbers only.
-- Do not call `signalbox-events::on-log` or `signalbox-events::on-config-change`: the engine calls them.
+- Do not call `events::on-log` or `events::on-config-change`: the engine calls them.
 
 ## Functions
 

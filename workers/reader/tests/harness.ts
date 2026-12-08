@@ -7,8 +7,8 @@ import { createLogger } from "evlog";
 import type { WideEvent } from "evlog";
 import { EvlogLogger, implement, serve, testLayer } from "iii-effect";
 import type { CallFailed } from "iii-effect";
-import { MediaFailed, transcript } from "signalbox-media/contracts";
-import type { TranscriptDone, Working } from "signalbox-media/contracts";
+import { MediaFailed, transcript } from "media/contracts";
+import type { TranscriptDone, Working } from "media/contracts";
 
 import type { read } from "../src/contracts.ts";
 import { Host, HOST_DEFAULTS } from "../src/host.ts";

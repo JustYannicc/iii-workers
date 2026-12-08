@@ -3,9 +3,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { withConnect as connectStandIn } from "connect/testing";
+import type { Answer } from "connect/testing";
 import { call, serve } from "iii-effect";
-import { withConnect as connectStandIn } from "signalbox-connect/testing";
-import type { Answer } from "signalbox-connect/testing";
 
 import {
   createTask,

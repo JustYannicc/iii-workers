@@ -1,9 +1,9 @@
+import type { ServiceCall } from "connect/service";
 // The two kinds of read every handler makes: one thing, or one page of a list. Each answer's schema
 // is built once, when the worker loads, and each call puts where it looked on its wide event.
 import { Effect } from "effect";
 import type { Schema } from "effect";
 import { EvlogLogger } from "iii-effect";
-import type { ServiceCall } from "signalbox-connect/service";
 
 import { listOf } from "./schemas.ts";
 import { planetscale } from "./service.ts";

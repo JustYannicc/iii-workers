@@ -1,6 +1,6 @@
 # google-drive
 
-A person's Google Drive as functions on the engine, for any Google account connected through [`signalbox-connect`](https://github.com/JustYannicc/iii-workers/tree/main/workers/connect), My Drive and shared drives alike:
+A person's Google Drive as functions on the engine, for any Google account connected through [`connect`](https://github.com/JustYannicc/iii-workers/tree/main/workers/connect), My Drive and shared drives alike:
 
 - find files in every connected account at once, and read Docs as Markdown, Sheets as CSV, Slides and text files as text;
 - make, rename, star, move, copy, trash and delete files and folders, and set their labels;
@@ -12,7 +12,7 @@ Drive is a service of the Google suite. One Google sign-in serves Drive, [Gmail]
 ## Install
 
 ```sh
-iii call compose::add worker=google-drive worker=signalbox-connect
+iii call compose::add worker=google-drive worker=connect
 ```
 
 ## Quickstart
@@ -135,7 +135,7 @@ Of iii's stock workers, `storage` is the layer Drive sits nearest: it keeps plai
 | `google-drive::operations::get` | The state of a long-running Drive operation |
 
 ```sh
-pnpm --filter signalbox-connect dev
+pnpm --filter connect dev
 pnpm --filter google-drive dev
 pnpm call google-drive::files::search '{"text":"budget"}'
 pnpm call google-drive::files::read '{"id":"https://docs.google.com/document/d/<id>/edit"}'

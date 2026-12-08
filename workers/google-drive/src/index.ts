@@ -8,7 +8,7 @@ import { settings } from "./settings.ts";
 
 const worker = layer({
   description:
-    "Finds, reads and manages files in a person's Google Drive (sharing, comments, approvals, versions, shared drives), across every Google account connected through signalbox-connect.",
+    "Finds, reads and manages files in a person's Google Drive (sharing, comments, approvals, versions, shared drives), across every Google account connected through the connect worker.",
   name: manifest.name,
   version: manifest.version,
 });

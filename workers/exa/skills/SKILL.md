@@ -8,7 +8,7 @@ description: >-
 
 This worker turns Exa, a web search engine built for agents, into functions. It finds pages by what they are about rather than by keywords, returns the passages of each page that answer the query, and can write a short answer that names its sources. Every call goes as one Exa key that a person connected through the connect worker by naming where the key is kept in the secret store; the worker itself never holds the key. A person can connect keys of several Exa teams and name each, such as `personal` and `work`, one key per team; every function takes that name as `account` and uses the default one when it is left out.
 
-Reach for it when you need to find something on the web. When you already have a link and want its text, use `reader::read`: it reads any page itself, spends no Exa credits, and handles posts, PDFs, video and audio. It needs the connect worker (`signalbox-connect`) running on the same engine and at least one connected Exa key.
+Reach for it when you need to find something on the web. When you already have a link and want its text, use `reader::read`: it reads any page itself, spends no Exa credits, and handles posts, PDFs, video and audio. It needs the connect worker (`connect`) running on the same engine and at least one connected Exa key.
 
 ## When to Use
 

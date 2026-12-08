@@ -1,8 +1,8 @@
 /* oxlint-disable no-redeclare -- a schema and its type share a name. */
 // What the functions share: the account and spreadsheet fields, ranges, cells, the options
 // Google takes, and the shapes of a tab, a range's values, a write and a data filter.
+import { Id } from "connect/service";
 import { Schema } from "effect";
-import { Id } from "signalbox-connect/service";
 
 import { service } from "../service.ts";
 

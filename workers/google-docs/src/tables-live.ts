@@ -1,7 +1,7 @@
+import { given } from "connect/service";
 // The handlers of table rows, columns and cells: one batchUpdate request each, the table named by
 // a location of its start.
 import { implement } from "iii-effect";
-import { given } from "signalbox-connect/service";
 
 import { at, fieldsOf, one } from "./batch.ts";
 import {

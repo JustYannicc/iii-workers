@@ -6,9 +6,9 @@ description: >-
 
 # google-calendar
 
-This worker is Google Calendar. Each function acts in Google accounts a person connected by signing in through `signalbox-connect`; the worker holds no token. A person can connect several Google accounts and name each, such as `personal` and `work`. The agenda, the calendars and busy times ask every connected account at once when no `account` is named, so one call answers "what is on today" across work and personal life; the accounts that could not be asked are listed in `missed`, with a sign-in link when a person has to act.
+This worker is Google Calendar. Each function acts in Google accounts a person connected by signing in through `connect`; the worker holds no token. A person can connect several Google accounts and name each, such as `personal` and `work`. The agenda, the calendars and busy times ask every connected account at once when no `account` is named, so one call answers "what is on today" across work and personal life; the accounts that could not be asked are listed in `missed`, with a sign-in link when a person has to act.
 
-It needs `signalbox-connect` running on the same engine and a Google account with Calendar turned on.
+It needs `connect` running on the same engine and a Google account with Calendar turned on.
 
 ## When to Use
 

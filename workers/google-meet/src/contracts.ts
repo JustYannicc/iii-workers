@@ -44,7 +44,7 @@ export {
   updateMember,
   updateSpace,
 } from "./space-contracts.ts";
-export { ServiceRefused, UnexpectedAnswer } from "signalbox-connect/service";
+export { ServiceRefused, UnexpectedAnswer } from "connect/service";
 export {
   admitParticipant,
   createPoll,

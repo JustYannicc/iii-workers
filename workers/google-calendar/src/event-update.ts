@@ -2,9 +2,9 @@
 // there and replaces its lists, so a few changes need what is there first.
 import { randomUUID } from "node:crypto";
 
+import { given } from "connect/service";
 import { Effect } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
-import { given } from "signalbox-connect/service";
 
 import { updateEvent } from "./event-contracts.ts";
 import { extrasBody, extrasQuery } from "./event-extras.ts";

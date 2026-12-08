@@ -2,9 +2,9 @@
 // "Across every connected account": a search or an agenda that asks each Google account with the
 // service turned on, and says which accounts it could not ask. Connect answers one account per
 // request, so the fan-out is here.
+import { listAccounts, ServiceUnavailable } from "connect/contracts";
 import { Effect, Predicate, Schema } from "effect";
 import { call, EvlogLogger } from "iii-effect";
-import { listAccounts, ServiceUnavailable } from "signalbox-connect/contracts";
 
 /** The suite every Google service belongs to; connect keeps its accounts under this id. */
 const SUITE = "google";

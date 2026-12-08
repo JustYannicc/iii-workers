@@ -1,9 +1,9 @@
+import { given, UnexpectedAnswer } from "connect/service";
 // The handlers that change text: in a shape or a table cell, across the deck, and a slide's
 // speaker notes. Each is one batchUpdate; the request shapes are Google's:
 // https://developers.google.com/workspace/slides/api/reference/rest/v1/presentations/request
 import { Effect, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
-import { given, UnexpectedAnswer } from "signalbox-connect/service";
 
 import {
   apply,

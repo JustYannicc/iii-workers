@@ -1,6 +1,6 @@
 # exa
 
-[Exa](https://exa.ai)'s web search as functions on the engine: find pages by meaning, answer a question with citations, and read pages from Exa's copy of the web. It works for any Exa key connected through [`signalbox-connect`](https://github.com/JustYannicc/iii-workers/tree/main/workers/connect).
+[Exa](https://exa.ai)'s web search as functions on the engine: find pages by meaning, answer a question with citations, and read pages from Exa's copy of the web. It works for any Exa key connected through [`connect`](https://github.com/JustYannicc/iii-workers/tree/main/workers/connect).
 
 iii has no search layer to sit behind: its `web` worker only fetches, and no stock or registry worker searches the web with a choice of engines. So this is a service worker of its own; if iii adds a stock `search` contract, Exa becomes one provider of it ([docs/upstream.md](https://github.com/JustYannicc/iii-workers/blob/main/docs/upstream.md)).
 
@@ -9,7 +9,7 @@ The worker holds no key. It tells connect how Exa is reached, and sends every re
 ## Install
 
 ```sh
-iii call compose::add worker=exa worker=signalbox-connect
+iii call compose::add worker=exa worker=connect
 ```
 
 ## Quickstart
@@ -46,7 +46,7 @@ iii call configuration::set id=exa value='{"searchType":"lite"}'
 
 ### Connect a key
 
-Create a key in Exa's dashboard (API keys). Put it in the engine's secret store under a name of your own and allow `signalbox-connect` to read it. Then open `<public_url>/connect`, give the account a name and the key's place, such as `secret://EXA_KEY`, and press **Link Exa key**. The key itself is never typed on the page or into a chat.
+Create a key in Exa's dashboard (API keys). Put it in the engine's secret store under a name of your own and allow `connect` to read it. Then open `<public_url>/connect`, give the account a name and the key's place, such as `secret://EXA_KEY`, and press **Link Exa key**. The key itself is never typed on the page or into a chat.
 
 An agent can link one the same way:
 
@@ -67,7 +67,7 @@ Every function takes `account`, the name of a connected Exa key, and uses the de
 | `exa::pages::read` | The text of up to 100 pages by address from Exa's stored copy of the web (`POST /contents` with `maxAgeHours: -1`), without fetching the sites, and which pages Exa has no copy of, with its reason |
 
 ```sh
-pnpm --filter signalbox-connect dev
+pnpm --filter connect dev
 pnpm --filter exa dev
 pnpm call exa::web::search '{"query":"essays on deep modules in software design","results":3}'
 pnpm call exa::web::answer '{"query":"When was the Rust 1.0 release?"}'

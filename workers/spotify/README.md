@@ -1,13 +1,13 @@
 # spotify
 
-Spotify search, playlists and playback control as functions on the engine, for any Spotify account connected through [`signalbox-connect`](https://github.com/JustYannicc/iii-workers/tree/main/workers/connect).
+Spotify search, playlists and playback control as functions on the engine, for any Spotify account connected through [`connect`](https://github.com/JustYannicc/iii-workers/tree/main/workers/connect).
 
 The worker holds no token and has no settings. It tells connect how Spotify signs people in and where its Web API is, and sends every request through `connect::request`, which adds the account's token.
 
 ## Install
 
 ```sh
-iii call compose::add worker=spotify worker=signalbox-connect
+iii call compose::add worker=spotify worker=connect
 ```
 
 ## Quickstart
@@ -24,16 +24,16 @@ iii call spotify::devices::list
 
 ## Configuration
 
-No settings: Spotify accounts are connected through `signalbox-connect`.
+No settings: Spotify accounts are connected through `connect`.
 
 Spotify lets no app register itself, so whoever runs the engine creates one Spotify app once; after that a person connects with one click.
 
 1. At https://developer.spotify.com/dashboard, create an app with the **Web API**, and add `<public_url>/connect/callback` as a redirect URI. `connect::clients::list` shows the exact address. Spotify matches it exactly and accepts only HTTPS, or a loopback address such as `http://127.0.0.1:3111`.
 2. An app in development mode serves only the people added under **User Management**, at most five, and its owner needs Spotify Premium. Add each person who will connect.
-3. Put the app's client secret in the secret store, readable by `signalbox-connect`, and give connect the app:
+3. Put the app's client secret in the secret store, readable by `connect`, and give connect the app:
 
    ```sh
-   iii call secrets::set --json '{"name":"SPOTIFY_CLIENT_SECRET","value":"…","consumers":["signalbox-connect"]}'
+   iii call secrets::set --json '{"name":"SPOTIFY_CLIENT_SECRET","value":"…","consumers":["connect"]}'
    iii call connect::clients::set service=spotify client_id=… client_secret=secret://SPOTIFY_CLIENT_SECRET
    ```
 
@@ -71,7 +71,7 @@ Functions that change nothing are marked `readOnly` in their contracts.
 Playback commands answer `{ "accepted": true }` once Spotify took them. Spotify applies them on the device a moment later and does not promise to apply two in the order they were sent, so read `spotify::playback::get` when the result matters. They need Spotify Premium.
 
 ```sh
-pnpm --filter signalbox-connect dev
+pnpm --filter connect dev
 pnpm --filter spotify dev
 pnpm call spotify::catalog::search '{"query":"artist:Radiohead karma police"}'
 pnpm call spotify::devices::list
@@ -94,7 +94,7 @@ Reads may run without approval; everything that changes a playlist or what plays
 ## What proves it
 
 - `pnpm --filter spotify test`: every function against a stand-in for connect: what it asks connect to send, and what it makes of Spotify's answers, including the empty answer of a command, `null` entries in search and the queue, and playlists that name their items `tracks` or `items`.
-- `node --env-file=.env workers/spotify/live/proof.ts`: on the engine in `III_URL`, with the real `signalbox-connect` started beside this worker and a stand-in for Spotify on loopback (`live/fake-spotify.ts`, written from Spotify's OAuth metadata and Web API description). It sets an operator app, signs in as a browser would, then searches, creates a playlist, adds by URI and by link, reorders, removes, finds a device, plays the playlist there from its second item, shuffles, sets the volume, queues, pauses and removes the playlist, and checks that a command with no active device fails with Spotify's reason. Afterwards it removes the account, the app, the secret and connect's records, and checks connect's output for any token. With `hold` it waits for Ctrl-C first, so `pnpm call spotify::…` can be tried by hand. It refuses to run while another `signalbox-connect` or `spotify` is on the engine.
+- `node --env-file=.env workers/spotify/live/proof.ts`: on the engine in `III_URL`, with the real `connect` started beside this worker and a stand-in for Spotify on loopback (`live/fake-spotify.ts`, written from Spotify's OAuth metadata and Web API description). It sets an operator app, signs in as a browser would, then searches, creates a playlist, adds by URI and by link, reorders, removes, finds a device, plays the playlist there from its second item, shuffles, sets the volume, queues, pauses and removes the playlist, and checks that a command with no active device fails with Spotify's reason. Afterwards it removes the account, the app, the secret and connect's records, and checks connect's output for any token. With `hold` it waits for Ctrl-C first, so `pnpm call spotify::…` can be tried by hand. It refuses to run while another `connect` or `spotify` is on the engine.
 
 Not proven: the real Spotify. Development-mode limits, Spotify's own error texts, and which devices Spotify lists are as Spotify documents them.
 

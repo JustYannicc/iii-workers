@@ -6,7 +6,7 @@ import { Schema } from "effect";
 import { service } from "./service.ts";
 import { CalendarId } from "./shapes.ts";
 
-export { ServiceRefused, UnexpectedAnswer } from "signalbox-connect/service";
+export { ServiceRefused, UnexpectedAnswer } from "connect/service";
 
 /** Times that cannot make an event or a range: an end before the start, a date with a time. */
 export class BadTimes extends Schema.TaggedError<BadTimes>()("BadTimes", {

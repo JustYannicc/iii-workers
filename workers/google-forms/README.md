@@ -1,6 +1,6 @@
 # google-forms
 
-A person's Google Forms as functions on the engine: read, create and change forms, publish, unpublish, open or close them, read the answers people sent, and have Google tell a Cloud Pub/Sub topic when a form or its answers change, for any Google account connected through [`signalbox-connect`](https://github.com/JustYannicc/iii-workers/tree/main/workers/connect).
+A person's Google Forms as functions on the engine: read, create and change forms, publish, unpublish, open or close them, read the answers people sent, and have Google tell a Cloud Pub/Sub topic when a form or its answers change, for any Google account connected through [`connect`](https://github.com/JustYannicc/iii-workers/tree/main/workers/connect).
 
 Forms is a service of the Google suite. One Google sign-in serves Forms, [Gmail](https://github.com/JustYannicc/iii-workers/tree/main/workers/gmail), [Drive](https://github.com/JustYannicc/iii-workers/tree/main/workers/google-drive) and any other Google service a person turns on; turning one on later asks Google only for what it adds. The worker holds no token and has no settings.
 
@@ -9,7 +9,7 @@ Forms is a service of the Google suite. One Google sign-in serves Forms, [Gmail]
 ## Install
 
 ```sh
-iii call compose::add worker=google-forms worker=signalbox-connect
+iii call compose::add worker=google-forms worker=connect
 ```
 
 ## Quickstart
@@ -74,7 +74,7 @@ Every function takes `account`, the name of a connected Google account, and uses
 | `google-forms::watches::delete` | Stops a watch |
 
 ```sh
-pnpm --filter signalbox-connect dev
+pnpm --filter connect dev
 pnpm --filter google-forms dev
 pnpm call google-forms::forms::get '{"id":"<id from the edit link>"}'
 pnpm call google-forms::forms::set-publish-settings '{"id":"<id>","published":true,"accepting_responses":false}'

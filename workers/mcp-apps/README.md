@@ -1,4 +1,4 @@
-# signalbox-door
+# mcp-apps
 
 Offers each app's functions that have a view to MCP hosts, one MCP address per app. An app is a worker; its address is `POST /mcp/<worker name>` on iii's `http` worker, such as `http://127.0.0.1:3111/mcp/<worker>` when the `http` worker listens on its default port. Point an MCP host (Claude, VS Code, T3 Code, the MCP Apps reference host) at that address and it offers the app's tools and draws their views. Views are declared on contracts; the [iii-effect README](https://github.com/JustYannicc/iii-workers/blob/main/packages/iii-effect/README.md#views) says how.
 
@@ -7,7 +7,7 @@ iii's own `mcp-server` offers fixed tools and markdown resources only, so it can
 ## Install
 
 ```sh
-iii call compose::add worker=signalbox-door
+iii call compose::add worker=mcp-apps
 ```
 
 ## Quickstart
@@ -25,7 +25,7 @@ Then point an MCP host at `http://127.0.0.1:3111/mcp/greeter`: it offers `greete
 
 ## Configuration
 
-Entry `signalbox-door` in iii's configuration worker. Change it with `configuration::set`; the next request uses the new value.
+Entry `mcp-apps` in iii's configuration worker. Change it with `configuration::set`; the next request uses the new value.
 
 | Setting | Default | What it does |
 | --- | --- | --- |
@@ -54,11 +54,11 @@ The door cannot tell a view's call from the model's: MCP hosts forward both alik
 
 ## Functions
 
-| Function    | Input                                      | Returns         |
-| ----------- | ------------------------------------------ | --------------- |
-| `door::mcp` | iii's HTTP request, from the `http` worker | the HTTP answer |
+| Function | Input | Returns |
+| --- | --- | --- |
+| `mcp-apps::mcp` | iii's HTTP request, from the `http` worker | the HTTP answer |
 
-`door::mcp` is routed `POST /mcp/:app` with a stable observer id, so a door that restarts takes its route back. It is stateless Streamable HTTP: one JSON answer per POST (202 for notifications only), no event stream, no sessions; `GET` gets 405 from the `http` worker. It answers 404 for an app that has nothing for the door or that a person closed, and 403 to a browser page whose origin is not in `origins`, localhost included. A browser host (such as the reference host) needs its page's origin listed there; never list a view's sandbox origin, since a view whose `csp` names the door's address could then call any app's address itself, past its MCP host.
+`mcp-apps::mcp` is routed `POST /mcp/:app` with a stable observer id, so a door that restarts takes its route back. It is stateless Streamable HTTP: one JSON answer per POST (202 for notifications only), no event stream, no sessions; `GET` gets 405 from the `http` worker. It answers 404 for an app that has nothing for the door or that a person closed, and 403 to a browser page whose origin is not in `origins`, localhost included. A browser host (such as the reference host) needs its page's origin listed there; never list a view's sandbox origin, since a view whose `csp` names the door's address could then call any app's address itself, past its MCP host.
 
 ## Where it can be reached
 
@@ -66,7 +66,7 @@ Wherever iii's `http` worker can be reached, and nowhere else. On an engine whos
 
 ## Permissions
 
-Agents call the door through an MCP host, never `door::mcp` directly; only the `http` worker should run it. `signalbox-door::on-config-change` re-reads the settings; agents may not call it.
+Agents call the door through an MCP host, never `mcp-apps::mcp` directly; only the `http` worker should run it. `mcp-apps::on-config-change` re-reads the settings; agents may not call it.
 
 ## Observability
 

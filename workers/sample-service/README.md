@@ -1,6 +1,6 @@
 # sample-service
 
-Sample Service's items as functions on the engine, for any Sample Service account connected through [`signalbox-connect`](https://github.com/JustYannicc/iii-workers/tree/main/workers/connect).
+Sample Service's items as functions on the engine, for any Sample Service account connected through [`connect`](https://github.com/JustYannicc/iii-workers/tree/main/workers/connect).
 
 This is the template `pnpm new-service` copies: a service that takes an API key, with one function.
 
@@ -9,7 +9,7 @@ The worker holds no key and has no settings. It tells connect how Sample Service
 ## Install
 
 ```sh
-iii call compose::add worker=sample-service worker=signalbox-connect
+iii call compose::add worker=sample-service worker=connect
 ```
 
 ## Quickstart
@@ -23,7 +23,7 @@ iii call sample-service::items::list limit=5
 
 ## Configuration
 
-No settings: Sample Service accounts are connected through `signalbox-connect`. With both workers running, put the key in the engine's secret store and allow `signalbox-connect` to read it. Then open `<public_url>/connect`, give the account a name and the key's place, such as `secret://SAMPLE_SERVICE_KEY`, and press **Link Sample Service key**. The key itself is never typed on the page or into a chat.
+No settings: Sample Service accounts are connected through `connect`. With both workers running, put the key in the engine's secret store and allow `connect` to read it. Then open `<public_url>/connect`, give the account a name and the key's place, such as `secret://SAMPLE_SERVICE_KEY`, and press **Link Sample Service key**. The key itself is never typed on the page or into a chat.
 
 An agent can link one the same way:
 

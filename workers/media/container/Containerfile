@@ -1,4 +1,4 @@
-# The tools signalbox-media runs for video and audio links: yt-dlp, ffmpeg, the JavaScript
+# The tools the media worker runs for video and audio links: yt-dlp, ffmpeg, the JavaScript
 # runtime yt-dlp needs for YouTube, and whisper.cpp with two speech models. No worker code, no
 # credentials: the worker starts one container per job, runs these programs in it and removes it.
 #

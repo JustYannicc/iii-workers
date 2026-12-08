@@ -1,6 +1,6 @@
 /* oxlint-disable no-redeclare -- a schema and its type share one name, as Effect schemas do */
 // What the worker offers. The engine shows the JSON Schemas derived from these, and a worker
-// that calls media::* imports this file (`import { transcript } from "signalbox-media/contracts"`).
+// that calls media::* imports this file (`import { transcript } from "media/contracts"`).
 //
 // Every function that touches a site can take minutes. Each one answers `status: "done"` with
 // its result, or `status: "working"` after `wait_seconds`; calling again with the same input

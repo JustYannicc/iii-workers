@@ -6,9 +6,9 @@ description: >-
 
 # google-contacts
 
-This worker reads and changes Google Contacts. Each function acts in a Google account that a person connected by signing in through `signalbox-connect`; the worker itself holds no token. A person can connect several Google accounts and give each a name, such as `personal` and `work`. Every function takes that name as `account`; a search without one looks in every connected account, every other function uses the default account.
+This worker reads and changes Google Contacts. Each function acts in a Google account that a person connected by signing in through `connect`; the worker itself holds no token. A person can connect several Google accounts and give each a name, such as `personal` and `work`. Every function takes that name as `account`; a search without one looks in every connected account, every other function uses the default account.
 
-Google keeps three kinds of people. Saved contacts are the ones the person added, and they can be changed and grouped under labels (contact groups). Other contacts are people Google collected from mail who were never saved; they can be listed and saved. A Workspace account also has its organization's directory, which can be searched and listed but not changed. It needs `signalbox-connect` running on the same engine and a Google account with Google Contacts turned on.
+Google keeps three kinds of people. Saved contacts are the ones the person added, and they can be changed and grouped under labels (contact groups). Other contacts are people Google collected from mail who were never saved; they can be listed and saved. A Workspace account also has its organization's directory, which can be searched and listed but not changed. It needs `connect` running on the same engine and a Google account with Google Contacts turned on.
 
 ## When to Use
 

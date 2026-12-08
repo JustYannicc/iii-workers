@@ -1,9 +1,9 @@
+import { withConnect } from "connect/testing";
+import type { Answer, Sent } from "connect/testing";
 // The worker's functions on a test worker, with a stand-in for connect that answers as Grafana
 // would, by path. No engine, no connect, no Grafana.
 import { Layer } from "effect";
 import { serve } from "iii-effect";
-import { withConnect } from "signalbox-connect/testing";
-import type { Answer, Sent } from "signalbox-connect/testing";
 
 import { functions } from "../src/functions.ts";
 import { settings } from "../src/settings.ts";

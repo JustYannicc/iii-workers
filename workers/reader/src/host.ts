@@ -13,7 +13,7 @@ export class Host extends Context.Service<
     /** Let links point at this host, private networks and tailnet addresses. */
     readonly allowPrivateAddresses: boolean;
   }
->()("signalbox-reader/Host") {}
+>()("reader/Host") {}
 
 export const HOST_DEFAULTS: Host["Service"] = {
   allowPrivateAddresses: false,

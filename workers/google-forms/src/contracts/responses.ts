@@ -1,9 +1,9 @@
 /* oxlint-disable no-redeclare -- a schema and its type share a name. */
 // The answers people sent to a form.
+import { Id } from "connect/service";
 import { Schema } from "effect";
 import { reads } from "google-suite";
 import { defineFunction } from "iii-effect";
-import { Id } from "signalbox-connect/service";
 
 import { account, Failure, formId } from "./shared.ts";
 

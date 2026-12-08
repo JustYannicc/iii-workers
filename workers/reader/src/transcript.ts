@@ -1,6 +1,6 @@
-// A transcript as text: the timed segments signalbox-media answers with, as paragraphs, with
+// A transcript as text: the timed segments media answers with, as paragraphs, with
 // the time at the start of each when asked.
-import type { Segment } from "signalbox-media/contracts";
+import type { Segment } from "media/contracts";
 
 const pad = (value: number) => String(value).padStart(2, "0");
 

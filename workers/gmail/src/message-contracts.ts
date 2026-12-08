@@ -1,10 +1,10 @@
 /* oxlint-disable no-redeclare -- a schema and its type share a name. */
 // Reading mail: messages, conversations, attachments, labels and drafts as a person reads them.
+import { AccountLabel } from "connect/contracts";
+import { Id } from "connect/service";
 import { Schema } from "effect";
 import { Missed, reads } from "google-suite";
 import { defineFunction } from "iii-effect";
-import { AccountLabel } from "signalbox-connect/contracts";
-import { Id } from "signalbox-connect/service";
 
 import { DraftNotFound } from "./compose-contracts.ts";
 import { service } from "./service.ts";

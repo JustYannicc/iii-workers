@@ -57,7 +57,7 @@ export interface TokenStoreShape {
 }
 
 export class TokenStore extends Context.Service<TokenStore, TokenStoreShape>()(
-  "signalbox-connect/TokenStore"
+  "connect/TokenStore"
 ) {}
 
 const PREFIX = "connect.";

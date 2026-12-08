@@ -6,7 +6,7 @@ description: >-
 
 # gmail
 
-This worker is Gmail through its own API, plus routes of its own where the API stops short. Each function acts in a Google account a person connected by signing in through `signalbox-connect`; the worker holds no token. A person can connect several Google accounts and name them, such as `personal` and `work`. Functions take that name as `account`; `gmail::messages::search` and `gmail::labels::list` without one ask every connected account and say which they could not ask in `missed`, the others use the default account.
+This worker is Gmail through its own API, plus routes of its own where the API stops short. Each function acts in a Google account a person connected by signing in through `connect`; the worker holds no token. A person can connect several Google accounts and name them, such as `personal` and `work`. Functions take that name as `account`; `gmail::messages::search` and `gmail::labels::list` without one ask every connected account and say which they could not ask in `missed`, the others use the default account.
 
 Plain mail belongs to iii's stock `email` worker: sending a message now with no Gmail feature (`email::send`), reading a folder, reacting to new mail (`email::on-new-mail`). Reach for this worker for anything Gmail has: its search, Gmail ids, labels and tabs, drafts, send-as, scheduled sends, snooze, filters and settings. Scheduled sends and snoozes need iii's `state` and `cron` workers on the engine.
 

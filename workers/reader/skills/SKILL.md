@@ -1,16 +1,16 @@
 ---
-name: signalbox-reader
+name: reader
 description: >-
   Turns one link into readable text with its title, source and kind, whatever it points at: a web page (in a real browser when it needs one), a PDF or office file, a video or audio page (its captions, or a transcript made from the audio), or a post on X. Use it whenever a person hands over a link and wants to know what it says; for the file itself, timed segments or a stored file, use media.
 ---
 
-# signalbox-reader
+# reader
 
 The reader takes a link and returns what it says as Markdown, so the caller does not have to know what kind of thing the link is. It decides from the link and from what the site answers: a page is fetched and reduced to its article, and opened in a browser when a plain request does not give the article; a PDF or office file is converted; a video or audio page gives its captions, or, when it has none, a transcript made from the audio by a local speech model; a post on X comes with its thread.
 
 Reads differ in length by orders of magnitude. A page takes a second, a page that needs a browser five, a video with captions ten, and an hour of audio without captions several minutes. `reader::read` therefore answers in one of two ways: `status: "done"` with the text, or `status: "working"` with what it is doing and a guess at how long is left. A read keeps running after the call that started it returns, and calling again with the same link picks that same read up; nothing is started twice. Finished reads are kept, so reading the same link again, or reading on in a long text, costs nothing.
 
-It leans on other workers of the same engine: `web` for every request, `browser` for pages that need rendering, `pdf` and `document` for files, and `signalbox-media` (`media::transcript`) for video and audio. A kind whose worker is missing fails with reason `unavailable`; `reader::status` says what is missing.
+It leans on other workers of the same engine: `web` for every request, `browser` for pages that need rendering, `pdf` and `document` for files, and `media` (`media::transcript`) for video and audio. A kind whose worker is missing fails with reason `unavailable`; `reader::status` says what is missing.
 
 ## When to Use
 
@@ -32,10 +32,10 @@ It leans on other workers of the same engine: `web` for every request, `browser`
 - A failure is remembered for a short while and answered again without a new attempt; `fresh: true` tries again. Do not pass `fresh` while polling a read that is `working`.
 - A profile, a search or a list on X is not a post and is read as an ordinary page, which X usually refuses.
 - For anything interactive (clicking, forms, screenshots) use the `browser` worker directly.
-- For a video's file, its timed segments or its caption tracks, use the `signalbox-media` worker (`media::download`, `media::transcript`, `media::captions`); the reader gives the words as text only.
+- For a video's file, its timed segments or its caption tracks, use the `media` worker (`media::download`, `media::transcript`, `media::captions`); the reader gives the words as text only.
 
 ## Functions
 
 - `reader::read` — read a link and return its text, title, source and kind, or what the reader is doing when it takes longer than the caller waits; the same call reads on in a long text.
 - `reader::status` — say which kinds of link the reader can read on this engine right now, and what is missing for those it cannot.
-- `signalbox-reader::on-config-change` — re-reads the worker's settings when the configuration worker reports a change; the configuration worker's event runs it, nothing else should.
+- `reader::on-config-change` — re-reads the worker's settings when the configuration worker reports a change; the configuration worker's event runs it, nothing else should.

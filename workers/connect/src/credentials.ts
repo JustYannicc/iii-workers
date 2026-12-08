@@ -117,7 +117,7 @@ export interface CredentialsShape {
 export class Credentials extends Context.Service<
   Credentials,
   CredentialsShape
->()("signalbox-connect/Credentials") {}
+>()("connect/Credentials") {}
 
 export const credentialsLive: Layer.Layer<
   Credentials,

@@ -6,11 +6,11 @@ description: >-
 
 # google-docs
 
-This worker reads and edits Google Docs. Each function acts in one Google account that a person connected by signing in through `signalbox-connect`; the worker itself holds no token. A person can connect several Google accounts and give each a name, such as `personal` and `work`. Every function takes that name as `account`, and uses the default account when it is left out.
+This worker reads and edits Google Docs. Each function acts in one Google account that a person connected by signing in through `connect`; the worker itself holds no token. A person can connect several Google accounts and give each a name, such as `personal` and `work`. Every function takes that name as `account`, and uses the default account when it is left out.
 
 Every edit addresses the document by index: a position in UTF-16 code units, from 1 in the body and from 0 in a header, footer or footnote (`segment_id`). Read the indexes with `google-docs::documents::text` or `google-docs::text::find` first, and remember that an edit moves every index after it: make several edits from the end of the document backwards, or read again in between. To edit only what you read, pass the `revision_id` you read as `required_revision_id`; Google then refuses the edit if anyone changed the document since. Pass `suggest: true` to make a content or formatting edit a suggestion for the document's editors instead.
 
-It needs `signalbox-connect` running on the same engine and a Google account with Google Docs turned on. To find a document by name, use the Drive worker (`google-drive::files::list`); this worker takes a document id. Copying, renaming, moving, sharing, version history, publishing and downloading the document call the Drive worker, which must run on the same engine with Drive turned on for the account.
+It needs `connect` running on the same engine and a Google account with Google Docs turned on. To find a document by name, use the Drive worker (`google-drive::files::list`); this worker takes a document id. Copying, renaming, moving, sharing, version history, publishing and downloading the document call the Drive worker, which must run on the same engine with Drive turned on for the account.
 
 ## When to Use
 

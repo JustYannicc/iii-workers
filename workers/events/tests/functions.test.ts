@@ -22,7 +22,7 @@ import {
   workerWithoutRecorder,
 } from "./harness.ts";
 
-const target = onLog("signalbox-events::on-log");
+const target = onLog("events::on-log");
 
 /** Deliver events as the engine's observer does, then let the recorder write them. */
 const deliver = (
@@ -42,7 +42,7 @@ const purchase: (readonly [Record<string, unknown>, number])[] = [
     {
       action: "shop::pay",
       durationMs: 120,
-      iii: { function: "shop::pay", worker: "signalbox-pay" },
+      iii: { function: "shop::pay", worker: "pay" },
       order: { id: 1042, total: 59.9 },
       outcome: "failure",
       error: { message: "card declined", name: "Declined" },
@@ -57,7 +57,7 @@ const purchase: (readonly [Record<string, unknown>, number])[] = [
       action: "shop::buy",
       customer: { email: "ada@example.com", password: "hunter2" },
       durationMs: 6400,
-      iii: { function: "shop::buy", worker: "signalbox-shop" },
+      iii: { function: "shop::buy", worker: "shop" },
       order: { id: "1042" },
       outcome: "failure",
       session: { thread: { id: "sess-1", key: "chat-9", trace: "aaaa" } },
@@ -69,7 +69,7 @@ const purchase: (readonly [Record<string, unknown>, number])[] = [
   [
     {
       action: "shop::buy",
-      iii: { function: "shop::buy", worker: "signalbox-shop" },
+      iii: { function: "shop::buy", worker: "shop" },
       order: { id: 2000 },
       outcome: "success",
       spanId: "1111111111111111",
@@ -80,7 +80,7 @@ const purchase: (readonly [Record<string, unknown>, number])[] = [
   [
     {
       action: "thread",
-      iii: { worker: "signalbox-chat" },
+      iii: { worker: "chat" },
       outcome: "success",
       session: {
         end: "closed",
@@ -119,8 +119,8 @@ await test("an order number alone finds both events of the purchase, each with i
       time,
     ]),
     [
-      ["shop::buy", "signalbox-shop", TRACE, "2026-12-04T11:59:01.000Z"],
-      ["shop::pay", "signalbox-pay", TRACE, "2026-12-04T11:59:00.000Z"],
+      ["shop::buy", "shop", TRACE, "2026-12-04T11:59:01.000Z"],
+      ["shop::pay", "pay", TRACE, "2026-12-04T11:59:00.000Z"],
     ]
   );
   assert.equal(found.next, undefined);

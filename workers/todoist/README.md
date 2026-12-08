@@ -1,13 +1,13 @@
-# signalbox-todoist
+# todoist
 
-Todoist's tasks, projects, sections, labels and comments as functions on the engine, for any Todoist account connected through [`signalbox-connect`](https://github.com/JustYannicc/iii-workers/tree/main/workers/connect). It is the first service built on connect and the one to copy for the next.
+Todoist's tasks, projects, sections, labels and comments as functions on the engine, for any Todoist account connected through [`connect`](https://github.com/JustYannicc/iii-workers/tree/main/workers/connect). It is the first service built on connect and the one to copy for the next.
 
 The worker holds no token and has no settings. It tells connect how Todoist signs people in, and sends every request through `connect::request`, which adds the account's token and renews it.
 
 ## Install
 
 ```sh
-iii call compose::add worker=signalbox-todoist worker=signalbox-connect
+iii call compose::add worker=todoist worker=connect
 ```
 
 ## Quickstart
@@ -24,7 +24,7 @@ iii call todoist::tasks::create content='Water the plants' due_string=tomorrow
 
 ## Configuration
 
-No settings: Todoist accounts are connected through `signalbox-connect`.
+No settings: Todoist accounts are connected through `connect`.
 
 With both workers running, open `<public_url>/connect`, press **Connect Todoist** and agree at Todoist. Todoist lets an app register itself, so there is no OAuth app to create and nothing to configure.
 
@@ -53,8 +53,8 @@ Every function takes `account`, the name of a connected Todoist account, and use
 | `todoist::comments::list`, `todoist::comments::create` | Comments on a task or a project |
 
 ```sh
-pnpm --filter signalbox-connect dev
-pnpm --filter signalbox-todoist dev
+pnpm --filter connect dev
+pnpm --filter todoist dev
 pnpm call todoist::tasks::list '{"filter":"today | overdue"}'
 pnpm call todoist::tasks::list-completed '{"since":"2026-12-01T00:00:00Z","until":"2026-12-08T00:00:00Z"}'
 pnpm call todoist::tasks::create '{"content":"Water the plants","due_string":"tomorrow","account":"work"}'

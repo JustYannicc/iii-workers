@@ -1,3 +1,4 @@
+import { Id } from "connect/service";
 // A spreadsheet as a file in Drive: copying, sharing, moving, trashing, importing, emailing, its
 // versions and its comments. Google's Drive API does most of these, with Drive's own origin and
 // scopes, which this worker does not hold; until a route through google-drive is built, each
@@ -5,7 +6,6 @@
 import { Schema } from "effect";
 import { reads, writes } from "google-suite";
 import { defineFunction } from "iii-effect";
-import { Id } from "signalbox-connect/service";
 
 import { Done, refusing } from "./routes.ts";
 import { account, Range, sheet_id, spreadsheet_id } from "./shared.ts";

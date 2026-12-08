@@ -1,6 +1,6 @@
 // How Vercel is reached and whose a key is: everything connect needs to offer "Link Vercel key".
 // Connect's README explains each field.
-import { defineService } from "signalbox-connect/service";
+import { defineService } from "connect/service";
 
 export const vercel = defineService({
   api: {

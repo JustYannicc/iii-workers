@@ -2,7 +2,7 @@
 // cannot. Each kind of link leans on another worker; this asks them.
 import { Effect, Result, Schema } from "effect";
 import { call, defineFunction, EvlogLogger, implement } from "iii-effect";
-import { status as mediaStatus } from "signalbox-media/contracts";
+import { status as mediaStatus } from "media/contracts";
 
 import { status } from "./contracts.ts";
 
@@ -97,7 +97,7 @@ export const statusLive = implement(status, () =>
       : {
           note: Result.isFailure(asked)
             ? mediaWorker.note
-            : "the media worker is not on this engine: add it (iii call compose::add worker=signalbox-media)",
+            : "the media worker is not on this engine: add it (iii call compose::add worker=media)",
           ready: false,
         };
     const abilities = [

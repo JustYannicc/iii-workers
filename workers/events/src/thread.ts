@@ -14,7 +14,7 @@ import type { Counts, RecorderSettings } from "./intake.ts";
 import { Recorder, recorder } from "./recorder.ts";
 import { settings } from "./settings.ts";
 
-const ROLE = "signalbox-events-recorder";
+const ROLE = "events-recorder";
 
 /** What the thread is started with. */
 export interface RecorderData {
@@ -92,7 +92,7 @@ export const runRecorderThread = (
     Layer.provide(
       layer({
         description:
-          "Stores the engine's wide events for signalbox-events. Runs inside it.",
+          "Stores the engine's wide events for the events worker. Runs inside it.",
         name: `${data.name}-recorder`,
         telemetry: false,
         version: data.version,

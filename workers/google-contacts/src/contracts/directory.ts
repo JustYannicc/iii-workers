@@ -1,10 +1,10 @@
+import { AccountLabel } from "connect/contracts";
 // The Workspace directory: the people and shared contacts of a person's organization. A service of
 // its own (google-contacts-directory), turned on only for Workspace accounts, so its scope never
 // keeps Google Contacts off for a personal account.
 import { Schema } from "effect";
 import { reads } from "google-suite";
 import { defineFunction } from "iii-effect";
-import { AccountLabel } from "signalbox-connect/contracts";
 
 import { directory } from "../service.ts";
 import { Person } from "./person.ts";

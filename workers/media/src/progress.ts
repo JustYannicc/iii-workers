@@ -25,7 +25,7 @@ export const newProgress = (
 
 /** The progress of the job this fiber belongs to. */
 export class Progress extends Context.Service<Progress, ProgressState>()(
-  "signalbox-media/Progress"
+  "media/Progress"
 ) {}
 
 /** Say what the job is doing now, and for how many seconds when that can be told. */

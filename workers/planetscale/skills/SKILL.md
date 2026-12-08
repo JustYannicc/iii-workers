@@ -6,11 +6,11 @@ description: >-
 
 # planetscale
 
-This worker turns PlanetScale's API into functions. Each one acts as one PlanetScale account that a person connected through `signalbox-connect` by signing in at PlanetScale; the worker itself holds no token. A person can connect several accounts and name each, such as `personal` and `work`. Every function takes that name as `account`, and uses the default account when it is left out.
+This worker turns PlanetScale's API into functions. Each one acts as one PlanetScale account that a person connected through `connect` by signing in at PlanetScale; the worker itself holds no token. A person can connect several accounts and name each, such as `personal` and `work`. Every function takes that name as `account`, and uses the default account when it is left out.
 
 Most questions start from names: `planetscale::organizations::list` gives the organizations, `planetscale::databases::list` the databases of one, `planetscale::branches::list` the branches of one database. The other functions take those names as `organization`, `database` and `branch`. For a slow or failing database, look at its production branch's metrics and Query Insights first.
 
-It needs `signalbox-connect` running on the same engine and at least one connected PlanetScale account.
+It needs `connect` running on the same engine and at least one connected PlanetScale account.
 
 ## When to Use
 

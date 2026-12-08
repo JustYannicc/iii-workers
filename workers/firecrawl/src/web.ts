@@ -1,8 +1,8 @@
+import { given } from "connect/service";
 // Search, extract, map and credits: each one request through connect, its answer narrowed to
 // the fields the contract stands behind.
 import { Effect } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
-import { given } from "signalbox-connect/service";
 
 import {
   CreditsAnswer,

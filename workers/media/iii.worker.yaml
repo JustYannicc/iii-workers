@@ -1,5 +1,5 @@
 iii: v1
-name: signalbox-media
+name: media
 language: javascript
 description: Gets video and audio from a link - its details, the file, its captions and its speech put into words.
 deploy: bundle
@@ -7,7 +7,6 @@ manifest: package.json
 license: Apache-2.0
 repo: https://github.com/JustYannicc/iii-workers
 tags:
-  - signalbox
   - media
   - video
   - audio

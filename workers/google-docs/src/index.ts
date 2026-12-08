@@ -8,7 +8,7 @@ import { settings } from "./settings.ts";
 
 const worker = layer({
   description:
-    "Reads, creates and edits a person's Google Docs, comments and suggestions included, for any Google account connected through signalbox-connect.",
+    "Reads, creates and edits a person's Google Docs, comments and suggestions included, for any Google account connected through the connect worker.",
   name: manifest.name,
   version: manifest.version,
 });

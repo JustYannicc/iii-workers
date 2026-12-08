@@ -2,9 +2,9 @@
 // changed and imported.
 import { randomUUID } from "node:crypto";
 
+import { given } from "connect/service";
 import { Effect } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
-import { given } from "signalbox-connect/service";
 
 import {
   createEvent,

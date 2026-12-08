@@ -2,11 +2,11 @@
 // Sending later. Gmail's API cannot schedule a message, so the worker keeps the draft in Gmail
 // and waits itself, durably (iii-effect-workflow: the wait survives restarts), then sends the
 // draft with gmail::drafts::send.
+import { AccountLabel } from "connect/contracts";
+import { Id } from "connect/service";
 import { Schema } from "effect";
 import { reads, writes } from "google-suite";
 import { defineFunction } from "iii-effect";
-import { AccountLabel } from "signalbox-connect/contracts";
-import { Id } from "signalbox-connect/service";
 
 import {
   Compose,

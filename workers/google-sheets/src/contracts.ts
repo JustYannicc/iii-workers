@@ -2,7 +2,7 @@
 // one module per resource. Every function takes `account`, the name of a connected Google
 // account; without it the default account is used, except google-sheets::spreadsheets::read, which then
 // asks every account with Sheets turned on.
-export { ServiceRefused, UnexpectedAnswer } from "signalbox-connect/service";
+export { ServiceRefused, UnexpectedAnswer } from "connect/service";
 
 export { CellInfo, getCells } from "./contracts/cells.ts";
 export {

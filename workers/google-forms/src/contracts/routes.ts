@@ -1,3 +1,4 @@
+import { Id } from "connect/service";
 // What a person can do in Google Forms that Google's Forms API does not offer. Each has its
 // function already, under the name it will keep, with the input and output it will have once its
 // route is built, so a caller's code does not change that day; until then it fails with
@@ -5,7 +6,6 @@
 import { Schema } from "effect";
 import { reads, writes } from "google-suite";
 import { defineFunction } from "iii-effect";
-import { Id } from "signalbox-connect/service";
 
 import {
   account,

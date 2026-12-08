@@ -1,8 +1,8 @@
+import { ServiceRefused } from "connect/service";
 // Drafts: created, replaced, read, listed, sent and deleted. A draft's message is composed in
 // compose.ts; a 404 on a draft is DraftNotFound, so a caller can tell "gone" from a refusal.
 import { Effect } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
-import { ServiceRefused } from "signalbox-connect/service";
 
 import type { Compose } from "./compose-contracts.ts";
 import { prepare } from "./compose.ts";

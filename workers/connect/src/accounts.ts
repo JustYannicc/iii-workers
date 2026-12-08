@@ -20,13 +20,13 @@ import { atSite } from "./sites.ts";
 export class PublicUrl extends Context.Service<
   PublicUrl,
   { readonly get: Effect.Effect<string> }
->()("signalbox-connect/PublicUrl") {}
+>()("connect/PublicUrl") {}
 
 /** Tells the rest of the engine that an account changed (`connect::accounts::on-changed`). */
 export class Announce extends Context.Service<
   Announce,
   { readonly send: (event: AccountEvent) => Effect.Effect<void> }
->()("signalbox-connect/Announce") {}
+>()("connect/Announce") {}
 
 /** What the account functions below need. */
 export type AccountsEnv = IIIWorker | PublicUrl | Announce;

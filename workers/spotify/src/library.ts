@@ -1,8 +1,8 @@
+import { given } from "connect/service";
 // The catalog and the playlists: each handler is one request through connect, decoded with the
 // shapes this worker stands behind.
 import { Effect, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
-import { given } from "signalbox-connect/service";
 
 import {
   addPlaylistItems,

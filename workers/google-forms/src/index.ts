@@ -7,7 +7,7 @@ import { service } from "./service.ts";
 
 const worker = layer({
   description:
-    "Reads, creates and changes a person's Google Forms, publishes or closes them and reads their answers, for any Google account connected through signalbox-connect.",
+    "Reads, creates and changes a person's Google Forms, publishes or closes them and reads their answers, for any Google account connected through the connect worker.",
   name: manifest.name,
   version: manifest.version,
 });

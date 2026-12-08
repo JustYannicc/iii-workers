@@ -1,6 +1,6 @@
 // The Drive fake's memory, per account: sharing, approvals, comments and versions, and the
 // shared drives. Each fake-*.ts answers one area from it.
-import type { Answer } from "signalbox-connect/testing";
+import type { Answer } from "connect/testing";
 
 import { notFound, NOW, ok } from "./fake-kit.ts";
 

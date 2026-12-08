@@ -1,4 +1,4 @@
-# Agent permissions for the signalbox-door worker. First match wins.
+# Agent permissions for the mcp-apps worker. First match wins.
 #
 # Agents reach the door through an MCP host, which sends HTTP to the http worker; neither
 # function is for an agent to call directly.
@@ -9,6 +9,6 @@ version: 1
 
 rules:
   # Called by the http worker with each request to /mcp/:app.
-  - "!door::mcp"
+  - "!mcp-apps::mcp"
   # Re-reads the worker's settings; only the configuration worker's event should run it.
-  - "!signalbox-door::on-config-change"
+  - "!mcp-apps::on-config-change"

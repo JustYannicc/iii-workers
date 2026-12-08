@@ -15,7 +15,7 @@ const worker = layer({
   version: manifest.version,
 });
 
-// POST /mcp/:app on iii's http worker reaches door::mcp. The observer's id is stable, so a door
+// POST /mcp/:app on iii's http worker reaches mcp-apps::mcp. The observer's id is stable, so a door
 // that restarts takes its route back.
 const route = Layer.effectDiscard(
   observe(

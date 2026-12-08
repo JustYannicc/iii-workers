@@ -1,10 +1,10 @@
+import { ServiceUnavailable } from "connect/contracts";
 // Snoozes: archive now, a durable workflow that sleeps until the time, then the conversation back
 // in the inbox, unread. Rows in the state scope `gmail.snoozed` are what gmail::snoozed::list reads.
 import { Duration, Effect, Schema } from "effect";
 import { Activity, DurableClock, Workflow } from "effect/workflow";
 import { call, CallFailed, EvlogLogger, implement } from "iii-effect";
 import { stateTake } from "iii-effect/state";
-import { ServiceUnavailable } from "signalbox-connect/contracts";
 
 import { modifyThreads } from "./modify-contracts.ts";
 import {

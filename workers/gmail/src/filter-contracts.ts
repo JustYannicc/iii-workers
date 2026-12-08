@@ -1,8 +1,8 @@
+import { Id } from "connect/service";
 // Filters: what Gmail does to a message as it arrives, by who sent it, its subject or a search.
 import { Schema } from "effect";
 import { reads, writes } from "google-suite";
 import { defineFunction } from "iii-effect";
-import { Id } from "signalbox-connect/service";
 
 import { ConflictingChanges, LabelNotFound } from "./modify-contracts.ts";
 import { service } from "./service.ts";

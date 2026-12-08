@@ -1,9 +1,9 @@
 /* oxlint-disable max-classes-per-file -- the failures are one-line tagged classes. */
 // Changing messages and conversations: archive, read or unread, star, trash, labels.
+import { Id } from "connect/service";
 import { Schema } from "effect";
 import { writes } from "google-suite";
 import { defineFunction } from "iii-effect";
-import { Id } from "signalbox-connect/service";
 
 import { service } from "./service.ts";
 

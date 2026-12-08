@@ -1,6 +1,6 @@
 # google-photos
 
-A person's Google Photos as functions on the engine: they pick photos and videos in Google's own page and the worker reads what they picked, and the worker keeps albums of its own in their library, for any Google account connected through [`signalbox-connect`](https://github.com/JustYannicc/iii-workers/tree/main/workers/connect).
+A person's Google Photos as functions on the engine: they pick photos and videos in Google's own page and the worker reads what they picked, and the worker keeps albums of its own in their library, for any Google account connected through [`connect`](https://github.com/JustYannicc/iii-workers/tree/main/workers/connect).
 
 Photos is two services of the Google suite. One Google sign-in serves [Gmail](https://github.com/JustYannicc/iii-workers/tree/main/workers/gmail), [Google Drive](https://github.com/JustYannicc/iii-workers/tree/main/workers/google-drive), Photos and any other Google service a person turns on; turning one on later asks Google only for what it adds. The worker holds no token.
 
@@ -8,12 +8,12 @@ Photos is two services of the Google suite. One Google sign-in serves [Gmail](ht
 
 **The two services.** `google-photos` is the Picker, on `photospicker.googleapis.com`. `google-photos-library` is the [Library API](https://developers.google.com/photos/library/reference/rest), on `photoslibrary.googleapis.com`, for albums this app makes and media items it uploaded. Connect sends a service's token to one origin only, so they are two services, and a person turns on each by itself.
 
-**Where it sits in iii.** iii has no photo-library layer, so this worker is it. The files' bytes belong to other workers, [`signalbox-media`](https://github.com/JustYannicc/iii-workers/tree/main/workers/media) and iii's `storage`, once connect can carry them (see [Not here](#not-here)).
+**Where it sits in iii.** iii has no photo-library layer, so this worker is it. The files' bytes belong to other workers, [`media`](https://github.com/JustYannicc/iii-workers/tree/main/workers/media) and iii's `storage`, once connect can carry them (see [Not here](#not-here)).
 
 ## Install
 
 ```sh
-iii call compose::add worker=google-photos worker=signalbox-connect
+iii call compose::add worker=google-photos worker=connect
 ```
 
 ## Quickstart
@@ -79,7 +79,7 @@ Every function takes `account`, the name of a connected Google account, and uses
 | `google-photos::library-items::update` | Sets an item's description |
 
 ```sh
-pnpm --filter signalbox-connect dev
+pnpm --filter connect dev
 pnpm --filter google-photos dev
 pnpm call google-photos::sessions::create '{"max_items":10}'        # give the person picker_link
 pnpm call google-photos::sessions::get '{"id":"<session id>"}'      # every poll_every_seconds, until picked

@@ -236,11 +236,11 @@ See [the door](https://example.org/door).
     readmeProblems(
       page
         .replace("## Quickstart", "## Usage")
-        .replace("https://example.org/door", "../door"),
+        .replace("https://example.org/door", "../mcp-apps"),
       "notes"
     ),
     [
-      "README.md links to ../door, outside the worker's folder, which 404s on the registry",
+      "README.md links to ../mcp-apps, outside the worker's folder, which 404s on the registry",
     ]
   );
 });

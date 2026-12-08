@@ -4,10 +4,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { withConnect } from "connect/testing";
+import type { Answer } from "connect/testing";
 import { Layer } from "effect";
 import { call } from "iii-effect";
-import { withConnect } from "signalbox-connect/testing";
-import type { Answer } from "signalbox-connect/testing";
 
 import {
   addAlbumItems,

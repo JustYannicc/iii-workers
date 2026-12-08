@@ -1,7 +1,7 @@
 // The fields a write sets, as Google's Person: the body of a create or an update, and the Person
 // fields it replaces (an update's updatePersonFields).
 // https://developers.google.com/people/api/rest/v1/people#Person
-import { given } from "signalbox-connect/service";
+import { given } from "connect/service";
 
 import type { ContactFields } from "./contracts/person.ts";
 

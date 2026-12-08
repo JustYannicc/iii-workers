@@ -3,10 +3,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import type { Answer, Sent } from "connect/testing";
 import { Effect } from "effect";
 import { call, waitFor } from "iii-effect";
 import { stateGet, stateSet } from "iii-effect/state";
-import type { Answer, Sent } from "signalbox-connect/testing";
 
 import {
   cancelScheduled,

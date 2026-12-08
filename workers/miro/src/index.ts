@@ -15,7 +15,7 @@ import { service } from "./service.ts";
 
 const worker = layer({
   description:
-    "Miro boards and what is on them as functions, for any Miro account connected through signalbox-connect.",
+    "Miro boards and what is on them as functions, for any Miro account connected through the connect worker.",
   name: manifest.name,
   version: manifest.version,
 });

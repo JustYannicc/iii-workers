@@ -59,7 +59,7 @@ export class Store extends Context.Service<
     readonly get: (id: string) => Effect.Effect<Option.Option<Kept>>;
     readonly put: (id: string, kept: Kept) => Effect.Effect<void>;
   }
->()("signalbox-reader/Store") {}
+>()("reader/Store") {}
 
 const text = Schema.fromJsonString(Schema.toCodecJson(Kept));
 

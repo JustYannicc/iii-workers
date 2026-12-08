@@ -1,8 +1,8 @@
 /* oxlint-disable no-redeclare -- a schema and its type share a name. */
 // The Library API's answers as this worker reads them, and the shapes its functions answer.
 // Google writes int64 counts and sizes as strings in JSON; they become numbers here.
+import { Id } from "connect/service";
 import { Schema } from "effect";
-import { Id } from "signalbox-connect/service";
 
 import { library } from "./service.ts";
 

@@ -1,6 +1,6 @@
+import { given } from "connect/service";
 import { Effect } from "effect";
 import { implement } from "iii-effect";
-import { given } from "signalbox-connect/service";
 
 import {
   Comment,

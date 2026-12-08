@@ -1,8 +1,8 @@
 /* oxlint-disable no-redeclare, max-classes-per-file -- a schema and its type share a name. */
 // The fields the functions share: which account and document, where in it, and what an edit
 // answers. Indexes are Google's: UTF-16 code units from the start of the body, which starts at 1.
+import { Id } from "connect/service";
 import { Schema } from "effect";
-import { Id } from "signalbox-connect/service";
 
 import { service } from "./service.ts";
 

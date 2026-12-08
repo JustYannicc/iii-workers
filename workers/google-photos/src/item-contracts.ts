@@ -1,10 +1,10 @@
+import { Id } from "connect/service";
 // Media items this app uploaded to a person's Google Photos, through the Library API (service
 // google-photos-library). Since Google's 2025 change an app sees only the items it uploaded itself; a
 // person's own photos are reached by picking (google-photos::sessions::create).
 import { Schema } from "effect";
 import { reads, writes } from "google-suite";
 import { defineFunction } from "iii-effect";
-import { Id } from "signalbox-connect/service";
 
 import {
   AlbumId,

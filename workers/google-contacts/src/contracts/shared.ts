@@ -5,7 +5,7 @@ import { Schema } from "effect";
 
 import { service } from "../service.ts";
 
-export { ServiceRefused, UnexpectedAnswer } from "signalbox-connect/service";
+export { ServiceRefused, UnexpectedAnswer } from "connect/service";
 
 /** What any Contacts function can fail with. The first two say what a person has to do. */
 export const { Failure } = service;

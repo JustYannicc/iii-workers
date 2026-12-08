@@ -61,7 +61,7 @@ export class Upstream extends Context.Service<
       fileName: string
     ) => Effect.Effect<Converted, Trouble>;
   }
->()("signalbox-reader/Upstream") {}
+>()("reader/Upstream") {}
 
 /** A failed call as a Trouble: a missing worker is `unavailable`, a timeout is `timeout`. */
 const troubleOf =

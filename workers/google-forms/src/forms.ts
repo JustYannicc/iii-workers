@@ -1,8 +1,8 @@
+import { given } from "connect/service";
 // The handlers for a form itself: one request each through connect, decoded with the parts of
 // Google's answer this worker reads, and shaped into the function's output.
 import { Effect } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
-import { given } from "signalbox-connect/service";
 
 import { apply, changed, formOf, formPath, readForm, stateOf } from "./api.ts";
 import {

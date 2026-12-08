@@ -1,6 +1,6 @@
 // The fake's address books: made-up people per account, in memory, and helpers that answer as the
 // People API does (https://developers.google.com/people/api/rest).
-import type { Answer } from "signalbox-connect/testing";
+import type { Answer } from "connect/testing";
 
 /** A person the fake keeps: Google's fields as written, and its version for etags. */
 export interface Person {

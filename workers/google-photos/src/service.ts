@@ -9,7 +9,7 @@
 // uploaded): https://developers.google.com/photos/library/reference/rest. It lives on another
 // origin, and connect sends a service's token to one origin only, so it is a second service of
 // the suite, turned on by itself.
-import { defineService, suites } from "signalbox-connect/service";
+import { defineService, suites } from "connect/service";
 
 export const service = defineService(
   suites.google({

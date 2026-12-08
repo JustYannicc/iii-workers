@@ -1,6 +1,6 @@
 // The fake's memory: each stand-in account's calendars, their events and sharing rules, and its
 // settings, seeded around today. Made-up people only.
-import type { Answer, Sent } from "signalbox-connect/testing";
+import type { Answer, Sent } from "connect/testing";
 
 export interface Attendee {
   email: string;

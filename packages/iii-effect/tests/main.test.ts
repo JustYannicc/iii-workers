@@ -94,7 +94,7 @@ await test("runMain exits 1 when the engine refuses the worker", async () => {
   assert.equal(code, 1);
   assert.match(
     stderr,
-    /^WorkerStopped \(WORKER_NAMESPACE_CONFLICT\): worker name signalbox-test is taken/mu
+    /^WorkerStopped \(WORKER_NAMESPACE_CONFLICT\): worker name test is taken/mu
   );
 });
 

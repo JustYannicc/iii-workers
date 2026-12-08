@@ -1,7 +1,7 @@
+import { defineService } from "connect/service";
 // How Miro signs people in and where its API lives: everything connect needs to offer
 // "Connect Miro". Connect's README explains each field.
 import { Schema } from "effect";
-import { defineService } from "signalbox-connect/service";
 
 export const service = defineService({
   api: {

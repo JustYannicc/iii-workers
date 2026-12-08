@@ -59,7 +59,7 @@ export class Tools extends Context.Service<
       readonly note: string;
     }>;
   }
->()("signalbox-media/Tools") {}
+>()("media/Tools") {}
 
 const STOPPING =
   "it was cut short because the media worker is being stopped. Call again: the job starts over";
@@ -200,7 +200,7 @@ export const toolsLive = Layer.effect(
       // Waiting for a slot can be interrupted: a job that runs out of time while queued ends.
       yield* Semaphore.takeScoped(slots, 1);
       const current = yield* currentSettings;
-      const name = `signalbox-media-${randomUUID().slice(0, 12)}`;
+      const name = `media-${randomUUID().slice(0, 12)}`;
       const seconds = Math.ceil(current.timeoutMinutes * 60);
       // Registered before the container starts, so one that started as the job was interrupted
       // is removed too. Removing a container that is not there does nothing.

@@ -13,7 +13,7 @@ The smallest complete worker: it connects to the engine, registers three functio
 - Checking that a newly set up engine accepts a worker and routes a call to it.
 - Checking that a machine can reach an engine before debugging a real worker there.
 - Checking that a call chain shows up as one trace with one wide event per function (`greeter::welcome`).
-- Checking that an MCP host draws a worker's view: call `greeter::greet` through the door; the view's button calls `greeter::shout`.
+- Checking that an MCP host draws a worker's view: call `greeter::greet` through `mcp-apps`; the view's button calls `greeter::shout`.
 
 ## Boundaries
 

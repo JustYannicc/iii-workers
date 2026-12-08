@@ -1,8 +1,8 @@
 /* oxlint-disable no-redeclare -- a schema and its type share a name. */
 // What every Meet contract shares: the account field, the failures, ids, and how a page is asked
 // for and answered.
+import { Id } from "connect/service";
 import { Schema } from "effect";
-import { Id } from "signalbox-connect/service";
 
 import { service } from "./service.ts";
 

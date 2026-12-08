@@ -1,3 +1,4 @@
+import { Id } from "connect/service";
 // What a person can do in Gmail that Google's API does not offer to their own sign-in. Each has
 // its function already, under the name and with the input and output it will keep, so a caller's
 // code does not change the day its route is built: today it fails with NotOffered, naming the
@@ -5,7 +6,6 @@
 import { Schema } from "effect";
 import { reads, writes } from "google-suite";
 import { defineFunction, SecretRef } from "iii-effect";
-import { Id } from "signalbox-connect/service";
 
 import { Compose, MessageSent } from "./compose-contracts.ts";
 import { NotOffered } from "./not-offered.ts";

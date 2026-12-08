@@ -1,4 +1,4 @@
-# Agent permissions for the signalbox-events worker. First match wins.
+# Agent permissions for the events worker. First match wins.
 #
 # The five functions only read. What they read is every wide event on the engine, which holds
 # whatever handlers put on them (names, addresses, order contents): allow them to agents that may
@@ -10,9 +10,9 @@ version: 1
 
 rules:
   # Re-reads the worker's settings; only the configuration worker's event should run it.
-  - "!signalbox-events::on-config-change"
+  - "!events::on-config-change"
   # Takes one log record into the store; only the engine's observer should run it.
-  - "!signalbox-events::on-log"
+  - "!events::on-log"
   - events::search
   - events::count
   - events::fields

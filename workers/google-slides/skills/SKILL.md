@@ -6,9 +6,9 @@ description: >-
 
 # google-slides
 
-This worker reads and changes Google Slides. Each function acts in one Google account that a person connected by signing in through `signalbox-connect`; the worker itself holds no token. A person can connect several Google accounts and give each a name, such as `personal` and `work`. Every function takes that name as `account`, and uses the default account when it is left out.
+This worker reads and changes Google Slides. Each function acts in one Google account that a person connected by signing in through `connect`; the worker itself holds no token. A person can connect several Google accounts and give each a name, such as `personal` and `work`. Every function takes that name as `account`, and uses the default account when it is left out.
 
-Every change is one Google batchUpdate, applied whole or not at all, and answers the deck's `revision_id` afterwards. Elements are named by object ids, which `google-slides::presentations::get` and `google-slides::presentations::read` give; positions and sizes are in points, 72 to an inch. It needs `signalbox-connect` running on the same engine and a Google account with Slides turned on.
+Every change is one Google batchUpdate, applied whole or not at all, and answers the deck's `revision_id` afterwards. Elements are named by object ids, which `google-slides::presentations::get` and `google-slides::presentations::read` give; positions and sizes are in points, 72 to an inch. It needs `connect` running on the same engine and a Google account with Slides turned on.
 
 ## When to Use
 

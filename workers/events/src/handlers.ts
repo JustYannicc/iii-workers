@@ -19,7 +19,7 @@ import { iso } from "./when.ts";
 export class Recording extends Context.Service<
   Recording,
   { readonly counts: Effect.Effect<Counts | undefined> }
->()("signalbox-events/Recording") {}
+>()("events/Recording") {}
 
 export const searchLive = implement(search, (input) =>
   Effect.gen(function* searchHandler() {

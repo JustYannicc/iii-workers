@@ -124,11 +124,16 @@ for (const template of TEMPLATES.filter((each) => each !== name)) {
 
 // Every function README.md and SKILL.md document under this worker's prefix is in its contracts:
 // the registry page and the skill describe what the worker offers, not what the template did.
-// The worker's name is its prefix (a worker still named signalbox-<x> from before plain names
-// documents x::). iii-effect adds two functions of its own under the name: settings bring
-// `<name>::on-config-change`, views bring `<name>::ui-read`.
-const prefix = `${String(name).replace(/^signalbox-/u, "")}::`;
-const added = [`${name}::on-config-change`, `${name}::ui-read`];
+// The worker's name is its prefix. iii-effect adds two functions of its own under it: settings
+// bring `<name>::on-config-change`, views bring `<name>::ui-read`; and a worker may serve one
+// built from its name by hand (`${options.name}::on-log`), as check-worker also reads them.
+const prefix = `${name}::`;
+const built = textFiles("src").flatMap((file) =>
+  [...read(file).matchAll(/`\$\{[\w.]*name\}::(?<rest>[a-z0-9:-]+)`/gu)].map(
+    (match) => `${prefix}${match.groups?.rest ?? ""}`
+  )
+);
+const added = [`${prefix}on-config-change`, `${prefix}ui-read`, ...built];
 const contracts: unknown = await import(
   pathToFileURL(path.join(dir, "src/contracts.ts")).href
 );

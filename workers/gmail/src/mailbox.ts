@@ -1,7 +1,7 @@
+import { given } from "connect/service";
 // The mailbox as a whole: profile, history, conversations, import and insert, watch.
 import { Effect, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
-import { given } from "signalbox-connect/service";
 
 import { InvalidMessage, TooLarge } from "./compose-contracts.ts";
 import { ME } from "./google.ts";

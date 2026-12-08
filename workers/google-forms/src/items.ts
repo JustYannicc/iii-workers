@@ -1,9 +1,9 @@
+import { given } from "connect/service";
 // The handlers for typed changes to a form. Moving and deleting address an item by its id, so the
 // form is read first for its position, and the change applies only at that revision.
 // https://developers.google.com/workspace/forms/api/reference/rest/v1/forms/request
 import { Effect, Schema } from "effect";
 import { implement } from "iii-effect";
-import { given } from "signalbox-connect/service";
 
 import { apply, changed, readForm } from "./api.ts";
 import {

@@ -1,9 +1,9 @@
+import { given, UnexpectedAnswer } from "connect/service";
 // How an edit reaches Google: one documents.batchUpdate per call, all of its requests applied or
 // none, and the pieces of a request spelled as Google spells them. The wide event gets the
 // document's id and the kinds of requests sent, never their text.
 import { Effect, Schema } from "effect";
 import { EvlogLogger } from "iii-effect";
-import { given, UnexpectedAnswer } from "signalbox-connect/service";
 
 import { service } from "./service.ts";
 

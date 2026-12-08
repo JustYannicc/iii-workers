@@ -2,7 +2,7 @@
 // Grafana". Every Grafana has its own address, a Grafana Cloud stack (your-stack.grafana.net) or
 // one run by its owner (grafana.example.com), so the address is the account's: connect asks for
 // it when the token is linked and fills it in for {site}. Connect's README explains each field.
-import { defineService } from "signalbox-connect/service";
+import { defineService } from "connect/service";
 
 export const grafana = defineService({
   api: {

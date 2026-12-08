@@ -1,13 +1,13 @@
 # miro
 
-Miro boards and what is on them as functions on the engine, for any Miro account connected through [`signalbox-connect`](https://github.com/JustYannicc/iii-workers/tree/main/workers/connect).
+Miro boards and what is on them as functions on the engine, for any Miro account connected through [`connect`](https://github.com/JustYannicc/iii-workers/tree/main/workers/connect).
 
 The worker holds no token and has no settings. It tells connect how Miro signs people in, and sends every request through `connect::request`, which adds the account's token.
 
 ## Install
 
 ```sh
-iii call compose::add worker=miro worker=signalbox-connect
+iii call compose::add worker=miro worker=connect
 ```
 
 ## Quickstart
@@ -24,7 +24,7 @@ iii call miro::boards::read board_id=uXjVOD6Lu8c=
 
 ## Configuration
 
-No settings: Miro accounts are connected through `signalbox-connect`.
+No settings: Miro accounts are connected through `connect`.
 
 ### Set up once: a Miro app
 
@@ -33,7 +33,7 @@ Miro lets no app register itself, so whoever runs the engine creates one Miro ap
 1. In Miro, open **Settings → Your apps** (the Developer Hub) and create an app in the team you will connect.
 2. Set its **Redirect URI for OAuth2.0** to `<public_url>/connect/callback`; `connect::clients::list` shows the exact address.
 3. Give it at least the scopes `boards:read` and `boards:write`. Turning on **expiring access tokens** is better: a stolen token then stops working within the hour.
-4. Put its client secret in the secret store with `signalbox-connect` as its reader, then:
+4. Put its client secret in the secret store with `connect` as its reader, then:
 
 ```sh
 iii call connect::clients::set service=miro client_id=… client_secret=secret://MIRO_CLIENT_SECRET
@@ -64,7 +64,7 @@ Every function takes `account`, the name of a connected Miro account, and uses t
 An item's `text` is what it says as plain text: Miro keeps a note's words as HTML, and the worker removes the markup. A card's text is its title and description, a frame's its title, an image's or document's its title; `url` is where an embed points; for an image or document it is the file in Miro's API, which opens only through the account, not in a browser. Reading a board takes one request per 50 items, so a big board takes a while.
 
 ```sh
-pnpm --filter signalbox-connect dev
+pnpm --filter connect dev
 pnpm --filter miro dev
 pnpm call miro::boards::list '{"limit":5}'
 pnpm call miro::boards::read '{"board_id":"uXjVOD6Lu8c="}'

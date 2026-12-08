@@ -50,9 +50,9 @@ await test("the recorder reads the engine's logs at its start and again when the
       const reconnected = yield* PubSub.unbounded<undefined>({ replay: 1 });
       const worker = recorder({
         file,
-        name: "signalbox-events",
+        name: "events",
         now: () => NOON,
-        own: "signalbox-events",
+        own: "events",
         settings: () => ({ ...DEFAULTS, catchUp: true }),
       }).pipe(
         Layer.provideMerge(
@@ -131,9 +131,9 @@ await test("when the engine reports drops for the observer, the recorder reads i
       Effect.provide(
         recorder({
           file,
-          name: "signalbox-events",
+          name: "events",
           now: () => NOON,
-          own: "signalbox-events",
+          own: "events",
           settings: () => ({ ...DEFAULTS, catchUp: true }),
         }).pipe(
           Layer.provideMerge(
