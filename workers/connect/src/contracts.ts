@@ -628,7 +628,7 @@ export const getAccount = defineFunction({
 
 export const importAccount = defineFunction({
   description:
-    "Brings in an account signed in elsewhere, such as in Signalbox, so the person does not sign in again: the refresh token is named by reference (secret://NAME), put there by whoever exported it, and must belong to the OAuth app set for the service with connect::clients::set. Connect renews it once, asks the service who it is, keeps the account as if it had been signed in here, and removes the imported copy. For operators; not for agents.",
+    "Brings in an account signed in elsewhere, in another product, so the person does not sign in again: the refresh token is named by reference (secret://NAME), put there by whoever exported it, and must belong to the OAuth app set for the service with connect::clients::set. Connect renews it once, asks the service who it is, keeps the account as if it had been signed in here, and removes the imported copy. For operators; not for agents.",
   error: Schema.Union([UnknownService, SignInFailed]),
   id: "connect::accounts::import",
   input: Schema.Struct({
