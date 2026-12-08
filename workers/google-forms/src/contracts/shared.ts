@@ -34,6 +34,10 @@ export const KINDS = [
 export const Item = Schema.Struct({
   id: Schema.NullOr(Schema.String),
   kind: Schema.Literals([...KINDS.map(([, kind]) => kind), "other"]),
+  question_ids: Schema.Array(Schema.String).annotate({
+    description:
+      "The ids answers name this item's questions by (question_id in forms::responses::*): one for a question, one per row for a grid, none for anything else.",
+  }),
   title: Schema.NullOr(Schema.String),
 });
 

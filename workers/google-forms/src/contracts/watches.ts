@@ -43,7 +43,7 @@ const watchId = Id.annotate({
 
 export const createWatch = defineFunction({
   ...writes,
-  description: `Asks Google to tell a Cloud Pub/Sub topic whenever a Google Form changes or gets answers, for seven days. The topic must exist in the Google Cloud project of the OAuth app the accounts sign in with, and let ${NOTIFIER} publish. One watch per event type per form.`,
+  description: `Asks Google to tell a Cloud Pub/Sub topic whenever a Google Form changes or gets answers, for seven days. The topic must exist in the Google Cloud project of the OAuth app the accounts sign in with, and let ${NOTIFIER} publish. For one form and event type, each account may have one watch, the app's project 20, and the form 50 across every project.`,
   error: Failure,
   id: "google-forms::watches::create",
   input: Schema.Struct({
@@ -69,7 +69,7 @@ export const createWatch = defineFunction({
 export const listWatches = defineFunction({
   ...reads,
   description:
-    "Lists the watches on a Google Form that the OAuth app's Cloud project made: at most one per event type.",
+    "Lists the watches the OAuth app's Cloud project has on a Google Form, every connected account's.",
   error: Failure,
   id: "google-forms::watches::list",
   input: Schema.Struct({ account, form_id: formId }),

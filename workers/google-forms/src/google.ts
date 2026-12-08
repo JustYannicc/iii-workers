@@ -15,12 +15,19 @@ export const PublishSettings = Schema.Struct({
 export type PublishSettings = typeof PublishSettings.Type;
 
 // https://developers.google.com/workspace/forms/api/reference/rest/v1/forms#Item
+const Question = Schema.Struct({
+  questionId: Schema.optionalKey(Schema.String),
+});
 export const GoogleItem = Schema.Struct({
   imageItem: Schema.optionalKey(Schema.Unknown),
   itemId: Schema.optionalKey(Schema.String),
   pageBreakItem: Schema.optionalKey(Schema.Unknown),
-  questionGroupItem: Schema.optionalKey(Schema.Unknown),
-  questionItem: Schema.optionalKey(Schema.Unknown),
+  questionGroupItem: Schema.optionalKey(
+    Schema.Struct({ questions: Schema.optionalKey(Schema.Array(Question)) })
+  ),
+  questionItem: Schema.optionalKey(
+    Schema.Struct({ question: Schema.optionalKey(Question) })
+  ),
   textItem: Schema.optionalKey(Schema.Unknown),
   title: Schema.optionalKey(Schema.String),
   videoItem: Schema.optionalKey(Schema.Unknown),
