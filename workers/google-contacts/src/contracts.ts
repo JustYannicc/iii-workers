@@ -3,19 +3,17 @@
 // account is used, and google-contacts::people::search asks every account.
 export {
   Changed,
-  ContactFields,
   ContactName,
   Failure,
   GroupName,
   NextPage,
   OtherContactName,
-  Person,
-  PersonDetails,
   PersonName,
   ServiceRefused,
   Total,
   UnexpectedAnswer,
 } from "./contracts/shared.ts";
+export { ContactFields, Person, PersonDetails } from "./contracts/person.ts";
 export {
   Sort,
   Source,

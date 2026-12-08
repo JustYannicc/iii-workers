@@ -123,10 +123,13 @@ export const getGroupsLive = implement(getGroups, (input) =>
       (name) =>
         readGroup(input.account, name, input.members_limit ?? 100).pipe(
           Effect.map((group) => ({ group: withMembers(group) })),
+          // Only a name Google does not know is missing; any other refusal is the caller's.
           Effect.catchTag("ServiceRefused", (refused) =>
-            Effect.succeed({
-              missing: { reason: refused.message, resource_name: name },
-            })
+            refused.status === 404
+              ? Effect.succeed({
+                  missing: { reason: refused.message, resource_name: name },
+                })
+              : Effect.fail(refused)
           )
         ),
       { concurrency: 8 }

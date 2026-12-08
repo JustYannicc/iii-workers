@@ -17,10 +17,8 @@ import {
   updatePerson,
   updatePhoto,
 } from "../src/contracts.ts";
+import { DETAIL_FIELDS } from "../src/person.ts";
 import { functions } from "./support.ts";
-
-const DETAIL =
-  "names,emailAddresses,phoneNumbers,organizations,photos,addresses,birthdays,biographies,metadata";
 
 /** A saved contact as people.get answers it, with its CONTACT source and etag. */
 const saved = (
@@ -89,7 +87,7 @@ await test("creating a contact sends Google's Person and reads it back in full",
       },
       method: "POST",
       path: "/v1/people:createContact",
-      query: { personFields: DETAIL },
+      query: { personFields: DETAIL_FIELDS },
       service: "google-contacts",
     },
   ]);
@@ -129,7 +127,7 @@ await test("creating many sends them in one batch and answers the people Google 
       { contactPerson: { names: [{ givenName: "One" }] } },
       { contactPerson: { phoneNumbers: [{ value: "+1 555 0100" }] } },
     ],
-    readMask: DETAIL,
+    readMask: DETAIL_FIELDS,
   });
   assert.equal(sent[0]?.path, "/v1/people:batchCreateContacts");
   assert.ok(result._tag === "Success");
@@ -157,7 +155,7 @@ await test("an update reads the contact, then sends it back with the change and 
     ["GET /v1/people/c7", "PATCH /v1/people/c7:updateContact"]
   );
   assert.deepEqual(sent[1]?.query, {
-    personFields: DETAIL,
+    personFields: DETAIL_FIELDS,
     updatePersonFields: "emailAddresses",
   });
   assert.deepEqual(sent[1]?.body, {
@@ -229,7 +227,7 @@ await test("updating many sends one mask for all, each contact keeping what it d
       "people/c1": { ...saved("1", "a"), names: [{ givenName: "Uno" }] },
       "people/c2": { ...saved("2", "b"), biographies: [] },
     },
-    readMask: DETAIL,
+    readMask: DETAIL_FIELDS,
     updateMask: "biographies,names",
   });
   assert.equal(result.success.people.length, 2);
@@ -278,7 +276,7 @@ await test("setting and removing a photo", async () => {
   const removed = await run(call(deletePhoto, { resource_name: "people/c7" }));
   assert.ok(set._tag === "Success" && removed._tag === "Success");
   assert.deepEqual(sent[0]?.body, {
-    personFields: DETAIL,
+    personFields: DETAIL_FIELDS,
     photoBytes: "iVBORw0KGgo=",
   });
   assert.equal(sent[0]?.path, "/v1/people/c7:updateContactPhoto");

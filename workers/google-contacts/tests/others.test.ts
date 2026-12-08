@@ -13,6 +13,7 @@ import {
   listOtherContacts,
   searchDirectory,
 } from "../src/contracts.ts";
+import { DETAIL_FIELDS } from "../src/person.ts";
 import { functions } from "./support.ts";
 
 const grace = {
@@ -64,8 +65,7 @@ await test("copying an other contact saves its name, emails and phones and answe
   );
   assert.deepEqual(sent[0]?.body, {
     copyMask: "emailAddresses,names,phoneNumbers",
-    readMask:
-      "names,emailAddresses,phoneNumbers,organizations,photos,addresses,birthdays,biographies,metadata",
+    readMask: DETAIL_FIELDS,
   });
   assert.ok(result._tag === "Success");
   assert.equal(result.success.resource_name, "people/c77");

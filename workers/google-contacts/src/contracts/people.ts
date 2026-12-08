@@ -3,15 +3,8 @@ import { Schema } from "effect";
 import { Missed, reads } from "google-suite";
 import { defineFunction } from "iii-effect";
 
-import {
-  account,
-  Failure,
-  NextPage,
-  Person,
-  PersonDetails,
-  PersonName,
-  Total,
-} from "./shared.ts";
+import { Person, PersonDetails } from "./person.ts";
+import { account, Failure, NextPage, PersonName, Total } from "./shared.ts";
 
 export const Source = Schema.Literals(["contacts", "other_contacts"]).annotate({
   description:
