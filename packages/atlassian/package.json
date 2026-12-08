@@ -5,7 +5,9 @@
   "license": "Apache-2.0",
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./stand-in": "./src/stand-in.ts",
+    "./testing": "./src/testing.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json",
@@ -13,6 +15,7 @@
   },
   "dependencies": {
     "effect": "4.2.0",
+    "evlog": "2.39.0",
     "iii-effect": "workspace:*",
     "signalbox-connect": "workspace:*"
   },
