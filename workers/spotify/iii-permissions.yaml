@@ -1,0 +1,20 @@
+# Agent permissions for the spotify worker. First match wins.
+#
+# Searching and reading playlists, devices, playback and the queue changes nothing, so an agent
+# may do it without approval; these functions are also marked readOnly in their contracts.
+# Everything that changes something is left out and needs approval: creating, changing or
+# removing a playlist acts in the person's name where others may see it, and a playback command
+# starts, stops or changes sound in a room someone may be in.
+#
+# No process loads this file at runtime: the live policy is the approval-gate configuration
+# entry of the deployment. This file records the posture the worker is written for.
+version: 1
+
+rules:
+  - spotify::catalog::search
+  - spotify::playlists::list
+  - spotify::playlists::get
+  - spotify::playlist-items::list
+  - spotify::devices::list
+  - spotify::playback::get
+  - spotify::queue::get
