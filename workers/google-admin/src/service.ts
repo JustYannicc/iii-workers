@@ -1,6 +1,7 @@
 // How Google Admin signs people in and where its APIs live. Admin is one service of the Google
-// suite, and only a Workspace administrator's account can use it: Google refuses its scopes to
-// anyone else, so turn it on for that one account only. The Directory, Reports and Data Transfer
+// suite, and only an account with a Workspace admin role can use it: another account may be able
+// to consent, but Google then answers every call with 403. It is opt-in, so turn it on for that
+// account only. The Directory, Reports and Data Transfer
 // APIs all live under admin.googleapis.com.
 import { defineService, suites } from "connect/service";
 
