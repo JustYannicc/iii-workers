@@ -79,7 +79,7 @@ export const createPresentation = defineFunction({
   description:
     "Creates a Google Slides presentation with one blank title slide, in the account's Drive.",
   error: Failure,
-  id: "slides::presentations::create",
+  id: "google-slides::presentations::create",
   input: Schema.Struct({ account, title: Schema.String }),
   output: Schema.Struct({
     edit_link: Schema.String,
@@ -94,7 +94,7 @@ export const batchUpdate = defineFunction({
   description:
     "Sends Google Slides' own batchUpdate requests, for a change no other function makes, such as {\"updateShapeProperties\": …}. Each request is one object named after its kind, as in Google's reference; all are applied, or none.",
   error: Failure,
-  id: "slides::presentations::batch-update",
+  id: "google-slides::presentations::batch-update",
   input: Schema.Struct({
     account,
     presentation_id: presentationId,
@@ -118,7 +118,7 @@ export const createSlide = defineFunction({
   description:
     "Adds a slide to a Google Slides presentation, at the end unless insertion_index says where, on a predefined layout or one of the deck's own.",
   error: Failure,
-  id: "slides::slides::create",
+  id: "google-slides::google-slides::create",
   input: Schema.Struct({
     account,
     insertion_index: Schema.optionalKey(
@@ -142,7 +142,7 @@ export const createSlide = defineFunction({
     layout_id: Schema.optionalKey(
       ObjectId.annotate({
         description:
-          "One of the deck's layouts, from slides::presentations::get; wins over layout.",
+          "One of the deck's layouts, from google-slides::presentations::get; wins over layout.",
       })
     ),
     object_id: newObjectId,
@@ -156,7 +156,7 @@ export const moveSlides = defineFunction({
   description:
     "Moves slides of a Google Slides presentation so that they start at insertion_index, keeping their order.",
   error: Failure,
-  id: "slides::slides::move",
+  id: "google-slides::google-slides::move",
   input: Schema.Struct({
     account,
     insertion_index: Index.annotate({
@@ -173,7 +173,7 @@ export const deleteObject = defineFunction({
   description:
     "Deletes a slide or an element from a Google Slides presentation. Deleting a group deletes what is in it.",
   error: Failure,
-  id: "slides::objects::delete",
+  id: "google-slides::objects::delete",
   input: Schema.Struct({
     account,
     object_id: objectId,
@@ -188,7 +188,7 @@ export const duplicateObject = defineFunction({
   description:
     "Copies a slide or an element of a Google Slides presentation. A copied slide goes right after the original; a copied element sits on top of it.",
   error: Failure,
-  id: "slides::objects::duplicate",
+  id: "google-slides::objects::duplicate",
   input: Schema.Struct({
     account,
     object_id: objectId,
@@ -202,7 +202,7 @@ export const transformObject = defineFunction({
   description:
     "Moves or scales an element of a Google Slides presentation, keeping its top-left corner where it is unless x_pt or y_pt moves it. absolute (the default) puts it at x_pt, y_pt and sets its scale; relative moves it by x_pt, y_pt and multiplies its scale. What is not given is kept. An element inside a group fails with GroupedElement: transform the group.",
   error: Schema.Union([Failure, ObjectNotFound, GroupedElement]),
-  id: "slides::objects::transform",
+  id: "google-slides::objects::transform",
   input: Schema.Struct({
     account,
     mode: Schema.optionalKey(Schema.Literals(["absolute", "relative"])),
@@ -221,7 +221,7 @@ export const createImage = defineFunction({
   description:
     "Puts an image on a slide of a Google Slides presentation, from a public https address: PNG, JPEG or GIF, under 50 MB. Google fetches it once. Without a size it keeps its own.",
   error: Failure,
-  id: "slides::images::create",
+  id: "google-slides::images::create",
   input: Schema.Struct({
     account,
     object_id: newObjectId,
@@ -238,9 +238,9 @@ export const createImage = defineFunction({
 export const createShape = defineFunction({
   ...writes,
   description:
-    "Puts a shape on a slide of a Google Slides presentation: a TEXT_BOX for text, or a RECTANGLE, ROUND_RECTANGLE, ELLIPSE, ARROW_EAST, STAR_5 or any other of Google's shape types. Add text with slides::text::insert.",
+    "Puts a shape on a slide of a Google Slides presentation: a TEXT_BOX for text, or a RECTANGLE, ROUND_RECTANGLE, ELLIPSE, ARROW_EAST, STAR_5 or any other of Google's shape types. Add text with google-slides::text::insert.",
   error: Failure,
-  id: "slides::shapes::create",
+  id: "google-slides::shapes::create",
   input: Schema.Struct({
     account,
     object_id: newObjectId,
@@ -261,9 +261,9 @@ export const createShape = defineFunction({
 export const createTable = defineFunction({
   ...writes,
   description:
-    "Puts an empty table on a slide of a Google Slides presentation. Fill its cells with slides::text::insert and a cell.",
+    "Puts an empty table on a slide of a Google Slides presentation. Fill its cells with google-slides::text::insert and a cell.",
   error: Failure,
-  id: "slides::tables::create",
+  id: "google-slides::tables::create",
   input: Schema.Struct({
     account,
     columns: Schema.Int.check(Schema.isBetween({ maximum: 20, minimum: 1 })),
@@ -281,7 +281,7 @@ export const insertText = defineFunction({
   description:
     "Inserts text into a shape or a table cell of a Google Slides presentation, at the start unless insertion_index says where. A newline starts a new paragraph.",
   error: Failure,
-  id: "slides::text::insert",
+  id: "google-slides::text::insert",
   input: Schema.Struct({
     account,
     cell: Cell,
@@ -298,7 +298,7 @@ export const deleteText = defineFunction({
   description:
     "Deletes text from a shape or a table cell of a Google Slides presentation: all of it, or the range given.",
   error: Failure,
-  id: "slides::text::delete",
+  id: "google-slides::text::delete",
   input: Schema.Struct({
     account,
     cell: Cell,
@@ -314,7 +314,7 @@ export const replaceText = defineFunction({
   description:
     "Replaces every occurrence of some text across a Google Slides presentation, or only on the slides given.",
   error: Failure,
-  id: "slides::text::replace",
+  id: "google-slides::text::replace",
   input: Schema.Struct({
     account,
     find: Schema.String.check(Schema.isMinLength(1)),
@@ -340,7 +340,7 @@ export const styleText = defineFunction({
   description:
     "Styles text in a shape or a table cell of a Google Slides presentation: all of it, or the range given. Only the style fields given change.",
   error: Failure,
-  id: "slides::text::style",
+  id: "google-slides::text::style",
   input: Schema.Struct({
     account,
     cell: Cell,
@@ -382,7 +382,7 @@ export const updateNotes = defineFunction({
   description:
     "Replaces the speaker notes of a slide of a Google Slides presentation. An empty text clears them.",
   error: Schema.Union([Failure, ObjectNotFound]),
-  id: "slides::notes::update",
+  id: "google-slides::notes::update",
   input: Schema.Struct({
     account,
     presentation_id: presentationId,

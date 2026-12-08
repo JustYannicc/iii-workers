@@ -6,7 +6,7 @@ import { defineService, suites } from "signalbox-connect/service";
 export const service = defineService(
   suites.google({
     base_url: "https://slides.googleapis.com",
-    id: "slides",
+    id: "google-slides",
     name: "Google Slides",
     // Reading and editing every presentation the person can open, and creating new ones. Images
     // are inserted from public addresses, which needs no Drive scope; drive.file would reach only

@@ -283,7 +283,7 @@ const fake: Fake = {
       thumbnail: thumbnail !== undefined,
     });
   },
-  service: "slides",
+  service: "google-slides",
 };
 
 export default fake;

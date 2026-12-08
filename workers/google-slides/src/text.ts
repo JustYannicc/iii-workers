@@ -99,7 +99,7 @@ export const replaceTextLive = implement(replaceText, (input) =>
     );
     const count = reply.replaceAllText?.occurrencesChanged ?? 0;
     const log = yield* EvlogLogger;
-    log.set({ slides: { occurrences: count } });
+    log.set({ "google-slides": { occurrences: count } });
     return { ...changed(answer), occurrences_changed: count };
   })
 );

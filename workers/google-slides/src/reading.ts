@@ -37,7 +37,10 @@ export const getPresentationLive = implement(
       );
       const slides = deck.slides ?? [];
       log.set({
-        slides: { presentation: deck.presentationId, slides: slides.length },
+        "google-slides": {
+          presentation: deck.presentationId,
+          slides: slides.length,
+        },
       });
       return {
         edit_link: editLink(deck.presentationId),
@@ -104,7 +107,7 @@ export const readPresentationLive = implement(
         };
       });
       log.set({
-        slides: {
+        "google-slides": {
           presentation: deck.presentationId,
           slides: slides.length,
           truncated,
@@ -134,7 +137,7 @@ export const getPageLive = implement(
         .pipe(service.as(Page));
       const described = pageOf(page, elementTextLimit);
       log.set({
-        slides: {
+        "google-slides": {
           elements: described.elements.length,
           page: page.objectId,
           presentation: presentation_id,
@@ -151,7 +154,9 @@ export const getThumbnailLive = implement(
   ({ account, page_id, presentation_id, size }) =>
     Effect.gen(function* getThumbnailHandler() {
       const log = yield* EvlogLogger;
-      log.set({ slides: { page: page_id, presentation: presentation_id } });
+      log.set({
+        "google-slides": { page: page_id, presentation: presentation_id },
+      });
       const thumbnail = yield* service
         .send({
           account,

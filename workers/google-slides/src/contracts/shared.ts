@@ -46,7 +46,7 @@ export const ObjectId = Schema.String.check(
 
 export const objectId = ObjectId.annotate({
   description:
-    "A slide's or element's object id, from slides::presentations::get or slides::presentations::read.",
+    "A slide's or element's object id, from google-slides::presentations::get or google-slides::presentations::read.",
 });
 
 /** An id the caller picks for an object it creates. */
