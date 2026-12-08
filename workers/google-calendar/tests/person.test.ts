@@ -13,9 +13,18 @@ import {
   createFocusTime,
   createOutOfOffice,
   listEvents,
+  changeOwner,
+  createAppointmentSchedule,
+  createTask,
+  emailGuests,
   listRooms,
+  listTasks,
   NeedsAnotherRoute,
+  printCalendar,
+  proposeTime,
   restoreEvent,
+  secretAddress,
+  subscribeUrl,
   setWorkingLocation,
   updateCalendar,
   updateEvent,
@@ -272,24 +281,58 @@ await test("working hours and labels on a calendar; default reminders and emails
   });
 });
 
-await test("what Google's API does not offer refuses with its reason and route, and sends nothing", async () => {
+await test("what Google's API does not offer refuses with its reason and route, takes the input it will keep, and sends nothing", async () => {
   const { run, sent } = withConnect(
     functions(),
     google(() => ({}))
   );
   const results = await Promise.all([
-    run(call(restoreEvent, { account: "work" })),
-    run(call(updateSetting, {})),
-    run(call(listRooms, {})),
+    run(call(restoreEvent, { id: "e1" })),
+    run(
+      call(proposeTime, {
+        end: "2026-12-09T11:00",
+        id: "e1",
+        start: "2026-12-09T10:00",
+      })
+    ),
+    run(call(changeOwner, { id: "e1", new_owner: "bo@example.com" })),
+    run(call(emailGuests, { body: "Running late", id: "e1" })),
+    run(
+      call(createAppointmentSchedule, {
+        availability: [{ day: "monday", end_minute: 720, start_minute: 540 }],
+        duration_minutes: 30,
+        summary: "Office hours",
+      })
+    ),
+    run(call(updateSetting, { id: "weekStart", value: "1" })),
+    run(call(subscribeUrl, { url: "webcal://calendar.example.com/team.ics" })),
+    run(call(secretAddress, {})),
+    run(
+      call(printCalendar, {
+        from: "2026-12-07T00:00:00Z",
+        to: "2026-12-14T00:00:00Z",
+        view: "week",
+      })
+    ),
+    run(call(listRooms, { min_capacity: 6 })),
+    run(call(listTasks, {})),
+    run(call(createTask, { title: "Book flights" })),
   ]);
   for (const result of results) {
     assert.ok(
-      result._tag === "Failure" && result.failure instanceof NeedsAnotherRoute
+      result._tag === "Failure" && result.failure instanceof NeedsAnotherRoute,
+      JSON.stringify(result)
     );
     assert.ok(
       result.failure.route.length > 0 && result.failure.reason.length > 0
     );
   }
+  const wrong = await run(
+    call(subscribeUrl, { url: "ftp://calendar.example.com/x" })
+  );
+  assert.ok(
+    wrong._tag === "Failure" && !(wrong.failure instanceof NeedsAnotherRoute)
+  );
   assert.deepEqual(sent, []);
 });
 
