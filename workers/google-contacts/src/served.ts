@@ -12,6 +12,7 @@ import {
   updatePersonLive,
   updatePhotoLive,
 } from "./changes.ts";
+import { listDirectoryLive, searchDirectoryLive } from "./directory.ts";
 import { findDuplicatesLive } from "./duplicates.ts";
 import { exportPeopleLive, importPeopleLive } from "./files.ts";
 import {
@@ -24,12 +25,7 @@ import {
   updateGroupLive,
 } from "./groups.ts";
 import { mergePeopleLive } from "./merge.ts";
-import {
-  copyOtherContactLive,
-  listDirectoryLive,
-  listOtherContactsLive,
-  searchDirectoryLive,
-} from "./others.ts";
+import { copyOtherContactLive, listOtherContactsLive } from "./others.ts";
 import {
   getPeopleLive,
   getPersonLive,
