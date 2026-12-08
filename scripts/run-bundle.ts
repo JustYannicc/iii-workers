@@ -20,7 +20,8 @@ const registered = async (client: Client): Promise<Set<string>> => {
   try {
     const answer: unknown = await client.call({
       function_id: "engine::functions::list",
-      payload: {},
+      // Observer targets and reload hooks are marked internal, which default listings leave out.
+      payload: { include_internal: true },
       timeoutMs: 10_000,
     });
     const listed = field(answer, "functions");
