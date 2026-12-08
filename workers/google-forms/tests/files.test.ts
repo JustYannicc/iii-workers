@@ -140,8 +140,14 @@ await test("copy, rename and trash go to Drive's copy and update with the form's
       id: updateFile.id,
       input: { account: "work", id: "form1", name: "Party" },
     },
-    { id: updateFile.id, input: { id: "form1", trashed: true } },
-    { id: updateFile.id, input: { id: "form1", trashed: false } },
+    {
+      id: updateFile.id,
+      input: { account: "work", id: "form1", trashed: true },
+    },
+    {
+      id: updateFile.id,
+      input: { account: "work", id: "form1", trashed: false },
+    },
   ]);
   assert.equal(sent.length, 0);
 });
@@ -170,6 +176,7 @@ await test("an editor is added as a Drive writer; a responder waits for google-d
     {
       id: createPermission.id,
       input: {
+        account: "work",
         email: "ada@example.com",
         file_id: "form1",
         notify: false,

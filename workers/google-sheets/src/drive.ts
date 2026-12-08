@@ -6,6 +6,8 @@ import type { FunctionSpec } from "iii-effect";
 import { ServiceUnavailable } from "signalbox-connect/contracts";
 import { ServiceRefused, UnexpectedAnswer } from "signalbox-connect/service";
 
+import { service } from "./service.ts";
+
 export const GOOGLE_SHEET = "application/vnd.google-apps.spreadsheet";
 
 /**
@@ -50,9 +52,14 @@ export const drive = <I, O, E>(contract: FunctionSpec<I, O, E>, input: I) =>
     );
   });
 
-/** The account to act as, given only when named. */
-export const accountOf = (input: { readonly account?: string | undefined }) =>
-  input.account === undefined ? {} : { account: input.account };
+/**
+ * The account to act as, always by name: the one given, or this service's own default. google-drive
+ * keeps a default of its own, which may be another account.
+ */
+export const accountFor = (input: { readonly account?: string | undefined }) =>
+  input.account === undefined
+    ? service.find().pipe(Effect.map((found) => found.account))
+    : Effect.succeed(input.account);
 
 /**
  * The spreadsheet as a Drive file. Anything that is not a Google Sheet, such as an uploaded .xlsx
@@ -63,7 +70,12 @@ export const theSpreadsheet = (input: {
   readonly spreadsheet_id: string;
 }) =>
   Effect.gen(function* find() {
-    const file = { ...accountOf(input), id: input.spreadsheet_id };
+    const log = yield* EvlogLogger;
+    log.set({ "google-sheets": { spreadsheet_id: input.spreadsheet_id } });
+    const file = {
+      account: yield* accountFor(input),
+      id: input.spreadsheet_id,
+    };
     const details = yield* drive(getFile, file);
     if (details.mime_type !== GOOGLE_SHEET) {
       return yield* new ServiceRefused({

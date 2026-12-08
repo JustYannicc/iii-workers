@@ -7,6 +7,8 @@ import type { FunctionSpec } from "iii-effect";
 import { ServiceUnavailable } from "signalbox-connect/contracts";
 import { ServiceRefused, UnexpectedAnswer } from "signalbox-connect/service";
 
+import { service } from "./service.ts";
+
 export const GOOGLE_FORM = "application/vnd.google-apps.form";
 
 /**
@@ -52,9 +54,14 @@ export const drive = <I, O, E>(contract: FunctionSpec<I, O, E>, input: I) =>
     );
   });
 
-/** The account to act as, given only when named. */
-export const accountOf = (input: { readonly account?: string | undefined }) =>
-  input.account === undefined ? {} : { account: input.account };
+/**
+ * The account to act as, always by name: the one given, or this service's own default. google-drive
+ * keeps a default of its own, which may be another account.
+ */
+export const accountFor = (input: { readonly account?: string | undefined }) =>
+  input.account === undefined
+    ? service.find().pipe(Effect.map((found) => found.account))
+    : Effect.succeed(input.account);
 
 /** The form as a Drive file. Anything that is not a Google Form is refused before it is touched. */
 export const theForm = (input: {
@@ -64,7 +71,7 @@ export const theForm = (input: {
   Effect.gen(function* find() {
     const log = yield* EvlogLogger;
     log.set({ "google-forms": { form: input.id } });
-    const file = { ...accountOf(input), id: input.id };
+    const file = { account: yield* accountFor(input), id: input.id };
     const details = yield* drive(getFile, file);
     if (details.mime_type !== GOOGLE_FORM) {
       return yield* new ServiceRefused({
