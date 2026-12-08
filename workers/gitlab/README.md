@@ -1,0 +1,162 @@
+# gitlab
+
+GitLab as functions on the engine, for gitlab.com and any GitLab a company runs itself: merge requests and their review, pipelines and jobs with their logs, issues, files and history, attachments, to-dos, CI/CD variables, search, and any other call GitLab's API takes. It is shaped like iii's [`github`](https://github.com/iii-hq/workers/tree/main/github) worker (`mr` where it has `pr`, `pipeline` and `job` where it has `run`), holds no token, and sends every request through [`connect`](https://github.com/JustYannicc/iii-workers/tree/main/workers/connect), which adds the account's.
+
+## Install
+
+```sh
+iii call compose::add worker=gitlab worker=connect
+```
+
+## Quickstart
+
+With an account connected (below):
+
+```sh
+iii call gitlab::mr::list account=work
+# { "merge_requests": [ { "iid": 12, "title": "Fix the thing", "detailed_merge_status": "mergeable", … } ] }
+
+iii call gitlab::pipeline::view account=work project=team/engine pipeline_id=900
+# { "pipeline": { "status": "failed", … }, "jobs": [ { "id": 5001, "name": "test", "failure_reason": "script_failure", … } ], "more_jobs": false }
+
+iii call gitlab::job::log account=work project=team/engine job_id=5001 lines=50
+# { "log": "…\nERROR: Job failed: exit code 1", "total_lines": 812, "truncated": true }
+```
+
+## Configuration
+
+Entry `gitlab` in iii's configuration worker. Change it with `configuration::set`; the next call uses the new value, without a restart.
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `perPage` | `20` | How many items a page of a list holds when the caller does not say |
+| `logLines` | `200` | How many of the last lines of a job's log `gitlab::job::log` returns when the caller does not say |
+
+```json
+{ "id": "gitlab", "value": { "logLines": 500 } }
+```
+
+### Set up an OAuth app, once per GitLab instance
+
+Every GitLab instance is its own sign-in server, and GitLab gives an app that registers itself only the `mcp` scope, which does not reach the REST API. So whoever runs the engine registers an app once per instance:
+
+1. On the instance, open **Admin → Applications** (an instance admin) or **Preferences → Applications** (any user, for an app of their own); on gitlab.com, **Preferences → Applications**.
+2. Give the redirect URI that `connect::clients::list` shows for GitLab (`<public_url>/connect/callback`), tick **Confidential** and the scope **api**, and save.
+3. Put the secret in the secret store with `connect` as its reader, and give connect the app with the instance's address: `iii call connect::clients::set service=gitlab site=gitlab.example.com client_id=… client_secret=secret://GITLAB_EXAMPLE_SECRET`.
+
+### Connect an account
+
+Open `<public_url>/connect`, give the account a name and the GitLab address (`gitlab.com`, or the company's), press **Connect GitLab**, and agree on GitLab's page. An agent can hand over the same thing as a link with `connect::accounts::sign-in` `{"service":"gitlab","account":"work","site":"gitlab.example.com"}`. GitLab replaces the refresh token at every renewal; connect keeps up by itself. An older GitLab without OAuth discovery signs in too: the worker names `/oauth/authorize` and `/oauth/token` itself.
+
+## Functions
+
+Every function takes `account`, the name of a connected GitLab account, and uses the default account without it. Projects and groups are named by full path (`group/subgroup/project`) or numeric id; merge requests and issues by their number in the project (`!12` is `iid: 12`).
+
+| Function | Does |
+| --- | --- |
+| `gitlab::user::view` | Who the connected account is |
+| `gitlab::repo::list`, `gitlab::repo::view` | The account's or a group's projects; one project |
+| `gitlab::repo::tree`, `gitlab::repo::read` | Files and folders at a path; one file, as text or base64 |
+| `gitlab::repo::compare` | The commits and diff between two refs |
+| `gitlab::repo::commit` | Commit file changes without a clone, as the Web IDE does |
+| `gitlab::repo::archive` | The repository at a ref, as one archive |
+| `gitlab::branch::list`, `gitlab::branch::create`, `gitlab::branch::delete` | Branches with their last commit; make or delete one |
+| `gitlab::commit::list`, `gitlab::commit::view` | History; one commit with its diff |
+| `gitlab::mr::list`, `gitlab::mr::view` | Merge requests; one with whether it can merge, its pipeline and approvals |
+| `gitlab::mr::diff`, `gitlab::mr::discussions` | Its changes, a page of files at a time; its comments and review threads |
+| `gitlab::mr::create`, `gitlab::mr::edit`, `gitlab::mr::merge` | Open; change, close or reopen; merge now or once the pipeline passes |
+| `gitlab::mr::approve` | Approve, or take the approval back |
+| `gitlab::mr::comment`, `gitlab::mr::reply` | Comment, on a line of the diff (`line` added, `old_line` removed, both unchanged) or in general; answer or resolve a thread |
+| `gitlab::issue::list`, `gitlab::issue::view`, `gitlab::issue::notes` | Issues; one issue; its comments |
+| `gitlab::issue::create`, `gitlab::issue::edit`, `gitlab::issue::close`, `gitlab::issue::comment` | Open, change, close (with a comment) and comment |
+| `gitlab::upload::create` | Attach a file, as dropping it on an issue or comment does; returns the Markdown to put there |
+| `gitlab::pipeline::list`, `gitlab::pipeline::view` | A project's or merge request's pipelines; one with all its jobs |
+| `gitlab::pipeline::run`, `gitlab::pipeline::retry`, `gitlab::pipeline::cancel` | Start one on a ref with variables; retry its failed jobs; cancel it |
+| `gitlab::job::view`, `gitlab::job::log` | A job; the end of its log without colours |
+| `gitlab::job::artifact`, `gitlab::job::artifacts` | A file from a job's artifacts; all of them as one zip |
+| `gitlab::job::retry`, `gitlab::job::cancel`, `gitlab::job::play` | Run again; cancel; start a manual job |
+| `gitlab::release::list`, `gitlab::release::view` | Releases and their notes |
+| `gitlab::search::code`, `gitlab::search::issues`, `gitlab::search::mrs`, `gitlab::search::repos`, `gitlab::search::commits` | Search across GitLab, a group or a project; across a group or GitLab, code and commits need the instance's advanced search |
+| `gitlab::todo::list`, `gitlab::todo::done` | The account's to-do list (review requests, mentions, assignments, failed pipelines); mark done |
+| `gitlab::event::list` | Activity: the account's, or a project's |
+| `gitlab::variable::list`, `gitlab::variable::set`, `gitlab::variable::delete` | CI/CD variables: names and flags, never values; set one that is not a secret (an existing masked or hidden one refuses); delete one |
+| `gitlab::api::get` | Any REST read the functions above do not cover; not GraphQL |
+| `gitlab::api` | Any REST or GraphQL request; one that would read or send a credential refuses |
+
+**What cannot be done yet.** Each is a function that fails with `NotOffered`, naming why and the route planned, and sends nothing:
+
+| Function | Why not yet | Planned route |
+| --- | --- | --- |
+| `gitlab::project::watch` | GitLab sends events by webhook, and the engine has no address on the internet | iii's `tunnel` worker publishing one route for GitLab's webhooks; `gitlab::todo::list` and `gitlab::event::list` meanwhile |
+| `gitlab::job::terminal` | A job's terminal is a WebSocket session; connect carries one request and its answer | iii's `browser` worker on the job's terminal page |
+| `gitlab::token::create` | GitLab shows a new token once, and connect blanks it rather than keeping it | connect writing that field to the secret store and answering with its `secret://` name |
+| `gitlab::variable::set` with `masked` | A secret never passes through a function | connect filling a body field from a `secret://` name as it sends |
+| `gitlab::job::log`, `gitlab::job::artifact`, `gitlab::job::artifacts`, `gitlab::repo::archive` above 10 MB | Larger than connect hands on | raise connect's `most_answer_megabytes`; a `Range` header per call for logs |
+
+**What no route will do for an agent.** These fail with `NotPossible`, saying why: they hand over or change the account itself, which only the person does, on GitLab's own pages.
+
+| Function | What a person does there |
+| --- | --- |
+| `gitlab::user::password` | Changes the password |
+| `gitlab::user::two-factor` | Turns two-factor sign-in on or off, shows recovery codes |
+| `gitlab::user::sign-in` | Signs in, links or unlinks a single sign-on identity; connecting the account here is connect's sign-in |
+
+## What never comes back
+
+Connect withholds GitLab's credentials from its answers, each field only on the endpoints that carry it, so a field that only shares a name comes back as it is (a DORA metric's `value`, a custom attribute's `value`, a `token` key inside a file):
+
+| Field | Withheld on |
+| --- | --- |
+| `value` | CI/CD variables: a project's, a group's, the instance's, a pipeline's and a pipeline schedule's |
+| `token` | Trigger, deploy, project, group, personal, impersonation and service account tokens, made or rotated; a group's token inventory; cluster agent tokens; runners; the feature flags client |
+| `runners_token` | Projects and groups |
+| `secret` | OAuth applications, the instance's and a group's |
+| `token`, `password`, `api_key`, `api_token` | A project's and a group's integrations |
+| The instance's keys and secrets (`akismet_api_key`, `slack_app_secret`, `elasticsearch_password` and others) | The instance's settings, which an admin reads |
+| `access_token`, `runners_registration_token` | Every answer |
+
+Two values that are not secrets come back withheld, because their answers carry secrets under the same name: every CI/CD variable's value, masked or not (a `/variables` answer does not say which are secrets; `gitlab::variable::list` gives names and flags), and a pipeline schedule's inputs' values, which share their answer with its variables'.
+
+A path spelled so connect would not match it to its endpoint (`variables.json`, `admin%2Fci%2Fvariables`) is refused before it is sent.
+
+GraphQL can rename any field, so no field list holds there. `gitlab::api` parses the request's documents with graphql-js and refuses, before anything is sent, one that selects a field which can hold a credential, under whatever alias and in whatever fragment: `value`, and any field ending in `token`, `secret`, `password`, `apiKey`, `privateKey`, `signingKey`, `accessKey`, `connectionString` or `credentials`. It also refuses a request it cannot vouch for: a batch with one such document, a query in the address beside a body, or a key GitLab reads another way (`_json`).
+
+**Nothing sends a credential either.** A request through `gitlab::api` that would carry one fails with `NotOffered` before it is sent: a field that connect withholds from that endpoint's answers (a variable's `value` to `/variables`); a field named for a credential anywhere (a webhook's `token`, a runner's registration `token`, an integration's `api_key` or `client_secret`, any `password`); a field that is a credential as a whole (a webhook's `url_variables` and `custom_headers`, a chat integration's `webhook`); an address with a login in it (an `import_url` or a mirror's `url` with a user and password before the host); or a GraphQL argument, input field or variable with a credential's name. Setting a secret waits on connect filling a field from a `secret://` name as it sends; until then a person sets it in GitLab. Secure files and Terraform state hand over secrets whole, so neither function reads them.
+
+## Failures
+
+| Failure | Means | What helps |
+| --- | --- | --- |
+| `AccountNotFound` | No GitLab account is connected, or none has that name | A person opens its `sign_in_url` |
+| `SignInRequired` | GitLab ended the sign-in, or the app was removed | A person opens its `sign_in_url` |
+| `ServiceUnavailable` | GitLab or connect could not be reached | Try again later |
+| `ServiceRefused` | GitLab answered with an error, such as `404 Project Not Found` | Read its `reason` |
+| `UnexpectedAnswer` | GitLab answered with something this worker cannot read | For a change, look before sending it again: it may have happened |
+| `AnswerTooLarge` | An answer other than a download or a log is larger than connect hands on (10 MB unless set otherwise) | For a list or a diff, ask for a smaller page; otherwise raise connect's `most_answer_megabytes` |
+| `NotPossible` | Something only the person does to their own account | Tell the person where in GitLab |
+| `NotOffered` | A capability this worker cannot serve yet, a download above connect's limit, or a GraphQL query that selects a credential; `reason` says why, `route` what serves it | Tell the person; follow the route, or select other fields |
+
+`gitlab::api` and `gitlab::api::get` return GitLab's status and body as they are, a refusal included.
+
+## Permissions
+
+Reads may be called by agents without approval. Everything that changes GitLab acts in the person's name where their colleagues see it and needs approval, as does `gitlab::api`, which can send anything, and the functions that refuse today. `gitlab::on-config-change` re-reads the settings; agents may not call it. See `iii-permissions.yaml`.
+
+## Observability
+
+Each invocation is one wide event in the engine's logs (`engine::logs::list` with the call's trace id), with the project, the merge request, pipeline or job, the account and GitLab's status on it; never a file's content, a comment's text or a variable's value. The worker also turns off the SDK's copying of every function's input and output into the engine's traces (`III_DISABLE_TRACE_PAYLOADS`), which here would be files, logs and comments; it sets this itself, whatever the environment says.
+
+## Files
+
+| File | For |
+| --- | --- |
+| `src/service.ts` | How GitLab signs in, where its API lives, and what connect withholds where |
+| `src/graphql.ts` | Which fields a GraphQL query selects, read from the query |
+| `src/contracts.ts`, `src/contracts/` | The contracts, by area |
+| `src/repos.ts`, `src/mrs.ts`, `src/reviews.ts`, `src/issues.ts`, `src/ci.ts`, `src/search.ts` | The handlers; `reviews.ts` holds threads, approvals, comments and replies |
+| `src/files.ts`, `src/inbox.ts` | Attachments, commits, branches and archives; to-dos, activity and variables |
+| `src/planned.ts`, `src/contracts/planned.ts` | What cannot be done yet: functions that refuse with the planned route |
+| `src/requests.ts` | Paths, pages, text or bytes, a job log made readable |
+| `src/private.ts` | Keeps function payloads out of traces |
+| `src/settings.ts` | The settings |
+| `tests/` | The handlers against a stand-in for connect, at two GitLab addresses |

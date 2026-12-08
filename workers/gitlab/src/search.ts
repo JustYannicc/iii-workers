@@ -1,0 +1,207 @@
+import { request, ServiceUnavailable } from "connect/contracts";
+import { ServiceRefused } from "connect/service";
+// Search, releases, and the way to everything else in GitLab's API.
+import { Effect, Schema } from "effect";
+import { call, implement } from "iii-effect";
+
+import {
+  api,
+  apiGet,
+  CodeHit,
+  Commit,
+  Issue,
+  listReleases,
+  MergeRequest,
+  NotOffered,
+  Project,
+  Release,
+  searchCode,
+  searchCommits,
+  searchIssues,
+  searchMrs,
+  searchRepos,
+  viewRelease,
+} from "./contracts.ts";
+import { refusedFields } from "./graphql.ts";
+import {
+  get,
+  listPath,
+  pageOf,
+  projectPath,
+  credentialsSent,
+  slipsPastWithhold,
+} from "./requests.ts";
+import { note, service } from "./service.ts";
+
+interface Where {
+  readonly account?: string | undefined;
+  readonly group?: string | undefined;
+  readonly project?: string | undefined;
+  readonly query: string;
+  readonly page?: number | undefined;
+  readonly per_page?: number | undefined;
+}
+
+/** One search in GitLab's scope, across GitLab, a group or a project. */
+const search = <A>(
+  scope: string,
+  { account, group, page, per_page, project, query }: Where,
+  schema: Schema.Codec<A, unknown>,
+  extra: Readonly<Record<string, string | undefined>> = {}
+) =>
+  Effect.gen(function* searchIn() {
+    yield* note({ group, project, scope });
+    const paging = yield* pageOf({ page, per_page });
+    const found = yield* get(
+      account,
+      listPath("search", { group, project }),
+      Schema.Array(schema),
+      {
+        scope,
+        search: query,
+        ...extra,
+        ...paging,
+      }
+    );
+    yield* note({ found: found.length });
+    return found;
+  });
+
+export const searchCodeLive = implement(searchCode, ({ ref, ...where }) =>
+  search("blobs", where, CodeHit, { ref }).pipe(
+    Effect.map((hits) => ({ hits }))
+  )
+);
+
+export const searchIssuesLive = implement(searchIssues, (where) =>
+  search("issues", where, Issue).pipe(Effect.map((issues) => ({ issues })))
+);
+
+export const searchMrsLive = implement(searchMrs, (where) =>
+  search("merge_requests", where, MergeRequest).pipe(
+    Effect.map((merge_requests) => ({ merge_requests }))
+  )
+);
+
+export const searchReposLive = implement(searchRepos, (where) =>
+  search("projects", where, Project).pipe(
+    Effect.map((projects) => ({ projects }))
+  )
+);
+
+export const searchCommitsLive = implement(searchCommits, (where) =>
+  search("commits", where, Commit).pipe(Effect.map((commits) => ({ commits })))
+);
+
+export const listReleasesLive = implement(
+  listReleases,
+  ({ account, project, ...paging }) =>
+    Effect.gen(function* releases() {
+      yield* note({ project });
+      const page = yield* pageOf(paging);
+      return {
+        releases: yield* get(
+          account,
+          `${projectPath(project)}/releases`,
+          Schema.Array(Release),
+          page
+        ),
+      };
+    })
+);
+
+export const viewReleaseLive = implement(
+  viewRelease,
+  ({ account, project, tag }) =>
+    note({ project, tag }).pipe(
+      Effect.andThen(
+        get(
+          account,
+          `${projectPath(project)}/releases/${encodeURIComponent(tag)}`,
+          Release
+        )
+      )
+    )
+);
+
+/**
+ * Any request, answered with GitLab's status and body as they are: a refusal is GitLab's answer
+ * to read, not a failure. Fields that hold a credential are withheld by connect as everywhere.
+ */
+const GRAPHQL = "/api/graphql";
+
+const anything = (input: {
+  readonly account?: string | undefined;
+  readonly body?: unknown;
+  readonly method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+  readonly path: string;
+  readonly query?: Readonly<Record<string, string>> | undefined;
+}) =>
+  Effect.gen(function* send() {
+    yield* note({ method: input.method, path: input.path });
+    if (slipsPastWithhold(input.path)) {
+      return yield* new NotOffered({
+        capability: "Reaching a credential endpoint by another spelling",
+        reason: `${input.path} names an endpoint whose credentials are withheld, spelled so they would not be.`,
+        route:
+          "spell the path plainly: an encoded / only inside an id, no .json suffix.",
+      });
+    }
+    const carried = credentialsSent(input.path, input.body, input.query);
+    if (carried.length > 0) {
+      yield* note({ refused: carried.join(",") });
+      return yield* new NotOffered({
+        capability: "Sending a credential to GitLab",
+        reason: `the request carries ${carried.join(", ")}, which hold a secret, and a secret never passes through a function.`,
+        route:
+          "connect filling the field from a secret:// name as it sends; until then a person sets it in GitLab.",
+      });
+    }
+    if (input.path === GRAPHQL) {
+      const fields = refusedFields(input.body, input.query);
+      if (fields.length > 0) {
+        yield* note({ refused: fields.join(",") });
+        return yield* new NotOffered({
+          capability: "Reading or sending credentials through GraphQL",
+          reason: `the request selects or sends ${fields.join(", ")}, which can hold a secret, and a secret never passes through a function.`,
+          route:
+            "select and send other fields; gitlab::variable::list gives variables' names and flags. Sending a secret waits on connect filling it from a secret:// name.",
+        });
+      }
+    }
+    const answer = yield* call(request, {
+      ...(input.account === undefined ? {} : { account: input.account }),
+      ...(input.body === undefined ? {} : { body: input.body }),
+      method: input.method,
+      path: input.path,
+      ...(input.query === undefined ? {} : { query: input.query }),
+      service: service.id,
+    }).pipe(
+      Effect.catchTags({
+        CallFailed: ({ message }) =>
+          Effect.fail(
+            new ServiceUnavailable({
+              reason: `connect did not answer: ${message}`,
+              service: service.id,
+            })
+          ),
+        RequestRefused: ({ reason }) =>
+          Effect.fail(
+            new ServiceRefused({ reason, service: "GitLab", status: 400 })
+          ),
+        UnknownService: Effect.die,
+      })
+    );
+    yield* note({ status: answer.status });
+    return {
+      body: answer.body,
+      headers: answer.headers ?? {},
+      status: answer.status,
+    };
+  });
+
+export const apiGetLive = implement(apiGet, ({ account, path, query }) =>
+  anything({ account, method: "GET", path, query })
+);
+
+export const apiLive = implement(api, (input) => anything(input));
