@@ -9,10 +9,12 @@ import { Id } from "signalbox-connect/service";
 import { ListEntry, Setting, WorkingHours } from "./calendar-shapes.ts";
 import {
   account,
+  BadTimes,
   calendarId,
+  EventCancelled,
   Failure,
   NeedsAnotherRoute,
-  SendUpdates,
+  NotInvited,
 } from "./common.ts";
 import {
   CalendarId,
@@ -23,10 +25,18 @@ import {
   TimeZone,
 } from "./shapes.ts";
 
-/** What every refusing function shares: its failures, and a description that says it refuses. */
+/**
+ * What every refusing function shares: its failures, and a description that says it refuses. A
+ * function whose route will check times or invitations declares those failures now, so its
+ * contract does not change when the route is built.
+ */
 const refusing = (description: string) => ({
   description: `${description} Not offered yet: fails with NeedsAnotherRoute, which names the planned route.`,
   error: Schema.Union([Failure, NeedsAnotherRoute]),
+});
+const refusingTimes = (description: string) => ({
+  ...refusing(description),
+  error: Schema.Union([Failure, NeedsAnotherRoute, BadTimes]),
 });
 
 const eventId = Id.annotate({ description: "The event's id." });
@@ -48,6 +58,13 @@ export const proposeTime = defineFunction({
   ...refusing(
     "Proposes another time for an event to its organizer, as a guest, with an optional note."
   ),
+  error: Schema.Union([
+    Failure,
+    NeedsAnotherRoute,
+    BadTimes,
+    NotInvited,
+    EventCancelled,
+  ]),
   id: "google-calendar::events::propose-time",
   input: Schema.Struct({
     account,
@@ -72,7 +89,6 @@ export const changeOwner = defineFunction({
     calendar_id: calendarId,
     id: eventId,
     new_owner: Email.annotate({ description: "The new organizer's address." }),
-    send_updates: SendUpdates,
   }),
   output: Event,
 });
@@ -97,20 +113,22 @@ export const emailGuests = defineFunction({
       Schema.String.annotate({ description: "The event's title unless given." })
     ),
   }),
-  output: Schema.Struct({ sent_to: Schema.Array(Schema.String) }),
+  output: Schema.Struct({ sent_to: Schema.Array(Email) }),
 });
 
 export const createAppointmentSchedule = defineFunction({
   ...writes,
-  ...refusing(
+  ...refusingTimes(
     "Makes a booking page (appointment schedule): people pick a free slot of the given length in the hours given, and their booking lands as an event."
   ),
   id: "google-calendar::appointment-schedules::create",
   input: Schema.Struct({
     account,
-    availability: WorkingHours.fields.times.annotate({
-      description: "The hours bookings may fall in, per weekday.",
-    }),
+    availability: WorkingHours.fields.times
+      .check(Schema.isMinLength(1))
+      .annotate({
+        description: "The hours bookings may fall in, per weekday.",
+      }),
     buffer_minutes: Schema.optionalKey(
       Schema.Int.check(Schema.isBetween({ maximum: 240, minimum: 0 }))
     ),
@@ -187,16 +205,21 @@ export const secretAddress = defineFunction({
 
 export const printCalendar = defineFunction({
   ...reads,
-  ...refusing(
+  ...refusingTimes(
     "Prints calendars for a span of time as a PDF, as Google Calendar's Print does. The same events as data come now from google-calendar::agenda."
   ),
   id: "google-calendar::calendars::print",
   input: Schema.Struct({
     account,
-    calendar_ids: Schema.optionalKey(Schema.Array(CalendarId)),
+    calendar_ids: Schema.optionalKey(
+      Schema.Array(CalendarId).check(
+        Schema.isMinLength(1),
+        Schema.isMaxLength(50)
+      )
+    ),
     from: Instant,
     to: Instant,
-    view: Schema.Literals(["day", "week", "month", "agenda"]),
+    view: Schema.Literals(["day", "week", "month", "schedule"]),
   }),
   output: Schema.Struct({
     content_type: Schema.Literal("application/pdf"),
@@ -212,14 +235,14 @@ const Room = Schema.Struct({
   }),
   floor: Schema.NullOr(Schema.String),
   free: Schema.NullOr(Schema.Boolean).annotate({
-    description: "Free between from and to; null when they were not given.",
+    description: "Free throughout free_between; null when it was not given.",
   }),
   name: Schema.String,
 });
 
 export const listRooms = defineFunction({
   ...reads,
-  ...refusing(
+  ...refusingTimes(
     "Finds the organization's meeting rooms, optionally only those free between two moments and big enough."
   ),
   id: "google-calendar::rooms::list",
@@ -227,16 +250,19 @@ export const listRooms = defineFunction({
     account,
     building_id: Schema.optionalKey(Schema.String),
     floor: Schema.optionalKey(Schema.String),
-    from: Schema.optionalKey(Instant),
+    free_between: Schema.optionalKey(
+      Schema.Struct({ from: Instant, to: Instant }).annotate({
+        description: "Say which rooms are free throughout this span.",
+      })
+    ),
     min_capacity: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
-    to: Schema.optionalKey(Instant),
   }),
   output: Schema.Struct({ rooms: Schema.Array(Room) }),
 });
 
 const Task = Schema.Struct({
   completed: Schema.Boolean,
-  due: Schema.NullOr(Schema.String),
+  due: Schema.NullOr(Day),
   id: Schema.String,
   list_id: Schema.String,
   notes: Schema.NullOr(Schema.String),
