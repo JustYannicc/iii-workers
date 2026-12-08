@@ -47,8 +47,10 @@ const signInOf = (failure: unknown): { sign_in_url?: string } =>
  * - `account` named: only that one, and its failure is the caller's failure.
  * - none named: every connected account with the service on. One that fails, or waits for a
  *   person, is listed in `missed` (with its sign-in link when it has one) and the rest still
- *   answer. When no account has the service on, `ask` runs once without a name, so connect's own
- *   `AccountNotFound` or `SignInRequired`, with its sign-in link, reaches the caller. When every
+ *   answer. When no account has the service on, `ask` runs once for the account connect lists as
+ *   default (without a name when none is), so connect's own `SignInRequired` or `AccountNotFound`,
+ *   with its sign-in link, reaches the caller; should it answer (the service was turned on since the
+ *   listing), the result names that account. When every
  *   account asked failed, the first failure is the caller's: an empty result would read as
  *   "nothing found". When every account waits for a person, nothing was asked, and the result is
  *   empty with each account in `missed`.
@@ -80,16 +82,14 @@ export const everyAccount = Effect.fn("everyAccount")(function* fan<
   );
   const on = accounts.filter((each) => each.services.includes(service));
   if (on.length === 0) {
-    const value = yield* ask(undefined);
-    // Connect answered as the suite's default account: the one marked default, or the only one.
-    // Naming it lets a caller page on with `account`; the placeholder is left only when the list
-    // names neither, which connect would have refused.
-    const answered =
-      accounts.find((each) => each.default) ??
-      (accounts.length === 1 ? accounts[0] : undefined);
+    // Connect would use the account it lists as default: ask it by name, so the result names the
+    // account that answered and a caller can pass it back. With none listed as default, ask with
+    // no name and connect's own AccountNotFound, with its link, reaches the caller.
+    const listed = accounts.find((each) => each.default);
+    const value = yield* ask(listed?.account);
     return {
       missed: [],
-      results: [{ account: answered?.account ?? DEFAULT, value }],
+      results: [{ account: listed?.account ?? DEFAULT, value }],
     };
   }
   const waiting: Missed[] = on
