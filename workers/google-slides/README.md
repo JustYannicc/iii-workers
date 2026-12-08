@@ -4,7 +4,7 @@ A person's Google Slides as functions on the engine: describe and read a present
 
 Slides is a service of the Google suite. One Google sign-in serves Slides, [Gmail](https://github.com/JustYannicc/iii-workers/tree/main/workers/gmail), [Drive](https://github.com/JustYannicc/iii-workers/tree/main/workers/google-drive) and any other Google service a person turns on; turning one on later asks Google only for what it adds. The worker holds no token.
 
-**iii's stock workers.** None is a layer for this: iii's `document` worker turns Office files (a `.pptx`) into Markdown and edits nothing, and has no seam for another backend, so everything here is this worker's own. A deck as plain text is also `google-drive::files::read`. Once connect carries bytes, a `.pptx` in Drive can go to `document::to-markdown`.
+**iii's stock workers.** None is a layer for this: iii's `document` worker turns Office files (a `.pptx`) into Markdown and edits nothing, and has no seam for another backend, so everything here is this worker's own. A deck as plain text is also `google-drive::files::read`, and a `.pptx` from `google-slides::presentations::export` can go to `document::to-markdown`.
 
 ## Install
 
@@ -80,6 +80,11 @@ Every function takes `account`, the name of a connected Google account, and uses
 | `google-slides::text::align` | Paragraph alignment |
 | `google-slides::lines::create` | A straight, bent or curved line |
 | `google-slides::videos::create` | A YouTube video |
+| `google-slides::presentations::rename` | The title, which is its name in Drive (through `google-drive`) |
+| `google-slides::presentations::copy` | A copy, slides, notes and theme (through `google-drive`) |
+| `google-slides::presentations::trash` | Moves it to the bin, or out (through `google-drive`) |
+| `google-slides::presentations::share` | Shares it as viewer, commenter or editor (through `google-drive`) |
+| `google-slides::presentations::export` | Downloads it as PowerPoint or PDF, or its text (through `google-drive`); ODP fails with `NeedsAnotherRoute` until `google-drive` exports it |
 
 ```sh
 pnpm --filter connect dev
@@ -103,17 +108,14 @@ pnpm call google-slides::notes::update '{"presentation_id":"<id>","slide_id":"<o
 | `ObjectNotFound` | `google-slides::objects::transform` or `google-slides::notes::update` named a slide or element the deck does not have | Read the deck for its object ids |
 | `GroupedElement` | `google-slides::objects::transform` named an element inside a group | Transform the group, its `group_id` |
 
+Renaming, copying, the bin, sharing and downloading are Drive's, not the Slides API's: these functions check the file is a Google Slides presentation with `google-drive::files::get`, then call `google-drive::files::update`, `::files::copy`, `::permissions::create`, `::files::download` or `::files::read`. They need the `google-drive` worker running and Google Drive turned on for the account; without it they fail with `ServiceUnavailable`. A download larger than connect passes on is `AnswerTooLarge`.
+
 ### What Google's API does not offer
 
 Everything a person can do in Google Slides has a function here. Where Google's Slides API has no way to do it, the function stands under the name it will keep, with the input and output it will have once its route is built, and until then fails with `NeedsAnotherRoute`, naming what is missing and the route planned for it, so an agent sees the gap instead of a silence.
 
 | Function | Does | Planned route |
 | --- | --- | --- |
-| `google-slides::presentations::rename` | The title, which is its name in Drive | Drive |
-| `google-slides::presentations::copy` | Making a copy | Drive |
-| `google-slides::presentations::trash` | Moving it to the bin | Drive |
-| `google-slides::presentations::share` | Sharing with people or groups | Drive |
-| `google-slides::presentations::export` | Downloading as PPTX, PDF, ODP or text (a slide as a picture is `google-slides::pages::thumbnail`) | Drive, once connect carries bytes |
 | `google-slides::presentations::history` | Version history | Drive |
 | `google-slides::presentations::restore-version` | Restoring an earlier version | Browser |
 | `google-slides::presentations::publish` | Publishing to the web | Drive |
@@ -125,17 +127,17 @@ Everything a person can do in Google Slides has a function here. Where Google's 
 | `google-slides::presentations::set-theme` | Changing the theme | Browser |
 | `google-slides::word-art::create` | Word art | Browser |
 | `google-slides::images::crop` | Cropping an image | Browser |
-| `google-slides::images::upload` | An image from Drive or a file | Drive: bytes uploaded then inserted by link; a file already in Drive needs `drive.readonly` |
+| `google-slides::images::upload` | An image from Drive or a file | `google-drive::files::upload` takes the bytes, but Slides fetches an image from Drive only with a Drive scope on this worker's sign-in (`drive.readonly`, restricted); a public link would expose the person's file |
 | `google-slides::videos::create-from-drive` | A video from Drive | The Slides API, once the worker asks for `drive.readonly` (restricted) |
 | `google-slides::charts::create` | A chart from Google Sheets | The Slides API, once the worker asks for `spreadsheets.readonly` |
 
-- **Drive:** the Google Drive API through the `google-drive` worker, whose rename, copy, trash, permissions, export, revisions and comments functions are being ported; then these call them. Drive can list a deck's versions but not make one current again, so restoring takes the browser.
+- **Drive:** the `google-drive` worker's revisions and comments functions, which these are to call next. Drive can list a deck's versions but not make one current again, so restoring takes the browser.
 - **Browser:** iii's `browser` worker driving Google's own Slides editor, behind the same function, so a caller cannot tell the difference. It needs the Google account signed in in the browser worker's profile, which a person does once on the machine the browser worker runs on; nothing here signs in.
 - **Scope:** another scope makes every connected account sign in again, so it waits until someone wants these.
 
 All are planned; none is built. Presenting a deck is the only thing left out: a slideshow plays on a person's own screen, and there is nothing beyond the slides and their thumbnails for an agent to do or show.
 
-Other limits: a presentation id belongs to one account, so each function acts in the one named; and `google-slides::pages::thumbnail` answers Google's link to the image, as connect answers JSON or text, never bytes.
+Other limits: a presentation id belongs to one account, so each function acts in the one named; and `google-slides::pages::thumbnail` answers Google's link to the image, which lives on another origin than the Slides API, where connect sends no credential.
 
 ## Permissions
 
@@ -150,6 +152,7 @@ Every function needs approval: the reading ones show what is in a person's decks
 | `src/contracts.ts`, `src/contracts/` | The functions' contracts, the shape of a page and element |
 | `src/google.ts` | The parts of Google's answers the worker reads |
 | `src/describe.ts` | Google's pages as the worker describes them |
+| `src/drive.ts`, `src/files.ts` | The deck as a Drive file: calls to the `google-drive` worker |
 | `src/layout.ts`, `src/routes.ts` | Handlers: skipping, backgrounds, grouping and the like; what waits for another route |
 | `src/api.ts` | The requests to Slides: reading a deck, and one batchUpdate for every change |
 | `src/reading.ts`, `src/editing.ts`, `src/text.ts` | The handlers |
