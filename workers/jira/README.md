@@ -1,6 +1,6 @@
 # jira
 
-Jira Cloud as functions on the engine, for any Atlassian account connected through [`signalbox-connect`](../connect): what a person does in Jira's web app, an agent can do and see the same. Every operation Atlassian documents for Jira and Jira Software is a typed function generated from Atlassian's own OpenAPI documents (700 of them); hand-written functions sit beside them where the raw API is hard for a person or an agent to use (text instead of Atlassian Document Format, names instead of ids); and what Atlassian's OAuth API does not offer has a function too, which fails with `NotOffered` naming the route that will carry it.
+Jira Cloud as functions on the engine, for any Atlassian account connected through [`signalbox-connect`](../connect): what a person does in Jira's web app, an agent can do and see the same. Every operation Atlassian documents for Jira and Jira Software is a typed function generated from Atlassian's own OpenAPI documents (700 of them, 656 callable with a person's sign-in); hand-written functions sit beside them where the raw API is hard for a person or an agent to use (text instead of Atlassian Document Format, names instead of ids); and what Atlassian's OAuth API does not offer has a function too, which fails with `NotOffered` naming the route that will carry it.
 
 Jira is a service of the Atlassian suite. One Atlassian sign-in serves Jira, Confluence and Jira Service Management, each turned on by itself; turning one on later asks Atlassian only for what it adds. The worker holds no token. It sends every request through `connect::request`, which adds the account's token and renews it.
 
@@ -33,7 +33,7 @@ A site whose administrator blocks user-installed apps shows "App is blocked by a
 
 ### Scopes
 
-What a person consents to, `src/service.ts`. Classic scopes wherever Atlassian accepts them; Jira Software's boards, sprints and epics accept granular scopes only. 23 in all, with `read:me` and `offline_access`.
+What a person consents to, `src/service.ts`. Classic scopes wherever Atlassian accepts them; Jira Software's boards, sprints and epics accept granular scopes only. 24 in all, with `read:me` and `offline_access`.
 
 | Scope | Lets the worker |
 | --- | --- |
@@ -45,12 +45,25 @@ What a person consents to, `src/service.ts`. Classic scopes wherever Atlassian a
 | `read:`/`write:board-scope:jira-software`, `read:`/`write:`/`delete:board-scope.admin:jira-software` | Boards, backlogs, their issues and their configuration |
 | `read:`/`write:`/`delete:sprint:jira-software`, `read:`/`write:epic:jira-software`, `read:`/`write:issue:jira-software` | Sprints, epics, ranking and estimation |
 | `read:project:jira`, `read:issue-details:jira`, `read:jql:jira` | The granular reads Jira Software's operations ask for besides their own |
+| `read:permission:jira` | Which projects the person holds a permission in (`jira::api::get-bulk-permissions`, which has no classic alternative) |
 
-Not asked for: the DevOps scopes (`*:dev-info:jira`, `*:build-info:jira`, `*:deployment-info:jira`, `*:feature-flag-info:jira`, `*:remote-link-info:jira`, `*:security:jira`). Atlassian grants them to a provider app (a Connect or Forge app, or Jira's own OAuth credentials for on-premises tools), not to a person; the `jira::agile::*` functions for builds, deployments and the like need such a credential ([Needs from Connect](#needs-from-connect)).
+Not asked for: the DevOps scopes. Atlassian grants them to a provider app (a Connect or Forge app, or Jira's own OAuth credentials for on-premises tools), not to a person. Atlassian answers a token without an operation's scope with 401, and two in a row make connect mark the sign-in broken, so the generated functions that need one are refused before sending, with `NotOffered` naming the scope. 44 generated functions are refused, every one of them a Jira Software provider operation:
+
+| Group | Refused | Why |
+| --- | --- | --- |
+| Builds | 4 | `read:`/`write:`/`delete:build-info:jira`, a provider's |
+| Deployments | 5 | `read:`/`write:`/`delete:deployment-info:jira`, a provider's |
+| Development information | 6 | `read:`/`write:`/`delete:dev-info:jira`, a provider's |
+| Feature flags | 4 | `read:`/`write:`/`delete:feature-flag-info:jira`, a provider's |
+| Remote links | 4 | `read:`/`write:`/`delete:remote-link-info:jira`, a provider's |
+| Security information | 8 | `read:`/`write:`/`delete:security:jira`, a provider's |
+| Operations, DevOps components | 13 | Atlassian names no OAuth scope for them: provider apps only. The atlassian package lets an operation without scopes through, so this worker refuses these itself (`src/api.ts`) |
+
+Their route is a provider credential through connect ([Needs from Connect](#needs-from-connect)). Every other generated function, 656, is callable with the scopes above.
 
 ### An API token instead of a sign-in
 
-Every function works the same with an account that is a scoped Atlassian API token rather than a sign-in: the addresses are the same, only the credential differs. Such an account cannot list its sites, so its calls name the site (`site: "example"`) or the `default_site` setting does, and the worker reads the site's cloud id from its public `https://<site>.atlassian.net/_edge/tenant_info`, with no credential. A token also reaches what Atlassian refuses OAuth apps: Jira's automation rules, setting the language and redaction. Linking one needs connect to send it as Atlassian's `Basic` email-and-token header, which pull request 20 adds.
+The worker is written for an account that is a scoped Atlassian API token as well as a sign-in: the addresses are the same, only the credential differs. Such an account cannot list its sites, so its calls name the site (`site: "example"`) or the `default_site` setting does, and the worker reads the site's cloud id from its public `https://<site>.atlassian.net/_edge/tenant_info`, with no credential. A token also reaches what Atlassian refuses OAuth apps: Jira's automation rules, setting the language and redaction. Connect sends such a token as Atlassian's `Basic` email-and-token header (`auth.type: "api_key"`, `in: "basic"`), but a suite has one sign-in kind and the Atlassian suite's is OAuth, so no account of it can be a token yet ([Needs from Connect](#needs-from-connect)).
 
 ## Functions
 
@@ -78,10 +91,11 @@ Descriptions, comments and worklog comments are written as plain text (blank lin
 | `jira::issue-types::list` | The issue types a project can create |  |
 | `jira::create-fields::list` | The fields of a type when creating: required, kind, allowed values |  |
 | `jira::users::search` | People by name or email, for an account id to assign or mention |  |
+| `jira::attachments::download` | An attachment's file as base64, with its name, type and size |  |
 
 ### Generated: every documented operation
 
-`jira::api::<operation>` for each of the 595 operations of the [Jira platform REST API v3](https://developer.atlassian.com/cloud/jira/platform/rest/v3/) (291 reads), and `jira::agile::<operation>` for each of the 105 of [Jira Software](https://developer.atlassian.com/cloud/jira/software/rest/) (53 reads): 61 for boards, backlogs, sprints and epics, 44 for the DevOps provider APIs. `<operation>` is Atlassian's operationId in kebab case: `getIssue` is `jira::api::get-issue`, `getAllSprints` is `jira::agile::get-all-sprints`. The input is the operation's documented path and query parameters by their documented names, `body` for a JSON body, `files: [{ base64, content_type, name }]` for an upload; the answer is Jira's JSON as it comes. Reads, and the POSTs that only search, are `readOnly`.
+`jira::api::<operation>` for each of the 595 operations of the [Jira platform REST API v3](https://developer.atlassian.com/cloud/jira/platform/rest/v3/) (291 reads), and `jira::agile::<operation>` for each of the 105 of [Jira Software](https://developer.atlassian.com/cloud/jira/software/rest/) (53 reads): 61 for boards, backlogs, sprints and epics, 44 for the DevOps provider APIs. `<operation>` is Atlassian's operationId in kebab case: `getIssue` is `jira::api::get-issue`, `getAllSprints` is `jira::agile::get-all-sprints`. The input is the operation's documented path and query parameters by their documented names, `body` for a JSON body, `files: [{ base64, content_type, name }]` for an upload; `file: { base64, content_type }` for an operation that takes an image's bytes (an avatar). The answer is Jira's JSON in its documented shape, read leniently: nothing is required and any value may be null, so an answer that drifts from Atlassian's documents still passes whole. A query parameter Atlassian documents as an object takes text. Reads, and the POSTs that only search, are `readOnly`.
 
 Find one with `engine::functions::list` and filter by prefix, or read Atlassian's reference for the operation's name:
 
@@ -91,7 +105,7 @@ pnpm call jira::api::link-issues '{"body":{"type":{"name":"Blocks"},"inwardIssue
 pnpm call jira::agile::move-issues-to-sprint-and-rank '{"sprintId":7,"body":{"issues":["PROJ-1"]}}'
 ```
 
-Atlassian documents two query parameters of Jira Software as objects: `state` of `jira::agile::get-all-sprints` and `type` of `jira::agile::get-all-boards`. Their generated inputs take only an object, so filter sprints by state with `jira::agile::get-issues-for-sprint` or read them all ([Needs from atlassian](#needs-from-atlassian)).
+An attachment's bytes come from `jira::attachments::download`: the generated `jira::api::get-attachment-content` is not marked as answering a file, so it reads the bytes as text ([Needs from atlassian](#needs-from-atlassian)).
 
 ### Not offered yet: their routes
 
@@ -99,9 +113,8 @@ What a person can do in Jira and Atlassian's OAuth API cannot is a function all 
 
 | Function | Writes | Route |
 | --- | --- | --- |
-| `jira::attachments::download` |  | connect's `service.download` (pull request 20): `GET /rest/api/3/attachment/content/<id>?redirect=false` |
 | `jira::issues::export` |  | iii's browser worker on the issue search: Export (CSV, Word, XML, printable) |
-| `jira::issues::redact` | yes | An API token account: `POST /rest/api/3/redact`, Atlassian's for basic authentication only |
+| `jira::issues::redact` | yes | An API token account (below): `POST /rest/api/3/redact`, Atlassian's for basic authentication only |
 | `jira::reports::get` |  | Browser worker: the board's Reports. The API lists a board's reports, not their figures |
 | `jira::boards::set-columns` | yes | Browser worker: Board settings > Columns. The API reads a board's configuration only |
 | `jira::filters::subscribe` | yes | Browser worker: the filter's Subscribe |
@@ -109,11 +122,11 @@ What a person can do in Jira and Atlassian's OAuth API cannot is a function all 
 | `jira::preferences::set-language` | yes | An API token account: `PUT /rest/api/3/mypreferences/locale`, basic authentication only |
 | `jira::automation::rules::list`, `jira::automation::rules::run`, `jira::automation::rules::set-enabled` | run and set-enabled | An API token account on Atlassian's [Automation REST API](https://developer.atlassian.com/cloud/automation/rest/), which refuses OAuth 2.0 and Forge apps |
 
-A browser route needs the account signed in to Atlassian in the browser worker's profile, once, by a person; nothing here signs in.
+An API token route needs connect to hold a token account in the Atlassian suite beside the sign-ins ([Needs from Connect](#needs-from-connect)). A browser route needs the account signed in to Atlassian in the browser worker's profile, once, by a person; nothing here signs in.
 
 ## Jira Cloud, measured
 
-What a person does in Jira Cloud's web app, feature by feature, and how this worker does it: **through the API** (the functions named), **through another route** (the route named, with a function where a person would ask for it), or **not possible** (why). 80 features: 61 through the API, 18 through another route, 1 not possible.
+What a person does in Jira Cloud's web app, feature by feature, and how this worker does it: **through the API** (the functions named), **through another route** (the route named, with a function where a person would ask for it), or **not possible** (why). 73 features: 56 through the API, 16 through another route, 1 not possible.
 
 ### Issues
 
@@ -128,8 +141,8 @@ What a person does in Jira Cloud's web app, feature by feature, and how this wor
 | Comment: add, edit, delete, rich text | `jira::comments::*`, `jira::api::add-comment`, `jira::api::update-comment` (ADF) |  |  |
 | Mention someone | `[~accountid:…]` in any hand-written text; an ADF `mention` node through `jira::api::add-comment` |  |  |
 | See an issue's attachments, delete one | `jira::api::get-issue` (`fields: attachment`), `jira::api::get-attachment`, `jira::api::remove-attachment` |  |  |
-| Attach a file |  | `jira::api::add-attachment`, whose bytes reach Jira once connect's `service.send` carries `bytes` (pull request 20); the upload header is set already |  |
-| Download or preview an attachment |  | `jira::attachments::download` through connect's `service.download` (pull request 20) |  |
+| Attach a file | `jira::api::add-attachment` (`files` as base64; `X-Atlassian-Token: no-check` is in the service's headers) |  |  |
+| Download or preview an attachment | `jira::attachments::download` |  |  |
 | Link issues, web links | `jira::api::link-issues`, `jira::api::get-issue-link-types`, `jira::api::delete-issue-link`, `jira::api::create-or-update-remote-issue-link` |  |  |
 | Watch, unwatch, see watchers | `jira::api::add-watcher`, `jira::api::remove-watcher`, `jira::api::get-issue-watchers` |  |  |
 | Vote | `jira::api::add-vote`, `jira::api::remove-vote`, `jira::api::get-votes` |  |  |
@@ -194,7 +207,7 @@ What a person does in Jira Cloud's web app, feature by feature, and how this wor
 | --- | --- | --- | --- |
 | Find projects | `jira::projects::list`, `jira::api::search-projects` |  |  |
 | Create a project | `jira::api::create-project` |  |  |
-| Details: name, key, lead, category, default assignee, avatar | `jira::api::update-project` (an avatar's image once connect carries bytes; [Needs from atlassian](#needs-from-atlassian)) |  |  |
+| Details: name, key, lead, category, default assignee, avatar | `jira::api::update-project`, `jira::api::create-project-avatar` (`file`) |  |  |
 | People and roles | `jira::api::get-project-roles`, `jira::api::add-actor-users`, `jira::api::set-actors` |  |  |
 | Schemes: permissions, notifications, issue security | `jira::api::assign-permission-scheme`, `jira::api::get-notification-scheme-for-project` and the scheme functions |  |  |
 | Issue types, fields, screens, workflows | `jira::api::get-fields`, `jira::api::create-custom-field`, `jira::api::create-workflows`, `jira::api::update-workflows` and the rest of `jira::api::*` |  |  |
@@ -243,9 +256,9 @@ Atlassian's Jira platform document has 35 more operations that `openapi/sources.
 | Service registry | `ServiceRegistryResource.services_get` | No: an app's own services |
 | Forge app properties | `getForgeAppPropertyKeys`, `getForgeAppProperty`, `putForgeAppProperty`, `deleteForgeAppProperty` | No: a Forge app's own storage |
 
-Where an operator does want one, the route is an app credential through connect (client credentials, pull request 20, or a Forge app of their own); none is offered here.
+Where an operator does want one, the route is an app credential through connect (a client-credentials account, in a suite that takes one beside the sign-in, or a Forge app of their own); none is offered here.
 
-**7 Atlassian offers to basic authentication only.** The route is an API token account through connect (`in: "basic"`, pull request 20):
+**7 Atlassian offers to basic authentication only.** The route is an API token account through connect (`in: "basic"`), in a suite that takes one beside the sign-in:
 
 | Operation | Route |
 | --- | --- |
@@ -275,7 +288,8 @@ Where an operator does want one, the route is an app credential through connect 
 | `UnexpectedAnswer` | Jira answered with something this worker cannot read | For a change, look before sending it again: it may have happened |
 | `SiteNotFound` | The site named is not one the account reaches, or it reaches several and none was named | Pass `site`, or set `default_site` |
 | `ChoiceNotFound` | A transition or issue type named that the issue or project does not offer | Its message lists the ones there are |
-| `NotOffered` | Atlassian's OAuth API does not offer this yet; it names why and the planned route | Tell the person; see [Not offered yet](#not-offered-yet-their-routes) |
+| `AnswerTooLarge` | An attachment is larger than connect passes on | Open it in Jira |
+| `NotOffered` | Atlassian's OAuth API does not offer this yet, or the operation needs a scope a person's sign-in does not hold; it names why and the route, and nothing was sent | Tell the person; see [Not offered yet](#not-offered-yet-their-routes) and [Scopes](#scopes) |
 
 A generated function's input is checked against Atlassian's documented parameters before anything is sent; one that does not match fails the call without reaching Jira.
 
@@ -285,17 +299,18 @@ A generated function's input is checked against Atlassian's documented parameter
 
 ## Needs from Connect
 
-Pull request 20 of connect brings what the rest needs:
+Connect's pull request 20 is in: uploads (`bytes` in `service.send`), downloads (`service.download`), Atlassian API tokens (`auth.type: "api_key"`, `in: "basic"`) and client credentials. Attaching and downloading files work through it now. What is still missing:
 
-- **`bytes` in `service.send`**: uploads. `jira::api::add-attachment` builds the multipart body today, and connect on main drops it; the `X-Atlassian-Token: no-check` Atlassian asks of uploads is already in this service's `api.headers`.
-- **`service.download`**: an answer that is a file. `jira::attachments::download` becomes: the name and type from `GET <api>/attachment/<id>`, the bytes from `service.download({ account, method: "GET", path: "<api>/attachment/content/<id>", query: { redirect: "false" } })`, and `siteOf` gains a `download` bound to the account as `send` is. Thumbnails and avatars the same way.
-- **`auth.type: "api_key"` with `in: "basic"`**: an API token account of the Atlassian suite, for automation rules, the language and redaction.
-- **Client credentials**: Jira's own OAuth credentials for on-premises tools, for the `jira::agile::*` DevOps functions (builds, deployments, development information, feature flags, remote links, security, operations, DevOps components).
+- **More than one sign-in kind in a suite.** Connect requires every service of a suite to sign in the same way (`auth` alike but for scopes) and an account to be of its service's one kind. The Atlassian suite signs in with OAuth, so an Atlassian API token cannot be an account of it, and neither can Jira's OAuth credentials for on-premises tools. What would close it: a service (or suite) that accepts several `auth` kinds, such as `oauth2` and `api_key` with `in: "basic"`, the kind kept on each account and used by `connect::request` for it, and `connect::accounts::list` saying which kind an account is (the atlassian package already reads a token account by its `secret`). That unblocks `jira::issues::redact`, `jira::preferences::set-language` and the three `jira::automation::rules::*` functions (Atlassian's Automation API refuses OAuth apps), and, with client credentials as a third kind, the 44 refused provider functions.
+- A second registration of Jira as a token-only service in a suite of its own would work today, but it would split one person's Atlassian accounts in two and their sites with them; this worker does not do it.
 
 ### Needs from atlassian
 
-- Atlassian documents `state` of `getAllSprints` and `type` of `getAllBoards` as `"type": "object"`; they are comma-separated strings. The generator should loosen such a query parameter to a string or a list of strings, as it loosens other loose shapes.
-- `createProjectAvatar`, `createIssueTypeAvatar` and `storeAvatar` take the image as the body (`*/*`), which the generator records as no body. They need a `bytes` body like an upload's.
+- **Operations naming no OAuth scope.** The 13 Operations and DevOps components operations of Jira Software name none, so `apiFunctions` lets them through and a person's token would meet a 401. In a document whose operations otherwise name scopes, the package should refuse such an operation itself; this worker does it in `src/api.ts` until then.
+- **File answers.** No Jira operation is marked `file`: `getAttachmentContent`, `getAttachmentThumbnail` and the avatar images (`getAvatarImageByID`, `getAvatarImageByOwner`, `getAvatarImageByType`) answer bytes, and their generated functions read them as text. `jira::attachments::download` covers attachments.
+- **Provider paths.** Jira's OAuth credentials for on-premises tools call the DevOps APIs at `/jira/<api>/<version>/cloud/<cloud id>/…` (`POST /rest/builds/0.1/bulk` is `POST /jira/builds/0.1/cloud/<cloud id>/bulk`), not under `/ex/jira/<cloud id>/rest/…`. Once such an account exists, the generator or `at` needs that mapping.
+- **Formatting.** The operation tables as written by the generator are not what `pnpm fix` writes, so `pnpm check` fails on the five `openapi/*.json` files.
+- **The catalog's blank lines.** The formatter sets the catalog markers apart with blank lines that `catalogBlock` does not write; `tests/skill.test.ts` removes them before comparing.
 
 ## Prove it without an Atlassian account
 
