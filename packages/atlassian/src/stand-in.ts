@@ -17,7 +17,10 @@ export interface Request {
 /** The fake's answer: a status and a body sent as JSON. */
 export interface Answer {
   readonly status: number;
+  /** JSON, or for a download (the request asked `answer: "base64"`) the bytes as base64. */
   readonly body: unknown;
+  /** The answer's type, for a download. */
+  readonly content_type?: string;
 }
 
 const read = async (request: IncomingMessage) => {
@@ -144,7 +147,14 @@ export const serveStandIn = (
       path: url.pathname,
       query: Object.fromEntries(url.searchParams),
     });
-    send(response, answer.status, answer.body);
+    if (answer.content_type !== undefined && typeof answer.body === "string") {
+      // A download: the bytes as they are, under their own type.
+      response
+        .writeHead(answer.status, { "content-type": answer.content_type })
+        .end(Buffer.from(answer.body, "base64"));
+    } else {
+      send(response, answer.status, answer.body);
+    }
     log(answer.status);
   };
 
