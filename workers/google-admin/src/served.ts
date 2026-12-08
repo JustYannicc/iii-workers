@@ -14,6 +14,7 @@ import { members } from "./members.ts";
 import { mobile } from "./mobile.ts";
 import { orgUnits } from "./org-units.ts";
 import { photos } from "./photos.ts";
+import { planned } from "./planned.ts";
 import { printServers } from "./print-servers.ts";
 import { printerModels } from "./printer-models.ts";
 import { printing } from "./printers.ts";
@@ -48,5 +49,6 @@ export const served = Layer.mergeAll(
   calendarResources,
   features,
   reports,
-  transfers
+  transfers,
+  planned
 );
