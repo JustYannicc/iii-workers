@@ -2,7 +2,7 @@
 
 A person's Google Meet as functions on the engine: past and ongoing conferences, who took part, recordings, transcripts and Gemini's notes, and meeting spaces and their members, for any Google account connected through [`signalbox-connect`](../connect).
 
-Meet is a service of the Google suite. One Google sign-in serves [Gmail](../gmail), [Google Drive](../drive), Meet and any other Google service a person turns on; turning one on later asks Google only for what it adds. The worker holds no token.
+Meet is a service of the Google suite. One Google sign-in serves [Gmail](../gmail), [Google Drive](../google-drive), Meet and any other Google service a person turns on; turning one on later asks Google only for what it adds. The worker holds no token.
 
 **Where it sits in iii.** iii has no meetings layer, so this worker is it. What a meeting leaves behind belongs to other workers: a transcript or smart note is a Google Doc, read as text with `google-drive::files::read`; a recording is an MP4 in Drive, for [`signalbox-media`](../media) or iii's `voice` worker to put into words once connect can carry its bytes (see [Not here](#not-here)).
 

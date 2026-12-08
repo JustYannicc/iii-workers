@@ -2,7 +2,7 @@
 
 A person's Google Photos as functions on the engine: they pick photos and videos in Google's own page and the worker reads what they picked, and the worker keeps albums of its own in their library, for any Google account connected through [`signalbox-connect`](../connect).
 
-Photos is two services of the Google suite. One Google sign-in serves [Gmail](../gmail), [Google Drive](../drive), Photos and any other Google service a person turns on; turning one on later asks Google only for what it adds. The worker holds no token.
+Photos is two services of the Google suite. One Google sign-in serves [Gmail](../gmail), [Google Drive](../google-drive), Photos and any other Google service a person turns on; turning one on later asks Google only for what it adds. The worker holds no token.
 
 **Why picking.** Since 31 March 2025 Google's Photos Library API reaches only what an app made itself; the scopes that read a person's whole library are gone ([Google's notice](https://developers.google.com/photos/support/updates)). A person's own photos are reached through the [Picker API](https://developers.google.com/photos/picker/guides/get-started-picker): the app starts a session, the person opens its link and picks, and the app reads what was picked until the session ends.
 
