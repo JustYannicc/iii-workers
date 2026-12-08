@@ -123,6 +123,13 @@ await test("elements are grouped and ungrouped, reordered, and given alt text", 
       ["box_two", "group_one"],
     ]
   );
+  // A member of a group is not reordered on its own, as Google refuses.
+  const member = await run(
+    call(orderObjects, { ...base, object_ids: ["box_one"], operation: "front" })
+  );
+  assert.ok(
+    member._tag === "Failure" && member.failure instanceof ServiceRefused
+  );
   const back = await run(
     call(orderObjects, {
       ...base,

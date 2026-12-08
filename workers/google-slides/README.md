@@ -93,7 +93,7 @@ Everything a person can do in Google Slides has a function here. Where Google's 
 | `google-slides::presentations::copy` | Making a copy | Drive |
 | `google-slides::presentations::trash` | Moving it to the bin | Drive |
 | `google-slides::presentations::share` | Sharing with people or groups | Drive |
-| `google-slides::presentations::export` | Downloading as PPTX, PDF, text, or a slide as an image | Drive, once connect carries bytes |
+| `google-slides::presentations::export` | Downloading as PPTX, PDF, ODP or text (a slide as a picture is `google-slides::pages::thumbnail`) | Drive, once connect carries bytes |
 | `google-slides::presentations::history` | Version history | Drive |
 | `google-slides::presentations::publish` | Publishing to the web | Drive |
 | `google-slides::comments::list`, `google-slides::comments::create` | Reading and adding comments | Drive |

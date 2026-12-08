@@ -108,8 +108,17 @@ export type MoreRequest = typeof MoreRequest.Type;
 
 type Reply = Record<string, unknown>;
 
+/** An element that is not inside a group: Google refuses to group or reorder a member. */
+const ungrouped = (deck: Deck, id: string) => {
+  const found = elementOf(deck, id);
+  if (!found.slide.elements.includes(found.element)) {
+    throw new RefusedError(`The object (${id}) must not be grouped.`);
+  }
+  return found;
+};
+
 const group = (deck: Deck, ids: readonly string[], groupId?: string): Reply => {
-  const found = ids.map((id) => elementOf(deck, id));
+  const found = ids.map((id) => ungrouped(deck, id));
   const [first] = found;
   if (
     first === undefined ||
@@ -160,7 +169,7 @@ const reorder = (
   operation: keyof typeof ORDER
 ): Reply => {
   for (const id of ids) {
-    const { element, slide } = elementOf(deck, id);
+    const { element, slide } = ungrouped(deck, id);
     const from = slide.elements.indexOf(element);
     const to = Math.min(
       Math.max(from + ORDER[operation], 0),
