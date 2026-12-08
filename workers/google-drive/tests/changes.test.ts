@@ -537,3 +537,18 @@ await test("a lock reason goes only with a lock", async () => {
   assert.equal(refused._tag, "Failure");
   assert.equal(sent.length, 0);
 });
+
+await test("activity is of one file or of a folder, not both", async () => {
+  const { run, sent } = withConnect(
+    served,
+    { body: {}, status: 200 },
+    { service: service.service }
+  );
+  const result = await run(
+    call(listActivity, { file_id: "file1", folder_id: "folder1" })
+  );
+  assert.ok(
+    result._tag === "Failure" && !(result.failure instanceof NotOffered)
+  );
+  assert.equal(sent.length, 0);
+});
