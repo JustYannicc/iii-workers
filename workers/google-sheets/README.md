@@ -1,12 +1,41 @@
 # google-sheets
 
-A person's Google Sheets as functions on the engine: what a spreadsheet holds, the values of its ranges, writing, appending and clearing cells, making spreadsheets, changing their tabs, formatting and structure, and developer metadata, for any Google account connected through [`signalbox-connect`](../connect).
+A person's Google Sheets as functions on the engine: what a spreadsheet holds, the values of its ranges, writing, appending and clearing cells, making spreadsheets, changing their tabs, formatting and structure, and developer metadata, for any Google account connected through [`signalbox-connect`](https://github.com/JustYannicc/iii-workers/tree/main/workers/connect).
 
 iii's stock `document` worker turns Office files into Markdown, and nothing in iii edits a spreadsheet, so Sheets is not a backend of a stock layer: everything that reads or edits cells of a Google Sheet is here. A Sheet as one CSV is Drive's export (`google-drive::files::read`); an `.xlsx` file kept in Drive goes to `document` once connect can carry bytes.
 
-Sheets is a service of the Google suite. One Google sign-in serves [Gmail](../gmail), [Google Drive](../google-drive), Sheets and any other Google service a person turns on; turning one on later asks Google only for what it adds. The worker holds no token.
+Sheets is a service of the Google suite. One Google sign-in serves [Gmail](https://github.com/JustYannicc/iii-workers/tree/main/workers/gmail), [Google Drive](https://github.com/JustYannicc/iii-workers/tree/main/workers/google-drive), Sheets and any other Google service a person turns on; turning one on later asks Google only for what it adds. The worker holds no token.
 
-## Connect an account
+## Install
+
+```sh
+iii call compose::add worker=google-sheets worker=signalbox-connect
+```
+
+## Quickstart
+
+With a Google account connected and Sheets turned on for it (see Configuration):
+
+```sh
+iii call google-sheets::spreadsheets::read spreadsheet_id=<id> range='Sheet1!A1:D20'
+# { "spreadsheet": { "account": "work", "accounts": ["work"], "title": "Expenses",
+#   "tabs": [ { "title": "Sheet1", "sheet_id": 0, "index": 0, "rows": 1000, "columns": 26, "hidden": false, "type": "GRID" } ],
+#   "values": { "range": "Sheet1!A1:D20", "major_dimension": "ROWS", "rows": [ ["Date", "Item", "Amount"], … ],
+#   "truncated": false, "rest_range": null } }, "missed": [] }
+
+iii call google-sheets::values::append account=work spreadsheet_id=<id> range=Sheet1 rows='[["2026-12-08","Coffee",3.5]]'
+# { "range": "Sheet1!A42:C42", "rows": 1, "columns": 3, "cells": 3, "table_range": "Sheet1!A1:C41" }
+```
+
+## Configuration
+
+| Setting | Default | Does |
+| --- | --- | --- |
+| `maxCells` | 10000 | Most cells one read returns, over all its ranges; see [How much a read returns](#how-much-a-read-returns) |
+
+Change it with `configuration::set` on the entry `google-sheets`.
+
+### Connect an account
 
 Google lets no app register itself, so whoever runs the engine sets up one Google OAuth app once (connect's README, "Setting up a suite that needs an OAuth app"), with the **Google Sheets API** enabled in its Google Cloud project. After that, a person opens `<public_url>/connect`, ticks Sheets under **Google**, presses **Connect Google** and agrees at Google.
 

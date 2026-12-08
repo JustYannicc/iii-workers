@@ -1,18 +1,50 @@
 # google-photos
 
-A person's Google Photos as functions on the engine: they pick photos and videos in Google's own page and the worker reads what they picked, and the worker keeps albums of its own in their library, for any Google account connected through [`signalbox-connect`](../connect).
+A person's Google Photos as functions on the engine: they pick photos and videos in Google's own page and the worker reads what they picked, and the worker keeps albums of its own in their library, for any Google account connected through [`signalbox-connect`](https://github.com/JustYannicc/iii-workers/tree/main/workers/connect).
 
-Photos is two services of the Google suite. One Google sign-in serves [Gmail](../gmail), [Google Drive](../google-drive), Photos and any other Google service a person turns on; turning one on later asks Google only for what it adds. The worker holds no token.
+Photos is two services of the Google suite. One Google sign-in serves [Gmail](https://github.com/JustYannicc/iii-workers/tree/main/workers/gmail), [Google Drive](https://github.com/JustYannicc/iii-workers/tree/main/workers/google-drive), Photos and any other Google service a person turns on; turning one on later asks Google only for what it adds. The worker holds no token.
 
 **Why picking.** Since 31 March 2025 Google's Photos Library API reaches only what an app made itself; the scopes that read a person's whole library are gone ([Google's notice](https://developers.google.com/photos/support/updates)). A person's own photos are reached through the [Picker API](https://developers.google.com/photos/picker/guides/get-started-picker): the app starts a session, the person opens its link and picks, and the app reads what was picked until the session ends.
 
 **The two services.** `google-photos` is the Picker, on `photospicker.googleapis.com`. `google-photos-library` is the [Library API](https://developers.google.com/photos/library/reference/rest), on `photoslibrary.googleapis.com`, for albums this app makes and media items it uploaded. Connect sends a service's token to one origin only, so they are two services, and a person turns on each by itself.
 
-**Where it sits in iii.** iii has no photo-library layer, so this worker is it. The files' bytes belong to other workers, [`signalbox-media`](../media) and iii's `storage`, once connect can carry them (see [Not here](#not-here)).
+**Where it sits in iii.** iii has no photo-library layer, so this worker is it. The files' bytes belong to other workers, [`signalbox-media`](https://github.com/JustYannicc/iii-workers/tree/main/workers/media) and iii's `storage`, once connect can carry them (see [Not here](#not-here)).
 
-## Connect an account
+## Install
 
-Whoever runs the engine sets up one Google OAuth app once (connect's README, "An OAuth app for a suite") and turns on the **Google Photos Picker API** and the **Photos Library API** in its Google Cloud project. A person then opens `<public_url>/connect`, ticks Photos and Photos Library under **Google**, presses **Connect Google** and agrees at Google.
+```sh
+iii call compose::add worker=google-photos worker=signalbox-connect
+```
+
+## Quickstart
+
+With a Google account connected and Photos turned on for it (see Configuration), a person picks and the worker reads what they picked:
+
+```sh
+iii call google-photos::sessions::create max_items=10
+# { "id": "…", "picker_link": "https://photos.google.com/picker/…", "picked": false,
+#   "poll_every_seconds": 5, "stop_polling_after_seconds": 1800, "expires_at": "…" }
+
+iii call google-photos::sessions::get id=<session id>   # every poll_every_seconds, until picked
+# { "id": "…", "picked": true, "poll_every_seconds": null, "stop_polling_after_seconds": null, … }
+
+iii call google-photos::media::list session_id=<session id>
+# { "items": [ { "id": "…", "type": "PHOTO", "mime_type": "image/jpeg", "filename": "IMG_0412.jpg",
+#   "created_at": "2026-11-30T14:02:11Z", "width": 4032, "height": 3024, "base_url": "https://lh3.googleusercontent.com/…" } ],
+#   "next_page_token": null }
+```
+
+## Configuration
+
+Changed while the worker runs with `configuration::set` on the worker's entry.
+
+| Setting | Default | For |
+| --- | --- | --- |
+| `batchConcurrency` | 10 | How many items `google-photos::library-items::batch-get` reads at once. Google's `batchGet` repeats a query key, which connect cannot send, so each item is one request against the project's Library quota |
+
+### Connect an account
+
+Whoever runs the engine sets up one Google OAuth app once ([connect's README, "Setting up a suite that needs an OAuth app"](https://github.com/JustYannicc/iii-workers/blob/main/workers/connect/README.md#setting-up-a-suite-that-needs-an-oauth-app)) and turns on the **Google Photos Picker API** and the **Photos Library API** in its Google Cloud project. A person then opens `<public_url>/connect`, ticks Photos and Photos Library under **Google**, presses **Connect Google** and agrees at Google.
 
 ```sh
 pnpm call connect::accounts::sign-in '{"service":"google-photos","account":"personal"}'           # the Picker
@@ -88,14 +120,6 @@ The browser route needs iii's `browser` worker with a profile in which a person 
 
 Not possible for any route: the **Locked Folder** opens only in the Photos app on a phone, behind that phone's lock, never on the web, and **backup settings** belong to the Photos app on each phone.
 
-## Settings
-
-Changed while the worker runs with `configuration::set` on the worker's entry.
-
-| Setting | Default | For |
-| --- | --- | --- |
-| `batchConcurrency` | 10 | How many items `google-photos::library-items::batch-get` reads at once. Google's `batchGet` repeats a query key, which connect cannot send, so each item is one request against the project's Library quota |
-
 ## Failures
 
 | Failure | Means | What helps |
@@ -118,7 +142,7 @@ Open to agents: `google-photos::sessions::get` and `google-photos::media::list` 
 
 ## Proving it without a Google account
 
-`live/fake.ts` is an in-memory Picker and `live/library-fake.ts` an in-memory Library for the stand-in in [`google-suite`](../../packages/google-suite#proving-a-google-worker-without-a-google-account). A new session waits for the person, and the second time it is read the person has picked one photo and one video. Each account's Library starts with one photo and one video this app uploaded, and no albums.
+`live/fake.ts` is an in-memory Picker and `live/library-fake.ts` an in-memory Library for the stand-in in [`google-suite`](https://github.com/JustYannicc/iii-workers/tree/main/packages/google-suite#proving-a-google-worker-without-a-google-account). A new session waits for the person, and the second time it is read the person has picked one photo and one video. Each account's Library starts with one photo and one video this app uploaded, and no albums.
 
 ## Files
 

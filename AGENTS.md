@@ -47,4 +47,5 @@ CI runs it on every worker; each failure names its fix. [docs/iii-way.md](docs/i
 | `iii-permissions.yaml` denies `<worker>::on-config-change` when the worker has settings, and every event function | `- "!<worker>::on-config-change"` as the first rule |
 | `skills/SKILL.md`: front matter `name` and `description`, `# <worker>`, then exactly `## When to Use`, `## Boundaries`, `## Functions` (and `## Observing events` when it hosts an event) | Reorder or rename the sections to that |
 | `## Functions` lists every function that is not internal; no JSON blocks; under 120 lines | ``- `<id>` — what it is for`` per function |
+| README: `# <worker>`, a paragraph, then `## Install` (`iii call compose::add worker=<worker>`, plus the workers of this repository it needs), a quickstart section, `## Configuration`; links out of the worker's folder are absolute | Put those three sections first, as `workers/greeter/README.md` does |
 | README and skill name only functions the worker registers | Correct the id |

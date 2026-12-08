@@ -9,6 +9,61 @@ The model front door for an iii engine, in front of [CLIProxyAPI](https://github
 
 Steering accounts and reading the proxy's usage feed come later.
 
+## Install
+
+```sh
+iii call compose::add worker=gateway
+```
+
+## Quickstart
+
+With an instance in the settings ([Configuration](#configuration)):
+
+```sh
+iii call gateway::status
+# { "instance": "main", "version": "…", "routingStrategy": "…", "usageStatistics": true,
+#   "accounts": { "claude": { "total": 2, "available": 2, "succeeded": …, "failed": … } } }
+
+iii call gateway::accounts::list instance=main
+# { "instance": "main", "observedAt": "…", "accounts": [{ "label": "claude-work", "kind": "claude", "available": true,
+#   "limits": { "windows": [{ "name": "7d", "usedPercent": 42, "resetsAt": "…" }], "signals": { … } }, … }] }
+```
+
+## Configuration
+
+Entry `gateway` in iii's configuration worker. A change applies to the next call, without a restart. A new `listen` moves the front door at once: the old address stops taking connections, answers already streaming there finish within `streamTotalMinutes` and are then cut, and the new one opens. At shutdown, open connections get 5 seconds.
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `instances` | `[]` | The instances, the first one the default and the one the front door relays to. Each has `name`, `url`, `managementKey` (`secret://NAME`), `labels` (account index to name) and, when model traffic goes elsewhere than `url`, `trafficUrl`. |
+| `listen` | `127.0.0.1:8317` | Where the front door listens, `host:port`; empty turns it off |
+| `connectSeconds` | `10` | How long the front door waits for the proxy to accept a connection |
+| `streamIdleSeconds` | `120` | How long an answer may be silent before it is cut |
+| `streamTotalMinutes` | `25` | The longest one answer may stream |
+| `requestSeconds` | `15` | How long one management read may take before it fails as unreachable |
+
+```json
+{
+  "id": "gateway",
+  "value": {
+    "instances": [
+      {
+        "name": "main",
+        "url": "https://proxy.example.com",
+        "managementKey": "secret://CLIPROXY_MANAGEMENT_KEY",
+        "labels": { "0123456789abcdef": "claude-work" }
+      }
+    ]
+  }
+}
+```
+
+`url` is where `/v0/management/` is answered (a trailing `/v0/management` is ignored): the proxy itself, with `remote-management.allow-remote: true` and a key set, or a management front that forwards `/v0/management/` with its own copy of the proxy's key, such as CPA Manager Plus (then `managementKey` is the front's admin key). Store the key in iii's `secrets` worker with `gateway` among its consumers.
+
+**A refused key is not sent twice.** CLIProxyAPI bans an address for 30 minutes after 5 refused management keys. Until the proxy has accepted a key, the worker sends it on one request at a time, however many calls arrive together. After a 401 it keeps a hash of that key for 30 minutes and answers `ManagementRefused` with `remembered: true` without sending it; a rotated key is tried at once. A 403 means the proxy refuses management from this address (remote management off, or a ban); its reason is passed on.
+
+**A private certificate authority:** Node does not read the system's trust store by default. Start the worker with `NODE_OPTIONS=--use-system-ca` or `NODE_EXTRA_CA_CERTS=<file>` when the instance's certificate comes from one.
+
 ## Functions
 
 | Function | Input | Returns | Fails with |
@@ -85,41 +140,6 @@ iii's `llm-router` takes each provider's address and key from its configuration 
 
 A family with no stock provider of its own that can be pointed here (Gemini, whose `provider-gemini` speaks the Interactions API, or an OpenAI-compatible upstream configured in the proxy) is still reachable through the proxy's OpenAI surface: a provider that speaks Chat Completions, such as `provider-openrouter`, pointed at `…/v1/chat/completions`.
 
-## Settings
-
-Entry `gateway` in iii's configuration worker. A change applies to the next call, without a restart. A new `listen` moves the front door at once: the old address stops taking connections, answers already streaming there finish within `streamTotalMinutes` and are then cut, and the new one opens. At shutdown, open connections get 5 seconds.
-
-| Setting | Default | What it does |
-| --- | --- | --- |
-| `instances` | `[]` | The instances, the first one the default and the one the front door relays to. Each has `name`, `url`, `managementKey` (`secret://NAME`), `labels` (account index to name) and, when model traffic goes elsewhere than `url`, `trafficUrl`. |
-| `listen` | `127.0.0.1:8317` | Where the front door listens, `host:port`; empty turns it off |
-| `connectSeconds` | `10` | How long the front door waits for the proxy to accept a connection |
-| `streamIdleSeconds` | `120` | How long an answer may be silent before it is cut |
-| `streamTotalMinutes` | `25` | The longest one answer may stream |
-| `requestSeconds` | `15` | How long one management read may take before it fails as unreachable |
-
-```json
-{
-  "id": "gateway",
-  "value": {
-    "instances": [
-      {
-        "name": "main",
-        "url": "https://proxy.example.com",
-        "managementKey": "secret://CLIPROXY_MANAGEMENT_KEY",
-        "labels": { "0123456789abcdef": "claude-work" }
-      }
-    ]
-  }
-}
-```
-
-`url` is where `/v0/management/` is answered (a trailing `/v0/management` is ignored): the proxy itself, with `remote-management.allow-remote: true` and a key set, or a management front that forwards `/v0/management/` with its own copy of the proxy's key, such as CPA Manager Plus (then `managementKey` is the front's admin key). Store the key in iii's `secrets` worker with `gateway` among its consumers.
-
-**A refused key is not sent twice.** CLIProxyAPI bans an address for 30 minutes after 5 refused management keys. Until the proxy has accepted a key, the worker sends it on one request at a time, however many calls arrive together. After a 401 it keeps a hash of that key for 30 minutes and answers `ManagementRefused` with `remembered: true` without sending it; a rotated key is tried at once. A 403 means the proxy refuses management from this address (remote management off, or a ban); its reason is passed on.
-
-**A private certificate authority:** Node does not read the system's trust store by default. Start the worker with `NODE_OPTIONS=--use-system-ca` or `NODE_EXTRA_CA_CERTS=<file>` when the instance's certificate comes from one.
-
 ## Which management calls it makes
 
 `GET /v0/management/auth-files` (every function), `/usage-statistics-enabled` and `/routing/strategy` (`gateway::status`), and `/auth-files/models?name=<account>` once per account (`gateway::models::list`). It never calls `usage-queue`, which removes the records it returns and would take them from any other collector, nor `latest-version` or `api-call`, which make the proxy call out.
@@ -132,4 +152,4 @@ The four reads only read, so agents may call them; they show which accounts exis
 
 Each read is one wide event under `gateway`: the instance's name and the accounts by label, with vendor, availability and percent used, or request counts. The address, the key and account emails are never on it. Effect's HTTP client also records one span per request in the engine's traces, with the URL; the account named in a models request is redacted there, and the Authorization header is never recorded.
 
-Each relayed turn is a `gateway::turn` wide event (`gateway.turn`, the facts above), and each conversation one `conversation` session event with the sums. The front door's record of a request is a trace of its own: iii's stock providers send no trace context with their requests (see [docs/upstream.md](../../docs/upstream.md)), so a harness turn and its `gateway::turn` are two traces, matched by time and model. The harness's own trace carries the model and `gen_ai.usage.*` tokens as well.
+Each relayed turn is a `gateway::turn` wide event (`gateway.turn`, the facts above), and each conversation one `conversation` session event with the sums. The front door's record of a request is a trace of its own: iii's stock providers send no trace context with their requests (see [docs/upstream.md](https://github.com/JustYannicc/iii-workers/blob/main/docs/upstream.md)), so a harness turn and its `gateway::turn` are two traces, matched by time and model. The harness's own trace carries the model and `gen_ai.usage.*` tokens as well.

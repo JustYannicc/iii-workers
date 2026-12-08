@@ -4,6 +4,25 @@ Keeps every agent session on an engine away from the functions on its list. It i
 
 Why it is needed on a stock engine: the harness's own `default_functions` deny list applies only to sessions that bring no list, and an agent can start a session with any list it likes through `harness::send`. A hook applies to all of them.
 
+## Install
+
+```sh
+iii call compose::add worker=agent-guard
+```
+
+## Quickstart
+
+```sh
+iii call agent-guard::status
+# { "hooked": true, "observers": 1, "deny": ["secrets::*", "shell::*", …] }
+```
+
+`hooked: true` means the harness asks the guard before every function an agent calls.
+
+## Configuration
+
+Entry `agent-guard` (under Compose, `<namespace>-agent-guard`). One setting, `deny`: the globs in [What it denies by default](#what-it-denies-by-default) by default. `*` is any run of characters; a bare pattern matches the id in every namespace; `namespace/pattern` in one namespace only. Other glob characters (`?`, `[`, `{`) are taken literally here, while the harness's own lists treat them as glob syntax: keep to `*`. The list is read at every call, so a change applies to the next one.
+
 ## What it denies by default
 
 Every function by which an agent reaches a secret, a shell or the files on the host, or the engine itself, by another worker's hand:
@@ -40,10 +59,6 @@ Every function by which an agent reaches a secret, a shell or the files on the h
 `hooked` is the engine's answer, read at each call from `engine::observers::list`: exactly one active observer of the hook that targets `agent-guard::pre-call`. A second guard, or a disposed observer, shows as not hooked.
 
 The hook is registered with `functions: ["*"]`, no `sessions` glob (every session), `on_error: fail_closed`, a 3-second timeout and priority -1000, so it runs before other pre-call hooks. The harness hands the guard only the two fields it asks for: a call's arguments never reach this worker.
-
-## Settings
-
-Entry `agent-guard` (under Compose, `<namespace>-agent-guard`). One setting, `deny`: the globs above by default. `*` is any run of characters; a bare pattern matches the id in every namespace; `namespace/pattern` in one namespace only. Other glob characters (`?`, `[`, `{`) are taken literally here, while the harness's own lists treat them as glob syntax: keep to `*`. The list is read at every call, so a change applies to the next one.
 
 ## What it does not do
 

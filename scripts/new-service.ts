@@ -45,5 +45,7 @@ check as it is. It still points at a placeholder API. To make it ${name}, change
   iii.worker.yaml         description and tags (the description also in src/index.ts)
   README.md, skills/SKILL.md, iii-permissions.yaml
 connect's README, "Adding a service", explains every field of src/service.ts.
-pnpm fix formats and fixes what it can; pnpm check, check:public, typecheck and test must pass.
-pnpm pack-worker ${id} fails while README.md or SKILL.md document a function the contracts lack.`);
+Before building, read the layer map in docs/iii-way.md: if a stock iii worker does this job
+(email, slack, github, database, browser, ...), use it or plug in behind it instead.
+pnpm fix formats and fixes what it can; pnpm check, check:public, check:worker, typecheck and test
+must pass. Each check:worker failure names its fix; AGENTS.md lists every rule.`);

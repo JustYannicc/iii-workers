@@ -1,14 +1,46 @@
 # google-calendar
 
-A person's Google Calendar as functions on the engine, for any Google account connected through [`signalbox-connect`](../connect): the agenda and when they are busy across every connected account at once, their calendars, one event, and, with approval, creating an event and answering an invitation.
+A person's Google Calendar as functions on the engine, for any Google account connected through [`signalbox-connect`](https://github.com/JustYannicc/iii-workers/tree/main/workers/connect): the agenda and when they are busy across every connected account at once, their calendars, one event, and, with approval, creating an event and answering an invitation.
 
-iii ships no calendar worker yet, so there is no layer for Google Calendar to plug into: this worker is Google Calendar's own, under `google-calendar::`, so it never takes the name of a stock `calendar` worker iii may ship. Its contracts are written the way such a layer would offer them (an agenda, the calendars, busy times, an event read, created and answered), so it can become that layer's Google backend; the proposal is in [docs/upstream.md](../../docs/upstream.md#layers-a-service-plugs-into).
+iii ships no calendar worker yet, so there is no layer for Google Calendar to plug into: this worker is Google Calendar's own, under `google-calendar::`, so it never takes the name of a stock `calendar` worker iii may ship. Its contracts are written the way such a layer would offer them (an agenda, the calendars, busy times, an event read, created and answered), so it can become that layer's Google backend; the proposal is in [docs/upstream.md](https://github.com/JustYannicc/iii-workers/blob/main/docs/upstream.md#layers-a-service-plugs-into).
 
-Calendar is a service of the Google suite. One Google sign-in serves Calendar, [Gmail](../gmail), [Google Drive](../google-drive) and any other Google service a person turns on; turning one on later asks Google only for what it adds. The worker holds no token.
+Calendar is a service of the Google suite. One Google sign-in serves Calendar, [Gmail](https://github.com/JustYannicc/iii-workers/tree/main/workers/gmail), [Google Drive](https://github.com/JustYannicc/iii-workers/tree/main/workers/google-drive) and any other Google service a person turns on; turning one on later asks Google only for what it adds. The worker holds no token.
 
-## Connect an account
+## Install
 
-Whoever runs the engine sets up one Google OAuth app once (connect's README, "An OAuth app for a suite"), with the **Google Calendar API** enabled in its Google Cloud project. After that, a person opens `<public_url>/connect`, ticks Calendar under **Google**, presses **Connect Google** and agrees at Google.
+```sh
+iii call compose::add worker=google-calendar worker=signalbox-connect
+```
+
+## Quickstart
+
+With a Google account connected (see Configuration):
+
+```sh
+iii call google-calendar::agenda days=2
+# { "events": [ { "account": "work", "calendar_id": "ada@example.com", "id": "…", "summary": "Plants", "status": "confirmed",
+#   "when": { "all_day": false, "start": "2026-12-09T10:00:00+01:00", "end": "2026-12-09T10:30:00+01:00", … },
+#   "my_response": "accepted", "meet_link": "…", … } ], "missed": [], "missed_calendars": [], "truncated": false }
+
+iii call google-calendar::free-busy from=2026-12-09T08:00:00+01:00 to=2026-12-09T18:00:00+01:00
+# { "busy": [ { "start": "2026-12-09T09:00:00Z", "end": "2026-12-09T09:30:00Z" } ], "complete": true,
+#   "accounts": [ { "account": "work", "calendars": [ { "calendar_id": "primary", "busy": [ … ], "errors": [] } ] } ],
+#   "from": "…", "to": "…", "missed": [] }
+```
+
+## Configuration
+
+Changed in iii while the worker runs (`pnpm call configuration::set '{"id":"google-calendar","value":{…}}'`).
+
+| Setting | Default | For |
+| --- | --- | --- |
+| `agendaDays` | 7 | How many days `google-calendar::agenda` and `google-calendar::free-busy` look ahead without `to` |
+| `mostEvents` | 250 | The most events the agenda reads from one calendar; more and it says `truncated` |
+| `concurrency` | 4 | How many accounts are asked at once, and how many calendars of one account |
+
+### Connect an account
+
+Whoever runs the engine sets up one Google OAuth app once ([connect's README, "Setting up a suite that needs an OAuth app"](https://github.com/JustYannicc/iii-workers/blob/main/workers/connect/README.md#setting-up-a-suite-that-needs-an-oauth-app)), with the **Google Calendar API** enabled in its Google Cloud project. After that, a person opens `<public_url>/connect`, ticks Calendar under **Google**, presses **Connect Google** and agrees at Google.
 
 ```sh
 pnpm call connect::accounts::sign-in '{"service":"google-calendar","account":"work"}'   # the link to open
@@ -48,16 +80,6 @@ pnpm call google-calendar::events::create '{"summary":"Plants","start":"2026-12-
 The agenda expands repeating events into their single occurrences and sorts them by the moment they start, whatever their calendars' time zones; an all-day event starts at midnight in its calendar's zone. An all-day event's `end_date` is the day after its last day, as Google counts it; a timed event's `start` and `end` carry their offset. An event its organizer deleted has `when: null` and status `cancelled`.
 
 A Meet link is made by Google in the background: a new event may come back with `meet_link: null`, and `google-calendar::events::get` shows it once it is there.
-
-## Settings
-
-Changed in iii while the worker runs (`pnpm call configuration::set '{"id":"google-calendar","value":{…}}'`).
-
-| Setting | Default | For |
-| --- | --- | --- |
-| `agendaDays` | 7 | How many days `google-calendar::agenda` and `google-calendar::free-busy` look ahead without `to` |
-| `mostEvents` | 250 | The most events the agenda reads from one calendar; more and it says `truncated` |
-| `concurrency` | 4 | How many accounts are asked at once, and how many calendars of one account |
 
 ## Failures
 

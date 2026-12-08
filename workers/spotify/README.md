@@ -1,10 +1,30 @@
 # spotify
 
-Spotify search, playlists and playback control as functions on the engine, for any Spotify account connected through [`signalbox-connect`](../connect).
+Spotify search, playlists and playback control as functions on the engine, for any Spotify account connected through [`signalbox-connect`](https://github.com/JustYannicc/iii-workers/tree/main/workers/connect).
 
 The worker holds no token and has no settings. It tells connect how Spotify signs people in and where its Web API is, and sends every request through `connect::request`, which adds the account's token.
 
-## Connect an account
+## Install
+
+```sh
+iii call compose::add worker=spotify worker=signalbox-connect
+```
+
+## Quickstart
+
+With an account connected (below):
+
+```sh
+iii call spotify::catalog::search query='artist:Radiohead karma police'
+# { "tracks": [ { "name": "Karma Police", "uri": "spotify:track:…", "artists": [ … ], "duration_ms": … } ] }
+
+iii call spotify::devices::list
+# { "devices": [ { "id": "…", "name": "…", "type": "Computer", "is_active": true, … } ] }
+```
+
+## Configuration
+
+No settings: Spotify accounts are connected through `signalbox-connect`.
 
 Spotify lets no app register itself, so whoever runs the engine creates one Spotify app once; after that a person connects with one click.
 
@@ -13,8 +33,8 @@ Spotify lets no app register itself, so whoever runs the engine creates one Spot
 3. Put the app's client secret in the secret store, readable by `signalbox-connect`, and give connect the app:
 
    ```sh
-   pnpm call secrets::set '{"name":"SPOTIFY_CLIENT_SECRET","value":"…","consumers":["signalbox-connect"]}'
-   pnpm call connect::clients::set '{"service":"spotify","client_id":"…","client_secret":"secret://SPOTIFY_CLIENT_SECRET"}'
+   iii call secrets::set --json '{"name":"SPOTIFY_CLIENT_SECRET","value":"…","consumers":["signalbox-connect"]}'
+   iii call connect::clients::set service=spotify client_id=… client_secret=secret://SPOTIFY_CLIENT_SECRET
    ```
 
 4. The person opens `<public_url>/connect`, names the account and presses **Connect Spotify**, or follows the link `connect::accounts::sign-in` returns.

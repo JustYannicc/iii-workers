@@ -4,6 +4,46 @@ Video and audio from a link, for any worker, agent or app on the engine: what it
 
 `signalbox-reader` calls `media::transcript` for every video and audio link it reads. Call this worker yourself when you want the video, not just its text: the timed segments, the file, the caption tracks.
 
+## Install
+
+```sh
+iii call compose::add worker=signalbox-media
+```
+
+Everything that opens a link needs Podman on the worker's host and an image built there first: see [What it needs](#what-it-needs).
+
+## Quickstart
+
+```sh
+iii call media::details link=https://www.youtube.com/watch?v=jNQXAC9IVRw
+# { "status": "done", "details": { "title": "…", "author": "…", "duration_seconds": …, "kind": "video", "captions": { … }, … }, "cached": false, … }
+
+iii call media::transcript link=https://www.youtube.com/watch?v=jNQXAC9IVRw
+# { "status": "done", "segments": [ { "start": …, "end": …, "text": "…" }, … ], "source": "captions", "language": "en", "warnings": [], … }
+
+iii call media::download link=https://www.youtube.com/watch?v=jNQXAC9IVRw what=audio
+# { "status": "done", "file": { "bucket": "media", "key": "downloads/<job id>/<title>.<ext>" }, "content_type": "…", "bytes": …, "expires_at": "…", … }
+```
+
+A job that takes longer than `wait_seconds` answers `{ "status": "working", "stage": "…", … }`: call again with the same input for the result ([Long jobs](#long-jobs)).
+
+## Configuration
+
+Every setting can be changed while the worker runs, with `configuration::set` on the entry `signalbox-media` (the container's name under Compose, such as `default-media`).
+
+| Setting | Default | For |
+| --- | --- | --- |
+| `waitSeconds` | 20 | How long a call waits before answering `working` |
+| `speech` | true | Put audio into words when there are no captions |
+| `maxAudioMinutes`, `fineModelMinutes` | 120, 30 | The longest audio put into words; up to where the better model is used |
+| `maxDownloadMb` | 4096 | The largest file downloaded, or stored file read |
+| `timeoutMinutes`, `cpus`, `memoryGb` | 25, 8, 4 | Limits of one job and its container |
+| `bucket` | `media` | The storage worker's bucket downloads go into |
+| `fileBuckets` | `["media"]` | The buckets `media::transcript` may read a file from |
+| `keepTextHours`, `keepFileHours` | 8760, 24 | How long details, captions and transcripts are kept; how long downloads stay in storage |
+
+## Functions
+
 | Function | Input | Returns |
 | --- | --- | --- |
 | `media::details` | `{ link, wait_seconds?, fresh? }` | `details`: title, author, length, kind, live, caption languages, thumbnail |
@@ -132,21 +172,6 @@ Every function opens whatever address it is given, from this worker's host. Two 
 The storage worker's signed links are opened by the worker itself, not by the container, and they come from the storage worker, never from a caller.
 
 YouTube and many video sites refuse datacenter addresses with a "sign in to confirm you're not a bot" page; such jobs fail with `refused`. The worker passes no cookies and no account.
-
-## Settings
-
-Every setting can be changed while the worker runs, with `configuration::set` on the entry `signalbox-media` (the container's name under Compose, such as `default-media`).
-
-| Setting | Default | For |
-| --- | --- | --- |
-| `waitSeconds` | 20 | How long a call waits before answering `working` |
-| `speech` | true | Put audio into words when there are no captions |
-| `maxAudioMinutes`, `fineModelMinutes` | 120, 30 | The longest audio put into words; up to where the better model is used |
-| `maxDownloadMb` | 4096 | The largest file downloaded, or stored file read |
-| `timeoutMinutes`, `cpus`, `memoryGb` | 25, 8, 4 | Limits of one job and its container |
-| `bucket` | `media` | The storage worker's bucket downloads go into |
-| `fileBuckets` | `["media"]` | The buckets `media::transcript` may read a file from |
-| `keepTextHours`, `keepFileHours` | 8760, 24 | How long details, captions and transcripts are kept; how long downloads stay in storage |
 
 ## Observability
 

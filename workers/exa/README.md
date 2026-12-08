@@ -1,19 +1,57 @@
 # exa
 
-[Exa](https://exa.ai)'s web search as functions on the engine: find pages by meaning, answer a question with citations, and read pages from Exa's copy of the web. It works for any Exa key connected through [`signalbox-connect`](../connect).
+[Exa](https://exa.ai)'s web search as functions on the engine: find pages by meaning, answer a question with citations, and read pages from Exa's copy of the web. It works for any Exa key connected through [`signalbox-connect`](https://github.com/JustYannicc/iii-workers/tree/main/workers/connect).
 
-iii has no search layer to sit behind: its `web` worker only fetches, and no stock or registry worker searches the web with a choice of engines. So this is a service worker of its own; if iii adds a stock `search` contract, Exa becomes one provider of it ([docs/upstream.md](../../docs/upstream.md)).
+iii has no search layer to sit behind: its `web` worker only fetches, and no stock or registry worker searches the web with a choice of engines. So this is a service worker of its own; if iii adds a stock `search` contract, Exa becomes one provider of it ([docs/upstream.md](https://github.com/JustYannicc/iii-workers/blob/main/docs/upstream.md)).
 
 The worker holds no key. It tells connect how Exa is reached, and sends every request through `connect::request`, which adds the account's key in Exa's `x-api-key` header and sends it only to `https://api.exa.ai`.
 
-## Connect a key
+## Install
+
+```sh
+iii call compose::add worker=exa worker=signalbox-connect
+```
+
+## Quickstart
+
+With an Exa key connected ([below](#connect-a-key)):
+
+```sh
+iii call exa::web::search query="essays on deep modules in software design" results=3
+# { "results": [{ "url": "…", "title": "…", "highlights": ["…"] }, …], "cost_dollars": … }
+
+iii call exa::web::answer query="When was the Rust 1.0 release?"
+# { "answer": "…", "citations": [{ "url": "…", "title": "…" }, …], "cost_dollars": … }
+
+iii call exa::pages::read urls='["https://exa.ai"]'
+# { "pages": [{ "url": "https://exa.ai", "title": "…", "text": "…" }], "missed": [], "cost_dollars": … }
+```
+
+## Configuration
+
+What a call gets when it does not say. Changed in iii while the worker runs, under the entry `exa`:
+
+| Setting | Default | What it changes |
+| --- | --- | --- |
+| `searchType` | `auto` | `auto`, `lite` (cheapest, fastest), `deep-lite` or `deep` |
+| `results` | `10` | How many pages a search returns, 1 to 100 |
+| `searchContents` | `highlights` | What each result carries: `none`, `highlights` or `text` |
+| `searchTextCharacters` | `4000` | Most characters of text per result when a search asks for text |
+| `pageCharacters` | `20000` | Most characters of text per page from `exa::pages::read` |
+| `answerModel` | `exa` | `exa`, or `exa-pro`, which searches more widely and costs more |
+
+```sh
+iii call configuration::set id=exa value='{"searchType":"lite"}'
+```
+
+### Connect a key
 
 Create a key in Exa's dashboard (API keys). Put it in the engine's secret store under a name of your own and allow `signalbox-connect` to read it. Then open `<public_url>/connect`, give the account a name and the key's place, such as `secret://EXA_KEY`, and press **Link Exa key**. The key itself is never typed on the page or into a chat.
 
 An agent can link one the same way:
 
 ```sh
-pnpm call connect::accounts::link '{"service":"exa","secret":"secret://EXA_KEY"}'
+iii call connect::accounts::link service=exa secret=secret://EXA_KEY
 ```
 
 Connect checks the key when it is linked and once a day by reading the key's team (`GET /websets/v0/teams/me`), and names the account after the team. The team is who the key belongs to, so one account per Exa team: a second key of the same team is refused as the same account again. Keys of different teams connect side by side under their own names. A key Exa refuses makes the account need a person; putting a working key in the store under the same name connects it again by itself.
@@ -38,24 +76,7 @@ pnpm call exa::pages::read '{"urls":["https://exa.ai"]}'
 
 ### Search and the reader
 
-Turning one link into text is [`reader::read`](../reader)'s job: it reads any page itself, with no credits spent, and handles posts, PDFs, video and audio. `web::fetch` and the reader fetch the page from its site, as it is now. `exa::pages::read` does what they cannot: it reads up to 100 pages in one call from Exa's stored copy of the web, and never contacts the sites. A site that blocks automated visitors or the engine's address can still be read, at the age Exa last saw it. It never fetches pages fresh; that stays the reader's job. The reader may later use it as a fallback for a page a plain request and a browser cannot read; that is the reader's change.
-
-## Settings
-
-What a call gets when it does not say. Changed in iii while the worker runs, under the entry `exa`:
-
-| Setting | Default | What it changes |
-| --- | --- | --- |
-| `searchType` | `auto` | `auto`, `lite` (cheapest, fastest), `deep-lite` or `deep` |
-| `results` | `10` | How many pages a search returns, 1 to 100 |
-| `searchContents` | `highlights` | What each result carries: `none`, `highlights` or `text` |
-| `searchTextCharacters` | `4000` | Most characters of text per result when a search asks for text |
-| `pageCharacters` | `20000` | Most characters of text per page from `exa::pages::read` |
-| `answerModel` | `exa` | `exa`, or `exa-pro`, which searches more widely and costs more |
-
-```sh
-pnpm call configuration::set '{"id":"exa","value":{"searchType":"lite"}}'
-```
+Turning one link into text is [`reader::read`](https://github.com/JustYannicc/iii-workers/tree/main/workers/reader)'s job: it reads any page itself, with no credits spent, and handles posts, PDFs, video and audio. `web::fetch` and the reader fetch the page from its site, as it is now. `exa::pages::read` does what they cannot: it reads up to 100 pages in one call from Exa's stored copy of the web, and never contacts the sites. A site that blocks automated visitors or the engine's address can still be read, at the age Exa last saw it. It never fetches pages fresh; that stays the reader's job. The reader may later use it as a fallback for a page a plain request and a browser cannot read; that is the reader's change.
 
 ## Failures
 

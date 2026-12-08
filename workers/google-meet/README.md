@@ -1,14 +1,44 @@
 # google-meet
 
-A person's Google Meet as functions on the engine: past and ongoing conferences, who took part, recordings, transcripts and Gemini's notes, and meeting spaces and their members, for any Google account connected through [`signalbox-connect`](../connect).
+A person's Google Meet as functions on the engine: past and ongoing conferences, who took part, recordings, transcripts and Gemini's notes, and meeting spaces and their members, for any Google account connected through [`signalbox-connect`](https://github.com/JustYannicc/iii-workers/tree/main/workers/connect).
 
-Meet is a service of the Google suite. One Google sign-in serves [Gmail](../gmail), [Google Drive](../google-drive), Meet and any other Google service a person turns on; turning one on later asks Google only for what it adds. The worker holds no token.
+Meet is a service of the Google suite. One Google sign-in serves [Gmail](https://github.com/JustYannicc/iii-workers/tree/main/workers/gmail), [Google Drive](https://github.com/JustYannicc/iii-workers/tree/main/workers/google-drive), Meet and any other Google service a person turns on; turning one on later asks Google only for what it adds. The worker holds no token.
 
-**Where it sits in iii.** iii has no meetings layer, so this worker is it. What a meeting leaves behind belongs to other workers: a transcript or smart note is a Google Doc, read as text with `google-drive::files::read`; a recording is an MP4 in Drive, for [`signalbox-media`](../media) or iii's `voice` worker to put into words once connect can carry its bytes (see [Not here](#not-here)).
+**Where it sits in iii.** iii has no meetings layer, so this worker is it. What a meeting leaves behind belongs to other workers: a transcript or smart note is a Google Doc, read as text with `google-drive::files::read`; a recording is an MP4 in Drive, for [`signalbox-media`](https://github.com/JustYannicc/iii-workers/tree/main/workers/media) or iii's `voice` worker to put into words once connect can carry its bytes (see [Not here](#not-here)).
 
-## Connect an account
+## Install
 
-Whoever runs the engine sets up one Google OAuth app once (connect's README, "An OAuth app for a suite") and turns on the **Google Meet REST API** in its Google Cloud project. A person then opens `<public_url>/connect`, ticks Meet under **Google**, presses **Connect Google** and agrees at Google.
+```sh
+iii call compose::add worker=google-meet worker=signalbox-connect
+```
+
+## Quickstart
+
+With a Google account connected and Meet turned on for it (see Configuration):
+
+```sh
+iii call google-meet::conferences::list filter='start_time>="2026-12-01T00:00:00Z"'
+# { "conferences": [ { "account": "work", "id": "…", "space_id": "…", "started_at": "2026-12-02T09:00:00Z",
+#   "ended_at": "2026-12-02T09:45:00Z", "expires_at": "2027-01-01T09:45:00Z" } ], "missed": [], "next_pages": [] }
+
+iii call google-meet::transcripts::list account=work conference_id=<id from the list>
+# { "transcripts": [ { "id": "…", "state": "FILE_GENERATED", "document_id": "…",
+#   "doc_link": "https://docs.google.com/document/d/…", "started_at": "…", "ended_at": "…" } ], "next_page_token": null }
+```
+
+A transcript's `document_id` reads as text with `google-drive::files::read`.
+
+## Configuration
+
+Changed while the worker runs with `configuration::set` on the entry `google-meet`.
+
+| Setting | Default | For |
+| --- | --- | --- |
+| `entryTextLimit` | 5000 | The most characters of one transcript entry returned; longer ones are cut and marked `truncated` |
+
+### Connect an account
+
+Whoever runs the engine sets up one Google OAuth app once ([connect's README, "Setting up a suite that needs an OAuth app"](https://github.com/JustYannicc/iii-workers/blob/main/workers/connect/README.md#setting-up-a-suite-that-needs-an-oauth-app)) and turns on the **Google Meet REST API** in its Google Cloud project. A person then opens `<public_url>/connect`, ticks Meet under **Google**, presses **Connect Google** and agrees at Google.
 
 ```sh
 pnpm call connect::accounts::sign-in '{"service":"google-meet","account":"work"}'   # the link to open
@@ -75,14 +105,6 @@ The browser route needs iii's `browser` worker with a profile in which a person 
 
 Scheduling a meeting with a Meet link is `google-calendar::events::create` with `meet: true`. Not possible for any route: choosing a camera, microphone and speakers, or a background, belongs to the person's own device.
 
-## Settings
-
-Changed while the worker runs with `configuration::set` on the entry `google-meet`.
-
-| Setting | Default | For |
-| --- | --- | --- |
-| `entryTextLimit` | 5000 | The most characters of one transcript entry returned; longer ones are cut and marked `truncated` |
-
 ## Failures
 
 | Failure | Means | What helps |
@@ -106,7 +128,7 @@ Reading conferences, recordings, participant sessions and spaces changes nothing
 
 ## Proving it without a Google account
 
-`live/fake.ts` is an in-memory Meet for the stand-in in [`google-suite`](../../packages/google-suite#proving-a-google-worker-without-a-google-account): each account has one ended conference with a participant, a recording, a transcript and a smart note, and spaces and members made through the worker are kept while it runs.
+`live/fake.ts` is an in-memory Meet for the stand-in in [`google-suite`](https://github.com/JustYannicc/iii-workers/tree/main/packages/google-suite#proving-a-google-worker-without-a-google-account): each account has one ended conference with a participant, a recording, a transcript and a smart note, and spaces and members made through the worker are kept while it runs.
 
 ## Files
 

@@ -1,12 +1,12 @@
 ---
 name: greeter
 description: >-
-  A two-function greeting worker to call when checking that an engine routes calls to a worker and traces one call across functions.
+  Greets a name. Call it to check that an engine routes calls to a worker, traces one call across functions, and that an MCP host draws a worker's view.
 ---
 
 # greeter
 
-The smallest complete worker: it connects to the engine, registers two functions with typed input and output, and answers; one calls the other. It exists to prove a setup end to end, from registration to a returned value, and as the starting point for new workers in the iii-workers repository.
+The smallest complete worker: it connects to the engine, registers three functions with typed input and output (plus the settings and view hooks iii-effect adds), and answers; one calls another, and one is called only by the greeting's view. It exists to prove a setup end to end, from registration to a returned value, and as the starting point for new workers in the iii-workers repository.
 
 ## When to Use
 

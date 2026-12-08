@@ -1,28 +1,50 @@
 # trello
 
-Trello's boards, lists and cards as functions on the engine, for any Trello account connected through [`signalbox-connect`](../connect).
+Trello's boards, lists and cards as functions on the engine, for any Trello account connected through [`signalbox-connect`](https://github.com/JustYannicc/iii-workers/tree/main/workers/connect).
 
 The worker holds no token and has no settings. It tells connect how Trello signs people in and where its API is, and sends every request through `connect::request`, which adds the account's token.
+
+## Install
+
+```sh
+iii call compose::add worker=trello worker=signalbox-connect
+```
+
+## Quickstart
+
+With an account connected (below):
+
+```sh
+iii call trello::boards::list
+# { "boards": [ { "id": "…", "name": "…", "closed": false, "url": "https://trello.com/b/…", … } ] }
+
+iii call trello::cards::list board_id=…
+# { "cards": [ { "id": "…", "name": "…", "idList": "…", "due": null, "labels": [ … ], … } ] }
+```
+
+## Configuration
+
+No settings: Trello accounts are connected through `signalbox-connect`, with an OAuth app set up once.
+
+### Set up the OAuth app, once
+
+Atlassian lets no app register itself, so whoever runs the engine sets one up:
+
+1. At `https://trello.com/apps/admin`, open an app (or create one), and its **OAuth 2.0** tab. Make the client **confidential**, add `<public_url>/connect/callback` as a callback URL (`connect::clients::list` shows the exact address), and allow at least the scopes `read:member:trello`, `read:board:trello` and `write:board:trello`. Save.
+2. Put the client secret in the token store with `signalbox-connect` as its reader: `secrets::set` `{"name":"TRELLO_CLIENT_SECRET","value":"…","consumers":["signalbox-connect"]}`.
+3. `iii call connect::clients::set service=trello client_id=… client_secret=secret://TRELLO_CLIENT_SECRET`.
+
+An app that is a Power-Up gets workspace-restricted tokens: a person who wants boards of several Workspaces signs in once per Workspace. A client of an app that is not a Power-Up has no such limit.
+
+### Connect an account
+
+With connect and this worker running, open `<public_url>/connect`, give the account a name, such as `work`, and press **Connect Trello**. Trello asks for consent; the person comes back connected. An agent can hand over the same thing as a link with `connect::accounts::sign-in` `{"service":"trello","account":"work"}`.
 
 ## How Trello signs in
 
 Trello's OAuth 2.0 runs on Atlassian's authorization server (`auth.atlassian.com`, authorization code with PKCE), but with a client and scopes of its own. So Trello is a service by itself, not part of an Atlassian suite: a Trello sign-in cannot cover Jira or Confluence, and theirs cannot cover Trello. Access tokens last an hour; each renewal hands out a new refresh token and spends the old one, and an unused refresh token expires after 90 days.
 
 Trello also has older ways in, which this worker does not use: an API key with a user token from `trello.com/1/authorize`, and OAuth 1.0. Connect carries neither; OAuth 2.0 is the newest of the three.
-
-## Set up the OAuth app, once
-
-Atlassian lets no app register itself, so whoever runs the engine sets one up:
-
-1. At `https://trello.com/apps/admin`, open an app (or create one), and its **OAuth 2.0** tab. Make the client **confidential**, add `<public_url>/connect/callback` as a callback URL (`connect::clients::list` shows the exact address), and allow at least the scopes `read:member:trello`, `read:board:trello` and `write:board:trello`. Save.
-2. Put the client secret in the token store with `signalbox-connect` as its reader: `secrets::set` `{"name":"TRELLO_CLIENT_SECRET","value":"…","consumers":["signalbox-connect"]}`.
-3. `pnpm call connect::clients::set '{"service":"trello","client_id":"…","client_secret":"secret://TRELLO_CLIENT_SECRET"}'`.
-
-An app that is a Power-Up gets workspace-restricted tokens: a person who wants boards of several Workspaces signs in once per Workspace. A client of an app that is not a Power-Up has no such limit.
-
-## Connect an account
-
-With connect and this worker running, open `<public_url>/connect`, give the account a name, such as `work`, and press **Connect Trello**. Trello asks for consent; the person comes back connected. An agent can hand over the same thing as a link with `connect::accounts::sign-in` `{"service":"trello","account":"work"}`.
 
 ## Functions
 

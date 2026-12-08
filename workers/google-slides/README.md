@@ -1,14 +1,44 @@
 # google-slides
 
-A person's Google Slides as functions on the engine: describe and read a presentation, render a slide, and make, move, fill, style and delete slides, shapes, images and tables, for any Google account connected through [`signalbox-connect`](../connect).
+A person's Google Slides as functions on the engine: describe and read a presentation, render a slide, and make, move, fill, style and delete slides, shapes, images and tables, for any Google account connected through [`signalbox-connect`](https://github.com/JustYannicc/iii-workers/tree/main/workers/connect).
 
-Slides is a service of the Google suite. One Google sign-in serves Slides, [Gmail](../gmail), [Drive](../google-drive) and any other Google service a person turns on; turning one on later asks Google only for what it adds. The worker holds no token.
+Slides is a service of the Google suite. One Google sign-in serves Slides, [Gmail](https://github.com/JustYannicc/iii-workers/tree/main/workers/gmail), [Drive](https://github.com/JustYannicc/iii-workers/tree/main/workers/google-drive) and any other Google service a person turns on; turning one on later asks Google only for what it adds. The worker holds no token.
 
 **iii's stock workers.** None is a layer for this: iii's `document` worker turns Office files (a `.pptx`) into Markdown and edits nothing, and has no seam for another backend, so everything here is this worker's own. A deck as plain text is also `google-drive::files::read`. Once connect carries bytes, a `.pptx` in Drive can go to `document::to-markdown`.
 
-## Connect an account
+## Install
 
-Whoever runs the engine sets up one Google OAuth app once (connect's README, "Setting up a suite that needs an OAuth app") and turns on the **Google Slides API** in its Cloud project. After that, a person opens `<public_url>/connect`, ticks Google Slides under **Google**, presses **Connect Google** and agrees at Google. An account that already has another Google service shows **Turn on Google Slides** instead.
+```sh
+iii call compose::add worker=google-slides worker=signalbox-connect
+```
+
+## Quickstart
+
+With a Google account connected and Google Slides turned on for it (see Configuration):
+
+```sh
+iii call google-slides::presentations::read presentation_id=<id from the deck link>
+# { "presentation_id": "…", "title": "Q4 review", "truncated": false,
+#   "slides": [ { "object_id": "…", "notes": "…", "notes_object_id": "…",
+#     "texts": [ { "object_id": "…", "text": "Q4 review", "row": null, "column": null } ] } ] }
+
+iii call google-slides::notes::update presentation_id=<id> slide_id=<object id> text='Open with the numbers.'
+# { "presentation_id": "…", "revision_id": "…", "notes_object_id": "…" }
+```
+
+## Configuration
+
+Changed in iii while the worker runs (the package README of `iii-effect`, "Settings").
+
+| Setting | Default | For |
+| --- | --- | --- |
+| `slideLimit` | 50 | Most slides `google-slides::presentations::get` describes; the rest are counted, and read one at a time with `google-slides::pages::get` |
+| `elementTextLimit` | 200 | Most characters of each element's text in a description |
+| `textLimit` | 100,000 | Most characters `google-slides::presentations::read` answers, notes included |
+
+### Connect an account
+
+Whoever runs the engine sets up one Google OAuth app once ([connect's README, "Setting up a suite that needs an OAuth app"](https://github.com/JustYannicc/iii-workers/blob/main/workers/connect/README.md#setting-up-a-suite-that-needs-an-oauth-app)) and turns on the **Google Slides API** in its Cloud project. After that, a person opens `<public_url>/connect`, ticks Google Slides under **Google**, presses **Connect Google** and agrees at Google. An account that already has another Google service shows **Turn on Google Slides** instead.
 
 ```sh
 pnpm call connect::accounts::sign-in '{"service":"google-slides","account":"work"}'   # the link to open
@@ -59,16 +89,6 @@ pnpm call google-slides::notes::update '{"presentation_id":"<id>","slide_id":"<o
 ```
 
 `google-slides::objects::transform` and `google-slides::notes::update` read the deck first and change it only at the revision they read: a deck someone changed in between is refused with `ServiceRefused` (400), and trying again reads it afresh. A transform is always sent as an absolute one worked out from the element as it is, because Google's own relative mode scales an element's position along with its size. An element inside a group is placed relative to its group: descriptions give its place on the slide, and moving it alone fails with `GroupedElement` (move the group). Notes are found through the slide's notes page; deleting text from empty notes is refused by Google, so the worker deletes only what is there, and when the insert makes the notes shape it reads back the shape's id, which Google may change.
-
-## Settings
-
-Changed in iii while the worker runs (the package README of `iii-effect`, "Settings").
-
-| Setting | Default | For |
-| --- | --- | --- |
-| `slideLimit` | 50 | Most slides `google-slides::presentations::get` describes; the rest are counted, and read one at a time with `google-slides::pages::get` |
-| `elementTextLimit` | 200 | Most characters of each element's text in a description |
-| `textLimit` | 100,000 | Most characters `google-slides::presentations::read` answers, notes included |
 
 ## Failures
 

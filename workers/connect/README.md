@@ -4,7 +4,42 @@ Connects accounts of outside services, keeps them working, and sends requests as
 
 Services that share a sign-in form a **suite**: one Google account serves Gmail, Drive and every other Google service a person turns on for it. A service on its own is a suite of one.
 
-It is written with Effect and evlog through [`iii-effect`](../../packages/iii-effect). Each service is a small worker of its own, started with `pnpm new-service` (see [Adding a service](#adding-a-service)): [`signalbox-todoist`](../todoist) signs in by itself, [`signalbox-gmail`](../gmail) and [`google-drive`](../google-drive) share the Google suite, and [`sample-service`](../sample-service), the template, takes an API key.
+It is written with Effect and evlog through [`iii-effect`](https://github.com/JustYannicc/iii-workers/tree/main/packages/iii-effect). Each service is a small worker of its own, started with `pnpm new-service` (see [Adding a service](#adding-a-service)): [`signalbox-todoist`](https://github.com/JustYannicc/iii-workers/tree/main/workers/todoist) signs in by itself, [`signalbox-gmail`](https://github.com/JustYannicc/iii-workers/tree/main/workers/gmail) and [`google-drive`](https://github.com/JustYannicc/iii-workers/tree/main/workers/google-drive) share the Google suite, and [`sample-service`](https://github.com/JustYannicc/iii-workers/tree/main/workers/sample-service), the template, takes an API key.
+
+## Install
+
+```sh
+iii call compose::add worker=signalbox-connect
+```
+
+## Quickstart
+
+With a service worker running beside it, such as `signalbox-todoist`:
+
+```sh
+iii call connect::services::list
+# { "services": [ { "id": "todoist", "name": "Todoist", "suite": "todoist", "takes": "sign_in",
+#   "accounts": [], "sign_in_url": "<public_url>/connect#todoist" } ] }
+
+iii call connect::accounts::sign-in service=todoist account=work
+# { "service": "todoist", "account": "work", "url": "<public_url>/connect/start?service=todoist&account=work" }
+```
+
+A person opens the `url`; `connect::accounts::list` then shows the account as `connected`.
+
+## Configuration
+
+| Setting | Default | What it changes |
+| --- | --- | --- |
+| `public_url` | the http worker's address | Where sign-in links point and where services send people back |
+| `most_answer_megabytes` | `10` | The largest answer handed on. Every answer travels through the engine as one message; a larger one fails with `AnswerTooLarge` |
+| `app_name` | `Signalbox` | The name on a service's consent page when the worker registers itself there |
+| `check_every_hours` | `24` | How often each account is checked against its service |
+| `renew_ahead_seconds` | `120` | How long before a token runs out it is renewed |
+| `renew_again_seconds` | `10` | After a service could not be reached to renew, how long calls for that account fail at once before it is asked again |
+| `sign_in_minutes` | `10` | How long a person has to finish a sign-in |
+
+They are changed in iii while the worker runs, for example `pnpm call configuration::set '{"id":"signalbox-connect","value":{"public_url":"https://engine.example.com"}}'`. A change is picked up without a restart. At start the worker serves nothing until it has read its stored settings once, or for ten seconds if the engine does not answer: a sign-in link built from the default `public_url` would point at the wrong machine.
 
 ## What a person does
 
@@ -51,20 +86,6 @@ pnpm call connect::services::list
 It needs iii's `state`, `secrets`, `http` and `cron` workers on the engine.
 
 `public_url` must be the address **a person's browser** reaches the engine's http worker at, because the service sends the browser back to `<public_url>/connect/callback`. The service never calls that address itself, so it may be private: a hostname on a VPN works when it has HTTPS. Left empty, it is the http worker's own address (`http://127.0.0.1:3111`), which only works in a browser on the engine's machine, and the page says so. Most services accept a callback only over HTTPS, or on `localhost` and `127.0.0.1`.
-
-## Settings
-
-| Setting | Default | What it changes |
-| --- | --- | --- |
-| `public_url` | the http worker's address | Where sign-in links point and where services send people back |
-| `most_answer_megabytes` | `10` | The largest answer handed on. Every answer travels through the engine as one message; a larger one fails with `AnswerTooLarge` |
-| `app_name` | `Signalbox` | The name on a service's consent page when the worker registers itself there |
-| `check_every_hours` | `24` | How often each account is checked against its service |
-| `renew_ahead_seconds` | `120` | How long before a token runs out it is renewed |
-| `renew_again_seconds` | `10` | After a service could not be reached to renew, how long calls for that account fail at once before it is asked again |
-| `sign_in_minutes` | `10` | How long a person has to finish a sign-in |
-
-They are changed in iii while the worker runs, for example `pnpm call configuration::set '{"id":"signalbox-connect","value":{"public_url":"https://engine.example.com"}}'`. A change is picked up without a restart. At start the worker serves nothing until it has read its stored settings once, or for ten seconds if the engine does not answer: a sign-in link built from the default `public_url` would point at the wrong machine.
 
 ## Setting up a suite that needs an OAuth app
 

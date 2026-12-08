@@ -1,14 +1,41 @@
 # google-forms
 
-A person's Google Forms as functions on the engine: read, create and change forms, publish, unpublish, open or close them, read the answers people sent, and have Google tell a Cloud Pub/Sub topic when a form or its answers change, for any Google account connected through [`signalbox-connect`](../connect).
+A person's Google Forms as functions on the engine: read, create and change forms, publish, unpublish, open or close them, read the answers people sent, and have Google tell a Cloud Pub/Sub topic when a form or its answers change, for any Google account connected through [`signalbox-connect`](https://github.com/JustYannicc/iii-workers/tree/main/workers/connect).
 
-Forms is a service of the Google suite. One Google sign-in serves Forms, [Gmail](../gmail), [Drive](../google-drive) and any other Google service a person turns on; turning one on later asks Google only for what it adds. The worker holds no token and has no settings.
+Forms is a service of the Google suite. One Google sign-in serves Forms, [Gmail](https://github.com/JustYannicc/iii-workers/tree/main/workers/gmail), [Drive](https://github.com/JustYannicc/iii-workers/tree/main/workers/google-drive) and any other Google service a person turns on; turning one on later asks Google only for what it adds. The worker holds no token and has no settings.
 
 **iii's stock workers.** iii has no forms or surveys layer, so this worker has nothing to plug into: what it offers is its own.
 
-## Connect an account
+## Install
 
-Whoever runs the engine sets up one Google OAuth app once (connect's README, "Setting up a suite that needs an OAuth app") and turns on the **Google Forms API** in its Cloud project. After that, a person opens `<public_url>/connect`, ticks Google Forms under **Google**, presses **Connect Google** and agrees at Google. An account that already has another Google service shows **Turn on Google Forms** instead.
+```sh
+iii call compose::add worker=google-forms worker=signalbox-connect
+```
+
+## Quickstart
+
+With a Google account connected and Google Forms turned on for it (see Configuration):
+
+```sh
+iii call google-forms::forms::get id=<id from the edit link>
+# { "id": "…", "title": "Feedback", "description": null, "document_title": "Feedback",
+#   "edit_link": "https://docs.google.com/forms/d/…/edit", "responder_link": "https://docs.google.com/forms/d/e/…/viewform",
+#   "publish_state": { "published": true, "accepting_responses": true }, "is_quiz": false,
+#   "items": [ { "id": "…", "kind": "question", "title": "How was it?", "question_ids": ["…"] } ], … }
+
+iii call google-forms::responses::list form_id=<id> submitted_after=2026-12-01T00:00:00Z
+# { "responses": [ { "id": "…", "created_at": "…", "submitted_at": "2026-12-02T09:14:00Z", "respondent_email": null,
+#   "answers": [ { "question_id": "…", "text": ["Great"], "files": [], "correct": null, "score": null } ],
+#   "total_score": null } ], "next_page_token": null }
+```
+
+## Configuration
+
+No settings.
+
+### Connect an account
+
+Whoever runs the engine sets up one Google OAuth app once ([connect's README, "Setting up a suite that needs an OAuth app"](https://github.com/JustYannicc/iii-workers/blob/main/workers/connect/README.md#setting-up-a-suite-that-needs-an-oauth-app)) and turns on the **Google Forms API** in its Cloud project. After that, a person opens `<public_url>/connect`, ticks Google Forms under **Google**, presses **Connect Google** and agrees at Google. An account that already has another Google service shows **Turn on Google Forms** instead.
 
 ```sh
 pnpm call connect::accounts::sign-in '{"service":"google-forms","account":"work"}'   # the link to open

@@ -167,7 +167,10 @@ const checkWorker = async (folder: string): Promise<string[]> => {
   ];
 };
 
-const given = process.argv.slice(2);
+// A folder name, or its path (`workers/notes`, `workers/notes/`).
+const given = process.argv
+  .slice(2)
+  .map((arg) => arg.replace(/^(?:\.\/)?workers\//u, "").replace(/\/$/u, ""));
 // Folders git tracks, and new ones with a manifest: a folder left with only ignored files
 // (node_modules) is no worker.
 const tracked = execFileSync("git", ["ls-files", "workers"], {
@@ -203,4 +206,8 @@ if (problems.length > 0) {
   );
   process.exit(1);
 }
-console.log(`${folders.length} workers keep the agreed shape.`);
+console.log(
+  folders.length === 1
+    ? `${folders[0]} keeps the agreed shape.`
+    : `${folders.length} workers keep the agreed shape.`
+);

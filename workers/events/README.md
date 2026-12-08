@@ -1,16 +1,54 @@
 # signalbox-events
 
-Finds wide events by any field. Every function call on an engine whose workers use [`iii-effect`](../../packages/iii-effect) leaves one wide event: what the call learned, its outcome, its trace id. The engine keeps the newest of them for an hour and lists them by trace, time and severity only, so there is no way to ask for "the event where the order number is 1042". This worker stores each wide event as the engine receives it and answers that: from something you know (an order number, an account, a link, a failure) to the events, and from each event to its trace.
+Finds wide events by any field. Every function call on an engine whose workers use [`iii-effect`](https://github.com/JustYannicc/iii-workers/tree/main/packages/iii-effect) leaves one wide event: what the call learned, its outcome, its trace id. The engine keeps the newest of them for an hour and lists them by trace, time and severity only, so there is no way to ask for "the event where the order number is 1042". This worker stores each wide event as the engine receives it and answers that: from something you know (an order number, an account, a link, a failure) to the events, and from each event to its trace.
+
+## Install
+
+```sh
+iii call compose::add worker=signalbox-events
+```
+
+## Quickstart
 
 ```sh
 # Something happened to order 1042 yesterday.
-pnpm call events::search '{"where":[{"equals":"1042"}],"from":"2026-12-03","to":"2026-12-04"}'
+iii call events::search where='[{"equals":"1042"}]' from=2026-12-03 to=2026-12-04
+# { "events": [{ "id": "…", "time": "…", "trace": "…", "action": "…", "outcome": "…", "event": { … } }],
+#   "searchedBackTo": "…", "tookMs": 2 }
+
 # How many calls failed today, and of which function.
-pnpm call events::count '{"where":[{"field":"outcome","equals":"failure"}],"from":"2026-12-04","by":"iii.function"}'
+iii call events::count where='[{"field":"outcome","equals":"failure"}]' from=2026-12-04 by=iii.function
+# { "events": 12, "groups": [{ "value": "…", "events": 9 }, …], "countedBackTo": "…", "tookMs": 1 }
+
 # Every wide event of the call chain one of them belongs to, then the spans of that chain.
-pnpm call events::search '{"where":[{"field":"traceId","equals":"<trace>"}]}'
-pnpm call engine::traces::tree '{"trace_id":"<trace>"}'
+iii call events::search where='[{"field":"traceId","equals":"<trace>"}]'
+iii call engine::traces::tree trace_id=<trace>
 ```
+
+## Configuration
+
+Entry `signalbox-events` in iii's configuration worker. Change it with `configuration::set` (or by editing the engine's `config/signalbox-events.yaml`); it applies without a restart.
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `record` | `true` | Store wide events as they arrive. `false` stops storing; what is stored stays searchable until it ages out. |
+| `retentionDays` | `30` | Events older than this are removed. |
+| `maxMegabytes` | `2048` | How much disk the events and their index may take. At the limit the oldest events are removed to make room, so the store always holds the newest. |
+| `neverStore` | `*password*`, `*passwd*`, `*secret*`, `*authorization*`, `*cookie*`, `*token`, `*api_key*`, `*apikey*`, `*private_key*` | Fields taken out of every event before it is stored, with everything under them. A dotted path; `*` stands for any run of characters; case is ignored. |
+| `searchSeconds` | `2` | How long one search may look before it answers with what it found and a `next`. |
+| `catchUp` | `true` | After a start, a reconnect, or when the engine reports it dropped records, read the engine's recent logs for wide events that did not arrive. |
+
+```json
+{
+  "id": "signalbox-events",
+  "value": {
+    "retentionDays": 14,
+    "neverStore": ["*password*", "*token", "customer.email"]
+  }
+}
+```
+
+`neverStore` applies to events stored from then on; events already stored keep what they had until they age out. The store's place is not a setting but the environment variable `EVENTS_DATA_DIR` (default `data/events` under the working directory, which under Compose is the project directory): the file `events.sqlite` and its two write-ahead companions.
 
 ## Functions
 
@@ -63,31 +101,6 @@ A touch that arrives while a session is ending opens a new one under the same ke
 ### What there is to search by
 
 `events::fields` lists every field the stored events have, with how many values of it are stored, whether they are text or numbers, and its most common values. A field with more than 500 distinct values (an id, a link) is marked `manyValues` and shown with one recent value instead.
-
-## Settings
-
-Entry `signalbox-events` in iii's configuration worker. Change it with `configuration::set` (or by editing the engine's `config/signalbox-events.yaml`); it applies without a restart.
-
-| Setting | Default | What it does |
-| --- | --- | --- |
-| `record` | `true` | Store wide events as they arrive. `false` stops storing; what is stored stays searchable until it ages out. |
-| `retentionDays` | `30` | Events older than this are removed. |
-| `maxMegabytes` | `2048` | How much disk the events and their index may take. At the limit the oldest events are removed to make room, so the store always holds the newest. |
-| `neverStore` | `*password*`, `*passwd*`, `*secret*`, `*authorization*`, `*cookie*`, `*token`, `*api_key*`, `*apikey*`, `*private_key*` | Fields taken out of every event before it is stored, with everything under them. A dotted path; `*` stands for any run of characters; case is ignored. |
-| `searchSeconds` | `2` | How long one search may look before it answers with what it found and a `next`. |
-| `catchUp` | `true` | After a start, a reconnect, or when the engine reports it dropped records, read the engine's recent logs for wide events that did not arrive. |
-
-```json
-{
-  "id": "signalbox-events",
-  "value": {
-    "retentionDays": 14,
-    "neverStore": ["*password*", "*token", "customer.email"]
-  }
-}
-```
-
-`neverStore` applies to events stored from then on; events already stored keep what they had until they age out. The store's place is not a setting but the environment variable `EVENTS_DATA_DIR` (default `data/events` under the working directory, which under Compose is the project directory): the file `events.sqlite` and its two write-ahead companions.
 
 ## What it stores, and who can read it
 
