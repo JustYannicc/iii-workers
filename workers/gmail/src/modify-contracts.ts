@@ -1,3 +1,4 @@
+/* oxlint-disable max-classes-per-file -- the failures are one-line tagged classes. */
 // Changing messages and conversations: archive, read or unread, star, trash, labels.
 import { Schema } from "effect";
 import { writes } from "google-suite";
@@ -17,6 +18,18 @@ export class LabelNotFound extends Schema.TaggedError<LabelNotFound>()(
   // oxlint-disable-next-line class-methods-use-this -- the message must not read the label.
   override get message() {
     return "A label named is not one of the account's (label says which); nothing was changed. gmail::labels::list lists them.";
+  }
+}
+
+/** One call would both add and remove a label (archive: true with spam: false, say). */
+export class ConflictingChanges extends Schema.TaggedError<ConflictingChanges>()(
+  "ConflictingChanges",
+  { label_ids: Schema.Array(Schema.String) }
+) {
+  // The labels stay in their field: a failure's message lands on the wide event.
+  // oxlint-disable-next-line class-methods-use-this -- the message must not read the labels.
+  override get message() {
+    return "The changes asked for would both add and remove the same label (label_ids says which); nothing was changed.";
   }
 }
 
@@ -80,7 +93,11 @@ const Changed = Schema.Struct({
   }),
 });
 
-const ModifyFailure = Schema.Union([Failure, LabelNotFound]);
+const ModifyFailure = Schema.Union([
+  Failure,
+  LabelNotFound,
+  ConflictingChanges,
+]);
 
 export const modifyMessages = defineFunction({
   ...writes,

@@ -23,7 +23,7 @@ Plain mail belongs to iii's stock `email` worker: sending a message now with no 
 
 ## Boundaries
 
-- Mute, report phishing, templates, confidential mode, delegates, adding send-as or forwarding addresses, turning forwarding on, display settings and permanent deletes refuse with `NotOffered`.
+- Mute, report phishing, templates, confidential mode, storage used, delegates, adding send-as or forwarding addresses, changing send-as addresses other than the account's own, turning forwarding on, display settings and permanent deletes refuse with `NotOffered`. Each already takes the input it will keep.
 - Scheduled sends and snoozes do not appear in Gmail's own Scheduled and Snoozed folders; list them here. Blocks appear under Gmail's filters.
 - `from` must be the account's own address or a verified send-as alias; `subject` on a reply starts a new conversation.
 - A message may be at most 5 MiB encoded (about 2.7 MiB of files). Attachment bytes come back up to the worker's `maxAttachmentMegabytes`.
@@ -40,19 +40,19 @@ Plain mail belongs to iii's stock `email` worker: sending a message now with no 
 - `gmail::messages::modify`, `gmail::threads::modify` — archive, read, star, important, tab, spam, trash, labels.
 - `gmail::labels::list`, `gmail::labels::create`, `gmail::labels::update`, `gmail::labels::delete` — labels with counts; make, rename, colour, delete.
 - `gmail::drafts::create`, `gmail::drafts::update`, `gmail::drafts::get`, `gmail::drafts::list`, `gmail::drafts::send`, `gmail::drafts::delete` — drafts, replies and forwards; send one; `DraftNotFound` when it is gone.
-- `gmail::scheduled::create`, `gmail::scheduled::list`, `gmail::scheduled::cancel` — send a draft at a time; see and stop waiting sends.
+- `gmail::scheduled::create`, `gmail::scheduled::list`, `gmail::scheduled::cancel` — send a draft at a time; see sends; stop a waiting one or dismiss a failed one.
 - `gmail::snoozed::create`, `gmail::snoozed::list`, `gmail::snoozed::cancel` — snooze a conversation and bring it back.
 - `gmail::senders::block`, `gmail::senders::blocked`, `gmail::senders::unblock`, `gmail::messages::unsubscribe` — block senders; leave a mailing list.
-- `gmail::filters::list`, `gmail::filters::create`, `gmail::filters::delete` — filters for arriving mail.
+- `gmail::filters::list`, `gmail::filters::create`, `gmail::filters::delete` — filters for arriving mail, forwarding to a verified address included.
 - `gmail::settings::vacation::get`, `gmail::settings::vacation::update` — the vacation responder.
 - `gmail::settings::imap::get`, `gmail::settings::imap::update`, `gmail::settings::pop::get`, `gmail::settings::pop::update`, `gmail::settings::language::get`, `gmail::settings::language::update` — IMAP, POP, language.
 - `gmail::settings::auto-forwarding::get`, `gmail::settings::forwarding-addresses::list`, `gmail::settings::forwarding-addresses::get` — forwarding, read only.
-- `gmail::send-as::list`, `gmail::send-as::get`, `gmail::send-as::update` — send-as addresses, signatures, the default.
+- `gmail::send-as::list`, `gmail::send-as::get`, `gmail::send-as::update` — send-as addresses; the account's own name, signature and default (other addresses refuse with `NotOffered`).
 - `gmail::send-as::smime::list`, `gmail::send-as::smime::get`, `gmail::send-as::smime::insert`, `gmail::send-as::smime::delete`, `gmail::send-as::smime::set-default` — S/MIME certificates.
 - `gmail::cse::identities::list`, `gmail::cse::identities::get`, `gmail::cse::identities::create`, `gmail::cse::identities::update`, `gmail::cse::identities::delete`, `gmail::cse::keypairs::list`, `gmail::cse::keypairs::get`, `gmail::cse::keypairs::create`, `gmail::cse::keypairs::enable`, `gmail::cse::keypairs::disable`, `gmail::cse::keypairs::obliterate` — client-side encryption.
-- `gmail::profile::get`, `gmail::history::list` — the mailbox's size and what changed since a point.
+- `gmail::profile::get`, `gmail::history::list` — message and conversation counts, and what changed since a point.
 - `gmail::watch::start`, `gmail::watch::stop` — change notices to a Google Cloud Pub/Sub topic.
 - `gmail::messages::import`, `gmail::messages::insert` — put a raw message in without sending it.
-- `gmail::threads::mute`, `gmail::messages::report-phishing`, `gmail::templates::list`, `gmail::templates::save`, `gmail::messages::send-confidential`, `gmail::settings::display::get`, `gmail::settings::display::update`, `gmail::settings::accounts::check-mail-from` — not offered by Google's API; refuse with `NotOffered` and the planned route.
+- `gmail::threads::mute`, `gmail::messages::report-phishing`, `gmail::templates::list`, `gmail::templates::save`, `gmail::messages::send-confidential`, `gmail::settings::display::get`, `gmail::settings::display::update`, `gmail::settings::accounts::check-mail-from`, `gmail::profile::storage` — not offered by Gmail's API; refuse with `NotOffered` and the planned route.
 - `gmail::settings::auto-forwarding::update`, `gmail::settings::forwarding-addresses::create`, `gmail::settings::forwarding-addresses::delete`, `gmail::send-as::create`, `gmail::send-as::delete`, `gmail::send-as::verify`, `gmail::settings::delegates::list`, `gmail::settings::delegates::create`, `gmail::settings::delegates::delete` — open only to an administrator's service account; refuse with `NotOffered`.
 - `gmail::messages::delete-forever`, `gmail::trash::empty`, `gmail::spam::empty` — need the widest Gmail scope; refuse with `NotOffered`.

@@ -7,6 +7,7 @@ import { Schema } from "effect";
 import { reads, writes } from "google-suite";
 import { defineFunction } from "iii-effect";
 
+import { NotOffered } from "./not-offered.ts";
 import { service } from "./service.ts";
 import { AddressInPath, KeyInPath } from "./thin.ts";
 
@@ -62,8 +63,8 @@ export const getSendAs = defineFunction({
 export const updateSendAs = defineFunction({
   ...writes,
   description:
-    "Changes a send-as address of a Gmail account: its name, reply-to address, signature (HTML), whether it is the default. Only the fields given change.",
-  error: Failure,
+    "Changes the account's own address in Gmail's send-as settings: its name, reply-to address, signature (HTML), whether it is the default. Only the fields given change. Google lets only an administrator's service account change other send-as addresses: for those it refuses with NotOffered.",
+  error: Schema.Union([Failure, NotOffered]),
   id: "gmail::send-as::update",
   input: Schema.Struct({
     ...alias,

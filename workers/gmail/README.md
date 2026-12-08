@@ -24,7 +24,7 @@ A Gmail account becomes an `email` account on Gmail's own IMAP and SMTP servers 
 
 Every row is something a person can do or see in Gmail on the web or the phone. **API**: a function calls Google's Gmail API. **Another route**: built (the function works) or planned (the function refuses with `NotOffered` and names the route). **Not possible**: nothing a function could do.
 
-| Capability (56) | Through the API (39) | Through another route (17: 4 built, 13 planned) | Not possible (2) |
+| Capability (57) | Through the API (40) | Through another route (20: 4 built, 16 planned) | Not possible (2) |
 | --- | --- | --- | --- |
 | **Mail** |  |  |  |
 | List the inbox, a label, a search | `gmail::messages::list`, `gmail::threads::list` |  |  |
@@ -32,7 +32,7 @@ Every row is something a person can do or see in Gmail on the web or the phone. 
 | Open a message: text, headers, attachments | `gmail::messages::read`, `gmail::messages::get` |  |  |
 | Open a conversation | `gmail::threads::read` |  |  |
 | Open or download an attachment | `gmail::attachments::get` (bytes up to `maxAttachmentMegabytes`) |  |  |
-| Show original | `gmail::messages::original` |  |  |
+| Show original | `gmail::messages::original` (as UTF-8 text) |  |  |
 | See labels and unread counts | `gmail::labels::list` |  |  |
 | Print |  |  | Printing is the browser's own; the text is `gmail::messages::read` |
 | Translate a message |  |  | Gmail's Translate is Google Translate inside the page; the text is `gmail::messages::read` |
@@ -41,7 +41,7 @@ Every row is something a person can do or see in Gmail on the web or the phone. 
 | Reply, reply all | `gmail::drafts::create` (`reply_to_message_id`, `reply_all`) |  |  |
 | Forward, with its files | `gmail::drafts::create` (`forward_message_id`) |  |  |
 | Send from another address | `gmail::drafts::create` (`from`) |  |  |
-| Attach files | `gmail::drafts::create` (`attachments`, 5 MiB a message) | planned beyond 5 MiB: Gmail's upload endpoint once connect sends bytes |  |
+| Attach files | `gmail::drafts::create` (`attachments`, 5 MiB a message) | planned beyond 5 MiB: `gmail::drafts::create` refuses with `TooLarge` until connect sends bytes to Gmail's upload endpoint |  |
 | Rich text | `gmail::drafts::create` (`html`) |  |  |
 | Save, edit, open, delete drafts | `gmail::drafts::create`, `::update`, `::get`, `::list`, `::delete` |  |  |
 | Schedule send, see and cancel scheduled mail |  | built: `gmail::scheduled::create`, `::list`, `::cancel` (durable wait, then `gmail::drafts::send`) |  |
@@ -63,16 +63,16 @@ Every row is something a person can do or see in Gmail on the web or the phone. 
 | Mute a conversation |  | planned: `gmail::threads::mute` (browser) |  |
 | Snooze, unsnooze, see snoozed |  | built: `gmail::snoozed::create`, `::cancel`, `::list` (archive, durable wait, back unread) |  |
 | Block, unblock a sender |  | built: `gmail::senders::block`, `::unblock`, `::blocked` (a filter to Spam) |  |
-| Unsubscribe | `gmail::messages::unsubscribe` (List-Unsubscribe by email) | planned for web-only lists: the same function answers the link; following it needs iii's http or browser worker |  |
+| Unsubscribe | `gmail::messages::unsubscribe` (List-Unsubscribe by email) | planned for web-only lists: `gmail::messages::unsubscribe` answers the link; following it needs iii's http or browser worker |  |
 | **Labels and filters** |  |  |  |
 | Create, rename, colour, nest, show or hide a label | `gmail::labels::create`, `gmail::labels::update` |  |  |
 | Delete a label | `gmail::labels::delete` |  |  |
 | Create, see, delete filters | `gmail::filters::create`, `::list`, `::delete` |  |  |
-| A filter that forwards |  | planned: needs a forwarding address, `gmail::settings::forwarding-addresses::create` (browser) |  |
+| A filter that forwards | `gmail::filters::create` (`forward`, to an address already verified) | planned for a new address: `gmail::settings::forwarding-addresses::create` (browser) |  |
 | **Settings** |  |  |  |
 | Vacation responder | `gmail::settings::vacation::get`, `::update` |  |  |
-| Signature | `gmail::send-as::update` (`signature`) |  |  |
-| Send-as addresses: see, change name or reply-to, make default | `gmail::send-as::list`, `::get`, `::update` |  |  |
+| Signature | `gmail::send-as::update` (`signature`, the account's own address) | planned for other send-as addresses: `gmail::send-as::update` refuses (administrator only; browser) |  |
+| Send-as addresses: see them; change the account's own name, reply-to, default | `gmail::send-as::list`, `::get`, `::update` | planned for changing other send-as addresses: `gmail::send-as::update` refuses (administrator only; browser) |  |
 | Send-as addresses: add, remove, verify again |  | planned: `gmail::send-as::create`, `::delete`, `::verify` (Google allows them only to an administrator's service account; browser) |  |
 | See forwarding and forwarding addresses | `gmail::settings::auto-forwarding::get`, `gmail::settings::forwarding-addresses::list`, `::get` |  |  |
 | Turn forwarding on or off; add or remove a forwarding address |  | planned: `gmail::settings::auto-forwarding::update`, `gmail::settings::forwarding-addresses::create`, `::delete` (administrator only; browser) |  |
@@ -84,7 +84,8 @@ Every row is something a person can do or see in Gmail on the web or the phone. 
 | Client-side encryption identities and keys | `gmail::cse::identities::list`, `::get`, `::create`, `::update`, `::delete`, `gmail::cse::keypairs::list`, `::get`, `::create`, `::enable`, `::disable`, `::obliterate` |  |  |
 | Display and behaviour: inbox type and tabs, reading pane, density, conversation view, undo-send period, smart compose and reply, nudges, shortcuts, stars, notifications, auto-advance, theme |  | planned: `gmail::settings::display::get`, `::update` (browser) |  |
 | **The mailbox** |  |  |  |
-| Storage used, message and conversation counts | `gmail::profile::get` |  |  |
+| Message and conversation counts | `gmail::profile::get` |  |  |
+| Storage used |  | planned: `gmail::profile::storage` (Google Drive's storage quota, which counts Gmail's share) |  |
 | What changed since a point | `gmail::history::list` |  |  |
 | New mail as it arrives | `gmail::watch::start`, `gmail::watch::stop` (to a Pub/Sub topic), or `email::on-new-mail` |  |  |
 | Put a message in without sending it | `gmail::messages::import`, `gmail::messages::insert` |  |  |
@@ -112,7 +113,7 @@ An account connected with `gmail.readonly` only signs in again.
 
 Every function takes `account`, the name of a connected Google account, and uses the default account without it. `gmail::messages::search` and `gmail::labels::list` instead ask every connected account with Gmail on, name the account on each result, and list in `missed` the accounts they could not ask. The settings, send-as, S/MIME, client-side encryption, profile, history and watch functions pass Google's own fields under Google's names.
 
-Scheduled sends and snoozes run on [`iii-effect-workflow`](../../packages/iii-effect-workflow): the engine needs iii's `state` and `cron` workers. The wait survives the worker's restart (proven: a send due while the worker was killed went out on its first sweep after it came back). The automations helper (`iii-effect-flow`, a draft in PR #32) can take the waiting over later; the functions stay as they are.
+Scheduled sends and snoozes run on [`iii-effect-workflow`](../../packages/iii-effect-workflow): the engine needs iii's `state` and `cron` workers. The wait survives the worker's restart: on a local engine, sends due while the worker was killed (`kill -9`) went out on its first sweep after it came back (the pull request has the run). The automations helper (`iii-effect-flow`, a draft in PR #32) can take the waiting over later; the functions stay as they are.
 
 ```sh
 pnpm --filter signalbox-connect dev
@@ -143,21 +144,21 @@ A message's text is its plain-text part; a message with only HTML has it turned 
 - sent: listed as `sent` with the message id.
 - `DraftNotFound`: the person sent or deleted the draft by hand; listed as `gone`, nothing sent, the run ends quietly.
 - any other refusal: listed as `failed` with the failure and Gmail's status, and the draft is still there.
-- a lost answer (`ServiceUnavailable`, `UnexpectedAnswer`, a call that timed out): sent again, up to three times; sending consumes a draft, so a `DraftNotFound` after a lost answer counts as `sent`.
+- a lost answer (`ServiceUnavailable`, `UnexpectedAnswer`, a call that timed out) or Gmail briefly unwell (429, 5xx): asked again, five tries over about half a minute. Every try is counted on the row (`send_attempts`) before Gmail is asked, so a `DraftNotFound` after any earlier try, even one made before the worker crashed, counts as `sent`. After the last try it is `failed`; if the answers were lost it may have gone out, and `gmail::drafts::get` answers `DraftNotFound` if it did.
 
-`gmail::scheduled::list` shows waiting and failed sends, and with `all` every one. `gmail::scheduled::cancel` stops a waiting send and leaves the draft. Undo send is the same: schedule a few seconds ahead and cancel within them. Scheduled sends do not show in Gmail's own Scheduled folder.
+When the time comes the run moves the row from `waiting` to `sending` before it asks Gmail, and `gmail::scheduled::cancel` moves it from `waiting` to `cancelled`: both by compare-and-set, so exactly one of them wins. A cancel that comes too late answers `sending`, `sent` or `gone`, as it is. `gmail::scheduled::list` shows waiting, sending and failed sends, and with `all` every one; cancelling a failed one dismisses it and leaves the draft. Undo send is the same: schedule a few seconds ahead and cancel within them. Scheduled sends do not show in Gmail's own Scheduled folder.
 
 ### Snooze
 
-`gmail::snoozed::create` archives the conversation now and puts it back in the inbox, unread, at `until`; `gmail::snoozed::cancel` puts it back at once. They do not show in Gmail's own Snoozed folder.
+`gmail::snoozed::create` writes its row, archives the conversation and puts it back in the inbox, unread, at `until`; `gmail::snoozed::cancel` puts it back at once (and dismisses one that failed to come back). The row is moved on once, by the run or by a cancel. They do not show in Gmail's own Snoozed folder.
 
 ### Blocking and unsubscribing
 
-`gmail::senders::block` adds a filter that sends the sender's mail to Spam (to the trash where Gmail refuses Spam in a filter); `gmail::senders::blocked` lists those filters and `gmail::senders::unblock` deletes them. Gmail's own list of blocked addresses is not reachable through its API, so these show under Filters in Gmail. `gmail::messages::unsubscribe` reads the message's `List-Unsubscribe`: when it names an email address it sends the unsubscribe email; when it names only a web link it answers the link (`one_click` when the sender takes RFC 8058 one-click), for the caller to open.
+`gmail::senders::block` adds a filter that takes the sender's mail out of the inbox into Spam, or into the trash where Gmail refuses Spam in a filter (`to` says which; Spam in a filter is not yet tried against Google itself); `gmail::senders::blocked` lists exactly those filters and `gmail::senders::unblock` deletes them. Gmail's own list of blocked addresses is not reachable through its API, so these show under Filters in Gmail. `gmail::messages::unsubscribe` reads the message's `List-Unsubscribe`: when it names an email address it sends the unsubscribe email; when it names only a web link it answers the link (`one_click` when the sender takes RFC 8058 one-click), for the caller to open.
 
 ### Changing messages
 
-`gmail::messages::modify` changes labels on up to 1000 messages in one request, then moves each to or out of the trash; `gmail::threads::modify` changes and trashes each conversation in turn. Archive, read, star, importance, tabs and spam are label changes (`INBOX`, `UNREAD`, `STARRED`, `IMPORTANT`, `CATEGORY_*`, `SPAM`). Label names are resolved first, so an unknown one changes nothing (`LabelNotFound`). A failure after that can leave some ids changed: call again, as each change is safe to repeat.
+`gmail::messages::modify` changes labels on up to 1000 messages in one request, then moves each to or out of the trash; `gmail::threads::modify` changes and trashes each conversation in turn. Archive, read, star, importance, tabs and spam are label changes (`INBOX`, `UNREAD`, `STARRED`, `IMPORTANT`, `CATEGORY_*`, `SPAM`). Label names are resolved first, so an unknown one changes nothing (`LabelNotFound`), and changes that would add and remove the same label (`archive: true` with `spam: false`) are refused (`ConflictingChanges`). A failure after that can leave some ids changed: call again, as each change is safe to repeat.
 
 ### Settings of the worker
 
@@ -180,9 +181,10 @@ A message's text is its plain-text part; a message with only HTML has it turned 
 | `TooLarge` | A message is over 5 MiB encoded | Send a link instead |
 | `DraftNotFound` | The draft was sent or deleted | Nothing left to do |
 | `LabelNotFound` | A label named (in `label`) is not the account's; nothing was changed | `gmail::labels::list` |
+| `ConflictingChanges` | The changes would add and remove the same label (`label_ids`); nothing was changed | Ask for one or the other |
 | `InvalidTime` | A time without its offset, or not a time | Give an ISO 8601 time with its offset |
 | `ScheduleNotFound` | No scheduled send or snooze has that id | `gmail::scheduled::list`, `gmail::snoozed::list` |
-| `NotOffered` | Google's API does not offer it to a person's own sign-in; `route` names what will | Do it in Gmail for now |
+| `NotOffered` | Google's API does not offer it to a person's own sign-in; `route` names what will. The function already takes the input it will keep | Do it in Gmail for now |
 
 Wide events carry ids, counts and account names, never subjects, text, addresses or file names: a failure's message names the field at fault and leaves what it held in the failure's own fields. Gmail's own refusal reason (`ServiceRefused`) is passed on as Gmail wrote it.
 

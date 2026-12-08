@@ -277,7 +277,7 @@ export const getDraft = defineFunction({
 export const getOriginal = defineFunction({
   ...reads,
   description:
-    "Reads a message exactly as it arrived, as Gmail's Show original does: every header and MIME part as RFC 5322 text, cut at the worker's maxBodyChars setting.",
+    "Reads a message as it arrived, as Gmail's Show original does: every header and MIME part as RFC 5322 text (read as UTF-8), cut at the worker's maxBodyChars setting.",
   error: Failure,
   id: "gmail::messages::original",
   input: Schema.Struct({ account, id: Id }),

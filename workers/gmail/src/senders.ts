@@ -3,6 +3,7 @@ import { Effect, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 import { ServiceRefused } from "signalbox-connect/service";
 
+import { InvalidMessage } from "./compose-contracts.ts";
 import { prepare } from "./compose.ts";
 import { header, ME, Message } from "./google.ts";
 import {
@@ -38,11 +39,24 @@ const filtersOf = (account: string | undefined) =>
 
 // A block is a filter on one address whose action sends mail to Spam (or, where Gmail refuses
 // SPAM in a filter, to the trash, as its "Delete it").
-const isBlock = (filter: typeof Filter.Type) =>
-  filter.criteria?.from !== undefined &&
-  (filter.action?.addLabelIds ?? []).some(
-    (each) => each === "SPAM" || each === "TRASH"
-  );
+// Exactly what gmail::senders::block makes: one address, its mail out of the inbox into Spam or
+// the trash, and nothing else, so a person's own filters are not taken for blocks.
+const blockTarget = (filter: typeof Filter.Type): "spam" | "trash" | null => {
+  const add = filter.action?.addLabelIds ?? [];
+  const remove = filter.action?.removeLabelIds ?? [];
+  if (
+    filter.criteria?.from === undefined ||
+    add.length !== 1 ||
+    remove.length !== 1 ||
+    remove[0] !== "INBOX"
+  ) {
+    return null;
+  }
+  if (add[0] === "SPAM") {
+    return "spam";
+  }
+  return add[0] === "TRASH" ? "trash" : null;
+};
 
 const createBlock = (
   account: string | undefined,
@@ -67,17 +81,23 @@ export const blockSenderLive = implement(blockSender, ({ account, address }) =>
       (failure) => failure instanceof ServiceRefused && failure.status === 400,
       () => createBlock(account, address, "TRASH")
     ),
-    Effect.map((filter) => ({ address, filter_id: filter.id }))
+    Effect.map((filter) => ({
+      address,
+      filter_id: filter.id,
+      to: blockTarget(filter) ?? "spam",
+    }))
   )
 );
 
 export const listBlockedLive = implement(listBlocked, ({ account }) =>
   filtersOf(account).pipe(
     Effect.map((filters) => ({
-      blocked: filters.filter(isBlock).map((each) => ({
-        address: each.criteria?.from ?? "",
-        filter_id: each.id,
-      })),
+      blocked: filters.flatMap((each) => {
+        const to = blockTarget(each);
+        return to === null
+          ? []
+          : [{ address: each.criteria?.from ?? "", filter_id: each.id, to }];
+      }),
     }))
   )
 );
@@ -88,7 +108,7 @@ export const unblockSenderLive = implement(
     Effect.gen(function* unblock() {
       const blocks = (yield* filtersOf(account)).filter(
         (each) =>
-          isBlock(each) &&
+          blockTarget(each) !== null &&
           each.criteria?.from?.toLowerCase() === address.toLowerCase()
       );
       yield* Effect.all(
@@ -103,6 +123,26 @@ export const unblockSenderLive = implement(
       return { removed: blocks.length };
     })
 );
+
+/** A mailto link's addresses, subject and body (RFC 6068); null when it cannot be read. */
+const mailtoOf = (link: string) => {
+  try {
+    const url = new URL(link);
+    const to = url.pathname
+      .split(",")
+      .map((each) => decodeURIComponent(each).trim())
+      .filter((each) => each !== "");
+    return to.length === 0
+      ? null
+      : {
+          body: url.searchParams.get("body") ?? "unsubscribe",
+          subject: url.searchParams.get("subject") ?? "unsubscribe",
+          to,
+        };
+  } catch {
+    return null;
+  }
+};
 
 /** The links of a List-Unsubscribe header, each in angle brackets: mailto and https. */
 const linksOf = (value: string | null) =>
@@ -131,12 +171,18 @@ export const unsubscribeLive = implement(
       );
       const mail = links.find((each) => /^mailto:/iu.test(each));
       if (mail !== undefined) {
-        const link = new URL(mail);
+        const target = mailtoOf(mail);
+        if (target === null) {
+          return yield* new InvalidMessage({
+            reason:
+              "List-Unsubscribe names an email address that cannot be used",
+          });
+        }
         const raw = yield* prepare({
           ...(account === undefined ? {} : { account }),
-          body: link.searchParams.get("body") ?? "unsubscribe",
-          subject: link.searchParams.get("subject") ?? "unsubscribe",
-          to: [decodeURIComponent(link.pathname)],
+          body: target.body,
+          subject: target.subject,
+          to: target.to,
         });
         // https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.messages/send
         yield* service.send({

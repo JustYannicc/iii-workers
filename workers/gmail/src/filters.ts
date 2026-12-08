@@ -83,7 +83,11 @@ export const createFilterLive = implement(createFilter, (input) =>
       .send({
         account: input.account,
         body: {
-          action: { addLabelIds: add, removeLabelIds: remove },
+          action: given({
+            addLabelIds: add,
+            forward: input.forward,
+            removeLabelIds: remove,
+          }),
           criteria: given({
             excludeChats: input.exclude_chats,
             from: input.from,

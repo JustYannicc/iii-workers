@@ -172,6 +172,13 @@ const senderOf = (written: string, own: readonly SendAs[]) => {
 };
 
 /** The message's text and files: the caller's, and a forwarded message's below them. */
+const escapeHtml = (text: string) =>
+  text
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;");
+
 const contentOf = (input: Compose) =>
   Effect.gen(function* content() {
     if (
@@ -194,6 +201,11 @@ const contentOf = (input: Compose) =>
         ...(forwarded?.files ?? []),
       ],
       forwarded,
+      // The forwarded message goes into the HTML too, where mail programs that show HTML read it.
+      html:
+        input.html === undefined || forwarded === undefined
+          ? input.html
+          : `${input.html}<br><br><div style="white-space:pre-wrap">${escapeHtml(forwarded.text)}</div>`,
       text:
         forwarded === undefined
           ? own
@@ -227,7 +239,7 @@ export const prepare = (input: Compose) =>
         ? (threading?.cc ?? [])
         : yield* addresses("cc", input.cc);
     const bcc = yield* addresses("bcc", input.bcc);
-    const { attachments, forwarded, text } = yield* contentOf(input);
+    const { attachments, forwarded, html, text } = yield* contentOf(input);
     const built = yield* Effect.try({
       catch: (error) =>
         invalid(
@@ -243,7 +255,7 @@ export const prepare = (input: Compose) =>
           text,
           to,
           ...(from === undefined ? {} : { from }),
-          ...(input.html === undefined ? {} : { html: input.html }),
+          ...(html === undefined ? {} : { html }),
           ...(threading?.in_reply_to === undefined
             ? {}
             : { in_reply_to: threading.in_reply_to }),

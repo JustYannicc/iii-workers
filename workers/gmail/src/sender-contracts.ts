@@ -16,12 +16,16 @@ const { account, Failure } = service;
 const Blocked = Schema.Struct({
   address: Schema.String,
   filter_id: Schema.String,
+  to: Schema.Literals(["spam", "trash"]).annotate({
+    description:
+      "Where the sender's mail goes: Spam, or the trash where Gmail refuses Spam in a filter.",
+  }),
 });
 
 export const blockSender = defineFunction({
   ...writes,
   description:
-    "Blocks a sender in a Gmail account: their mail from now on goes to Spam, by a filter on their address.",
+    "Blocks a sender in a Gmail account: their mail from now on skips the inbox and goes to Spam, by a filter on their address; to the trash where Gmail refuses Spam in a filter (to says which).",
   error: Failure,
   id: "gmail::senders::block",
   input: Schema.Struct({ account, address: AddressInPath }),

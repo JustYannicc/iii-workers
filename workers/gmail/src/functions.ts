@@ -34,7 +34,7 @@ import {
   createScheduledLive,
   listScheduledLive,
 } from "./scheduled.ts";
-import { sendAsFunctions } from "./send-as.ts";
+import { sendAsFunctions, updateSendAsLive } from "./send-as.ts";
 import {
   blockSenderLive,
   listBlockedLive,
@@ -77,6 +77,7 @@ export const functions = serve(
   ...mailboxFunctions,
   ...preferenceFunctions,
   ...sendAsFunctions,
+  updateSendAsLive,
   ...cseFunctions,
   blockSenderLive,
   listBlockedLive,

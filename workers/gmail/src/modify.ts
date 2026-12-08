@@ -7,6 +7,7 @@ import { EvlogLogger, implement } from "iii-effect";
 import { AT_ONCE, ME } from "./google.ts";
 import { labelsOf } from "./labels.ts";
 import {
+  ConflictingChanges,
   LabelNotFound,
   modifyMessages,
   modifyThreads,
@@ -97,10 +98,13 @@ export const labelChanges = (changes: Changes) =>
       { add: yield* resolveAll(changes.add_labels ?? []), remove: [] },
       { add: [], remove: yield* resolveAll(changes.remove_labels ?? []) },
     ];
-    return {
-      add: [...new Set(parts.flatMap((each) => each.add))],
-      remove: [...new Set(parts.flatMap((each) => each.remove))],
-    };
+    const add = [...new Set(parts.flatMap((each) => each.add))];
+    const remove = [...new Set(parts.flatMap((each) => each.remove))];
+    const both = add.filter((each) => remove.includes(each));
+    if (both.length > 0) {
+      return yield* new ConflictingChanges({ label_ids: both });
+    }
+    return { add, remove };
   });
 
 const post = (account: string | undefined, path: string, body?: unknown) =>

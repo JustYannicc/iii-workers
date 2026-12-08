@@ -29,25 +29,26 @@ export class InvalidTime extends Schema.TaggedError<InvalidTime>()(
   }
 }
 
-/** No scheduled send has that id. */
+/** No scheduled send or snooze has that id. */
 export class ScheduleNotFound extends Schema.TaggedError<ScheduleNotFound>()(
   "ScheduleNotFound",
   { id: Schema.String }
 ) {
   override get message() {
-    return `There is no scheduled send ${this.id}.`;
+    return `There is no scheduled send or snooze ${this.id}.`;
   }
 }
 
 export const Status = Schema.Literals([
   "waiting",
+  "sending",
   "sent",
   "gone",
   "failed",
   "cancelled",
 ]).annotate({
   description:
-    "waiting until send_at; sent; gone: the draft was sent or deleted by hand before the time, so nothing was sent; failed: Gmail refused, the draft is still there; cancelled.",
+    "waiting until send_at; sending: Gmail is being asked now, too late to cancel; sent; gone: the draft was sent or deleted by hand before the time, so nothing was sent; failed: Gmail refused (the draft is still there), or its answers kept getting lost (it may have gone out: gmail::drafts::get answers DraftNotFound if it did); cancelled.",
 });
 
 export const Scheduled = Schema.Struct({
@@ -65,6 +66,11 @@ export const Scheduled = Schema.Struct({
   id: Schema.String,
   message_id: opt(Schema.String.annotate({ description: "When sent." })),
   scheduled_at: Schema.String,
+  send_attempts: opt(
+    Schema.Int.annotate({
+      description: "How many times Gmail was asked to send it.",
+    })
+  ),
   send_at: Schema.String,
   status: Status,
 });
@@ -105,7 +111,7 @@ export const createScheduled = defineFunction({
 export const listScheduled = defineFunction({
   ...reads,
   description:
-    "Lists scheduled sends, soonest first: the ones waiting and the ones Gmail refused, or with all every one, sent and cancelled too.",
+    "Lists scheduled sends, soonest first: the ones waiting, being sent and failed, or with all every one, sent and cancelled too.",
   error: Failure,
   id: "gmail::scheduled::list",
   input: Schema.Struct({
@@ -118,7 +124,7 @@ export const listScheduled = defineFunction({
 export const cancelScheduled = defineFunction({
   ...writes,
   description:
-    "Cancels a scheduled send that is still waiting. The draft stays in Gmail.",
+    "Cancels a scheduled send that is still waiting, or dismisses a failed one. The draft stays in Gmail. One already being sent cannot be stopped: the answer says sending, sent or gone.",
   error: Schema.Union([Failure, ScheduleNotFound]),
   id: "gmail::scheduled::cancel",
   input: Schema.Struct({ id: Id }),

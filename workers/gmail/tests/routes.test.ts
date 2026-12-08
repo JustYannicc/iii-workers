@@ -13,6 +13,7 @@ import {
   createSnoozed,
   listBlocked,
   listSnoozed,
+  ConflictingChanges,
   modifyMessages,
   muteThread,
   NotOffered,
@@ -60,6 +61,18 @@ await test("spam, importance and an inbox tab are label changes", async () => {
     ids: ["m1"],
     removeLabelIds: ["INBOX"],
   });
+});
+
+await test("changes that would add and remove the same label are refused before Gmail is asked", async () => {
+  const { run, sent } = gmail(() => ({ body: null, status: 204 }));
+  const result = await run(
+    call(modifyMessages, { archive: true, ids: ["m1"], spam: false })
+  );
+  assert.ok(
+    result._tag === "Failure" && result.failure instanceof ConflictingChanges
+  );
+  assert.deepEqual(result.failure.label_ids, ["INBOX"]);
+  assert.deepEqual(sent, []);
 });
 
 await test("a snooze archives now and brings the conversation back, unread, at its time", async () => {
@@ -199,6 +212,19 @@ await test("unsubscribing sends the email List-Unsubscribe names", async () => {
   assert.match(raw, /^Subject: remove me$/mu);
 });
 
+await test("an unsubscribe address that cannot be read is a typed refusal, not a crash", async () => {
+  const { run, sent } = gmail(() =>
+    listMessage([
+      { name: "List-Unsubscribe", value: "<mailto:%E0@example.com>" },
+    ])
+  );
+  const result = await run(call(unsubscribe, { message_id: "m1" }));
+  assert.ok(
+    result._tag === "Failure" && result.failure._tag === "InvalidMessage"
+  );
+  assert.equal(sent.length, 1);
+});
+
 await test("a web-only unsubscribe answers the link, and says what it would take to follow it", async () => {
   const { run, sent } = gmail(() =>
     listMessage([
@@ -222,7 +248,7 @@ await test("a web-only unsubscribe answers the link, and says what it would take
 
 await test("what Google's API does not offer refuses with the route planned for it", async () => {
   const { run, sent } = gmail(() => ok({}));
-  const mute = await run(call(muteThread, { account: "work" }));
+  const mute = await run(call(muteThread, { account: "work", ids: ["t1"] }));
   assert.ok(mute._tag === "Failure" && mute.failure instanceof NotOffered);
   assert.match(mute.failure.route, /browser worker/u);
   const empty = await run(call(emptyTrash, {}));
