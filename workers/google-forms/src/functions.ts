@@ -5,6 +5,7 @@ import {
   batchUpdateLive,
   createFormLive,
   getFormLive,
+  prefilledLinkLive,
   setPublishSettingsLive,
 } from "./forms.ts";
 import {
@@ -28,6 +29,7 @@ export const functions = serve(
   createFormLive,
   batchUpdateLive,
   setPublishSettingsLive,
+  prefilledLinkLive,
   updateFormLive,
   setSettingsLive,
   createQuestionLive,

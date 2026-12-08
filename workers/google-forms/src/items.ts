@@ -117,10 +117,13 @@ const CreateItemReply = Schema.Struct({
 
 export const createQuestionLive = implement(createQuestion, (input) =>
   Effect.gen(function* createQuestionHandler() {
-    // At the end unless told: Google wants a position, so the items are counted first.
-    const index =
-      input.index ??
-      ((yield* readForm(input.account, input.id)).items ?? []).length;
+    // At the end unless told: Google wants a position, so the items are counted first, and the
+    // question goes in only at the revision they were counted at.
+    const counted =
+      input.index === undefined
+        ? yield* readForm(input.account, input.id)
+        : undefined;
+    const index = input.index ?? (counted?.items ?? []).length;
     const answer = yield* apply({
       account: input.account,
       id: input.id,
@@ -141,6 +144,7 @@ export const createQuestionLive = implement(createQuestion, (input) =>
           },
         },
       ],
+      revision: counted?.revisionId,
     });
     // https://developers.google.com/workspace/forms/api/reference/rest/v1/forms/response#createitemresponse
     const reply = yield* Effect.succeed(answer.replies?.[0]).pipe(

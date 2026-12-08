@@ -23,7 +23,67 @@ export const SetPublishSettings = Schema.Struct({
 });
 
 const Location = Schema.Struct({ index: Schema.Int });
-const Item = Schema.Record(Schema.String, Schema.Unknown);
+const optional = Schema.optionalKey;
+
+// https://developers.google.com/workspace/forms/api/reference/rest/v1/forms#Question
+const Question = Schema.Struct({
+  choiceQuestion: optional(
+    Schema.Struct({
+      options: Schema.Array(
+        Schema.Struct({
+          goToAction: optional(Schema.String),
+          goToSectionId: optional(Schema.String),
+          isOther: optional(Schema.Boolean),
+          value: optional(Schema.String),
+        })
+      ),
+      shuffle: optional(Schema.Boolean),
+      type: Schema.Literals(["RADIO", "CHECKBOX", "DROP_DOWN"]),
+    })
+  ),
+  dateQuestion: optional(
+    Schema.Struct({
+      includeTime: optional(Schema.Boolean),
+      includeYear: optional(Schema.Boolean),
+    })
+  ),
+  grading: optional(Schema.Record(Schema.String, Schema.Unknown)),
+  questionId: optional(Schema.String),
+  ratingQuestion: optional(
+    Schema.Struct({
+      iconType: Schema.Literals(["STAR", "HEART", "THUMB_UP"]),
+      ratingScaleLevel: Schema.Int,
+    })
+  ),
+  required: optional(Schema.Boolean),
+  scaleQuestion: optional(
+    Schema.Struct({
+      high: Schema.Int,
+      highLabel: optional(Schema.String),
+      low: Schema.Int,
+      lowLabel: optional(Schema.String),
+    })
+  ),
+  textQuestion: optional(
+    Schema.Struct({ paragraph: optional(Schema.Boolean) })
+  ),
+  timeQuestion: optional(Schema.Struct({ duration: optional(Schema.Boolean) })),
+});
+
+// https://developers.google.com/workspace/forms/api/reference/rest/v1/forms#Item
+const Item = Schema.Struct({
+  description: optional(Schema.String),
+  imageItem: optional(Schema.Unknown),
+  itemId: optional(Schema.String),
+  pageBreakItem: optional(Schema.Unknown),
+  questionGroupItem: optional(Schema.Unknown),
+  questionItem: optional(
+    Schema.Struct({ image: optional(Schema.Unknown), question: Question })
+  ),
+  textItem: optional(Schema.Unknown),
+  title: optional(Schema.String),
+  videoItem: optional(Schema.Unknown),
+});
 
 // https://developers.google.com/workspace/forms/api/reference/rest/v1/forms/request
 export const Request = Schema.Union([
@@ -38,7 +98,13 @@ export const Request = Schema.Union([
   }),
   Schema.Struct({
     updateSettings: Schema.Struct({
-      settings: Schema.Record(Schema.String, Schema.Unknown),
+      // https://developers.google.com/workspace/forms/api/reference/rest/v1/forms#FormSettings
+      settings: Schema.Struct({
+        emailCollectionType: optional(
+          Schema.Literals(["DO_NOT_COLLECT", "VERIFIED", "RESPONDER_INPUT"])
+        ),
+        quizSettings: optional(Schema.Struct({ isQuiz: Schema.Boolean })),
+      }),
       updateMask: Schema.String,
     }),
   }),

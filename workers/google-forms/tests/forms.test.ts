@@ -10,6 +10,9 @@ import {
   batchUpdate,
   createForm,
   getForm,
+  NeedsAnotherRoute,
+  prefilledLink,
+  QuestionNotFound,
   ServiceRefused,
   setPublishSettings,
 } from "../src/contracts.ts";
@@ -286,5 +289,42 @@ await test("a batch of Google's requests is passed on with its revision, and the
   );
   assert.ok(
     stale._tag === "Failure" && stale.failure instanceof ServiceRefused
+  );
+});
+
+await test("a pre-filled link names each question by its id read as a hex number, a checkbox once per value", async () => {
+  const { run } = withConnect(functions, google);
+  const link = await run(
+    call(prefilledLink, {
+      account: "p",
+      answers: { "0a1b2c01": "Friday", "0a1b2c02": ["2", "3"] },
+      id: "p-party",
+    })
+  );
+  assert.ok(link._tag === "Success");
+  const url = new URL(link.success.link);
+  assert.equal(url.pathname, "/forms/d/e/p-party-r/viewform");
+  assert.equal(url.searchParams.get("usp"), "pp_url");
+  assert.deepEqual(url.searchParams.getAll(`entry.169552897`), ["Friday"]);
+  assert.deepEqual(url.searchParams.getAll(`entry.169552898`), ["2", "3"]);
+  const unknown = await run(
+    call(prefilledLink, {
+      account: "p",
+      answers: { ffff0000: "x" },
+      id: "p-party",
+    })
+  );
+  assert.ok(
+    unknown._tag === "Failure" && unknown.failure instanceof QuestionNotFound
+  );
+});
+
+await test("a question id that is not hexadecimal falls back to the browser route", async () => {
+  const { run } = withConnect(functions, { body: FORM, status: 200 });
+  const link = await run(
+    call(prefilledLink, { answers: { q1: "Ada" }, id: "f1" })
+  );
+  assert.ok(
+    link._tag === "Failure" && link.failure instanceof NeedsAnotherRoute
   );
 });

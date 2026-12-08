@@ -55,6 +55,13 @@ class RefusedError extends Error {
   override name = "RefusedError";
 }
 
+// Question ids are hexadecimal, as Google's are.
+let questions = 0x5a_00_00_00;
+const hexId = () => {
+  questions += 1;
+  return questions.toString(16);
+};
+
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
@@ -92,7 +99,7 @@ const applyOne = (form: Form, request: Request): Record<string, unknown> => {
     // A question gets an id of its own, which answers name it by; other items get none.
     const { item } = request.createItem;
     const question = item.questionItem;
-    const questionId = isRecord(question) ? newId("q") : undefined;
+    const questionId = isRecord(question) ? hexId() : undefined;
     form.items.splice(index, 0, {
       ...item,
       itemId,
