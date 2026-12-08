@@ -8,7 +8,7 @@ description: >-
 
 A person's rules for one engine, each a function with a sentence he wrote, the functions it looks at, and its parameters as settings; a rule answers continue, deny, hold, or skip when the call is not its business. The strictest answer wins (one deny stops the call, otherwise one hold), and when no rule answers, a default for the kind of caller decides.
 
-Two things ask them. For an agent's call, iii's `approval-gate` asks `rules::check` when none of its own patterns match, and holds the call in the agent's turn until the person answers when the rules say hold. For a call from anything else (another worker, a schedule, a queued delivery, a web request), a function served with iii-effect's guard asks `rules::decide`; it cannot wait for a person, so a held call is refused and says a person is needed.
+Two things ask them. For an agent's call, iii's `approval-gate` asks `rules::check` when none of its own patterns match, and holds the call in the agent's turn until the person answers when the rules say hold. For a call from anything else (another worker, a schedule, a queued delivery, a web request, an agent reaching in through MCP), a function served with iii-effect's guard asks `rules::decide`; it cannot wait for a person, so a held call is refused and says a person is needed. For an agent's call through the harness the guard only refuses what a rule refuses: the gate already asked.
 
 A call the guard refuses fails with code `denied`, `held` or `rules_unavailable`, its message naming the rule and its sentence, or the default that decided. `rules_unavailable` means this worker is not running, is starting, or answered something unreadable.
 
@@ -16,7 +16,7 @@ A call the guard refuses fails with code `denied`, `held` or `rules_unavailable`
 
 - A call was denied or held and you need to know which rule stopped it and what it says.
 - You want to know which rules exist, what each one looks at, and its examples, before acting.
-- A guarded function failed with `rules_unavailable`: this worker is not running.
+- A guarded function failed with `rules_unavailable`: this worker is not running, is starting, or answered something unreadable.
 
 ## Boundaries
 
@@ -31,5 +31,5 @@ A call the guard refuses fails with code `denied`, `held` or `rules_unavailable`
 - `rules::decide` — the guard's question for any other caller: continue, deny or hold, with the deciding rule and every rule's answer.
 - `rules::list` — the rules as a person reads them: each sentence with its examples, what it looks at, whether it is on, the defaults, and what runs while the rules are away.
 - `rules::never-run` — the rule "Nobody may run the functions on this list, whoever asks."
-- `rules::held-account-writes` — the rule "Reading an open account goes ahead; sending, changing or deleting in a held account is stopped for a person, whoever asks."
-- `rules::reads-go-ahead` — the rule "Anything that only reads goes ahead, whoever asks."
+- `rules::held-account-writes` — the rule "Sending, changing or deleting in a held account is stopped for a person, whoever asks, and so is a write that leaves the account out while any account is held. Reads of an open account go ahead."
+- `rules::reads-go-ahead` — the rule "Anything that only reads goes ahead, whoever asks, unless another rule refuses or holds it."

@@ -22,6 +22,7 @@ import { Duration, Effect, Layer, Option, Schedule, Schema } from "effect";
 import { call, implement, layer, observe, serve } from "iii-effect";
 
 import { check as gatePolicy, list } from "../src/contracts.ts";
+import { DEFAULT_CALLER_KINDS } from "../src/settings.ts";
 import {
   configurationGet,
   configurationSet,
@@ -63,6 +64,12 @@ const say = (line: string) =>
 // The settings the proof runs under: one deny, one hold, one function loosened while the rules
 // are away. The account names are made up.
 const PROOF = {
+  // The callers' connection is one of this deployment's workers: named, as a deployment names its
+  // own, so its calls go ahead where no rule answers.
+  callerKinds: [
+    ...DEFAULT_CALLER_KINDS,
+    { kind: "worker", worker: "signalbox-probe-rules-caller" },
+  ],
   rules: {
     "held-account-writes": {
       functions: ["probe-rules::*"],
@@ -451,24 +458,36 @@ const agentSession = Effect.acquireRelease(
 
 const byAgent = (since: number) =>
   Effect.gen(function* agent() {
-    // An agent's call through the harness is approval-gate's to decide: the guard asks nothing.
+    // An agent's call through the harness was decided by approval-gate before it was made: the
+    // guard still refuses what a rule refuses, and lets through what a rule would only hold.
     const session = yield* agentSession;
     const purge = yield* agentCall(session, probePurge.id, "probe-work");
     yield* check(
-      "an agent's call through the harness is left to approval-gate: the guard lets it run",
-      !purge.failed,
+      "an agent's call on the never-run list is still denied through the harness",
+      purge.failed && purge.text.includes("denied"),
       purge.text.slice(0, 240)
     );
-    const event = yield* showEvent(
+    yield* showEvent(
       since,
       probePurge.id,
       (each) => callerOf(each, "worker") === "harness"
     );
+    const send = yield* agentCall(session, probeSend.id, "probe-home");
     yield* check(
-      "its event says the gate decides it",
+      "an agent's send from the held account goes ahead: the gate asked the person before the call",
+      !send.failed,
+      send.text.slice(0, 240)
+    );
+    const event = yield* showEvent(
+      since,
+      probeSend.id,
+      (each) => callerOf(each, "worker") === "harness"
+    );
+    yield* check(
+      "its event says the gate decided it",
       Option.isSome(event) &&
         JSON.stringify(event.value.guard?.reason ?? "").includes(
-          "approval-gate"
+          "approval-gate decided"
         )
     );
 

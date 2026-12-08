@@ -3,7 +3,7 @@
 Rules a person can read, answering continue, deny or hold for a call that is about to run. They are the policy behind two askers:
 
 - **iii's `approval-gate`, for an agent's call.** The gate is the agent harness's pre-call hook: it holds an agent's call in its turn until a person answers, keeps the list of what waits (`approval::list-pending`), and has inline patterns of its own. A call none of its patterns match it asks `rules::check` (its `policy` setting), and holds it when the answer is `needs_approval`. The `policy` setting is in the fork of `approval-gate` offered upstream ([`docs/upstream.md`](../../docs/upstream.md)).
-- **The guard, for every other caller.** A function served with [`iii-effect`](../../packages/iii-effect/README.md#guard)'s `guard()` asks `rules::decide` before its handler runs when the call does not come from an agent: another worker, a queued delivery, a `cron` tick, a web request, a program. It is off unless a worker provides `guard()`. A call from the agent harness is the gate's; the guard lets it through without asking again (`decidedByGate`).
+- **The guard, for every other caller.** A function served with [`iii-effect`](../../packages/iii-effect/README.md#guard)'s `guard()` asks `rules::decide` before its handler runs: for another worker, a queued delivery, a `cron` tick, a web request, a program, and an agent reaching in through MCP. It is off unless a worker provides `guard()`. A call from the agent harness was decided by the gate: the rules still refuse what a rule refuses, and let through what a rule would only hold, because the gate already asked the person (`decidedByGate`).
 
 ## The rules
 
@@ -12,10 +12,12 @@ Each rule is one file in `src/rules/`: a sentence, the functions it looks at, it
 | Rule | Its sentence | Its settings |
 | --- | --- | --- |
 | `never-run` | Nobody may run the functions on this list, whoever asks. | `functions`: the list. Empty by default. |
-| `held-account-writes` | Reading an open account goes ahead; sending, changing or deleting in a held account is stopped for a person, whoever asks. It only sees calls whose function says which account it uses and whether it reads or writes. | `openAccounts`, `heldAccounts`: account names exactly as the app names them, empty by default. `functions`: which functions it checks, `mail::*` by default. |
-| `reads-go-ahead` | Anything that only reads goes ahead, whoever asks. | `functions`: which functions it lets through when they only read, every one (`*`) by default. |
+| `held-account-writes` | Sending, changing or deleting in a held account is stopped for a person, whoever asks, and so is a write that leaves the account out while any account is held. Reads of an open account go ahead. | `heldAccounts`, `openAccounts`: account names exactly as the app names them, empty by default. `functions`: which functions it checks, `mail::*` by default. |
+| `reads-go-ahead` | Anything that only reads goes ahead, whoever asks, unless another rule refuses or holds it. Only reads means the function marks itself read-only. | `functions`: which functions it lets through when they only read, every one (`*`) by default. |
 
-Whether a call only reads is the function's own word: its contract's `readOnly`. The guard reads it from the contract; `rules::check` reads it from the engine, where `iii-effect` registers it as `read_only` metadata. A function that does not say it only reads counts as a write. The account is the call's `account` argument, where the function has one; a call that leaves it out (the service's default account) carries no account, and `held-account-writes` cannot see it.
+With `reads-go-ahead` on, every read goes ahead, a held account's included: holding an account stops its writes, not its reads. `openAccounts` matters only for functions `reads-go-ahead` does not cover, or with it off.
+
+Whether a call only reads is the function's own word: its contract's `readOnly`. The guard reads it from the contract; `rules::check` reads it from the engine, where `iii-effect` registers it as `read_only` metadata. A function that does not say it only reads counts as a write. The account is the call's `account` argument, where the function has one; a write that leaves it out goes to the service's default account, so while any account is held `held-account-writes` holds it too.
 
 `rules::list` gives each rule's sentence with its examples, so a person can check that the rule means what it says. Each example states what happens to the call with the other settings at their defaults.
 
@@ -45,7 +47,7 @@ A rule protects something without asking who calls: every write to a held accoun
 | `rules::list` | `{}` | `{ mode, rules: [{ id, sentence, examples, function, functions, mode }], whenNoRuleApplies, runWhenRulesAway }` |
 | `rules::never-run`, `rules::held-account-writes`, `rules::reads-go-ahead` | the call as the rules saw it, with its caller's kind | `{ answer, reason }` |
 
-`rules::decide` is iii-effect's `decide` contract; the guard is its caller. Until this worker has read its stored settings once since it started, `rules::decide` and `rules::check` fail with `RulesNotReady` instead of answering on their defaults, which are looser than what a person set: the guard treats that as the rules being away, and the gate denies the call. Each rule is a function of this worker, asked in-process; each has its own wide event in the same trace.
+`rules::decide` is iii-effect's `decide` contract; the guard is its caller. `rules::check` answers `needs_approval` while the rules are in `watch` or `off`, so the gate asks the person, as it does with no policy, rather than letting the call through. It looks up whether a function only reads once per function and namespace for ten seconds. Until this worker has read its stored settings once since it started, `rules::decide`, `rules::check` and `rules::list` fail with `RulesNotReady` instead of answering on their defaults, which are looser than what a person set: the guard treats that as the rules being away, and the gate denies the call. Each rule is a function of this worker, asked in-process; each has its own wide event in the same trace.
 
 ## Settings
 
@@ -54,9 +56,9 @@ Entry `rules` in iii's configuration worker (under Compose, `default-rules`). Ch
 | Setting | Default | What it does |
 | --- | --- | --- |
 | `mode` | `on` | `on`: the rules decide. `watch`: every call continues and the reason says what would have happened. `off`: every call continues, no rule is asked. In every mode, while the rules are not running, the guard runs only `runWhenRulesAway`, and the gate denies what it would have asked. |
-| `decidedByGate` | `harness` | The programs whose calls approval-gate decides before they are made. The guard lets their calls through without asking. |
+| `decidedByGate` | `harness` calling from `harness::*` | Calls approval-gate decided before they were made. A rule that refuses still refuses them; what a rule or a default would hold goes ahead, because the gate asked a person. A program can take the name while the harness is away, and with approval-gate down the harness does not wait for it: then such calls get only the refusals. |
 | `callerKinds` | `harness`, `mcp-server`, and any worker calling from `door::mcp` (what the door forwards for an MCP host): agent. `http`: web. `queue`, `cron`, and `iii-engine` calling from `cron::*`: schedule. `iii-workers-call-*`: program. | Which kind each caller name is, first match first. A name no line matches is `unknown`; a call with no caller name is `unidentified`. |
-| `whenNoRuleApplies` | agent: `hold`. unidentified: `deny` (try again). unknown, worker, automation, schedule, web, program: `continue`. | The answer when no rule answers, per kind of caller. Workers have plain names that no line can name all of, so an unknown caller is taken for another worker. |
+| `whenNoRuleApplies` | agent: `hold`. unknown: `hold`. unidentified: `deny` (try again). worker, automation, schedule, web, program: `continue`. | The answer when no rule answers, per kind of caller. Workers have plain names: add a `callerKinds` line for each of your workers that calls guarded functions, or their calls are unknown and held. |
 | `runWhenRulesAway` | `[]` | Functions the guard still runs, with no rule asked, while this worker is stopped, starting, or not answering. The guard reads this list itself, from this entry. It overrides `never-run` while the rules are away, so list exact names. |
 | `rules` | each rule's own | `rules["<id>"].mode` (`on`, `watch`, `off`) and `functions`, plus the rule's own settings. |
 
@@ -95,7 +97,7 @@ Each decision is one wide event: `action: "rules::decide"` in the trace of the g
 - Tests: `tests/rules.test.ts` (every rule's examples, the combining, the defaults, watch and off, a failing rule, refusing before the settings are read, `rules::check` with the engine's read-only mark, the harness's calls left to the gate) and `packages/iii-effect/tests/guard.test.ts` (the guard, the redaction, the away and unreadable cases).
 - On the engine: `live/guard.ts` starts this worker and a throwaway guarded worker and shows, each with its wide events:
   - `never-run` refuses a program, another worker, a queued delivery, a cron tick and a web request;
-  - the guard lets an agent's call through the harness to the gate;
+  - through the harness, an agent's call on the `never-run` list is still denied, and a send the rules would hold goes ahead, the gate having asked;
   - `rules::check` denies, holds and allows as the gate would ask it;
   - a changed setting changes the next decision without a restart;
   - with this worker stopped, a guarded function refuses while one in `runWhenRulesAway` runs.

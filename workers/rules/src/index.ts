@@ -2,7 +2,7 @@ import { Layer } from "effect";
 import { layer, runMain, serve } from "iii-effect";
 
 import manifest from "../package.json" with { type: "json" };
-import { checkLive } from "./check.ts";
+import { checkLive, readOnlyMarks } from "./check.ts";
 import { decideLive, listLive, rulesLive } from "./decide.ts";
 import { settings } from "./settings.ts";
 
@@ -17,7 +17,7 @@ const worker = layer({
 
 runMain(
   serve(decideLive, checkLive, listLive, ...rulesLive).pipe(
-    Layer.provide(settings.layer),
+    Layer.provide(Layer.mergeAll(settings.layer, readOnlyMarks)),
     Layer.provide(worker)
   )
 );

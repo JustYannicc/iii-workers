@@ -1,11 +1,7 @@
 // Whether a function reads or writes, said once per contract: `defineFunction({ ...writes, … })`.
-// The rules (the `rules` worker) hold writes on some accounts, and they learn which calls write and
-// for which account from the contract's `guard` facts.
-//
-// `readOnly` is in iii-effect today: MCP hosts show it, and a view may call such a function.
-// `guard` arrives with the guard in iii-effect; until then defineFunction leaves it out and
-// nothing is asked, and once it is there every contract built with these marks states its facts
-// without being touched again.
+// The rules (the `rules` worker) hold writes on some accounts. The guard learns which calls write
+// and for which account from the contract's `guard` facts; approval-gate's policy, for an agent's
+// call, learns it from `readOnly`, which the engine lists as `read_only`. These marks state both.
 import { Predicate } from "effect";
 
 type Effect = "read" | "write";

@@ -6,7 +6,16 @@
 // reads comes from the function's own contract, which iii-effect registers on the engine as
 // `read_only` metadata (`readOnly: true`). A function that does not say so counts as a write. The
 // account is the call's `account` argument, where the function has one.
-import { Effect, Option, Predicate, Schema } from "effect";
+import {
+  Cache,
+  Context,
+  Duration,
+  Effect,
+  Exit,
+  Layer,
+  Predicate,
+  Schema,
+} from "effect";
 import { call, defineFunction, EvlogLogger, implement } from "iii-effect";
 
 import { check } from "./contracts.ts";
@@ -20,7 +29,10 @@ import { settingsRead } from "./settings.ts";
 export const functionInfo = defineFunction({
   description: "One function as the engine lists it.",
   id: "engine::functions::info",
-  input: Schema.Struct({ function_id: Schema.String }),
+  input: Schema.Struct({
+    function_id: Schema.String,
+    namespace: Schema.optionalKey(Schema.String),
+  }),
   output: Schema.Struct({
     metadata: Schema.optional(
       Schema.NullOr(Schema.Record(Schema.String, Schema.Unknown))
@@ -28,41 +40,55 @@ export const functionInfo = defineFunction({
   }),
 });
 
-// A function's contract changes only when its worker restarts with new code; a minute is fresh
-// enough, and the cap bounds a caller that names many functions.
-const FRESH_MS = 60_000;
-const known = new Map<
-  string,
-  { readonly readOnly: boolean; readonly at: number }
->();
+/** Which functions the engine lists as only reading, looked up once per function a while. */
+export class ReadOnlyMarks extends Context.Service<
+  ReadOnlyMarks,
+  {
+    /** Whether `function_id` in `namespace` is read-only; a lookup that fails says not. */
+    readonly of: (
+      function_id: string,
+      namespace: string | undefined
+    ) => Effect.Effect<{
+      readonly readOnly: boolean;
+      readonly failed?: string;
+    }>;
+  }
+>()("rules/ReadOnlyMarks") {}
 
-/**
- * Whether the engine lists `id` as only reading. A lookup that fails counts as not, and is not
- * kept, so the next call asks again.
- */
-const readOnlyOf = (id: string) =>
-  Effect.gen(function* lookUp() {
-    const cached = known.get(id);
-    if (cached !== undefined && Date.now() - cached.at < FRESH_MS) {
-      return cached.readOnly;
-    }
-    const answered = yield* call(
-      functionInfo,
-      { function_id: id },
-      { timeout: "1 second" }
-    ).pipe(
-      Effect.map(({ metadata }) => metadata?.read_only === true),
-      Effect.option
+// A function's contract changes only when its worker restarts with new code. Ten seconds keeps a
+// stale or a forged mark short; a failed lookup is not kept at all.
+const FRESH = "10 seconds";
+// Between a namespace and a function id in a cache key; neither holds it.
+const SEPARATOR = "\u0001";
+
+export const readOnlyMarks = Layer.effect(
+  ReadOnlyMarks,
+  Effect.gen(function* buildMarks() {
+    const cache = yield* Cache.makeWith(
+      (key: string) => {
+        const [namespace = "", function_id = ""] = key.split(SEPARATOR);
+        return call(
+          functionInfo,
+          { function_id, ...(namespace === "" ? {} : { namespace }) },
+          { timeout: "1 second" }
+        ).pipe(Effect.map(({ metadata }) => metadata?.read_only === true));
+      },
+      {
+        capacity: 1024,
+        timeToLive: (exit) => (Exit.isSuccess(exit) ? FRESH : Duration.zero),
+      }
     );
-    if (Option.isNone(answered)) {
-      return false;
-    }
-    if (known.size >= 1024) {
-      known.clear();
-    }
-    known.set(id, { at: Date.now(), readOnly: answered.value });
-    return answered.value;
-  });
+    return {
+      of: (function_id, namespace) =>
+        Cache.get(cache, `${namespace ?? ""}${SEPARATOR}${function_id}`).pipe(
+          Effect.match({
+            onFailure: (error) => ({ failed: error.code, readOnly: false }),
+            onSuccess: (readOnly) => ({ readOnly }),
+          })
+        ),
+    };
+  })
+);
 
 const accountOf = (args: unknown) =>
   Predicate.hasProperty(args, "account") && typeof args.account === "string"
@@ -81,16 +107,19 @@ const ANSWER = {
 export const checkLive = implement(check, (question) =>
   Effect.gen(function* checkHandler() {
     const log = yield* EvlogLogger;
+    const marks = yield* ReadOnlyMarks;
     // Not ready fails the call: the gate denies a call whose policy cannot answer.
     const all = yield* settingsRead;
     const account = accountOf(question.args);
     // With the rules off nothing looks at what the call does: skip asking the engine.
-    const readOnly =
-      all.mode === "off" ? false : yield* readOnlyOf(question.function_id);
+    const mark =
+      all.mode === "off"
+        ? { readOnly: false }
+        : yield* marks.of(question.function_id, question.namespace);
     const ruleCall: RuleCall = {
       caller: { kind: "agent", worker: HARNESS },
       facts: {
-        effect: readOnly ? "read" : "write",
+        effect: mark.readOnly ? "read" : "write",
         ...(account === undefined ? {} : { account }),
       },
       function: question.function_id,
@@ -103,15 +132,23 @@ export const checkLive = implement(check, (question) =>
         function: question.function_id,
         mode: all.mode,
         session: question.session_id,
+        ...(mark.failed === undefined ? {} : { readOnlyLookup: mark.failed }),
       },
     });
     const decided = yield* evaluate(ruleCall, all);
-    // The rules in watch mode answer continue; the gate then lets the call through.
-    const answer = {
-      decision: ANSWER[decided.decision],
-      reason: decided.reason,
-      ...(decided.rule === undefined ? {} : { rule_id: decided.rule }),
-    };
+    // In watch or off the rules decide nothing. The gate must then do what it does with no policy,
+    // ask the person: an allow here would make it looser than having no rules at all.
+    const answer =
+      all.mode === "on"
+        ? {
+            decision: ANSWER[decided.decision],
+            reason: decided.reason,
+            ...(decided.rule === undefined ? {} : { rule_id: decided.rule }),
+          }
+        : {
+            decision: "needs_approval" as const,
+            reason: `the rules are ${all.mode === "off" ? "switched off" : "in watch only"}, so a person decides (${decided.reason})`,
+          };
     log.set({
       rules: {
         decision: answer.decision,

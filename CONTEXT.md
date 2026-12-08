@@ -30,7 +30,7 @@
 
 **Rule**: a function that answers continue, deny or hold before a call runs, or skip when the call is not its business. Its sentence is what a person reads.
 
-**Guard**: what makes a function ask the rules (`rules::decide`) after its input is decoded and before its handler runs, for a call that does not come from an agent (`guard()` in `iii-effect`). An agent's call is decided by iii's `approval-gate`, whose policy is the same rules (`rules::check`).
+**Guard**: what makes a function ask the rules (`rules::decide`) after its input is decoded and before its handler runs (`guard()` in `iii-effect`). An agent's call through the harness is decided first by iii's `approval-gate`, whose policy is the same rules (`rules::check`); the guard then only refuses what a rule refuses. Every other caller is decided by the guard, agents reaching in through MCP included, and their held calls are refused.
 
 **Hold**: a rule's answer that a person has to decide. An agent's held call waits in its turn, in `approval-gate`'s pending list, until he answers; a call held by the guard is refused, saying so, because nothing can wait for it.
 

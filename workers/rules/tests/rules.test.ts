@@ -16,7 +16,7 @@ import {
   testLayer,
 } from "iii-effect";
 
-import { checkLive, functionInfo } from "../src/check.ts";
+import { checkLive, functionInfo, readOnlyMarks } from "../src/check.ts";
 import { check, list } from "../src/contracts.ts";
 import { decideLive, listLive, rulesLive } from "../src/decide.ts";
 import { kindOf, RULES } from "../src/evaluate.ts";
@@ -104,7 +104,7 @@ for (const { example, id } of examples) {
 }
 
 await test("every rule has a sentence and at least one example of each answer it can give", () => {
-  for (const rule of [neverRun, heldAccountWrites]) {
+  for (const rule of [neverRun, heldAccountWrites, readsGoAhead]) {
     assert.ok(rule.sentence.endsWith("."));
     assert.ok(rule.examples.length >= 2);
   }
@@ -250,13 +250,14 @@ const fallbackFor = async (worker: string | undefined) => {
   return decided;
 };
 
-await test("defaults: an agent outside the gate is held, other callers continue, a nameless caller is told to try again", async () => {
+await test("defaults: an agent outside the gate and an unknown caller are held, other callers continue, a nameless caller is told to try again", async () => {
   const [agent, stranger, reader, web, nameless] = await Promise.all(
     ["mcp-server", "stranger", "reader", "http", undefined].map(fallbackFor)
   );
   assert.equal(agent?.decision, "hold");
-  assert.equal(stranger?.decision, "continue");
-  assert.equal(reader?.decision, "continue");
+  assert.equal(stranger?.decision, "hold");
+  // A plain worker name no callerKinds line names is unknown, held like any stranger.
+  assert.equal(reader?.decision, "hold");
   assert.equal(web?.decision, "continue");
   assert.ok(nameless);
   assert.equal(nameless.decision, "deny");
@@ -267,7 +268,7 @@ await test("a rule in watch only is asked and recorded, and changes nothing", as
   const watching = withSettings({
     rules: { "never-run": { functions: ["mail::purge"], mode: "watch" } },
   });
-  const { decided } = await ask(question("mail::purge", "reader"), watching);
+  const { decided } = await ask(question("mail::purge", "http"), watching);
   assert.equal(decided.decision, "continue");
   assert.ok(decided.evaluated.includes("never-run:deny (watch only)"));
 });
@@ -276,7 +277,7 @@ await test("a rule switched off is not asked", async () => {
   const off = withSettings({
     rules: { "never-run": { functions: ["mail::purge"], mode: "off" } },
   });
-  const { decided } = await ask(question("mail::purge", "reader"), off);
+  const { decided } = await ask(question("mail::purge", "http"), off);
   assert.equal(decided.decision, "continue");
   assert.equal(
     decided.evaluated.some((each) => each.startsWith("never-run")),
@@ -285,7 +286,7 @@ await test("a rule switched off is not asked", async () => {
 });
 
 await test("the rules in watch: everything continues, and the reason says what would have happened", async () => {
-  const { decided } = await ask(question("mail::purge", "reader"), {
+  const { decided } = await ask(question("mail::purge", "http"), {
     ...configured,
     mode: "watch",
   });
@@ -294,7 +295,7 @@ await test("the rules in watch: everything continues, and the reason says what w
 });
 
 await test("the rules off: everything continues and no rule is asked", async () => {
-  const { decided } = await ask(question("mail::purge", "reader"), {
+  const { decided } = await ask(question("mail::purge", "http"), {
     ...configured,
     mode: "off",
   });
@@ -332,7 +333,7 @@ await test("rules::list gives each rule's sentence and whether it is on", async 
   );
   assert.equal(listed.whenNoRuleApplies.agent, "hold");
   // A person checks the rule against its examples, so the list carries them.
-  assert.deepEqual(listed.rules[1]?.examples[2], {
+  assert.deepEqual(listed.rules[1]?.examples[1], {
     answer: "hold",
     says: "An agent sending from the home account is stopped for a person.",
   });
@@ -388,14 +389,46 @@ await test("a rule that fails to answer refuses the call, without quoting its se
   assert.match(decided.reason, /could not answer \(TIMEOUT\)/u);
 });
 
-await test("a call from the harness is the gate's: the guard lets it through without asking the rules", async () => {
-  const { decided } = await ask(
-    question("mail::send", "harness", { account: "home", effect: "write" }),
+const fromHarness = (
+  fn: string,
+  facts: typeof decide.input.Type.facts,
+  callerFunction = "harness::function::call"
+): typeof decide.input.Type => ({
+  caller: { function: callerFunction, worker: "harness" },
+  facts,
+  function: fn,
+  input: {},
+});
+
+await test("a call the gate decided: what a rule would hold goes ahead, what a rule refuses stays refused", async () => {
+  // The gate asked a person about this write before the call was made.
+  const held = await ask(
+    fromHarness("mail::write", { account: "home", effect: "write" }),
     configured
   );
-  assert.equal(decided.decision, "continue");
-  assert.deepEqual(decided.evaluated, []);
-  assert.match(decided.reason, /approval-gate/u);
+  assert.equal(held.decided.decision, "continue");
+  assert.match(held.decided.reason, /approval-gate decided/u);
+  assert.match(held.decided.reason, /would say hold/u);
+  // never-run holds for every caller, the gate's included.
+  const purge = await ask(
+    fromHarness("mail::purge", { effect: "write" }),
+    configured
+  );
+  assert.equal(purge.decided.decision, "deny");
+  assert.equal(purge.decided.rule, "never-run");
+});
+
+await test("a program named harness calling from elsewhere is not taken for the gate's call", async () => {
+  const { decided } = await ask(
+    fromHarness(
+      "mail::write",
+      { account: "home", effect: "write" },
+      "probe::anything"
+    ),
+    configured
+  );
+  assert.equal(decided.decision, "hold");
+  assert.equal(decided.rule, "held-account-writes");
 });
 
 // rules::check, as approval-gate asks it: the function's read-only mark comes from the engine.
@@ -413,10 +446,11 @@ const engineSays = (readOnly: readonly string[]) =>
 
 const gateAsks = async (
   asked: typeof check.input.Type,
-  readOnly: readonly string[] = []
+  readOnly: readonly string[] = [],
+  current: RulesSettings = configured
 ) => {
   const live = serve(checkLive, ...rulesLive, engineSays(readOnly)).pipe(
-    Layer.provide(settings.of(configured)),
+    Layer.provide(Layer.mergeAll(settings.of(current), readOnlyMarks)),
     Layer.provideMerge(testLayer({ name: "rules" }))
   );
   return await Effect.runPromise(
@@ -456,7 +490,7 @@ await test("rules::check: a write from a held account needs approval; an unmarke
 
 await test("rules::check before the settings are read fails, so the gate denies", async () => {
   const live = serve(checkLive, ...rulesLive, engineSays([])).pipe(
-    Layer.provide(settings.layer),
+    Layer.provide(Layer.mergeAll(settings.layer, readOnlyMarks)),
     Layer.provideMerge(testLayer({ name: "rules" }))
   );
   const answer = await Effect.runPromise(
@@ -467,4 +501,16 @@ await test("rules::check before the settings are read fails, so the gate denies"
   assert.ok(
     answer._tag === "Failure" && answer.failure instanceof RulesNotReady
   );
+});
+
+await test("rules::check in watch or off asks the person, as the gate does with no policy", async () => {
+  for (const mode of ["watch", "off"] as const) {
+    // oxlint-disable-next-line no-await-in-loop -- two modes, one after another.
+    const purge = await gateAsks(agentCall("mail::purge"), [], {
+      ...configured,
+      mode,
+    });
+    assert.ok(purge._tag === "Success");
+    assert.equal(purge.success.decision, "needs_approval", mode);
+  }
 });

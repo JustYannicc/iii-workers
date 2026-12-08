@@ -1,15 +1,23 @@
-// The guard's question, rules::decide: the same rules for a call that does not come from an
-// agent (another worker, a schedule, a queued delivery, a web request), on a function that opts in
-// with iii-effect's guard(). An agent's call is approval-gate's to decide, before it is made
-// (rules::check is its policy); the guard leaves calls from the gate's harness alone.
+// The guard's question, rules::decide: the rules for a call to a function that opts in with
+// iii-effect's guard(), from another worker, a schedule, a queued delivery, a web request, or an
+// agent reaching in through MCP. A call from the agent harness was decided by approval-gate before
+// it was made (rules::check is its policy): a rule that refuses still refuses it, and what a rule
+// would only hold goes ahead.
 import { Effect } from "effect";
-import { decide, EvlogLogger, functionMatches, implement } from "iii-effect";
+import { decide, EvlogLogger, implement } from "iii-effect";
 
 import { list } from "./contracts.ts";
-import { evaluate, kindOf, RULES } from "./evaluate.ts";
+import { callerMatches, evaluate, kindOf, RULES } from "./evaluate.ts";
 import type { Decision } from "./evaluate.ts";
 import type { RuleCall } from "./rule.ts";
 import { settings, settingsRead } from "./settings.ts";
+import type { RulesSettings } from "./settings.ts";
+
+/** Whether a call comes from where approval-gate decides calls before they are made. */
+const decidedByGate = (
+  caller: (typeof decide.input.Type)["caller"],
+  all: RulesSettings
+) => all.decidedByGate.some((line) => callerMatches(line, caller));
 
 export const decideLive = implement(decide, (question) =>
   Effect.gen(function* decideHandler() {
@@ -34,15 +42,17 @@ export const decideLive = implement(decide, (question) =>
         mode: all.mode,
       },
     });
-    const { worker } = question.caller;
+    const evaluated = yield* evaluate(ruleCall, all);
+    // A call approval-gate has decided: a deny still refuses it, what would be held goes ahead,
+    // because the gate asked a person before the call was made.
     const decided: Decision =
-      worker !== undefined && functionMatches(all.decidedByGate, worker)
+      decidedByGate(question.caller, all) && evaluated.decision !== "deny"
         ? {
             decision: "continue",
-            evaluated: [],
-            reason: `a call from ${worker}, which approval-gate decides before it is made`,
+            evaluated: evaluated.evaluated,
+            reason: `approval-gate decided this agent call before it was made (the rules alone would say ${evaluated.decision}: ${evaluated.reason})`,
           }
-        : yield* evaluate(ruleCall, all);
+        : evaluated;
     log.set({
       rules: {
         decision: decided.decision,
@@ -77,7 +87,8 @@ export const rulesLive = RULES.map((rule) =>
 
 export const listLive = implement(list, () =>
   Effect.gen(function* listHandler() {
-    const all = yield* settings.get;
+    // The stored settings, not the defaults a fresh start would show.
+    const all = yield* settingsRead;
     return {
       mode: all.mode,
       rules: RULES.map((rule) => {
