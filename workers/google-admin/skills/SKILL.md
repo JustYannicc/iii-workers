@@ -31,142 +31,21 @@ It needs `signalbox-connect` running on the same engine. It is off by default: i
 
 ## Functions
 
-- `google-admin::users::aliases::add` — Adds an alias to a user: another address that delivers to them.
-- `google-admin::users::create-guest` — Creates a guest user for someone outside the Workspace, by their own email address.
-- `google-admin::users::create` — Creates a user in the Workspace the account administers, with a first password.
-- `google-admin::users::photos::delete` — Removes a user's photo.
-- `google-admin::users::delete` — Deletes a user. For 20 days users::undelete can bring them back; after that it is permanent.
-- `google-admin::users::photos::get` — Reads a user's photo, as Google keeps it (96x96).
-- `google-admin::users::get` — Reads one user of the Workspace the account administers, by id or email address.
-- `google-admin::users::aliases::list` — Lists a user's aliases: other addresses that deliver to them.
-- `google-admin::users::list` — Lists the users of the Workspace the account administers, by first name, optionally matching a Directory search such as name:Ada or isSuspended=true.
-- `google-admin::users::make-admin` — Makes a user a super administrator of the Workspace, or takes that away.
-- `google-admin::users::aliases::remove` — Removes an alias from a user; mail to it stops arriving.
-- `google-admin::users::photos::set` — Sets a user's photo from a JPEG, PNG, GIF, BMP or TIFF image given as base64.
-- `google-admin::users::sign-out` — Signs a user out of every web and device session and resets their sign-in cookies.
-- `google-admin::users::undelete` — Restores a user deleted in the last 20 days, by the id users::list with show_deleted gives.
-- `google-admin::users::update` — Changes a user: name, primary address, password, org unit, suspension, recovery details or custom fields. Fields left out stay as they are.
-- `google-admin::groups::aliases::add` — Adds an alias to a group: another address that delivers to it.
-- `google-admin::groups::create` — Creates a group with its own email address.
-- `google-admin::groups::delete` — Deletes a group. Its members stay; the group's address stops.
-- `google-admin::groups::get` — Reads one group of the Workspace the account administers, by id or email address.
-- `google-admin::groups::aliases::list` — Lists a group's aliases: other addresses that deliver to it.
-- `google-admin::groups::list` — Lists the groups of the Workspace the account administers, or the groups one user belongs to.
-- `google-admin::groups::aliases::remove` — Removes an alias from a group; mail to it stops arriving.
-- `google-admin::groups::update` — Changes a group's address, name or description. Fields left out stay as they are.
-- `google-admin::members::add` — Adds a user or a group to a group, as member unless given.
-- `google-admin::members::get` — Reads one direct member of a group: their role and status.
-- `google-admin::members::has` — Says whether a user is in a group, directly or through a group inside it.
-- `google-admin::members::list` — Lists the members of one group: who, their role in it, and whether they are a user or a group.
-- `google-admin::members::remove` — Removes a member from a group.
-- `google-admin::members::update` — Changes a member's role in a group, or how they receive its mail.
-- `google-admin::org-units::create` — Creates an org unit under a parent.
-- `google-admin::org-units::delete` — Deletes an empty org unit. Google refuses while users or devices are in it.
-- `google-admin::org-units::get` — Reads one org unit by path or id.
-- `google-admin::org-units::list` — Lists the org units of the Workspace: under one unit, or all of them.
-- `google-admin::org-units::update` — Renames an org unit, changes its description, or moves it under another parent.
-- `google-admin::domains::create` — Adds a secondary domain to the Workspace; it works once its owner verifies it.
-- `google-admin::domains::delete` — Removes a secondary domain from the Workspace.
-- `google-admin::domains::get` — Reads one domain: verified or not, primary or not, its aliases.
-- `google-admin::domains::list` — Lists the Workspace's domains, primary and secondary.
-- `google-admin::domain-aliases::create` — Adds a domain alias: another domain whose addresses deliver to the parent domain's users.
-- `google-admin::domain-aliases::delete` — Removes a domain alias.
-- `google-admin::domain-aliases::get` — Reads one domain alias.
-- `google-admin::domain-aliases::list` — Lists the Workspace's domain aliases, or one domain's.
-- `google-admin::roles::create` — Creates a custom admin role from privileges.
-- `google-admin::roles::delete` — Deletes a custom admin role.
-- `google-admin::roles::get` — Reads one admin role and its privileges.
-- `google-admin::roles::list` — Lists the Workspace's admin roles, built-in and custom.
-- `google-admin::roles::update` — Changes a custom role's name, description or privileges (privileges given replace the old).
-- `google-admin::role-assignments::create` — Gives a user or group an admin role, across the Workspace or in one org unit.
-- `google-admin::role-assignments::delete` — Takes an admin role away: deletes the assignment.
-- `google-admin::role-assignments::get` — Reads one role assignment.
-- `google-admin::role-assignments::list` — Lists who holds which admin role: all assignments, one user's, or one role's.
-- `google-admin::privileges::list` — Lists every privilege an admin role can be built from.
-- `google-admin::schemas::create` — Creates a custom user schema: fields every user can then carry.
-- `google-admin::schemas::delete` — Deletes a custom user schema and the values users had in it.
-- `google-admin::schemas::get` — Reads one custom user schema.
-- `google-admin::schemas::list` — Lists the Workspace's custom user schemas and their fields.
-- `google-admin::schemas::update` — Changes a custom user schema's display name or fields (fields given replace the old).
-- `google-admin::tokens::delete` — Revokes one app's access to a user's account.
-- `google-admin::tokens::get` — Reads one app's access to a user's account.
-- `google-admin::tokens::list` — Lists the apps a user has let into their account, with the scopes each holds.
-- `google-admin::asps::delete` — Revokes one of a user's app-specific passwords.
-- `google-admin::asps::get` — Reads one of a user's app-specific passwords.
-- `google-admin::asps::list` — Lists a user's app-specific passwords (not the passwords themselves).
-- `google-admin::verification-codes::generate` — Makes a new set of backup verification codes for a user; the old ones stop working.
-- `google-admin::verification-codes::invalidate` — Makes every backup verification code of a user stop working.
-- `google-admin::verification-codes::list` — Lists a user's unused backup verification codes: each signs them in once in place of a second step.
-- `google-admin::two-step-verification::turn-off` — Turns off two-step verification for a user, such as one who lost their phone.
-- `google-admin::customer::get` — Reads the Workspace account the account administers: its id, primary domain, contact details and address.
-- `google-admin::customer::update` — Changes the Workspace account's secondary contact address, language, phone number or postal address. Fields left out stay as they are.
-- `google-admin::chromeos::change-status` — Disables, re-enables or deprovisions up to 50 ChromeOS devices. A deprovisioned device must be wiped before it enrolls again.
-- `google-admin::chromeos::count` — Counts the ChromeOS devices matching a device search, or under one org unit.
-- `google-admin::chromeos::get` — Reads one ChromeOS device.
-- `google-admin::chromeos::commands::get` — Reads a command sent to a ChromeOS device: its state and result.
-- `google-admin::chromeos::issue-command` — Sends a ChromeOS device a command: reboot, screenshot, set volume, wipe users, powerwash, remote desktop, logs. Read its outcome with chromeos::commands::get.
-- `google-admin::chromeos::list` — Lists the Workspace's ChromeOS devices, optionally matching a device search or under one org unit.
-- `google-admin::chromeos::move` — Moves up to 50 ChromeOS devices into one org unit.
-- `google-admin::chromeos::update` — Changes a ChromeOS device's annotations (user, location, asset id, notes) or moves it to an org unit.
-- `google-admin::mobile-devices::act` — Approves or blocks a mobile device, wipes the work account from it or wipes it whole, or cancels a wipe.
-- `google-admin::mobile-devices::delete` — Removes a mobile device from the Workspace's list; it syncs again unless blocked.
-- `google-admin::mobile-devices::get` — Reads one mobile device.
-- `google-admin::mobile-devices::list` — Lists the mobile devices syncing with the Workspace, optionally matching a device search.
-- `google-admin::printers::create` — Adds a printer for ChromeOS devices and users.
-- `google-admin::printers::create-many` — Adds up to 50 printers at once; each that fails is listed with why.
-- `google-admin::printers::delete` — Removes a printer.
-- `google-admin::printers::delete-many` — Removes up to 100 printers at once; each that fails is listed with why.
-- `google-admin::printers::get` — Reads one printer's configuration.
-- `google-admin::printers::models` — Lists the printer models ChromeOS can be set up with.
-- `google-admin::printers::list` — Lists the Workspace's printers, optionally of one org unit or matching a filter.
-- `google-admin::printers::update` — Changes a printer's name, description, address or model. Fields left out stay as they are.
-- `google-admin::print-servers::create` — Adds a print server.
-- `google-admin::print-servers::create-many` — Adds up to 50 print servers at once; each that fails is listed with why.
-- `google-admin::print-servers::delete` — Removes a print server.
-- `google-admin::print-servers::delete-many` — Removes up to 100 print servers at once; each that fails is listed with why.
-- `google-admin::print-servers::get` — Reads one print server's configuration.
-- `google-admin::print-servers::list` — Lists the Workspace's print servers, optionally of one org unit or matching a filter.
-- `google-admin::print-servers::update` — Changes a print server's name, description or address. Fields left out stay as they are.
-- `google-admin::buildings::create` — Adds a building, with its floors, address or coordinates.
-- `google-admin::buildings::delete` — Removes a building.
-- `google-admin::buildings::get` — Reads one building: its name, floors, address and coordinates.
-- `google-admin::buildings::list` — Lists the Workspace's buildings.
-- `google-admin::buildings::update` — Changes a building's name, description, floors, address or coordinates. Fields left out stay as they are.
-- `google-admin::calendar-resources::create` — Adds a room or other bookable resource.
-- `google-admin::calendar-resources::delete` — Removes a room or other bookable resource.
-- `google-admin::calendar-resources::get` — Reads one room or other bookable resource, with its calendar address.
-- `google-admin::calendar-resources::list` — Lists the Workspace's rooms and other bookable resources, optionally matching a search.
-- `google-admin::calendar-resources::update` — Changes a bookable resource's name, building, floor, capacity, features or descriptions. Fields left out stay as they are.
-- `google-admin::features::create` — Adds a feature rooms can have.
-- `google-admin::features::delete` — Removes a room feature.
-- `google-admin::features::get` — Reads one room feature.
-- `google-admin::features::list` — Lists the features rooms can have.
-- `google-admin::features::rename` — Renames a room feature; the rooms that have it keep it.
-- `google-admin::reports::customer-usage` — Reads the Workspace's usage figures for one day, across its applications.
-- `google-admin::reports::entity-usage` — Reads usage figures of entities other than users, such as communities, for one day.
-- `google-admin::reports::activities` — Reads the audit log of one application (admin, login, drive, gmail, groups, token and more): who did what, when, from where.
-- `google-admin::reports::user-usage` — Reads usage figures per user for one day, such as mail sent or Drive files made.
-- `google-admin::transfers::create` — Transfers ownership of one user's data in the applications given (such as Drive files and calendars) to another user, such as before deleting the first.
-- `google-admin::transfers::applications::get` — Reads one application whose data can be transferred, with its choices.
-- `google-admin::transfers::get` — Reads one data transfer and how far it got.
-- `google-admin::transfers::applications::list` — Lists the applications whose data can be transferred between users, with the choices each takes.
-- `google-admin::transfers::list` — Lists data transfers, optionally from or to one user or by status.
-- `google-admin::support::create` — Opens a support case with Google about the Workspace. Not built yet: fails with NotOffered, which names the planned route.
-- `google-admin::access-levels::list` — Lists the context-aware access levels of an access policy. Not built yet: fails with NotOffered, which names the planned route.
-- `google-admin::alerts::list` — Lists the security alert center's alerts, optionally matching a filter. Not built yet: fails with NotOffered, which names the planned route.
-- `google-admin::chrome-browsers::list` — Lists the Chrome browsers the Workspace manages, optionally under one org unit or matching a search. Not built yet: fails with NotOffered, which names the planned route.
-- `google-admin::endpoint-devices::list` — Lists company-owned devices and Windows, Mac and Linux endpoints, optionally matching a filter (Android and iOS: google-admin::mobile-devices::list). Not built yet: fails with NotOffered, which names the planned route.
-- `google-admin::licenses::list` — Lists the Workspace licences of one product, optionally one plan or one user. Not built yet: fails with NotOffered, which names the planned route.
-- `google-admin::saml-apps::list` — Lists the SAML apps the Workspace signs people in to, and whether each is on. Not built yet: fails with NotOffered, which names the planned route.
-- `google-admin::settings::list` — Lists security and app settings and where each applies: two-step enforcement, password policy, Drive and Calendar sharing and more. Not built yet: fails with NotOffered, which names the planned route.
-- `google-admin::sso-profiles::list` — Lists single sign-on profiles and the identity provider each uses. Not built yet: fails with NotOffered, which names the planned route.
-- `google-admin::subscriptions::list` — Lists the Workspace's subscriptions: plan, seats, renewal and billing state. Not built yet: fails with NotOffered, which names the planned route.
-- `google-admin::vault::matters::list` — Lists Vault matters, the cases holds and exports belong to. Not built yet: fails with NotOffered, which names the planned route.
-- `google-admin::data-export::start` — Starts an export of the whole organization's data; Google emails the super admins when it is ready. Not built yet: fails with NotOffered, which names the planned route.
-- `google-admin::data-migration::start` — Starts migrating mail, calendars or contacts into Workspace users from another provider. Not built yet: fails with NotOffered, which names the planned route.
-- `google-admin::app-access::update` — Sets whether a third-party app may reach the Workspace's data through OAuth: trusted, limited or blocked, for the Workspace or one org unit. Not built yet: fails with NotOffered, which names the planned route.
-- `google-admin::chrome-policies::update` — Sets Chrome policies for the users, browsers or devices of one org unit. Not built yet: fails with NotOffered, which names the planned route.
-- `google-admin::recovery::update` — Lets super admins recover their own account by email or phone, or stops it. Not built yet: fails with NotOffered, which names the planned route.
-- `google-admin::settings::update` — Changes one security, app or Gmail setting for the Workspace, one org unit or one group. Not built yet: fails with NotOffered, which names the planned route.
-- `google-admin::groups::settings::update` — Changes a group's access settings: who can join, post, see members and contact owners, outside members, moderation. Fields left out stay as they are. Not built yet: fails with NotOffered, which names the planned route.
-- `google-admin::domains::verify` — Verifies that the Workspace owns a domain. Without a record in place yet, answers the token to put in DNS and leaves the domain unverified. Not built yet: fails with NotOffered, which names the planned route.
+Every function takes `account` (the default account without it); lists take `limit` and `page_token`.
+
+- Users: find, read, add, change (name, address, password, org unit, suspension), delete and restore, make admin, sign out, add a guest: `google-admin::users::list`, `google-admin::users::get`, `google-admin::users::create`, `google-admin::users::update`, `google-admin::users::delete`, `google-admin::users::undelete`, `google-admin::users::make-admin`, `google-admin::users::sign-out`, `google-admin::users::create-guest`.
+- A user's aliases and photo (photo as base64): `google-admin::users::aliases::list`, `google-admin::users::aliases::add`, `google-admin::users::aliases::remove`, `google-admin::users::photos::get`, `google-admin::users::photos::set`, `google-admin::users::photos::delete`.
+- A user's sign-in security: app access, app passwords, backup codes, two-step: `google-admin::tokens::list`, `google-admin::tokens::get`, `google-admin::tokens::delete`, `google-admin::asps::list`, `google-admin::asps::get`, `google-admin::asps::delete`, `google-admin::verification-codes::list`, `google-admin::verification-codes::generate`, `google-admin::verification-codes::invalidate`, `google-admin::two-step-verification::turn-off`.
+- Groups and their aliases: `google-admin::groups::list`, `google-admin::groups::get`, `google-admin::groups::create`, `google-admin::groups::update`, `google-admin::groups::delete`, `google-admin::groups::aliases::list`, `google-admin::groups::aliases::add`, `google-admin::groups::aliases::remove`.
+- Members: list, read, check (also through nested groups), add by address, change role or mail delivery, remove: `google-admin::members::list`, `google-admin::members::get`, `google-admin::members::has`, `google-admin::members::add`, `google-admin::members::update`, `google-admin::members::remove`.
+- Org units, by path such as /Sales or id:…: `google-admin::org-units::list`, `google-admin::org-units::get`, `google-admin::org-units::create`, `google-admin::org-units::update`, `google-admin::org-units::delete`.
+- Domains and domain aliases: `google-admin::domains::list`, `google-admin::domains::get`, `google-admin::domains::create`, `google-admin::domains::delete`, `google-admin::domain-aliases::list`, `google-admin::domain-aliases::get`, `google-admin::domain-aliases::create`, `google-admin::domain-aliases::delete`.
+- Admin roles, who holds them, and the privileges they are built from: `google-admin::roles::list`, `google-admin::roles::get`, `google-admin::roles::create`, `google-admin::roles::update`, `google-admin::roles::delete`, `google-admin::role-assignments::list`, `google-admin::role-assignments::get`, `google-admin::role-assignments::create`, `google-admin::role-assignments::delete`, `google-admin::privileges::list`.
+- Custom user fields, and the Workspace account itself: `google-admin::schemas::list`, `google-admin::schemas::get`, `google-admin::schemas::create`, `google-admin::schemas::update`, `google-admin::schemas::delete`, `google-admin::customer::get`, `google-admin::customer::update`.
+- ChromeOS devices: find, annotate, move, disable or deprovision (needs `deprovision_reason`), count, send commands and read their outcome: `google-admin::chromeos::list`, `google-admin::chromeos::get`, `google-admin::chromeos::update`, `google-admin::chromeos::move`, `google-admin::chromeos::change-status`, `google-admin::chromeos::count`, `google-admin::chromeos::issue-command`, `google-admin::chromeos::commands::get`.
+- Mobile devices: find, approve, block, wipe, remove: `google-admin::mobile-devices::list`, `google-admin::mobile-devices::get`, `google-admin::mobile-devices::act`, `google-admin::mobile-devices::delete`.
+- Printers, printer models and print servers: `google-admin::printers::list`, `google-admin::printers::get`, `google-admin::printers::create`, `google-admin::printers::create-many`, `google-admin::printers::update`, `google-admin::printers::delete`, `google-admin::printers::delete-many`, `google-admin::printers::models`, `google-admin::print-servers::list`, `google-admin::print-servers::get`, `google-admin::print-servers::create`, `google-admin::print-servers::create-many`, `google-admin::print-servers::update`, `google-admin::print-servers::delete`, `google-admin::print-servers::delete-many`.
+- Buildings, rooms and other bookable resources, room features: `google-admin::buildings::list`, `google-admin::buildings::get`, `google-admin::buildings::create`, `google-admin::buildings::update`, `google-admin::buildings::delete`, `google-admin::calendar-resources::list`, `google-admin::calendar-resources::get`, `google-admin::calendar-resources::create`, `google-admin::calendar-resources::update`, `google-admin::calendar-resources::delete`, `google-admin::features::list`, `google-admin::features::get`, `google-admin::features::create`, `google-admin::features::rename`, `google-admin::features::delete`.
+- The audit log per application, usage by day: `google-admin::reports::activities`, `google-admin::reports::customer-usage`, `google-admin::reports::user-usage`, `google-admin::reports::entity-usage`.
+- Data transfers between users: `google-admin::transfers::applications::list`, `google-admin::transfers::applications::get`, `google-admin::transfers::create`, `google-admin::transfers::list`, `google-admin::transfers::get`.
+- Not built yet, failing with `NotOffered` and its planned route (inputs as they will be): `google-admin::licenses::list`, `google-admin::groups::settings::update`, `google-admin::domains::verify`, `google-admin::subscriptions::list`, `google-admin::recovery::update`, `google-admin::support::create`, `google-admin::chrome-policies::update`, `google-admin::chrome-browsers::list`, `google-admin::endpoint-devices::list`, `google-admin::alerts::list`, `google-admin::data-export::start`, `google-admin::data-migration::start`, `google-admin::vault::matters::list`, `google-admin::settings::list`, `google-admin::settings::update`, `google-admin::sso-profiles::list`, `google-admin::app-access::update`, `google-admin::saml-apps::list`, `google-admin::access-levels::list`.
