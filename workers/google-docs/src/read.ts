@@ -189,6 +189,9 @@ export const getTextLive = implement(getText, (input) =>
     });
     return {
       ...read,
+      // In a header, footer or footnote, where it ends, not where the body does.
+      end_index:
+        input.segment_id === undefined ? read.end_index : endOf(content),
       next_index: part.next_index,
       paragraphs: part.paragraphs,
       tables: tablesOf(elements),

@@ -3,6 +3,7 @@ import { chipHandlers } from "./chips-live.ts";
 import { commentHandlers } from "./comments-live.ts";
 import { insertRefusals } from "./planned-editor.ts";
 import { fileRefusals } from "./planned-files.ts";
+import { sharingRefusals } from "./planned-sharing.ts";
 import { toolRefusals } from "./planned-tools.ts";
 import {
   countDocumentLive,
@@ -27,4 +28,5 @@ export const allHandlers = [
   ...insertRefusals,
   ...toolRefusals,
   ...fileRefusals,
+  ...sharingRefusals,
 ] as const;

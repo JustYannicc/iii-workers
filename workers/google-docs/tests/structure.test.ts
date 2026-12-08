@@ -219,3 +219,17 @@ await test("a header for one tab names it through the first section break, and a
     },
   });
 });
+
+await test("a named style's mask of * stays as Google takes it", async () => {
+  const { request } = await once(updateNamedStyle, {
+    document_id: "doc1",
+    fields: "*",
+    named_style_type: "NORMAL_TEXT",
+  });
+  assert.deepEqual(request, {
+    updateNamedStyle: {
+      fields: "*",
+      namedStyle: { namedStyleType: "NORMAL_TEXT" },
+    },
+  });
+});

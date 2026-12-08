@@ -79,18 +79,20 @@ export {
   copyDocument,
   documentActivity,
   documentDetails,
-  emailDocument,
-  exportDocument,
   listVersions,
   moveDocument,
-  publishDocument,
   renameDocument,
-  requestApproval,
   runExtension,
-  shareDocument,
   starDocument,
   trashDocument,
 } from "./planned-files.ts";
+export {
+  emailDocument,
+  exportDocument,
+  publishDocument,
+  requestApproval,
+  shareDocument,
+} from "./planned-sharing.ts";
 export {
   createFooter,
   createFootnote,

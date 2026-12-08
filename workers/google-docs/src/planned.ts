@@ -1,9 +1,9 @@
 // What a person can do with a Google Doc that this worker cannot do yet. Each has its function
 // already, under the name it will keep and with the input and output it will have, so a caller's
 // code does not change the day its route is built; today it fails with NotOffered, naming why and
-// the route planned for it. The contracts are in planned-editor.ts (no Google API offers them; the
-// route is iii's browser worker in the Docs editor) and planned-files.ts (another Google API
-// offers them, outside the one origin this worker reaches).
+// the route planned for it. The contracts are in planned-editor.ts and planned-tools.ts (no Google
+// API offers them; the route is iii's browser worker in the Docs editor) and planned-files.ts
+// (another Google API offers them, outside the one origin this worker reaches).
 import { Effect, Schema } from "effect";
 import type { reads, writes } from "google-suite";
 import { defineFunction, implement } from "iii-effect";
