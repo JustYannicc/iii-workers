@@ -107,7 +107,16 @@ const albumAnswer = (
     }
     case ":batchAddMediaItems": {
       if (ids.some((each) => !state.items.has(each))) {
-        return { ...missing, status: 400 };
+        return {
+          body: {
+            error: {
+              code: 400,
+              message: "Request contains an invalid media item id.",
+              status: "INVALID_ARGUMENT",
+            },
+          },
+          status: 400,
+        };
       }
       album.items.push(...ids.filter((each) => !album.items.includes(each)));
       return ok({});

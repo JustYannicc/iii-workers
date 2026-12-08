@@ -2,7 +2,7 @@
 
 A person's Google Photos as functions on the engine: they pick photos and videos in Google's own page and the worker reads what they picked, and the worker keeps albums of its own in their library, for any Google account connected through [`signalbox-connect`](../connect).
 
-Photos is two services of the Google suite. One Google sign-in serves [Gmail](../gmail), [Google Drive](../drive), Photos and any other Google service a person turns on; turning one on later asks Google only for what it adds. The worker holds no token and has no settings.
+Photos is two services of the Google suite. One Google sign-in serves [Gmail](../gmail), [Google Drive](../drive), Photos and any other Google service a person turns on; turning one on later asks Google only for what it adds. The worker holds no token.
 
 **Why picking.** Since 31 March 2025 Google's Photos Library API reaches only what an app made itself; the scopes that read a person's whole library are gone ([Google's notice](https://developers.google.com/photos/support/updates)). A person's own photos are reached through the [Picker API](https://developers.google.com/photos/picker/guides/get-started-picker): the app starts a session, the person opens its link and picks, and the app reads what was picked until the session ends.
 
@@ -60,6 +60,14 @@ The person opens `picker_link` signed in to the same Google account. It cannot b
 
 Picked items cannot go into the worker's albums: Google lets an app add only items it uploaded itself, and uploading needs bytes (see [Not here](#not-here)).
 
+## Settings
+
+Changed while the worker runs with `configuration::set` on the worker's entry.
+
+| Setting | Default | For |
+| --- | --- | --- |
+| `batchConcurrency` | 10 | How many items `photos::library-items::batch-get` reads at once. Google's `batchGet` repeats a query key, which connect cannot send, so each item is one request against the project's Library quota |
+
 ## Failures
 
 | Failure | Means | What helps |
@@ -67,7 +75,7 @@ Picked items cannot go into the worker's albums: Google lets an app add only ite
 | `AccountNotFound` | No Google account is connected, or none has that name | A person opens its `sign_in_url` |
 | `SignInRequired` | The sign-in was revoked, or Photos (or Photos Library) is not turned on for the account | A person opens its `sign_in_url` |
 | `ServiceUnavailable` | Google or connect could not be reached; the sign-in is kept | Try again later |
-| `ServiceRefused` | Google answered with an error: 400 from `photos::media::list` while the person is still picking, 404 for a session that ended or an album or item this app did not make, 403 once a session expired | Read its `reason` |
+| `ServiceRefused` | Google answered with an error: 400 from `photos::media::list` while the person is still picking, 404 for a session that ended, 403 once it expired; 404, 400 or 403 for an album or item this app did not make (Google documents 404 for an unknown id and 400 for a malformed one) | Read its `reason` |
 | `UnexpectedAnswer` | Google answered with something this worker cannot read | For a change, look before sending it again: it may have happened |
 
 ## Permissions
