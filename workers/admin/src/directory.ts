@@ -44,9 +44,9 @@ const GoogleGroup = Schema.Struct({
 const GoogleMember = Schema.Struct({
   email: Schema.optionalKey(Schema.String),
   id: Schema.String,
-  role: Schema.optionalKey(Schema.String),
+  role: Schema.String,
   status: Schema.optionalKey(Schema.String),
-  type: Schema.optionalKey(Schema.String),
+  type: Schema.String,
 });
 const nextPageToken = Schema.optionalKey(Schema.String);
 const UserPage = Schema.Struct({
@@ -90,9 +90,9 @@ const group = (found: typeof GoogleGroup.Type) => {
 const member = (found: typeof GoogleMember.Type) => ({
   email: found.email ?? null,
   id: found.id,
-  role: found.role ?? "MEMBER",
+  role: found.role,
   status: found.status ?? null,
-  type: found.type ?? "USER",
+  type: found.type,
 });
 
 /** How many came back, on the wide event: never who. */

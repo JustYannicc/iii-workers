@@ -1,7 +1,7 @@
 /* oxlint-disable no-redeclare -- a schema and its type share a name. */
 // What the worker offers: ids, typed input and output, typed failures. Every function takes
 // `account`, the name of a connected Google account that administers a Workspace; without it the
-// default account is used. Every function reads; changing the directory waits for the importer.
+// default account is used. Every function reads.
 import { Schema } from "effect";
 import { reads } from "google-suite";
 import { defineFunction } from "iii-effect";
@@ -15,8 +15,9 @@ export const { Failure } = service;
 const { account } = service;
 
 /** A user or group as the Directory API names one: its id, or its email address. */
+// Never only dots: "." and ".." would be read as part of the address.
 const Key = Schema.String.check(
-  Schema.isPattern(/^[A-Za-z0-9._%+-]+(?:@[A-Za-z0-9.-]+)?$/u)
+  Schema.isPattern(/^(?!\.+$)[A-Za-z0-9._%+'-]+(?:@[A-Za-z0-9.-]+)?$/u)
 );
 
 const Limit = (most: number) =>
@@ -59,7 +60,9 @@ export const Member = Schema.Struct({
   email: Schema.NullOr(Schema.String),
   id: Schema.String,
   role: Schema.String.annotate({ description: "OWNER, MANAGER or MEMBER." }),
-  status: Schema.NullOr(Schema.String),
+  status: Schema.NullOr(Schema.String).annotate({
+    description: "ACTIVE, ARCHIVED, SUSPENDED or UNDEFINED.",
+  }),
   type: Schema.String.annotate({
     description: "USER, GROUP, CUSTOMER or EXTERNAL.",
   }),
@@ -69,7 +72,7 @@ export type Member = typeof Member.Type;
 export const listUsers = defineFunction({
   ...reads,
   description:
-    "Lists the users of the Workspace the account administers, by name order, optionally matching a Directory search such as name:Ada or isSuspended=true.",
+    "Lists the users of the Workspace the account administers, by first name, optionally matching a Directory search such as name:Ada or isSuspended=true.",
   error: Failure,
   id: "admin::users::list",
   input: Schema.Struct({
@@ -116,9 +119,19 @@ export const listGroups = defineFunction({
       })
     ),
     user: Schema.optionalKey(
-      Key.annotate({ description: "Only the groups this user belongs to." })
+      Key.annotate({
+        description:
+          "Only the groups this user belongs to. Google searches groups only across the Workspace, so this cannot be given with query.",
+      })
     ),
-  }),
+  }).check(
+    Schema.makeFilter(
+      (given) =>
+        given.user === undefined ||
+        given.query === undefined ||
+        "Give user or query, not both: Google searches groups only across the Workspace."
+    )
+  ),
   output: Schema.Struct({
     groups: Schema.Array(Group),
     next_page_token: NextPage,

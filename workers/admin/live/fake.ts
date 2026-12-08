@@ -66,11 +66,19 @@ const fake: Fake = {
     if (path === "/admin/directory/v1/groups") {
       return ok({ groups });
     }
-    if (path === "/admin/directory/v1/groups/sales@example.com/members") {
-      return ok({ members });
-    }
-    if (path.startsWith("/admin/directory/v1/groups/")) {
-      return ok(groups[0]);
+    const inGroups =
+      /^\/admin\/directory\/v1\/groups\/(?<key>[^/]+)(?<members>\/members)?$/u.exec(
+        path
+      );
+    if (inGroups?.groups !== undefined) {
+      const { key, members: wantsMembers } = inGroups.groups;
+      const found = groups.find(
+        (each) => each.id === key || each.email === key
+      );
+      if (found === undefined) {
+        return missing;
+      }
+      return wantsMembers === undefined ? ok(found) : ok({ members });
     }
     return {
       body: { error: { code: 404, message: `The fake has no ${sent.path}.` } },
