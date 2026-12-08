@@ -7,7 +7,7 @@ import { Effect, Layer } from "effect";
 import { implement, serve, testLayer } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 
-import { statusOf, urlOf, withhold } from "./api.ts";
+import { statusOf, urlOf, withheldAt, withhold } from "./api.ts";
 import { getAccount, request } from "./contracts.ts";
 import type { Account, RequestFailure, Service } from "./contracts.ts";
 import { whyNot } from "./services.ts";
@@ -81,7 +81,7 @@ export const withConnect = (
           body:
             at === undefined
               ? reply.body
-              : withhold(reply.body, at.api.withhold ?? []),
+              : withhold(reply.body, withheldAt(at.api.withhold, input.path)),
           content_type: reply.content_type ?? null,
           headers: reply.headers ?? {},
           labels,
