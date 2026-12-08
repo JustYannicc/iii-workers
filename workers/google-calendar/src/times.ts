@@ -1,0 +1,116 @@
+// When an event is, as Google takes it: a day, a local time in a time zone, or a moment with its
+// offset. A local time, or any timed event that repeats, needs a time zone; the calendar's own is
+// asked for when the caller gives none.
+import { Effect, Schema } from "effect";
+import { given } from "signalbox-connect/service";
+
+import { BadTimes } from "./common.ts";
+import { V3, withSeconds } from "./google.ts";
+import { service } from "./service.ts";
+
+const DAY = /^\d{4}-\d{2}-\d{2}$/u;
+const OFFSET = /(?:Z|[+-]\d{2}:\d{2})$/u;
+
+type Kind = "day" | "local" | "instant";
+export const kindOf = (time: string): Kind => {
+  if (DAY.test(time)) {
+    return "day";
+  }
+  return OFFSET.test(time) ? "instant" : "local";
+};
+
+/** Why start and end cannot make an event, or undefined when they can. */
+export const misfit = (start: string, end: string): string | undefined => {
+  const [from, to] = [kindOf(start), kindOf(end)];
+  if ((from === "day") !== (to === "day")) {
+    return "start and end must both be days (an all-day event) or both be times";
+  }
+  if (from === "day") {
+    return end > start
+      ? undefined
+      : "an all-day event ends on the day after its last day, so end must be after start";
+  }
+  if (from === to) {
+    const after =
+      from === "instant"
+        ? Date.parse(end) > Date.parse(start)
+        : withSeconds(end) > withSeconds(start);
+    return after ? undefined : "end must be after start";
+  }
+  return undefined;
+};
+
+// https://developers.google.com/workspace/calendar/api/v3/reference/calendarList/get#response
+const ZoneAnswer = Schema.Struct({
+  timeZone: Schema.optionalKey(Schema.String),
+});
+
+interface Times {
+  readonly start?: string | undefined;
+  readonly end?: string | undefined;
+  readonly time_zone?: string | undefined;
+  readonly recurrence?: readonly string[] | undefined;
+}
+
+type GoogleTime =
+  | { readonly date: string }
+  | { readonly dateTime?: string; readonly timeZone?: string };
+
+/**
+ * start and end as Google's event takes them, each undefined when not given. Fails with BadTimes
+ * when they cannot make an event, or a time zone is needed and the calendar has none.
+ */
+export const timesOf = (
+  account: string | undefined,
+  calendarId: string,
+  input: Times
+) =>
+  Effect.gen(function* times() {
+    const { end, start } = input;
+    const reason =
+      start === undefined || end === undefined ? undefined : misfit(start, end);
+    if (reason !== undefined) {
+      return yield* new BadTimes({ reason });
+    }
+    const kinds = [start, end].flatMap((each) =>
+      each === undefined ? [] : [kindOf(each)]
+    );
+    const repeating = (input.recurrence ?? []).length > 0;
+    const needsZone =
+      kinds.includes("local") ||
+      (repeating && kinds.some((kind) => kind !== "day"));
+    let zone = input.time_zone;
+    if (zone === undefined && needsZone) {
+      zone = (yield* service
+        .send({
+          account,
+          method: "GET",
+          path: `${V3}/users/me/calendarList/${encodeURIComponent(calendarId)}`,
+          query: { fields: "timeZone" },
+        })
+        .pipe(service.as(ZoneAnswer))).timeZone;
+      if (zone === undefined) {
+        return yield* new BadTimes({
+          reason:
+            "the calendar has no time zone for a local time; give time_zone",
+        });
+      }
+    }
+    const timeOf = (time: string | undefined): GoogleTime | undefined => {
+      if (time === undefined) {
+        return undefined;
+      }
+      return kindOf(time) === "day"
+        ? { date: time }
+        : given({ dateTime: withSeconds(time), timeZone: zone });
+    };
+    return { end: timeOf(end), start: timeOf(start) };
+  });
+
+/** Ask Google to make a Meet link for the event. */
+export const meetRequest = (requestId: string) => ({
+  createRequest: {
+    conferenceSolutionKey: { type: "hangoutsMeet" },
+    requestId,
+  },
+});

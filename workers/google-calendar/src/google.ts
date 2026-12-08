@@ -4,7 +4,7 @@
 import { Schema } from "effect";
 
 import { Response } from "./shapes.ts";
-import type { Event, When } from "./shapes.ts";
+import type { Event, ListEntry, When } from "./shapes.ts";
 
 /** Under the service's base_url. */
 export const V3 = "/calendar/v3";
@@ -51,11 +51,13 @@ export const GoogleEvent = Schema.Struct({
   end: Schema.optionalKey(GoogleTime),
   hangoutLink: Schema.optionalKey(Schema.String),
   htmlLink: Schema.optionalKey(Schema.String),
+  iCalUID: Schema.optionalKey(Schema.String),
   id: Schema.String,
   location: Schema.optionalKey(Schema.String),
   organizer: Schema.optionalKey(
     Schema.Struct({ self: Schema.optionalKey(Schema.Boolean) })
   ),
+  recurrence: Schema.optionalKey(Schema.Array(Schema.String)),
   recurringEventId: Schema.optionalKey(Schema.String),
   start: Schema.optionalKey(GoogleTime),
   status: Schema.optionalKey(Schema.String),
@@ -112,6 +114,18 @@ export const FreeBusyAnswer = Schema.Struct({
   ),
 });
 
+/** A calendar list entry as the functions answer it. */
+export const entryOf = (entry: CalendarEntry): ListEntry => ({
+  access_role: entry.accessRole,
+  color: entry.backgroundColor ?? null,
+  hidden: entry.hidden ?? false,
+  id: entry.id,
+  primary: entry.primary ?? false,
+  selected: entry.selected ?? false,
+  summary: entry.summaryOverride ?? entry.summary ?? entry.id,
+  time_zone: entry.timeZone ?? null,
+});
+
 // An answer Google adds later reads as no answer rather than failing the whole event.
 const isResponse = Schema.is(Response);
 const responseOf = (value: string | undefined) =>
@@ -153,6 +167,7 @@ export const shaped = (calendarId: string, event: GoogleEvent): Event => ({
   calendar_id: calendarId,
   description: event.description ?? null,
   html_link: event.htmlLink ?? null,
+  ical_uid: event.iCalUID ?? null,
   id: event.id,
   location: event.location ?? null,
   meet_link:
@@ -163,6 +178,7 @@ export const shaped = (calendarId: string, event: GoogleEvent): Event => ({
     null,
   my_response: responseOf(selfOf(event)?.responseStatus),
   organizer_self: event.organizer?.self ?? false,
+  recurrence: event.recurrence ?? [],
   recurring_event_id: event.recurringEventId ?? null,
   status: event.status ?? "confirmed",
   summary: event.summary ?? null,
