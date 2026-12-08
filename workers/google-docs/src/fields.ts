@@ -28,7 +28,7 @@ export const Index = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1));
 export const tabId = Schema.optionalKey(
   Schema.String.annotate({
     description:
-      "Which tab, for a document with tabs (docs::documents::text lists them). The first tab when left out.",
+      "Which tab, for a document with tabs (google-docs::documents::text lists them). The first tab when left out.",
   })
 );
 
@@ -41,7 +41,7 @@ export const tabIds = Schema.optionalKey(
 export const requiredRevisionId = Schema.optionalKey(
   Schema.String.annotate({
     description:
-      "Edit only if the document is still at this revision_id (from docs::documents::get, docs::documents::text or the last edit); otherwise Google refuses with 400 and nothing changes. Leave out to edit whatever is there now.",
+      "Edit only if the document is still at this revision_id (from google-docs::documents::get, google-docs::documents::text or the last edit); otherwise Google refuses with 400 and nothing changes. Leave out to edit whatever is there now.",
   })
 );
 

@@ -25,7 +25,7 @@ await test("text asks for every tab's content and gives each paragraph with its 
       method: "GET",
       path: "/v1/documents/doc1",
       query: { includeTabsContent: "true" },
-      service: "docs",
+      service: "google-docs",
     },
   ]);
   assert.ok(result._tag === "Success");
@@ -201,7 +201,7 @@ await test("get answers at most getMaxChars per part, the parts meet, and an ele
         ? {
             endIndex: 1700,
             omitted:
-              "too large for one answer: read its text with docs::documents::text, or raise the getMaxChars setting",
+              "too large for one answer: read its text with google-docs::documents::text, or raise the getMaxChars setting",
             startIndex: 1621,
           }
         : element

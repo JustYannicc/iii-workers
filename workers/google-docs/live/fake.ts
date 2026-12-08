@@ -520,7 +520,7 @@ const fake: Fake = {
       ? batchUpdate(docs, id, doc, sent.body)
       : UNKNOWN;
   },
-  service: "docs",
+  service: "google-docs",
 };
 
 export default fake;

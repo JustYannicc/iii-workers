@@ -1,5 +1,5 @@
 iii: v1
-name: docs
+name: google-docs
 language: javascript
 description: Reads, creates and edits a person's Google Docs, for any Google account connected through signalbox-connect.
 deploy: bundle

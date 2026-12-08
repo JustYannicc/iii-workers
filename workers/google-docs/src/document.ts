@@ -278,7 +278,7 @@ export const contentFrom = (
           ? {
               endIndex,
               omitted:
-                "too large for one answer: read its text with docs::documents::text, or raise the getMaxChars setting",
+                "too large for one answer: read its text with google-docs::documents::text, or raise the getMaxChars setting",
               startIndex,
             }
           : element;
