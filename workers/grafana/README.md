@@ -1,6 +1,6 @@
 # grafana
 
-A Grafana as functions on the engine: everything a person does in Grafana's web app, through its HTTP API or a named route. Typed functions cover what an agent asks most: dashboards and the queries behind their panels, queries against its data sources (Prometheus, Loki and the rest), alert rules and the alerts firing now, annotations, silences, and a dashboard drawn as a picture. `grafana::api::get` and `grafana::api::send` reach every other endpoint, and what the API does not offer stands under its own name and fails with `NeedsAnotherRoute`, naming the route that will do it. It works with any Grafana connected through [`connect`](../connect), a Grafana Cloud stack or one you run yourself.
+A Grafana as functions on the engine: everything a person does in Grafana's web app, through its HTTP API or a named route. Typed functions cover what an agent asks most: dashboards and the queries behind their panels, queries against its data sources (Prometheus, Loki and the rest), alert rules and the alerts firing now, annotations, silences, and a dashboard drawn as a picture. `grafana::api::get` and `grafana::api::send` reach every other endpoint, and what the API does not offer stands under its own name and fails with `NeedsAnotherRoute`, naming the route that will do it. It works with any Grafana connected through [`connect`](https://github.com/JustYannicc/iii-workers/tree/main/workers/connect), a Grafana Cloud stack or one you run yourself.
 
 The worker holds no token. It tells connect how Grafana is reached, and sends every request through `connect::request`, which adds the account's token.
 
@@ -8,7 +8,38 @@ iii's own [`iii-observability`](https://iii.dev/docs/creating-workers/observabil
 
 Grafana also ships an MCP server, [`mcp-grafana`](https://github.com/grafana/mcp-grafana), which iii's stock `mcp-client` can carry. It covers far more than this worker (label and metric discovery, Pyroscope, OnCall, incidents, Sift investigations, dashboard editing), and stays current with Grafana. What it lacks here: it is a separate Go process to run and keep, its token lives in that process's environment or in `mcp-client`'s configuration rather than in connect's accounts and the secret store, its answers are text rather than typed outputs an automation can rely on, and its writes are not told apart from its reads unless it is started with `--disable-write`. This worker reaches the same API with typed answers for what is asked most and connect's accounts for all of it.
 
-## Connect a Grafana
+## Install
+
+```sh
+iii call compose::add worker=grafana worker=signalbox-connect
+```
+
+## Quickstart
+
+With a Grafana connected (below):
+
+```sh
+iii call grafana::dashboards::search query=api
+# { "dashboards": [ { "title": "API", "uid": "api", "url": "/d/api/api", … } ] }
+iii call grafana::datasources::query --json '{"datasource":"prom","expr":"sum(rate(http_requests_total[5m]))","from":"now-6h"}'
+# { "frameCount": 1, "frames": [ { "fields": [ … ], "values": [ … ] } ], "refId": "A" }
+iii call grafana::alerts::list
+# { "alerts": [ { "labels": { "alertname": "High latency" }, "state": "active", … } ] }
+```
+
+## Configuration
+
+| Setting | Default | For |
+| --- | --- | --- |
+| `queryRows` | `500` | Rows of each frame the query functions return when the caller does not say |
+| `longestSilenceHours` | `168` | The longest silence `grafana::silences::create` sets; longer ones fail with `SilenceTooLong` |
+| `silenceAuthor` | `an agent` | Who a silence says created it when the caller does not say |
+
+```sh
+pnpm call configuration::set '{"id":"grafana","value":{"longestSilenceHours":24}}'
+```
+
+### Connect a Grafana
 
 1. In Grafana, under **Administration → Users and access → Service accounts**, add a service account with the **Viewer** role and give it a token. Viewer reads dashboards, runs the queries behind them and reads alert rules and alerts. The rest needs more, and which role holds which permission differs between Grafana versions: the table below names the permission each function needs, and a function the role lacks fails with `ServiceRefused` 403. Grant what you want an agent to do.
 2. Put the token in the engine's secret store and allow `connect` to read it.
@@ -65,13 +96,6 @@ These wait for another route and fail with `NeedsAnotherRoute { capability, rout
 | `grafana::plugins::install` | Installing, updating or removing a plugin (a write) | A server admin's sign-in on a Grafana run by its owner; the Grafana Cloud API on Cloud |
 
 A credential never reaches an agent or a function's answer. `grafana::api::get` and `grafana::api::send` refuse what would hand one over: making a token or an API key (any path ending in `token`, `tokens` or `keys`, decoded and in any case), a migration's grafana.com token, `/api/org/invites` (whose answers carry join codes), and `decrypt`. They also refuse Grafana's one GET that deletes, a snapshot's delete link. The capabilities stay: `grafana::invites::list` and `grafana::invites::create` manage invitations without showing a code, withdrawing one waits for connect to keep its code out of its log, `grafana::contact-points::list` reads contact points with secrets blanked, and making a token or keeping a contact point's secrets waits for connect to put the value straight into the secret store.
-
-```sh
-pnpm --filter signalbox-connect dev
-pnpm --filter grafana dev
-pnpm call grafana::dashboards::search '{"query":"api"}'
-pnpm call grafana::datasources::query '{"datasource":"prom","expr":"sum(rate(http_requests_total[5m]))","from":"now-6h"}'
-```
 
 Both query functions send one query to Grafana's `/api/ds/query`, as a panel does. `grafana::datasources::query` sends only `expr`, which Prometheus and Loki read and SQL data sources ignore, so it is a read that cannot change anything. `grafana::datasources::run` sends a query model as given (a panel's `model` from `grafana::dashboards::get`, or `rawSql` for a SQL data source); a SQL data source whose database user may write would run an `UPDATE` too, so it needs approval like any write. Grafana fills in its built-in variables (`$__interval`, `$__rate_interval`); a dashboard's own variables (`$job`) are sent as written. A query Grafana refuses (bad PromQL, say) is not a failure of the function: its reason comes back in `error`.
 
@@ -170,18 +194,6 @@ Everything in Grafana's web app (open source, Enterprise and Cloud), and which r
 | Grafana Cloud | Stacks, usage, billing, access policies, Cloud users |  | `grafana::cloud::stacks::list`: the Grafana Cloud API at grafana.com |  |
 | You | Profile, password, sessions, two-factor sign-in |  |  | The account is a service account: it has no password, sessions or profile of its own, and a person's own sign-in is never handed to an agent |
 | You | Help, keyboard shortcuts, what's new, news feed |  |  | Help for the person at the screen; nothing in Grafana to do or read |
-
-## Settings
-
-| Setting | Default | For |
-| --- | --- | --- |
-| `queryRows` | `500` | Rows of each frame the query functions return when the caller does not say |
-| `longestSilenceHours` | `168` | The longest silence `grafana::silences::create` sets; longer ones fail with `SilenceTooLong` |
-| `silenceAuthor` | `an agent` | Who a silence says created it when the caller does not say |
-
-```sh
-pnpm call configuration::set '{"id":"grafana","value":{"longestSilenceHours":24}}'
-```
 
 ## Prove it on an engine
 
