@@ -2,7 +2,7 @@
 // Zendesk". Every Zendesk account has its own subdomain (acme.zendesk.com), so the address is the
 // account's: connect asks for the subdomain when the person connects and fills it in for {site}.
 // Connect's README explains each field.
-import { defineService } from "signalbox-connect/service";
+import { defineService } from "connect/service";
 
 // The account's own address. The only origin its token is ever sent to.
 const SITE = "https://{site}.zendesk.com";

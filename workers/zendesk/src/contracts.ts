@@ -31,7 +31,7 @@ export {
   User,
   View,
 } from "./shapes.ts";
-export { ServiceRefused, UnexpectedAnswer } from "signalbox-connect/service";
+export { ServiceRefused, UnexpectedAnswer } from "connect/service";
 export { NotOffered } from "./not-offered.ts";
 export {
   deleteApiToken,

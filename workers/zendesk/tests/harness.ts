@@ -2,10 +2,10 @@
 // would, by method and path, at one account's subdomain. No engine, no connect, no Zendesk.
 import assert from "node:assert/strict";
 
+import { withConnect } from "connect/testing";
+import type { Answer, Sent } from "connect/testing";
 import { Layer, Result } from "effect";
 import { serve } from "iii-effect";
-import { withConnect } from "signalbox-connect/testing";
-import type { Answer, Sent } from "signalbox-connect/testing";
 
 import { functions } from "../src/functions.ts";
 import { service } from "../src/service.ts";

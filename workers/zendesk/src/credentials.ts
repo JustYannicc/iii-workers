@@ -1,7 +1,7 @@
+import { given } from "connect/service";
 // API tokens, OAuth clients and the tokens they gave out: listed and removed, never shown.
 import { Effect, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
-import { given } from "signalbox-connect/service";
 
 import {
   deleteApiToken,

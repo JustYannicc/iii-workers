@@ -1,7 +1,7 @@
+import { given } from "connect/service";
 // Macros: the canned replies and actions an agent applies to a ticket.
 import { Effect, Predicate, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
-import { given } from "signalbox-connect/service";
 
 import { applyMacro, listMacros } from "./contracts.ts";
 import { listAll } from "./paging.ts";

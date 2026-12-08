@@ -389,7 +389,7 @@ try {
   if (free) {
     await call("connect::services::register", standIn);
     await call("secrets::set", {
-      consumers: ["signalbox-connect"],
+      consumers: ["connect"],
       name: SECRET_NAME,
       value: secret,
     });

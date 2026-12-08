@@ -1,7 +1,7 @@
+import { given, UnexpectedAnswer } from "connect/service";
 // A ticket's conversation: reading it, replying or adding a note, and the files on it.
 import { Effect, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
-import { given, UnexpectedAnswer } from "signalbox-connect/service";
 
 import {
   createComment,

@@ -1,11 +1,11 @@
 # zendesk
 
-Zendesk Support as functions on the engine, for any Zendesk account connected through [`signalbox-connect`](https://github.com/JustYannicc/iii-workers/tree/main/workers/connect): tickets and their conversations, views, search, people, fields, macros, files, and the account's own credentials. What a person does in Zendesk's agent workspace and Admin Center, an agent can do here, as that person and within their role. What the Support API does not carry has a function too, which refuses with `NotOffered` and names its route. The worker holds no token: every account has its own subdomain (`acme.zendesk.com`), connect keeps it with the account, and sends that account's token there and nowhere else.
+Zendesk Support as functions on the engine, for any Zendesk account connected through [`connect`](https://github.com/JustYannicc/iii-workers/tree/main/workers/connect): tickets and their conversations, views, search, people, fields, macros, files, and the account's own credentials. What a person does in Zendesk's agent workspace and Admin Center, an agent can do here, as that person and within their role. What the Support API does not carry has a function too, which refuses with `NotOffered` and names its route. The worker holds no token: every account has its own subdomain (`acme.zendesk.com`), connect keeps it with the account, and sends that account's token there and nowhere else.
 
 ## Install
 
 ```sh
-iii call compose::add worker=zendesk worker=signalbox-connect
+iii call compose::add worker=zendesk worker=connect
 ```
 
 ## Quickstart
@@ -35,13 +35,13 @@ Entry `zendesk` in iii's configuration worker:
 { "id": "zendesk", "value": { "pageSize": 50 } }
 ```
 
-Accounts are connected through `signalbox-connect`. Zendesk lets no app register itself, so an OAuth client is made once per Zendesk account by one of its admins, and given to connect by whoever runs the engine:
+Accounts are connected through `connect`. Zendesk lets no app register itself, so an OAuth client is made once per Zendesk account by one of its admins, and given to connect by whoever runs the engine:
 
 1. **In Zendesk** (an admin): Admin Center → Apps and integrations → APIs → OAuth Clients → Add OAuth client. Name it (people see it on the consent page), give it a unique identifier (the client id), kind **Confidential**, and the redirect address `connect::clients::list` shows (`<public_url>/connect/callback`). Copy the secret it shows once. If the account limits a client's scopes, allow `read` and `write`.
-2. **On the engine**: put the secret in the secret store for `signalbox-connect`, and give connect the client for that subdomain:
+2. **On the engine**: put the secret in the secret store for `connect`, and give connect the client for that subdomain:
 
    ```sh
-   iii call secrets::set name=ZENDESK_CLIENT_SECRET value=… consumers='["signalbox-connect"]'
+   iii call secrets::set name=ZENDESK_CLIENT_SECRET value=… consumers='["connect"]'
    iii call connect::clients::set service=zendesk client_id=<identifier> client_secret=secret://ZENDESK_CLIENT_SECRET site=acme
    ```
 
@@ -120,7 +120,7 @@ Reads, including `zendesk::api::read` and the credential lists, are open to agen
 ```sh
 export FAKE_ZENDESK_CLIENT_SECRET=$(openssl rand -hex 16)
 node workers/zendesk/live/fake-zendesk.ts 39411 39412 --answer-200 --short-tokens
-pnpm --filter signalbox-connect dev    # connect first, then the worker
+pnpm --filter connect dev    # connect first, then the worker
 pnpm --filter zendesk dev
 III_DISABLE_TRACE_PAYLOADS=1 node --env-file-if-exists=.env workers/zendesk/live/prove.ts 39411 39412
 ```
