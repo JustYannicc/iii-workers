@@ -146,7 +146,8 @@ export const styleTextLive = implement(styleText, (input) =>
 );
 
 // A slide's notes live in a shape on its notes page, named by speakerNotesObjectId. The shape may
-// not exist yet; inserting text into that id makes it. Deleting text from an empty shape is
+// not exist yet; inserting text into that id makes it, possibly under another id, so the id is
+// read back then. Deleting text from an empty shape is
 // refused, so the notes are read first and only what is there is deleted.
 // https://developers.google.com/workspace/slides/api/guides/notes
 export const updateNotesLive = implement(
@@ -194,6 +195,19 @@ export const updateNotesLive = implement(
         requests,
         revision: deck.revisionId,
       });
-      return { ...changed(answer), notes_object_id: notesId };
+      if (notes.exists || text === "") {
+        return { ...changed(answer), notes_object_id: notesId };
+      }
+      // The insert made the shape, and Google may have given it another id than the one it
+      // reserved: read it back.
+      const after = yield* fetchPresentation(
+        account,
+        presentation_id,
+        "slides(objectId,slideProperties)"
+      );
+      const made = notesOf(
+        (after.slides ?? []).find((each) => each.objectId === slide_id) ?? slide
+      );
+      return { ...changed(answer), notes_object_id: made?.id ?? notesId };
     })
 );

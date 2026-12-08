@@ -24,6 +24,8 @@ export interface Slide {
   layout: string;
   /** null while the notes shape does not exist yet. */
   notes: string | null;
+  /** Set once the notes shape is made, which gives it an id of its own. */
+  notesMade?: boolean;
   elements: Element[];
 }
 
@@ -45,7 +47,14 @@ export const newId = (prefix: string) => {
   return `${prefix}${String(made).padStart(4, "0")}`;
 };
 
-export const notesId = (slide: Slide) => `${slide.id}:notes_body`;
+/**
+ * The id speakerNotesObjectId names: reserved before the notes shape exists, and, as Google
+ * warns, possibly another one once text made it.
+ */
+export const notesId = (slide: Slide) =>
+  slide.notesMade === true
+    ? `${slide.id}:notes_made`
+    : `${slide.id}:notes_body`;
 
 export const titleSlide = (
   id: string,
@@ -105,6 +114,7 @@ const textAt = (deck: Deck, target: TextTarget) => {
     return {
       get: () => notes.notes ?? "",
       set: (value: string) => {
+        notes.notesMade = notes.notesMade === true || notes.notes === null;
         notes.notes = value;
       },
     };
@@ -237,10 +247,11 @@ const transform = (
   const matrix = given.transform;
   const factor = matrix.unit === "PT" ? 1 : 1 / EMU;
   if (given.applyMode === "RELATIVE") {
+    // The new matrix times the old one: a scale scales the position too.
+    element.x = matrix.scaleX * element.x + matrix.translateX * factor;
+    element.y = matrix.scaleY * element.y + matrix.translateY * factor;
     element.scaleX *= matrix.scaleX;
     element.scaleY *= matrix.scaleY;
-    element.x += matrix.translateX * factor;
-    element.y += matrix.translateY * factor;
   } else {
     element.scaleX = matrix.scaleX;
     element.scaleY = matrix.scaleY;
