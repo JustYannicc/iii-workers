@@ -178,6 +178,7 @@ interface Operation {
   scopes: string[];
   experimental: boolean;
   input: Node;
+  output: Node;
 }
 
 const FILES: Node = {
@@ -298,6 +299,103 @@ const effectOf = (
 ): Operation["effect"] =>
   READ_METHODS.has(method) || queries.has(operationId) ? "read" : "write";
 
+// An answer's schema is read leniently: what Atlassian documents is shown, but nothing it
+// documents is required, any value may be null, numbers need not be whole, and enumerations,
+// formats and limits are not enforced. Atlassian's answers drift from its documents, and a
+// function must not refuse an answer Atlassian gave.
+const ANSWER = "Answer.";
+const NULL: Node = { type: "null" };
+/** Any JSON: what an operation documents no shape for. */
+export const ANY_ANSWER: Node = {
+  type: ["object", "array", "string", "number", "boolean", "null"],
+};
+
+const relaxType = (type: Json, nullable: boolean): Json => {
+  const types = (Array.isArray(type) ? type : [type]).map((each) =>
+    each === "integer" ? "number" : each
+  );
+  return [...new Set(nullable ? [...types, "null"] : types)];
+};
+
+// `part`: a member of an allOf, or a definition's own top, which is not made nullable itself (an
+// intersection of unions is more than the importer takes); null is allowed where it is used.
+const relax = (
+  schema: Json | undefined,
+  refs: Set<string>,
+  part = false
+): Node => {
+  if (!isNode(schema)) {
+    return {};
+  }
+  if (typeof schema.$ref === "string") {
+    const name = schema.$ref.replace("#/components/schemas/", "");
+    refs.add(name);
+    const target = `#/$defs/${(ANSWER + name).replaceAll("~", "~0").replaceAll("/", "~1")}`;
+    return part ? { $ref: target } : { anyOf: [{ $ref: target }, NULL] };
+  }
+  const out: Node = {};
+  if (schema.type !== undefined) {
+    out.type = relaxType(schema.type, !part);
+  }
+  if (typeof schema.description === "string") {
+    out.description = shorten(schema.description);
+  }
+  if (isNode(schema.properties)) {
+    out.properties = Object.fromEntries(
+      Object.entries(schema.properties).map(([name, child]) => [
+        name,
+        relax(child, refs),
+      ])
+    );
+  }
+  if (isNode(schema.items)) {
+    out.items = relax(schema.items, refs);
+  }
+  if (isNode(schema.additionalProperties)) {
+    out.additionalProperties = relax(schema.additionalProperties, refs);
+  }
+  for (const key of ["allOf", "anyOf", "oneOf"]) {
+    const list = schema[key];
+    if (Array.isArray(list)) {
+      // One of several documented shapes is read as any of them.
+      out[key === "oneOf" ? "anyOf" : key] = list.map((child) =>
+        relax(child, refs, key === "allOf")
+      );
+    }
+  }
+  return out;
+};
+
+/** The schema of the operation's answer: its first documented 2xx JSON answer, read leniently. */
+const answerOf = (op: Node, responses: Node, refs: Set<string>): Node => {
+  const all = isNode(op.responses) ? op.responses : {};
+  const success = Object.keys(all)
+    .filter((code) => /^2\d\d$/u.test(code))
+    .toSorted();
+  for (const code of success) {
+    if (code === "204") {
+      return NULL;
+    }
+    const answer = deref(all[code], responses);
+    if (isNode(answer) && isNode(answer.content)) {
+      const { content } = answer;
+      const json = Object.keys(content).find((type) => type.includes("json"));
+      const jsonContent = json === undefined ? undefined : content[json];
+      if (isNode(jsonContent) && isNode(jsonContent.schema)) {
+        const answerSchema = relax(jsonContent.schema, refs);
+        // A schema documenting nothing (`{}`) is any JSON, said so.
+        return Object.keys(answerSchema).length === 0
+          ? ANY_ANSWER
+          : answerSchema;
+      }
+      if (Object.keys(content).length > 0) {
+        return ANY_ANSWER;
+      }
+    }
+  }
+  return success.length > 0 ? NULL : ANY_ANSWER;
+};
+
 // A name not yet taken in the document; an operation id repeated gets its method added.
 const unique = (seen: Set<string>, wanted: string, method: string) => {
   let name = wanted;
@@ -308,11 +406,31 @@ const unique = (seen: Set<string>, wanted: string, method: string) => {
   return name;
 };
 
+/** Into `defs` under `prefix`: the definitions in `refs`, and every one they reach in turn. */
+const reachable = (
+  defs: Node,
+  refs: ReadonlySet<string>,
+  prefix: string,
+  read: (name: string, more: Set<string>) => Node
+) => {
+  const pending = [...refs];
+  while (pending.length > 0) {
+    const name = pending.pop() ?? "";
+    if (!(prefix + name in defs)) {
+      const more = new Set<string>();
+      defs[prefix + name] = read(name, more);
+      pending.push(...more);
+    }
+  }
+};
+
 const build = (source: Source, document: string) => {
   const parsed: unknown = JSON.parse(document);
   const spec = isNode(parsed) ? parsed : {};
   const components = isNode(spec.components) ? spec.components : {};
   const schemas = isNode(components.schemas) ? components.schemas : {};
+  const responses = isNode(components.responses) ? components.responses : {};
+  const answerRefs = new Set<string>();
   const context: Context = {
     bodies: isNode(components.requestBodies) ? components.requestBodies : {},
     parameters: isNode(components.parameters) ? components.parameters : {},
@@ -349,6 +467,7 @@ const build = (source: Source, document: string) => {
         experimental: op["x-experimental"] === true,
         input: { ...input, type: "object" },
         method: method.toUpperCase(),
+        output: answerOf(op, responses, answerRefs),
         name,
         operationId: op.operationId,
         params,
@@ -358,24 +477,39 @@ const build = (source: Source, document: string) => {
       });
     }
   }
-  // Every definition an input reaches, and the ones those reach.
   const defs: Node = {};
-  const pending = [...context.refs];
-  while (pending.length > 0) {
-    const name = pending.pop() ?? "";
-    if (!(name in defs)) {
-      const more = new Set<string>();
-      defs[name] = clean(schemas[name], more);
-      pending.push(...more);
-    }
-  }
+  // Every definition an input reaches, and the ones those reach; and every definition an answer
+  // reaches, read leniently, under their own names.
+  reachable(defs, context.refs, "", (name, more) => clean(schemas[name], more));
+  reachable(defs, answerRefs, ANSWER, (name, more) =>
+    relax(schemas[name], more, true)
+  );
   return { defs, operations };
 };
 
-/** Operations whose input the importer refuses take their body as any JSON instead, and say so. */
+const imports = (schema: Node, defs: Node) => {
+  try {
+    SchemaRepresentation.fromJsonSchemaDocument(
+      JsonSchema.fromSchemaDraft2020_12({ ...schema, $defs: defs }),
+      { patterns: "ignore" }
+    );
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * Operations whose input the importer refuses take their body as any JSON instead; answers it
+ * refuses are any JSON. Both are listed.
+ */
 const loosen = (defs: Node, operations: Operation[]) => {
   const loosened: string[] = [];
   for (const operation of operations) {
+    if (!imports(operation.output, defs)) {
+      operation.output = ANY_ANSWER;
+      loosened.push(`${operation.name} (answer)`);
+    }
     try {
       SchemaRepresentation.fromJsonSchemaDocument(
         JsonSchema.fromSchemaDraft2020_12({ ...operation.input, $defs: defs }),
