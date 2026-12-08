@@ -42,21 +42,19 @@ import {
   signIn,
 } from "./contracts.ts";
 import { Credentials } from "./credentials.ts";
+import { atSite } from "./sites.ts";
 
 /** The service a call is for and the account of its suite it means, named on the wide event. */
 const resolve = Effect.fnUntraced(function* resolve(input: {
   readonly service: string;
   readonly account?: string;
 }) {
-  const service = yield* findService(input.service);
-  const record = yield* findAccount(
-    suiteOf(service),
-    input.account,
-    service.id
-  );
+  const found = yield* findService(input.service);
+  const record = yield* findAccount(suiteOf(found), input.account, found.id);
   const log = yield* EvlogLogger;
-  log.set({ connect: { account: record.account, service: service.id } });
-  return { record, service };
+  log.set({ connect: { account: record.account, service: found.id } });
+  // At the account's own address, for a service that has one per account.
+  return { record, service: atSite(found, record.site) };
 });
 
 /**
@@ -96,7 +94,7 @@ export const signInLive = implement(signIn, (input) =>
     return {
       account,
       service: service.id,
-      url: signInUrl(yield* publicUrl, service.id, account),
+      url: signInUrl(yield* publicUrl, service.id, account, input.site),
     };
   })
 );

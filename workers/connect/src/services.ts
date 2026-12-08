@@ -26,6 +26,7 @@ import {
 } from "./contracts.ts";
 import type { Service } from "./contracts.ts";
 import { isLoopbackHttp, operatorClients } from "./oauth.ts";
+import { atSite, whyNotSite } from "./sites.ts";
 import { keyName } from "./token-store.ts";
 
 // Tokens and sign-ins travel to these addresses, so each is HTTPS, or this machine itself.
@@ -80,7 +81,13 @@ const whyNotIdentity = ({ api, identity }: Service): string | undefined => {
 };
 
 /** Why a service's description cannot be taken, if it cannot. */
-export const whyNot = (service: Service): string | undefined => {
+export const whyNot = (given: Service): string | undefined => {
+  const badSite = whyNotSite(given);
+  if (badSite !== undefined) {
+    return badSite;
+  }
+  // Addresses are checked as an account would have them.
+  const service = atSite(given, given.site?.example);
   const { api, auth, identity } = service;
   const addresses = [
     api.base_url,
@@ -135,13 +142,15 @@ export const whyNot = (service: Service): string | undefined => {
     : `authorization_params may not set ${reserved}; connect sets it`;
 };
 
-// Everything about signing in but the scopes, which each service of a suite has its own of.
+// Everything about signing in but the scopes, which each service of a suite has its own of: the
+// sign-in, and whether and how an account gives its site.
 const signInOf = (service: Service) =>
-  JSON.stringify(
+  JSON.stringify([
     service.auth.type === "oauth2"
       ? { ...service.auth, scopes: [] }
-      : service.auth
-  );
+      : service.auth,
+    service.site ?? null,
+  ]);
 
 /** Why a service cannot join its suite as it is, if it cannot. */
 const whyNotInSuite = Effect.fnUntraced(function* whyNotInSuite(

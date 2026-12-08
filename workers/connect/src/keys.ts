@@ -23,6 +23,7 @@ import { identityBinding, whoIs } from "./api.ts";
 import { isOAuth, linkKey, SignInFailed } from "./contracts.ts";
 import type { Service } from "./contracts.ts";
 import { Credentials } from "./credentials.ts";
+import { atSite, siteOf } from "./sites.ts";
 import { keyName } from "./token-store.ts";
 
 const refused = (reason: string) => new SignInFailed({ kind: "key", reason });
@@ -70,13 +71,13 @@ const whoseKey = Effect.fnUntraced(function* whoseKey(
 export const link = (input: typeof linkKey.input.Type) =>
   Effect.gen(function* linkKeyHandler() {
     const log = yield* EvlogLogger;
-    const service = yield* findService(input.service);
-    const suite = suiteOf(service);
-    const name = suiteName(service);
-    if (isOAuth(service)) {
+    const given = yield* findService(input.service);
+    const suite = suiteOf(given);
+    const name = suiteName(given);
+    if (isOAuth(given)) {
       return yield* new SignInFailed({
         kind: "not_set_up",
-        reason: `${service.name} is connected by signing in, not with a key. Use connect::accounts::sign-in.`,
+        reason: `${given.name} is connected by signing in, not with a key. Use connect::accounts::sign-in.`,
       });
     }
     if (keyName(input.secret) === undefined) {
@@ -85,9 +86,11 @@ export const link = (input: typeof linkKey.input.Type) =>
       );
     }
     const account = yield* accountFor(suite, input.account);
-    log.set({ connect: { account, service: service.id } });
+    log.set({ connect: { account, service: given.id } });
     const others = yield* accountsOf(suite);
     const existing = others.find((record) => record.account === account);
+    const site = yield* siteOf(given, account, existing, input.site);
+    const service = atSite(given, site);
     const at = yield* now;
     const trial: AccountRecord = {
       account,
@@ -102,6 +105,7 @@ export const link = (input: typeof linkKey.input.Type) =>
       scopes: [],
       secret: input.secret,
       service: suite,
+      ...(site === undefined ? {} : { site }),
       status: "connected",
     };
     const identity = yield* whoseKey(service, trial, input.secret);

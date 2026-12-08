@@ -277,7 +277,8 @@ export const startProvider = async (): Promise<Provider> => {
 
   const server = createServer((request, response) => {
     const handle = async () => {
-      const origin = `http://127.0.0.1:${portOf(server)}`;
+      // Each host it is reached at is a site of its own, with its own issuer.
+      const origin = `http://${request.headers.host ?? `127.0.0.1:${portOf(server)}`}`;
       const url = new URL(request.url ?? "/", origin);
       if (url.pathname === "/.well-known/oauth-authorization-server") {
         json(response, 200, {

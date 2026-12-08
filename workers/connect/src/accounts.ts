@@ -14,6 +14,7 @@ import {
 } from "./contracts.ts";
 import type { AccountEvent } from "./contracts.ts";
 import { collection } from "./records.ts";
+import { atSite } from "./sites.ts";
 
 /** The address a person's browser reaches this engine's http worker at, without a trailing slash. */
 export class PublicUrl extends Context.Service<
@@ -83,13 +84,21 @@ export const now = Clock.currentTimeMillis.pipe(
 );
 
 /** The link that signs one account in, or, with no account, the page's section for the service. */
-export const signInUrl = (base: string, service: string, account?: string) => {
+export const signInUrl = (
+  base: string,
+  service: string,
+  account?: string,
+  site?: string
+) => {
   if (account === undefined) {
     return `${base}/connect#${service}`;
   }
   const url = new URL(`${base}/connect/start`);
   url.searchParams.set("service", service);
   url.searchParams.set("account", account);
+  if (site !== undefined) {
+    url.searchParams.set("site", site);
+  }
   return url.href;
 };
 
@@ -161,7 +170,10 @@ export const suitesOf = (all: readonly Service[]): SuiteOf[] =>
         : [{ members: sorted, name: suiteName(first), suite }];
     });
 
-/** A service of the account's suite that is turned on for it, from the suite's services. */
+/**
+ * A service of the account's suite that is turned on for it, from the suite's services, at the
+ * account's own address when the service has one per account.
+ */
 export const pickService = (
   members: readonly Service[],
   record: AccountRecord
@@ -169,7 +181,7 @@ export const pickService = (
   const on = onOf(record);
   return Option.fromNullishOr(
     members.find((service) => on[service.id] !== undefined) ?? members[0]
-  );
+  ).pipe(Option.map((service) => atSite(service, record.site)));
 };
 
 /** A registered service that is turned on for the account, to ask its suite who it is. */

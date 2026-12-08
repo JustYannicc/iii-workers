@@ -61,6 +61,9 @@ export const homePageLive = implement(homePage, ({ headers }) =>
             id,
             name: called,
           })),
+          ...(first?.site === undefined
+            ? {}
+            : { site: { example: first.site.example, name: first.site.name } }),
           takes: first === undefined ? ("sign_in" as const) : takesOf(first),
         };
       }),
@@ -75,6 +78,18 @@ export const homePageLive = implement(homePage, ({ headers }) =>
 );
 
 const isLabel = Schema.is(AccountLabel);
+
+/** The site a form gave, as a field of a call, or no field when it was left empty. */
+const siteField = (value: string | undefined): { readonly site?: string } => {
+  const site = filled(value);
+  return site === undefined ? {} : { site };
+};
+
+/** A form field as given, or nothing when it was left empty. */
+const filled = (value: string | undefined): string | undefined => {
+  const trimmed = value?.trim() ?? "";
+  return trimmed === "" ? undefined : trimmed;
+};
 const isReference = Schema.is(SecretReference);
 
 // The services a sign-in form ticked: the http worker gives one value per name, so each is a
@@ -110,18 +125,20 @@ export const startPageLive = implement(startPage, ({ query_params: query }) =>
         "That name cannot be used. Pick a short one made of letters and digits, such as work."
       );
     }
-    return yield* (yield* SignIns).begin(service, account, ticked(query)).pipe(
-      Effect.map(pages.redirect),
-      Effect.catch((error) =>
-        Effect.sync(() => {
-          log.set({ connect: { refused: error.kind } });
-          return pages.failedPage(base, 502, error.reason, {
-            href: signInUrl(base, service.id, account),
-            label: "Try again",
-          });
-        })
-      )
-    );
+    return yield* (yield* SignIns)
+      .begin(service, account, ticked(query), filled(query.site))
+      .pipe(
+        Effect.map(pages.redirect),
+        Effect.catch((error) =>
+          Effect.sync(() => {
+            log.set({ connect: { refused: error.kind } });
+            return pages.failedPage(base, 502, error.reason, {
+              href: signInUrl(base, service.id, account),
+              label: "Try again",
+            });
+          })
+        )
+      );
   })
 );
 
@@ -186,7 +203,12 @@ export const linkPageLive = implement(
       }
       const service = found.value;
       log.set({ connect: { account, service: service.id } });
-      return yield* link({ account, secret, service: service.id }).pipe(
+      return yield* link({
+        account,
+        secret,
+        service: service.id,
+        ...siteField(query.site),
+      }).pipe(
         Effect.map((linked) =>
           pages.connectedPage(base, suiteName(service), linked)
         ),

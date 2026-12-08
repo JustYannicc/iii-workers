@@ -218,6 +218,7 @@ defineService(
   - `authorization_params` are extra parameters for the consent page.
   - `scope_separator` joins the scopes, a space unless the service differs. `scope_param` names the consent page's parameter for them when it is not `scope`: Slack takes a person's own scopes as `user_scope`.
   - `token_path` says where the person's token is in the token answer when it is not at the top: Slack puts it under `authed_user`. Whatever the service calls it, it is sent as a bearer token.
+- `site: { name, pattern, example }` is for a service whose address is each account's own, such as a Zendesk subdomain or a self-hosted GitLab: its addresses write `{site}` where the account's value goes (`https://{site}.zendesk.com`, and the same in `issuer` and the endpoints). The page asks for it with `name`; `connect::accounts::sign-in` and `connect::accounts::link` take it as `site`. A value must match `pattern` (anchored with `^` and `$`) and be a host name or part of one. The account keeps its site; signing it in again goes to the same one, and a sign-in for another site is another account. An account with a site cannot be rebuilt from the token store alone, because the store does not keep the site. An operator's app is one per suite, not one per site.
 - `suite: { id, name }` makes the service part of a suite. Every service of a suite must sign in the same way: the same `auth` but for `scopes`. Connect refuses one that differs.
 
 Every address in a description must be HTTPS, or `localhost`.
