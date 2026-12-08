@@ -1,0 +1,48 @@
+// A request's approvals: who may answer, and the answer.
+import { Effect, Schema } from "effect";
+import { implement } from "iii-effect";
+
+import { answerApproval, listApprovals } from "./contracts/requests.ts";
+import { service } from "./service.ts";
+import { pageOfItems } from "./shapes.ts";
+import { siteOf } from "./site.ts";
+
+const RawApproval = Schema.Struct({
+  canAnswerApproval: Schema.optionalKey(Schema.Boolean),
+  finalDecision: Schema.optionalKey(Schema.String),
+  id: Schema.String,
+  name: Schema.optionalKey(Schema.String),
+});
+const approvalOf = (raw: typeof RawApproval.Type) => ({
+  can_answer: raw.canAnswerApproval ?? false,
+  decision: raw.finalDecision ?? null,
+  id: raw.id,
+  name: raw.name ?? raw.id,
+});
+
+export const listApprovalsLive = implement(listApprovals, (input) =>
+  Effect.gen(function* listApprovalsHandler() {
+    const at = yield* siteOf(input, { request: input.key });
+    const page = yield* at
+      .send({ method: "GET", path: `${at.request(input.key)}/approval` })
+      .pipe(service.as(pageOfItems(RawApproval)));
+    return { approvals: page.values.map(approvalOf) };
+  })
+);
+
+export const answerApprovalLive = implement(answerApproval, (input) =>
+  Effect.gen(function* answerApprovalHandler() {
+    const at = yield* siteOf(input, {
+      approval: input.approval_id,
+      request: input.key,
+    });
+    const answered = yield* at
+      .send({
+        body: { decision: input.decision },
+        method: "POST",
+        path: `${at.request(input.key)}/approval/${encodeURIComponent(input.approval_id)}`,
+      })
+      .pipe(service.as(RawApproval));
+    return approvalOf(answered);
+  })
+);

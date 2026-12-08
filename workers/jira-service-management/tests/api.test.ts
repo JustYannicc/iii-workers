@@ -1,0 +1,567 @@
+// The generated functions, Assets and the routes not built yet, on a test worker with connect
+// standing in and the fake Service Management behind it.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import { scopeRefusal } from "atlassian";
+import type { OperationTable } from "atlassian";
+import { tables } from "atlassian/tables";
+import { Schema } from "effect";
+import type { Effect } from "effect";
+import { call } from "iii-effect";
+import type { IIIWorker } from "iii-effect";
+
+import { api } from "../src/api.ts";
+import {
+  addAttachments,
+  apiGetAssetsWorkspaces,
+  assetsAqlFindObjects,
+  assetsGenerateBearerToken,
+  assetsObjectFind,
+  assetsSchemaCreate,
+  apiGetAttachmentContent,
+  opsAddAttachment,
+  opsCreateJecChannel,
+  opsGet2,
+  opsIntegrationsCreate,
+  opsUpdate2,
+  opsGetAttachment,
+  opsGetJecChannel,
+  opsGetOnCalls,
+  addCustomers,
+  apiAddRequestParticipants,
+  apiAttachTemporaryFile,
+  apiCreateCommentWithAttachment,
+  apiCreateOrganization,
+  apiGetIssuesInQueue,
+  apiGetQueues,
+  apiGetSlaInformation,
+  createCannedResponse,
+  createCustomer,
+  createQueue,
+  downloadAttachment,
+  getReport,
+  listAutomationRules,
+  listCannedResponses,
+  listRequests,
+  listSites,
+  listSlaGoals,
+  NotOffered,
+  NotPossible,
+  searchAssets,
+  setPortalPassword,
+  setAutomationRule,
+  SiteNotFound,
+  updatePortalSettings,
+  updateRequestType,
+  updateSlaGoals,
+} from "../src/contracts.ts";
+import { service, TABLES, WITHHELD } from "../src/service.ts";
+import { ok, worker } from "./worker.ts";
+
+await test("every operation of the three documents is served, under its own segment", () => {
+  assert.equal(
+    api.length,
+    TABLES.reduce((sum, table) => sum + table.operations.length, 0)
+  );
+  assert.equal(api.length, 71 + 64 + 248);
+  const segments = new Set(
+    api.map((each) => String(each.spec.id.split("::")[1]))
+  );
+  assert.deepEqual(
+    [...segments].toSorted((a, b) => a.localeCompare(b)),
+    ["api", "assets", "ops"]
+  );
+});
+
+await test("every request carries the experimental opt-in and the upload token header", () => {
+  assert.deepEqual(service.service.api.headers, {
+    "X-Atlassian-Token": "no-check",
+    "X-ExperimentalApi": "opt-in",
+  });
+});
+
+await test("no credential reaches a function: withheld wherever an answer carries one, creating a JEC channel, an Assets import token, or a body carrying a credential refused unsent", async () => {
+  assert.deepEqual(service.service.api.withhold, WITHHELD);
+  const { run, sent } = worker();
+  const channel = ok(await run(call(opsGetJecChannel, { id: "ch-1" })));
+  assert.doesNotMatch(JSON.stringify(channel), /jec-key-1/u);
+  assert.match(JSON.stringify(channel), /"apiKey":"\[withheld\]"/u);
+  // Withheld wherever an answer carries one, and the answer still reads: an integration's
+  // properties (an object Atlassian documents) come back as [withheld] all the same.
+  const answers = await Promise.all([
+    run(call(assetsObjectFind, { id: "88", workspaceId: "ws-1" })),
+    run(call(opsGet2, { id: "int-1" })),
+    run(call(opsGetAttachment, { alertId: "al-1", id: "at-1" })),
+  ]);
+  const text = JSON.stringify(answers.map(ok));
+  for (const secret of [
+    /media-jwt-1/u,
+    /hook-secret-1/u,
+    /hooks\.example/u,
+    /signed-1/u,
+  ]) {
+    assert.doesNotMatch(text, secret);
+  }
+  assert.match(text, /"mediaJwtToken":"\[withheld\]"/u);
+  assert.match(text, /"typeSpecificProperties":"\[withheld\]"/u);
+  assert.match(text, /"url":"\[withheld\]"/u);
+  assert.match(text, /"objectKey":"ITSM-88"/u);
+  const before = sent.length;
+  const created = await run(
+    call(opsCreateJecChannel, {
+      body: {
+        name: "Datacenter",
+        ownerDomain: "public_ops",
+        ownerId: "team-1",
+      },
+    })
+  );
+  assert.ok(
+    created._tag === "Failure" && created.failure instanceof NotOffered
+  );
+  assert.match(created.failure.reason, /apiKey, a credential/u);
+  assert.match(created.failure.route, /secret store/u);
+  // An Assets import source's bearer token: refused whatever scopes the service asks for.
+  const token = await run(
+    call(assetsGenerateBearerToken, {
+      importSourceId: "src-1",
+      workspaceId: "ws-1",
+    })
+  );
+  assert.ok(token._tag === "Failure" && token.failure instanceof NotOffered);
+  assert.match(token.failure.reason, /bearer token/u);
+  // A credential in a request body is not taken in clear: a webhook's headers, an API key.
+  const hook = {
+    name: "Deploys",
+    type: "Webhook",
+    typeSpecificProperties: { headers: { Authorization: "Bearer hook-1" } },
+  };
+  const bodies = await Promise.all([
+    run(call(opsIntegrationsCreate, { body: hook })),
+    run(call(opsUpdate2, { body: hook, id: "int-1" })),
+  ]);
+  for (const result of bodies) {
+    assert.ok(
+      result._tag === "Failure" && result.failure instanceof NotOffered
+    );
+    assert.match(result.failure.reason, /typeSpecificProperties/u);
+    assert.match(result.failure.route, /secret:\/\/ reference/u);
+  }
+  assert.equal(sent.length, before);
+});
+
+await test("what no route can do still has its function, which fails with NotPossible and sends nothing", async () => {
+  const { run, sent } = worker();
+  const before = sent.length;
+  const result = await run(
+    call(setPortalPassword, { customer: "customer@example.com" })
+  );
+  assert.ok(result._tag === "Failure" && result.failure instanceof NotPossible);
+  assert.match(result.failure.reason, /invite-customer/u);
+  assert.equal(sent.length, before);
+});
+
+const refusedIn = (table: OperationTable) => {
+  const { auth } = service.service;
+  const asked = auth.type === "oauth2" ? auth.scopes : [];
+  return table.operations.filter(
+    (each) => scopeRefusal(each, asked, "jira-service-management") !== undefined
+  );
+};
+
+await test("what a person does is in scope: no REST operation is refused, and only admin and status-page work in Assets and Operations", () => {
+  const { auth } = service.service;
+  assert.ok(auth.type === "oauth2" && auth.scopes.length < 50);
+  assert.deepEqual(refusedIn(tables.jiraServiceManagement), []);
+  // Assets: imports, icons, and changing schemas, object types, attributes and statuses are an
+  // administrator's; three operations take no sign-in at all.
+  const assets = refusedIn(tables.assets);
+  assert.equal(assets.length, 42);
+  assert.ok(
+    assets.every(
+      (each) =>
+        !each.oauth ||
+        each.scopes.every((set) =>
+          set.some((scope) =>
+            /^(?:import:|read:cmdb-icon|(?:write|delete):cmdb-(?:schema|type|attribute|config))/u.test(
+              scope
+            )
+          )
+        )
+    )
+  );
+  const names = new Set(assets.map((each) => each.name));
+  for (const used of [
+    "object-find",
+    "object-create",
+    "object-update",
+    "object-delete",
+    "objects-by-aql",
+    "object-find-attributes",
+    "object-connected-tickets",
+    "schema-list",
+  ]) {
+    assert.ok(!names.has(used), used);
+  }
+  // Operations: deleting, and stakeholder communications (status pages).
+  const ops = refusedIn(tables.jiraServiceManagementOps);
+  assert.equal(ops.length, 102);
+  const opsNames = new Set(ops.map((each) => each.name));
+  for (const used of [
+    "list-schedules",
+    "get-on-calls",
+    "list-alerts",
+    "ack-alert",
+    "close-alert",
+    "add-alert-note",
+  ]) {
+    assert.ok(!opsNames.has(used), used);
+  }
+  assert.ok(
+    ops.every((each) =>
+      each.scopes.every((set) =>
+        set.some((scope) => /^delete:ops-|stakeholder-comms/u.test(scope))
+      )
+    )
+  );
+});
+
+await test("a generated read: a desk's queues and the requests in one, and a request's SLAs", async () => {
+  const { run, sent } = worker();
+  const queues = ok(await run(call(apiGetQueues, { serviceDeskId: "1" })));
+  assert.equal(
+    sent.at(-1)?.path,
+    "/ex/jira/cloud-1/rest/servicedeskapi/servicedesk/1/queue"
+  );
+  assert.match(JSON.stringify(queues), /"name":"All open"/u);
+  const inQueue = ok(
+    await run(
+      call(apiGetIssuesInQueue, { limit: 10, queueId: 5, serviceDeskId: "1" })
+    )
+  );
+  assert.deepEqual(sent.at(-1)?.query, { limit: "10" });
+  assert.match(JSON.stringify(inQueue), /"key":"HELP-1"/u);
+  const slas = ok(
+    await run(call(apiGetSlaInformation, { issueIdOrKey: "HELP-1" }))
+  );
+  assert.match(JSON.stringify(slas), /Time to first response/u);
+});
+
+await test("a generated write: sharing a request with participants, and an organisation created", async () => {
+  const { run, sent, fake } = worker();
+  ok(
+    await run(
+      call(apiAddRequestParticipants, {
+        body: { accountIds: ["557058:customer-2"] },
+        issueIdOrKey: "HELP-1",
+      })
+    )
+  );
+  assert.deepEqual(sent.at(-1)?.body, { accountIds: ["557058:customer-2"] });
+  assert.equal(sent.at(-1)?.method, "POST");
+  assert.deepEqual(fake.requests.get("HELP-1")?.participants, [
+    "557058:customer-2",
+  ]);
+  ok(await run(call(apiCreateOrganization, { body: { name: "Acme" } })));
+  assert.deepEqual([...fake.organizations.values()], ["Acme"]);
+});
+
+await test("an upload: multipart bytes to a temporary file in the desk, then attached to the request", async () => {
+  const { run, sent, fake } = worker();
+  const uploaded = ok(
+    await run(
+      call(apiAttachTemporaryFile, {
+        files: [
+          {
+            base64: Buffer.from("hello").toString("base64"),
+            content_type: "text/plain",
+            name: "a.txt",
+          },
+        ],
+        serviceDeskId: "1",
+      })
+    )
+  );
+  const upload = sent.at(-1);
+  assert.equal(upload?.method, "POST");
+  assert.equal(
+    upload?.path,
+    "/ex/jira/cloud-1/rest/servicedeskapi/servicedesk/1/attachTemporaryFile"
+  );
+  assert.match(upload?.content_type ?? "", /^multipart\/form-data; boundary=/u);
+  assert.match(
+    Buffer.from(upload?.body_base64 ?? "", "base64").toString(),
+    /filename="a.txt"\r\nContent-Type: text\/plain\r\n\r\nhello\r\n/u
+  );
+  const { temporaryAttachments } = Schema.decodeUnknownSync(
+    Schema.Struct({
+      temporaryAttachments: Schema.Array(
+        Schema.Struct({ temporaryAttachmentId: Schema.String })
+      ),
+    })
+  )(uploaded);
+  const ids = temporaryAttachments.map((each) => each.temporaryAttachmentId);
+  ok(
+    await run(
+      call(apiCreateCommentWithAttachment, {
+        body: { public: true, temporaryAttachmentIds: ids },
+        issueIdOrKey: "HELP-1",
+      })
+    )
+  );
+  assert.deepEqual(fake.requests.get("HELP-1")?.attachments, [
+    {
+      base64: Buffer.from("hello").toString("base64"),
+      name: "a.txt",
+      type: "text/plain",
+    },
+  ]);
+});
+
+await test("files are attached by the request's key in one call, with a comment, and downloaded back", async () => {
+  const { run, sent, fake } = worker();
+  const report = Buffer.from("%PDF-1.7 report").toString("base64");
+  const added = ok(
+    await run(
+      call(addAttachments, {
+        comment: "The log you asked for.",
+        files: [
+          { base64: report, content_type: "application/pdf", name: "log.pdf" },
+        ],
+        key: "HELP-1",
+        public: false,
+      })
+    )
+  );
+  assert.deepEqual(added, { attachments: [{ name: "log.pdf" }] });
+  // The request's desk is read, the files uploaded there, then attached.
+  assert.deepEqual(
+    sent.slice(-3).map((each) => `${each.method} ${each.path}`),
+    [
+      "GET /ex/jira/cloud-1/rest/servicedeskapi/request/HELP-1",
+      "POST /ex/jira/cloud-1/rest/servicedeskapi/servicedesk/1/attachTemporaryFile",
+      "POST /ex/jira/cloud-1/rest/servicedeskapi/request/HELP-1/attachment",
+    ]
+  );
+  assert.deepEqual(sent.at(-1)?.body, {
+    additionalComment: { body: "The log you asked for." },
+    public: false,
+    temporaryAttachmentIds: ["temp-1"],
+  });
+  assert.equal(fake.requests.get("HELP-1")?.attachments[0]?.base64, report);
+  const file = ok(
+    await run(call(downloadAttachment, { attachment_id: "1", key: "HELP-1" }))
+  );
+  assert.deepEqual(file, { base64: report, content_type: "application/pdf" });
+  assert.equal(sent.at(-1)?.answer, "base64");
+  const thumbnail = ok(
+    await run(
+      call(downloadAttachment, {
+        attachment_id: "1",
+        key: "HELP-1",
+        thumbnail: true,
+      })
+    )
+  );
+  assert.equal(thumbnail.content_type, "image/png");
+  assert.match(sent.at(-1)?.path ?? "", /\/attachment\/1\/thumbnail$/u);
+});
+
+await test("a site the account reaches with Jira alone is not a Service Management site", async () => {
+  const { run } = worker();
+  const { sites } = ok(await run(call(listSites, {})));
+  assert.deepEqual(
+    sites.map((each) => each.id),
+    ["cloud-1"]
+  );
+  const elsewhere = await run(
+    call(listRequests, { site: "jira-only.atlassian.net" })
+  );
+  assert.ok(
+    elsewhere._tag === "Failure" && elsewhere.failure instanceof SiteNotFound
+  );
+});
+
+await test("Assets are searched with AQL in the site's workspace, found by itself", async () => {
+  const { run, sent } = worker();
+  const found = ok(
+    await run(call(searchAssets, { aql: "objectType = Laptop", limit: 5 }))
+  );
+  assert.deepEqual(found, {
+    next_start: null,
+    objects: [
+      { id: "88", key: "ITSM-88", label: "Ada's laptop", type: "Laptop" },
+    ],
+    total: 1,
+  });
+  assert.deepEqual(sent.at(-1), {
+    account: "work",
+    body: { qlQuery: "objectType = Laptop" },
+    method: "POST",
+    path: "/ex/jira/cloud-1/jsm/assets/workspace/ws-1/v1/object/aql",
+    query: { includeAttributes: "false", maxResults: "5", startAt: "0" },
+    service: "jira-service-management",
+  });
+});
+
+await test("what needs another route fails with NotOffered, naming the route", async () => {
+  const { run, sent } = worker();
+  const site = { site: "example" };
+  const refusals: Effect.Effect<unknown, unknown, IIIWorker>[] = [
+    call(listCannedResponses, { service_desk_id: "1", ...site }),
+    call(createCannedResponse, {
+      service_desk_id: "1",
+      text: "Have you tried turning it off and on?",
+      title: "Restart",
+      ...site,
+    }),
+    call(getReport, { report: "Workload", service_desk_id: "1", ...site }),
+    call(listSlaGoals, { service_desk_id: "1", ...site }),
+    call(updateSlaGoals, {
+      goals: [],
+      metric: "Time to resolution",
+      service_desk_id: "1",
+      ...site,
+    }),
+    call(updatePortalSettings, { name: "Help", service_desk_id: "1", ...site }),
+    call(updateRequestType, {
+      name: "Broken",
+      request_type_id: "11",
+      service_desk_id: "1",
+      ...site,
+    }),
+    call(createQueue, {
+      jql: "priority = High",
+      name: "Urgent",
+      service_desk_id: "1",
+      ...site,
+    }),
+    call(listAutomationRules, site),
+    call(setAutomationRule, { enabled: false, rule_id: "r-1", ...site }),
+    call(createCustomer, {
+      display_name: "Grace",
+      email: "grace@example.com",
+      ...site,
+    }),
+    call(addCustomers, {
+      account_ids: ["557058:customer-2"],
+      service_desk_id: "1",
+      ...site,
+    }),
+  ];
+  const before = sent.length;
+  const results = await Promise.all(refusals.map(run));
+  for (const result of results) {
+    assert.ok(
+      result._tag === "Failure" && result.failure instanceof NotOffered,
+      String(result._tag === "Failure" ? result.failure : "succeeded")
+    );
+    assert.ok(result.failure.route.length > 0);
+    assert.ok(result.failure.reason.length > 0);
+  }
+  // Refusing asks Atlassian nothing.
+  assert.equal(sent.length, before);
+});
+
+await test("an Assets object is read by its workspace and id, under the site's prefix", async () => {
+  const { run, sent } = worker();
+  const workspaces = ok(await run(call(apiGetAssetsWorkspaces, {})));
+  assert.match(JSON.stringify(workspaces), /"workspaceId":"ws-1"/u);
+  const found = ok(
+    await run(call(assetsObjectFind, { id: "88", workspaceId: "ws-1" }))
+  );
+  assert.equal(
+    sent.at(-1)?.path,
+    "/ex/jira/cloud-1/jsm/assets/workspace/ws-1/v1/object/88"
+  );
+  assert.match(JSON.stringify(found), /"objectKey":"ITSM-88"/u);
+});
+
+await test("an Operations call is sent under api.atlassian.com with the chosen site's cloud id", async () => {
+  const { run, sent } = worker();
+  const onCall = ok(await run(call(opsGetOnCalls, { scheduleId: "sch-1" })));
+  assert.equal(
+    sent.at(-1)?.path,
+    "/jsm/ops/api/cloud-1/v1/schedules/sch-1/on-calls"
+  );
+  assert.match(JSON.stringify(onCall), /Ada Example/u);
+});
+
+await test("an Assets operation no sign-in may call is refused, unsent", async () => {
+  const { run, sent } = worker();
+  const before = sent.length;
+  const result = await run(
+    call(assetsAqlFindObjects, {
+      qlQuery: "objectType = Laptop",
+      workspaceId: "ws-1",
+    })
+  );
+  assert.ok(result._tag === "Failure" && result.failure instanceof NotOffered);
+  assert.match(result.failure.reason, /basic authentication/u);
+  assert.equal(sent.length, before);
+});
+
+await test("an operation whose scope the service does not ask for is refused unsent, naming the scope", async () => {
+  const { run, sent } = worker();
+  const before = sent.length;
+  const result = await run(
+    call(assetsSchemaCreate, {
+      body: { name: "Laptops", objectSchemaKey: "LAP" },
+      workspaceId: "ws-1",
+    })
+  );
+  assert.ok(result._tag === "Failure" && result.failure instanceof NotOffered);
+  assert.match(result.failure.reason, /write:cmdb-schema:jira/u);
+  assert.match(result.failure.route, /write:cmdb-schema:jira/u);
+  assert.equal(sent.length, before);
+});
+
+await test("a generated operation that answers a file downloads it", async () => {
+  const { run, sent } = worker();
+  const bytes = Buffer.from("log line").toString("base64");
+  ok(
+    await run(
+      call(addAttachments, {
+        files: [{ base64: bytes, content_type: "text/plain", name: "a.log" }],
+        key: "HELP-1",
+      })
+    )
+  );
+  const file = ok(
+    await run(
+      call(apiGetAttachmentContent, { attachmentId: 1, issueIdOrKey: "HELP-1" })
+    )
+  );
+  assert.equal(sent.at(-1)?.answer, "base64");
+  assert.equal(
+    sent.at(-1)?.path,
+    "/ex/jira/cloud-1/rest/servicedeskapi/request/HELP-1/attachment/1"
+  );
+  assert.deepEqual(file, { base64: bytes, content_type: "text/plain" });
+});
+
+await test("a file is attached to an Operations alert as multipart", async () => {
+  const { run, sent } = worker();
+  ok(
+    await run(
+      call(opsAddAttachment, {
+        alertId: "al-1",
+        files: [
+          {
+            base64: Buffer.from("trace").toString("base64"),
+            content_type: "text/plain",
+            name: "trace.txt",
+          },
+        ],
+      })
+    )
+  );
+  const upload = sent.at(-1);
+  assert.equal(upload?.path, "/jsm/ops/api/cloud-1/v1/alerts/al-1/attachments");
+  assert.match(upload?.content_type ?? "", /^multipart\/form-data/u);
+  assert.match(
+    Buffer.from(upload?.body_base64 ?? "", "base64").toString(),
+    /filename="trace.txt"\r\nContent-Type: text\/plain\r\n\r\ntrace\r\n/u
+  );
+});
