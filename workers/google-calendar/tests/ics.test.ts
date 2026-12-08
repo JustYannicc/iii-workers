@@ -11,7 +11,8 @@ import {
   importIcs,
   BadTimes,
 } from "../src/contracts.ts";
-import { readIcs, writeIcs } from "../src/ics.ts";
+import { writeIcs } from "../src/ics-write.ts";
+import { readIcs } from "../src/ics.ts";
 import { at, functions, google, withConnect } from "./harness.ts";
 
 const file = [
@@ -134,7 +135,9 @@ await test("a calendar exports as an .ics file that reads back the same", async 
   );
   const result = await run(call(exportCalendar, {}));
   assert.ok(result._tag === "Success", JSON.stringify(result));
-  assert.ok(result.success.ics.includes("DTSTART:20261209T090000Z"));
+  assert.ok(
+    result.success.ics.includes("DTSTART;TZID=Europe/Zurich:20261209T100000")
+  );
   assert.ok(result.success.ics.includes("DTSTART;VALUE=DATE:20261224"));
   const back = readIcs(result.success.ics);
   assert.equal(back.events.length, 2);
@@ -203,4 +206,140 @@ await test("a copy of an event keeps what it is and gets its own times and a new
     call(duplicateEvent, { id: "e1", start: "2026-12-10T10:00:00Z" })
   );
   assert.ok(half._tag === "Failure" && half.failure instanceof BadTimes);
+});
+
+await test("what the reader leaves out it names, and what other writers write it reads", () => {
+  const other = [
+    "BEGIN:VCALENDAR",
+    "BEGIN:VEVENT",
+    "UID:series-1@example.com",
+    "DTSTART;TZID=W. Europe Standard Time:20261209T100000",
+    "DURATION:PT1H30M",
+    'LOCATION;ALTREP="http://example.org/room":Room 1',
+    "SUMMARY:Standup",
+    "RRULE:FREQ=DAILY;COUNT=5",
+    "BEGIN:VALARM",
+    "ACTION:DISPLAY",
+    "DESCRIPTION:This is an event reminder",
+    "UID:alarm-1@example.com",
+    "END:VALARM",
+    "END:VEVENT",
+    "BEGIN:VEVENT",
+    "UID:series-1@example.com",
+    "RECURRENCE-ID;TZID=W. Europe Standard Time:20261210T100000",
+    "DTSTART;TZID=W. Europe Standard Time:20261210T120000",
+    "SUMMARY:Standup, moved",
+    "END:VEVENT",
+    "BEGIN:VEVENT",
+    "UID:odd-1@example.com",
+    "DTSTART;TZID=Nowhere Standard Time:20261210T120000",
+    "END:VEVENT",
+    "END:VCALENDAR",
+  ].join("\r\n");
+  const { events, unreadable } = readIcs(other);
+  assert.equal(events.length, 1);
+  const [standup] = events;
+  assert.deepEqual(standup?.start, {
+    dateTime: "2026-12-09T10:00:00",
+    timeZone: "Europe/Berlin",
+  });
+  assert.deepEqual(standup?.end, {
+    dateTime: "2026-12-09T11:30:00",
+    timeZone: "Europe/Berlin",
+  });
+  assert.equal(standup?.location, "Room 1");
+  assert.equal(standup?.description, undefined);
+  assert.equal(standup?.uid, "series-1@example.com");
+  assert.deepEqual(
+    unreadable.map((each) => each.uid),
+    ["series-1@example.com", "odd-1@example.com"]
+  );
+});
+
+await test("an export keeps a series' wall clock, a cancelled occurrence as EXDATE and a changed one with RECURRENCE-ID", () => {
+  const text = writeIcs(
+    "Ada",
+    [
+      {
+        end: {
+          dateTime: "2026-12-09T10:00:00+01:00",
+          timeZone: "Europe/Zurich",
+        },
+        iCalUID: "s1@example.com",
+        id: "s1",
+        recurrence: ["RRULE:FREQ=WEEKLY;COUNT=30"],
+        start: {
+          dateTime: "2026-12-09T09:00:00+01:00",
+          timeZone: "Europe/Zurich",
+        },
+        summary: "Weekly",
+      },
+      {
+        id: "s1_20261216T080000Z",
+        originalStartTime: {
+          dateTime: "2026-12-16T09:00:00+01:00",
+          timeZone: "Europe/Zurich",
+        },
+        recurringEventId: "s1",
+        status: "cancelled",
+      },
+      {
+        end: {
+          dateTime: "2026-12-23T11:00:00+01:00",
+          timeZone: "Europe/Zurich",
+        },
+        iCalUID: "s1@example.com",
+        id: "s1_20261223T080000Z",
+        originalStartTime: {
+          dateTime: "2026-12-23T09:00:00+01:00",
+          timeZone: "Europe/Zurich",
+        },
+        recurringEventId: "s1",
+        start: {
+          dateTime: "2026-12-23T10:00:00+01:00",
+          timeZone: "Europe/Zurich",
+        },
+        summary: "Weekly, later",
+      },
+    ],
+    new Date(0)
+  );
+  const lines = text.split("\r\n");
+  assert.ok(lines.includes("DTSTART;TZID=Europe/Zurich:20261209T090000"));
+  assert.ok(lines.includes("EXDATE;TZID=Europe/Zurich:20261216T090000"));
+  assert.ok(lines.includes("RECURRENCE-ID;TZID=Europe/Zurich:20261223T090000"));
+  assert.equal(lines.filter((line) => line === "BEGIN:VEVENT").length, 2);
+});
+
+await test("a repeating event at a UTC moment imports with the zone it repeats in", async () => {
+  const { run, sent } = withConnect(
+    functions(),
+    google(() => ({ id: "x" }))
+  );
+  await run(
+    call(importIcs, {
+      ics: "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:u1@example.com\r\nDTSTART:20261209T090000Z\r\nDTEND:20261209T100000Z\r\nRRULE:FREQ=WEEKLY\r\nEND:VEVENT\r\nEND:VCALENDAR",
+    })
+  );
+  assert.deepEqual(at(sent[0]?.body, "start"), {
+    dateTime: "2026-12-09T09:00:00Z",
+    timeZone: "UTC",
+  });
+});
+
+await test("floating times whose calendar zone cannot be read fail, naming why", async () => {
+  const { run } = withConnect(
+    functions(),
+    google((asked) =>
+      asked.path.includes("calendarList") ? undefined : { id: "x" }
+    )
+  );
+  const result = await run(
+    call(importIcs, {
+      ics: "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:f1@example.com\r\nDTSTART:20261209T090000\r\nEND:VEVENT\r\nEND:VCALENDAR",
+    })
+  );
+  assert.ok(result._tag === "Success");
+  assert.deepEqual(result.success.imported, []);
+  assert.equal(result.success.failed[0]?.uid, "f1@example.com");
 });

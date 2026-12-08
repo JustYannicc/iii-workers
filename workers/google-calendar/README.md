@@ -47,11 +47,12 @@ Every function takes `account`, the name of a connected Google account. `google-
 | `google-calendar::events::import` | Puts a copy of an event from elsewhere into a calendar by its iCalendar UID, inviting nobody |
 | `google-calendar::events::quick-add` | Creates an event from a sentence, as Google's quick add reads it |
 | `google-calendar::events::duplicate` | Copies an event, as Google Calendar's Duplicate does, at its times or new ones, in its calendar or another |
-| `google-calendar::events::import-ics` | Imports the events of an .ics file, each by its UID |
-| `google-calendar::calendars::export` | A calendar as an .ics file |
+| `google-calendar::events::import-ics` | Imports the events of an .ics file, each by its UID; Windows time zone names read as IANA ones; a changed occurrence (RECURRENCE-ID) or an unknown zone is named in `unreadable`, never guessed |
+| `google-calendar::calendars::export` | A calendar as an .ics file: each series at its wall clock (TZID), deleted occurrences as EXDATE, changed ones with RECURRENCE-ID |
 | `google-calendar::out-of-office::create` | Out of office between two times, declining invitations if asked (Workspace) |
 | `google-calendar::focus-time::create` | Focus time, declining invitations and muting Chat if asked (Workspace) |
 | `google-calendar::working-location::set` | Where the account works: home, an office, elsewhere |
+| `google-calendar::birthdays::create` | A birthday: a private, yearly whole day |
 | `google-calendar::calendars::get` | A calendar itself: name, description, place, time zone, owner, working hours, event labels, public iCal and embed addresses |
 | `google-calendar::calendars::create` | Makes a secondary calendar |
 | `google-calendar::calendars::update` | Renames a calendar or changes its description, place, time zone, event labels or working hours |
@@ -77,7 +78,7 @@ Each of these is something a person does in Google Calendar that Google's API do
 
 | Function | What a person does | Planned route |
 | --- | --- | --- |
-| `google-calendar::events::restore` | Restore a deleted event from the bin | Browser: Settings, Bin |
+| `google-calendar::events::restore` | Restore a deleted event from the bin | A patch to status `confirmed` once proven on a real account; else browser: Settings, Bin |
 | `google-calendar::events::propose-time` | Propose a new time to the organizer | Browser: the event's Propose a new time |
 | `google-calendar::events::change-owner` | Give an event to another person to own | Browser: the event's Change owner |
 | `google-calendar::appointment-schedules::create` | Make a booking page | Browser: Create, Appointment schedule |
@@ -86,7 +87,6 @@ Each of these is something a person does in Google Calendar that Google's API do
 | `google-calendar::calendars::secret-address` | Read a calendar's secret iCal address | Browser: the calendar's Integrate calendar |
 | `google-calendar::rooms::list` | Find a meeting room | `google-admin` with the Admin SDK's rooms, for administrators; browser for others |
 | `google-calendar::tasks::list`, `google-calendar::tasks::create` | See and add tasks | A `google-tasks` worker on the Google Tasks API |
-| `google-calendar::birthdays::create` | Add a birthday | `google-contacts`, setting the contact's birthday |
 
 A browser route drives Google Calendar's own page through iii's `browser` worker, in a browser profile where the account is signed in to Google. Signing in there is a person's step, once per account; nothing in this worker signs in. Emailing an event's guests is iii's stock `email::send` to the addresses `google-calendar::events::get` answers.
 
@@ -156,7 +156,10 @@ A calendar of an account that fails while the account's others answer is in the 
 | `src/calendars.ts`, `src/access.ts` | The calendar, list, sharing, colour and setting handlers |
 | `src/event-update.ts`, `src/event-extras.ts` | Changing an event; what an event carries beyond its time |
 | `src/special-contracts.ts`, `src/special-events.ts` | Out of office, focus time, working location |
-| `src/route-contracts.ts`, `src/routes.ts`, `src/ics.ts` | Copying an event, .ics in and out |
+| `src/route-contracts.ts`, `src/routes.ts` | Copying an event, .ics in and out |
+| `src/ics.ts`, `src/ics-write.ts`, `src/ics-zones.ts` | Reading and writing iCalendar text; Windows zone names |
+| `src/time-math.ts` | Wall clocks in a zone, ranges, busy intervals merged |
+| `src/calendar-list.ts` | The calendar list handlers |
 | `src/planned.ts` | What Google's API does not offer: functions that refuse and name their route |
 | `src/calendar-shapes.ts` | A calendar's shapes: list entry, the calendar itself, sharing, colours, settings |
 | `src/served.ts` | Every function the worker serves |

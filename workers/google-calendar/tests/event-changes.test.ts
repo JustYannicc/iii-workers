@@ -161,7 +161,7 @@ await test("changing the guests keeps the answers of those kept, and only given 
     sendUpdates: "all",
   });
   assert.deepEqual(at(patch?.body, "attendees"), [
-    { email: "bo@example.com", optional: false, responseStatus: "declined" },
+    { email: "bo@example.com", responseStatus: "declined" },
     { email: "cy@example.com" },
   ]);
   assert.equal(at(patch?.body, "transparency"), "transparent");

@@ -1,30 +1,25 @@
-// Calendars themselves, and an account's list of them.
+// Calendars themselves: read, made, changed, deleted, cleared and given away, with their working
+// hours, event labels and public addresses.
 import { Effect } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 import { given } from "signalbox-connect/service";
 
 import {
-  addListEntry,
   clearCalendar,
   createCalendar,
   deleteCalendar,
   getCalendar,
-  getListEntry,
-  removeListEntry,
   transferCalendar,
   updateCalendar,
-  updateListEntry,
 } from "./calendar-contracts.ts";
 import type { CalendarInfo, WorkingHours } from "./calendar-shapes.ts";
 import { PRIMARY } from "./events.ts";
-import { CalendarEntry, entryOf, GoogleCalendar } from "./google-resources.ts";
+import { GoogleCalendar } from "./google-resources.ts";
 import { V3 } from "./google.ts";
 import { service } from "./service.ts";
 
 const calendarPath = (id: string) =>
   `${V3}/calendars/${encodeURIComponent(id)}`;
-const entryPath = (id: string) =>
-  `${V3}/users/me/calendarList/${encodeURIComponent(id)}`;
 
 const DAYS = new Set([
   "monday",
@@ -114,7 +109,7 @@ const aboutOf = (input: About) =>
         ? undefined
         : {
             availableTimes: input.working_hours.times.map((each) => ({
-              dayOfWeek: each.day.toUpperCase(),
+              dayOfWeek: each.day,
               periodEnd: each.end_minute,
               periodStart: each.start_minute,
             })),
@@ -205,94 +200,5 @@ export const transferCalendarLive = implement(transferCalendar, (input) =>
       })
     ),
     Effect.as({ calendar_id: input.calendar_id, new_owner: input.new_owner })
-  )
-);
-
-const lookOf = (input: {
-  color?: string;
-  hidden?: boolean;
-  selected?: boolean;
-  summary_override?: string;
-  text_color?: string;
-  default_reminders?: readonly { method: string; minutes: number }[];
-  email_notifications?: readonly string[];
-}) =>
-  given({
-    backgroundColor: input.color,
-    defaultReminders: input.default_reminders,
-    notificationSettings:
-      input.email_notifications === undefined
-        ? undefined
-        : {
-            notifications: input.email_notifications.map((type) => ({
-              method: "email",
-              type,
-            })),
-          },
-    foregroundColor:
-      input.text_color ?? (input.color === undefined ? undefined : "#000000"),
-    hidden: input.hidden,
-    selected: input.selected,
-    summaryOverride: input.summary_override,
-  });
-
-const rgb = (input: { color?: string; text_color?: string }) =>
-  input.color === undefined && input.text_color === undefined
-    ? undefined
-    : true;
-
-export const getListEntryLive = implement(getListEntry, (input) =>
-  service
-    .send({
-      account: input.account,
-      method: "GET",
-      path: entryPath(input.calendar_id ?? PRIMARY),
-    })
-    .pipe(service.as(CalendarEntry), Effect.map(entryOf))
-);
-
-export const addListEntryLive = implement(addListEntry, (input) =>
-  logged("list-add").pipe(
-    Effect.andThen(
-      service.send({
-        account: input.account,
-        body: { id: input.calendar_id, ...lookOf(input) },
-        method: "POST",
-        path: `${V3}/users/me/calendarList`,
-        // Colours as #rrggbb; Google keeps them and sets colorId to the nearest of its own.
-        query: { colorRgbFormat: rgb(input) },
-      })
-    ),
-    service.as(CalendarEntry),
-    Effect.map(entryOf)
-  )
-);
-
-export const updateListEntryLive = implement(updateListEntry, (input) =>
-  logged("list-update").pipe(
-    Effect.andThen(
-      service.send({
-        account: input.account,
-        body: lookOf(input),
-        method: "PATCH",
-        path: entryPath(input.calendar_id),
-        query: { colorRgbFormat: rgb(input) },
-      })
-    ),
-    service.as(CalendarEntry),
-    Effect.map(entryOf)
-  )
-);
-
-export const removeListEntryLive = implement(removeListEntry, (input) =>
-  logged("list-remove").pipe(
-    Effect.andThen(
-      service.send({
-        account: input.account,
-        method: "DELETE",
-        path: entryPath(input.calendar_id),
-      })
-    ),
-    Effect.as({ calendar_id: input.calendar_id })
   )
 );
