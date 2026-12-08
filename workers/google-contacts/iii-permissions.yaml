@@ -10,6 +10,4 @@
 # entry of the deployment. This file records the posture the worker is written for.
 version: 1
 
-rules:
-  # Re-reads the worker's settings; only the configuration worker's event should run it.
-  - "!google-contacts::on-config-change"
+rules: []
