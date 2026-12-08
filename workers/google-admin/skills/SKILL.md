@@ -27,7 +27,7 @@ It needs `signalbox-connect` running on the same engine. It is off by default: i
 - Users, groups and members come back in this worker's own field names; everything else, and every `changes` given, uses Google's field names from its reference.
 - Lists come in pages: pass `next_page_token` back as `page_token` until it is null.
 - Watching for changes is not here: Google delivers a watch to a public HTTPS address the engine does not have. Read again instead.
-- Licences, alerts, Chrome policies, Vault, group settings, and app and security settings are not in these APIs and not here.
+- Licences, group access settings, domain verification, billing, recovery settings, support cases, Chrome policies and browsers, endpoint devices, alerts, organization export, data migration, Vault, security and app settings, SSO, third-party app access and access levels are not built yet. Their functions exist and fail with `NotOffered`, which names the planned route; tell the person, and that the Admin console does it meanwhile.
 
 ## Functions
 
@@ -151,3 +151,21 @@ It needs `signalbox-connect` running on the same engine. It is off by default: i
 - `google-admin::transfers::get` — Reads one data transfer and how far it got.
 - `google-admin::transfers::applications::list` — Lists the applications whose data can be transferred between users, with the choices each takes.
 - `google-admin::transfers::list` — Lists data transfers, optionally from or to one user or by status.
+- `google-admin::support::create` — not built yet: opening a support case with Google. Fails with NotOffered, which names the planned route.
+- `google-admin::access-levels::list` — not built yet: context-aware access levels. Fails with NotOffered, which names the planned route.
+- `google-admin::alerts::list` — not built yet: the security alert center's alerts. Fails with NotOffered, which names the planned route.
+- `google-admin::chrome-browsers::list` — not built yet: the Chrome browsers the Workspace manages. Fails with NotOffered, which names the planned route.
+- `google-admin::endpoint-devices::list` — not built yet: company-owned and endpoint devices (Windows, Mac, iOS and Android under endpoint management). Fails with NotOffered, which names the planned route.
+- `google-admin::licenses::list` — not built yet: seeing which Workspace licences each user holds. Fails with NotOffered, which names the planned route.
+- `google-admin::settings::list` — not built yet: seeing security and app settings: two-step enforcement, password policy, Drive and Calendar sharing and more. Fails with NotOffered, which names the planned route.
+- `google-admin::sso-profiles::list` — not built yet: single sign-on profiles and which org units use them. Fails with NotOffered, which names the planned route.
+- `google-admin::subscriptions::list` — not built yet: the Workspace's subscriptions and billing (the Reseller API serves resellers only). Fails with NotOffered, which names the planned route.
+- `google-admin::vault::matters::list` — not built yet: Vault matters, holds and exports. Fails with NotOffered, which names the planned route.
+- `google-admin::data-export::start` — not built yet: exporting the whole organization's data. Fails with NotOffered, which names the planned route.
+- `google-admin::data-migration::start` — not built yet: migrating mail, calendars and contacts in from another provider. Fails with NotOffered, which names the planned route.
+- `google-admin::app-access::update` — not built yet: controlling which third-party apps may reach the Workspace's data, and SAML apps. Fails with NotOffered, which names the planned route.
+- `google-admin::chrome-policies::update` — not built yet: Chrome policies for users, browsers and devices in an org unit. Fails with NotOffered, which names the planned route.
+- `google-admin::recovery::update` — not built yet: super admin account recovery settings. Fails with NotOffered, which names the planned route.
+- `google-admin::settings::update` — not built yet: changing security and app settings, and Gmail routing, compliance and spam settings. Fails with NotOffered, which names the planned route.
+- `google-admin::groups::settings::update` — not built yet: a group's access settings: who can join, post and see members, and moderation. Fails with NotOffered, which names the planned route.
+- `google-admin::domains::verify` — not built yet: verifying that the Workspace owns a domain. Fails with NotOffered, which names the planned route.
