@@ -168,7 +168,13 @@ export const createReply = defineFunction({
     ...OnComment,
     action: Schema.optionalKey(Action),
     content: Schema.optionalKey(Schema.NonEmptyString),
-  }),
+  }).check(
+    Schema.makeFilter((reply) =>
+      reply.action === undefined && reply.content === undefined
+        ? "Give content, action or both."
+        : undefined
+    )
+  ),
   output: Reply,
 });
 

@@ -4,7 +4,7 @@ A person's Google Calendar as functions on the engine, for any Google account co
 
 iii ships no calendar worker yet, so there is no layer for Google Calendar to plug into: this worker is Google Calendar's own, under `google-calendar::`, so it never takes the name of a stock `calendar` worker iii may ship. Its contracts are written the way such a layer would offer them (an agenda, the calendars, busy times, an event read, created and answered), so it can become that layer's Google backend; the proposal is in [docs/upstream.md](../../docs/upstream.md#layers-a-service-plugs-into).
 
-Calendar is a service of the Google suite. One Google sign-in serves Calendar, [Gmail](../gmail), [Google Drive](../drive) and any other Google service a person turns on; turning one on later asks Google only for what it adds. The worker holds no token.
+Calendar is a service of the Google suite. One Google sign-in serves Calendar, [Gmail](../gmail), [Google Drive](../google-drive) and any other Google service a person turns on; turning one on later asks Google only for what it adds. The worker holds no token.
 
 ## Connect an account
 

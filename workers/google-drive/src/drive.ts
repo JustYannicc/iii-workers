@@ -61,15 +61,28 @@ export const DriveFile = Schema.Struct({
 export type DriveFile = typeof DriveFile.Type;
 
 /** A file's fields with where it is and its star and trash. */
-export const DETAIL_FIELDS = `${FIELDS},parents,starred,trashed,description,driveId`;
+export const DETAIL_FIELDS = `${FIELDS},parents,starred,trashed,description,driveId,createdTime,viewedByMeTime,size,ownedByMe,shared,folderColorRgb,writersCanShare,copyRequiresWriterPermission,contentRestrictions(readOnly),shortcutDetails(targetId)`;
 
 export const DriveFileDetails = Schema.Struct({
   ...DriveFile.fields,
+  contentRestrictions: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({ readOnly: Schema.optionalKey(Schema.Boolean) })
+    )
+  ),
+  copyRequiresWriterPermission: Schema.optionalKey(Schema.Boolean),
+  createdTime: Schema.optionalKey(Schema.String),
   description: Schema.optionalKey(Schema.String),
   driveId: Schema.optionalKey(Schema.String),
+  folderColorRgb: Schema.optionalKey(Schema.String),
+  ownedByMe: Schema.optionalKey(Schema.Boolean),
   parents: Schema.optionalKey(Schema.Array(Schema.String)),
+  shared: Schema.optionalKey(Schema.Boolean),
+  size: Schema.optionalKey(Schema.String),
   starred: Schema.optionalKey(Schema.Boolean),
   trashed: Schema.optionalKey(Schema.Boolean),
+  viewedByMeTime: Schema.optionalKey(Schema.String),
+  writersCanShare: Schema.optionalKey(Schema.Boolean),
 });
 
 // https://developers.google.com/workspace/drive/api/reference/rest/v3/files/list#response-body
@@ -90,11 +103,23 @@ export const shaped = (file: DriveFile): File => ({
 
 export const detailed = (file: typeof DriveFileDetails.Type): FileDetails => ({
   ...shaped(file),
+  created_at: file.createdTime ?? null,
   description: file.description ?? null,
   drive_id: file.driveId ?? null,
+  editors_can_share: file.writersCanShare ?? true,
+  folder_color: file.folderColorRgb ?? null,
+  locked: (file.contentRestrictions ?? []).some(
+    (each) => each.readOnly === true
+  ),
+  owned_by_me: file.ownedByMe ?? false,
   parents: file.parents ?? [],
+  shared: file.shared ?? false,
+  shortcut_to: file.shortcutDetails?.targetId ?? null,
+  size: file.size ?? null,
   starred: file.starred ?? false,
   trashed: file.trashed ?? false,
+  viewed_at: file.viewedByMeTime ?? null,
+  viewers_can_copy: !(file.copyRequiresWriterPermission ?? false),
 });
 
 export const path = (id: string) => `/drive/v3/files/${encodeURIComponent(id)}`;
@@ -116,7 +141,12 @@ const sortable = (q: string | undefined) =>
 /** One page of files matching `q`, in My Drive and every shared drive the account can see. */
 export const listPage = (
   account: string | undefined,
-  page: { q?: string | undefined; size: number; token?: string | undefined }
+  page: {
+    q?: string | undefined;
+    size: number;
+    token?: string | undefined;
+    order?: string | undefined;
+  }
 ) =>
   service
     .send({
@@ -128,7 +158,9 @@ export const listPage = (
         corpora: "allDrives",
         fields: `nextPageToken,incompleteSearch,files(${FIELDS})`,
         includeItemsFromAllDrives: true,
-        orderBy: sortable(page.q) ? "modifiedTime desc" : undefined,
+        orderBy: sortable(page.q)
+          ? (page.order ?? "modifiedTime desc")
+          : undefined,
         pageSize: page.size,
         pageToken: page.token,
         q: page.q,
@@ -136,3 +168,14 @@ export const listPage = (
       },
     })
     .pipe(service.as(FileList));
+
+/** Drive's sort keys for each order a person picks in Drive. */
+export const ORDERS = {
+  created: "createdTime desc",
+  folders_first: "folder,modifiedTime desc",
+  largest: "quotaBytesUsed desc",
+  modified: "modifiedTime desc",
+  name: "name_natural",
+  opened: "viewedByMeTime desc",
+  shared: "sharedWithMeTime desc",
+} as const;

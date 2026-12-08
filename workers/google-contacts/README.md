@@ -4,7 +4,7 @@ The people a person keeps in Google Contacts as functions on the engine: find so
 
 iii ships no people layer: no stock worker reads an address book. [docs/upstream.md](../../docs/upstream.md#layers-a-service-plugs-into) proposes one, a stock `contacts` worker with `contacts-<provider>` backends offering the same search, get and list. Until it exists, this worker answers under its own name, `google-contacts::`, so it never takes the ids a stock `contacts` worker would use.
 
-Contacts is a service of the Google suite. One Google sign-in serves it, [Gmail](../gmail), [Google Drive](../drive) and any other Google service a person turns on; turning one on later asks Google only for what it adds. The worker holds no token and has no settings.
+Contacts is a service of the Google suite. One Google sign-in serves it, [Gmail](../gmail), [Google Drive](../google-drive) and any other Google service a person turns on; turning one on later asks Google only for what it adds. The worker holds no token and has no settings.
 
 ## Connect an account
 

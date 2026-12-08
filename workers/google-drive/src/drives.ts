@@ -17,12 +17,21 @@ import {
 import { ask, at, note } from "./drive.ts";
 
 // https://developers.google.com/workspace/drive/api/reference/rest/v3/drives#Drive
+const FIELDS = "id,name,colorRgb,themeId,createdTime,hidden,restrictions";
+const Restrictions = Schema.Struct({
+  adminManagedRestrictions: Schema.optionalKey(Schema.Boolean),
+  copyRequiresWriterPermission: Schema.optionalKey(Schema.Boolean),
+  domainUsersOnly: Schema.optionalKey(Schema.Boolean),
+  driveMembersOnly: Schema.optionalKey(Schema.Boolean),
+  sharingFoldersRequiresOrganizerPermission: Schema.optionalKey(Schema.Boolean),
+});
 const GoogleDrive = Schema.Struct({
   colorRgb: Schema.optionalKey(Schema.String),
   createdTime: Schema.optionalKey(Schema.String),
   hidden: Schema.optionalKey(Schema.Boolean),
   id: Schema.String,
   name: Schema.String,
+  restrictions: Schema.optionalKey(Restrictions),
   themeId: Schema.optionalKey(Schema.String),
 });
 
@@ -32,6 +41,15 @@ const shared = (found: typeof GoogleDrive.Type) => ({
   hidden: found.hidden ?? false,
   id: found.id,
   name: found.name,
+  restrictions: {
+    admin_managed: found.restrictions?.adminManagedRestrictions ?? false,
+    copy_requires_writer:
+      found.restrictions?.copyRequiresWriterPermission ?? false,
+    domain_users_only: found.restrictions?.domainUsersOnly ?? false,
+    members_only: found.restrictions?.driveMembersOnly ?? false,
+    sharing_folders_requires_organizer:
+      found.restrictions?.sharingFoldersRequiresOrganizerPermission ?? false,
+  },
   theme_id: found.themeId ?? null,
 });
 
@@ -45,7 +63,11 @@ const one = (
   },
   facts: Readonly<Record<string, unknown>> = {}
 ) =>
-  ask(GoogleDrive, { account, ...request }).pipe(
+  ask(GoogleDrive, {
+    account,
+    ...request,
+    query: { ...request.query, fields: FIELDS },
+  }).pipe(
     Effect.tap((found) => note({ shared_drive: { id: found.id, ...facts } })),
     Effect.map(shared)
   );
@@ -62,6 +84,7 @@ export const listDrivesLive = implement(listDrives, (input) =>
       method: "GET",
       path: at("drives"),
       query: {
+        fields: `nextPageToken,drives(${FIELDS})`,
         pageSize: input.limit,
         pageToken: input.page_token,
         q: input.query,
@@ -111,6 +134,18 @@ export const updateDriveLive = implement(updateDrive, (input) =>
       body: given({
         colorRgb: input.color,
         name: input.name,
+        restrictions:
+          input.restrictions === undefined
+            ? undefined
+            : given({
+                adminManagedRestrictions: input.restrictions.admin_managed,
+                copyRequiresWriterPermission:
+                  input.restrictions.copy_requires_writer,
+                domainUsersOnly: input.restrictions.domain_users_only,
+                driveMembersOnly: input.restrictions.members_only,
+                sharingFoldersRequiresOrganizerPermission:
+                  input.restrictions.sharing_folders_requires_organizer,
+              }),
         themeId: input.theme_id,
       }),
       method: "PATCH",

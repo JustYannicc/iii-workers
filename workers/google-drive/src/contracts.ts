@@ -11,3 +11,4 @@ export * from "./contracts/comments.ts";
 export * from "./contracts/revisions.ts";
 export * from "./contracts/drives.ts";
 export * from "./contracts/account.ts";
+export * from "./contracts/planned.ts";

@@ -3,6 +3,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { call } from "iii-effect";
+import { withConnect } from "signalbox-connect/testing";
+
 import {
   copyFile,
   createFile,
@@ -14,6 +17,9 @@ import {
   generateIds,
   getAccessProposal,
   getFile,
+  listActivity,
+  listFiles,
+  NotOffered,
   getPermission,
   listAccessProposals,
   listLabels,
@@ -23,10 +29,10 @@ import {
   updateFile,
   updatePermission,
 } from "../src/contracts.ts";
-import { expectCall } from "./harness.ts";
+import { expectCall, served } from "./harness.ts";
 
 const DETAILS =
-  "id,name,mimeType,modifiedTime,webViewLink,parents,starred,trashed,description,driveId";
+  "id,name,mimeType,modifiedTime,webViewLink,parents,starred,trashed,description,driveId,createdTime,viewedByMeTime,size,ownedByMe,shared,folderColorRgb,writersCanShare,copyRequiresWriterPermission,contentRestrictions(readOnly),shortcutDetails(targetId)";
 const FOLDER = {
   id: "folder1",
   kind: "drive#file",
@@ -56,15 +62,25 @@ await test("create makes an empty folder or Google file from JSON alone", async 
     }
   );
   assert.deepEqual(made, {
+    created_at: null,
     description: null,
     drive_id: null,
+    editors_can_share: true,
+    folder_color: null,
     id: "folder1",
+    locked: false,
     mime_type: "application/vnd.google-apps.folder",
     modified_at: "2026-12-08T10:00:00.000Z",
     name: "Plans",
+    owned_by_me: false,
     parents: ["root1"],
+    shared: false,
+    shortcut_to: null,
+    size: null,
     starred: false,
     trashed: false,
+    viewed_at: null,
+    viewers_can_copy: true,
     web_link: "https://drive.google.com/drive/folders/folder1",
   });
 });
@@ -375,4 +391,104 @@ await test("access proposals: list, get, and accept with roles", async () => {
     ),
     { action: "accept", id: "prop1" }
   );
+});
+
+await test("update colors a folder, locks it, and sets who may share and copy", async () => {
+  const changed = await expectCall(
+    updateFile,
+    {
+      editors_can_share: false,
+      folder_color: "#4285F4",
+      id: "folder1",
+      lock_reason: "Final",
+      locked: true,
+      viewers_can_copy: false,
+    },
+    {
+      ...FOLDER,
+      contentRestrictions: [{ readOnly: true, reason: "Final" }],
+      copyRequiresWriterPermission: true,
+      folderColorRgb: "#4285F4",
+      writersCanShare: false,
+    },
+    {
+      body: {
+        contentRestrictions: [{ readOnly: true, reason: "Final" }],
+        copyRequiresWriterPermission: true,
+        folderColorRgb: "#4285F4",
+        writersCanShare: false,
+      },
+      method: "PATCH",
+      path: "/drive/v3/files/folder1",
+    }
+  );
+  assert.deepEqual(
+    [
+      changed.locked,
+      changed.folder_color,
+      changed.editors_can_share,
+      changed.viewers_can_copy,
+    ],
+    [true, "#4285F4", false, false]
+  );
+});
+
+await test("a shortcut is created pointing at its file, and needs one", async () => {
+  const made = await expectCall(
+    createFile,
+    { name: "Budget", target_id: "file1", type: "shortcut" },
+    {
+      ...FOLDER,
+      mimeType: "application/vnd.google-apps.shortcut",
+      shortcutDetails: { targetId: "file1" },
+    },
+    {
+      body: {
+        mimeType: "application/vnd.google-apps.shortcut",
+        name: "Budget",
+        shortcutDetails: { targetId: "file1" },
+      },
+      method: "POST",
+      path: "/drive/v3/files",
+    }
+  );
+  assert.equal(made.shortcut_to, "file1");
+  const { run, sent } = withConnect(served, { body: FOLDER, status: 200 });
+  const refused = await run(
+    call(createFile, { name: "Budget", type: "shortcut" })
+  );
+  assert.equal(refused._tag, "Failure");
+  assert.equal(sent.length, 0);
+});
+
+await test("a list follows Drive's views: Recent, Storage, Shared with me", async () => {
+  for (const [order, orderBy] of [
+    ["opened", "viewedByMeTime desc"],
+    ["largest", "quotaBytesUsed desc"],
+    ["shared", "sharedWithMeTime desc"],
+  ] as const) {
+    const { run, sent } = withConnect(served, {
+      body: { files: [] },
+      status: 200,
+    });
+    // oxlint-disable-next-line no-await-in-loop -- one stand-in at a time.
+    await run(call(listFiles, { order, query: "sharedWithMe" }));
+    assert.equal(sent[0]?.query?.orderBy, orderBy, order);
+  }
+});
+
+await test("the words Drive keeps for its own paths are never ids", async () => {
+  const { run, sent } = withConnect(served, { body: null, status: 204 });
+  const result = await run(call(deleteFile, { id: "trash" }));
+  assert.equal(result._tag, "Failure");
+  assert.equal(sent.length, 0);
+});
+
+await test("what the API cannot do refuses with NotOffered, naming the route, and sends nothing", async () => {
+  const { run, sent } = withConnect(served, { body: {}, status: 200 });
+  const result = await run(call(listActivity, { file_id: "file1" }));
+  assert.ok(result._tag === "Failure" && result.failure instanceof NotOffered);
+  assert.match(result.failure.message, /driveactivity\.googleapis\.com/u);
+  assert.match(result.failure.route, /second address/u);
+  assert.equal(sent.length, 0);
 });

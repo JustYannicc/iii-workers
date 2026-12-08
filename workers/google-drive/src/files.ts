@@ -11,6 +11,7 @@ import {
   DriveFileDetails,
   FILE_FIELDS,
   listPage,
+  ORDERS,
   path,
   shaped,
   SHORTCUT,
@@ -63,6 +64,7 @@ const isText = (mime: string) =>
 export const listFilesLive = implement(listFiles, (input) =>
   Effect.gen(function* list() {
     const page = yield* listPage(input.account, {
+      order: input.order === undefined ? undefined : ORDERS[input.order],
       q: input.query,
       size: input.limit ?? 20,
       token: input.page_token,

@@ -1,8 +1,13 @@
 // What a person pastes for a file: its id, or the link Drive, Docs, Sheets or Slides shows. The
 // id is taken out of the link here, so google-drive::files::read is one call for either.
 
-/** A file id as Drive spells them; anything else could be read as part of the address. */
-export const ID = /^[A-Za-z0-9_-]+$/u;
+/**
+ * A file id as Drive spells them; anything else could be read as part of the address. The words
+ * Drive uses as paths of their own under files/ (DELETE files/trash empties the trash) are never
+ * ids.
+ */
+export const ID =
+  /^(?!(?:trash|generateIds|generateCseToken)$)[A-Za-z0-9_-]+$/u;
 
 /**
  * docs.google.com/{document,spreadsheets,presentation}/d/<id>, with an optional /u/<n> for a
