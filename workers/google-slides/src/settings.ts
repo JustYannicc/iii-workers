@@ -18,7 +18,7 @@ export const settings = defineSettings({
     )
       .annotate({
         description:
-          "Most characters of each element's text that slides::presentations::get and slides::pages::get show; slides::presentations::read is held to textLimit instead.",
+          "Most characters of each element's text that google-slides::presentations::get and google-slides::pages::get show; google-slides::presentations::read is held to textLimit instead.",
       })
       .pipe(
         Schema.withDecodingDefaultKey(Effect.succeed(DEFAULTS.elementTextLimit))
@@ -28,7 +28,7 @@ export const settings = defineSettings({
     )
       .annotate({
         description:
-          "Most slides slides::presentations::get describes; the rest are counted, and slides::pages::get reads them one at a time.",
+          "Most slides google-slides::presentations::get describes; the rest are counted, and google-slides::pages::get reads them one at a time.",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(DEFAULTS.slideLimit))),
     textLimit: Schema.Int.check(
@@ -36,7 +36,7 @@ export const settings = defineSettings({
     )
       .annotate({
         description:
-          "Most characters of text, speaker notes included, that slides::presentations::read answers.",
+          "Most characters of text, speaker notes included, that google-slides::presentations::read answers.",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(DEFAULTS.textLimit))),
   }),

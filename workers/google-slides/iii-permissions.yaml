@@ -1,4 +1,4 @@
-# Agent permissions for the slides worker. First match wins.
+# Agent permissions for the google-slides worker. First match wins.
 #
 # The reading functions change nothing, but what they read is a person's presentations, and a
 # thumbnail link shows a slide to anyone holding it. Until a rule decides what an agent may read
@@ -11,4 +11,4 @@ version: 1
 
 rules:
   # Re-reads the worker's settings; only the configuration worker's event should run it.
-  - "!slides::on-config-change"
+  - "!google-slides::on-config-change"
