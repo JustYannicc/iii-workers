@@ -102,6 +102,17 @@ These refuse with `NotOffered` (`capability`, `route`, and `why`: `not_in_api`, 
 | `zendesk::me::password::change` | Connect reading the new password from the secret store into the request itself |
 | `zendesk::calls::place`, `zendesk::me::two-factor::set-up`, `zendesk::api-tokens::create` | Not possible: a call is audio in the person's browser or phone; a second factor is their own device; Zendesk no longer creates API tokens |
 
+## Zendesk's own MCP server
+
+Zendesk runs an MCP server of its own, through Zendesk Bridge, at `https://<subdomain>.zendesk.com/mcp`: over 400 tools for tickets, messaging, knowledge and users, each under the signed-in person's permissions. Where an account has it, it comes in through iii's [`mcp-client`](https://github.com/iii-hq/workers/tree/main/mcp-client) as `mcp::zendesk-<account>::<tool>` ([docs/mcp-servers.md](https://github.com/JustYannicc/iii-workers/blob/main/docs/mcp-servers.md)). This worker is for what that server does not offer today:
+
+- **It is in early access** (since 2026-11-10): an account enrolls in Admin Center, and an admin creates a connection for each external agent and chooses its tools and groups. An account that has not done so has no server; this worker needs only an OAuth client.
+- **During early access it blocks destructive actions, bulk exports and changes to admin settings.** Deleting and restoring tickets, merging, bulk edits, triggers, automations, SLAs, fields, forms, webhooks, targets, API tokens and OAuth clients are here (`zendesk::api::write`, `zendesk::api-tokens::*`, `zendesk::oauth-*`).
+- **Answers shaped and stripped of credentials**, and typed contracts an agent can read before calling.
+- **Accounts kept apart through connect**, each at its own subdomain, with the same accounts and labels every other service worker uses.
+
+When the server leaves early access, what it offers that this worker repeats moves to `mcp-client`, and this worker keeps the rest.
+
 ## Failures
 
 | Failure | Means | What helps |
