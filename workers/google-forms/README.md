@@ -33,6 +33,11 @@ Every function takes `account`, the name of a connected Google account, and uses
 | `google-forms::forms::create` | A new form with a title and nothing else; published unless `published` is false |
 | `google-forms::forms::batch-update` | Google's own batchUpdate requests: add, change, move or delete items, change the title, description or settings |
 | `google-forms::forms::set-publish-settings` | Publishes or unpublishes a form, and opens or closes it for answers |
+| `google-forms::forms::update` | Changes the title or description people see |
+| `google-forms::forms::set-settings` | Makes it a quiz or not; sets whether it collects addresses |
+| `google-forms::questions::create` | Adds a short answer, paragraph, multiple choice, checkboxes, dropdown, linear scale, rating, date or time question |
+| `google-forms::items::move` | Moves a question or other item, by its id |
+| `google-forms::items::delete` | Deletes a question or other item, by its id |
 | `google-forms::responses::list` | The answers people sent, every question's answer, a page at a time, optionally only those after a time |
 | `google-forms::responses::get` | One person's answers |
 | `google-forms::watches::create` | Has Google tell a Cloud Pub/Sub topic when the form, or its answers, change, for seven days |
@@ -53,6 +58,33 @@ pnpm call google-forms::responses::list '{"form_id":"<id>","submitted_after":"20
 - **Answers.** Each answer carries the id of its question, which is one of an item's `question_ids` in `google-forms::forms::get` (an item's own id is another one); the values given (several for checkboxes); uploaded files by their Drive id; and a quiz grade when there is one, `correct: false, score: 0` for a wrong one. Google promises no order: to check for new answers, pass the latest `submitted_at` seen as `submitted_after`, a UTC time such as `2026-12-01T09:00:00Z`.
 - **Watches.** Google delivers to a Cloud Pub/Sub topic, not to the engine: the topic must exist in the Google Cloud project of the OAuth app the accounts sign in with, and allow `forms-notifications@system.gserviceaccount.com` to publish. A watch belongs to that project and to the account that made it; for one form and event type (`schema` or `responses`) each account may have one, the project 20, and the form 50 across every project. It ends after seven days unless renewed, and a `responses` watch needs the account to have `forms.responses.readonly`. Getting its messages into the engine needs a subscriber on that topic, which is not part of this worker. <!-- check-public: allow Google's documented Forms notification account -->
 
+### What Google's API does not offer
+
+Everything a person can do in Google Forms has a function here. Where Google's Forms API has no way to do it, the function stands under the name it will keep and fails with `NeedsAnotherRoute`, naming what is missing and the route planned for it, so an agent sees the gap instead of a silence.
+
+| Function | Does | Planned route |
+| --- | --- | --- |
+| `google-forms::questions::create-file-upload` | A question that takes files | Browser |
+| `google-forms::questions::set-validation` | Response validation on a question | Browser |
+| `google-forms::forms::set-theme` | Colours, header image, fonts | Browser |
+| `google-forms::forms::set-response-options` | One response each, editing after submitting, seeing results, confirmation message, progress bar, shuffled questions | Browser |
+| `google-forms::forms::set-closed-message` | What people see once it takes no more answers | Browser |
+| `google-forms::responses::delete` | Deleting one response, or all | Browser |
+| `google-forms::responses::link-sheet` | The spreadsheet responses go to | Browser |
+| `google-forms::notifications::set-email` | The owner's email about each new response | Browser |
+| `google-forms::forms::short-link` | The short `forms.gle` link | Browser |
+| `google-forms::forms::prefilled-link` | A link with some answers filled in | Browser |
+| `google-forms::forms::history` | Version history | Browser |
+| `google-forms::forms::copy` | Making a copy | Drive |
+| `google-forms::forms::trash` | Moving it to the bin | Drive |
+| `google-forms::forms::rename` | Its name in Drive | Drive |
+| `google-forms::forms::share` | Editors, and who may respond | Drive |
+
+- **Browser:** iii's `browser` worker driving Google's own form editor, behind the same function, so a caller cannot tell the difference. It needs the Google account signed in in the browser worker's profile, which a person does once on the machine the browser worker runs on; nothing here signs in. Planned, not built.
+- **Drive:** the Google Drive API through the `google-drive` worker, whose copy, trash, rename and permissions functions are being ported; then these call them. Planned, not built.
+
+Printing a form is the only thing left out: it sends the page to a person's own printer.
+
 ## Failures
 
 | Failure | Means | What helps |
@@ -62,6 +94,8 @@ pnpm call google-forms::responses::list '{"form_id":"<id>","submitted_after":"20
 | `ServiceUnavailable` | Google or connect could not be reached; the sign-in is kept | Try again later |
 | `ServiceRefused` | Forms answered with an error: 404 for an unknown form, response or expired watch; 400 for a legacy form's publish settings, a batch request Google refuses or a stale revision; 403 for an account signed in before `forms.responses.readonly` was asked for (sign it in again); a refusal for a watch over the limits | Read its `reason` |
 | `UnexpectedAnswer` | Forms answered with something this worker cannot read | For a change, look before sending it again: it may have happened |
+| `ItemNotFound` | `google-forms::items::move` or `::delete` named an item the form does not have | Read the form for its item ids |
+| `NeedsAnotherRoute` | Google's API does not offer this yet; the reason names the planned route | Tell the person; do it in Google Forms meanwhile |
 
 A legacy form, made before Google added publishing, has `publish_state: null` and cannot be published or closed through the API; a person does it in the form's editor.
 
@@ -76,6 +110,7 @@ Every function needs approval. The reading ones show a person's forms and the an
 | `src/service.ts` | Forms in the Google suite: its address and scopes |
 | `src/contracts.ts`, `src/contracts/` | The functions' contracts: forms, answers, watches |
 | `src/google.ts` | The parts of Google's answers the worker reads |
-| `src/forms.ts`, `src/responses.ts`, `src/watches.ts` | The handlers |
+| `src/api.ts` | The requests to Forms: reading a form, one batchUpdate, a form shaped for the answer |
+| `src/forms.ts`, `src/items.ts`, `src/responses.ts`, `src/watches.ts`, `src/routes.ts` | The handlers |
 | `tests/` | The handlers against a stand-in for connect and a fake of Forms |
 | `live/` | The fake of Forms, for a proof on a local engine with `packages/google-suite/live/stand-in.ts` |

@@ -22,6 +22,7 @@ export interface Form {
   publishSettings?: PublishSettings;
   responderUri: string;
   revisionId: string;
+  settings?: Record<string, unknown>;
   responses: Record<string, unknown>[];
   watches: Watch[];
 }

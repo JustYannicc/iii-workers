@@ -14,8 +14,9 @@ A form's id is the one in its edit link (`docs.google.com/forms/d/<id>/edit`), n
 
 - A person asks whether a form is live, or where people answer it: `google-forms::forms::get`.
 - A person wants a form closed for answers but still visible: `google-forms::forms::set-publish-settings` with `published` true and `accepting_responses` false; taken down: `published` false.
-- A person wants a new form: `google-forms::forms::create` with the title, then `google-forms::forms::batch-update` with `createItem` requests for the questions.
-- A person wants questions added, reworded, moved or removed: `google-forms::forms::get` for the items, then `google-forms::forms::batch-update` with Google's requests.
+- A person wants a new form: `google-forms::forms::create` with the title, then `google-forms::questions::create` for each question.
+- A person wants questions added, moved or removed: `google-forms::questions::create`, `google-forms::items::move`, `google-forms::items::delete`; anything else, such as rewording, grids or branching, `google-forms::forms::batch-update` with Google's requests.
+- A person wants a quiz, or addresses collected: `google-forms::forms::set-settings`.
 - A person asks what people answered, or how many: `google-forms::responses::list`; an automation that checks for new ones passes the latest `submitted_at` it has seen as `submitted_after`; Google promises no order.
 - Google should notify a Cloud Pub/Sub topic of new answers or changes: `google-forms::watches::create`, and `google-forms::watches::renew` within seven days.
 - A function fails with `AccountNotFound` or `SignInRequired`: give the person the `sign_in_url` it carries. If the reason says Forms is not turned on, or a scope is missing, the link fixes it.
@@ -29,11 +30,16 @@ A form's id is the one in its edit link (`docs.google.com/forms/d/<id>/edit`), n
 - A watch delivers to a Cloud Pub/Sub topic in the OAuth app's Cloud project, never to the engine itself. Each account may have one per event type per form. Something must subscribe to that topic.
 - It acts in one account at a time: a form id belongs to one account.
 
+- A function fails with `NeedsAnotherRoute`: Google's API cannot do that yet. Tell the person, with the reason, and that they can do it in Google Forms for now.
+
 ## Functions
 
 - `google-forms::forms::get` — a form's title, description, publish state, responder link, and its questions and sections by title.
 - `google-forms::forms::create` — a new form with a title, published or as a draft.
 - `google-forms::forms::batch-update` — change a form with Google's batchUpdate requests.
 - `google-forms::forms::set-publish-settings` — publish or unpublish a form, and open or close it for answers.
+- `google-forms::forms::update`, `google-forms::forms::set-settings` — its title and description; quiz and address collection.
+- `google-forms::questions::create`, `google-forms::items::move`, `google-forms::items::delete` — add a question; move or delete an item by its id.
 - `google-forms::responses::list`, `google-forms::responses::get` — the answers people sent, all or after a time, or one by id.
 - `google-forms::watches::create`, `google-forms::watches::list`, `google-forms::watches::renew`, `google-forms::watches::delete` — Google's change notices to a Pub/Sub topic: start, see, extend, stop.
+- Waiting for another route, each failing with `NeedsAnotherRoute` until it is built: `google-forms::questions::create-file-upload`, `google-forms::questions::set-validation`, `google-forms::forms::set-theme`, `google-forms::forms::set-response-options`, `google-forms::forms::set-closed-message`, `google-forms::responses::delete`, `google-forms::responses::link-sheet`, `google-forms::notifications::set-email`, `google-forms::forms::short-link`, `google-forms::forms::prefilled-link`, `google-forms::forms::history` (a browser on Google's own editor); `google-forms::forms::copy`, `google-forms::forms::trash`, `google-forms::forms::rename`, `google-forms::forms::share` (the Drive API).
