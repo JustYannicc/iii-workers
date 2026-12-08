@@ -517,6 +517,31 @@ importers:
         specifier: 7.0.2
         version: 7.0.2
 
+  workers/gitlab:
+    dependencies:
+      connect:
+        specifier: workspace:*
+        version: link:../connect
+      effect:
+        specifier: 4.2.0
+        version: 4.2.0
+      evlog:
+        specifier: 2.39.0
+        version: 2.39.0(effect@4.2.0)(react@19.3.1)
+      graphql:
+        specifier: 16.14.2
+        version: 16.14.2
+      iii-effect:
+        specifier: workspace:*
+        version: link:../../packages/iii-effect
+    devDependencies:
+      '@types/node':
+        specifier: ^24.10.0
+        version: 24.19.4
+      typescript:
+        specifier: 7.0.2
+        version: 7.0.2
+
   workers/gmail:
     dependencies:
       connect:
@@ -2215,6 +2240,10 @@ packages:
     resolution: {integrity: sha512-AOIgSQCepiJYwP3ARnGx+5VnTu2HBYdzbGP45eLw1vr3zB3vZLeyed1sC9hnbcOc9/SrMyM5RPQrkGz4aS9Zow==}
     engines: {node: '>= 6'}
 
+  graphql@16.14.2:
+    resolution: {integrity: sha512-Chq1s4CY7jmh8gO2qvLIJyfCDIN+EHLFW/9iShnp1z8FjBQMoodWP1kDC36VAMXXIvAjj4ARa7ntfAV2BrjsbA==}
+    engines: {node: ^12.22.0 || ^14.16.0 || ^16.0.0 || >=17.0.0}
+
   html-escaper@3.0.3:
     resolution: {integrity: sha512-RuMffC89BOWQoY0WKGpIhn5gX3iI54O6nRA0yC124NYVtzjmFWBIiFd8M0x+ZdX0P9R4lADg1mgP8C7PxGOWuQ==}
 
@@ -3233,6 +3262,8 @@ snapshots:
   glob-parent@5.1.2:
     dependencies:
       is-glob: 4.0.3
+
+  graphql@16.14.2: {}
 
   html-escaper@3.0.3: {}
 

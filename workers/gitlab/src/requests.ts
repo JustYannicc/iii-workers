@@ -1,0 +1,330 @@
+import { AnswerTooLarge } from "connect/service";
+// What every handler shares: where a project or group lives in the API, a page of a list, one
+// GET decoded, and telling text from bytes.
+import { Effect, Schema } from "effect";
+
+import { NotOffered, TOO_LARGE } from "./contracts.ts";
+import { API, service, WITHHELD } from "./service.ts";
+import { settings } from "./settings.ts";
+
+const enc = encodeURIComponent;
+
+/** A project by id or full path: GitLab takes group%2Fproject in place of the id. */
+export const projectPath = (project: string) =>
+  `${API}/projects/${enc(project)}`;
+export const mrPath = (project: string, iid: number) =>
+  `${projectPath(project)}/merge_requests/${iid}`;
+export const groupPath = (group: string) => `${API}/groups/${enc(group)}`;
+
+/** A path inside a repository or artifacts archive, each part encoded on its own. */
+export const segments = (path: string) => path.split("/").map(enc).join("/");
+
+/** The page asked for, with the per_page setting when the caller did not say. */
+export const pageOf = ({
+  page,
+  per_page,
+}: {
+  readonly page?: number | undefined;
+  readonly per_page?: number | undefined;
+}) =>
+  settings.get.pipe(
+    Effect.map((current) => ({ page, per_page: per_page ?? current.perPage }))
+  );
+
+/** The list endpoint of a project's or group's items, or of the account's across GitLab. */
+export const listPath = (
+  items: string,
+  where: {
+    readonly project?: string | undefined;
+    readonly group?: string | undefined;
+  }
+) => {
+  if (where.project !== undefined) {
+    return `${projectPath(where.project)}/${items}`;
+  }
+  return where.group === undefined
+    ? `${API}/${items}`
+    : `${groupPath(where.group)}/${items}`;
+};
+
+/** The names of the fields given, for a wide event: which fields changed, never their values. */
+export const givenKeys = (body: Readonly<Record<string, unknown>>) =>
+  Object.entries(body)
+    .filter(([, value]) => value !== undefined)
+    .map(([key]) => key)
+    .join(",");
+
+type Query = Readonly<Record<string, string | number | boolean | undefined>>;
+
+/** One GET as the account, decoded with the schema. */
+export const get = <A>(
+  account: string | undefined,
+  path: string,
+  schema: Schema.Codec<A, unknown>,
+  query?: Query
+) =>
+  service
+    .send({ account, method: "GET", path, query })
+    .pipe(service.as(schema));
+
+/**
+ * Every item of a list GitLab pages, up to `pages` pages of 100: a pipeline's jobs or a commit's
+ * files, where a caller wants all of them. `more` says whether some were left.
+ */
+export const everyPage = <A>(
+  account: string | undefined,
+  path: string,
+  schema: Schema.Codec<A, unknown>,
+  pages = 10
+) =>
+  Effect.gen(function* allPages() {
+    const items: A[] = [];
+    for (let page = 1; page <= pages; page += 1) {
+      const found = yield* get(account, path, Schema.Array(schema), {
+        page,
+        per_page: 100,
+      });
+      items.push(...found);
+      if (found.length < 100) {
+        return { items, more: false };
+      }
+    }
+    return { items, more: true };
+  });
+
+/** One write as the account, decoded with the schema. Fields left undefined are not sent. */
+export const write = <A>(
+  account: string | undefined,
+  method: "POST" | "PUT",
+  path: string,
+  schema: Schema.Codec<A, unknown>,
+  body?: Readonly<Record<string, unknown>>
+) =>
+  service
+    .send({
+      account,
+      body:
+        body === undefined
+          ? undefined
+          : Object.fromEntries(
+              Object.entries(body).filter(([, value]) => value !== undefined)
+            ),
+      method,
+      path,
+    })
+    .pipe(service.as(schema));
+
+/** Labels as GitLab takes them: one comma-separated string. */
+export const joined = (labels: readonly string[] | undefined) =>
+  labels?.join(",");
+
+/** CI/CD variables as GitLab takes them: a list of key and value. */
+export const variablesOf = (
+  variables: Readonly<Record<string, string>> | undefined
+) =>
+  variables === undefined
+    ? undefined
+    : Object.entries(variables).map(([key, value]) => ({ key, value }));
+
+const strict = new TextDecoder("utf-8", { fatal: true });
+
+/** Bytes as text when they are UTF-8 text, else as they came, base64. */
+export const textOrBase64 = (base64: string) => {
+  try {
+    const text = strict.decode(Buffer.from(base64, "base64"));
+    if (!text.includes("\0")) {
+      return { content: text, encoding: "text" as const };
+    }
+  } catch {
+    // Not UTF-8: handed on as bytes.
+  }
+  return { content: base64, encoding: "base64" as const };
+};
+
+// eslint-disable-next-line no-control-regex -- terminal colour codes are what is removed
+const COLOURS = /\u001B\[[0-9;?]*[A-Za-z]/gu;
+// GitLab's collapsible sections: section_start:<time>:<name>[options]\r before the header.
+const SECTIONS = /section_(?:start|end):\d+:[^\r\n]*?\r/gu;
+
+/**
+ * A job's log as a person reads it on the job's page: without colours and section markers, and
+ * each line as it last showed when a progress bar rewrote it with \r.
+ */
+export const logLines = (raw: string): string[] => {
+  const lines = raw
+    .replaceAll(COLOURS, "")
+    .replaceAll(SECTIONS, "")
+    .split("\n")
+    .map((line) => line.split("\r").findLast((part) => part !== "") ?? "");
+  if (lines.at(-1) === "") {
+    lines.pop();
+  }
+  return lines;
+};
+
+/** An answer larger than connect hands on, as NotOffered naming the setting that lets it through. */
+export const tooLarge =
+  (capability: string) =>
+  <A, E, R>(self: Effect.Effect<A, E, R>) =>
+    self.pipe(
+      Effect.mapError((failure) =>
+        failure instanceof AnswerTooLarge
+          ? new NotOffered({ capability, ...TOO_LARGE })
+          : failure
+      )
+    );
+
+const decoded = (part: string) => {
+  try {
+    return decodeURIComponent(part);
+  } catch {
+    return part;
+  }
+};
+// check-public: allow-next-line a placeholder base, never fetched
+const pathname = (path: string) =>
+  new URL(path, "https://gitlab.example.com").pathname;
+const parts = (path: string) => path.split("/").filter((part) => part !== "");
+
+/** A path's segments as connect matches them: split, then each decoded. */
+const asConnectReads = (path: string) => parts(pathname(path)).map(decoded);
+
+/** One segment as GitLab may read it: whole, or, holding an encoded /, as its pieces. */
+interface Piece {
+  readonly text: string;
+  readonly whole: boolean;
+}
+
+/** Every reading of a path GitLab may make: each segment whole or split at /, .json dropped. */
+const readings = (read: readonly string[]): Piece[][] => {
+  let all: Piece[][] = [[]];
+  for (const segment of read) {
+    const options: Piece[][] = [[{ text: segment, whole: true }]];
+    if (segment.includes("/")) {
+      options.push(
+        segment
+          .split("/")
+          .filter((part) => part !== "")
+          .map((text) => ({ text, whole: false }))
+      );
+    }
+    all = all.flatMap((before) =>
+      options.map((option) => [...before, ...option])
+    );
+  }
+  return all.flatMap((reading) => {
+    const last = reading.at(-1);
+    return last !== undefined && /\.json$/iu.test(last.text)
+      ? [
+          reading,
+          [...reading.slice(0, -1), { ...last, text: last.text.slice(0, -5) }],
+        ]
+      : [reading];
+  });
+};
+
+/**
+ * Whether a pattern names a reading. A * is an id, which GitLab reads as one whole segment even
+ * when it holds an encoded / (group%2Fproject); a fixed part may match a piece.
+ */
+const namesReading = (wanted: readonly string[], reading: readonly Piece[]) =>
+  reading.length >= wanted.length &&
+  wanted.every((part, at) => {
+    const piece = reading[at];
+    return part === "*" ? piece?.whole === true : part === piece?.text;
+  });
+
+/**
+ * Whether a path reaches an endpoint whose credentials connect withholds, but is spelled so that
+ * connect would not see it (an encoded / in a fixed part, a .json suffix): such a request is
+ * refused before it is sent.
+ */
+export const slipsPastWithhold = (path: string): boolean => {
+  const read = asConnectReads(path);
+  return WITHHELD.some((entry) => {
+    if (typeof entry === "string") {
+      return false;
+    }
+    const wanted = parts(entry.path);
+    const plain = read.map((text) => ({ text, whole: true }));
+    return (
+      !namesReading(wanted, plain) &&
+      readings(read).some((reading) => namesReading(wanted, reading))
+    );
+  });
+};
+
+/**
+ * Field names a request may not carry anywhere: a token, secret, password or key under any name
+ * GitLab gives one (a webhook's token, a runner's registration token, an integration's api_key),
+ * and the fields whose values are credentials as a whole (a webhook's url_variables and custom
+ * headers, a chat integration's webhook address).
+ */
+const SENT_ANYWHERE =
+  /(?:^|_)(?:token|secret|password|passphrase|credentials?)$|(?:api|private|signing|access|secret|client)_?key$|^(?:url_variables|custom_headers|webhook)$/iu;
+
+/** A URL with a user or password in it, as a mirror's or an import's address may be. */
+const CARRIES_LOGIN = /^[a-z][a-z0-9+.-]*:\/\/[^/?#@\s]*@/iu;
+
+/** The names of the credential fields connect withholds from the answers of this path. */
+const withheldAt = (path: string): string[] => {
+  const read = asConnectReads(path);
+  return WITHHELD.flatMap((entry) => {
+    if (typeof entry === "string") {
+      return [entry];
+    }
+    const wanted = parts(entry.path);
+    const named = readings(read).some((reading) =>
+      namesReading(wanted, reading)
+    );
+    return named ? [...entry.fields] : [];
+  });
+};
+
+/** Every key of a JSON value with what it holds, at any depth. */
+const entriesOf = (value: unknown): [string, unknown][] => {
+  if (Array.isArray(value)) {
+    return value.flatMap(entriesOf);
+  }
+  if (typeof value !== "object" || value === null) {
+    return [];
+  }
+  return Object.entries(value).flatMap(([key, inner]): [string, unknown][] => [
+    [key, inner],
+    ...entriesOf(inner),
+  ]);
+};
+
+/**
+ * The credentials a REST request would carry to GitLab, in its body or its query: a field connect
+ * withholds from this endpoint's answers (a CI/CD variable's value), a field named for a
+ * credential anywhere, and an address with a login in it (a mirror's or an import's URL). A secret
+ * never passes through a function, so such a request is refused; sending one waits on connect
+ * filling a field from a secret:// name.
+ */
+export const credentialsSent = (
+  path: string,
+  body: unknown,
+  query: Readonly<Record<string, string>> | undefined
+): string[] => {
+  const here = new Set(withheldAt(path));
+  const sent = [...entriesOf(body), ...Object.entries(query ?? {})].map(
+    // A query key such as variables[][value] names the field it fills.
+    ([key, value]): [string, unknown] => [
+      key.replaceAll(/^.*\[|\]$/gu, ""),
+      value,
+    ]
+  );
+  return [
+    ...new Set(
+      sent.flatMap(([key, value]) => {
+        if (here.has(key) || SENT_ANYWHERE.test(key)) {
+          return [key];
+        }
+        return typeof value === "string" && CARRIES_LOGIN.test(value)
+          ? [`${key} (an address with a login)`]
+          : [];
+      })
+    ),
+  ];
+};

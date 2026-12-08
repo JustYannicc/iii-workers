@@ -1,0 +1,140 @@
+// How GitLab signs people in and where its API lives: everything connect needs to offer
+// "Connect GitLab". Every GitLab instance is its own site: gitlab.com, or one a company runs.
+import { defineService, given } from "connect/service";
+import { Effect } from "effect";
+import { EvlogLogger } from "iii-effect";
+
+/** Put what a call is about on its wide event, beside the account and status the kit adds. */
+export const note = (
+  fields: Readonly<Record<string, string | number | boolean | undefined>>
+) =>
+  Effect.gen(function* noteOnEvent() {
+    const log = yield* EvlogLogger;
+    log.set({ gitlab: given(fields) });
+  });
+
+/** Where GitLab's REST API lives under an instance's address. */
+export const API = "/api/v4";
+
+const v4 = (path: string) => `${API}${path}`;
+
+/**
+ * The fields of GitLab's answers that hold a credential, and the endpoints whose answers hold
+ * them. Connect blanks them there and nowhere else, so a field that only shares a name (a DORA
+ * metric's value, a custom attribute's value, a key in a file) comes back as it is.
+ */
+export const WITHHELD = [
+  // Any OAuth access token, wherever an answer carries one; and the instance's runner
+  // registration token in its settings.
+  "access_token",
+  "runners_registration_token",
+  // CI/CD variables' values: a project's, a group's, the instance's, a pipeline's, a schedule's.
+  ...[
+    "/projects/*/variables",
+    "/groups/*/variables",
+    "/admin/ci/variables",
+    "/projects/*/pipelines/*/variables",
+    "/projects/*/pipeline_schedules",
+  ].map((path) => ({ fields: ["value"], path: v4(path) })),
+  // Tokens GitLab hands out: trigger, deploy, project, group, personal, impersonation and
+  // service account tokens, cluster agent tokens, runner authentication tokens, and the
+  // feature flags client's token.
+  ...[
+    "/projects/*/triggers",
+    "/projects/*/deploy_tokens",
+    "/groups/*/deploy_tokens",
+    "/projects/*/access_tokens",
+    "/groups/*/access_tokens",
+    "/groups/*/manage",
+    "/personal_access_tokens",
+    "/user/personal_access_tokens",
+    "/users/*/personal_access_tokens",
+    "/users/*/impersonation_tokens",
+    "/groups/*/service_accounts",
+    "/projects/*/service_accounts",
+    "/projects/*/cluster_agents/*/tokens",
+    "/runners",
+    "/user/runners",
+    "/projects/*/runners",
+    "/groups/*/runners",
+    "/projects/*/feature_flags_client",
+    // Short-lived tokens for Duo and code suggestions to reach their AI gateway.
+    "/ai/duo_workflows/direct_access",
+    "/code_suggestions/direct_access",
+  ].map((path) => ({ fields: ["token"], path: v4(path) })),
+  // A project's or group's runner registration token, in its own answer and in lists of them.
+  ...["/projects", "/groups"].map((path) => ({
+    fields: ["runners_token"],
+    path: v4(path),
+  })),
+  // OAuth applications' client secrets, the instance's and a group's.
+  ...["/applications", "/groups/*/applications"].map((path) => ({
+    fields: ["secret"],
+    path: v4(path),
+  })),
+  // Integrations' credentials; GitLab blanks most itself, these are the names it uses.
+  ...[
+    "/projects/*/integrations",
+    "/projects/*/services",
+    "/groups/*/integrations",
+  ].map((path) => ({
+    fields: ["token", "password", "api_key", "api_token"],
+    path: v4(path),
+  })),
+  // The instance's settings, for an admin: the keys and secrets of what it talks to.
+  {
+    fields: [
+      "akismet_api_key",
+      "recaptcha_private_key",
+      "elasticsearch_password",
+      "elasticsearch_aws_secret_access_key",
+      "slack_app_secret",
+      "slack_app_signing_secret",
+      "slack_app_verification_token",
+      "spam_check_api_key",
+      "mailgun_signing_key",
+      "external_auth_client_key",
+      "external_auth_client_key_pass",
+      "external_pipeline_validation_service_token",
+      "error_tracking_access_token",
+      "secret_detection_token_revocation_token",
+      "cube_api_key",
+      "jitsu_administrator_password",
+      "product_analytics_configurator_connection_string",
+      "eks_secret_access_key",
+      "arkose_labs_private_api_key",
+      "telesign_api_key",
+    ],
+    path: v4("/application/settings"),
+  },
+];
+
+/** How GitLab signs in, where its API lives, and what connect withholds from its answers. */
+export const service = defineService({
+  api: { base_url: "https://{site}", withhold: WITHHELD },
+  auth: {
+    // The same two addresses on every GitLab since OAuth came to it, so no discovery is needed
+    // and an older instance without RFC 8414 metadata signs in the same way.
+    authorization_endpoint: "https://{site}/oauth/authorize",
+    // A self-registered app gets only the mcp scope, which does not reach the REST API, so the
+    // instance's admin, or anyone on gitlab.com, registers an app once and the operator sets it
+    // for that site.
+    client: { type: "operator" },
+    issuer: "https://{site}",
+    // Each renewal returns a new refresh token, and the old one stops working.
+    rotating_refresh_tokens: true,
+    // api: everything the person can do, reads and writes. Adding a scope later means every
+    // connected account signs in again.
+    scopes: ["api"],
+    token_endpoint: "https://{site}/oauth/token",
+    type: "oauth2",
+  },
+  identity: { id: "id", name: "username", path: `${API}/user` },
+  site: {
+    example: "gitlab.com",
+    kind: "host",
+    name: "GitLab address",
+  },
+  id: "gitlab",
+  name: "GitLab",
+});

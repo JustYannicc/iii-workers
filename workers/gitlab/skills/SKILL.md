@@ -1,0 +1,75 @@
+---
+name: gitlab
+description: >-
+  Works in a person's GitLab, on gitlab.com or a company's own instance: merge requests (read, review, comment, approve, merge), pipelines and jobs with their logs, issues, repository files and history, search, and any other GitLab API call. Use it when a person asks about a merge request, a failed pipeline, an issue or code in GitLab.
+---
+
+# gitlab
+
+This worker turns GitLab into functions, as iii's `github` worker does for GitHub, with the same shape of names: `gitlab::mr::*` where `github` has `pr`, `gitlab::pipeline::*` and `gitlab::job::*` where it has `run`. Each function acts as one GitLab account that a person connected by signing in through `connect`; the worker itself holds no token. Every GitLab instance is its own address, so one person may have an account on gitlab.com and another on their employer's GitLab, each with its own name, such as `personal` and `work`. Every function takes that name as `account`, and uses the default account when it is left out.
+
+It needs `connect` running on the same engine, with an OAuth app set up there for each GitLab instance, and at least one connected account.
+
+## When to Use
+
+- A person asks what needs their attention: `gitlab::todo::list` first, then `gitlab::mr::list` (`reviewer` with their username for reviews) and `gitlab::issue::list`.
+- A person wants a file shown in an issue or comment: `gitlab::upload::create`, then put its `markdown` in the text.
+- A person wants a file changed without a checkout: `gitlab::repo::commit` on a new branch (`start_branch`), then `gitlab::mr::create`.
+- A function fails with `NotOffered`: tell the person what its `route` says; do not retry.
+- A person asks about one merge request: `gitlab::mr::view` for its state, whether it can merge, its pipeline and approvals; `gitlab::mr::diff` for the change; `gitlab::mr::discussions` for review threads.
+- A person wants a review left: `gitlab::mr::comment` with `path` and `line` (added), `old_line` (removed) or both (unchanged) for a comment on the diff, `gitlab::mr::reply` to answer or resolve a thread, `gitlab::mr::approve`.
+- A pipeline failed: `gitlab::pipeline::view` names the failed job; `gitlab::job::log` shows the end of its log; `gitlab::job::retry` or `gitlab::pipeline::retry` runs it again.
+- A person asks what a file says or what changed: `gitlab::repo::read`, `gitlab::repo::tree`, `gitlab::commit::list`, `gitlab::repo::compare`.
+- A person asks where something is in code: `gitlab::search::code` within a project works on every GitLab; across GitLab only where the instance has advanced search.
+- No function covers it (wikis, snippets, environments, deployments, packages, settings): `gitlab::api::get` reads any REST endpoint; `gitlab::api` sends any request.
+- A function fails with `AccountNotFound` or `SignInRequired`: give the person the `sign_in_url` it carries; only they can sign in.
+
+## Boundaries
+
+- It does not run `git`: no clone or local checkout. Read files with `gitlab::repo::read` or `gitlab::repo::archive`; change them with `gitlab::repo::commit`.
+- It does not hear events as they happen yet (`gitlab::project::watch` refuses); read `gitlab::todo::list` and `gitlab::event::list` when asked.
+- Credentials (runner, trigger, deploy and access tokens, OAuth application secrets) and every CI/CD variable's value come back as `[withheld]`, even through `gitlab::api::get`; everything else, files included, comes back as it is. `gitlab::api::get` takes no GraphQL; neither function reads secure files or Terraform state.
+- A request through `gitlab::api` that would send a credential (a variable's `value` to `/variables`, a `password`, a GraphQL argument or variable with a credential's name) fails with `NotOffered`: a person sets secrets in GitLab.
+- `gitlab::api` refuses, with `NotOffered`, a GraphQL query that selects `value` or a field ending in `token`, `secret`, `password`, `apiKey` or another credential's name, whatever alias it is given: select other fields.
+- A job log or download above 10 MB fails with `NotOffered`, naming connect's setting; `lines` only cuts what was read.
+- A masked CI/CD variable cannot be set and no variable's value can be read: secrets never pass through a function.
+- Projects and groups are named by full path (`group/subgroup/project`) or numeric id; merge requests and issues by their number in the project (`!12` is `iid: 12`).
+- Anything that changes GitLab acts in the person's name where their colleagues see it, and needs approval. `gitlab::api` can change anything the account can.
+- GitHub is iii's `github` worker, not this one.
+
+## Functions
+
+- `gitlab::user::view` — who the connected account is.
+- `gitlab::repo::list` — the account's projects, a group's, or those matching a search.
+- `gitlab::repo::view` — one project.
+- `gitlab::repo::tree` — files and folders at a path, or all of them below it.
+- `gitlab::repo::read` — one file, as text or base64.
+- `gitlab::repo::compare` — the commits and diff between two refs.
+- `gitlab::branch::list` — branches with their last commit.
+- `gitlab::commit::list`, `gitlab::commit::view` — history, and one commit with its diff.
+- `gitlab::mr::list`, `gitlab::mr::view` — merge requests, and one with its pipeline and approvals.
+- `gitlab::mr::diff`, `gitlab::mr::discussions` — its changes, and its comments and threads.
+- `gitlab::mr::create`, `gitlab::mr::edit`, `gitlab::mr::merge` — open, change or close, and merge one.
+- `gitlab::mr::approve` — approve, or take the approval back.
+- `gitlab::mr::comment`, `gitlab::mr::reply` — comment, on a line or in general; answer or resolve a thread.
+- `gitlab::issue::list`, `gitlab::issue::view`, `gitlab::issue::notes` — issues, one issue, its comments.
+- `gitlab::issue::create`, `gitlab::issue::edit`, `gitlab::issue::close`, `gitlab::issue::comment` — open, change, close and comment.
+- `gitlab::pipeline::list`, `gitlab::pipeline::view` — a project's or merge request's pipelines, and one with its jobs.
+- `gitlab::pipeline::run`, `gitlab::pipeline::retry`, `gitlab::pipeline::cancel` — start, retry or cancel one.
+- `gitlab::job::view`, `gitlab::job::log`, `gitlab::job::artifact` — a job, the end of its log, a file from its artifacts.
+- `gitlab::job::retry`, `gitlab::job::cancel`, `gitlab::job::play` — run again, cancel, or start a manual job.
+- `gitlab::release::list`, `gitlab::release::view` — releases and their notes.
+- `gitlab::search::code`, `gitlab::search::issues`, `gitlab::search::mrs`, `gitlab::search::repos`, `gitlab::search::commits` — search across GitLab, a group or a project.
+- `gitlab::upload::create` — attach a file; returns the Markdown that shows it.
+- `gitlab::repo::commit` — commit file changes without a clone.
+- `gitlab::branch::create`, `gitlab::branch::delete` — make or delete a branch.
+- `gitlab::repo::archive`, `gitlab::job::artifacts` — a repository or a job's artifacts as one archive.
+- `gitlab::todo::list`, `gitlab::todo::done` — the account's to-dos; mark them done.
+- `gitlab::event::list` — the account's or a project's activity.
+- `gitlab::variable::list`, `gitlab::variable::set`, `gitlab::variable::delete` — CI/CD variables, never their values; set only one that is not a secret.
+- `gitlab::project::watch`, `gitlab::job::terminal`, `gitlab::token::create` — refuse with `NotOffered` and their planned route.
+- `gitlab::user::password`, `gitlab::user::two-factor`, `gitlab::user::sign-in` — always refuse with `NotPossible`: only the person changes the account itself.
+- `gitlab::api::get` — any REST read no other function covers, but secrets.
+- `gitlab::api` — any REST or GraphQL request.
+
+Do not call `gitlab::on-config-change`: the engine calls it when the settings change.
