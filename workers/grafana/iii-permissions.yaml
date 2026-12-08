@@ -1,0 +1,23 @@
+# Agent permissions for the grafana worker. First match wins.
+#
+# Reading changes nothing, so an agent may search, read and query without approval.
+# grafana::datasources::query is a POST but sends only a PromQL or LogQL expr, which no data source
+# writes with. grafana::datasources::run sends any query model, and a SQL data source whose
+# database user may write would run an UPDATE; it is left out of this list with the other writes
+# (an annotation, creating or expiring a silence), so they need approval.
+#
+# No process loads this file at runtime: the live policy is the approval-gate configuration
+# entry of the deployment. This file records the posture the worker is written for.
+version: 1
+
+rules:
+  # Re-reads the worker's settings; only the configuration worker's event should run it.
+  - "!grafana::on-config-change"
+  - grafana::dashboards::search
+  - grafana::dashboards::get
+  - grafana::datasources::list
+  - grafana::datasources::query
+  - grafana::alert-rules::list
+  - grafana::alert-rules::get
+  - grafana::alerts::list
+  - grafana::annotations::list
