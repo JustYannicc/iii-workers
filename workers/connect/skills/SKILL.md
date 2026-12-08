@@ -34,13 +34,18 @@ It needs iii's `state`, `secrets`, `http` and `cron` workers, and its `public_ur
 - `connect::services::list` — the services an account can be connected for, each with the link that starts a sign-in.
 - `connect::accounts::list` — the connected accounts with their state; `needs_person: true` returns only those waiting for someone.
 - `connect::accounts::sign-in` — the link a person opens to connect an account or sign one in again. Name the account to add another one.
+- `connect::accounts::link` — connect an account of a service that uses an API key. Pass the key's `secret://` reference, never the key; connect must be allowed to read it.
 - `connect::accounts::check` and `connect::accounts::check-all` — ask the service whether one account, or every account that is due, still works; renews on the way.
 - `connect::accounts::set-default` — choose the account calls use when they name none. It is the first one connected until this is called.
 - `connect::accounts::rename` — give an account another name; calls have to use the new one.
+- `connect::accounts::label` — set an account's labels, such as personal or work, replacing the ones it had.
 - `connect::accounts::remove` — forget an account and delete its saved sign-in.
 - `connect::request` — send one HTTP request to a service's API as one of its accounts. For service workers.
 - `connect::services::register` — declare how a service signs people in and where its API lives. Service workers call it when they start.
-- `connect::pages::home`, `connect::pages::start`, `connect::pages::callback` — the pages a person clicks through, served by iii's `http` worker under `/connect`. Not for agents.
+- `connect::clients::list` and `connect::clients::set` — which sign-ins have an OAuth app registered by whoever runs the engine, and giving connect one. For operators.
+- `connect::pages::home`, `connect::pages::start`, `connect::pages::link`, `connect::pages::callback` — the pages a person clicks through, served by iii's `http` worker under `/connect`. Not for agents.
+- `connect::tokens::on-store-changed` — reads a sign-in again when the token store reports a change; an observer of `secrets::on-changed` calls it. Not for agents.
+- `connect::accounts::on-changed` — the account event: observe it, never call it (only connect can).
 
 ## Observing events
 

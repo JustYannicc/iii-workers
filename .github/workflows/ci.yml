@@ -16,6 +16,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm check
       - run: pnpm check:public
+      # Every worker keeps the shape docs/iii-way.md agrees on.
+      - run: pnpm check:worker
       - run: pnpm typecheck
       - run: pnpm exec tsc --noEmit -p tsconfig.json
       - run: pnpm test

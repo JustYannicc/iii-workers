@@ -212,6 +212,9 @@ importers:
       ultracite:
         specifier: 8.3.2
         version: 8.3.2(oxfmt@0.80.0)(oxlint@1.96.0(oxlint-tsgolint@7.0.2009))
+      yaml:
+        specifier: 2.9.1
+        version: 2.9.1
 
   packages/address-guard:
     dependencies:

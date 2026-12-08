@@ -58,6 +58,31 @@ await test("derives request_format and response_format from the schemas", () => 
   });
 });
 
+await test("an empty struct is registered as an object, which iii's tools read as typed", () => {
+  const ping = defineFunction({
+    description: "Answers.",
+    id: "test::ping",
+    input: Schema.Struct({}),
+    output: Schema.Struct({}),
+  });
+  const form = registration(ping);
+  assert.deepEqual(form.request_format, { type: "object" });
+  assert.deepEqual(form.response_format, { type: "object" });
+});
+
+await test("an annotated empty struct keeps its annotations and becomes an object", () => {
+  const ping = defineFunction({
+    description: "Answers.",
+    id: "test::ping",
+    input: Schema.Struct({}).annotate({ description: "Nothing" }),
+    output: Schema.Struct({}),
+  });
+  assert.deepEqual(registration(ping).request_format, {
+    description: "Nothing",
+    type: "object",
+  });
+});
+
 await test("a private contract is registered private, and only then", () => {
   const event = defineFunction({
     description: "Raised when someone was greeted.",
