@@ -88,6 +88,13 @@ export {
   exportCalendar,
   importIcs,
 } from "./route-contracts.ts";
+export {
+  stopChannel,
+  watchAcl,
+  watchCalendarList,
+  watchEvents,
+  watchSettings,
+} from "./watch-contracts.ts";
 // What callers read in the answers, from one import.
 export {
   AgendaEvent,
