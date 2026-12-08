@@ -52,7 +52,8 @@ const checkOnce = (worker: IIIWorker["Service"], ids: readonly string[]) =>
       functionId: LIST,
       metadata: undefined,
       namespace: undefined,
-      payload: {},
+      // Internal functions too: a worker's own hooks (`on-config-change`, `ui-read`) are internal.
+      payload: { include_internal: true },
       timeout: undefined,
     })
     .pipe(

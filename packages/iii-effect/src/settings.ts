@@ -163,6 +163,9 @@ export const defineSettings = <A>(spec: {
         error: Schema.Union([SettingsRejected, SettingsUnavailable]),
         id: `${worker.name}::on-config-change`,
         input: ConfigChange,
+        // Only the configuration worker's event calls it, so listings leave it out, as iii's own
+        // workers do with theirs.
+        internal: true,
         output: ReloadResult,
       });
       const unit = (trigger: string) =>

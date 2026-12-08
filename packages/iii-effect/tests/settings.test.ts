@@ -452,6 +452,8 @@ await test("the reload function has typed input and output", async () => {
     at(registered, "response_format.properties.changed.type"),
     "array"
   );
+  // As iii's own workers mark theirs: default listings leave the hook out.
+  assert.deepEqual(at(registered, "metadata"), { internal: true });
 });
 
 await test("a second settings declaration in one worker fails at start, saying why", async () => {

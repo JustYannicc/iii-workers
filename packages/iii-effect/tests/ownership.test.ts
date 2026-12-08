@@ -32,9 +32,14 @@ const refusals = async (owner: string, env: Record<string, string> = {}) => {
   const events: WideEvent[] = [];
   const sdk = fakeSdk({
     builtins: {
-      "engine::functions::list": () => ({
-        functions: [{ function_id: ping.id, worker_name: owner }],
-      }),
+      // Internal functions, the worker's own hooks among them, are listed only when asked for.
+      "engine::functions::list": (payload) =>
+        typeof payload === "object" &&
+        payload !== null &&
+        "include_internal" in payload &&
+        payload.include_internal === true
+          ? { functions: [{ function_id: ping.id, worker_name: owner }] }
+          : { functions: [] },
     },
   });
   const layer = serve(implement(ping, () => Effect.succeed({}))).pipe(
