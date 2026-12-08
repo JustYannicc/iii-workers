@@ -1,0 +1,85 @@
+# vercel
+
+Vercel's teams, projects, deployments, build logs and environment variable names as functions on the engine, for any Vercel access token linked through [`signalbox-connect`](../connect). Every function only reads.
+
+The worker holds no token and has no settings. It tells connect how Vercel is reached, and sends every request through `connect::request`, which adds the account's token.
+
+## Connect an account
+
+Create an access token at Vercel (Account Settings, Tokens). Its scope decides what it reaches:
+
+| Scope | Reaches | Linkable here |
+| --- | --- | --- |
+| Full Account | the personal account and every team the user belongs to | yes |
+| A team | that team's projects | yes, as far as is known (see below) |
+| A project | that one project | no: Vercel refuses it the user lookup connect checks a token with |
+
+Put the token in the engine's secret store and allow `signalbox-connect` to read it. Then open `<public_url>/connect`, give the account a name and the token's place, such as `secret://VERCEL_TOKEN`, and press **Link Vercel key**. Connect asks Vercel whose the token is (`GET /v2/user`) before it keeps the account, so a wrong or expired token is refused there. The token itself is never typed on the page or into a chat.
+
+An agent can link one the same way:
+
+```sh
+pnpm call connect::accounts::link '{"service":"vercel","secret":"secret://VERCEL_TOKEN"}'
+```
+
+One person is one account: connect refuses a second token of the same Vercel user under another name. For several teams, link one full-account token and name the team on each call.
+
+## Which team a call is about
+
+Team scope is a value of each call, `team`, not of the account. One full-account token reaches every team its user belongs to, and the team is what changes from one question to the next ("what failed in the shop", "what is live for the client"). Vercel takes it as a query value on each request, which is where the worker puts it: an id starting with `team_` as `teamId`, anything else as `slug`. Left out, the token's own scope applies: a team-scoped token's team, or a full-account token's default team (`defaultTeamId` from `vercel::user::get`, chosen in Vercel's settings).
+
+A team per account would need connect to keep a query value per account, and to let one Vercel user be several accounts. It does neither, and a team-scoped token already gives the same thing on Vercel's side.
+
+## Functions
+
+Every function takes `account`, the name of a linked token, and uses the default account without it. All but `vercel::user::get` and `vercel::teams::list` take `team`.
+
+| Function | Does | Vercel |
+| --- | --- | --- |
+| `vercel::user::get` | Whose the token is, and its default team | `GET /v2/user` |
+| `vercel::teams::list` | The user's teams | `GET /v2/teams` |
+| `vercel::projects::list` | A team's projects, optionally by name | `GET /v10/projects` |
+| `vercel::projects::get` | One project: repository, latest deployments, the deployment serving each environment | `GET /v9/projects/{idOrName}` |
+| `vercel::deployments::list` | A team's deployments, newest first, by project, environment, state or branch | `GET /v7/deployments` |
+| `vercel::deployments::get` | One deployment by id or address: state, error, commit, addresses | `GET /v13/deployments/{idOrUrl}` |
+| `vercel::deployments::events` | A deployment's build log; the last 200 lines unless asked otherwise, oldest first | `GET /v3/deployments/{idOrUrl}/events` |
+| `vercel::env::list` | A project's environment variables: names, kinds, environments; never values | `GET /v10/projects/{idOrName}/env` |
+
+Lists come in pages: `next_cursor` goes back as `cursor`. A deployment's commit (`ref`, `sha`, `message`) is gathered from Vercel's `meta`, whichever git host it names.
+
+```sh
+pnpm --filter signalbox-connect dev
+pnpm --filter vercel dev
+pnpm call vercel::deployments::list '{"project":"shop","limit":5}'
+```
+
+## What never comes out
+
+Vercel puts environment variable values in a project's `env` and in the env list, and deploy hook addresses, which deploy on a bare POST, in a project's `link`. The service description asks connect to withhold `value` and `deployHooks` from every Vercel answer, so neither reaches this worker, its wide events or its callers. Withholding is by field name across all of Vercel's answers: a later function that needs a field called `value` (a DNS record, an Edge Config item) needs that narrowed first.
+
+## Failures
+
+| Failure | Means | What helps |
+| --- | --- | --- |
+| `AccountNotFound` | No Vercel token is linked, or none has that name | A person links one |
+| `SignInRequired` | Vercel refused the token at the last check, or it is gone from the secret store | A person puts a working token in its place in the store; the account reconnects by itself |
+| `ServiceUnavailable` | Vercel or connect could not be reached | Try again later |
+| `ServiceRefused` | Vercel answered with an error. A 403 naming a scope means the thing belongs to another team: pass `team`. A 403 on every call means the token was revoked or expired, and the next check marks the account | Read its `reason` |
+| `UnexpectedAnswer` | Vercel answered with something this worker cannot read | Report it; Vercel may have changed a field |
+
+## Permissions
+
+Every function only reads and none returns a secret, so agents may call them all without approval. See `iii-permissions.yaml`.
+
+## Not here
+
+Signalbox's Vercel app generated about 495 tools from Vercel's API. These eight are the ones its transcripts show in use (user, teams, projects, deployments) and the brief asked for (build log, variable names). Deploying, cancelling, promoting, rolling back, domains, DNS, Edge Config, logs drains, firewall, analytics and the rest come back with connect's importer for generated tools, or as functions written here when wanted; anything that changes Vercel then needs approval.
+
+## Files
+
+| File | For |
+| --- | --- |
+| `src/service.ts` | How Vercel is reached, whose a token is, what is withheld |
+| `src/contracts.ts` | The functions' contracts and the shapes they return |
+| `src/functions.ts` | The handlers, and how Vercel's answers become those shapes |
+| `tests/` | The handlers against a stand-in for connect, with answers shaped as Vercel's reference shows |
