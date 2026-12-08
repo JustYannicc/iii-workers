@@ -14,6 +14,7 @@ import {
   addEnrichment,
   batchGetLibraryItems,
   createAlbum,
+  deleteAlbum,
   downloadMedia,
   getLibraryItem,
   listLibrary,
@@ -395,7 +396,21 @@ await test("ambiguous inputs are refused before anything is sent", async () => {
 await test("what is not built yet refuses with the route planned, and sends nothing", async () => {
   const { run, sent } = withConnect(functions, ok({}));
   const browse = await run(call(listLibrary, { account: "personal" }));
-  const download = await run(call(downloadMedia, {}));
+  const download = await run(
+    call(downloadMedia, {
+      base_url: "https://lh3.googleusercontent.com/picked-1",
+    })
+  );
+  const elsewhere = await run(
+    call(downloadMedia, { base_url: "https://example.com/picked-1" })
+  );
+  const deleted = await run(call(deleteAlbum, { id: "album-1" }));
+  assert.ok(
+    elsewhere._tag === "Failure" && elsewhere.failure._tag !== "NotOffered"
+  );
+  assert.ok(
+    deleted._tag === "Failure" && deleted.failure._tag === "NotOffered"
+  );
   assert.ok(browse._tag === "Failure" && browse.failure._tag === "NotOffered");
   assert.equal(browse.failure.why, "not_in_api");
   assert.match(
