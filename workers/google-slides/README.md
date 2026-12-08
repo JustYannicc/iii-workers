@@ -9,8 +9,10 @@ Slides is a service of the Google suite. One Google sign-in serves Slides, [Gmai
 ## Install
 
 ```sh
-iii call compose::add worker=google-slides worker=connect
+iii call compose::add worker=google-slides worker=connect worker=google-drive
 ```
+
+`google-drive` does what Drive keeps for a presentation: copying, renaming, the bin and sharing, and downloading; without it those functions fail with `ServiceUnavailable`.
 
 ## Quickstart
 
