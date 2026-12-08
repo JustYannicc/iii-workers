@@ -1,13 +1,38 @@
-/* oxlint-disable no-redeclare -- a schema and its type share a name. */
+/* oxlint-disable max-classes-per-file, no-redeclare -- the failures are one-line tagged classes; a schema and its type share a name. */
 // What the worker offers: ids, typed input and output, typed failures. Every function takes
-// `account`, the name of a connected Google account; without it the default account is used.
+// `account`, the name of a connected Google account; without it the default account is used, or,
+// for a search and the labels, every connected account.
 import { Schema } from "effect";
+import { Missed, reads } from "google-suite";
 import { defineFunction } from "iii-effect";
 import { Id } from "signalbox-connect/service";
 
 import { service } from "./service.ts";
 
 export { ServiceRefused, UnexpectedAnswer } from "signalbox-connect/service";
+// Sending and drafts, and changing labels, have files of their own.
+export {
+  Compose,
+  createDraft,
+  deleteDraft,
+  DraftNotFound,
+  InvalidMessage,
+  MessageSent,
+  MOST_RAW_BYTES,
+  sendDraft,
+  TooLarge,
+} from "./compose-contracts.ts";
+export {
+  createFilter,
+  deleteFilter,
+  Filter,
+  listFilters,
+} from "./filter-contracts.ts";
+export {
+  LabelNotFound,
+  modifyMessages,
+  modifyThreads,
+} from "./modify-contracts.ts";
 
 /** What any Gmail function can fail with. The first two say what a person has to do. */
 export const { Failure } = service;
@@ -17,6 +42,11 @@ const NextPage = Schema.NullOr(Schema.String).annotate({
   description:
     "Pass as page_token to read the next page; null on the last page.",
 });
+
+const Limit = (most: number, usually: string) =>
+  Schema.Int.check(Schema.isBetween({ maximum: most, minimum: 1 })).annotate({
+    description: `Most to return, ${usually} unless given.`,
+  });
 
 export const MessageRef = Schema.Struct({
   id: Schema.String,
@@ -43,13 +73,35 @@ export const Message = Schema.Struct({
 });
 export type Message = typeof Message.Type;
 
-export const Label = Schema.Struct({
-  id: Schema.String,
-  name: Schema.String,
-  type: Schema.Literals(["system", "user"]),
+export const Attachment = Schema.Struct({
+  attachment_id: Schema.NullOr(Schema.String).annotate({
+    description:
+      "Pass to gmail::attachments::get with the message id. Gmail gives a new one each time a message is read; every one stays valid.",
+  }),
+  filename: Schema.String,
+  mime_type: Schema.String,
+  part_id: Schema.NullOr(Schema.String),
+  size: Schema.Int.annotate({ description: "Bytes." }),
 });
 
+/** One message as a person reads it: the summary, its text and what is attached. */
+export const ReadMessage = Schema.Struct({
+  ...Message.fields,
+  attachments: Schema.Array(Attachment),
+  cc: Schema.NullOr(Schema.String),
+  text: Schema.String.annotate({
+    description:
+      "The message's text: its plain-text part, or its HTML turned into text when it has none.",
+  }),
+  truncated: Schema.Boolean.annotate({
+    description:
+      "The text was longer than the worker's maxBodyChars setting and was cut there.",
+  }),
+});
+export type ReadMessage = typeof ReadMessage.Type;
+
 export const listMessages = defineFunction({
+  ...reads,
   description:
     "Lists messages of a Gmail account, newest first, optionally matching a Gmail search such as from:ada is:unread. Answers ids; read each with gmail::messages::get.",
   error: Failure,
@@ -61,13 +113,7 @@ export const listMessages = defineFunction({
         description: "Only messages with this label, such as INBOX.",
       })
     ),
-    limit: Schema.optionalKey(
-      Schema.Int.check(Schema.isBetween({ maximum: 100, minimum: 1 })).annotate(
-        {
-          description: "Most messages to return, 20 unless given.",
-        }
-      )
-    ),
+    limit: Schema.optionalKey(Limit(100, "20")),
     page_token: Schema.optionalKey(Schema.String),
     query: Schema.optionalKey(
       Schema.String.annotate({
@@ -82,19 +128,159 @@ export const listMessages = defineFunction({
 });
 
 export const getMessage = defineFunction({
+  ...reads,
   description:
-    "Reads one message of a Gmail account: sender, recipients, subject, date, labels and its first words. Not the body or attachments.",
+    "Reads one message of a Gmail account: sender, recipients, subject, date, labels and its first words. For the whole text and the attachments, gmail::messages::read.",
   error: Failure,
   id: "gmail::messages::get",
   input: Schema.Struct({ account, id: Id }),
   output: Message,
 });
 
-export const listLabels = defineFunction({
+export const searchMessages = defineFunction({
+  ...reads,
   description:
-    "Lists the labels of a Gmail account, the system ones and the person's own.",
+    "Searches Gmail with Gmail's own search language, such as from:ada is:unread newer_than:7d, in every connected Google account unless one is named. Answers each message's account, sender, recipients, subject, date, labels and first words, newest first.",
+  error: Failure,
+  id: "gmail::messages::search",
+  input: Schema.Struct({
+    account: Schema.optionalKey(
+      Schema.String.annotate({
+        description:
+          "Search only this connected Google account, such as work. Leave out to search all of them.",
+      })
+    ),
+    limit: Schema.optionalKey(
+      Limit(100, "the worker's searchLimit setting (20)").annotate({
+        description:
+          "Most messages from each account; the worker's searchLimit setting (20) unless given.",
+      })
+    ),
+    query: Schema.String.annotate({
+      description: "A Gmail search, written as in Gmail's search box.",
+    }),
+  }),
+  output: Schema.Struct({
+    messages: Schema.Array(
+      Schema.Struct({ account: Schema.String, ...Message.fields })
+    ),
+    missed: Schema.Array(Missed).annotate({
+      description:
+        "Accounts that could not be searched, and why; a sign_in_url when a person has to sign in again.",
+    }),
+  }),
+});
+
+export const readMessage = defineFunction({
+  ...reads,
+  description:
+    "Reads one message of a Gmail account as text: headers, the body (HTML turned into text when there is no plain text) and the list of attachments.",
+  error: Failure,
+  id: "gmail::messages::read",
+  input: Schema.Struct({ account, id: Id }),
+  output: ReadMessage,
+});
+
+export const readThread = defineFunction({
+  ...reads,
+  description:
+    "Reads a whole Gmail conversation as text, oldest message first: each message's headers, body and attachments.",
+  error: Failure,
+  id: "gmail::threads::read",
+  input: Schema.Struct({ account, id: Id }),
+  output: Schema.Struct({
+    id: Schema.String,
+    messages: Schema.Array(ReadMessage),
+  }),
+});
+
+export const getAttachment = defineFunction({
+  ...reads,
+  description:
+    "Reads a file attached to a message, as listed by gmail::messages::read or gmail::threads::read. A text file (text/*, JSON, CSV, XML) comes back as text; any other file only as its size, because its bytes cannot travel yet.",
+  error: Failure,
+  id: "gmail::attachments::get",
+  input: Schema.Struct({
+    account,
+    attachment_id: Id,
+    message_id: Id,
+    mime_type: Schema.String.annotate({
+      description: "The attachment's mime_type, as the message listed it.",
+    }),
+  }),
+  output: Schema.Struct({
+    mime_type: Schema.String,
+    note: Schema.NullOr(Schema.String).annotate({
+      description: "Why there is no text, when there is none.",
+    }),
+    size: Schema.NullOr(Schema.Int).annotate({
+      description: "Bytes; null when the file was not fetched.",
+    }),
+    text: Schema.NullOr(Schema.String),
+    truncated: Schema.Boolean,
+  }),
+});
+
+export const Label = Schema.Struct({
+  account: Schema.String,
+  id: Schema.String,
+  messages_total: Schema.optionalKey(Schema.Int),
+  messages_unread: Schema.optionalKey(Schema.Int),
+  name: Schema.String,
+  type: Schema.Literals(["system", "user"]),
+});
+
+export const listLabels = defineFunction({
+  ...reads,
+  description:
+    "Lists the labels of every connected Google account, or of one: the system ones such as INBOX and the person's own, with how many messages each has and how many are unread when counts is true.",
   error: Failure,
   id: "gmail::labels::list",
-  input: Schema.Struct({ account }),
-  output: Schema.Struct({ labels: Schema.Array(Label) }),
+  input: Schema.Struct({
+    account: Schema.optionalKey(
+      Schema.String.annotate({
+        description:
+          "Only this connected Google account, such as work. Leave out for all of them.",
+      })
+    ),
+    counts: Schema.optionalKey(
+      Schema.Boolean.annotate({
+        description:
+          "Also count each label's messages and unread messages: one more request per label.",
+      })
+    ),
+  }),
+  output: Schema.Struct({
+    labels: Schema.Array(Label),
+    missed: Schema.Array(Missed),
+  }),
+});
+
+export const listDrafts = defineFunction({
+  ...reads,
+  description:
+    "Lists the drafts of a Gmail account, newest first, with each one's recipients, subject and first words.",
+  error: Failure,
+  id: "gmail::drafts::list",
+  input: Schema.Struct({
+    account,
+    limit: Schema.optionalKey(Limit(50, "20")),
+    page_token: Schema.optionalKey(Schema.String),
+    query: Schema.optionalKey(
+      Schema.String.annotate({
+        description: "A Gmail search, such as to:ada.",
+      })
+    ),
+  }),
+  output: Schema.Struct({
+    drafts: Schema.Array(
+      Schema.Struct({
+        id: Schema.String.annotate({
+          description: "The draft's id, for gmail::drafts::send and delete.",
+        }),
+        message: Message,
+      })
+    ),
+    next_page_token: NextPage,
+  }),
 });

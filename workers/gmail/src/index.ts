@@ -1,17 +1,14 @@
 import { Layer } from "effect";
-import { layer, runMain, serve } from "iii-effect";
+import { layer, runMain } from "iii-effect";
 
 import manifest from "../package.json" with { type: "json" };
-import {
-  getMessageLive,
-  listLabelsLive,
-  listMessagesLive,
-} from "./messages.ts";
+import { functions } from "./functions.ts";
 import { service } from "./service.ts";
+import { settings } from "./settings.ts";
 
 const worker = layer({
   description:
-    "Reads a person's Gmail messages and labels, for any Google account connected through signalbox-connect.",
+    "Searches, reads and sorts a person's Gmail, writes and sends drafts and manages filters, for any Google account connected through signalbox-connect.",
   name: manifest.name,
   version: manifest.version,
 });
@@ -19,7 +16,7 @@ const worker = layer({
 // The functions, and the description connect needs, registered when the worker starts.
 runMain(
   Layer.mergeAll(
-    serve(listMessagesLive, getMessageLive, listLabelsLive),
+    functions.pipe(Layer.provide(settings.layer)),
     service.registered
   ).pipe(Layer.provide(worker))
 );

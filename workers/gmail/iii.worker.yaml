@@ -1,7 +1,7 @@
 iii: v1
-name: signalbox-gmail
+name: gmail
 language: javascript
-description: Reads a person's Gmail messages and labels, for any Google account connected through signalbox-connect.
+description: Searches, reads and sorts a person's Gmail, writes and sends drafts and manages filters, for any Google account connected through signalbox-connect.
 deploy: bundle
 manifest: package.json
 license: Apache-2.0

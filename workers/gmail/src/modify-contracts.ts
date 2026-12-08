@@ -1,0 +1,90 @@
+// Changing messages and conversations: archive, read or unread, star, trash, labels.
+import { Schema } from "effect";
+import { writes } from "google-suite";
+import { defineFunction } from "iii-effect";
+import { Id } from "signalbox-connect/service";
+
+import { service } from "./service.ts";
+
+const { account, Failure } = service;
+
+/** A label named that is not one of the account's. Nothing was changed. */
+export class LabelNotFound extends Schema.TaggedError<LabelNotFound>()(
+  "LabelNotFound",
+  { label: Schema.String }
+) {
+  override get message() {
+    return `The account has no label ${this.label}; nothing was changed. gmail::labels::list lists them.`;
+  }
+}
+
+const Labels = (what: string) =>
+  Schema.optionalKey(
+    Schema.Array(Schema.String).annotate({
+      description: `Labels to ${what}, by id (INBOX, Label_12) or by name as Gmail shows it.`,
+    })
+  );
+
+const changes = {
+  account,
+  add_labels: Labels("add"),
+  archive: Schema.optionalKey(
+    Schema.Boolean.annotate({
+      description: "true takes it out of the inbox; false puts it back.",
+    })
+  ),
+  read: Schema.optionalKey(
+    Schema.Boolean.annotate({
+      description: "true marks it read; false unread.",
+    })
+  ),
+  remove_labels: Labels("remove"),
+  starred: Schema.optionalKey(Schema.Boolean),
+  trash: Schema.optionalKey(
+    Schema.Boolean.annotate({
+      description:
+        "true moves it to the trash, where Gmail deletes it after 30 days; false takes it out.",
+    })
+  ),
+};
+
+const Changed = Schema.Struct({
+  added_label_ids: Schema.Array(Schema.String),
+  ids: Schema.Array(Schema.String),
+  removed_label_ids: Schema.Array(Schema.String),
+  trashed: Schema.NullOr(Schema.Boolean).annotate({
+    description: "true moved to the trash, false out of it, null untouched.",
+  }),
+});
+
+const ModifyFailure = Schema.Union([Failure, LabelNotFound]);
+
+export const modifyMessages = defineFunction({
+  ...writes,
+  description:
+    "Changes messages of a Gmail account: archive, mark read or unread, star or unstar, move to or out of the trash, add or remove labels by id or name.",
+  error: ModifyFailure,
+  id: "gmail::messages::modify",
+  input: Schema.Struct({
+    ...changes,
+    ids: Schema.Array(Id)
+      .check(Schema.isMinLength(1), Schema.isMaxLength(1000))
+      .annotate({ description: "The messages, up to 1000." }),
+  }),
+  output: Changed,
+});
+
+export const modifyThreads = defineFunction({
+  ...writes,
+  description:
+    "Changes whole conversations of a Gmail account, every message in them: archive, mark read or unread, star or unstar, move to or out of the trash, add or remove labels by id or name.",
+  error: ModifyFailure,
+  id: "gmail::threads::modify",
+  input: Schema.Struct({
+    ...changes,
+    ids: Schema.Array(Id)
+      .check(Schema.isMinLength(1), Schema.isMaxLength(100))
+      .annotate({ description: "The conversations (thread ids), up to 100." }),
+  }),
+  output: Changed,
+});
