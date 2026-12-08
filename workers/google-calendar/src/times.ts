@@ -5,8 +5,9 @@ import { Effect, Schema } from "effect";
 import { given } from "signalbox-connect/service";
 
 import { BadTimes } from "./common.ts";
-import { V3, withSeconds } from "./google.ts";
+import { V3 } from "./google.ts";
 import { service } from "./service.ts";
+import { withSeconds } from "./time-math.ts";
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/u;
 const OFFSET = /(?:Z|[+-]\d{2}:\d{2})$/u;

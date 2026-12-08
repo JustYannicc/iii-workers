@@ -14,15 +14,17 @@ import {
 import { agendaLive, freeBusyLive, listCalendarsLive } from "./agenda.ts";
 import {
   addListEntryLive,
+  getListEntryLive,
+  removeListEntryLive,
+  updateListEntryLive,
+} from "./calendar-list.ts";
+import {
   clearCalendarLive,
   createCalendarLive,
   deleteCalendarLive,
   getCalendarLive,
-  getListEntryLive,
-  removeListEntryLive,
   transferCalendarLive,
   updateCalendarLive,
-  updateListEntryLive,
 } from "./calendars.ts";
 import {
   deleteEventLive,
@@ -45,6 +47,7 @@ import {
   importIcsLive,
 } from "./routes.ts";
 import {
+  createBirthdayLive,
   createFocusTimeLive,
   createOutOfOfficeLive,
   setWorkingLocationLive,
@@ -85,6 +88,7 @@ export const functions = serve(
   createOutOfOfficeLive,
   createFocusTimeLive,
   setWorkingLocationLive,
+  createBirthdayLive,
   duplicateEventLive,
   importIcsLive,
   exportCalendarLive,

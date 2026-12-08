@@ -12,7 +12,7 @@ import { PRIMARY, read, remindersOf } from "./events.ts";
 import { eventsPath, GoogleEvent, shaped } from "./google.ts";
 import type { GoogleEvent as Current } from "./google.ts";
 import { service } from "./service.ts";
-import { calendarZone, meetRequest, timesOf } from "./times.ts";
+import { calendarZone, kindOf, meetRequest, timesOf } from "./times.ts";
 
 type Input = typeof updateEvent.input.Type;
 
@@ -20,10 +20,19 @@ const transparencyOf = (busy: boolean) => (busy ? "opaque" : "transparent");
 
 /** Whether the change has to see the event first. */
 const needsCurrent = (input: Input) =>
+  givesMoments(input) ||
   input.attendees !== undefined ||
   input.optional_attendees !== undefined ||
   input.meet === true ||
   repeatOnly(input);
+
+/** Times with their offset and no zone: if the event repeats, Google needs a zone with them. */
+const givesMoments = (input: Input) =>
+  input.time_zone === undefined &&
+  input.recurrence === undefined &&
+  [input.start, input.end].some(
+    (each) => each !== undefined && kindOf(each) === "instant"
+  );
 
 const noTimes = (input: Input) =>
   input.start === undefined && input.end === undefined;
@@ -54,30 +63,39 @@ const zoneOnly = (
   });
 
 /** The guest list in place of the event's; a guest kept keeps their entry, answer and all. */
+/**
+ * A guest named in the new list. One the event has keeps their entry, answer and all, and stays
+ * optional or not unless the caller gave optional_attendees, which then says.
+ */
 const keptGuest = (
   current: Current | undefined,
   email: string,
-  optional: boolean
+  optional: boolean | undefined
 ) => {
   const found = current?.attendees?.find(
     (each) => each.email?.toLowerCase() === email.toLowerCase()
   );
-  return found === undefined
-    ? given({ email, optional: optional ? true : undefined })
-    : { ...found, optional };
+  if (found === undefined) {
+    return given({ email, optional: optional === true ? true : undefined });
+  }
+  return optional === undefined ? found : { ...found, optional };
 };
 
-const guestList = (input: Input, current: Current | undefined) =>
-  input.attendees === undefined && input.optional_attendees === undefined
-    ? undefined
-    : [
-        ...(input.attendees ?? []).map((email) =>
-          keptGuest(current, email, false)
-        ),
-        ...(input.optional_attendees ?? []).map((email) =>
-          keptGuest(current, email, true)
-        ),
-      ];
+/** The guest list in place of the event's. */
+const guestList = (input: Input, current: Current | undefined) => {
+  if (input.attendees === undefined && input.optional_attendees === undefined) {
+    return null;
+  }
+  const says = input.optional_attendees !== undefined;
+  return [
+    ...(input.attendees ?? []).map((email) =>
+      keptGuest(current, email, says ? false : undefined)
+    ),
+    ...(input.optional_attendees ?? []).map((email) =>
+      keptGuest(current, email, true)
+    ),
+  ];
+};
 
 /** A new Meet link only where there is none: another would change the link guests have. */
 const addsMeet = (input: Input, current: Current | undefined) =>
@@ -93,9 +111,13 @@ export const updateEventLive = implement(updateEvent, (input) =>
     const current = needsCurrent(input)
       ? yield* read(input.account, calendarId, input.id)
       : undefined;
-    const times = yield* timesOf(input.account, calendarId, input, {
-      replacing: true,
-    });
+    // The event's own rules count, so a repeating event made timed gets a zone.
+    const times = yield* timesOf(
+      input.account,
+      calendarId,
+      { ...input, recurrence: input.recurrence ?? current?.recurrence },
+      { replacing: true }
+    );
     const zone = yield* zoneOnly(input, calendarId, current);
     const meet = addsMeet(input, current);
     const event = yield* service
@@ -103,7 +125,7 @@ export const updateEventLive = implement(updateEvent, (input) =>
         account: input.account,
         body: given({
           ...extrasBody(input),
-          attendees: guestList(input, current),
+          attendees: guestList(input, current) ?? undefined,
           conferenceData: meet ? meetRequest(randomUUID()) : undefined,
           description: input.description,
           end: times.end ?? zone,
