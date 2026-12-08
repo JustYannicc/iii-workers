@@ -7,7 +7,7 @@
 import { apiFunctions } from "atlassian";
 import { tables } from "atlassian/tables";
 
-import { Failure } from "./contracts.ts";
+import { Failure } from "./contracts/shared.ts";
 import { siteOf } from "./site.ts";
 
 /** The generated functions of one table, on this worker's site lookup. */
@@ -21,3 +21,16 @@ export const platform = generatedFrom(tables.jira);
 export const software = generatedFrom(tables.jiraSoftware);
 
 export const generated = [...platform, ...software];
+
+const byId = new Map(generated.map((each) => [each.spec.id, each.spec]));
+
+/** The contract of the generated function `id`; src/contracts/generated.ts exports each by name. */
+export const contractOf = (id: string) => {
+  const spec = byId.get(id);
+  if (spec === undefined) {
+    throw new Error(
+      `${id} is not a generated function; run pnpm --filter jira contracts`
+    );
+  }
+  return spec;
+};
