@@ -91,9 +91,9 @@ export const NamedRange = Schema.Struct({
 export const getDocument = defineFunction({
   ...reads,
   description:
-    "Reads a Google Doc as Google's own JSON: the body's structural elements with every index, the document style, its named ranges and its tabs. A long document comes in parts: pass next_index back as from_index. For the words alone use docs::documents::text.",
+    "Reads a Google Doc as Google's own JSON: the body's structural elements with every index, the document style, its named ranges and its tabs. A long document comes in parts: pass next_index back as from_index. For the words alone use google-docs::documents::text.",
   error: Schema.Union([Failure, TabNotFound]),
-  id: "docs::documents::get",
+  id: "google-docs::documents::get",
   input: Schema.Struct({
     account,
     document_id: documentId,
@@ -134,7 +134,7 @@ export const getText = defineFunction({
   description:
     "Reads the text of a Google Doc paragraph by paragraph, each with its start and end index, so an edit can name a range. Paragraphs inside tables are included. A long document comes in parts: pass next_index back as from_index.",
   error: Schema.Union([Failure, TabNotFound]),
-  id: "docs::documents::text",
+  id: "google-docs::documents::text",
   input: Schema.Struct({
     account,
     document_id: documentId,
@@ -147,9 +147,9 @@ export const getText = defineFunction({
 export const createDocument = defineFunction({
   ...writes,
   description:
-    "Creates a blank Google Doc with a title, in the account's Drive. Fill it with docs::text::insert or docs::text::append.",
+    "Creates a blank Google Doc with a title, in the account's Drive. Fill it with google-docs::text::insert or google-docs::text::append.",
   error: Failure,
-  id: "docs::documents::create",
+  id: "google-docs::documents::create",
   input: Schema.Struct({ account, title: Schema.String }),
   output: Schema.Struct({
     ...editedFields,
@@ -165,7 +165,7 @@ export const batchUpdate = defineFunction({
   description:
     "Applies Google Docs batchUpdate requests as Google spells them, for what the other functions do not cover, such as headers, footers, table rows or deleting bullets. Each request is an object with one key, such as { insertText: { text, location: { index } } }; they apply in order, all or none. See developers.google.com/workspace/docs/api/reference/rest/v1/documents/request.",
   error: Failure,
-  id: "docs::documents::batch-update",
+  id: "google-docs::documents::batch-update",
   input: Schema.Struct({
     account,
     document_id: documentId,
