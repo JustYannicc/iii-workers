@@ -26,7 +26,8 @@ Every change is one Google batchUpdate, applied whole or not at all, and answers
 - Images come from a public https address, PNG, JPEG or GIF under 50 MB. It cannot insert a private Drive file or uploaded bytes.
 - A thumbnail is a link, valid 30 minutes, that shows the slide to anyone holding it. Give it only to the person who asked.
 - To read a deck as one plain text, `drive::files::read` also works. Comments and sharing are Drive's.
-- A 400 `ServiceRefused` after a read-then-change (`slides::notes::update`, an absolute `slides::objects::transform`) means someone changed the deck in between: call again.
+- A 400 `ServiceRefused` after a read-then-change (`slides::notes::update`, `slides::objects::transform`) means someone changed the deck in between: call again.
+- An element inside a group moves with its group: `slides::objects::transform` on it fails with `GroupedElement`; transform the group instead.
 
 ## Functions
 

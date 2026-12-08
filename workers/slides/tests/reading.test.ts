@@ -74,10 +74,29 @@ const DECK = {
               {
                 objectId: "box1",
                 shape: { shapeType: "RECTANGLE", text: text("Inside\n") },
+                size: {
+                  height: { magnitude: 10 * EMU, unit: "EMU" },
+                  width: { magnitude: 20 * EMU, unit: "EMU" },
+                },
+                // Relative to the group.
+                transform: {
+                  scaleX: 1,
+                  scaleY: 1,
+                  translateX: 10 * EMU,
+                  translateY: 5 * EMU,
+                  unit: "EMU",
+                },
               },
             ],
           },
           objectId: "group1",
+          transform: {
+            scaleX: 2,
+            scaleY: 1,
+            translateX: 100 * EMU,
+            translateY: 200 * EMU,
+            unit: "EMU",
+          },
         },
         {
           objectId: "table1",
@@ -202,6 +221,12 @@ await test("a presentation is described in points, its groups opened and its tex
       ["table1", "table", null, "A\tB"],
       ["img1", "image", null, null],
     ]
+  );
+  // A member is placed relative to its group: twice as wide, at 2 * 10 + 100, 5 + 200.
+  const box = slide?.elements.find((each) => each.object_id === "box1");
+  assert.deepEqual(
+    [box?.x_pt, box?.y_pt, box?.width_pt, box?.height_pt],
+    [120, 205, 40, 10]
   );
 });
 

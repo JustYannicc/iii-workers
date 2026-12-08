@@ -8,7 +8,7 @@ Slides is a service of the Google suite. One Google sign-in serves Slides, [Gmai
 
 ## Connect an account
 
-Whoever runs the engine sets up one Google OAuth app once (connect's README, "An OAuth app for a suite") and turns on the **Google Slides API** in its Cloud project. After that, a person opens `<public_url>/connect`, ticks Google Slides under **Google**, presses **Connect Google** and agrees at Google. An account that already has another Google service shows **Turn on Google Slides** instead.
+Whoever runs the engine sets up one Google OAuth app once (connect's README, "Setting up a suite that needs an OAuth app") and turns on the **Google Slides API** in its Cloud project. After that, a person opens `<public_url>/connect`, ticks Google Slides under **Google**, presses **Connect Google** and agrees at Google. An account that already has another Google service shows **Turn on Google Slides** instead.
 
 ```sh
 pnpm call connect::accounts::sign-in '{"service":"slides","account":"work"}'   # the link to open
@@ -49,7 +49,7 @@ pnpm call slides::presentations::read '{"presentation_id":"<id from the deck lin
 pnpm call slides::notes::update '{"presentation_id":"<id>","slide_id":"<object id>","text":"Open with the numbers."}'
 ```
 
-`slides::objects::transform` in `absolute` mode and `slides::notes::update` read the deck first and change it only at the revision they read: a deck someone changed in between is refused with `ServiceRefused` (400), and trying again reads it afresh. Notes are found through the slide's notes page; deleting text from empty notes is refused by Google, so the worker deletes only what is there.
+`slides::objects::transform` and `slides::notes::update` read the deck first and change it only at the revision they read: a deck someone changed in between is refused with `ServiceRefused` (400), and trying again reads it afresh. A transform is always sent as an absolute one worked out from the element as it is, because Google's own relative mode scales an element's position along with its size. An element inside a group is placed relative to its group: descriptions give its place on the slide, and moving it alone fails with `GroupedElement` (move the group). Notes are found through the slide's notes page; deleting text from empty notes is refused by Google, so the worker deletes only what is there, and when the insert makes the notes shape it reads back the shape's id, which Google may change.
 
 ## Settings
 
@@ -71,6 +71,7 @@ Changed in iii while the worker runs (the package README of `iii-effect`, "Setti
 | `ServiceRefused` | Slides answered with an error: 404 for an unknown deck, 400 for a request it refuses or a stale revision | Read its `reason` |
 | `UnexpectedAnswer` | Slides answered with something this worker cannot read | For a change, look before sending it again: it may have happened |
 | `ObjectNotFound` | `slides::objects::transform` or `slides::notes::update` named a slide or element the deck does not have | Read the deck for its object ids |
+| `GroupedElement` | `slides::objects::transform` named an element inside a group | Transform the group, its `group_id` |
 
 ## Not here, and why
 
