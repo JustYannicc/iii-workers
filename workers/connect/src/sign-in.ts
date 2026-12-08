@@ -17,6 +17,7 @@ import {
   publicUrl,
   saveAccount,
   setDefault,
+  signInBinding,
   suiteName,
   suiteOf,
 } from "./accounts.ts";
@@ -290,7 +291,19 @@ export const signInsLive: Layer.Layer<SignIns, never, OAuth | Credentials> =
           const existing = others.find((record) => record.account === account);
           // A browser still signed in to the first account would connect it a second time
           // under the new name. Two names for one person also share one fate at the service.
-          const conflict = personConflict(others, account, identity.id);
+          // Another sign-in for this name may have finished at another site meanwhile.
+          if (existing !== undefined && existing.site !== attempt.site) {
+            return yield* new SignInFailed({
+              kind: "site",
+              reason: `"${account}" is connected to ${existing.site ?? "another address"} now. Give this one a name of its own.`,
+            });
+          }
+          const conflict = personConflict(
+            others,
+            account,
+            identity.id,
+            attempt.site
+          );
           if (conflict?.kind === "wrong_person") {
             return yield* new SignInFailed({
               kind: "wrong_person",
@@ -325,15 +338,16 @@ export const signInsLive: Layer.Layer<SignIns, never, OAuth | Credentials> =
                   })
               )
             );
-          const signedInAt = yield* now;
+          const connectedNow = yield* now;
           const record: AccountRecord = {
             account,
-            checked_at: signedInAt,
+            checked_at: connectedNow,
             client_id: attempt.clientId,
-            connected_at: existing?.connected_at ?? signedInAt,
+            connected_at: existing?.connected_at ?? connectedNow,
             ...saved,
             identity,
             ...identityBinding(first),
+            ...signInBinding(service),
             ...(existing?.labels === undefined
               ? {}
               : { labels: existing.labels }),
@@ -341,7 +355,7 @@ export const signInsLive: Layer.Layer<SignIns, never, OAuth | Credentials> =
             on: Object.fromEntries(
               on.map((member) => [member.id, originOf(member.api.base_url)])
             ),
-            renewed_at: signedInAt,
+            renewed_at: connectedNow,
             scopes: granted,
             service: suite,
             ...(attempt.site === undefined ? {} : { site: attempt.site }),
@@ -355,7 +369,7 @@ export const signInsLive: Layer.Layer<SignIns, never, OAuth | Credentials> =
           yield* announceConnected(
             name,
             record,
-            signedInAt,
+            connectedNow,
             suite === service.id
               ? ""
               : ` for ${on.map((member) => member.name).join(", ")}`

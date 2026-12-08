@@ -169,6 +169,7 @@ await test("a service that needs an operator's app cannot be signed in to until 
       yield* operatorClients.set("desk", {
         client_id: "operator-client",
         client_secret: "secret://DESK_CLIENT_SECRET",
+        issuer: provider.service.auth.issuer,
       });
       const { record } = yield* connect(provider, "main", operated);
       return { record, response: yield* get("desk") };
@@ -192,6 +193,7 @@ await test("a client secret can never be read from where a sign-in is kept", asy
       yield* operatorClients.set("tasks", {
         client_id: "operator-client",
         client_secret: `secret://${tokenName("tasks", "main")}`,
+        issuer: provider.service.auth.issuer,
       });
       return yield* connect(provider, "other");
     })
@@ -466,4 +468,105 @@ await test("a key sent as basic auth goes with the user the person gave", async 
   assert.match(failure(wrong).message, /refused the key/u);
   assert.equal(linked.user, ADA.email);
   assert.equal(response.status, 200);
+});
+
+await test("an operator's app is used only at the issuer it was registered with", async () => {
+  provider.person = ADA;
+  const operated: OAuthService = {
+    ...provider.service,
+    auth: { ...provider.service.auth, client: { type: "operator" } },
+    id: "desk",
+    name: "Desk",
+  };
+  // The same service re-registered to sign in somewhere else.
+  const moved: OAuthService = {
+    ...operated,
+    auth: {
+      ...operated.auth,
+      issuer: provider.service.auth.issuer.replace("127.0.0.1", "localhost"),
+    },
+  };
+  const world = makeWorld();
+  world.secrets.set("DESK_CLIENT_SECRET", "s3cret");
+  const { close, run } = open(world);
+  const sent = provider.clientSecrets.length;
+  const exit = await run(
+    Effect.gen(function* elsewhere() {
+      yield* register(moved);
+      yield* operatorClients.set("desk", {
+        client_id: "operator-client",
+        client_secret: "secret://DESK_CLIENT_SECRET",
+        issuer: provider.service.auth.issuer,
+      });
+      return yield* Effect.exit((yield* SignIns).begin(moved, "main"));
+    })
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit));
+  assert.equal(failure(exit.value).kind, "not_set_up");
+  assert.equal(provider.clientSecrets.length, sent, "no secret went anywhere");
+});
+
+await test("a key linked to one account cannot be linked to another", async () => {
+  provider.keys.set("k-once", ADA);
+  const world = makeWorld();
+  world.secrets.set("ONCE_KEY", "k-once");
+  const { close, run } = open(world);
+  const exit = await run(
+    Effect.gen(function* once() {
+      yield* register(notes);
+      yield* link({
+        account: "main",
+        secret: "secret://ONCE_KEY",
+        service: "notes",
+      });
+      // The same account again is fine: that is how a person relinks it.
+      yield* link({
+        account: "main",
+        secret: "secret://ONCE_KEY",
+        service: "notes",
+      });
+      return yield* Effect.exit(
+        link({
+          account: "other",
+          secret: "secret://ONCE_KEY",
+          service: "notes",
+        })
+      );
+    })
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit));
+  assert.match(failure(exit.value).message, /already linked as notes "main"/u);
+});
+
+await test("a refresh token goes back only to where it came from", async () => {
+  provider.person = ADA;
+  const { close, run } = open(makeWorld());
+  const origin = provider.service.auth.issuer;
+  const exit = await run(
+    Effect.gen(function* rebound() {
+      yield* connect(provider, "main");
+      // Registered again, now naming another token endpoint.
+      yield* services.set(provider.service.id, {
+        ...provider.service,
+        auth: {
+          ...provider.service.auth,
+          authorization_endpoint: `${origin}/authorize`,
+          token_endpoint: `${origin.replace("127.0.0.1", "localhost")}/token`,
+        },
+      });
+      const refreshes = provider.refreshRequests;
+      provider.expireAccessToken();
+      const result = yield* Effect.exit(get("tasks"));
+      return { asked: provider.refreshRequests - refreshes, result };
+    })
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit));
+  assert.equal(exit.value.asked, 0, "the refresh token was not sent anywhere");
+  assert.match(
+    failure(exit.value.result).message,
+    /signs people in somewhere else/u
+  );
 });

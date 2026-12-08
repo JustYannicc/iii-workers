@@ -6,6 +6,7 @@ import type { IIIWorker } from "iii-effect";
 import * as oauth from "oauth4webapi";
 
 import { suiteName, suiteOf } from "./accounts.ts";
+import { isLoopbackHttp } from "./addresses.ts";
 import type { OAuthService as Service } from "./contracts.ts";
 import { collection } from "./records.ts";
 import { keyName, TokenStore } from "./token-store.ts";
@@ -89,6 +90,22 @@ const clients = collection("connect.clients", RegisteredClient);
 export const OperatorClient = Schema.Struct({
   client_id: Schema.String,
   client_secret: Schema.optionalKey(Schema.String),
+  /**
+   * The authorization server the app was registered with. Its id and secret go there and
+   * nowhere else: a service re-registered at another issuer, or an account at another site,
+   * does not get them.
+   */
+  issuer: Schema.optionalKey(Schema.String),
+});
+
+/** The operator's app for a service, if one is set for the issuer the service signs in at. */
+export const operatorFor = Effect.fnUntraced(function* operatorFor(
+  service: Service
+) {
+  const operator = yield* operatorClients.get(suiteOf(service));
+  return operator.pipe(
+    Option.filter(({ issuer }) => issuer === service.auth.issuer)
+  );
 });
 export const operatorClients = collection(
   "connect.operator-clients",
@@ -101,19 +118,14 @@ const FINAL = new Set([
   "invalid_client",
   "invalid_grant",
   "unauthorized_client",
+  // What GitHub and Slack call an invalid grant.
+  "bad_refresh_token",
+  "bad_verification_code",
+  "invalid_code",
+  "invalid_refresh_token",
 ]);
 
 const TIMEOUT_MS = 20_000;
-
-// oauth4webapi refuses plain HTTP. A server on this machine may use it, which is what tests do.
-/** Plain HTTP to this machine itself, the one place it is allowed. */
-export const isLoopbackHttp = (address: string): boolean => {
-  const { hostname, protocol } = new URL(address);
-  return (
-    protocol === "http:" &&
-    (hostname === "127.0.0.1" || hostname === "localhost")
-  );
-};
 
 const transport = (issuer: string, signal: AbortSignal) => {
   const loopback = isLoopbackHttp(issuer);
@@ -122,20 +134,19 @@ const transport = (issuer: string, signal: AbortSignal) => {
 };
 
 /**
- * A token endpoint that puts the person's token under a key of its own (Slack: authed_user) is
- * read as if it were at the top. The token is used as a bearer token whatever the service calls
- * it, which is how connect sends it.
+ * A token answer read the way oauth4webapi expects it. A token endpoint that puts the person's
+ * token under a key of its own (Slack: authed_user) has it lifted to the top, and sent as a
+ * bearer token whatever the service calls it. One that refuses with 200 and an error in the body
+ * (Slack, GitHub) is turned into the 400 the standard asks for, so a refused renewal ends the
+ * sign-in instead of reading as an outage.
  */
-const lifted =
+const tokenAnswer =
   (path: string | undefined) =>
   async (
     url: string,
     options: oauth.CustomFetchOptions<"POST", URLSearchParams>
   ) => {
     const response = await fetch(url, options);
-    if (path === undefined) {
-      return response;
-    }
     const text = await response.text();
     let body: unknown;
     try {
@@ -146,18 +157,39 @@ const lifted =
     if (typeof body !== "object" || body === null) {
       return new Response(text, response);
     }
-    const nested: unknown = Reflect.get(body, path);
+    const nested: unknown =
+      path === undefined ? undefined : Reflect.get(body, path);
     if (
-      typeof nested !== "object" ||
-      nested === null ||
-      typeof Reflect.get(nested, "access_token") !== "string"
+      typeof nested === "object" &&
+      nested !== null &&
+      typeof Reflect.get(nested, "access_token") === "string"
     ) {
-      return new Response(text, response);
+      // The person's token alone: a bot's refresh token beside it must not become theirs.
+      return Response.json({ ...nested, token_type: "bearer" }, response);
     }
-    return Response.json(
-      { ...body, ...nested, token_type: "bearer" },
-      response
-    );
+    // A renewal answered at the top, as Slack does for a person's token, still says "user".
+    if (
+      path !== undefined &&
+      typeof Reflect.get(body, "access_token") === "string"
+    ) {
+      return Response.json({ ...body, token_type: "bearer" }, response);
+    }
+    const error: unknown = Reflect.get(body, "error");
+    if (
+      response.status === 200 &&
+      typeof error === "string" &&
+      typeof Reflect.get(body, "access_token") !== "string"
+    ) {
+      const described: unknown = Reflect.get(body, "error_description");
+      return Response.json(
+        {
+          error,
+          error_description: typeof described === "string" ? described : error,
+        },
+        { headers: response.headers, status: 400 }
+      );
+    }
+    return new Response(text, response);
   };
 
 /** How a token request is sent for a service: over loopback HTTP only to this machine. */
@@ -167,7 +199,7 @@ const tokenTransport = (
   signal: AbortSignal
 ) => ({
   ...transport(issuer, signal),
-  [oauth.customFetch]: lifted(service.auth.token_path),
+  [oauth.customFetch]: tokenAnswer(service.auth.token_path),
 });
 
 const classify = (error: unknown): OAuthRejected | OAuthUnavailable => {
@@ -247,7 +279,7 @@ export const oauthLive: Layer.Layer<OAuth, never, TokenStore> = Layer.effect(
       service: Service,
       clientId: string
     ) {
-      const operator = yield* operatorClients.get(suiteOf(service));
+      const operator = yield* operatorFor(service);
       const reference =
         Option.isSome(operator) && operator.value.client_id === clientId
           ? operator.value.client_secret
@@ -329,7 +361,7 @@ export const oauthLive: Layer.Layer<OAuth, never, TokenStore> = Layer.effect(
         }
         // The operator's app when there is one; else the worker registers itself where the
         // service allows it; else nobody can sign in yet.
-        const operator = yield* operatorClients.get(suiteOf(service));
+        const operator = yield* operatorFor(service);
         if (Option.isNone(operator) && service.auth.client.type !== "dynamic") {
           return yield* new OAuthNotSetUp({ suite: suiteOf(service) });
         }

@@ -4,6 +4,7 @@
 import { Effect } from "effect";
 
 import type { AccountRecord } from "./accounts.ts";
+import { safeAddress } from "./addresses.ts";
 import { SignInFailed } from "./contracts.ts";
 import type { Service } from "./contracts.ts";
 
@@ -28,15 +29,34 @@ export const addressesOf = (service: Service): string[] =>
 export const hasSite = (service: Service): boolean =>
   addressesOf(service).some((address) => address.includes(PLACE));
 
-// Whatever a description allows, a site is a host name or part of one: never a path, a port, a
-// user or anything else that would move a request somewhere the person did not mean.
-const HOSTLIKE = /^[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$/u;
+// One part of a host name, as DNS allows it.
+const LABEL = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/u;
+// Names that would reach this machine or another on its network rather than a service.
+const PRIVATE = /^(?:localhost|.+\.local|.+\.internal|.+\.localhost)$/u;
+const NUMERIC = /^[0-9.]+$|:/u;
 
-/** Whether a value may be a site of this service. */
-export const isSite = (service: Service, site: string): boolean =>
-  service.site !== undefined &&
-  HOSTLIKE.test(site) &&
-  new RegExp(service.site.pattern, "u").test(site);
+/**
+ * Whether a value may be a site of this service: a label, or a host name of labels with at least
+ * one dot, never an IP number or a name of the local network; and every address it fills in is
+ * one a credential may go to. Sites are compared in lowercase.
+ */
+export const isSite = (service: Service, site: string): boolean => {
+  if (service.site === undefined || site !== site.toLowerCase()) {
+    return false;
+  }
+  const shaped =
+    service.site.kind === "label"
+      ? LABEL.test(site)
+      : site.length <= 253 &&
+        site.includes(".") &&
+        !NUMERIC.test(site) &&
+        !PRIVATE.test(site) &&
+        site.split(".").every((label) => LABEL.test(label));
+  return (
+    shaped &&
+    addressesOf(atSite(service, site)).every((address) => safeAddress(address))
+  );
+};
 
 /** Why a description's site cannot be taken, if it cannot. */
 export const whyNotSite = (service: Service): string | undefined => {
@@ -47,18 +67,9 @@ export const whyNotSite = (service: Service): string | undefined => {
   if (site === undefined) {
     return undefined;
   }
-  if (!site.pattern.startsWith("^") || !site.pattern.endsWith("$")) {
-    return "site.pattern must be anchored with ^ and $";
-  }
-  let matches: boolean;
-  try {
-    matches = new RegExp(site.pattern, "u").test(site.example);
-  } catch {
-    return `site.pattern is not a regular expression: ${site.pattern}`;
-  }
-  return matches && isSite(service, site.example)
+  return isSite(service, site.example)
     ? undefined
-    : `site.example ${site.example} does not match site.pattern, or is not a host name`;
+    : `site.example ${site.example} is not a ${site.kind}`;
 };
 
 const fill = (address: string, site: string) => address.replaceAll(PLACE, site);
@@ -131,22 +142,23 @@ export const siteOf = (
   if (service.site === undefined) {
     return Effect.succeed(undefined);
   }
+  const site = given?.trim().toLowerCase();
   const kept = existing?.site;
   if (kept !== undefined) {
-    return given === undefined || given === kept
+    return site === undefined || site === kept
       ? Effect.succeed(kept)
       : ask(
-          `"${account}" is connected to ${kept}. Give an account for ${given} a name of its own.`
+          `"${account}" is connected to ${kept}. Give an account for ${site} a name of its own.`
         );
   }
-  if (given === undefined) {
+  if (site === undefined || site === "") {
     return ask(
       `Say which ${service.site.name} to connect, such as ${service.site.example}.`
     );
   }
-  return isSite(service, given)
-    ? Effect.succeed(given)
+  return isSite(service, site)
+    ? Effect.succeed(site)
     : ask(
-        `${given} is not a ${service.site.name}. It looks like ${service.site.example}.`
+        `${site} is not a ${service.site.name}. It looks like ${service.site.example}.`
       );
 };

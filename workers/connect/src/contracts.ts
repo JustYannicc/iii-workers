@@ -113,6 +113,15 @@ export const Service = Schema.Struct({
       description:
         "The only origin connect::request sends this service's tokens to: https://api.todoist.com for Todoist.",
     }),
+    failed: Schema.optionalKey(
+      Schema.Struct({
+        equals: Schema.Union([Schema.String, Schema.Boolean]),
+        field: Schema.String,
+      }).annotate({
+        description:
+          "For an API that answers a failure with 200 and says so in the body, as Slack does with ok: false: the field and the value that mean it failed. Connect answers such a reply with status 400, so a service worker sees a refusal and its reason.",
+      })
+    ),
     token_refused: Schema.optionalKey(
       Schema.Struct({
         field: Schema.String,
@@ -176,9 +185,9 @@ export const Service = Schema.Struct({
         description:
           "What a person is asked for when connecting, such as Your Zendesk subdomain.",
       }),
-      pattern: Schema.String.annotate({
+      kind: Schema.Literals(["label", "host"]).annotate({
         description:
-          "A regular expression, anchored with ^ and $, that every value must match, such as ^[a-z0-9-]{1,63}$.",
+          "label: one part of a host name, such as acme for https://{site}.zendesk.com. host: a whole host name, such as gitlab.example.com for https://{site}. Never an address, a port or an IP number.",
       }),
     }).annotate({
       description:
@@ -607,6 +616,12 @@ export const setClient = defineFunction({
     service: ServiceId.annotate({
       description: "The suite, or any service of it.",
     }),
+    site: Schema.optionalKey(
+      Schema.String.annotate({
+        description:
+          "For a service whose address is each account's own: the site the app was registered at. Accounts at other sites do not get it.",
+      })
+    ),
   }),
   output: ClientState,
 });
@@ -636,6 +651,12 @@ export const request = defineFunction({
   id: "connect::request",
   input: Schema.Struct({
     account: Schema.optionalKey(AccountLabel),
+    accept: Schema.optionalKey(
+      Schema.String.annotate({
+        description:
+          "The Accept header for this request, for an API that picks what to send by it, such as GitHub's application/vnd.github.raw. Without it, the description's, else application/json.",
+      })
+    ),
     answer: Schema.optionalKey(
       Schema.Literals(["json", "base64"]).annotate({
         description:
@@ -674,6 +695,10 @@ export const request = defineFunction({
     }),
     content_type: Schema.NullOr(Schema.String).annotate({
       description: "The answer's Content-Type, when the service gave one.",
+    }),
+    headers: Schema.Record(Schema.String, Schema.String).annotate({
+      description:
+        "The answer's headers a caller may need: link (the next page), location, retry-after, and the rate limits (x-ratelimit-*, ratelimit-*). Never one that could carry a credential.",
     }),
     labels: Schema.Array(Schema.String).annotate({
       description:

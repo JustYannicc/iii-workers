@@ -110,6 +110,7 @@ await test("a request carries the account's token and returns the service's answ
       query: { a: "1" },
     },
     content_type: "application/json",
+    headers: {},
     labels: ["work"],
     status: 200,
   });

@@ -64,9 +64,14 @@ export const checkAccount = Effect.fn("connect.check")(function* checkAccount(
   // A key with nothing to ask is as good as its presence in the store.
   const answer = yield* (
     asked === undefined
-      ? credentials
-          .token(service, record)
-          .pipe(Effect.as({ body: null, content_type: null, status: 200 }))
+      ? credentials.token(service, record).pipe(
+          Effect.as({
+            body: null,
+            content_type: null,
+            headers: {},
+            status: 200,
+          })
+        )
       : sendAs(service, record, asked)
   ).pipe(Effect.result);
   const at = yield* now;
@@ -243,7 +248,8 @@ const attempt = Effect.fnUntraced(function* attempt(
   const identity = answer.pipe(
     Option.flatMap((who) => Option.fromNullishOr(who.identity)),
     Option.filter(
-      (who) => personConflict(all, owner.account, who.id) === undefined
+      (who) =>
+        personConflict(all, owner.account, who.id, known?.site) === undefined
     )
   );
   // The account as it is now: anything but what was found at the start is someone else's
