@@ -29,7 +29,7 @@ It needs `signalbox-connect` running on the same engine and a Google account wit
 
 ## Boundaries
 
-- It cannot watch for changes as they happen: list with `updated_since` to see what changed. It reads settings but cannot change them.
+- It is not told of changes as they happen yet: the watch functions refuse until a public address takes Google's notices. List with `updated_since` to see what changed. It reads settings but cannot change them.
 - `google-calendar::calendars::delete` and `google-calendar::calendars::clear` delete events for good; `google-calendar::acl::create` with `scope_type` `default` makes a calendar public.
 - `google-calendar::events::update` with `attendees` replaces the guest list; guests kept keep their answers.
 - An all-day event's end is the day after its last day, in what it answers and what it takes.
@@ -54,3 +54,4 @@ It needs `signalbox-connect` running on the same engine and a Google account wit
 - `google-calendar::events::duplicate`, `google-calendar::events::import-ics`, `google-calendar::calendars::export` — copy an event; .ics files in and out.
 - `google-calendar::out-of-office::create`, `google-calendar::focus-time::create`, `google-calendar::working-location::set`, `google-calendar::birthdays::create` — Google Calendar's own kinds of event.
 - `google-calendar::events::restore`, `google-calendar::events::propose-time`, `google-calendar::events::change-owner`, `google-calendar::events::email-guests`, `google-calendar::calendars::print`, `google-calendar::appointment-schedules::create`, `google-calendar::settings::update`, `google-calendar::calendar-list::subscribe-url`, `google-calendar::calendars::secret-address`, `google-calendar::rooms::list`, `google-calendar::tasks::list`, `google-calendar::tasks::create` — not offered by Google's API: each refuses with `NeedsAnotherRoute`, naming the planned route.
+- `google-calendar::events::watch`, `google-calendar::acl::watch`, `google-calendar::calendar-list::watch`, `google-calendar::settings::watch`, `google-calendar::channels::stop` — being told of changes as they happen; each refuses with `NeedsAnotherRoute` until a public address takes Google's notices.

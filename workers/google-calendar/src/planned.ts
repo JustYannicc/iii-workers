@@ -24,9 +24,24 @@ import {
   subscribeUrl,
   updateSetting,
 } from "./planned-contracts.ts";
+import {
+  stopChannel,
+  watchAcl,
+  watchCalendarList,
+  watchEvents,
+  watchSettings,
+} from "./watch-contracts.ts";
 
 const BROWSER =
   "iii's browser worker on Google Calendar's own page, with the account signed in to Google in the browser worker's profile";
+
+// Google pushes each notice, with no body, to a public HTTPS address with a valid certificate
+// (https://developers.google.com/workspace/calendar/api/guides/push).
+const PUSH =
+  "a public HTTPS address for Google's notices: a route of iii's http worker (http::on-request with public_webhook) published by iii's tunnel worker (tunnel::acquire), which checks each notice's channel token and raises it as a google-calendar event for observers to list what changed with updated_since; or the same through connect once it takes a service's pushes";
+
+const NO_ADDRESS =
+  "Google pushes changes only to a public HTTPS address, and none takes them for this worker yet.";
 
 const refuse = <I, O, E>(
   contract: FunctionSpec<I, O, E | NeedsAnotherRoute>,
@@ -114,5 +129,25 @@ export const plannedLive = [
     "Add a task in Google Calendar",
     "Tasks in Google Calendar are Google Tasks, a separate API and scope.",
     "a google-tasks worker on the Google Tasks API (tasks)."
+  ),
+  refuse(watchEvents, "Watch a calendar's events", NO_ADDRESS, `${PUSH}.`),
+  refuse(
+    watchAcl,
+    "Watch who a calendar is shared with",
+    NO_ADDRESS,
+    `${PUSH}.`
+  ),
+  refuse(
+    watchCalendarList,
+    "Watch the account's calendar list",
+    NO_ADDRESS,
+    `${PUSH}.`
+  ),
+  refuse(watchSettings, "Watch the account's settings", NO_ADDRESS, `${PUSH}.`),
+  refuse(
+    stopChannel,
+    "Stop a watch channel",
+    "No watch channel can be made yet (see the watch functions), so there is none to stop.",
+    `channels.stop, once the watch functions are built on ${PUSH}.`
   ),
 ] as const;
