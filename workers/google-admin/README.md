@@ -173,7 +173,28 @@ pnpm call google-admin::reports::activities '{"application":"login","event":"log
 
 Signalbox's Google Admin app had 139 tools generated from these APIs. 120 are functions here. 14 are covered by one: Google's full-replace `update` twins of the `patch` methods (users, photos, groups, members, org units, roles, schemas, the customer, ChromeOS devices, buildings, calendar resources, features) are what the `update` functions do with fields left out kept, feature `patch` is `features::rename`, and ChromeOS `action`, which Google deprecated, is `chromeos::change-status`. Five are not here: watching users, a user's aliases or the audit log, and stopping such a watch on either API. Google delivers a watch by calling a public HTTPS address, which the engine does not have; read `reports::activities` or `users::list` instead.
 
-Much of what the Admin console does has no place in these three APIs: licences, alerts, Chrome policies, Vault, group settings, app and security settings. Other Google APIs carry some of it; the rest only the console's own pages do.
+Much of what the Admin console does has no place in these three APIs. Each such capability has its function already, under the name it will keep; it fails with `NotOffered` (`capability`, `route`, `why: "not_in_api"`), naming what is missing and the route planned, and sends nothing, so the gap is never silent. Another Google API means a service of its own in connect, with its own scope, so the administrator signs in again when it lands. The `browser` route needs the administrator signed in to admin.google.com in the browser worker's profile; nothing here signs in to anything.
+
+| Function | Reads or writes | Capability | Planned route |
+| --- | --- | --- | --- |
+| `google-admin::licenses::list` | reads | seeing which Workspace licences each user holds | Google's Enterprise License Manager API (licensing.googleapis.com, scope apps.licensing), as a service of its own in connect, since connect sends a service to one origin |
+| `google-admin::groups::settings::update` | writes | a group's access settings: who can join, post and see members, and moderation | Google's Groups Settings API (www.googleapis.com/groups/v1, scope apps.groups.settings), as a service of its own in connect, since connect sends a service to one origin |
+| `google-admin::domains::verify` | writes | verifying that the Workspace owns a domain | Google's Site Verification API (www.googleapis.com/siteVerification/v1, scope siteverification), as a service of its own in connect, since connect sends a service to one origin |
+| `google-admin::subscriptions::list` | reads | the Workspace's subscriptions and billing (the Reseller API serves resellers only) | iii's browser worker on admin.google.com, signed in to the administrator's account in its profile |
+| `google-admin::recovery::update` | writes | super admin account recovery settings | iii's browser worker on admin.google.com, signed in to the administrator's account in its profile |
+| `google-admin::support::create` | writes | opening a support case with Google | iii's browser worker on admin.google.com, signed in to the administrator's account in its profile |
+| `google-admin::chrome-policies::update` | writes | Chrome policies for users, browsers and devices in an org unit | Google's Chrome Policy API (chromepolicy.googleapis.com, scope chrome.management.policy), as a service of its own in connect, since connect sends a service to one origin |
+| `google-admin::chrome-browsers::list` | reads | the Chrome browsers the Workspace manages | Google's Chrome Browser Cloud Management API (www.googleapis.com/admin/directory/v1.1beta1, scope admin.directory.device.chromebrowsers.readonly), as a service of its own in connect, since connect sends a service to one origin |
+| `google-admin::endpoint-devices::list` | reads | company-owned and endpoint devices (Windows, Mac, iOS and Android under endpoint management) | Google's Cloud Identity Devices API (cloudidentity.googleapis.com, scope cloud-identity.devices.readonly), as a service of its own in connect, since connect sends a service to one origin |
+| `google-admin::alerts::list` | reads | the security alert center's alerts | Google's Alert Center API (alertcenter.googleapis.com, scope apps.alerts), as a service of its own in connect, since connect sends a service to one origin |
+| `google-admin::data-export::start` | writes | exporting the whole organization's data | iii's browser worker on admin.google.com, signed in to the administrator's account in its profile |
+| `google-admin::data-migration::start` | writes | migrating mail, calendars and contacts in from another provider | iii's browser worker on admin.google.com, signed in to the administrator's account in its profile |
+| `google-admin::vault::matters::list` | reads | Vault matters, holds and exports | Google's Vault API (vault.googleapis.com, scope ediscovery.readonly), as a service of its own in connect, since connect sends a service to one origin |
+| `google-admin::settings::list` | reads | seeing security and app settings: two-step enforcement, password policy, Drive and Calendar sharing and more | Google's Cloud Identity Policy API (cloudidentity.googleapis.com, scope cloud-identity.policies.readonly), as a service of its own in connect, since connect sends a service to one origin |
+| `google-admin::settings::update` | writes | changing security and app settings, and Gmail routing, compliance and spam settings | iii's browser worker on admin.google.com, signed in to the administrator's account in its profile |
+| `google-admin::sso-profiles::list` | reads | single sign-on profiles and which org units use them | Google's Cloud Identity Inbound SSO API (cloudidentity.googleapis.com, scope cloud-identity.inboundsso.readonly), as a service of its own in connect, since connect sends a service to one origin |
+| `google-admin::app-access::update` | writes | controlling which third-party apps may reach the Workspace's data, and SAML apps | iii's browser worker on admin.google.com, signed in to the administrator's account in its profile |
+| `google-admin::access-levels::list` | reads | context-aware access levels | Google's Access Context Manager API (accesscontextmanager.googleapis.com, scope cloud-platform), as a service of its own in connect, since connect sends a service to one origin |
 
 ## Failures
 
@@ -184,6 +205,7 @@ Much of what the Admin console does has no place in these three APIs: licences, 
 | `ServiceUnavailable` | Google or connect could not be reached; the sign-in is kept | Try again later |
 | `ServiceRefused` | Google refused, such as 403 for an account that does not administer a Workspace or lacks the privilege, or 404 for an unknown user | Read its `reason` |
 | `UnexpectedAnswer` | Google answered with something this worker cannot read; a change may still have happened | Look before sending it again |
+| `NotOffered` | The capability is not built yet: the Admin SDK does not offer it | Read its `route`; do it in the Admin console meanwhile |
 
 A key a caller gives (an address, an id, a name) goes into the request path as one escaped segment; one made only of dots, or a name with a slash, is refused before anything is sent. This worker's wide event carries how many items a list returned, never who. Connect's own event for the same call records the request's path, which often holds the key it was given, such as an email address.
 
@@ -198,6 +220,7 @@ Every function needs approval: the writes change a whole Workspace, and the read
 | `src/service.ts` | Google Admin in the Google suite: its address and scopes |
 | `src/shared.ts` | Paths, keys, page sizes, and one request through connect |
 | `src/<resource>.ts` | One resource's contracts and handlers: `users`, `aliases`, `photos`, `groups`, `members`, `org-units`, `domains`, `roles`, `role-assignments`, `schemas`, `security`, `customer`, `chromeos`, `chromeos-commands`, `mobile`, `printers`, `printer-models`, `print-servers`, `buildings`, `calendar-resources`, `features`, `reports`, `transfers` |
+| `src/planned.ts` | The console capabilities not built yet, each refusing with `NotOffered` and its route |
 | `src/contracts.ts` | Every contract, for workers that call this one (`google-admin/contracts`) |
 | `src/served.ts` | Every handler, served together |
 | `tests/` | Every function against a stand-in for connect, in Google's documented shapes (`tests/cases/`) |

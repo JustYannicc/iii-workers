@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import * as admin from "../src/contracts.ts";
+import { plannedContracts } from "../src/planned.ts";
 import { check } from "./cases/case.ts";
 import { devices } from "./cases/devices.ts";
 import { people } from "./cases/people.ts";
@@ -19,7 +20,7 @@ for (const each of cases) {
   });
 }
 
-await test("every function the worker offers has a case here", () => {
+await test("every function the worker offers has a case here, or is planned", () => {
   const offered = Object.values(admin)
     .flatMap((value) =>
       typeof value === "object" &&
@@ -31,5 +32,11 @@ await test("every function the worker offers has a case here", () => {
         : []
     )
     .toSorted();
-  assert.deepEqual(cases.map((each) => each.contract.id).toSorted(), offered);
+  assert.deepEqual(
+    [
+      ...cases.map((each) => each.contract.id),
+      ...plannedContracts.map((contract) => contract.id),
+    ].toSorted(),
+    offered
+  );
 });
