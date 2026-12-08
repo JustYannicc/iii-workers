@@ -34,7 +34,8 @@ await test("every operation of the Jira platform and Jira Software documents is 
     ids.filter((id) => id.startsWith("jira::agile::")).length,
     tables.jiraSoftware.operations.length
   );
-  // The groups a review found missing are all there.
+  // The groups a person works with are all there: attachments, worklogs, links, watchers,
+  // votes, filters and their sharing, versions, components, sprints and the backlog.
   for (const id of [
     "jira::api::add-attachment",
     "jira::api::remove-attachment",
