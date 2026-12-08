@@ -8,11 +8,17 @@ import { withConnect } from "signalbox-connect/testing";
 
 import { listItems, ServiceRefused } from "../src/contracts.ts";
 import { listItemsLive } from "../src/functions.ts";
+import { service } from "../src/service.ts";
 
 const functions = serve(listItemsLive);
 
+// Given the description, the stand-in also refuses what connect would: a description it would
+// not register, and a path it would not send.
+const standIn = (answer: Parameters<typeof withConnect>[1]) =>
+  withConnect(functions, answer, { service: service.service });
+
 await test("listing items asks connect for the account's items and keeps the contract's fields", async () => {
-  const { run, sent } = withConnect(functions, {
+  const { run, sent } = standIn({
     body: { items: [{ extra: "dropped", id: "i1", name: "First" }] },
     status: 200,
   });
@@ -31,7 +37,7 @@ await test("listing items asks connect for the account's items and keeps the con
 });
 
 await test("an answer the service refuses reaches the caller as a typed failure with its reason", async () => {
-  const { run } = withConnect(functions, {
+  const { run } = standIn({
     body: { error: "not allowed" },
     status: 403,
   });

@@ -74,6 +74,15 @@ export const queryOf = (query: Query): Record<string, string> =>
 export const given = (fields: Readonly<Record<string, unknown>>) =>
   pipe(fields, Record.filter(Predicate.isNotUndefined));
 
+// A refusal fetched as bytes is usually JSON all the same.
+const readRefusal = (text: string): unknown => {
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    return text;
+  }
+};
+
 const reasonOf = (body: unknown): string => {
   if (typeof body === "string" && body !== "") {
     return body.slice(0, MOST_REASON);
@@ -95,18 +104,30 @@ const reasonOf = (body: unknown): string => {
 };
 
 /** One request to the service's API, as one of its accounts. */
-export interface ServiceCall {
+interface CallTo {
   /** The account to act as; the default account when left out. */
   readonly account?: string | undefined;
   readonly method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
   /** A path under the service's base_url, with every id in it passed through encodeURIComponent. */
   readonly path: string;
   readonly query?: Query;
-  /** Sent as JSON. */
-  readonly body?: unknown;
-  /** In place of `body`: bytes to send as they are, such as a file to upload. */
-  readonly bytes?: { readonly base64: string; readonly content_type: string };
+  /** The Accept header, for an API that picks what to send by it. JSON unless given. */
+  readonly accept?: string;
 }
+
+/** A request with a JSON body, bytes in its place, or neither; never both. */
+export type ServiceCall = CallTo &
+  (
+    | { readonly body?: unknown; readonly bytes?: never }
+    | {
+        readonly body?: never;
+        /** Bytes to send as they are, such as a file to upload. */
+        readonly bytes: {
+          readonly base64: string;
+          readonly content_type: string;
+        };
+      }
+  );
 
 /** A file or an image as the service answered it. */
 export interface Download {
@@ -134,6 +155,7 @@ export const defineService = (service: Service) => {
     const response = yield* call(request, {
       ...(input.account === undefined ? {} : { account: input.account }),
       ...(answer === "json" ? {} : { answer }),
+      ...(input.accept === undefined ? {} : { accept: input.accept }),
       ...(input.body === undefined ? {} : { body: input.body }),
       ...(input.bytes === undefined
         ? {}
@@ -173,7 +195,9 @@ export const defineService = (service: Service) => {
         // A refusal asked for as bytes is still usually words.
         reason: reasonOf(
           answer === "base64" && typeof response.body === "string"
-            ? Buffer.from(response.body, "base64").toString("utf-8")
+            ? readRefusal(
+                Buffer.from(response.body, "base64").toString("utf-8")
+              )
             : response.body
         ),
         service: service.name,
@@ -190,10 +214,19 @@ export const defineService = (service: Service) => {
   /** Fetch a file or an image as it is. Larger than connect's most_answer_megabytes: `AnswerTooLarge`. */
   const download = (input: ServiceCall) =>
     exchange(input, "base64").pipe(
-      Effect.map((response): Download => ({
-        base64: typeof response.body === "string" ? response.body : "",
-        content_type: response.content_type,
-      }))
+      Effect.flatMap((response) =>
+        typeof response.body === "string"
+          ? Effect.succeed<Download>({
+              base64: response.body,
+              content_type: response.content_type,
+            })
+          : Effect.fail(
+              new UnexpectedAnswer({
+                reason: "the answer to a download was not a file",
+                service: service.name,
+              })
+            )
+      )
     );
 
   return {
