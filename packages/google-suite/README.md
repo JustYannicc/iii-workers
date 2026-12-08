@@ -1,6 +1,6 @@
 # google-suite
 
-What every Google service worker (`gmail`, `drive`, `sheets`, `calendar` and the rest) shares beyond [connect's kit](../../workers/connect/README.md#adding-a-service).
+What every Google service worker (`gmail`, `google-drive`, `google-sheets`, `google-calendar` and the rest) shares beyond [connect's kit](../../workers/connect/README.md#adding-a-service).
 
 ## `everyAccount(service, account, ask, { concurrency? })`
 
