@@ -53,3 +53,10 @@ export const Deleted = Schema.Struct({ id: Schema.String });
 export const RFC3339 = Schema.String.annotate({
   description: "An RFC 3339 time, such as 2026-12-24T17:00:00Z.",
 });
+
+/** Bytes as base64: groups of four, padded. */
+export const Base64 = Schema.String.check(
+  Schema.isPattern(
+    /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/u
+  )
+).annotate({ description: "Bytes, base64-encoded." });

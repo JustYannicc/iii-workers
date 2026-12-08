@@ -245,7 +245,7 @@ await test("a file that is not text is refused without downloading it, with wher
   assert.ok(result._tag === "Failure" && result.failure instanceof NotText);
   assert.equal(result.failure.mime_type, "application/pdf");
   assert.equal(result.failure.web_link, DOC.webViewLink);
-  assert.match(result.failure.message, /binary/u);
+  assert.match(result.failure.message, /google-drive::files::download/u);
   assert.equal(sent.length, 1);
 });
 

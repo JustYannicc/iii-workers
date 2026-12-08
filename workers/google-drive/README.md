@@ -59,7 +59,7 @@ pnpm call connect::accounts::sign-in '{"service":"google-drive","account":"work"
 | `google-drive::files::cse-token` | A client-side encryption token, for Workspace accounts that use it |
 | `google-drive::labels::modify` | Add, change or remove labels, all or none |
 
-**Files as bytes** (base64 both ways, as large as connect passes on: its `most_answer_megabytes` setting, 10 MB unless changed; larger fails with `AnswerTooLarge`)
+**Files as bytes** (base64 both ways. A download is as large as connect passes on: its `most_answer_megabytes` setting, 10 MB unless changed; larger fails with `AnswerTooLarge`. An upload is one multipart request, which Google means for files of 5 MB or less; resumable upload is not used)
 
 | Function | Does |
 | --- | --- |
@@ -155,7 +155,7 @@ Change it with `configuration::set` on the entry `google-drive`. The worker also
 | `ServiceRefused` | Drive answered with an error, such as 404 for an unknown file, 403 when the Drive API is not enabled, or an export over Drive's 10 MB limit | Read its `reason` |
 | `UnexpectedAnswer` | Drive answered with something this worker cannot read | Report it |
 | `NotOffered` | A capability the API cannot serve yet; `reason` says why, `route` what is planned | Tell the person; use the `web_link` meanwhile |
-| `NotText` | `google-drive::files::read` on a PDF, an image, an Office file or another file that is not text, or on a folder, form or site, which has no content to read | Open its `web_link`; list a folder with `query` `'<id>' in parents` |
+| `NotText` | `google-drive::files::read` on a PDF, an image, an Office file or another file that is not text, or on a folder, form or site, which has no content to read | Fetch its bytes with `google-drive::files::download`, or open its `web_link`; list a folder with `query` `'<id>' in parents` |
 
 A search across accounts fails only when every account asked failed; otherwise the accounts that failed are in `missed`, with a `sign_in_url` when a person has to sign in again.
 
@@ -165,7 +165,7 @@ No function is open to agents without approval ([`iii-permissions.yaml`](iii-per
 
 ## What is not here, and why
 
-- **Files larger than connect passes on** (10 MB unless its `most_answer_megabytes` setting says otherwise) fail with `AnswerTooLarge`; Drive's resumable upload, for larger files, is not used.
+- **Large files.** A download larger than connect passes on (10 MB unless its `most_answer_megabytes` setting says otherwise) fails with `AnswerTooLarge`. Uploads use one multipart request, which Google means for files of 5 MB or less; Drive's resumable upload, for larger files, is not used.
 - **Links with a `resourcekey`.** Some files shared by link before 2021 need the key in a header, and connect sends no headers per call; such a file answers 404.
 - **Watching for changes** (`files.watch`, `changes.watch`, `channels.stop`). Drive's push notifications need a public HTTPS address that Google calls; `google-drive::changes::list` from a saved token covers the same need by asking.
 - **Team drives** (`teamdrives.*`). Google replaced them with shared drives ([`drives`](https://developers.google.com/workspace/drive/api/reference/rest/v3/teamdrives)), which are here.

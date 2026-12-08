@@ -38,7 +38,8 @@ const OFFICE = {
     "application/vnd.openxmlformats-officedocument.presentationml.presentation",
 };
 
-// What each Google format is exported as, by what the caller asked for; the first is the default.
+// What each Google format is exported as, by what the caller asked for; DEFAULT_AS and then
+// pdf when the caller asks for none, or for one the format has not.
 // https://developers.google.com/workspace/drive/api/guides/ref-export-formats
 const EXPORTS: Readonly<
   Record<string, Readonly<Partial<Record<"pdf" | "office" | "png", string>>>>
@@ -148,10 +149,7 @@ export const uploadFileLive = implement(uploadFile, (input) =>
       mimeType:
         input.convert_to === undefined ? undefined : CONVERT[input.convert_to],
       name: input.name,
-      parents:
-        input.replace_id === undefined && input.parent_id !== undefined
-          ? [input.parent_id]
-          : undefined,
+      parents: input.parent_id === undefined ? undefined : [input.parent_id],
     });
     const uploaded = yield* ask(DriveFileDetails, {
       account: input.account,
@@ -162,10 +160,6 @@ export const uploadFileLive = implement(uploadFile, (input) =>
           ? "/upload/drive/v3/files"
           : `/upload${path(input.replace_id)}`,
       query: {
-        addParents:
-          input.replace_id !== undefined && input.parent_id !== undefined
-            ? input.parent_id
-            : undefined,
         fields: DETAIL_FIELDS,
         supportsAllDrives: true,
         uploadType: "multipart",
@@ -226,8 +220,9 @@ export const restoreRevisionLive = implement(restoreRevision, (input) =>
     const file = yield* metadata(input.account, input.file_id);
     if (file.mimeType.startsWith(GOOGLE)) {
       return yield* new NotOffered({
-        capability: "Restoring a version of a Google Doc, Sheet or Slides",
-        reason: "Google's API cannot restore a Google file's version.",
+        capability: `Restoring a version of ${file.mimeType}`,
+        reason:
+          "Google's API cannot restore a version of a Google file (Doc, Sheet, Slides, Drawing), and shortcuts, folders and forms have no versions of bytes.",
         route:
           "iii's browser worker on the file's version history, in a browser profile where the account is signed in.",
       });

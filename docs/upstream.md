@@ -265,7 +265,7 @@ Why upstream: the layer's names belong to iii, and a backend can only plug into 
 
 Why upstream: only iii can name a layer that every registry worker calls. Until it exists, ours answers under `google-contacts::people::*`, so it never collides with a stock `contacts` worker, and becomes its Google backend when one ships.
 
-**Documents, meetings, photos.** `document` turns Office files into Markdown and edits nothing; Google Docs, Sheets and Slides are edited by their own workers, and an Office file in Drive goes to `document::to-markdown` once Connect carries bytes. Meet's recordings and Photos' items go to `media` and `voice` the same way. No layer is missing for these: they are services, not backends of something.
+**Documents, meetings, photos.** `document` turns Office files into Markdown and edits nothing; Google Docs, Sheets and Slides are edited by their own workers, and an Office file in Drive goes to `document::to-markdown` through `google-drive::files::download`. Meet's recordings and Photos' items go to `media` and `voice` the same way. No layer is missing for these: they are services, not backends of something.
 
 ## Logs: filter by attribute, keep more than 1000
 
