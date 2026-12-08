@@ -216,9 +216,11 @@ export const getDeploymentLive = implement(
     })
 );
 
-// A line of the build log comes in one of two shapes: flat, or with its text under `payload`.
+// A line of the build log comes flat, or with its text under `payload`; an alias-assigned event
+// has `date` instead of `created`.
 const RawEvent = Schema.Struct({
-  created: Schema.Finite,
+  created: Schema.optionalKey(Schema.Finite),
+  date: Schema.optionalKey(Schema.Finite),
   level: Schema.optionalKey(Schema.String),
   payload: Schema.optionalKey(
     Schema.Struct({ text: Schema.optionalKey(Schema.String) })
@@ -228,12 +230,19 @@ const RawEvent = Schema.Struct({
 });
 
 const eventOf = ({
+  created,
+  date,
   payload,
   text,
   ...rest
 }: typeof RawEvent.Type): BuildEvent => {
+  const when = created ?? date;
   const line = text ?? payload?.text;
-  return line === undefined ? rest : { ...rest, text: line };
+  return {
+    ...rest,
+    ...(when === undefined ? {} : { created: when }),
+    ...(line === undefined ? {} : { text: line }),
+  };
 };
 
 export const deploymentEventsLive = implement(deploymentEvents, (input) =>
@@ -290,13 +299,23 @@ export const listEnvLive = implement(listEnv, ({ account, project, team }) =>
         vercel.as(
           // A project with one variable may answer with the variable itself.
           Schema.Union([
-            Schema.Struct({ envs: Schema.Array(RawEnvVar) }),
+            Schema.Struct({
+              envs: Schema.Array(RawEnvVar),
+              hiddenProductionEnvCount: Schema.optionalKey(Schema.Int),
+            }),
             RawEnvVar,
           ])
         )
       );
-    const envs = "envs" in found ? found.envs : [found];
+    if (!("envs" in found)) {
+      log.set({ vercel: { env: 1, project, team } });
+      return { env: [envOf(found)] };
+    }
+    const { envs, hiddenProductionEnvCount: hidden } = found;
     log.set({ vercel: { env: envs.length, project, team } });
-    return { env: envs.map(envOf) };
+    return {
+      env: envs.map(envOf),
+      ...(hidden === undefined ? {} : { hiddenProductionEnvCount: hidden }),
+    };
   })
 );
