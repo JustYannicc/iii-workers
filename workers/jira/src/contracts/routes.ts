@@ -2,7 +2,7 @@
 // What a person can do in Jira Cloud that this worker cannot do through Atlassian's OAuth API
 // yet. Each has its function already, under the name it keeps once a route is built, so the gap
 // is visible: today it fails with NotOffered, naming why and the route planned for it (an API
-// token account through connect, connect's download, or iii's browser worker on Jira's page).
+// token account through connect, or iii's browser worker on Jira's page).
 // When a route is built, the contract stays and only its handler changes.
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect";
@@ -39,24 +39,6 @@ const RuleId = Schema.String.check(
 const refusing = (description: string) => ({
   description: `${description} Not offered yet: fails with NotOffered, which names the planned route.`,
   error: Schema.Union([Failure, NotOffered]),
-});
-
-export const downloadAttachment = defineFunction({
-  ...refusing(
-    "Downloads an attachment of a Jira issue as base64, with its name and type. jira::api::get-attachment gives its details and jira::api::get-issue (fields: attachment) lists an issue's."
-  ),
-  id: "jira::attachments::download",
-  input: Schema.Struct({
-    account,
-    id: NumericId.annotate({ description: "The attachment's id." }),
-    site,
-  }),
-  output: Schema.Struct({
-    base64: Schema.String,
-    content_type: Schema.NullOr(Schema.String),
-    name: Schema.String,
-  }),
-  readOnly: true,
 });
 
 export const exportIssues = defineFunction({

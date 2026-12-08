@@ -17,7 +17,57 @@ interface StoredWorklog {
   readonly timeSpentSeconds: number;
 }
 
+interface StoredAttachment {
+  readonly base64: string;
+  readonly filename: string;
+  readonly id: string;
+  readonly issue: string;
+  readonly mimeType: string;
+}
+
 const ME = { accountId: "u-1", displayName: "Ada Example" };
+
+// An upload as connect passes it on: the bytes, base64, and their type.
+const Upload = Schema.Struct({
+  body_base64: Schema.String,
+  content_type: Schema.String,
+});
+
+/** The files of a multipart/form-data body, as Jira reads an upload. */
+const filesOf = (request: Request) => {
+  const upload = Schema.decodeUnknownOption(Upload)(request);
+  if (upload._tag === "None") {
+    return [];
+  }
+  const boundary = /boundary=(?<b>[^;]+)/u.exec(upload.value.content_type)
+    ?.groups?.b;
+  if (boundary === undefined) {
+    return [];
+  }
+  const text = Buffer.from(upload.value.body_base64, "base64").toString(
+    "latin1"
+  );
+  return text.split(`--${boundary}`).flatMap((part) => {
+    const split = part.indexOf("\r\n\r\n");
+    const head = part.slice(0, split);
+    const filename = /filename="(?<f>[^"]*)"/u.exec(head)?.groups?.f;
+    if (split === -1 || filename === undefined) {
+      return [];
+    }
+    return [
+      {
+        base64: Buffer.from(
+          part.slice(split + 4).replace(/\r\n$/u, ""),
+          "latin1"
+        ).toString("base64"),
+        filename,
+        mimeType:
+          /Content-Type: (?<t>[^\r\n]+)/u.exec(head)?.groups?.t ??
+          "application/octet-stream",
+      },
+    ];
+  });
+};
 const ok = (body: unknown, status = 200): Answer => ({ body, status });
 const empty: Answer = { body: null, status: 204 };
 const notFound: Answer = {
@@ -58,7 +108,7 @@ const secondsOf = (spent: string) =>
 export const fakeJiraMore = (issues: ReadonlyMap<string, Issue>) => {
   const worklogs = new Map<string, StoredWorklog[]>();
   const watchers = new Map<string, Set<string>>();
-  const attachments: { id: string; issue: string; filename: string }[] = [];
+  const attachments: StoredAttachment[] = [];
   /** What each request asked about the started time, as Jira received it. */
   const started: string[] = [];
   let next = 500;
@@ -151,16 +201,61 @@ export const fakeJiraMore = (issues: ReadonlyMap<string, Issue>) => {
     [
       "POST",
       new RegExp(`${ISSUE}/attachments$`, "u"),
-      onIssue((issue) => {
-        const added = {
-          filename: "upload",
-          id: String(next),
-          issue: issue.key,
-        };
-        next += 1;
-        attachments.push(added);
-        return ok([{ filename: added.filename, id: added.id }]);
+      onIssue((issue, request) => {
+        const files = filesOf(request);
+        if (files.length === 0) {
+          return invalid("No files were attached.");
+        }
+        const added = files.map((file) => {
+          const stored = { ...file, id: String(next), issue: issue.key };
+          next += 1;
+          return stored;
+        });
+        attachments.push(...added);
+        return ok(
+          added.map((each) => ({
+            filename: each.filename,
+            id: each.id,
+            mimeType: each.mimeType,
+            size: Buffer.byteLength(each.base64, "base64"),
+          }))
+        );
       }),
+    ],
+    [
+      "GET",
+      /^\/rest\/api\/3\/attachment\/\d+$/u,
+      (_, __, rest) => {
+        const found = attachments.find((each) => rest.endsWith(`/${each.id}`));
+        return found === undefined
+          ? {
+              body: { errorMessages: ["No attachment."], errors: {} },
+              status: 404,
+            }
+          : ok({
+              filename: found.filename,
+              id: found.id,
+              mimeType: found.mimeType,
+              size: Buffer.byteLength(found.base64, "base64"),
+            });
+      },
+    ],
+    [
+      "GET",
+      /^\/rest\/api\/3\/attachment\/content\/\d+$/u,
+      (_, { query }, rest) => {
+        const found = attachments.find((each) => rest.endsWith(`/${each.id}`));
+        if (found === undefined) {
+          return {
+            body: { errorMessages: ["No attachment."], errors: {} },
+            status: 404,
+          };
+        }
+        // Without redirect=false Jira sends the client to its media store instead.
+        return query?.redirect === "false"
+          ? { body: found.base64, content_type: found.mimeType, status: 200 }
+          : { body: null, status: 303 };
+      },
     ],
     [
       "GET",

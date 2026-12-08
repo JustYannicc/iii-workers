@@ -6,6 +6,7 @@ import { Layer } from "effect";
 import { serve } from "iii-effect";
 
 import { generated } from "./api.ts";
+import { downloadAttachmentLive } from "./attachments.ts";
 import {
   createCommentLive,
   deleteCommentLive,
@@ -52,6 +53,7 @@ export const implementations = [
   searchUsersLive,
   listWorklogsLive,
   addWorklogLive,
+  downloadAttachmentLive,
   ...routes,
   ...generated,
 ] as const;
