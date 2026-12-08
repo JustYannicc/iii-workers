@@ -6,6 +6,8 @@ import type { Answer, Request } from "atlassian/stand-in";
 // over HTTP for a proof on an engine.
 import { Option, Schema } from "effect";
 
+import { fakeJiraMore } from "./fake-jira-more.ts";
+
 interface StoredComment {
   body: unknown;
   readonly created: string;
@@ -128,6 +130,7 @@ export interface FakeSite {
 export interface FakeJira {
   readonly answer: (request: Request) => Answer;
   readonly issues: Map<string, StoredIssue>;
+  readonly more: ReturnType<typeof fakeJiraMore>;
   readonly sites: readonly FakeSite[];
 }
 
@@ -184,6 +187,7 @@ export const fakeJira = (
 ): FakeJira => {
   const sites = sitesFor(options.sites ?? 1);
   const issues = new Map<string, StoredIssue>();
+  const extra = fakeJiraMore(issues);
   let next = 1;
   let nextComment = 100;
 
@@ -447,14 +451,18 @@ export const fakeJira = (
     if (request.path === "/oauth/token/accessible-resources") {
       return ok(sites.map((site) => ({ ...site, avatarUrl: "" })));
     }
-    const at = /^\/ex\/jira\/(?<site>[^/]+)\/rest\/api\/3(?<rest>\/.*)$/u.exec(
-      request.path
-    );
+    const at = /^\/ex\/jira\/(?<site>[^/]+)(?<under>\/.*)$/u.exec(request.path);
     const site = decodeURIComponent(at?.groups?.site ?? "");
     if (!sites.some((each) => each.id === site)) {
       return refused(404, `No route for ${request.path}`);
     }
-    const rest = at?.groups?.rest ?? "";
+    const under = at?.groups?.under ?? "";
+    const answered = extra.answer(request, under);
+    if (answered !== undefined) {
+      return answered;
+    }
+    const rest =
+      /^\/rest\/api\/3(?<rest>\/.*)$/u.exec(under)?.groups?.rest ?? "";
     for (const [method, pattern, route] of routes) {
       const match = pattern.exec(rest);
       if (method === request.method && match !== null) {
@@ -464,5 +472,5 @@ export const fakeJira = (
     return refused(404, `No route for ${request.method} ${rest}`);
   };
 
-  return { answer, issues, sites };
+  return { answer, issues, more: extra, sites };
 };
