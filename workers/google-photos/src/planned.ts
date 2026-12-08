@@ -98,13 +98,13 @@ export const plannedLive = [
   refuse(
     downloadMedia,
     "downloading a photo or video",
-    "bytes from base_url on lh3.googleusercontent.com, an origin of its own; connect's files change carries bytes from a service's one origin only",
+    "bytes from base_url on lh3.googleusercontent.com, an origin of its own; connect carries files only to and from a service's one origin",
     "needs_connect"
   ),
   refuse(
     uploadItems,
     "uploading photos or videos",
-    "a raw-bytes upload with X-Goog-Upload headers, then mediaItems.batchCreate; connect's files change carries bytes but not per-request headers",
+    "a raw-bytes upload with X-Goog-Upload headers, then mediaItems.batchCreate; connect carries the bytes but no per-request headers besides accept",
     "needs_connect"
   ),
 ];

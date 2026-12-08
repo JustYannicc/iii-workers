@@ -112,8 +112,8 @@ Open to agents: `google-photos::sessions::get` and `google-photos::media::list` 
 
 ## Not here
 
-- **The bytes of an item.** `base_url` answers only with the account's token, on `lh3.googleusercontent.com`, and connect answers with parsed JSON or text, never bytes, from the service's one origin. Connect's pending change for files (`service.download`, base64 answers up to 10 MB by default) carries bytes, but only from the service's own origin; the bytes also need `lh3.googleusercontent.com` as an origin of its own. Until both, nothing here hands a photo or video to the media or storage worker.
-- **Uploading** (`mediaItems.batchCreate`) needs an upload of the file's bytes first (a raw-bytes POST to `/v1/uploads` with the headers `X-Goog-Upload-Protocol` and `X-Goog-Upload-Content-Type`: connect's pending files change carries the bytes, but not per-request headers). Without it, the Library holds only what this app uploaded some other way, and `google-photos::albums::add-items` has nothing of the person's to add.
+- **The bytes of an item.** `base_url` answers only with the account's token, on `lh3.googleusercontent.com`. Connect carries files both ways (`service.download`, base64 answers up to `most_answer_megabytes`, 10 by default), but only to and from a service's own origin, and neither `google-photos` nor `google-photos-library` is on `lh3.googleusercontent.com`. Until connect can reach that origin, nothing here hands a photo or video to the media or storage worker.
+- **Uploading** (`mediaItems.batchCreate`) needs an upload of the file's bytes first (a raw-bytes POST to `/v1/uploads` with the headers `X-Goog-Upload-Protocol` and `X-Goog-Upload-Content-Type`: connect carries the bytes and a per-call `accept`, but no other per-request headers). Without it, the Library holds only what this app uploaded some other way, and `google-photos::albums::add-items` has nothing of the person's to add.
 - **Shared albums** (`albums.share`, `sharedAlbums.*`) need the `photoslibrary.sharing` scope, which Google removed on 31 March 2025.
 
 ## Proving it without a Google account
