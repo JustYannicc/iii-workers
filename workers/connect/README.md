@@ -25,6 +25,7 @@ Two rules keep names honest, per suite. Signing in again under an existing name 
 | `connect::services::list` | The services an account can be connected for, with their suite and whether they take a sign-in or a key |
 | `connect::accounts::list` | Accounts with their state, services and labels, never their tokens |
 | `connect::accounts::sign-in` | The link a person opens to connect, reconnect, or turn a service on |
+| `connect::accounts::get` | Which account a call would use, with its labels and state, without calling the service |
 | `connect::accounts::link` | Connect an account of a key service, by where its key is kept (`secret://NAME`) |
 | `connect::accounts::check`, `connect::accounts::check-all` | Ask the service whether a sign-in or key still works |
 | `connect::accounts::set-default`, `connect::accounts::rename`, `connect::accounts::remove`, `connect::accounts::label` | Choose the default account, give one another name, forget one, put labels on one |
@@ -37,7 +38,7 @@ Two rules keep names honest, per suite. Signing in again under an existing name 
 
 **Which account a call means.** Accounts belong to a suite: a call to `gmail::…` with `account: "work"` uses the Google account `work`. The account functions take the suite (`google`) or any of its services (`gmail`). Without a name a call uses the suite's default, which is the first account connected until `connect::accounts::set-default` chooses another. If the default is removed, nothing is promoted: a suite with one account left uses it, and one with several fails with `AccountNotFound`, which lists the names. A call for a service the account has not turned on fails with `SignInRequired`, whose link turns it on.
 
-**Labels.** `connect::accounts::label` puts words such as `personal` or `work` on an account, the same across services, for rules that treat accounts alike wherever they are.
+**Labels.** `connect::accounts::label` puts words such as `personal` or `work` on an account, the same across services, for rules that treat accounts alike wherever they are. `connect::request` answers with the labels of the account it used; `connect::accounts::get` gives them before a call, which is when a rule decides.
 
 ## Run
 
@@ -141,7 +142,7 @@ makes `workers/notes`, package `notes`: a service worker that passes every check
 1. **Describe the service** in `src/service.ts` (fields below). Ask for the scopes the functions need and no more: adding one later means every connected account signs in again.
 2. **Write one contract per operation** in `src/contracts.ts`: `<service>::<things>::<verb>` with the verbs `list`, `get`, `create`, `update`, `delete`, plus the service's own where it has them. Give every input `account` and the shared `Failure`, both from the service, and every output a schema of the fields you stand behind. Ids that go into a path get a pattern such as `^[A-Za-z0-9_-]+$`, and are passed through `encodeURIComponent`.
 3. **Implement each** with one `service.send(…)`, decoded with `service.as(schema)`.
-4. **Test** with `withConnect` from `signalbox-connect/testing`: assert what was sent and what came back.
+4. **Test** with `withConnect(functions, answer, labels?)` from `signalbox-connect/testing`: assert what was sent and what came back. `labels` are the labels every account has, for a function that looks at them.
 5. **Document** in README, `skills/SKILL.md` and `iii-permissions.yaml`: reads may be open to agents, anything that writes in a person's name needs approval. Without `identity` a key is linked untested: say so rather than promising a bad key is caught when it is linked.
 6. **Check**: `pnpm fix` formats and fixes what it can; `pnpm check`, `pnpm check:public`, `pnpm typecheck` and `pnpm test` must pass. `check:public` reads a host on an unusual suffix as private; a real service's public address gets `check-public: allow <reason>` on its line.
 7. **Prove it**: with connect and the worker running, connect an account on the page and `pnpm call <service>::<things>::list`.
@@ -151,6 +152,7 @@ makes `workers/notes`, package `notes`: a service worker that passes every check
 | From `defineService(description)` | For |
 | --- | --- |
 | `service.send({ account, method, path, query?, body? })` | One request as the account; the answer's body, or `ServiceRefused` for a non-2xx status, its `reason` taken from the answer's `error_description`, `message`, `error` or `error.message`. Query values left undefined are not sent; numbers and booleans are sent as text. `body` is sent as JSON |
+| `service.find(account?)` | The account a call would use, with its labels, without calling the service: for a rule's facts before the call |
 | `service.as(schema)` | Decode an answer; a mismatch is `UnexpectedAnswer` |
 | `service.account`, `service.Failure` | The input field and the failures every function shares |
 | `service.registered` | A layer that registers the description with connect when the worker starts |

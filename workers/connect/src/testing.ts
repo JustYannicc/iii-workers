@@ -5,7 +5,7 @@ import { Effect, Layer } from "effect";
 import { implement, serve, testLayer } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 
-import { request } from "./contracts.ts";
+import { getAccount, request } from "./contracts.ts";
 
 /** What the service answers: a status and a body, as connect::request passes it on. */
 export interface Answer {
@@ -22,7 +22,9 @@ export type Sent = typeof request.input.Type;
  */
 export const withConnect = (
   functions: Layer.Layer<never, never, IIIWorker>,
-  answer: Answer | ((sent: Sent) => Answer)
+  answer: Answer | ((sent: Sent) => Answer),
+  /** The labels every account has, such as ["personal"]. None unless given. */
+  labels: readonly string[] = []
 ) => {
   const sent: Sent[] = [];
   const connect = serve(
@@ -30,7 +32,21 @@ export const withConnect = (
       Effect.sync(() => {
         sent.push(input);
         const reply = typeof answer === "function" ? answer(input) : answer;
-        return { account: input.account ?? "work", ...reply };
+        return { account: input.account ?? "work", labels, ...reply };
+      })
+    ),
+    implement(getAccount, (input) =>
+      Effect.succeed({
+        account: input.account ?? "work",
+        connected_at: "2026-01-01T00:00:00.000Z",
+        default: input.account === undefined,
+        identity: { id: "1", name: "someone@example.com" },
+        labels,
+        scopes: [],
+        service: input.service,
+        services: [input.service],
+        sign_in_url: "http://127.0.0.1:3111/connect",
+        status: "connected" as const,
       })
     )
   );

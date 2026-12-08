@@ -31,6 +31,7 @@ import {
   accountChanged,
   checkAccount,
   checkAccounts,
+  getAccount,
   labelAccount,
   listAccounts,
   NameTaken,
@@ -226,6 +227,13 @@ export const accountChangedLive = implement(accountChanged, (event) =>
   })
 );
 
+export const getAccountLive = implement(getAccount, (input) =>
+  Effect.gen(function* getAccountHandler() {
+    const { record } = yield* resolve(input);
+    return yield* publicAccount(record);
+  })
+);
+
 export const requestLive = implement(request, (input) =>
   Effect.gen(function* requestHandler() {
     const log = yield* EvlogLogger;
@@ -236,6 +244,7 @@ export const requestLive = implement(request, (input) =>
     return {
       account: record.account,
       body: response.body,
+      labels: record.labels ?? [],
       status: response.status,
     };
   })
