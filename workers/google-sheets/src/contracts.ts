@@ -4,6 +4,7 @@
 // asks every account with Sheets turned on.
 export { ServiceRefused, UnexpectedAnswer } from "signalbox-connect/service";
 
+export { CellInfo, getCells } from "./contracts/cells.ts";
 export {
   DeveloperMetadata,
   getDeveloperMetadata,
@@ -42,8 +43,27 @@ export {
   createSpreadsheet,
   getSpreadsheet,
   getSpreadsheetByDataFilter,
+  getStructure,
   readSpreadsheet,
 } from "./contracts/spreadsheets.ts";
+export {
+  askGemini,
+  cellHistory,
+  checkSpelling,
+  createNamedFunction,
+  createScript,
+  exportSpreadsheet,
+  extractChips,
+  insertDrawing,
+  insertImage,
+  linkForm,
+  listNamedFunctions,
+  nameVersion,
+  NotOffered,
+  publishSpreadsheet,
+  restoreVersion,
+  setNotifications,
+} from "./contracts/routes.ts";
 export { addTab, copyTab, deleteTab, renameTab } from "./contracts/tabs.ts";
 export {
   appendValues,
