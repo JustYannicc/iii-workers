@@ -17,6 +17,7 @@
     "evlog": "2.39.0",
     "google-suite": "workspace:*",
     "iii-effect": "workspace:*",
+    "iii-effect-workflow": "workspace:*",
     "linkedom": "0.18.15",
     "signalbox-connect": "workspace:*"
   },

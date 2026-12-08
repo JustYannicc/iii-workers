@@ -1,11 +1,15 @@
 # Agent permissions for the gmail worker. First match wins.
 #
-# What the reads return is a person's mail, and every other function sends, deletes or changes
-# it, so none is listed: each call needs approval. A rule may later let an agent read
-# unattended.
+# What the reads return is a person's mail and settings, and every other function sends,
+# deletes or changes them, so no function is open: each call needs approval. A rule may later
+# let an agent read unattended. The two functions the worker runs for itself are denied.
 #
 # No process loads this file at runtime: the live policy is the approval-gate configuration
 # entry of the deployment. This file records the posture the worker is written for.
 version: 1
 
-rules: []
+rules:
+  # Re-reads the worker's settings; only the configuration worker's event should run it.
+  - "!gmail::on-config-change"
+  # Wakes the scheduled sends; only the cron tick and the worker's own clocks should run it.
+  - "!gmail::workflow::sweep"
