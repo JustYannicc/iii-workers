@@ -5,22 +5,16 @@ import { test } from "node:test";
 
 import { call } from "iii-effect";
 import { withConnect } from "signalbox-connect/testing";
-import type { Answer, Sent } from "signalbox-connect/testing";
 
-import fake from "../live/fake.ts";
 import {
+  batchUpdate,
+  createForm,
   getForm,
   ServiceRefused,
   setPublishSettings,
 } from "../src/contracts.ts";
-import { functions } from "../src/forms.ts";
-
-// Google Forms as the fake plays it; each test names its own account, so its own forms.
-const google = (sent: Sent): Answer =>
-  fake.answer({ ...sent, account: sent.account ?? "work" }) ?? {
-    body: { error: { message: "no route" } },
-    status: 404,
-  };
+import { functions } from "../src/functions.ts";
+import { google } from "./harness.ts";
 
 // A forms.get answer as Google documents it.
 // https://developers.google.com/workspace/forms/api/reference/rest/v1/forms#Form
@@ -173,4 +167,102 @@ await test("an id that would change the address is refused before anything is se
   assert.equal(read._tag, "Failure");
   assert.equal(publish._tag, "Failure");
   assert.equal(sent.length, 0);
+});
+
+await test("a form is made with its title and Drive name only, and a draft asks Google not to publish it", async () => {
+  const { run, sent } = withConnect(functions, google);
+  const made = await run(
+    call(createForm, {
+      account: "e",
+      document_title: "Party (2026)",
+      title: "Summer party",
+    })
+  );
+  const draft = await run(
+    call(createForm, { account: "e", published: false, title: "Draft" })
+  );
+  assert.deepEqual(
+    sent.map((each) => [each.method, each.path, each.query, each.body]),
+    [
+      [
+        "POST",
+        "/v1/forms",
+        // A value left undefined is not sent.
+        {},
+        { info: { documentTitle: "Party (2026)", title: "Summer party" } },
+      ],
+      [
+        "POST",
+        "/v1/forms",
+        { unpublished: "true" },
+        { info: { title: "Draft" } },
+      ],
+    ]
+  );
+  assert.ok(made._tag === "Success" && draft._tag === "Success");
+  assert.equal(made.success.title, "Summer party");
+  assert.equal(made.success.document_title, "Party (2026)");
+  assert.deepEqual(made.success.publish_state, {
+    accepting_responses: true,
+    published: true,
+  });
+  assert.deepEqual(draft.success.publish_state, {
+    accepting_responses: false,
+    published: false,
+  });
+  assert.equal(
+    made.success.edit_link,
+    `https://docs.google.com/forms/d/${made.success.id}/edit`
+  );
+});
+
+await test("a batch of Google's requests is passed on with its revision, and the new form comes back when asked", async () => {
+  const { run, sent } = withConnect(functions, google);
+  const requests = [
+    {
+      createItem: {
+        item: {
+          questionItem: { question: { textQuestion: {} } },
+          title: "Any allergies?",
+        },
+        location: { index: 0 },
+      },
+    },
+    { deleteItem: { location: { index: 3 } } },
+  ];
+  const result = await run(
+    call(batchUpdate, {
+      account: "f",
+      id: "f-party",
+      include_form: true,
+      required_revision_id: "00000001",
+      requests,
+    })
+  );
+  assert.deepEqual(sent[0]?.body, {
+    includeFormInResponse: true,
+    requests,
+    writeControl: { requiredRevisionId: "00000001" },
+  });
+  assert.equal(sent[0]?.path, "/v1/forms/f-party:batchUpdate");
+  assert.ok(result._tag === "Success");
+  assert.equal(result.success.revision_id, "00000002");
+  assert.equal(result.success.replies.length, 2);
+  assert.ok("createItem" in (result.success.replies[0] ?? {}));
+  assert.deepEqual(
+    result.success.form?.items.map((item) => item.title),
+    ["Any allergies?", "Which day suits you?", "About you"]
+  );
+  // The same revision again is stale now: Google's refusal, passed on.
+  const stale = await run(
+    call(batchUpdate, {
+      account: "f",
+      id: "f-party",
+      required_revision_id: "00000001",
+      requests,
+    })
+  );
+  assert.ok(
+    stale._tag === "Failure" && stale.failure instanceof ServiceRefused
+  );
 });

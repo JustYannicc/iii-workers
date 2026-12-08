@@ -2,12 +2,12 @@ import { Layer } from "effect";
 import { layer, runMain } from "iii-effect";
 
 import manifest from "../package.json" with { type: "json" };
-import { functions } from "./forms.ts";
+import { functions } from "./functions.ts";
 import { service } from "./service.ts";
 
 const worker = layer({
   description:
-    "Reads a person's Google Forms and publishes or closes them, for any Google account connected through signalbox-connect.",
+    "Reads, creates and changes a person's Google Forms, publishes or closes them and reads their answers, for any Google account connected through signalbox-connect.",
   name: manifest.name,
   version: manifest.version,
 });

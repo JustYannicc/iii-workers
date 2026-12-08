@@ -1,0 +1,61 @@
+/* oxlint-disable no-redeclare -- a schema and its type share a name. */
+// What every Forms contract shares: the account, the form id, failures, and the shape of a form.
+import { Schema } from "effect";
+import { Id } from "signalbox-connect/service";
+
+import { service } from "../service.ts";
+
+/** What any Google Forms function can fail with. The first two say what a person has to do. */
+export const { Failure } = service;
+export const { account } = service;
+
+export const formId = Id.annotate({
+  description:
+    "The form's id, as in docs.google.com/forms/d/<id>/edit. Not the id in a responder link (/forms/d/e/…).",
+});
+
+/** Whether the form is published, and whether it takes answers. */
+export const Published = Schema.Struct({
+  accepting_responses: Schema.Boolean,
+  published: Schema.Boolean,
+});
+export type Published = typeof Published.Type;
+
+/** The kinds of form item, each one field of Google's Item, and what the worker calls them. */
+export const KINDS = [
+  ["questionItem", "question"],
+  ["questionGroupItem", "question_group"],
+  ["pageBreakItem", "page_break"],
+  ["textItem", "text"],
+  ["imageItem", "image"],
+  ["videoItem", "video"],
+] as const;
+
+export const Item = Schema.Struct({
+  id: Schema.NullOr(Schema.String),
+  kind: Schema.Literals([...KINDS.map(([, kind]) => kind), "other"]),
+  title: Schema.NullOr(Schema.String),
+});
+
+export const Form = Schema.Struct({
+  description: Schema.NullOr(Schema.String),
+  document_title: Schema.NullOr(Schema.String).annotate({
+    description: "The name the form has in Drive.",
+  }),
+  edit_link: Schema.String,
+  id: Schema.String,
+  items: Schema.Array(Item),
+  linked_sheet_id: Schema.NullOr(Schema.String).annotate({
+    description: "The spreadsheet the answers are collected in, if any.",
+  }),
+  publish_state: Schema.NullOr(Published).annotate({
+    description:
+      "null for a legacy form, which cannot be published or closed through the API.",
+  }),
+  responder_link: Schema.NullOr(Schema.String).annotate({
+    description: "Where people answer the form.",
+  }),
+  revision_id: Schema.NullOr(Schema.String),
+  title: Schema.String,
+});
+export type Form = typeof Form.Type;
