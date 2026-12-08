@@ -3,11 +3,16 @@ on:
   push:
     branches: [main]
   pull_request:
+# Read-only unless a job says otherwise; only jobs that run on main, after check, may write.
+permissions:
+  contents: read
 jobs:
   check:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v5
         with:
@@ -23,3 +28,31 @@ jobs:
       - run: pnpm test
       # Every worker has to build into a bundle the registry accepts.
       - run: for dir in workers/*/; do pnpm pack-worker "$(basename "$dir")"; done
+
+  # main, once check has passed: the README's tables come from the workers' manifests, so write
+  # them and commit what changed. The only job that may write to the repository; no pull
+  # request's code runs in it. A push with this token starts no new run.
+  readme:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: check
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Regenerate the README's tables, and commit them if they changed
+        run: |
+          pnpm readme
+          if ! git diff --quiet README.md; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit -m "Regenerate the README's tables" README.md
+            git pull --rebase origin main
+            git push origin HEAD:main
+          fi

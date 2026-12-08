@@ -15,7 +15,8 @@
     "check:public": "node scripts/check-public.ts",
     "publish-worker": "node --env-file-if-exists=.env scripts/publish-worker.ts",
     "check:worker": "node scripts/check-worker.ts",
-    "rename-plain": "node scripts/rename-plain.ts"
+    "rename-plain": "node scripts/rename-plain.ts",
+    "readme": "node scripts/readme.ts"
   },
   "devDependencies": {
     "@iii-dev/helpers": "0.27.1",

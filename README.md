@@ -1,27 +1,107 @@
 # iii-workers
 
-Workers for [iii](https://iii.dev) that make it usable for knowledge work, built for [Signalbox](https://signalbox.run). One folder per worker in [workers/](workers/).
+Workers for [iii](https://iii.dev) that make an engine useful for a person's own services and knowledge work: reading links, mail, calendars, tasks, files, the accounts they sit behind. They are built for Signalbox and run on any iii engine.
 
-`workers/greeter` is the smallest complete worker and the template for new ones. Workers are written in Effect with one evlog wide event per invocation, through [packages/iii-effect](packages/iii-effect).
+## How they fit iii
+
+- **iii's stock workers are the layer.** These workers sit behind or beside them: they call `state`, `secrets`, `http`, `browser` and the rest, and never stand in for one. [docs/iii-way.md](docs/iii-way.md) maps every stock worker and where each of ours fits.
+- **Where a stock worker lacks a seam, the change goes upstream.** [docs/upstream.md](docs/upstream.md) lists what we would ask of iii, evlog and Effect, with the evidence.
+- **Accounts connect once.** A person signs in to a service through [`connect`](workers/connect), and every service worker uses that account by name.
+
+## Workers
+
+<!-- pnpm readme: from here -->
+
+### Workers of our own
+
+Layers and tools beside iii's own workers.
 
 | Worker | What it does |
 | --- | --- |
-| [greeter](workers/greeter) | Greets a name: proves an engine end to end, and is the template for new workers. |
-| [events](workers/events) | Stores every wide event and finds them by any field, each with its trace id. |
-| [reader](workers/reader) | Reads any link as text: pages, PDFs, office files, video and audio, posts on X. |
-| [media](workers/media) | Video and audio from a link: its details, captions, speech put into words, and the file into storage. |
+| [agent-guard](workers/agent-guard) | Keeps every agent session away from the functions on its list, through the agent harness's pre-call hook. |
+| [connect](workers/connect) | Connects accounts of outside services by sign-in, keeps them renewed, and sends requests as them. |
+| [events](workers/events) | Makes the engine's wide events searchable by any field. |
+| [gateway](workers/gateway) | The model front door in front of CLIProxyAPI. Relays model traffic and records each turn, and reads accounts with their limits, models and usage. |
+| [mcp-apps](workers/mcp-apps) | Offers each app's functions that have a view to MCP hosts, one MCP address per app. |
+| [media](workers/media) | Gets video and audio from a link - its details, the file, its captions and its speech put into words. |
+| [obsidian](workers/obsidian) | A folder of Markdown notes, such as an Obsidian vault, to search, read, follow links in and write to. |
+| [reader](workers/reader) | Reads a link and returns what it says as text - pages, PDFs, office files, video and audio, posts on X. |
+
+### Services
+
+One outside product each, reached as the accounts a person connected through `connect`.
+
+#### Google
+
+| Worker | What it does |
+| --- | --- |
+| [gmail](workers/gmail) | Everything a person does in Gmail, for any Google account connected through the connect worker. Search, read, organise, snooze, block, write, schedule and send, and manage filters, labels and settings. |
+| [google-admin](workers/google-admin) | Administers a Google Workspace (users, groups, org units, domains, roles, devices, printers, rooms, audit and usage reports, data transfers) for an administrator's Google account connected through the connect worker. |
+| [google-calendar](workers/google-calendar) | A person's Google Calendar across every connected Google account, with the agenda and busy times, events with their recurrence and Meet links, invitations, calendars, sharing and settings. |
+| [google-contacts](workers/google-contacts) | Reads and changes the people a person keeps in Google Contacts, their groups and their organization's directory, for any Google account connected through the connect worker. |
+| [google-docs](workers/google-docs) | Reads, writes and reviews a person's Google Docs, comments and suggestions included, for any Google account connected through the connect worker. |
+| [google-drive](workers/google-drive) | Finds, reads and manages files in a person's Google Drive (sharing, comments, approvals, versions, shared drives), across every Google account connected through the connect worker. |
+| [google-forms](workers/google-forms) | Reads, creates and changes a person's Google Forms, publishes or closes them and reads their answers, for any Google account connected through the connect worker. |
+| [google-meet](workers/google-meet) | Reads a person's Google Meet conferences, recordings, transcripts and notes, and makes and manages meeting spaces, for any Google account connected through the connect worker. |
+| [google-photos](workers/google-photos) | Lets a person pick photos and videos from Google Photos and reads what they picked, and keeps albums of its own, for any Google account connected through the connect worker. |
+| [google-sheets](workers/google-sheets) | Reads and writes a person's Google Sheets, cells, tabs, structure and developer metadata, for any Google account connected through connect. |
+| [google-slides](workers/google-slides) | Reads and edits a person's Google Slides presentations, for any Google account connected through the connect worker. |
+
+#### Others
+
+| Worker | What it does |
+| --- | --- |
+| [exa](workers/exa) | Exa's web search, answers with citations and page contents as functions, for any Exa key connected through connect. |
+| [firecrawl](workers/firecrawl) | Searches the web, maps and crawls whole sites, and pulls structured data out of pages, through Firecrawl, for any Firecrawl key connected through connect. |
+| [grafana](workers/grafana) | Grafana dashboards, data source queries, alerts and annotations as functions, for any Grafana instance connected through the connect worker. |
+| [miro](workers/miro) | Miro boards and what is on them as functions, for any Miro account connected through the connect worker. |
+| [planetscale](workers/planetscale) | PlanetScale's organizations, databases, branches, metrics and Query Insights as functions, for any PlanetScale account connected through connect. |
+| [spotify](workers/spotify) | Spotify search, playlists and playback control as functions, for any Spotify account connected through connect. |
+| [todoist](workers/todoist) | Todoist's tasks, projects, sections, labels and comments as functions, for any Todoist account connected through the connect worker. |
+| [trello](workers/trello) | Trello boards, lists and cards as functions, for any Trello account connected through Connect. |
+| [vercel](workers/vercel) | Vercel projects, deployments and their build logs as functions, for any Vercel account connected through connect. |
+
+### Templates
+
+`pnpm new-worker` and `pnpm new-service` copy these; they are never published.
+
+| Worker | What it does |
+| --- | --- |
+| [greeter](workers/greeter) | Proves a worker can register with the engine and be called. |
+| [sample-service](workers/sample-service) | Sample Service's items as functions, for any Sample Service account connected through the connect worker. |
+
+### Packages
+
+Shared code the workers are built on; each is bundled into the workers that use it.
+
+| Package | What it does |
+| --- | --- |
+| [address-guard](packages/address-guard) | Keeps a worker that opens links from being used to reach what only its host can reach. |
+| [google-suite](packages/google-suite) | What every Google service worker (`gmail`, `google-drive`, `google-sheets`, `google-calendar` and the rest) shares beyond connect's kit. |
+| [iii-effect](packages/iii-effect) | Write iii workers in Effect 4, with one evlog wide event per function invocation. |
+| [iii-effect-adapters](packages/iii-effect-adapters) | Parts of Effect 4.2.0 that run on an iii engine. |
+| [iii-effect-workflow](packages/iii-effect-workflow) | Effect workflows (`effect/workflow`) that outlive the worker running them. |
+
+<!-- pnpm readme: to here -->
+
+## Run one
 
 ```sh
 pnpm install
-cp .env.example .env        # point III_URL at your engine
+cp .env.example .env               # point III_URL at your engine
 pnpm --filter greeter dev
-pnpm call greeter::greet '{"name":"Ada"}'  # prints the result, and the call's trace id on stderr
-pnpm new-worker inbox                      # starts workers/inbox, a renamed copy of the template
+pnpm call greeter::greet '{"name":"Ada"}'   # the result, and the call's trace id on stderr
 ```
 
-- [CONTEXT.md](CONTEXT.md): what the words mean here.
-- [docs/effect-on-iii.md](docs/effect-on-iii.md): what each part of Effect becomes on an iii engine, and how we know. The adapters are in [packages/iii-effect-adapters](packages/iii-effect-adapters), durable workflows in [packages/iii-effect-workflow](packages/iii-effect-workflow).
-- [docs/publishing.md](docs/publishing.md): how a worker gets onto the iii registry.
-- [docs/upstream.md](docs/upstream.md): what of this could go to evlog, iii or Effect.
+A worker on the registry installs into any engine with `iii call compose::add worker=<name>`; its README says what else it needs.
+
+## Start one
+
+```sh
+pnpm new-worker inbox "What it does, in one sentence."
+pnpm new-service notion Notion   # a service behind connect
+```
+
+Each starts as a renamed copy of a template that passes every check. [AGENTS.md](AGENTS.md) holds the conventions and every rule `pnpm check:worker` enforces; [CONTEXT.md](CONTEXT.md) says what the words mean here; [docs/effect-on-iii.md](docs/effect-on-iii.md) says what each part of Effect becomes on an engine; [docs/publishing.md](docs/publishing.md) covers the registry. The tables above are written by `pnpm readme` from the workers themselves, and CI reruns it after every merge.
 
 Apache-2.0. Some tests are copied or ported from [Effect](https://github.com/Effect-TS/effect) under its MIT licence; [NOTICE](NOTICE) names them, the largest being `packages/iii-effect-workflow/tests/effect-suite/`.
