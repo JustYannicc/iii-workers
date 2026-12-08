@@ -6,11 +6,12 @@ export const ID = /^[A-Za-z0-9_-]+$/u;
 
 /**
  * docs.google.com/{document,spreadsheets,presentation}/d/<id>, with an optional /u/<n> for a
- * second signed-in account, and drive.google.com/file/d/<id> or drive.google.com/open?id=<id>.
+ * second signed-in account or /a/<domain> for a Workspace one, and drive.google.com/file/d/<id>,
+ * or drive.google.com/open or /uc with id=<id> among the parameters.
  * Real ids are long; the length keeps a published link (/spreadsheets/d/e/2PACX-…) out.
  */
 export const LINK =
-  /^https:\/\/(?:docs\.google\.com\/(?:document|spreadsheets|presentation)(?:\/u\/\d+)?\/d\/|drive\.google\.com\/(?:file(?:\/u\/\d+)?\/d\/|open\?id=))(?<id>[A-Za-z0-9_-]{10,})(?:[/?#&].*)?$/u;
+  /^https:\/\/(?:docs\.google\.com\/(?:a\/[A-Za-z0-9.-]+\/)?(?:document|spreadsheets|presentation)(?:\/u\/\d+)?\/d\/|drive\.google\.com\/(?:file(?:\/u\/\d+)?\/d\/|(?:open|uc)\?(?:[^#]*&)?id=))(?<id>[A-Za-z0-9_-]{10,})(?:[/?#&].*)?$/u;
 
 /** The file id in an id or a link the contract accepted; undefined for anything else. */
 export const fileIdOf = (given: string): string | undefined =>

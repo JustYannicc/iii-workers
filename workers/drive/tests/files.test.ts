@@ -10,7 +10,13 @@ import { request } from "signalbox-connect/contracts";
 import { withConnect } from "signalbox-connect/testing";
 import type { Answer, Sent } from "signalbox-connect/testing";
 
-import { listFiles, NotText, readFile } from "../src/contracts.ts";
+import {
+  listFiles,
+  NotText,
+  readFile,
+  ServiceRefused,
+  UnexpectedAnswer,
+} from "../src/contracts.ts";
 import { getFileLive, listFilesLive, readFileLive } from "../src/files.ts";
 import { settings } from "../src/settings.ts";
 
@@ -64,7 +70,8 @@ await test("a page of files covers shared drives and is newest first", async () 
   );
   assert.deepEqual(sent[0]?.query, {
     corpora: "allDrives",
-    fields: "nextPageToken,files(id,name,mimeType,modifiedTime,webViewLink)",
+    fields:
+      "nextPageToken,incompleteSearch,files(id,name,mimeType,modifiedTime,webViewLink)",
     includeItemsFromAllDrives: "true",
     orderBy: "modifiedTime desc",
     pageSize: "5",
@@ -82,6 +89,7 @@ await test("a page of files covers shared drives and is newest first", async () 
         web_link: `https://docs.google.com/document/d/${ID}/edit`,
       },
     ],
+    incomplete: false,
     next_page_token: "n2",
   });
 });
@@ -126,6 +134,8 @@ await test("a Docs, Sheets or Drive link is read as the file it names", async ()
     `https://docs.google.com/spreadsheets/d/${ID}/edit#gid=0`,
     `https://drive.google.com/file/d/${ID}/view`,
     `https://drive.google.com/open?id=${ID}`,
+    `https://drive.google.com/uc?export=download&id=${ID}`,
+    `https://docs.google.com/a/example.com/presentation/d/${ID}/edit`,
   ];
   await Promise.all(
     links.map(async (link) => {
@@ -280,4 +290,86 @@ await test("the wide event says which file and how much, never its name or text"
   });
   const written = JSON.stringify(events);
   assert.doesNotMatch(written, /Budget|Rent 1200/u);
+});
+
+await test("a word in quotes is not a fullText term, so the order stays", async () => {
+  const { run, sent } = withConnect(functions(), {
+    body: { files: [] },
+    status: 200,
+  });
+  await run(
+    call(listFiles, { query: String.raw`name contains 'fullText \'notes'` })
+  );
+  assert.equal(sent[0]?.query?.orderBy, "modifiedTime desc");
+});
+
+await test("a folder fails with NotText that says it has no content, not that bytes are coming", async () => {
+  const { run } = withConnect(
+    functions(),
+    drive(
+      { [ID]: { ...DOC, mimeType: "application/vnd.google-apps.folder" } },
+      {}
+    )
+  );
+  const result = await run(call(readFile, { id: ID }));
+  assert.ok(result._tag === "Failure" && result.failure instanceof NotText);
+  assert.match(result.failure.message, /no content/u);
+  assert.doesNotMatch(result.failure.message, /binary/u);
+});
+
+await test("a shortcut whose file is gone is Drive's refusal", async () => {
+  const { run } = withConnect(
+    functions(),
+    drive(
+      {
+        [ID]: {
+          ...DOC,
+          mimeType: "application/vnd.google-apps.shortcut",
+          shortcutDetails: { targetId: "1GoneGoneGoneGoneGone" },
+        },
+      },
+      {}
+    )
+  );
+  const result = await run(call(readFile, { id: ID }));
+  assert.ok(
+    result._tag === "Failure" && result.failure instanceof ServiceRefused
+  );
+  assert.equal(result.failure.status, 404);
+});
+
+await test("an id from Drive that could leave the path is an unexpected answer, and is not followed", async () => {
+  const { run, sent } = withConnect(
+    functions(),
+    drive(
+      {
+        [ID]: {
+          ...DOC,
+          mimeType: "application/vnd.google-apps.shortcut",
+          shortcutDetails: { targetId: ".." },
+        },
+      },
+      {}
+    )
+  );
+  const result = await run(call(readFile, { id: ID }));
+  assert.ok(
+    result._tag === "Failure" && result.failure instanceof UnexpectedAnswer
+  );
+  assert.equal(sent.length, 1);
+});
+
+await test("an uploaded Markdown file says so, and a cut never splits a character", async () => {
+  const { run } = withConnect(
+    functions(),
+    drive(
+      { [ID]: { ...DOC, mimeType: "text/markdown" } },
+      { [ID]: "ab\u{1F600}cd" }
+    )
+  );
+  const result = await run(call(readFile, { id: ID, max_chars: 3 }));
+  assert.ok(result._tag === "Success");
+  assert.equal(result.success.format, "markdown");
+  assert.equal(result.success.text, "ab");
+  assert.equal(result.success.truncated, true);
 });
