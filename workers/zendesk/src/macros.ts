@@ -82,13 +82,16 @@ const commentOf = (comment: unknown) => {
   } else if (typeof plain === "string" && plain !== "") {
     text = { body: plain };
   }
+  const files = Array.isArray(uploads) && uploads.length > 0 ? { uploads } : {};
+  // A macro that attaches files without any words is not carried: what Zendesk takes for a
+  // comment with no body is unverified.
   if (text === null) {
     return null;
   }
   return {
     ...text,
     ...(Predicate.isBoolean(visible) ? { public: visible } : {}),
-    ...(Array.isArray(uploads) && uploads.length > 0 ? { uploads } : {}),
+    ...files,
   };
 };
 

@@ -336,7 +336,7 @@ export const listMacros = defineFunction({
 
 export const applyMacro = defineFunction({
   description:
-    "Applies a Zendesk macro to a ticket and saves it, as an agent does from the ticket: its reply or note, field changes and tags. Refused (409) if the ticket changed while the macro was being applied.",
+    "Applies a Zendesk macro to a ticket and saves it, as an agent does from the ticket: its reply or note with its files, field changes, tags and CCs (files a macro adds without any words are left out). Refused (409) if the ticket changed while the macro was being applied.",
   error: Failure,
   id: "zendesk::macros::apply",
   input: Schema.Struct({ account, id: id("macro"), ticket_id: ticketId }),

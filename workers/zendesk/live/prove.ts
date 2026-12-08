@@ -336,8 +336,9 @@ const engineIsFree = async () => {
   return !taken;
 };
 
-const free = await engineIsFree();
+let free = false;
 try {
+  free = await engineIsFree();
   if (free) {
     await call("connect::services::register", standIn);
     await call("secrets::set", {
