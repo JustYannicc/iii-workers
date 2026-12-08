@@ -22,7 +22,7 @@ export const Answer = Schema.Struct({
   ),
   question_id: Schema.String.annotate({
     description:
-      "The question's id, as forms::forms::batch-update and Google's form JSON name it.",
+      "The question's id, as google-forms::google-forms::batch-update and Google's form JSON name it.",
   }),
   score: Schema.NullOr(Schema.Finite),
   text: Schema.Array(Schema.String).annotate({
@@ -53,7 +53,7 @@ export const listResponses = defineFunction({
   description:
     "Lists the answers people sent to a Google Form, with every question's answer, oldest first as Google gives them. submitted_after returns only newer ones.",
   error: Failure,
-  id: "forms::responses::list",
+  id: "google-forms::responses::list",
   input: Schema.Struct({
     account,
     form_id: formId,
@@ -88,7 +88,7 @@ export const getResponse = defineFunction({
   description:
     "Reads one person's answers to a Google Form by the response's id.",
   error: Failure,
-  id: "forms::responses::get",
+  id: "google-forms::responses::get",
   input: Schema.Struct({ account, form_id: formId, id: Id }),
   output: FormResponse,
 });

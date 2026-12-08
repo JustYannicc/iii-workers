@@ -38,14 +38,14 @@ export type Watch = typeof Watch.Type;
 const NOTIFIER = "forms-notifications@system.gserviceaccount.com";
 
 const watchId = Id.annotate({
-  description: "The watch's id, from forms::watches::list.",
+  description: "The watch's id, from google-forms::watches::list.",
 });
 
 export const createWatch = defineFunction({
   ...writes,
   description: `Asks Google to tell a Cloud Pub/Sub topic whenever a Google Form changes or gets answers, for seven days. The topic must exist in the Google Cloud project of the OAuth app the accounts sign in with, and let ${NOTIFIER} publish. One watch per event type per form.`,
   error: Failure,
-  id: "forms::watches::create",
+  id: "google-forms::watches::create",
   input: Schema.Struct({
     account,
     event_type: EventType,
@@ -71,7 +71,7 @@ export const listWatches = defineFunction({
   description:
     "Lists the watches on a Google Form that the OAuth app's Cloud project made: at most one per event type.",
   error: Failure,
-  id: "forms::watches::list",
+  id: "google-forms::watches::list",
   input: Schema.Struct({ account, form_id: formId }),
   output: Schema.Struct({ watches: Schema.Array(Watch) }),
 });
@@ -81,7 +81,7 @@ export const renewWatch = defineFunction({
   description:
     "Renews a watch on a Google Form for seven more days and makes it active again; a suspended one renews only once its error has cleared. An expired one is gone (404): create it again.",
   error: Failure,
-  id: "forms::watches::renew",
+  id: "google-forms::watches::renew",
   input: Schema.Struct({ account, form_id: formId, watch_id: watchId }),
   output: Watch,
 });
@@ -91,7 +91,7 @@ export const deleteWatch = defineFunction({
   description:
     "Deletes a watch on a Google Form: Google stops telling its topic.",
   error: Failure,
-  id: "forms::watches::delete",
+  id: "google-forms::watches::delete",
   input: Schema.Struct({ account, form_id: formId, watch_id: watchId }),
   output: Schema.Struct({ deleted: Schema.Boolean }),
 });

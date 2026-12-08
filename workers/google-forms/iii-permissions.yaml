@@ -1,4 +1,4 @@
-# Agent permissions for the forms worker. First match wins.
+# Agent permissions for the google-forms worker. First match wins.
 #
 # The reading functions change nothing, but what they read is a person's forms and the answers
 # people gave them, addresses included where collected. Until a rule decides what an agent may
