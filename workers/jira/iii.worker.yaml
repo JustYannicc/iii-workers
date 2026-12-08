@@ -1,7 +1,7 @@
 iii: v1
 name: jira
 language: javascript
-description: Searches, reads, creates, edits, transitions and comments on Jira issues, for any Atlassian account connected through connect.
+description: Jira Cloud for any Atlassian account connected through connect. Issues, comments, worklogs, attachments, filters, boards, sprints, dashboards and projects, and every documented Jira and Jira Software operation as a typed function.
 deploy: bundle
 manifest: package.json
 license: Apache-2.0
@@ -10,6 +10,7 @@ tags:
   - atlassian
   - jira
   - issues
+  - agile
 scripts:
   start: node dist/index.js
 iii_engine_version: ">=0.27.0 <0.28.0"
