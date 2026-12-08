@@ -1,0 +1,16 @@
+# Agent permissions for the calendar worker. First match wins.
+#
+# calendar::free-busy reads only when a person is busy, never what the events are, so an agent may
+# call it unattended: it is what scheduling asks. The other reads show event titles, places,
+# descriptions, guests and calendar names, a person's private life; until a rule decides what an
+# agent may read unattended, they need approval, as Gmail's do. Creating an event and answering an
+# invitation act in the person's name and may email other people: they always need approval.
+#
+# No process loads this file at runtime: the live policy is the approval-gate configuration
+# entry of the deployment. This file records the posture the worker is written for.
+version: 1
+
+rules:
+  # Re-reads the worker's settings; only the configuration worker's event should run it.
+  - "!calendar::on-config-change"
+  - calendar::free-busy

@@ -1,0 +1,337 @@
+// One event at a time against a stand-in for connect: what is sent to Google Calendar and what
+// comes back. No engine, no connect, no Google.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import { call } from "iii-effect";
+
+import {
+  BadTimes,
+  createEvent,
+  getEvent,
+  NotInvited,
+  respond,
+  ServiceRefused,
+} from "../src/contracts.ts";
+import { at, functions, google, withConnect } from "./harness.ts";
+
+// An event as Google documents it
+// (https://developers.google.com/workspace/calendar/api/v3/reference/events#resource).
+const meeting = {
+  attendees: [
+    {
+      email: "ada@example.com",
+      organizer: true,
+      responseStatus: "accepted",
+    },
+    {
+      comment: "Will be late",
+      displayName: "Bo",
+      email: "bo@example.com",
+      responseStatus: "needsAction",
+      self: true,
+    },
+  ],
+  end: { dateTime: "2026-12-09T11:00:00+01:00", timeZone: "Europe/Zurich" },
+  etag: '"3"',
+  hangoutLink: "https://meet.google.com/abc-defg-hij",
+  htmlLink: "https://www.google.com/calendar/event?eid=e1",
+  id: "e1",
+  kind: "calendar#event",
+  organizer: { email: "ada@example.com" },
+  start: { dateTime: "2026-12-09T10:00:00+01:00", timeZone: "Europe/Zurich" },
+  status: "confirmed",
+  summary: "Plants",
+};
+
+const { attendees: _guests, ...withoutGuests } = meeting;
+
+await test("reading an event shapes it, with the account's own answer and the video link", async () => {
+  const { run, sent } = withConnect(functions(), {
+    body: meeting,
+    status: 200,
+  });
+  const result = await run(call(getEvent, { account: "work", id: "e1" }));
+  assert.deepEqual(sent, [
+    {
+      account: "work",
+      method: "GET",
+      path: "/calendar/v3/calendars/primary/events/e1",
+      service: "calendar",
+    },
+  ]);
+  assert.ok(result._tag === "Success");
+  assert.deepEqual(result.success, {
+    attendees: [
+      {
+        email: "ada@example.com",
+        name: null,
+        optional: false,
+        organizer: true,
+        response: "accepted",
+        self: false,
+      },
+      {
+        email: "bo@example.com",
+        name: "Bo",
+        optional: false,
+        organizer: false,
+        response: "needsAction",
+        self: true,
+      },
+    ],
+    busy: true,
+    calendar_id: "primary",
+    description: null,
+    html_link: "https://www.google.com/calendar/event?eid=e1",
+    id: "e1",
+    location: null,
+    meet_link: "https://meet.google.com/abc-defg-hij",
+    my_response: "needsAction",
+    organizer_self: false,
+    recurring_event_id: null,
+    status: "confirmed",
+    summary: "Plants",
+    when: {
+      all_day: false,
+      end: "2026-12-09T11:00:00+01:00",
+      start: "2026-12-09T10:00:00+01:00",
+      time_zone: "Europe/Zurich",
+    },
+  });
+});
+
+await test("a calendar id that is an address is encoded into one part of the path", async () => {
+  const { run, sent } = withConnect(functions(), {
+    body: meeting,
+    status: 200,
+  });
+  await run(
+    call(getEvent, {
+      // check-public: allow-next-line Google's public holiday calendar, not a person
+      calendar_id: "en.usa#holiday@group.v.calendar.google.com",
+      id: "e1",
+    })
+  );
+  assert.equal(
+    sent[0]?.path,
+    // check-public: allow-next-line Google's public holiday calendar, not a person
+    "/calendar/v3/calendars/en.usa%23holiday%40group.v.calendar.google.com/events/e1"
+  );
+});
+
+await test("ids that are not ids never become part of the address", async () => {
+  const { run, sent } = withConnect(functions(), {
+    body: meeting,
+    status: 200,
+  });
+  const results = await Promise.all(
+    [
+      { id: "../x" },
+      { calendar_id: "../x", id: "e1" },
+      { calendar_id: "..", id: "e1" },
+      { calendar_id: "a/b", id: "e1" },
+    ].map(async (input) => await run(call(getEvent, input)))
+  );
+  assert.ok(results.every((result) => result._tag === "Failure"));
+  assert.deepEqual(sent, []);
+});
+
+await test("a local time is meant in the calendar's time zone, which is asked for first", async () => {
+  const { run, sent } = withConnect(
+    functions(),
+    google((asked) =>
+      asked.method === "GET"
+        ? { timeZone: "Europe/Zurich" }
+        : { ...withoutGuests, id: "new1" }
+    )
+  );
+  const result = await run(
+    call(createEvent, {
+      account: "work",
+      attendees: ["ada@example.com"],
+      end: "2026-12-09T11:00",
+      meet: true,
+      reminders: [{ method: "popup", minutes: 10 }],
+      send_updates: "all",
+      start: "2026-12-09T10:00",
+      summary: "Plants",
+    })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.deepEqual(sent[0], {
+    account: "work",
+    method: "GET",
+    path: "/calendar/v3/users/me/calendarList/primary",
+    query: { fields: "timeZone" },
+    service: "calendar",
+  });
+  const [, create] = sent;
+  assert.equal(create?.method, "POST");
+  assert.equal(create?.path, "/calendar/v3/calendars/primary/events");
+  assert.deepEqual(create?.query, {
+    conferenceDataVersion: "1",
+    sendUpdates: "all",
+  });
+  const body = create?.body;
+  assert.deepEqual(at(body, "start"), {
+    dateTime: "2026-12-09T10:00:00",
+    timeZone: "Europe/Zurich",
+  });
+  assert.deepEqual(at(body, "end"), {
+    dateTime: "2026-12-09T11:00:00",
+    timeZone: "Europe/Zurich",
+  });
+  assert.deepEqual(at(body, "attendees"), [{ email: "ada@example.com" }]);
+  assert.deepEqual(at(body, "reminders"), {
+    overrides: [{ method: "popup", minutes: 10 }],
+    useDefault: false,
+  });
+  assert.equal(
+    at(
+      body,
+      "conferenceData",
+      "createRequest",
+      "conferenceSolutionKey",
+      "type"
+    ),
+    "hangoutsMeet"
+  );
+  const requestId = at(body, "conferenceData", "createRequest", "requestId");
+  assert.ok(typeof requestId === "string" && requestId.length > 0);
+  assert.equal(result.success.id, "new1");
+});
+
+await test("an all-day event sends dates, and a moment with its offset needs no time zone", async () => {
+  const { run, sent } = withConnect(
+    functions(),
+    google(() => ({
+      end: { date: "2026-12-11" },
+      id: "d1",
+      start: { date: "2026-12-09" },
+    }))
+  );
+  const allDay = await run(
+    call(createEvent, {
+      end: "2026-12-11",
+      start: "2026-12-09",
+      summary: "Away",
+    })
+  );
+  assert.ok(allDay._tag === "Success");
+  assert.deepEqual(allDay.success.when, {
+    all_day: true,
+    end_date: "2026-12-11",
+    start_date: "2026-12-09",
+  });
+  await run(
+    call(createEvent, {
+      end: "2026-12-09T10:30:00Z",
+      start: "2026-12-09T10:00:00Z",
+      summary: "Call",
+    })
+  );
+  assert.deepEqual(
+    sent.map((each) => [each.method, each.query, at(each.body, "start")]),
+    [
+      ["POST", {}, { date: "2026-12-09" }],
+      ["POST", {}, { dateTime: "2026-12-09T10:00:00Z" }],
+    ]
+  );
+});
+
+await test("times that cannot make an event fail before anything is sent", async () => {
+  const { run, sent } = withConnect(functions(), {
+    body: meeting,
+    status: 200,
+  });
+  const results = await Promise.all(
+    [
+      ["2026-12-09", "2026-12-09T10:00"],
+      ["2026-12-09", "2026-12-09"],
+      ["2026-12-09T11:00:00Z", "2026-12-09T10:00:00Z"],
+      ["2026-12-09T11:00", "2026-12-09T10:00"],
+    ].map(
+      async ([start = "", end = ""]) =>
+        await run(call(createEvent, { end, start, summary: "x" }))
+    )
+  );
+  assert.ok(
+    results.every(
+      (result) =>
+        result._tag === "Failure" && result.failure instanceof BadTimes
+    )
+  );
+  assert.deepEqual(sent, []);
+});
+
+await test("answering an invitation patches only the account's own entry and keeps the others", async () => {
+  const { run, sent } = withConnect(
+    functions(),
+    google((asked) =>
+      asked.method === "GET"
+        ? meeting
+        : {
+            ...meeting,
+            attendees: [
+              meeting.attendees[0],
+              { ...meeting.attendees[1], responseStatus: "accepted" },
+            ],
+          }
+    )
+  );
+  const result = await run(
+    call(respond, {
+      account: "work",
+      id: "e1",
+      response: "accepted",
+      send_updates: "all",
+    })
+  );
+  assert.ok(result._tag === "Success");
+  assert.equal(result.success.my_response, "accepted");
+  assert.equal(result.success.attendees.length, 2);
+  assert.deepEqual(sent[1], {
+    account: "work",
+    body: {
+      attendees: [
+        {
+          comment: "Will be late",
+          displayName: "Bo",
+          email: "bo@example.com",
+          responseStatus: "accepted",
+        },
+      ],
+      attendeesOmitted: true,
+    },
+    method: "PATCH",
+    path: "/calendar/v3/calendars/primary/events/e1",
+    query: { sendUpdates: "all" },
+    service: "calendar",
+  });
+});
+
+await test("an event the account is not a guest of has no invitation to answer", async () => {
+  const { run, sent } = withConnect(
+    functions(),
+    google(() => ({ ...meeting, attendees: [meeting.attendees[0]] }))
+  );
+  const result = await run(call(respond, { id: "e1", response: "declined" }));
+  assert.ok(result._tag === "Failure" && result.failure instanceof NotInvited);
+  assert.equal(sent.length, 1);
+});
+
+await test("Google's error message reaches the caller", async () => {
+  const { run } = withConnect(functions(), {
+    body: { error: { code: 404, message: "Not Found" } },
+    status: 404,
+  });
+  const result = await run(call(getEvent, { id: "gone" }));
+  assert.ok(
+    result._tag === "Failure" && result.failure instanceof ServiceRefused
+  );
+  assert.equal(
+    result.failure.message,
+    "Google Calendar answered HTTP 404: Not Found"
+  );
+});
