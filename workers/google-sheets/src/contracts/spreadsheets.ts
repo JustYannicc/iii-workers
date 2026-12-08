@@ -89,6 +89,46 @@ export const getSpreadsheetByDataFilter = defineFunction({
   }),
 });
 
+const GoogleObjects = Schema.Array(Schema.Record(Schema.String, Schema.Json));
+
+export const getStructure = defineFunction({
+  ...reads,
+  description:
+    "Reads how a spreadsheet is built, as Google describes it: its settings (locale, recalculation, theme, default format), named ranges and data sources, and per tab its properties (frozen rows and columns, gridlines, color, hidden), merged cells, conditional formatting, filter and filter views, protected ranges, charts, alternating colors, row and column groups, slicers, tables and developer metadata. No cell values.",
+  error: Failure,
+  id: "google-sheets::spreadsheets::structure",
+  input: Schema.Struct({ account, spreadsheet_id }),
+  output: Schema.Struct({
+    data_sources: GoogleObjects,
+    named_ranges: GoogleObjects,
+    properties: Schema.Record(Schema.String, Schema.Json).annotate({
+      description: "Google's SpreadsheetProperties.",
+    }),
+    spreadsheet_id: Schema.String,
+    tabs: Schema.Array(
+      Schema.Struct({
+        banded_ranges: GoogleObjects,
+        basic_filter: Schema.NullOr(Schema.Record(Schema.String, Schema.Json)),
+        charts: GoogleObjects,
+        column_groups: GoogleObjects,
+        conditional_formats: GoogleObjects,
+        developer_metadata: GoogleObjects,
+        filter_views: GoogleObjects,
+        merges: GoogleObjects,
+        properties: Schema.Record(Schema.String, Schema.Json).annotate({
+          description: "Google's SheetProperties.",
+        }),
+        protected_ranges: GoogleObjects,
+        row_groups: GoogleObjects,
+        sheet_id: Schema.Int,
+        slicers: GoogleObjects,
+        tables: GoogleObjects,
+        title: Schema.String,
+      })
+    ),
+  }),
+});
+
 export const createSpreadsheet = defineFunction({
   ...writes,
   description:

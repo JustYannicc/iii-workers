@@ -6,10 +6,12 @@ import {
   batchGetValuesByDataFilterLive,
   batchUpdateValuesByDataFilterLive,
 } from "./filters.ts";
+import { getCellsLive, getStructureLive } from "./inspect.ts";
 import {
   getDeveloperMetadataLive,
   searchDeveloperMetadataLive,
 } from "./metadata.ts";
+import { routes } from "./routes.ts";
 import {
   createSpreadsheetLive,
   getSpreadsheetByDataFilterLive,
@@ -37,6 +39,8 @@ export const served = serve(
   readSpreadsheetLive,
   getSpreadsheetLive,
   getSpreadsheetByDataFilterLive,
+  getStructureLive,
+  getCellsLive,
   createSpreadsheetLive,
   batchUpdateSpreadsheetLive,
   addTabLive,
@@ -54,5 +58,6 @@ export const served = serve(
   batchClearValuesLive,
   batchClearValuesByDataFilterLive,
   getDeveloperMetadataLive,
-  searchDeveloperMetadataLive
+  searchDeveloperMetadataLive,
+  ...routes
 );

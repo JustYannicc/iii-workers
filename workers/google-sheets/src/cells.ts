@@ -5,9 +5,9 @@
 /** One cell's value as Google answers it: text, a number or a boolean. */
 export type Cell = string | number | boolean;
 
-export interface Capped {
+export interface Capped<A = Cell> {
   /** The lines kept, whole. */
-  readonly kept: readonly (readonly Cell[])[];
+  readonly kept: readonly (readonly A[])[];
   /** Cells in the lines kept. */
   readonly cells: number;
   /** Cells in every line, kept or not. */
@@ -20,11 +20,11 @@ export interface Capped {
  * it alone is over: an answer that holds nothing would leave the caller reading the same range
  * again forever.
  */
-export const cap = (
-  lines: readonly (readonly Cell[])[],
+export const cap = <A = Cell>(
+  lines: readonly (readonly A[])[],
   budget: number,
   keepOne: boolean
-): Capped => {
+): Capped<A> => {
   const total = lines.reduce((sum, line) => sum + line.length, 0);
   let cells = 0;
   let count = 0;
