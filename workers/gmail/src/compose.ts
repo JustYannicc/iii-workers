@@ -10,6 +10,7 @@ import {
   TooLarge,
 } from "./compose-contracts.ts";
 import type { Compose } from "./compose-contracts.ts";
+import { forwardOf } from "./forward.ts";
 import { header, ME, Message, SendAsList } from "./google.ts";
 import type { SendAs } from "./google.ts";
 import {
@@ -170,6 +171,36 @@ const senderOf = (written: string, own: readonly SendAs[]) => {
   return Effect.succeed(addressOf(alias, wanted?.name));
 };
 
+/** The message's text and files: the caller's, and a forwarded message's below them. */
+const contentOf = (input: Compose) =>
+  Effect.gen(function* content() {
+    if (
+      input.reply_to_message_id !== undefined &&
+      input.forward_message_id !== undefined
+    ) {
+      return yield* invalid(
+        "reply_to_message_id and forward_message_id cannot both be given"
+      );
+    }
+    const forwarded =
+      input.forward_message_id === undefined
+        ? undefined
+        : yield* forwardOf(input.account, input.forward_message_id);
+    const own =
+      input.body ?? (input.html === undefined ? "" : htmlToText(input.html));
+    return {
+      attachments: [
+        ...(yield* files(input.attachments)),
+        ...(forwarded?.files ?? []),
+      ],
+      forwarded,
+      text:
+        forwarded === undefined
+          ? own
+          : `${own}${own === "" ? "" : "\n\n"}${forwarded.text}`,
+    };
+  });
+
 /** The message as Gmail takes it: `raw`, and the conversation a reply stays in. */
 export const prepare = (input: Compose) =>
   Effect.gen(function* prepared() {
@@ -196,9 +227,7 @@ export const prepare = (input: Compose) =>
         ? (threading?.cc ?? [])
         : yield* addresses("cc", input.cc);
     const bcc = yield* addresses("bcc", input.bcc);
-    const attachments = yield* files(input.attachments);
-    const text =
-      input.body ?? (input.html === undefined ? "" : htmlToText(input.html));
+    const { attachments, forwarded, text } = yield* contentOf(input);
     const built = yield* Effect.try({
       catch: (error) =>
         invalid(
@@ -209,7 +238,8 @@ export const prepare = (input: Compose) =>
           attachments,
           bcc,
           cc,
-          subject: input.subject ?? threading?.subject ?? "",
+          subject:
+            input.subject ?? threading?.subject ?? forwarded?.subject ?? "",
           text,
           to,
           ...(from === undefined ? {} : { from }),
@@ -229,6 +259,7 @@ export const prepare = (input: Compose) =>
         attachments: attachments.length,
         bytes: raw.length,
         recipients: to.length + cc.length + bcc.length,
+        forward: forwarded !== undefined,
         reply: reply !== undefined,
       },
     });

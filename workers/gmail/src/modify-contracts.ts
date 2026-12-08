@@ -40,7 +40,28 @@ const changes = {
       description: "true marks it read; false unread.",
     })
   ),
+  category: Schema.optionalKey(
+    Schema.Literals([
+      "primary",
+      "social",
+      "promotions",
+      "updates",
+      "forums",
+    ]).annotate({ description: "Move it to this inbox tab." })
+  ),
+  important: Schema.optionalKey(
+    Schema.Boolean.annotate({
+      description:
+        "true marks it important (Gmail's importance marker); false not.",
+    })
+  ),
   remove_labels: Labels("remove"),
+  spam: Schema.optionalKey(
+    Schema.Boolean.annotate({
+      description:
+        "true reports it as spam and moves it to Spam; false reports it not spam and puts it back in the inbox.",
+    })
+  ),
   starred: Schema.optionalKey(Schema.Boolean),
   trash: Schema.optionalKey(
     Schema.Boolean.annotate({
@@ -64,7 +85,7 @@ const ModifyFailure = Schema.Union([Failure, LabelNotFound]);
 export const modifyMessages = defineFunction({
   ...writes,
   description:
-    "Changes messages of a Gmail account: archive, mark read or unread, star or unstar, move to or out of the trash, add or remove labels by id or name.",
+    "Changes messages of a Gmail account: archive, mark read or unread, star, mark important, move to an inbox tab, report spam or not spam, move to or out of the trash, add or remove labels by id or name.",
   error: ModifyFailure,
   id: "gmail::messages::modify",
   input: Schema.Struct({
@@ -79,7 +100,7 @@ export const modifyMessages = defineFunction({
 export const modifyThreads = defineFunction({
   ...writes,
   description:
-    "Changes whole conversations of a Gmail account, every message in them: archive, mark read or unread, star or unstar, move to or out of the trash, add or remove labels by id or name.",
+    "Changes whole conversations of a Gmail account, every message in them: archive, mark read or unread, star, mark important, move to an inbox tab, report spam or not spam, move to or out of the trash, add or remove labels by id or name.",
   error: ModifyFailure,
   id: "gmail::threads::modify",
   input: Schema.Struct({

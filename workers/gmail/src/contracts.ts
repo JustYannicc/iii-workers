@@ -74,6 +74,41 @@ export {
   Vacation,
 } from "./preference-contracts.ts";
 export {
+  checkMailFrom,
+  createDelegate,
+  createForwardingAddress,
+  createSendAs,
+  deleteDelegate,
+  deleteForever,
+  deleteForwardingAddress,
+  deleteSendAs,
+  emptySpam,
+  emptyTrash,
+  getDisplay,
+  listDelegates,
+  listTemplates,
+  muteThread,
+  NotOffered,
+  reportPhishing,
+  saveTemplate,
+  sendConfidential,
+  updateAutoForwarding,
+  updateDisplay,
+  verifySendAs,
+} from "./refusals.ts";
+export {
+  blockSender,
+  listBlocked,
+  unblockSender,
+  unsubscribe,
+} from "./sender-contracts.ts";
+export {
+  cancelSnoozed,
+  createSnoozed,
+  listSnoozed,
+  Snoozed,
+} from "./snooze-contracts.ts";
+export {
   cancelScheduled,
   createScheduled,
   InvalidTime,
@@ -104,6 +139,7 @@ export {
   getAttachment,
   getDraft,
   getMessage,
+  getOriginal,
   Label,
   listDrafts,
   listLabels,

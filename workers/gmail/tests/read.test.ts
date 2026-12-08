@@ -6,6 +6,7 @@ import { call } from "iii-effect";
 
 import {
   getAttachment,
+  getOriginal,
   getMessage,
   listLabels,
   listMessages,
@@ -300,6 +301,7 @@ await test("a text attachment comes back as text", async () => {
   );
   assert.ok(result._tag === "Success");
   assert.deepEqual(result.success, {
+    data: Buffer.from("a,b\n1,2\n").toString("base64"),
     mime_type: "text/csv",
     note: null,
     size: 8,
@@ -308,8 +310,16 @@ await test("a text attachment comes back as text", async () => {
   });
 });
 
-await test("any other attachment is not fetched, and says why", async () => {
-  const { run, sent } = gmail(() => ok({}));
+await test("any other attachment comes back as its bytes, and a too-large one as its size", async () => {
+  const pdf = Buffer.from("%PDF-1.4 tiny");
+  const { run } = gmail((request) =>
+    request.path.endsWith("/big")
+      ? ok({
+          data: Buffer.alloc(11 * 1024 * 1024).toString("base64url"),
+          size: 11 * 1024 * 1024,
+        })
+      : ok({ data: pdf.toString("base64url"), size: pdf.length })
+  );
   const result = await run(
     call(getAttachment, {
       attachment_id: "att-1",
@@ -317,10 +327,20 @@ await test("any other attachment is not fetched, and says why", async () => {
       mime_type: "application/pdf",
     })
   );
-  assert.deepEqual(sent, []);
   assert.ok(result._tag === "Success");
   assert.equal(result.success.text, null);
-  assert.match(result.success.note ?? "", /binary/u);
+  assert.equal(result.success.data, pdf.toString("base64"));
+  const big = await run(
+    call(getAttachment, {
+      attachment_id: "big",
+      message_id: "m1",
+      mime_type: "application/zip",
+    })
+  );
+  assert.ok(big._tag === "Success");
+  assert.equal(big.success.data, null);
+  assert.equal(big.success.size, 11 * 1024 * 1024);
+  assert.match(big.success.note ?? "", /maxAttachmentMegabytes/u);
 });
 
 await test("labels of every account, with counts asked one label at a time", async () => {
@@ -370,4 +390,20 @@ await test("labels without counts are one request per account", async () => {
     { account: "work", id: "Label_1", name: "Receipts", type: "user" },
   ]);
   assert.equal(sent.length, 1);
+});
+
+await test("Show original: the message as it arrived, asked for as raw", async () => {
+  const source =
+    "From: Ada <ada@example.com>\r\nSubject: Plants\r\n\r\nDid you water them?";
+  const { run, sent } = gmail(() =>
+    ok({ id: "m1", raw: b64(source), threadId: "t1" })
+  );
+  const result = await run(call(getOriginal, { id: "m1" }));
+  assert.deepEqual(sent[0]?.query, { format: "raw" });
+  assert.ok(result._tag === "Success");
+  assert.deepEqual(result.success, {
+    raw: source,
+    size: source.length,
+    truncated: false,
+  });
 });

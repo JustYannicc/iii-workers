@@ -107,6 +107,25 @@ type Route = (
 ) => Answer | undefined;
 type Answer = NonNullable<ReturnType<Fake["answer"]>>;
 
+/** A message sent, imported or inserted: kept with the labels it gets. */
+const placed = (
+  box: Mailbox,
+  verb: string | undefined,
+  body: unknown
+): ReturnType<typeof ok> | undefined => {
+  if (verb !== "send" && verb !== "import" && verb !== "insert") {
+    return undefined;
+  }
+  const message = fromRaw(box, text(body, "raw") ?? "");
+  message.labelIds = verb === "send" ? ["SENT"] : strings(body, "labelIds");
+  box.messages.set(message.id, message);
+  return ok({
+    id: message.id,
+    labelIds: message.labelIds,
+    threadId: message.threadId,
+  });
+};
+
 const messages: Route = (
   box,
   [, id, verb, attachment],
@@ -130,15 +149,9 @@ const messages: Route = (
       resultSizeEstimate: found.length,
     });
   }
-  if ((id === "import" || id === "insert") && method === "POST") {
-    const placed = fromRaw(box, text(body, "raw") ?? "");
-    placed.labelIds = strings(body, "labelIds");
-    box.messages.set(placed.id, placed);
-    return ok({
-      id: placed.id,
-      labelIds: placed.labelIds,
-      threadId: placed.threadId,
-    });
+  const put = method === "POST" ? placed(box, id, body) : undefined;
+  if (put !== undefined) {
+    return put;
   }
   if (id === "batchModify") {
     for (const each of strings(body, "ids")) {
@@ -159,6 +172,16 @@ const messages: Route = (
       : ok({ data: b64("%PDF-1.4"), size: 52_000 });
   }
   trash(message, verb, body);
+  if (query?.format === "raw") {
+    const lines = message.payload.headers.map(
+      (each) => `${each.name}: ${each.value}`
+    );
+    return ok({
+      id: message.id,
+      raw: b64(`${lines.join("\r\n")}\r\n\r\n${message.snippet}`),
+      threadId: message.threadId,
+    });
+  }
   return ok(
     query?.format === "metadata"
       ? { ...message, payload: { headers: message.payload.headers } }

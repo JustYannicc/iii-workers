@@ -51,6 +51,11 @@ export const seed = (account: string): Mailbox => {
         { name: "Subject", value: subject },
         { name: "Date", value: "Tue, 8 Dec 2026 09:00:00 +0000" },
         { name: "Message-ID", value: `<${id}@example.com>` },
+        // Every seeded sender is a list, so unsubscribing can be tried on any message.
+        {
+          name: "List-Unsubscribe",
+          value: "<mailto:leave@example.com?subject=unsubscribe>",
+        },
       ],
       mimeType: "text/plain",
       ...extra,

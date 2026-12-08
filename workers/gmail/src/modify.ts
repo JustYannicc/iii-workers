@@ -13,11 +13,43 @@ import {
 } from "./modify-contracts.ts";
 import { service } from "./service.ts";
 
+type Category = "primary" | "social" | "promotions" | "updates" | "forums";
+
+// The inbox tabs are system labels; Primary is CATEGORY_PERSONAL.
+const TABS: Readonly<Record<Category, string>> = {
+  forums: "CATEGORY_FORUMS",
+  primary: "CATEGORY_PERSONAL",
+  promotions: "CATEGORY_PROMOTIONS",
+  social: "CATEGORY_SOCIAL",
+  updates: "CATEGORY_UPDATES",
+};
+
+const tab = (category: Category | undefined) =>
+  category === undefined
+    ? { add: [], remove: [] }
+    : {
+        add: [TABS[category]],
+        remove: Object.values(TABS).filter((each) => each !== TABS[category]),
+      };
+
+// Reporting spam moves it to Spam and out of the inbox; not spam is the way back.
+const spam = (value: boolean | undefined) => {
+  if (value === undefined) {
+    return { add: [], remove: [] };
+  }
+  return value
+    ? { add: ["SPAM"], remove: ["INBOX"] }
+    : { add: ["INBOX"], remove: ["SPAM"] };
+};
+
 interface Changes {
   readonly account?: string | undefined;
   readonly add_labels?: readonly string[] | undefined;
   readonly archive?: boolean | undefined;
+  readonly category?: Category | undefined;
+  readonly important?: boolean | undefined;
   readonly read?: boolean | undefined;
+  readonly spam?: boolean | undefined;
   readonly remove_labels?: readonly string[] | undefined;
   readonly starred?: boolean | undefined;
 }
@@ -59,6 +91,9 @@ export const labelChanges = (changes: Changes) =>
       flag(changes.archive, "INBOX", "remove"),
       flag(changes.read, "UNREAD", "remove"),
       flag(changes.starred, "STARRED", "add"),
+      flag(changes.important, "IMPORTANT", "add"),
+      tab(changes.category),
+      spam(changes.spam),
       { add: yield* resolveAll(changes.add_labels ?? []), remove: [] },
       { add: [], remove: yield* resolveAll(changes.remove_labels ?? []) },
     ];
