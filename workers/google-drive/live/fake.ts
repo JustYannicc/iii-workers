@@ -7,160 +7,20 @@ import type { Answer } from "signalbox-connect/testing";
 
 import type { Fake } from "../../../packages/google-suite/live/fake.ts";
 import { ACCOUNT } from "./fake-account.ts";
+import { contentOf, uploaded } from "./fake-bytes.ts";
+import { DRIVES, EXPORTS, list, resource } from "./fake-files.ts";
+import type { Stored } from "./fake-files.ts";
 import { bodyOf, error, notFound, NOW, ok, routed } from "./fake-kit.ts";
 import type { Request } from "./fake-kit.ts";
-import { APPROVALS_AND_COMMENTS, REPLIES_AND_VERSIONS } from "./fake-review.ts";
+import { APPROVALS_AND_COMMENTS, REPLIES } from "./fake-review.ts";
 import { SHARING } from "./fake-sharing.ts";
-
-interface Stored {
-  readonly id: string;
-  name: string;
-  readonly mimeType: string;
-  modifiedTime: string;
-  readonly content: string;
-  readonly target?: string;
-  parents?: string[];
-  starred?: boolean;
-  trashed?: boolean;
-  description?: string;
-}
-
-const DOC = "application/vnd.google-apps.document";
-const SHEET = "application/vnd.google-apps.spreadsheet";
-const SLIDES = "application/vnd.google-apps.presentation";
-const SHORTCUT = "application/vnd.google-apps.shortcut";
-
-// https://developers.google.com/workspace/drive/api/guides/ref-export-formats
-const EXPORTS: Readonly<Record<string, readonly string[]>> = {
-  [DOC]: ["text/markdown", "text/plain", "text/html"],
-  [SHEET]: ["text/csv", "text/tab-separated-values"],
-  [SLIDES]: ["text/plain"],
-};
-
-const DRIVES: Record<string, Stored[]> = {
-  personal: [
-    {
-      content:
-        "# Holiday budget\n\n| Item | Cost |\n| --- | --- |\n| Train | 120 |",
-      id: "1PersonalBudgetDoc000000",
-      mimeType: DOC,
-      modifiedTime: "2026-12-04T10:00:00.000Z",
-      name: "Holiday budget",
-    },
-    {
-      content: "month,spent\nNovember,840\nDecember,910",
-      id: "1PersonalSpendingSheet00",
-      mimeType: SHEET,
-      modifiedTime: "2026-11-20T08:00:00.000Z",
-      name: "Spending",
-    },
-    {
-      content: "",
-      id: "1PersonalShortcutToSheet",
-      mimeType: SHORTCUT,
-      modifiedTime: "2026-11-21T08:00:00.000Z",
-      name: "Spending (shortcut)",
-      target: "1PersonalSpendingSheet00",
-    },
-    {
-      content: "%PDF-1.7",
-      id: "1PersonalScannedReceipt0",
-      mimeType: "application/pdf",
-      modifiedTime: "2026-10-02T12:00:00.000Z",
-      name: "Receipt.pdf",
-    },
-    {
-      content: "Water the plants on Sunday.",
-      id: "1PersonalNotesText000000",
-      mimeType: "text/plain",
-      modifiedTime: "2026-12-06T07:30:00.000Z",
-      name: "notes.txt",
-    },
-  ],
-  work: [
-    {
-      content: "# Team budget 2027\n\nHiring: two people.",
-      id: "1WorkTeamBudgetDoc000000",
-      mimeType: DOC,
-      modifiedTime: "2026-12-05T15:00:00.000Z",
-      name: "Team budget 2027",
-    },
-    {
-      content: "Quarterly review\nRevenue up",
-      id: "1WorkQuarterlySlides0000",
-      mimeType: SLIDES,
-      modifiedTime: "2026-12-01T09:00:00.000Z",
-      name: "Quarterly review",
-    },
-  ],
-};
-
-// https://developers.google.com/workspace/drive/api/reference/rest/v3/files#File
-const resource = (file: Stored) => {
-  const { content, target, ...fields } = file;
-  return {
-    createdTime: "2026-01-01T00:00:00.000Z",
-    kind: "drive#file",
-    ownedByMe: true,
-    shared: false,
-    ...(file.mimeType.startsWith("application/vnd.google-apps.")
-      ? {}
-      : { size: String(content.length) }),
-    ...fields,
-    parents: file.parents ?? ["root"],
-    starred: file.starred ?? false,
-    trashed: file.trashed ?? false,
-    webViewLink: `https://drive.google.com/file/d/${file.id}/view`,
-    ...(target === undefined
-      ? {}
-      : { shortcutDetails: { targetId: target, targetMimeType: SHEET } }),
-  };
-};
-
-const unquoted = (value: string) => value.replaceAll(/\\(?<c>.)/gu, "$<c>");
-
-// Enough of Drive's search language for the proof: the words of contains terms (any matches),
-// and mimeType = or contains.
-const matches = (file: Stored, q: string) => {
-  const words = [...q.matchAll(/contains '(?<v>(?:[^'\\]|\\.)*)'/gu)]
-    .filter((match) => !match[0].startsWith("mimeType"))
-    .map((match) => unquoted(match.groups?.v ?? "").toLowerCase());
-  const haystack = `${file.name}\n${file.content}`.toLowerCase();
-  const mime = /mimeType = '(?<v>[^']+)'/u.exec(q)?.groups?.v;
-  return (
-    (words.length === 0 || words.some((word) => haystack.includes(word))) &&
-    (mime === undefined || file.mimeType === mime)
-  );
-};
-
-const list = (files: readonly Stored[], query: Record<string, string>) => {
-  const q = query.q ?? "";
-  if (query.orderBy !== undefined && q.includes("fullText")) {
-    return error(
-      400,
-      "Sorting is not supported for queries with fullText terms. Results are always in descending relevance order.",
-      "badRequest"
-    );
-  }
-  const found = files.filter((file) => matches(file, q));
-  const sorted =
-    query.orderBy === "modifiedTime desc"
-      ? found.toSorted((a, b) => b.modifiedTime.localeCompare(a.modifiedTime))
-      : found;
-  return {
-    body: {
-      files: sorted.slice(0, Number(query.pageSize ?? 100)).map(resource),
-      incompleteSearch: false,
-      kind: "drive#fileList",
-    },
-    status: 200,
-  };
-};
+import { VERSIONS } from "./fake-versions.ts";
 
 const ROUTES = [
   ...SHARING,
   ...APPROVALS_AND_COMMENTS,
-  ...REPLIES_AND_VERSIONS,
+  ...REPLIES,
+  ...VERSIONS,
   ...ACCOUNT,
 ];
 const others = (request: Request) => routed(ROUTES, request);
@@ -187,6 +47,37 @@ const created = (given: Record<string, unknown>): Stored => ({
     : {}),
 });
 
+// https://developers.google.com/workspace/drive/api/guides/manage-uploads
+const uploadTo = (request: Request, files: Stored[]): Answer | undefined => {
+  const match =
+    /^\/upload\/drive\/v3\/files(?:\/(?<id>[A-Za-z0-9_-]+))?$/u.exec(
+      request.path
+    );
+  if (match === null) {
+    return undefined;
+  }
+  const { bytes, meta, type } = uploaded(request);
+  const fields: Record<string, unknown> = meta;
+  const id = match.groups?.id;
+  const replacing = files.find((each) => each.id === id);
+  if (id !== undefined && replacing === undefined) {
+    return notFound(`File ${id}`);
+  }
+  const file = replacing ?? {
+    ...created(fields),
+    mimeType: textOf(fields.mimeType) ?? type,
+  };
+  Object.assign(file, {
+    content: bytes.toString("utf-8"),
+    modifiedTime: NOW,
+    name: textOf(fields.name) ?? file.name,
+  });
+  if (replacing === undefined) {
+    files.push(file);
+  }
+  return ok(resource(file));
+};
+
 // Creating, changing, copying and deleting, as JSON: no bytes.
 const write = (request: Request, files: Stored[]): Answer | undefined => {
   const { method, path, query = {} } = request;
@@ -195,6 +86,10 @@ const write = (request: Request, files: Stored[]): Answer | undefined => {
     const file = created(given);
     files.push(file);
     return ok(resource(file));
+  }
+  const upload = uploadTo(request, files);
+  if (upload !== undefined) {
+    return upload;
   }
   if (method === "DELETE" && path === "/drive/v3/files/trash") {
     files.splice(
@@ -273,7 +168,7 @@ const read = (request: Request, files: readonly Stored[]): Answer => {
   }
   if (exporting !== undefined) {
     return (EXPORTS[file.mimeType] ?? []).includes(query.mimeType ?? "")
-      ? { body: file.content, status: 200 }
+      ? contentOf(request, file.content, query.mimeType ?? "")
       : error(
           403,
           "Export only supports Docs Editors files.",
@@ -287,7 +182,7 @@ const read = (request: Request, files: readonly Stored[]): Answer => {
           "Only files with binary content can be downloaded. Use Export with Docs Editors files.",
           "fileNotDownloadable"
         )
-      : { body: file.content, status: 200 };
+      : contentOf(request, file.content, file.mimeType);
   }
   return ok(resource(file));
 };

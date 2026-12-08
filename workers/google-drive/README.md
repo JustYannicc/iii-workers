@@ -11,7 +11,7 @@ Drive is a service of the Google suite. One Google sign-in serves Drive, [Gmail]
 
 ## Drive and the `storage` worker
 
-iii's stock `storage` worker keeps plain bytes in buckets (S3, GCS, R2, a local folder). Drive is meant to become one such bucket later, for files as bytes, which needs a provider seam in `storage` and connect passing binary answers on. What stays here is what `storage` has no place for: searching Drive, reading Google's own formats as text, shared drives and shortcuts. Office files in Drive go to the stock `document` worker, which turns them into Markdown, once their bytes can travel.
+Of iii's stock workers, `storage` is the layer Drive sits nearest: it keeps plain bytes in buckets (S3, GCS, R2, a local folder), and Drive is meant to become one such bucket later, through a provider seam `storage` does not have yet. `document` turns Office files into Markdown and edits nothing; an Office file from `google-drive::files::download` can go there. `browser` is the planned route for what Google's API lacks. `email` and `media` hold nothing of Drive's. What stays here is what none of them has a place for: searching Drive, Google's own formats read as text, sharing and access requests, comments and approvals, versions, labels and shared drives.
 
 ## Connect an account
 
@@ -46,7 +46,7 @@ pnpm call connect::accounts::sign-in '{"service":"google-drive","account":"work"
 | `google-drive::files::read` | A file by id or by its Docs, Sheets, Slides or Drive link: a Doc as Markdown, a Sheet's first sheet as CSV, Slides and text files as text. A shortcut is read as its file |
 | `google-drive::labels::list` | The Workspace labels on a file, with their values |
 
-**Files and folders** (no bytes: see what is not here)
+**Files and folders**
 
 | Function | Does |
 | --- | --- |
@@ -58,6 +58,15 @@ pnpm call connect::accounts::sign-in '{"service":"google-drive","account":"work"
 | `google-drive::files::generate-ids` | Ids to give files on a later create or copy |
 | `google-drive::files::cse-token` | A client-side encryption token, for Workspace accounts that use it |
 | `google-drive::labels::modify` | Add, change or remove labels, all or none |
+
+**Files as bytes** (base64 both ways, as large as connect passes on: its `most_answer_megabytes` setting, 10 MB unless changed; larger fails with `AnswerTooLarge`)
+
+| Function | Does |
+| --- | --- |
+| `google-drive::files::download` | A file as it is, by id or link; a Google Doc as PDF or Word, a Sheet as Excel or PDF, Slides as PDF or PowerPoint, a Drawing as PDF or PNG. Forms, Sites and folders fail with `NotDownloadable` |
+| `google-drive::files::upload` | A new file into a folder or My Drive, optionally made a Google Doc, Sheet or Slides; or, with `replace_id`, a new version of a file. One multipart request, so a file never exists without its name |
+| `google-drive::revisions::download` | An earlier version of a file with bytes |
+| `google-drive::revisions::restore` | Make an earlier version current, by uploading it again as the newest; a Google Doc, Sheet or Slides refuses with `NotOffered` and its route |
 
 **Sharing**
 
@@ -115,9 +124,8 @@ How the search is built:
 
 | Function | Why not yet | Planned route |
 | --- | --- | --- |
-| `google-drive::files::download`, `google-drive::files::upload`, `google-drive::revisions::download` | Connect passes on JSON and text, not bytes | Drive's own API once connect carries bytes |
-| `google-drive::folders::download` | No zip in Google's API, and no bytes | Each file through the API, zipped in the worker |
-| `google-drive::revisions::restore` | The API cannot restore a Google file's version | The browser route; for other files, download and upload again |
+| `google-drive::folders::download` | No zip in Google's API, and the worker does not zip yet | Each file through `google-drive::files::download`, zipped in the worker |
+| `google-drive::revisions::restore` for a Google Doc, Sheet or Slides | The API cannot restore a Google file's version | The browser route, on the file's version history |
 | `google-drive::activity::list` | Drive Activity API is on `driveactivity.googleapis.com` | That API (scope `drive.activity.readonly`) once connect reaches a second address |
 | `google-drive::label-definitions::list` | Drive Labels API is on `drivelabels.googleapis.com` | That API (scope `drive.labels.readonly`), the same way |
 | `google-drive::files::create-app` | No API makes Sites or My Maps; Apps Script is on `script.googleapis.com` | The browser route; the Apps Script API once connect reaches a second address |
@@ -125,7 +133,7 @@ How the search is built:
 
 The browser route is iii's stock `browser` worker driving drive.google.com in a browser profile where the account is signed in, behind the same function, so a caller cannot tell the difference. It needs a person to sign in to Google once in that profile, and that person's consent to an agent acting through their signed-in browser.
 
-Not possible from a server at all: making files available offline, scanning with the phone's camera, printing, and Drive for desktop's sync, which belong to a person's own device (download covers printing once it exists).
+Not possible from a server at all: making files available offline, scanning with the phone's camera, printing, and Drive for desktop's sync, which belong to a person's own device (`google-drive::files::download` covers printing).
 
 ## Settings
 
@@ -139,6 +147,8 @@ Change it with `configuration::set` on the entry `google-drive`. The worker also
 
 | Failure | Means | What helps |
 | --- | --- | --- |
+| `NotDownloadable` | `google-drive::files::download` or `::revisions::download` on a form, a site, a folder or a Google file's version, which have no file to download | Open its `web_link` |
+| `AnswerTooLarge` | The file is larger than connect passes on | Raise connect's `most_answer_megabytes`, or open the `web_link` |
 | `AccountNotFound` | No Google account is connected, or none has that name | A person opens its `sign_in_url` |
 | `SignInRequired` | The sign-in was revoked, or Drive is not turned on for the account | A person opens its `sign_in_url` |
 | `ServiceUnavailable` | Google or connect could not be reached; the sign-in is kept | Try again later |
@@ -155,7 +165,7 @@ No function is open to agents without approval ([`iii-permissions.yaml`](iii-per
 
 ## What is not here, and why
 
-- **Bytes, in or out**: downloading a PDF, an image, an Office file or a version's content, exporting to docx, xlsx or pdf, and uploading a file (`files.create` and `files.update` with media). Their functions refuse until connect carries bytes; connect's open change that does so adds the download.
+- **Files larger than connect passes on** (10 MB unless its `most_answer_megabytes` setting says otherwise) fail with `AnswerTooLarge`; Drive's resumable upload, for larger files, is not used.
 - **Links with a `resourcekey`.** Some files shared by link before 2021 need the key in a header, and connect sends no headers per call; such a file answers 404.
 - **Watching for changes** (`files.watch`, `changes.watch`, `channels.stop`). Drive's push notifications need a public HTTPS address that Google calls; `google-drive::changes::list` from a saved token covers the same need by asking.
 - **Team drives** (`teamdrives.*`). Google replaced them with shared drives ([`drives`](https://developers.google.com/workspace/drive/api/reference/rest/v3/teamdrives)), which are here.

@@ -1,0 +1,266 @@
+// Files as bytes through connect: download (Google files exported), upload (one multipart request,
+// so a new file never exists without its name), earlier versions. Names and bytes never go on the
+// wide event; ids, types and sizes do.
+import { randomUUID } from "node:crypto";
+
+import { Effect, Schema } from "effect";
+import { implement } from "iii-effect";
+import { given } from "signalbox-connect/service";
+
+import {
+  downloadFile,
+  downloadRevision,
+  NotDownloadable,
+  NotOffered,
+  restoreRevision,
+  uploadFile,
+} from "./contracts.ts";
+import {
+  ask,
+  DETAIL_FIELDS,
+  detailed,
+  DriveFile,
+  DriveFileDetails,
+  FILE_FIELDS,
+  note,
+  path,
+  SHORTCUT,
+} from "./drive.ts";
+import { fileIdOf } from "./links.ts";
+import { service } from "./service.ts";
+
+const GOOGLE = "application/vnd.google-apps.";
+const PDF = "application/pdf";
+const OFFICE = {
+  doc: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  sheet: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  slides:
+    "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+};
+
+// What each Google format is exported as, by what the caller asked for; the first is the default.
+// https://developers.google.com/workspace/drive/api/guides/ref-export-formats
+const EXPORTS: Readonly<
+  Record<string, Readonly<Partial<Record<"pdf" | "office" | "png", string>>>>
+> = {
+  [`${GOOGLE}document`]: { office: OFFICE.doc, pdf: PDF },
+  [`${GOOGLE}drawing`]: { pdf: PDF, png: "image/png" },
+  [`${GOOGLE}presentation`]: { office: OFFICE.slides, pdf: PDF },
+  [`${GOOGLE}spreadsheet`]: { office: OFFICE.sheet, pdf: PDF },
+};
+const DEFAULT_AS: Readonly<Record<string, "pdf" | "office">> = {
+  [`${GOOGLE}spreadsheet`]: "office",
+};
+
+const exportOf = (
+  mime: string,
+  as: "pdf" | "office" | "png" | undefined
+): string | undefined => {
+  const formats = EXPORTS[mime] ?? {};
+  return formats[as ?? DEFAULT_AS[mime] ?? "pdf"] ?? formats.pdf;
+};
+
+const metadata = (account: string | undefined, id: string) =>
+  ask(DriveFile, {
+    account,
+    method: "GET",
+    path: path(id),
+    query: { fields: FILE_FIELDS, supportsAllDrives: true },
+  });
+
+const sizeOf = (base64: string) => Buffer.byteLength(base64, "base64");
+
+// https://developers.google.com/workspace/drive/api/reference/rest/v3/files/get (alt=media)
+// https://developers.google.com/workspace/drive/api/reference/rest/v3/files/export
+export const downloadFileLive = implement(downloadFile, (input) =>
+  Effect.gen(function* download() {
+    const { account } = input;
+    const id = fileIdOf(input.id) ?? input.id;
+    const found = yield* metadata(account, id);
+    const target = found.shortcutDetails?.targetId;
+    const file =
+      found.mimeType === SHORTCUT && target !== undefined
+        ? yield* metadata(account, target)
+        : found;
+    const exportAs = exportOf(file.mimeType, input.as);
+    if (exportAs === undefined && file.mimeType.startsWith(GOOGLE)) {
+      return yield* new NotDownloadable({ mime_type: file.mimeType });
+    }
+    const downloaded = yield* service.download({
+      account,
+      method: "GET",
+      ...(exportAs === undefined
+        ? {
+            path: path(file.id),
+            query: { alt: "media", supportsAllDrives: true },
+          }
+        : { path: `${path(file.id)}/export`, query: { mimeType: exportAs } }),
+    });
+    const size = sizeOf(downloaded.base64);
+    yield* note({
+      file: {
+        exported: exportAs !== undefined,
+        id: file.id,
+        mime_type: file.mimeType,
+        size,
+      },
+    });
+    return {
+      base64: downloaded.base64,
+      id: file.id,
+      // Drive's own word for the type; a download's header may add a charset to it.
+      mime_type: exportAs ?? file.mimeType,
+      name: file.name,
+      size,
+    };
+  })
+);
+
+const CONVERT: Readonly<Record<string, string>> = {
+  document: `${GOOGLE}document`,
+  presentation: `${GOOGLE}presentation`,
+  spreadsheet: `${GOOGLE}spreadsheet`,
+};
+
+/** One multipart/related body: the file's metadata as JSON, then its bytes. */
+const multipart = (
+  metadataJson: string,
+  contentType: string,
+  base64: string
+) => {
+  const boundary = `drive-${randomUUID()}`;
+  const head = `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${metadataJson}\r\n--${boundary}\r\nContent-Type: ${contentType}\r\n\r\n`;
+  return {
+    base64: Buffer.concat([
+      Buffer.from(head, "utf-8"),
+      Buffer.from(base64, "base64"),
+      Buffer.from(`\r\n--${boundary}--`, "utf-8"),
+    ]).toString("base64"),
+    content_type: `multipart/related; boundary=${boundary}`,
+  };
+};
+
+// https://developers.google.com/workspace/drive/api/guides/manage-uploads#multipart
+export const uploadFileLive = implement(uploadFile, (input) =>
+  Effect.gen(function* upload() {
+    const meta = given({
+      description: input.description,
+      mimeType:
+        input.convert_to === undefined ? undefined : CONVERT[input.convert_to],
+      name: input.name,
+      parents:
+        input.replace_id === undefined && input.parent_id !== undefined
+          ? [input.parent_id]
+          : undefined,
+    });
+    const uploaded = yield* ask(DriveFileDetails, {
+      account: input.account,
+      bytes: multipart(JSON.stringify(meta), input.content_type, input.base64),
+      method: input.replace_id === undefined ? "POST" : "PATCH",
+      path:
+        input.replace_id === undefined
+          ? "/upload/drive/v3/files"
+          : `/upload${path(input.replace_id)}`,
+      query: {
+        addParents:
+          input.replace_id !== undefined && input.parent_id !== undefined
+            ? input.parent_id
+            : undefined,
+        fields: DETAIL_FIELDS,
+        supportsAllDrives: true,
+        uploadType: "multipart",
+      },
+    });
+    yield* note({
+      file: {
+        converted: input.convert_to ?? null,
+        id: uploaded.id,
+        new_version: input.replace_id !== undefined,
+        size: sizeOf(input.base64),
+      },
+    });
+    return detailed(uploaded);
+  })
+);
+
+// https://developers.google.com/workspace/drive/api/reference/rest/v3/revisions/get
+const Revision = Schema.Struct({ id: Schema.String, mimeType: Schema.String });
+
+const revisionBytes = (
+  account: string | undefined,
+  fileId: string,
+  id: string
+) =>
+  Effect.gen(function* bytes() {
+    const revision = yield* ask(Revision, {
+      account,
+      method: "GET",
+      path: `${path(fileId)}/revisions/${encodeURIComponent(id)}`,
+      query: { fields: "id,mimeType" },
+    });
+    if (revision.mimeType.startsWith(GOOGLE)) {
+      return yield* new NotDownloadable({ mime_type: revision.mimeType });
+    }
+    const downloaded = yield* service.download({
+      account,
+      method: "GET",
+      path: `${path(fileId)}/revisions/${encodeURIComponent(id)}`,
+      query: { alt: "media" },
+    });
+    return { base64: downloaded.base64, mime_type: revision.mimeType };
+  });
+
+export const downloadRevisionLive = implement(downloadRevision, (input) =>
+  Effect.gen(function* download() {
+    const file = yield* metadata(input.account, input.file_id);
+    const got = yield* revisionBytes(input.account, input.file_id, input.id);
+    const size = sizeOf(got.base64);
+    yield* note({ revision: { file_id: input.file_id, id: input.id, size } });
+    return { ...got, id: input.id, name: file.name, size };
+  })
+);
+
+// Uploading an old version's bytes as the newest: Drive keeps the versions in between.
+export const restoreRevisionLive = implement(restoreRevision, (input) =>
+  Effect.gen(function* restore() {
+    const file = yield* metadata(input.account, input.file_id);
+    if (file.mimeType.startsWith(GOOGLE)) {
+      return yield* new NotOffered({
+        capability: "Restoring a version of a Google Doc, Sheet or Slides",
+        reason: "Google's API cannot restore a Google file's version.",
+        route:
+          "iii's browser worker on the file's version history, in a browser profile where the account is signed in.",
+      });
+    }
+    const got = yield* revisionBytes(
+      input.account,
+      input.file_id,
+      input.id
+    ).pipe(
+      Effect.catchTag("NotDownloadable", (failure) =>
+        Effect.fail(
+          new NotOffered({
+            capability: "Restoring this version",
+            reason: `the version is ${failure.mime_type}, which has no bytes to upload again.`,
+            route: "iii's browser worker on the file's version history.",
+          })
+        )
+      )
+    );
+    const restored = yield* ask(DriveFileDetails, {
+      account: input.account,
+      bytes: { base64: got.base64, content_type: got.mime_type },
+      method: "PATCH",
+      path: `/upload${path(input.file_id)}`,
+      query: {
+        fields: DETAIL_FIELDS,
+        supportsAllDrives: true,
+        uploadType: "media",
+      },
+    });
+    yield* note({
+      revision: { file_id: input.file_id, id: input.id, restored: true },
+    });
+    return detailed(restored);
+  })
+);

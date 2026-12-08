@@ -18,6 +18,7 @@ import {
   UnexpectedAnswer,
 } from "../src/contracts.ts";
 import { getFileLive, listFilesLive, readFileLive } from "../src/files.ts";
+import { service } from "../src/service.ts";
 import { settings } from "../src/settings.ts";
 
 const functions = (maxChars = 100_000) =>
@@ -61,10 +62,14 @@ const drive =
   };
 
 await test("a page of files covers shared drives and is newest first", async () => {
-  const { run, sent } = withConnect(functions(), {
-    body: { files: [DOC], kind: "drive#fileList", nextPageToken: "n2" },
-    status: 200,
-  });
+  const { run, sent } = withConnect(
+    functions(),
+    {
+      body: { files: [DOC], kind: "drive#fileList", nextPageToken: "n2" },
+      status: 200,
+    },
+    { service: service.service }
+  );
   const result = await run(
     call(listFiles, { limit: 5, query: "name contains 'budget'" })
   );
@@ -95,10 +100,14 @@ await test("a page of files covers shared drives and is newest first", async () 
 });
 
 await test("a search with a fullText term asks for no order, which Drive refuses", async () => {
-  const { run, sent } = withConnect(functions(), {
-    body: { files: [] },
-    status: 200,
-  });
+  const { run, sent } = withConnect(
+    functions(),
+    {
+      body: { files: [] },
+      status: 200,
+    },
+    { service: service.service }
+  );
   await run(call(listFiles, { query: "fullText contains 'invoice'" }));
   assert.equal(sent[0]?.query?.orderBy, undefined);
 });
@@ -106,7 +115,8 @@ await test("a search with a fullText term asks for no order, which Drive refuses
 await test("a Google Doc is read as Markdown", async () => {
   const { run, sent } = withConnect(
     functions(),
-    drive({ [ID]: DOC }, { [ID]: "# Budget\n\n| Rent | 1200 |" })
+    drive({ [ID]: DOC }, { [ID]: "# Budget\n\n| Rent | 1200 |" }),
+    { service: service.service }
   );
   const result = await run(call(readFile, { id: ID }));
   assert.deepEqual(
@@ -141,7 +151,8 @@ await test("a Docs, Sheets or Drive link is read as the file it names", async ()
     links.map(async (link) => {
       const { run, sent } = withConnect(
         functions(),
-        drive({ [ID]: DOC }, { [ID]: "text" })
+        drive({ [ID]: DOC }, { [ID]: "text" }),
+        { service: service.service }
       );
       const result = await run(call(readFile, { id: link }));
       assert.ok(result._tag === "Success", link);
@@ -171,7 +182,8 @@ await test("a shortcut is followed to its file, and a Sheet is its first sheet a
         },
       },
       { [SHEET]: "a,b\n1,2" }
-    )
+    ),
+    { service: service.service }
   );
   const result = await run(call(readFile, { id: ID }));
   assert.deepEqual(
@@ -192,7 +204,8 @@ await test("a shortcut is followed to its file, and a Sheet is its first sheet a
 await test("a text file is downloaded as it is, from any drive", async () => {
   const { run, sent } = withConnect(
     functions(),
-    drive({ [ID]: { ...DOC, mimeType: "text/plain" } }, { [ID]: "notes" })
+    drive({ [ID]: { ...DOC, mimeType: "text/plain" } }, { [ID]: "notes" }),
+    { service: service.service }
   );
   const result = await run(call(readFile, { id: ID }));
   assert.deepEqual(sent[1]?.query, { alt: "media", supportsAllDrives: "true" });
@@ -207,7 +220,8 @@ await test("text is cut at the setting, or at what the caller asks for", async (
   const long = "x".repeat(2500);
   const { run } = withConnect(
     functions(1000),
-    drive({ [ID]: DOC }, { [ID]: long })
+    drive({ [ID]: DOC }, { [ID]: long }),
+    { service: service.service }
   );
   const bySetting = await run(call(readFile, { id: ID }));
   assert.ok(bySetting._tag === "Success");
@@ -224,7 +238,8 @@ await test("text is cut at the setting, or at what the caller asks for", async (
 await test("a file that is not text is refused without downloading it, with where to open it", async () => {
   const { run, sent } = withConnect(
     functions(),
-    drive({ [ID]: { ...DOC, mimeType: "application/pdf" } }, {})
+    drive({ [ID]: { ...DOC, mimeType: "application/pdf" } }, {}),
+    { service: service.service }
   );
   const result = await run(call(readFile, { id: ID }));
   assert.ok(result._tag === "Failure" && result.failure instanceof NotText);
@@ -244,7 +259,9 @@ await test("an id that could leave the files path, or a link elsewhere, reaches 
   ];
   await Promise.all(
     ids.map(async (id) => {
-      const { run, sent } = withConnect(functions(), drive({}, {}));
+      const { run, sent } = withConnect(functions(), drive({}, {}), {
+        service: service.service,
+      });
       const result = await run(call(readFile, { id }));
       assert.equal(result._tag, "Failure", id);
       assert.equal(sent.length, 0, id);
@@ -293,10 +310,14 @@ await test("the wide event says which file and how much, never its name or text"
 });
 
 await test("a word in quotes is not a fullText term, so the order stays", async () => {
-  const { run, sent } = withConnect(functions(), {
-    body: { files: [] },
-    status: 200,
-  });
+  const { run, sent } = withConnect(
+    functions(),
+    {
+      body: { files: [] },
+      status: 200,
+    },
+    { service: service.service }
+  );
   await run(
     call(listFiles, { query: String.raw`name contains 'fullText \'notes'` })
   );
@@ -309,7 +330,8 @@ await test("a folder fails with NotText that says it has no content, not that by
     drive(
       { [ID]: { ...DOC, mimeType: "application/vnd.google-apps.folder" } },
       {}
-    )
+    ),
+    { service: service.service }
   );
   const result = await run(call(readFile, { id: ID }));
   assert.ok(result._tag === "Failure" && result.failure instanceof NotText);
@@ -329,7 +351,8 @@ await test("a shortcut whose file is gone is Drive's refusal", async () => {
         },
       },
       {}
-    )
+    ),
+    { service: service.service }
   );
   const result = await run(call(readFile, { id: ID }));
   assert.ok(
@@ -350,7 +373,8 @@ await test("an id from Drive that could leave the path is an unexpected answer, 
         },
       },
       {}
-    )
+    ),
+    { service: service.service }
   );
   const result = await run(call(readFile, { id: ID }));
   assert.ok(
@@ -365,7 +389,8 @@ await test("an uploaded Markdown file says so, and a cut never splits a characte
     drive(
       { [ID]: { ...DOC, mimeType: "text/markdown" } },
       { [ID]: "ab\u{1F600}cd" }
-    )
+    ),
+    { service: service.service }
   );
   const result = await run(call(readFile, { id: ID, max_chars: 3 }));
   assert.ok(result._tag === "Success");
