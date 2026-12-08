@@ -137,3 +137,22 @@ export const listMedia = defineFunction({
     }),
   }),
 });
+
+export {
+  addAlbumItems,
+  addEnrichment,
+  createAlbum,
+  Enrichment,
+  getAlbum,
+  listAlbums,
+  removeAlbumItems,
+  updateAlbum,
+} from "./album-contracts.ts";
+export {
+  batchGetLibraryItems,
+  getLibraryItem,
+  listLibraryItems,
+  searchLibraryItems,
+  updateLibraryItem,
+} from "./item-contracts.ts";
+export { Album, LibraryFailure, LibraryItem } from "./library-shapes.ts";
