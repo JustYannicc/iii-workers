@@ -24,6 +24,18 @@ import { service } from "./service.ts";
 import { settings } from "./settings.ts";
 import { anchorsOf, commentOf, suggestionOf, Threads } from "./threads.ts";
 
+/**
+ * The threads from `start` on that fit `most` characters of JSON, at least one so a long thread
+ * cannot stall the reading, and where the next page starts.
+ */
+const pageOf = <A>(all: readonly A[], start: number, most: number) => {
+  const rest = all.slice(start);
+  const fitted = within(rest, most);
+  const kept = fitted.kept.length === 0 ? rest.slice(0, 1) : fitted.kept;
+  const more = start + kept.length < all.length;
+  return { cut: more, kept, next: more ? start + kept.length : null };
+};
+
 const threadsOf = (input: {
   readonly account?: string | undefined;
   readonly document_id: string;
@@ -47,11 +59,17 @@ export const listCommentsLive = implement(listComments, (input) =>
         (each) =>
           (input.status === undefined || each.status === input.status) &&
           (input.tab_id === undefined ||
+            each.ranges.length === 0 ||
             each.ranges.some((range) => range.tab_id === input.tab_id))
       );
-    const part = within(all, getMaxChars);
+    const part = pageOf(all, input.from ?? 0, getMaxChars);
     log.set({ document: { comments: all.length, cut: part.cut } });
-    return { comments: part.kept, cut: part.cut, revision_id };
+    return {
+      comments: part.kept,
+      cut: part.cut,
+      next: part.next,
+      revision_id,
+    };
   })
 );
 
@@ -65,9 +83,14 @@ export const listSuggestionsLive = implement(listSuggestions, (input) =>
       .filter(
         (each) => input.status === undefined || each.status === input.status
       );
-    const part = within(all, getMaxChars);
+    const part = pageOf(all, input.from ?? 0, getMaxChars);
     log.set({ document: { cut: part.cut, suggestions: all.length } });
-    return { cut: part.cut, revision_id, suggestions: part.kept };
+    return {
+      cut: part.cut,
+      next: part.next,
+      revision_id,
+      suggestions: part.kept,
+    };
   })
 );
 

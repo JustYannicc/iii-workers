@@ -8,14 +8,23 @@ import { withConnect } from "signalbox-connect/testing";
 import {
   countDocument,
   findText,
+  getText,
   insertText,
   NotOffered,
+  PatternTooSlow,
   removeBullets,
+  restoreVersion,
+  SegmentNotFound,
 } from "../src/contracts.ts";
-import { plannedContracts, plannedIds } from "../src/planned.ts";
-import { DOCUMENT, functions, once } from "./fixture.ts";
+import { insertGaps } from "../src/planned-editor.ts";
+import { fileGaps } from "../src/planned-files.ts";
+import { toolGaps } from "../src/planned-tools.ts";
+import { DOCUMENT, functions, once, textRun } from "./fixture.ts";
 
 const google = { body: DOCUMENT, status: 200 };
+const plannedIds = [...insertGaps, ...toolGaps, ...fileGaps].map(
+  (contract) => contract.id
+);
 
 await test("find answers each match's range, tables included, and case matters only when asked", async () => {
   const { run } = withConnect(functions(), google);
@@ -86,17 +95,102 @@ await test("text goes into a header from index 0 by its segment id, and bullets 
 });
 
 await test("every capability no API offers is a function that says so and names its route, asking Google nothing", async () => {
-  assert.ok(plannedIds.length > 20);
+  assert.equal(plannedIds.length, 39);
   assert.ok(plannedIds.every((id) => id.startsWith("google-docs::")));
   assert.equal(new Set(plannedIds).size, plannedIds.length);
   const { run, sent } = withConnect(functions(), google);
-  const restore = plannedContracts.find(
-    (each) => each.id === "google-docs::versions::restore"
+  const result = await run(
+    call(restoreVersion, { document_id: "doc1", revision_id: "rev1" })
   );
-  assert.ok(restore !== undefined);
-  const result = await run(call(restore, { document_id: "doc1" }));
   assert.ok(result._tag === "Failure" && result.failure instanceof NotOffered);
   assert.match(result.failure.reason, /cannot restore/u);
   assert.match(result.failure.planned_route, /browser/u);
   assert.deepEqual(sent, []);
+});
+
+const withHeader = {
+  body: {
+    ...DOCUMENT,
+    tabs: [
+      {
+        ...DOCUMENT.tabs[0],
+        documentTab: {
+          ...DOCUMENT.tabs[0]?.documentTab,
+          headers: {
+            "kix.h1": {
+              content: [
+                {
+                  endIndex: 6,
+                  paragraph: { elements: [textRun(0, "Draft\n")] },
+                  startIndex: 0,
+                },
+              ],
+              headerId: "kix.h1",
+            },
+          },
+        },
+      },
+    ],
+  },
+  status: 200,
+};
+
+await test("a header's text is read and found by its segment id, from index 0", async () => {
+  const { run } = withConnect(functions(), withHeader);
+  const text = await run(
+    call(getText, { document_id: "doc1", segment_id: "kix.h1" })
+  );
+  assert.ok(text._tag === "Success");
+  assert.deepEqual(text.success.paragraphs, [
+    { cell: null, end_index: 6, start_index: 0, style: null, text: "Draft\n" },
+  ]);
+  const found = await run(
+    call(findText, { document_id: "doc1", find: "aft", segment_id: "kix.h1" })
+  );
+  assert.ok(found._tag === "Success");
+  assert.deepEqual(found.success.matches, [
+    { end_index: 5, start_index: 2, text: "aft" },
+  ]);
+  const missing = await run(
+    call(getText, { document_id: "doc1", segment_id: "kix.gone" })
+  );
+  assert.ok(
+    missing._tag === "Failure" && missing.failure instanceof SegmentNotFound
+  );
+});
+
+await test("a pattern that would run for ever is stopped and named, and matched text is bounded", async () => {
+  const slow = {
+    body: {
+      ...DOCUMENT,
+      tabs: [
+        {
+          ...DOCUMENT.tabs[0],
+          documentTab: {
+            body: {
+              content: [
+                {
+                  endIndex: 43,
+                  paragraph: { elements: [textRun(1, `${"a".repeat(40)}!\n`)] },
+                  startIndex: 1,
+                },
+              ],
+            },
+          },
+        },
+      ],
+    },
+    status: 200,
+  };
+  const { run } = withConnect(functions({ textMaxChars: 10 }), slow);
+  const stuck = await run(
+    call(findText, { document_id: "doc1", find: "(a+)+$", regex: true })
+  );
+  assert.ok(
+    stuck._tag === "Failure" && stuck.failure instanceof PatternTooSlow
+  );
+  const bounded = await run(call(findText, { document_id: "doc1", find: "a" }));
+  assert.ok(bounded._tag === "Success");
+  assert.equal(bounded.success.matches.length, 10);
+  assert.equal(bounded.success.cut, true);
 });

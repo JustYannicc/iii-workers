@@ -1,8 +1,13 @@
 // How a document becomes the functions' answers: paragraphs with their indexes (and the table
 // cell each sits in), tables, matches and counts, and content cut into parts no larger than a
 // setting.
+import { runInNewContext } from "node:vm";
+
+import { Effect, Schema } from "effect";
+
 import type { Element } from "./document.ts";
 import { indexOf } from "./document.ts";
+import { PatternTooSlow } from "./fields.ts";
 
 const OBJECT = "￼";
 
@@ -73,31 +78,71 @@ export const tablesOf = (elements: readonly Element[]) =>
         ]
   );
 
-/** Where `pattern` matches, paragraph by paragraph, and whether there were more than `most`. */
-export const findIn = (
-  lines: readonly Line[],
-  pattern: RegExp,
-  most: number
-) => {
-  const matches: { start_index: number; end_index: number; text: string }[] =
-    [];
-  for (const line of lines) {
-    for (const hit of line.text.matchAll(pattern)) {
-      if (hit[0] !== "") {
-        if (matches.length === most) {
-          return { cut: true, matches };
-        }
-        const start = line.start_index + hit.index;
-        matches.push({
-          end_index: start + hit[0].length,
-          start_index: start,
-          text: hit[0],
-        });
+// A pattern a caller wrote can take exponential time on some text; it runs in a context of its
+// own that is stopped after this long.
+const MOST_PATTERN_MS = 500;
+
+// Run inside that context: every match of the pattern in every paragraph, as [paragraph, index,
+// text], until `most` matches or `mostChars` characters of matched text.
+const SEARCH = `
+const found = [];
+let chars = 0;
+let cut = false;
+search: for (let line = 0; line < texts.length; line += 1) {
+  for (const hit of texts[line].matchAll(new RegExp(source, flags))) {
+    if (hit[0] !== "") {
+      if (found.length === most || chars + hit[0].length > mostChars) {
+        cut = true;
+        break search;
       }
+      chars += hit[0].length;
+      found.push([line, hit.index, hit[0]]);
     }
   }
-  return { cut: false, matches };
-};
+}
+({ cut, found });
+`;
+
+/**
+ * Where `source` matches, paragraph by paragraph: at most `most` matches and `mostChars` characters
+ * of matched text, and whether there were more. A pattern that runs out of time is PatternTooSlow.
+ */
+export const findIn = (
+  lines: readonly Line[],
+  pattern: { readonly source: string; readonly flags: string },
+  limits: { readonly most: number; readonly mostChars: number }
+) =>
+  Effect.try({
+    catch: () => new PatternTooSlow({ milliseconds: MOST_PATTERN_MS }),
+    try: () =>
+      runInNewContext(
+        SEARCH,
+        {
+          flags: pattern.flags,
+          most: limits.most,
+          mostChars: limits.mostChars,
+          source: pattern.source,
+          texts: lines.map((line) => line.text),
+        },
+        { timeout: MOST_PATTERN_MS }
+      ) as unknown,
+  }).pipe(
+    Effect.map((result) => {
+      const { cut, found } = Schema.decodeUnknownSync(Searched)(result);
+      return {
+        cut,
+        matches: found.map(([line, index, text]) => {
+          const start = (lines[line]?.start_index ?? 0) + index;
+          return { end_index: start + text.length, start_index: start, text };
+        }),
+      };
+    })
+  );
+
+const Searched = Schema.Struct({
+  cut: Schema.Boolean,
+  found: Schema.Array(Schema.Tuple([Schema.Int, Schema.Int, Schema.String])),
+});
 
 /** Characters as a person sees them: an emoji or an accented letter is one. */
 const charactersOf = (text: string) =>

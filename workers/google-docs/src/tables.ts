@@ -9,6 +9,7 @@ import {
   Edited,
   Failure,
   fieldMask,
+  plain,
   Position,
   segmentId,
   styleChecked,
@@ -19,6 +20,13 @@ import {
 
 const table = {
   ...target,
+  segment_id: segmentId,
+  table_start_index: tableStart,
+};
+
+/** Column widths, which Google cannot change as a suggestion. */
+const plainTable = {
+  ...plain,
   segment_id: segmentId,
   table_start_index: tableStart,
 };
@@ -149,7 +157,7 @@ export const updateTableColumns = defineFunction({
   error: Failure,
   id: "google-docs::table-columns::update",
   input: Schema.Struct({
-    ...table,
+    ...plainTable,
     columns: indices("columns"),
     fields: fieldMask,
     style: styleOf(

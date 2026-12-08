@@ -4,9 +4,9 @@ A person's Google Docs as functions on the engine: everything a person does in t
 
 Google Docs is a service of the Google suite. One Google sign-in serves [Gmail](../gmail), [Google Drive](../google-drive), Docs and any other Google service a person turns on; turning one on later asks Google only for what it adds. The worker holds no token.
 
-## Docs and iii's `document` worker
+## Docs and iii's stock workers
 
-iii's stock `document` worker turns Office files into Markdown and edits nothing, so editing a Google Doc has no stock layer: it is all here. What a person does with the file rather than inside it (renaming, copying, moving, trashing, sharing, version history, publishing, downloading as PDF or Word) is Drive's API and lives in the [Drive worker](../google-drive); an Office file kept in Drive goes to `document::to-markdown` once connect can carry bytes.
+No stock iii worker is a layer for this. Checked: `document` and `pdf` read Office files and PDFs as Markdown and edit nothing; `storage` keeps bytes by key; `openwiki` is a wiki over git repositories; `canvas` keeps diagrams; `browser` and `web` drive pages and send HTTP requests, which makes them routes, not places a document lives. So everything a person does inside a Google Doc is here. What a person does with it as a file (copying, renaming, moving, sharing, version history, publishing, downloading) is Drive's API: each has a function here already that fails with `NotOffered` naming the Drive worker's function it will call.
 
 ## Connect an account
 
@@ -20,17 +20,17 @@ It asks Google for one scope beside who signed in: `https://www.googleapis.com/a
 
 ## Functions
 
-Every function takes `account`, the name of a connected Google account, and uses the default account without it, and `document_id`, as in the document's address `docs.google.com/document/d/<id>/edit` (except `google-docs::documents::create`). An index is Google's: a position in UTF-16 code units, from 1 in the body and from 0 in a header, footer or footnote. `tab_id` picks a tab of a document with several, the first without it; `segment_id` picks a header, footer or footnote, the body without it. A table is named by `table_start_index`, from the `tables` of `google-docs::documents::text`, with rows and columns from 0.
+Every function takes `account`, the name of a connected Google account, and uses the default account without it, and `document_id`, as in the document's address `docs.google.com/document/d/<id>/edit` (except `google-docs::documents::create`). An index is Google's: a position in UTF-16 code units, from 1 in the body and from 0 in a header, footer or footnote. `tab_id` picks a tab of a document with several, the first without it; `segment_id` picks a header, footer or footnote, the body without it. A table is named by `table_start_index`, from the `tables` of `google-docs::documents::text` (with `segment_id` for a table in a header, footer or footnote), with rows and columns from 0.
 
 Reading:
 
 | Function | Does |
 | --- | --- |
-| `google-docs::documents::text` | The text paragraph by paragraph with start and end indexes, named style and the table cell each is in, and the tab's tables and the document's tabs |
+| `google-docs::documents::text` | The text paragraph by paragraph with start and end indexes, named style and the table cell each is in, and the tables and the document's tabs; the body, or a header, footer or footnote with `segment_id` |
 | `google-docs::documents::get` | Google's own structural elements, named ranges, header, footer and footnote ids and page setup |
-| `google-docs::text::find` | Where some text or a regular expression is, as Edit > Find shows |
+| `google-docs::text::find` | Where some text or a regular expression is, as Edit > Find shows; at most 1000 matches and `textMaxChars` of matched text, and a pattern that runs over half a second is stopped |
 | `google-docs::documents::count` | Words, characters and paragraphs, as Tools > Word count shows |
-| `google-docs::comments::list`, `google-docs::suggestions::list` | The comment threads with their ranges, and the suggested edits, as the comments panel shows them |
+| `google-docs::comments::list`, `google-docs::suggestions::list` | The comment threads with their ranges, and the suggested edits, as the comments panel shows them, in pages (`from`, `next`) |
 
 Writing and formatting:
 
@@ -66,9 +66,13 @@ Comments and suggestions:
 | `google-docs::comments::update`, `google-docs::comments::delete`, `google-docs::comments::delete-reply` | Editing the account's own post, deleting a comment or a reply |
 | `google-docs::suggestions::accept`, `google-docs::suggestions::reject`, `google-docs::suggestions::delete` | Accepting or rejecting a suggested edit, or withdrawing the account's own |
 
-Every content edit takes `suggest`: with `true` it is made as a suggestion, as in Suggesting mode, and answers the `suggestion_ids` it made.
+Content and formatting edits take `suggest`: with `true` the edit is made as a suggestion, as in Suggesting mode, and answers the `suggestion_ids` it made. Google refuses suggestions for tabs, named ranges, column widths and deleting headers and footers, so those functions do not take it.
 
-Not offered by any Google API yet: each of these is a function that fails with `NotOffered`, saying why and naming the route planned for it, so the gap shows to every caller instead of being missing. The route is iii's stock `browser` worker driving the Docs editor, which needs a person to sign the account in to Google once in the browser worker's profile; nobody has, so none is built.
+Comments and suggestions go through the Docs API itself: `documents.batchUpdate` has `insertComment`, `addCommentReply`, `updateCommentPost`, `deleteComment`, `deleteCommentReply`, `acceptSuggestion`, `rejectSuggestion` and `deleteSuggestion`, and `documents.get` answers the threads with `commentsViewMode` ([request reference](https://developers.google.com/workspace/docs/api/reference/rest/v1/documents/request), [comments and suggestions](https://developers.google.com/workspace/docs/api/how-tos/suggestions)). So they need no Drive scope and no other worker. Google may apply an edit and still fail to save its comment or suggestion threads; such an answer is `UnexpectedAnswer`, and the document should be read before trying again.
+
+Not offered yet: each of these is a function under the name it will keep, with the input and output it will have, that fails with `NotOffered` saying why and naming the route planned for it, so the gap shows to every caller and a caller's code does not change when the route is built.
+
+No Google API offers these; the route is iii's stock `browser` worker driving the Docs editor, which needs a person to sign the account in to Google once in the browser worker's profile. Nobody has, so none is built.
 
 | Function | What a person does |
 | --- | --- |
@@ -81,17 +85,23 @@ Not offered by any Google API yet: each of these is a function that fails with `
 | `google-docs::reactions::add` | Emoji reactions |
 | `google-docs::spelling::check`, `google-docs::documents::compare`, `google-docs::documents::translate`, `google-docs::citations::insert`, `google-docs::preferences::update` | Tools > Spelling and grammar, Compare documents, Translate document, Citations, Preferences |
 
-Every edit is one `documents.batchUpdate` and answers `revision_id`, the document's revision after it, and `suggestion_ids`. Every edit takes `required_revision_id`: Google refuses the edit with 400 if the document is no longer at that revision, so a caller edits only what it read. The text and JSON readers answer the `revision_id` they read.
+Another Google API offers these, under an address this worker does not reach (one origin per service); each will call the worker that holds that API:
 
-Styles are Google's own objects, such as `{"bold":true}` or `{"namedStyleType":"HEADING_1"}`; `fields` names which of them to set, and is the style's own keys when left out.
-
-```sh
-pnpm --filter signalbox-connect dev
-pnpm --filter google-docs dev
-pnpm call google-docs::documents::create '{"title":"Plans"}'
-pnpm call google-docs::text::append '{"document_id":"<id>","text":"Water the plants.\n"}'
-pnpm call google-docs::documents::text '{"document_id":"<id>"}'
-```
+| Function | What a person does | Route |
+| --- | --- | --- |
+| `google-docs::documents::copy` | Make a copy; a new document from a template | Drive `files.copy` |
+| `google-docs::documents::rename`, `google-docs::documents::star` | Rename; star | Drive `files.update` |
+| `google-docs::documents::move` | Move; add a shortcut | Drive `files.update`, shortcuts |
+| `google-docs::documents::trash` | Move to trash; restore | Drive `files.update` |
+| `google-docs::documents::share` | Share, general access, transfer ownership | Drive `permissions.create` |
+| `google-docs::documents::export` | Download as .txt, .html, Markdown, .pdf, .docx, .odt, .rtf, .epub; print | Drive `files.export`; bytes once connect carries them |
+| `google-docs::documents::email` | Email collaborators; email as attachment | Gmail drafts, with the link or Drive's export |
+| `google-docs::versions::list` | See version history | Drive `revisions.list` |
+| `google-docs::documents::publish` | Publish to the web | Drive `revisions.update` |
+| `google-docs::documents::details` | File > Details | Drive `files.get` |
+| `google-docs::documents::activity` | Activity dashboard | Drive Activity API |
+| `google-docs::approvals::request` | File > Approvals | Drive approvals |
+| `google-docs::extensions::run` | Run an Apps Script function bound to the document | Apps Script `scripts.run` |
 
 ## Long documents
 
@@ -114,7 +124,9 @@ Change them with `configuration::set` on the entry `google-docs` while the worke
 | `ServiceRefused` | Google answered with an error: 404 for a document the account cannot see, 400 for an index outside the document, a part of a table, or a `required_revision_id` that is no longer current | Read its `reason`; read the document again before another edit |
 | `UnexpectedAnswer` | Google answered with something this worker cannot read | For an edit, read the document before sending it again: it may have happened |
 | `TabNotFound` | The document has no tab with that `tab_id` | Pick one of the `tabs` it lists |
-| `NotOffered` | No Google API offers this yet | Read its `reason` and `planned_route`; a person does it in the editor meanwhile |
+| `NotOffered` | This worker cannot do it yet | Read its `reason` and `planned_route`; a person does it in the editor or Drive meanwhile |
+| `SegmentNotFound` | The tab has no header, footer or footnote with that `segment_id` | Take one from `google-docs::documents::get` |
+| `PatternTooSlow` | A regular expression ran over half a second and was stopped | Write it without nested repetition |
 
 ## Permissions
 
@@ -126,10 +138,9 @@ Each call's event carries the document's id, the tab, counts (paragraphs, elemen
 
 ## What is not here
 
-- Finding, listing, renaming, copying, moving, sharing, trashing, version history, publishing and downloading documents: Drive's API, under another address; see the [Drive worker](../google-drive).
-- What no Google API offers yet: the functions above that fail with `NotOffered`.
-- View settings of a person's own editor (zoom, ruler, full screen, non-printing characters, dark theme), working offline and voice typing: they change nothing in a document an agent could read or write.
-- Lists and inline objects in `google-docs::documents::get`, and headers' and footers' content: left out to keep the answer bounded; `google-docs::documents::text` reads only the body.
+- What no Google API offers, or what another Google API offers: the functions above that fail with `NotOffered`, with their routes.
+- View settings of a person's own editor (zoom, ruler, full screen, non-printing characters, dark theme), working offline, voice typing, Explore and the Gemini panel, accessibility and notification settings, and undo: they live in one person's editor, not in the document.
+- Lists and inline objects in `google-docs::documents::get`: left out to keep the answer bounded.
 - Uploading an image: the Google Docs API takes an image only by a public address that Google fetches once; it has no upload, so bytes through connect would not change this.
 - "Across every account": a document lives in one account, so every function acts in one.
 
@@ -138,8 +149,10 @@ Each call's event carries the document's id, the tab, counts (paragraphs, elemen
 | File | For |
 | --- | --- |
 | `src/service.ts` | Google Docs in the Google suite: its address and scope |
-| `src/fields.ts`, `src/contracts.ts` | The fields functions share; the reading contracts, and every contract exported |
-| `src/edits.ts`, `src/structure.ts`, `src/tables.ts`, `src/chips.ts`, `src/comments.ts`, `src/planned.ts` | The contracts, by what they change |
+| `src/fields.ts` | The fields and failures functions share |
+| `src/contracts.ts` | Creating a document and raw batch updates; every contract is exported from here |
+| `src/reading.ts`, `src/edits.ts`, `src/structure.ts`, `src/tables.ts`, `src/chips.ts`, `src/comments.ts` | The contracts, by what they do |
+| `src/planned.ts`, `src/planned-editor.ts`, `src/planned-tools.ts`, `src/planned-files.ts` | The functions that are not offered yet, and the one way they refuse |
 | `src/read.ts`, `src/write.ts`, `src/structure-live.ts`, `src/tables-live.ts`, `src/chips-live.ts`, `src/comments-live.ts` | Their handlers; `src/functions.ts` lists them all |
 | `src/document.ts`, `src/parts.ts`, `src/threads.ts` | Google's document, comments and suggestions, and how they become answers |
 | `src/batch.ts` | One batchUpdate per edit, and the pieces of a request |

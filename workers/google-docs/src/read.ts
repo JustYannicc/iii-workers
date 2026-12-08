@@ -8,6 +8,7 @@ import {
   findText,
   getDocument,
   getText,
+  SegmentNotFound,
   TabNotFound,
 } from "./contracts.ts";
 import {
@@ -19,6 +20,7 @@ import {
   idsOf,
   namedRangesOf,
   pickTab,
+  segmentOf,
   tabSummary,
 } from "./document.ts";
 import type { GoogleTab } from "./document.ts";
@@ -94,6 +96,17 @@ export const fetchDocument = (input: {
     };
   });
 
+/** The body, or the header, footer or footnote named, of a tab. */
+const partOf = (tab: GoogleTab, segmentId: string | undefined) => {
+  if (segmentId === undefined) {
+    return Effect.succeed(bodyOf(tab));
+  }
+  const found = segmentOf(tab, segmentId);
+  return found === undefined
+    ? Effect.fail(new SegmentNotFound({ segment_id: segmentId }))
+    : Effect.succeed(found);
+};
+
 /** The tab's paragraphs, tables' included. */
 const linesFrom = (content: readonly unknown[]) =>
   Effect.succeed(content).pipe(
@@ -164,7 +177,8 @@ export const getTextLive = implement(getText, (input) =>
   Effect.gen(function* text() {
     const log = yield* EvlogLogger;
     const { textMaxChars } = yield* settings.get;
-    const { content, read } = yield* fetchDocument(input);
+    const { read, tab } = yield* fetchDocument(input);
+    const content = yield* partOf(tab, input.segment_id);
     const { elements, lines } = yield* linesFrom(content);
     const part = paragraphsFrom(lines, input.from_index ?? 0, textMaxChars);
     log.set({
@@ -187,17 +201,18 @@ const MOST_MATCHES = 1000;
 export const findTextLive = implement(findText, (input) =>
   Effect.gen(function* find() {
     const log = yield* EvlogLogger;
-    const { content, read } = yield* fetchDocument(input);
-    const { lines } = yield* linesFrom(content);
+    const { read, tab } = yield* fetchDocument(input);
+    const { lines } = yield* linesFrom(yield* partOf(tab, input.segment_id));
     const source =
       input.regex === true
         ? input.find
         : input.find.replaceAll(/[.*+?^${}()|[\]\\]/gu, "\\$&");
-    const pattern = new RegExp(
-      source,
-      input.match_case === true ? "gu" : "giu"
+    const { textMaxChars } = yield* settings.get;
+    const found = yield* findIn(
+      lines,
+      { flags: input.match_case === true ? "gu" : "giu", source },
+      { most: MOST_MATCHES, mostChars: textMaxChars }
     );
-    const found = findIn(lines, pattern, MOST_MATCHES);
     log.set({ document: { cut: found.cut, matches: found.matches.length } });
     return { ...found, revision_id: read.revision_id };
   })

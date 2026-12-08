@@ -75,7 +75,7 @@ export const updateNamedStyle = defineFunction({
     fields: Schema.optionalKey(
       Schema.String.annotate({
         description:
-          "Which fields to set, such as textStyle.bold,paragraphStyle.alignment. Those given in text_style and paragraph_style when left out.",
+          "Which fields to set, such as textStyle.bold,paragraphStyle.alignment; namedStyleType is always added. Those given in text_style and paragraph_style when left out.",
       })
     ),
     named_style_type: NamedStyleType,
@@ -261,17 +261,11 @@ export const deleteTab = defineFunction({
 export const replaceImage = defineFunction({
   ...writes,
   description:
-    "Replaces an image of a Google Doc with another from a public address, keeping its place and size, as Image options > Replace image does.",
+    "Replaces an image of a Google Doc with another from a public address, as Image options > Replace image does: the new one fills the old one's box, cropped to fit.",
   error: Failure,
   id: "google-docs::images::replace",
   input: Schema.Struct({
     ...plain,
-    crop: Schema.optionalKey(
-      Schema.Boolean.annotate({
-        description:
-          "Fill the old image's box and crop what is over; fit inside it unless given.",
-      })
-    ),
     object_id: Schema.String.annotate({
       description:
         "The image's id: inlineObjectId in google-docs::documents::get, or object_id from google-docs::images::insert.",

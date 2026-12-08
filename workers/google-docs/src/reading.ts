@@ -11,6 +11,9 @@ import {
   Failure,
   fromIndex,
   Index,
+  PatternTooSlow,
+  Position,
+  SegmentNotFound,
   SuggestionsViewMode,
   Tab,
   tabId,
@@ -73,8 +76,10 @@ const suggestionsViewMode = Schema.optionalKey(
 
 export const Paragraph = Schema.Struct({
   cell: Cell,
-  end_index: Index,
-  start_index: Index,
+  end_index: Position,
+  start_index: Position.annotate({
+    description: "From 1 in the body, from 0 in a header, footer or footnote.",
+  }),
   style: Schema.NullOr(Schema.String).annotate({
     description:
       "The paragraph's named style, such as NORMAL_TEXT or HEADING_1.",
@@ -134,13 +139,19 @@ export const getText = defineFunction({
   ...reads,
   description:
     "Reads the text of a Google Doc paragraph by paragraph, each with its start and end index, so an edit can name a range. Paragraphs inside tables are included. A long document comes in parts: pass next_index back as from_index.",
-  error: Schema.Union([Failure, TabNotFound]),
+  error: Schema.Union([Failure, TabNotFound, SegmentNotFound]),
   id: "google-docs::documents::text",
   input: Schema.Struct({
     account,
     document_id: documentId,
     from_index: fromIndex,
     suggestions_view_mode: suggestionsViewMode,
+    segment_id: Schema.optionalKey(
+      Schema.String.annotate({
+        description:
+          "Read this header, footer or footnote (an id from google-docs::documents::get) instead of the body.",
+      })
+    ),
     tab_id: tabId,
   }),
   output: Schema.Struct({
@@ -156,12 +167,12 @@ export const findText = defineFunction({
   ...reads,
   description:
     "Finds text in a Google Doc, as Edit > Find does, and answers where each match starts and ends, so an edit can name it. Matches inside one paragraph only.",
-  error: Schema.Union([Failure, TabNotFound]),
+  error: Schema.Union([Failure, TabNotFound, SegmentNotFound, PatternTooSlow]),
   id: "google-docs::text::find",
   input: Schema.Struct({
     account,
     document_id: documentId,
-    find: Schema.String.check(Schema.isMinLength(1)),
+    find: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(1000)),
     match_case: Schema.optionalKey(
       Schema.Boolean.annotate({ description: "false unless given." })
     ),
@@ -169,6 +180,12 @@ export const findText = defineFunction({
       Schema.Boolean.annotate({
         description:
           "find is a regular expression (JavaScript's), false unless given.",
+      })
+    ),
+    segment_id: Schema.optionalKey(
+      Schema.String.annotate({
+        description:
+          "Read this header, footer or footnote (an id from google-docs::documents::get) instead of the body.",
       })
     ),
     tab_id: tabId,
@@ -188,7 +205,8 @@ export const findText = defineFunction({
   ),
   output: Schema.Struct({
     cut: Schema.Boolean.annotate({
-      description: "There were more than 1000 matches; these are the first.",
+      description:
+        "There were more than 1000 matches, or more matched text than the textMaxChars setting; these are the first.",
     }),
     matches: Schema.Array(
       Schema.Struct({
