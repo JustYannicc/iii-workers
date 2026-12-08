@@ -1,9 +1,17 @@
-// The functions on a form itself: read it, make one, change it, publish it.
+/* oxlint-disable max-classes-per-file -- the one failure of a pre-filled link, beside it. */
+// The functions on a form itself: read it, make one, change it, publish it, link to it.
 import { Schema } from "effect";
 import { reads, writes } from "google-suite";
 import { defineFunction } from "iii-effect";
 
-import { account, Failure, Form, formId, Published } from "./shared.ts";
+import {
+  account,
+  Failure,
+  Form,
+  formId,
+  NeedsAnotherRoute,
+  Published,
+} from "./shared.ts";
 
 export const getForm = defineFunction({
   ...reads,
@@ -101,4 +109,31 @@ export const batchUpdate = defineFunction({
       description: "The form's revision after the change.",
     }),
   }),
+});
+
+/** A pre-filled link named a question the form does not have. */
+export class QuestionNotFound extends Schema.TaggedError<QuestionNotFound>()(
+  "QuestionNotFound",
+  { form_id: Schema.String, question_id: Schema.String }
+) {
+  override get message() {
+    return `The form ${this.form_id} has no question ${this.question_id}.`;
+  }
+}
+
+export const prefilledLink = defineFunction({
+  ...reads,
+  description:
+    "Makes a link that opens a Google Form with some answers already filled in, as the form editor's Get pre-filled link does. Answers are by question id (an item's question_ids in google-forms::forms::get); a checkbox question takes several values.",
+  error: Schema.Union([Failure, QuestionNotFound, NeedsAnotherRoute]),
+  id: "google-forms::forms::prefilled-link",
+  input: Schema.Struct({
+    account,
+    answers: Schema.Record(
+      Schema.String,
+      Schema.Union([Schema.String, Schema.Array(Schema.String)])
+    ),
+    id: formId,
+  }),
+  output: Schema.Struct({ link: Schema.String }),
 });

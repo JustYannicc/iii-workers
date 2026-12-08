@@ -110,6 +110,8 @@ await test("a question goes at the end unless told, in Google's shape for its ty
             },
           },
         ],
+        // Counted at this revision, so a question added meanwhile is not passed over.
+        writeControl: { requiredRevisionId: "00000001" },
       },
       {
         requests: [
@@ -136,6 +138,15 @@ await test("a question goes at the end unless told, in Google's shape for its ty
   const { items } = form.success;
   assert.equal(items[0]?.id, scale.success.item_id);
   assert.deepEqual(items.at(-1)?.question_ids, [made.success.question_id]);
+  const repeated = await run(
+    call(createQuestion, {
+      ...base,
+      options: ["Yes", "Yes"],
+      title: "x",
+      type: "dropdown",
+    })
+  );
+  assert.equal(repeated._tag, "Failure");
   const wrong = await run(
     call(createQuestion, {
       ...base,

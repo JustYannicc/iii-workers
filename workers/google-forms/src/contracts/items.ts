@@ -87,17 +87,29 @@ export const createQuestion = defineFunction({
       Index.annotate({ description: "Where it goes among the items, from 0." })
     ),
     options: Schema.optionalKey(
-      Schema.Array(Schema.String).check(Schema.isMinLength(1)).annotate({
-        description:
-          "The choices, for multiple_choice, checkboxes and dropdown.",
-      })
+      Schema.Array(Schema.String.check(Schema.isMinLength(1)))
+        .check(
+          Schema.isMinLength(1),
+          Schema.makeFilter((options: readonly string[]) =>
+            new Set(options).size === options.length ? true : "each option once"
+          )
+        )
+        .annotate({
+          description:
+            "The choices, for multiple_choice, checkboxes and dropdown: each once, none empty.",
+        })
     ),
     rating: Schema.optionalKey(
       Schema.Struct({
-        icon: Schema.Literals(["star", "heart", "thumb_up"]),
-        levels: Schema.Int.check(Schema.isBetween({ maximum: 10, minimum: 3 })),
+        icon: Schema.optionalKey(
+          Schema.Literals(["star", "heart", "thumb_up"])
+        ),
+        levels: Schema.optionalKey(
+          Schema.Int.check(Schema.isBetween({ maximum: 10, minimum: 3 }))
+        ),
       }).annotate({
-        description: "For rating: 3 to 10 icons, star unless given.",
+        description:
+          "For rating: 3 to 10 icons (5 unless given), star unless given.",
       })
     ),
     required: Schema.optionalKey(Schema.Boolean),
@@ -139,7 +151,7 @@ export const createQuestion = defineFunction({
 export const moveItem = defineFunction({
   ...writes,
   description:
-    "Moves a question or other item of a Google Form to another position, counted from 0 as the items stand before the move.",
+    "Moves a question or other item of a Google Form so that it ends up at index, counted from 0 in the list as it is after the move: 0 makes it first, the number of items less one makes it last.",
   error: Schema.Union([Failure, ItemNotFound]),
   id: "google-forms::items::move",
   input: Schema.Struct({ account, id: formId, index: Index, item_id: itemId }),

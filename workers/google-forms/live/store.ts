@@ -36,13 +36,13 @@ export const newId = (prefix: string) => {
 const ITEMS = [
   {
     itemId: "1a2b3c4d",
-    questionItem: { question: { questionId: "q1", textQuestion: {} } },
+    questionItem: { question: { questionId: "0a1b2c01", textQuestion: {} } },
     title: "Which day suits you?",
   },
   { itemId: "2b3c4d5e", pageBreakItem: {}, title: "About you" },
   {
     itemId: "3c4d5e6f",
-    questionItem: { question: { choiceQuestion: {}, questionId: "q2" } },
+    questionItem: { question: { choiceQuestion: {}, questionId: "0a1b2c02" } },
     title: "How many people?",
   },
 ];
@@ -51,8 +51,14 @@ const ITEMS = [
 const RESPONSES = [
   {
     answers: {
-      q1: { questionId: "q1", textAnswers: { answers: [{ value: "Friday" }] } },
-      q2: { questionId: "q2", textAnswers: { answers: [{ value: "2" }] } },
+      "0a1b2c01": {
+        questionId: "0a1b2c01",
+        textAnswers: { answers: [{ value: "Friday" }] },
+      },
+      "0a1b2c02": {
+        questionId: "0a1b2c02",
+        textAnswers: { answers: [{ value: "2" }] },
+      },
     },
     createTime: "2026-12-01T09:00:00.000Z",
     lastSubmittedTime: "2026-12-01T09:00:00.000Z",
@@ -60,8 +66,8 @@ const RESPONSES = [
   },
   {
     answers: {
-      q1: {
-        questionId: "q1",
+      "0a1b2c01": {
+        questionId: "0a1b2c01",
         textAnswers: { answers: [{ value: "Saturday" }] },
       },
     },
