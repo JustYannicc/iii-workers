@@ -91,13 +91,28 @@ export const Attendee = Schema.Struct({
 
 /** One event, with the fields this worker stands behind. */
 export const Event = Schema.Struct({
+  attachments: Schema.Array(
+    Schema.Struct({
+      file_url: Schema.String,
+      mime_type: Schema.NullOr(Schema.String),
+      title: Schema.NullOr(Schema.String),
+    })
+  ).annotate({ description: "Google Drive files attached to it." }),
   attendees: Schema.Array(Attendee),
   busy: Schema.Boolean.annotate({
     description:
       "The event blocks time; false for one marked free (Google's transparency).",
   }),
   calendar_id: Schema.String,
+  color_id: Schema.NullOr(Schema.String).annotate({
+    description:
+      "Its own colour, an event colour id from google-calendar::colors::get; null for the calendar's.",
+  }),
   description: Schema.NullOr(Schema.String),
+  event_type: Schema.String.annotate({
+    description:
+      "default, outOfOffice, focusTime, workingLocation, birthday or fromGmail.",
+  }),
   html_link: Schema.NullOr(Schema.String).annotate({
     description: "Where a person opens it in Google Calendar.",
   }),
@@ -106,6 +121,9 @@ export const Event = Schema.Struct({
       "Its iCalendar UID, the same in every calendar the event is in; what google-calendar::events::import takes.",
   }),
   id: Schema.String,
+  label_id: Schema.NullOr(Schema.String).annotate({
+    description: "One of the calendar's event labels, when it has one.",
+  }),
   location: Schema.NullOr(Schema.String),
   meet_link: Schema.NullOr(Schema.String).annotate({
     description:
@@ -132,6 +150,9 @@ export const Event = Schema.Struct({
   summary: Schema.NullOr(Schema.String).annotate({
     description: "The title; null when the calendar shows only busy times.",
   }),
+  visibility: Schema.String.annotate({
+    description: "default, public, private or confidential.",
+  }),
   when: Schema.NullOr(When).annotate({
     description:
       "null for an event the organizer deleted, of which Google keeps only the id and its status cancelled.",
@@ -154,39 +175,6 @@ export const MissedCalendar = Schema.Struct({
   reason: Schema.String,
 });
 
-/** A calendar as it is in an account's list: how this account sees and shows it. */
-export const ListEntry = Schema.Struct({
-  access_role: Schema.String.annotate({
-    description:
-      "owner, writer, reader or freeBusyReader: what the account may do with it.",
-  }),
-  color: Schema.NullOr(Schema.String).annotate({
-    description: "Its colour in Google Calendar, as #rrggbb.",
-  }),
-  hidden: Schema.Boolean.annotate({
-    description: "Hidden from the list in Google Calendar.",
-  }),
-  id: Schema.String,
-  primary: Schema.Boolean.annotate({
-    description: "The account's own calendar.",
-  }),
-  selected: Schema.Boolean.annotate({
-    description: "Its events are shown in Google Calendar.",
-  }),
-  summary: Schema.String.annotate({
-    description:
-      "Its name, as the person renamed it for themselves if they did.",
-  }),
-  time_zone: Schema.NullOr(Schema.String),
-});
-export type ListEntry = typeof ListEntry.Type;
-
-/** A calendar in the list of one of several accounts. */
-export const Calendar = Schema.Struct({
-  ...ListEntry.fields,
-  account: Schema.String,
-});
-
 export const Interval = Schema.Struct({
   end: Schema.String,
   start: Schema.String,
@@ -198,67 +186,4 @@ export const RecurrenceLine = Schema.String.check(
 ).annotate({
   description:
     "Such as RRULE:FREQ=WEEKLY;BYDAY=MO;COUNT=10 or EXDATE;TZID=Europe/Zurich:20261221T100000.",
-});
-
-/** A calendar itself, the same for everyone who has it: its name, place and time zone. */
-export const CalendarInfo = Schema.Struct({
-  data_owner: Schema.NullOr(Schema.String).annotate({
-    description:
-      "Who owns a secondary calendar's data; null for a primary one.",
-  }),
-  description: Schema.NullOr(Schema.String),
-  id: Schema.String,
-  location: Schema.NullOr(Schema.String),
-  summary: Schema.String,
-  time_zone: Schema.NullOr(Schema.String),
-});
-export type CalendarInfo = typeof CalendarInfo.Type;
-
-/** Who may do what with a calendar. */
-export const Role = Schema.Literals([
-  "none",
-  "freeBusyReader",
-  "reader",
-  "writerWithoutPrivateAccess",
-  "writer",
-  "owner",
-]);
-
-/** One sharing rule of a calendar. */
-export const AclRule = Schema.Struct({
-  id: Schema.String.annotate({
-    description: "The rule's id, such as user:ada@example.com.",
-  }),
-  role: Schema.String.annotate({
-    description:
-      "none, freeBusyReader, reader, writerWithoutPrivateAccess, writer or owner.",
-  }),
-  scope_type: Schema.String.annotate({
-    description: "default (anyone, public), user, group or domain.",
-  }),
-  scope_value: Schema.NullOr(Schema.String).annotate({
-    description: "The address or domain; null for default.",
-  }),
-});
-export type AclRule = typeof AclRule.Type;
-
-/**
- * A sharing rule's id: the scope and its address or domain, such as user:ada@example.com, or
- * default. No slash, so it stays one part of the address.
- */
-export const RuleId = Schema.String.check(
-  Schema.isPattern(/^(?=.*[A-Za-z0-9])[A-Za-z0-9._@:+-]+$/u)
-).annotate({ description: "A rule's id from google-calendar::acl::list." });
-
-export const Color = Schema.Struct({
-  background: Schema.String,
-  foreground: Schema.String,
-  id: Schema.String,
-});
-
-export const Setting = Schema.Struct({
-  id: Schema.String.annotate({
-    description: "Such as timezone, locale, weekStart or format24HourTime.",
-  }),
-  value: Schema.String,
 });

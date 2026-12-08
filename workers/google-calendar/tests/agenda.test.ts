@@ -294,6 +294,8 @@ await test("the calendars of every account, hidden ones too, with what the accou
     access_role: "owner",
     account: "personal",
     color: "#9fe1e7",
+    default_reminders: [],
+    email_notifications: [],
     hidden: false,
     id: "ada@example.com",
     primary: true,

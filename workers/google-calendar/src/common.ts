@@ -1,4 +1,4 @@
-/* oxlint-disable max-classes-per-file -- three failures of the worker's own, a few lines each. */
+/* oxlint-disable max-classes-per-file -- the worker's own failures, a few lines each. */
 // What every function shares: the account and calendar fields, paging, who Google emails, and the
 // failures.
 import { Schema } from "effect";
@@ -33,6 +33,19 @@ export class EventCancelled extends Schema.TaggedError<EventCancelled>()(
 ) {
   override get message() {
     return `Event ${this.event_id} was cancelled by its organizer, so there is no invitation to answer.`;
+  }
+}
+
+/**
+ * Something a person can do in Google Calendar that Google's API does not offer, and how the
+ * worker means to reach it. The function exists so the gap is seen, never silent.
+ */
+export class NeedsAnotherRoute extends Schema.TaggedError<NeedsAnotherRoute>()(
+  "NeedsAnotherRoute",
+  { capability: Schema.String, reason: Schema.String, route: Schema.String }
+) {
+  override get message() {
+    return `${this.capability}: ${this.reason} Planned route: ${this.route}`;
   }
 }
 

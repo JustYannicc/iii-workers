@@ -6,10 +6,10 @@ import { everyAccount } from "google-suite";
 import { EvlogLogger, implement } from "iii-effect";
 
 import { agenda, BadTimes, freeBusy, listCalendars } from "./contracts.ts";
+import { CalendarList, entryOf } from "./google-resources.ts";
+import type { CalendarEntry } from "./google-resources.ts";
 import {
-  CalendarList,
   EventList,
-  entryOf,
   eventsPath,
   FreeBusyAnswer,
   merged,
@@ -18,7 +18,7 @@ import {
   startsAt,
   V3,
 } from "./google.ts";
-import type { CalendarEntry, GoogleEvent } from "./google.ts";
+import type { GoogleEvent } from "./google.ts";
 import { service } from "./service.ts";
 import { settings } from "./settings.ts";
 import type { AgendaEvent } from "./shapes.ts";

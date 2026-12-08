@@ -15,9 +15,10 @@ import {
   updateCalendar,
   updateListEntry,
 } from "./calendar-contracts.ts";
+import type { CalendarInfo, WorkingHours } from "./calendar-shapes.ts";
 import { PRIMARY } from "./events.ts";
-import { GoogleCalendar } from "./google-resources.ts";
-import { CalendarEntry, entryOf, V3 } from "./google.ts";
+import { CalendarEntry, entryOf, GoogleCalendar } from "./google-resources.ts";
+import { V3 } from "./google.ts";
 import { service } from "./service.ts";
 
 const calendarPath = (id: string) =>
@@ -25,26 +26,100 @@ const calendarPath = (id: string) =>
 const entryPath = (id: string) =>
   `${V3}/users/me/calendarList/${encodeURIComponent(id)}`;
 
-const infoOf = (calendar: typeof GoogleCalendar.Type) => ({
+const DAYS = new Set([
+  "monday",
+  "tuesday",
+  "wednesday",
+  "thursday",
+  "friday",
+  "saturday",
+  "sunday",
+]);
+type Day = (typeof WorkingHours.Type)["times"][number]["day"];
+const isDay = (day: string): day is Day => DAYS.has(day);
+
+const hoursOf = (hours: (typeof GoogleCalendar.Type)["workingHours"]) =>
+  hours === undefined
+    ? null
+    : {
+        enabled: hours.workingHoursEnabled ?? false,
+        times: (hours.availableTimes ?? []).flatMap((each) => {
+          const day = each.dayOfWeek.toLowerCase();
+          return isDay(day)
+            ? [
+                {
+                  day,
+                  end_minute: each.periodEnd,
+                  start_minute: each.periodStart,
+                },
+              ]
+            : [];
+        }),
+      };
+
+// The addresses Google's calendar settings show, made from the id as Google makes them.
+const PUBLIC = "https://calendar.google.com/calendar";
+
+const infoOf = (calendar: typeof GoogleCalendar.Type): CalendarInfo => ({
   data_owner: calendar.dataOwner ?? null,
   description: calendar.description ?? null,
+  embed_url: `${PUBLIC}/embed?src=${encodeURIComponent(calendar.id)}`,
+  event_labels: (calendar.labelProperties?.eventLabels ?? []).map((each) => ({
+    color: each.backgroundColor,
+    id: each.id,
+    name: each.name ?? null,
+  })),
   id: calendar.id,
   location: calendar.location ?? null,
+  public_ical_url: `${PUBLIC}/ical/${encodeURIComponent(calendar.id)}/public/basic.ics`,
   summary: calendar.summary ?? calendar.id,
   time_zone: calendar.timeZone ?? null,
+  working_hours: hoursOf(calendar.workingHours),
 });
 
-const aboutOf = (input: {
-  summary?: string;
-  description?: string;
-  location?: string;
-  time_zone?: string;
-}) =>
+interface About {
+  readonly summary?: string;
+  readonly description?: string;
+  readonly location?: string;
+  readonly time_zone?: string;
+  readonly working_hours?: typeof WorkingHours.Type;
+  readonly event_labels?: readonly {
+    readonly id?: string;
+    readonly name?: string;
+    readonly color: string;
+  }[];
+}
+
+const aboutOf = (input: About) =>
   given({
     description: input.description,
+    labelProperties:
+      input.event_labels === undefined
+        ? undefined
+        : {
+            eventLabels: input.event_labels.map((each) =>
+              given({
+                backgroundColor: each.color,
+                id: each.id,
+                name: each.name,
+              })
+            ),
+          },
     location: input.location,
     summary: input.summary,
     timeZone: input.time_zone,
+    // Google takes working hours whole.
+    workingHours:
+      input.working_hours === undefined
+        ? undefined
+        : {
+            availableTimes: input.working_hours.times.map((each) => ({
+              dayOfWeek: each.day.toUpperCase(),
+              periodEnd: each.end_minute,
+              periodStart: each.start_minute,
+            })),
+            workingHoursEnabled: input.working_hours.enabled,
+          },
   });
 
 const logged = (what: string) =>
@@ -139,9 +214,21 @@ const lookOf = (input: {
   selected?: boolean;
   summary_override?: string;
   text_color?: string;
+  default_reminders?: readonly { method: string; minutes: number }[];
+  email_notifications?: readonly string[];
 }) =>
   given({
     backgroundColor: input.color,
+    defaultReminders: input.default_reminders,
+    notificationSettings:
+      input.email_notifications === undefined
+        ? undefined
+        : {
+            notifications: input.email_notifications.map((type) => ({
+              method: "email",
+              type,
+            })),
+          },
     foregroundColor:
       input.text_color ?? (input.color === undefined ? undefined : "#000000"),
     hidden: input.hidden,
