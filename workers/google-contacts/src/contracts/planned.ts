@@ -19,6 +19,16 @@ export class NotOffered extends Schema.TaggedError<NotOffered>()("NotOffered", {
 }
 
 const error = Schema.Union([Failure, NotOffered]);
+const Limit = (most: number, fallback: number) =>
+  Schema.optionalKey(
+    Schema.Int.check(Schema.isBetween({ maximum: most, minimum: 1 })).annotate({
+      description: `Most to return, ${fallback} unless given.`,
+    })
+  );
+const NextPage = Schema.NullOr(Schema.String).annotate({
+  description:
+    "Pass as page_token, with the same other inputs, to read the next page; null on the last page.",
+});
 const Names = <S extends Schema.Top>(name: S) =>
   Schema.Array(name).check(Schema.isMinLength(1), Schema.isMaxLength(500));
 
@@ -28,8 +38,20 @@ export const listTrash = defineFunction({
     "Lists the contacts in Google Contacts' Trash, deleted in the last 30 days. Not offered by Google's API yet: fails with NotOffered naming the planned route.",
   error,
   id: "google-contacts::trash::list",
-  input: Schema.Struct({ account }),
-  output: Schema.Struct({ people: Schema.Array(Person) }),
+  input: Schema.Struct({
+    account,
+    limit: Limit(1000, 100),
+    page_token: Schema.optionalKey(Schema.String),
+  }),
+  output: Schema.Struct({
+    next_page_token: NextPage,
+    people: Schema.Array(
+      Schema.Struct({
+        ...Person.fields,
+        deleted_at: Schema.NullOr(Schema.String),
+      })
+    ),
+  }),
 });
 
 export const restoreTrash = defineFunction({
@@ -76,10 +98,18 @@ export const contactHistory = defineFunction({
     "Lists who changed a contact and when, as Google Contacts shows under History. Not offered by Google's API yet: fails with NotOffered naming the planned route.",
   error,
   id: "google-contacts::people::history",
-  input: Schema.Struct({ account, resource_name: ContactName }),
+  input: Schema.Struct({
+    account,
+    limit: Limit(500, 50),
+    resource_name: ContactName,
+  }),
   output: Schema.Struct({
     changes: Schema.Array(
-      Schema.Struct({ at: Schema.String, what: Schema.String })
+      Schema.Struct({
+        at: Schema.String,
+        by: Schema.NullOr(Schema.String),
+        what: Schema.String,
+      })
     ),
   }),
 });
@@ -90,7 +120,7 @@ export const frequentPeople = defineFunction({
     "Lists the people a person contacts most, as Google Contacts' Frequently contacted does. Not offered by Google's API yet: fails with NotOffered naming the planned route.",
   error,
   id: "google-contacts::people::frequent",
-  input: Schema.Struct({ account }),
+  input: Schema.Struct({ account, limit: Limit(200, 20) }),
   output: Schema.Struct({ people: Schema.Array(Person) }),
 });
 
