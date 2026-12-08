@@ -13,8 +13,12 @@ import {
   NeedsAnotherRoute,
   PLANNED,
   ROUTES,
+  setTheme,
   setTransition,
+  sharePresentation,
+  cropImage,
 } from "../src/contracts.ts";
+import { routesLive } from "../src/routes.ts";
 import { slides } from "./harness.ts";
 
 await test("every function waiting for a route has its capability and route named", () => {
@@ -58,5 +62,57 @@ await test("a capability Google's API lacks fails with NeedsAnotherRoute and sen
     chart._tag === "Failure" && chart.failure instanceof NeedsAnotherRoute
   );
   assert.match(chart.failure.route, /spreadsheets\.readonly/u);
+  assert.equal(sent.length, 0);
+});
+
+await test("every function waiting for a route is served", () => {
+  assert.equal(routesLive.length, ROUTES.length);
+});
+
+await test("their inputs are checked before anything is refused", async () => {
+  const { run, sent } = slides();
+  const results = [
+    await run(
+      call(cropImage, { object_id: "img1", presentation_id: "deck-work" })
+    ),
+    await run(
+      call(cropImage, {
+        left: 0.6,
+        object_id: "img1",
+        presentation_id: "deck-work",
+        right: 0.5,
+      })
+    ),
+    await run(
+      call(sharePresentation, {
+        presentation_id: "deck-work",
+        role: "viewer",
+        type: "user",
+      })
+    ),
+    await run(
+      call(sharePresentation, {
+        email: "ada@example.com",
+        presentation_id: "deck-work",
+        role: "viewer",
+        type: "anyone",
+      })
+    ),
+    await run(call(setTheme, { presentation_id: "deck-work" })),
+    await run(
+      call(setTransition, {
+        duration_seconds: 20,
+        presentation_id: "deck-work",
+        type: "fade",
+      })
+    ),
+  ];
+  for (const result of results) {
+    assert.ok(
+      result._tag === "Failure" &&
+        !(result.failure instanceof NeedsAnotherRoute),
+      JSON.stringify(result)
+    );
+  }
   assert.equal(sent.length, 0);
 });

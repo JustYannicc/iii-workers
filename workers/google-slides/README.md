@@ -97,7 +97,7 @@ Everything a person can do in Google Slides has a function here. Where Google's 
 | `google-slides::presentations::history` | Version history | Drive |
 | `google-slides::presentations::restore-version` | Restoring an earlier version | Browser |
 | `google-slides::presentations::publish` | Publishing to the web | Drive |
-| `google-slides::comments::list`, `google-slides::comments::create`, `google-slides::comments::resolve` | Reading, adding, resolving comments | Drive |
+| `google-slides::comments::list`, `google-slides::comments::create`, `google-slides::comments::resolve` | Reading, adding, resolving comments on the deck as a whole (Drive cannot anchor one to a slide) | Drive |
 | `google-slides::slides::import` | Importing slides from another presentation | Browser |
 | `google-slides::slides::set-layout` | Another layout for an existing slide | Browser |
 | `google-slides::slides::transition` | Slide transitions | Browser |
@@ -105,8 +105,8 @@ Everything a person can do in Google Slides has a function here. Where Google's 
 | `google-slides::presentations::set-theme` | Changing the theme | Browser |
 | `google-slides::word-art::create` | Word art | Browser |
 | `google-slides::images::crop` | Cropping an image | Browser |
-| `google-slides::images::upload` | An image from Drive or a file | Drive, once connect carries bytes and the worker asks for `drive.file` |
-| `google-slides::videos::create-from-drive` | A video from Drive | The Slides API, once the worker asks for `drive.file` |
+| `google-slides::images::upload` | An image from Drive or a file | Drive: bytes uploaded then inserted by link; a file already in Drive needs `drive.readonly` |
+| `google-slides::videos::create-from-drive` | A video from Drive | The Slides API, once the worker asks for `drive.readonly` (restricted) |
 | `google-slides::charts::create` | A chart from Google Sheets | The Slides API, once the worker asks for `spreadsheets.readonly` |
 
 - **Drive:** the Google Drive API through the `google-drive` worker, whose rename, copy, trash, permissions, export, revisions and comments functions are being ported; then these call them. Drive can list a deck's versions but not make one current again, so restoring takes the browser.
