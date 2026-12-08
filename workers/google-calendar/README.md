@@ -93,7 +93,7 @@ Changed in iii while the worker runs (`pnpm call configuration::set '{"id":"goog
 | --- | --- | --- |
 | `AccountNotFound` | No Google account is connected, or none has that name | A person opens its `sign_in_url` |
 | `SignInRequired` | The sign-in was revoked, or Calendar is not turned on for the account | A person opens its `sign_in_url` |
-| `ServiceUnavailable` | Google or connect could not be reached; the sign-in is kept. For a create or an answer, the answer may have been lost after Google acted | Try again later; give a create its own `id` so a retry cannot make it twice |
+| `ServiceUnavailable` | Google or connect could not be reached; the sign-in is kept. For any write, the answer may have been lost after Google acted | Look before trying again; give a create its own `id` so a retry cannot make it twice |
 | `ServiceRefused` | Google Calendar answered with an error, such as 404 for an unknown event | Read its `reason` |
 | `UnexpectedAnswer` | Google Calendar answered with something this worker cannot read; a create or answer may have happened | Look with `google-calendar::events::get` or the agenda before trying again |
 | `BadTimes` | The times cannot make a range or an event: an end not after the start, a day mixed with a time | Fix the times |

@@ -52,9 +52,39 @@ interface Times {
   readonly recurrence?: readonly string[] | undefined;
 }
 
+// A change sends null for the other form: Google merges a patch's objects into what is there, so
+// an all-day event made timed would otherwise keep its date beside the new time.
 type GoogleTime =
-  | { readonly date: string }
-  | { readonly dateTime?: string; readonly timeZone?: string };
+  | {
+      readonly date: string;
+      readonly dateTime?: null;
+      readonly timeZone?: null;
+    }
+  | {
+      readonly date?: null;
+      readonly dateTime?: string;
+      readonly timeZone?: string;
+    };
+
+/** The calendar's own time zone, in which a local time is meant. */
+export const calendarZone = (account: string | undefined, calendarId: string) =>
+  Effect.gen(function* zone() {
+    const answer = yield* service
+      .send({
+        account,
+        method: "GET",
+        path: `${V3}/users/me/calendarList/${encodeURIComponent(calendarId)}`,
+        query: { fields: "timeZone" },
+      })
+      .pipe(service.as(ZoneAnswer));
+    if (answer.timeZone === undefined) {
+      return yield* new BadTimes({
+        reason:
+          "the calendar has no time zone for a local time; give time_zone",
+      });
+    }
+    return answer.timeZone;
+  });
 
 /**
  * start and end as Google's event takes them, each undefined when not given. Fails with BadTimes
@@ -63,7 +93,8 @@ type GoogleTime =
 export const timesOf = (
   account: string | undefined,
   calendarId: string,
-  input: Times
+  input: Times,
+  { replacing = false }: { readonly replacing?: boolean } = {}
 ) =>
   Effect.gen(function* times() {
     const { end, start } = input;
@@ -79,30 +110,20 @@ export const timesOf = (
     const needsZone =
       kinds.includes("local") ||
       (repeating && kinds.some((kind) => kind !== "day"));
-    let zone = input.time_zone;
-    if (zone === undefined && needsZone) {
-      zone = (yield* service
-        .send({
-          account,
-          method: "GET",
-          path: `${V3}/users/me/calendarList/${encodeURIComponent(calendarId)}`,
-          query: { fields: "timeZone" },
-        })
-        .pipe(service.as(ZoneAnswer))).timeZone;
-      if (zone === undefined) {
-        return yield* new BadTimes({
-          reason:
-            "the calendar has no time zone for a local time; give time_zone",
-        });
-      }
-    }
+    const zone =
+      input.time_zone ??
+      (needsZone ? yield* calendarZone(account, calendarId) : undefined);
     const timeOf = (time: string | undefined): GoogleTime | undefined => {
       if (time === undefined) {
         return undefined;
       }
-      return kindOf(time) === "day"
-        ? { date: time }
-        : given({ dateTime: withSeconds(time), timeZone: zone });
+      if (kindOf(time) === "day") {
+        return replacing
+          ? { date: time, dateTime: null, timeZone: null }
+          : { date: time };
+      }
+      const timed = given({ dateTime: withSeconds(time), timeZone: zone });
+      return replacing ? { date: null, ...timed } : timed;
     };
     return { end: timeOf(end), start: timeOf(start) };
   });
