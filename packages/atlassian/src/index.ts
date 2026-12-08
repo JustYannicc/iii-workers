@@ -2,6 +2,13 @@ export { apiFunctions, multipart } from "./api.ts";
 export type { Operation, OperationTable, Sender } from "./api.ts";
 export { fromAdf, toAdf } from "./adf.ts";
 export {
+  CATALOG_END,
+  CATALOG_START,
+  catalogBlock,
+  catalogLines,
+  withCatalog,
+} from "./catalog.ts";
+export {
   makeSiteLookup,
   Site,
   siteField,

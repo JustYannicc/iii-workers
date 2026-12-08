@@ -9,6 +9,12 @@ import type { IIIWorker } from "iii-effect";
 
 import { apiFunctions, multipart } from "../src/api.ts";
 import type { OperationTable } from "../src/api.ts";
+import {
+  CATALOG_END,
+  CATALOG_START,
+  catalogLines,
+  withCatalog,
+} from "../src/catalog.ts";
 import { tables } from "../src/tables.ts";
 
 class Refused extends Schema.TaggedError<Refused>()("Refused", {}) {}
@@ -197,4 +203,20 @@ await test("an operation that documents no answer answers null", async () => {
   assert.ok(result._tag === "Success");
   assert.equal(result.success, null);
   next = { ok: true };
+});
+
+await test("the skill catalog names every generated function, in the lines it is given", () => {
+  const lines = catalogLines([tables.jira, tables.jiraSoftware], 24);
+  assert.ok(lines.length <= 30, `${lines.length} lines`);
+  const text = lines.join("\n");
+  for (const table of [tables.jira, tables.jiraSoftware]) {
+    for (const operation of table.operations) {
+      assert.ok(
+        text.includes(`\`jira::${table.segment}::${operation.name}\``),
+        operation.name
+      );
+    }
+  }
+  const skill = `# jira\n\n${CATALOG_START}\nold\n${CATALOG_END}\n`;
+  assert.match(withCatalog(skill, [tables.jira], 10), /jira::api::get-issue/u);
 });
