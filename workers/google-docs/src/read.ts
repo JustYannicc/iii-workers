@@ -3,46 +3,71 @@
 import { Effect } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 
-import { getDocument, getText, TabNotFound } from "./contracts.ts";
+import {
+  countDocument,
+  findText,
+  getDocument,
+  getText,
+  TabNotFound,
+} from "./contracts.ts";
 import {
   bodyOf,
-  contentFrom,
   Elements,
   endOf,
   flatTabs,
   GoogleDocument,
   idsOf,
   namedRangesOf,
-  paragraphsFrom,
   pickTab,
   tabSummary,
-  within,
 } from "./document.ts";
 import type { GoogleTab } from "./document.ts";
+import {
+  contentFrom,
+  countOf,
+  findIn,
+  linesOf,
+  paragraphsFrom,
+  tablesOf,
+  within,
+} from "./parts.ts";
 import { service } from "./service.ts";
 import { settings } from "./settings.ts";
 
-const fetchDocument = (input: {
+/**
+ * One documents.get with every tab's content, and the tab asked for. With `comments`, the comment
+ * and suggestion threads come too, which Google gives only with suggestions shown inline.
+ */
+export const fetchDocument = (input: {
   readonly account?: string | undefined;
   readonly document_id: string;
   readonly tab_id?: string | undefined;
   readonly suggestions_view_mode?: string | undefined;
+  readonly comments?: boolean;
 }) =>
   Effect.gen(function* fetch() {
     const log = yield* EvlogLogger;
     log.set({ document: { id: input.document_id } });
     // https://developers.google.com/workspace/docs/api/reference/rest/v1/documents/get
-    const document = yield* service
-      .send({
-        account: input.account,
-        method: "GET",
-        path: `/v1/documents/${encodeURIComponent(input.document_id)}`,
-        query: {
-          includeTabsContent: true,
-          suggestionsViewMode: input.suggestions_view_mode,
-        },
-      })
-      .pipe(service.as(GoogleDocument));
+    const raw = yield* service.send({
+      account: input.account,
+      method: "GET",
+      path: `/v1/documents/${encodeURIComponent(input.document_id)}`,
+      query:
+        input.comments === true
+          ? {
+              commentsViewMode: "COMMENTS_VIEW_MODE_INCLUDED",
+              includeTabsContent: true,
+              suggestionsViewMode: "SUGGESTIONS_INLINE",
+            }
+          : {
+              includeTabsContent: true,
+              suggestionsViewMode: input.suggestions_view_mode,
+            },
+    });
+    const document = yield* Effect.succeed(raw).pipe(
+      service.as(GoogleDocument)
+    );
     const tabs = flatTabs(document.tabs ?? []).map(tabSummary);
     const tab = pickTab(document, input.tab_id);
     if (tab === undefined) {
@@ -64,9 +89,17 @@ const fetchDocument = (input: {
         title: document.title,
       },
       content,
+      raw,
       tab,
     };
   });
+
+/** The tab's paragraphs, tables' included. */
+const linesFrom = (content: readonly unknown[]) =>
+  Effect.succeed(content).pipe(
+    service.as(Elements),
+    Effect.map((elements) => ({ elements, lines: linesOf(elements) }))
+  );
 
 /**
  * What the first part of a document carries beside its content: the tab's style, named ranges and
@@ -132,8 +165,8 @@ export const getTextLive = implement(getText, (input) =>
     const log = yield* EvlogLogger;
     const { textMaxChars } = yield* settings.get;
     const { content, read } = yield* fetchDocument(input);
-    const elements = yield* Effect.succeed(content).pipe(service.as(Elements));
-    const part = paragraphsFrom(elements, input.from_index ?? 0, textMaxChars);
+    const { elements, lines } = yield* linesFrom(content);
+    const part = paragraphsFrom(lines, input.from_index ?? 0, textMaxChars);
     log.set({
       document: {
         more: part.next_index !== null,
@@ -144,6 +177,39 @@ export const getTextLive = implement(getText, (input) =>
       ...read,
       next_index: part.next_index,
       paragraphs: part.paragraphs,
+      tables: tablesOf(elements),
     };
+  })
+);
+
+const MOST_MATCHES = 1000;
+
+export const findTextLive = implement(findText, (input) =>
+  Effect.gen(function* find() {
+    const log = yield* EvlogLogger;
+    const { content, read } = yield* fetchDocument(input);
+    const { lines } = yield* linesFrom(content);
+    const source =
+      input.regex === true
+        ? input.find
+        : input.find.replaceAll(/[.*+?^${}()|[\]\\]/gu, "\\$&");
+    const pattern = new RegExp(
+      source,
+      input.match_case === true ? "gu" : "giu"
+    );
+    const found = findIn(lines, pattern, MOST_MATCHES);
+    log.set({ document: { cut: found.cut, matches: found.matches.length } });
+    return { ...found, revision_id: read.revision_id };
+  })
+);
+
+export const countDocumentLive = implement(countDocument, (input) =>
+  Effect.gen(function* count() {
+    const log = yield* EvlogLogger;
+    const { content } = yield* fetchDocument(input);
+    const { lines } = yield* linesFrom(content);
+    const counted = countOf(lines);
+    log.set({ document: { words: counted.words } });
+    return counted;
   })
 );

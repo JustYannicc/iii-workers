@@ -78,6 +78,7 @@ await test("inserting text sends one insertText at the index, with the revision 
   assert.deepEqual(result.success, {
     document_id: "doc1",
     revision_id: "rev2",
+    suggestion_ids: [],
   });
 });
 
@@ -383,6 +384,7 @@ await test("batch-update passes Google's requests through and answers every repl
     document_id: "doc1",
     replies: [{}, { createHeader: { headerId: "kix.header2" } }],
     revision_id: "rev2",
+    suggestion_ids: [],
   });
   const empty = await run(
     call(batchUpdate, { document_id: "doc1", requests: [] })

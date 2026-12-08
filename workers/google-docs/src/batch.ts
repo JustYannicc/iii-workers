@@ -11,6 +11,13 @@ import { service } from "./service.ts";
 const BatchAnswer = Schema.Struct({
   documentId: Schema.String,
   replies: Schema.optionalKey(Schema.Array(Schema.Unknown)),
+  suggestionResponses: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({
+        createdSuggestionIds: Schema.optionalKey(Schema.Array(Schema.String)),
+      })
+    )
+  ),
   writeControl: Schema.optionalKey(
     Schema.Struct({ requiredRevisionId: Schema.optionalKey(Schema.String) })
   ),
@@ -20,7 +27,17 @@ interface Target {
   readonly account?: string | undefined;
   readonly document_id: string;
   readonly required_revision_id?: string | undefined;
+  readonly suggest?: boolean | undefined;
 }
+
+/** How Google is to apply the requests, or nothing to say when they are plain edits. */
+const writeControlOf = (target: Target) => {
+  const control = given({
+    requiredRevisionId: target.required_revision_id,
+    writeMode: target.suggest === true ? "SUGGEST" : undefined,
+  });
+  return Object.keys(control).length === 0 ? {} : { writeControl: control };
+};
 
 /** Send requests to one document as one batchUpdate; all apply or none. */
 export const edit = (
@@ -39,21 +56,13 @@ export const edit = (
             .join("+")
         ),
         revision_required: target.required_revision_id !== undefined,
+        suggest: target.suggest === true,
       },
     });
     const answer = yield* service
       .send({
         account: target.account,
-        body: {
-          requests,
-          ...(target.required_revision_id === undefined
-            ? {}
-            : {
-                writeControl: {
-                  requiredRevisionId: target.required_revision_id,
-                },
-              }),
-        },
+        body: { requests, ...writeControlOf(target) },
         method: "POST",
         path: `/v1/documents/${encodeURIComponent(target.document_id)}:batchUpdate`,
       })
@@ -62,6 +71,9 @@ export const edit = (
       edited: {
         document_id: answer.documentId,
         revision_id: answer.writeControl?.requiredRevisionId ?? null,
+        suggestion_ids: (answer.suggestionResponses ?? []).flatMap(
+          (each) => each.createdSuggestionIds ?? []
+        ),
       },
       replies: answer.replies ?? [],
     };
@@ -79,22 +91,38 @@ export const replied = <A>(
   schema: Schema.Codec<A, unknown>
 ) => Effect.succeed(replies[0] ?? {}).pipe(service.as(schema));
 
-// https://developers.google.com/workspace/docs/api/reference/rest/v1/documents/request#Location
-export const where = (index: number | undefined, tabId: string | undefined) =>
-  index === undefined
-    ? { endOfSegmentLocation: given({ tabId }) }
-    : { location: given({ index, tabId }) };
-
-export const rangeOf = (input: {
-  readonly start_index: number;
-  readonly end_index: number;
+/** Which tab, and which header, footer or footnote of it; the body of the first tab by default. */
+interface Place {
   readonly tab_id?: string | undefined;
-}) =>
-  given({
-    endIndex: input.end_index,
-    startIndex: input.start_index,
-    tabId: input.tab_id,
-  });
+  readonly segment_id?: string | undefined;
+}
+
+const placeOf = (place: Place) =>
+  given({ segmentId: place.segment_id, tabId: place.tab_id });
+
+// https://developers.google.com/workspace/docs/api/reference/rest/v1/documents/request#Location
+/** At an index, or at the end of the segment when there is none. */
+export const where = (index: number | undefined, place: Place) =>
+  index === undefined
+    ? { endOfSegmentLocation: placeOf(place) }
+    : { location: { index, ...placeOf(place) } };
+
+/** A location that must name an index, such as a table's start. */
+export const at = (index: number, place: Place) => ({
+  index,
+  ...placeOf(place),
+});
+
+export const rangeOf = (
+  input: Place & {
+    readonly start_index: number;
+    readonly end_index: number;
+  }
+) => ({
+  endIndex: input.end_index,
+  startIndex: input.start_index,
+  ...placeOf(input),
+});
 
 export const tabsCriteria = (tabIds: readonly string[] | undefined) =>
   tabIds === undefined ? {} : { tabsCriteria: { tabIds } };
@@ -104,3 +132,9 @@ export const fieldsOf = (
   style: Readonly<Record<string, unknown>>,
   fields: string | undefined
 ) => fields ?? Object.keys(style).join(",");
+
+/** A style's field mask under a prefix, such as textStyle.bold for a named style. */
+export const prefixed = (
+  prefix: string,
+  style: Readonly<Record<string, unknown>> | undefined
+) => Object.keys(style ?? {}).map((key) => `${prefix}.${key}`);

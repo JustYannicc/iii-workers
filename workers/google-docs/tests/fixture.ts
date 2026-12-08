@@ -1,13 +1,14 @@
 // A document as Google answers documents.get with includeTabsContent: a heading, a paragraph with
 // an image in it, a one-cell table, a last empty line, a named range, a header, and a nested tab.
 // https://developers.google.com/workspace/docs/api/reference/rest/v1/documents#Document
-import { Layer } from "effect";
-import { serve } from "iii-effect";
+import { Layer, Schema } from "effect";
+import { call, serve } from "iii-effect";
+import type { FunctionSpec } from "iii-effect";
+import { withConnect } from "signalbox-connect/testing";
 
-import { getDocumentLive, getTextLive } from "../src/read.ts";
+import { allHandlers } from "../src/functions.ts";
 import { settings } from "../src/settings.ts";
 import type { GoogleDocsSettings } from "../src/settings.ts";
-import { handlers } from "../src/write.ts";
 
 export const textRun = (start: number, content: string) => ({
   endIndex: start + content.length,
@@ -127,7 +128,7 @@ export const DOCUMENT = {
 
 /** Every function, on fixed settings. */
 export const functions = (given: Partial<GoogleDocsSettings> = {}) =>
-  serve(getDocumentLive, getTextLive, ...handlers).pipe(
+  serve(...allHandlers).pipe(
     Layer.provide(
       settings.of({ getMaxChars: 100_000, textMaxChars: 100_000, ...given })
     )
@@ -161,3 +162,30 @@ export const documentWith = (
   },
   status: 200,
 });
+
+const Batch = Schema.Struct({
+  requests: Schema.Array(Schema.Record(Schema.String, Schema.Unknown)),
+});
+
+/**
+ * Call one function with Google answering every batchUpdate with `replies`, and answer what it
+ * returned, the one request it sent and the whole body sent.
+ */
+export const once = async <I, O, E>(
+  contract: FunctionSpec<I, O, E>,
+  input: I,
+  replies: unknown[] = [{}]
+) => {
+  const { run, sent } = withConnect(functions(), edited(replies));
+  const result = await run(call(contract, input));
+  const body = sent[0]?.body;
+  return {
+    body,
+    request:
+      body === undefined
+        ? undefined
+        : Schema.decodeUnknownSync(Batch)(body).requests[0],
+    result,
+    sent,
+  };
+};

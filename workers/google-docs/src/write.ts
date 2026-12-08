@@ -26,6 +26,7 @@ import {
   insertTable,
   insertText,
   replaceAllText,
+  removeBullets,
   replaceNamedRange,
   updateParagraphStyle,
   updateTextStyle,
@@ -71,13 +72,13 @@ export const batchUpdateLive = implement(batchUpdate, (input) =>
 
 export const insertTextLive = implement(insertText, (input) =>
   one(input, {
-    insertText: { ...where(input.index, input.tab_id), text: input.text },
+    insertText: { ...where(input.index, input), text: input.text },
   })
 );
 
 export const appendTextLive = implement(appendText, (input) =>
   one(input, {
-    insertText: { ...where(undefined, input.tab_id), text: input.text },
+    insertText: { ...where(undefined, input), text: input.text },
   })
 );
 
@@ -146,12 +147,16 @@ export const createBulletsLive = implement(createBullets, (input) =>
   })
 );
 
+export const removeBulletsLive = implement(removeBullets, (input) =>
+  one(input, { deleteParagraphBullets: { range: rangeOf(input) } })
+);
+
 export const insertTableLive = implement(insertTable, (input) =>
   one(input, {
     insertTable: {
       columns: input.columns,
       rows: input.rows,
-      ...where(input.index, input.tab_id),
+      ...where(input.index, input),
     },
   })
 );
@@ -175,7 +180,7 @@ export const insertImageLive = implement(insertImage, (input) =>
       {
         insertInlineImage: {
           uri: input.uri,
-          ...where(input.index, input.tab_id),
+          ...where(input.index, input),
           ...(Object.keys(size).length === 0 ? {} : { objectSize: size }),
         },
       },
@@ -189,7 +194,7 @@ export const insertImageLive = implement(insertImage, (input) =>
 );
 
 export const insertPageBreakLive = implement(insertPageBreak, (input) =>
-  one(input, { insertPageBreak: where(input.index, input.tab_id) })
+  one(input, { insertPageBreak: where(input.index, input) })
 );
 
 const NamedRangeReply = Schema.Struct({
@@ -242,6 +247,7 @@ export const handlers = [
   updateTextStyleLive,
   updateParagraphStyleLive,
   createBulletsLive,
+  removeBulletsLive,
   insertTableLive,
   insertImageLive,
   insertPageBreakLive,

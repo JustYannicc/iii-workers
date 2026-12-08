@@ -1,7 +1,7 @@
 iii: v1
 name: google-docs
 language: javascript
-description: Reads, creates and edits a person's Google Docs, for any Google account connected through signalbox-connect.
+description: Reads, writes and reviews a person's Google Docs, comments and suggestions included, for any Google account connected through signalbox-connect.
 deploy: bundle
 manifest: package.json
 license: Apache-2.0
