@@ -55,7 +55,9 @@ export const listResponsesLive = implement(listResponses, (input) =>
       })
       .pipe(service.as(ResponseList));
     const responses = list.responses ?? [];
-    log.set({ forms: { form: input.form_id, responses: responses.length } });
+    log.set({
+      "google-forms": { form: input.form_id, responses: responses.length },
+    });
     return {
       next_page_token: list.nextPageToken ?? null,
       responses: responses.map(responseOf),
@@ -69,7 +71,7 @@ export const getResponseLive = implement(
   ({ account, form_id, id }) =>
     Effect.gen(function* getResponseHandler() {
       const log = yield* EvlogLogger;
-      log.set({ forms: { form: form_id, response: id } });
+      log.set({ "google-forms": { form: form_id, response: id } });
       const response = yield* service
         .send({
           account,

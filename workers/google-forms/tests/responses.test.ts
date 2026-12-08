@@ -127,7 +127,7 @@ await test("a time that is not UTC, or an id that would change the address, is r
   assert.equal(sent.length, 0);
 });
 
-const isList = (event: object) => "forms" in event;
+const isList = (event: object) => "google-forms" in event;
 
 await test("the wide event counts the answers and names the form, never what anyone answered", async () => {
   const { events, run } = watched(() => ({

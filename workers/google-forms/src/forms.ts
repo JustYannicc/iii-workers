@@ -60,7 +60,9 @@ export const getFormLive = implement(getForm, ({ account, id }) =>
     const form = yield* service
       .send({ account, method: "GET", path: formPath(id) })
       .pipe(service.as(GoogleForm));
-    log.set({ forms: { form: form.formId, items: form.items?.length ?? 0 } });
+    log.set({
+      "google-forms": { form: form.formId, items: form.items?.length ?? 0 },
+    });
     return formOf(form);
   })
 );
@@ -84,7 +86,7 @@ export const createFormLive = implement(createForm, (input) =>
         query: { unpublished: input.published === false ? true : undefined },
       })
       .pipe(service.as(GoogleForm));
-    log.set({ forms: { created: form.formId } });
+    log.set({ "google-forms": { created: form.formId } });
     return formOf(form);
   })
 );
@@ -137,7 +139,7 @@ export const setPublishSettingsLive = implement(
       const log = yield* EvlogLogger;
       // Google wants both, and refuses accepting answers while unpublished.
       const accepting = published && (accepting_responses ?? true);
-      log.set({ forms: { accepting, form: id, published } });
+      log.set({ "google-forms": { accepting, form: id, published } });
       const answer = yield* service
         .send({
           account,

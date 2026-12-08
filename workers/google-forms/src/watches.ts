@@ -55,7 +55,7 @@ export const createWatchLive = implement(createWatch, (input) =>
         path: watchesPath(input.form_id),
       })
       .pipe(service.as(GoogleWatch));
-    log.set({ forms: { form: input.form_id, watch: watch.id } });
+    log.set({ "google-forms": { form: input.form_id, watch: watch.id } });
     return watchOf(watch);
   })
 );
@@ -67,7 +67,7 @@ export const listWatchesLive = implement(listWatches, ({ account, form_id }) =>
       .send({ account, method: "GET", path: watchesPath(form_id) })
       .pipe(service.as(WatchList));
     const watches = list.watches ?? [];
-    log.set({ forms: { form: form_id, watches: watches.length } });
+    log.set({ "google-forms": { form: form_id, watches: watches.length } });
     return { watches: watches.map(watchOf) };
   })
 );
@@ -78,7 +78,7 @@ export const renewWatchLive = implement(
   ({ account, form_id, watch_id }) =>
     Effect.gen(function* renewWatchHandler() {
       const log = yield* EvlogLogger;
-      log.set({ forms: { form: form_id, watch: watch_id } });
+      log.set({ "google-forms": { form: form_id, watch: watch_id } });
       const watch = yield* service
         .send({
           account,
@@ -96,7 +96,7 @@ export const deleteWatchLive = implement(
   ({ account, form_id, watch_id }) =>
     Effect.gen(function* deleteWatchHandler() {
       const log = yield* EvlogLogger;
-      log.set({ forms: { form: form_id, watch: watch_id } });
+      log.set({ "google-forms": { form: form_id, watch: watch_id } });
       yield* service.send({
         account,
         method: "DELETE",

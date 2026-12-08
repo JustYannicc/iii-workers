@@ -6,7 +6,7 @@ import { defineService, suites } from "signalbox-connect/service";
 export const service = defineService(
   suites.google({
     base_url: "https://forms.googleapis.com",
-    id: "forms",
+    id: "google-forms",
     name: "Google Forms",
     // forms.body: read, create and change forms, set how they are published, and keep watches
     // (forms.body.readonly would only read). forms.responses.readonly: read the answers. Each is
