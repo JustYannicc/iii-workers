@@ -59,11 +59,11 @@ What a person does inside a call is not in the Meet REST API. Each such thing ha
 
 | Function | A person can | Route planned |
 | --- | --- | --- |
-| `google-meet::conferences::join` | Take part: be heard and seen, share a screen, raise a hand, react, captions | iii's browser worker in the call on meet.google.com; to receive the call's audio and video, Google's Meet Media API (open only to its Developer Preview program) |
+| `google-meet::conferences::join` | Take part: be heard and seen, share a screen, raise a hand, react, captions | iii's browser worker in the call on meet.google.com. Google's Meet Media API, which received a call's audio and video, was a Developer Preview Google discontinued; its endpoints shut down on 15 January 2027 |
 | `google-meet::participants::admit` | Let in people who ask to join | The browser worker in the call |
 | `google-meet::participants::remove` | Remove someone from a call | The browser worker in the call |
 | `google-meet::participants::mute` | Mute someone, or everyone | The browser worker in the call |
-| `google-meet::chat::send`, `google-meet::chat::list` | Write and read the call's chat | The browser worker in the call |
+| `google-meet::chat::send`, `google-meet::chat::list` | Write and read the call's chat | The browser worker in the call; for a Workspace meeting with continuous meeting chat, the Google Chat space linked to its calendar event, through the Chat API (not checked yet) |
 | `google-meet::recordings::start`, `google-meet::recordings::stop` | Start or stop a recording, transcript or Gemini's notes during a call | The browser worker in the call; ahead of a call, `google-meet::spaces::update` turns them on for a space |
 | `google-meet::polls::create` | Run a poll or Q&A | The browser worker in the call |
 | `google-meet::breakout-rooms::set` | Set up breakout rooms | The browser worker in the call |
