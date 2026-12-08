@@ -26,10 +26,15 @@ import {
   secretAddress,
   subscribeUrl,
   setWorkingLocation,
+  stopChannel,
   updateCalendar,
   updateEvent,
   updateListEntry,
   updateSetting,
+  watchAcl,
+  watchCalendarList,
+  watchEvents,
+  watchSettings,
 } from "../src/contracts.ts";
 import { at, functions, google, withConnect } from "./harness.ts";
 
@@ -424,4 +429,46 @@ await test("a repeating all-day event made timed at moments gets the calendar's 
     dateTime: "2026-12-09T10:00:00Z",
     timeZone: "Europe/Zurich",
   });
+});
+
+await test("watching for changes refuses until a public address takes Google's notices, with the input it will keep", async () => {
+  const { run, sent } = withConnect(
+    functions(),
+    google(() => ({}))
+  );
+  const channel = {
+    address: "https://hooks.example.com/google-calendar",
+    channel_id: "6f1c0c1e-1d2a-4e9b-9a1f-0c2d3e4f5a6b",
+    expires_at: "2026-12-16T00:00:00Z",
+    token: "account=work",
+  };
+  const results = await Promise.all([
+    run(call(watchEvents, { ...channel, calendar_id: "team@example.org" })),
+    run(call(watchAcl, channel)),
+    run(call(watchCalendarList, channel)),
+    run(call(watchSettings, {})),
+    run(
+      call(stopChannel, { channel_id: channel.channel_id, resource_id: "r-1" })
+    ),
+  ]);
+  for (const result of results) {
+    assert.ok(
+      result._tag === "Failure" && result.failure instanceof NeedsAnotherRoute,
+      JSON.stringify(result)
+    );
+    assert.ok(result.failure.route.includes("tunnel::acquire"));
+  }
+  const wrong = await Promise.all([
+    run(call(watchEvents, { address: "http://hooks.example.com/x" })),
+    run(call(stopChannel, { channel_id: "c1", resource_id: "" })),
+  ]);
+  for (const result of wrong) {
+    assert.ok(
+      result._tag === "Failure" &&
+        "code" in result.failure &&
+        result.failure.code === "invalid_input",
+      JSON.stringify(result)
+    );
+  }
+  assert.deepEqual(sent, []);
 });
