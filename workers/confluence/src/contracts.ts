@@ -1,0 +1,77 @@
+// What the worker offers, as `confluence/contracts`: ids, typed input and output, typed failures,
+// one module per kind of thing. Every function takes `account`, the name of a connected Atlassian
+// account (the default without it), and `site`, the Confluence site (the account's only one
+// without it). Functions that change nothing are marked readOnly; every other one creates, edits,
+// deletes or comments in a person's name. The generated functions, one per operation of
+// Confluence's REST APIs, are built from Atlassian's documents in src/api.ts.
+export { ServiceRefused, UnexpectedAnswer } from "connect/service";
+export { SiteNotFound } from "atlassian";
+
+export {
+  downloadAttachment,
+  uploadAttachment,
+} from "./contracts/attachments.ts";
+export {
+  BlogPost,
+  BlogPostSummary,
+  createBlogPost,
+  getBlogPost,
+  listBlogPosts,
+  updateBlogPost,
+} from "./contracts/blogposts.ts";
+export {
+  Comment,
+  createComment,
+  createInlineComment,
+  InlineComment,
+  listComments,
+  listInlineComments,
+  resolveInlineComment,
+} from "./contracts/comments.ts";
+export {
+  createPage,
+  deletePage,
+  getPage,
+  listPages,
+  listSites,
+  listSpaces,
+  Page,
+  PageSummary,
+  searchContent,
+  Space,
+  updatePage,
+} from "./contracts/pages.ts";
+export {
+  editWhiteboard,
+  exportPage,
+  exportSpace,
+  getAdminKey,
+  getUserEmails,
+  listNotifications,
+  listRecent,
+  setAdminKey,
+  setDatabaseEntry,
+  setPersonalSettings,
+  setPublicLink,
+  setReaction,
+  sharePage,
+  spaceAnalytics,
+  unarchivePage,
+  updateFolder,
+} from "./contracts/routes.ts";
+export {
+  IMPOSSIBLE,
+  NotPossible,
+  updateAccountSecurity,
+} from "./contracts/impossible.ts";
+// Each generated function's contract, by name (confluence::api::get-page-by-id is apiGetPageById),
+// for callers and for the repository's checks. Written by scripts/contracts.ts.
+// oxlint-disable-next-line no-barrel-file -- 370 generated names; listing them again here would only repeat the generated file
+export * from "./contracts/generated.ts";
+export {
+  Failure,
+  InputRefused,
+  NotOffered,
+  OfferedFailure,
+  SpaceNotFound,
+} from "./contracts/shared.ts";
