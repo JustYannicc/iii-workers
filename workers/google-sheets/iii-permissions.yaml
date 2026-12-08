@@ -2,9 +2,10 @@
 #
 # The reads change nothing, but what they read is a person's spreadsheets: titles, tab names and
 # cells. Until a rule decides what an agent may read unattended, none is listed here, so each
-# call needs approval. The writes (creating a spreadsheet, batch-update, the tab functions, and
-# updating, appending and clearing values) change the spreadsheet in the person's name, and
-# deleting a tab takes its cells away: each always needs approval.
+# call needs approval. The writes (creating a spreadsheet, batch-update, the tab functions,
+# updating, appending and clearing values, and the not-yet-offered ones such as restoring a
+# version or publishing) change the spreadsheet in the person's name, and deleting a tab takes
+# its cells away: each always needs approval.
 #
 # No process loads this file at runtime: the live policy is the approval-gate configuration
 # entry of the deployment. This file records the posture the worker is written for.

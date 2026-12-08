@@ -1,7 +1,7 @@
 ---
 name: google-sheets
 description: >-
-  Reads and writes a person's Google Sheets: the values of ranges, overwriting, appending and clearing cells, making spreadsheets, adding, renaming, copying and deleting tabs, formatting through Google's batchUpdate requests, and developer metadata. Use it when a person asks what a spreadsheet says, wants rows added to a log or tracker, wants a sheet made or reshaped, or an automation keeps a sheet up to date.
+  Reads and writes a person's Google Sheets as they see them: values, formulas, notes, links, formats and how each tab is built; overwriting, appending and clearing cells; making spreadsheets; adding, renaming, copying and deleting tabs; formatting through Google's batchUpdate requests; developer metadata. Use it when a person asks what a spreadsheet says or how it is set up, wants rows added to a log or tracker, wants a sheet made or reshaped, or an automation keeps a sheet up to date.
 ---
 
 # google-sheets
@@ -21,7 +21,7 @@ A spreadsheet is named by its id, the part after `/d/` in its address. Ranges ar
 - A person wants a header bold, columns resized, cells merged, a dropdown, a protected range or a chart: `google-sheets::spreadsheets::batch-update` with Google's Request objects.
 - An automation tags rows it wrote so it can find them again after people sort or insert rows: `createDeveloperMetadata` through batch-update, then the `*-by-data-filter` functions and `google-sheets::developer-metadata::search` with a `developer_metadata_lookup`.
 - A person asks what a cell's formula, note or link is, how it is formatted, or which dropdown it has: `google-sheets::cells::get`. What is frozen, protected, merged, filtered or charted: `google-sheets::spreadsheets::structure`.
-- A function fails with `NotOffered`: Google's API cannot do it yet; tell the person, with the route the failure names, and offer what can be done instead (an image in a cell with `=IMAGE(...)`, a download through google-drive).
+- A function fails with `NotOffered`: the worker cannot do it yet; tell the person, with the route the failure names, and offer what works now (an image in a cell with `=IMAGE(...)`, the first tab as CSV through google-drive's read).
 - A function fails with `AccountNotFound` or `SignInRequired`: give the person the `sign_in_url` it carries. If the reason says Sheets is not turned on, the link turns it on.
 
 ## Boundaries
@@ -48,5 +48,15 @@ A spreadsheet is named by its id, the part after `/d/` in its address. Ranges ar
 - `google-sheets::values::clear`, `google-sheets::values::batch-clear` and `google-sheets::values::batch-clear-by-data-filter` — empty one range, several, or what data filters select.
 - `google-sheets::cells::get` — what a person sees in cells beyond values: formula, note, link, format, rule, smart chips.
 - `google-sheets::spreadsheets::structure` — settings, frozen rows, merges, conditional formats, filters, protected ranges, charts, groups and the rest, per tab.
-- `google-sheets::versions::restore`, `google-sheets::versions::name`, `google-sheets::cells::history`, `google-sheets::named-functions::list`, `google-sheets::named-functions::create`, `google-sheets::images::insert`, `google-sheets::drawings::insert`, `google-sheets::scripts::create`, `google-sheets::forms::link`, `google-sheets::notifications::set`, `google-sheets::spelling::check`, `google-sheets::gemini::ask`, `google-sheets::chips::extract`, `google-sheets::spreadsheets::export`, `google-sheets::spreadsheets::publish` — not offered by Google's API yet; each fails with `NotOffered` naming its planned route.
+- `google-sheets::versions::restore` and `google-sheets::versions::name` — restore or name a version; not offered yet.
+- `google-sheets::cells::history` — a cell's edit history; not offered yet.
+- `google-sheets::named-functions::list` and `google-sheets::named-functions::create` — named functions; not offered yet.
+- `google-sheets::images::insert` and `google-sheets::drawings::insert` — an image or a drawing over cells; not offered yet.
+- `google-sheets::scripts::create` — an Apps Script project bound to the spreadsheet; not offered yet.
+- `google-sheets::forms::link` — a form whose responses land in the spreadsheet; not offered yet.
+- `google-sheets::notifications::set` — notification settings; not offered yet.
+- `google-sheets::spelling::check` — spelling suggestions; not offered yet.
+- `google-sheets::gemini::ask` — Gemini in Sheets; not offered yet.
+- `google-sheets::chips::extract` — data extraction from smart chips; not offered yet.
+- `google-sheets::spreadsheets::export` and `google-sheets::spreadsheets::publish` — download a file, or publish to the web; not offered yet.
 - `google-sheets::developer-metadata::get` and `google-sheets::developer-metadata::search` — developer metadata by id, or by data filter.

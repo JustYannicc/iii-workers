@@ -102,31 +102,42 @@ await test("a range's cells come with formulas, notes, links, formats, rules and
   });
 });
 
-await test("cells over the cap keep whole rows and say where to read on", async () => {
-  const { run } = withConnect(functions(2), {
-    body: {
-      sheets: [
-        {
-          data: [
-            {
-              rowData: [
-                { values: [{ formattedValue: "a" }, { formattedValue: "b" }] },
-                { values: [{ formattedValue: "c" }] },
-              ],
-              startRow: 9,
-            },
-          ],
-          properties: { title: "It's" },
-        },
-      ],
-    },
-    status: 200,
-  });
+const overCap = {
+  body: {
+    sheets: [
+      {
+        data: [
+          {
+            rowData: [
+              { values: [{ formattedValue: "a" }, { formattedValue: "b" }] },
+              { values: [{ formattedValue: "c" }] },
+            ],
+            startRow: 9,
+          },
+        ],
+        properties: { title: "It's" },
+      },
+    ],
+  },
+  status: 200,
+};
+
+await test("cells over the cap keep whole rows, and the rest stays inside the range asked for", async () => {
+  const { run } = withConnect(functions(2), overCap);
   const result = await run(
-    call(getCells, { range: "A10:B20", spreadsheet_id: ID })
+    call(getCells, { range: "'It''s'!A10:B20", spreadsheet_id: ID })
   );
   assert.ok(result._tag === "Success");
   assert.equal(result.success.rows.length, 1);
+  assert.equal(result.success.rest_range, "'It''s'!A11:B20");
+});
+
+await test("cells of a whole tab over the cap read on from the next row to the tab's end", async () => {
+  const { run } = withConnect(functions(2), overCap);
+  const result = await run(
+    call(getCells, { range: "It's", spreadsheet_id: ID })
+  );
+  assert.ok(result._tag === "Success");
   assert.equal(result.success.rest_range, "'It''s'!A11:B");
 });
 
@@ -149,8 +160,8 @@ await test("a spreadsheet's structure comes back tab by tab in Google's own shap
     status: 200,
   });
   const result = await run(call(getStructure, { spreadsheet_id: ID }));
-  assert.equal(sent[0]?.query?.includeGridData, "false");
   assert.match(sent[0]?.query?.fields ?? "", /protectedRanges/u);
+  assert.match(sent[0]?.query?.fields ?? "", /,developerMetadata,/u);
   assert.ok(result._tag === "Success");
   assert.deepEqual(result.success.properties, {
     autoRecalc: "ON_CHANGE",

@@ -94,12 +94,16 @@ const GoogleObjects = Schema.Array(Schema.Record(Schema.String, Schema.Json));
 export const getStructure = defineFunction({
   ...reads,
   description:
-    "Reads how a spreadsheet is built, as Google describes it: its settings (locale, recalculation, theme, default format), named ranges and data sources, and per tab its properties (frozen rows and columns, gridlines, color, hidden), merged cells, conditional formatting, filter and filter views, protected ranges, charts, alternating colors, row and column groups, slicers, tables and developer metadata. No cell values.",
+    "Reads how a spreadsheet is built, as Google describes it: its settings (locale, recalculation, theme, default format), named ranges, data sources and their refresh schedules, developer metadata on the whole spreadsheet, and per tab its properties (frozen rows and columns, gridlines, color, hidden), merged cells, conditional formatting, filter and filter views, protected ranges, charts, alternating colors, row and column groups, slicers, tables and developer metadata. No cell values.",
   error: Failure,
   id: "google-sheets::spreadsheets::structure",
   input: Schema.Struct({ account, spreadsheet_id }),
   output: Schema.Struct({
+    data_source_schedules: GoogleObjects,
     data_sources: GoogleObjects,
+    developer_metadata: GoogleObjects.annotate({
+      description: "Developer metadata on the whole spreadsheet.",
+    }),
     named_ranges: GoogleObjects,
     properties: Schema.Record(Schema.String, Schema.Json).annotate({
       description: "Google's SpreadsheetProperties.",

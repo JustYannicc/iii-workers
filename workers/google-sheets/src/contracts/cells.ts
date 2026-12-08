@@ -44,7 +44,7 @@ export type CellInfo = typeof CellInfo.Type;
 export const getCells = defineFunction({
   ...reads,
   description:
-    "Reads what a person sees in the cells of one range beyond their values: each cell's shown value, formula, note, link, format, dropdown or checkbox rule, and smart chips. Empty cells are null. Under the worker's maxCells setting, whole rows kept.",
+    "Reads what a person sees in the cells of one range beyond their values: each cell's shown value, formula, note, link, format, dropdown or checkbox rule, and smart chips. Rows are ragged as Google answers them: empty cells after a row's last filled one, and empty rows at the end, are left out; an empty cell before them is null, an empty row between others is []. Under the worker's maxCells setting, whole rows kept.",
   error: Failure,
   id: "google-sheets::cells::get",
   input: Schema.Struct({ account, range: Range, spreadsheet_id }),
