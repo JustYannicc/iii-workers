@@ -15,6 +15,7 @@ import {
   publicAccount,
   saveAccount,
   setDefault,
+  signInBinding,
   suiteName,
   suiteOf,
 } from "./accounts.ts";
@@ -163,6 +164,7 @@ export const link = (input: typeof linkKey.input.Type) =>
       scopes: [],
       secret: input.secret,
       service: suite,
+      ...signInBinding(service),
       ...(site === undefined ? {} : { site }),
       status: "connected",
       ...(user === undefined ? {} : { user }),

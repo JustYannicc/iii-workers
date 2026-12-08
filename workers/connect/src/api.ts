@@ -371,13 +371,18 @@ const follow = Effect.fnUntraced(function* follow(
  */
 const scrubBytes = (bytes: Buffer, token: Redacted.Redacted): Buffer => {
   const value = Redacted.value(token);
-  // Too short to be told from ordinary bytes; no real credential is.
-  if (value.length < 8) {
-    return bytes;
-  }
-  const forms = [value, encodeURIComponent(value)].map((form) =>
-    Buffer.from(form, "utf-8").toString("latin1")
+  // For basic auth the token is user:key; the key alone is a credential too.
+  const parts = [value, value.slice(value.indexOf(":") + 1)].filter(
+    // Too short to be told from ordinary bytes; no real credential is.
+    (part) => part.length >= 8
   );
+  const forms = parts
+    .flatMap((part) => [
+      part,
+      encodeURIComponent(part),
+      new URLSearchParams({ v: part }).toString().slice(2),
+    ])
+    .map((form) => Buffer.from(form, "utf-8").toString("latin1"));
   const text = bytes.toString("latin1");
   if (!forms.some((form) => text.includes(form))) {
     return bytes;
@@ -398,21 +403,30 @@ const answerOf = (
   service: Service,
   bytes: Buffer,
   type: string | null
-): { readonly body: unknown; readonly rewritten?: Buffer } => {
+): {
+  readonly body: unknown;
+  readonly judged: unknown;
+  readonly rewritten?: Buffer;
+} => {
   const text = bytes.toString("utf-8");
+  const body = parse(text, type ?? undefined);
   // JSON is read as JSON whatever type the service gave it, so a withheld field or a refusal in
-  // the body is seen even under text/plain.
+  // the body is seen even under text/plain; text that held nothing to withhold stays text.
   let json: unknown;
   try {
     json = JSON.parse(text) as unknown;
   } catch {
-    return { body: parse(text, type ?? undefined) };
+    return { body, judged: body };
   }
-  const fields = service.api.withhold ?? [];
-  const kept = withhold(json, fields);
-  return fields.length === 0 || JSON.stringify(kept) === JSON.stringify(json)
-    ? { body: kept }
-    : { body: kept, rewritten: Buffer.from(JSON.stringify(kept), "utf-8") };
+  const kept = withhold(json, service.api.withhold ?? []);
+  if (JSON.stringify(kept) === JSON.stringify(json)) {
+    return { body: typeof body === "string" ? body : kept, judged: kept };
+  }
+  return {
+    body: kept,
+    judged: kept,
+    rewritten: Buffer.from(JSON.stringify(kept), "utf-8"),
+  };
 };
 
 /** The request with its body: JSON, or bytes as they are. Never both. */
@@ -498,7 +512,7 @@ export const send = Effect.fn("connect.send")(function* send(
       headers: passedOn(response.headers, token),
       // A refusal from a host that never saw the credential says nothing about it.
       credentialed: carried,
-      status: statusOf(service, read.body, response.status),
+      status: statusOf(service, read.judged, response.status),
     } satisfies ApiResponse;
   }).pipe(
     Effect.timeout(TIMEOUT),

@@ -122,9 +122,22 @@ export const operatorFor = Effect.fnUntraced(function* operatorFor(
   service: Service
 ) {
   const operator = yield* operatorClients.get(suiteOf(service));
+  if (Option.isNone(operator)) {
+    return operator;
+  }
+  const at = signedInAt(service);
+  // An app set before this was kept is bound where it is first used, as an account is at its
+  // first renewal.
+  if (operator.value.signs_in_at === undefined && at !== undefined) {
+    yield* operatorClients.set(suiteOf(service), {
+      ...operator.value,
+      signs_in_at: at,
+    });
+    return operator;
+  }
   return operator.pipe(
     Option.filter(
-      ({ signs_in_at: at }) => at !== undefined && at === signedInAt(service)
+      ({ signs_in_at: bound }) => bound !== undefined && bound === at
     )
   );
 });
@@ -234,6 +247,17 @@ const tokenTransport = (
   [oauth.customFetch]: tokenAnswer(service.auth.token_path),
 });
 
+/** The HTTP status of a token-endpoint answer oauth4webapi could not read as an OAuth error. */
+const refusedStatus = (error: unknown): number | undefined => {
+  if (error instanceof oauth.WWWAuthenticateChallengeError) {
+    return error.status;
+  }
+  return error instanceof oauth.OperationProcessingError &&
+    error.cause instanceof Response
+    ? error.cause.status
+    : undefined;
+};
+
 const classify = (error: unknown): OAuthRejected | OAuthUnavailable => {
   if (
     error instanceof oauth.ResponseBodyError ||
@@ -243,6 +267,15 @@ const classify = (error: unknown): OAuthRejected | OAuthUnavailable => {
     return FINAL.has(error.error)
       ? new OAuthRejected({ code: error.error, reason })
       : new OAuthUnavailable({ reason: `${error.error}: ${reason}` });
+  }
+  // A client refused at the token endpoint, said with a challenge header (RFC 6749 5.2) or with
+  // no body to read, is refused for good: asking again changes nothing.
+  const status = refusedStatus(error);
+  if (status === 401 || status === 403) {
+    return new OAuthRejected({
+      code: "invalid_client",
+      reason: `the token endpoint answered HTTP ${status}`,
+    });
   }
   return new OAuthUnavailable({
     reason: error instanceof Error ? error.message : String(error),
@@ -406,7 +439,10 @@ export const oauthLive: Layer.Layer<OAuth, never, TokenStore> = Layer.effect(
             client,
             clientProof,
             parameters,
-            transport(as.issuer, signal)
+            {
+              ...transport(as.issuer, signal),
+              [oauth.customFetch]: tokenAnswer(undefined),
+            }
           );
           return tokensOf(
             await oauth.processClientCredentialsResponse(as, client, response)

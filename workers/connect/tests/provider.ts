@@ -182,7 +182,12 @@ export const startProvider = async (): Promise<Provider> => {
       owner === undefined ||
       owner.secret !== decodeURIComponent(secret ?? "")
     ) {
-      json(response, 401, { error: "invalid_client" });
+      // As RFC 6749 5.2 says for a client that used basic auth: a 401 with a challenge.
+      response.writeHead(401, {
+        "content-type": "application/json",
+        "www-authenticate": 'Basic realm="token"',
+      });
+      response.end(JSON.stringify({ error: "invalid_client" }));
       return;
     }
     state.machineTokens += 1;

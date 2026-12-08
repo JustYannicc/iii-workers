@@ -113,8 +113,14 @@ export const linkOf = (base: string, record: AccountRecord): string =>
   );
 
 /** Where a service signs in: its issuer and token endpoint, as the description gives them. */
-export const signedInAt = (service: Service): string | undefined =>
-  service.auth.type === "oauth2" ? signsInAt(service.auth) : undefined;
+export const signedInAt = (service: Service): string | undefined => {
+  if (service.auth.type === "oauth2") {
+    return signsInAt(service.auth);
+  }
+  return service.auth.type === "client_credentials"
+    ? service.auth.token_endpoint
+    : undefined;
+};
 
 /** Where a sign-in is made: the issuer and, when the description names it, the token endpoint. */
 export const signsInAt = (auth: {
