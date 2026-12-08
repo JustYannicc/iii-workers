@@ -25,9 +25,9 @@ Every change is one Google batchUpdate, applied whole or not at all, and answers
 - A long deck is described up to a set number of slides (50 unless changed); `slides_truncated` says so, and `google-slides::pages::get` reads the rest one at a time.
 - Images come from a public https address, PNG, JPEG or GIF under 50 MB. A private Drive file or uploaded bytes waits for another route (`google-slides::images::upload`).
 - A thumbnail is a link, valid 30 minutes, that shows the slide to anyone holding it. Give it only to the person who asked.
-- To read a deck as one plain text, `google-drive::files::read` also works. Comments, sharing and downloads go through Drive: their functions here fail with `NeedsAnotherRoute` until that route is built.
+- To read a deck as one plain text, `google-drive::files::read` also works. Renaming, copying, the bin, sharing and downloads go through the `google-drive` worker; comments and version history still fail with `NeedsAnotherRoute`.
 - A 400 `ServiceRefused` after a read-then-change (`google-slides::notes::update`, `google-slides::objects::transform`) means someone changed the deck in between: call again.
-- A function fails with `NeedsAnotherRoute`: Google's API cannot do that yet. Tell the person, with the reason, and that they can do it in Google Slides for now.
+- A function fails with `NeedsAnotherRoute`: that cannot be done yet; its reason names the route planned for it. Tell the person, and that they can do it in Google Slides for now.
 - An element inside a group moves with its group: `google-slides::objects::transform` on it fails with `GroupedElement`; transform the group instead.
 
 ## Functions

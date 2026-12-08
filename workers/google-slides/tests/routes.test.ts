@@ -52,7 +52,7 @@ await test("a capability Google's API lacks fails with NeedsAnotherRoute and sen
   assert.equal(transition.failure.route, BROWSER);
   assert.match(
     transition.failure.message,
-    /does not offer slide transitions; planned route/u
+    /Not offered yet: slide transitions\. Planned route/u
   );
   assert.ok(
     exported._tag === "Failure" && exported.failure instanceof NeedsAnotherRoute

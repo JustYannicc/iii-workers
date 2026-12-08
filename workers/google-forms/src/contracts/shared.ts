@@ -92,7 +92,7 @@ export class NeedsAnotherRoute extends Schema.TaggedError<NeedsAnotherRoute>()(
   { capability: Schema.String, route: Schema.String }
 ) {
   override get message() {
-    return `Google's Forms API does not offer ${this.capability}; planned route: ${this.route}.`;
+    return `Not offered yet: ${this.capability}. Planned route: ${this.route}.`;
   }
 }
 
