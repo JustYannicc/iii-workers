@@ -8,7 +8,7 @@ Forms is a service of the Google suite. One Google sign-in serves Forms, [Gmail]
 
 ## Connect an account
 
-Whoever runs the engine sets up one Google OAuth app once (connect's README, "An OAuth app for a suite") and turns on the **Google Forms API** in its Cloud project. After that, a person opens `<public_url>/connect`, ticks Google Forms under **Google**, presses **Connect Google** and agrees at Google. An account that already has another Google service shows **Turn on Google Forms** instead.
+Whoever runs the engine sets up one Google OAuth app once (connect's README, "Setting up a suite that needs an OAuth app") and turns on the **Google Forms API** in its Cloud project. After that, a person opens `<public_url>/connect`, ticks Google Forms under **Google**, presses **Connect Google** and agrees at Google. An account that already has another Google service shows **Turn on Google Forms** instead.
 
 ```sh
 pnpm call connect::accounts::sign-in '{"service":"forms","account":"work"}'   # the link to open
