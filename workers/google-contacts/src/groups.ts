@@ -1,0 +1,251 @@
+/* oxlint-disable no-redeclare -- a schema and its type share a name. */
+// The handlers for contact groups (labels in Google Contacts) and their members.
+import { Effect, Schema } from "effect";
+import { EvlogLogger, implement } from "iii-effect";
+
+import {
+  Changed,
+  createGroup,
+  deleteGroup,
+  getGroup,
+  getGroups,
+  listGroups,
+  modifyMembers,
+  updateGroup,
+} from "./contracts.ts";
+import type { Group, GroupWithMembers } from "./contracts.ts";
+import { service } from "./service.ts";
+
+const Text = Schema.optionalKey(Schema.String);
+
+// https://developers.google.com/people/api/rest/v1/contactGroups#ContactGroup
+const ContactGroup = Schema.Struct({
+  etag: Text,
+  formattedName: Text,
+  groupType: Text,
+  memberCount: Schema.optionalKey(Schema.Int),
+  memberResourceNames: Schema.optionalKey(Schema.Array(Schema.String)),
+  metadata: Schema.optionalKey(Schema.Struct({ updateTime: Text })),
+  name: Text,
+  resourceName: Schema.String,
+});
+type ContactGroup = typeof ContactGroup.Type;
+
+/** What a group is read with: everything but clientData, which is for apps. */
+const GROUP_FIELDS = "groupType,memberCount,metadata,name";
+
+const groupOf = (group: ContactGroup): Group => ({
+  etag: group.etag ?? null,
+  member_count: group.memberCount ?? null,
+  name: group.formattedName ?? group.name ?? null,
+  resource_name: group.resourceName,
+  type: group.groupType === "SYSTEM_CONTACT_GROUP" ? "system" : "user",
+  updated_at: group.metadata?.updateTime ?? null,
+});
+
+const withMembers = (group: ContactGroup): GroupWithMembers => ({
+  ...groupOf(group),
+  members: group.memberResourceNames ?? [],
+});
+
+/** The path of a group by resource name (contactGroups/<id>), the id passed through encoding. */
+const groupPath = (resourceName: string, suffix = "") =>
+  `/v1/contactGroups/${encodeURIComponent(resourceName.slice("contactGroups/".length))}${suffix}`;
+
+const readGroup = (
+  account: string | undefined,
+  resourceName: string,
+  members: number
+) =>
+  service
+    .send({
+      account,
+      method: "GET",
+      path: groupPath(resourceName),
+      query: { groupFields: GROUP_FIELDS, maxMembers: members },
+    })
+    .pipe(service.as(ContactGroup));
+
+export const listGroupsLive = implement(listGroups, (input) =>
+  Effect.gen(function* list() {
+    const log = yield* EvlogLogger;
+    // https://developers.google.com/people/api/rest/v1/contactGroups/list#response-body
+    const answer = yield* service
+      .send({
+        account: input.account,
+        method: "GET",
+        path: "/v1/contactGroups",
+        query: {
+          groupFields: GROUP_FIELDS,
+          pageSize: input.limit ?? 100,
+          pageToken: input.page_token,
+        },
+      })
+      .pipe(
+        service.as(
+          Schema.Struct({
+            contactGroups: Schema.optionalKey(Schema.Array(ContactGroup)),
+            nextPageToken: Text,
+            totalItems: Schema.optionalKey(Schema.Int),
+          })
+        )
+      );
+    const groups = (answer.contactGroups ?? []).map(groupOf);
+    log.set({ groups: { listed: groups.length } });
+    return {
+      groups,
+      next_page_token: answer.nextPageToken ?? null,
+      total: answer.totalItems ?? null,
+    };
+  })
+);
+
+export const getGroupLive = implement(getGroup, (input) =>
+  Effect.gen(function* get() {
+    const log = yield* EvlogLogger;
+    const group = yield* readGroup(
+      input.account,
+      input.resource_name,
+      input.members_limit ?? 100
+    );
+    log.set({ groups: { resource_name: input.resource_name } });
+    return withMembers(group);
+  })
+);
+
+// contactGroups:batchGet takes the names as a repeated query parameter, which connect cannot send
+// yet, so each group is read on its own, a few at a time.
+export const getGroupsLive = implement(getGroups, (input) =>
+  Effect.gen(function* getMany() {
+    const log = yield* EvlogLogger;
+    const answers = yield* Effect.forEach(
+      input.resource_names,
+      (name) =>
+        readGroup(input.account, name, input.members_limit ?? 100).pipe(
+          Effect.map((group) => ({ group: withMembers(group) })),
+          Effect.catchTag("ServiceRefused", (refused) =>
+            Effect.succeed({
+              missing: { reason: refused.message, resource_name: name },
+            })
+          )
+        ),
+      { concurrency: 8 }
+    );
+    const groups = answers.flatMap((each) =>
+      "group" in each ? [each.group] : []
+    );
+    const missing = answers.flatMap((each) =>
+      "missing" in each ? [each.missing] : []
+    );
+    log.set({
+      groups: { asked: input.resource_names.length, missing: missing.length },
+    });
+    return { groups, missing };
+  })
+);
+
+export const createGroupLive = implement(createGroup, (input) =>
+  Effect.gen(function* create() {
+    const log = yield* EvlogLogger;
+    const group = yield* service
+      .send({
+        account: input.account,
+        body: {
+          contactGroup: { name: input.name },
+          readGroupFields: "groupType,metadata,name",
+        },
+        method: "POST",
+        path: "/v1/contactGroups",
+      })
+      .pipe(service.as(ContactGroup));
+    log.set({ groups: { created: group.resourceName } });
+    return groupOf(group);
+  })
+);
+
+export const updateGroupLive = implement(updateGroup, (input) =>
+  Effect.gen(function* update() {
+    const log = yield* EvlogLogger;
+    log.set({ groups: { resource_name: input.resource_name } });
+    // The group's etag goes with the change; a caller's etag that is not the group's refuses it.
+    const current = yield* readGroup(input.account, input.resource_name, 0);
+    if (input.etag !== undefined && input.etag !== current.etag) {
+      return yield* new Changed({ resource_name: input.resource_name });
+    }
+    const group = yield* service
+      .send({
+        account: input.account,
+        body: {
+          contactGroup: {
+            etag: current.etag,
+            name: input.name,
+            resourceName: input.resource_name,
+          },
+          readGroupFields: GROUP_FIELDS,
+          updateGroupFields: "name",
+        },
+        method: "PUT",
+        path: groupPath(input.resource_name),
+      })
+      .pipe(service.as(ContactGroup));
+    return groupOf(group);
+  })
+);
+
+export const deleteGroupLive = implement(deleteGroup, (input) =>
+  Effect.gen(function* remove() {
+    const log = yield* EvlogLogger;
+    yield* service.send({
+      account: input.account,
+      method: "DELETE",
+      path: groupPath(input.resource_name),
+      query: { deleteContacts: input.delete_contacts ?? false },
+    });
+    log.set({
+      groups: {
+        deleted: input.resource_name,
+        with_contacts: input.delete_contacts ?? false,
+      },
+    });
+    return { deleted: input.resource_name };
+  })
+);
+
+export const modifyMembersLive = implement(modifyMembers, (input) =>
+  Effect.gen(function* modify() {
+    const log = yield* EvlogLogger;
+    const add = input.add ?? [];
+    const remove = input.remove ?? [];
+    // https://developers.google.com/people/api/rest/v1/contactGroups.members/modify#response-body
+    const answer = yield* service
+      .send({
+        account: input.account,
+        body: { resourceNamesToAdd: add, resourceNamesToRemove: remove },
+        method: "POST",
+        path: groupPath(input.group, "/members:modify"),
+      })
+      .pipe(
+        service.as(
+          Schema.Struct({
+            canNotRemoveLastContactGroupResourceNames: Schema.optionalKey(
+              Schema.Array(Schema.String)
+            ),
+            notFoundResourceNames: Schema.optionalKey(
+              Schema.Array(Schema.String)
+            ),
+          })
+        )
+      );
+    log.set({
+      groups: {
+        added: add.length,
+        removed: remove.length,
+        resource_name: input.group,
+      },
+    });
+    return {
+      kept: answer.canNotRemoveLastContactGroupResourceNames ?? [],
+      not_found: answer.notFoundResourceNames ?? [],
+    };
+  })
+);

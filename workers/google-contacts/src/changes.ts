@@ -1,0 +1,244 @@
+// The handlers that change saved contacts. An update reads the contact first: Google wants the
+// contact's sources and etag sent back with the change (people.updateContact), and the read lets a
+// caller's etag refuse a change made since they looked.
+import { Effect, Schema } from "effect";
+import { EvlogLogger, implement } from "iii-effect";
+
+import {
+  Changed,
+  createPeople,
+  createPerson,
+  deletePeople,
+  deletePerson,
+  deletePhoto,
+  updatePeople,
+  updatePerson,
+  updatePhoto,
+} from "./contracts.ts";
+import type { ContactFields } from "./contracts.ts";
+import { personPath } from "./people.ts";
+import {
+  bodyOf,
+  DETAIL_FIELDS,
+  detailsOf,
+  etagOf,
+  GooglePerson,
+  PersonResponse,
+} from "./person.ts";
+import { service } from "./service.ts";
+
+type Change = ContactFields & {
+  readonly resource_name: string;
+  readonly etag?: string;
+};
+
+const Raw = Schema.Record(Schema.String, Schema.Unknown);
+
+/**
+ * The contact as Google has it now, with the change laid over it, and the fields it replaces.
+ * Fails with Changed when the caller's etag is not the contact's.
+ */
+const prepare = (account: string | undefined, change: Change) =>
+  Effect.gen(function* prepareChange() {
+    const answer = yield* service.send({
+      account,
+      method: "GET",
+      path: personPath(change.resource_name),
+      query: { personFields: DETAIL_FIELDS },
+    });
+    const current = yield* Effect.succeed(answer).pipe(
+      service.as(GooglePerson)
+    );
+    const raw = yield* Effect.succeed(answer).pipe(service.as(Raw));
+    if (change.etag !== undefined && change.etag !== etagOf(current)) {
+      return yield* new Changed({ resource_name: change.resource_name });
+    }
+    const { body, mask } = bodyOf(change);
+    return { current, mask, person: { ...raw, ...body } };
+  });
+
+export const createPersonLive = implement(createPerson, (input) =>
+  Effect.gen(function* create() {
+    const log = yield* EvlogLogger;
+    const person = yield* service
+      .send({
+        account: input.account,
+        body: bodyOf(input).body,
+        method: "POST",
+        path: "/v1/people:createContact",
+        query: { personFields: DETAIL_FIELDS },
+      })
+      .pipe(service.as(GooglePerson));
+    log.set({ people: { created: person.resourceName } });
+    return detailsOf(person);
+  })
+);
+
+export const createPeopleLive = implement(createPeople, (input) =>
+  Effect.gen(function* createMany() {
+    const log = yield* EvlogLogger;
+    const answer = yield* service
+      .send({
+        account: input.account,
+        body: {
+          contacts: input.contacts.map((each) => ({
+            contactPerson: bodyOf(each).body,
+          })),
+          readMask: DETAIL_FIELDS,
+        },
+        method: "POST",
+        path: "/v1/people:batchCreateContacts",
+      })
+      .pipe(
+        service.as(
+          Schema.Struct({
+            createdPeople: Schema.optionalKey(Schema.Array(PersonResponse)),
+          })
+        )
+      );
+    const people = (answer.createdPeople ?? []).flatMap((each) =>
+      each.person === undefined ? [] : [detailsOf(each.person)]
+    );
+    log.set({
+      people: { asked: input.contacts.length, created: people.length },
+    });
+    return { people };
+  })
+);
+
+export const updatePersonLive = implement(updatePerson, (input) =>
+  Effect.gen(function* update() {
+    const log = yield* EvlogLogger;
+    const { current, mask, person } = yield* prepare(input.account, input);
+    log.set({ people: { fields: mask, resource_name: input.resource_name } });
+    if (mask.length === 0) {
+      return detailsOf(current);
+    }
+    const updated = yield* service
+      .send({
+        account: input.account,
+        body: person,
+        method: "PATCH",
+        path: personPath(input.resource_name, ":updateContact"),
+        query: {
+          personFields: DETAIL_FIELDS,
+          updatePersonFields: mask.join(","),
+        },
+      })
+      .pipe(service.as(GooglePerson));
+    return detailsOf(updated);
+  })
+);
+
+export const updatePeopleLive = implement(updatePeople, (input) =>
+  Effect.gen(function* updateMany() {
+    const log = yield* EvlogLogger;
+    const prepared = yield* Effect.forEach(
+      input.contacts,
+      (change) => prepare(input.account, change),
+      { concurrency: 8 }
+    );
+    // One mask for the whole request: a contact that does not change a field gets it back as read.
+    const mask = [...new Set(prepared.flatMap((each) => each.mask))].toSorted();
+    log.set({ people: { asked: input.contacts.length, fields: mask } });
+    if (mask.length === 0) {
+      return { people: prepared.map((each) => detailsOf(each.current)) };
+    }
+    const answer = yield* service
+      .send({
+        account: input.account,
+        body: {
+          contacts: Object.fromEntries(
+            input.contacts.map((change, index) => [
+              change.resource_name,
+              prepared[index]?.person,
+            ])
+          ),
+          readMask: DETAIL_FIELDS,
+          updateMask: mask.join(","),
+        },
+        method: "POST",
+        path: "/v1/people:batchUpdateContacts",
+      })
+      .pipe(
+        service.as(
+          Schema.Struct({
+            updateResult: Schema.optionalKey(
+              Schema.Record(Schema.String, PersonResponse)
+            ),
+          })
+        )
+      );
+    return {
+      people: Object.values(answer.updateResult ?? {}).flatMap((each) =>
+        each.person === undefined ? [] : [detailsOf(each.person)]
+      ),
+    };
+  })
+);
+
+export const deletePersonLive = implement(deletePerson, (input) =>
+  Effect.gen(function* remove() {
+    const log = yield* EvlogLogger;
+    yield* service.send({
+      account: input.account,
+      method: "DELETE",
+      path: personPath(input.resource_name, ":deleteContact"),
+    });
+    log.set({ people: { deleted: input.resource_name } });
+    return { deleted: input.resource_name };
+  })
+);
+
+export const deletePeopleLive = implement(deletePeople, (input) =>
+  Effect.gen(function* removeMany() {
+    const log = yield* EvlogLogger;
+    yield* service.send({
+      account: input.account,
+      body: { resourceNames: input.resource_names },
+      method: "POST",
+      path: "/v1/people:batchDeleteContacts",
+    });
+    log.set({ people: { deleted: input.resource_names.length } });
+    return { deleted: input.resource_names };
+  })
+);
+
+const PhotoAnswer = Schema.Struct({ person: GooglePerson });
+
+export const updatePhotoLive = implement(updatePhoto, (input) =>
+  Effect.gen(function* setPhoto() {
+    const log = yield* EvlogLogger;
+    const { person } = yield* service
+      .send({
+        account: input.account,
+        body: { personFields: DETAIL_FIELDS, photoBytes: input.photo },
+        method: "PATCH",
+        path: personPath(input.resource_name, ":updateContactPhoto"),
+      })
+      .pipe(service.as(PhotoAnswer));
+    log.set({
+      people: {
+        photo_bytes: Math.floor((input.photo.length * 3) / 4),
+        resource_name: input.resource_name,
+      },
+    });
+    return detailsOf(person);
+  })
+);
+
+export const deletePhotoLive = implement(deletePhoto, (input) =>
+  Effect.gen(function* removePhoto() {
+    const log = yield* EvlogLogger;
+    const { person } = yield* service
+      .send({
+        account: input.account,
+        method: "DELETE",
+        path: personPath(input.resource_name, ":deleteContactPhoto"),
+        query: { personFields: DETAIL_FIELDS },
+      })
+      .pipe(service.as(PhotoAnswer));
+    log.set({ people: { resource_name: input.resource_name } });
+    return detailsOf(person);
+  })
+);

@@ -1,8 +1,19 @@
 /* oxlint-disable no-redeclare -- a schema and its type share a name. */
 // Google's Person, as the People API answers it, and how it becomes this worker's person.
 import { Schema } from "effect";
+import { given } from "signalbox-connect/service";
 
-import type { Person, PersonDetails } from "./contracts.ts";
+import type {
+  ContactFields,
+  Person,
+  PersonDetails,
+} from "./contracts/shared.ts";
+
+/** What every person in a list is read with. */
+export const LIST_FIELDS =
+  "names,emailAddresses,phoneNumbers,organizations,photos";
+/** And one person on their own, with the sources whose etag guards a change. */
+export const DETAIL_FIELDS = `${LIST_FIELDS},addresses,birthdays,biographies,metadata`;
 
 // The parts of Google's Person this worker reads; the rest is dropped.
 // https://developers.google.com/people/api/rest/v1/people#Person
@@ -65,6 +76,14 @@ export const GooglePerson = Schema.Struct({
         url: Text,
       })
     )
+  ),
+  // A person's sources; a saved contact's CONTACT source carries the etag an update must match.
+  metadata: Schema.optionalKey(
+    Schema.Struct({
+      sources: Schema.optionalKey(
+        Schema.Array(Schema.Struct({ etag: Text, type: Text }))
+      ),
+    })
   ),
   resourceName: Schema.String,
 });
@@ -133,8 +152,14 @@ const dateOf = (
     : `${String(date.year).padStart(4, "0")}-${monthDay}`;
 };
 
+/** The etag of a saved contact's CONTACT source, which an update must match. */
+export const etagOf = (person: GooglePerson): string | null =>
+  person.metadata?.sources?.find((each) => each.type === "CONTACT")?.etag ??
+  null;
+
 export const detailsOf = (person: GooglePerson): PersonDetails => ({
   ...personOf(person),
+  etag: etagOf(person),
   addresses: primaryFirst(person.addresses).map((each) => ({
     city: each.city ?? null,
     country: each.country ?? null,
@@ -159,3 +184,75 @@ export const detailsOf = (person: GooglePerson): PersonDetails => ({
     text: each.text ?? null,
   })),
 });
+
+// https://developers.google.com/people/api/rest/v1/PersonResponse
+export const PersonResponse = Schema.Struct({
+  person: Schema.optionalKey(GooglePerson),
+  requestedResourceName: Text,
+  status: Schema.optionalKey(Schema.Struct({ message: Text })),
+});
+
+const labelledIn = (
+  entries: readonly { readonly value: string; readonly type?: string }[]
+) => entries.map((each) => given({ type: each.type, value: each.value }));
+
+/**
+ * The fields a write sets, as Google's Person, and the Person fields they replace (an update's
+ * updatePersonFields). A field left out is in neither.
+ */
+export const bodyOf = (fields: ContactFields) => {
+  const body: Record<string, unknown> = {};
+  if (fields.name !== undefined) {
+    body.names = [
+      given({
+        familyName: fields.name.family,
+        givenName: fields.name.given,
+        middleName: fields.name.middle,
+      }),
+    ];
+  }
+  if (fields.emails !== undefined) {
+    body.emailAddresses = labelledIn(fields.emails);
+  }
+  if (fields.phones !== undefined) {
+    body.phoneNumbers = labelledIn(fields.phones);
+  }
+  if (fields.organizations !== undefined) {
+    body.organizations = fields.organizations.map((each) =>
+      given({ department: each.department, name: each.name, title: each.title })
+    );
+  }
+  if (fields.addresses !== undefined) {
+    body.addresses = fields.addresses.map((each) =>
+      given({
+        city: each.city,
+        country: each.country,
+        postalCode: each.postal_code,
+        region: each.region,
+        streetAddress: each.street,
+        type: each.type,
+      })
+    );
+  }
+  if (fields.birthday !== undefined) {
+    body.birthdays =
+      fields.birthday === null
+        ? []
+        : [
+            {
+              date: given({
+                day: fields.birthday.day,
+                month: fields.birthday.month,
+                year: fields.birthday.year,
+              }),
+            },
+          ];
+  }
+  if (fields.notes !== undefined) {
+    body.biographies =
+      fields.notes === null
+        ? []
+        : [{ contentType: "TEXT_PLAIN", value: fields.notes }];
+  }
+  return { body, mask: Object.keys(body).toSorted() };
+};

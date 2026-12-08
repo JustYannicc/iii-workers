@@ -6,8 +6,7 @@ import { test } from "node:test";
 import { Effect, Layer } from "effect";
 import type { WideEvent } from "evlog";
 import { call, implement, serve, testLayer, waitFor } from "iii-effect";
-import { listAccounts, request } from "signalbox-connect/contracts";
-import type { Account } from "signalbox-connect/contracts";
+import { request } from "signalbox-connect/contracts";
 import { withConnect } from "signalbox-connect/testing";
 import type { Answer, Sent } from "signalbox-connect/testing";
 
@@ -17,41 +16,7 @@ import {
   searchPeople,
   ServiceRefused,
 } from "../src/contracts.ts";
-import {
-  getPersonLive,
-  listPeopleLive,
-  searchPeopleLive,
-} from "../src/people.ts";
-import { WarmedUp } from "../src/warm-up.ts";
-
-const account = (name: string, services: string[]): Account => ({
-  account: name,
-  connected_at: "2026-12-01T00:00:00.000Z",
-  default: name === "personal",
-  identity: { id: name, name: `${name}@example.com` },
-  labels: [],
-  scopes: [],
-  service: "google",
-  services,
-  sign_in_url: `https://engine.example.com/connect/start?account=${name}`,
-  status: "connected",
-});
-
-/** The functions with a fresh warm-up memory, and connect's account list as connect answers it. */
-const functions = (accounts: Account[] = []) =>
-  serve(
-    searchPeopleLive,
-    getPersonLive,
-    listPeopleLive,
-    implement(listAccounts, (given) =>
-      Effect.succeed({
-        accounts: accounts.filter(
-          (each) =>
-            given.service === undefined || each.service === given.service
-        ),
-      })
-    )
-  ).pipe(Layer.provide(WarmedUp.layer));
+import { account, functions } from "./support.ts";
 
 const ada = {
   emailAddresses: [
@@ -328,7 +293,7 @@ await test("reading a contact asks for its details and shapes addresses, birthda
       path: "/v1/people/c111",
       query: {
         personFields:
-          "names,emailAddresses,phoneNumbers,organizations,photos,addresses,birthdays,biographies",
+          "names,emailAddresses,phoneNumbers,organizations,photos,addresses,birthdays,biographies,metadata",
       },
       service: "google-contacts",
     },

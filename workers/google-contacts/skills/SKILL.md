@@ -1,32 +1,46 @@
 ---
 name: google-contacts
 description: >-
-  Finds out who a person is from Google Contacts: searches saved contacts and other contacts by name, email address or phone number across every connected Google account, and reads one contact's details. Use it when someone asks who wrote, how to reach a person, or an automation needs to put a name to an email address.
+  Works with a person's Google Contacts: finds out who someone is by name, email address or phone number across every connected Google account, reads and changes saved contacts, their photos and contact groups, saves people Google only collected from mail, and searches a Workspace organization's directory. Use it when someone asks who wrote, how to reach a person, wants a contact added or corrected, or an automation needs to put a name to an email address.
 ---
 
 # google-contacts
 
-This worker reads Google Contacts. Each function acts in a Google account that a person connected by signing in through `signalbox-connect`; the worker itself holds no token. A person can connect several Google accounts and give each a name, such as `personal` and `work`. Every function takes that name as `account`, and a search without one looks in every connected account.
+This worker reads and changes Google Contacts. Each function acts in a Google account that a person connected by signing in through `signalbox-connect`; the worker itself holds no token. A person can connect several Google accounts and give each a name, such as `personal` and `work`. Every function takes that name as `account`; a search without one looks in every connected account, every other function uses the default account.
 
-Google keeps two kinds of people: saved contacts, which the person added, and other contacts, which Google collects from people they exchanged mail with. A search looks in both and says which one each person came from. It needs `signalbox-connect` running on the same engine and a Google account with Google Contacts turned on.
+Google keeps three kinds of people. Saved contacts are the ones the person added, and they can be changed and grouped under labels (contact groups). Other contacts are people Google collected from mail who were never saved; they can be listed and saved. A Workspace account also has its organization's directory, which can be searched and listed but not changed. It needs `signalbox-connect` running on the same engine and a Google account with Google Contacts turned on.
 
 ## When to Use
 
 - An email address or phone number needs a name: `google-contacts::people::search` with the address or number, then `google-contacts::people::get` on a saved contact for more.
-- A person asks how to reach someone: search by name, read the email addresses and phone numbers in the answer.
-- A person asks for a birthday, a postal address or their notes about someone: `google-contacts::people::get` with the `resource_name` from a search.
-- A function fails with `AccountNotFound` or `SignInRequired`, or a search lists an account under `missed`: give the person the `sign_in_url` it carries.
+- A person asks how to reach someone, or for a birthday, a postal address or their notes about someone: search, then get the `resource_name` the search gave.
+- A person asks to add someone: `google-contacts::people::create`; for someone they only wrote to, `google-contacts::other-contacts::copy` on the search result.
+- A person asks to correct a contact: get it, then `google-contacts::people::update` with the fields to replace and the `etag` from the get.
+- A person sorts contacts under labels: `google-contacts::groups::list`, then `google-contacts::group-members::modify`.
+- A colleague at a Workspace organization is not in the person's contacts: `google-contacts::directory::search`.
+- A function fails with `AccountNotFound` or `SignInRequired`, or a search lists an account under `missed`: give the person the `sign_in_url` it carries. `Changed`: read the contact again and retry with its new `etag`.
 
 ## Boundaries
 
-- It only reads. It cannot add, change or delete contacts or contact groups.
+- A field given to a change replaces that whole field: passing `emails` with one address removes the others. Read the contact first and send everything that should stay.
+- Changes for one account go one at a time: Google asks for that, and parallel changes can fail.
 - A search matches the start of words in names, email addresses, phone numbers and, for saved contacts, organizations, so `ada` finds Ada but `da` does not. It answers at most 30 people per source and account, with no further pages.
 - A search can miss anything changed in an account since the worker last searched it, the first search after the worker starts included: Google's search cache is refreshed after each request. Search again before telling a person someone is not there.
-- Other contacts carry only names, email addresses and phone numbers, and `google-contacts::people::get` reads only saved contacts (`people/c…`), not other contacts (`otherContacts/c…`).
-- It does not search a company directory.
+- Other contacts carry only names, email addresses, phone numbers and a photo, and cannot be changed; save one with `google-contacts::other-contacts::copy` first.
+- The directory exists only for Workspace accounts; a personal account's directory functions fail with Google's refusal.
+- Nicknames, relations, events, URLs and custom fields are not read or written.
 
 ## Functions
 
 - `google-contacts::people::search` — who matches a name, email address or phone number, in saved and other contacts, in every account or one.
-- `google-contacts::people::get` — one saved contact with addresses, birthdays and notes.
+- `google-contacts::people::get`, `google-contacts::people::get-many` — one or many saved contacts or directory people, with addresses, birthdays, notes and the etag a change needs.
 - `google-contacts::people::list` — every saved contact of one account, a page at a time; pass `next_page_token` back as `page_token` with the same `sort` and `limit`.
+- `google-contacts::people::create`, `google-contacts::people::create-many` — save new contacts.
+- `google-contacts::people::update`, `google-contacts::people::update-many` — change saved contacts, guarded by their etag.
+- `google-contacts::people::delete`, `google-contacts::people::delete-many` — delete saved contacts.
+- `google-contacts::photos::update`, `google-contacts::photos::delete` — set a contact's photo from base64 image bytes, or remove it.
+- `google-contacts::groups::list`, `google-contacts::groups::get`, `google-contacts::groups::get-many` — contact groups (labels) and their members.
+- `google-contacts::groups::create`, `google-contacts::groups::update`, `google-contacts::groups::delete` — make, rename and delete the person's own groups.
+- `google-contacts::group-members::modify` — put contacts into a group or take them out.
+- `google-contacts::other-contacts::list`, `google-contacts::other-contacts::copy` — people collected from mail, and saving one as a contact.
+- `google-contacts::directory::search`, `google-contacts::directory::list` — the Workspace organization's people and shared contacts.
