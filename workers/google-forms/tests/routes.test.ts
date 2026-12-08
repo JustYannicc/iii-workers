@@ -9,12 +9,14 @@ import {
   BROWSER,
   deleteResponses,
   DRIVE,
-  EMAIL,
   NeedsAnotherRoute,
   PLANNED,
   ROUTES,
+  linkSheet,
+  setValidation,
   shareForm,
 } from "../src/contracts.ts";
+import { routesLive } from "../src/routes.ts";
 import { forms } from "./harness.ts";
 
 await test("every function waiting for a route has its capability and route named", () => {
@@ -22,7 +24,7 @@ await test("every function waiting for a route has its capability and route name
   for (const contract of ROUTES) {
     const planned = PLANNED.get(contract.id);
     assert.ok(planned !== undefined, contract.id);
-    assert.ok([BROWSER, DRIVE, EMAIL].includes(planned.route), contract.id);
+    assert.ok([BROWSER, DRIVE].includes(planned.route), contract.id);
   }
 });
 
@@ -50,5 +52,48 @@ await test("a capability Google's API lacks fails with NeedsAnotherRoute and sen
     shared._tag === "Failure" && shared.failure instanceof NeedsAnotherRoute
   );
   assert.equal(shared.failure.route, DRIVE);
+  assert.equal(sent.length, 0);
+});
+
+await test("every function waiting for a route is served", () => {
+  assert.equal(routesLive.length, ROUTES.length);
+});
+
+await test("their inputs are checked before anything is refused", async () => {
+  const { run, sent } = forms();
+  const results = [
+    await run(call(deleteResponses, { id: "f1" })),
+    await run(
+      call(deleteResponses, { all: true, id: "f1", response_ids: ["r1"] })
+    ),
+    await run(call(shareForm, { id: "f1", role: "editor", type: "user" })),
+    await run(
+      call(setValidation, {
+        id: "f1",
+        item_id: "a1",
+        rule: { condition: "between", kind: "number", values: ["1"] },
+      })
+    ),
+    await run(
+      call(linkSheet, { id: "f1", new_title: "A", spreadsheet_id: "s1" })
+    ),
+  ];
+  for (const result of results) {
+    assert.ok(
+      result._tag === "Failure" &&
+        !(result.failure instanceof NeedsAnotherRoute),
+      JSON.stringify(result)
+    );
+  }
+  const valid = await run(
+    call(setValidation, {
+      id: "f1",
+      item_id: "a1",
+      rule: { condition: "between", kind: "number", values: ["1", "10"] },
+    })
+  );
+  assert.ok(
+    valid._tag === "Failure" && valid.failure instanceof NeedsAnotherRoute
+  );
   assert.equal(sent.length, 0);
 });

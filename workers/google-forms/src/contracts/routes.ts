@@ -20,9 +20,6 @@ export const BROWSER =
   "iii's browser worker on Google's own form editor, once the account is signed in in the browser worker's profile";
 /** The Google Drive API, through the google-drive worker. */
 export const DRIVE = "the Google Drive API, through the google-drive worker";
-/** iii's email worker, sending the form's responder link. */
-export const EMAIL =
-  "iii's email worker (email::send) with the form's responder link";
 
 /** The capability and route of each refusing function, by its id, for its handler. */
 export const PLANNED = new Map<string, { capability: string; route: string }>();
@@ -58,6 +55,14 @@ const Color = Schema.String.check(
 ).annotate({ description: "As #RRGGBB." });
 const Email = Schema.String.check(Schema.isPattern(/^[^@\s]+@[^@\s]+$/u));
 const Index = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
+const TextStyle = Schema.Struct({
+  family: optional(
+    Schema.String.annotate({ description: "Such as Roboto or Lora." })
+  ),
+  size: optional(
+    Schema.Int.check(Schema.isBetween({ maximum: 36, minimum: 9 }))
+  ),
+});
 
 export const createFileUpload = defineFunction({
   ...refusingWrite({
@@ -101,34 +106,68 @@ export const createFileUpload = defineFunction({
   }),
 });
 
+// The kinds of validation the editor offers and their conditions.
+const rule = <
+  const K extends string,
+  const C extends readonly [string, ...string[]],
+>(
+  kind: K,
+  conditions: C
+) =>
+  Schema.Struct({
+    condition: Schema.Literals(conditions),
+    kind: Schema.Literal(kind),
+    values: Schema.Array(Schema.String),
+  });
+
+/** How many values a condition takes: two for a range, none for a check of form, else one. */
+const valuesFor = (condition: string) => {
+  if (condition === "between" || condition === "not_between") {
+    return 2;
+  }
+  return ["is_number", "whole_number", "email", "url"].includes(condition)
+    ? 0
+    : 1;
+};
+
+const Rule = Schema.Union([
+  rule("number", [
+    "greater_than",
+    "greater_than_or_equal_to",
+    "less_than",
+    "less_than_or_equal_to",
+    "equal_to",
+    "not_equal_to",
+    "between",
+    "not_between",
+    "is_number",
+    "whole_number",
+  ]),
+  rule("text", ["contains", "does_not_contain", "email", "url"]),
+  rule("length", ["maximum", "minimum"]),
+  rule("regex", ["contains", "does_not_contain", "matches", "does_not_match"]),
+  rule("checkboxes", ["at_least", "at_most", "exactly"]),
+]).check(
+  Schema.makeFilter((given) =>
+    given.values.length === valuesFor(given.condition)
+      ? true
+      : `${given.kind} ${given.condition} takes ${valuesFor(given.condition)} value(s)`
+  )
+);
+
 export const setValidation = defineFunction({
   ...refusingWrite({
     capability: "response validation on a question",
-    does: "Sets the rule an answer must meet, and the error shown when it does not; or removes it.",
+    does: "Sets the rule an answer must meet, and the error shown when it does not; or removes it. The kinds and conditions are the editor's: number, text, length, regex (short answer and paragraph) and checkboxes.",
     id: "google-forms::questions::set-validation",
     route: BROWSER,
   }),
   input: on({
     error_text: optional(Schema.String),
     item_id: itemId,
-    rule: Schema.NullOr(
-      Schema.Struct({
-        condition: Schema.String.annotate({
-          description:
-            "As the editor names it: for number, such as greater_than, between, is_number, whole_number; for text, contains, does_not_contain, email, url; for length, maximum or minimum; for regex, contains, matches; for checkboxes, at_least, at_most, exactly.",
-        }),
-        kind: Schema.Literals([
-          "number",
-          "text",
-          "length",
-          "regex",
-          "checkboxes",
-        ]),
-        values: Schema.Array(Schema.String).annotate({
-          description: "The condition's values: none, one, or two for between.",
-        }),
-      })
-    ).annotate({ description: "null removes the validation." }),
+    rule: Schema.NullOr(Rule).annotate({
+      description: "null removes the validation.",
+    }),
   }),
   output: Changed,
 });
@@ -136,21 +175,27 @@ export const setValidation = defineFunction({
 export const setTheme = defineFunction({
   ...refusingWrite({
     capability: "the theme: colours, header image and fonts",
-    does: "Sets a form's theme colour, background colour, header image and fonts.",
+    does: "Sets a form's theme colour, the background shade made from it, its header image and the font of each text style.",
     id: "google-forms::forms::set-theme",
     route: BROWSER,
   }),
   input: on({
-    background_color: optional(Color),
+    background: optional(
+      Schema.Literals(["light", "medium", "dark", "grey"]).annotate({
+        description: "The editor offers shades of the theme colour, and grey.",
+      })
+    ),
     color: optional(Color),
     fonts: optional(
       Schema.Struct({
-        header: optional(Schema.String),
-        question: optional(Schema.String),
-        text: optional(Schema.String),
-      }).annotate({ description: "Font families, such as Roboto or Lora." })
+        header: optional(TextStyle),
+        question: optional(TextStyle),
+        text: optional(TextStyle),
+      })
     ),
-    header_image_url: optional(Schema.String),
+    header_image_url: optional(
+      Schema.NullOr(Schema.String).annotate({ description: "null removes it." })
+    ),
   }),
   output: Changed,
 });
@@ -159,7 +204,7 @@ export const setResponseOptions = defineFunction({
   ...refusingWrite({
     capability:
       "response options: one response per person, editing after submitting, seeing the summary, the confirmation message, the progress bar and shuffled questions",
-    does: "Sets how people answer: one response each, editing after submitting, seeing results, a link to answer again, the confirmation message, a progress bar, shuffled question order.",
+    does: "Sets how people answer: one response each, editing after submitting, seeing results, a link to answer again, a copy of their answers, autosave, the confirmation message, a progress bar, shuffled question order.",
     id: "google-forms::forms::set-response-options",
     route: BROWSER,
   }),
@@ -167,9 +212,13 @@ export const setResponseOptions = defineFunction({
     allow_edit: optional(Schema.Boolean),
     confirmation_message: optional(Schema.String),
     limit_one_response: optional(Schema.Boolean),
+    disable_autosave: optional(Schema.Boolean),
     link_to_submit_another: optional(Schema.Boolean),
     progress_bar: optional(Schema.Boolean),
     show_summary: optional(Schema.Boolean),
+    send_responders_copy: optional(
+      Schema.Literals(["off", "when_requested", "always"])
+    ),
     shuffle_questions: optional(Schema.Boolean),
   }),
   output: Changed,
@@ -214,12 +263,18 @@ export const linkSheet = defineFunction({
     route: BROWSER,
   }),
   input: on({
-    target: Schema.Union([
-      Schema.Struct({ spreadsheet_id: Id }),
-      Schema.Struct({ new_title: Schema.String }),
-      Schema.Struct({ unlink: Schema.Literal(true) }),
-    ]),
-  }),
+    new_title: optional(Schema.String.check(Schema.isMinLength(1))),
+    spreadsheet_id: optional(Id),
+    unlink: optional(Schema.Literal(true)),
+  }).check(
+    Schema.makeFilter((input) =>
+      [input.spreadsheet_id, input.new_title, input.unlink].filter(
+        (given) => given !== undefined
+      ).length === 1
+        ? true
+        : "give one of spreadsheet_id, new_title or unlink"
+    )
+  ),
   output: Schema.Struct({
     id: Schema.String,
     linked_sheet_id: Schema.NullOr(Schema.String),
@@ -229,7 +284,7 @@ export const linkSheet = defineFunction({
 export const setEmailNotifications = defineFunction({
   ...refusingWrite({
     capability: "email notifications for new responses",
-    does: "Turns the form owner's email about each new response on or off. google-forms::watches::create notifies a Pub/Sub topic instead.",
+    does: "Turns the signed-in account's own email about each new response on or off (each editor sets their own). google-forms::watches::create notifies a Pub/Sub topic instead.",
     id: "google-forms::notifications::set-email",
     route: BROWSER,
   }),
@@ -251,9 +306,9 @@ export const shortLink = defineFunction({
 export const sendForm = defineFunction({
   ...refusingWrite({
     capability: "sending a form by email",
-    does: "Emails the form to people, with its link or the form itself in the message, as the editor's Send does.",
+    does: "Emails the form to people from the account itself, with its link or the form in the message, as the editor's Send does. A plain link can also go out with google-forms::forms::get's responder_link and a mail worker.",
     id: "google-forms::forms::send",
-    route: EMAIL,
+    route: BROWSER,
   }),
   input: on({
     include_form: optional(
@@ -329,13 +384,13 @@ export const shareForm = defineFunction({
     type: Schema.Literals(["user", "group", "domain", "anyone"]),
   }).check(
     Schema.makeFilter((input) => {
-      const needs =
-        input.type === "user" || input.type === "group"
-          ? input.email !== undefined
-          : input.type !== "domain" || input.domain !== undefined;
-      return needs
+      const person = input.type === "user" || input.type === "group";
+      if (person !== (input.email !== undefined)) {
+        return "email goes with a user or group, and only with them";
+      }
+      return (input.type === "domain") === (input.domain !== undefined)
         ? true
-        : "a user or group needs email; a domain needs domain";
+        : "domain goes with type domain, and only with it";
     })
   ),
   output: Schema.Struct({ permission_id: Schema.String }),
