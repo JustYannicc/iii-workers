@@ -20,6 +20,7 @@ import {
   getParticipant,
   getRecording,
   getSpace,
+  downloadRecording,
   getTranscriptEntry,
   joinConference,
   listConferences,
@@ -520,11 +521,27 @@ await test("a space says how to dial in by phone and by SIP", async () => {
 
 await test("taking part in a call is not built yet, and says the route planned", async () => {
   const { run, sent } = meet(ok({}));
-  const result = await run(call(joinConference, { account: "work" }));
+  const result = await run(
+    call(joinConference, { account: "work", space_id: "abc-mnop-xyz" })
+  );
   assert.ok(result._tag === "Failure" && result.failure._tag === "NotOffered");
   assert.match(
     result.failure.message,
     /^Google's API does not offer taking part in a call.*planned route: iii's browser worker/u
+  );
+  assert.deepEqual(sent, []);
+});
+
+await test("downloading a recording waits on connect, and says so", async () => {
+  const { run, sent } = meet(ok({}));
+  const result = await run(
+    call(downloadRecording, { conference_id: "c1", recording_id: "r1" })
+  );
+  assert.ok(result._tag === "Failure" && result.failure._tag === "NotOffered");
+  assert.equal(result.failure.why, "needs_connect");
+  assert.match(
+    result.failure.message,
+    /^downloading a recording waits on connect/u
   );
   assert.deepEqual(sent, []);
 });

@@ -21,7 +21,7 @@ A conference is one time people met in a space. Its participants, recordings, tr
 
 ## Boundaries
 
-- It does not download recordings. A recording answers its Drive file id and a link a person can play; its bytes cannot reach the media worker yet.
+- It does not download recordings yet: `google-meet::recordings::download` fails with `NotOffered`. A recording answers its Drive file id and a link a person can play.
 - Ending a call and managing members work only in spaces this app made; Google refuses the others with 403.
 - A meeting code reads a space (`google-meet::spaces::get`); every other space function wants the space id it answers.
 - Transcript entries are cut at the `entryTextLimit` setting and say `truncated`.
@@ -49,3 +49,4 @@ A conference is one time people met in a space. Its participants, recordings, tr
 - `google-meet::conferences::join` / `google-meet::participants::admit` / `google-meet::participants::remove` / `google-meet::participants::mute` — not built yet: fail with `NotOffered`.
 - `google-meet::chat::send` / `google-meet::chat::list` / `google-meet::recordings::start` / `google-meet::recordings::stop` — not built yet: fail with `NotOffered`.
 - `google-meet::polls::create` / `google-meet::breakout-rooms::set` / `google-meet::live-streams::start` — not built yet: fail with `NotOffered`.
+- `google-meet::recordings::download` — waits on connect carrying bytes: fails with `NotOffered`.
