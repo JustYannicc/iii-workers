@@ -1,22 +1,55 @@
 # google-docs
 
-A person's Google Docs as functions on the engine: everything a person does in the Docs editor that Google's API offers (reading with indexes, finding, counting, writing, formatting, tables, headers and footers, smart chips, tabs, comments and suggestions), and a function that says so for what it does not yet, for any Google account connected through [`signalbox-connect`](../connect).
+A person's Google Docs as functions on the engine: everything a person does in the Docs editor that Google's API offers (reading with indexes, finding, counting, writing, formatting, tables, headers and footers, smart chips, tabs, comments and suggestions), and a function that says so for what it does not yet, for any Google account connected through [`signalbox-connect`](https://github.com/JustYannicc/iii-workers/tree/main/workers/connect).
 
-Google Docs is a service of the Google suite. One Google sign-in serves [Gmail](../gmail), [Google Drive](../google-drive), Docs and any other Google service a person turns on; turning one on later asks Google only for what it adds. The worker holds no token.
+## Install
 
-## Docs and iii's stock workers
+```sh
+iii call compose::add worker=google-docs worker=signalbox-connect worker=google-drive
+```
 
-No stock iii worker is a layer for this. Checked: `document` and `pdf` read Office files and PDFs as Markdown and edit nothing; `storage` keeps bytes by key; `openwiki` is a wiki over git repositories; `canvas` keeps diagrams; `browser` and `web` drive pages and send HTTP requests, which makes them routes, not places a document lives. So everything a person does inside a Google Doc is here. What a person does with it as a file (copying, renaming, moving, sharing, version history, publishing, approvals, downloading) is Drive's API: the functions for it here call the [Drive worker](../google-drive)'s, which must run on the same engine with Drive turned on for the account.
+`signalbox-connect` holds the Google sign-in. `google-drive` is needed only by the functions that treat the document as a file (copy, rename, move, share, versions, publish, approvals, export); everything else talks to the Docs API alone.
 
-## Connect an account
+## Quickstart
 
-Google lets no app register itself, so whoever runs the engine sets up one Google OAuth app once (connect's README, "An OAuth app for a suite") and enables the **Google Docs API** in its Google Cloud project. After that, a person opens `<public_url>/connect`, ticks Google Docs under **Google**, presses **Connect Google** and agrees at Google.
+With a Google account connected (see Configuration):
+
+```sh
+iii call google-docs::documents::create title=Plans
+# { "document_id": "1AbC…", "revision_id": "…", "title": "Plans", "web_link": "https://docs.google.com/document/d/1AbC…/edit" }
+
+iii call google-docs::text::append document_id=1AbC… text="Water the plants."
+# { "document_id": "1AbC…", "revision_id": "…", "suggestion_ids": [] }
+
+iii call google-docs::documents::text document_id=1AbC…
+# { "document_id": "1AbC…", "end_index": 19, "next_index": null, "tab_id": "t.0", "tables": [], "tabs": [ … ],
+#   "paragraphs": [ { "start_index": 1, "end_index": 19, "style": "NORMAL_TEXT", "cell": null, "text": "Water the plants.\n" } ], … }
+```
+
+## Configuration
+
+Entry `google-docs` in iii's configuration worker, changed while the worker runs (`pnpm call configuration::set '{"id":"google-docs","value":{…}}'`).
+
+| Setting | Default | For |
+| --- | --- | --- |
+| `getMaxChars` | 100000 | Characters of Google's JSON one `google-docs::documents::get` answer carries |
+| `textMaxChars` | 100000 | Characters of text one `google-docs::documents::text` answer carries |
+
+### Connect an account
+
+Google Docs is a service of the Google suite. One Google sign-in serves [Gmail](https://github.com/JustYannicc/iii-workers/tree/main/workers/gmail), [Google Drive](https://github.com/JustYannicc/iii-workers/tree/main/workers/google-drive), Docs and any other Google service a person turns on; turning one on later asks Google only for what it adds. The worker holds no token.
+
+Google lets no app register itself, so whoever runs the engine sets up one Google OAuth app once ([connect's README, "Setting up a suite that needs an OAuth app"](https://github.com/JustYannicc/iii-workers/blob/main/workers/connect/README.md#setting-up-a-suite-that-needs-an-oauth-app)) and enables the **Google Docs API** in its Google Cloud project. After that, a person opens `<public_url>/connect`, ticks Google Docs under **Google**, presses **Connect Google** and agrees at Google.
 
 ```sh
 pnpm call connect::accounts::sign-in '{"service":"google-docs","account":"work"}'   # the link to open
 ```
 
 It asks Google for one scope beside who signed in: `https://www.googleapis.com/auth/documents`, to read, create and edit every document the person can. `documents.get`, `documents.create` and `documents.batchUpdate` each accept it alone. Images are fetched by Google from a public address, so no Drive scope is needed. `drive.file` would limit the worker to documents it created or a person opened with it, which rules out editing a document a person names.
+
+## Docs and iii's stock workers
+
+No stock iii worker is a layer for this. Checked: `document` and `pdf` read Office files and PDFs as Markdown and edit nothing; `storage` keeps bytes by key; `openwiki` is a wiki over git repositories; `canvas` keeps diagrams; `browser` and `web` drive pages and send HTTP requests, which makes them routes, not places a document lives. So everything a person does inside a Google Doc is here. What a person does with it as a file (copying, renaming, moving, sharing, version history, publishing, approvals, downloading) is Drive's API: the functions for it here call the [Drive worker](https://github.com/JustYannicc/iii-workers/tree/main/workers/google-drive)'s, which must run on the same engine with Drive turned on for the account.
 
 ## Functions
 
@@ -85,7 +118,7 @@ No Google API offers these; the route is iii's stock `browser` worker driving th
 | `google-docs::reactions::add` | Emoji reactions |
 | `google-docs::spelling::check`, `google-docs::documents::compare`, `google-docs::documents::translate`, `google-docs::citations::insert`, `google-docs::preferences::update` | Tools > Spelling and grammar, Compare documents, Translate document, Citations, Preferences |
 
-The document as a file. Google's Drive API does these, not the Docs API; each calls the [Drive worker](../google-drive)'s function named, so that worker must run on the same engine with Drive turned on for the account. Each first asks Drive what the file is and refuses anything that is not a Google Doc, such as a folder or an uploaded PDF:
+The document as a file. Google's Drive API does these, not the Docs API; each calls the [Drive worker](https://github.com/JustYannicc/iii-workers/tree/main/workers/google-drive)'s function named, so that worker must run on the same engine with Drive turned on for the account. Each first asks Drive what the file is and refuses anything that is not a Google Doc, such as a folder or an uploaded PDF:
 
 | Function | What a person does | Calls |
 | --- | --- | --- |
@@ -109,14 +142,7 @@ Not offered yet, and needing another worker than Drive's:
 
 ## Long documents
 
-`google-docs::documents::text` and `google-docs::documents::get` answer at most a setting's worth and say where to go on: `next_index` is null at the end of the body, and otherwise goes back in as `from_index`. A paragraph the limit cuts is given in two parts that meet. An element of `google-docs::documents::get` that is larger than an answer may be on its own, such as a long table, is replaced by `{ startIndex, endIndex, omitted }`; read its text with `google-docs::documents::text`. The tab's style, named ranges and header, footer and footnote ids come with the first part only; the two lists get at most a quarter of an answer each, and `lists_cut` says when they were cut.
-
-| Setting | Default | For |
-| --- | --- | --- |
-| `getMaxChars` | 100000 | Characters of Google's JSON one `google-docs::documents::get` answer carries |
-| `textMaxChars` | 100000 | Characters of text one `google-docs::documents::text` answer carries |
-
-Change them with `configuration::set` on the entry `google-docs` while the worker runs.
+`google-docs::documents::text` and `google-docs::documents::get` answer at most a setting's worth (`getMaxChars`, `textMaxChars`; see Configuration) and say where to go on: `next_index` is null at the end of the body, and otherwise goes back in as `from_index`. A paragraph the limit cuts is given in two parts that meet. An element of `google-docs::documents::get` that is larger than an answer may be on its own, such as a long table, is replaced by `{ startIndex, endIndex, omitted }`; read its text with `google-docs::documents::text`. The tab's style, named ranges and header, footer and footnote ids come with the first part only; the two lists get at most a quarter of an answer each, and `lists_cut` says when they were cut.
 
 ## Failures
 
