@@ -4,10 +4,7 @@
 // it when the token is linked and fills it in for {site}. Connect's README explains each field.
 import { defineService } from "signalbox-connect/service";
 
-// The description as connect takes it once it keeps an address per account (`site`). Written
-// out of line, not as a literal in the call, because connect's `Service` type on main does not
-// have `site` yet; once it does, this can go straight into defineService.
-const description = {
+export const grafana = defineService({
   api: {
     // Filled with the account's own address. The only origin its token is ever sent to.
     base_url: "https://{site}",
@@ -30,6 +27,4 @@ const description = {
     kind: "host",
     name: "Your Grafana's address",
   },
-} as const;
-
-export const grafana = defineService(description);
+});

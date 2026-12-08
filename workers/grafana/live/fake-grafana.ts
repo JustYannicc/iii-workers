@@ -2,7 +2,7 @@
 // HTTP API does, for proving the worker through a real engine and connect before any Grafana is
 // connected. It accepts one token, FAKE_GRAFANA_TOKEN, and refuses anything else with 401, so a
 // call that succeeds proves connect added the key.
-//   FAKE_GRAFANA_TOKEN=… node workers/grafana/live/fake-grafana.ts [port]
+//   FAKE_GRAFANA_TOKEN=… [FAKE_GRAFANA_NAME=…] node workers/grafana/live/fake-grafana.ts [port]
 // It keeps what was written (annotations, silences) in memory and prints one line per request.
 import { on, once } from "node:events";
 import { createServer } from "node:http";
@@ -17,6 +17,8 @@ if (token === "") {
   process.exit(2);
 }
 const port = Number(process.argv[2] ?? "39300");
+// What this Grafana calls its dashboards, so two of them can be told apart.
+const name = process.env.FAKE_GRAFANA_NAME ?? "API";
 
 const annotations: Record<string, unknown>[] = [
   {
@@ -67,7 +69,7 @@ const dashboard = {
     tags: ["api"],
     templating: { list: [] },
     time: { from: "now-6h", to: "now" },
-    title: "API",
+    title: name,
     uid: "api",
     version: 3,
   },
@@ -150,13 +152,18 @@ const routes: Record<string, Handler> = {
         folderTitle: "Platform",
         folderUid: "platform",
         tags: ["api"],
-        title: "API",
+        title: name,
         type: "dash-db",
         uid: "api",
         url: "/d/api/api",
       },
     ],
   ],
+  "GET /api/folders": () => [
+    200,
+    [{ id: 1, title: "Platform", uid: "platform" }],
+  ],
+  "GET /api/frontend/settings": () => [200, { rendererAvailable: false }],
   "GET /api/user": () => [
     200,
     {

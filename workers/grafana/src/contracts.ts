@@ -22,6 +22,19 @@ import {
 } from "./shapes.ts";
 
 export { ServiceRefused, UnexpectedAnswer } from "signalbox-connect/service";
+export {
+  apiGet,
+  apiSend,
+  askAssistant,
+  installPlugin,
+  listChecks,
+  listLoadTests,
+  listServerUsers,
+  listStacks,
+  NeedsAnotherRoute,
+  renderDashboard,
+  whoIsOnCall,
+} from "./reach.ts";
 
 /** What any Grafana function can fail with. The first two say what a person has to do. */
 export const { Failure } = grafana;
