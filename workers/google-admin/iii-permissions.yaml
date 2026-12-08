@@ -1,10 +1,13 @@
 # Agent permissions for the google-admin worker. First match wins.
 #
-# Every function only reads, but what it reads is a whole Workspace's people and groups. Until a
-# rule decides what an agent may read unattended, none is listed here, so each call needs approval.
+# The writes change a whole Workspace: users, groups, roles, devices. The reads show its people,
+# devices and audit log. Until a rule decides what an agent may read unattended, none is listed
+# here, so each call needs approval.
 #
 # No process loads this file at runtime: the live policy is the approval-gate configuration
 # entry of the deployment. This file records the posture the worker is written for.
 version: 1
 
-rules: []
+rules:
+  # Re-reads the worker's settings; only the configuration worker's event should run it.
+  - "!google-admin::on-config-change"

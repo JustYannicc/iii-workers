@@ -1,7 +1,7 @@
 iii: v1
 name: google-admin
 language: javascript
-description: Reads a Google Workspace directory (users, groups and their members) for an administrator's Google account connected through signalbox-connect.
+description: Administers a Google Workspace (users, groups, org units, domains, roles, devices, printers, rooms, audit and usage reports, data transfers) for an administrator's Google account connected through signalbox-connect.
 deploy: bundle
 manifest: package.json
 license: Apache-2.0
