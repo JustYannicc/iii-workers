@@ -1,0 +1,46 @@
+// How Miro signs people in and where its API lives: everything connect needs to offer
+// "Connect Miro". Connect's README explains each field.
+import { Schema } from "effect";
+import { defineService } from "signalbox-connect/service";
+
+export const service = defineService({
+  api: {
+    // The only origin the account's token is ever sent to.
+    base_url: "https://api.miro.com",
+  },
+  auth: {
+    // Miro publishes no OAuth metadata and registers no apps by itself: whoever runs the engine
+    // creates a Miro app once and gives it to connect (connect::clients::set).
+    authorization_endpoint: "https://miro.com/oauth/authorize",
+    client: { type: "operator" },
+    issuer: "https://miro.com",
+    // With expiring tokens turned on for the app, each renewal hands out a new refresh token and
+    // spends the old one. Without, there is no refresh token and the access token lasts.
+    rotating_refresh_tokens: true,
+    // Reading boards and putting notes on them. Adding a scope later means every connected
+    // account signs in again.
+    scopes: ["boards:read", "boards:write"],
+    token_endpoint: "https://api.miro.com/v1/oauth/token",
+    type: "oauth2",
+  },
+  id: "miro",
+  // Says whose a token is; it needs no scope of its own.
+  identity: { id: "user.id", name: "user.name", path: "/v1/oauth-token" },
+  name: "Miro",
+});
+
+/**
+ * A board's id, as in its link: miro.com/app/board/<id>/. Board ids end in `=`, so the kit's `Id`
+ * is too narrow; nothing here can step out of the path, and each id is encoded before it is sent.
+ */
+export const BoardId = Schema.String.check(
+  Schema.isPattern(/^[A-Za-z0-9_=+-]+$/u)
+).annotate({
+  description:
+    "The board's id, the part after /board/ in its link, such as uXjVOD6Lu8c=.",
+});
+
+/** An item's id: digits. */
+export const ItemId = Schema.String.check(
+  Schema.isPattern(/^[0-9]+$/u)
+).annotate({ description: "The item's id, as miro::items::list gives it." });
