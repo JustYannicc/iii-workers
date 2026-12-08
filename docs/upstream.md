@@ -3,8 +3,8 @@
 What we would change in other people's software so that ours works, and what we keep. Every entry below is one change, with one status line under its heading:
 
 - **filed**: a pull request or issue is open or closed upstream; the line links it, gives its state and names the one thread that looks after it until it is merged or closed.
-- **pr**: we have, or can write, the change; it goes out as a pull request.
-- **issue**: a change in the engine, an SDK or the docs where no patch of ours fits, or a design question for the maintainers; it goes out as an issue with the evidence below.
+- **pr**: we have, or can write, the change; it goes out as a pull request with working code and tests their maintainers can merge as it stands, never a spec or a proposal on its own and never a draft. A change too big for one review goes out as its smallest complete piece, then the next.
+- **issue**: only where we cannot write the patch: the code is not public, or the decision is theirs before any code makes sense. It goes out with the evidence and the exact change asked for.
 - **ours**: not upstream, with the reason. Our service workers, our guard, the Effect layer and the 1Password store are ours to publish.
 - **withdrawn**: no longer true, done upstream since, or a duplicate of another entry.
 
@@ -16,9 +16,9 @@ Every entry was checked on 8 December 2026 against iii `ba3b5fe` (0.28.0-rc.4), 
 
 | Status                    | Entries |
 | ------------------------- | ------: |
-| Filed                     |      11 |
-| To file as a pull request |      42 |
-| To file as an issue       |      44 |
+| Filed                     |      10 |
+| To file as a pull request |      70 |
+| To file as an issue       |      17 |
 | Ours, not upstream        |      19 |
 | Withdrawn                 |      11 |
 | **All**                   | **127** |
@@ -27,7 +27,6 @@ Every entry was checked on 8 December 2026 against iii `ba3b5fe` (0.28.0-rc.4), 
 | --- | --- | --- | --- |
 | [iii-hq/iii#2697](https://github.com/iii-hq/iii/issues/2697) | [Find a log record by what it holds](#find-a-log-record-by-what-it-holds) | open | iii logs issue (upstream/iii-logs-issue) |
 | [iii-hq/workers#2117](https://github.com/iii-hq/workers/pull/2117) | [`secrets`: say when the master key is missing or wrong](#secrets-say-when-the-master-key-is-missing-or-wrong) | open | the secrets thread, title to confirm |
-| [iii-hq/workers#2118](https://github.com/iii-hq/workers/pull/2118) | [`secrets`: a store behind the vault](#secrets-a-store-behind-the-vault) | draft tech spec for discussion | the secrets thread, title to confirm |
 | [iii-hq/workers#2116](https://github.com/iii-hq/workers/pull/2116) | [`approval-gate`: ask a policy function, and keep a floor no mode lifts](#approval-gate-ask-a-policy-function-and-keep-a-floor-no-mode-lifts) | open | Rules: the guard and rules::decide, first build |
 | [iii-hq/workers#2110](https://github.com/iii-hq/workers/pull/2110) | [`github`: take the token by reference](#github-take-the-token-by-reference) | merged as `865b5aa` | Move GitHub to iii |
 | [iii-hq/workers#2111](https://github.com/iii-hq/workers/pull/2111) | [`slack`: a person, several workspaces, tokens by reference](#slack-a-person-several-workspaces-tokens-by-reference) | open, one check failing | Move Slack to iii |
@@ -98,19 +97,19 @@ A `FUNCTION_NAMESPACE_CONFLICT` refusal is only logged with `logWarn` (`iii.ts:2
 
 ### Let a call name its caller
 
-Status: **issue** to iii-hq/iii (Node SDK).
+Status: **pr** to iii-hq/iii (`sdk/packages/node/iii`): export a way to capture an invocation's context and run code in it; the description names the shape and offers theirs.
 
 The SDK takes a call's caller from a private `AsyncLocalStorage` (`invocation-context.ts:23-31`; `runInContext` is not exported), so code launched from a callback another invocation runs is attributed to the wrong invocation while its trace is right. `iii-effect` snapshots the context when an invocation starts and runs each call inside it (`src/sdk-client.ts`). A public way to capture and re-enter an invocation's context is easier to accept than a free `caller` option, which would let code claim any caller.
 
 ### Fail calls in flight when the connection drops
 
-Status: **issue** to iii-hq/iii (all four SDKs; agree the code first).
+Status: **pr** to iii-hq/iii, Node SDK first (`iii.ts` close handler rejects pending calls with `connection_lost`), the other SDKs as their own pull requests after it.
 
 A call in flight when the engine died returned only after its full timeout (`TIMEOUT` after 60004 ms, 0.27.1), while a call whose callee's worker was killed failed within milliseconds. The socket close handler schedules a reconnect and leaves pending calls waiting (`iii.ts:2269-2281`); only `shutdown` rejects them. The Rust, Python and Go SDKs do the same. Rejecting them at once with a distinct code (`connection_lost`) lets a caller retry or give up knowing the outcome is unknown. Related: #2640, #1927.
 
 ### Keep a function's payloads out of traces
 
-Status: **issue** to iii-hq/iii (all four SDKs). _Security_: file it as the switch, without examples of what leaks.
+Status: **pr** to iii-hq/iii, Node SDK first: honour `observable: false` (or a sibling flag) in payload capture. _Security_: described as the switch, without examples of what leaks.
 
 The Node SDK records every handler's input and output on its `execute` span unless `III_DISABLE_TRACE_PAYLOADS` is set for the whole process (`iii.ts:689-726`; Rust `dispatch.rs:157-171`), and redacts by key name only (`helpers/.../payload.ts:23-44`; the engine the same, #2564). `observable: false` is documented for "one whose payloads carry credentials" (`iii-types.ts:339-343`) yet does not stop capture. Upstream's own `secrets` worker turns payloads off for its whole process (`secrets/src/main.rs:35`), as `connect` here does; the harness, a Rust worker, records the user's message on `harness::send`'s span, kept 30 days. Honouring `observable: false` in capture, or a per-function switch, and redacting fields a schema marks `writeOnly` or `format: "password"`, would keep payloads where they are safe. Related: #2563, #2564, #2627.
 
@@ -152,7 +151,7 @@ Three small things in one place. The helpers build their `PeriodicExportingMetri
 
 ### Telemetry per connection, not per process
 
-Status: **issue** to iii-hq/iii (Node SDK and helpers).
+Status: **pr** to iii-hq/iii (Node SDK and helpers): smallest piece first, a `trace: false` registration option.
 
 Every client constructor calls `initOtel` (`iii.ts:545`), which overwrites the module's tracer, providers and connection (`helpers/.../index.ts:77-92`): the last one wins and the earlier providers leak. A worker that observes `observability::on-log` must not trace that observer (one span per log record; #2365 moved each activation into its own trace, which stops the loop but still writes the spans), yet wants traces for its ordinary functions, so `events` runs its observer on a second connection in a worker thread. A per-client `otel` setting, or `trace: false` on a registration, would remove the thread.
 
@@ -178,7 +177,7 @@ The write-up is [below](#logs-filter-by-attribute-keep-more-than-1000); it is al
 
 ### Keep SDK metrics beyond the engine's memory
 
-Status: **issue** to iii-hq/iii (`engine/src/workers/observability/otel.rs`).
+Status: **pr** to iii-hq/iii (`engine/src/workers/observability/otel.rs`): forward ingested metrics to the configured OTLP exporter, as logs already are.
 
 `ingest_otlp_metrics` writes the metrics workers send only to the in-memory store, even with `metrics_exporter: otlp` (`otel.rs:4963-5101`), which holds 10,000 entries for an hour and loses them on restart; logs, by contrast, are forwarded with `logs_exporter: otlp`. Each export stores one entry per metric name, so the SDK's nine `iii.worker.*` gauges cost 540 entries an hour per worker. Forwarding ingested metrics to the configured exporter would make them usable. Related: #1859, #2296, #2284.
 
@@ -208,7 +207,7 @@ No function deletes an entry, and the 0.25 upgrade page says so on purpose ("The
 
 ### Keep a worker's configuration schema across an engine restart
 
-Status: **issue** to iii-hq/iii, once reproduced.
+Status: **pr** to iii-hq/iii, once reproduced: the engine keeps a registered schema with its entry.
 
 After the engine restarted under it, a running `mcp-client` reconnected and re-registered its functions, but `configuration::set` on its entry then failed with `SCHEMA_UNAVAILABLE` until the worker restarted. The source explains it for every worker that ensures its entry once at start (49 of iii's own, and probably `iii-effect`'s `settings.ts`): the schema is held in memory only (`configuration/structs.rs:25`; the README says it is absent "until a worker re-registers after boot"), and the SDK replays functions and observers but not `ensure`. Either the engine keeps schemas, or the SDKs replay `ensure`. Reproduce first: restart the engine, then call `configuration::set`. Related: #1901.
 
@@ -232,7 +231,7 @@ The engine allows one live process per worker name and namespace and one exporte
 
 ### A delivery timeout per subscription
 
-Status: **issue** to iii-hq/iii (`engine/src/observer/dispatch.rs`) with iii-hq/workers (`queue`).
+Status: **pr** to iii-hq/iii (`engine/src/observer/dispatch.rs`), then iii-hq/workers (`queue`): the engine honours a per-observer timeout first.
 
 A handler that took 35 s got a second delivery at 30 s while the first still ran (0.27.1): topic deliveries are bounded by the engine-wide `observers.activation_timeout_ms` (`dispatch.rs:2538-2567`), and the queue's own 30-minute per-call timeout loses to it (`queue/src/on_message.rs:226-235`). The engine has to honour a per-observer timeout before `queue` can offer one. Related: #1927, #1929.
 
@@ -256,25 +255,25 @@ iii's agentic spec (`tech-specs/2026-06-08-agentic/README.md:500-505`) says the 
 
 ### Update the engine within its minor line
 
-Status: **issue** to iii-hq/iii (`engine/src/cli`).
+Status: **pr** to iii-hq/iii (`engine/src/cli`): a version argument on `iii update`.
 
 `iii update` goes only to the latest release and takes no version (`main.rs:250-262`, `update.rs:95-200`), so an engine that must stay on the minor its workers' SDK shares (the one-version-line rule) cannot be kept patched by iii itself. Workers already stay inside their range through `compose::update`. A `--within minor` (or a version argument) would let a host keep the engine current without a script of its own.
 
 ### Publish dates, and a minimum age on `compose::update`
 
-Status: **issue** to iii-hq/iii (Compose, registry).
+Status: **issue** to iii-hq/iii (Compose, registry): the registry's resolve answer is served by code that is not in the public repository.
 
 A host that wants releases to settle for a few days before taking them has no date to go by: the registry's resolve answer carries none, so a script reads the CDN's `Last-Modified`. Publish dates in the resolve answer and an optional minimum age on `compose::update` would make a cooldown one setting.
 
 ### Let `compose::stop` wait for work in flight
 
-Status: **issue** to iii-hq/iii (Compose).
+Status: **pr** to iii-hq/iii (`crates/iii-compose`): a bounded drain option on stop.
 
 Compose cannot list the operations in flight and `compose::stop` does not wait for them, so stopping a worker for an update can cut a call or a delivery in half; a host has to read traces to guess when it is quiet. A drain option on stop (stop taking new work, wait up to a bound for what is running) would make updates safe by default.
 
 ### Print the call's trace id from `iii call`
 
-Status: **issue** to iii-hq/iii (`engine/src/cli/cli_call`).
+Status: **pr** to iii-hq/iii (`engine/src/cli/cli_call`).
 
 `iii call` prints the result but not the trace id of the call it made, so finding that call's logs and spans takes a time-window search. `scripts/call.ts` here exists only to print it; printing it (on stderr, or with a flag) would let it go.
 
@@ -282,13 +281,13 @@ Status: **issue** to iii-hq/iii (`engine/src/cli/cli_call`).
 
 ### `state`: a durable write on the public functions
 
-Status: **issue** to iii-hq/workers (`state`).
+Status: **pr** to iii-hq/workers (`state`): smallest piece first, `durable` on the public writes using the flush the private compare-and-set already has; per-key files after.
 
 The state worker keeps writes in memory and rewrites each changed scope file every 5 s without fsync (`store.rs:171-181`): a write acknowledged just before a `kill -9` was lost (0.27.1). The one synchronous flush is `durable: true` on a private namespace's compare-and-set, and it rewrites every dirty scope whole. A `durable` flag on the public writes, with files per key or append-only so a flush costs the write and not the scope, would let a workflow journal, a lock or a claim be acknowledged only once it is on disk. `iii-effect-workflow` stands on this. Related: #2232.
 
 ### `state`: expiry on a key
 
-Status: **issue** to iii-hq/workers (`state`).
+Status: **pr** to iii-hq/workers (`state`).
 
 `state::set` accepts and ignores a `ttl` field (`structs.rs:8-17`; no expiry code anywhere in `state/src`). Rate-limiter records, released locks, expired cache entries and finished workflow rows stay forever. A `ttl_ms` on `set` and compare-and-set, with a `deleted` event when it fires, would bound that and make a lease one call. #638 asked the same in the Motia days and was closed.
 
@@ -300,7 +299,7 @@ Status: **pr** to iii-hq/workers (`state`).
 
 ### `state`: a version per key
 
-Status: **issue** to iii-hq/workers (`state`).
+Status: **pr** to iii-hq/workers (`state`); after the other `state` changes.
 
 `state::on-changed` is unordered and not replayed (three events of one key arrived as deleted, updated, created; 0.27.1), and compare-and-set compares whole values. A version that each write increments, returned by `get` and `set` and carried on the event, would let an observer drop stale events and a writer compare a number. Related: #2011.
 
@@ -324,19 +323,19 @@ The state README calls the `harness_binding` scopes reserved; the worker reserve
 
 ### `queue`: do not lose a topic's messages when a subscriber restarts
 
-Status: **issue** to iii-hq/workers (`queue`), with the iii docs page it contradicts.
+Status: **pr** to iii-hq/workers (`queue`), in two pieces: the iii docs page corrected to what the code does, then delivery of held copies to a re-created subscription.
 
 A subscription keeps taking a topic's messages for 30 s after its worker goes and keeps what it took for a later observer with the same id or group; messages published after that window, or to a topic with no subscription, are never delivered and stay in the store (`subscribers.rs:707-754`, `builtin.rs:293-304,375-420`). The SDK's default observer id is new in each process (`iii.ts:1017`), so every restart is a new subscription. iii's durable-execution tutorial says a restarted worker with the same id "picks up what arrived while it was down". Delivering held copies to a re-created subscription, and dead-lettering what none will take, would make that true.
 
 ### `queue`: a delay on delivery
 
-Status: **issue** to iii-hq/workers (`queue`).
+Status: **pr** to iii-hq/workers (`queue`).
 
 `queue_config.delay_seconds` and `visibility_timeout` are parsed and never read (`subscriber_config.rs:45-52`); `queue::define` and `engine::queue::enqueue` refuse a delay; `iii::durable::publish` ignores one. The builtin store already keeps a `ready_at_ms` per job for retries (`store.rs:57`). Durable timers, retries with a pause and delayed offers need one; without it `iii-effect-workflow` sweeps every 10 s.
 
 ### `queue`: deduplicate on enqueue, and return an id
 
-Status: **issue** to iii-hq/workers (`queue`).
+Status: **pr** to iii-hq/workers (`queue`).
 
 Two enqueues with the same `messageReceiptId` were both delivered (0.27.1): the receipt id becomes the message id and is never compared (`runtime.rs:347-379`), and `iii::durable::publish` returns `null` (`functions.rs:245-257`). A caller-supplied `dedup_key` within a window, and an id from `publish`. Related: #811.
 
@@ -366,7 +365,7 @@ Status: **pr** to iii-hq/workers (`cron`).
 
 ### `cron`: optional catch-up
 
-Status: **issue** to iii-hq/workers (`cron`); low.
+Status: **pr** to iii-hq/workers (`cron`); low.
 
 With the engine down for 7 s, four ticks of a 2-second schedule never fired and none was replayed; the scheduler counts from now on purpose and keeps no last fire. An opt-in `catch_up: "once"` for daily jobs that must not silently skip a day. Related: #1257.
 
@@ -378,7 +377,7 @@ A function behind a route that fails reaches the HTTP client as 500 with its err
 
 ### `http`: an outside client's trace
 
-Status: **issue** to iii-hq/workers (`http`); low.
+Status: **pr** to iii-hq/workers (`http`): an opt-in setting, since continuing the client's trace is deliberate (#1921); low.
 
 The http worker continues a `traceparent` and `baggage` an outside client sends (`handler.rs:298-333`), on purpose (#1921), so anyone who reaches a route can add spans to a trace whose id they know. A setting to start a new trace for outside requests, with the client's as a link.
 
@@ -402,7 +401,7 @@ A cross join sent with `timeout_ms: 50` ran for 612 s, and while it ran every wr
 
 ### Roll back a transaction whose caller is gone
 
-Status: **issue** to iii-hq/workers (`database`).
+Status: **pr** to iii-hq/workers (`database`), once the worker can learn that a caller disconnected; if it cannot, the engine piece comes first.
 
 After the worker holding a transaction exited, other writes failed with `database is locked` until the transaction's deadline (up to 300 s): a transaction records no owner (`transaction.rs`). Rolling back when the beginning worker disconnects needs a disconnect signal the worker does not get today.
 
@@ -462,7 +461,7 @@ Status: **pr** to iii-hq/workers (`browser`).
 
 ### A remote browser behind every `browser::*` function
 
-Status: **issue** to iii-hq/workers (`browser`).
+Status: **pr** to iii-hq/workers (`browser`), in pieces after the TLS one: first `engine: remote` with a configured address, then providers that hand one out.
 
 Hosted browsers (Kernel, Browserbase, Steel) give another IP, a region and a signed-in profile, each as a CDP address; `browser`'s engines are all local (`config.rs:22-48`). The per-call `cdp_url` works only in `security_mode: compat`, which the published build does not have (`raw_browser.rs:369-370`, `.deploy/workers.yaml`), drops the network guard and only fetches. Proposed: an `engine: remote` whose browser comes from a provider worker (`<provider>::acquire` answering `{ cdp_url, release_token }`, `<provider>::release` when the last tab sleeps or the worker stops), registered as `llm-router` providers are, driving the remote browser's default context so its profile applies; and local features (upload, downloads, clearing data) that refuse clearly in remote mode. Related: #536, #1107, #1675.
 
@@ -474,7 +473,7 @@ A hosted service that fetches and crawls pages itself (Firecrawl, Tabstack) ship
 
 ### Type a secret by reference
 
-Status: **issue** to iii-hq/workers (`browser`).
+Status: **pr** to iii-hq/workers (`browser`).
 
 `browser::act` types the text its caller sends (`functions/act.rs:31-34`), so a login typed for an agent passes the password through the agent. A `secret_ref: "secret://NAME"` in place of `text`, resolved by the browser worker as a consumer of that secret and typed only into a page whose origin the secret allows. Snapshots already mask password fields; `browser::evaluate`, `dom::read` and screenshots can still read the value back, and blanking those is the browser worker's to do.
 
@@ -492,7 +491,7 @@ Status: **filed** [iii-hq/workers#2117](https://github.com/iii-hq/workers/pull/2
 
 ### `secrets`: a store behind the vault
 
-Status: **filed** [iii-hq/workers#2118](https://github.com/iii-hq/workers/pull/2118), draft tech spec for discussion; thread: the secrets thread, title to confirm.
+Status: **pr** to iii-hq/workers (`secrets`), as working code with tests, by the thread that owns the `secrets` filings. The design-only [#2118](https://github.com/iii-hq/workers/pull/2118) was closed.
 
 The vault keeps values in its own encrypted file and `Store` is concrete (`store.rs:70`), so people who keep secrets in a password manager or a cloud secret manager copy them in and keep two copies current. The spec proposes backends behind the vault, registered as `llm-router`'s providers are, holding the values while names, references, consumer lists, caller checks and events stay in `secrets`. Same pattern as `storage`'s `provider: worker` (#2114).
 
@@ -504,13 +503,13 @@ A `policy` setting names a function the gate asks about a call none of its inlin
 
 ### `approval-gate`: let a hold lapse
 
-Status: **issue** to iii-hq/workers (`approval-gate`).
+Status: **pr** to iii-hq/workers (`approval-gate`): the sweep its own spec describes.
 
 The agentic spec's expiry sweep (`expires_at`, `approval::sweep`; `tech-specs/2026-06-agentic/approval-gate.md:242-274`) is not in the shipped worker: a held call never lapses.
 
 ### `harness`: a ceiling on every session's list
 
-Status: **issue** to iii-hq/workers (`harness`).
+Status: **pr** to iii-hq/workers (`harness`).
 
 `default_functions` applies only to a session that brings no list; `harness::send` with `options.functions` takes that list as it comes (`send.rs:1982-1996`). The console sends `allow: ["*"]` with a deny list built from the gate's rules, and any other client can send `["*"]` alone. A configured `max_functions` every list is narrowed to, as a profile's `functions_policy` and `side_chat_functions` already narrow theirs.
 
@@ -522,7 +521,7 @@ Harness hooks are observers; when the hook's worker goes, its observer is dispos
 
 ### `control-plane`: show what waits for a person
 
-Status: **issue** to iii-hq/workers (`control-plane`).
+Status: **pr** to iii-hq/workers (`control-plane`).
 
 A call `approval-gate` holds shows as a card in the chat it came from; `approval::list-pending` lists them all, and control-plane's "Needs you" reads `harness::ask::list` and kanban questions but not that. Reading it there, with a link to each chat, gives a person one place to answer.
 
@@ -546,7 +545,7 @@ The worker passed its configuration's `token` to `gh` as written, so a `secret:/
 
 ### `github`: more than one account
 
-Status: **issue** to iii-hq/workers (`github`).
+Status: **pr** to iii-hq/workers (`github`), after #2110, in the shape #2111 uses for Slack workspaces.
 
 One worker acts with one token; a second account needs a second process with its own namespace and configuration name (`configuration.rs:30-38`), and every caller must name that namespace. A map of named tokens and an optional `account` on each function, as `gh auth switch` does for one `gh`.
 
@@ -600,7 +599,7 @@ Status: **pr** to iii-hq/workers (`provider-anthropic`, `provider-openai`), once
 
 ### A server for `auth::get_token`, and its contract written down
 
-Status: **issue** to iii-hq/workers.
+Status: **pr** to iii-hq/workers: the contract written into the docs where its callers already half-describe it.
 
 `email`, `provider-claude-code` and `provider-openai-codex` ask `auth::get_token` for logins and no stock worker answers it (`provider-claude-code/src/auth.rs:2` says "(future)"). The shapes are partly written in `email`'s README and the provider testkit's contract (`crates/provider-integration-testkit/src/contract.rs:31-45`). Writing the contract down in one place (an API key, a password, an OAuth token with its expiry) would let an accounts worker, ours is `connect`, be the backend every stock worker gets logins from. Related: #2112.
 
@@ -665,7 +664,7 @@ The proxy stores each vendor's rate-limit headers raw (`sdk/cliproxy/auth/types.
 
 ### `HttpEffect.toHandled` fails although its type says it cannot
 
-Status: **issue** to Effect-TS/effect.
+Status: **pr** to Effect-TS/effect: the documentation and type say it re-raises; changing the behaviour is theirs.
 
 `toHandled` is typed `Effect<void, never, …>` (`http/HttpEffect.ts:63`) and documented as converting failures into responses, yet after writing the response it returns `Effect.failCause(cause)` (`:71`) with the original typed failures and a defect added (`HttpServerError.ts:304-344`). Either the type and docs say it re-raises, or a variant answers and swallows. Removes the `catchCause` in `iii-effect-adapters/src/http-api.ts:104-125`. Related, not duplicates: #10364, #10513, #10976.
 
