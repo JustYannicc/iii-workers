@@ -100,20 +100,12 @@ export const sharePresentation = defineFunction({
 export const exportPresentation = defineFunction({
   ...refusingRead({
     capability: "downloading a presentation as a file",
-    does: "Downloads a presentation as PPTX, PDF, plain text, or a slide as PNG, JPEG or SVG.",
+    does: "Downloads a presentation as PPTX, PDF, ODP or plain text. A slide as a picture is google-slides::pages::thumbnail.",
     id: "google-slides::presentations::export",
     route: `${DRIVE} (files.export), once connect carries bytes in answers`,
   }),
   input: on({
-    format: Schema.Literals([
-      "pptx",
-      "pdf",
-      "txt",
-      "png",
-      "jpeg",
-      "svg",
-      "odp",
-    ]),
+    format: Schema.Literals(["pptx", "pdf", "odp", "txt"]),
   }),
 });
 
