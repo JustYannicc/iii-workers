@@ -327,12 +327,21 @@ await test("what Google's API does not offer refuses with its reason and route, 
       result.failure.route.length > 0 && result.failure.reason.length > 0
     );
   }
-  const wrong = await run(
-    call(subscribeUrl, { url: "ftp://calendar.example.com/x" })
-  );
-  assert.ok(
-    wrong._tag === "Failure" && !(wrong.failure instanceof NeedsAnotherRoute)
-  );
+  // Input the route will refuse is refused now, as invalid input, before the route is asked.
+  const wrong = await Promise.all([
+    run(call(subscribeUrl, { url: "ftp://calendar.example.com/x" })),
+    run(call(emailGuests, { body: "", id: "e1" })),
+    run(call(createTask, { title: "" })),
+    run(call(changeOwner, { id: "../x", new_owner: "bo@example.com" })),
+  ]);
+  for (const result of wrong) {
+    assert.ok(
+      result._tag === "Failure" &&
+        "code" in result.failure &&
+        result.failure.code === "invalid_input",
+      JSON.stringify(result)
+    );
+  }
   assert.deepEqual(sent, []);
 });
 

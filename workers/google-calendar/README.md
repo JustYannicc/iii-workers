@@ -81,8 +81,8 @@ Each of these is something a person does in Google Calendar that Google's API do
 | `google-calendar::events::restore` | Restore a deleted event from the bin | A patch to status `confirmed` once proven on a real account; else browser: Settings, Bin |
 | `google-calendar::events::propose-time` | Propose a new time to the organizer | Browser: the event's Propose a new time |
 | `google-calendar::events::change-owner` | Give an event to another person to own | Browser: the event's Change owner |
-| `google-calendar::events::email-guests` | Email an event's guests | iii's `email` worker (`email::send`) or the `gmail` worker, to the addresses `google-calendar::events::get` answers |
-| `google-calendar::calendars::print` | Print calendars as a PDF | Browser: Print, once connect carries bytes back; the events themselves come from `google-calendar::agenda` |
+| `google-calendar::events::email-guests` | Email an event's guests | A `gmail::send` still to be added to the `gmail` worker (scope `gmail.send`), or iii's `email::send` from an email-worker account for the same address, to the addresses `google-calendar::events::get` answers |
+| `google-calendar::calendars::print` | Print calendars as a PDF | Browser: Print, saved with `browser::pdf`; the events themselves come from `google-calendar::agenda` |
 | `google-calendar::appointment-schedules::create` | Make a booking page | Browser: Create, Appointment schedule |
 | `google-calendar::settings::update` | Change a Calendar setting | Browser: Settings |
 | `google-calendar::calendar-list::subscribe-url` | Subscribe to a calendar by its iCal address | Browser: Other calendars, From URL |

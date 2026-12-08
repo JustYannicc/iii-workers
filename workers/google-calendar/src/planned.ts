@@ -9,7 +9,6 @@ import { Effect } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 import type { FunctionSpec } from "iii-effect";
 
-import type { Failure } from "./common.ts";
 import { NeedsAnotherRoute } from "./common.ts";
 import {
   changeOwner,
@@ -29,8 +28,8 @@ import {
 const BROWSER =
   "iii's browser worker on Google Calendar's own page, with the account signed in to Google in the browser worker's profile";
 
-const refuse = <I, O>(
-  contract: FunctionSpec<I, O, NeedsAnotherRoute | typeof Failure.Type>,
+const refuse = <I, O, E>(
+  contract: FunctionSpec<I, O, E | NeedsAnotherRoute>,
   capability: string,
   reason: string,
   route: string
@@ -65,8 +64,8 @@ export const plannedLive = [
   refuse(
     emailGuests,
     "Email an event's guests",
-    "Google's Calendar API does not send email to an event's guests.",
-    "the guests' addresses from google-calendar::events::get, sent with iii's email worker (email::send) from the account's mail, or Gmail's API through the gmail worker."
+    "Google's Calendar API emails guests only to notify them of a change (sendUpdates), never a message of the caller's own.",
+    "the guests' addresses from google-calendar::events::get, sent by a gmail::send still to be added to the gmail worker (with the gmail.send scope), or by iii's email worker (email::send) from an email-worker account set up for the same address."
   ),
   refuse(
     createAppointmentSchedule,
@@ -96,7 +95,7 @@ export const plannedLive = [
     printCalendar,
     "Print a calendar",
     "Google's API gives events, not the printed page. The events themselves come from google-calendar::agenda.",
-    `${BROWSER}: Print, saved as a PDF, once connect and the kit carry bytes back to callers.`
+    `${BROWSER}: Print, saved as a PDF with browser::pdf.`
   ),
   refuse(
     listRooms,
