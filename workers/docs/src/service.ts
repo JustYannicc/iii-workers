@@ -1,0 +1,17 @@
+// How Google Docs signs people in and where its API lives. Docs is one service of the Google
+// suite: one Google sign-in serves Gmail, Drive, Docs and any other Google service a person turns
+// on.
+import { defineService, suites } from "signalbox-connect/service";
+
+export const service = defineService(
+  suites.google({
+    base_url: "https://docs.googleapis.com",
+    id: "docs",
+    name: "Google Docs",
+    // Reading, creating and editing documents. documents.get, documents.create and
+    // documents.batchUpdate each accept this scope alone; an image is fetched by Google from its
+    // public address, so no Drive scope is needed.
+    // https://developers.google.com/workspace/docs/api/reference/rest/v1/documents/batchUpdate
+    scopes: ["https://www.googleapis.com/auth/documents"],
+  })
+);

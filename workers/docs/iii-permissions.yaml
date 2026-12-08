@@ -1,0 +1,14 @@
+# Agent permissions for the docs worker. First match wins.
+#
+# docs::documents::get and docs::documents::text only read, but what they read is a person's
+# documents. Until a rule decides what an agent may read unattended, they are not listed here, so
+# each call needs approval. Every other function creates or changes a document in the person's
+# name and needs approval.
+#
+# No process loads this file at runtime: the live policy is the approval-gate configuration
+# entry of the deployment. This file records the posture the worker is written for.
+version: 1
+
+rules:
+  # Re-reads the worker's settings; only the configuration worker's event should run it.
+  - "!docs::on-config-change"
