@@ -6,9 +6,7 @@ import { everyAccount } from "google-suite";
 import { EvlogLogger, implement } from "iii-effect";
 
 import { agenda, BadTimes, freeBusy, listCalendars } from "./contracts.ts";
-import type { AgendaEvent } from "./contracts.ts";
 import {
-  byStart,
   CalendarList,
   EventList,
   eventsPath,
@@ -16,11 +14,13 @@ import {
   merged,
   rangeOf,
   shaped,
+  startsAt,
   V3,
 } from "./google.ts";
 import type { CalendarEntry, GoogleEvent } from "./google.ts";
 import { service } from "./service.ts";
 import { settings } from "./settings.ts";
+import type { AgendaEvent } from "./shapes.ts";
 
 // Google pages a calendar list 250 at a time; nobody has ten pages of calendars.
 const MOST_LIST_PAGES = 10;
@@ -67,6 +67,8 @@ const eventsOf = (
   Effect.gen(function* events() {
     const found: GoogleEvent[] = [];
     let pageToken: string | undefined;
+    // The zone the calendar's all-day events start their day in.
+    let zone = window.timeZone;
     for (;;) {
       const list: typeof EventList.Type = yield* service
         .send({
@@ -86,12 +88,13 @@ const eventsOf = (
         })
         .pipe(service.as(EventList));
       found.push(...(list.items ?? []));
+      zone ??= list.timeZone;
       pageToken = list.nextPageToken;
       if (pageToken === undefined) {
-        return { events: found, truncated: false };
+        return { events: found, truncated: false, zone };
       }
       if (found.length >= window.most) {
-        return { events: found.slice(0, window.most), truncated: true };
+        return { events: found.slice(0, window.most), truncated: true, zone };
       }
     }
   });
@@ -153,13 +156,24 @@ export const agendaLive = implement(agenda, (input) =>
         }),
       { concurrency: current.concurrency }
     );
+    // Sorted by the moment each starts, so calendars in different time zones interleave rightly;
+    // an all-day event before a timed one that starts at the same moment.
     const events: AgendaEvent[] = results
       .flatMap(({ account, value }) =>
-        value.read.flatMap(({ events: found, id }) =>
-          found.map((event) => ({ ...shaped(id, event), account }))
+        value.read.flatMap(({ events: found, id, zone }) =>
+          found.map((event) => {
+            const one = { ...shaped(id, event), account };
+            return { at: startsAt(one.when, zone), event: one };
+          })
         )
       )
-      .toSorted(byStart);
+      .toSorted(
+        (a, b) =>
+          a.at - b.at ||
+          Number(b.event.when?.all_day ?? false) -
+            Number(a.event.when?.all_day ?? false)
+      )
+      .map(({ event }) => event);
     const missedCalendars = results.flatMap(({ account, value }) =>
       value.failures.map(({ failure, id }) => ({
         account,
@@ -257,15 +271,26 @@ export const freeBusyLive = implement(freeBusy, (input) =>
     const all = merged(
       accounts.flatMap((each) => each.calendars.flatMap((cal) => cal.busy))
     );
+    const complete = accounts.every((each) =>
+      each.calendars.every((cal) => cal.errors.length === 0)
+    );
     log.set({
       free_busy: {
         busy: all.length,
+        complete,
         calendars: accounts.reduce(
           (sum, each) => sum + each.calendars.length,
           0
         ),
       },
     });
-    return { accounts, busy: all, from: span.from, missed, to: span.to };
+    return {
+      accounts,
+      busy: all,
+      complete,
+      from: span.from,
+      missed,
+      to: span.to,
+    };
   })
 );
