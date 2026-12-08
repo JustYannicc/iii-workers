@@ -68,7 +68,7 @@ await test("listing users asks for the signed-in admin's own Workspace and shape
         orderBy: "givenName",
         query: "isSuspended=false",
       },
-      service: "admin",
+      service: "google-admin",
     },
   ]);
   assert.ok(result._tag === "Success");
