@@ -19,6 +19,7 @@ import { AT_ONCE, Draft, DraftList, ME, Message } from "./google.ts";
 import { readOf, summaryOf } from "./messages.ts";
 import { service } from "./service.ts";
 import { settings } from "./settings.ts";
+import { messageRequest } from "./upload.ts";
 
 const draftPath = (id: string) => `${ME}/drafts/${encodeURIComponent(id)}`;
 
@@ -83,13 +84,19 @@ const noted = (fields: Record<string, string>) =>
 export const newDraft = (input: Compose) =>
   Effect.gen(function* create() {
     const message = yield* prepare(input);
+    const thread =
+      message.threadId === undefined ? {} : { threadId: message.threadId };
     const draft = yield* service
-      .send({
-        account: input.account,
-        body: { message },
-        method: "POST",
-        path: `${ME}/drafts`,
-      })
+      .send(
+        messageRequest({
+          account: input.account,
+          json: (raw) => ({ message: { raw, ...thread } }),
+          metadata: { message: thread },
+          method: "POST",
+          path: `${ME}/drafts`,
+          raw: message.raw,
+        })
+      )
       .pipe(service.as(Draft));
     yield* noted({ draft_id: draft.id, message_id: draft.message.id });
     return {
@@ -141,14 +148,20 @@ export const deleteDraftLive = implement(deleteDraft, ({ account, id }) =>
 export const updateDraftLive = implement(updateDraft, ({ id, ...input }) =>
   Effect.gen(function* update() {
     const message = yield* prepare(input);
+    const thread =
+      message.threadId === undefined ? {} : { threadId: message.threadId };
+    // https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.drafts/update
     const draft = yield* service
-      .send({
-        account: input.account,
-        // https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.drafts/update
-        body: { id, message },
-        method: "PUT",
-        path: draftPath(id),
-      })
+      .send(
+        messageRequest({
+          account: input.account,
+          json: (raw) => ({ id, message: { raw, ...thread } }),
+          metadata: { id, message: thread },
+          method: "PUT",
+          path: draftPath(id),
+          raw: message.raw,
+        })
+      )
       .pipe(Effect.mapError(gone(id)), service.as(Draft));
     yield* noted({ draft_id: draft.id, message_id: draft.message.id });
     return {

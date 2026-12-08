@@ -24,7 +24,7 @@ A Gmail account becomes an `email` account on Gmail's own IMAP and SMTP servers 
 
 Every row is something a person can do or see in Gmail on the web or the phone. **API**: a function calls Google's Gmail API. **Another route**: built (the function works) or planned (the function refuses with `NotOffered` and names the route). **Not possible**: nothing a function could do.
 
-| Capability (57) | Through the API (40) | Through another route (20: 4 built, 16 planned) | Not possible (2) |
+| Capability (57) | Through the API (40) | Through another route (19: 4 built, 15 planned) | Not possible (2) |
 | --- | --- | --- | --- |
 | **Mail** |  |  |  |
 | List the inbox, a label, a search | `gmail::messages::list`, `gmail::threads::list` |  |  |
@@ -41,7 +41,7 @@ Every row is something a person can do or see in Gmail on the web or the phone. 
 | Reply, reply all | `gmail::drafts::create` (`reply_to_message_id`, `reply_all`) |  |  |
 | Forward, with its files | `gmail::drafts::create` (`forward_message_id`) |  |  |
 | Send from another address | `gmail::drafts::create` (`from`) |  |  |
-| Attach files | `gmail::drafts::create` (`attachments`, 5 MiB a message) | planned beyond 5 MiB: `gmail::drafts::create` refuses with `TooLarge` until connect sends bytes to Gmail's upload endpoint |  |
+| Attach files, up to Gmail's 25 MB | `gmail::drafts::create` (`attachments`; over 5 MiB by Gmail's upload endpoint) |  |  |
 | Rich text | `gmail::drafts::create` (`html`) |  |  |
 | Save, edit, open, delete drafts | `gmail::drafts::create`, `::update`, `::get`, `::list`, `::delete` |  |  |
 | Schedule send, see and cancel scheduled mail |  | built: `gmail::scheduled::create`, `::list`, `::cancel` (durable wait, then `gmail::drafts::send`) |  |
@@ -133,7 +133,7 @@ A message's text is its plain-text part; a message with only HTML has it turned 
 - A reply (`reply_to_message_id`) joins the original's conversation (`threadId`, `In-Reply-To`, `References`), goes to its `Reply-To` or sender (to whom it was sent, when the original is the account's own), comes from the send-as alias the original was sent to, and takes `Re: ` once. `reply_all` adds everyone in the original's To and Cc except the account's own addresses. `to`, `cc` and `from`, when given, are used instead. A `subject` given instead starts a new conversation: Gmail keeps a reply in its conversation only when the subjects match.
 - A forward (`forward_message_id`) puts the original's headers and text below `body`, attaches its files again, and takes `Fwd: ` once.
 - `from` must be the account's own address or a verified send-as alias; anything else is refused with the ones it may use in `allowed`.
-- The whole message, encoded, may be at most 5 MiB, so about 2.7 MiB of files (each file is base64 inside the message, and the message base64 again). Larger needs Gmail's upload endpoint, which connect cannot reach yet; such a message fails with `TooLarge` before anything is sent.
+- A message may be at most 25 MB, Gmail's own limit; a larger one fails with `TooLarge` before anything is sent. Up to 5 MiB encoded it travels as `raw` in JSON; a larger one goes to Gmail's upload endpoint as `multipart/related` (the thread a reply stays in, then the message), as bytes through connect. `gmail::messages::import` and `::insert` do the same.
 
 `gmail::drafts::send` sends the draft as it is then. It fails with `DraftNotFound` when the draft is gone, which Gmail answers with 404; every other refusal stays `ServiceRefused` with Gmail's status.
 
@@ -178,7 +178,7 @@ When the time comes the run moves the row from `waiting` to `sending` before it 
 | `ServiceRefused` | Gmail answered with an error, such as 404 for an unknown message | Read its `reason` and `status` |
 | `UnexpectedAnswer` | Gmail answered with something this worker cannot read; a change may have happened | Look before trying again |
 | `InvalidMessage` | A draft could not be written: an address, a file, a `from` that is not the account's | Read its `reason` (the field) and `allowed` |
-| `TooLarge` | A message is over 5 MiB encoded | Send a link instead |
+| `TooLarge` | A message is over Gmail's 25 MB | Send a link instead |
 | `DraftNotFound` | The draft was sent or deleted | Nothing left to do |
 | `LabelNotFound` | A label named (in `label`) is not the account's; nothing was changed | `gmail::labels::list` |
 | `ConflictingChanges` | The changes would add and remove the same label (`label_ids`); nothing was changed | Ask for one or the other |
@@ -194,7 +194,7 @@ What the reads return is a person's mail and settings, and every other function 
 
 ## Signalbox tools → where
 
-Signalbox's Gmail had 95 tools: 11 written by hand, 84 generated from Google's API. **65 are ported** to a function of their own, **17 are covered** by another function (the media uploads by the same call as JSON up to 5 MiB, a get by its list, update by patch, trash by modify, `gmail.send` by drafts or `email::send`), and **13 are planned routes** whose functions refuse with `NotOffered` (permanent deletes need the widest scope; delegates, adding, removing and verifying send-as and forwarding addresses, and changing auto-forwarding are open only to an administrator's service account). None is dropped. The pull request lists every tool.
+Signalbox's Gmail had 95 tools: 11 written by hand, 84 generated from Google's API. **69 are ported** to a function of their own (the media uploads are the upload endpoint the draft, import and insert functions use above 5 MiB), **13 are covered** by another function (a get by its list, update by patch, trash by modify, `gmail.send` and `messages.send` by drafts or `email::send`), and **13 are planned routes** whose functions refuse with `NotOffered` (permanent deletes need the widest scope; delegates, adding, removing and verifying send-as and forwarding addresses, and changing auto-forwarding are open only to an administrator's service account). None is dropped. The pull request lists every tool.
 
 ## Files
 

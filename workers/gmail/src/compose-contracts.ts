@@ -11,8 +11,11 @@ import { service } from "./service.ts";
 
 const { account, Failure } = service;
 
-/** The most a message may be once encoded, as it travels to Gmail inside a JSON request. */
+/** The most a message travels to Gmail inside a JSON request, encoded; larger ones are uploaded. */
 export const MOST_RAW_BYTES = 5 * 1024 * 1024;
+
+/** The largest message, as Gmail itself limits what it sends: 25 MB. */
+export const MOST_MESSAGE_BYTES = 25 * 1024 * 1024;
 
 /** The message could not be built from what was given: an address, a file, a From. */
 export class InvalidMessage extends Schema.TaggedError<InvalidMessage>()(
@@ -33,13 +36,13 @@ export class InvalidMessage extends Schema.TaggedError<InvalidMessage>()(
   }
 }
 
-/** The message is larger than a JSON request to Gmail carries. */
+/** The message is larger than Gmail takes. */
 export class TooLarge extends Schema.TaggedError<TooLarge>()("TooLarge", {
   bytes: Schema.Int,
   most: Schema.Int,
 }) {
   override get message() {
-    return `The message is ${this.bytes} bytes encoded, and at most ${this.most} travel to Gmail in one request. Larger messages need an upload that connect does not offer yet; send a link to the file instead.`;
+    return `The message is ${this.bytes} bytes, more than the ${this.most} Gmail takes in one message. Send a link to the file instead.`;
   }
 }
 
@@ -78,7 +81,7 @@ export const Compose = Schema.Struct({
       })
     ).annotate({
       description:
-        "Files to attach. The whole message, encoded, may be at most 5 MiB, so about 2.7 MiB of files together.",
+        "Files to attach. The whole message may be at most 25 MB, Gmail's own limit; one over 5 MiB travels by Gmail's upload endpoint.",
     })
   ),
   bcc: Addresses("Blind copies"),

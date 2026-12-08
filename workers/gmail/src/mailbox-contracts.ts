@@ -135,7 +135,7 @@ const Placed = {
   ),
   raw: Schema.String.annotate({
     description:
-      "The whole message as RFC 5322 text, base64 (standard or URL-safe). At most 5 MiB once encoded.",
+      "The whole message as RFC 5322 text, base64 (standard or URL-safe). At most 25 MB; one over 5 MiB encoded travels by Gmail's upload endpoint.",
   }),
 };
 const Put = Schema.Struct({
