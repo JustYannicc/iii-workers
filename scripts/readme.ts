@@ -163,7 +163,7 @@ export const expectedReadme = (current: string): string => {
 };
 
 /** The text with table spacing evened out: the formatter pads columns, which says nothing. */
-const tablesEven = (markdown: string) =>
+export const tablesEven = (markdown: string) =>
   markdown
     .split("\n")
     .map((line) =>
