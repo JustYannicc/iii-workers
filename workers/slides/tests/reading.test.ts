@@ -1,0 +1,346 @@
+// The reading functions against Google's documented answers: what they ask connect to send, and
+// how a presentation is described. No engine, no connect, no Google.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import { Effect } from "effect";
+import { call, waitFor } from "iii-effect";
+
+import {
+  getPage,
+  getPresentation,
+  getThumbnail,
+  readPresentation,
+  ServiceRefused,
+} from "../src/contracts.ts";
+import { slides, watched } from "./harness.ts";
+
+const EMU = 12_700;
+const text = (content: string) => ({
+  textElements: [
+    { endIndex: content.length, paragraphMarker: {}, startIndex: 0 },
+    { endIndex: content.length, startIndex: 0, textRun: { content } },
+  ],
+});
+
+// A presentations.get answer as Google documents it: lengths in EMU, text ending in a newline,
+// zero fields left out, a group with members, a table, and notes on the first slide only.
+// https://developers.google.com/workspace/slides/api/reference/rest/v1/presentations#Presentation
+const DECK = {
+  layouts: [
+    {
+      layoutProperties: {
+        displayName: "Title and body",
+        name: "TITLE_AND_BODY",
+      },
+      objectId: "l1",
+      pageType: "LAYOUT",
+    },
+  ],
+  locale: "en",
+  masters: [{ objectId: "m1", pageType: "MASTER" }],
+  pageSize: {
+    height: { magnitude: 5_143_500, unit: "EMU" },
+    width: { magnitude: 9_144_000, unit: "EMU" },
+  },
+  presentationId: "deck1",
+  revisionId: "r7",
+  slides: [
+    {
+      objectId: "s1",
+      pageElements: [
+        {
+          objectId: "title1",
+          shape: {
+            placeholder: { parentObjectId: "l1_t", type: "TITLE" },
+            shapeType: "TEXT_BOX",
+            text: text("Plan for May\n"),
+          },
+          size: {
+            height: { magnitude: 50 * EMU, unit: "EMU" },
+            width: { magnitude: 300 * EMU, unit: "EMU" },
+          },
+          transform: {
+            scaleX: 2,
+            scaleY: 1,
+            translateX: 36 * EMU,
+            translateY: 18 * EMU,
+            unit: "EMU",
+          },
+        },
+        {
+          elementGroup: {
+            children: [
+              {
+                objectId: "box1",
+                shape: { shapeType: "RECTANGLE", text: text("Inside\n") },
+              },
+            ],
+          },
+          objectId: "group1",
+        },
+        {
+          objectId: "table1",
+          table: {
+            columns: 2,
+            rows: 1,
+            tableRows: [
+              {
+                tableCells: [
+                  { location: {}, text: text("A\n") },
+                  { location: { columnIndex: 1 }, text: text("B\n") },
+                ],
+              },
+            ],
+          },
+        },
+        {
+          image: { contentUrl: "https://lh3.example.com/i" },
+          objectId: "img1",
+        },
+      ],
+      pageType: "SLIDE",
+      slideProperties: {
+        layoutObjectId: "l1",
+        masterObjectId: "m1",
+        notesPage: {
+          notesProperties: { speakerNotesObjectId: "s1n" },
+          objectId: "s1notes",
+          pageElements: [
+            {
+              objectId: "s1n",
+              shape: { shapeType: "TEXT_BOX", text: text("Say hello\n") },
+            },
+          ],
+          pageType: "NOTES",
+        },
+      },
+    },
+    {
+      objectId: "s2",
+      pageType: "SLIDE",
+      slideProperties: {
+        isSkipped: true,
+        layoutObjectId: "l1",
+        notesPage: {
+          notesProperties: { speakerNotesObjectId: "s2n" },
+          objectId: "s2notes",
+        },
+      },
+    },
+  ],
+  title: "Plans",
+};
+
+const isRead = (event: object) => "slides" in event;
+
+await test("a presentation is described in points, its groups opened and its texts cut at the setting", async () => {
+  const { run, sent } = slides(
+    { body: DECK, status: 200 },
+    {
+      elementTextLimit: 4,
+      slideLimit: 1,
+    }
+  );
+  const result = await run(
+    call(getPresentation, { account: "work", presentation_id: "deck1" })
+  );
+  assert.deepEqual(sent, [
+    {
+      account: "work",
+      method: "GET",
+      path: "/v1/presentations/deck1",
+      // Not the masters, nor the layouts' own elements.
+      query: {
+        fields:
+          "presentationId,title,locale,revisionId,pageSize,layouts(objectId,layoutProperties),slides",
+      },
+      service: "slides",
+    },
+  ]);
+  assert.ok(result._tag === "Success");
+  const deck = result.success;
+  assert.equal(
+    deck.edit_link,
+    "https://docs.google.com/presentation/d/deck1/edit"
+  );
+  assert.equal(deck.width_pt, 720);
+  assert.equal(deck.height_pt, 405);
+  assert.equal(deck.slide_count, 2);
+  assert.equal(deck.slides_truncated, true);
+  assert.deepEqual(deck.layouts, [
+    { display_name: "Title and body", name: "TITLE_AND_BODY", object_id: "l1" },
+  ]);
+  assert.equal(deck.slides.length, 1);
+  const [slide] = deck.slides;
+  assert.equal(slide?.notes_object_id, "s1n");
+  assert.equal(slide?.layout_id, "l1");
+  assert.deepEqual(slide?.elements[0], {
+    group_id: null,
+    height_pt: 50,
+    kind: "shape",
+    object_id: "title1",
+    placeholder: "TITLE",
+    shape_type: "TEXT_BOX",
+    text: "Plan",
+    text_truncated: true,
+    width_pt: 600,
+    x_pt: 36,
+    y_pt: 18,
+  });
+  assert.deepEqual(
+    slide?.elements.map((each) => [
+      each.object_id,
+      each.kind,
+      each.group_id,
+      each.text,
+    ]),
+    [
+      ["title1", "shape", null, "Plan"],
+      ["group1", "group", null, null],
+      ["box1", "shape", "group1", "Insi"],
+      ["table1", "table", null, "A\tB"],
+      ["img1", "image", null, null],
+    ]
+  );
+});
+
+await test("reading a presentation gives every text in order with its object id, table cells and notes", async () => {
+  const { run } = slides({ body: DECK, status: 200 });
+  const result = await run(
+    call(readPresentation, { presentation_id: "deck1" })
+  );
+  assert.ok(result._tag === "Success");
+  assert.deepEqual(result.success, {
+    presentation_id: "deck1",
+    slides: [
+      {
+        notes: "Say hello",
+        notes_object_id: "s1n",
+        object_id: "s1",
+        texts: [
+          {
+            column: null,
+            object_id: "title1",
+            row: null,
+            text: "Plan for May",
+          },
+          { column: null, object_id: "box1", row: null, text: "Inside" },
+          { column: 0, object_id: "table1", row: 0, text: "A" },
+          { column: 1, object_id: "table1", row: 0, text: "B" },
+        ],
+      },
+      { notes: null, notes_object_id: "s2n", object_id: "s2", texts: [] },
+    ],
+    title: "Plans",
+    truncated: false,
+  });
+});
+
+await test("a reading longer than textLimit is cut there and says so", async () => {
+  const { run } = slides({ body: DECK, status: 200 }, { textLimit: 14 });
+  const result = await run(
+    call(readPresentation, { presentation_id: "deck1" })
+  );
+  assert.ok(result._tag === "Success");
+  assert.equal(result.success.truncated, true);
+  assert.deepEqual(
+    result.success.slides[0]?.texts.map((each) => each.text),
+    ["Plan for May", "In"]
+  );
+  assert.equal(result.success.slides[0]?.notes, null);
+});
+
+await test("a page is read by its id, and a thumbnail asks Google for a PNG of the size named", async () => {
+  const { run, sent } = slides((asked) =>
+    asked.path.endsWith("/thumbnail")
+      ? {
+          body: {
+            contentUrl: "https://lh7.example.com/t.png",
+            height: 113,
+            width: 200,
+          },
+          status: 200,
+        }
+      : { body: DECK.slides[0], status: 200 }
+  );
+  const page = await run(
+    call(getPage, { page_id: "s1", presentation_id: "deck1" })
+  );
+  const thumbnail = await run(
+    call(getThumbnail, {
+      page_id: "g1:x",
+      presentation_id: "deck1",
+      size: "small",
+    })
+  );
+  assert.ok(page._tag === "Success");
+  assert.equal(page.success.page_type, "SLIDE");
+  assert.equal(page.success.elements.length, 5);
+  assert.ok(thumbnail._tag === "Success");
+  assert.deepEqual(thumbnail.success, {
+    content_url: "https://lh7.example.com/t.png",
+    height: 113,
+    width: 200,
+  });
+  assert.deepEqual(
+    sent.map((each) => [each.path, each.query]),
+    [
+      ["/v1/presentations/deck1/pages/s1", undefined],
+      [
+        "/v1/presentations/deck1/pages/g1%3Ax/thumbnail",
+        {
+          "thumbnailProperties.mimeType": "PNG",
+          "thumbnailProperties.thumbnailSize": "SMALL",
+        },
+      ],
+    ]
+  );
+});
+
+await test("an id that would change the address is refused before anything is sent", async () => {
+  const { run, sent } = slides();
+  const results = [
+    await run(call(getPresentation, { presentation_id: "../x" })),
+    await run(call(getPage, { page_id: "../x", presentation_id: "deck-work" })),
+    await run(
+      call(getThumbnail, {
+        page_id: "s1/thumbnail?",
+        presentation_id: "deck-work",
+      })
+    ),
+  ];
+  assert.deepEqual(
+    results.map((result) => result._tag),
+    ["Failure", "Failure", "Failure"]
+  );
+  assert.equal(sent.length, 0);
+});
+
+await test("Google's refusal reaches the caller with its reason", async () => {
+  const { run } = slides({
+    body: { error: { code: 404, message: "Requested entity was not found." } },
+    status: 404,
+  });
+  const result = await run(call(getPresentation, { presentation_id: "gone1" }));
+  assert.ok(
+    result._tag === "Failure" && result.failure instanceof ServiceRefused
+  );
+  assert.match(result.failure.message, /404: Requested entity was not found/u);
+});
+
+await test("the wide event names the presentation and counts slides, but carries no title or text", async () => {
+  const { events, run } = watched(() => ({ body: DECK, status: 200 }));
+  await run(call(readPresentation, { presentation_id: "deck1" }));
+  await Effect.runPromise(
+    waitFor("the read's wide event", () => events.some(isRead), {
+      seen: () => events,
+    })
+  );
+  const written = JSON.stringify(events.find(isRead));
+  assert.match(written, /"presentation":"deck1"/u);
+  assert.match(written, /"slides":2/u);
+  for (const secret of ["Plans", "Plan for May", "Say hello", "Inside"]) {
+    assert.equal(written.includes(secret), false, secret);
+  }
+});
