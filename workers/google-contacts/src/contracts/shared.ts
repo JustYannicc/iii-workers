@@ -24,7 +24,7 @@ export const PersonName = Schema.String.check(
   Schema.isPattern(/^people\/(?:c[A-Za-z0-9_-]+|[0-9]+)$/u)
 ).annotate({
   description:
-    "A saved contact's resource_name (people/c…) or a directory person's (people/ and digits).",
+    "A saved contact's resource_name (people/c…) or a Workspace directory person's (people/ and digits). A people/ and digits name is always read through the directory, which needs Google Contacts directory turned on for the account.",
 });
 
 /** An other contact's resource name: otherContacts/c and an id. */

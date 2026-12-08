@@ -4,12 +4,20 @@
 import { Schema } from "effect";
 import { reads } from "google-suite";
 import { defineFunction } from "iii-effect";
+import { AccountLabel } from "signalbox-connect/contracts";
 
 import { directory } from "../service.ts";
 import { Person } from "./person.ts";
 import { NextPage, Total } from "./shared.ts";
 
-const { account, Failure } = directory;
+const { Failure } = directory;
+
+const account = Schema.optionalKey(
+  AccountLabel.annotate({
+    description:
+      "Which connected Google account to use, such as work: a Workspace account with Google Contacts directory turned on. Left out, a connected account that has it on.",
+  })
+);
 
 const Page = {
   limit: Schema.optionalKey(

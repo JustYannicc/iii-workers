@@ -14,7 +14,7 @@ import {
   searchDirectory,
 } from "../src/contracts.ts";
 import { DETAIL_FIELDS } from "../src/person.ts";
-import { functions } from "./support.ts";
+import { account, functions } from "./support.ts";
 
 const grace = {
   emailAddresses: [{ value: "grace@example.com" }],
@@ -156,4 +156,29 @@ await test("reading many people reads each, and lists the ones Google refused as
       resource_name: "people/c404",
     },
   ]);
+});
+
+await test("a directory call naming no account goes to an account with the directory on, not the default", async () => {
+  const { run, sent } = withConnect(
+    functions([
+      account("personal", ["google-contacts"]),
+      account("work", ["google-contacts", "google-contacts-directory"]),
+    ]),
+    {
+      body: { names: [{ displayName: "Ada" }], resourceName: "people/1001" },
+      status: 200,
+    }
+  );
+  await run(call(searchDirectory, { query: "ada" }));
+  await run(call(getPeople, { resource_names: ["people/1001", "people/c1"] }));
+  assert.deepEqual(
+    sent
+      .map((each) => `${each.path} ${String(each.account)} ${each.service}`)
+      .toSorted(),
+    [
+      "/v1/people/1001 work google-contacts-directory",
+      "/v1/people/c1 undefined google-contacts",
+      "/v1/people:searchDirectoryPeople work google-contacts-directory",
+    ]
+  );
 });

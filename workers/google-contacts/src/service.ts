@@ -4,6 +4,9 @@
 // The Workspace directory is a second service on the same origin, turned on by itself: its
 // scope is for a Workspace organization's people, and a sign-in that asks for a scope an account
 // cannot grant would keep Contacts off for every personal Google account.
+import { Effect } from "effect";
+import { call } from "iii-effect";
+import { listAccounts } from "signalbox-connect/contracts";
 import { defineService, suites } from "signalbox-connect/service";
 
 export const service = defineService(
@@ -33,3 +36,28 @@ export const directory = defineService(
     scopes: ["https://www.googleapis.com/auth/directory.readonly"],
   })
 );
+
+/**
+ * The account a directory call goes to: the one named, or with none named, a connected account
+ * that has the directory turned on (the suite's default among them first), so a call without an
+ * account never lands on a personal default account that has no directory. With none, the
+ * default account is asked, and connect's own failure says how to turn the directory on.
+ */
+export const directoryAccount = (account: string | undefined) =>
+  account === undefined
+    ? call(listAccounts, { service: "google" }).pipe(
+        Effect.map(
+          ({ accounts }) =>
+            accounts
+              .filter(
+                (each) =>
+                  each.status === "connected" &&
+                  each.services.includes(directory.id)
+              )
+              .toSorted((a, b) => Number(b.default) - Number(a.default))[0]
+              ?.account
+        ),
+        // Connect not answering: ask without a name, and connect's failure comes back as usual.
+        Effect.catchTag("CallFailed", () => Effect.succeed(undefined))
+      )
+    : Effect.succeed(account);
