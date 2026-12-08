@@ -9,7 +9,7 @@ Runs `ask` for the named account, or, with none named, for every connected Googl
 - An account that fails, or waits for a person, is listed in `missed` (with its sign-in link when it has one) and the others still answer.
 - When every account asked fails, the first failure is the caller's, so a failure never reads as "nothing found".
 - When every account waits for a person, nothing is asked: the result is empty and each account is in `missed` with its link.
-- With no account for the service at all, `ask` runs once without a name, so connect's `AccountNotFound` or `SignInRequired`, with its sign-in link, reaches the caller.
+- With no account for the service at all, `ask` runs once for the account connect lists as default (without a name when none is), so connect's `SignInRequired` or `AccountNotFound`, with its sign-in link, reaches the caller. Should it answer, because the service was turned on since the listing, the result names that account, so a caller can pass it back as `account`; `(default)` appears only when no account is listed as default.
 - Four accounts are asked at once unless `concurrency` says otherwise; a worker that wants it tunable passes a setting.
 - The wide event gets `accounts.{answered, failed, waiting}`: account names (`work`), never who they belong to.
 

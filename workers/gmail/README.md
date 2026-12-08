@@ -67,7 +67,7 @@ iii's stock [`email`](https://github.com/iii-hq/workers/tree/main/email) worker 
 
 A Gmail account becomes an `email` account on Gmail's own IMAP and SMTP servers (`imap.gmail.com:993`, `smtp.gmail.com:587`). Today that is an [app password](https://support.google.com/accounts/answer/185833) in `email`'s configuration, beside the sign-in connect holds. With connect, the same sign-in will serve both once two things exist, neither of which does yet:
 
-- `email` logs in with an OAuth access token (`AUTHENTICATE XOAUTH2` for IMAP, `XOAUTH2` for SMTP), taking `{ type: "oauth2", username, access_token }` from `auth::get_token` under `email::<account>` (proposed upstream, see `docs/upstream.md`).
+- `email` logs in with an OAuth access token (`AUTHENTICATE XOAUTH2` for IMAP, `XOAUTH2` for SMTP), taking `{ type: "oauth", username, access_token, expires_at? }` (`oauth2` is accepted too) from `auth::get_token` under `email::<account>`: offered upstream as [iii-hq/workers#2112](https://github.com/iii-hq/workers/pull/2112), see `docs/upstream.md`.
 - connect answers that call with a fresh access token for the Google account, with the scope `https://mail.google.com/` that Gmail's IMAP and SMTP require. That is a third Gmail scope, the widest one, asked only of accounts that turn mail-by-IMAP on.
 
 ## What a person does in Gmail, and how
