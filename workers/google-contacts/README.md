@@ -30,7 +30,9 @@ pnpm call connect::accounts::sign-in '{"service":"google-contacts-directory","ac
 
 Without it, the directory functions fail with `SignInRequired` (or `AccountNotFound`) and its `sign_in_url`; every other function works.
 
-An account connected when this worker asked for read-only scopes signs in again once to turn the new ones on.
+An account connected before this worker asked for `contacts` signs in again once to turn it on. A Workspace account that had the directory under Google Contacts before it became a service of its own turns **Google Contacts directory** on once; until then its directory calls fail with `SignInRequired`.
+
+A directory call that names no account goes to a connected account with the directory on (the default one among them first), not to the suite's default account, which may be a personal one without a directory.
 
 ## Functions
 
