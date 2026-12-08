@@ -1,0 +1,44 @@
+// How Spotify signs people in and where its Web API lives: everything connect needs to offer
+// "Connect Spotify". Connect's README explains each field.
+import { defineService } from "signalbox-connect/service";
+
+/** Spotify's description as connect keeps it. */
+export const spotify = {
+  api: { base_url: "https://api.spotify.com" },
+  auth: {
+    // Spotify lets no app register itself: whoever runs the engine creates one in Spotify's
+    // developer dashboard and gives it to connect once (connect::clients::set).
+    client: { type: "operator" },
+    // Spotify publishes its endpoints (RFC 8414) and takes the client secret in the body.
+    issuer: "https://accounts.spotify.com",
+    // Enough for the functions here and nothing else. Adding a scope later means every connected
+    // account signs in again. Spotify returns the refresh token it keeps, or a new one now and then;
+    // connect saves whichever comes back.
+    scopes: [
+      // Who signed in (GET /v1/me).
+      "user-read-private",
+      // The person's playlists, their own and those they follow or collaborate on.
+      "playlist-read-private",
+      "playlist-read-collaborative",
+      // Creating playlists, changing their items, removing them from the library.
+      "playlist-modify-public",
+      "playlist-modify-private",
+      // Spotify's API description asks for these two as well to remove anything from the library
+      // (DELETE /v1/me/library), a playlist included; the worker removes nothing else with them.
+      "user-library-modify",
+      "user-follow-modify",
+      // Devices, what plays, the queue; and changing any of it (Premium only, Spotify's rule).
+      "user-read-playback-state",
+      "user-read-currently-playing",
+      "user-modify-playback-state",
+    ],
+    type: "oauth2",
+  },
+  id: "spotify",
+  // Spotify's user id names the person; display_name may be null, and connect then shows the id.
+  // Spotify's API description marks the email address deprecated, so it is not asked for.
+  identity: { id: "id", name: "display_name", path: "/v1/me" },
+  name: "Spotify",
+} as const;
+
+export const service = defineService(spotify);
