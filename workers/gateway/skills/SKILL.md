@@ -27,10 +27,6 @@ Which proxy is configuration: the worker's `instances` setting lists each instan
 - Request counts are the proxy's in-memory counters since it last started, not a history. It does not read the proxy's usage queue, which another collector may depend on.
 - No tokens, email addresses or API keys are returned. Accounts are named by the instance's `labels` setting, else by vendor and the start of the proxy's account index.
 
-## Observing events
-
-Observe `gateway::turn` to run something after every model turn that went through the front door, without polling the proxy: count tokens per conversation, notice failures or slow answers. Its input is the turn's facts (see `get function info`); it never carries text or keys. It is private: observe it, do not call it.
-
 ## Functions
 
 - `gateway::status` — an instance's version, whether usage statistics are on, its routing strategy, and its accounts counted by vendor.
@@ -40,3 +36,7 @@ Observe `gateway::turn` to run something after every model turn that went throug
 - `gateway::usage::read` — requests succeeded and failed per account since the proxy started, and per 10 minutes for the last 200 minutes.
 
 `gateway::on-config-change` re-reads the settings when the configuration worker reports a change; do not call it.
+
+## Observing events
+
+Observe `gateway::turn` to run something after every model turn that went through the front door, without polling the proxy: count tokens per conversation, notice failures or slow answers. Its input is the turn's facts (see `get function info`); it never carries text or keys. It is private: observe it, do not call it.

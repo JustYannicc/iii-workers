@@ -2,6 +2,42 @@
 // and an engine runs one worker per name, so a worker named like one of iii's own cannot be
 // published and cannot run beside it.
 
+/**
+ * Bare nouns left free for layers: a worker that is one vendor's product is `<vendor>-<product>`
+ * (`google-drive`, `google-calendar`), and a product with a brand of its own keeps it (`gmail`,
+ * `jira`, `spotify`). A layer over many vendors may take one of these words; a service may not.
+ */
+export const LAYER_NOUNS: readonly string[] = [
+  "accounts",
+  "analytics",
+  "boards",
+  "calendar",
+  "chat",
+  "contacts",
+  "docs",
+  "files",
+  "forms",
+  "issues",
+  "mail",
+  "maps",
+  "meetings",
+  "messages",
+  "music",
+  "notes",
+  "payments",
+  "people",
+  "photos",
+  "search",
+  "sheets",
+  "slides",
+  "tasks",
+  "tickets",
+  "todos",
+  "videos",
+  "weather",
+  "wiki",
+];
+
 /** The workers `pnpm new-worker` and `pnpm new-service` copy. Never published; no copy keeps their names. */
 export const TEMPLATES: readonly string[] = ["greeter", "sample-service"];
 

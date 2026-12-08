@@ -10,7 +10,7 @@ import {
 } from "node:fs";
 import path from "node:path";
 
-import { isPublished, STOCK, TEMPLATES } from "./templates.ts";
+import { isPublished, LAYER_NOUNS, STOCK, TEMPLATES } from "./templates.ts";
 
 export const root = path.resolve(import.meta.dirname, "..");
 
@@ -38,6 +38,12 @@ export const requireFree = async (name: string): Promise<void> => {
   }
   if (TEMPLATES.includes(name)) {
     stop(`${name} is a template's name`, 1);
+  }
+  if (LAYER_NOUNS.includes(name)) {
+    stop(
+      `${name} is a bare noun kept for a layer over many vendors: name a vendor's product <vendor>-<product>, such as google-${name}`,
+      1
+    );
   }
   const published = await isPublished(name);
   if (published === true) {
