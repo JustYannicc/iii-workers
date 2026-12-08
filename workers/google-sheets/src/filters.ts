@@ -1,0 +1,108 @@
+// The handlers of google-sheets::values::*-by-data-filter: the cells data filters select, read, written
+// and cleared. A filter is sent in Google's shape (google-filters.ts); answers are shaped as
+// their A1 counterparts (answers.ts).
+import { Effect } from "effect";
+import { implement } from "iii-effect";
+import { given } from "signalbox-connect/service";
+
+import { cappedAll, noteWrite, updatedAll } from "./answers.ts";
+import {
+  batchClearValuesByDataFilter,
+  batchGetValuesByDataFilter,
+  batchUpdateValuesByDataFilter,
+} from "./contracts.ts";
+import { filterOf } from "./google-filters.ts";
+import {
+  BatchClearValuesResponse,
+  BatchUpdateValuesResponse,
+  MatchedValueRanges,
+  spreadsheetPath,
+} from "./google.ts";
+import { service } from "./service.ts";
+
+const valuesMethod = (id: string, method: string) =>
+  `${spreadsheetPath(id)}/values:${method}`;
+
+export const batchGetValuesByDataFilterLive = implement(
+  batchGetValuesByDataFilter,
+  (input) =>
+    service
+      .send({
+        account: input.account,
+        body: given({
+          dataFilters: input.data_filters.map(filterOf),
+          dateTimeRenderOption: input.date_time_render_option,
+          majorDimension: input.major_dimension,
+          valueRenderOption: input.value_render_option,
+        }),
+        method: "POST",
+        path: valuesMethod(input.spreadsheet_id, "batchGetByDataFilter"),
+      })
+      .pipe(
+        service.as(MatchedValueRanges),
+        Effect.flatMap((answer) =>
+          cappedAll(
+            input.spreadsheet_id,
+            (answer.valueRanges ?? []).map((each) => each.valueRange)
+          )
+        ),
+        Effect.map((ranges) => ({ ranges }))
+      )
+);
+
+export const batchUpdateValuesByDataFilterLive = implement(
+  batchUpdateValuesByDataFilter,
+  (input) =>
+    service
+      .send({
+        account: input.account,
+        body: {
+          data: input.data.map((each) =>
+            given({
+              dataFilter: filterOf(each.data_filter),
+              majorDimension: each.major_dimension,
+              values: each.rows,
+            })
+          ),
+          valueInputOption: input.value_input_option ?? "RAW",
+        },
+        method: "POST",
+        path: valuesMethod(input.spreadsheet_id, "batchUpdateByDataFilter"),
+      })
+      .pipe(
+        service.as(BatchUpdateValuesResponse),
+        // Google names each range it wrote; a filter has no range of its own to fall back on.
+        Effect.map((answer) => updatedAll(answer, [])),
+        Effect.tap((done) =>
+          noteWrite(input.spreadsheet_id, {
+            ranges: input.data.length,
+            updated: { cells: done.cells },
+          })
+        )
+      )
+);
+
+export const batchClearValuesByDataFilterLive = implement(
+  batchClearValuesByDataFilter,
+  (input) =>
+    service
+      .send({
+        account: input.account,
+        body: { dataFilters: input.data_filters.map(filterOf) },
+        method: "POST",
+        path: valuesMethod(input.spreadsheet_id, "batchClearByDataFilter"),
+      })
+      .pipe(
+        service.as(BatchClearValuesResponse),
+        Effect.map((answer) => ({
+          cleared_ranges: answer.clearedRanges ?? [],
+          spreadsheet_id: answer.spreadsheetId,
+        })),
+        Effect.tap((done) =>
+          noteWrite(input.spreadsheet_id, {
+            cleared: true,
+            ranges: done.cleared_ranges.length,
+          })
+        )
+      )
+);
