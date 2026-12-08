@@ -24,6 +24,7 @@ import {
   getSessionLive,
   listMediaLive,
 } from "./picker.ts";
+import { plannedLive } from "./planned.ts";
 
 export const functions = serve(
   createSessionLive,
@@ -41,5 +42,6 @@ export const functions = serve(
   batchGetLibraryItemsLive,
   listLibraryItemsLive,
   searchLibraryItemsLive,
-  updateLibraryItemLive
+  updateLibraryItemLive,
+  ...plannedLive
 );

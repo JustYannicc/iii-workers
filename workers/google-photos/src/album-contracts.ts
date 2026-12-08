@@ -151,9 +151,11 @@ export const addEnrichment = defineFunction({
         readonly after_item_id?: string;
         readonly at_start?: boolean;
       }) =>
-        [input.after_enrichment_id, input.after_item_id, input.at_start].filter(
-          (each) => each !== undefined
-        ).length <= 1,
+        [
+          input.after_enrichment_id !== undefined,
+          input.after_item_id !== undefined,
+          input.at_start === true,
+        ].filter(Boolean).length <= 1,
       {
         expected: "at most one of after_item_id, after_enrichment_id, at_start",
       }

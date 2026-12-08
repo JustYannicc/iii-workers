@@ -14,7 +14,9 @@ import {
   addEnrichment,
   batchGetLibraryItems,
   createAlbum,
+  downloadMedia,
   getLibraryItem,
+  listLibrary,
   listAlbums,
   removeAlbumItems,
   searchLibraryItems,
@@ -387,5 +389,22 @@ await test("ambiguous inputs are refused before anything is sent", async () => {
     results.map((each) => each._tag),
     ["Failure", "Failure", "Failure"]
   );
+  assert.deepEqual(sent, []);
+});
+
+await test("what is not built yet refuses with the route planned, and sends nothing", async () => {
+  const { run, sent } = withConnect(functions, ok({}));
+  const browse = await run(call(listLibrary, { account: "personal" }));
+  const download = await run(call(downloadMedia, {}));
+  assert.ok(browse._tag === "Failure" && browse.failure._tag === "NotOffered");
+  assert.equal(browse.failure.why, "not_in_api");
+  assert.match(
+    browse.failure.message,
+    /^Google's API does not offer browsing a person's whole library; planned route: iii's browser worker/u
+  );
+  assert.ok(
+    download._tag === "Failure" && download.failure._tag === "NotOffered"
+  );
+  assert.equal(download.failure.why, "needs_connect");
   assert.deepEqual(sent, []);
 });
