@@ -30,6 +30,7 @@ import {
   updateReply,
   updateRevision,
 } from "../src/contracts.ts";
+import { service } from "../src/service.ts";
 import { ADA, expectCall, served, USER } from "./harness.ts";
 
 // Approvals answer only the fields asked for.
@@ -358,7 +359,11 @@ await test("revisions: list, get, keep forever, delete", async () => {
 });
 
 await test("a reply needs words, an action or both", async () => {
-  const { run, sent } = withConnect(served, { body: {}, status: 200 });
+  const { run, sent } = withConnect(
+    served,
+    { body: {}, status: 200 },
+    { service: service.service }
+  );
   const result = await run(
     call(createReply, { comment_id: "c1", file_id: "file1" })
   );

@@ -1,0 +1,228 @@
+// Files as bytes: what each function asks connect to send, and what it makes of the answer.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import { call } from "iii-effect";
+import { withConnect } from "signalbox-connect/testing";
+import type { Answer, Sent } from "signalbox-connect/testing";
+
+import {
+  downloadFile,
+  downloadRevision,
+  NotDownloadable,
+  NotOffered,
+  restoreRevision,
+  uploadFile,
+} from "../src/contracts.ts";
+import { service } from "../src/service.ts";
+import { served } from "./harness.ts";
+
+const ID = "1AbCdEfGhIjKlMnOpQrStUvWxYz";
+const DOC = {
+  id: ID,
+  kind: "drive#file",
+  mimeType: "application/vnd.google-apps.document",
+  modifiedTime: "2026-12-01T09:00:00.000Z",
+  name: "Budget",
+};
+const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0, 255]).toString("base64");
+
+/** Metadata as JSON, bytes when connect is asked for base64. */
+const drive =
+  (file: object, bytes: string, type: string) =>
+  (sent: Sent): Answer =>
+    sent.answer === "base64"
+      ? { body: bytes, content_type: type, status: 200 }
+      : { body: file, status: 200 };
+
+await test("a file is downloaded as it is, by id or link", async () => {
+  const { run, sent } = withConnect(
+    served,
+    drive(
+      { ...DOC, mimeType: "image/png", name: "plant.png" },
+      PNG,
+      "image/png"
+    ),
+    { service: service.service }
+  );
+  const got = await run(
+    call(downloadFile, { id: `https://drive.google.com/file/d/${ID}/view` })
+  );
+  assert.ok(got._tag === "Success");
+  assert.deepEqual(got.success, {
+    base64: PNG,
+    id: ID,
+    mime_type: "image/png",
+    name: "plant.png",
+    size: 6,
+  });
+  assert.equal(sent[1]?.answer, "base64");
+  assert.deepEqual(sent[1]?.query, { alt: "media", supportsAllDrives: "true" });
+});
+
+await test("a Google file is exported: a Doc as PDF or Word, a Sheet as Excel unless asked", async () => {
+  for (const [file, as, mime] of [
+    [DOC, undefined, "application/pdf"],
+    [
+      DOC,
+      "office",
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    ],
+    [
+      { ...DOC, mimeType: "application/vnd.google-apps.spreadsheet" },
+      undefined,
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    ],
+  ] as const) {
+    const { run, sent } = withConnect(served, drive(file, "JVBERi0=", mime), {
+      service: service.service,
+    });
+    // oxlint-disable-next-line no-await-in-loop -- one stand-in at a time.
+    const got = await run(
+      call(downloadFile, { id: ID, ...(as === undefined ? {} : { as }) })
+    );
+    assert.ok(got._tag === "Success");
+    assert.equal(got.success.mime_type, mime);
+    assert.equal(sent[1]?.path, `/drive/v3/files/${ID}/export`);
+    assert.deepEqual(sent[1]?.query, { mimeType: mime });
+  }
+});
+
+await test("a form or a folder has nothing to download, and nothing is fetched", async () => {
+  const { run, sent } = withConnect(
+    served,
+    {
+      body: { ...DOC, mimeType: "application/vnd.google-apps.form" },
+      status: 200,
+    },
+    { service: service.service }
+  );
+  const result = await run(call(downloadFile, { id: ID }));
+  assert.ok(
+    result._tag === "Failure" && result.failure instanceof NotDownloadable
+  );
+  assert.equal(sent.length, 1);
+});
+
+await test("an upload is one multipart request: metadata, then the bytes", async () => {
+  const { run, sent } = withConnect(
+    served,
+    {
+      body: { ...DOC, id: "new1", mimeType: "image/png", name: "plant.png" },
+      status: 200,
+    },
+    { service: service.service }
+  );
+  const result = await run(
+    call(uploadFile, {
+      base64: PNG,
+      content_type: "image/png",
+      name: "plant.png",
+      parent_id: "folder1",
+    })
+  );
+  assert.ok(result._tag === "Success");
+  assert.equal(result.success.id, "new1");
+  const [request] = sent;
+  assert.equal(request?.method, "POST");
+  assert.equal(request?.path, "/upload/drive/v3/files");
+  assert.equal(request?.query?.uploadType, "multipart");
+  assert.equal(request?.body, undefined);
+  const boundary = /boundary=(?<b>\S+)$/u.exec(request?.content_type ?? "")
+    ?.groups?.b;
+  assert.ok(boundary !== undefined);
+  const raw = Buffer.from(request?.body_base64 ?? "", "base64");
+  const text = raw.toString("latin1");
+  assert.match(text, /\{"name":"plant\.png","parents":\["folder1"\]\}/u);
+  assert.match(text, /Content-Type: image\/png/u);
+  assert.ok(raw.includes(Buffer.from(PNG, "base64")));
+  assert.ok(text.endsWith(`--${boundary}--`));
+});
+
+await test("a new version replaces a file's bytes, and a Google conversion is asked by type", async () => {
+  const { run, sent } = withConnect(
+    served,
+    { body: DOC, status: 200 },
+    { service: service.service }
+  );
+  await run(
+    call(uploadFile, {
+      base64: PNG,
+      content_type: "application/msword",
+      convert_to: "document",
+      replace_id: ID,
+    })
+  );
+  assert.equal(sent[0]?.method, "PATCH");
+  assert.equal(sent[0]?.path, `/upload/drive/v3/files/${ID}`);
+  const text = Buffer.from(sent[0]?.body_base64 ?? "", "base64").toString(
+    "latin1"
+  );
+  assert.match(text, /"mimeType":"application\/vnd\.google-apps\.document"/u);
+});
+
+await test("a new file needs a name", async () => {
+  const { run, sent } = withConnect(
+    served,
+    { body: DOC, status: 200 },
+    { service: service.service }
+  );
+  const result = await run(
+    call(uploadFile, { base64: PNG, content_type: "image/png" })
+  );
+  assert.equal(result._tag, "Failure");
+  assert.equal(sent.length, 0);
+});
+
+const TEXT = { ...DOC, mimeType: "text/plain", name: "notes.txt" };
+const versioned = (sent: Sent): Answer => {
+  if (sent.answer === "base64") {
+    return { body: "b2xk", content_type: "text/plain", status: 200 };
+  }
+  return sent.path.includes("/revisions/")
+    ? { body: { id: "r1", mimeType: "text/plain" }, status: 200 }
+    : { body: TEXT, status: 200 };
+};
+
+await test("an earlier version is downloaded as it was", async () => {
+  const { run, sent } = withConnect(served, versioned, {
+    service: service.service,
+  });
+  const got = await run(call(downloadRevision, { file_id: ID, id: "r1" }));
+  assert.ok(got._tag === "Success");
+  assert.deepEqual(got.success, {
+    base64: "b2xk",
+    id: "r1",
+    mime_type: "text/plain",
+    name: "notes.txt",
+    size: 3,
+  });
+  assert.equal(sent[2]?.path, `/drive/v3/files/${ID}/revisions/r1`);
+  assert.deepEqual(sent[2]?.query, { alt: "media" });
+});
+
+await test("restoring a version uploads its bytes as the newest", async () => {
+  const { run, sent } = withConnect(served, versioned, {
+    service: service.service,
+  });
+  const got = await run(call(restoreRevision, { file_id: ID, id: "r1" }));
+  assert.ok(got._tag === "Success");
+  const upload = sent.at(-1);
+  assert.equal(upload?.method, "PATCH");
+  assert.equal(upload?.path, `/upload/drive/v3/files/${ID}`);
+  assert.equal(upload?.query?.uploadType, "media");
+  assert.equal(upload?.body_base64, "b2xk");
+  assert.equal(upload?.content_type, "text/plain");
+});
+
+await test("a Google file's version cannot be restored through the API, and says the route", async () => {
+  const { run, sent } = withConnect(
+    served,
+    { body: DOC, status: 200 },
+    { service: service.service }
+  );
+  const result = await run(call(restoreRevision, { file_id: ID, id: "r1" }));
+  assert.ok(result._tag === "Failure" && result.failure instanceof NotOffered);
+  assert.match(result.failure.route, /browser/u);
+  assert.equal(sent.length, 1);
+});

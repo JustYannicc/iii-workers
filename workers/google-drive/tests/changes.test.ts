@@ -29,6 +29,7 @@ import {
   updateFile,
   updatePermission,
 } from "../src/contracts.ts";
+import { service } from "../src/service.ts";
 import { expectCall, served } from "./harness.ts";
 
 const DETAILS =
@@ -453,7 +454,11 @@ await test("a shortcut is created pointing at its file, and needs one", async ()
     }
   );
   assert.equal(made.shortcut_to, "file1");
-  const { run, sent } = withConnect(served, { body: FOLDER, status: 200 });
+  const { run, sent } = withConnect(
+    served,
+    { body: FOLDER, status: 200 },
+    { service: service.service }
+  );
   const refused = await run(
     call(createFile, { name: "Budget", type: "shortcut" })
   );
@@ -467,10 +472,14 @@ await test("a list follows Drive's views: Recent, Storage, Shared with me", asyn
     ["largest", "quotaBytesUsed desc"],
     ["shared", "sharedWithMeTime desc"],
   ] as const) {
-    const { run, sent } = withConnect(served, {
-      body: { files: [] },
-      status: 200,
-    });
+    const { run, sent } = withConnect(
+      served,
+      {
+        body: { files: [] },
+        status: 200,
+      },
+      { service: service.service }
+    );
     // oxlint-disable-next-line no-await-in-loop -- one stand-in at a time.
     await run(call(listFiles, { order, query: "sharedWithMe" }));
     assert.equal(sent[0]?.query?.orderBy, orderBy, order);
@@ -478,14 +487,22 @@ await test("a list follows Drive's views: Recent, Storage, Shared with me", asyn
 });
 
 await test("the words Drive keeps for its own paths are never ids", async () => {
-  const { run, sent } = withConnect(served, { body: null, status: 204 });
+  const { run, sent } = withConnect(
+    served,
+    { body: null, status: 204 },
+    { service: service.service }
+  );
   const result = await run(call(deleteFile, { id: "trash" }));
   assert.equal(result._tag, "Failure");
   assert.equal(sent.length, 0);
 });
 
 await test("what the API cannot do refuses with NotOffered, naming the route, and sends nothing", async () => {
-  const { run, sent } = withConnect(served, { body: {}, status: 200 });
+  const { run, sent } = withConnect(
+    served,
+    { body: {}, status: 200 },
+    { service: service.service }
+  );
   const result = await run(call(listActivity, { file_id: "file1" }));
   assert.ok(result._tag === "Failure" && result.failure instanceof NotOffered);
   assert.match(result.failure.message, /driveactivity\.googleapis\.com/u);
@@ -494,10 +511,14 @@ await test("what the API cannot do refuses with NotOffered, naming the route, an
 });
 
 await test("an order is dropped when the query has a fullText term, which Drive cannot sort", async () => {
-  const { run, sent } = withConnect(served, {
-    body: { files: [] },
-    status: 200,
-  });
+  const { run, sent } = withConnect(
+    served,
+    {
+      body: { files: [] },
+      status: 200,
+    },
+    { service: service.service }
+  );
   await run(
     call(listFiles, { order: "largest", query: "fullText contains 'budget'" })
   );
@@ -505,7 +526,11 @@ await test("an order is dropped when the query has a fullText term, which Drive 
 });
 
 await test("a lock reason goes only with a lock", async () => {
-  const { run, sent } = withConnect(served, { body: FOLDER, status: 200 });
+  const { run, sent } = withConnect(
+    served,
+    { body: FOLDER, status: 200 },
+    { service: service.service }
+  );
   const refused = await run(
     call(updateFile, { id: "folder1", lock_reason: "done", locked: false })
   );

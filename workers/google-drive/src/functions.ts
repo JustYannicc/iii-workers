@@ -20,6 +20,12 @@ import {
   startApprovalLive,
 } from "./approvals.ts";
 import {
+  downloadFileLive,
+  downloadRevisionLive,
+  restoreRevisionLive,
+  uploadFileLive,
+} from "./bytes.ts";
+import {
   createCommentLive,
   createReplyLive,
   deleteCommentLive,
@@ -128,5 +134,9 @@ export const functions = serve(
   deleteDriveLive,
   hideDriveLive,
   unhideDriveLive,
+  downloadFileLive,
+  uploadFileLive,
+  downloadRevisionLive,
+  restoreRevisionLive,
   ...plannedFunctions
 );

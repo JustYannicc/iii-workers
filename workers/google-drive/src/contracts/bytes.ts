@@ -1,0 +1,113 @@
+// Files as bytes, base64 both ways: download, upload, earlier versions. Connect carries one answer
+// up to its most_answer_megabytes setting (10 MB unless changed); a larger file fails with
+// AnswerTooLarge.
+import { Schema } from "effect";
+import { reads, writes } from "google-suite";
+import { defineFunction } from "iii-effect";
+
+import { account, Failure, FileId, Id } from "./common.ts";
+import { FileDetails, FileOrLink } from "./files.ts";
+import { NotOffered } from "./planned.ts";
+
+/** A Google item that has no file to download, such as a form, a site or a folder. */
+export class NotDownloadable extends Schema.TaggedError<NotDownloadable>()(
+  "NotDownloadable",
+  { mime_type: Schema.String }
+) {
+  override get message() {
+    return `The item is ${this.mime_type}, which has no file to download.`;
+  }
+}
+
+const Base64 = Schema.String.check(
+  Schema.isPattern(/^[A-Za-z0-9+/]*={0,2}$/u)
+).annotate({ description: "Bytes, base64-encoded." });
+
+const Downloaded = Schema.Struct({
+  base64: Base64,
+  id: Schema.String,
+  mime_type: Schema.String.annotate({
+    description:
+      "The type of what was downloaded; for a Google file, the type it was exported as.",
+  }),
+  name: Schema.String,
+  size: Schema.Int.annotate({ description: "Bytes." }),
+});
+
+export const downloadFile = defineFunction({
+  ...reads,
+  description:
+    "Downloads a file of a Google Drive account as it is, base64-encoded: an image, a PDF, any file. A Google Doc comes as PDF or Word, a Sheet as Excel, Slides as PDF or PowerPoint, a Drawing as PDF or PNG. A shortcut is followed. Larger than connect passes on: AnswerTooLarge.",
+  error: Schema.Union([Failure, NotDownloadable]),
+  id: "google-drive::files::download",
+  input: Schema.Struct({
+    account,
+    as: Schema.optionalKey(
+      Schema.Literals(["pdf", "office", "png"]).annotate({
+        description:
+          "For a Google file: pdf (the default for Docs, Slides and Drawings), office (Word, Excel, PowerPoint; the default for Sheets), or png for a Drawing. Ignored for other files.",
+      })
+    ),
+    id: FileOrLink,
+  }),
+  output: Downloaded,
+});
+
+export const uploadFile = defineFunction({
+  ...writes,
+  description:
+    "Uploads a file into a Google Drive account, in My Drive or a folder, optionally converting it to a Google Doc, Sheet or Slides; or, with replace_id, uploads a new version of an existing file. As large as connect passes on (about 10 MB unless its setting says otherwise).",
+  error: Failure,
+  id: "google-drive::files::upload",
+  input: Schema.Struct({
+    account,
+    base64: Base64,
+    content_type: Schema.String.annotate({
+      description: "Such as application/pdf or image/png.",
+    }),
+    convert_to: Schema.optionalKey(
+      Schema.Literals(["document", "spreadsheet", "presentation"]).annotate({
+        description:
+          "Make it a Google Doc, Sheet or Slides, as Drive's upload setting does.",
+      })
+    ),
+    description: Schema.optionalKey(Schema.String),
+    name: Schema.optionalKey(
+      Schema.NonEmptyString.annotate({
+        description:
+          "Needed for a new file; a new version keeps its name unless given.",
+      })
+    ),
+    parent_id: Schema.optionalKey(Id),
+    replace_id: Schema.optionalKey(
+      FileId.annotate({ description: "Upload a new version of this file." })
+    ),
+  }).check(
+    Schema.makeFilter((upload) =>
+      upload.replace_id !== undefined || upload.name !== undefined
+        ? undefined
+        : "A new file needs a name."
+    )
+  ),
+  output: FileDetails,
+});
+
+export const downloadRevision = defineFunction({
+  ...reads,
+  description:
+    "Downloads an earlier version of a file with bytes (not a Google Doc, Sheet or Slides), base64-encoded.",
+  error: Schema.Union([Failure, NotDownloadable]),
+  id: "google-drive::revisions::download",
+  input: Schema.Struct({ account, file_id: FileId, id: Id }),
+  output: Downloaded,
+});
+
+export const restoreRevision = defineFunction({
+  ...writes,
+  description:
+    "Makes an earlier version of a file with bytes the current one, by uploading it again as a new version. A Google Doc, Sheet or Slides fails with NotOffered: Google's API cannot restore their versions.",
+  error: Schema.Union([Failure, NotOffered]),
+  id: "google-drive::revisions::restore",
+  input: Schema.Struct({ account, file_id: FileId, id: Id }),
+  output: FileDetails,
+});

@@ -175,22 +175,13 @@ export const getFile = defineFunction({
   output: FileDetails,
 });
 
-export const downloadFile = defineFunction({
+/** A file's id, or the link Drive, Docs, Sheets or Slides shows for it. */
+export const FileOrLink = Schema.Union([
+  Schema.String.check(Schema.isPattern(ID)),
+  Schema.String.check(Schema.isPattern(LINK)),
+]).annotate({
   description:
-    "Downloads a file of a Google Drive account as it is, base64-encoded: an image, a PDF, any file. A Google Doc or Slides comes as PDF, a Sheet as an Excel file. Files larger than connect allows fail with AnswerTooLarge.",
-  error: Schema.Union([Failure, NotDownloadable]),
-  id: "drive::files::download",
-  input: Schema.Struct({ account, id: Id }),
-  output: Schema.Struct({
-    base64: Schema.String.annotate({
-      description: "The file's bytes, base64-encoded.",
-    }),
-    mime_type: Schema.String.annotate({
-      description:
-        "The type of what was downloaded, which for a Google file is the type it was exported as.",
-    }),
-    name: Schema.String,
-  }),
+    "The file's id, or its link from Drive, Docs, Sheets or Slides, such as https://docs.google.com/document/d/<id>/edit.",
 });
 
 export const readFile = defineFunction({
@@ -201,13 +192,7 @@ export const readFile = defineFunction({
   id: "google-drive::files::read",
   input: Schema.Struct({
     account,
-    id: Schema.Union([
-      Schema.String.check(Schema.isPattern(ID)),
-      Schema.String.check(Schema.isPattern(LINK)),
-    ]).annotate({
-      description:
-        "The file's id, or its link from Drive, Docs, Sheets or Slides, such as https://docs.google.com/document/d/<id>/edit.",
-    }),
+    id: FileOrLink,
     max_chars: Schema.optionalKey(
       Schema.Int.check(
         Schema.isBetween({ maximum: 2_000_000, minimum: 1 })
