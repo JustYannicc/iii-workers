@@ -7,6 +7,7 @@ import { tables } from "atlassian/tables";
 import { call } from "iii-effect";
 
 import { generated } from "../src/api.ts";
+import * as exported from "../src/contracts/generated.ts";
 import { SCOPES, service } from "../src/service.ts";
 import { ok, worker } from "./worker.ts";
 
@@ -49,6 +50,17 @@ await test("every operation of the Jira platform and Jira Software documents is 
   ]) {
     spec(id);
   }
+});
+
+await test("jira/contracts exports every generated contract by name, as scripts/contracts.ts writes them", () => {
+  assert.deepEqual(
+    Object.values(exported)
+      .map((contract) => contract.id)
+      .toSorted(),
+    generated.map((each) => each.spec.id).toSorted()
+  );
+  assert.equal(exported.apiGetIssue.id, "jira::api::get-issue");
+  assert.equal(exported.agileGetAllSprints.id, "jira::agile::get-all-sprints");
 });
 
 await test("the scopes asked for cover every platform and board operation a person can call", () => {

@@ -20,7 +20,7 @@ It needs `signalbox-connect` running on the same engine and an Atlassian account
 - A person says an issue is done or started: `jira::issues::transition` with `to` set to the status, such as `Done`.
 - A person wants someone assigned or mentioned: `jira::users::search` for the account id, then `assignee_id`, or `[~accountid:<id>]` in a comment's text.
 - A person logs time: `jira::worklogs::add` with `time_spent` such as `1h 30m`.
-- Anything else the web app does (link issues, watch, vote, filters and their sharing, sprints, backlog, ranking, epics, dashboards, versions, components, project settings): find the generated function with `engine::functions::list`, filtering ids by `jira::api::` or `jira::agile::` and a word of the task (`worklog`, `sprint`, `filter`, `version`), read its `request_format`, and call it with the parameters Atlassian documents; a JSON body goes in `body`.
+- Anything else the web app does (link issues, watch, vote, filters and their sharing, sprints, backlog, ranking, epics, dashboards, versions, components, project settings): find the generated function with `engine::functions::list`, filtering ids by `jira::api::*` or `jira::agile::*` and a word of the task (`worklog`, `sprint`, `filter`, `version`), read its `request_format`, and call it with the parameters Atlassian documents; a JSON body goes in `body`.
 - A function fails with `AccountNotFound` or `SignInRequired`: give the person the `sign_in_url` it carries. `SiteNotFound`: ask which site, or pass one from `jira::sites::list`.
 
 ## Boundaries
@@ -31,7 +31,7 @@ It needs `signalbox-connect` running on the same engine and an Atlassian account
 - A generated function answers Jira's JSON as it comes, and refuses an input that does not match Atlassian's documented parameters before sending it.
 - Uploading an attachment (`jira::api::add-attachment`) and downloading one (`jira::attachments::download`) need connect to carry bytes; until it does, the upload arrives without its file and the download fails with `NotOffered`.
 - Atlassian refuses OAuth apps the automation rules, the language and redaction; those functions fail with `NotOffered` naming an API token account as the route. Exports, reports, board column changes, filter subscriptions and the notification inbox name iii's browser worker.
-- The `jira::agile::` functions for builds, deployments, development information, feature flags, remote links, security and operations need a provider app's credential, not a person's, and Jira refuses them for a signed-in person.
+- The `jira::agile::*` functions for builds, deployments, development information, feature flags, remote links, security and operations need a provider app's credential, not a person's, and Jira refuses them for a signed-in person.
 - Confluence pages and Service Management requests are other workers of the Atlassian suite.
 
 ## Functions

@@ -46,7 +46,7 @@ What a person consents to, `src/service.ts`. Classic scopes wherever Atlassian a
 | `read:`/`write:`/`delete:sprint:jira-software`, `read:`/`write:epic:jira-software`, `read:`/`write:issue:jira-software` | Sprints, epics, ranking and estimation |
 | `read:project:jira`, `read:issue-details:jira`, `read:jql:jira` | The granular reads Jira Software's operations ask for besides their own |
 
-Not asked for: the DevOps scopes (`*:dev-info:jira`, `*:build-info:jira`, `*:deployment-info:jira`, `*:feature-flag-info:jira`, `*:remote-link-info:jira`, `*:security:jira`). Atlassian grants them to a provider app (a Connect or Forge app, or Jira's own OAuth credentials for on-premises tools), not to a person; the `jira::agile::` functions for builds, deployments and the like need such a credential ([Needs from Connect](#needs-from-connect)).
+Not asked for: the DevOps scopes (`*:dev-info:jira`, `*:build-info:jira`, `*:deployment-info:jira`, `*:feature-flag-info:jira`, `*:remote-link-info:jira`, `*:security:jira`). Atlassian grants them to a provider app (a Connect or Forge app, or Jira's own OAuth credentials for on-premises tools), not to a person; the `jira::agile::*` functions for builds, deployments and the like need such a credential ([Needs from Connect](#needs-from-connect)).
 
 ### An API token instead of a sign-in
 
@@ -197,7 +197,7 @@ What a person does in Jira Cloud's web app, feature by feature, and how this wor
 | Details: name, key, lead, category, default assignee, avatar | `jira::api::update-project` (an avatar's image once connect carries bytes; [Needs from atlassian](#needs-from-atlassian)) |  |  |
 | People and roles | `jira::api::get-project-roles`, `jira::api::add-actor-users`, `jira::api::set-actors` |  |  |
 | Schemes: permissions, notifications, issue security | `jira::api::assign-permission-scheme`, `jira::api::get-notification-scheme-for-project` and the scheme functions |  |  |
-| Issue types, fields, screens, workflows | `jira::api::get-fields`, `jira::api::create-custom-field`, `jira::api::create-workflows`, `jira::api::update-workflows` and the rest of `jira::api::` |  |  |
+| Issue types, fields, screens, workflows | `jira::api::get-fields`, `jira::api::create-custom-field`, `jira::api::create-workflows`, `jira::api::update-workflows` and the rest of `jira::api::*` |  |  |
 | Components | `jira::api::create-component`, `jira::api::update-component`, `jira::api::delete-component`, `jira::api::get-project-components-paginated` |  |  |
 | Versions and releases: release, archive, merge, reorder, release notes' issues | `jira::api::create-version`, `jira::api::update-version` (`released`, `archived`), `jira::api::merge-versions`, `jira::api::move-version`, `jira::api::get-version-related-issues` |  |  |
 | Project features (team-managed) | `jira::api::toggle-feature-for-project` |  |  |
@@ -290,7 +290,7 @@ Pull request 20 of connect brings what the rest needs:
 - **`bytes` in `service.send`**: uploads. `jira::api::add-attachment` builds the multipart body today, and connect on main drops it; the `X-Atlassian-Token: no-check` Atlassian asks of uploads is already in this service's `api.headers`.
 - **`service.download`**: an answer that is a file. `jira::attachments::download` becomes: the name and type from `GET <api>/attachment/<id>`, the bytes from `service.download({ account, method: "GET", path: "<api>/attachment/content/<id>", query: { redirect: "false" } })`, and `siteOf` gains a `download` bound to the account as `send` is. Thumbnails and avatars the same way.
 - **`auth.type: "api_key"` with `in: "basic"`**: an API token account of the Atlassian suite, for automation rules, the language and redaction.
-- **Client credentials**: Jira's own OAuth credentials for on-premises tools, for the `jira::agile::` DevOps functions (builds, deployments, development information, feature flags, remote links, security, operations, DevOps components).
+- **Client credentials**: Jira's own OAuth credentials for on-premises tools, for the `jira::agile::*` DevOps functions (builds, deployments, development information, feature flags, remote links, security, operations, DevOps components).
 
 ### Needs from atlassian
 
