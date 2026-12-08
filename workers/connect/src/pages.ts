@@ -152,6 +152,8 @@ export interface SuiteView {
   readonly takes: "sign_in" | "key";
   /** Nobody can sign in until whoever runs the engine sets up an OAuth app. */
   readonly needsSetUp: boolean;
+  /** For a service whose address is each account's own: what to ask for. */
+  readonly site?: { readonly name: string; readonly example: string };
   readonly accounts: readonly Account[];
 }
 
@@ -209,7 +211,11 @@ const accountRow = (base: string, suite: SuiteView) => (account: Account) => {
 const nameField = (suite: SuiteView, more: boolean) => {
   const id = `name-${escape(suite.id)}`;
   const suggestion = freeName(suite.accounts.map((account) => account.account));
-  return `<label for="${id}">${more ? "A name for the next account, such as work" : "A name for this account"}<input id="${id}" name="account" value="${escape(suggestion)}" required maxlength="32" autocomplete="off" autocapitalize="none" spellcheck="false"></label>`;
+  const site =
+    suite.site === undefined
+      ? ""
+      : `<label for="site-${escape(suite.id)}">${escape(suite.site.name)}, such as ${escape(suite.site.example)}<input id="site-${escape(suite.id)}" name="site" required maxlength="253" autocomplete="off" autocapitalize="none" spellcheck="false"></label>`;
+  return `<label for="${id}">${more ? "A name for the next account, such as work" : "A name for this account"}<input id="${id}" name="account" value="${escape(suggestion)}" required maxlength="32" autocomplete="off" autocapitalize="none" spellcheck="false"></label>${site}`;
 };
 
 // A sign-in asks for what the ticked services need, and nothing more.

@@ -28,6 +28,7 @@ import { Credentials } from "./credentials.ts";
 import { OAuth } from "./oauth.ts";
 import { settings } from "./settings.ts";
 import type { CurrentSettings } from "./settings.ts";
+import { atSite, siteOf } from "./sites.ts";
 
 /** A sign-in someone started and has not finished. Lives in memory: a restart means clicking again. */
 interface Attempt {
@@ -41,6 +42,8 @@ interface Attempt {
   readonly redirectUri: string;
   readonly verifier: string;
   readonly expiresAt: number;
+  /** The account's site, for a service whose address is each account's own. */
+  readonly site: string | undefined;
 }
 
 export interface Finished {
@@ -71,7 +74,9 @@ export interface SignInsShape {
   readonly begin: (
     service: Service,
     account: string,
-    turnOn?: readonly string[]
+    turnOn?: readonly string[],
+    /** For a service whose address is each account's own: a new account's site. */
+    site?: string
   ) => Effect.Effect<string, SignInFailed, AccountsEnv | CurrentSettings>;
   /** Finish the sign-in the service sent the browser back for. */
   readonly finish: (
@@ -130,90 +135,93 @@ export const signInsLive: Layer.Layer<SignIns, never, OAuth | Credentials> =
       });
 
       return SignIns.of({
-        begin: Effect.fn("signIn.begin")(function* begin(
-          service,
-          account,
-          turnOn = []
-        ) {
-          if (!isOAuth(service)) {
-            return yield* new SignInFailed({
-              kind: "not_set_up",
-              reason: `${service.name} takes a key rather than a sign-in. Pick its key on the accounts page.`,
-            });
-          }
-          const at = yield* Clock.currentTimeMillis;
-          tidy(at);
-          if (attempts.size >= MOST_ATTEMPTS) {
-            return yield* new SignInFailed({
-              kind: "busy",
-              reason:
-                "Too many sign-ins were started and not finished. Wait a few minutes and try again.",
-            });
-          }
-          // What the account has on stays on: a sign-in that asked for less would take it away.
-          const suite = suiteOf(service);
-          const existing = (yield* accountsOf(suite)).find(
-            (record) => record.account === account
-          );
-          const wanted = new Set([
-            service.id,
-            ...turnOn,
-            ...Object.keys(existing === undefined ? {} : onOf(existing)),
-          ]);
-          const members = (yield* membersOf(suite)).filter(
-            (member): member is OAuthService =>
-              wanted.has(member.id) && isOAuth(member)
-          );
-          // The service itself, even when the description given has not been registered yet.
-          const asked = [
-            service,
-            ...members.filter((member) => member.id !== service.id),
-          ];
-          const scopes = union(asked.map((member) => member.auth.scopes));
-          const { app_name: appName, sign_in_minutes: minutes } =
-            yield* settings.get;
-          const redirectUri = `${yield* publicUrl}/connect/callback`;
-          const state = oauth4webapi.generateRandomState();
-          const verifier = oauth4webapi.generateRandomCodeVerifier();
-          const { clientId, url } = yield* oauth
-            .authorize({
-              appName,
+        begin: Effect.fn("signIn.begin")(
+          function* begin(given, account, turnOn, site) {
+            if (!isOAuth(given)) {
+              return yield* new SignInFailed({
+                kind: "not_set_up",
+                reason: `${given.name} takes a key rather than a sign-in. Pick its key on the accounts page.`,
+              });
+            }
+            const at = yield* Clock.currentTimeMillis;
+            tidy(at);
+            if (attempts.size >= MOST_ATTEMPTS) {
+              return yield* new SignInFailed({
+                kind: "busy",
+                reason:
+                  "Too many sign-ins were started and not finished. Wait a few minutes and try again.",
+              });
+            }
+            // What the account has on stays on: a sign-in that asked for less would take it away.
+            const suite = suiteOf(given);
+            const existing = (yield* accountsOf(suite)).find(
+              (record) => record.account === account
+            );
+            const chosen = yield* siteOf(given, account, existing, site);
+            const service = atSite(given, chosen);
+            const wanted = new Set([
+              service.id,
+              ...(turnOn ?? []),
+              ...Object.keys(existing === undefined ? {} : onOf(existing)),
+            ]);
+            const members = (yield* membersOf(suite))
+              .map((member) => atSite(member, chosen))
+              .filter(
+                (member): member is OAuthService =>
+                  wanted.has(member.id) && isOAuth(member)
+              );
+            // The service itself, even when the description given has not been registered yet.
+            const asked = [
+              service,
+              ...members.filter((member) => member.id !== service.id),
+            ];
+            const scopes = union(asked.map((member) => member.auth.scopes));
+            const { app_name: appName, sign_in_minutes: minutes } =
+              yield* settings.get;
+            const redirectUri = `${yield* publicUrl}/connect/callback`;
+            const state = oauth4webapi.generateRandomState();
+            const verifier = oauth4webapi.generateRandomCodeVerifier();
+            const { clientId, url } = yield* oauth
+              .authorize({
+                appName,
+                redirectUri,
+                scopes,
+                service,
+                state,
+                verifier,
+              })
+              .pipe(
+                Effect.tapError((failure) =>
+                  Effect.logWarning(
+                    `sign-in not started: ${failure._tag === "OAuthNotSetUp" ? "no OAuth client" : failure.reason}`
+                  )
+                ),
+                Effect.mapError((failure) =>
+                  failure._tag === "OAuthNotSetUp"
+                    ? new SignInFailed({
+                        kind: "not_set_up",
+                        reason: `Nobody can sign in to ${suiteName(service)} here yet. Whoever runs this engine has to set up its OAuth app once; the README of connect says how.`,
+                      })
+                    : new SignInFailed({
+                        kind: "service",
+                        reason: `${suiteName(service)} could not be reached to start the sign-in. Try again in a moment.`,
+                      })
+                )
+              );
+            attempts.set(state, {
+              account,
+              clientId,
+              expiresAt: at + minutes * 60_000,
               redirectUri,
               scopes,
               service,
-              state,
+              services: asked,
+              site: chosen,
               verifier,
-            })
-            .pipe(
-              Effect.tapError((failure) =>
-                Effect.logWarning(
-                  `sign-in not started: ${failure._tag === "OAuthNotSetUp" ? "no OAuth client" : failure.reason}`
-                )
-              ),
-              Effect.mapError((failure) =>
-                failure._tag === "OAuthNotSetUp"
-                  ? new SignInFailed({
-                      kind: "not_set_up",
-                      reason: `Nobody can sign in to ${suiteName(service)} here yet. Whoever runs this engine has to set up its OAuth app once; the README of connect says how.`,
-                    })
-                  : new SignInFailed({
-                      kind: "service",
-                      reason: `${suiteName(service)} could not be reached to start the sign-in. Try again in a moment.`,
-                    })
-              )
-            );
-          attempts.set(state, {
-            account,
-            clientId,
-            expiresAt: at + minutes * 60_000,
-            redirectUri,
-            scopes,
-            service,
-            services: asked,
-            verifier,
-          });
-          return url;
-        }),
+            });
+            return url;
+          }
+        ),
         finish: Effect.fn("signIn.finish")(function* finish(params) {
           const at = yield* Clock.currentTimeMillis;
           tidy(at);
@@ -336,6 +344,7 @@ export const signInsLive: Layer.Layer<SignIns, never, OAuth | Credentials> =
             renewed_at: signedInAt,
             scopes: granted,
             service: suite,
+            ...(attempt.site === undefined ? {} : { site: attempt.site }),
             status: "connected",
           };
           yield* saveAccount(record);

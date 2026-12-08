@@ -204,3 +204,25 @@ await test("dither turns density into Bayer cells", () => {
   assert.equal(dither(4, 4, 1, () => 1).split("M").length - 1, 16);
   assert.equal(dither(4, 4, 1, () => 0.5).split("M").length - 1, 8);
 });
+
+await test("a service whose address is each account's own asks for it on the page", () => {
+  const { body } = homePage(
+    BASE,
+    [
+      {
+        accounts: [],
+        id: "desk",
+        name: "Desk",
+        needsSetUp: false,
+        services: [{ id: "desk", name: "Desk" }],
+        site: { example: "acme", name: "Your Desk subdomain" },
+        takes: "sign_in",
+      },
+    ],
+    false
+  );
+  assert.match(
+    body,
+    /Your Desk subdomain, such as acme<input[^>]*name="site" required/u
+  );
+});

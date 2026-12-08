@@ -164,6 +164,24 @@ export const Service = Schema.Struct({
     })
   ),
   name: Schema.String.annotate({ description: "What people call it." }),
+  site: Schema.optionalKey(
+    Schema.Struct({
+      example: Schema.String.annotate({
+        description: "A value a person would give, such as acme.",
+      }),
+      name: Schema.String.annotate({
+        description:
+          "What a person is asked for when connecting, such as Your Zendesk subdomain.",
+      }),
+      pattern: Schema.String.annotate({
+        description:
+          "A regular expression, anchored with ^ and $, that every value must match, such as ^[a-z0-9-]{1,63}$.",
+      }),
+    }).annotate({
+      description:
+        "For a service whose address is each account's own: its addresses write {site} where the account's value goes, such as https://{site}.zendesk.com. The person gives it when connecting; the account keeps it.",
+    })
+  ),
   suite: Schema.optionalKey(
     Schema.Struct({
       id: ServiceId,
@@ -223,6 +241,12 @@ export const Account = Schema.Struct({
     description:
       "The sign-in the account belongs to: a suite such as google, or the service itself.",
   }),
+  site: Schema.optionalKey(
+    Schema.String.annotate({
+      description:
+        "For a service whose address is each account's own: this account's, such as acme for acme.zendesk.com.",
+    })
+  ),
   services: Schema.Array(ServiceId).annotate({
     description: "The services turned on for this account.",
   }),
@@ -328,6 +352,7 @@ export class SignInFailed extends Schema.TaggedError<SignInFailed>()(
       "wrong_person",
       "already_connected",
       "not_set_up",
+      "site",
       "key",
       "busy",
       "service",
@@ -416,7 +441,15 @@ export const signIn = defineFunction({
     "Returns the link a person opens to connect an account, sign one in again, or turn this service on for an account its suite already has. Give the link to the person; nothing is connected until they finish in their browser. Name the account to add another one; without account the link is for the default account, or connects the first one as main.",
   error: UnknownService,
   id: "connect::accounts::sign-in",
-  input: AccountRef,
+  input: Schema.Struct({
+    ...AccountRef.fields,
+    site: Schema.optionalKey(
+      Schema.String.annotate({
+        description:
+          "For a service whose address is each account's own, such as a Zendesk subdomain: the new account's. Left out, the page asks the person.",
+      })
+    ),
+  }),
   output: Schema.Struct({
     account: AccountLabel,
     service: ServiceId,
@@ -490,6 +523,12 @@ export const linkKey = defineFunction({
     account: Schema.optionalKey(AccountLabel),
     secret: SecretReference,
     service: ServiceId,
+    site: Schema.optionalKey(
+      Schema.String.annotate({
+        description:
+          "For a service whose address is each account's own, such as a Zendesk subdomain: this account's.",
+      })
+    ),
   }),
   output: Account,
 });

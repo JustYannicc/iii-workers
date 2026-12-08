@@ -31,6 +31,7 @@ import { isOAuth } from "./contracts.ts";
 import type { AccountStatus, Service } from "./contracts.ts";
 import { Credentials } from "./credentials.ts";
 import { settings } from "./settings.ts";
+import { hasSite } from "./sites.ts";
 import { accountOf, keyName, secretRef } from "./token-store.ts";
 
 export type Checked = typeof AccountStatus.Type | "unreachable";
@@ -177,7 +178,11 @@ const storedTrial = Effect.fnUntraced(function* storedTrial(
   known: AccountRecord | undefined,
   at: string
 ) {
-  // An account nobody has a record of can be made only from a sign-in that names its client.
+  // An account nobody has a record of can be made only from a sign-in that names its client,
+  // and not for a service whose address is each account's own: the store does not keep it.
+  if (known === undefined && members.some(hasSite)) {
+    return Option.none<AccountRecord>();
+  }
   const stored = yield* (yield* Credentials)
     .stored(owner.service, owner.account)
     .pipe(Effect.orElseSucceed(() => Option.none()));
