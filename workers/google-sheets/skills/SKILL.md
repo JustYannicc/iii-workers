@@ -32,7 +32,7 @@ A spreadsheet is named by its id, the part after `/d/` in its address. Ranges ar
 - `google-sheets::spreadsheets::batch-update` passes Google's requests through in Google's camelCase; the worker checks only that each is one kind with its body. All apply or none do. Prefer the named tab functions for tab changes.
 - Deleting a tab, or a `deleteSheet` request, takes its cells away; only Google Sheets' version history brings them back. Confirm with the person first.
 - It does not find spreadsheets by name, share them, list versions or read comments: those are Drive's, in google-drive.
-- Restoring or naming a version, a cell's edit history, named functions, images over cells, drawings, Apps Script, linking a form, notification settings, spelling, Gemini, data extraction, download and publish have functions that fail with `NotOffered` until their route is built.
+- Restoring or naming a version, a cell's edit history, named functions, images over cells, drawings, Apps Script, linking a form, notification settings, spelling, Gemini, data extraction, download, publish, the activity dashboard, timelines and add-ons have functions that fail with `NotOffered` until their route is built.
 - A 404 means the account cannot open the spreadsheet: try another account, or read without `account`.
 
 ## Functions
@@ -59,4 +59,7 @@ A spreadsheet is named by its id, the part after `/d/` in its address. Ranges ar
 - `google-sheets::gemini::ask` — Gemini in Sheets; not offered yet.
 - `google-sheets::chips::extract` — data extraction from smart chips; not offered yet.
 - `google-sheets::spreadsheets::export` and `google-sheets::spreadsheets::publish` — download a file, or publish to the web; not offered yet.
+- `google-sheets::activity::get` — who viewed the spreadsheet; not offered yet.
+- `google-sheets::timelines::create` — a timeline view; not offered yet.
+- `google-sheets::add-ons::install` — install an add-on; not offered yet.
 - `google-sheets::developer-metadata::get` and `google-sheets::developer-metadata::search` — developer metadata by id, or by data filter.

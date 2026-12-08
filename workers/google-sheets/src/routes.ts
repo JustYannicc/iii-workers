@@ -8,6 +8,9 @@ import type { FunctionSpec } from "iii-effect";
 import type { Failure } from "./contracts.ts";
 import {
   askGemini,
+  createTimeline,
+  getActivity,
+  installAddOn,
   cellHistory,
   checkSpelling,
   createNamedFunction,
@@ -137,5 +140,23 @@ export const routes = [
     "publish to the web",
     "Publishing is Drive's (revisions.update with published), which needs a Drive scope this worker does not ask for.",
     "google-drive, which holds Drive's scopes: revisions.list, then revisions.update { published, publishAuto } on the latest revision."
+  ),
+  refuse(
+    getActivity,
+    "the activity dashboard",
+    "Google's APIs do not offer who viewed a spreadsheet; the Drive Activity API reports edits and moves, not views.",
+    `${BROWSER}: Tools > Activity dashboard.`
+  ),
+  refuse(
+    createTimeline,
+    "a timeline view",
+    "The Sheets API does not make timeline views.",
+    `${BROWSER}: Insert > Timeline.`
+  ),
+  refuse(
+    installAddOn,
+    "an add-on",
+    "Google's APIs do not install Workspace Marketplace add-ons for a person.",
+    `${BROWSER}: Extensions > Add-ons > Get add-ons.`
   ),
 ] as const;
