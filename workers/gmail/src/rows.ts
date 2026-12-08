@@ -80,16 +80,25 @@ export const rowsIn = <A extends Row>(
           if (next === undefined) {
             return { moved: false, row: row.value };
           }
+          // Keys a newer version stored, which this one's schema drops, are kept.
+          const value =
+            typeof stored === "object" && stored !== null
+              ? { ...stored, ...next }
+              : next;
           const answer = yield* call(stateSwap, {
             expected: stored,
             key: id,
             scope,
-            value: next,
+            value,
           });
           if (answer.swapped) {
             return { moved: true, row: next };
           }
-          stored = answer.current;
+          // An engine that leaves `current` out of a refusal is asked again.
+          stored =
+            answer.current === undefined
+              ? yield* call(stateGet, { key: id, scope })
+              : answer.current;
         }
         // Another writer won every round: nothing here writes that often, so it is a fault.
         return yield* Effect.die(

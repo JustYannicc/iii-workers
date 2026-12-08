@@ -321,3 +321,30 @@ await test("a failed send can be dismissed, and leaves the open list", async () 
   assert.deepEqual(open.success.scheduled, []);
   await dispose();
 });
+
+await test("a send left sending ten minutes after it began may be dismissed; a fresh one may not", async () => {
+  const { dispose, run } = scheduler([]);
+  const created = await run(
+    call(createScheduled, {
+      account: "work",
+      draft_id: "r1",
+      send_at: soon(3_600_000),
+    })
+  );
+  assert.ok(created._tag === "Success");
+  const { id } = created.success;
+  await edit(run, id, {
+    sending_since: new Date().toISOString(),
+    status: "sending",
+  });
+  const fresh = await run(call(cancelScheduled, { id }));
+  assert.ok(fresh._tag === "Success");
+  assert.equal(fresh.success.status, "sending");
+  await edit(run, id, {
+    sending_since: new Date(Date.now() - 11 * 60 * 1000).toISOString(),
+  });
+  const stale = await run(call(cancelScheduled, { id }));
+  assert.ok(stale._tag === "Success");
+  assert.equal(stale.success.status, "cancelled");
+  await dispose();
+});
