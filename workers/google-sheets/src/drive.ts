@@ -1,10 +1,10 @@
+import { ServiceUnavailable } from "connect/contracts";
+import { ServiceRefused, UnexpectedAnswer } from "connect/service";
 // Calling the google-drive worker for what Drive's API does with a spreadsheet as a file.
 import { Effect } from "effect";
 import { getFile } from "google-drive/contracts";
 import { call, CallFailed, EvlogLogger } from "iii-effect";
 import type { FunctionSpec } from "iii-effect";
-import { ServiceUnavailable } from "signalbox-connect/contracts";
-import { ServiceRefused, UnexpectedAnswer } from "signalbox-connect/service";
 
 import { service } from "./service.ts";
 
