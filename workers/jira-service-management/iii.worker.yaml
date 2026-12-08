@@ -1,0 +1,15 @@
+iii: v1
+name: jira-service-management
+language: javascript
+description: Jira Service Management for any Atlassian account connected through connect, as a customer or an agent, with every operation of its REST API, Assets and Operations API as a typed function.
+deploy: bundle
+manifest: package.json
+license: Apache-2.0
+repo: https://github.com/JustYannicc/iii-workers
+tags:
+  - atlassian
+  - jira-service-management
+  - service-desk
+scripts:
+  start: node dist/index.js
+iii_engine_version: ">=0.27.0 <0.28.0"
