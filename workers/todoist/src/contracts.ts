@@ -6,7 +6,16 @@ import { defineFunction } from "iii-effect";
 import { Id } from "signalbox-connect/service";
 
 import { todoist } from "./service.ts";
+import {
+  Comment,
+  Label,
+  NextCursor,
+  Project,
+  Section,
+  Task,
+} from "./shapes.ts";
 
+export { Comment, Due, Label, Project, Section, Task, page } from "./shapes.ts";
 export { ServiceRefused, UnexpectedAnswer } from "signalbox-connect/service";
 
 /** What any Todoist function can fail with. The first two say what a person has to do. */
@@ -23,64 +32,7 @@ const limit = optional(
   Schema.Int.check(Schema.isBetween({ maximum: 200, minimum: 1 })),
   "Most items to return, 50 unless given."
 );
-const NextCursor = Schema.NullOr(Schema.String).annotate({
-  description: "Pass as cursor to read the next page; null on the last page.",
-});
-
-/** One page of a list, as Todoist returns it. */
-export const page = <S extends Schema.Top>(item: S) =>
-  Schema.Struct({ next_cursor: NextCursor, results: Schema.Array(item) });
-
 const ById = Schema.Struct({ account, id: Id });
-
-export const Due = Schema.Struct({
-  date: Schema.String.annotate({
-    description: "The day, or the day and time, such as 2026-12-24.",
-  }),
-  is_recurring: Schema.optionalKey(Schema.Boolean),
-  string: Schema.optionalKey(
-    Schema.NullOr(Schema.String).annotate({
-      description: "As a person wrote it, such as every monday.",
-    })
-  ),
-  timezone: Schema.optionalKey(Schema.NullOr(Schema.String)),
-});
-
-export const Task = Schema.Struct({
-  added_at: Schema.NullOr(Schema.String),
-  checked: Schema.Boolean.annotate({ description: "Whether it is completed." }),
-  completed_at: Schema.NullOr(Schema.String),
-  content: Schema.String.annotate({ description: "The task's title." }),
-  description: Schema.String,
-  due: Schema.NullOr(Due),
-  id: Id,
-  labels: Schema.Array(Schema.String),
-  parent_id: Schema.NullOr(Id),
-  priority: Schema.Int.annotate({
-    description: "1 (normal) to 4 (urgent).",
-  }),
-  project_id: Id,
-  section_id: Schema.NullOr(Id),
-  updated_at: Schema.NullOr(Schema.String),
-});
-
-export const Project = Schema.Struct({
-  description: Schema.String,
-  id: Id,
-  inbox_project: Schema.optionalKey(Schema.Boolean),
-  is_archived: Schema.Boolean,
-  is_favorite: Schema.Boolean,
-  is_shared: Schema.Boolean,
-  name: Schema.String,
-  parent_id: Schema.optionalKey(Schema.NullOr(Id)),
-});
-
-export const Comment = Schema.Struct({
-  content: Schema.optionalKey(Schema.String),
-  id: Id,
-  posted_at: Schema.NullOr(Schema.String),
-  posted_uid: Schema.NullOr(Schema.String),
-});
 
 const priority = optional(
   Schema.Int.check(Schema.isBetween({ maximum: 4, minimum: 1 })),
@@ -114,6 +66,7 @@ export const listTasks = defineFunction({
     next_cursor: NextCursor,
     tasks: Schema.Array(Task),
   }),
+  readOnly: true,
 });
 
 export const getTask = defineFunction({
@@ -122,6 +75,40 @@ export const getTask = defineFunction({
   id: "todoist::tasks::get",
   input: ById,
   output: Task,
+  readOnly: true,
+});
+
+const instant = (description: string) =>
+  Schema.String.annotate({ description });
+
+export const listCompletedTasks = defineFunction({
+  description:
+    "Lists the tasks of a Todoist account completed between two moments, optionally of one project, section or parent task, or matching a Todoist filter. Todoist allows at most three months between since and until.",
+  error: Failure,
+  id: "todoist::tasks::list-completed",
+  input: Schema.Struct({
+    account,
+    cursor,
+    filter: optional(
+      Schema.String,
+      "A Todoist filter query the completed tasks must also match, such as #Work."
+    ),
+    limit,
+    parent_id: optional(Id, "Only sub-tasks of this task."),
+    project_id: optional(Id, "Only tasks of this project."),
+    section_id: optional(Id, "Only tasks of this section."),
+    since: instant(
+      "Completed at or after this moment, as a date and time such as 2026-12-01T00:00:00Z."
+    ),
+    until: instant(
+      "Completed before this moment, as a date and time such as 2026-12-08T00:00:00Z."
+    ),
+  }),
+  output: Schema.Struct({
+    next_cursor: NextCursor,
+    tasks: Schema.Array(Task),
+  }),
+  readOnly: true,
 });
 
 export const createTask = defineFunction({
@@ -201,6 +188,7 @@ export const listProjects = defineFunction({
     next_cursor: NextCursor,
     projects: Schema.Array(Project),
   }),
+  readOnly: true,
 });
 
 export const getProject = defineFunction({
@@ -209,6 +197,41 @@ export const getProject = defineFunction({
   id: "todoist::projects::get",
   input: ById,
   output: Project,
+  readOnly: true,
+});
+
+export const listSections = defineFunction({
+  description:
+    "Lists the sections of a Todoist account, of one project or of all of them.",
+  error: Failure,
+  id: "todoist::sections::list",
+  input: Schema.Struct({
+    account,
+    cursor,
+    limit,
+    project_id: optional(
+      Id,
+      "Only sections of this project; all projects when left out."
+    ),
+  }),
+  output: Schema.Struct({
+    next_cursor: NextCursor,
+    sections: Schema.Array(Section),
+  }),
+  readOnly: true,
+});
+
+export const listLabels = defineFunction({
+  description:
+    "Lists the personal labels of a Todoist account: the names tasks can carry and filters can name with @.",
+  error: Failure,
+  id: "todoist::labels::list",
+  input: Schema.Struct({ account, cursor, limit }),
+  output: Schema.Struct({
+    labels: Schema.Array(Label),
+    next_cursor: NextCursor,
+  }),
+  readOnly: true,
 });
 
 export const listComments = defineFunction({
@@ -227,6 +250,7 @@ export const listComments = defineFunction({
     comments: Schema.Array(Comment),
     next_cursor: NextCursor,
   }),
+  readOnly: true,
 });
 
 export const createComment = defineFunction({

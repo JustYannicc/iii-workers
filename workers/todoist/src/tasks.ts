@@ -1,4 +1,4 @@
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 import { given } from "signalbox-connect/service";
 
@@ -7,6 +7,7 @@ import {
   createTask,
   deleteTask,
   getTask,
+  listCompletedTasks,
   listTasks,
   page,
   reopenTask,
@@ -53,6 +54,31 @@ export const getTaskLive = implement(getTask, ({ account, id }) =>
   todoist
     .send({ account, method: "GET", path: task(id) })
     .pipe(todoist.as(Task))
+);
+
+// Completed tasks come back under `items`, and the last page leaves `next_cursor` out.
+const CompletedPage = Schema.Struct({
+  items: Schema.optionalKey(Schema.Array(Task)),
+  next_cursor: Schema.optionalKey(Schema.NullOr(Schema.String)),
+});
+
+export const listCompletedTasksLive = implement(
+  listCompletedTasks,
+  ({ account, cursor, filter, limit, ...range }) =>
+    Effect.gen(function* listCompletedTasksHandler() {
+      const log = yield* EvlogLogger;
+      const found = yield* todoist
+        .send({
+          account,
+          method: "GET",
+          path: "/api/v1/tasks/completed/by_completion_date",
+          query: { cursor, filter_query: filter, limit, ...range },
+        })
+        .pipe(todoist.as(CompletedPage));
+      const tasks = found.items ?? [];
+      log.set({ todoist: { completed: tasks.length } });
+      return { next_cursor: found.next_cursor ?? null, tasks };
+    })
 );
 
 export const createTaskLive = implement(createTask, ({ account, ...fields }) =>

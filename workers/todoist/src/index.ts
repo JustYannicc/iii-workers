@@ -6,7 +6,9 @@ import {
   createCommentLive,
   getProjectLive,
   listCommentsLive,
+  listLabelsLive,
   listProjectsLive,
+  listSectionsLive,
 } from "./projects.ts";
 import { todoist } from "./service.ts";
 import {
@@ -14,13 +16,15 @@ import {
   createTaskLive,
   deleteTaskLive,
   getTaskLive,
+  listCompletedTasksLive,
   listTasksLive,
   reopenTaskLive,
   updateTaskLive,
 } from "./tasks.ts";
 
 const worker = layer({
-  description: "Todoist's tasks, projects and comments as functions.",
+  description:
+    "Todoist's tasks, projects, sections, labels and comments as functions.",
   name: manifest.name,
   version: manifest.version,
 });
@@ -28,6 +32,7 @@ const worker = layer({
 const functions = serve(
   listTasksLive,
   getTaskLive,
+  listCompletedTasksLive,
   createTaskLive,
   updateTaskLive,
   closeTaskLive,
@@ -35,6 +40,8 @@ const functions = serve(
   deleteTaskLive,
   listProjectsLive,
   getProjectLive,
+  listSectionsLive,
+  listLabelsLive,
   listCommentsLive,
   createCommentLive
 );
