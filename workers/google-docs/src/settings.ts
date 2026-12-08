@@ -21,4 +21,4 @@ export const settings = defineSettings({
   }),
 });
 
-export type DocsSettings = typeof settings.schema.Type;
+export type GoogleDocsSettings = typeof settings.schema.Type;
