@@ -10,42 +10,21 @@ import {
   Edited,
   editedFields,
   Failure,
-  Index,
+  fieldMask as fields,
+  inSegment,
+  insertIndex,
+  insertAt as at,
   namedRangeTarget,
   oneTarget,
   rangeChecked,
-  styleChecked,
   rangeFields,
   requiredRevisionId,
-  tabId,
+  styleChecked,
+  styleOf as style,
+  suggest,
   tabIds,
+  target,
 } from "./fields.ts";
-
-const target = {
-  account,
-  document_id: documentId,
-  required_revision_id: requiredRevisionId,
-  tab_id: tabId,
-};
-
-const at = Schema.optionalKey(
-  Index.annotate({
-    description:
-      "The index to insert at, inside an existing paragraph. The end of the body when left out.",
-  })
-);
-
-const style = (example: string) =>
-  Schema.Record(Schema.String, Schema.Unknown).annotate({
-    description: `The style to set, in Google's own field names, such as ${example}.`,
-  });
-
-const fields = Schema.optionalKey(
-  Schema.String.annotate({
-    description:
-      "Which fields of style to set, comma-separated, such as bold,italic; a field named here but left out of style is reset. The fields given in style when left out.",
-  })
-);
 
 export const BulletPreset = Schema.Literals([
   "BULLET_DISC_CIRCLE_SQUARE",
@@ -71,7 +50,11 @@ export const insertText = defineFunction({
     "Inserts text into a Google Doc at an index; 1 is the start of the body. A line break in the text starts a new paragraph.",
   error: Failure,
   id: "google-docs::text::insert",
-  input: Schema.Struct({ ...target, index: Index, text: Schema.String }),
+  input: Schema.Struct({
+    ...inSegment,
+    index: insertIndex,
+    text: Schema.String,
+  }),
   output: Edited,
 });
 
@@ -81,7 +64,7 @@ export const appendText = defineFunction({
     "Adds text at the end of a Google Doc's body, or of one tab. Start it with a line break to make it a paragraph of its own.",
   error: Failure,
   id: "google-docs::text::append",
-  input: Schema.Struct({ ...target, text: Schema.String }),
+  input: Schema.Struct({ ...inSegment, text: Schema.String }),
   output: Edited,
 });
 
@@ -105,6 +88,7 @@ export const replaceAllText = defineFunction({
     ),
     replace_with: Schema.String,
     required_revision_id: requiredRevisionId,
+    suggest,
     tab_ids: tabIds,
   }),
   output: Schema.Struct({
@@ -119,7 +103,7 @@ export const deleteContent = defineFunction({
     "Deletes the content of a Google Doc between two indexes. Google refuses to delete part of a table or the body's last line break.",
   error: Failure,
   id: "google-docs::content::delete",
-  input: Schema.Struct({ ...target, ...rangeFields }).check(rangeChecked),
+  input: Schema.Struct({ ...inSegment, ...rangeFields }).check(rangeChecked),
   output: Edited,
 });
 
@@ -130,7 +114,7 @@ export const updateTextStyle = defineFunction({
   error: Failure,
   id: "google-docs::text::update-style",
   input: Schema.Struct({
-    ...target,
+    ...inSegment,
     ...rangeFields,
     fields,
     style: style(
@@ -147,7 +131,7 @@ export const updateParagraphStyle = defineFunction({
   error: Failure,
   id: "google-docs::paragraphs::update-style",
   input: Schema.Struct({
-    ...target,
+    ...inSegment,
     ...rangeFields,
     fields,
     style: style(
@@ -164,7 +148,7 @@ export const createBullets = defineFunction({
   error: Failure,
   id: "google-docs::paragraphs::bullets",
   input: Schema.Struct({
-    ...target,
+    ...inSegment,
     ...rangeFields,
     preset: Schema.optionalKey(
       BulletPreset.annotate({
@@ -176,6 +160,16 @@ export const createBullets = defineFunction({
   output: Edited,
 });
 
+export const removeBullets = defineFunction({
+  ...writes,
+  description:
+    "Takes the paragraphs of a Google Doc that overlap a range out of their list, keeping their indent.",
+  error: Failure,
+  id: "google-docs::paragraphs::remove-bullets",
+  input: Schema.Struct({ ...inSegment, ...rangeFields }).check(rangeChecked),
+  output: Edited,
+});
+
 export const insertTable = defineFunction({
   ...writes,
   description:
@@ -183,7 +177,7 @@ export const insertTable = defineFunction({
   error: Failure,
   id: "google-docs::tables::insert",
   input: Schema.Struct({
-    ...target,
+    ...inSegment,
     columns: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)),
     index: at,
     rows: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)),
@@ -198,7 +192,7 @@ export const insertImage = defineFunction({
   error: Failure,
   id: "google-docs::images::insert",
   input: Schema.Struct({
-    ...target,
+    ...inSegment,
     height_pt: Schema.optionalKey(Schema.Finite.check(Schema.isGreaterThan(0))),
     index: at,
     uri: Schema.String.check(
@@ -232,7 +226,7 @@ export const createNamedRange = defineFunction({
   error: Failure,
   id: "google-docs::named-ranges::create",
   input: Schema.Struct({
-    ...target,
+    ...inSegment,
     ...rangeFields,
     name: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256)),
   }).check(rangeChecked),
@@ -250,6 +244,7 @@ export const deleteNamedRange = defineFunction({
     document_id: documentId,
     ...namedRangeTarget,
     required_revision_id: requiredRevisionId,
+    suggest,
     tab_ids: tabIds,
   }).check(oneTarget),
   output: Edited,
@@ -266,6 +261,7 @@ export const replaceNamedRange = defineFunction({
     document_id: documentId,
     ...namedRangeTarget,
     required_revision_id: requiredRevisionId,
+    suggest,
     tab_ids: tabIds,
     text: Schema.String,
   }).check(oneTarget),

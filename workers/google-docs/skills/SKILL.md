@@ -1,47 +1,60 @@
 ---
 name: google-docs
 description: >-
-  Reads, creates and edits a person's Google Docs: the text with the index of every paragraph, Google's own document JSON, and edits such as inserting, replacing, styling, lists, tables, images and named ranges. Use it when a person asks what a document says or wants one written or changed.
+  Reads, writes and reviews a person's Google Docs as they would in the editor: the text with the index of every paragraph, find and word count, editing and formatting, tables, headers and footers, smart chips, tabs, comments, and suggesting, accepting and rejecting edits. Use it when a person asks what a document says or wants one written, changed or reviewed.
 ---
 
 # google-docs
 
 This worker reads and edits Google Docs. Each function acts in one Google account that a person connected by signing in through `signalbox-connect`; the worker itself holds no token. A person can connect several Google accounts and give each a name, such as `personal` and `work`. Every function takes that name as `account`, and uses the default account when it is left out.
 
-Every edit addresses the document by index: a position in UTF-16 code units from the start of the body, which starts at 1. Read the indexes with `google-docs::documents::text` first, and remember that an edit moves every index after it: make several edits from the end of the document backwards, or read again in between. To edit only what you read, pass the `revision_id` you read as `required_revision_id`; Google then refuses the edit if anyone changed the document since.
+Every edit addresses the document by index: a position in UTF-16 code units, from 1 in the body and from 0 in a header, footer or footnote (`segment_id`). Read the indexes with `google-docs::documents::text` or `google-docs::text::find` first, and remember that an edit moves every index after it: make several edits from the end of the document backwards, or read again in between. To edit only what you read, pass the `revision_id` you read as `required_revision_id`; Google then refuses the edit if anyone changed the document since. Pass `suggest: true` to make an edit a suggestion for the document's editors instead.
 
-It needs `signalbox-connect` running on the same engine and a Google account with Google Docs turned on. To find a document by name, use the Drive worker's `google-drive::files::list`; this worker takes a document id.
+It needs `signalbox-connect` running on the same engine and a Google account with Google Docs turned on. To find a document by name, or to rename, copy, share, trash or download it, use the Drive worker (`google-drive::files::list` and its siblings); this worker takes a document id.
 
 ## When to Use
 
 - A person asks what a document says: `google-docs::documents::text`, and pass `next_index` back as `from_index` until it is null.
-- A person wants a sentence added, changed or removed: find its paragraph's indexes with `google-docs::documents::text`, then insert, delete or replace.
+- A person wants a sentence added, changed or removed: find it with `google-docs::text::find`, then insert, delete or replace at those indexes.
 - A person wants a placeholder such as `{{name}}` filled in everywhere: `google-docs::text::replace-all`.
-- A person wants a new document written: `google-docs::documents::create`, then `google-docs::text::append`, then styles, lists and tables.
+- A person wants a new document written: `google-docs::documents::create`, then `google-docs::text::append`, then styles, lists, tables and headers.
+- A person wants to review: read `google-docs::comments::list` and `google-docs::suggestions::list`, reply or resolve with `google-docs::comments::reply`, accept or reject suggestions.
+- A person wants changes proposed rather than made: send the edits with `suggest: true`.
 - A function fails with `AccountNotFound` or `SignInRequired`: give the person the `sign_in_url` it carries.
+- A function fails with `NotOffered`: tell the person no Google API does this yet and they can do it in the editor; its reason says what is missing.
 
 ## Boundaries
 
-- It cannot find documents by name or list them, share them, move them or delete them; that is Drive.
-- It cannot read comments or accept suggestions. `google-docs::documents::get` can show the text as if suggestions were accepted or rejected.
-- Headers, footers, footnotes, table rows and columns and deleting bullets have no function of their own: use `google-docs::documents::batch-update` with Google's requests.
-- An image must be at a public address; Google fetches it once.
-- `google-docs::documents::get` answers the body's elements, named ranges, header, footer and footnote ids and the document style, not lists or inline objects.
+- The file itself (finding, renaming, copying, moving, sharing, trashing, version history, downloading as PDF or Word) is Drive's.
+- An image must be at a public address; Google fetches it once. Images from Drive or Photos are not offered yet.
+- A table is named by its `table_start_index` from the `tables` of `google-docs::documents::text`; rows and columns count from 0. Cell text is written with `google-docs::text::insert` at the indexes `documents::text` shows for that cell.
+- Only the author may edit or delete a comment or reply, or withdraw a suggestion; accepting a suggestion needs edit access.
+- `google-docs::documents::get` answers the body's elements, named ranges, header, footer and footnote ids and the page setup, not lists or inline objects.
+- Functions that fail with `NotOffered` do nothing; do not retry them.
 
 ## Functions
 
-- `google-docs::documents::text` — the text paragraph by paragraph, each with its start and end index, and the document's tabs.
-- `google-docs::documents::get` — Google's own JSON of the body, with every index and style, for what the text does not show.
+- `google-docs::documents::text` — the text paragraph by paragraph with indexes, named styles and table cells, and the tables and tabs.
+- `google-docs::documents::get` — Google's own JSON of the body, for what the text does not show.
+- `google-docs::text::find`, `google-docs::documents::count` — where some text is; words and characters.
 - `google-docs::documents::create` — a new blank document with a title.
-- `google-docs::text::insert`, `google-docs::text::append` — text at an index, or at the end of the body or a tab.
-- `google-docs::text::replace-all` — every occurrence of some text, or of a regular expression, replaced.
-- `google-docs::content::delete` — everything between two indexes removed.
-- `google-docs::text::update-style` — bold, italic, size, colour, font or a link on a range.
-- `google-docs::paragraphs::update-style` — headings, alignment, spacing and indents of the paragraphs in a range.
-- `google-docs::paragraphs::bullets` — the paragraphs in a range made a bulleted or numbered list.
-- `google-docs::tables::insert`, `google-docs::images::insert`, `google-docs::page-breaks::insert` — an empty table, an image from a public address, or a page break.
-- `google-docs::named-ranges::create`, `google-docs::named-ranges::delete`, `google-docs::named-ranges::replace` — a name on a range that survives edits, removing it, and replacing the text it covers.
+- `google-docs::text::insert`, `google-docs::text::append` — text at an index, or at the end of the body, a tab, a header, footer or footnote.
+- `google-docs::text::replace-all`, `google-docs::content::delete` — every occurrence replaced; a range removed.
+- `google-docs::text::update-style`, `google-docs::paragraphs::update-style`, `google-docs::named-styles::update` — character and paragraph formatting, and what each named style looks like.
+- `google-docs::paragraphs::bullets`, `google-docs::paragraphs::remove-bullets` — lists and checklists, on and off.
+- `google-docs::documents::update-style`, `google-docs::sections::insert`, `google-docs::sections::update-style`, `google-docs::page-breaks::insert` — page setup, sections and columns, page breaks.
+- `google-docs::headers::create`, `google-docs::headers::delete`, `google-docs::footers::create`, `google-docs::footers::delete`, `google-docs::footnotes::create` — headers, footers and footnotes.
+- `google-docs::tables::insert`, `google-docs::table-rows::insert`, `google-docs::table-rows::delete`, `google-docs::table-columns::insert`, `google-docs::table-columns::delete` — tables and their rows and columns.
+- `google-docs::table-cells::merge`, `google-docs::table-cells::unmerge`, `google-docs::table-cells::update-style`, `google-docs::table-columns::update`, `google-docs::table-rows::update-style`, `google-docs::tables::pin-header-rows` — merging, cell style, widths, heights, repeated header rows.
+- `google-docs::images::insert`, `google-docs::images::replace`, `google-docs::positioned-objects::delete` — images by public address.
+- `google-docs::person-chips::insert`, `google-docs::date-chips::insert`, `google-docs::link-chips::insert` — smart chips.
+- `google-docs::dropdowns::define`, `google-docs::dropdowns::update-definition`, `google-docs::dropdowns::delete-definition`, `google-docs::dropdowns::insert`, `google-docs::dropdowns::select` — dropdown chips and their options.
+- `google-docs::named-ranges::create`, `google-docs::named-ranges::delete`, `google-docs::named-ranges::replace` — names on ranges that survive edits.
+- `google-docs::tabs::create`, `google-docs::tabs::update`, `google-docs::tabs::delete` — document tabs.
+- `google-docs::comments::list`, `google-docs::comments::create`, `google-docs::comments::reply`, `google-docs::comments::update`, `google-docs::comments::delete`, `google-docs::comments::delete-reply` — comments: read, add, reply, resolve, reopen, assign, edit, delete.
+- `google-docs::suggestions::list`, `google-docs::suggestions::accept`, `google-docs::suggestions::reject`, `google-docs::suggestions::delete` — suggested edits.
 - `google-docs::documents::batch-update` — Google's own batchUpdate requests, applied together, for anything else.
+- `google-docs::versions::restore`, `google-docs::versions::name`, `google-docs::documents::set-language`, `google-docs::tables-of-contents::insert`, `google-docs::page-numbers::insert`, `google-docs::bookmarks::create`, `google-docs::equations::insert`, `google-docs::drawings::insert`, `google-docs::charts::insert`, `google-docs::horizontal-lines::insert`, `google-docs::column-breaks::insert`, `google-docs::watermarks::set`, `google-docs::building-blocks::insert`, `google-docs::images::insert-from-drive`, `google-docs::images::edit`, `google-docs::checklists::check`, `google-docs::lists::restart-numbering`, `google-docs::tables::sort`, `google-docs::tabs::duplicate`, `google-docs::reactions::add`, `google-docs::spelling::check`, `google-docs::documents::compare`, `google-docs::documents::translate`, `google-docs::citations::insert`, `google-docs::preferences::update` — what no Google API offers yet: each fails with `NotOffered`, naming the browser route planned for it.
 - `google-docs::on-config-change` — re-reads the worker's settings when the configuration worker reports a change; the configuration worker's event runs it, nothing else should.
 
-Every edit answers the document's new `revision_id`.
+Every edit answers the document's new `revision_id`, and the `suggestion_ids` it made when sent with `suggest`.

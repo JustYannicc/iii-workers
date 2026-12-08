@@ -1,12 +1,12 @@
 # google-docs
 
-A person's Google Docs as functions on the engine: read a document's text with the index of every paragraph, read Google's own document JSON, create documents and edit them, for any Google account connected through [`signalbox-connect`](../connect).
+A person's Google Docs as functions on the engine: everything a person does in the Docs editor that Google's API offers (reading with indexes, finding, counting, writing, formatting, tables, headers and footers, smart chips, tabs, comments and suggestions), and a function that says so for what it does not yet, for any Google account connected through [`signalbox-connect`](../connect).
 
 Google Docs is a service of the Google suite. One Google sign-in serves [Gmail](../gmail), [Google Drive](../google-drive), Docs and any other Google service a person turns on; turning one on later asks Google only for what it adds. The worker holds no token.
 
 ## Docs and iii's `document` worker
 
-iii's stock `document` worker turns Office files into Markdown and edits nothing, so editing a Google Doc has no stock layer: it is all here. Reading a Google Doc as plain text also goes through Drive's export (`google-drive::files::read`); an Office file kept in Drive goes to `document::to-markdown` once connect can carry bytes.
+iii's stock `document` worker turns Office files into Markdown and edits nothing, so editing a Google Doc has no stock layer: it is all here. What a person does with the file rather than inside it (renaming, copying, moving, trashing, sharing, version history, publishing, downloading as PDF or Word) is Drive's API and lives in the [Drive worker](../google-drive); an Office file kept in Drive goes to `document::to-markdown` once connect can carry bytes.
 
 ## Connect an account
 
@@ -20,29 +20,68 @@ It asks Google for one scope beside who signed in: `https://www.googleapis.com/a
 
 ## Functions
 
-Every function takes `account`, the name of a connected Google account, and uses the default account without it, and `document_id`, as in the document's address `docs.google.com/document/d/<id>/edit` (except `google-docs::documents::create`). An index is Google's: a position in UTF-16 code units from the start of the body, which starts at 1. `tab_id` picks a tab of a document with several; the first tab without it.
+Every function takes `account`, the name of a connected Google account, and uses the default account without it, and `document_id`, as in the document's address `docs.google.com/document/d/<id>/edit` (except `google-docs::documents::create`). An index is Google's: a position in UTF-16 code units, from 1 in the body and from 0 in a header, footer or footnote. `tab_id` picks a tab of a document with several, the first without it; `segment_id` picks a header, footer or footnote, the body without it. A table is named by `table_start_index`, from the `tables` of `google-docs::documents::text`, with rows and columns from 0.
 
-| Function | Does | Google request |
-| --- | --- | --- |
-| `google-docs::documents::text` | The text paragraph by paragraph, each with its start and end index and named style, tables included, and the document's tabs | `documents.get` |
-| `google-docs::documents::get` | The body's structural elements as Google gives them, named ranges, header, footer and footnote ids, the document style and tabs | `documents.get` |
-| `google-docs::documents::create` | A blank document with a title, and where to open it | `documents.create` |
-| `google-docs::text::insert` | Text at an index | `insertText` |
-| `google-docs::text::append` | Text at the end of the body, or of a tab | `insertText` at `endOfSegmentLocation` |
-| `google-docs::text::replace-all` | Every occurrence of some text (or a regular expression) replaced; answers how many | `replaceAllText` |
-| `google-docs::content::delete` | Everything between two indexes removed | `deleteContentRange` |
-| `google-docs::text::update-style` | A text style on a range | `updateTextStyle` |
-| `google-docs::paragraphs::update-style` | A paragraph style on the paragraphs in a range | `updateParagraphStyle` |
-| `google-docs::paragraphs::bullets` | The paragraphs in a range made a list | `createParagraphBullets` |
-| `google-docs::tables::insert` | An empty table at an index or the end | `insertTable` |
-| `google-docs::images::insert` | An image from a public address at an index or the end; answers its object id | `insertInlineImage` |
-| `google-docs::page-breaks::insert` | A page break at an index or the end | `insertPageBreak` |
-| `google-docs::named-ranges::create` | A name on a range; answers its id | `createNamedRange` |
-| `google-docs::named-ranges::delete` | Named ranges removed by name or id; the text stays | `deleteNamedRange` |
-| `google-docs::named-ranges::replace` | The text of named ranges replaced, by name or id | `replaceNamedRangeContent` |
-| `google-docs::documents::batch-update` | Google's own requests, applied together, all or none; answers every reply | `documents.batchUpdate` |
+Reading:
 
-Every edit is one `documents.batchUpdate` and answers `revision_id`, the document's revision after it. Every edit but `google-docs::documents::create` takes `required_revision_id`: Google refuses the edit with 400 if the document is no longer at that revision, so a caller edits only what it read. The text and JSON readers answer the `revision_id` they read.
+| Function | Does |
+| --- | --- |
+| `google-docs::documents::text` | The text paragraph by paragraph with start and end indexes, named style and the table cell each is in, and the tab's tables and the document's tabs |
+| `google-docs::documents::get` | Google's own structural elements, named ranges, header, footer and footnote ids and page setup |
+| `google-docs::text::find` | Where some text or a regular expression is, as Edit > Find shows |
+| `google-docs::documents::count` | Words, characters and paragraphs, as Tools > Word count shows |
+| `google-docs::comments::list`, `google-docs::suggestions::list` | The comment threads with their ranges, and the suggested edits, as the comments panel shows them |
+
+Writing and formatting:
+
+| Function | Does |
+| --- | --- |
+| `google-docs::documents::create` | A blank document with a title, and where to open it |
+| `google-docs::text::insert`, `google-docs::text::append` | Text at an index, or at the end of the body, a tab, a header, a footer or a footnote |
+| `google-docs::text::replace-all` | Every occurrence of some text (or a regular expression) replaced; answers how many |
+| `google-docs::content::delete` | Everything between two indexes removed |
+| `google-docs::text::update-style` | Bold, italic, size, colour, font, highlight or a link on a range |
+| `google-docs::paragraphs::update-style` | Headings, alignment, spacing and indents of the paragraphs in a range |
+| `google-docs::paragraphs::bullets`, `google-docs::paragraphs::remove-bullets` | Paragraphs made a bulleted, numbered or checklist list, or taken out of one |
+| `google-docs::named-styles::update` | What Normal text, Title or Heading 1–6 look like across the document |
+| `google-docs::documents::update-style` | Page setup: size, margins, background, own first-page and even-page headers |
+| `google-docs::sections::insert`, `google-docs::sections::update-style` | A section break, and a section's columns and margins |
+| `google-docs::page-breaks::insert` | A page break |
+| `google-docs::headers::create`, `google-docs::headers::delete`, `google-docs::footers::create`, `google-docs::footers::delete`, `google-docs::footnotes::create` | Headers, footers and footnotes; their text goes in with `segment_id` |
+| `google-docs::tables::insert`, `google-docs::table-rows::insert`, `google-docs::table-rows::delete`, `google-docs::table-columns::insert`, `google-docs::table-columns::delete` | A table, and its rows and columns |
+| `google-docs::table-cells::merge`, `google-docs::table-cells::unmerge`, `google-docs::table-cells::update-style`, `google-docs::table-columns::update`, `google-docs::table-rows::update-style`, `google-docs::tables::pin-header-rows` | Merged cells, cell colours, borders and padding, column widths, row heights, repeated header rows |
+| `google-docs::images::insert`, `google-docs::images::replace`, `google-docs::positioned-objects::delete` | An image from a public address, swapped for another, or a positioned one removed |
+| `google-docs::person-chips::insert`, `google-docs::date-chips::insert`, `google-docs::link-chips::insert` | Smart chips for a person, a date, or a file or page |
+| `google-docs::dropdowns::define`, `google-docs::dropdowns::update-definition`, `google-docs::dropdowns::delete-definition`, `google-docs::dropdowns::insert`, `google-docs::dropdowns::select` | Dropdown chips: their list of options, placing one, picking an option |
+| `google-docs::named-ranges::create`, `google-docs::named-ranges::delete`, `google-docs::named-ranges::replace` | A name on a range that survives edits, removing it, and replacing the text it covers |
+| `google-docs::tabs::create`, `google-docs::tabs::update`, `google-docs::tabs::delete` | Tabs: added, renamed, given an icon, moved or nested, deleted |
+| `google-docs::documents::batch-update` | Google's own requests, applied together, all or none; answers every reply |
+
+Comments and suggestions:
+
+| Function | Does |
+| --- | --- |
+| `google-docs::comments::create` | A comment on a range, optionally assigned to someone |
+| `google-docs::comments::reply` | A reply to a comment or a suggestion; with `action` it resolves or reopens the comment |
+| `google-docs::comments::update`, `google-docs::comments::delete`, `google-docs::comments::delete-reply` | Editing the account's own post, deleting a comment or a reply |
+| `google-docs::suggestions::accept`, `google-docs::suggestions::reject`, `google-docs::suggestions::delete` | Accepting or rejecting a suggested edit, or withdrawing the account's own |
+
+Every content edit takes `suggest`: with `true` it is made as a suggestion, as in Suggesting mode, and answers the `suggestion_ids` it made.
+
+Not offered by any Google API yet: each of these is a function that fails with `NotOffered`, saying why and naming the route planned for it, so the gap shows to every caller instead of being missing. The route is iii's stock `browser` worker driving the Docs editor, which needs a person to sign the account in to Google once in the browser worker's profile; nobody has, so none is built.
+
+| Function | What a person does |
+| --- | --- |
+| `google-docs::versions::restore`, `google-docs::versions::name` | File > Version history: restore or name a version |
+| `google-docs::documents::set-language` | File > Language |
+| `google-docs::tables-of-contents::insert`, `google-docs::page-numbers::insert`, `google-docs::bookmarks::create` | Insert > Table of contents, Page numbers, Bookmark |
+| `google-docs::equations::insert`, `google-docs::drawings::insert`, `google-docs::charts::insert`, `google-docs::horizontal-lines::insert`, `google-docs::column-breaks::insert`, `google-docs::watermarks::set`, `google-docs::building-blocks::insert` | Insert > Equation, Drawing, Chart, Horizontal line, Column break, Watermark, Building blocks and the other chips |
+| `google-docs::images::insert-from-drive`, `google-docs::images::edit` | An image from Drive or Photos; alt text, crop, size, colour and wrapping |
+| `google-docs::checklists::check`, `google-docs::lists::restart-numbering`, `google-docs::tables::sort`, `google-docs::tabs::duplicate` | Ticking a checklist item, restarting a list's numbers, sorting a table, duplicating a tab |
+| `google-docs::reactions::add` | Emoji reactions |
+| `google-docs::spelling::check`, `google-docs::documents::compare`, `google-docs::documents::translate`, `google-docs::citations::insert`, `google-docs::preferences::update` | Tools > Spelling and grammar, Compare documents, Translate document, Citations, Preferences |
+
+Every edit is one `documents.batchUpdate` and answers `revision_id`, the document's revision after it, and `suggestion_ids`. Every edit takes `required_revision_id`: Google refuses the edit with 400 if the document is no longer at that revision, so a caller edits only what it read. The text and JSON readers answer the `revision_id` they read.
 
 Styles are Google's own objects, such as `{"bold":true}` or `{"namedStyleType":"HEADING_1"}`; `fields` names which of them to set, and is the style's own keys when left out.
 
@@ -75,21 +114,22 @@ Change them with `configuration::set` on the entry `google-docs` while the worke
 | `ServiceRefused` | Google answered with an error: 404 for a document the account cannot see, 400 for an index outside the document, a part of a table, or a `required_revision_id` that is no longer current | Read its `reason`; read the document again before another edit |
 | `UnexpectedAnswer` | Google answered with something this worker cannot read | For an edit, read the document before sending it again: it may have happened |
 | `TabNotFound` | The document has no tab with that `tab_id` | Pick one of the `tabs` it lists |
+| `NotOffered` | No Google API offers this yet | Read its `reason` and `planned_route`; a person does it in the editor meanwhile |
 
 ## Permissions
 
-`google-docs::documents::get` and `google-docs::documents::text` change nothing, but they read a person's documents, so none is open to agents without approval until a rule decides what an agent may read unattended. Every other function creates or changes a document in the person's name and needs approval.
+`google-docs::documents::get`, `google-docs::documents::text`, `google-docs::text::find`, `google-docs::documents::count`, `google-docs::comments::list` and `google-docs::suggestions::list` change nothing, but they read a person's documents and what people wrote about them, so none is open to agents without approval until a rule decides what an agent may read unattended. Every other function creates or changes something in the person's name and needs approval. `google-docs::on-config-change` is denied to agents.
 
 ## Wide events
 
-Each call's event carries the document's id, the tab, counts (paragraphs or elements returned, occurrences replaced) and the kinds of requests sent, never a title or any text.
+Each call's event carries the document's id, the tab, counts (paragraphs, elements, matches, words, comments returned, occurrences replaced), the kinds of requests sent and whether they were suggestions; never a title, any text, a comment or who wrote it.
 
 ## What is not here
 
-- Finding, listing, sharing or deleting documents: that is Drive's API, under another address; see the [Drive worker](../google-drive).
-- Comments, and accepting or rejecting suggestions: Google Docs' API offers neither; the Drive API has comments.
-- Functions of their own for headers, footers, footnotes, table rows and columns, merged cells and removing bullets: `google-docs::documents::batch-update` takes Google's requests for them.
-- Lists and inline objects in `google-docs::documents::get`, and headers' and footers' content: left out to keep the answer bounded.
+- Finding, listing, renaming, copying, moving, sharing, trashing, version history, publishing and downloading documents: Drive's API, under another address; see the [Drive worker](../google-drive).
+- What no Google API offers yet: the functions above that fail with `NotOffered`.
+- View settings of a person's own editor (zoom, ruler, full screen, non-printing characters, dark theme), working offline and voice typing: they change nothing in a document an agent could read or write.
+- Lists and inline objects in `google-docs::documents::get`, and headers' and footers' content: left out to keep the answer bounded; `google-docs::documents::text` reads only the body.
 - Uploading an image: the Google Docs API takes an image only by a public address that Google fetches once; it has no upload, so bytes through connect would not change this.
 - "Across every account": a document lives in one account, so every function acts in one.
 
@@ -98,10 +138,11 @@ Each call's event carries the document's id, the tab, counts (paragraphs or elem
 | File | For |
 | --- | --- |
 | `src/service.ts` | Google Docs in the Google suite: its address and scope |
-| `src/contracts.ts`, `src/edits.ts`, `src/fields.ts` | The functions' contracts and the fields they share |
-| `src/document.ts` | Google's document, and how it becomes text and parts |
-| `src/read.ts`, `src/write.ts` | The handlers |
+| `src/fields.ts`, `src/contracts.ts` | The fields functions share; the reading contracts, and every contract exported |
+| `src/edits.ts`, `src/structure.ts`, `src/tables.ts`, `src/chips.ts`, `src/comments.ts`, `src/planned.ts` | The contracts, by what they change |
+| `src/read.ts`, `src/write.ts`, `src/structure-live.ts`, `src/tables-live.ts`, `src/chips-live.ts`, `src/comments-live.ts` | Their handlers; `src/functions.ts` lists them all |
+| `src/document.ts`, `src/parts.ts`, `src/threads.ts` | Google's document, comments and suggestions, and how they become answers |
 | `src/batch.ts` | One batchUpdate per edit, and the pieces of a request |
 | `src/settings.ts` | How much one answer carries |
 | `tests/` | The handlers against a stand-in for connect |
-| `live/fake.ts` | Google Docs in memory, for a proof on a local engine without Google |
+| `live/fake.ts`, `live/fake/` | Google Docs in memory, for a proof on a local engine without Google |
