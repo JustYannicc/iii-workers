@@ -1,7 +1,10 @@
-// How Google Admin signs people in and where its API lives. Admin is one service of the Google
+// How Google Admin signs people in and where its APIs live. Admin is one service of the Google
 // suite, and only a Workspace administrator's account can use it: Google refuses its scopes to
-// anyone else, so turn it on for that one account only.
+// anyone else, so turn it on for that one account only. The Directory, Reports and Data Transfer
+// APIs all live under admin.googleapis.com.
 import { defineService, suites } from "signalbox-connect/service";
+
+const scope = (name: string) => `https://www.googleapis.com/auth/${name}`;
 
 export const service = defineService(
   suites.google({
@@ -10,11 +13,35 @@ export const service = defineService(
     name: "Google Admin",
     // Left unticked on connect's page: only an administrator's account can use it.
     opt_in: true,
-    // Reading users, groups and members only (https://developers.google.com/workspace/admin/directory/v1/guides/authorizing).
-    // Changing them asks for more, and the account signs in again.
+    // The narrowest scope that covers each resource's reads and writes, per the scopes Google
+    // lists on each method (https://developers.google.com/workspace/admin/directory/v1/guides/authorizing,
+    // …/reports/v1/guides/authorizing, …/data-transfer/v1/guides/authorizing). Changing this list
+    // makes every account with Admin turned on sign in again.
     scopes: [
-      "https://www.googleapis.com/auth/admin.directory.user.readonly",
-      "https://www.googleapis.com/auth/admin.directory.group.readonly",
+      // users, their aliases and photos, undelete, make-admin, create-guest
+      scope("admin.directory.user"),
+      // sign-out, tokens, app-specific passwords, verification codes, two-step verification
+      scope("admin.directory.user.security"),
+      // groups, their aliases and members
+      scope("admin.directory.group"),
+      scope("admin.directory.orgunit"),
+      // domains and domain aliases
+      scope("admin.directory.domain"),
+      // roles, role assignments, privileges
+      scope("admin.directory.rolemanagement"),
+      scope("admin.directory.userschema"),
+      scope("admin.directory.customer"),
+      // ChromeOS devices and their commands
+      scope("admin.directory.device.chromeos"),
+      // mobile devices: device.mobile.action does not cover delete
+      scope("admin.directory.device.mobile"),
+      // printers, print servers, printer models
+      scope("admin.chrome.printers"),
+      // buildings, calendar resources, features
+      scope("admin.directory.resource.calendar"),
+      scope("admin.reports.audit.readonly"),
+      scope("admin.reports.usage.readonly"),
+      scope("admin.datatransfer"),
     ],
   })
 );
