@@ -2,6 +2,8 @@
 // run out, or that the service just refused, is traded for a new one here, one renewal at a time
 // per account. A service that replaces the refresh token at every renewal will not give a lost
 // one again, so once a renewal has been asked for, its result is never dropped.
+import { createHash } from "node:crypto";
+
 import {
   Clock,
   Context,
@@ -294,6 +296,17 @@ export const credentialsLive: Layer.Layer<
           `The key it points to (${record.secret}) is not in the secret store.`
         );
       }
+      // A key or a client goes only where it was linked to sign in: a description registered
+      // again with another token endpoint, or turned from a key into a client, gets nothing.
+      if (
+        (service.auth.type === "client_credentials" ||
+          record.signed_in_at !== undefined) &&
+        record.signed_in_at !== signedInAt(service)
+      ) {
+        return yield* fail(
+          `${service.name} asks for tokens somewhere else now. Link it again to confirm it.`
+        );
+      }
       if (service.auth.type === "client_credentials") {
         if (record.user === undefined) {
           return yield* fail("No client id is linked with its secret.");
@@ -301,6 +314,7 @@ export const credentialsLive: Layer.Layer<
         const machine: MachineService = { ...service, auth: service.auth };
         return yield* machineToken(
           machine,
+          record,
           record.user,
           value.value,
           rejected
@@ -329,11 +343,19 @@ export const credentialsLive: Layer.Layer<
     >();
     const machineToken = (
       service: MachineService,
+      record: AccountRecord,
       clientId: string,
       clientSecret: Redacted.Redacted,
       rejected: Redacted.Redacted | undefined
     ) => {
-      const name = `${service.id}|${clientId}`;
+      // One token per account, for the endpoint and secret it was asked with: a changed secret or
+      // address asks again, and no account is handed another's.
+      const account = tokenName(record.service, record.account);
+      const name = [
+        account,
+        service.auth.token_endpoint,
+        createHash("sha256").update(Redacted.value(clientSecret)).digest("hex"),
+      ].join("|");
       return Effect.gen(function* freshMachineToken() {
         const at = yield* Clock.currentTimeMillis;
         const known = machines.get(name);
@@ -352,9 +374,15 @@ export const credentialsLive: Layer.Layer<
         });
         const { renew_ahead_seconds: ahead } = yield* settings.get;
         const lasts = Option.getOrElse(tokens.expiresIn, () => 3600);
+        for (const kept of machines.keys()) {
+          if (kept.startsWith(`${account}|`)) {
+            machines.delete(kept);
+          }
+        }
         machines.set(name, {
           token: tokens.accessToken,
-          until: at + Math.max(0, lasts - ahead) * 1000,
+          // Renewed ahead of time, but a token shorter than that margin is still kept a while.
+          until: at + (lasts - Math.min(ahead, lasts / 2)) * 1000,
         });
         return tokens.accessToken;
       }).pipe(Semaphore.withPermits(lockOf(`machine:${name}`), 1));

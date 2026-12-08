@@ -672,3 +672,63 @@ await test("an operator's app is not used where the token endpoint moved, though
   assert.ok(Exit.isSuccess(exit));
   assert.equal(failure(exit.value).kind, "not_set_up");
 });
+
+await test("a client's secret goes only to the token endpoint it was linked with", async () => {
+  provider.clients.set("client-8", { person: ADA, secret: "client-secret-8" });
+  const world = makeWorld();
+  world.secrets.set("FLEET_EIGHT", "client-secret-8");
+  const { close, run } = open(world);
+  const exit = await run(
+    Effect.gen(function* moved() {
+      yield* register(fleet);
+      yield* link({
+        secret: "secret://FLEET_EIGHT",
+        service: "fleet",
+        user: "client-8",
+      });
+      // Registered again, asking for tokens somewhere else.
+      yield* services.set(fleet.id, {
+        ...fleet,
+        auth: {
+          token_endpoint: `${provider.service.api.base_url.replace("127.0.0.1", "localhost")}/token`,
+          type: "client_credentials",
+        },
+      });
+      const before = provider.machineTokens;
+      provider.expireAccessToken();
+      const result = yield* Effect.exit(get("fleet"));
+      return { asked: provider.machineTokens - before, result };
+    })
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit));
+  assert.equal(exit.value.asked, 0);
+  assert.match(
+    failure(exit.value.result).message,
+    /asks for tokens somewhere else/u
+  );
+});
+
+await test("a client the service no longer accepts needs a person, not another try", async () => {
+  provider.clients.set("client-9", { person: ADA, secret: "client-secret-9" });
+  const world = makeWorld();
+  world.secrets.set("FLEET_NINE", "client-secret-9");
+  const { close, run } = open(world);
+  const exit = await run(
+    Effect.gen(function* revoked() {
+      yield* register(fleet);
+      yield* link({
+        secret: "secret://FLEET_NINE",
+        service: "fleet",
+        user: "client-9",
+      });
+      provider.clients.delete("client-9");
+      provider.expireAccessToken();
+      yield* Effect.exit(get("fleet"));
+      return yield* findAccount("fleet", "main");
+    })
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit));
+  assert.equal(exit.value.status, "needs_sign_in");
+});
