@@ -46,7 +46,7 @@ const Settings = Schema.Struct({
   callerKinds: Schema.Array(CallerKindLine)
     .annotate({
       description:
-        "How the rules tell who is asking, from the name of the program making the call. Checked top to bottom; the first line that fits wins. Leave this alone unless an agent or app is being treated as the wrong kind. A program chooses its own name, and a call that passes through one of our apps counts as that app, not as whoever started it: the rules that protect something do not depend on this.",
+        "How the rules tell who is asking, from the name of the program making the call. Checked top to bottom; the first line that fits wins. Workers have plain names, so add a line for each of your own workers that calls guarded functions (worker: reader, kind: worker), or their calls count as unknown and are held. A program chooses its own name, and a call that passes through one of our apps counts as that app, not as whoever started it: the rules that protect something do not depend on this.",
     })
     .pipe(
       Schema.withDecodingDefaultKey(
@@ -55,7 +55,7 @@ const Settings = Schema.Struct({
     ),
   mode: RuleMode.annotate({
     description:
-      "on: the rules decide. watch: nothing is stopped; the log records what the rules would have done. off: no rule is asked and nothing is stopped. In every mode, while the rules are not running, only what runWhenRulesAway lists runs.",
+      "on: the rules decide. watch: nothing is stopped; the log records what the rules would have done. off: no rule is asked and nothing is stopped by the rules. For an agent, approval-gate then asks a person about every call it would have asked the rules about. While the rules are not running, the guard runs only what runWhenRulesAway lists, and approval-gate refuses every agent call it would have asked them about.",
   }).pipe(Schema.withDecodingDefaultKey(Effect.succeed("on" as const))),
   rules: Schema.Struct({
     "held-account-writes": heldAccountWrites.params.pipe(
@@ -70,16 +70,30 @@ const Settings = Schema.Struct({
   })
     .annotate({ description: "Each rule's own settings, under its name." })
     .pipe(Schema.withDecodingDefaultKey(Effect.succeed({}))),
-  decidedByGate: Schema.Array(Schema.String)
+  decidedByGate: Schema.Array(
+    Schema.Struct({
+      function: Schema.String.annotate({
+        description:
+          "The function the call comes from. * stands for any run of characters.",
+      }),
+      worker: Schema.String.annotate({
+        description: "The name of the program making the call.",
+      }),
+    })
+  )
     .annotate({
       description:
-        "The programs whose calls approval-gate decides before they are made: the agent harness. The guard lets their calls through without asking the rules again. * stands for any run of characters. Empty: the guard asks for these calls too.",
+        "Calls approval-gate has already decided: the agent harness's. A rule that refuses still refuses them; what a rule or a default would hold goes ahead, because the gate asked a person before the call was made. If approval-gate is not running the harness does not wait for it, and a program that connects under this name is treated the same. Leave this as the harness. Emptied, an agent's call you approved in approval-gate is refused here when a rule holds it, because the guard cannot wait for you.",
     })
-    .pipe(Schema.withDecodingDefaultKey(Effect.succeed([HARNESS]))),
+    .pipe(
+      Schema.withDecodingDefaultKey(
+        Effect.succeed([{ function: "harness::*", worker: HARNESS }])
+      )
+    ),
   runWhenRulesAway: Schema.Array(Schema.String)
     .annotate({
       description:
-        "Functions that may run, with no rule asked, while the rules are stopped or not answering. Everything else is refused until they are back. This includes anything on the never-run list, so use exact names (mail::read), and mail::* only if every mail function may run unchecked.",
+        "Functions that may run, with no rule asked, while the rules are stopped or not answering. Everything else is refused until they are back. This includes anything on the never-run list, so use exact names (mail::read), and mail::* only if every mail function may run unchecked. Only the guard reads this list; it never lets an agent's call through.",
     })
     .pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
   whenNoRuleApplies: Schema.Struct({
@@ -92,15 +106,15 @@ const Settings = Schema.Struct({
       "deny",
       " Only right after it connects; deny tells it to try again."
     ),
-    // Our workers have plain names, so no line can name them all: a caller no line names is taken
-    // for another worker. What protects a function is a rule, which does not ask who calls.
-    unknown: Fallback("unknown", "continue"),
+    // A name no line matches is held: a program picks its own name, and an observer an agent
+    // created delivers as the engine. A deployment names its own workers in callerKinds.
+    unknown: Fallback("unknown", "hold"),
     web: Fallback("web", "continue"),
     worker: Fallback("worker", "continue"),
   })
     .annotate({
       description:
-        "What happens to a call no rule has an answer for, by who is asking. continue: it runs. deny: it is refused. hold: it is stopped for a person, which for now means refused.",
+        "What happens to a call no rule has an answer for, by who is asking. continue: it runs. deny: it is refused. hold: a person decides. An agent's call waits for him in approval-gate; any other call is refused, saying a person is needed.",
     })
     .pipe(Schema.withDecodingDefaultKey(Effect.succeed({}))),
 });

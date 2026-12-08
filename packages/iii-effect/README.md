@@ -239,7 +239,7 @@ Serve the functions on `testLayer({ name })` with `viewFiles(new URL("../views/"
 
 With `guard()` provided, every function a worker serves asks the rules before it runs: after its input decoded and before its handler, it calls `rules::decide` (the `decide` contract, served by [`rules`](../../workers/rules)) and runs only when the answer is `continue`. Without `guard()` nothing is asked and `serve` behaves exactly as before; the guard is off by default until an announced change turns it on (see [Turning the guard on](#turning-the-guard-on)).
 
-The guard is for calls that do not come from an agent: another worker, a schedule, a queued delivery, a web request, a program. An agent's call is decided before it is made by iii's `approval-gate`, the agent harness's pre-call hook, which asks the same rules (`rules::check`) and holds the call in the agent's turn until a person answers. The rules let a call from the harness through without asking again (their `decidedByGate` setting).
+An agent's call through the agent harness is decided before it is made by iii's `approval-gate`, the harness's pre-call hook, which asks the same rules (`rules::check`) and holds the call in the agent's turn until a person answers. The guard is what covers everything else: another worker, a schedule, a queued delivery, a web request, a program, and agents reaching in through MCP. For a call from the harness the rules still refuse what a rule refuses, and let through what they would only hold, because the gate already asked (their `decidedByGate` setting).
 
 ```ts
 import { guard } from "iii-effect";
@@ -277,7 +277,7 @@ What the guard does with the answer:
 | --- | --- | --- |
 | `continue` | the result | runs |
 | `deny` | `CallFailed{code: "denied"}`, its message naming the rule, the rule's sentence and the reason | does not run |
-| `hold` | `CallFailed{code: "held"}`, saying a person is needed. Nothing waits for an answer yet: the Inbox comes next | does not run |
+| `hold` | `CallFailed{code: "held"}`, saying a person is needed. The guard cannot wait: an agent's call is held by approval-gate before it is made | does not run |
 | the rules are away: not running (`function_not_found`), slower than `timeout` (`TIMEOUT`), stopping (`interrupted`), or not ready (`RulesNotReady`: they have not read their stored settings since they started) | `CallFailed{code: "rules_unavailable"}`, unless the function is listed in the rules' `runWhenRulesAway` setting | does not run, unless listed |
 | an answer the guard cannot read (any other failure: a malformed decision, the question failing to encode) | `CallFailed{code: "rules_unavailable"}`; `runWhenRulesAway` does not apply | does not run |
 | the function's own `facts` throw | `CallFailed{code: "invocation_failed"}`, naming only the error's name: a bug in the function | does not run |
@@ -304,7 +304,7 @@ A secret in a URL's path (some webhook addresses are one) is not recognised. A s
 Today a worker opts in with `guard()`. A later, announced change makes the guard the default for every `serve`. What a worker does before then:
 
 1. Declare `guard: { unguarded: "…" }` on each function that must run when the rules cannot be asked, and `guard: { facts }` on each function whose rules need to know read or write, or the account.
-2. Make sure its callers have a kind in the rules' `callerKinds` setting: a caller name no line matches is `unknown`, which goes ahead when no rule answers; `agent` calls are held.
+2. Make sure its callers have a kind in the rules' `callerKinds` setting: a caller name no line matches is `unknown`, and `unknown` and `agent` calls are held when no rule answers.
 3. Expect its functions to refuse while `rules` is not running, except those listed in `runWhenRulesAway`.
 
 The package's own `<worker>::on-config-change` is unguarded: it only re-reads the worker's own settings. So is `<worker>::ui-read`: it hands out the worker's view files, which are public by design (see [Views](#views)), and a view that needed the rules to open would fail while they are away. A function with a view asks the rules like any other, and so does every function a view calls. The door's `door::mcp` is unguarded too: it forwards an MCP host's requests, and each function it calls asks the rules itself, with `door::mcp` as the calling function, which the rules' default `callerKinds` count as an agent.

@@ -21,7 +21,7 @@ import { Denied, Held, RulesUnavailable } from "./wire.ts";
 /** What the rules say about one call. */
 export const Answer = Schema.Literals(["continue", "deny", "hold"]).annotate({
   description:
-    "continue: the call runs. deny: it is refused. hold: a person has to decide; for now it is refused.",
+    "continue: the call runs. deny: it is refused. hold: a person has to decide; the guard cannot wait, so it refuses the call.",
 });
 
 export const DecideInput = Schema.Struct({
@@ -226,7 +226,7 @@ const refusal = (spec: AnySpec, decision: typeof Decision.Type) => {
   return decision.decision === "deny"
     ? new Denied({ message: `${spec.id} refused${named}` })
     : new Held({
-        message: `${spec.id} stopped for a person${named} Nothing can wait for a person's answer yet, so the call is refused: a person can run it, or change the rule's settings.`,
+        message: `${spec.id} stopped for a person${named} The guard cannot wait for an answer, so the call is refused: an agent asking for it waits for the person in approval-gate, or the rule's settings can change.`,
       });
 };
 

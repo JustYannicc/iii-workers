@@ -61,22 +61,25 @@ export const RULES: readonly Bound[] = [
 ];
 
 /** The kind of caller, by the first line of `callerKinds` that matches its names. */
+/** Whether a settings line naming a worker, and maybe the function it calls from, fits a caller. */
+export const callerMatches = (
+  line: { readonly worker: string; readonly function?: string | undefined },
+  caller: Caller
+): boolean =>
+  caller.worker !== undefined &&
+  functionMatches([line.worker], caller.worker) &&
+  (line.function === undefined ||
+    (caller.function !== undefined &&
+      functionMatches([line.function], caller.function)));
+
 export const kindOf = (
   caller: Caller,
   lines: RulesSettings["callerKinds"]
 ): CallerKind => {
-  const { worker } = caller;
-  if (worker === undefined || worker === "") {
+  if (caller.worker === undefined || caller.worker === "") {
     return "unidentified";
   }
-  const line = lines.find(
-    (each) =>
-      functionMatches([each.worker], worker) &&
-      (each.function === undefined ||
-        (caller.function !== undefined &&
-          functionMatches([each.function], caller.function)))
-  );
-  return line?.kind ?? "unknown";
+  return lines.find((each) => callerMatches(each, caller))?.kind ?? "unknown";
 };
 
 interface Heard {

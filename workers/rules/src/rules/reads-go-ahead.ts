@@ -21,7 +21,7 @@ export const readsGoAhead = defineRule({
     {
       call: { effect: "read", function: "mail::purge", kind: "agent" },
       expect: "continue",
-      says: "Even a reading function on the never-run list is only continued here: never-run's deny still wins.",
+      says: "A reading function goes ahead under this rule even when it is on never-run's list; then never-run's deny wins and the call is refused.",
     },
   ],
   functions: ["*"],
@@ -29,5 +29,6 @@ export const readsGoAhead = defineRule({
     "Which functions this rule lets through when they only read; normally every one (*). Take a function out here to have even its reads asked.",
   id: "reads-go-ahead",
   params: {},
-  sentence: "Anything that only reads goes ahead, whoever asks.",
+  sentence:
+    "Anything that only reads goes ahead, whoever asks, unless another rule refuses or holds it. Only reads means the function marks itself read-only.",
 });
