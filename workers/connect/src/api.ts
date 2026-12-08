@@ -168,10 +168,21 @@ const credential = (
   if (auth.type === "oauth2") {
     return HttpClientRequest.bearerToken(token);
   }
+  // For basic, the key comes as user:key, put together where the account is known. A user
+  // never holds a colon, so the first one divides them.
+  if (auth.in === "basic") {
+    const both = Redacted.value(token);
+    const at = both.indexOf(":");
+    return HttpClientRequest.basicAuth(
+      both.slice(0, at),
+      Redacted.make(both.slice(at + 1))
+    );
+  }
+  const name = auth.name ?? "Authorization";
   const value = Redacted.make(`${auth.prefix ?? ""}${Redacted.value(token)}`);
   return auth.in === "query"
-    ? HttpClientRequest.setUrlParam(auth.name, value)
-    : HttpClientRequest.setHeader(auth.name, Redacted.value(value));
+    ? HttpClientRequest.setUrlParam(name, value)
+    : HttpClientRequest.setHeader(name, Redacted.value(value));
 };
 
 const WITHHELD = "[withheld]";

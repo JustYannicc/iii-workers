@@ -415,3 +415,55 @@ await test("a suite that asks who signed in at an address of its own binds the a
   assert.equal(exit.value.fine, "connected");
   assert.equal(exit.value.after, "needs_sign_in");
 });
+
+// A service that takes the key as basic auth with the account's user, as Atlassian does.
+const tracker: Service = {
+  api: { base_url: provider.service.api.base_url },
+  auth: { in: "basic", type: "api_key" },
+  id: "tracker",
+  identity: { id: "id", name: "email", path: "/api/me" },
+  name: "Tracker",
+};
+
+await test("a key sent as basic auth goes with the user the person gave", async () => {
+  provider.keys.set("k-basic", ADA);
+  const world = makeWorld();
+  world.secrets.set("TRACKER_KEY", "k-basic");
+  const { close, run } = open(world);
+  const exit = await run(
+    Effect.gen(function* basic() {
+      yield* register(tracker);
+      const without = yield* Effect.exit(
+        link({ secret: "secret://TRACKER_KEY", service: "tracker" })
+      );
+      const colon = yield* Effect.exit(
+        link({
+          secret: "secret://TRACKER_KEY",
+          service: "tracker",
+          user: "a:b",
+        })
+      );
+      const wrong = yield* Effect.exit(
+        link({
+          secret: "secret://TRACKER_KEY",
+          service: "tracker",
+          user: "bo@example.com",
+        })
+      );
+      const linked = yield* link({
+        secret: "secret://TRACKER_KEY",
+        service: "tracker",
+        user: ADA.email,
+      });
+      return { colon, linked, response: yield* get("tracker"), without, wrong };
+    })
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit));
+  const { colon, linked, response, without, wrong } = exit.value;
+  assert.match(failure(without).message, /say which/u);
+  assert.match(failure(colon).message, /colon/u);
+  assert.match(failure(wrong).message, /refused the key/u);
+  assert.equal(linked.user, ADA.email);
+  assert.equal(response.status, 200);
+});

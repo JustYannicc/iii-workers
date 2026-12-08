@@ -282,11 +282,18 @@ export const credentialsLive: Layer.Layer<
       const value = yield* store
         .read(name)
         .pipe(Effect.mapError(unavailable(service.id)));
-      return Option.isSome(value)
-        ? value.value
-        : yield* fail(
-            `The key it points to (${record.secret}) is not in the secret store.`
-          );
+      if (Option.isNone(value)) {
+        return yield* fail(
+          `The key it points to (${record.secret}) is not in the secret store.`
+        );
+      }
+      // Basic auth sends the key with the account's user; the two are put together here.
+      if (service.auth.type === "api_key" && service.auth.in === "basic") {
+        return record.user === undefined
+          ? yield* fail("No user is linked with its key.")
+          : Redacted.make(`${record.user}:${Redacted.value(value.value)}`);
+      }
+      return value.value;
     });
 
     // Runs under the account's lock.
