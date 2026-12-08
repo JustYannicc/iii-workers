@@ -1,8 +1,9 @@
-// What a person does with a Google Doc as a file: copying, renaming, moving, sharing, version
-// history, publishing, downloading, emailing. Google's Drive API (or Gmail's, Drive Activity's,
-// Apps Script's) offers each; this worker reaches only docs.googleapis.com, one origin per
-// service, so each function has the input and output it will keep and fails with NotOffered until
-// it calls the worker that holds that API.
+// What a person does with a Google Doc as a file in Drive: copying, renaming, moving, starring,
+// trashing, its details, version history and activity, and its bound scripts. Google's Drive API
+// (or Drive Activity's, Apps Script's) offers each; this worker reaches only docs.googleapis.com,
+// one origin per service, so each function has the input and output it will keep and fails with
+// NotOffered until it calls the worker that holds that API. Sharing and getting the document out
+// are in planned-sharing.ts.
 import { Schema } from "effect";
 import { reads, writes } from "google-suite";
 import { Id } from "signalbox-connect/service";
@@ -11,10 +12,11 @@ import { account, documentId } from "./fields.ts";
 import { Done, notOffered, refuse } from "./planned.ts";
 
 const doc = { account, document_id: documentId };
-const email = Schema.String.check(Schema.isPattern(/^[^@\s]+@[^@\s]+$/u));
 
+// The Drive worker is drive on the engine today and becomes google-drive; the functions named are
+// google-drive's, with drive's name where drive has it already.
 const inDrive = (method: string, func: string) =>
-  `the Drive API's ${method}, through the google-drive worker's ${func}`;
+  `the Drive API's ${method}, through the Drive worker's ${func}`;
 const outside = (method: string) =>
   `The Docs API has no ${method}; Drive's API does, under another address than this worker's.`;
 
@@ -67,7 +69,10 @@ export const moveDocument = notOffered({
   mark: writes,
   output: Done,
   reason: outside("folders"),
-  route: inDrive("files.update and shortcuts", "google-drive::files::move"),
+  route: inDrive(
+    "files.update, or files.create for a shortcut",
+    "google-drive::files::update, or google-drive::files::create for a shortcut"
+  ),
 });
 
 export const starDocument = notOffered({
@@ -94,85 +99,7 @@ export const trashDocument = notOffered({
   mark: writes,
   output: Done,
   reason: outside("trash"),
-  route: inDrive("files.update (trashed)", "google-drive::files::trash"),
-});
-
-export const shareDocument = notOffered({
-  capability:
-    "Share: people and groups, general access, transferring ownership",
-  id: "google-docs::documents::share",
-  input: Schema.Struct({
-    ...doc,
-    domain: Schema.optionalKey(Schema.String),
-    email: Schema.optionalKey(email),
-    message: Schema.optionalKey(Schema.String),
-    notify: Schema.optionalKey(Schema.Boolean),
-    role: Schema.Literals(["reader", "commenter", "writer", "owner"]),
-    type: Schema.optionalKey(
-      Schema.Literals(["user", "group", "domain", "anyone"]).annotate({
-        description: "user unless given.",
-      })
-    ),
-  }),
-  mark: writes,
-  output: Schema.Struct({ permission_id: Schema.String }),
-  reason: outside("sharing"),
-  route: inDrive("permissions.create", "google-drive::permissions::create"),
-});
-
-const Format = Schema.Literals([
-  "txt",
-  "html",
-  "md",
-  "pdf",
-  "docx",
-  "odt",
-  "rtf",
-  "epub",
-]);
-
-export const emailDocument = notOffered({
-  capability: "File > Email > Email collaborators, Email this file",
-  id: "google-docs::documents::email",
-  input: Schema.Struct({
-    ...doc,
-    attach_as: Schema.optionalKey(
-      Format.annotate({
-        description: "Attach it in this format; a link unless given.",
-      })
-    ),
-    message: Schema.optionalKey(Schema.String),
-    subject: Schema.optionalKey(Schema.String),
-    to: Schema.Array(email).check(Schema.isMinLength(1)),
-  }),
-  mark: writes,
-  output: Done,
-  reason:
-    "The Docs API sends no mail; Gmail's API does, and attaching a file needs Drive's export.",
-  route:
-    "the gmail worker's drafts, with the document's link or its export from the google-drive worker",
-});
-
-export const exportDocument = notOffered({
-  capability:
-    "File > Download as .txt, .html, Markdown, .pdf, .docx, .odt, .rtf or .epub; File > Print",
-  id: "google-docs::documents::export",
-  input: Schema.Struct({ ...doc, format: Format }),
-  mark: reads,
-  output: Schema.Struct({
-    base64: Schema.NullOr(Schema.String).annotate({
-      description: "The file, for a format that is not text.",
-    }),
-    content_type: Schema.String,
-    text: Schema.NullOr(Schema.String).annotate({
-      description: "The file, for txt, html and md.",
-    }),
-  }),
-  reason: outside("export"),
-  route: inDrive(
-    "files.export",
-    "google-drive::files::read for text, and its download once connect carries bytes"
-  ),
+  route: inDrive("files.update (trashed)", "google-drive::files::update"),
 });
 
 export const listVersions = notOffered({
@@ -194,22 +121,6 @@ export const listVersions = notOffered({
   route: inDrive("revisions.list", "google-drive::revisions::list"),
 });
 
-export const publishDocument = notOffered({
-  capability: "File > Share > Publish to web",
-  id: "google-docs::documents::publish",
-  input: Schema.Struct({ ...doc, published: Schema.Boolean }),
-  mark: writes,
-  output: Schema.Struct({
-    published: Schema.Boolean,
-    web_link: Schema.NullOr(Schema.String),
-  }),
-  reason: outside("publishing"),
-  route: inDrive(
-    "revisions.update (published)",
-    "google-drive::revisions::publish"
-  ),
-});
-
 export const documentDetails = notOffered({
   capability: "File > Details: owner, location, created, modified",
   id: "google-docs::documents::details",
@@ -223,7 +134,7 @@ export const documentDetails = notOffered({
     title: Schema.String,
   }),
   reason: outside("file details"),
-  route: inDrive("files.get", "google-drive::files::get"),
+  route: inDrive("files.get", "files::get (drive::files::get today)"),
 });
 
 export const documentActivity = notOffered({
@@ -238,22 +149,8 @@ export const documentActivity = notOffered({
   }),
   reason:
     "The Docs API has no views; the Drive Activity API has them, under another address.",
-  route: "the Drive Activity API, through the google-drive worker",
-});
-
-export const requestApproval = notOffered({
-  capability: "File > Approvals",
-  id: "google-docs::approvals::request",
-  input: Schema.Struct({
-    ...doc,
-    due_at: Schema.optionalKey(Schema.String),
-    message: Schema.optionalKey(Schema.String),
-    reviewers: Schema.Array(email).check(Schema.isMinLength(1)),
-  }),
-  mark: writes,
-  output: Schema.Struct({ approval_id: Schema.String }),
-  reason: outside("approvals"),
-  route: inDrive("approvals", "google-drive::approvals::request"),
+  route:
+    "the Drive Activity API, through the Drive worker's google-drive::activity::list",
 });
 
 export const runExtension = notOffered({
@@ -279,14 +176,9 @@ export const fileGaps = [
   moveDocument,
   starDocument,
   trashDocument,
-  shareDocument,
-  emailDocument,
-  exportDocument,
   listVersions,
-  publishDocument,
   documentDetails,
   documentActivity,
-  requestApproval,
   runExtension,
 ] as const;
 
@@ -297,13 +189,8 @@ export const fileRefusals = [
   refuse(moveDocument),
   refuse(starDocument),
   refuse(trashDocument),
-  refuse(shareDocument),
-  refuse(emailDocument),
-  refuse(exportDocument),
   refuse(listVersions),
-  refuse(publishDocument),
   refuse(documentDetails),
   refuse(documentActivity),
-  refuse(requestApproval),
   refuse(runExtension),
 ] as const;

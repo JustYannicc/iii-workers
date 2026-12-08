@@ -57,6 +57,11 @@ export const Post = Schema.Struct({
 });
 export type Post = typeof Post.Type;
 
+const repliesCut = Schema.Boolean.annotate({
+  description:
+    "The thread alone was larger than one answer carries, so its last replies were left out.",
+});
+
 export const CommentThread = Schema.Struct({
   comment_id: Schema.String,
   head: Schema.NullOr(Post),
@@ -72,12 +77,14 @@ export const CommentThread = Schema.Struct({
     })
   ).annotate({ description: "Where in the document the comment is now." }),
   replies: Schema.Array(Post),
+  replies_cut: repliesCut,
   status: Schema.String.annotate({ description: "OPEN or RESOLVED." }),
 });
 
 export const SuggestionThread = Schema.Struct({
   head: Schema.NullOr(Post),
   replies: Schema.Array(Post),
+  replies_cut: repliesCut,
   status: Schema.String.annotate({
     description: "OPEN, ACCEPTED or REJECTED.",
   }),
@@ -89,18 +96,18 @@ export const SuggestionThread = Schema.Struct({
 
 const cut = Schema.Boolean.annotate({
   description:
-    "There were more threads than one answer carries (the getMaxChars setting); pass next as from for the rest.",
+    "There were more threads than one answer carries (the getMaxChars setting); pass next as after for the rest.",
 });
 
-const from = Schema.optionalKey(
-  Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)).annotate({
+const after = Schema.optionalKey(
+  Schema.String.annotate({
     description:
-      "Skip this many threads: the next of the answer before. 0 unless given.",
+      "Read on after this thread: the next of the answer before. Threads come oldest first, so resolving, deleting or adding threads between pages skips or repeats none.",
   })
 );
 
-const next = Schema.NullOr(Schema.Int).annotate({
-  description: "Pass as from to read on; null when every thread was answered.",
+const next = Schema.NullOr(Schema.String).annotate({
+  description: "Pass as after to read on; null when every thread was answered.",
 });
 
 export const listComments = defineFunction({
@@ -112,7 +119,7 @@ export const listComments = defineFunction({
   input: Schema.Struct({
     account,
     document_id: documentId,
-    from,
+    after,
     status: Schema.optionalKey(
       Schema.Literals(["OPEN", "RESOLVED"]).annotate({
         description: "Only these; every comment when left out.",
@@ -142,7 +149,7 @@ export const listSuggestions = defineFunction({
   input: Schema.Struct({
     account,
     document_id: documentId,
-    from,
+    after,
     status: Schema.optionalKey(
       Schema.Literals(["OPEN", "ACCEPTED", "REJECTED"]).annotate({
         description: "Only these; every suggestion when left out.",
@@ -162,7 +169,8 @@ const assignee = Schema.optionalKey(
     Schema.isPattern(/^[^@\s]+@[^@\s]+$/u),
     utf8(2048)
   ).annotate({
-    description: "Assign the comment to this person, who is notified.",
+    description:
+      "Assign the comment to this person, who is notified. On a reply, Google refuses it unless the comment was assigned when it was made.",
   })
 );
 

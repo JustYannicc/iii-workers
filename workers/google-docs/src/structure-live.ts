@@ -45,19 +45,24 @@ export const updateDocumentStyleLive = implement(updateDocumentStyle, (input) =>
 export const updateNamedStyleLive = implement(updateNamedStyle, (input) =>
   one(input, {
     updateNamedStyle: {
-      // Google wants namedStyleType in every mask.
-      fields: [
-        "namedStyleType",
-        ...(input.fields === undefined
-          ? [
-              ...prefixed("textStyle", input.text_style),
-              ...prefixed("paragraphStyle", input.paragraph_style),
-            ]
-          : input.fields
-              .split(",")
-              .map((field) => field.trim())
-              .filter((field) => field !== "" && field !== "namedStyleType")),
-      ].join(","),
+      // Google wants namedStyleType in every mask, but "*" alone already names every field.
+      fields:
+        input.fields?.trim() === "*"
+          ? "*"
+          : [
+              "namedStyleType",
+              ...(input.fields === undefined
+                ? [
+                    ...prefixed("textStyle", input.text_style),
+                    ...prefixed("paragraphStyle", input.paragraph_style),
+                  ]
+                : input.fields
+                    .split(",")
+                    .map((field) => field.trim())
+                    .filter(
+                      (field) => field !== "" && field !== "namedStyleType"
+                    )),
+            ].join(","),
       namedStyle: given({
         namedStyleType: input.named_style_type,
         paragraphStyle: input.paragraph_style,

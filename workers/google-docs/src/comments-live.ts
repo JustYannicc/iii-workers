@@ -24,16 +24,57 @@ import { service } from "./service.ts";
 import { settings } from "./settings.ts";
 import { anchorsOf, commentOf, suggestionOf, Threads } from "./threads.ts";
 
+interface Thread {
+  readonly head: { readonly created_at: string | null } | null;
+  readonly replies: readonly unknown[];
+}
+
+/** Where a thread sorts: when it was started, then its id. */
+const keyOf = (thread: Thread, id: string) =>
+  `${thread.head?.created_at ?? ""}|${id}`;
+
+/** A thread with its last replies left out until it fits `most` characters of JSON. */
+const fitted = <A extends Thread>(thread: A, most: number): A => {
+  let replies = [...thread.replies];
+  while (
+    replies.length > 0 &&
+    JSON.stringify({ ...thread, replies }).length > most
+  ) {
+    replies = replies.slice(0, -1);
+  }
+  return {
+    ...thread,
+    replies,
+    replies_cut: replies.length < thread.replies.length,
+  };
+};
+
 /**
- * The threads from `start` on that fit `most` characters of JSON, at least one so a long thread
- * cannot stall the reading, and where the next page starts.
+ * The threads after the cursor, oldest first, that fit `most` characters of JSON, at least one so
+ * a long thread cannot stall the reading, and the cursor for the next page.
  */
-const pageOf = <A>(all: readonly A[], start: number, most: number) => {
-  const rest = all.slice(start);
-  const fitted = within(rest, most);
-  const kept = fitted.kept.length === 0 ? rest.slice(0, 1) : fitted.kept;
-  const more = start + kept.length < all.length;
-  return { cut: more, kept, next: more ? start + kept.length : null };
+const pageOf = <A extends Thread>(
+  all: readonly A[],
+  idOf: (thread: A) => string,
+  after: string | undefined,
+  most: number
+) => {
+  const sorted = all.toSorted((a, b) =>
+    keyOf(a, idOf(a)).localeCompare(keyOf(b, idOf(b)))
+  );
+  const rest =
+    after === undefined
+      ? sorted
+      : sorted.filter((thread) => keyOf(thread, idOf(thread)) > after);
+  const fits = within(rest, most);
+  const [first] = rest;
+  const kept =
+    fits.kept.length === 0 && first !== undefined
+      ? [fitted(first, most)]
+      : fits.kept;
+  const last = kept.at(-1);
+  const more = rest.length > kept.length && last !== undefined;
+  return { cut: more, kept, next: more ? keyOf(last, idOf(last)) : null };
 };
 
 const threadsOf = (input: {
@@ -62,7 +103,12 @@ export const listCommentsLive = implement(listComments, (input) =>
             each.ranges.length === 0 ||
             each.ranges.some((range) => range.tab_id === input.tab_id))
       );
-    const part = pageOf(all, input.from ?? 0, getMaxChars);
+    const part = pageOf(
+      all,
+      (thread) => thread.comment_id,
+      input.after,
+      getMaxChars
+    );
     log.set({ document: { comments: all.length, cut: part.cut } });
     return {
       comments: part.kept,
@@ -83,7 +129,12 @@ export const listSuggestionsLive = implement(listSuggestions, (input) =>
       .filter(
         (each) => input.status === undefined || each.status === input.status
       );
-    const part = pageOf(all, input.from ?? 0, getMaxChars);
+    const part = pageOf(
+      all,
+      (thread) => thread.suggestion_id,
+      input.after,
+      getMaxChars
+    );
     log.set({ document: { cut: part.cut, suggestions: all.length } });
     return {
       cut: part.cut,
