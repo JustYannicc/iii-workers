@@ -1,5 +1,5 @@
 // A service whose address is each account's own, as a Zendesk subdomain or a self-hosted GitLab
-// is. Here the stand-in answers at 127.0.0.1 and at localhost: two sites, two origins.
+// is. Here two stand-in services on two ports of this machine are two sites: the port is the site.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
@@ -10,23 +10,25 @@ import type { OAuthService } from "../src/contracts.ts";
 import { requestLive } from "../src/functions.ts";
 import { whyNot } from "../src/services.ts";
 import { SignIns } from "../src/sign-in.ts";
+import { isSite } from "../src/sites.ts";
 import { makeWorld, open } from "./harness.ts";
 import { startProvider } from "./provider.ts";
 
-const provider = await startProvider();
-const { port } = new URL(provider.service.api.base_url);
-const AT = `http://{site}:${port}`;
+const [first, second] = await Promise.all([startProvider(), startProvider()]);
+const portOf = (provider: typeof first) =>
+  new URL(provider.service.api.base_url).port;
+const AT = "http://localhost:{site}";
 
 const SITE = {
-  example: "localhost",
-  name: "Your desk's host",
-  pattern: "^(localhost|127\\.0\\.0\\.1)$",
-};
+  example: portOf(first),
+  kind: "label",
+  name: "Your desk's port",
+} as const;
 
 const desk: OAuthService = {
-  ...provider.service,
+  ...first.service,
   api: { base_url: AT },
-  auth: { ...provider.service.auth, issuer: AT },
+  auth: { ...first.service.auth, issuer: AT },
   id: "desk",
   name: "Desk",
   site: SITE,
@@ -39,36 +41,57 @@ const failure = <A, E>(exit: Exit.Exit<A, E>): E => {
   return reason.error;
 };
 
+// A browser: start, consent at whichever stand-in the link went to, come back.
 const signIn = (account: string, site?: string) =>
   Effect.gen(function* signInAt() {
     const signIns = yield* SignIns;
     const url = yield* signIns.begin(desk, account, [], site);
-    return yield* signIns.finish(provider.consent(url));
+    const at = new URL(url).port === portOf(first) ? first : second;
+    return yield* signIns.finish(at.consent(url));
   });
 
-await test("a description with {site} needs a site, anchored, whose example fits", () => {
+await test("a description with {site} needs a site description, and every address it fills in must be safe", () => {
   assert.equal(whyNot(desk), undefined);
   const { site: _site, ...siteless } = desk;
   assert.match(whyNot(siteless) ?? "", /go together/u);
-  assert.match(
-    whyNot({ ...desk, site: { ...SITE, pattern: "localhost" } }) ?? "",
-    /anchored/u
-  );
-  assert.match(
-    whyNot({ ...desk, site: { ...SITE, example: "evil.example.com" } }) ?? "",
-    /does not match/u
-  );
+  // Plain HTTP to wherever a person points it is refused; to this machine only it is fine.
+  const anywhere: OAuthService = {
+    ...desk,
+    api: { base_url: "http://{site}" },
+    auth: { ...desk.auth, issuer: "http://{site}" },
+    site: { example: "localhost", kind: "label", name: "host" },
+  };
+  assert.equal(isSite(anywhere, "localhost"), true);
+  assert.equal(isSite(anywhere, "evil"), false);
+  const hosted: OAuthService = {
+    ...desk,
+    api: { base_url: "https://{site}" },
+    auth: { ...desk.auth, issuer: "https://{site}" },
+    site: { example: "git.example.com", kind: "host", name: "host" },
+  };
+  assert.equal(isSite(hosted, "git.example.com"), true);
+  for (const inside of [
+    // check-public: allow-next-line an address the test proves is refused
+    "10.0.0.5",
+    "localhost",
+    "intranet",
+    // check-public: allow-next-line a name the test proves is refused
+    "printer.local",
+    "Git.Example.com",
+  ]) {
+    assert.equal(isSite(hosted, inside), false, inside);
+  }
 });
 
 await test("each account signs in at its own site and is served there", async () => {
+  first.person = { email: "ada@example.com", id: "u-1" };
+  second.person = { email: "bo@example.com", id: "u-2" };
   const { close, run } = open(makeWorld());
   const exit = await run(
     Effect.gen(function* twoSites() {
       yield* services.set(desk.id, desk);
-      provider.person = { email: "ada@example.com", id: "u-1" };
-      const first = yield* signIn("main", "127.0.0.1");
-      provider.person = { email: "bo@example.com", id: "u-2" };
-      const second = yield* signIn("other", "localhost");
+      const one = yield* signIn("main", portOf(first));
+      const two = yield* signIn("other", portOf(second));
       const answers = yield* Effect.all([
         requestLive.handler({
           account: "main",
@@ -83,35 +106,47 @@ await test("each account signs in at its own site and is served there", async ()
           service: "desk",
         }),
       ]);
-      return { answers, first: first.record, second: second.record };
+      return { answers, one: one.record, two: two.record };
     })
   );
   await close();
-  if (Exit.isFailure(exit)) {
-    console.log("DEBUG", JSON.stringify(exit.cause, null, 1).slice(0, 1500));
-  }
   assert.ok(Exit.isSuccess(exit));
-  const { answers, first, second } = exit.value;
-  assert.equal(first.site, "127.0.0.1");
-  assert.equal(onOf(first).desk, `http://127.0.0.1:${port}`);
-  assert.equal(second.site, "localhost");
-  assert.equal(onOf(second).desk, `http://localhost:${port}`);
+  const { answers, one, two } = exit.value;
+  assert.equal(one.site, portOf(first));
+  assert.equal(onOf(one).desk, `http://localhost:${portOf(first)}`);
+  assert.equal(two.site, portOf(second));
+  assert.equal(onOf(two).desk, `http://localhost:${portOf(second)}`);
   assert.deepEqual(
     answers.map((answer) => answer.status),
     [200, 200]
   );
 });
 
+await test("the same person at two sites is two accounts", async () => {
+  first.person = { email: "ada@example.com", id: "u-1" };
+  second.person = { email: "ada@example.com", id: "u-1" };
+  const { close, run } = open(makeWorld());
+  const exit = await run(
+    Effect.gen(function* samePerson() {
+      yield* services.set(desk.id, desk);
+      yield* signIn("main", portOf(first));
+      return yield* signIn("other", portOf(second));
+    })
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit));
+});
+
 await test("a sign-in names a site that fits, and an account keeps the one it has", async () => {
-  provider.person = { email: "ada@example.com", id: "u-1" };
+  first.person = { email: "ada@example.com", id: "u-1" };
   const { close, run } = open(makeWorld());
   const exit = await run(
     Effect.gen(function* refusals() {
       yield* services.set(desk.id, desk);
       const none = yield* Effect.exit(signIn("main"));
       const elsewhere = yield* Effect.exit(signIn("main", "evil.example.com"));
-      yield* signIn("main", "127.0.0.1");
-      const moved = yield* Effect.exit(signIn("main", "localhost"));
+      yield* signIn("main", portOf(first));
+      const moved = yield* Effect.exit(signIn("main", portOf(second)));
       // Signing in again without naming the site keeps the account's.
       yield* signIn("main");
       return {
@@ -126,7 +161,7 @@ await test("a sign-in names a site that fits, and an account keeps the one it ha
   assert.ok(Exit.isSuccess(exit));
   const { elsewhere, kept, moved, none } = exit.value;
   assert.equal(failure(none).kind, "site");
-  assert.match(failure(elsewhere).reason, /is not a Your desk's host/u);
-  assert.match(failure(moved).reason, /is connected to 127\.0\.0\.1/u);
-  assert.equal(kept.site, "127.0.0.1");
+  assert.match(failure(elsewhere).reason, /is not a Your desk's port/u);
+  assert.match(failure(moved).reason, /is connected to/u);
+  assert.equal(kept.site, portOf(first));
 });

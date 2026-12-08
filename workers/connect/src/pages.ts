@@ -292,6 +292,31 @@ export const connectedPage = (
     `<h1>${escape(serviceName)} is connected</h1><p>${account.secret === undefined ? "Signed in" : "Linked"} as ${escape(account.identity.name)} and saved as <code>${escape(account.account)}</code>.${account.default ? ` It is the default ${escape(serviceName)} account.` : ` Say "${escape(account.account)}" when you mean this account.`}</p>${withheld.length === 0 ? "" : `<p class="note">${escape(withheld.join(" and "))} ${withheld.length === 1 ? "was" : "were"} not turned on: the access ${withheld.length === 1 ? "it needs" : "they need"} was not given. Turn ${withheld.length === 1 ? "it" : "them"} on from the accounts page when you want.</p>`}<p class="muted">${account.secret === undefined ? "It renews by itself. " : ""}You can close this tab.</p><p><a class="button" href="${escape(base)}/connect">All accounts</a></p>`
   );
 
+/**
+ * Before a sign-in goes to an address a link named rather than this page's own form: where it
+ * goes, and a button the person presses if that is where they meant to sign in.
+ */
+export const confirmPage = (
+  base: string,
+  serviceName: string,
+  address: string,
+  params: Readonly<Record<string, string>>
+): PageResponse =>
+  page(
+    200,
+    `Sign in to ${serviceName}?`,
+    `<h1>Sign in to ${escape(serviceName)} at ${escape(address)}?</h1><p>The link you followed sends you to <code>${escape(address)}</code> to sign in. Continue only if that is your ${escape(serviceName)}.</p><form method="get" action="${escape(base)}/connect/start">${Object.entries(
+      params
+    )
+      .map(
+        ([name, value]) =>
+          `<input type="hidden" name="${escape(name)}" value="${escape(value)}">`
+      )
+      .join(
+        ""
+      )}<p class="actions"><button class="button" type="submit">Continue to ${escape(address)}</button><a class="button again" href="${escape(base)}/connect">Cancel</a></p></form>`
+  );
+
 export const failedPage = (
   base: string,
   status: number,

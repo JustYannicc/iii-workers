@@ -1,9 +1,10 @@
 // Requests to a service's API as one of its accounts. The token or key goes only to the
 // service's own origin, and a refused token is renewed once before the answer is given up on.
-import { Effect, Option, Predicate, Redacted } from "effect";
+import { Effect, Option, Predicate, Redacted, Stream } from "effect";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 
 import type { AccountRecord } from "./accounts.ts";
+import { isLoopbackHttp, safeAddress } from "./addresses.ts";
 import {
   AnswerTooLarge,
   RequestRefused,
@@ -12,7 +13,6 @@ import {
 } from "./contracts.ts";
 import type { Service } from "./contracts.ts";
 import { Credentials } from "./credentials.ts";
-import { isLoopbackHttp } from "./oauth.ts";
 import { settings } from "./settings.ts";
 
 export interface ApiRequest {
@@ -27,6 +27,8 @@ export interface ApiRequest {
   readonly content_type?: string | undefined;
   /** json (the default): parse JSON, pass text on. base64: pass the bytes on, base64-encoded. */
   readonly answer?: "json" | "base64" | undefined;
+  /** The Accept header for this request, in place of the description's or JSON. */
+  readonly accept?: string | undefined;
 }
 
 export interface ApiResponse {
@@ -34,7 +36,31 @@ export interface ApiResponse {
   /** Parsed JSON, or text, or null when the response was empty; base64 when asked for. */
   readonly body: unknown;
   readonly content_type: string | null;
+  /** The answer's headers a caller may need: paging, redirects, rate limits. */
+  readonly headers: Readonly<Record<string, string>>;
 }
+
+// Headers passed back to the caller: none of them can carry a credential.
+const PASSED =
+  /^(?:link|location|retry-after|x-ratelimit-.+|ratelimit(?:-.+)?)$/u;
+
+const passedOn = (headers: Readonly<Record<string, string>>) =>
+  Object.fromEntries(
+    Object.entries(headers).filter(([name]) => PASSED.test(name.toLowerCase()))
+  );
+
+/** The Accept a request goes with: its own, the description's, or JSON. */
+const accepting = (service: Service, request: ApiRequest) => {
+  const fixed = Object.keys(service.api.headers ?? {}).some(
+    (name) => name.toLowerCase() === "accept"
+  );
+  if (request.accept !== undefined) {
+    return HttpClientRequest.setHeader("accept", request.accept);
+  }
+  return fixed
+    ? (self: HttpClientRequest.HttpClientRequest) => self
+    : HttpClientRequest.acceptJson;
+};
 
 const TIMEOUT = "30 seconds";
 
@@ -56,6 +82,11 @@ export const urlOf = (
     if (!path.startsWith("/") || path.startsWith("//") || path.includes("\\")) {
       return yield* new RequestRefused({
         reason: `path must be a path under ${service.api.base_url}, such as /api/v1/tasks; got ${path}`,
+      });
+    }
+    if (!safeAddress(service.api.base_url)) {
+      return yield* new RequestRefused({
+        reason: `${service.api.base_url} is not an HTTPS address`,
       });
     }
     const base = new URL(service.api.base_url);
@@ -217,14 +248,43 @@ const parse = (text: string, contentType: string | undefined): unknown => {
   return text;
 };
 
-/** An answer that says the token was refused, from an API that says so with a 200 (Slack). */
-const refusedToken = (service: Service, body: unknown): boolean => {
-  const rule = service.api.token_refused;
-  if (rule === undefined) {
-    return false;
+/**
+ * The status an answer stands for. An API that answers everything with 200 (Slack) says in the
+ * body that the token was refused (401) or that the request failed (400).
+ */
+export const statusOf = (
+  service: Service,
+  body: unknown,
+  status: number
+): number => {
+  if (status < 200 || status >= 300) {
+    return status;
   }
-  const value = field(body, rule.field);
-  return value !== undefined && rule.values.includes(value);
+  const { failed, token_refused: refused } = service.api;
+  if (refused !== undefined) {
+    const said = valueAt(body, refused.field);
+    // Booleans and numbers count as they read: ok: false matches "false".
+    if (
+      (typeof said === "string" ||
+        typeof said === "number" ||
+        typeof said === "boolean") &&
+      refused.values.includes(String(said))
+    ) {
+      return 401;
+    }
+  }
+  return failed !== undefined && valueAt(body, failed.field) === failed.equals
+    ? 400
+    : status;
+};
+
+/** A field of an answer by its name, or by a dotted path such as user.emailAddress. */
+const valueAt = (body: unknown, path: string): unknown => {
+  let value: unknown = body;
+  for (const part of path.split(".")) {
+    value = Predicate.hasProperty(value, part) ? value[part] : undefined;
+  }
+  return value;
 };
 
 const MOST_HOPS = 5;
@@ -268,7 +328,7 @@ const follow = Effect.fnUntraced(function* follow(
     const repeat = response.status === 307 || response.status === 308;
     const plain = HttpClientRequest.make(repeat ? request.method : "GET")(
       next
-    ).pipe(HttpClientRequest.acceptJson);
+    ).pipe(accepting(service, request));
     const withCredential =
       next.origin === own
         ? plain.pipe(
@@ -285,16 +345,60 @@ const follow = Effect.fnUntraced(function* follow(
   return response;
 });
 
-/** A text answer with the credential blanked out wherever the service echoed it. */
-const scrub = (text: string, token: Redacted.Redacted): string => {
+/**
+ * An answer with the credential blanked out wherever the service echoed it, as it is or
+ * URL-encoded. Done on the bytes, so it holds for a file as much as for text: latin1 maps every
+ * byte to one character and back.
+ */
+const scrubBytes = (bytes: Buffer, token: Redacted.Redacted): Buffer => {
   const value = Redacted.value(token);
-  // Too short to be told from ordinary text; no real credential is.
+  // Too short to be told from ordinary bytes; no real credential is.
   if (value.length < 8) {
-    return text;
+    return bytes;
   }
-  return text
-    .replaceAll(value, "[withheld]")
-    .replaceAll(encodeURIComponent(value), "[withheld]");
+  const forms = [value, encodeURIComponent(value)].map((form) =>
+    Buffer.from(form, "utf-8").toString("latin1")
+  );
+  const text = bytes.toString("latin1");
+  if (!forms.some((form) => text.includes(form))) {
+    return bytes;
+  }
+  let scrubbed = text;
+  for (const form of forms) {
+    scrubbed = scrubbed.replaceAll(form, "[withheld]");
+  }
+  return Buffer.from(scrubbed, "latin1");
+};
+
+/**
+ * What an answer says, whatever it was asked for as. JSON is parsed and has the fields the
+ * service names withheld; when that changed anything, the rewritten bytes go in place of the
+ * originals, so a download cannot get around it.
+ */
+const answerOf = (
+  service: Service,
+  bytes: Buffer,
+  type: string | null
+): { readonly body: unknown; readonly rewritten?: Buffer } => {
+  const text = bytes.toString("utf-8");
+  const body = withhold(
+    parse(text, type ?? undefined),
+    service.api.withhold ?? []
+  );
+  if ((service.api.withhold ?? []).length === 0) {
+    return { body };
+  }
+  // Whatever type the service gave, JSON that holds a withheld field is rewritten without it.
+  let json: unknown;
+  try {
+    json = JSON.parse(text) as unknown;
+  } catch {
+    return { body };
+  }
+  const kept = withhold(json, service.api.withhold ?? []);
+  return JSON.stringify(kept) === JSON.stringify(json)
+    ? { body }
+    : { body, rewritten: Buffer.from(JSON.stringify(kept), "utf-8") };
 };
 
 /** The request with its body: JSON, or bytes as they are. Never both. */
@@ -337,7 +441,7 @@ export const send = Effect.fn("connect.send")(function* send(
   const base = HttpClientRequest.make(request.method)(url).pipe(
     HttpClientRequest.setHeaders(service.api.headers ?? {}),
     credential(service, token),
-    HttpClientRequest.acceptJson
+    accepting(service, request)
   );
   const outgoing = yield* withBody(base, request);
   const { most_answer_megabytes: megabytes } = yield* settings.get;
@@ -352,24 +456,27 @@ export const send = Effect.fn("connect.send")(function* send(
     if (announced > most) {
       return yield* tooLarge(announced);
     }
-    const bytes = new Uint8Array(yield* response.arrayBuffer);
-    if (bytes.byteLength > most) {
-      return yield* tooLarge(bytes.byteLength);
-    }
-    const body =
-      request.answer === "base64"
-        ? Buffer.from(bytes).toString("base64")
-        : withhold(
-            parse(
-              scrub(new TextDecoder().decode(bytes), token),
-              type ?? undefined
-            ),
-            service.api.withhold ?? []
-          );
+    // Read as it arrives, counted after decompression, and given up the moment it is too much:
+    // a service that sends more than it announced, or announces nothing, is stopped all the same.
+    const chunks: Uint8Array[] = [];
+    let size = 0;
+    yield* response.stream.pipe(
+      Stream.runForEach((chunk) => {
+        size += chunk.byteLength;
+        chunks.push(chunk);
+        return size > most ? Effect.fail(tooLarge(size)) : Effect.void;
+      })
+    );
+    const bytes = scrubBytes(Buffer.concat(chunks), token);
+    const read = answerOf(service, bytes, type);
     return {
-      body,
+      body:
+        request.answer === "base64"
+          ? (read.rewritten ?? bytes).toString("base64")
+          : read.body,
       content_type: type,
-      status: refusedToken(service, body) ? 401 : response.status,
+      headers: passedOn(response.headers),
+      status: statusOf(service, read.body, response.status),
     } satisfies ApiResponse;
   }).pipe(
     Effect.timeout(TIMEOUT),

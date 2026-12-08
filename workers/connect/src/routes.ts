@@ -27,6 +27,7 @@ import { operatorClients } from "./oauth.ts";
 import * as pages from "./pages.ts";
 import { settings } from "./settings.ts";
 import { SignIns } from "./sign-in.ts";
+import { atSite, isSite } from "./sites.ts";
 
 // A script on another site asking for this page would be handed every account's name. A person
 // following a link is a navigation; anything else from another site is refused.
@@ -108,47 +109,62 @@ const ticked = (query: Readonly<Record<string, string>>): string[] =>
     .filter((name) => name.startsWith("on."))
     .map((name) => name.slice(3));
 
-export const startPageLive = implement(startPage, ({ query_params: query }) =>
-  Effect.gen(function* startPageHandler() {
-    const log = yield* EvlogLogger;
-    const base = yield* publicUrl;
-    const found = yield* findService(query.service ?? "").pipe(Effect.option);
-    if (Option.isNone(found)) {
-      return pages.failedPage(
-        base,
-        404,
-        "That service is not available here right now."
-      );
-    }
-    const service = found.value;
-    // Without a name there is nothing to sign in: the page asks for one.
-    if (query.account === undefined) {
-      return pages.redirect(signInUrl(base, service.id));
-    }
-    const account = pages.tidyName(query.account);
-    log.set({ connect: { account, service: service.id } });
-    if (!isLabel(account)) {
-      return pages.failedPage(
-        base,
-        400,
-        "That name cannot be used. Pick a short one made of letters and digits, such as work."
-      );
-    }
-    return yield* (yield* SignIns)
-      .begin(service, account, ticked(query), filled(query.site))
-      .pipe(
-        Effect.map(pages.redirect),
-        Effect.catch((error) =>
-          Effect.sync(() => {
-            log.set({ connect: { refused: error.kind } });
-            return pages.failedPage(base, 502, error.reason, {
-              href: signInUrl(base, service.id, account),
-              label: "Try again",
-            });
-          })
-        )
-      );
-  })
+export const startPageLive = implement(
+  startPage,
+  ({ headers, query_params: query }) =>
+    Effect.gen(function* startPageHandler() {
+      const log = yield* EvlogLogger;
+      const base = yield* publicUrl;
+      const found = yield* findService(query.service ?? "").pipe(Effect.option);
+      if (Option.isNone(found)) {
+        return pages.failedPage(
+          base,
+          404,
+          "That service is not available here right now."
+        );
+      }
+      const service = found.value;
+      // Without a name there is nothing to sign in: the page asks for one.
+      if (query.account === undefined) {
+        return pages.redirect(signInUrl(base, service.id));
+      }
+      const account = pages.tidyName(query.account);
+      log.set({ connect: { account, service: service.id } });
+      if (!isLabel(account)) {
+        return pages.failedPage(
+          base,
+          400,
+          "That name cannot be used. Pick a short one made of letters and digits, such as work."
+        );
+      }
+      // An address named by a link, not typed on this page, is shown before anyone goes there.
+      const site = filled(query.site)?.toLowerCase();
+      if (
+        site !== undefined &&
+        headers["sec-fetch-site"] !== "same-origin" &&
+        isSite(service, site)
+      ) {
+        const at = atSite(service, site);
+        const address = new URL(
+          at.auth.type === "oauth2" ? at.auth.issuer : at.api.base_url
+        ).origin;
+        return pages.confirmPage(base, suiteName(service), address, query);
+      }
+      return yield* (yield* SignIns)
+        .begin(service, account, ticked(query), site)
+        .pipe(
+          Effect.map(pages.redirect),
+          Effect.catch((error) =>
+            Effect.sync(() => {
+              log.set({ connect: { refused: error.kind } });
+              return pages.failedPage(base, 502, error.reason, {
+                href: signInUrl(base, service.id, account, site),
+                label: "Try again",
+              });
+            })
+          )
+        );
+    })
 );
 
 export const callbackPageLive = implement(callbackPage, ({ query_params }) =>
@@ -175,10 +191,10 @@ export const callbackPageLive = implement(callbackPage, ({ query_params }) =>
 );
 
 // Linking writes an account, so only this page's own form may ask for it, never another site.
-const fromThisSite = (headers: Readonly<Record<string, string>>) => {
-  const site = headers["sec-fetch-site"];
-  return site === undefined || site === "same-origin" || site === "none";
-};
+// A pasted or forged link reads as none or as another site, and a client that is not a browser
+// sends nothing: only this page's own form is let through.
+const fromThisSite = (headers: Readonly<Record<string, string>>) =>
+  headers["sec-fetch-site"] === "same-origin";
 
 export const linkPageLive = implement(
   linkPage,

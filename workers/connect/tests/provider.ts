@@ -142,6 +142,21 @@ export const startProvider = async (): Promise<Provider> => {
     };
   };
 
+  // A renewal the service will not grant. Slack refuses with 200 and ok: false, as it does
+  // everything.
+  const refuseRenewal = (response: ServerResponse) => {
+    json(
+      response,
+      state.slack ? 200 : 400,
+      state.slack
+        ? { error: "invalid_refresh_token", ok: false }
+        : {
+            error: "invalid_grant",
+            error_description: "The refresh token is invalid.",
+          }
+    );
+  };
+
   const token = async (request: IncomingMessage, response: ServerResponse) => {
     const form = new URLSearchParams(await read(request));
     state.tokenRequests += 1;
@@ -167,9 +182,13 @@ export const startProvider = async (): Promise<Provider> => {
         200,
         state.slack
           ? {
+              // The app's own bot token beside the person's: never theirs.
+              access_token: "bot-access",
               app_id: "A1",
               authed_user: { ...answer, token_type: "user" },
               ok: true,
+              refresh_token: "bot-refresh",
+              token_type: "bot",
             }
           : answer
       );
@@ -193,10 +212,7 @@ export const startProvider = async (): Promise<Provider> => {
     }
     const grant = grants.get(refresh);
     if (state.revoked || grant === undefined) {
-      json(response, 400, {
-        error: "invalid_grant",
-        error_description: "The refresh token is invalid.",
-      });
+      refuseRenewal(response);
       return;
     }
     state.refreshes += 1;
@@ -218,7 +234,12 @@ export const startProvider = async (): Promise<Provider> => {
       request.socket.destroy();
       return;
     }
-    json(response, 200, answer);
+    // Slack renews a person's token at the top of its answer, still calling it a user token.
+    json(
+      response,
+      200,
+      state.slack ? { ...answer, ok: true, token_type: "user" } : answer
+    );
   };
 
   // Who a request is from: a token, a key in x-api-key, or a key with its user as basic auth.
@@ -255,6 +276,22 @@ export const startProvider = async (): Promise<Provider> => {
       json(response, 200, {
         link: `https://x.example.com/?key=${encodeURIComponent(bearer)}`,
         token: bearer,
+      });
+    },
+    // The file again, in pieces and without saying how long it is.
+    "/api/chunked": (_request, response) => {
+      response.writeHead(200, { "content-type": "image/png" });
+      for (let at = 0; at < FILE.length; at += 16) {
+        response.write(FILE.subarray(at, at + 16));
+      }
+      response.end();
+    },
+    // A profile holding a permanent credential of the service's own, as Todoist's does.
+    "/api/profile": (_request, response, _url, bearer) => {
+      json(response, 200, {
+        email: "ada@example.com",
+        echo: bearer,
+        token: "permanent-key",
       });
     },
     // A file as it is: every byte value, so nothing may be read as text on the way.

@@ -243,6 +243,7 @@ export const requestLive = implement(request, (input) =>
       account: record.account,
       body: response.body,
       content_type: response.content_type,
+      headers: response.headers,
       labels: record.labels ?? [],
       status: response.status,
     };

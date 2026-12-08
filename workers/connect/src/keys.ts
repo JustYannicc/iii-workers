@@ -109,6 +109,18 @@ export const link = (input: typeof linkKey.input.Type) =>
     log.set({ connect: { account, service: given.id } });
     const others = yield* accountsOf(suite);
     const existing = others.find((record) => record.account === account);
+    // A key is one account's: linked again under another name or site, it could be sent where
+    // its owner never meant it to go.
+    const holder = (yield* accountsOf()).find(
+      (record) =>
+        record.secret === input.secret &&
+        (record.service !== suite || record.account !== account)
+    );
+    if (holder !== undefined) {
+      return yield* refused(
+        `${input.secret} is already linked as ${holder.service} "${holder.account}". Remove that account first to use the key here.`
+      );
+    }
     const site = yield* siteOf(given, account, existing, input.site);
     const service = atSite(given, site);
     const user = yield* userOf(service, input.user ?? existing?.user);
@@ -132,7 +144,7 @@ export const link = (input: typeof linkKey.input.Type) =>
     };
     const identity = yield* whoseKey(service, trial, input.secret);
     // The same rules as a sign-in: an account keeps its person, and a person has one account.
-    const conflict = personConflict(others, account, identity.id);
+    const conflict = personConflict(others, account, identity.id, site);
     if (conflict?.kind === "wrong_person") {
       return yield* new SignInFailed({
         kind: "wrong_person",

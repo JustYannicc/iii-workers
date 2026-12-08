@@ -5,6 +5,7 @@ import { test } from "node:test";
 
 import { Effect, Exit } from "effect";
 
+import { findAccount } from "../src/accounts.ts";
 import type { OAuthService } from "../src/contracts.ts";
 import { requestLive } from "../src/functions.ts";
 import { connect, makeWorld, open } from "./harness.ts";
@@ -64,6 +65,42 @@ await test("a refused token answered with 200 and ok: false is renewed like a 40
   assert.ok(Exit.isSuccess(exit));
   assert.equal(exit.value.refreshes, 1);
   assert.equal(exit.value.response.status, 200);
+});
+
+await test("a renewal answered as a user token at the top is taken, with the person's refresh token", async () => {
+  const { close, run } = open(makeWorld());
+  const exit = await run(
+    Effect.gen(function* renewal() {
+      yield* connect(provider, "main", chat);
+      const { refreshes } = provider;
+      // Twice: the second renewal can only work with the refresh token the first one stored.
+      provider.expireAccessToken();
+      yield* get();
+      provider.expireAccessToken();
+      const response = yield* get();
+      return { refreshes: provider.refreshes - refreshes, response };
+    })
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit));
+  assert.equal(exit.value.refreshes, 2);
+  assert.equal(exit.value.response.status, 200);
+});
+
+await test("a renewal refused with 200 and ok: false ends the sign-in instead of looking like an outage", async () => {
+  const { close, run } = open(makeWorld());
+  const exit = await run(
+    Effect.gen(function* refusedRenewal() {
+      yield* connect(provider, "main", chat);
+      provider.revoked = true;
+      const result = yield* Effect.exit(get());
+      return { account: yield* findAccount("chat", "main"), result };
+    })
+  );
+  provider.revoked = false;
+  await close();
+  assert.ok(Exit.isSuccess(exit));
+  assert.equal(exit.value.account.status, "needs_sign_in");
 });
 
 await test("a sign-in the service ended surfaces as one that needs a person", async () => {

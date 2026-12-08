@@ -145,3 +145,50 @@ await test("a token the service echoes is blanked out of the answer", async () =
     token: "[withheld]",
   });
 });
+
+await test("an answer that does not say its size is stopped once it passes the limit", async () => {
+  const { close, run } = open(makeWorld({ most_answer_megabytes: 0.0001 }));
+  const exit = await run(
+    Effect.gen(function* unannounced() {
+      yield* connect(provider, "main");
+      return yield* requestLive.handler({
+        answer: "base64",
+        method: "GET",
+        path: "/api/chunked",
+        service: "tasks",
+      });
+    })
+  );
+  await close();
+  assert.equal(failure(exit)._tag, "AnswerTooLarge");
+});
+
+await test("asking for base64 does not get around withheld fields or blanking", async () => {
+  const { close, run } = open(makeWorld());
+  const withholding = {
+    ...provider.service,
+    api: { ...provider.service.api, withhold: ["token"] },
+  };
+  const exit = await run(
+    Effect.gen(function* around() {
+      yield* connect(provider, "main", withholding);
+      return yield* requestLive.handler({
+        answer: "base64",
+        method: "GET",
+        path: "/api/profile",
+        service: "tasks",
+      });
+    })
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit));
+  assert.ok(typeof exit.value.body === "string");
+  const decoded: unknown = JSON.parse(
+    Buffer.from(exit.value.body, "base64").toString("utf-8")
+  );
+  assert.deepEqual(decoded, {
+    echo: "[withheld]",
+    email: "ada@example.com",
+    token: "[withheld]",
+  });
+});

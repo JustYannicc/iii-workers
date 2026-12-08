@@ -16,6 +16,7 @@ import {
   suitesOf,
   takesOf,
 } from "./accounts.ts";
+import { safeAddress } from "./addresses.ts";
 import {
   isOAuth,
   listClients,
@@ -25,14 +26,9 @@ import {
   setClient,
 } from "./contracts.ts";
 import type { Service } from "./contracts.ts";
-import { isLoopbackHttp, operatorClients } from "./oauth.ts";
-import { atSite, whyNotSite } from "./sites.ts";
+import { operatorClients } from "./oauth.ts";
+import { atSite, isSite, whyNotSite } from "./sites.ts";
 import { keyName } from "./token-store.ts";
-
-// Tokens and sign-ins travel to these addresses, so each is HTTPS, or this machine itself.
-const safeAddress = (address: string): boolean =>
-  URL.canParse(address) &&
-  (new URL(address).protocol === "https:" || isLoopbackHttp(address));
 
 // What connect itself puts on the consent address, or what would move the answer away from
 // its callback.
@@ -287,8 +283,19 @@ export const listClientsLive = implement(listClients, () =>
 export const setClientLive = implement(setClient, (input) =>
   Effect.gen(function* setClientHandler() {
     const log = yield* EvlogLogger;
-    const { service, suite } = yield* findSuite(input.service);
+    const found = yield* findSuite(input.service);
+    const { suite } = found;
     log.set({ connect: { suite } });
+    if (found.service.site !== undefined) {
+      const site = input.site?.toLowerCase();
+      if (site === undefined || !isSite(found.service, site)) {
+        return yield* new ServiceRejected({
+          reason: `${suiteName(found.service)}'s apps belong to one site: give the site this one was registered at`,
+        });
+      }
+    }
+    // The app belongs to the issuer it was registered with, at its site.
+    const service = atSite(found.service, input.site?.toLowerCase());
     if (!isOAuth(service)) {
       return yield* new ServiceRejected({
         reason: `${suiteName(service)} takes a key; it has no OAuth app`,
@@ -308,6 +315,7 @@ export const setClientLive = implement(setClient, (input) =>
       ...(input.client_secret === undefined
         ? {}
         : { client_secret: input.client_secret }),
+      issuer: service.auth.issuer,
     });
     const state = (yield* clientStates()).find(
       (client) => client.suite === suite

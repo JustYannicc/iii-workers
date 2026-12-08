@@ -37,6 +37,7 @@ export const withConnect = (
         return {
           account: input.account ?? "work",
           content_type: null,
+          headers: {},
           labels,
           ...reply,
         };

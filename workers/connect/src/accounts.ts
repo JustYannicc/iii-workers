@@ -49,6 +49,8 @@ export const AccountRecord = Schema.Struct({
   client_id: Schema.optionalKey(Schema.String),
   // The origin of the suite's identity address, when it has one of its own (identity.url).
   identity_origin: Schema.optionalKey(Schema.String),
+  // Where the sign-in was made: the issuer and token endpoint its refresh token goes back to.
+  signed_in_at: Schema.optionalKey(Schema.String),
   labels: Schema.optionalKey(Schema.Array(Schema.String)),
   on: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
   // Records written before suites: one service, one origin.
@@ -109,6 +111,20 @@ export const linkOf = (base: string, record: AccountRecord): string =>
     Object.keys(onOf(record)).toSorted()[0] ?? record.service,
     record.account
   );
+
+/** Where a service signs in: its issuer and token endpoint, as the description gives them. */
+export const signedInAt = (service: Service): string | undefined =>
+  service.auth.type === "oauth2"
+    ? `${service.auth.issuer} ${service.auth.token_endpoint ?? ""}`.trim()
+    : undefined;
+
+/** Where an account signs in, as a record's field: a service with a key has none. */
+export const signInBinding = (
+  service: Service
+): { readonly signed_in_at?: string } => {
+  const at = signedInAt(service);
+  return at === undefined ? {} : { signed_in_at: at };
+};
 
 /** The origin a service's tokens may be sent to. */
 export const originOf = (baseUrl: string): string => new URL(baseUrl).origin;
@@ -336,7 +352,13 @@ export const deleteAccount = Effect.fnUntraced(function* deleteAccount(
 const shown = (record: AccountRecord, base: string, isDefault: boolean) => {
   const turnedOn = Object.keys(onOf(record)).toSorted();
   return {
-    ...Struct.omit(record, ["client_id", "identity_origin", "origin", "on"]),
+    ...Struct.omit(record, [
+      "client_id",
+      "identity_origin",
+      "origin",
+      "on",
+      "signed_in_at",
+    ]),
     default: isDefault,
     labels: record.labels ?? [],
     services: turnedOn,
@@ -425,7 +447,9 @@ export const needsSignIn = Effect.fnUntraced(function* needsSignIn(
 export const personConflict = (
   records: readonly AccountRecord[],
   account: string,
-  person: string
+  person: string,
+  /** For a service with sites: a person is one per site, so only accounts of this one count. */
+  site?: string
 ):
   | { readonly kind: "wrong_person"; readonly record: AccountRecord }
   | { readonly kind: "already_connected"; readonly record: AccountRecord }
@@ -435,7 +459,10 @@ export const personConflict = (
     return { kind: "wrong_person", record: existing };
   }
   const same = records.find(
-    (record) => record.identity.id === person && record.account !== account
+    (record) =>
+      record.identity.id === person &&
+      record.account !== account &&
+      record.site === site
   );
   return same === undefined
     ? undefined

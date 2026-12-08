@@ -18,6 +18,8 @@ import {
 import {
   linkOf,
   needsSignIn,
+  signedInAt,
+  suiteName,
   onOf,
   originOf,
   publicUrl,
@@ -337,6 +339,15 @@ export const credentialsLive: Layer.Layer<
         return yield* fail(
           `${service.name}'s address changed since this account signed in. Sign in again to confirm it.`,
           `signed in for ${onOf(current.value)[service.id]}, registered now as ${service.api.base_url}`
+        );
+      }
+      // A refresh token goes back only to where it came from: never to a token endpoint a
+      // service was registered with later.
+      const where = current.value.signed_in_at;
+      if (where !== undefined && where !== signedInAt(service)) {
+        return yield* fail(
+          `${suiteName(service)} signs people in somewhere else now. Sign in again to confirm it.`,
+          `signed in at ${where}, registered now at ${signedInAt(service) ?? "none"}`
         );
       }
       const { client_id: clientId } = current.value;
