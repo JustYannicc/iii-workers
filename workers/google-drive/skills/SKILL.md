@@ -1,0 +1,46 @@
+---
+name: google-drive
+description: >-
+  Finds, reads and manages files in a person's Google Drive across all their Google accounts: search, read Docs as Markdown and Sheets as CSV, create, move, copy, trash and share files, answer access requests, run approvals, comment, keep versions and manage shared drives. Use it whenever a person's Drive files are involved.
+---
+
+# google-drive
+
+This worker is Google Drive as functions, My Drive and shared drives alike. Each function acts in a Google account that a person connected by signing in through `signalbox-connect`; the worker holds no token. A person can connect several Google accounts and name each, such as `personal` and `work`. `google-drive::files::search` looks in all of them unless one is named; every other function takes the name as `account` and uses the default account when it is left out.
+
+It needs `signalbox-connect` on the same engine and a Google account with Drive turned on. Calls usually need a person's approval: they show or change private files.
+
+## When to Use
+
+- A person asks for a document and does not say where: `google-drive::files::search` with plain words as `text`. Each result names its `account`; pass it on to the next call.
+- Dates, owners or folders: `query` in Drive's own language, such as `'<folder id>' in parents` or `modifiedTime > '2026-11-01T00:00:00'`.
+- What a document says, or a pasted Docs, Sheets, Slides or Drive link: `google-drive::files::read` with the id or the link. It returns as many characters as the worker's `maxChars` setting allows (100,000 unless changed), or `max_chars`, and says `truncated`.
+- Tidying: `google-drive::files::create` for a folder or an empty Doc, `google-drive::files::update` to rename, star, move (`add_parents` with `remove_parents`) or trash.
+- Sharing: `google-drive::permissions::create` with `type` `user` and an email; Drive emails the person unless `notify` is false. `google-drive::access-proposals::list` shows who asked for access.
+- Review: `google-drive::comments::list` for open comments; `google-drive::replies::create` with `action` `resolve` closes one. `google-drive::approvals::start` asks named people to approve a file.
+- Watching without push: `google-drive::changes::start` once, keep the token, then `google-drive::changes::list` with it and keep `new_start_page_token`.
+- `AccountNotFound` or `SignInRequired`, or an account in a search's `missed` with a `sign_in_url`: give the person that link. If the reason says Drive is not turned on, the link turns it on.
+
+## Boundaries
+
+- No bytes in or out: PDFs, images and Office files cannot be downloaded, exported or uploaded yet. `google-drive::files::read` fails on them with `NotText`; give the person the `web_link`. A folder, form or site fails with `NotText` too. For a public web page, use `reader::read`.
+- `google-drive::files::delete`, `google-drive::files::empty-trash`, `google-drive::revisions::delete` and `google-drive::drives::delete` cannot be undone. Prefer `google-drive::files::update` with `trashed` true unless the person asked for deletion.
+- Making someone owner needs `transfer_ownership` true and moves the file out of the person's control.
+- Words found by content come back in Drive's order of relevance per account, then newest first; narrow the words rather than raising `limit`. When `incomplete` is true, Drive skipped some shared drives.
+- `google-drive::files::search` answers one merged list; `google-drive::files::list` and other lists page with `next_page_token`.
+- Trashed files are left out of a search, not of a list.
+
+## Functions
+
+- `google-drive::files::search`, `google-drive::files::list`, `google-drive::files::get`, `google-drive::files::read` — find files, and read one's details or text.
+- `google-drive::files::create`, `google-drive::files::update`, `google-drive::files::copy`, `google-drive::files::delete`, `google-drive::files::empty-trash` — make and change files and folders without their bytes.
+- `google-drive::files::generate-ids`, `google-drive::files::cse-token` — ids for later creates; a client-side encryption token.
+- `google-drive::labels::list`, `google-drive::labels::modify` — Workspace labels on a file.
+- `google-drive::permissions::list`, `google-drive::permissions::get`, `google-drive::permissions::create`, `google-drive::permissions::update`, `google-drive::permissions::delete` — who a file or shared drive is shared with.
+- `google-drive::access-proposals::list`, `google-drive::access-proposals::get`, `google-drive::access-proposals::resolve` — requests for access, accepted or denied.
+- `google-drive::approvals::list`, `google-drive::approvals::get`, `google-drive::approvals::start`, `google-drive::approvals::approve`, `google-drive::approvals::decline`, `google-drive::approvals::cancel`, `google-drive::approvals::comment`, `google-drive::approvals::reassign` — approvals on a file.
+- `google-drive::comments::list`, `google-drive::comments::get`, `google-drive::comments::create`, `google-drive::comments::update`, `google-drive::comments::delete` — comments on a file.
+- `google-drive::replies::list`, `google-drive::replies::get`, `google-drive::replies::create`, `google-drive::replies::update`, `google-drive::replies::delete` — replies, which can resolve or reopen a comment.
+- `google-drive::revisions::list`, `google-drive::revisions::get`, `google-drive::revisions::update`, `google-drive::revisions::delete` — a file's versions: keep, publish, delete.
+- `google-drive::drives::list`, `google-drive::drives::get`, `google-drive::drives::create`, `google-drive::drives::update`, `google-drive::drives::hide`, `google-drive::drives::unhide`, `google-drive::drives::delete` — shared drives.
+- `google-drive::about::get`, `google-drive::apps::list`, `google-drive::apps::get`, `google-drive::changes::start`, `google-drive::changes::list`, `google-drive::operations::get` — the account, its apps, what changed, long operations.

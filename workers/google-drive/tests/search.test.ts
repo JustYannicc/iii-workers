@@ -1,4 +1,4 @@
-// drive::files::search across accounts, with connect's request and its account list standing in.
+// google-drive::files::search across accounts, with connect's request and its account list standing in.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
@@ -45,8 +45,8 @@ const file = (id: string, modifiedTime: string) => ({
 });
 
 const BOTH = [
-  account("personal", ["gmail", "drive"]),
-  account("work", ["drive"]),
+  account("personal", ["gmail", "google-drive"]),
+  account("work", ["google-drive"]),
   account("mail-only", ["gmail"]),
 ];
 

@@ -1,0 +1,159 @@
+# google-drive
+
+A person's Google Drive as functions on the engine, for any Google account connected through [`signalbox-connect`](../connect), My Drive and shared drives alike:
+
+- find files in every connected account at once, and read Docs as Markdown, Sheets as CSV, Slides and text files as text;
+- make, rename, star, move, copy, trash and delete files and folders, and set their labels;
+- share them and answer requests for access, run approvals, comment and reply, keep or publish versions;
+- run shared drives, and follow what changed.
+
+Drive is a service of the Google suite. One Google sign-in serves Drive, [Gmail](../gmail) and any other Google service a person turns on; turning one on later asks Google only for what it adds. The worker holds no token.
+
+## Drive and the `storage` worker
+
+iii's stock `storage` worker keeps plain bytes in buckets (S3, GCS, R2, a local folder). Drive is meant to become one such bucket later, for files as bytes, which needs a provider seam in `storage` and connect passing binary answers on. What stays here is what `storage` has no place for: searching Drive, reading Google's own formats as text, shared drives and shortcuts. Office files in Drive go to the stock `document` worker, which turns them into Markdown, once their bytes can travel.
+
+## Connect an account
+
+Google lets no app register itself, so whoever runs the engine sets up one Google OAuth app once (connect's README, "An OAuth app for a suite"), with the **Google Drive API** enabled in its Google Cloud project. After that, a person opens `<public_url>/connect`, ticks Google Drive under **Google**, presses **Connect Google** and agrees at Google. An account that already has Gmail shows **Turn on Google Drive** instead.
+
+Drive asks Google for two scopes, besides who signed in (`openid`, `userinfo.email`):
+
+| Scope | For |
+| --- | --- |
+| `https://www.googleapis.com/auth/drive` | Everything but apps: every file the person can reach, to read, change, share, comment on and delete, and shared drives |
+| `https://www.googleapis.com/auth/drive.apps.readonly` | `google-drive::apps::list` and `::get`, which accept no other scope |
+
+> **`drive` is a restricted scope**, as `drive.readonly` already was; `drive.apps.readonly` is sensitive ([Google's classification](https://developers.google.com/workspace/drive/api/guides/api-specific-auth)). An OAuth app may use them unreviewed while it is in testing (its test users) or internal to one Workspace organization; an app published to anyone needs Google's restricted-scope verification, and a security assessment when it stores or passes on what it reads. The non-sensitive `drive.file` would cover only files this app created or a person opened with it, which rules out searching, sharing and commenting on a person's existing files. An account connected while the worker asked for `drive.readonly` only signs in again to turn the new scopes on.
+
+```sh
+pnpm call connect::accounts::sign-in '{"service":"google-drive","account":"work"}'   # the link to open
+```
+
+## Functions
+
+`google-drive::files::search` asks every connected Google account with Drive on unless `account` names one; every other function takes `account` and uses the default account without it. Writes are marked so the rules can hold them; deletes are for good, and say so.
+
+**Finding and reading**
+
+| Function | Does |
+| --- | --- |
+| `google-drive::files::search` | Files matching plain words (`text`), Drive's search language (`query`) or a `type`, newest first across accounts, each with its `account`; accounts that could not be asked are in `missed`, and `incomplete` says Drive could not search every shared drive |
+| `google-drive::files::list` | One account's files a page at a time, most recently changed first, or by relevance when `query` has a fullText term |
+| `google-drive::files::get` | What is known about one file |
+| `google-drive::files::read` | A file by id or by its Docs, Sheets, Slides or Drive link: a Doc as Markdown, a Sheet's first sheet as CSV, Slides and text files as text. A shortcut is read as its file |
+| `google-drive::labels::list` | The Workspace labels on a file, with their values |
+
+**Files and folders** (no bytes: see what is not here)
+
+| Function | Does |
+| --- | --- |
+| `google-drive::files::create` | An empty folder, Google Doc, Sheet or Slides, in a folder or My Drive |
+| `google-drive::files::update` | Rename, describe, star, move between folders, trash or untrash |
+| `google-drive::files::copy` | A copy, under a new name or in another folder |
+| `google-drive::files::delete` | Delete for good, skipping the trash (`update` with `trashed` can be undone) |
+| `google-drive::files::empty-trash` | Empty the trash of My Drive or a shared drive, for good |
+| `google-drive::files::generate-ids` | Ids to give files on a later create or copy |
+| `google-drive::files::cse-token` | A client-side encryption token, for Workspace accounts that use it |
+| `google-drive::labels::modify` | Add, change or remove labels, all or none |
+
+**Sharing**
+
+| Function | Does |
+| --- | --- |
+| `google-drive::permissions::list`, `::get` | Who may do what with a file or shared drive |
+| `google-drive::permissions::create` | Share with a person or group (Drive emails them unless `notify` is false), a domain, or anyone with the link; `transfer_ownership` to give it away |
+| `google-drive::permissions::update`, `::delete` | Change a role or expiry; stop sharing |
+| `google-drive::access-proposals::list`, `::get` | Requests for access waiting on a file |
+| `google-drive::access-proposals::resolve` | Accept with roles, or deny |
+
+**Approvals, comments, versions**
+
+| Function | Does |
+| --- | --- |
+| `google-drive::approvals::list`, `::get` | Approvals on a file and each reviewer's answer |
+| `google-drive::approvals::start` | Ask people to approve a file, optionally locking it |
+| `google-drive::approvals::approve`, `::decline`, `::cancel`, `::comment` | Answer, withdraw or comment on an approval |
+| `google-drive::approvals::reassign` | Add reviewers or hand one's part to someone else |
+| `google-drive::comments::list`, `::get`, `::create`, `::update`, `::delete` | Comments on a file, with their replies |
+| `google-drive::replies::list`, `::get`, `::create`, `::update`, `::delete` | Replies to a comment; a reply can resolve or reopen it |
+| `google-drive::revisions::list`, `::get` | A file's versions |
+| `google-drive::revisions::update` | Keep a version forever, or publish a Google file's version to the web |
+| `google-drive::revisions::delete` | Delete a version of a file with bytes, for good |
+
+**Shared drives and the account**
+
+| Function | Does |
+| --- | --- |
+| `google-drive::drives::list`, `::get` | Shared drives, optionally as a domain administrator (`as_admin`) |
+| `google-drive::drives::create` | A shared drive; the same `request_id` on a retry cannot make a second |
+| `google-drive::drives::update`, `::hide`, `::unhide` | Rename or recolor; hide from or show in the default view |
+| `google-drive::drives::delete` | Delete a shared drive for good; `with_items` deletes what is in it too (administrators) |
+| `google-drive::about::get` | Who the account is, its space and use |
+| `google-drive::apps::list`, `::get` | Apps connected to Drive, optionally only those that open some file types |
+| `google-drive::changes::start`, `::list` | What changed since a token, and the token for next time |
+| `google-drive::operations::get` | The state of a long-running Drive operation |
+
+```sh
+pnpm --filter signalbox-connect dev
+pnpm --filter google-drive dev
+pnpm call google-drive::files::search '{"text":"budget"}'
+pnpm call google-drive::files::read '{"id":"https://docs.google.com/document/d/<id>/edit"}'
+```
+
+How the search is built:
+
+- `text` becomes `(name contains '…' or fullText contains '…')`, with `'` and `\` escaped. Content search alone matches whole words only, so a name such as `Budget_2026` is found by its name.
+- `query` is passed as Drive wrote it, in parentheses, so its `or` stays inside.
+- Trashed files are left out.
+- Drive refuses to sort a search with a fullText term ([Drive's errors](https://developers.google.com/workspace/drive/api/guides/handle-errors)) and answers it by relevance. Such a search takes each account's `limit` most relevant files and sorts those by date. Without words Drive sorts, newest first.
+- A file two connected accounts can both see comes once for each account: either can read it.
+
+## Settings
+
+| Setting | Default | Does |
+| --- | --- | --- |
+| `maxChars` | 100000 | Characters `google-drive::files::read` returns when the caller gives no `max_chars`; the rest is cut and `truncated` is true |
+
+Change it with `configuration::set` on the entry `google-drive`. The worker also offers google-drive::on-config-change, which re-reads its settings on the configuration worker's notice; it is denied to agents.
+
+## Failures
+
+| Failure | Means | What helps |
+| --- | --- | --- |
+| `AccountNotFound` | No Google account is connected, or none has that name | A person opens its `sign_in_url` |
+| `SignInRequired` | The sign-in was revoked, or Drive is not turned on for the account | A person opens its `sign_in_url` |
+| `ServiceUnavailable` | Google or connect could not be reached; the sign-in is kept | Try again later |
+| `ServiceRefused` | Drive answered with an error, such as 404 for an unknown file, 403 when the Drive API is not enabled, or an export over Drive's 10 MB limit | Read its `reason` |
+| `UnexpectedAnswer` | Drive answered with something this worker cannot read | Report it |
+| `NotText` | `google-drive::files::read` on a PDF, an image, an Office file or another file that is not text, or on a folder, form or site, which has no content to read | Open its `web_link`; list a folder with `query` `'<id>' in parents` |
+
+A search across accounts fails only when every account asked failed; otherwise the accounts that failed are in `missed`, with a `sign_in_url` when a person has to sign in again.
+
+## Permissions
+
+No function is open to agents without approval ([`iii-permissions.yaml`](iii-permissions.yaml)), as for Gmail: the reads show a person's files, names and addresses, and the writes change, share and delete them. Every write is marked `writes`, so the rules can hold writes on some accounts when they land.
+
+## What is not here, and why
+
+- **Bytes, in or out**: downloading a PDF, an image, an Office file or a version's content, exporting to docx, xlsx or pdf, and uploading a file (`files.create` and `files.update` with media). They wait for connect to carry bytes; connect's open change that does so adds a download function here.
+- **Links with a `resourcekey`.** Some files shared by link before 2021 need the key in a header, and connect sends no headers per call; such a file answers 404.
+- **Watching for changes** (`files.watch`, `changes.watch`, `channels.stop`). Drive's push notifications need a public HTTPS address that Google calls; `google-drive::changes::list` from a saved token covers the same need by asking.
+- **Team drives** (`teamdrives.*`). Google replaced them with shared drives ([`drives`](https://developers.google.com/workspace/drive/api/reference/rest/v3/teamdrives)), which are here.
+
+## Files
+
+| File | For |
+| --- | --- |
+| `src/service.ts` | Drive in the Google suite: its address, scopes and who is signed in |
+| `src/contracts.ts`, `src/contracts/` | The functions' contracts, one module per kind of thing |
+| `src/functions.ts` | Every function the worker serves |
+| `src/links.ts` | Ids and the Docs, Sheets, Slides and Drive links they are taken from |
+| `src/drive.ts` | What the handlers share: a file's fields, one page of files, people, the search language |
+| `src/files.ts`, `src/search.ts` | Listing, getting and reading files; searching every account |
+| `src/file-changes.ts` | Creating, changing, copying and deleting files; labels |
+| `src/permissions.ts`, `src/approvals.ts`, `src/comments.ts`, `src/revisions.ts` | Sharing and access requests; approvals; comments and replies; versions |
+| `src/drives.ts`, `src/account.ts` | Shared drives; about, apps, changes and operations |
+| `src/settings.ts` | What a person can change while the worker runs |
+| `live/fake.ts` | Drive for the local proof (`packages/google-suite`, "Proving a Google worker") |
+| `tests/` | The handlers against a stand-in for connect |

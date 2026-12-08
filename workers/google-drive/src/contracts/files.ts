@@ -1,15 +1,11 @@
-/* oxlint-disable no-redeclare, max-classes-per-file -- a schema and its type share a name; the failures are one-line classes. */
-// What the worker offers: ids, typed input and output, typed failures. Every function takes
-// `account`, the name of a connected Google account; without it the default account is used.
-// Every function only reads.
+/* oxlint-disable no-redeclare -- a schema and its type share a name. */
+// Finding and reading files.
 import { Schema } from "effect";
 import { Missed, reads } from "google-suite";
 import { defineFunction } from "iii-effect";
 
-import { ID, LINK } from "./links.ts";
-import { service } from "./service.ts";
-
-export { ServiceRefused, UnexpectedAnswer } from "signalbox-connect/service";
+import { ID, LINK } from "../links.ts";
+import { account, Failure, FileId } from "./common.ts";
 
 /** A file that cannot be read as text, such as an image or a PDF. */
 export class NotText extends Schema.TaggedError<NotText>()("NotText", {
@@ -23,20 +19,6 @@ export class NotText extends Schema.TaggedError<NotText>()("NotText", {
       : `The file is ${this.mime_type}, which is not text. Reading its bytes waits for connect to pass binary answers on; open it at its web_link instead.`;
   }
 }
-
-/** A Google item that has no file to download, such as a form or a folder. */
-export class NotDownloadable extends Schema.TaggedError<NotDownloadable>()(
-  "NotDownloadable",
-  { mime_type: Schema.String }
-) {
-  override get message() {
-    return `The item is ${this.mime_type}, which has no file to download.`;
-  }
-}
-
-/** What any Drive function can fail with. The first two say what a person has to do. */
-export const { Failure } = service;
-const { account } = service;
 
 /** One file, with the fields this worker stands behind. */
 export const File = Schema.Struct({
@@ -53,6 +35,21 @@ export const File = Schema.Struct({
 });
 export type File = typeof File.Type;
 
+/** A file with where it is and what a person did to it. */
+export const FileDetails = Schema.Struct({
+  ...File.fields,
+  description: Schema.NullOr(Schema.String),
+  drive_id: Schema.NullOr(Schema.String).annotate({
+    description: "The shared drive it is in; null in My Drive.",
+  }),
+  parents: Schema.Array(Schema.String).annotate({
+    description: "The folders it is in, by id.",
+  }),
+  starred: Schema.Boolean,
+  trashed: Schema.Boolean,
+});
+export type FileDetails = typeof FileDetails.Type;
+
 const Limit = (what: string) =>
   Schema.Int.check(Schema.isBetween({ maximum: 100, minimum: 1 })).annotate({
     description: `Most files ${what}, 20 unless given.`,
@@ -68,7 +65,7 @@ export const listFiles = defineFunction({
   description:
     "Finds files in one Google Drive account, shared drives included, a page at a time: most recently changed first, or by relevance when query has a fullText term (Drive cannot sort those).",
   error: Failure,
-  id: "drive::files::list",
+  id: "google-drive::files::list",
   input: Schema.Struct({
     account,
     limit: Schema.optionalKey(Limit("on a page")),
@@ -102,7 +99,7 @@ export const searchFiles = defineFunction({
   description:
     "Searches Google Drive in every connected Google account at once, or in the one named, shared drives included, and answers the newest files first, each with the account it is in. Give plain words as text, Drive's search language as query, or both. Trashed files are left out.",
   error: Failure,
-  id: "drive::files::search",
+  id: "google-drive::files::search",
   input: Schema.Struct({
     account,
     limit: Schema.optionalKey(Limit("in the answer, across every account")),
@@ -140,14 +137,11 @@ export const searchFiles = defineFunction({
 export const getFile = defineFunction({
   ...reads,
   description:
-    "Reads what is known about one file of a Google Drive account, not its content.",
+    "Reads what is known about one file of a Google Drive account, not its content: name, type, folders, shared drive, star and trash.",
   error: Failure,
-  id: "drive::files::get",
-  input: Schema.Struct({
-    account,
-    id: Schema.String.check(Schema.isPattern(ID)),
-  }),
-  output: File,
+  id: "google-drive::files::get",
+  input: Schema.Struct({ account, id: FileId }),
+  output: FileDetails,
 });
 
 export const downloadFile = defineFunction({
@@ -173,7 +167,7 @@ export const readFile = defineFunction({
   description:
     "Reads a file of a Google Drive account as text: a Google Doc as Markdown, a Sheet as CSV of its first sheet, Slides as plain text, a text file as it is. A shortcut is followed to its file. Other files, such as PDFs and images, fail with NotText.",
   error: Schema.Union([Failure, NotText]),
-  id: "drive::files::read",
+  id: "google-drive::files::read",
   input: Schema.Struct({
     account,
     id: Schema.Union([

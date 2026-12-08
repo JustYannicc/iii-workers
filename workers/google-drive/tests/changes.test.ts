@@ -1,0 +1,378 @@
+// Making and changing files, their labels, and who they are shared with: what each function asks
+// Drive, and what it makes of Drive's documented answers.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import {
+  copyFile,
+  createFile,
+  createPermission,
+  cseToken,
+  deleteFile,
+  deletePermission,
+  emptyTrash,
+  generateIds,
+  getAccessProposal,
+  getFile,
+  getPermission,
+  listAccessProposals,
+  listLabels,
+  listPermissions,
+  modifyLabels,
+  resolveAccessProposal,
+  updateFile,
+  updatePermission,
+} from "../src/contracts.ts";
+import { expectCall } from "./harness.ts";
+
+const DETAILS =
+  "id,name,mimeType,modifiedTime,webViewLink,parents,starred,trashed,description,driveId";
+const FOLDER = {
+  id: "folder1",
+  kind: "drive#file",
+  mimeType: "application/vnd.google-apps.folder",
+  modifiedTime: "2026-12-08T10:00:00.000Z",
+  name: "Plans",
+  parents: ["root1"],
+  starred: false,
+  trashed: false,
+  webViewLink: "https://drive.google.com/drive/folders/folder1",
+};
+
+await test("create makes an empty folder or Google file from JSON alone", async () => {
+  const made = await expectCall(
+    createFile,
+    { name: "Plans", parent_id: "root1", type: "folder" },
+    FOLDER,
+    {
+      body: {
+        mimeType: "application/vnd.google-apps.folder",
+        name: "Plans",
+        parents: ["root1"],
+      },
+      method: "POST",
+      path: "/drive/v3/files",
+      query: { fields: DETAILS, supportsAllDrives: "true" },
+    }
+  );
+  assert.deepEqual(made, {
+    description: null,
+    drive_id: null,
+    id: "folder1",
+    mime_type: "application/vnd.google-apps.folder",
+    modified_at: "2026-12-08T10:00:00.000Z",
+    name: "Plans",
+    parents: ["root1"],
+    starred: false,
+    trashed: false,
+    web_link: "https://drive.google.com/drive/folders/folder1",
+  });
+});
+
+await test("get answers where a file is, its star and its trash", async () => {
+  const found = await expectCall(
+    getFile,
+    { id: "folder1" },
+    { ...FOLDER, driveId: "sd1", starred: true },
+    {
+      method: "GET",
+      path: "/drive/v3/files/folder1",
+      query: { fields: DETAILS, supportsAllDrives: "true" },
+    }
+  );
+  assert.deepEqual(
+    [found.drive_id, found.parents, found.starred],
+    ["sd1", ["root1"], true]
+  );
+});
+
+await test("update renames, stars, trashes and moves in one patch", async () => {
+  const moved = await expectCall(
+    updateFile,
+    {
+      add_parents: ["a1", "a2"],
+      id: "file1",
+      name: "Plans 2027",
+      remove_parents: ["root1"],
+      starred: true,
+      trashed: true,
+    },
+    {
+      ...FOLDER,
+      id: "file1",
+      parents: ["a1", "a2"],
+      starred: true,
+      trashed: true,
+    },
+    {
+      body: { name: "Plans 2027", starred: true, trashed: true },
+      method: "PATCH",
+      path: "/drive/v3/files/file1",
+      query: {
+        addParents: "a1,a2",
+        fields: DETAILS,
+        removeParents: "root1",
+        supportsAllDrives: "true",
+      },
+    }
+  );
+  assert.deepEqual(
+    [moved.parents, moved.starred, moved.trashed],
+    [["a1", "a2"], true, true]
+  );
+});
+
+await test("copy, delete, empty-trash, generate-ids and cse-token", async () => {
+  await expectCall(
+    copyFile,
+    { id: "file1", name: "Copy" },
+    { ...FOLDER, id: "copy1" },
+    {
+      body: { name: "Copy" },
+      method: "POST",
+      path: "/drive/v3/files/file1/copy",
+    }
+  );
+  assert.deepEqual(
+    await expectCall(deleteFile, { id: "file1" }, null, {
+      method: "DELETE",
+      path: "/drive/v3/files/file1",
+      query: { supportsAllDrives: "true" },
+    }),
+    { id: "file1" }
+  );
+  assert.deepEqual(
+    await expectCall(emptyTrash, { drive_id: "sd1" }, null, {
+      method: "DELETE",
+      path: "/drive/v3/files/trash",
+      query: { driveId: "sd1" },
+    }),
+    { emptied: true }
+  );
+  assert.deepEqual(
+    await expectCall(
+      generateIds,
+      { count: 2 },
+      { ids: ["n1", "n2"], kind: "drive#generatedIds", space: "drive" },
+      {
+        method: "GET",
+        path: "/drive/v3/files/generateIds",
+        query: { count: "2", space: "drive" },
+      }
+    ),
+    { ids: ["n1", "n2"] }
+  );
+  assert.deepEqual(
+    await expectCall(
+      cseToken,
+      { parent_id: "folder1" },
+      { currentKaclsId: "k1", fileId: "n3", jwt: "eyJ.x.y" },
+      {
+        method: "GET",
+        path: "/drive/v3/files/generateCseToken",
+        query: { parent: "folder1" },
+      }
+    ),
+    { file_id: "n3", jwt: "eyJ.x.y", kacls_id: "k1", kacls_name: null }
+  );
+});
+
+const LABEL = {
+  fields: {
+    f1: { id: "f1", kind: "drive#labelField", text: ["Q4"], valueType: "text" },
+    f2: {
+      id: "f2",
+      user: [{ emailAddress: "ada@example.com", kind: "drive#user" }],
+      valueType: "user",
+    },
+  },
+  id: "label1",
+  kind: "drive#label",
+  revisionId: "3",
+};
+
+await test("labels are listed with their values as text, and modified all at once", async () => {
+  const listed = await expectCall(
+    listLabels,
+    { file_id: "file1" },
+    { kind: "drive#labelList", labels: [LABEL] },
+    { method: "GET", path: "/drive/v3/files/file1/listLabels", query: {} }
+  );
+  assert.deepEqual(listed.labels[0]?.fields, [
+    { id: "f1", type: "text", values: ["Q4"] },
+    { id: "f2", type: "user", values: ["ada@example.com"] },
+  ]);
+  const modified = await expectCall(
+    modifyLabels,
+    {
+      changes: [
+        { fields: [{ field_id: "f1", texts: ["Q1"] }], label_id: "label1" },
+        { label_id: "label2", remove: true },
+      ],
+      file_id: "file1",
+    },
+    { kind: "drive#modifyLabelsResponse", modifiedLabels: [LABEL] },
+    {
+      body: {
+        labelModifications: [
+          {
+            fieldModifications: [{ fieldId: "f1", setTextValues: ["Q1"] }],
+            labelId: "label1",
+          },
+          { labelId: "label2", removeLabel: true },
+        ],
+      },
+      method: "POST",
+      path: "/drive/v3/files/file1/modifyLabels",
+    }
+  );
+  assert.equal(modified.labels[0]?.id, "label1");
+});
+
+const PERMISSION_FIELDS =
+  "id,type,role,emailAddress,domain,displayName,allowFileDiscovery,expirationTime,pendingOwner";
+const PERMISSION = {
+  displayName: "Ada Lovelace",
+  emailAddress: "ada@example.com",
+  id: "perm1",
+  kind: "drive#permission",
+  role: "writer",
+  type: "user",
+};
+const SHAPED = {
+  allow_discovery: null,
+  display_name: "Ada Lovelace",
+  domain: null,
+  email: "ada@example.com",
+  expires_at: null,
+  id: "perm1",
+  pending_owner: false,
+  role: "writer",
+  type: "user",
+};
+
+await test("permissions: list, get, share by email, change and stop sharing", async () => {
+  assert.deepEqual(
+    await expectCall(
+      listPermissions,
+      { file_id: "file1" },
+      { kind: "drive#permissionList", permissions: [PERMISSION] },
+      {
+        method: "GET",
+        path: "/drive/v3/files/file1/permissions",
+        query: {
+          fields: `nextPageToken,permissions(${PERMISSION_FIELDS})`,
+          supportsAllDrives: "true",
+        },
+      }
+    ),
+    { next_page_token: null, permissions: [SHAPED] }
+  );
+  assert.deepEqual(
+    await expectCall(
+      getPermission,
+      { file_id: "file1", id: "perm1" },
+      PERMISSION,
+      {
+        method: "GET",
+        path: "/drive/v3/files/file1/permissions/perm1",
+      }
+    ),
+    SHAPED
+  );
+  await expectCall(
+    createPermission,
+    {
+      email: "ada@example.com",
+      file_id: "file1",
+      message: "For the plans",
+      notify: true,
+      role: "writer",
+      type: "user",
+    },
+    PERMISSION,
+    {
+      body: { emailAddress: "ada@example.com", role: "writer", type: "user" },
+      method: "POST",
+      path: "/drive/v3/files/file1/permissions",
+      query: {
+        emailMessage: "For the plans",
+        fields: PERMISSION_FIELDS,
+        sendNotificationEmail: "true",
+        supportsAllDrives: "true",
+      },
+    }
+  );
+  await expectCall(
+    updatePermission,
+    { file_id: "file1", id: "perm1", role: "reader" },
+    { ...PERMISSION, role: "reader" },
+    {
+      body: { role: "reader" },
+      method: "PATCH",
+      path: "/drive/v3/files/file1/permissions/perm1",
+    }
+  );
+  assert.deepEqual(
+    await expectCall(
+      deletePermission,
+      { file_id: "file1", id: "perm1" },
+      null,
+      {
+        method: "DELETE",
+        path: "/drive/v3/files/file1/permissions/perm1",
+      }
+    ),
+    { id: "perm1" }
+  );
+});
+
+const PROPOSAL = {
+  createTime: "2026-12-07T09:00:00Z",
+  fileId: "file1",
+  proposalId: "prop1",
+  recipientEmailAddress: "grace@example.com",
+  requestMessage: "May I see this?",
+  requesterEmailAddress: "grace@example.com",
+  rolesAndViews: [{ role: "reader" }],
+};
+
+await test("access proposals: list, get, and accept with roles", async () => {
+  const listed = await expectCall(
+    listAccessProposals,
+    { file_id: "file1" },
+    { accessProposals: [PROPOSAL] },
+    { method: "GET", path: "/drive/v3/files/file1/accessproposals" }
+  );
+  assert.deepEqual(listed.proposals[0], {
+    created_at: "2026-12-07T09:00:00Z",
+    file_id: "file1",
+    id: "prop1",
+    message: "May I see this?",
+    recipient: "grace@example.com",
+    requester: "grace@example.com",
+    roles: [{ role: "reader", view: null }],
+  });
+  await expectCall(
+    getAccessProposal,
+    { file_id: "file1", id: "prop1" },
+    PROPOSAL,
+    {
+      method: "GET",
+      path: "/drive/v3/files/file1/accessproposals/prop1",
+    }
+  );
+  assert.deepEqual(
+    await expectCall(
+      resolveAccessProposal,
+      { action: "accept", file_id: "file1", id: "prop1", roles: ["reader"] },
+      {},
+      {
+        body: { action: "ACCEPT", role: ["reader"] },
+        method: "POST",
+        path: "/drive/v3/files/file1/accessproposals/prop1:resolve",
+      }
+    ),
+    { action: "accept", id: "prop1" }
+  );
+});

@@ -1,15 +1,47 @@
 /* oxlint-disable no-redeclare -- a schema and its type share a name. */
 // What every handler shares: the parts of Drive's answers this worker reads, the request that
 // lists files, and Drive's search language.
-import { Schema } from "effect";
+import { Effect, Schema } from "effect";
+import { EvlogLogger } from "iii-effect";
+import type { ServiceCall } from "signalbox-connect/service";
 
-import type { File } from "./contracts.ts";
+import type { File, FileDetails } from "./contracts.ts";
 import { ID } from "./links.ts";
 import { service } from "./service.ts";
 
+/** One request through connect, its answer decoded with `schema`. */
+export const ask = <A>(
+  schema: Schema.Codec<A, unknown>,
+  request: ServiceCall
+) => service.send(request).pipe(service.as(schema));
+
+/** Put ids and counts on the invocation's wide event; never names, words or addresses. */
+export const note = (fields: Readonly<Record<string, unknown>>) =>
+  Effect.gen(function* noted() {
+    const log = yield* EvlogLogger;
+    log.set(fields);
+  });
+
+/** A path under Drive's API, each part passed through encodeURIComponent. */
+export const at = (...parts: readonly string[]) =>
+  `/drive/v3/${parts.map((part) => encodeURIComponent(part)).join("/")}`;
+
+// https://developers.google.com/workspace/drive/api/reference/rest/v3/User
+export const User = Schema.Struct({
+  displayName: Schema.optionalKey(Schema.String),
+  emailAddress: Schema.optionalKey(Schema.String),
+  me: Schema.optionalKey(Schema.Boolean),
+});
+
+export const person = (user: typeof User.Type) => ({
+  email: user.emailAddress ?? null,
+  me: user.me ?? false,
+  name: user.displayName ?? null,
+});
+
 export const SHORTCUT = "application/vnd.google-apps.shortcut";
 
-const FIELDS = "id,name,mimeType,modifiedTime,webViewLink";
+export const FIELDS = "id,name,mimeType,modifiedTime,webViewLink";
 /** One file's fields, with where a shortcut points. */
 export const FILE_FIELDS = `${FIELDS},shortcutDetails(targetId)`;
 
@@ -28,6 +60,18 @@ export const DriveFile = Schema.Struct({
 });
 export type DriveFile = typeof DriveFile.Type;
 
+/** A file's fields with where it is and its star and trash. */
+export const DETAIL_FIELDS = `${FIELDS},parents,starred,trashed,description,driveId`;
+
+export const DriveFileDetails = Schema.Struct({
+  ...DriveFile.fields,
+  description: Schema.optionalKey(Schema.String),
+  driveId: Schema.optionalKey(Schema.String),
+  parents: Schema.optionalKey(Schema.Array(Schema.String)),
+  starred: Schema.optionalKey(Schema.Boolean),
+  trashed: Schema.optionalKey(Schema.Boolean),
+});
+
 // https://developers.google.com/workspace/drive/api/reference/rest/v3/files/list#response-body
 export const FileList = Schema.Struct({
   files: Schema.Array(DriveFile),
@@ -42,6 +86,15 @@ export const shaped = (file: DriveFile): File => ({
   modified_at: file.modifiedTime,
   name: file.name,
   web_link: file.webViewLink ?? null,
+});
+
+export const detailed = (file: typeof DriveFileDetails.Type): FileDetails => ({
+  ...shaped(file),
+  description: file.description ?? null,
+  drive_id: file.driveId ?? null,
+  parents: file.parents ?? [],
+  starred: file.starred ?? false,
+  trashed: file.trashed ?? false,
 });
 
 export const path = (id: string) => `/drive/v3/files/${encodeURIComponent(id)}`;

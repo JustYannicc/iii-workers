@@ -1,0 +1,266 @@
+// Sharing: permissions on a file or shared drive, and requests for access. Addresses go to
+// Google and back to the caller, never onto the wide event.
+import { Effect, Schema } from "effect";
+import { implement } from "iii-effect";
+import { given } from "signalbox-connect/service";
+
+import {
+  createPermission,
+  deletePermission,
+  getAccessProposal,
+  getPermission,
+  listAccessProposals,
+  listPermissions,
+  resolveAccessProposal,
+  updatePermission,
+} from "./contracts.ts";
+import { ask, at, note } from "./drive.ts";
+
+// https://developers.google.com/workspace/drive/api/reference/rest/v3/permissions#Permission
+const FIELDS =
+  "id,type,role,emailAddress,domain,displayName,allowFileDiscovery,expirationTime,pendingOwner";
+const GooglePermission = Schema.Struct({
+  allowFileDiscovery: Schema.optionalKey(Schema.Boolean),
+  displayName: Schema.optionalKey(Schema.String),
+  domain: Schema.optionalKey(Schema.String),
+  emailAddress: Schema.optionalKey(Schema.String),
+  expirationTime: Schema.optionalKey(Schema.String),
+  id: Schema.String,
+  pendingOwner: Schema.optionalKey(Schema.Boolean),
+  role: Schema.String,
+  type: Schema.String,
+});
+
+const permission = (found: typeof GooglePermission.Type) => ({
+  allow_discovery: found.allowFileDiscovery ?? null,
+  display_name: found.displayName ?? null,
+  domain: found.domain ?? null,
+  email: found.emailAddress ?? null,
+  expires_at: found.expirationTime ?? null,
+  id: found.id,
+  pending_owner: found.pendingOwner ?? false,
+  role: found.role,
+  type: found.type,
+});
+
+const noted = (fileId: string, found: typeof GooglePermission.Type) =>
+  note({
+    permission: {
+      file_id: fileId,
+      id: found.id,
+      role: found.role,
+      type: found.type,
+    },
+  });
+
+// https://developers.google.com/workspace/drive/api/reference/rest/v3/permissions/list
+export const listPermissionsLive = implement(listPermissions, (input) =>
+  ask(
+    Schema.Struct({
+      nextPageToken: Schema.optionalKey(Schema.String),
+      permissions: Schema.optionalKey(Schema.Array(GooglePermission)),
+    }),
+    {
+      account: input.account,
+      method: "GET",
+      path: at("files", input.file_id, "permissions"),
+      query: {
+        fields: `nextPageToken,permissions(${FIELDS})`,
+        pageSize: input.limit,
+        pageToken: input.page_token,
+        supportsAllDrives: true,
+      },
+    }
+  ).pipe(
+    Effect.tap((page) =>
+      note({
+        permissions: {
+          count: page.permissions?.length ?? 0,
+          file_id: input.file_id,
+        },
+      })
+    ),
+    Effect.map((page) => ({
+      next_page_token: page.nextPageToken ?? null,
+      permissions: (page.permissions ?? []).map(permission),
+    }))
+  )
+);
+
+// https://developers.google.com/workspace/drive/api/reference/rest/v3/permissions/get
+export const getPermissionLive = implement(getPermission, (input) =>
+  ask(GooglePermission, {
+    account: input.account,
+    method: "GET",
+    path: at("files", input.file_id, "permissions", input.id),
+    query: { fields: FIELDS, supportsAllDrives: true },
+  }).pipe(
+    Effect.tap((found) => noted(input.file_id, found)),
+    Effect.map(permission)
+  )
+);
+
+// https://developers.google.com/workspace/drive/api/reference/rest/v3/permissions/create
+export const createPermissionLive = implement(createPermission, (input) =>
+  ask(GooglePermission, {
+    account: input.account,
+    body: given({
+      allowFileDiscovery: input.allow_discovery,
+      domain: input.domain,
+      emailAddress: input.email,
+      expirationTime: input.expires_at,
+      role: input.role,
+      type: input.type,
+    }),
+    method: "POST",
+    path: at("files", input.file_id, "permissions"),
+    query: {
+      emailMessage: input.message,
+      fields: FIELDS,
+      sendNotificationEmail: input.notify,
+      supportsAllDrives: true,
+      transferOwnership: input.transfer_ownership,
+    },
+  }).pipe(
+    Effect.tap((found) => noted(input.file_id, found)),
+    Effect.map(permission)
+  )
+);
+
+// https://developers.google.com/workspace/drive/api/reference/rest/v3/permissions/update
+export const updatePermissionLive = implement(updatePermission, (input) =>
+  ask(GooglePermission, {
+    account: input.account,
+    body: given({ expirationTime: input.expires_at, role: input.role }),
+    method: "PATCH",
+    path: at("files", input.file_id, "permissions", input.id),
+    query: {
+      fields: FIELDS,
+      removeExpiration: input.remove_expiration,
+      supportsAllDrives: true,
+      transferOwnership: input.transfer_ownership,
+    },
+  }).pipe(
+    Effect.tap((found) => noted(input.file_id, found)),
+    Effect.map(permission)
+  )
+);
+
+// https://developers.google.com/workspace/drive/api/reference/rest/v3/permissions/delete
+export const deletePermissionLive = implement(deletePermission, (input) =>
+  ask(Schema.Unknown, {
+    account: input.account,
+    method: "DELETE",
+    path: at("files", input.file_id, "permissions", input.id),
+    query: { supportsAllDrives: true },
+  }).pipe(
+    Effect.tap(() =>
+      note({
+        permission: { deleted: true, file_id: input.file_id, id: input.id },
+      })
+    ),
+    Effect.as({ id: input.id })
+  )
+);
+
+// https://developers.google.com/workspace/drive/api/reference/rest/v3/accessproposals#AccessProposal
+const GoogleProposal = Schema.Struct({
+  createTime: Schema.String,
+  fileId: Schema.String,
+  proposalId: Schema.String,
+  recipientEmailAddress: Schema.optionalKey(Schema.String),
+  requestMessage: Schema.optionalKey(Schema.String),
+  requesterEmailAddress: Schema.optionalKey(Schema.String),
+  rolesAndViews: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({
+        role: Schema.String,
+        view: Schema.optionalKey(Schema.String),
+      })
+    )
+  ),
+});
+
+const proposal = (found: typeof GoogleProposal.Type) => ({
+  created_at: found.createTime,
+  file_id: found.fileId,
+  id: found.proposalId,
+  message: found.requestMessage ?? null,
+  recipient: found.recipientEmailAddress ?? null,
+  requester: found.requesterEmailAddress ?? null,
+  roles: (found.rolesAndViews ?? []).map((each) => ({
+    role: each.role,
+    view: each.view ?? null,
+  })),
+});
+
+// https://developers.google.com/workspace/drive/api/reference/rest/v3/accessproposals/list
+export const listAccessProposalsLive = implement(listAccessProposals, (input) =>
+  ask(
+    Schema.Struct({
+      accessProposals: Schema.optionalKey(Schema.Array(GoogleProposal)),
+      nextPageToken: Schema.optionalKey(Schema.String),
+    }),
+    {
+      account: input.account,
+      method: "GET",
+      path: at("files", input.file_id, "accessproposals"),
+      query: { pageSize: input.limit, pageToken: input.page_token },
+    }
+  ).pipe(
+    Effect.tap((page) =>
+      note({
+        proposals: {
+          count: page.accessProposals?.length ?? 0,
+          file_id: input.file_id,
+        },
+      })
+    ),
+    Effect.map((page) => ({
+      next_page_token: page.nextPageToken ?? null,
+      proposals: (page.accessProposals ?? []).map(proposal),
+    }))
+  )
+);
+
+// https://developers.google.com/workspace/drive/api/reference/rest/v3/accessproposals/get
+export const getAccessProposalLive = implement(getAccessProposal, (input) =>
+  ask(GoogleProposal, {
+    account: input.account,
+    method: "GET",
+    path: at("files", input.file_id, "accessproposals", input.id),
+  }).pipe(
+    Effect.tap(() =>
+      note({ proposal: { file_id: input.file_id, id: input.id } })
+    ),
+    Effect.map(proposal)
+  )
+);
+
+// https://developers.google.com/workspace/drive/api/reference/rest/v3/accessproposals/resolve
+export const resolveAccessProposalLive = implement(
+  resolveAccessProposal,
+  (input) =>
+    ask(Schema.Unknown, {
+      account: input.account,
+      body: given({
+        action: input.action === "accept" ? "ACCEPT" : "DENY",
+        role: input.roles,
+        sendNotification: input.notify,
+        view: input.view,
+      }),
+      method: "POST",
+      path: `${at("files", input.file_id, "accessproposals", input.id)}:resolve`,
+    }).pipe(
+      Effect.tap(() =>
+        note({
+          proposal: {
+            action: input.action,
+            file_id: input.file_id,
+            id: input.id,
+          },
+        })
+      ),
+      Effect.as({ action: input.action, id: input.id })
+    )
+);
