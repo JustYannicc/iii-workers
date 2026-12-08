@@ -18,58 +18,71 @@ import { refuse } from "./routes.ts";
 const DRIVE =
   "Drive's API does this, at www.googleapis.com with Drive's scopes, which google-sheets does not hold.";
 
-const viaDrive = (call: string) =>
-  `google-drive, which holds Drive's origin and scopes: ${call}.`;
+const viaDrive = (calls: string) =>
+  `google-drive, which holds Drive's origin and scopes: ${calls}.`;
+
+/** iii's browser worker on Google's own page, signed in as the account. */
+const BROWSER =
+  "iii's browser worker on the spreadsheet's page, with the account signed in to Google in the browser worker's profile (a person signs in there once; nothing here signs in)";
 
 export const fileRoutes = [
-  refuse(copySpreadsheet, "make a copy", DRIVE, viaDrive("files.copy")),
+  refuse(
+    copySpreadsheet,
+    "make a copy",
+    DRIVE,
+    viaDrive("google-drive::files::copy")
+  ),
   refuse(
     shareSpreadsheet,
     "share",
     DRIVE,
-    viaDrive("permissions.create and permissions.update")
+    viaDrive(
+      "google-drive::permissions::list to find who has access, then google-drive::permissions::create, ::update or ::delete"
+    )
   ),
   refuse(
     moveSpreadsheet,
     "move to a folder",
     DRIVE,
-    viaDrive("files.update with addParents and removeParents")
+    viaDrive("google-drive::files::update with its new folder")
   ),
   refuse(
     trashSpreadsheet,
     "move to the trash",
     DRIVE,
-    viaDrive("files.update with trashed")
+    viaDrive("google-drive::files::update with trashed")
   ),
   refuse(
     importSpreadsheet,
     "import a file",
     `${DRIVE} The file is bytes, which connect passes only once it carries them.`,
-    viaDrive("files.create with the Google Sheets type, converting the upload")
+    viaDrive(
+      "google-drive::files::upload converting it to a Google Sheet; into an existing spreadsheet, its tab then copied in with google-sheets::tabs::copy or its values with google-sheets::values::update"
+    )
   ),
   refuse(
     emailSpreadsheet,
-    "email as an attachment",
-    "The file is Drive's export, which is bytes connect does not carry yet, and the mail is Gmail's.",
-    "google-drive's export once connect carries bytes, then a Gmail draft with the file sent through gmail."
+    "email the spreadsheet",
+    "The attachment is Drive's export, which is bytes connect does not carry yet; the mail is Gmail's; and a note to collaborators has no API.",
+    `google-drive::files::download for the file, then a Gmail draft sent through gmail; a note to collaborators through ${BROWSER} (File > Email > Email collaborators).`
   ),
   refuse(
     listVersions,
     "the list of versions",
     DRIVE,
-    viaDrive("revisions.list")
+    viaDrive("google-drive::revisions::list")
   ),
   refuse(
     listComments,
     "read comments",
     DRIVE,
-    viaDrive("comments.list with replies")
+    viaDrive("google-drive::comments::list with replies")
   ),
   refuse(
     addComment,
     "comment, reply, resolve",
-    DRIVE,
-    viaDrive("comments.create, replies.create (action resolve)")
+    `${DRIVE} Drive's comments on a spreadsheet are on the whole file: Drive cannot put one on a cell.`,
+    `on the whole spreadsheet, ${viaDrive("google-drive::comments::create, ::update, ::delete and google-drive::replies::create (action resolve or reopen)")} On a cell: ${BROWSER} (Insert > Comment).`
   ),
   refuse(
     insertFileChip,

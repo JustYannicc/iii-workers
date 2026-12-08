@@ -105,15 +105,18 @@ What a person can do in Google Sheets and the API cannot is a function all the s
 | `google-sheets::activity::get` | Browser worker: Tools > Activity dashboard; the Drive Activity API reports edits, not views |
 | `google-sheets::timelines::create` | Browser worker: Insert > Timeline |
 | `google-sheets::add-ons::install` | Browser worker: Extensions > Add-ons |
-| `google-sheets::spreadsheets::copy`, `::share`, `::move`, `::trash` | google-drive, which holds Drive's origin and scopes: `files.copy`, `permissions.create`/`update`, `files.update` (parents, trashed) |
-| `google-sheets::spreadsheets::import` | google-drive: `files.create` converting an xlsx, ods or csv upload, once connect carries bytes. CSV text into an existing tab works now: pasteData through `google-sheets::spreadsheets::batch-update` |
-| `google-sheets::spreadsheets::email` | google-drive's export once connect carries bytes, then a Gmail draft with the file |
-| `google-sheets::versions::list` | google-drive: `revisions.list` |
-| `google-sheets::comments::list`, `google-sheets::comments::add` | google-drive: `comments.list`, `comments.create`, `replies.create` |
+| `google-sheets::spreadsheets::copy` | google-drive (Drive's origin and scopes): `google-drive::files::copy` |
+| `google-sheets::spreadsheets::share` | google-drive: `google-drive::permissions::list`, then `::create`, `::update` or `::delete` |
+| `google-sheets::spreadsheets::move` | google-drive: `google-drive::files::update` with the new folder |
+| `google-sheets::spreadsheets::trash` | google-drive: `google-drive::files::update` with `trashed` |
+| `google-sheets::spreadsheets::import` | google-drive: `google-drive::files::upload` converting the file, once connect carries bytes; into an existing spreadsheet, its tab copied in with `google-sheets::tabs::copy`. CSV text into an existing tab works now: pasteData through `google-sheets::spreadsheets::batch-update` |
+| `google-sheets::spreadsheets::email` | `google-drive::files::download` once connect carries bytes, then a Gmail draft; a note to collaborators through the browser worker |
+| `google-sheets::versions::list` | google-drive: `google-drive::revisions::list` |
+| `google-sheets::comments::list` | google-drive: `google-drive::comments::list` |
+| `google-sheets::comments::add` | On the whole spreadsheet, google-drive: `google-drive::comments::create`, `::update`, `::delete`, `google-drive::replies::create`. On a cell, the browser worker: Drive cannot put a comment on a cell |
 | `google-sheets::chips::insert-file` | The `drive.file` scope added to google-sheets (every account signs in again), then `updateCells` with a rich link chip |
-| `google-sheets::spreadsheets::publish` | google-drive, which holds Drive's scopes: `revisions.list`, then `revisions.update` with `published` on the latest revision |
 
-A browser route needs the account signed in to Google in the browser worker's profile, once, by a person; nothing here signs in. Finding a spreadsheet by name and its file details work now through Drive's search and get (`drive::files::list`, `drive::files::get`).
+A browser route needs the account signed in to Google in the browser worker's profile, once, by a person; nothing here signs in. Finding a spreadsheet by name and its file details are Drive's search and get (`google-drive::files::search`, `google-drive::files::get`; `drive::files::list` and `drive::files::get` until the Drive worker's rename lands).
 
 ## Files
 
