@@ -55,24 +55,24 @@ const plain = (path: string) => {
   }
 };
 
-// Requests that answer with a credential, which would land in the agent's hands: a new service
-// account token or API key (under /api or, from Grafana 12, /apis), a grafana.com token made for a
-// migration, pending invitations with the links that join the org, contact points with their
-// secrets decrypted. A person does these on Grafana's own page and links what they make through
-// connect. Also refused: Grafana's one GET that deletes, a snapshot's delete link.
-const CREDENTIALS = [
-  /\/(?:tokens?|keys)\/?$/u,
-  /^\/api\/cloudmigration\//u,
-  /^\/api\/org\/invites(?:\/|$)/u,
-  /^\/api\/snapshots-delete\//u,
-];
+// Requests that would hand a credential to the caller: a secret never reaches an agent or a
+// function.
+// Writes that answer with a new credential: a token or API key under /api or /apis, a
+// migration's grafana.com token. Listing tokens is fine: Grafana lists them without their values.
+const MINTS = [/\/(?:tokens?|keys)\/?$/u, /^\/api\/cloudmigration\//u];
+// Reads and writes that hand over a credential, or delete through a link: invitations, whose
+// codes join the org (grafana::invites::* handle them without showing a code), contact points
+// decrypted, a snapshot's delete link.
+const ALWAYS = [/^\/api\/org\/invites(?:\/|$)/u, /^\/api\/snapshots-delete\//u];
 const refusal = (
   path: string,
-  query: Readonly<Record<string, string>> | undefined
+  query: Readonly<Record<string, string>> | undefined,
+  writes: boolean
 ) =>
-  CREDENTIALS.some((pattern) => pattern.test(plain(path))) ||
-  Object.keys(query ?? {}).some((name) => name.toLowerCase() === "decrypt")
-    ? "this would hand a credential to the caller, or delete through a link; do it on Grafana's own page and link what it makes through connect"
+  [...ALWAYS, ...(writes ? MINTS : [])].some((pattern) =>
+    pattern.test(plain(path))
+  ) || Object.keys(query ?? {}).some((name) => name.toLowerCase() === "decrypt")
+    ? "this would hand a credential to the caller, or delete through a link. grafana::invites::* manage invitations without their codes; tokens and decrypted secrets wait for connect to keep them in the secret store"
     : undefined;
 const Query = Schema.Record(Schema.String, Schema.String);
 const Answer = Schema.Struct({
@@ -90,7 +90,7 @@ export const apiGet = defineFunction({
     account,
     path: ApiPath,
     query: optional(Query, 'Query parameters, such as {"limit":"10"}.'),
-  }).check(Schema.makeFilter(({ path, query }) => refusal(path, query))),
+  }).check(Schema.makeFilter(({ path, query }) => refusal(path, query, false))),
   output: Answer,
 });
 
@@ -105,7 +105,7 @@ export const apiSend = defineFunction({
     method: Schema.Literals(["POST", "PUT", "PATCH", "DELETE"]),
     path: ApiPath,
     query: optional(Query, "Query parameters."),
-  }).check(Schema.makeFilter(({ path, query }) => refusal(path, query))),
+  }).check(Schema.makeFilter(({ path, query }) => refusal(path, query, true))),
   output: Answer,
 });
 

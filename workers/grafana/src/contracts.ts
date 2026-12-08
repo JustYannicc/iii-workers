@@ -23,6 +23,14 @@ import {
 
 export { ServiceRefused, UnexpectedAnswer } from "signalbox-connect/service";
 export {
+  createInvite,
+  createToken,
+  keepContactPointSecrets,
+  listContactPoints,
+  listInvites,
+  revokeInvite,
+} from "./keep.ts";
+export {
   apiGet,
   apiSend,
   askAssistant,
