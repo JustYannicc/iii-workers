@@ -289,8 +289,16 @@ const everyFunction = async () => {
       !JSON.stringify(clients).includes(secret),
     clients
   );
-  const signIns = await call("zendesk::oauth-tokens::list", deskA);
-  check("oauth-tokens::list", has(signIns, "tokens.0.id", 12), signIns);
+  const signIns = await call("zendesk::oauth-tokens::list", {
+    ...deskA,
+    all: true,
+  });
+  check(
+    "oauth-tokens::list shows no token",
+    has(signIns, "tokens.0.id", 12) &&
+      !JSON.stringify(signIns).includes("never-shown"),
+    signIns
+  );
   // Zendesk answers a delete with 204 and no body, which connect cannot read yet: shown as a gap.
   const dropped = await attempt("zendesk::api-tokens::delete", {
     ...deskA,

@@ -75,11 +75,13 @@ Every function takes `account`, the name of a connected Zendesk account, and use
 | `zendesk::macros::apply` | Apply a macro and save the ticket, refused if it changed meanwhile | yes |
 | `zendesk::api::read` | Any other GET of the Support API v2 |  |
 | `zendesk::api::write` | Any other POST, PUT, PATCH or DELETE of the Support API v2 | yes |
-| `zendesk::api-tokens::list`, `zendesk::oauth-clients::list`, `zendesk::oauth-tokens::list` | The account's API tokens, OAuth clients and the sign-ins they hold, never a token or secret |  |
+| `zendesk::api-tokens::list`, `zendesk::oauth-clients::list`, `zendesk::oauth-tokens::list` | The account's API tokens, OAuth clients and the sign-ins they hold (the person's own, or every user's with `all` for admins), never a token or secret |  |
 | `zendesk::api-tokens::update`, `zendesk::oauth-clients::update` | Describe, turn off or on, rename, change where a client sends people back | yes |
-| `zendesk::api-tokens::delete`, `zendesk::oauth-clients::delete`, `zendesk::oauth-tokens::revoke` | Remove one | yes |
+| `zendesk::api-tokens::delete`, `zendesk::oauth-clients::delete`, `zendesk::oauth-tokens::revoke` | Remove one (an API token is turned off first, as Zendesk requires). Removing the client or sign-in connect itself uses ends this account's connection | yes |
 
-The typed functions cover what an agent does every day. The Support API has 693 operations; `zendesk::api::read` and `zendesk::api::write` reach the rest with the path from [Zendesk's API reference](https://developer.zendesk.com/api-reference/), under `/api/v2` of the account's own subdomain only, and answer Zendesk's JSON as it is. Paths that mint or show Zendesk's own credentials are refused there, and connect withholds `secret` and `full_token` from every answer: a credential never reaches a caller.
+The typed functions cover what an agent does every day. The Support API has 693 operations; `zendesk::api::read` and `zendesk::api::write` reach the rest with the path from [Zendesk's API reference](https://developer.zendesk.com/api-reference/), under `/api/v2` of the account's own subdomain only, and answer Zendesk's JSON as it is. Paths that mint or show Zendesk's own credentials are refused there, and connect withholds `secret`, `full_token` and `refresh_token` from every answer; the credential functions copy out only the fields they name. A credential never reaches a caller.
+
+Zendesk ended API tokens: none can be created since 2026-10-27, and every remaining one is turned off on 2027-04-30, when the `zendesk::api-tokens::*` calls stop working. OAuth clients do what tokens did.
 
 These refuse with `NotOffered` (`capability`, `route`, and `why`: `not_in_api`, `needs_connect`, `other_api` or `not_possible`), send nothing, and keep the contract they will have once their route is built:
 
@@ -90,9 +92,9 @@ These refuse with `NotOffered` (`capability`, `route`, and `why`: `not_in_api`, 
 | `zendesk::conversations::list`, `zendesk::conversations::reply` | Messaging and live chat are the Sunshine Conversations API, its own host and key: a second service on connect |
 | `zendesk::tickets::viewers` | Who else has a ticket open: the stock `browser` worker reading the agent workspace's collision notice |
 | `zendesk::apps::read` | A Marketplace app's sidebar panel: the stock `browser` worker |
-| `zendesk::api-tokens::create`, `zendesk::oauth-clients::create`, `zendesk::oauth-clients::new-secret`, `zendesk::webhooks::signing-secret` | Connect putting the new credential straight into the secret store and returning only `secret://NAME` |
+| `zendesk::oauth-clients::create`, `zendesk::oauth-clients::new-secret`, `zendesk::webhooks::signing-secret` | Connect putting the new credential straight into the secret store and returning only `secret://NAME` |
 | `zendesk::me::password::change` | Connect reading the new password from the secret store into the request itself |
-| `zendesk::calls::place`, `zendesk::me::two-factor::set-up` | Not possible: a call is audio in the person's browser or phone; a second factor is their own device |
+| `zendesk::calls::place`, `zendesk::me::two-factor::set-up`, `zendesk::api-tokens::create` | Not possible: a call is audio in the person's browser or phone; a second factor is their own device; Zendesk no longer creates API tokens |
 
 ## Failures
 

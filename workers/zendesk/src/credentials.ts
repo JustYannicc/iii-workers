@@ -13,6 +13,7 @@ import {
   updateApiToken,
   updateOAuthClient,
 } from "./credential-contracts.ts";
+import { listAll } from "./paging.ts";
 import { maybe } from "./raw.ts";
 import { service } from "./service.ts";
 
@@ -54,11 +55,20 @@ export const listApiTokensLive = implement(listApiTokens, ({ account }) =>
   )
 );
 
+// Zendesk removes only a token that is off: an active one is turned off first.
 export const deleteApiTokenLive = implement(deleteApiToken, ({ account, id }) =>
-  remove(account, `/api/v2/api_tokens/${id}.json`, id)
+  service
+    .send({
+      account,
+      body: { api_token: { active: false } },
+      method: "PUT",
+      path: `/api/v2/api_tokens/${id}.json`,
+    })
+    .pipe(Effect.andThen(remove(account, `/api/v2/api_tokens/${id}.json`, id)))
 );
 
 const Clients = Schema.Struct({
+  next_page: maybe(Schema.String),
   clients: Schema.Array(
     Schema.Struct({
       created_at: Schema.String,
@@ -71,15 +81,20 @@ const Clients = Schema.Struct({
 });
 
 export const listOAuthClientsLive = implement(listOAuthClients, ({ account }) =>
-  read(account, "/api/v2/oauth/clients.json", Clients).pipe(
-    Effect.map(({ clients }) => ({
-      clients: clients.map((raw) => ({
+  listAll(
+    { account, path: "/api/v2/oauth/clients.json" },
+    Clients,
+    (page) => page.clients
+  ).pipe(
+    Effect.map(({ complete, items }) => ({
+      clients: items.map((raw) => ({
         created_at: raw.created_at,
         id: raw.id,
         identifier: raw.identifier,
         name: raw.name,
         redirect_uris: raw.redirect_uri ?? [],
       })),
+      complete,
     }))
   )
 );
@@ -90,6 +105,7 @@ export const deleteOAuthClientLive = implement(
 );
 
 const Tokens = Schema.Struct({
+  next_page: maybe(Schema.String),
   tokens: Schema.Array(
     Schema.Struct({
       client_id: maybe(Schema.Int),
@@ -102,19 +118,30 @@ const Tokens = Schema.Struct({
   ),
 });
 
-export const listOAuthTokensLive = implement(listOAuthTokens, ({ account }) =>
-  read(account, "/api/v2/oauth/tokens.json", Tokens).pipe(
-    Effect.map(({ tokens }) => ({
-      tokens: tokens.map((raw) => ({
-        client_id: raw.client_id ?? null,
-        created_at: raw.created_at,
-        id: raw.id,
-        scopes: raw.scopes ?? [],
-        used_at: raw.used_at ?? null,
-        user_id: raw.user_id ?? null,
-      })),
-    }))
-  )
+export const listOAuthTokensLive = implement(
+  listOAuthTokens,
+  ({ account, all }) =>
+    listAll(
+      {
+        account,
+        path: "/api/v2/oauth/tokens.json",
+        ...(all === true ? { query: { all: "true" } } : {}),
+      },
+      Tokens,
+      (page) => page.tokens
+    ).pipe(
+      Effect.map(({ complete, items }) => ({
+        complete,
+        tokens: items.map((raw) => ({
+          client_id: raw.client_id ?? null,
+          created_at: raw.created_at,
+          id: raw.id,
+          scopes: raw.scopes ?? [],
+          used_at: raw.used_at ?? null,
+          user_id: raw.user_id ?? null,
+        })),
+      }))
+    )
 );
 
 export const revokeOAuthTokenLive = implement(

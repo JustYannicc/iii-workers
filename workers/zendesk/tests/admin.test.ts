@@ -10,6 +10,7 @@ import {
   createApiToken,
   createOAuthClient,
   deleteApiToken,
+  deleteOAuthClient,
   getBilling,
   getReport,
   listApiTokens,
@@ -31,15 +32,15 @@ import {
 import { ok, success, zendesk } from "./harness.ts";
 
 await test("API tokens, OAuth clients and their sign-ins are listed without a token or secret", async () => {
-  const { run } = zendesk({
+  const { run, sent } = zendesk({
     "GET /api/v2/api_tokens.json": ok({
       api_tokens: [
         {
           active: true,
           created_at: "2026-01-01T00:00:00Z",
           description: "Reporting",
-          full_token: "abc123",
           id: 4,
+          visible_token: "…a1b2",
         },
       ],
     }),
@@ -61,8 +62,9 @@ await test("API tokens, OAuth clients and their sign-ins are listed without a to
           client_id: 9,
           created_at: "2026-01-01T00:00:00Z",
           id: 12,
+          refresh_token: "never-shown",
           scopes: ["read", "write"],
-          token: "partial",
+          token: "0123456789",
           used_at: null,
           user_id: 42,
         },
@@ -86,13 +88,24 @@ await test("API tokens, OAuth clients and their sign-ins are listed without a to
     "name",
     "redirect_uris",
   ]);
-  const signIns = success(await run(call(listOAuthTokens, {})));
+  const signIns = success(await run(call(listOAuthTokens, { all: true })));
   assert.deepEqual(signIns.tokens[0]?.scopes, ["read", "write"]);
+  assert.equal(signIns.complete, true);
+  assert.ok(!JSON.stringify(signIns).includes("never-shown"));
+  assert.deepEqual(sent.at(-1)?.query, {
+    all: "true",
+    page: "1",
+    per_page: "100",
+  });
 });
 
-await test("removing an API token and revoking a sign-in send one DELETE each", async () => {
+await test("an API token is turned off before it is removed; a client and a sign-in are removed at once", async () => {
   const { run, sent } = zendesk({
     "DELETE /api/v2/api_tokens/4.json": { body: null, status: 204 },
+    "DELETE /api/v2/oauth/clients/9.json": { body: null, status: 204 },
+    "PUT /api/v2/api_tokens/4.json": ok({
+      api_token: { active: false, description: "Reporting", id: 4 },
+    }),
     "DELETE /api/v2/oauth/tokens/12.json": { body: null, status: 204 },
   });
   assert.deepEqual(success(await run(call(deleteApiToken, { id: 4 }))), {
@@ -101,10 +114,19 @@ await test("removing an API token and revoking a sign-in send one DELETE each", 
   assert.deepEqual(success(await run(call(revokeOAuthToken, { id: 12 }))), {
     removed: true,
   });
+  assert.deepEqual(success(await run(call(deleteOAuthClient, { id: 9 }))), {
+    removed: true,
+  });
   assert.deepEqual(
     sent.map(({ method, path }) => `${method} ${path}`),
-    ["DELETE /api/v2/api_tokens/4.json", "DELETE /api/v2/oauth/tokens/12.json"]
+    [
+      "PUT /api/v2/api_tokens/4.json",
+      "DELETE /api/v2/api_tokens/4.json",
+      "DELETE /api/v2/oauth/tokens/12.json",
+      "DELETE /api/v2/oauth/clients/9.json",
+    ]
   );
+  assert.deepEqual(sent[0]?.body, { api_token: { active: false } });
 });
 
 await test("every capability without a built route refuses with its route and sends nothing", async () => {

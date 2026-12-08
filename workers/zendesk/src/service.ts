@@ -13,7 +13,7 @@ export const service = defineService({
     // Zendesk hands out credentials of its own in some answers: an OAuth client's secret, a
     // webhook's signing secret, a new token. Connect blanks these fields in every answer, so
     // zendesk::api::* cannot carry one to a caller. (Not `token`: an upload's token is not one.)
-    withhold: ["secret", "full_token"],
+    withhold: ["secret", "full_token", "refresh_token"],
   },
   auth: {
     // Zendesk has no OAuth discovery and lets no app register itself: an admin of the Zendesk
