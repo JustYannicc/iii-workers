@@ -1,5 +1,5 @@
 iii: v1
-name: contacts
+name: google-contacts
 language: javascript
 description: Finds and reads the people a person keeps in Google Contacts, for any Google account connected through signalbox-connect.
 deploy: bundle
@@ -7,7 +7,6 @@ manifest: package.json
 license: Apache-2.0
 repo: https://github.com/JustYannicc/iii-workers
 tags:
-  - signalbox
   - google
   - contacts
   - people

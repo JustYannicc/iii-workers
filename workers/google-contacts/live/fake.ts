@@ -206,7 +206,7 @@ const fake: Fake = {
     }
     return refused(404, `The fake has no route for GET ${path}.`);
   },
-  service: "contacts",
+  service: "google-contacts",
 };
 
 export default fake;

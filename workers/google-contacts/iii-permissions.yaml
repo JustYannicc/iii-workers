@@ -1,4 +1,4 @@
-# Agent permissions for the contacts worker. First match wins.
+# Agent permissions for the google-contacts worker. First match wins.
 #
 # Every function only reads, but what it reads is other people's names, email addresses, phone
 # numbers, postal addresses and birthdays. Until a rule decides what an agent may read
