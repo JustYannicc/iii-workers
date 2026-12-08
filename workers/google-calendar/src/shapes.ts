@@ -187,3 +187,13 @@ export const RecurrenceLine = Schema.String.check(
   description:
     "Such as RRULE:FREQ=WEEKLY;BYDAY=MO;COUNT=10 or EXDATE;TZID=Europe/Zurich:20261221T100000.",
 });
+
+/** Google Calendar's kinds of event. */
+export const EventType = Schema.Literals([
+  "default",
+  "outOfOffice",
+  "focusTime",
+  "workingLocation",
+  "birthday",
+  "fromGmail",
+]);
