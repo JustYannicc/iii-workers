@@ -203,7 +203,8 @@ await test("with no account for the service, connect's own failure and its sign-
       })
     )
   );
-  assert.deepEqual(asked, [undefined]);
+  // The default account is asked by name; connect refuses it with its own failure.
+  assert.deepEqual(asked, ["personal"]);
   assert.ok(
     result._tag === "Failure" && result.failure instanceof AccountNotFound
   );
@@ -273,15 +274,32 @@ await test("a contract input without an account states the effect alone", () => 
   assert.deepEqual(writes.guard.facts({ account: 3 }), { effect: "write" });
 });
 
-await test("when the default account answers though connect lists none with the service on, the result names it", async () => {
+await test("with no account for the service, the default account is asked by name, and names the result if it answers", async () => {
+  // Connect would refuse this unless the service was turned on between the listing and the call.
   const { asked, result } = await run(
-    [account("personal", ["drive"]), account("work", ["drive"])],
+    [account("personal", ["google-drive"]), account("work", ["google-drive"])],
+    () => Effect.succeed("answered")
+  );
+  assert.deepEqual(asked, ["personal"]);
+  assert.ok(result._tag === "Success");
+  assert.deepEqual(result.success.found, [
+    { account: "personal", hit: "answered" },
+  ]);
+});
+
+const notDefault = (name: string): Account => ({
+  ...account(name, ["google-drive"]),
+  default: false,
+});
+
+await test("with no account for the service and none listed as default, it asks without a name", async () => {
+  const { asked, result } = await run(
+    [notDefault("home"), notDefault("work")],
     () => Effect.succeed("answered")
   );
   assert.deepEqual(asked, [undefined]);
   assert.ok(result._tag === "Success");
-  // `account("personal", …)` is the one marked default.
   assert.deepEqual(result.success.found, [
-    { account: "personal", hit: "answered" },
+    { account: "(default)", hit: "answered" },
   ]);
 });
