@@ -1,7 +1,8 @@
-# Agent permissions for the signalbox-gmail worker. First match wins.
+# Agent permissions for the gmail worker. First match wins.
 #
-# Every function only reads, but what it reads is a person's mail. Until a rule decides what an
-# agent may read unattended, none is listed here, so each call needs approval.
+# What the reads return is a person's mail, and every other function sends, deletes or changes
+# it, so none is listed: each call needs approval. A rule may later let an agent read
+# unattended.
 #
 # No process loads this file at runtime: the live policy is the approval-gate configuration
 # entry of the deployment. This file records the posture the worker is written for.

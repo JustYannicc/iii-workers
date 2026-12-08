@@ -1,0 +1,448 @@
+// Writing: drafts (and replies through them), sending a draft, changing messages, filters.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import { Predicate } from "effect";
+import { call } from "iii-effect";
+import type { Sent } from "signalbox-connect/testing";
+
+import {
+  createDraft,
+  createFilter,
+  deleteDraft,
+  DraftNotFound,
+  InvalidMessage,
+  LabelNotFound,
+  listDrafts,
+  listFilters,
+  modifyMessages,
+  modifyThreads,
+  sendDraft,
+  ServiceRefused,
+  TooLarge,
+} from "../src/contracts.ts";
+import { gmail, ok, refused } from "./harness.ts";
+
+const SEND_AS = {
+  sendAs: [
+    {
+      displayName: "Bo",
+      isDefault: true,
+      isPrimary: true,
+      sendAsEmail: "bo@example.com",
+    },
+    {
+      displayName: "Bo at work",
+      sendAsEmail: "bo-work@example.com",
+      verificationStatus: "accepted",
+    },
+    { sendAsEmail: "pending@example.com", verificationStatus: "pending" },
+  ],
+};
+
+const ORIGINAL = {
+  id: "m1",
+  payload: {
+    headers: [
+      { name: "From", value: "Ada <ada@example.com>" },
+      { name: "To", value: "bo@example.com, Cy <cy@example.com>" },
+      { name: "Cc", value: "dee@example.com, bo-work@example.com" },
+      { name: "Subject", value: "Plants" },
+      { name: "Message-ID", value: "<m1@example.com>" },
+      { name: "References", value: "<m0@example.com>" },
+    ],
+  },
+  threadId: "t1",
+};
+
+/** A field of the draft's message a request carried. */
+const draftField = (sent: Sent | undefined, field: string): unknown => {
+  const message: unknown = Predicate.hasProperty(sent?.body, "message")
+    ? sent.body.message
+    : undefined;
+  return Predicate.hasProperty(message, field) ? message[field] : undefined;
+};
+
+/** The message a request carried, as text. */
+const rawOf = (sent: Sent | undefined): string => {
+  const raw = draftField(sent, "raw");
+  return Buffer.from(typeof raw === "string" ? raw : "", "base64url").toString(
+    "utf-8"
+  );
+};
+
+const headerOf = (message: string, name: string) =>
+  (message.split("\r\n\r\n")[0] ?? "")
+    .replaceAll("\r\n ", " ")
+    .split("\r\n")
+    .find((line) => line.toLowerCase().startsWith(`${name.toLowerCase()}:`))
+    ?.slice(name.length + 2) ?? null;
+
+const routes = (request: Sent) => {
+  if (request.path.endsWith("/settings/sendAs")) {
+    return ok(SEND_AS);
+  }
+  if (request.path.endsWith("/messages/m1")) {
+    return ok(ORIGINAL);
+  }
+  if (request.path.endsWith("/drafts") && request.method === "POST") {
+    return ok({
+      id: "d1",
+      message: { id: "m9", labelIds: ["DRAFT"], threadId: "t1" },
+    });
+  }
+  return refused(404, "Not Found");
+};
+
+await test("a new draft: its message built here, nothing asked of Gmail but to keep it", async () => {
+  const { eventOf, run, sent } = gmail(routes);
+  const result = await run(
+    call(createDraft, {
+      body: "Hello",
+      subject: "Hi",
+      to: ["Ada <ada@example.com>"],
+    })
+  );
+  assert.ok(result._tag === "Success");
+  assert.deepEqual(result.success, {
+    id: "d1",
+    message_id: "m9",
+    thread_id: "t1",
+  });
+  assert.deepEqual(
+    sent.map((each) => [each.method, each.path]),
+    [["POST", "/gmail/v1/users/me/drafts"]]
+  );
+  const message = rawOf(sent[0]);
+  assert.equal(headerOf(message, "To"), "Ada <ada@example.com>");
+  assert.equal(headerOf(message, "Subject"), "Hi");
+  assert.equal(headerOf(message, "From"), null);
+  const event = await eventOf("gmail::drafts::create");
+  assert.deepEqual(event?.gmail, {
+    account: "personal",
+    attachments: 0,
+    bytes: Buffer.from(message).toString("base64url").length,
+    draft_id: "d1",
+    message_id: "m9",
+    recipients: 1,
+    reply: false,
+    status: 200,
+  });
+  assert.doesNotMatch(JSON.stringify(event), /ada@|Hello|"Hi"/u);
+});
+
+await test("a reply stays in the conversation, answers the sender, and says Re: once", async () => {
+  const { run, sent } = gmail(routes);
+  const result = await run(
+    call(createDraft, { body: "Yes", reply_to_message_id: "m1" })
+  );
+  assert.ok(result._tag === "Success");
+  const draft = sent.find((each) => each.method === "POST");
+  assert.equal(draftField(draft, "threadId"), "t1");
+  const message = rawOf(draft);
+  assert.equal(headerOf(message, "To"), "Ada <ada@example.com>");
+  assert.equal(headerOf(message, "Cc"), null);
+  assert.equal(headerOf(message, "Subject"), "Re: Plants");
+  assert.equal(headerOf(message, "In-Reply-To"), "<m1@example.com>");
+  assert.equal(
+    headerOf(message, "References"),
+    "<m0@example.com> <m1@example.com>"
+  );
+});
+
+await test("a reply to all leaves out every address of the account's own", async () => {
+  const { run, sent } = gmail((request) =>
+    request.path.endsWith("/messages/m1")
+      ? ok({
+          ...ORIGINAL,
+          payload: {
+            headers: ORIGINAL.payload.headers.map((each) =>
+              each.name === "Subject" ? { ...each, value: "RE: Plants" } : each
+            ),
+          },
+        })
+      : routes(request)
+  );
+  const result = await run(
+    call(createDraft, {
+      body: "Yes",
+      reply_all: true,
+      reply_to_message_id: "m1",
+    })
+  );
+  assert.ok(result._tag === "Success");
+  const message = rawOf(sent.find((each) => each.method === "POST"));
+  assert.equal(
+    headerOf(message, "To"),
+    "Ada <ada@example.com>, Cy <cy@example.com>"
+  );
+  assert.equal(headerOf(message, "Cc"), "dee@example.com");
+  assert.equal(headerOf(message, "Subject"), "RE: Plants");
+});
+
+await test("a reply to one's own message goes to whom it was sent", async () => {
+  const { run, sent } = gmail((request) =>
+    request.path.endsWith("/messages/m1")
+      ? ok({
+          ...ORIGINAL,
+          payload: {
+            headers: [
+              { name: "From", value: "Bo <bo@example.com>" },
+              { name: "To", value: "Ada <ada@example.com>" },
+              { name: "Subject", value: "Plants" },
+            ],
+          },
+        })
+      : routes(request)
+  );
+  await run(call(createDraft, { body: "Also", reply_to_message_id: "m1" }));
+  const message = rawOf(sent.find((each) => each.method === "POST"));
+  assert.equal(headerOf(message, "To"), "Ada <ada@example.com>");
+});
+
+await test("from must be one of the account's verified send-as addresses", async () => {
+  const { run, sent } = gmail(routes);
+  const good = await run(
+    call(createDraft, {
+      body: "x",
+      from: "bo-work@example.com",
+      to: ["ada@example.com"],
+    })
+  );
+  assert.ok(good._tag === "Success");
+  assert.equal(
+    headerOf(rawOf(sent.at(-1)), "From"),
+    "Bo at work <bo-work@example.com>"
+  );
+  for (const from of ["pending@example.com", "eve@example.com"]) {
+    // oxlint-disable-next-line no-await-in-loop -- each refusal is checked on its own.
+    const bad = await run(
+      call(createDraft, { body: "x", from, to: ["ada@example.com"] })
+    );
+    assert.ok(bad._tag === "Failure" && bad.failure instanceof InvalidMessage);
+    assert.match(bad.failure.message, /bo@example\.com, bo-work@example\.com/u);
+  }
+});
+
+await test("a file is attached from base64, and a message too large is refused before Gmail", async () => {
+  const { run, sent } = gmail(routes);
+  const small = await run(
+    call(createDraft, {
+      attachments: [
+        {
+          data: Buffer.from("a,b").toString("base64"),
+          filename: "t.csv",
+          mime_type: "text/csv",
+        },
+      ],
+      to: ["ada@example.com"],
+    })
+  );
+  assert.ok(small._tag === "Success");
+  assert.match(
+    rawOf(sent.at(-1)),
+    /Content-Disposition: attachment; filename="t\.csv"/u
+  );
+  const before = sent.length;
+  const large = await run(
+    call(createDraft, {
+      attachments: [
+        {
+          data: Buffer.alloc(4 * 1024 * 1024).toString("base64"),
+          filename: "big.bin",
+          mime_type: "application/octet-stream",
+        },
+      ],
+      to: ["ada@example.com"],
+    })
+  );
+  assert.ok(large._tag === "Failure" && large.failure instanceof TooLarge);
+  assert.equal(sent.length, before);
+  const broken = await run(
+    call(createDraft, {
+      attachments: [
+        { data: "not base64!", filename: "x", mime_type: "text/plain" },
+      ],
+    })
+  );
+  assert.ok(
+    broken._tag === "Failure" && broken.failure instanceof InvalidMessage
+  );
+});
+
+await test("an address that is not one is refused", async () => {
+  const { run, sent } = gmail(routes);
+  const result = await run(call(createDraft, { to: ["ada"] }));
+  assert.ok(
+    result._tag === "Failure" && result.failure instanceof InvalidMessage
+  );
+  assert.deepEqual(sent, []);
+});
+
+await test("sending a draft: sent, gone (404), or refused otherwise, told apart", async () => {
+  const answers = [
+    ok({ id: "m9", labelIds: ["SENT"], threadId: "t1" }),
+    refused(404, "Requested entity was not found."),
+    refused(400, "Invalid To header"),
+  ];
+  let next = 0;
+  const { run, sent } = gmail(
+    () => answers[(next += 1) - 1] ?? refused(500, "?")
+  );
+  const done = await run(call(sendDraft, { id: "d1" }));
+  assert.deepEqual(sent[0]?.body, { id: "d1" });
+  assert.equal(sent[0]?.path, "/gmail/v1/users/me/drafts/send");
+  assert.ok(done._tag === "Success");
+  assert.deepEqual(done.success, {
+    id: "m9",
+    label_ids: ["SENT"],
+    thread_id: "t1",
+  });
+  const gone = await run(call(sendDraft, { id: "d1" }));
+  assert.ok(gone._tag === "Failure" && gone.failure instanceof DraftNotFound);
+  const other = await run(call(sendDraft, { id: "d1" }));
+  assert.ok(
+    other._tag === "Failure" && other.failure instanceof ServiceRefused
+  );
+  assert.equal(other.failure.status, 400);
+});
+
+await test("deleting a draft, and one already gone", async () => {
+  const answers = [{ body: null, status: 204 }, refused(404, "Not Found")];
+  let next = 0;
+  const { run, sent } = gmail(
+    () => answers[(next += 1) - 1] ?? refused(500, "?")
+  );
+  const done = await run(call(deleteDraft, { id: "d1" }));
+  assert.equal(sent[0]?.method, "DELETE");
+  assert.ok(done._tag === "Success");
+  const gone = await run(call(deleteDraft, { id: "d1" }));
+  assert.ok(gone._tag === "Failure" && gone.failure instanceof DraftNotFound);
+});
+
+await test("listing drafts reads each one's headers", async () => {
+  const { run, sent } = gmail((request) =>
+    request.path.endsWith("/drafts")
+      ? ok({
+          drafts: [{ id: "d1", message: { id: "m9", threadId: "t1" } }],
+          nextPageToken: "n",
+        })
+      : ok({
+          id: "d1",
+          message: {
+            id: "m9",
+            internalDate: "1733565600000",
+            payload: {
+              headers: [
+                { name: "To", value: "ada@example.com" },
+                { name: "Subject", value: "Hi" },
+              ],
+            },
+            threadId: "t1",
+          },
+        })
+  );
+  const result = await run(call(listDrafts, { limit: 5 }));
+  assert.deepEqual(sent[1]?.query, { format: "metadata" });
+  assert.ok(result._tag === "Success");
+  assert.equal(result.success.next_page_token, "n");
+  assert.equal(result.success.drafts[0]?.id, "d1");
+  assert.equal(result.success.drafts[0]?.message.subject, "Hi");
+});
+
+const LABELS = ok({
+  labels: [
+    { id: "INBOX", name: "INBOX", type: "system" },
+    { id: "Label_7", name: "Receipts", type: "user" },
+  ],
+});
+
+await test("archive, read, star and a label by name on messages are one batch change", async () => {
+  const { run, sent } = gmail((request) =>
+    request.path.endsWith("/labels") ? LABELS : { body: null, status: 204 }
+  );
+  const result = await run(
+    call(modifyMessages, {
+      add_labels: ["receipts"],
+      archive: true,
+      ids: ["m1", "m2"],
+      read: true,
+      starred: true,
+    })
+  );
+  assert.ok(result._tag === "Success");
+  assert.equal(sent.at(-1)?.path, "/gmail/v1/users/me/messages/batchModify");
+  assert.deepEqual(sent.at(-1)?.body, {
+    addLabelIds: ["STARRED", "Label_7"],
+    ids: ["m1", "m2"],
+    removeLabelIds: ["INBOX", "UNREAD"],
+  });
+  assert.deepEqual(result.success, {
+    added_label_ids: ["STARRED", "Label_7"],
+    ids: ["m1", "m2"],
+    removed_label_ids: ["INBOX", "UNREAD"],
+    trashed: null,
+  });
+});
+
+await test("a label that does not exist changes nothing", async () => {
+  const { run, sent } = gmail(() => LABELS);
+  const result = await run(
+    call(modifyMessages, { add_labels: ["Taxes"], ids: ["m1"], trash: true })
+  );
+  assert.ok(
+    result._tag === "Failure" && result.failure instanceof LabelNotFound
+  );
+  assert.deepEqual(
+    sent.map((each) => each.path),
+    ["/gmail/v1/users/me/labels"]
+  );
+});
+
+await test("conversations are changed and trashed one by one", async () => {
+  const { run, sent } = gmail(() => ok({ id: "t" }));
+  const result = await run(
+    call(modifyThreads, { ids: ["t1", "t2"], read: false, trash: true })
+  );
+  assert.ok(result._tag === "Success");
+  assert.deepEqual(sent.map((each) => each.path).toSorted(), [
+    "/gmail/v1/users/me/threads/t1/modify",
+    "/gmail/v1/users/me/threads/t1/trash",
+    "/gmail/v1/users/me/threads/t2/modify",
+    "/gmail/v1/users/me/threads/t2/trash",
+  ]);
+  assert.deepEqual(sent[0]?.body, {
+    addLabelIds: ["UNREAD"],
+    removeLabelIds: [],
+  });
+});
+
+await test("a filter: criteria and label actions as Gmail keeps them", async () => {
+  const { run, sent } = gmail((request) =>
+    request.path.endsWith("/labels")
+      ? LABELS
+      : ok({
+          action: { addLabelIds: ["Label_7"], removeLabelIds: ["INBOX"] },
+          criteria: { from: "billing@example.com", hasAttachment: true },
+          id: "f1",
+        })
+  );
+  const result = await run(
+    call(createFilter, {
+      add_labels: ["Receipts"],
+      archive: true,
+      from: "billing@example.com",
+      has_attachment: true,
+    })
+  );
+  assert.deepEqual(sent.at(-1)?.body, {
+    action: { addLabelIds: ["Label_7"], removeLabelIds: ["INBOX"] },
+    criteria: { from: "billing@example.com", hasAttachment: true },
+  });
+  assert.ok(result._tag === "Success");
+  assert.equal(result.success.id, "f1");
+  assert.equal(result.success.criteria.from, "billing@example.com");
+  assert.equal(result.success.criteria.subject, null);
+  const listed = await run(call(listFilters, {}));
+  assert.ok(listed._tag === "Success");
+});
