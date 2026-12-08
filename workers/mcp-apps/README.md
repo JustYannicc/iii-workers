@@ -29,7 +29,9 @@ Entry `mcp-apps` in iii's configuration worker. Change it with `configuration::s
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| `closedApps` | `[]` | Apps (worker names) the door does not offer, such as an imported app whose views are someone else's code |
+| `closedApps` | `[]` | Apps (worker names) the door does not offer, such as an imported app whose views are someone else's code. Naming `mcp-client` closes all its servers |
+| `openServers` | `[]` | MCP servers reached through `mcp-client`, by their name there, that have an address (`mcp::<server>`). Closed until named: a server's views are someone else's code |
+| `mcpClient` | `mcp-client` | The worker name of iii's `mcp-client`, whose servers those are |
 | `origins` | `[]` | Browser pages that may use the door, by origin, such as a browser MCP host's own page. MCP hosts that call from their own process (T3 Code, Claude Code, VS Code) send no origin and need none |
 | `callTimeoutSeconds` | `30` | How long a tool call or a view read may take |
 
@@ -41,6 +43,16 @@ Read from the engine on every request, so a worker that connects or leaves shows
 - **Resources:** the app's views, `ui://<worker>/<view>.html`, read through the function the metadata names in `ui_read`, which must be the app's own.
 
 Nothing else: the app's other functions, other apps' functions and other apps' views are unknown at this address. A function id that does not fit a tool name (`[A-Za-z0-9_-]`, 64 at most), or that collides with another after `::` becomes `__`, is left out; the request's wide event lists what was left out and why (`door.left`).
+
+## MCP servers through mcp-client
+
+An MCP server that iii's stock [`mcp-client`](https://github.com/iii-hq/workers/tree/main/mcp-client) connects has an address of its own too: `POST /mcp/mcp::<server>`, the namespace of its functions (`mcp::excalidraw` for `mcp::excalidraw::*`). It offers what the server itself offered, under the same names, so the server's views call it as they would call the server:
+
+- **Tools:** every tool of that server, under its name on the server (`create_view`, not `mcp__excalidraw__create_view`), because that is the name its views call it by. A tool's `ui` metadata (`resourceUri`, `visibility`) is passed on, its title and annotations too; the rule below for what a view may call applies as for an app. A result is passed on as the server sent it: its blocks, `structuredContent` and `_meta`. No `outputSchema` is offered, since `mcp-client` leaves out a `structuredContent` larger than it hands on.
+- **Resources:** the server's own `ui://` views, read through `mcp::<server>::ui::read` and only that.
+- Nothing of another server, and none of the server's resources, prompts or instructions functions.
+
+The server's views and their `ui` metadata need an `mcp-client` that keeps them: iii merged that change (iii-hq/workers#2108) after 0.2.2, which drops them, so with 0.2.2 an address offers the server's tools without views until [the release that has it](https://github.com/JustYannicc/iii-workers/blob/main/docs/upstream.md#mcp-client-keep-mcp-apps-views-and-typed-results) is installed. A server's views are its own code: **no server has an address until a person names it in `openServers`.** Opening one also trusts its marks: a tool the server calls read-only (`readOnlyHint`) is open to its views as a read-only function of ours would be, while a tool that changes things and declares no `visibility` is offered to the model alone, so a view that calls it is refused, as at an app's address. `mcp-client` itself has no address (its servers are reached one at a time), and naming it in `closedApps` closes all of them. The door takes the engine's word for which functions are `mcp-client`'s: whatever connects under that name could add to them, and could call them directly anyway.
 
 ## What a view may call
 
@@ -58,7 +70,7 @@ The door cannot tell a view's call from the model's: MCP hosts forward both alik
 | --- | --- | --- |
 | `mcp-apps::mcp` | iii's HTTP request, from the `http` worker | the HTTP answer |
 
-`mcp-apps::mcp` is routed `POST /mcp/:app` with a stable observer id, so a door that restarts takes its route back. It is stateless Streamable HTTP: one JSON answer per POST (202 for notifications only), no event stream, no sessions; `GET` gets 405 from the `http` worker. It answers 404 for an app that has nothing for the door or that a person closed, and 403 to a browser page whose origin is not in `origins`, localhost included. A browser host (such as the reference host) needs its page's origin listed there; never list a view's sandbox origin, since a view whose `csp` names the door's address could then call any app's address itself, past its MCP host.
+`mcp-apps::mcp` is routed `POST /mcp/:app` with a stable observer id, so a door that restarts takes its route back. It is stateless Streamable HTTP: one JSON answer per POST (202 for notifications only), no event stream, no sessions; `GET` gets 405 from the `http` worker. It answers 404 for an app that has nothing for the door or that a person closed, for an MCP server nobody opened, and 403 to a browser page whose origin is not in `origins`, localhost included. A browser host (such as the reference host) needs its page's origin listed there; never list a view's sandbox origin, since a view whose `csp` names the door's address could then call any app's address itself, past its MCP host.
 
 ## Where it can be reached
 

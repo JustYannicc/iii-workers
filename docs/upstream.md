@@ -352,7 +352,7 @@ These came out of comparing our workers with iii's ([iii-way.md](iii-way.md)), c
 
 **A remote browser as a configured engine.** `browser`'s engines are local binaries (`browser/src/config.rs`); a hosted browser cannot enter: `browser::sessions::attach { cdp_url }` is off unless `allow_attach` is set and makes no TLS connection, so a `wss://` address fails, and the per-call `cdp_url` works only in `security_mode: compat`. An engine whose setting is a CDP address, over TLS, would let a hosted browser serve every `browser::*` function. Why upstream: only `browser` chooses its engine.
 
-**Keep a tool's `_meta` in `mcp-client`.** It drops the `_meta` of imported tools (`mcp-client/src/reconcile.rs`), so an MCP server's views (MCP Apps, `ui://` resources) cannot reach iii. Keeping it on the function's metadata would let a view-aware door show them, and make a second MCP importer pointless. Why upstream: only `mcp-client` imports.
+**Keep a tool's `_meta` in `mcp-client`.** It drops the `_meta` of imported tools (`mcp-client/src/reconcile.rs`), so an MCP server's views (MCP Apps, `ui://` resources) cannot reach iii. Keeping it on the function's metadata would let a view-aware door show them, and make a second MCP importer pointless. Why upstream: only `mcp-client` imports. Merged as iii-hq/workers#2108; see [below](#mcp-client-keep-mcp-apps-views-and-typed-results).
 
 **A call gate for every caller.** The only hook before a call runs is the harness's `on-pre-call`, which sees calls the harness makes; `rbac-proxy`'s middleware sees calls through the proxy. Calls between workers on the engine's port, observer deliveries, queue and cron pass neither, so a policy (ours is `rules`) has to be compiled into each handler. An engine-level gate that asks a configured function continue, deny or hold before any call would let policy live in one worker. Why upstream: only the engine routes every call.
 
@@ -369,6 +369,31 @@ These came out of comparing our workers with iii's ([iii-way.md](iii-way.md)), c
 - The configuration page says the console builds a form from an entry's schema; the console worker's page says there is no generated form.
 - The workers README says each worker ships a skill; the guidelines and CI make it optional, and 46 of 94 have none.
 - `template/` in iii-hq/workers reads as a worker template; it is a Harness development stack. Naming it so would save a wrong turn.
+
+## mcp-client: keep MCP Apps views and typed results
+
+**Views and typed results are merged; the sign-in is carried in a fork.** [iii-hq/workers#2108](https://github.com/iii-hq/workers/pull/2108), keeping views and typed results, was merged on 8 December 2026 (`0399dc8`) and comes with the next `mcp-client` release after 0.2.2. [iii-hq/workers#2113](https://github.com/iii-hq/workers/pull/2113), letting a sign-in come back without pasting, is open; until it is released, a build of `main` with it runs under the stock name, `mcp-client`, with the stock function ids, so nothing that calls it changes when the registry release takes its place.
+
+**Why.** A worker on the registry that calls `mcp::<server>::<tool>` should keep working when a server's views and typed results matter, so the stock worker is the one to carry them. `mcp-client` 0.2.2 drops what MCP Apps needs: `ToolInfo` has no `_meta` (so a tool's `_meta.ui.resourceUri` and `visibility` are lost), the client does not announce the `io.modelcontextprotocol/ui` extension (servers may leave views out for such a client), `structuredContent` is kept only when `content` is empty and then as text, `outputSchema` is ignored (`response_format` is always `{content}`), and a `ui://` resource read comes back as text blocks cut at 120 KiB without its type or `_meta` (Excalidraw's view is about 450 KB). And a browser sign-in from another machine ends with pasting the address the browser landed on into `mcp-client::login::complete`, because the redirect URI is always `127.0.0.1`.
+
+**What the change does,** additively; every existing function id and field stays:
+
+- The client announces `extensions: {"io.modelcontextprotocol/ui": {"mimeTypes": ["text/html;profile=mcp-app"]}}` at `initialize`.
+- A tool's `_meta.ui` (and the older flat `ui/resourceUri`) becomes function metadata `ui`, as the server wrote it; a tool with a `ui://` view also gets `ui_read`, naming the function that hands it out. These are the keys `iii-effect` already uses for workers' own views, so a door or a page reads a stock MCP server and one of our workers the same way.
+- For a server with at least one view, `mcp::<server>::ui::read` (`{uri}` in; `{uri, mimeType, text, _meta}` out; metadata `internal: true`) reads a `ui://` resource whole, up to 5 MiB, at exactly that address, and refuses anything that is not `text/html;profile=mcp-app`. It is a separate function so that `resources::read` keeps its 120 KiB cap for agents.
+- A tool with a view or an `outputSchema` keeps its result's `structuredContent`, and a tool with `_meta.ui` its `_meta`, while the whole result stays within what the harness hands an agent; a tool only its views call is registered `internal`.
+- A tool with an `outputSchema` gets a `response_format` whose `structuredContent` is that schema, its `$defs` moved to the root.
+- (#2113) `III_MCP_CLIENT_PUBLIC_URL`, an https origin (or http on loopback), puts the redirect URI where browsers reach the http worker, so a sign-in from another machine comes straight back to the engine; a client it registers for an https callback is a `web` client.
+
+**Proved:** `cargo test` passes (with new unit tests and an integration test of `ui::read` against the mock server); the build, run against an engine with [Excalidraw's public MCP server](https://mcp.excalidraw.com/mcp) configured, served its view through [`mcp-apps`](../workers/mcp-apps) to the MCP Apps reference host, which drew it, and the view's own tool calls went back through the same path.
+
+**What it leaves out.** Hosting views is not `mcp-client`'s job: a door (ours, or a future mode of `mcp-server`) offers them. A tool the server marks for its views only is still an ordinary function, its metadata saying so; keeping it from agents is the approval policy's business. Blob views are refused. A maintainer may want the extension and the extra result fields per server rather than for all; the pull request offers that as a follow-up.
+
+**Also seen (once, cause not confirmed).** After the engine restarted under it, the running `mcp-client` reconnected and re-registered its functions, but `configuration::set` on its entry then failed with `SCHEMA_UNAVAILABLE` until the worker was restarted: its configuration schema seems not to be registered again on reconnect. Worth an issue once reproduced.
+
+## mcp-server and our door
+
+Checked against `mcp-server` 0.7.5 at the same commit: it offers a fixed set of tools (`iii_call`, `iii_observe`, …) and markdown skills as resources, builds no tool per function, and returns every result as one text block, so it cannot carry a view; MCP Apps is listed as out of scope in `iii-hq/workers#45`. Our door ([`mcp-apps`](../workers/mcp-apps)) does only what that leaves out: one MCP address per app, or per MCP server reached through `mcp-client` (`/mcp/mcp::<server>`), offering its functions with views and serving those views. The proposal for `mcp-server`, should they want it, is a mode that does the same from the `ui` and `ui_read` metadata above; the door's `src/offer.ts` and `src/mcp-client.ts` are the rules it would need (a server's or app's functions only, view-only and read-only tools open to views, nothing else). Not written as a diff: it reverses a decision they made in November.
 
 ## To Effect
 

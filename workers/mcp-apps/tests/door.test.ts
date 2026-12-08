@@ -9,6 +9,7 @@ import { call, defineFunction, implement, serve, testLayer } from "iii-effect";
 import { mcp } from "../src/contracts.ts";
 import { functionsInfo, functionsList } from "../src/engine.ts";
 import type { ListedFunction } from "../src/engine.ts";
+import { offerOfServer } from "../src/mcp-client.ts";
 import { mcpLive } from "../src/mcp.ts";
 import { offerOf } from "../src/offer.ts";
 import { settings } from "../src/settings.ts";
@@ -51,6 +52,47 @@ const LISTING: Record<string, readonly ListedFunction[]> = {
       metadata: { internal: true },
     },
   ],
+  // iii's mcp-client with two servers, as the engine lists its functions: board has a view.
+  "mcp-client": [
+    {
+      description: "Draws a board.",
+      function_id: "mcp::board::draw_board",
+      metadata: {
+        mcp: {
+          annotations: { readOnlyHint: true },
+          server: "board",
+          tool: "draw_board",
+        },
+        ui: { resourceUri: "ui://board/app.html" },
+        ui_read: "mcp::board::ui::read",
+      },
+    },
+    {
+      function_id: "mcp::board::save_board",
+      metadata: {
+        mcp: { server: "board", tool: "save_board" },
+        ui: { visibility: ["app"] },
+      },
+    },
+    {
+      function_id: "mcp::board::erase_all",
+      metadata: { mcp: { server: "board", tool: "erase_all" } },
+    },
+    {
+      function_id: "mcp::board::instructions",
+      metadata: { mcp: { instructions: true, server: "board" } },
+    },
+    { function_id: "mcp::board::resources::read", metadata: null },
+    {
+      function_id: "mcp::board::ui::read",
+      metadata: { internal: true, mcp: { server: "board", views: true } },
+    },
+    {
+      function_id: "mcp::other::wipe",
+      metadata: { mcp: { server: "other", tool: "wipe" } },
+    },
+    { function_id: "mcp-client::servers::list", metadata: null },
+  ],
   vault: [
     {
       function_id: "vault::wipe",
@@ -80,7 +122,38 @@ const echo = (id: string, answer: (message: string) => string = (m) => m) =>
     })
   );
 
+const boardDraw = defineFunction({
+  description: "Draws a board, as mcp-client answers.",
+  id: "mcp::board::draw_board",
+  input: Schema.Struct({ title: Schema.optionalKey(Schema.String) }),
+  output: Schema.Record(Schema.String, Schema.Json),
+});
+const boardView = defineFunction({
+  description: "mcp-client's view reader.",
+  id: "mcp::board::ui::read",
+  input: Schema.Struct({ uri: Schema.String }),
+  output: Schema.Record(Schema.String, Schema.Json),
+});
+
 const engine = serve(
+  implement(boardDraw, () =>
+    Effect.succeed({
+      _meta: { seen: true },
+      content: [
+        { text: "drawn", type: "text" },
+        { data: "QUJD", mime: "image/png", type: "image" },
+      ],
+      structuredContent: { checkpointId: "c-1" },
+    })
+  ),
+  implement(boardView, ({ uri }) =>
+    Effect.succeed({
+      _meta: { ui: { csp: { resourceDomains: ["https://esm.sh"] } } },
+      mimeType: "text/html;profile=mcp-app",
+      text: "<html>board</html>",
+      uri,
+    })
+  ),
   implement(functionsList, ({ worker }) =>
     Effect.suspend(() => {
       listings += 1;
@@ -99,7 +172,20 @@ const engine = serve(
           properties: { message: { type: "string" } },
           type: "object",
         },
-        response_schema: { type: "object" },
+        response_schema: id.startsWith("mcp::")
+          ? {
+              properties: {
+                content: { type: "array" },
+                structuredContent: {
+                  $schema: "https://json-schema.org/draft/2020-12/schema",
+                  properties: { checkpointId: { type: "string" } },
+                  type: "object",
+                },
+              },
+              required: ["content"],
+              type: "object",
+            }
+          : { type: "object" },
       })),
     })
   ),
@@ -129,12 +215,17 @@ const engine = serve(
   )
 );
 
-const door = (closedApps: readonly string[] = []) =>
+const door = (
+  closedApps: readonly string[] = [],
+  options: { readonly openServers?: readonly string[] } = {}
+) =>
   Layer.mergeAll(serve(mcpLive), engine).pipe(
     Layer.provide(
       settings.of({
         callTimeoutSeconds: 5,
         closedApps,
+        mcpClient: "mcp-client",
+        openServers: options.openServers ?? ["board"],
         origins: ["http://127.0.0.1:8418"],
       })
     ),
@@ -145,7 +236,11 @@ const door = (closedApps: readonly string[] = []) =>
 const post = async (
   app: string,
   body: unknown,
-  options: { headers?: Record<string, string>; closed?: readonly string[] } = {}
+  options: {
+    headers?: Record<string, string>;
+    closed?: readonly string[];
+    openServers?: readonly string[];
+  } = {}
 ) => {
   const answer = await Effect.runPromise(
     call(mcp, {
@@ -155,7 +250,16 @@ const post = async (
       path: "/mcp/:app",
       path_params: { app },
       query_params: {},
-    }).pipe(Effect.provide(door(options.closed)))
+    }).pipe(
+      Effect.provide(
+        door(
+          options.closed,
+          options.openServers === undefined
+            ? {}
+            : { openServers: options.openServers }
+        )
+      )
+    )
   );
   assert.ok(answer !== null);
   const parsed: unknown =
@@ -229,6 +333,127 @@ await test("a call runs the app's function and answers its output as text and st
     content: [{ text: '{"message":"HI"}', type: "text" }],
     structuredContent: { message: "HI" },
   });
+});
+
+await test("an MCP server through mcp-client has an address of its own, with its tools under their own names", async () => {
+  const { result } = await rpc("mcp::board", "tools/list");
+  const tools = Schema.decodeUnknownSync(
+    Schema.Array(
+      Schema.Struct({
+        _meta: Schema.Json,
+        annotations: Schema.optionalKey(Schema.Json),
+        name: Schema.String,
+        outputSchema: Schema.optionalKey(Schema.Json),
+      })
+    )
+  )(result?.tools);
+  assert.deepEqual(tools.map((tool) => tool.name).toSorted(), [
+    "draw_board",
+    "erase_all",
+    "save_board",
+  ]);
+  const draw = tools.find((tool) => tool.name === "draw_board");
+  assert.deepEqual(draw?._meta, {
+    ui: { resourceUri: "ui://board/app.html", visibility: ["model", "app"] },
+    "ui/resourceUri": "ui://board/app.html",
+  });
+  // No outputSchema: mcp-client may leave a large structuredContent out of a result.
+  assert.equal(draw?.outputSchema, undefined);
+  assert.deepEqual(draw?.annotations, { readOnlyHint: true });
+  assert.deepEqual(tools.find((tool) => tool.name === "save_board")?._meta, {
+    ui: { visibility: ["app"] },
+  });
+  // A tool that changes things is offered to the model alone, so its views cannot call it.
+  assert.deepEqual(tools.find((tool) => tool.name === "erase_all")?._meta, {
+    ui: { visibility: ["model"] },
+  });
+});
+
+await test("an MCP server's tool result passes through as the server sent it", async () => {
+  const { result } = await rpc("mcp::board", "tools/call", {
+    arguments: {},
+    name: "draw_board",
+  });
+  assert.deepEqual(result, {
+    _meta: { seen: true },
+    content: [
+      { text: "drawn", type: "text" },
+      { data: "QUJD", mimeType: "image/png", type: "image" },
+    ],
+    structuredContent: { checkpointId: "c-1" },
+  });
+});
+
+await test("an MCP server's view is read through its own reader, at the server's own address", async () => {
+  const { result } = await rpc("mcp::board", "resources/read", {
+    uri: "ui://board/app.html",
+  });
+  assert.deepEqual(result, {
+    contents: [
+      {
+        _meta: { ui: { csp: { resourceDomains: ["https://esm.sh"] } } },
+        mimeType: "text/html;profile=mcp-app",
+        text: "<html>board</html>",
+        uri: "ui://board/app.html",
+      },
+    ],
+  });
+});
+
+await test("another server's tools, and the server's own non-tools, are unknown at its address", async () => {
+  const names = ["wipe", "mcp__other__wipe", "instructions", "read"];
+  const answers = await Promise.all(
+    names.map(
+      async (name) =>
+        await rpc("mcp::board", "tools/call", { arguments: {}, name })
+    )
+  );
+  assert.deepEqual(
+    answers.map(({ error }) => error?.code),
+    names.map(() => -32_602)
+  );
+});
+
+await test("mcp-client's servers are never offered together under its own name", async () => {
+  const together = await post("mcp-client", {
+    id: 1,
+    jsonrpc: "2.0",
+    method: "tools/list",
+  });
+  assert.equal(together.status, 404);
+  // Closing mcp-client closes every server of it.
+  const closed = await post(
+    "mcp::board",
+    { id: 1, jsonrpc: "2.0", method: "tools/list" },
+    { closed: ["mcp-client"] }
+  );
+  assert.equal(closed.status, 404);
+});
+
+await test("an MCP server whose view has no reader of its own is offered without the view", () => {
+  const offer = offerOfServer("board", [
+    {
+      function_id: "mcp::board::draw_board",
+      metadata: {
+        mcp: { server: "board", tool: "draw_board" },
+        ui: { resourceUri: "ui://board/app.html" },
+        ui_read: "mcp::other::ui::read",
+      },
+    },
+    { function_id: "mcp::other::ui::read", metadata: { internal: true } },
+  ]);
+  assert.equal(offer.tools.get("draw_board")?.view, undefined);
+  assert.match(offer.left.join("\n"), /no reader of board/u);
+});
+
+await test("an MCP server has no address until a person opens it", async () => {
+  const closed = await post(
+    "mcp::board",
+    { id: 1, jsonrpc: "2.0", method: "tools/list" },
+    { openServers: [] }
+  );
+  assert.equal(closed.status, 404);
+  assert.match(JSON.stringify(closed.body), /openServers/u);
 });
 
 await test("a view of one app cannot reach another app's function or view through its address", async () => {

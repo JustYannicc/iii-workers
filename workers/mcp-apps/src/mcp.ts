@@ -6,6 +6,7 @@ import { call, EvlogLogger, implement } from "iii-effect";
 
 import { mcp } from "./contracts.ts";
 import { functionsList } from "./engine.ts";
+import { offerOfServer, serverOf } from "./mcp-client.ts";
 import { isRecord, offerOf } from "./offer.ts";
 import { handle } from "./rpc.ts";
 import { settings } from "./settings.ts";
@@ -49,10 +50,38 @@ export const mcpLive = implement(mcp, (request) =>
       log.set({ door: { refused: "closed" } });
       return reply(404, { error: `${app} offers no views through the door` });
     }
+    // mcp-client's servers are reached one at a time, never all at once under its own name,
+    // where one server's view could call another's tools.
+    if (app === current.mcpClient) {
+      log.set({ door: { refused: "mcp-client" } });
+      return reply(404, {
+        error: `${app}'s servers each have an address of their own: mcp::<server>`,
+      });
+    }
+    // An MCP server through mcp-client: closed until a person opens it, and closed with
+    // mcp-client itself.
+    const server = serverOf(app);
+    if (
+      server !== undefined &&
+      (!current.openServers.includes(server) ||
+        current.closedApps.includes(current.mcpClient))
+    ) {
+      log.set({ door: { refused: "server not opened" } });
+      return reply(404, {
+        error: `${app} is not offered: a person opens it by adding ${server} to the door's openServers`,
+      });
+    }
     // Read once per request, and reused by every message of it.
     const offer = yield* Effect.cached(
-      call(functionsList, { include_internal: true, worker: app }).pipe(
-        Effect.map(({ functions }) => offerOf(app, functions)),
+      call(functionsList, {
+        include_internal: true,
+        worker: server === undefined ? app : current.mcpClient,
+      }).pipe(
+        Effect.map(({ functions }) =>
+          server === undefined
+            ? offerOf(app, functions)
+            : offerOfServer(server, functions)
+        ),
         Effect.tap((read) =>
           read.left.length === 0
             ? Effect.void
@@ -67,7 +96,12 @@ export const mcpLive = implement(mcp, (request) =>
     const listed = yield* Effect.exit(offer);
     if (Exit.isSuccess(listed) && listed.value.tools.size === 0) {
       log.set({ door: { refused: "no views" } });
-      return reply(404, { error: `${app} offers no views through the door` });
+      return reply(404, {
+        error:
+          server === undefined
+            ? `${app} offers no views through the door`
+            : `${app} has no tools: is ${current.mcpClient} running, and ${server} connected?`,
+      });
     }
     const { body } = request;
     if (body === null || typeof body !== "object") {
