@@ -1,4 +1,5 @@
-// Reads of an instance's management API. GET only: nothing here can change the proxy.
+// Calls to an instance's management API: reads (GET), and the few writes the accounts page makes
+// (enable, disable, remove, sign in), each one explicit at its call site.
 import { createHash } from "node:crypto";
 
 import {
@@ -20,12 +21,19 @@ import {
   ManagementRefused,
   UnexpectedAnswer,
   UnknownInstance,
-} from "./contracts.ts";
+} from "./failures.ts";
 import { readError } from "./fields.ts";
 import type { Instance } from "./settings.ts";
 import { settings } from "./settings.ts";
 
 const REFUSED_MINUTES = 30;
+
+type Method = "GET" | "POST" | "PATCH" | "DELETE";
+
+interface RequestOptions {
+  readonly query?: Readonly<Record<string, string>>;
+  readonly body?: unknown;
+}
 
 /** A response, read whole. */
 interface Raw {
@@ -157,10 +165,17 @@ export const connect = (name: string | undefined) =>
     const unreachable = (reason: string) =>
       new InstanceUnreachable({ instance: instance.name, reason });
 
-    const send = (path: string, query: Readonly<Record<string, string>>) =>
+    const send = (
+      method: Method,
+      path: string,
+      query: Readonly<Record<string, string>>,
+      body: unknown
+    ) =>
       client
         .execute(
-          HttpClientRequest.get(`${managementBase(instance.url)}${path}`).pipe(
+          HttpClientRequest.make(method)(
+            `${managementBase(instance.url)}${path}`
+          ).pipe(
             HttpClientRequest.bearerToken(value),
             HttpClientRequest.setUrlParams(
               Object.fromEntries(
@@ -169,7 +184,11 @@ export const connect = (name: string | undefined) =>
                   Redacted.make(v),
                 ])
               )
-            )
+            ),
+            (request) =>
+              body === undefined
+                ? request
+                : HttpClientRequest.bodyJsonUnsafe(request, body)
           )
         )
         .pipe(
@@ -195,16 +214,17 @@ export const connect = (name: string | undefined) =>
           )
         );
 
-    const read = <A>(
+    const request = <A>(
+      method: Method,
       path: string,
       schema: Schema.Decoder<A>,
-      query: Readonly<Record<string, string>> = {}
+      { body, query = {} }: RequestOptions = {}
     ) =>
-      Effect.gen(function* readManagement() {
+      Effect.gen(function* requestManagement() {
         const { headers, status, text } = yield* keys.guard(
           instance.name,
           value,
-          send(path, query)
+          send(method, path, query, body)
         );
         const reason = readError(text) ?? "no reason given";
         if (status === 401 || status === 403) {
@@ -231,13 +251,31 @@ export const connect = (name: string | undefined) =>
           catch: () => unexpected("the answer is not JSON"),
           try: (): unknown => JSON.parse(text),
         });
-        const body = yield* Schema.decodeUnknownEffect(schema)(json).pipe(
+        const decoded = yield* Schema.decodeUnknownEffect(schema)(json).pipe(
           Effect.mapError(() => unexpected("not the shape of CLIProxyAPI v8.1"))
         );
-        return { body, headers };
+        return { body: decoded, headers };
       });
 
-    return { instance, read };
+    /** GET: reads only. */
+    const read = <A>(
+      path: string,
+      schema: Schema.Decoder<A>,
+      query: Readonly<Record<string, string>> = {}
+    ) => request("GET", path, schema, { query });
+
+    /**
+     * A change to the proxy (an account enabled, removed, signed in). Never retried: a write whose
+     * answer is lost is reported as unreachable, and the caller reads the proxy again to see.
+     */
+    const write = <A>(
+      method: Exclude<Method, "GET">,
+      path: string,
+      schema: Schema.Decoder<A>,
+      options: RequestOptions = {}
+    ) => request(method, path, schema, options);
+
+    return { instance, read, write };
   });
 
 /** An instance connected for one invocation. */

@@ -15,7 +15,7 @@ import { connect } from "./management.ts";
 import { readModels } from "./models.ts";
 
 /** The invocation's wide event and the instance it names, connected, with the instance on the event. */
-const open = (name: string | undefined) =>
+export const open = (name: string | undefined) =>
   Effect.gen(function* openInstance() {
     const log = yield* EvlogLogger;
     const connection = yield* connect(name).pipe(

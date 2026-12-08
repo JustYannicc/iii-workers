@@ -7,6 +7,7 @@ import type { Account } from "./contracts.ts";
 import { present, readError } from "./fields.ts";
 import { fromUnix, readLimits, toUtc } from "./limits.ts";
 import type { Connection } from "./management.ts";
+import { scrubReason } from "./scrub.ts";
 import type { Instance } from "./settings.ts";
 
 const RawQuota = Schema.Struct({
@@ -42,6 +43,9 @@ const AuthFile = Schema.Struct({
     })
   ),
   last_refresh: Schema.optionalKey(Schema.String),
+  // The file name, which holds the email: sent back to the proxy to name the account in a write,
+  // never returned or logged.
+  name: Schema.optionalKey(Schema.String),
   model_quotas: Schema.optionalKey(Schema.Record(Schema.String, RawQuota)),
   next_retry_after: Schema.optionalKey(Schema.String),
   priority: Schema.optionalKey(Schema.Finite),
@@ -122,6 +126,18 @@ const int = (value: number | undefined) =>
 const subscriptionEnd = (value: unknown) =>
   typeof value === "number" ? fromUnix(value) : toUtc(value);
 
+/** The vendor's last refusal, its emails, the host's paths, the file name and codes removed. */
+const lastErrorOf = (instance: Instance, entry: RawEntry) => {
+  const text =
+    entry.status === "active" ? undefined : readError(entry.status_message);
+  return text === undefined
+    ? undefined
+    : scrubReason(text, {
+        file: entry.name ?? "",
+        label: labelOf(instance, entry),
+      });
+};
+
 export const toAccount = (
   instance: Instance,
   entry: RawEntry
@@ -170,8 +186,7 @@ export const toAccount = (
     modelLimits,
     status: entry.status ?? "unknown",
     ...present({
-      lastError:
-        entry.status === "active" ? undefined : readError(entry.status_message),
+      lastError: lastErrorOf(instance, entry),
       lastRefreshAt: toUtc(entry.last_refresh),
       nextRetryAt: toUtc(entry.next_retry_after),
       plan: entry.id_token?.plan_type ?? entry.rate_limit_tier,
