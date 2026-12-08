@@ -286,7 +286,7 @@ const fake: Fake = {
       ? spaceAnswer(stateOf(account), method, path, json(body), query ?? {})
       : undefined;
   },
-  service: "meet",
+  service: "google-meet",
 };
 
 export default fake;
