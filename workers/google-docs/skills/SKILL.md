@@ -21,7 +21,8 @@ It needs `signalbox-connect` running on the same engine and a Google account wit
 - A person wants to review: read `google-docs::comments::list` and `google-docs::suggestions::list`, reply or resolve with `google-docs::comments::reply`, accept or reject suggestions.
 - A person wants changes proposed rather than made: send the edits with `suggest: true`.
 - A function fails with `AccountNotFound` or `SignInRequired`: give the person the `sign_in_url` it carries.
-- A function fails with `NotOffered`: tell the person no Google API does this yet and they can do it in the editor; its reason says what is missing.
+- A person wants a document copied, renamed, moved, shared, published, sent for approval or downloaded: the file functions, which go through the Drive worker.
+- A function fails with `NotOffered`: tell the person this worker cannot do it yet and they can do it in the editor or Drive; its reason says what is missing and its route what will do it.
 
 ## Boundaries
 

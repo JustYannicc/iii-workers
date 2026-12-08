@@ -12,7 +12,7 @@ import {
 import { implement } from "iii-effect";
 import { ServiceRefused } from "signalbox-connect/service";
 
-import { accountOf, drive, GOOGLE_DOC, notADoc, onDocument } from "./drive.ts";
+import { accountOf, drive, notADoc, theDocument } from "./drive.ts";
 import { NotOffered } from "./fields.ts";
 import {
   exportDocument,
@@ -23,26 +23,27 @@ import {
 } from "./files.ts";
 import { settings } from "./settings.ts";
 
-/** The id of a document's latest version: the last of its versions, page after page. */
-const latestRevision = (account: string | undefined, documentId: string) =>
-  Effect.gen(function* latest() {
+/** Every version of a document, page after page, oldest first. */
+const allRevisions = (account: string | undefined, documentId: string) =>
+  Effect.gen(function* all() {
+    const found: { readonly id: string; readonly published: boolean | null }[] =
+      [];
     let token: string | undefined;
-    let last: string | undefined;
     do {
       const page = yield* drive(listRevisions, {
         ...accountOf({ account }),
         ...(token === undefined ? {} : { page_token: token }),
         file_id: documentId,
       });
-      last = page.revisions.at(-1)?.id ?? last;
+      found.push(...page.revisions);
       token = page.next_page_token ?? undefined;
     } while (token !== undefined);
-    return last;
+    return found;
   });
 
 export const listVersionsLive = implement(listVersions, (input) =>
   Effect.gen(function* versions() {
-    yield* onDocument(input);
+    yield* theDocument(input);
     const page = yield* drive(listRevisions, {
       ...accountOf(input),
       ...(input.page_token === undefined
@@ -64,33 +65,47 @@ export const listVersionsLive = implement(listVersions, (input) =>
 );
 export const publishDocumentLive = implement(publishDocument, (input) =>
   Effect.gen(function* publish() {
-    yield* onDocument(input);
-    const revision = yield* latestRevision(input.account, input.document_id);
-    if (revision === undefined) {
+    yield* theDocument(input);
+    const revisions = yield* allRevisions(input.account, input.document_id);
+    const latest = revisions.at(-1);
+    if (latest === undefined) {
       return yield* new ServiceRefused({
         reason: "Drive lists no version of the document to publish",
         service: "Google Drive",
         status: 404,
       });
     }
-    const updated = yield* drive(updateRevision, {
-      ...accountOf(input),
-      file_id: input.document_id,
-      id: revision,
-      published: input.published,
-    });
-    const published = updated.published === true;
+    const update = (id: string, published: boolean) =>
+      drive(updateRevision, {
+        ...accountOf(input),
+        file_id: input.document_id,
+        id,
+        // As Publish to web does: later edits are published too.
+        ...(published ? { publish_auto: true } : {}),
+        published,
+      });
+    if (input.published) {
+      yield* update(latest.id, true);
+    } else {
+      // Stopping means every version that is published, not only the latest.
+      for (const revision of revisions.filter(
+        (each) => each.published === true
+      )) {
+        yield* update(revision.id, false);
+      }
+    }
     return {
-      published,
-      web_link: published
+      published: input.published,
+      web_link: input.published
         ? `https://docs.google.com/document/d/${encodeURIComponent(input.document_id)}/pub`
         : null,
     };
   })
 );
+
 export const shareDocumentLive = implement(shareDocument, (input) =>
   Effect.gen(function* share() {
-    yield* onDocument(input);
+    yield* theDocument(input);
     const permission = yield* drive(createPermission, {
       ...accountOf(input),
       ...(input.domain === undefined ? {} : { domain: input.domain }),
@@ -109,7 +124,7 @@ export const shareDocumentLive = implement(shareDocument, (input) =>
 );
 export const requestApprovalLive = implement(requestApproval, (input) =>
   Effect.gen(function* request() {
-    yield* onDocument(input);
+    yield* theDocument(input);
     const approval = yield* drive(startApproval, {
       ...accountOf(input),
       ...(input.due_at === undefined ? {} : { due_at: input.due_at }),
@@ -127,7 +142,7 @@ const CONTENT_TYPES = {
 
 export const exportDocumentLive = implement(exportDocument, (input) =>
   Effect.gen(function* download() {
-    const file = yield* onDocument(input);
+    const { file } = yield* theDocument(input);
     if (input.format === "md") {
       const { textMaxChars } = yield* settings.get;
       const read = yield* drive(readFile, {
@@ -138,9 +153,6 @@ export const exportDocumentLive = implement(exportDocument, (input) =>
           Effect.fail(notADoc(mime_type))
         )
       );
-      if (read.mime_type !== GOOGLE_DOC) {
-        return yield* notADoc(read.mime_type);
-      }
       return {
         base64: null,
         content_type: "text/markdown",
