@@ -154,8 +154,8 @@ It needs `signalbox-connect` running on the same engine. It is off by default: i
 - `google-admin::support::create` — not built yet: opening a support case with Google. Fails with NotOffered, which names the planned route.
 - `google-admin::access-levels::list` — not built yet: context-aware access levels. Fails with NotOffered, which names the planned route.
 - `google-admin::alerts::list` — not built yet: the security alert center's alerts. Fails with NotOffered, which names the planned route.
-- `google-admin::chrome-browsers::list` — not built yet: the Chrome browsers the Workspace manages. Fails with NotOffered, which names the planned route.
-- `google-admin::endpoint-devices::list` — not built yet: company-owned and endpoint devices (Windows, Mac, iOS and Android under endpoint management). Fails with NotOffered, which names the planned route.
+- `google-admin::chrome-browsers::list` — not built yet: the Chrome browsers the Workspace manages, which only the Directory API's v1.1beta1 has. Fails with NotOffered, which names the planned route.
+- `google-admin::endpoint-devices::list` — not built yet: company-owned devices, and Windows, Mac and Linux endpoints (Android and iOS: google-admin::mobile-devices::list). Fails with NotOffered, which names the planned route.
 - `google-admin::licenses::list` — not built yet: seeing which Workspace licences each user holds. Fails with NotOffered, which names the planned route.
 - `google-admin::settings::list` — not built yet: seeing security and app settings: two-step enforcement, password policy, Drive and Calendar sharing and more. Fails with NotOffered, which names the planned route.
 - `google-admin::sso-profiles::list` — not built yet: single sign-on profiles and which org units use them. Fails with NotOffered, which names the planned route.
