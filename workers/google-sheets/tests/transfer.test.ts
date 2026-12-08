@@ -146,8 +146,8 @@ await test("xlsx and pdf come from Drive's download, csv of the first tab from D
     changes().map((each) => [each.id, each.input]),
     [
       [downloadFile.id, { account: "work", as: "office", id: ID }],
-      [downloadFile.id, { as: "pdf", id: ID }],
-      [readFile.id, { id: ID, max_chars: 2_000_000 }],
+      [downloadFile.id, { account: "work", as: "pdf", id: ID }],
+      [readFile.id, { account: "work", id: ID, max_chars: 2_000_000 }],
     ]
   );
   assert.equal(sent.length, 0);
@@ -237,5 +237,29 @@ await test("importing into an existing spreadsheet checks it, then fails with No
   );
   assert.ok(result._tag === "Failure" && result.failure instanceof NotOffered);
   assert.match(result.failure.route, /google-sheets::tabs::copy/u);
+  assert.deepEqual(changes(), []);
+});
+
+await test("base64 with line breaks or a data: prefix is refused at input, before anything is sent", async () => {
+  const { changes, run } = drive();
+  const results = [
+    await run(
+      call(importSpreadsheet, {
+        base64: "aXRlbSxj\nb3N0",
+        content_type: "text/csv",
+      })
+    ),
+    await run(
+      call(importSpreadsheet, {
+        base64: "data:text/csv;base64,YSxi",
+        content_type: "text/csv",
+      })
+    ),
+  ];
+  for (const result of results) {
+    assert.ok(
+      result._tag === "Failure" && !(result.failure instanceof NotOffered)
+    );
+  }
   assert.deepEqual(changes(), []);
 });

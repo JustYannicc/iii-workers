@@ -2,7 +2,7 @@
 
 A person's Google Sheets as functions on the engine: what a spreadsheet holds, the values of its ranges, writing, appending and clearing cells, making spreadsheets, changing their tabs, formatting and structure, and developer metadata, for any Google account connected through [`connect`](https://github.com/JustYannicc/iii-workers/tree/main/workers/connect).
 
-iii's stock `document` worker turns Office files into Markdown, and nothing in iii edits a spreadsheet, so Sheets is not a backend of a stock layer: everything that reads or edits cells of a Google Sheet is here. A Sheet as one CSV is Drive's export (`google-drive::files::read`); an `.xlsx` file kept in Drive goes to `document` once connect can carry bytes.
+iii's stock `document` worker turns Office files into Markdown, and nothing in iii edits a spreadsheet, so Sheets is not a backend of a stock layer: everything that reads or edits cells of a Google Sheet is here. A Sheet as one CSV is Drive's export (`google-drive::files::read`); an `.xlsx` from `google-sheets::spreadsheets::export` can go to `document::to-markdown`.
 
 Sheets is a service of the Google suite. One Google sign-in serves [Gmail](https://github.com/JustYannicc/iii-workers/tree/main/workers/gmail), [Google Drive](https://github.com/JustYannicc/iii-workers/tree/main/workers/google-drive), Sheets and any other Google service a person turns on; turning one on later asks Google only for what it adds. The worker holds no token.
 
@@ -45,7 +45,7 @@ Google lets no app register itself, so whoever runs the engine sets up one Googl
 pnpm call connect::accounts::sign-in '{"service":"google-sheets","account":"work"}'   # the link to open
 ```
 
-Sheets asks Google for one scope, `https://www.googleapis.com/auth/spreadsheets`: see, edit, create and delete every spreadsheet of the account. Google classes it as sensitive, not restricted. It covers every function here, including creating spreadsheets, `spreadsheets.batchUpdate`, copying tabs and developer metadata (each method's reference lists it). `spreadsheets.readonly` would not cover the writes, and a scope added later makes every account sign in again.
+Sheets asks Google for one scope, `https://www.googleapis.com/auth/spreadsheets`: see, edit, create and delete every spreadsheet of the account. Google classes it as sensitive, not restricted. It covers every function here, including creating spreadsheets, `spreadsheets.batchUpdate`, copying tabs and developer metadata (each method's reference lists it). `spreadsheets.readonly` would not cover the writes, and a scope added later makes every account sign in again. `google-sheets::spreadsheets::export` and `::import` go through `google-drive`, so the account needs Google Drive turned on too (Drive's own scope, which Google classes as restricted); without it they fail with `SignInRequired`, whose link turns it on. Without `account`, they act as Sheets' default account, named to `google-drive`.
 
 ## Functions
 
@@ -119,7 +119,7 @@ The reads change nothing, but they read a person's spreadsheets, so none is open
 
 ## What Google's API does not offer
 
-What a person can do in Google Sheets and the API cannot is a function all the same, under the name it keeps once a route is built. Today each fails with `NotOffered` (`capability`, `reason`, `route`), so a caller sees the gap and what will close it.
+What a person can do in Google Sheets and the API cannot is a function all the same, under the name it keeps once a route is built. Until then each fails with `NotOffered` (`capability`, `reason`, `route`), so a caller sees the gap and what will close it; export and import work in part already, as their rows say.
 
 | Function | Planned route |
 | --- | --- |
@@ -162,6 +162,7 @@ A browser route needs the account signed in to Google in the browser worker's pr
 | `src/contracts/routes.ts`, `src/routes.ts` | What Google's API does not offer: contracts and the handlers that refuse with a route |
 | `src/inspect.ts` | Cell details and a spreadsheet's structure |
 | `src/cells.ts`, `src/answers.ts` | The cell cap and the range of what it left out; answers about values, shaped |
+| `src/drive.ts`, `src/transfer.ts` | Export and import: calls to the `google-drive` worker |
 | `src/spreadsheets.ts`, `src/structure.ts`, `src/values.ts`, `src/filters.ts`, `src/metadata.ts` | The handlers, by resource; `src/served.ts` serves them all |
 | `tests/` | The handlers against a stand-in for connect |
 | `live/` | Google Sheets in memory, for the local proof with google-suite's stand-in |

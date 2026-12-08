@@ -8,6 +8,8 @@ import type { FunctionSpec } from "iii-effect";
 import { ServiceUnavailable } from "signalbox-connect/contracts";
 import { ServiceRefused, UnexpectedAnswer } from "signalbox-connect/service";
 
+import { service } from "./service.ts";
+
 export const GOOGLE_SLIDES = "application/vnd.google-apps.presentation";
 
 /**
@@ -53,9 +55,14 @@ export const drive = <I, O, E>(contract: FunctionSpec<I, O, E>, input: I) =>
     );
   });
 
-/** The account to act as, given only when named. */
-export const accountOf = (input: { readonly account?: string | undefined }) =>
-  input.account === undefined ? {} : { account: input.account };
+/**
+ * The account to act as, always by name: the one given, or this service's own default. google-drive
+ * keeps a default of its own, which may be another account.
+ */
+export const accountFor = (input: { readonly account?: string | undefined }) =>
+  input.account === undefined
+    ? service.find().pipe(Effect.map((found) => found.account))
+    : Effect.succeed(input.account);
 
 /**
  * The presentation as a Drive file. Anything that is not a Google Slides presentation, such as an
@@ -68,7 +75,10 @@ export const thePresentation = (input: {
   Effect.gen(function* find() {
     const log = yield* EvlogLogger;
     log.set({ "google-slides": { presentation: input.presentation_id } });
-    const file = { ...accountOf(input), id: input.presentation_id };
+    const file = {
+      account: yield* accountFor(input),
+      id: input.presentation_id,
+    };
     const details = yield* drive(getFile, file);
     if (details.mime_type !== GOOGLE_SLIDES) {
       return yield* new ServiceRefused({

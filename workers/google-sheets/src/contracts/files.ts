@@ -139,7 +139,14 @@ export const importSpreadsheet = defineFunction({
   id: "google-sheets::spreadsheets::import",
   input: Schema.Struct({
     account,
-    base64: Schema.String.annotate({ description: "The file, base64." }),
+    base64: Schema.String.check(
+      Schema.isPattern(
+        /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/u
+      )
+    ).annotate({
+      description:
+        "The file, standard base64 with its padding, on one line: no line breaks, no data: prefix.",
+    }),
     content_type: Schema.Literals([
       "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
       "application/vnd.ms-excel",

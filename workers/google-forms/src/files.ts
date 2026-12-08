@@ -58,7 +58,7 @@ export const shareFormLive = implement(shareForm, (input) =>
       });
     }
     const permission = yield* drive(createPermission, {
-      ...(file.account === undefined ? {} : { account: file.account }),
+      account: file.account,
       file_id: file.id,
       role: "writer",
       type: input.type,

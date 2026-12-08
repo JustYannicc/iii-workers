@@ -236,7 +236,7 @@ export const extractChips = defineFunction({
 export const exportSpreadsheet = defineFunction({
   ...reads,
   description:
-    "Downloads a Google Sheet as a file, base64-encoded, through the google-drive worker: xlsx or pdf of the whole spreadsheet, or csv of its first tab. One tab (sheet_id), ods, tsv and zipped HTML are not offered yet: they fail with NotOffered, which names the planned route. Larger than connect passes on is AnswerTooLarge.",
+    "Downloads a Google Sheet as a file, base64-encoded, through the google-drive worker: xlsx or pdf of the whole spreadsheet, or csv of its first tab. One tab (sheet_id), ods, tsv and zipped HTML are not offered yet: they fail with NotOffered, which names the planned route. Larger than connect passes on is AnswerTooLarge; a first tab longer than 2,000,000 characters of CSV is refused.",
   error: Schema.Union([Failure, NotOffered]),
   id: "google-sheets::spreadsheets::export",
   input: Schema.Struct({

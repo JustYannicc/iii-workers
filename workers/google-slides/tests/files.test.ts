@@ -157,8 +157,14 @@ await test("rename, copy and trash go to Drive's update and copy with the presen
   assert.ok(trashed._tag === "Success" && trashed.success.trashed);
   assert.deepEqual(changes(), [
     { id: updateFile.id, input: { account: "work", id: "deck1", name: "Q4" } },
-    { id: copyFile.id, input: { id: "deck1", parent_id: "folderB" } },
-    { id: updateFile.id, input: { id: "deck1", trashed: true } },
+    {
+      id: copyFile.id,
+      input: { account: "work", id: "deck1", parent_id: "folderB" },
+    },
+    {
+      id: updateFile.id,
+      input: { account: "work", id: "deck1", trashed: true },
+    },
   ]);
   assert.equal(sent.length, 0);
 });
@@ -185,12 +191,13 @@ await test("sharing names Drive's role for viewer, commenter and editor", async 
     changes().map((each) => each.input),
     [
       {
+        account: "work",
         email: "ada@example.com",
         file_id: "deck1",
         role: "writer",
         type: "user",
       },
-      { file_id: "deck1", role: "reader", type: "anyone" },
+      { account: "work", file_id: "deck1", role: "reader", type: "anyone" },
     ]
   );
 });
@@ -224,9 +231,9 @@ await test("export downloads PowerPoint or PDF, reads text, and refuses ODP with
   assert.deepEqual(
     changes().map((each) => [each.id, each.input]),
     [
-      [downloadFile.id, { as: "office", id: "deck1" }],
-      [downloadFile.id, { as: "pdf", id: "deck1" }],
-      [readFile.id, { id: "deck1", max_chars: 2_000_000 }],
+      [downloadFile.id, { account: "work", as: "office", id: "deck1" }],
+      [downloadFile.id, { account: "work", as: "pdf", id: "deck1" }],
+      [readFile.id, { account: "work", id: "deck1", max_chars: 2_000_000 }],
     ]
   );
 });
