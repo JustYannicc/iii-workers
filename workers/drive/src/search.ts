@@ -65,7 +65,10 @@ export const searchFilesLive = implement(searchFiles, (input) =>
       )
       .toSorted((a, b) => b.modified_at.localeCompare(a.modified_at))
       .slice(0, limit);
-    log.set({ search: { files: files.length } });
-    return { files, missed };
+    const incomplete = results.some(
+      ({ value }) => value.incompleteSearch === true
+    );
+    log.set({ search: { files: files.length, incomplete } });
+    return { files, incomplete, missed };
   })
 );

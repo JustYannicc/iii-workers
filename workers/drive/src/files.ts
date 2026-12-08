@@ -35,7 +35,21 @@ const EXPORTS: Readonly<
   },
 };
 
-// A file that is already text is downloaded as it is.
+// A file that is already text is downloaded as it is, and named by its own type.
+const formatOf = (mime: string) => {
+  if (mime === "text/markdown") {
+    return "markdown";
+  }
+  return mime === "text/csv" ? "csv" : "text";
+};
+
+/** The first `most` characters, without leaving half of a character that takes two. */
+const cut = (text: string, most: number) => {
+  // A character beyond the first plane, such as an emoji, starts at the last place kept.
+  const end = (text.codePointAt(most - 1) ?? 0) > 0xff_ff ? most - 1 : most;
+  return text.slice(0, end);
+};
+
 const isText = (mime: string) =>
   mime.startsWith("text/") ||
   ["application/json", "application/xml", "application/javascript"].includes(
@@ -50,9 +64,15 @@ export const listFilesLive = implement(listFiles, (input) =>
       token: input.page_token,
     });
     const log = yield* EvlogLogger;
-    log.set({ files: { count: page.files.length } });
+    log.set({
+      files: {
+        count: page.files.length,
+        incomplete: page.incompleteSearch === true,
+      },
+    });
     return {
       files: page.files.map(shaped),
+      incomplete: page.incompleteSearch === true,
       next_page_token: page.nextPageToken ?? null,
     };
   })
@@ -122,11 +142,11 @@ export const readFileLive = implement(readFile, (input) =>
     const truncated = text.length > most;
     log.set({ file: { chars: text.length, truncated } });
     return {
-      format: exported?.format ?? "text",
+      format: exported?.format ?? formatOf(file.mimeType),
       id: file.id,
       mime_type: file.mimeType,
       name: file.name,
-      text: truncated ? text.slice(0, most) : text,
+      text: truncated ? cut(text, most) : text,
       truncated,
     };
   })
