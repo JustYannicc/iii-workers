@@ -9,5 +9,6 @@
 version: 1
 
 rules:
-  # Re-reads the worker's settings; only the configuration worker's event should run it.
+  # The worker has no settings yet, so it serves no settings hook; the deny is here so that an
+  # agent can never run one if settings come, as every worker's file says.
   - "!google-admin::on-config-change"

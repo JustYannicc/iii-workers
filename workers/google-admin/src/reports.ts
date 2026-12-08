@@ -15,7 +15,9 @@ import {
   Most,
   NextPage,
   optional,
+  OrgUnitId,
   PageToken,
+  prefixedId,
   reads,
   Segment,
 } from "./shared.ts";
@@ -99,6 +101,13 @@ const Who = Schema.optionalKey(
     description: "One user's id or address; every user unless given.",
   })
 );
+const Groups = Schema.optionalKey(
+  Schema.Array(
+    Segment.check(Schema.isPattern(/^(?:id:)?[A-Za-z0-9]+$/u))
+  ).annotate({
+    description: "Only people in these groups, by the ids groups::get gives.",
+  })
+);
 const Time = Schema.optionalKey(
   Schema.String.annotate({
     description: "An RFC 3339 time, such as 2026-01-31T00:00:00Z.",
@@ -129,9 +138,9 @@ export const listActivities = defineFunction({
         description: "Event parameter filters, such as doc_id==abc.",
       })
     ),
-    group_id: optional,
+    groups: Groups,
     limit: Schema.optionalKey(Most(1000)),
-    org_unit_id: optional,
+    org_unit_id: Schema.optionalKey(OrgUnitId),
     page_token: PageToken,
     start: Time,
     user: Who,
@@ -190,9 +199,9 @@ export const userUsage = defineFunction({
     account,
     date: Day,
     filters: Filters,
-    group_id: optional,
+    groups: Groups,
     limit: Schema.optionalKey(Most(1000)),
-    org_unit_id: optional,
+    org_unit_id: Schema.optionalKey(OrgUnitId),
     page_token: PageToken,
     parameters: Parameters,
     user: Who,
@@ -220,9 +229,12 @@ export const reports = serve(
           endTime: input.end,
           eventName: input.event,
           filters: input.filters,
-          groupIdFilter: input.group_id,
+          groupIdFilter: input.groups?.map(prefixedId).join(","),
           maxResults: input.limit,
-          orgUnitID: input.org_unit_id,
+          orgUnitID:
+            input.org_unit_id === undefined
+              ? undefined
+              : prefixedId(input.org_unit_id),
           pageToken: input.page_token,
           startTime: input.start,
         },
@@ -269,9 +281,12 @@ export const reports = serve(
         path: `${REPORTS}/usage/users/${at(input.user ?? "all")}/dates/${input.date}`,
         query: {
           filters: input.filters,
-          groupIdFilter: input.group_id,
+          groupIdFilter: input.groups?.map(prefixedId).join(","),
           maxResults: input.limit,
-          orgUnitID: input.org_unit_id,
+          orgUnitID:
+            input.org_unit_id === undefined
+              ? undefined
+              : prefixedId(input.org_unit_id),
           pageToken: input.page_token,
           parameters: input.parameters,
         },

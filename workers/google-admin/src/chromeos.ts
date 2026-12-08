@@ -148,7 +148,14 @@ export const changeChromeOsStatus = defineFunction({
       ]).annotate({ description: "Needed with DEPROVISION." })
     ),
     devices: DeviceIds,
-  }),
+  }).check(
+    Schema.makeFilter(
+      (given) =>
+        given.action !== "DEPROVISION" ||
+        given.deprovision_reason !== undefined ||
+        "Google needs a deprovision_reason to deprovision."
+    )
+  ),
   output: Schema.Struct({
     results: Schema.Array(
       Schema.Struct({

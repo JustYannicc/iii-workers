@@ -58,7 +58,14 @@ export const issueCommand = defineFunction({
           'JSON text some commands take, such as {"volume":50} for SET_VOLUME.',
       })
     ),
-  }),
+  }).check(
+    Schema.makeFilter(
+      (given) =>
+        given.command !== "SET_VOLUME" ||
+        given.payload !== undefined ||
+        'SET_VOLUME needs a payload such as {"volume":50}.'
+    )
+  ),
   output: Schema.Struct({ command_id: Schema.String }),
 });
 

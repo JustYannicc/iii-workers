@@ -8,6 +8,7 @@ import {
   act,
   ask,
   at,
+  bareId,
   chrome,
   Done,
   Failure,
@@ -16,6 +17,7 @@ import {
   Most,
   NextPage,
   optional,
+  OrgUnitId,
   PageToken,
   reads,
   Segment,
@@ -51,7 +53,8 @@ const NewPrinter = Schema.Struct({
   displayName: Schema.String,
   orgUnitId: Schema.optionalKey(
     Schema.String.annotate({
-      description: "The org unit that owns it; only settable now.",
+      description:
+        "The id of the org unit that owns it, without id: (only settable now).",
     })
   ),
   uri: Schema.String,
@@ -84,7 +87,7 @@ export const listPrinters = defineFunction({
     filter: Search,
     limit: Schema.optionalKey(Most(100)),
     order_by: optional,
-    org_unit_id: optional,
+    org_unit_id: Schema.optionalKey(OrgUnitId),
     page_token: PageToken,
   }),
   output: Schema.Struct({
@@ -176,7 +179,10 @@ export const printing = serve(
           query: {
             filter: input.filter,
             orderBy: input.order_by,
-            orgUnitId: input.org_unit_id,
+            orgUnitId:
+              input.org_unit_id === undefined
+                ? undefined
+                : bareId(input.org_unit_id),
             pageSize: input.limit,
             pageToken: input.page_token,
           },

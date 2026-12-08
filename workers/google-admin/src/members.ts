@@ -22,6 +22,10 @@ import {
 } from "./shared.ts";
 
 export const Member = Schema.Struct({
+  delivery_settings: Schema.NullOr(Schema.String).annotate({
+    description:
+      "How they receive the group's mail: ALL_MAIL, DAILY, DIGEST, DISABLED or NONE.",
+  }),
   email: Schema.NullOr(Schema.String),
   id: Schema.String,
   role: Schema.String.annotate({ description: "OWNER, MANAGER or MEMBER." }),
@@ -35,6 +39,7 @@ export const Member = Schema.Struct({
 export type Member = typeof Member.Type;
 
 const GoogleMember = Schema.Struct({
+  delivery_settings: Schema.optionalKey(Schema.String),
   email: Schema.optionalKey(Schema.String),
   id: Schema.String,
   role: Schema.String,
@@ -47,6 +52,7 @@ const MemberPage = Schema.Struct({
 });
 
 const member = (found: typeof GoogleMember.Type): Member => ({
+  delivery_settings: found.delivery_settings ?? null,
   email: found.email ?? null,
   id: found.id,
   role: found.role,
@@ -65,6 +71,11 @@ const DeliverySettings = Schema.Literals([
 
 const memberKey = Key.annotate({
   description: "The member: a user's or group's id or email address.",
+});
+// Google requires a new member's address (Member.email: "required when adding a member").
+const memberAddress = Key.check(Schema.isPattern(/@/u)).annotate({
+  description:
+    "The new member's email address: a user, a group or someone outside.",
 });
 
 export const listMembers = defineFunction({
@@ -118,7 +129,7 @@ export const addMember = defineFunction({
     account,
     delivery_settings: Schema.optionalKey(DeliverySettings),
     group: Key,
-    member: memberKey,
+    member: memberAddress,
     role: Schema.optionalKey(Role),
   }),
   output: Member,
@@ -136,7 +147,14 @@ export const updateMember = defineFunction({
     group: Key,
     member: memberKey,
     role: Schema.optionalKey(Role),
-  }),
+  }).check(
+    Schema.makeFilter(
+      (given) =>
+        given.role !== undefined ||
+        given.delivery_settings !== undefined ||
+        "Give role, delivery_settings or both."
+    )
+  ),
   output: Member,
 });
 
@@ -153,8 +171,8 @@ const of = (group: string) => `${DIRECTORY}/groups/${at(group)}`;
 
 /** A member's settings in Google's names, without the ones left out. */
 const settings = (input: {
-  readonly delivery_settings?: string;
-  readonly role?: string;
+  readonly delivery_settings?: string | undefined;
+  readonly role?: string | undefined;
 }) => ({
   ...(input.delivery_settings === undefined
     ? {}
@@ -204,29 +222,39 @@ export const members = serve(
     ask(
       {
         account: input.account,
-        // Google names a new member by address, or by id when it has no @.
-        body: {
-          ...settings(input),
-          ...(input.member.includes("@")
-            ? { email: input.member }
-            : { id: input.member }),
-        },
+        body: { ...settings(input), email: input.member },
         method: "POST",
         path: `${of(input.group)}/members`,
       },
       GoogleMember
     ).pipe(Effect.map(member))
   ),
+  // Google changes delivery_settings only by a full update (PUT), never by patch, so the member
+  // is read first and its role kept unless a new one is given.
   implement(updateMember, (input) =>
-    ask(
-      {
-        account: input.account,
-        body: settings(input),
-        method: "PATCH",
-        path: `${of(input.group)}/members/${at(input.member)}`,
-      },
-      GoogleMember
-    ).pipe(Effect.map(member))
+    Effect.gen(function* update() {
+      const path = `${of(input.group)}/members/${at(input.member)}`;
+      const current = yield* ask(
+        { account: input.account, path },
+        GoogleMember
+      );
+      const changed = yield* ask(
+        {
+          account: input.account,
+          body: {
+            ...settings({
+              delivery_settings:
+                input.delivery_settings ?? current.delivery_settings,
+              role: input.role ?? current.role,
+            }),
+          },
+          method: "PUT",
+          path,
+        },
+        GoogleMember
+      );
+      return member(changed);
+    })
   ),
   implement(removeMember, (input) =>
     act({

@@ -8,6 +8,10 @@ import { withConnect } from "signalbox-connect/testing";
 
 import {
   addMember,
+  changeChromeOsStatus,
+  createRoleAssignment,
+  issueCommand,
+  updateMember,
   deleteFeature,
   getOrgUnit,
   getTransfer,
@@ -57,13 +61,64 @@ await test("a name is escaped into one segment, and a slash in it is refused", a
   );
 });
 
-await test("a member given by id is added by id, not as an address", async () => {
+await test("a new member is named by address, as Google requires", async () => {
+  await refused(
+    async (run) => await run(call(addMember, { group: "g1", member: "1002" }))
+  );
+});
+
+await test("changing only how a member gets mail keeps their role, by a full update", async () => {
   const { run, sent } = withConnect(served, {
-    body: { id: "1002", role: "MEMBER", type: "USER" },
+    body: {
+      delivery_settings: "ALL_MAIL",
+      id: "1002",
+      role: "MANAGER",
+      type: "USER",
+    },
     status: 200,
   });
-  await run(call(addMember, { group: "g1", member: "1002" }));
-  assert.deepEqual(sent[0]?.body, { id: "1002" });
+  await run(
+    call(updateMember, {
+      delivery_settings: "NONE",
+      group: "g1",
+      member: "1002",
+    })
+  );
+  assert.deepEqual(
+    sent.map((each) => each.method),
+    ["GET", "PUT"]
+  );
+  assert.deepEqual(sent[1]?.body, {
+    delivery_settings: "NONE",
+    role: "MANAGER",
+  });
+});
+
+await test("conditions Google puts on a write are checked before anyone approves it", async () => {
+  await refused(
+    async (run) =>
+      await run(
+        call(changeChromeOsStatus, { action: "DEPROVISION", devices: ["d1"] })
+      )
+  );
+  await refused(
+    async (run) =>
+      await run(
+        call(createRoleAssignment, {
+          assigned_to: "1001",
+          role: "9170",
+          scope: "ORG_UNIT",
+        })
+      )
+  );
+  await refused(
+    async (run) =>
+      await run(call(issueCommand, { command: "SET_VOLUME", device: "d1" }))
+  );
+  await refused(
+    async (run) =>
+      await run(call(updateMember, { group: "g1", member: "1002" }))
+  );
 });
 
 await test("Google takes at most 50 devices to move at once", async () => {
