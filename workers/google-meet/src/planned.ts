@@ -70,7 +70,7 @@ export const plannedLive = [
   refuse(
     downloadRecording,
     "downloading a recording",
-    "google-drive::files::download with the recording's drive_file_id, once connect carries bytes (its files change answers base64 up to most_answer_megabytes, 10 MB by default, and most recordings are larger) and they can go into iii's storage worker",
+    "Drive's files::download with the recording's drive_file_id, into iii's storage worker; connect carries files, but answers at most most_answer_megabytes (10 by default), and most recordings are larger",
     "needs_connect"
   ),
   refuse(createPoll, "running a poll or Q&A in a call"),

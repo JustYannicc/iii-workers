@@ -69,7 +69,7 @@ What a person does inside a call is not in the Meet REST API, and a recording's 
 | `google-meet::polls::create` | Run a poll or Q&A | The browser worker in the call |
 | `google-meet::breakout-rooms::set` | Set up breakout rooms | The browser worker in the call |
 | `google-meet::live-streams::start` | Live stream a call | The browser worker in the call |
-| `google-meet::recordings::download` | Download a recording | `google-drive::files::download` with the recording's `drive_file_id`, once connect carries bytes (its files change answers base64 up to 10 MB by default, and most recordings are larger) and they can go into iii's storage worker for `media` |
+| `google-meet::recordings::download` | Download a recording | Drive's `files::download` with the recording's `drive_file_id` (`drive::files::download` on main, `google-drive::files::download` after Drive's rename), into iii's storage worker for `media`. Connect carries files now, but answers at most `most_answer_megabytes` (10 by default), and most recordings are larger |
 
 The browser route needs iii's `browser` worker with a profile in which a person has signed in to the Google account once; Google refuses most automated sign-ins, so a person does it by hand. Nothing here signs in.
 
@@ -100,7 +100,7 @@ Reading conferences, recordings, participant sessions and spaces changes nothing
 
 ## Not here
 
-- **A recording's bytes.** A recording is an MP4 in the person's Drive, and Google serves it only with the account's token. Connect answers with parsed JSON or text, never bytes, and `media::download` fetches a link without any token, so the file cannot reach the media worker yet. Connect's pending change for files (`service.download`, base64 answers up to 10 MB by default, with `google-drive::files::download` beside it) carries bytes from Drive, but most recordings are larger than 10 MB, and the media worker takes a file from storage, not base64. Each recording answers its `drive_file_id` and `play_link` for when it can.
+- **A recording's bytes.** A recording is an MP4 in the person's Drive, and Google serves it only with the account's token; `media::download` fetches a link without any token. Connect carries files now (`service.download`, base64 answers up to `most_answer_megabytes`, 10 by default), and Drive's `files::download` uses it, but most recordings are larger than that, and the media worker takes a file from storage, not base64. Each recording answers its `drive_file_id` and `play_link` for when it can.
 - **Transcript Docs as text** are `google-drive::files::read` with the `document_id`, which needs Drive turned on for the account.
 - **Events** when a conference starts or a transcript is ready come from Google Workspace Events, not this API.
 
