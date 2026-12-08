@@ -6,6 +6,7 @@
 // site by name, address or cloud id, or leaves it out when there is only one.
 import { Cache, Context, Effect, Exit, Layer, Option, Schema } from "effect";
 import { call } from "iii-effect";
+import type { Account } from "signalbox-connect/contracts";
 import { listAccounts, ServiceUnavailable } from "signalbox-connect/contracts";
 import type { defineService } from "signalbox-connect/service";
 
@@ -84,23 +85,44 @@ const CAPACITY = 256;
  */
 export class TenantLookup extends Context.Service<
   TenantLookup,
-  { readonly cloudId: (host: string) => Effect.Effect<Option.Option<string>> }
+  {
+    /**
+     * The cloud id at `host`; none when no site answers there (404, or an answer that is not
+     * tenant_info). Atlassian not answering is `ServiceUnavailable`, never kept.
+     */
+    readonly cloudId: (
+      host: string
+    ) => Effect.Effect<Option.Option<string>, ServiceUnavailable>;
+  }
 >()("atlassian/TenantLookup") {}
 
 const TenantInfo = Schema.Struct({ cloudId: Schema.String });
 
+const unavailable = (reason: string) =>
+  new ServiceUnavailable({ reason, service: "Atlassian" });
+
 const tenantLookupLive = Layer.succeed(TenantLookup, {
   cloudId: (host) =>
-    Effect.tryPromise(async () => {
-      const response = await fetch(`https://${host}/_edge/tenant_info`, {
-        redirect: "error",
-        signal: AbortSignal.timeout(10_000),
-      });
-      return response.ok ? await response.json() : undefined;
+    Effect.tryPromise({
+      catch: (error) =>
+        unavailable(`tenant_info at ${host} did not answer: ${String(error)}`),
+      try: async () => {
+        const response = await fetch(`https://${host}/_edge/tenant_info`, {
+          redirect: "error",
+          signal: AbortSignal.timeout(10_000),
+        });
+        if (response.status >= 500) {
+          throw new Error(`HTTP ${response.status}`);
+        }
+        return response.ok ? await response.json() : undefined;
+      },
     }).pipe(
-      Effect.flatMap(Schema.decodeUnknownEffect(TenantInfo)),
-      Effect.map((info) => Option.some(info.cloudId)),
-      Effect.orElseSucceed(() => Option.none())
+      Effect.map((body) =>
+        Option.map(
+          Schema.decodeUnknownOption(TenantInfo)(body),
+          (info) => info.cloudId
+        )
+      )
     ),
 });
 
@@ -170,11 +192,13 @@ export const makeSiteLookup = (kit: Kit, product: Product) =>
       own.size === 0 ||
       resource.scopes.some((scope) => own.has(scope));
 
-    // The product's accounts as connect keeps them: which is the default, and which are API
-    // tokens (they have a secret). Connect not answering fails the call, as the request would.
+    // The suite's accounts as connect keeps them, under the suite: which is the default, and
+    // which are API tokens (they have a secret). Connect not answering fails the call, as the
+    // request would.
+    const suite = kit.service.suite?.id ?? kit.id;
     const accounts = yield* Cache.makeWith(
       (_: "all") =>
-        call(listAccounts, { service: kit.id }).pipe(
+        call(listAccounts, { service: suite }).pipe(
           Effect.map((listed) => listed.accounts),
           Effect.mapError(
             (failure) =>
@@ -187,12 +211,13 @@ export const makeSiteLookup = (kit: Kit, product: Product) =>
       { capacity: 1, requireServicesAt: "lookup", timeToLive: keepAnswers }
     );
 
-    // A signed-in account's sites, by the account's own name.
+    // A signed-in account's sites, by the account's own name; "" is the default account when
+    // connect named none, so connect answers which is missing.
     const signedIn = yield* Cache.makeWith(
       (account: string) =>
         kit
           .send({
-            account,
+            account: account === "" ? undefined : account,
             method: "GET",
             path: "/oauth/token/accessible-resources",
           })
@@ -226,7 +251,7 @@ export const makeSiteLookup = (kit: Kit, product: Product) =>
     const byHost = yield* Cache.makeWith<
       string,
       Option.Option<Site>,
-      never,
+      ServiceUnavailable,
       TenantLookup,
       "lookup"
     >(tenantSite, {
@@ -238,23 +263,28 @@ export const makeSiteLookup = (kit: Kit, product: Product) =>
     // The account a call means, by its real name, and whether it is an API token. Asking
     // accessible-resources with a token would be refused, and a refused key makes connect ask
     // the person to link it again, so a token never asks.
-    const which = (account: string | undefined) =>
-      Cache.get(accounts, "all").pipe(
-        Effect.map((listed) => {
-          const found =
-            account === undefined
-              ? listed.find((each) => each.default)
-              : listed.find((each) => each.account === account);
-          return {
-            name: found?.account ?? account,
-            token: found?.secret !== undefined,
-          };
-        })
-      );
+    // An account named but not in the list kept is asked for again: it may be new.
+    const which = Effect.fn("atlassian.account")(function* which(
+      account: string | undefined
+    ) {
+      const find = (listed: readonly (typeof Account.Type)[]) =>
+        account === undefined
+          ? listed.find((each) => each.default)
+          : listed.find((each) => each.account === account);
+      let found = find(yield* Cache.get(accounts, "all"));
+      if (found === undefined && account !== undefined) {
+        yield* Cache.invalidate(accounts, "all");
+        found = find(yield* Cache.get(accounts, "all"));
+      }
+      return {
+        name: found?.account ?? account,
+        token: found?.secret !== undefined,
+      };
+    });
 
     const atAddress = (
       wanted: string
-    ): Effect.Effect<Option.Option<Site>, never, TenantLookup> => {
+    ): Effect.Effect<Option.Option<Site>, ServiceUnavailable, TenantLookup> => {
       const host = siteHost(wanted);
       return host === undefined
         ? Effect.succeed(Option.none<Site>())
@@ -297,6 +327,8 @@ export const makeSiteLookup = (kit: Kit, product: Product) =>
       return yield* Cache.get(signedIn, name ?? "");
     });
 
+    // The site a call means, and the account it was chosen for: the call is sent as that
+    // account, so a default that changes meanwhile cannot mix two accounts' sites.
     const resolve = Effect.fn(`${kit.id}.site`)(function* resolve(
       account: string | undefined,
       site: string | undefined,
@@ -304,20 +336,27 @@ export const makeSiteLookup = (kit: Kit, product: Product) =>
     ) {
       const { name, token } = yield* which(account);
       if (token) {
-        return yield* tokenSite(site ?? preferred);
+        return { account: name, site: yield* tokenSite(site ?? preferred) };
       }
       const sites = yield* Cache.get(signedIn, name ?? "");
       const available = sites.map((each) => each.name);
       if (site !== undefined) {
         const named = sites.find((each) => names(each, site));
-        return named ?? (yield* new SiteNotFound({ available, product, site }));
+        return {
+          account: name,
+          site:
+            named ?? (yield* new SiteNotFound({ available, product, site })),
+        };
       }
       const chosen =
         (preferred === undefined
           ? undefined
           : sites.find((each) => names(each, preferred))) ??
         (sites.length === 1 ? sites[0] : undefined);
-      return chosen ?? (yield* new SiteNotFound({ available, product }));
+      return {
+        account: name,
+        site: chosen ?? (yield* new SiteNotFound({ available, product })),
+      };
     });
 
     return { list, resolve };

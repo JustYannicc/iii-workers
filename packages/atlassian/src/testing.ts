@@ -1,12 +1,16 @@
 // Testing a product's worker without an engine, connect or Atlassian (`atlassian/testing`): its
 // functions on a test worker, with stand-ins for connect::request (answered by the product's
-// fake), for connect::accounts::list (one account, `work`, signed in or an API token) and for the
+// fake) and connect::accounts::list that keep accounts under the suite as connect does, for the
 // public tenant_info, and every wide event collected.
 import { Effect, Layer, Option } from "effect";
 import type { WideEvent } from "evlog";
 import { implement, serve, testLayer } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
-import { listAccounts, request } from "signalbox-connect/contracts";
+import {
+  AccountNotFound,
+  listAccounts,
+  request,
+} from "signalbox-connect/contracts";
 import type { defineService } from "signalbox-connect/service";
 
 import { makeSiteLookup, SiteLookup, TenantLookup } from "./sites.ts";
@@ -19,8 +23,8 @@ export type Sent = typeof request.input.Type;
 /**
  * Serve `functions` (their settings provided) for the product of `service`, with connect's
  * requests answered by `fake`. `sites` maps a site's host to its cloud id, for API token
- * accounts. Calls run as the account `work`; with `token`, it is an API token, and Atlassian
- * refuses it the site list as it would.
+ * accounts. One account, `work`, is connected and is the default unless `noDefault`; with
+ * `token`, it is an API token, and Atlassian refuses it the site list as it would.
  */
 export const productTestWorker = (options: {
   readonly functions: Layer.Layer<
@@ -33,45 +37,60 @@ export const productTestWorker = (options: {
   readonly fake: (request: Request) => Answer;
   readonly sites: Readonly<Record<string, string>>;
   readonly token?: boolean;
+  readonly noDefault?: boolean;
 }) => {
   const sent: Sent[] = [];
   const events: WideEvent[] = [];
   const looked: string[] = [];
   // Whether connect::accounts::list answers; a test turns it off.
   const connectAnswers = { down: false };
+  const isDefault = options.noDefault !== true;
   const connect = serve(
     implement(request, (input) =>
-      Effect.sync(() => {
+      Effect.gen(function* answerRequest() {
         sent.push(input);
+        // As connect: a name it does not know, or no name and no default, is AccountNotFound.
+        const account = input.account ?? (isDefault ? "work" : undefined);
+        if (account !== "work") {
+          return yield* new AccountNotFound({
+            available: ["work"],
+            service: input.service,
+            sign_in_url: "https://engine.example.com/connect",
+            ...(input.account === undefined ? {} : { account: input.account }),
+          });
+        }
         const answer =
           options.token === true &&
           input.path === "/oauth/token/accessible-resources"
             ? { body: { message: "Unauthorized" }, status: 401 }
             : options.fake(input);
-        return { account: input.account ?? "work", ...answer };
+        return { account, ...answer };
       })
     ),
-    implement(listAccounts, () =>
+    // Connect keeps accounts under the suite and lists them by it.
+    implement(listAccounts, (input) =>
       connectAnswers.down
         ? Effect.die("connect is away")
         : Effect.succeed({
-            accounts: [
-              {
-                account: "work",
-                connected_at: "2026-12-08T10:00:00.000Z",
-                default: true,
-                identity: { id: "u-1", name: "ada@example.com" },
-                labels: [],
-                scopes: [],
-                service: "atlassian",
-                services: [options.service.id],
-                sign_in_url: "https://engine.example.com/connect/start",
-                status: "connected" as const,
-                ...(options.token === true
-                  ? { secret: "secret://ATLASSIAN_TOKEN" }
-                  : {}),
-              },
-            ],
+            accounts: (input.service === undefined ||
+            input.service === "atlassian"
+              ? ["work"]
+              : []
+            ).map((name) => ({
+              account: name,
+              connected_at: "2026-12-08T10:00:00.000Z",
+              default: isDefault,
+              identity: { id: "u-1", name: "ada@example.com" },
+              labels: [],
+              scopes: [],
+              service: "atlassian",
+              services: [options.service.id],
+              sign_in_url: "https://engine.example.com/connect/start",
+              status: "connected" as const,
+              ...(options.token === true
+                ? { secret: "secret://ATLASSIAN_TOKEN" }
+                : {}),
+            })),
           })
     )
   );

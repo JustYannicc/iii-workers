@@ -40,6 +40,7 @@ const worker = (
     readonly default_site?: string;
     /** The account is an API token rather than a sign-in. */
     readonly token?: boolean;
+    readonly noDefault?: boolean;
   } = {}
 ) => {
   const jira = fakeJira(options);
@@ -61,6 +62,9 @@ const worker = (
         jira.sites.map((site) => [new URL(site.url).host, site.id])
       ),
       ...(options.token === undefined ? {} : { token: options.token }),
+      ...(options.noDefault === undefined
+        ? {}
+        : { noDefault: options.noDefault }),
     }),
   };
 };
@@ -516,4 +520,15 @@ await test("connect not answering fails the call and is not remembered: a token 
   assert.ok(
     sent.every((each) => each.path !== "/oauth/token/accessible-resources")
   );
+});
+
+await test("without a default account a call fails with connect's AccountNotFound, which carries the link", async () => {
+  const { run } = worker({ noDefault: true });
+  const result = await run(call(getIssue, { key: "PROJ-1" }));
+  assert.ok(
+    result._tag === "Failure" && result.failure._tag === "AccountNotFound"
+  );
+  assert.match(result.failure.message, /name one: work/u);
+  // Named, the same account works.
+  ok(await run(call(getIssue, { account: "work", key: "PROJ-1" })));
 });

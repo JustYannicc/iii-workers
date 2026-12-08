@@ -28,7 +28,7 @@ export const siteOf = Effect.fn("jira.siteOf")(function* siteOf(
   const log = yield* EvlogLogger;
   log.set({ jira: keys });
   const lookup = yield* SiteLookup;
-  const chosen = yield* lookup.resolve(
+  const { account, site: chosen } = yield* lookup.resolve(
     input.account,
     input.site,
     yield* preferredSite
@@ -41,7 +41,7 @@ export const siteOf = Effect.fn("jira.siteOf")(function* siteOf(
       `${chosen.url.replace(/\/+$/u, "")}/browse/${encodeURIComponent(key)}`,
     issue: (key: string) => `${api}/issue/${encodeURIComponent(key)}`,
     send: (request: Omit<ServiceCall, "account">) =>
-      service.send({ ...request, account: input.account }),
+      service.send({ ...request, account }),
   };
 });
 
