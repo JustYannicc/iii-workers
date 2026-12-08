@@ -1,0 +1,139 @@
+/* oxlint-disable no-redeclare -- a schema and its type share a name. */
+// What the worker offers: ids, typed input and output, typed failures. Every function takes
+// `account`, the name of a connected Google account; without it the default account is used.
+//
+// A person's photos are reached by picking: photos::sessions::create gives a link, the person
+// opens it and picks in Google's own page, photos::sessions::get says when they are done, and
+// photos::media::list reads what they picked.
+import { Schema } from "effect";
+import { reads, writes } from "google-suite";
+import { defineFunction } from "iii-effect";
+import { Id } from "signalbox-connect/service";
+
+import { service } from "./service.ts";
+
+export { ServiceRefused, UnexpectedAnswer } from "signalbox-connect/service";
+
+/** What any Photos function can fail with. The first two say what a person has to do. */
+export const { Failure } = service;
+const { account } = service;
+
+const SessionId = Id.annotate({
+  description:
+    "A picking session's id, as photos::sessions::create answers it.",
+});
+
+const Seconds = Schema.NullOr(Schema.Finite);
+
+/** A picking session: the link a person opens, and whether they have picked. */
+export const Session = Schema.Struct({
+  expires_at: Schema.NullOr(Schema.String).annotate({
+    description: "When the session, and access to what was picked in it, ends.",
+  }),
+  id: Schema.String,
+  picked: Schema.Boolean.annotate({
+    description:
+      "The person has picked and pressed Done: photos::media::list reads what they picked.",
+  }),
+  picker_link: Schema.String.annotate({
+    description:
+      "The page the person opens, signed in to the same Google account, to pick. It cannot be shown in a frame. Adding /autoclose closes the page once they are done.",
+  }),
+  poll_every_seconds: Seconds.annotate({
+    description:
+      "How often Google asks to be polled with photos::sessions::get until picked; null once picked.",
+  }),
+  stop_polling_after_seconds: Seconds.annotate({
+    description: "When to give up polling; null once picked. 0 means stop now.",
+  }),
+});
+export type Session = typeof Session.Type;
+
+/** One photo or video the person picked. */
+export const PickedItem = Schema.Struct({
+  base_url: Schema.NullOr(Schema.String).annotate({
+    description:
+      "Where the file's bytes are, for an hour. Google answers it only with the account's token; this worker cannot fetch it yet.",
+  }),
+  created_at: Schema.NullOr(Schema.String).annotate({
+    description: "When the photo or video was taken, not uploaded.",
+  }),
+  filename: Schema.NullOr(Schema.String),
+  height: Schema.NullOr(Schema.Int),
+  id: Schema.String.annotate({
+    description: "The item's id, the same across sessions.",
+  }),
+  mime_type: Schema.NullOr(Schema.String),
+  type: Schema.String.annotate({ description: "PHOTO or VIDEO." }),
+  width: Schema.NullOr(Schema.Int),
+});
+export type PickedItem = typeof PickedItem.Type;
+
+export const createSession = defineFunction({
+  // Nothing in the library changes and nothing is shared until the person picks in Google's own
+  // page. But it makes a session on Google's side, and Google limits how many a person may have,
+  // so it is not read-only: a view or a loop must not make them unattended.
+  ...writes,
+  description:
+    "Starts picking photos or videos from a Google Photos account: answers a link for the person to open and pick in. Poll photos::sessions::get until picked, then read them with photos::media::list.",
+  error: Failure,
+  id: "photos::sessions::create",
+  input: Schema.Struct({
+    account,
+    max_items: Schema.optionalKey(
+      Schema.Int.check(
+        Schema.isBetween({ maximum: 2000, minimum: 1 })
+      ).annotate({
+        description: "Most items the person may pick, 2000 unless given.",
+      })
+    ),
+  }),
+  output: Session,
+});
+
+export const getSession = defineFunction({
+  ...reads,
+  description:
+    "Reads a picking session: whether the person has picked yet, and how often to ask again.",
+  error: Failure,
+  id: "photos::sessions::get",
+  input: Schema.Struct({ account, id: SessionId }),
+  output: Session,
+});
+
+export const deleteSession = defineFunction({
+  // It deletes, so it is marked as a write; what it ends is only this app's access to what the
+  // person picked, and nothing in their library.
+  ...writes,
+  description:
+    "Ends a picking session, and with it access to what was picked in it. Google asks apps to end each session once they have read it.",
+  error: Failure,
+  id: "photos::sessions::delete",
+  input: Schema.Struct({ account, id: SessionId }),
+  output: Schema.Struct({ id: Schema.String }),
+});
+
+export const listMedia = defineFunction({
+  ...reads,
+  description:
+    "Lists the photos and videos a person picked in a session: kind, type, file name, when taken, size, and where the bytes are. Fails with ServiceRefused while they are still picking.",
+  error: Failure,
+  id: "photos::media::list",
+  input: Schema.Struct({
+    account,
+    limit: Schema.optionalKey(
+      Schema.Int.check(Schema.isBetween({ maximum: 100, minimum: 1 })).annotate(
+        { description: "Most items to return, 50 unless given." }
+      )
+    ),
+    page_token: Schema.optionalKey(Schema.String),
+    session_id: SessionId,
+  }),
+  output: Schema.Struct({
+    items: Schema.Array(PickedItem),
+    next_page_token: Schema.NullOr(Schema.String).annotate({
+      description:
+        "Pass as page_token to read the next page; null on the last page.",
+    }),
+  }),
+});
