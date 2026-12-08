@@ -9,6 +9,8 @@
 version: 1
 
 rules:
+  # Re-reads the worker's settings; only the configuration worker's event should run it.
+  - "!jira::on-config-change"
   - jira::sites::list
   - jira::issues::search
   - jira::issues::get
