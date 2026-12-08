@@ -1,0 +1,58 @@
+// Every function of the worker, served; the worker (index.ts) and the tests provide settings.
+import { serve } from "iii-effect";
+
+import {
+  batchClearValuesByDataFilterLive,
+  batchGetValuesByDataFilterLive,
+  batchUpdateValuesByDataFilterLive,
+} from "./filters.ts";
+import {
+  getDeveloperMetadataLive,
+  searchDeveloperMetadataLive,
+} from "./metadata.ts";
+import {
+  createSpreadsheetLive,
+  getSpreadsheetByDataFilterLive,
+  getSpreadsheetLive,
+  readSpreadsheetLive,
+} from "./spreadsheets.ts";
+import {
+  addTabLive,
+  batchUpdateSpreadsheetLive,
+  copyTabLive,
+  deleteTabLive,
+  renameTabLive,
+} from "./structure.ts";
+import {
+  appendValuesLive,
+  batchClearValuesLive,
+  batchGetValuesLive,
+  batchUpdateValuesLive,
+  clearValuesLive,
+  getValuesLive,
+  updateValuesLive,
+} from "./values.ts";
+
+export const served = serve(
+  readSpreadsheetLive,
+  getSpreadsheetLive,
+  getSpreadsheetByDataFilterLive,
+  createSpreadsheetLive,
+  batchUpdateSpreadsheetLive,
+  addTabLive,
+  renameTabLive,
+  deleteTabLive,
+  copyTabLive,
+  getValuesLive,
+  batchGetValuesLive,
+  batchGetValuesByDataFilterLive,
+  updateValuesLive,
+  batchUpdateValuesLive,
+  batchUpdateValuesByDataFilterLive,
+  appendValuesLive,
+  clearValuesLive,
+  batchClearValuesLive,
+  batchClearValuesByDataFilterLive,
+  getDeveloperMetadataLive,
+  searchDeveloperMetadataLive
+);

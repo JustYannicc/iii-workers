@@ -1,0 +1,17 @@
+// How Google Sheets signs people in and where its API lives. Sheets is one service of the Google
+// suite: one Google sign-in serves Gmail, Drive, Sheets and any other Google service a person
+// turns on.
+import { defineService, suites } from "signalbox-connect/service";
+
+export const service = defineService(
+  suites.google({
+    base_url: "https://sheets.googleapis.com",
+    id: "google-sheets",
+    name: "Google Sheets",
+    // Read and write every spreadsheet the account can open. Google calls it sensitive, not
+    // restricted; spreadsheets.readonly would not cover the writes, and adding a scope later
+    // makes every account sign in again.
+    // https://developers.google.com/workspace/sheets/api/scopes
+    scopes: ["https://www.googleapis.com/auth/spreadsheets"],
+  })
+);
