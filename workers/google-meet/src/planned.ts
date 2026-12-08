@@ -10,7 +10,9 @@ import {
   createPoll,
   downloadRecording,
   joinConference,
+  leaveConference,
   listChat,
+  listWaiting,
   muteParticipant,
   NotOffered,
   removeParticipant,
@@ -50,6 +52,8 @@ export const plannedLive = [
     joinConference,
     "taking part in a call: being heard and seen, sharing a screen, raising a hand, reacting, captions"
   ),
+  refuse(leaveConference, "leaving a call"),
+  refuse(listWaiting, "seeing who asks to join"),
   refuse(admitParticipant, "letting in people who ask to join"),
   refuse(removeParticipant, "removing someone from a call"),
   refuse(muteParticipant, "muting someone, or everyone"),

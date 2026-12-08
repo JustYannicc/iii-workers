@@ -60,7 +60,8 @@ What a person does inside a call is not in the Meet REST API, and a recording's 
 | Function | A person can | Route planned |
 | --- | --- | --- |
 | `google-meet::conferences::join` | Take part: be heard and seen, share a screen, raise a hand, react, captions | iii's browser worker in the call on meet.google.com. Google's Meet Media API, which received a call's audio and video, was a Developer Preview Google discontinued; its endpoints shut down on 15 January 2027 |
-| `google-meet::participants::admit` | Let in people who ask to join | The browser worker in the call |
+| `google-meet::conferences::leave` | Leave a call | The browser worker in the call |
+| `google-meet::participants::waiting`, `google-meet::participants::admit` | See who asks to join, and let them in | The browser worker in the call |
 | `google-meet::participants::remove` | Remove someone from a call | The browser worker in the call |
 | `google-meet::participants::mute` | Mute someone, or everyone | The browser worker in the call |
 | `google-meet::chat::send`, `google-meet::chat::list` | Write and read the call's chat | The browser worker in the call; for a Workspace meeting with continuous meeting chat, the Google Chat space linked to its calendar event, through the Chat API (not checked yet) |
@@ -114,6 +115,7 @@ Reading conferences, recordings, participant sessions and spaces changes nothing
 | `src/service.ts`, `src/settings.ts` | Meet in the Google suite: its address and scopes; the settings |
 | `src/contracts.ts` | The contracts, from `src/conference-contracts.ts`, `src/artifact-contracts.ts`, `src/space-contracts.ts`, with the shapes in `src/shared.ts` |
 | `src/conferences.ts`, `src/artifacts.ts`, `src/spaces.ts` | The handlers |
+| `src/planned-contracts.ts`, `src/planned.ts` | What is not built yet: contracts with their final input and output, and handlers that refuse with the route |
 | `src/google.ts`, `src/request.ts` | Meet's answers and how they become outputs; paths, pages and the wide event |
 | `tests/` | The handlers against a stand-in for connect |
 | `live/fake.ts` | Meet faked for a proof on a local engine |
