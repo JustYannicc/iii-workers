@@ -10,7 +10,7 @@ import { request } from "signalbox-connect/contracts";
 import { withConnect } from "signalbox-connect/testing";
 
 import { getDocument, getText, TabNotFound } from "../src/contracts.ts";
-import { BODY, DOCUMENT, functions } from "./fixture.ts";
+import { BODY, DOCUMENT, documentWith, functions, textRun } from "./fixture.ts";
 
 const google = { body: DOCUMENT, status: 200 };
 
@@ -118,6 +118,7 @@ await test("get answers Google's elements with the tab's named ranges, header id
       footer_ids: [],
       footnote_ids: [],
       header_ids: ["kix.header1"],
+      lists_cut: false,
       named_ranges: [
         {
           name: "greeting",
@@ -134,38 +135,128 @@ await test("get answers Google's elements with the tab's named ranges, header id
   );
 });
 
-await test("get carries at most getMaxChars of JSON per part, the parts meet, and an element too large alone becomes a note", async () => {
-  // The table alone is larger than an answer may be; every other element fits.
-  const most = JSON.stringify(BODY[3]).length - 1;
-  const { run } = withConnect(functions({ getMaxChars: most }), google);
+await test("get answers at most getMaxChars per part, the parts meet, and an element too large alone becomes a note", async () => {
+  // Twenty paragraphs of 80 characters, and a table far larger than an answer in the middle.
+  const lines = Array.from({ length: 20 }, (_, n) => ({
+    endIndex: 1 + (n + 1) * 81,
+    paragraph: { elements: [textRun(1 + n * 81, `${"x".repeat(80)}\n`)] },
+    startIndex: 1 + n * 81,
+  }));
+  const table = {
+    endIndex: 1700,
+    startIndex: 1621,
+    table: { note: "y".repeat(5000), tableRows: [] },
+  };
+  const body = [
+    { endIndex: 1, sectionBreak: {} },
+    ...lines.slice(0, 20),
+    table,
+    {
+      endIndex: 1702,
+      paragraph: { elements: [textRun(1700, "z\n")] },
+      startIndex: 1700,
+    },
+  ];
+  const most = 1000;
+  const { run: ask } = withConnect(
+    functions({ getMaxChars: most }),
+    documentWith(body)
+  );
   const parts: unknown[][] = [];
   let from: number | null | undefined;
   do {
     // oxlint-disable-next-line no-await-in-loop -- each part starts where the one before ended
-    const part = await run(
+    const part = await ask(
       call(getDocument, {
-        document_id: "doc1",
+        document_id: "doc2",
         ...(from === undefined || from === null ? {} : { from_index: from }),
       })
     );
     assert.ok(part._tag === "Success");
-    assert.ok(JSON.stringify(part.success.content).length <= most);
-    parts.push([...part.success.content]);
+    const {
+      content,
+      document_style,
+      footer_ids,
+      footnote_ids,
+      header_ids,
+      named_ranges,
+    } = part.success;
+    const carried = JSON.stringify({
+      content,
+      document_style,
+      footer_ids,
+      footnote_ids,
+      header_ids,
+      named_ranges,
+    });
+    assert.ok(carried.length <= most, `${carried.length} > ${most}`);
+    parts.push([...content]);
     from = part.success.next_index;
-  } while (from !== null && parts.length < 10);
+  } while (from !== null && parts.length < 50);
   assert.ok(parts.length > 1);
-  assert.deepEqual(parts.flat(), [
-    BODY[0],
-    BODY[1],
-    BODY[2],
-    {
-      endIndex: 20,
-      omitted:
-        "too large for one answer: read its text with docs::documents::text, or raise the getMaxChars setting",
-      startIndex: 10,
-    },
-    BODY[4],
-  ]);
+  assert.deepEqual(
+    parts.flat(),
+    body.map((element) =>
+      element === table
+        ? {
+            endIndex: 1700,
+            omitted:
+              "too large for one answer: read its text with docs::documents::text, or raise the getMaxChars setting",
+            startIndex: 1621,
+          }
+        : element
+    )
+  );
+});
+
+await test("named ranges beyond a quarter of an answer are cut, and lists_cut says so", async () => {
+  const many = Object.fromEntries(
+    Array.from({ length: 50 }, (_, n) => [
+      `range${n}`,
+      {
+        name: `range${n}`,
+        namedRanges: [
+          {
+            name: `range${n}`,
+            namedRangeId: `kix.r${n}`,
+            ranges: [{ endIndex: 2, startIndex: 1 }],
+          },
+        ],
+      },
+    ])
+  );
+  const { run: ask } = withConnect(
+    functions({ getMaxChars: 1000 }),
+    documentWith([{ endIndex: 1, sectionBreak: {} }], many)
+  );
+  const result = await ask(call(getDocument, { document_id: "doc2" }));
+  assert.ok(result._tag === "Success");
+  assert.equal(result.success.lists_cut, true);
+  assert.ok(result.success.named_ranges.length > 0);
+  assert.ok(JSON.stringify(result.success.named_ranges).length <= 250);
+});
+
+await test("a cut never splits a character outside the basic plane in two", async () => {
+  const { run: ask } = withConnect(
+    functions({ textMaxChars: 3 }),
+    documentWith([
+      { endIndex: 1, sectionBreak: {} },
+      {
+        endIndex: 8,
+        paragraph: { elements: [textRun(1, "ab\u{1F331}cd\n")] },
+        startIndex: 1,
+      },
+    ])
+  );
+  const first = await ask(call(getText, { document_id: "doc2" }));
+  assert.ok(first._tag === "Success");
+  assert.equal(first.success.paragraphs[0]?.text, "ab");
+  assert.equal(first.success.next_index, 3);
+  const second = await ask(
+    call(getText, { document_id: "doc2", from_index: 3 })
+  );
+  assert.ok(second._tag === "Success");
+  assert.equal(second.success.paragraphs[0]?.text, "\u{1F331}c");
 });
 
 await test("a document id that could leave its path is refused before anything is sent", async () => {

@@ -195,6 +195,50 @@ await test("styles name their own fields unless fields says which", async () => 
   ]);
 });
 
+await test("a style with nothing in it and no fields is refused before anything is sent", async () => {
+  const { run, sent } = withConnect(functions(), edited());
+  const result = await run(
+    call(updateTextStyle, {
+      document_id: "doc1",
+      end_index: 6,
+      start_index: 1,
+      style: {},
+    })
+  );
+  assert.equal(result._tag, "Failure");
+  assert.deepEqual(sent, []);
+});
+
+await test("edits that address no index still carry the revision they must be at", async () => {
+  const { run, sent } = withConnect(functions(), edited());
+  await run(
+    call(replaceAllText, {
+      document_id: "doc1",
+      find: "x",
+      replace_with: "y",
+      required_revision_id: "rev1",
+    })
+  );
+  await run(
+    call(appendText, {
+      document_id: "doc1",
+      required_revision_id: "rev1",
+      text: "z",
+    })
+  );
+  assert.deepEqual(
+    sent.map(
+      (each) =>
+        Schema.decodeUnknownSync(
+          Schema.Struct({
+            writeControl: Schema.Struct({ requiredRevisionId: Schema.String }),
+          })
+        )(each.body).writeControl.requiredRevisionId
+    ),
+    ["rev1", "rev1"]
+  );
+});
+
 await test("bullets use the preset given, or plain discs", async () => {
   const { run, sent } = withConnect(functions(), edited());
   await run(

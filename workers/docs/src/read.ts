@@ -16,7 +16,9 @@ import {
   paragraphsFrom,
   pickTab,
   tabSummary,
+  within,
 } from "./document.ts";
+import type { GoogleTab } from "./document.ts";
 import { service } from "./service.ts";
 import { settings } from "./settings.ts";
 
@@ -66,26 +68,60 @@ const fetchDocument = (input: {
     };
   });
 
+/**
+ * What the first part of a document carries beside its content: the tab's style, named ranges and
+ * header, footer and footnote ids. The two lists get at most a quarter of an answer each.
+ */
+const extrasOf = (tab: GoogleTab, most: number) => {
+  const named = within(namedRangesOf(tab), most / 4);
+  const footnotes = within(idsOf(tab.documentTab?.footnotes), most / 4);
+  return {
+    extras: {
+      document_style: tab.documentTab?.documentStyle ?? null,
+      footer_ids: idsOf(tab.documentTab?.footers),
+      footnote_ids: footnotes.kept,
+      header_ids: idsOf(tab.documentTab?.headers),
+      named_ranges: named.kept,
+    },
+    lists_cut: named.cut || footnotes.cut,
+  };
+};
+
+const LATER = {
+  extras: {
+    document_style: null,
+    footer_ids: [],
+    footnote_ids: [],
+    header_ids: [],
+    named_ranges: [],
+  },
+  lists_cut: false,
+};
+
 export const getDocumentLive = implement(getDocument, (input) =>
   Effect.gen(function* get() {
     const log = yield* EvlogLogger;
     const { getMaxChars } = yield* settings.get;
     const { content, read, tab } = yield* fetchDocument(input);
-    const part = contentFrom(content, input.from_index ?? 0, getMaxChars);
+    const { extras, lists_cut } =
+      input.from_index === undefined ? extrasOf(tab, getMaxChars) : LATER;
+    const part = contentFrom(
+      content,
+      input.from_index ?? 0,
+      getMaxChars - JSON.stringify(extras).length
+    );
     log.set({
       document: {
         elements: part.content.length,
+        lists_cut,
         more: part.next_index !== null,
       },
     });
     return {
       ...read,
+      ...extras,
       content: part.content,
-      document_style: tab.documentTab?.documentStyle ?? null,
-      footer_ids: idsOf(tab.documentTab?.footers),
-      footnote_ids: idsOf(tab.documentTab?.footnotes),
-      header_ids: idsOf(tab.documentTab?.headers),
-      named_ranges: namedRangesOf(tab),
+      lists_cut,
       next_index: part.next_index,
     };
   })
