@@ -39,6 +39,9 @@ const EMAIL =
   /^[^\s<>()[\]\\,;:"@]+@[^\s<>()[\]\\,;:"@]+\.[^\s<>()[\]\\,;:"@]+$/u;
 const MIME_TYPE = /^[\w.+-]+\/[\w.+-]+$/u;
 
+/** The longest name, file name or subject written as it is on one header line. */
+const SHORT = 60;
+
 const isAscii = (text: string) => /^[\u0020-\u007E]*$/u.test(text);
 
 const clean = (what: string, value: string): string => {
@@ -53,9 +56,14 @@ export const splitAddresses = (list: string): string[] => {
   const out: string[] = [];
   let current = "";
   let inQuotes = false;
+  let escaped = false;
   let angled = false;
   for (const char of list) {
-    if (char === '"') {
+    if (escaped) {
+      escaped = false;
+    } else if (inQuotes && char === "\\") {
+      escaped = true;
+    } else if (char === '"') {
       inQuotes = !inQuotes;
     } else if (!inQuotes && char === "<") {
       angled = true;
@@ -112,7 +120,7 @@ export const encodedWords = (text: string): string[] => {
 
 /** Free text in a header: as it is when short plain ASCII, else encoded words, folded. */
 const headerText = (text: string): string =>
-  isAscii(text) && text.length <= 76
+  isAscii(text) && text.length <= SHORT
     ? text
     : encodedWords(text).join(`${CRLF} `);
 
@@ -121,7 +129,8 @@ const formatAddress = ({ name, email }: Address): string => {
     return email;
   }
   clean("A name", name);
-  if (!isAscii(name)) {
+  // Encoded words fold; a long plain name would make one line too long.
+  if (!isAscii(name) || name.length > SHORT) {
     return `${encodedWords(name).join(`${CRLF} `)} <${email}>`;
   }
   return /[()<>[\]:;@\\,."]/u.test(name)
@@ -152,20 +161,42 @@ const textPart = (subtype: "plain" | "html", text: string): string =>
 
 const quoted = (value: string) => `"${value.replaceAll(/["\\]/gu, "\\$&")}"`;
 
+/** RFC 2231's percent-encoding: anything but letters, digits and a few marks. */
+const percentEncoded = (text: string) =>
+  encodeURIComponent(text).replaceAll(
+    /['()*]/gu,
+    (char) => `%${char.codePointAt(0)?.toString(16).toUpperCase() ?? ""}`
+  );
+
+/**
+ * Encoded text in pieces of at most 18 characters or escapes (54 characters), never cutting a %XX
+ * in two: with ` filename*0*=UTF-8''` before it, a line stays within 78.
+ */
+const pieces = (encoded: string): string[] =>
+  encoded.match(/(?:%[0-9A-F]{2}|[^%]){1,18}/gu) ?? [];
+
 const filePart = (file: OutgoingFile): string => {
   const filename = clean("A file name", file.filename);
   if (!MIME_TYPE.test(file.mime_type)) {
-    throw new UnbuildableError(`${file.mime_type} is not a MIME type`);
+    throw new UnbuildableError("a mime_type of attachments is not a MIME type");
   }
-  const plain = isAscii(filename);
+  // A short ASCII name as it is; any other per RFC 2231 in pieces (filename*0*=, filename*1*=),
+  // and as encoded words in name= for programs that only read that.
+  const plain = isAscii(filename) && filename.length <= SHORT;
   const name = plain
     ? quoted(filename)
-    : `"${encodedWords(filename).join("")}"`;
+    : `"${encodedWords(filename).join(`${CRLF} `)}"`;
   const disposition = plain
     ? `attachment; filename=${quoted(filename)}`
-    : `attachment;${CRLF} filename*=UTF-8''${encodeURIComponent(filename).replaceAll(/['()*]/gu, (char) => `%${char.codePointAt(0)?.toString(16).toUpperCase() ?? ""}`)}`;
+    : [
+        "attachment",
+        ...pieces(percentEncoded(filename)).map(
+          (piece, index) =>
+            `${CRLF} filename*${index}*=${index === 0 ? "UTF-8''" : ""}${piece}`
+        ),
+      ].join(";");
   return [
-    `Content-Type: ${file.mime_type}; name=${name}`,
+    `Content-Type: ${file.mime_type};${plain ? " " : `${CRLF} `}name=${name}`,
     `Content-Disposition: ${disposition}`,
     "Content-Transfer-Encoding: base64",
     "",

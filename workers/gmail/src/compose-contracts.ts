@@ -14,10 +14,19 @@ const { account, Failure } = service;
 /** The most a message may be once encoded, as it travels to Gmail inside a JSON request. */
 export const MOST_RAW_BYTES = 5 * 1024 * 1024;
 
-/** The message could not be built from what was given: an address, a file, no recipient. */
+/** The message could not be built from what was given: an address, a file, a From. */
 export class InvalidMessage extends Schema.TaggedError<InvalidMessage>()(
   "InvalidMessage",
-  { reason: Schema.String }
+  {
+    allowed: Schema.optionalKey(
+      Schema.Array(Schema.String).annotate({
+        description: "When from was refused: the addresses it may be.",
+      })
+    ),
+    reason: Schema.String.annotate({
+      description: "Which field, never what it holds.",
+    }),
+  }
 ) {
   override get message() {
     return `The message could not be written: ${this.reason}`;
@@ -100,7 +109,7 @@ export const Compose = Schema.Struct({
   reply_to_message_id: Schema.optionalKey(
     Id.annotate({
       description:
-        "Reply to this message: the reply stays in its conversation, goes to its sender (Reply-To when set) unless to is given, and its subject becomes Re: the original's unless subject is given.",
+        "Reply to this message: the reply joins its conversation, goes to its sender (Reply-To when set) unless to is given, comes from the send-as alias the message was sent to unless from is given, and its subject is Re: the original's. A subject given instead starts a new conversation in Gmail.",
     })
   ),
   subject: Schema.optionalKey(Schema.String),

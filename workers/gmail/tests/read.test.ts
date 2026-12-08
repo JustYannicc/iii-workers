@@ -174,6 +174,17 @@ await test("a search asks every account with Gmail on, newest first across them,
   assert.doesNotMatch(JSON.stringify(event), /ada@example\.com|from:ada/u);
 });
 
+await test("an account name connect could never have is refused before anything is asked", async () => {
+  const { run, sent } = gmail(() => ok({}), {
+    accounts: [account("personal")],
+  });
+  const result = await run(
+    call(searchMessages, { account: "Work Acct", query: "x" })
+  );
+  assert.ok(result._tag === "Failure");
+  assert.deepEqual(sent, []);
+});
+
 await test("a search names the account it could not ask and still answers from the others", async () => {
   const { run } = gmail(
     (request) => {

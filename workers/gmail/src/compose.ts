@@ -26,14 +26,15 @@ import {
 import type { Address } from "./mime.ts";
 import { service } from "./service.ts";
 
+// A reason names the field, never what it holds: a failure's message lands on the wide event.
 const invalid = (reason: string) => new InvalidMessage({ reason });
 
-const addresses = (written: readonly string[] | undefined) =>
+const addresses = (field: string, written: readonly string[] | undefined) =>
   Effect.all(
-    (written ?? []).map((each) => {
+    (written ?? []).map((each, index) => {
       const address = parseAddress(each);
       return address === null
-        ? Effect.fail(invalid(`${each} is not an email address`))
+        ? Effect.fail(invalid(`${field}[${index}] is not an email address`))
         : Effect.succeed(address);
     })
   );
@@ -65,6 +66,11 @@ const without = (list: readonly Address[], drop: ReadonlySet<string>) => {
 
 const mayUse = (alias: SendAs) =>
   alias.isPrimary === true || alias.verificationStatus === "accepted";
+
+const addressOf = (alias: SendAs, name?: string | null): Address => {
+  const shown = name ?? alias.displayName ?? "";
+  return { email: alias.sendAsEmail, name: shown === "" ? null : shown };
+};
 
 /** The reply's recipients, subject and threading, from the message replied to. */
 const replyTo = (
@@ -100,6 +106,20 @@ const replyTo = (
           new Set([...mine, ...primary.map((each) => each.email.toLowerCase())])
         )
       : [];
+    // Reply from the alias the message was sent to, as Gmail does; the default needs no From.
+    const received = new Set(
+      [...to, ...listed(header(headers, "Cc"))].map((each) =>
+        each.email.toLowerCase()
+      )
+    );
+    const alias = fromMe
+      ? undefined
+      : own.find(
+          (each) =>
+            mayUse(each) &&
+            each.isDefault !== true &&
+            received.has(each.sendAsEmail.toLowerCase())
+        );
     const messageId = header(headers, "Message-ID");
     const subject = header(headers, "Subject") ?? "";
     const references = [
@@ -114,6 +134,7 @@ const replyTo = (
       subject: /^re:/iu.test(subject.trim()) ? subject : `Re: ${subject}`,
       thread_id: original.threadId,
       to: primary,
+      ...(alias === undefined ? {} : { from: addressOf(alias) }),
       ...(messageId === null ? {} : { in_reply_to: messageId }),
     };
   });
@@ -123,7 +144,7 @@ const BASE64 = /^[A-Za-z0-9+/_-]*={0,2}$/u;
 /** The files' bytes, from base64 in either alphabet. */
 const files = (given: Compose["attachments"]) =>
   Effect.all(
-    (given ?? []).map((file) => {
+    (given ?? []).map((file, index) => {
       const data = file.data.replaceAll(/\s/gu, "");
       return BASE64.test(data)
         ? Effect.succeed({
@@ -131,7 +152,7 @@ const files = (given: Compose["attachments"]) =>
             filename: file.filename,
             mime_type: file.mime_type,
           })
-        : Effect.fail(invalid(`the data of ${file.filename} is not base64`));
+        : Effect.fail(invalid(`attachments[${index}].data is not base64`));
     })
   );
 
@@ -144,16 +165,14 @@ const senderOf = (written: string, own: readonly SendAs[]) => {
   );
   if (alias === undefined) {
     return Effect.fail(
-      invalid(
-        `${written} is not one of the account's own addresses or verified send-as aliases (${allowed.map((each) => each.sendAsEmail).join(", ")})`
-      )
+      new InvalidMessage({
+        allowed: allowed.map((each) => each.sendAsEmail),
+        reason:
+          "from is not one of the account's own addresses or verified send-as aliases, which allowed lists",
+      })
     );
   }
-  const name = wanted?.name ?? alias.displayName ?? "";
-  return Effect.succeed({
-    email: alias.sendAsEmail,
-    name: name === "" ? null : name,
-  });
+  return Effect.succeed(addressOf(alias, wanted?.name));
 };
 
 /** The message as Gmail takes it: `raw`, and the conversation a reply stays in. */
@@ -165,21 +184,23 @@ export const prepare = (input: Compose) =>
       input.from === undefined && reply === undefined
         ? []
         : yield* sendAsOf(input.account);
-    const from =
-      input.from === undefined ? undefined : yield* senderOf(input.from, own);
     const threading =
       reply === undefined
         ? undefined
         : yield* replyTo(input.account, reply, input.reply_all === true, own);
+    const from =
+      input.from === undefined
+        ? threading?.from
+        : yield* senderOf(input.from, own);
     const to =
       input.to === undefined
         ? (threading?.to ?? [])
-        : yield* addresses(input.to);
+        : yield* addresses("to", input.to);
     const cc =
       input.cc === undefined
         ? (threading?.cc ?? [])
-        : yield* addresses(input.cc);
-    const bcc = yield* addresses(input.bcc);
+        : yield* addresses("cc", input.cc);
+    const bcc = yield* addresses("bcc", input.bcc);
     const attachments = yield* files(input.attachments);
     const text =
       input.body ?? (input.html === undefined ? "" : htmlToText(input.html));
