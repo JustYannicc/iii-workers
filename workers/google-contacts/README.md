@@ -2,7 +2,7 @@
 
 The people a person keeps in Google Contacts as functions on the engine, for any Google account connected through [`signalbox-connect`](../connect): find someone by name, email address or phone number across every connected Google account; read, list, create, change and delete saved contacts and their photos; manage contact groups (labels) and who is in them; list other contacts and save one; and search the Workspace directory of a person's organization. It works through Google's People API.
 
-iii ships no people layer: no stock worker reads an address book. [docs/upstream.md](../../docs/upstream.md#layers-a-service-plugs-into) proposes one, a stock `contacts` worker with `contacts-<provider>` backends offering the same search, get, list and changes. Until it exists, this worker answers under its own name, `google-contacts::`, so it never takes the ids a stock `contacts` worker would use.
+iii ships no people layer: no stock worker reads an address book. [docs/upstream.md](../../docs/upstream.md#layers-a-service-plugs-into) proposes one, a stock `contacts` worker that forwards to a provider's worker (this one for Google), offering the same search, get, list and changes. Until it exists, this worker answers under its own name, `google-contacts::`, so it never takes the ids a stock `contacts` worker would use.
 
 Contacts is a service of the Google suite. One Google sign-in serves it, [Gmail](../gmail), [Google Drive](../google-drive) and any other Google service a person turns on; turning one on later asks Google only for what it adds. The worker holds no token and has no settings.
 
@@ -53,6 +53,24 @@ Every function takes `account`, the name of a connected Google account, and uses
 | `google-contacts::other-contacts::copy` | Saves an other contact as a contact |
 | `google-contacts::directory::search` | People of the Workspace directory by the start of a name, email address or phone number |
 | `google-contacts::directory::list` | The Workspace directory, a page at a time |
+| `google-contacts::people::duplicates` | Contacts that look like one person (same email, phone number or name), as Merge & fix suggests |
+| `google-contacts::people::merge` | Merges contacts into the first one named and deletes the rest |
+| `google-contacts::people::export` | All, some or one label's contacts as a vCard, Google CSV or Outlook CSV file's text |
+| `google-contacts::people::import` | Contacts from a vCard or CSV file's text, under a new label |
+
+Google's People API does not offer everything Google Contacts does. These functions exist with the input and output they will have, and fail with `NotOffered`, naming the capability and the planned route, so the gap is visible instead of missing:
+
+| Function | In Google Contacts | Planned route |
+| --- | --- | --- |
+| `google-contacts::trash::list`, `::trash::restore`, `::trash::empty` | Trash: deleted contacts for 30 days, restore, delete forever | Browser, contacts.google.com/trash |
+| `google-contacts::changes::undo` | Fix & manage, Undo changes | Browser |
+| `google-contacts::people::history` | A contact's History | Browser |
+| `google-contacts::people::frequent` | Frequently contacted | Browser |
+| `google-contacts::other-contacts::delete` | Deleting other contacts | Browser |
+| `google-contacts::settings::get`, `::settings::update` | Name format, sort order, saving people one interacts with | Browser |
+| `google-contacts::delegates::list`, `::delegates::add`, `::delegates::remove` | Delegate access to one's contacts (Workspace) | Browser |
+
+The browser route is iii's stock `browser` worker driving Google Contacts' own page behind the same function, so a caller sees no difference. It needs the Google account signed in once in the browser worker's shared, persistent profile, by a person (`browser::handoff` for the password and second factor); this worker never signs in.
 
 ```sh
 pnpm --filter signalbox-connect dev
@@ -71,6 +89,14 @@ pnpm call google-contacts::people::update '{"resource_name":"people/c…","etag"
 - **One read before each update.** Google wants a change to carry the contact's sources and etag, so an update reads the contact first and sends it back with the change, as Google's own samples do. `update-many` reads each contact (eight at a time) and sends one request; a contact that does not change a field another one changes gets it back as read.
 - **One at a time.** Google asks that changes for one person be sent one after another, not at once. The worker sends each call's change in one request; callers should not run several changes for the same account in parallel.
 - **Reading many.** Google's `people:batchGet` and `contactGroups:batchGet` take the names as a repeated query parameter, which connect cannot send yet, so `get-many` reads each one on its own, eight at a time.
+
+### Merge & fix, export and import
+
+Google's API has no merge, export or import, so the worker does them with its own reads and writes.
+
+- **Duplicates** reads every saved contact (10000 unless `most_contacts` says otherwise) and groups those sharing an email address (any case), a phone number (its last nine digits, so +41 79 … and 079 … match) or a name.
+- **Merge** reads each contact, then writes the first one with every list combined without repeats (emails, phones, addresses, websites, labels and the rest), its own name, birthday and file-as kept (another's used where it has none) and all notes joined, and only then deletes the others. A failure in between leaves copies, never a loss. Photos are not merged: copying one needs its bytes, which connect cannot carry yet.
+- **Export** writes the file in the worker and answers its text; **import** reads the text, puts each contact under a new label ("Imported on" and the date, as Google does) and creates them 200 at a time, one batch after another.
 
 ### How a search works
 
@@ -92,6 +118,7 @@ A search asks both of Google's searches for each account: `people:searchContacts
 | `ServiceRefused` | Google answered with an error, such as 404 for an unknown contact or 403 when the People API is not enabled | Read its `reason` |
 | `UnexpectedAnswer` | Google answered with something this worker cannot read; for a change, it may have been written | Read the contact before trying again |
 | `Changed` | The contact or group changed since its `etag` was read; nothing was written | Read it again and pass the new `etag` |
+| `NotOffered` | Google's API does not offer this yet; the failure names the planned route | Do it in Google Contacts for now |
 
 A search across accounts lists an account that failed, or that waits for a person to sign in again, in `missed` (with its `sign_in_url` when it has one) and still answers from the others. Only when every account fails does the failure reach the caller.
 
@@ -106,7 +133,7 @@ Each call's wide event carries counts and ids: how many people a search found, h
 ## Not here
 
 - **Sync tokens** for incremental listing of contacts, other contacts, groups and the directory: a page token reads everything again.
-- **Fields beyond the common ones**: nicknames, relations, events, URLs, custom fields and the rest of Google's Person are neither read nor written.
+- **Gender and the fields Google keeps for apps** (`genders`, `clientData`, `externalIds`): Google Contacts' own form does not show them.
 - **Directory merge sources** (`mergeSources`): directory people come without data merged from the person's own contacts.
 
 ## Files
@@ -119,6 +146,10 @@ Each call's wide event carries counts and ids: how many people a search found, h
 | `src/changes.ts` | Create, update, delete, photos |
 | `src/groups.ts` | Contact groups and members |
 | `src/others.ts` | Other contacts and the directory |
+| `src/fix.ts` | Duplicates and merge |
+| `src/files.ts`, `src/formats.ts` | Export and import, and the vCard and CSV formats |
+| `src/planned.ts` | What Google's API does not offer, failing with the planned route |
+| `src/body.ts` | The Person body a change sends |
 | `src/person.ts` | Google's Person as the People API answers it, how it becomes this worker's person, and the body a change sends |
 | `src/warm-up.ts` | The memory of which account and source had their warm-up |
 | `src/served.ts` | Every function the worker serves |

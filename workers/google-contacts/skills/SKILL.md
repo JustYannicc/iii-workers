@@ -1,7 +1,7 @@
 ---
 name: google-contacts
 description: >-
-  Works with a person's Google Contacts: finds out who someone is by name, email address or phone number across every connected Google account, reads and changes saved contacts, their photos and contact groups, saves people Google only collected from mail, and searches a Workspace organization's directory. Use it when someone asks who wrote, how to reach a person, wants a contact added or corrected, or an automation needs to put a name to an email address.
+  Works with a person's Google Contacts: finds out who someone is by name, email address or phone number across every connected Google account, reads and changes saved contacts, their photos and contact groups, merges duplicates, exports and imports vCard or CSV files, saves people Google only collected from mail, and searches a Workspace organization's directory. Use it when someone asks who wrote, how to reach a person, wants a contact added or corrected, or an automation needs to put a name to an email address.
 ---
 
 # google-contacts
@@ -17,6 +17,8 @@ Google keeps three kinds of people. Saved contacts are the ones the person added
 - A person asks to add someone: `google-contacts::people::create`; for someone they only wrote to, `google-contacts::other-contacts::copy` on the search result.
 - A person asks to correct a contact: get it, then `google-contacts::people::update` with the fields to replace and the `etag` from the get.
 - A person sorts contacts under labels: `google-contacts::groups::list`, then `google-contacts::group-members::modify`.
+- A person asks to clean up duplicates: `google-contacts::people::duplicates`, show the groups, then `google-contacts::people::merge` on the ones the person agrees to.
+- A person wants their contacts as a file, or to load one: `google-contacts::people::export` or `google-contacts::people::import`.
 - A colleague at a Workspace organization is not in the person's contacts: `google-contacts::directory::search`.
 - A function fails with `AccountNotFound` or `SignInRequired`, or a search lists an account under `missed`: give the person the `sign_in_url` it carries. `Changed`: read the contact again and retry with its new `etag`.
 
@@ -28,7 +30,8 @@ Google keeps three kinds of people. Saved contacts are the ones the person added
 - A search can miss anything changed in an account since the worker last searched it, the first search after the worker starts included: Google's search cache is refreshed after each request. Search again before telling a person someone is not there.
 - Other contacts carry only names, email addresses, phone numbers and a photo, and cannot be changed; save one with `google-contacts::other-contacts::copy` first.
 - The directory exists only for Workspace accounts; a personal account's directory functions fail with Google's refusal.
-- Nicknames, relations, events, URLs and custom fields are not read or written.
+- The Trash, Undo changes, a contact's History, Frequently contacted, deleting other contacts, Contacts settings and delegation are not in Google's API yet: their functions fail with `NotOffered` naming the planned route. Tell the person to do it in Google Contacts.
+- A merge does not carry photos over.
 
 ## Functions
 
@@ -44,3 +47,6 @@ Google keeps three kinds of people. Saved contacts are the ones the person added
 - `google-contacts::group-members::modify` — put contacts into a group or take them out.
 - `google-contacts::other-contacts::list`, `google-contacts::other-contacts::copy` — people collected from mail, and saving one as a contact.
 - `google-contacts::directory::search`, `google-contacts::directory::list` — the Workspace organization's people and shared contacts.
+- `google-contacts::people::duplicates`, `google-contacts::people::merge` — find contacts that look like one person, and merge them.
+- `google-contacts::people::export`, `google-contacts::people::import` — contacts as a vCard or CSV file's text, and back.
+- `google-contacts::trash::list`, `google-contacts::trash::restore`, `google-contacts::trash::empty`, `google-contacts::changes::undo`, `google-contacts::people::history`, `google-contacts::people::frequent`, `google-contacts::other-contacts::delete`, `google-contacts::settings::get`, `google-contacts::settings::update`, `google-contacts::delegates::list`, `google-contacts::delegates::add`, `google-contacts::delegates::remove` — not offered by Google's API yet; each fails with `NotOffered` and the planned route.
