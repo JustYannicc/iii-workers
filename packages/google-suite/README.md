@@ -24,4 +24,22 @@ Spread into a contract: `defineFunction({ ...writes, id: "gmail::messages::send"
 
 A call that names no account uses the suite's default account, which the facts cannot name: the rules see `effect: "write"` without `account` for such a call. A rule that holds writes on one account has to resolve the default itself, or hold every write that names none.
 
+## Proving a Google worker without a Google account
+
+`live/stand-in.ts` plays connect and Google on an engine of your own: it serves `connect::request`, `connect::accounts::list` and `connect::services::register`, and answers each request from a fake of the service's API (`live/fake.ts`: the service id, and an answer per request, in the shapes Google documents). Two accounts, `personal` and `work`, have every faked service on; `STAND_IN_ACCOUNTS=a,b` names others.
+
+```sh
+# an engine on this machine only: config.yaml
+#   workers:
+#   - name: iii-worker-manager
+#     config: { host: 127.0.0.1, port: 49360 }
+iii -c config.yaml
+export III_URL=ws://127.0.0.1:49360
+node packages/google-suite/live/stand-in.ts workers/gmail/live/fake.ts &
+pnpm --filter gmail dev &
+pnpm call gmail::messages::search '{"query":"is:unread"}'
+```
+
+The stand-in refuses an `III_URL` that is not on this machine: on a shared engine it would take connect's function ids away from the real connect.
+
 When connect's kit grows a fan-out and the marks, this package moves there.
