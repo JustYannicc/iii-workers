@@ -35,6 +35,7 @@ import {
   setDefaultAccountLive,
   signInLive,
 } from "./functions.ts";
+import { checkImportLive } from "./import-check.ts";
 import { importLive } from "./importer.ts";
 import { linkKeyLive } from "./keys.ts";
 import { oauthLive } from "./oauth.ts";
@@ -136,6 +137,7 @@ const functions = serve(
   getAccountLive,
   linkKeyLive,
   importLive,
+  checkImportLive,
   listClientsLive,
   setClientLive,
   accountChangedLive,

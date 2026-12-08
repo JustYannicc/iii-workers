@@ -650,6 +650,51 @@ export const importAccount = defineFunction({
   output: Account,
 });
 
+/** One thing an import needs, as a dry run finds it. */
+const ImportCheck = Schema.Struct({
+  check: Schema.Literals(["service", "app", "export", "account"]).annotate({
+    description:
+      "service: it signs in with OAuth. app: the OAuth app set here is the one the token was issued to. export: the export is named for an import, stored, and nobody's key or app secret. account: the name and site are free, or this account's own.",
+  }),
+  detail: Schema.String,
+  ok: Schema.Boolean,
+});
+
+export const checkImport = defineFunction({
+  description:
+    "A dry run of connect::accounts::import: checks what the import needs (the service, the OAuth app, the export, the account's name and site) and says what it would do, without renewing the token or sending anything to the service. Shows no token or secret.",
+  error: Schema.Union([UnknownService]),
+  id: "connect::accounts::import-check",
+  input: Schema.Struct({
+    account: Schema.optionalKey(AccountLabel),
+    client_id: Schema.String,
+    refresh_token: SecretReference,
+    service: ServiceId,
+    site: Schema.optionalKey(Schema.String),
+  }),
+  output: Schema.Struct({
+    account: AccountLabel,
+    checks: Schema.Array(ImportCheck),
+    ready: Schema.Boolean.annotate({
+      description:
+        "Every check passed: the import would renew the token and ask the service who it is.",
+    }),
+    replaces: Schema.Boolean.annotate({
+      description:
+        "An account by that name is connected: the import replaces its sign-in, only if the same person signed in.",
+    }),
+    rotating: Schema.Boolean.annotate({
+      description:
+        "The service replaces its refresh token at every renewal: the import makes the other system's copy stop working.",
+    }),
+    service: ServiceId.annotate({
+      description: "The suite the account belongs to.",
+    }),
+    site: Schema.optionalKey(Schema.String),
+  }),
+  readOnly: true,
+});
+
 export const labelAccount = defineFunction({
   description:
     "Sets the labels of one account, such as personal or work, replacing the ones it had.",
