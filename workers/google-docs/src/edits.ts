@@ -1,5 +1,5 @@
 // The contracts of edits of one kind: each is one Google Docs batchUpdate request. Indexes come
-// from docs::documents::text or docs::documents::get; an edit moves the indexes after it.
+// from google-docs::documents::text or google-docs::documents::get; an edit moves the indexes after it.
 import { Schema } from "effect";
 import { writes } from "google-suite";
 import { defineFunction } from "iii-effect";
@@ -70,7 +70,7 @@ export const insertText = defineFunction({
   description:
     "Inserts text into a Google Doc at an index; 1 is the start of the body. A line break in the text starts a new paragraph.",
   error: Failure,
-  id: "docs::text::insert",
+  id: "google-docs::text::insert",
   input: Schema.Struct({ ...target, index: Index, text: Schema.String }),
   output: Edited,
 });
@@ -80,7 +80,7 @@ export const appendText = defineFunction({
   description:
     "Adds text at the end of a Google Doc's body, or of one tab. Start it with a line break to make it a paragraph of its own.",
   error: Failure,
-  id: "docs::text::append",
+  id: "google-docs::text::append",
   input: Schema.Struct({ ...target, text: Schema.String }),
   output: Edited,
 });
@@ -90,7 +90,7 @@ export const replaceAllText = defineFunction({
   description:
     "Replaces every occurrence of some text in a Google Doc, in every tab unless tab_ids says which.",
   error: Failure,
-  id: "docs::text::replace-all",
+  id: "google-docs::text::replace-all",
   input: Schema.Struct({
     account,
     document_id: documentId,
@@ -118,7 +118,7 @@ export const deleteContent = defineFunction({
   description:
     "Deletes the content of a Google Doc between two indexes. Google refuses to delete part of a table or the body's last line break.",
   error: Failure,
-  id: "docs::content::delete",
+  id: "google-docs::content::delete",
   input: Schema.Struct({ ...target, ...rangeFields }).check(rangeChecked),
   output: Edited,
 });
@@ -128,7 +128,7 @@ export const updateTextStyle = defineFunction({
   description:
     "Styles the text of a Google Doc between two indexes: bold, italic, size, colour, font, a link.",
   error: Failure,
-  id: "docs::text::update-style",
+  id: "google-docs::text::update-style",
   input: Schema.Struct({
     ...target,
     ...rangeFields,
@@ -145,7 +145,7 @@ export const updateParagraphStyle = defineFunction({
   description:
     "Styles the paragraphs of a Google Doc that overlap a range: heading level, alignment, spacing, indents.",
   error: Failure,
-  id: "docs::paragraphs::update-style",
+  id: "google-docs::paragraphs::update-style",
   input: Schema.Struct({
     ...target,
     ...rangeFields,
@@ -162,7 +162,7 @@ export const createBullets = defineFunction({
   description:
     "Turns the paragraphs of a Google Doc that overlap a range into a bulleted or numbered list. Leading tabs set each paragraph's nesting level and are removed, which moves later indexes.",
   error: Failure,
-  id: "docs::paragraphs::bullets",
+  id: "google-docs::paragraphs::bullets",
   input: Schema.Struct({
     ...target,
     ...rangeFields,
@@ -179,9 +179,9 @@ export const createBullets = defineFunction({
 export const insertTable = defineFunction({
   ...writes,
   description:
-    "Inserts an empty table into a Google Doc. A line break goes before it, so it starts one index later; fill its cells with docs::text::insert at the indexes docs::documents::text then shows.",
+    "Inserts an empty table into a Google Doc. A line break goes before it, so it starts one index later; fill its cells with google-docs::text::insert at the indexes google-docs::documents::text then shows.",
   error: Failure,
-  id: "docs::tables::insert",
+  id: "google-docs::tables::insert",
   input: Schema.Struct({
     ...target,
     columns: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)),
@@ -196,7 +196,7 @@ export const insertImage = defineFunction({
   description:
     "Inserts an image into a Google Doc from a public address. Google fetches it once and keeps a copy: PNG, JPEG or GIF, under 50 MB and 25 megapixels. With one of width_pt and height_pt the other keeps the aspect ratio.",
   error: Failure,
-  id: "docs::images::insert",
+  id: "google-docs::images::insert",
   input: Schema.Struct({
     ...target,
     height_pt: Schema.optionalKey(Schema.Finite.check(Schema.isGreaterThan(0))),
@@ -220,7 +220,7 @@ export const insertPageBreak = defineFunction({
   description:
     "Inserts a page break into a Google Doc's body, followed by a line break. Not inside a table, header, footer or footnote.",
   error: Failure,
-  id: "docs::page-breaks::insert",
+  id: "google-docs::page-breaks::insert",
   input: Schema.Struct({ ...target, index: at }),
   output: Edited,
 });
@@ -230,7 +230,7 @@ export const createNamedRange = defineFunction({
   description:
     "Names a range of a Google Doc so it can be found again after edits move its indexes. Names need not be unique.",
   error: Failure,
-  id: "docs::named-ranges::create",
+  id: "google-docs::named-ranges::create",
   input: Schema.Struct({
     ...target,
     ...rangeFields,
@@ -244,7 +244,7 @@ export const deleteNamedRange = defineFunction({
   description:
     "Removes a name from a range of a Google Doc, by name (every range with it) or by id. The text stays.",
   error: Failure,
-  id: "docs::named-ranges::delete",
+  id: "google-docs::named-ranges::delete",
   input: Schema.Struct({
     account,
     document_id: documentId,
@@ -260,7 +260,7 @@ export const replaceNamedRange = defineFunction({
   description:
     "Replaces the content of named ranges of a Google Doc with text, by name (every range with it) or by id. A name nobody has changes nothing; an unknown id is refused.",
   error: Failure,
-  id: "docs::named-ranges::replace",
+  id: "google-docs::named-ranges::replace",
   input: Schema.Struct({
     account,
     document_id: documentId,

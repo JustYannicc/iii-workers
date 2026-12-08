@@ -10,13 +10,13 @@ const chars = (description: string) =>
 
 export const settings = defineSettings({
   description:
-    "How much of a Google Doc one answer of docs::documents::get or docs::documents::text carries. The rest follows through next_index.",
+    "How much of a Google Doc one answer of google-docs::documents::get or google-docs::documents::text carries. The rest follows through next_index.",
   schema: Schema.Struct({
     getMaxChars: chars(
-      "Characters of Google's document JSON one docs::documents::get answer carries."
+      "Characters of Google's document JSON one google-docs::documents::get answer carries."
     ),
     textMaxChars: chars(
-      "Characters of text one docs::documents::text answer carries."
+      "Characters of text one google-docs::documents::text answer carries."
     ),
   }),
 });

@@ -71,7 +71,7 @@ await test("inserting text sends one insertText at the index, with the revision 
       },
       method: "POST",
       path: PATH,
-      service: "docs",
+      service: "google-docs",
     },
   ]);
   assert.ok(result._tag === "Success");
@@ -401,7 +401,7 @@ await test("creating a document sends only its title and answers where to open i
       body: { title: "Notes" },
       method: "POST",
       path: "/v1/documents",
-      service: "docs",
+      service: "google-docs",
     },
   ]);
   assert.ok(result._tag === "Success");

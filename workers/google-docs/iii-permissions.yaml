@@ -1,6 +1,6 @@
-# Agent permissions for the docs worker. First match wins.
+# Agent permissions for the google-docs worker. First match wins.
 #
-# docs::documents::get and docs::documents::text only read, but what they read is a person's
+# google-docs::documents::get and google-docs::documents::text only read, but what they read is a person's
 # documents. Until a rule decides what an agent may read unattended, they are not listed here, so
 # each call needs approval. Every other function creates or changes a document in the person's
 # name and needs approval.
@@ -11,4 +11,4 @@ version: 1
 
 rules:
   # Re-reads the worker's settings; only the configuration worker's event should run it.
-  - "!docs::on-config-change"
+  - "!google-docs::on-config-change"

@@ -6,7 +6,7 @@ import { defineService, suites } from "signalbox-connect/service";
 export const service = defineService(
   suites.google({
     base_url: "https://docs.googleapis.com",
-    id: "docs",
+    id: "google-docs",
     name: "Google Docs",
     // Reading, creating and editing documents. documents.get, documents.create and
     // documents.batchUpdate each accept this scope alone; an image is fetched by Google from its
