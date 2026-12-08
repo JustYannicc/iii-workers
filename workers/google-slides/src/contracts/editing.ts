@@ -1,78 +1,28 @@
-// The functions that change a presentation. Each is one presentations.batchUpdate, which Google
-// applies whole or not at all.
+// The functions that change a presentation's slides and elements. Each is one
+// presentations.batchUpdate, which Google applies whole or not at all.
 import { Schema } from "effect";
 import { writes } from "google-suite";
 import { defineFunction } from "iii-effect";
 
 import {
   account,
-  Cell,
   Changed,
   Created,
   Failure,
   GroupedElement,
+  Index,
   newObjectId,
   ObjectId,
   ObjectNotFound,
   objectId,
+  pageId,
+  placement,
   Points,
   presentationId,
+  requiredRevisionId,
   revisionId,
+  wholeSize,
 } from "./shared.ts";
-
-const requiredRevisionId = Schema.optionalKey(
-  Schema.String.annotate({
-    description:
-      "Change only if the presentation is still at this revision (a revision_id from an earlier answer); Google refuses it otherwise.",
-  })
-);
-
-const Index = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
-
-const pageId = ObjectId.annotate({
-  description: "The slide to put it on.",
-});
-
-/** Where an element goes on its slide, and how big it is. */
-const placement = {
-  height_pt: Schema.optionalKey(Points),
-  width_pt: Schema.optionalKey(Points),
-  x_pt: Schema.optionalKey(
-    Points.annotate({
-      description:
-        "From the slide's left edge, in points; 0 when only y_pt is given. Without either, Google picks the place.",
-    })
-  ),
-  y_pt: Schema.optionalKey(
-    Points.annotate({
-      description:
-        "From the slide's top edge, in points; 0 when only x_pt is given. Without either, Google picks the place.",
-    })
-  ),
-};
-
-/** A size is both lengths or neither. */
-const wholeSize = Schema.makeFilter(
-  (input: { readonly width_pt?: number; readonly height_pt?: number }) =>
-    (input.width_pt === undefined) === (input.height_pt === undefined)
-      ? true
-      : "give both width_pt and height_pt, or neither"
-);
-
-const textRange = {
-  end_index: Schema.optionalKey(
-    Index.annotate({
-      description:
-        "Where the range ends, exclusive; the end of the text unless given.",
-    })
-  ),
-  start_index: Schema.optionalKey(
-    Index.annotate({
-      description:
-        "Where the range starts, counted from 0; the start unless given.",
-    })
-  ),
-};
 
 export const createPresentation = defineFunction({
   ...writes,
@@ -274,123 +224,4 @@ export const createTable = defineFunction({
     ...placement,
   }).check(wholeSize),
   output: Created,
-});
-
-export const insertText = defineFunction({
-  ...writes,
-  description:
-    "Inserts text into a shape or a table cell of a Google Slides presentation, at the start unless insertion_index says where. A newline starts a new paragraph.",
-  error: Failure,
-  id: "google-slides::text::insert",
-  input: Schema.Struct({
-    account,
-    cell: Cell,
-    insertion_index: Schema.optionalKey(Index),
-    object_id: objectId,
-    presentation_id: presentationId,
-    text: Schema.String.check(Schema.isMinLength(1)),
-  }),
-  output: Changed,
-});
-
-export const deleteText = defineFunction({
-  ...writes,
-  description:
-    "Deletes text from a shape or a table cell of a Google Slides presentation: all of it, or the range given.",
-  error: Failure,
-  id: "google-slides::text::delete",
-  input: Schema.Struct({
-    account,
-    cell: Cell,
-    object_id: objectId,
-    presentation_id: presentationId,
-    ...textRange,
-  }),
-  output: Changed,
-});
-
-export const replaceText = defineFunction({
-  ...writes,
-  description:
-    "Replaces every occurrence of some text across a Google Slides presentation, or only on the slides given.",
-  error: Failure,
-  id: "google-slides::text::replace",
-  input: Schema.Struct({
-    account,
-    find: Schema.String.check(Schema.isMinLength(1)),
-    match_case: Schema.optionalKey(
-      Schema.Boolean.annotate({ description: "false unless given." })
-    ),
-    presentation_id: presentationId,
-    replace_with: Schema.String,
-    slide_ids: Schema.optionalKey(
-      Schema.Array(ObjectId).annotate({
-        description: "Only on these slides; every slide unless given.",
-      })
-    ),
-  }),
-  output: Schema.Struct({
-    ...Changed.fields,
-    occurrences_changed: Schema.Int,
-  }),
-});
-
-export const styleText = defineFunction({
-  ...writes,
-  description:
-    "Styles text in a shape or a table cell of a Google Slides presentation: all of it, or the range given. Only the style fields given change.",
-  error: Failure,
-  id: "google-slides::text::style",
-  input: Schema.Struct({
-    account,
-    cell: Cell,
-    object_id: objectId,
-    presentation_id: presentationId,
-    style: Schema.Struct({
-      bold: Schema.optionalKey(Schema.Boolean),
-      color: Schema.optionalKey(
-        Schema.String.check(Schema.isPattern(/^#[0-9A-Fa-f]{6}$/u)).annotate({
-          description: "The text colour, as #RRGGBB.",
-        })
-      ),
-      font_family: Schema.optionalKey(
-        Schema.String.annotate({ description: "Such as Arial or Roboto." })
-      ),
-      font_size_pt: Schema.optionalKey(Points.check(Schema.isGreaterThan(0))),
-      italic: Schema.optionalKey(Schema.Boolean),
-      link_url: Schema.optionalKey(
-        Schema.String.annotate({ description: "Makes the text a link." })
-      ),
-      strikethrough: Schema.optionalKey(Schema.Boolean),
-      underline: Schema.optionalKey(Schema.Boolean),
-    })
-      .check(
-        Schema.makeFilter((style: Readonly<Record<string, unknown>>) =>
-          Object.values(style).some((value) => value !== undefined)
-            ? true
-            : "give at least one style field"
-        )
-      )
-      .annotate({ description: "At least one field." }),
-    ...textRange,
-  }),
-  output: Changed,
-});
-
-export const updateNotes = defineFunction({
-  ...writes,
-  description:
-    "Replaces the speaker notes of a slide of a Google Slides presentation. An empty text clears them.",
-  error: Schema.Union([Failure, ObjectNotFound]),
-  id: "google-slides::notes::update",
-  input: Schema.Struct({
-    account,
-    presentation_id: presentationId,
-    slide_id: objectId,
-    text: Schema.String,
-  }),
-  output: Schema.Struct({
-    ...Changed.fields,
-    notes_object_id: Schema.String,
-  }),
 });

@@ -16,6 +16,7 @@ import {
 } from "./deck.ts";
 import type { Deck, Element, Slide } from "./deck.ts";
 import { Body, CreateBody, Request } from "./google-requests.ts";
+import { applyMore, MoreRequest } from "./more-requests.ts";
 
 const seed = (account: string): Deck => {
   const second = titleSlide("slide_two", "What we ship", null);
@@ -69,7 +70,26 @@ const dimension = (points: number) => ({
   unit: "EMU",
 });
 
-const kindJson = (element: Element) => {
+const kindJson = (
+  element: Element,
+  render: (child: Element) => Record<string, unknown>
+): Record<string, unknown> => {
+  if (element.kind === "group") {
+    return {
+      elementGroup: { children: (element.children ?? []).map(render) },
+    };
+  }
+  if (element.kind === "line") {
+    return {
+      line: {
+        lineCategory: element.category ?? "STRAIGHT",
+        lineType: "STRAIGHT_LINE",
+      },
+    };
+  }
+  if (element.kind === "video") {
+    return { video: { id: element.videoId ?? "", source: "YOUTUBE" } };
+  }
   if (element.kind === "image") {
     return {
       image: {
@@ -107,9 +127,16 @@ const kindJson = (element: Element) => {
 };
 
 // https://developers.google.com/workspace/slides/api/reference/rest/v1/presentations.pages#pageelement
-const elementJson = (element: Element) => ({
+const elementJson = (element: Element): Record<string, unknown> => ({
   objectId: element.id,
-  size: { height: dimension(element.height), width: dimension(element.width) },
+  ...(element.title === undefined ? {} : { title: element.title }),
+  ...(element.description === undefined
+    ? {}
+    : { description: element.description }),
+  size: {
+    height: dimension(element.height),
+    width: dimension(element.width),
+  },
   transform: {
     scaleX: element.scaleX,
     scaleY: element.scaleY,
@@ -117,7 +144,7 @@ const elementJson = (element: Element) => ({
     translateY: element.y * EMU,
     unit: "EMU",
   },
-  ...kindJson(element),
+  ...kindJson(element, elementJson),
 });
 
 // https://developers.google.com/workspace/slides/api/reference/rest/v1/presentations.pages#Page
@@ -125,7 +152,17 @@ const slideJson = (slide: Slide) => ({
   objectId: slide.id,
   pageElements: slide.elements.map(elementJson),
   pageType: "SLIDE",
+  ...(slide.background === undefined
+    ? {}
+    : {
+        pageProperties: {
+          pageBackgroundFill: {
+            solidFill: { color: { rgbColor: slide.background } },
+          },
+        },
+      }),
   slideProperties: {
+    ...(slide.skipped === true ? { isSkipped: true } : {}),
     layoutObjectId: slide.layout,
     masterObjectId: "master",
     notesPage: {
@@ -179,6 +216,14 @@ const noRoute = (method: string, path: string) =>
 
 const strict = { onExcessProperty: "error" } as const;
 
+// The requests of more-requests.ts first, then the rest; a request neither knows is refused.
+const applyEither = (deck: Deck, request: unknown) => {
+  const more = Schema.decodeUnknownResult(MoreRequest, strict)(request);
+  return more._tag === "Success"
+    ? applyMore(deck, more.success)
+    : applyOne(deck, Schema.decodeUnknownSync(Request, strict)(request));
+};
+
 const batchUpdate = (decks: Map<string, Deck>, deck: Deck, body: unknown) => {
   // All or nothing, as Google does: work on a copy and keep it only if every request applied.
   const copy = structuredClone(deck);
@@ -191,9 +236,7 @@ const batchUpdate = (decks: Map<string, Deck>, deck: Deck, body: unknown) => {
         "The required revision ID does not match the latest revision."
       );
     }
-    const replies = given.requests.map((request) =>
-      applyOne(copy, Schema.decodeUnknownSync(Request, strict)(request))
-    );
+    const replies = given.requests.map((request) => applyEither(copy, request));
     copy.revision += 1;
     decks.set(deck.id, copy);
     return {

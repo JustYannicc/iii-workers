@@ -19,7 +19,7 @@ const Transform = Schema.Struct({
   unit: Schema.Literals(["EMU", "PT"]),
 });
 
-const ElementProperties = Schema.Struct({
+export const ElementProperties = Schema.Struct({
   pageObjectId: Schema.String,
   size: Schema.optionalKey(
     Schema.Struct({
@@ -30,11 +30,11 @@ const ElementProperties = Schema.Struct({
   transform: Schema.optionalKey(Transform),
 });
 
-const CellLocation = Schema.optionalKey(
+export const CellLocation = Schema.optionalKey(
   Schema.Struct({ columnIndex: Schema.Int, rowIndex: Schema.Int })
 );
 
-const Range = Schema.Struct({
+export const Range = Schema.Struct({
   endIndex: Schema.optionalKey(Schema.Int),
   startIndex: Schema.optionalKey(Schema.Int),
   type: Schema.Literals(["ALL", "FIXED_RANGE", "FROM_START_INDEX"]),

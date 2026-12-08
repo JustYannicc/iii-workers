@@ -211,8 +211,13 @@ export const transformObjectLive = implement(transformObject, (input) =>
 );
 
 /** One request that puts a new element on a slide. */
-const createElement = (
-  kind: "createImage" | "createShape" | "createTable",
+export const createElement = (
+  kind:
+    | "createImage"
+    | "createLine"
+    | "createShape"
+    | "createTable"
+    | "createVideo",
   input: Placement & {
     readonly account?: string | undefined;
     readonly object_id?: string;
