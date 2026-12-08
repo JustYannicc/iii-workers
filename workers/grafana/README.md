@@ -1,12 +1,12 @@
 # grafana
 
-A Grafana as functions on the engine: dashboards and the queries behind their panels, queries against its data sources (Prometheus, Loki and the rest), its alert rules and the alerts firing now, annotations, and silences. It works with any Grafana connected through [`connect`](../connect), a Grafana Cloud stack or one you run yourself.
+A Grafana as functions on the engine: everything a person does in Grafana's web app, through its HTTP API or a named route. Typed functions cover what an agent asks most: dashboards and the queries behind their panels, queries against its data sources (Prometheus, Loki and the rest), alert rules and the alerts firing now, annotations, silences, and a dashboard drawn as a picture. `grafana::api::get` and `grafana::api::send` reach every other endpoint, and what the API does not offer stands under its own name and fails with `NeedsAnotherRoute`, naming the route that will do it. It works with any Grafana connected through [`connect`](../connect), a Grafana Cloud stack or one you run yourself.
 
 The worker holds no token. It tells connect how Grafana is reached, and sends every request through `connect::request`, which adds the account's token.
 
 iii's own [`iii-observability`](https://iii.dev/docs/creating-workers/observability) (`engine::traces::*`, `engine::logs::*`, `engine::metrics::*`, `engine::alerts::*`) and the stock `system` and `sentinel` workers watch iii and the machine it runs on. This worker reads a Grafana; none of them does. The engine can also send its own telemetry to a Grafana Cloud stack by OTLP, with `exporter: both` and an endpoint in `iii-observability`'s configuration; that needs no worker.
 
-Grafana also ships an MCP server, [`mcp-grafana`](https://github.com/grafana/mcp-grafana), which iii's stock `mcp-client` can carry. It covers far more than this worker (label and metric discovery, Pyroscope, OnCall, incidents, Sift investigations, dashboard editing), and stays current with Grafana. What it lacks here: it is a separate Go process to run and keep, its token lives in that process's environment or in `mcp-client`'s configuration rather than in connect's accounts and the secret store, its answers are text rather than typed outputs an automation can rely on, and its writes are not told apart from its reads unless it is started with `--disable-write`. This worker is the small typed core; for the long tail, run `mcp-grafana` with `--disable-write` beside it.
+Grafana also ships an MCP server, [`mcp-grafana`](https://github.com/grafana/mcp-grafana), which iii's stock `mcp-client` can carry. It covers far more than this worker (label and metric discovery, Pyroscope, OnCall, incidents, Sift investigations, dashboard editing), and stays current with Grafana. What it lacks here: it is a separate Go process to run and keep, its token lives in that process's environment or in `mcp-client`'s configuration rather than in connect's accounts and the secret store, its answers are text rather than typed outputs an automation can rely on, and its writes are not told apart from its reads unless it is started with `--disable-write`. This worker reaches the same API with typed answers for what is asked most and connect's accounts for all of it.
 
 ## Connect a Grafana
 
@@ -22,9 +22,7 @@ pnpm call connect::accounts::link '{"service":"grafana","site":"your-stack.grafa
 
 Connect checks the token by asking Grafana who it belongs to (`GET /api/user`), so a wrong address or a dead token is caught when it is linked. Every address is its own account; each takes its own token.
 
-The address is a host name only: a Grafana served under a path (`example.com/grafana`) or on a port other than 443 cannot be connected.
-
-**Connect does not keep an address per account yet.** `src/service.ts` describes Grafana the way connect will take it, with `site` and `https://{site}`. A connect without it registers the description as written, ignores `site`, and fails every link with `SignInFailed`, since `{site}` is no address. The functions and tests do not depend on it.
+The address is the account's own (connect's `site`, a whole host name): two Grafanas are two accounts, even when their service accounts have the same name. A Grafana served under a path (`example.com/grafana`) or on a port other than 443 cannot be connected.
 
 ## Functions
 
@@ -34,9 +32,10 @@ Every function takes `account`, the name of a connected Grafana, and uses the de
 | --- | --- | --- |
 | `grafana::dashboards::search` | Dashboards by title words, tag, folder or starred | `dashboards:read` |
 | `grafana::dashboards::get` | One dashboard: panels with the queries behind each, variables, time range | `dashboards:read` |
+| `grafana::dashboards::render` | A dashboard or panel as Grafana draws it, a PNG | `dashboards:read`; Grafana's image renderer |
 | `grafana::datasources::list` | Data sources and their uids | `datasources:read` |
 | `grafana::datasources::query` | One PromQL or LogQL query, frames as columns | `datasources:query` |
-| `grafana::datasources::run` | One query model as given: SQL, InfluxQL, Graphite, a panel's (a write) | `datasources:query` |
+| `grafana::datasources::run` | One query model as given: SQL, traces, profiles, a panel's (a write) | `datasources:query` |
 | `grafana::alert-rules::list` | Alert rules with their state and health | `alert.rules:read` |
 | `grafana::alert-rules::get` | One alert rule in full | `alert.rules:read` and `folders:read` on current Grafanas, `alert.provisioning:read` on older ones |
 | `grafana::alerts::list` | Alerts firing now, with the silences that cover them | `alert.instances:read` |
@@ -44,6 +43,22 @@ Every function takes `account`, the name of a connected Grafana, and uses the de
 | `grafana::annotations::create` | Write an annotation (a write) | `annotations:create` |
 | `grafana::silences::create` | Silence matching alerts for some minutes (a write) | `alert.instances:create` |
 | `grafana::silences::expire` | End a silence (a write) | `alert.instances:write` |
+| `grafana::api::get` | Any endpoint of the HTTP API, read with GET (needs approval) | what that endpoint needs |
+| `grafana::api::send` | Any endpoint, changed with POST, PUT, PATCH or DELETE (a write) | what that endpoint needs |
+
+These wait for another route and fail with `NeedsAnotherRoute { capability, route }` until it is built; each keeps its name and contract when it is:
+
+| Function | Capability | Route |
+| --- | --- | --- |
+| `grafana::cloud::stacks::list` | The Grafana Cloud account: stacks, usage, billing, access policies | The Grafana Cloud API at grafana.com, signed in with a Cloud access policy token |
+| `grafana::oncall::now` | OnCall: who is on call, schedules | OnCall's own API, at an address of its own |
+| `grafana::synthetics::checks::list` | Synthetic Monitoring checks | Its own API and token |
+| `grafana::k6::tests::list` | k6 load tests | The k6 Cloud API and its token |
+| `grafana::admin::users::list` | Server administration | A server admin's sign-in, sent as basic auth; a service account cannot be one |
+| `grafana::assistant::ask` | Grafana Assistant (a write: it may change the stack) | iii's `browser` worker on Grafana's page |
+| `grafana::plugins::install` | Installing, updating or removing a plugin (a write) | A server admin's sign-in on a Grafana run by its owner; the Grafana Cloud API on Cloud |
+
+`grafana::api::get` and `grafana::api::send` refuse what would hand a credential to the caller: making a token or an API key (any path ending in `token`, `tokens` or `keys`, decoded and in any case), a migration's grafana.com token, invitations and their join links, and contact points with `decrypt`. They also refuse Grafana's one GET that deletes, a snapshot's delete link. A person does these on Grafana's own page and links what they make through connect.
 
 ```sh
 pnpm --filter signalbox-connect dev
@@ -56,7 +71,97 @@ Both query functions send one query to Grafana's `/api/ds/query`, as a panel doe
 
 Each answer is cut to at most `frames` frames (series) of at most `rows` rows; `frameCount` and `truncated` say what was left out. The whole answer still travels from Grafana through connect first, so aggregate a query over many series (`sum by (job)`) rather than asking for all of them.
 
-Alerting is Grafana's own: Grafana-managed rules and its built-in Alertmanager. Rules evaluated in a Prometheus, Mimir or Loki ruler and alerts in an external Alertmanager are not read.
+The typed alerting functions read Grafana's own alerting: Grafana-managed rules and its built-in Alertmanager. Rules in a Prometheus, Mimir or Loki ruler are read through `grafana::api::get` (`/api/ruler/:datasource-uid/…`).
+
+## What a person can do in Grafana, and how an agent does it
+
+Everything in Grafana's web app (open source, Enterprise and Cloud), and which route does it. "Through the API" works today. "Through another route" has its function, failing with `NeedsAnotherRoute` until the route is built, except a second organisation, which is a second account and works today.
+
+| Area | Capability | Through the API (66) | Through another route (9) | Not possible (8) |
+| --- | --- | --- | --- | --- |
+| Find | Search dashboards by title, tag, folder, starred | `grafana::dashboards::search` |  |  |
+| Find | Browse folders and nested folders | `grafana::api::get` `/api/folders` |  |  |
+| Find | Create, rename, move and delete folders | `grafana::api::send` POST, PUT, DELETE `/api/folders…`, `grafana::api::send` POST `/api/folders/:uid/move` |  |  |
+| Find | Folder permissions | `grafana::api::get` `/api/folders/:uid/permissions`, `grafana::api::send` POST to it |  |  |
+| Find | Star and unstar a dashboard | `grafana::api::send` POST, DELETE `/api/user/stars/dashboard/uid/:uid` |  |  |
+| Find | Recently viewed dashboards |  |  | Kept in the person's own browser, not in Grafana: there is nothing to read |
+| Dashboards | Open a dashboard: panels, the query behind each, variables, time range | `grafana::dashboards::get` |  |  |
+| Dashboards | See a panel's data, at any time range and variable value | `grafana::datasources::query`, `grafana::datasources::run` |  |  |
+| Dashboards | See a dashboard or panel as drawn | `grafana::dashboards::render`, a PNG (Grafana's image renderer; without it, it fails with `NeedsAnotherRoute` naming the browser) |  |  |
+| Dashboards | Panel inspect: data, query, stats, JSON; download CSV | `grafana::dashboards::get`, `grafana::datasources::query` |  |  |
+| Dashboards | The dashboard's whole JSON model; export it | `grafana::api::get` `/api/dashboards/uid/:uid` |  |  |
+| Dashboards | Create a dashboard; edit panels, layout, queries, visualisations, settings; save as a copy | `grafana::api::send` POST `/api/dashboards/db`; Grafana 12's v2 dashboards through `/apis/dashboard.grafana.app/…` |  |  |
+| Dashboards | Delete a dashboard; restore a deleted one | `grafana::api::send` DELETE `/api/dashboards/uid/:uid`; restore through `/apis/dashboard.grafana.app/…` (Grafana 12) |  |  |
+| Dashboards | Version history: list, compare, restore | `grafana::api::get` `/api/dashboards/uid/:uid/versions`, `grafana::api::send` POST `…/restore` |  |  |
+| Dashboards | Import a dashboard from JSON or grafana.com | `grafana::api::send` POST `/api/dashboards/import` |  |  |
+| Dashboards | Share a link (short URL) | `grafana::api::send` POST `/api/short-urls` |  |  |
+| Dashboards | Embed a panel | `grafana::dashboards::get` gives its address; the embed is that address with `/d-solo/` |  |  |
+| Dashboards | Snapshots: take, list, delete | `grafana::api::send` POST `/api/snapshots`, `grafana::api::get` `/api/dashboard/snapshots` |  |  |
+| Dashboards | Share a dashboard publicly (externally shared) | `grafana::api::send` POST `/api/dashboards/uid/:uid/public-dashboards` |  |  |
+| Dashboards | Dashboard permissions | `grafana::api::get` `/api/dashboards/uid/:uid/permissions`, `grafana::api::send` POST to it |  |  |
+| Dashboards | Library panels: list, use, edit | `grafana::api::get` `/api/library-elements`, `grafana::api::send` |  |  |
+| Dashboards | Playlists: make and edit | `grafana::api::get` `/api/playlists`, `grafana::api::send` |  |  |
+| Dashboards | Play a playlist; kiosk and TV mode |  |  | A way of showing dashboards on a screen; what is on them is already read with `dashboards::get` and `dashboards::render` |
+| Dashboards | Watch a panel update live (Grafana Live, streaming) |  |  | A function answers once; calling it again shows the new values |
+| Dashboards | Scheduled reports and PDFs (Enterprise, Cloud) | `grafana::api::get` `/api/reports`, `grafana::api::send` |  |  |
+| Dashboards | Usage insights: who viewed what (Enterprise, Cloud) | `grafana::api::get` on Grafana's usage-insights endpoints |  |  |
+| Dashboards | Keep dashboards in Git (Git sync, Grafana 12) | `grafana::api::get`, `grafana::api::send` `/apis/provisioning.grafana.app/…` |  |  |
+| Annotations | See annotations on graphs, by dashboard, panel, tag, time | `grafana::annotations::list` |  |  |
+| Annotations | Add an annotation | `grafana::annotations::create` |  |  |
+| Annotations | Edit or delete an annotation | `grafana::api::send` PATCH, DELETE `/api/annotations/:id` |  |  |
+| Explore | Run PromQL or LogQL | `grafana::datasources::query` |  |  |
+| Explore | Run any other query: SQL, traces (Tempo), profiles (Pyroscope), InfluxQL, Graphite, Elasticsearch | `grafana::datasources::run` |  |  |
+| Explore | Metrics and label browser, autocomplete | `grafana::api::get` `/api/datasources/uid/:uid/resources/…` |  |  |
+| Explore | Logs: context around a line, log volume | `grafana::datasources::run` |  |  |
+| Explore | Drilldown apps (Metrics, Logs, Traces, Profiles) | The same queries and resources: `grafana::datasources::run`, `grafana::api::get` |  |  |
+| Explore | Query history and starred queries | `grafana::api::get` `/api/query-history`, `grafana::api::send` |  |  |
+| Explore | Correlations between data sources | `grafana::api::get` `/api/datasources/correlations`, `grafana::api::send` |  |  |
+| Explore | Recorded queries (Enterprise, Cloud) | `grafana::api::get` `/api/recording-rules`, `grafana::api::send` |  |  |
+| Alerting | Alert rules with their state and health | `grafana::alert-rules::list` |  |  |
+| Alerting | One rule in full | `grafana::alert-rules::get` |  |  |
+| Alerting | A rule's state history | `grafana::api::get` `/api/v1/rules/history` |  |  |
+| Alerting | Create, edit, delete, pause rules; rule groups and their interval | `grafana::api::send` POST, PUT, DELETE `/api/v1/provisioning/alert-rules…` |  |  |
+| Alerting | Export rules (YAML, JSON, Terraform) | `grafana::api::get` `/api/v1/provisioning/alert-rules/export` |  |  |
+| Alerting | Alerts firing now | `grafana::alerts::list` |  |  |
+| Alerting | Alert groups as notifications group them | `grafana::api::get` `/api/alertmanager/grafana/api/v2/alerts/groups` |  |  |
+| Alerting | Silence alerts; end a silence | `grafana::silences::create`, `grafana::silences::expire` |  |  |
+| Alerting | List and edit silences | `grafana::api::get` `/api/alertmanager/grafana/api/v2/silences`, `grafana::api::send` |  |  |
+| Alerting | Contact points: list, make, edit | `grafana::api::send` POST, PUT `/api/v1/provisioning/contact-points` |  |  |
+| Alerting | Test a contact point | `grafana::api::send` POST `/api/alertmanager/grafana/config/api/v1/receivers/test` |  |  |
+| Alerting | See contact points' secrets decrypted |  |  | They are credentials; `grafana::api::get` refuses `decrypt`. A person reads them on Grafana's page |
+| Alerting | Alertmanager settings and external Alertmanagers | `grafana::api::get` `/api/v1/ngalert/admin_config`, `grafana::api::send` |  |  |
+| Alerting | Alertmanager configuration history and restore | `grafana::api::get` `/api/alertmanager/grafana/config/history`, `grafana::api::send` |  |  |
+| Alerting | Notification policies | `grafana::api::send` PUT `/api/v1/provisioning/policies` |  |  |
+| Alerting | Mute timings | `grafana::api::send` POST, PUT `/api/v1/provisioning/mute-timings` |  |  |
+| Alerting | Notification templates | `grafana::api::send` PUT `/api/v1/provisioning/templates/:name` |  |  |
+| Alerting | Rules in a Mimir, Loki or Prometheus ruler | `grafana::api::get` `/api/ruler/:datasource-uid/api/v1/rules` |  |  |
+| Connections | Data sources: list | `grafana::datasources::list` |  |  |
+| Connections | Data sources: add, edit, test, delete | `grafana::api::send` `/api/datasources…`, `grafana::api::get` `/api/datasources/uid/:uid/health` |  |  |
+| Connections | Installed plugins and their settings | `grafana::api::get` `/api/plugins` |  |  |
+| Connections | Data source permissions and query caching (Enterprise, Cloud) | `grafana::api::get`, `grafana::api::send` `/api/access-control/datasources/:uid`, `/api/datasources/:uid/cache` |  |  |
+| Connections | Enable a plugin and change its settings | `grafana::api::send` POST `/api/plugins/:id/settings` |  |  |
+| Connections | Install, update or remove a plugin |  | `grafana::plugins::install`: a server admin's sign-in on a Grafana run by its owner, the Grafana Cloud API on Cloud |  |
+| Apps | SLOs | `grafana::api::get`, `grafana::api::send` `/api/plugins/grafana-slo-app/resources/v1/slo…` |  |  |
+| Apps | Incidents (IRM) | `grafana::api::send` `/api/plugins/grafana-irm-app/resources/api/v1/…` |  |  |
+| Apps | OnCall: schedules, who is on call, escalations |  | `grafana::oncall::now`: OnCall's own API, at an address of its own |  |
+| Apps | Synthetic Monitoring checks |  | `grafana::synthetics::checks::list`: its own API and token |  |
+| Apps | k6 load tests |  | `grafana::k6::tests::list`: the k6 Cloud API and its token |  |
+| Apps | Machine Learning: forecasts, outlier detection, Sift investigations | `grafana::api::get`, `grafana::api::send` `/api/plugins/grafana-ml-app/resources/…` |  |  |
+| Apps | Fleet Management, Adaptive Metrics, Adaptive Logs, Adaptive Traces |  | The Grafana Cloud APIs with a Cloud access policy token, the route of `grafana::cloud::stacks::list` |  |
+| Apps | Frontend Observability, Kubernetes Monitoring, Asserts | Their data through `grafana::datasources::query` and `grafana::datasources::run`; their settings through `grafana::api::get` and `send` on `/api/plugins/:id/resources/…` |  |  |
+| Apps | Grafana Assistant |  | `grafana::assistant::ask`: the browser worker on Grafana's page |  |
+| Administration | Users of the organisation: add an existing user, change role, remove | `grafana::api::get` `/api/org/users`, `grafana::api::send` `/api/org/users…` |  |  |
+| Administration | Invite someone new to the organisation; see pending invitations |  |  | An invitation's link lets anyone holding it join; `grafana::api::get` and `send` refuse `/api/org/invites`. A person invites on Grafana's page |
+| Administration | Teams and their members | `grafana::api::get` `/api/teams/search`, `grafana::api::send` |  |  |
+| Administration | Service accounts: list, make, change role | `grafana::api::get` `/api/serviceaccounts/search`, `grafana::api::send` |  |  |
+| Administration | Make a service account token or API key |  |  | It would hand a credential to the agent; `grafana::api::send` refuses the path. A person makes it on Grafana's page and links it through connect |
+| Administration | Organisation settings and preferences (home dashboard, theme, timezone) | `grafana::api::get` `/api/org/preferences`, `grafana::api::send` |  |  |
+| Administration | Custom roles and role assignments (Enterprise, Cloud) | `grafana::api::get` `/api/access-control/roles`, `grafana::api::send` |  |  |
+| Administration | Another organisation of the same Grafana |  | A second account, linked with a token of that organisation's service account; every function takes `account`. Works today |  |
+| Administration | Server: every user and organisation, server settings, stats, SSO, licence |  | `grafana::admin::users::list`: a server admin's sign-in, which a service account cannot be |  |
+| Grafana Cloud | Stacks, usage, billing, access policies, Cloud users |  | `grafana::cloud::stacks::list`: the Grafana Cloud API at grafana.com |  |
+| You | Profile, password, sessions, two-factor sign-in |  |  | The account is a service account: it has no password, sessions or profile of its own, and a person's own sign-in is never handed to an agent |
+| You | Help, keyboard shortcuts, what's new, news feed |  |  | Help for the person at the screen; nothing in Grafana to do or read |
 
 ## Settings
 
@@ -72,16 +177,18 @@ pnpm call configuration::set '{"id":"grafana","value":{"longestSilenceHours":24}
 
 ## Prove it on an engine
 
-`live/fake-grafana.ts` is a stand-in Grafana on this machine that answers every request the worker sends as Grafana's API does, and accepts only the token it is started with. With connect and this worker running against the engine in `III_URL`: start it with a throwaway token, put the same token in the secret store as `GRAFANA_PROOF_TOKEN` for `signalbox-connect`, register the service with connect at `http://127.0.0.1:39300` instead of `https://{site}` (the one address connect takes in plain HTTP), link it, and call the functions:
+`live/fake-grafana.ts` is a stand-in Grafana on this machine that answers the requests the worker sends as Grafana's API does, and accepts only the token it is started with. Two of them on two ports are two Grafanas: register the service with connect at `http://localhost:{site}` with the port as the site (the one address connect takes in plain HTTP), and link an account to each:
 
 ```sh
-FAKE_GRAFANA_TOKEN=… node workers/grafana/live/fake-grafana.ts 39300
-pnpm call connect::services::register '{"id":"grafana","name":"Grafana","api":{"base_url":"http://127.0.0.1:39300"},"auth":{"type":"api_key","in":"header","name":"Authorization","prefix":"Bearer "},"identity":{"id":"login","name":"name","path":"/api/user"}}'
-pnpm call connect::accounts::link '{"service":"grafana","account":"proof","secret":"secret://GRAFANA_PROOF_TOKEN"}'
-pnpm call grafana::alerts::list '{"account":"proof"}'
+FAKE_GRAFANA_TOKEN=… FAKE_GRAFANA_NAME=Checkout node workers/grafana/live/fake-grafana.ts 39301
+FAKE_GRAFANA_TOKEN=… FAKE_GRAFANA_NAME=Payments node workers/grafana/live/fake-grafana.ts 39302
+pnpm call connect::services::register '{"id":"grafana","name":"Grafana","api":{"base_url":"http://localhost:{site}"},"auth":{"type":"api_key","in":"header","name":"Authorization","prefix":"Bearer "},"identity":{"id":"login","name":"name","path":"/api/user"},"site":{"kind":"label","name":"Port","example":"39301"}}'
+pnpm call connect::accounts::link '{"service":"grafana","account":"checkout","site":"39301","secret":"secret://GRAFANA_PROOF_A"}'
+pnpm call connect::accounts::link '{"service":"grafana","account":"payments","site":"39302","secret":"secret://GRAFANA_PROOF_B"}'
+pnpm call grafana::dashboards::search '{"account":"payments"}'
 ```
 
-Afterwards remove the account (`connect::accounts::remove`), the secret (`secrets::delete`) and the service (`state::delete` of `grafana` in scope `connect.services`). The worker's settings entry stays.
+Start the worker before registering the stand-in: the worker registers its own description when it starts. Afterwards remove the accounts (`connect::accounts::remove`), the secrets (`secrets::delete`) and the service (`state::delete` of `grafana` in scope `connect.services`). The worker's settings entry stays.
 
 ## Failures
 
@@ -93,10 +200,16 @@ Afterwards remove the account (`connect::accounts::remove`), the secret (`secret
 | `ServiceRefused` | Grafana answered with an error, such as 403 for a role without the permission above | Read its `reason` |
 | `UnexpectedAnswer` | Grafana answered with something this worker cannot read | For a write, look before sending it again: it may have happened |
 | `SilenceTooLong` | A silence longer than `longestSilenceHours` | Ask for a shorter one, or change the setting |
+| `AnswerTooLarge` | A drawn dashboard larger than connect hands on | A smaller `width` and `height`, or one panel |
+| `NeedsAnotherRoute` | Grafana's HTTP API does not offer this | Its `route` says what will; nothing was sent |
 
 ## Permissions
 
-The eight reads may be called by agents without approval; `grafana::datasources::query` is one of them, though it is a POST, because it sends only `expr`. `grafana::datasources::run` may change data behind a SQL data source, and writing an annotation and creating or expiring a silence change the Grafana: those four need approval (`iii-permissions.yaml`).
+The typed reads, `grafana::dashboards::render` and the planned reads may be called by agents without approval. `grafana::datasources::query` is one of them, though it is a POST, because it sends only `expr`. These need approval (`iii-permissions.yaml`):
+
+- `grafana::api::get`: a GET through Grafana's data source and plugin proxies reaches other systems, which decide what it does.
+- `grafana::datasources::run`: a SQL data source may let a query change data.
+- `grafana::api::send`, writing an annotation, creating or expiring a silence, `grafana::assistant::ask` and `grafana::plugins::install`.
 
 ## Files
 
@@ -108,5 +221,8 @@ The eight reads may be called by agents without approval; `grafana::datasources:
 | `src/datasources.ts` | Data sources, and running a query |
 | `src/alerts.ts` | Alert rules, firing alerts, silences |
 | `src/annotations.ts` | Annotations |
+| `src/reach.ts`, `src/reach-live.ts` | Any endpoint, a drawn dashboard, and the capabilities that wait for another route |
+| `src/fields.ts` | Reading Grafana's loosely shaped fields |
+| `live/fake-grafana.ts` | A stand-in Grafana for proving the worker on an engine |
 | `src/settings.ts` | The settings above |
 | `tests/` | The handlers against a stand-in for connect that answers as Grafana does |
