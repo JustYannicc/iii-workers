@@ -18,9 +18,9 @@ const Fallback = (kind: CallerKind, answer: typeof Answer.Type, note = "") =>
 export const DEFAULT_CALLER_KINDS = [
   { kind: "agent", worker: "harness" },
   { kind: "agent", worker: "mcp-server" },
-  // What the door forwards comes from an MCP host's model. Matched by the function, whatever the
-  // door's worker is named; it comes before the line that makes our own workers "worker".
-  { function: "door::mcp", kind: "agent", worker: "*" },
+  // What mcp-apps forwards comes from an MCP host's model. Matched by the function, whatever the
+  // forwarding worker is named; it comes before the line that makes our own workers "worker".
+  { function: "mcp-apps::mcp", kind: "agent", worker: "*" },
   { kind: "web", worker: "http" },
   { kind: "schedule", worker: "queue" },
   { kind: "schedule", worker: "cron" },
