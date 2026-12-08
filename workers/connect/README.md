@@ -118,7 +118,7 @@ The account becomes `needs_sign_in` with a reason, `connect::accounts::on-change
 | Accounts, services, the default per suite, OAuth clients (registered or set by the operator) | iii's `state` worker, scopes `connect.*`. No secrets, but each account's name at the service (usually an email address) |
 | Sign-ins in progress | Memory, for `sign_in_minutes`. A restart means clicking Connect again |
 
-The token store is one small interface in [`src/token-store.ts`](src/token-store.ts), and which store serves it is the operator's choice:
+Connect keeps everything secret in iii's own `secrets` worker, through four of its functions; [`src/token-store.ts`](src/token-store.ts) is that and nothing more (its interface exists so tests can stand in for the worker):
 
 | Connect needs | iii's `secrets` worker |
 | --- | --- |
@@ -127,7 +127,7 @@ The token store is one small interface in [`src/token-store.ts`](src/token-store
 | Delete a name | `secrets::delete` |
 | Be told when a name changed, without the value | `secrets::on-changed` |
 
-Connect is the only consumer of each sign-in. Another store replaces the vault by offering these four.
+Connect is the only consumer of each sign-in. Where the values finally live (the worker's own vault, or 1Password behind it) is the `secrets` worker's business, not Connect's: Connect names a credential by `secret://NAME` and never learns where it is kept.
 
 **No service worker can obtain a token or a key any other way.** A service worker holds no credential and no reference to one: it calls `connect::request`, connect reads the store, adds the credential to that one request, and returns only the answer. Nothing in connect's functions or events returns a token, a key or a client secret; a credential a service echoes in a text answer is blanked to `[withheld]`, and `api.withhold` removes credentials a service puts in its own answers by field name. Connect follows redirects itself: within the service's origin with the credential, to anywhere else with nothing of it, never to plain HTTP, and the store is written with connect as the only reader. What the store itself lets other workers do is the store's guarantee, not connect's: see [Trust](#trust).
 

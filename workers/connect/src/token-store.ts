@@ -1,7 +1,7 @@
 /* oxlint-disable max-classes-per-file -- the store and the one way it fails. */
 // Where sign-ins are kept. Everything connect needs from a secret store is here: read a value,
 // write one only if the stored value is still the one that was read, delete one, and be told
-// when one changes. iii's secrets worker serves it today; any store offering these four can.
+// when one changes. It is iii's secrets worker; the interface exists so tests can stand in for it.
 // Service workers never see this store: they call connect::request, which adds the token.
 import {
   Context,
