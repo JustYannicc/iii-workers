@@ -58,6 +58,13 @@ const plain = defineFunction({
   input: Text,
   output: Text,
 });
+const hook = defineFunction({
+  description: "Plumbing an observer calls.",
+  id: "test::hook",
+  input: Text,
+  internal: true,
+  output: Text,
+});
 const echo = (spec: typeof show) =>
   implement(spec, (input) => Effect.succeed({ text: input.text }));
 
@@ -99,8 +106,13 @@ const onTestLayer = async <A, E>(
     )
   );
 
-await test("a view, a visibility and a read-only mark become the function's metadata", async () => {
-  const seen = await registrations(echo(show), echo(save), echo(plain));
+await test("a view, a visibility, a read-only and an internal mark become the function's metadata", async () => {
+  const seen = await registrations(
+    echo(show),
+    echo(save),
+    echo(plain),
+    echo(hook)
+  );
   const metadata = (id: string) => field(seen.get(id), "metadata");
   assert.deepEqual(metadata("test::show"), {
     read_only: true,
@@ -112,6 +124,7 @@ await test("a view, a visibility and a read-only mark become the function's meta
   });
   assert.deepEqual(metadata("test::save"), { ui: { visibility: ["app"] } });
   assert.equal(metadata("test::plain"), undefined);
+  assert.deepEqual(metadata("test::hook"), { internal: true });
   assert.deepEqual(metadata("test-worker::ui-read"), { internal: true });
 });
 
@@ -238,6 +251,21 @@ await test("a view whose file is gone after start fails ui-read as a defect, not
         reason.error.code === "invocation_failed"
     ),
     String(exit.cause)
+  );
+});
+
+await test("defineFunction refuses an internal function with a view, which door would never offer", () => {
+  assert.throws(
+    () =>
+      defineFunction({
+        description: "Hidden, with a view.",
+        id: "test::hidden",
+        input: Text,
+        internal: true,
+        output: Text,
+        view: "board",
+      }),
+    /cannot have a view/u
   );
 });
 

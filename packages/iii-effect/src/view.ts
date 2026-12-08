@@ -57,6 +57,7 @@ export const viewMetadata = (
   spec: FunctionSpec<unknown, unknown, unknown>,
   worker: string
 ): Record<string, unknown> | undefined => {
+  const { internal } = spec;
   let ui: Record<string, unknown> | undefined;
   if (spec.view !== undefined) {
     ui = {
@@ -70,6 +71,7 @@ export const viewMetadata = (
     ...(ui === undefined ? {} : { ui }),
     ...(spec.view === undefined ? {} : { ui_read: viewReaderId(worker) }),
     ...(spec.readOnly === true ? { read_only: true } : {}),
+    ...(internal === true ? { internal } : {}),
   };
   return Object.keys(metadata).length === 0 ? undefined : metadata;
 };
