@@ -1,6 +1,20 @@
 # What could go upstream
 
-Proposals only: nothing here has been raised with evlog, iii or Effect. Each item says what it is, where it would go, and why.
+What we would ask evlog, iii and Effect to change. Each item says what it is, where it would go, and why. Most are proposals not yet raised; the ones offered as pull requests are listed first, with their state.
+
+## Offered upstream
+
+Pull requests to [iii-hq/workers](https://github.com/iii-hq/workers), each from a branch of the fork that runs in place of the stock worker until it merges. State as of 8 December 2026; update the row when it changes.
+
+| Pull request | Worker | What it changes | State |
+| --- | --- | --- | --- |
+| [#2108](https://github.com/iii-hq/workers/pull/2108) | `mcp-client` | Keeps MCP Apps views (`_meta.ui`) and a tool's typed result, so a view-aware door can show them | open |
+| [#2109](https://github.com/iii-hq/workers/pull/2109) | `provider-anthropic` | Lists only Anthropic's models from a multi-vendor gateway | open |
+| [#2110](https://github.com/iii-hq/workers/pull/2110) | `github` | Takes its token by `secret://` reference, resolved through `secrets` | open |
+| [#2111](https://github.com/iii-hq/workers/pull/2111) | `slack` | Acts as a person, in several workspaces, with tokens from `secrets` | open |
+| [#2112](https://github.com/iii-hq/workers/pull/2112) | `email` | Logs in with an OAuth access token over XOAUTH2 when `auth::get_token` hands one | open |
+| [#2113](https://github.com/iii-hq/workers/pull/2113) | `mcp-client` | Signs in without pasting the callback, through `III_MCP_CLIENT_PUBLIC_URL` | open |
+| [#2114](https://github.com/iii-hq/workers/pull/2114) | `storage` | A bucket served by another worker (`provider: worker`), forwarded as `judge` forwards to its providers | open |
 
 ## To evlog
 

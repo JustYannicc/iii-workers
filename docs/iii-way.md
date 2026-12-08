@@ -116,6 +116,13 @@ Everything else takes no backend.
 | `lsp` | console / tooling | Language server for iii calls in an editor. | — | — |
 | `iii-cloud` | console / tooling | Deploy a project to iii cloud. | `iii-cloud::*` | — |
 
+**Seams we have offered upstream.** Where a layer lacks the seam one of ours needs, we send the change to iii and run the fork's branch in place of the stock worker until it merges ([docs/upstream.md](upstream.md#offered-upstream) has the links and their state):
+
+- `email` takes an OAuth access token over XOAUTH2 from `auth::get_token` (#2112): with it, `gmail` reads move behind `email`.
+- `slack` acts as a person in several workspaces (#2111) and `github` takes its token by reference (#2110): with them, our Slack and GitHub work goes through the stock workers.
+- `storage` gets a bucket served by another worker (#2114): a file service such as `google-drive` can sit behind `storage`.
+- `mcp-client` keeps MCP Apps views and typed results (#2108) and signs in without a pasted callback (#2113): with them, an MCP importer of our own is never needed.
+
 **On the registry** (docs): besides iii's own workers, three from others matter here: Mozilla's `tabstack` (pages to markdown, hosted web research), `ladder` (person-readable rules that gate harness calls through the pre-call hook: the closest thing to our `rules`) and `audit-log` (an append-only, hash-chained log of human decisions). Nothing covers calendars, documents, task trackers, connected accounts, web search, 1Password, cloud browsers or notes vaults.
 
 **Two folders in `iii-hq/workers` are not workers:**
