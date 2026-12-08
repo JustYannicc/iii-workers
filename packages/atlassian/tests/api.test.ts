@@ -7,7 +7,7 @@ import { Effect, Layer, Schema } from "effect";
 import { call, serve, testLayer } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 
-import { apiFunctions, multipart } from "../src/api.ts";
+import { apiFunctions, multipart, scopeRefusal } from "../src/api.ts";
 import type { OperationTable } from "../src/api.ts";
 import {
   CATALOG_END,
@@ -219,4 +219,36 @@ await test("the skill catalog names every generated function, in the lines it is
   }
   const skill = `# jira\n\n${CATALOG_START}\nold\n${CATALOG_END}\n`;
   assert.match(withCatalog(skill, [tables.jira], 10), /jira::api::get-issue/u);
+});
+
+await test("an operation the service's scopes do not cover is refused unsent, naming the scope", async () => {
+  sent.length = 0;
+  const [getIssue] = apiFunctions({
+    at,
+    failure: Refused,
+    refuse: () => new Refused(),
+    scopes: ["read:me"],
+    table: {
+      ...tables.jira,
+      operations: tables.jira.operations.filter(
+        (op) => op.name === "get-issue"
+      ),
+    },
+  });
+  assert.ok(getIssue);
+  const result = await run(
+    getIssue,
+    call(getIssue.spec, { issueIdOrKey: "PROJ-1" })
+  );
+  assert.ok(result._tag === "Failure" && result.failure instanceof Refused);
+  assert.deepEqual(sent, []);
+  const operation = tables.jira.operations.find(
+    (op) => op.name === "get-issue"
+  );
+  assert.ok(operation);
+  assert.equal(scopeRefusal(operation, ["read:jira-work"], "jira"), undefined);
+  assert.match(
+    scopeRefusal(operation, [], "jira")?.reason ?? "",
+    /needs read:jira-work/u
+  );
 });

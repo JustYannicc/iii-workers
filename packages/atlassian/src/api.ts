@@ -26,7 +26,10 @@ export interface Operation {
     readonly in: "path" | "query";
     readonly required: boolean;
   }[];
-  readonly scopes: readonly string[];
+  /** The scope sets any one of which lets an OAuth token call it; empty when none is named. */
+  readonly scopes: readonly (readonly string[])[];
+  /** Whether a successful answer is a file's bytes. */
+  readonly file: boolean;
   readonly experimental: boolean;
   readonly input: JsonSchema.JsonSchema & {
     readonly properties?: Record<string, JsonSchema.JsonSchema>;
@@ -56,7 +59,46 @@ export interface Sender<F, R> {
   readonly send: (
     request: Omit<ServiceCall, "account">
   ) => Effect.Effect<unknown, F, R>;
+  /** One download as that account: a file's bytes, for an operation that answers one. */
+  readonly download?: (
+    request: Omit<ServiceCall, "account">
+  ) => Effect.Effect<
+    { readonly base64: string; readonly content_type: string | null },
+    F,
+    R
+  >;
 }
+
+/** Why an operation is not sent, and what would let it be. */
+export interface Refusal {
+  readonly reason: string;
+  readonly route: string;
+}
+
+/**
+ * Why `operation` cannot be called with a token granted `scopes`: none of the scope sets
+ * Atlassian names for it is within them. Calling it anyway would be refused with 401, and two
+ * refusals in a row make connect mark the sign-in broken, so it is refused here, unsent.
+ */
+export const scopeRefusal = (
+  operation: Operation,
+  scopes: readonly string[],
+  worker: string
+): Refusal | undefined => {
+  if (
+    operation.scopes.length === 0 ||
+    operation.scopes.some((set) => set.every((scope) => scopes.includes(scope)))
+  ) {
+    return undefined;
+  }
+  const cheapest =
+    operation.scopes.toSorted((a, b) => a.length - b.length)[0] ?? [];
+  const missing = cheapest.filter((scope) => !scopes.includes(scope));
+  return {
+    reason: `It needs ${missing.join(" and ")}, which the ${worker} service does not ask for.`,
+    route: `${missing.join(" and ")} added to the ${worker} service's scopes; every account then signs in again.`,
+  };
+};
 
 const ROOT_FIELDS = {
   account: {
@@ -144,6 +186,12 @@ export const apiFunctions = <F, R>(options: {
     input: { readonly account?: string; readonly site?: string },
     keys: Readonly<Record<string, string>>
   ) => Effect.Effect<Sender<F, R>, F, R>;
+  /**
+   * The scopes the product's service asks for. An operation none of whose scope sets is within
+   * them fails with `refuse`, unsent; so does one answering a file when `at` gives no download.
+   */
+  readonly scopes?: readonly string[];
+  readonly refuse?: (operation: Operation, refusal: Refusal) => F;
 }) => {
   const { table } = options;
   const [first] = table.operations;
@@ -193,6 +241,14 @@ export const apiFunctions = <F, R>(options: {
             .map((param) => [param.name, String(given[param.name])])
         );
         log.set({ [table.worker]: { operation: operation.name } });
+        const refusal =
+          options.scopes === undefined
+            ? undefined
+            : scopeRefusal(operation, options.scopes, table.worker);
+        if (refusal !== undefined && options.refuse !== undefined) {
+          log.set({ [table.worker]: { refused: refusal.reason } });
+          return yield* Effect.fail(options.refuse(operation, refusal));
+        }
         const at = yield* options.at(given, keys);
         let path = `${at.root}${operation.path}`;
         for (const param of operation.params) {
@@ -223,6 +279,19 @@ export const apiFunctions = <F, R>(options: {
             : {}),
           ...(operation.body === "bytes" ? { bytes: fileOf(given.file) } : {}),
         };
+        if (operation.file) {
+          if (at.download === undefined) {
+            const noDownload = {
+              reason:
+                "It answers with a file's bytes, and this worker gives no download.",
+              route: "A download through connect's service.download.",
+            };
+            return yield* options.refuse === undefined
+              ? Effect.die(new Error(noDownload.reason))
+              : Effect.fail(options.refuse(operation, noDownload));
+          }
+          return yield* at.download(request);
+        }
         const answer = yield* at.send(request);
         return answersNothing(operation) ? null : (answer ?? null);
       })
