@@ -146,6 +146,22 @@ The items below came out of running Effect's modules on the engine ([effect-on-i
 - `engine::metrics::list`, where SDK metrics can be read, is on no page of the 0.27 docs (only in the observability worker's README in the engine repository) and is missing from `engine::functions::list` unless `include_internal: true` is passed.
 - The state worker's README says the `harness_binding` scopes are reserved and refused by public functions. They are reserved only once the harness worker has claimed them; on an engine without the harness, `state::set` on `harness_binding` succeeded.
 
+### Layers a service plugs into
+
+iii's stock workers are the layers; an outside service is a backend of one, the way `judge-typesafe` sits behind `judge` and the providers behind `llm-router`, so a worker from the registry that calls `email::send` reaches whatever mail the engine has. Read in `iii-hq/workers` at `c5c9e5b` (8 December 2026) and the registry for the Google suite:
+
+**`email`: log in with OAuth.** The stock worker logs in to IMAP and SMTP with a username and password only (`LOGIN`, SMTP `PLAIN`), from its configuration or from `auth::get_token` under `email::<account>` with `{ type: "api_key", username, password }`. Gmail's IMAP and SMTP fit its model exactly (folders, IMAP uids, `IDLE` for `email::on-new-mail` with no public address), but Google is moving accounts off passwords: Workspace administrators can turn app passwords off, and the API sign-in that `signalbox-connect` holds cannot be used. The proposal: accept `{ type: "oauth2", username, access_token }` from the same `auth::get_token` call and log in with `AUTHENTICATE XOAUTH2` (IMAP) and `XOAUTH2` (SMTP), asking again when a token is refused. Microsoft 365 needs the same. Why upstream: only `email` opens the connection. Until then a Gmail account is an `email` account with an app password, outside Connect. What Connect would add is in `workers/gmail`'s README.
+
+A provider seam (`provider: <worker>`, forwarding each `email::*` call to `email-<provider>::*`, as `judge` does) is the other way in, for a mail service reached by its HTTP API. It does not fit Gmail as `email` stands: its reads are addressed by folder and a 32-bit IMAP uid, and `search` and `attachment::get` answer on a stream channel, while Gmail's API names a message by a 64-bit id and labels, not folders. So for Gmail the OAuth login is the smaller and closer change.
+
+**`storage`: a bucket another worker serves.** `storage` builds its backends in (`s3`, `gcs`, `r2`, `local`). A `provider: worker` bucket that forwards `getObject`, `putObject`, `headObject`, `listObjects`, `deleteObject` and `copyObject` to `storage-<provider>::*` would let Google Drive, Dropbox or OneDrive be a bucket that any worker reads and writes by key, with the provider's own sign-in staying in the provider worker. Why upstream: only `storage` routes a bucket's calls. Drive's own things (search, Google formats read as text, sharing, shared drives) stay in `workers/drive`.
+
+**No calendar layer.** Nothing in the repository or the registry reads or writes a calendar. `workers/calendar` is written as that layer with Google as its first backend: provider-neutral ids (`calendar::agenda`, `calendar::free-busy`, `calendar::events::create`), accounts by name. A stock `calendar` worker with `calendar-<provider>` backends (Google, Microsoft, CalDAV) would let scheduling and briefing workers from the registry find free time without knowing whose calendar it is.
+
+**No people layer.** Nothing reads an address book. `workers/contacts` is written the same way (`contacts::people::search`, `::get`, `::list`), Google first. Who someone is, across mail, chat and HR systems, is what an inbox or a pipeline asks; a stock `contacts` layer with providers (Google, Microsoft, CardDAV) is the place for it.
+
+**Documents, meetings, photos.** `document` turns Office files into Markdown and edits nothing; Google Docs, Sheets and Slides are edited by their own workers, and an Office file in Drive goes to `document::to-markdown` once Connect carries bytes. Meet's recordings and Photos' items go to `media` and `voice` the same way. No layer is missing for these: they are services, not backends of something.
+
 ## Logs: filter by attribute, keep more than 1000
 
 Ready to file with iii as one issue. Everything in it was checked on engine 0.27.1 (the running engine and the source at tag `iii/v0.27.1`).
