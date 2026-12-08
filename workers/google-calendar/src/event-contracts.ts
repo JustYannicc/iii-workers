@@ -1,9 +1,9 @@
 /* oxlint-disable no-redeclare -- a schema and its type share a name. */
 // Events one at a time: read, list, create, change, move, import, answer, delete.
+import { Id } from "connect/service";
 import { Schema } from "effect";
 import { reads, writes } from "google-suite";
 import { defineFunction } from "iii-effect";
-import { Id } from "signalbox-connect/service";
 
 import {
   account,

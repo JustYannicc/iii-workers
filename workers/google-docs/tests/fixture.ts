@@ -1,10 +1,10 @@
+import { withConnect } from "connect/testing";
 // A document as Google answers documents.get with includeTabsContent: a heading, a paragraph with
 // an image in it, a one-cell table, a last empty line, a named range, a header, and a nested tab.
 // https://developers.google.com/workspace/docs/api/reference/rest/v1/documents#Document
 import { Layer, Schema } from "effect";
 import { call, serve } from "iii-effect";
 import type { FunctionSpec } from "iii-effect";
-import { withConnect } from "signalbox-connect/testing";
 
 import { allHandlers } from "../src/functions.ts";
 import { settings } from "../src/settings.ts";

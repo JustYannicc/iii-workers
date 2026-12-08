@@ -58,7 +58,7 @@ export class Recorder extends Context.Service<
     /** Remove what the limits no longer allow, now. */
     readonly prune: Effect.Effect<void>;
   }
->()("signalbox-events/Recorder") {}
+>()("events/Recorder") {}
 
 // How long the writer rests when nothing waits, and how often the limits are checked.
 const FLUSH_EVERY = "200 millis";

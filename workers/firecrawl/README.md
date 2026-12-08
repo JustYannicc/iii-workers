@@ -1,13 +1,13 @@
 # firecrawl
 
-[Firecrawl](https://firecrawl.dev) as functions on the engine: search the web, list or crawl a whole site, and have a model pull structured data out of a page, for any Firecrawl key connected through [`signalbox-connect`](https://github.com/JustYannicc/iii-workers/tree/main/workers/connect).
+[Firecrawl](https://firecrawl.dev) as functions on the engine: search the web, list or crawl a whole site, and have a model pull structured data out of a page, for any Firecrawl key connected through [`connect`](https://github.com/JustYannicc/iii-workers/tree/main/workers/connect).
 
 The worker holds no key. It tells connect how Firecrawl is reached and sends every request through `connect::request`, which adds the account's key.
 
 ## Install
 
 ```sh
-iii call compose::add worker=firecrawl worker=signalbox-connect
+iii call compose::add worker=firecrawl worker=connect
 ```
 
 ## Quickstart
@@ -40,7 +40,7 @@ Change them while the worker runs: `iii call configuration::set id=firecrawl val
 
 ### Connect an account
 
-With both workers running, put the key in the engine's secret store and allow `signalbox-connect` to read it. Then open `<public_url>/connect`, give the account a name and the key's place, such as `secret://FIRECRAWL_KEY`, and press **Link Firecrawl key**. The key itself is never typed on the page or into a chat.
+With both workers running, put the key in the engine's secret store and allow `connect` to read it. Then open `<public_url>/connect`, give the account a name and the key's place, such as `secret://FIRECRAWL_KEY`, and press **Link Firecrawl key**. The key itself is never typed on the page or into a chat.
 
 An agent can link one the same way:
 
@@ -87,7 +87,7 @@ Every function takes `account`, the name of a connected Firecrawl account, and u
 | `firecrawl::credits` | Credits left in this billing period | Nothing |
 
 ```sh
-pnpm --filter signalbox-connect dev
+pnpm --filter connect dev
 pnpm --filter firecrawl dev
 pnpm call firecrawl::search '{"query":"iii engine workers","limit":5}'
 pnpm call firecrawl::extract-json '{"url":"https://iii.dev","prompt":"The product name and its one-line pitch"}'

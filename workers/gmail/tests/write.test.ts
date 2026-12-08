@@ -2,9 +2,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import type { Sent } from "connect/testing";
 import { Predicate } from "effect";
 import { call } from "iii-effect";
-import type { Sent } from "signalbox-connect/testing";
 
 import {
   createDraft,

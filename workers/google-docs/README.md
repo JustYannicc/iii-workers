@@ -1,14 +1,14 @@
 # google-docs
 
-A person's Google Docs as functions on the engine: everything a person does in the Docs editor that Google's API offers (reading with indexes, finding, counting, writing, formatting, tables, headers and footers, smart chips, tabs, comments and suggestions), and a function that says so for what it does not yet, for any Google account connected through [`signalbox-connect`](https://github.com/JustYannicc/iii-workers/tree/main/workers/connect).
+A person's Google Docs as functions on the engine: everything a person does in the Docs editor that Google's API offers (reading with indexes, finding, counting, writing, formatting, tables, headers and footers, smart chips, tabs, comments and suggestions), and a function that says so for what it does not yet, for any Google account connected through [`connect`](https://github.com/JustYannicc/iii-workers/tree/main/workers/connect).
 
 ## Install
 
 ```sh
-iii call compose::add worker=google-docs worker=signalbox-connect worker=google-drive
+iii call compose::add worker=google-docs worker=connect worker=google-drive
 ```
 
-`signalbox-connect` holds the Google sign-in. `google-drive` is needed only by the functions that treat the document as a file (copy, rename, move, share, versions, publish, approvals, export); everything else talks to the Docs API alone.
+`connect` holds the Google sign-in. `google-drive` is needed only by the functions that treat the document as a file (copy, rename, move, share, versions, publish, approvals, export); everything else talks to the Docs API alone.
 
 ## Quickstart
 

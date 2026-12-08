@@ -1,5 +1,5 @@
 /* oxlint-disable max-classes-per-file -- the two failures every service worker shares. */
-// What a service worker needs from connect, in one import (`signalbox-connect/service`): its
+// What a service worker needs from connect, in one import (`connect/service`): its
 // description registered with connect, the `account` field and failures its functions share, and
 // one call that sends a request as an account. A service worker never sees a token or a key.
 import {

@@ -1,14 +1,14 @@
-# signalbox-reader
+# reader
 
 Give it a link, get back what the link says: readable Markdown with its title, its source and what kind of thing it was. One function, `reader::read`, for any agent, workflow or app on the engine, so nothing else has to know whether a link is an article, a PDF, a video or a post.
 
 ## Install
 
 ```sh
-iii call compose::add worker=signalbox-reader worker=signalbox-media
+iii call compose::add worker=reader worker=media
 ```
 
-`signalbox-media` reads video and audio; without it, pages, files and posts still read. It needs an image built on its host first: see [its README](https://github.com/JustYannicc/iii-workers/tree/main/workers/media#what-it-needs). The stock workers the reader calls (`web`, `browser`, `pdf`, `document`) are added as [What it needs](#what-it-needs) shows.
+`media` reads video and audio; without it, pages, files and posts still read. It needs an image built on its host first: see [its README](https://github.com/JustYannicc/iii-workers/tree/main/workers/media#what-it-needs). The stock workers the reader calls (`web`, `browser`, `pdf`, `document`) are added as [What it needs](#what-it-needs) shows.
 
 ## Quickstart
 
@@ -27,7 +27,7 @@ A read that takes longer than `wait_seconds` answers `{ "status": "working", "st
 
 ## Configuration
 
-Every setting can be changed while the worker runs, with `configuration::set` on the entry `signalbox-reader` (the container's name under Compose, such as `default-reader`).
+Every setting can be changed while the worker runs, with `configuration::set` on the entry `reader` (the container's name under Compose, such as `default-reader`).
 
 | Setting | Default | For |
 | --- | --- | --- |
@@ -138,7 +138,7 @@ The reader does the routing, the article extraction and the text of a transcript
 | PDFs | `pdf::to-markdown` | PDFs fail with `unavailable` |
 | Office files | `document::to-markdown` | They fail with `unavailable` |
 | Settings | `configuration::*` (part of the engine) | The worker runs on the defaults until it can read them |
-| Video and audio | `media::transcript` ([signalbox-media](https://github.com/JustYannicc/iii-workers/tree/main/workers/media)) | They fail with `unavailable`; pages, files and posts still read |
+| Video and audio | `media::transcript` ([media](https://github.com/JustYannicc/iii-workers/tree/main/workers/media)) | They fail with `unavailable`; pages, files and posts still read |
 
 ```sh
 iii call compose::add worker=web
@@ -198,8 +198,8 @@ The worker waits up to ten seconds at start for its stored settings before it se
 ## Run
 
 ```sh
-pnpm --filter signalbox-reader dev      # against the engine in III_URL
-pnpm --filter signalbox-reader test
+pnpm --filter reader dev      # against the engine in III_URL
+pnpm --filter reader test
 ```
 
 ## Files

@@ -1,6 +1,6 @@
 // How Exa is reached and whose a key is: everything connect needs to offer "Link Exa key".
 // Connect's README explains each field.
-import { defineService } from "signalbox-connect/service";
+import { defineService } from "connect/service";
 
 export const exa = defineService({
   api: {

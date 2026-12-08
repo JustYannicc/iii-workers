@@ -1,13 +1,13 @@
-# signalbox-media
+# media
 
 Video and audio from a link, for any worker, agent or app on the engine: what it is, its captions, its speech put into words, and the file itself. It runs [yt-dlp](https://github.com/yt-dlp/yt-dlp), ffmpeg and [whisper.cpp](https://github.com/ggml-org/whisper.cpp) in a container, and puts files into iii's [`storage`](https://github.com/iii-hq/workers/tree/main/storage) worker.
 
-`signalbox-reader` calls `media::transcript` for every video and audio link it reads. Call this worker yourself when you want the video, not just its text: the timed segments, the file, the caption tracks.
+`reader` calls `media::transcript` for every video and audio link it reads. Call this worker yourself when you want the video, not just its text: the timed segments, the file, the caption tracks.
 
 ## Install
 
 ```sh
-iii call compose::add worker=signalbox-media
+iii call compose::add worker=media
 ```
 
 Everything that opens a link needs Podman on the worker's host and an image built there first: see [What it needs](#what-it-needs).
@@ -29,7 +29,7 @@ A job that takes longer than `wait_seconds` answers `{ "status": "working", "sta
 
 ## Configuration
 
-Every setting can be changed while the worker runs, with `configuration::set` on the entry `signalbox-media` (the container's name under Compose, such as `default-media`).
+Every setting can be changed while the worker runs, with `configuration::set` on the entry `media` (the container's name under Compose, such as `default-media`).
 
 | Setting | Default | For |
 | --- | --- | --- |
@@ -137,7 +137,7 @@ Because of that container, the worker runs as a process on its host, not inside 
 
 ```yaml
 media:
-  worker: package://signalbox-media
+  worker: package://media
   version: "0.0.1"
   scripts:
     run: node dist/index.js
@@ -162,7 +162,7 @@ What belongs to the machine and not to how the worker works comes from its envir
 
 Every function opens whatever address it is given, from this worker's host. Two things keep a caller from using it to reach what only that host can reach:
 
-1. **The worker checks the link's address before anything is opened** (the `address-guard` package, shared with `signalbox-reader`). An address that is not public fails with `blocked_address`: the host itself, a private network, the carrier-grade range tailnets use (100.64.0.0/10), and every IPv6 form of those. <!-- check-public: allow the carrier-grade NAT range as a whole, which names no machine -->
+1. **The worker checks the link's address before anything is opened** (the `address-guard` package, shared with `reader`). An address that is not public fails with `blocked_address`: the host itself, a private network, the carrier-grade range tailnets use (100.64.0.0/10), and every IPv6 form of those. <!-- check-public: allow the carrier-grade NAT range as a whole, which names no machine -->
 2. **Keep the container off those networks.** yt-dlp follows redirects by itself, and a name can change its answer after the check. Give the container a network that reaches the internet only, through `MEDIA_CONTAINER_ARGS`. With Podman's `pasta`, where `eth0` is the interface of the host's default route:
 
    ```sh
@@ -187,8 +187,8 @@ pnpm call engine::logs::list '{"trace_id":"<trace id>"}'                        
 ## Run
 
 ```sh
-pnpm --filter signalbox-media dev      # against the engine in III_URL
-pnpm --filter signalbox-media test
+pnpm --filter media dev      # against the engine in III_URL
+pnpm --filter media test
 ```
 
 ## Source

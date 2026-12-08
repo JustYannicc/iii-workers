@@ -2,6 +2,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import {
+  AccountNotFound,
+  listAccounts,
+  ServiceUnavailable,
+} from "connect/contracts";
+import type { Account } from "connect/contracts";
 import { Effect, Layer, Schema } from "effect";
 import type { WideEvent } from "evlog";
 import {
@@ -12,12 +18,6 @@ import {
   testLayer,
   waitFor,
 } from "iii-effect";
-import {
-  AccountNotFound,
-  listAccounts,
-  ServiceUnavailable,
-} from "signalbox-connect/contracts";
-import type { Account } from "signalbox-connect/contracts";
 
 import { everyAccount, Missed, reads, writes } from "../src/index.ts";
 

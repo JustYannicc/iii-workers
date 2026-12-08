@@ -44,7 +44,7 @@ Entry `greeter` in iii's configuration worker. Change it with `configuration::se
 
 ## View
 
-`greeter::greet` has a view, `views/greet.html`: MCP hosts that call it through [`signalbox-door`](https://github.com/JustYannicc/iii-workers/tree/main/workers/door) at `/mcp/greeter` draw the greeting with a "Shout it" button, which calls `greeter::shout`. `greeter::shout` is marked for views only (`visibility: ["app"]`), so MCP hosts do not offer it to the model. `greeter::ui-read` hands out the view's HTML.
+`greeter::greet` has a view, `views/greet.html`: MCP hosts that call it through [`mcp-apps`](https://github.com/JustYannicc/iii-workers/tree/main/workers/mcp-apps) at `/mcp/greeter` draw the greeting with a "Shout it" button, which calls `greeter::shout`. `greeter::shout` is marked for views only (`visibility: ["app"]`), so MCP hosts do not offer it to the model. `greeter::ui-read` hands out the view's HTML.
 
 ## Permissions
 

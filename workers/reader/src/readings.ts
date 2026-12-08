@@ -87,7 +87,7 @@ export class Readings extends Context.Service<
       olderThan: Duration.Duration
     ) => Effect.Effect<void>;
   }
->()("signalbox-reader/Readings") {}
+>()("reader/Readings") {}
 
 export const readingsLive = Layer.effect(
   Readings,

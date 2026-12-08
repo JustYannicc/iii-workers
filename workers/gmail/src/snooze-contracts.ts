@@ -2,11 +2,11 @@
 // Snoozing a conversation: out of the inbox now, back in it, unread, at a time. Gmail's API has no
 // snooze, so the worker does it the way Gmail does to the person's eye: archive, wait durably
 // (iii-effect-workflow), put back. It does not show in Gmail's own Snoozed list.
+import { AccountLabel } from "connect/contracts";
+import { Id } from "connect/service";
 import { Schema } from "effect";
 import { reads, writes } from "google-suite";
 import { defineFunction } from "iii-effect";
-import { AccountLabel } from "signalbox-connect/contracts";
-import { Id } from "signalbox-connect/service";
 
 import { InvalidTime, ScheduleNotFound } from "./scheduled-contracts.ts";
 import { service } from "./service.ts";

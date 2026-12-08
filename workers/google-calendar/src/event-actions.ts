@@ -1,8 +1,8 @@
+import { given } from "connect/service";
 // What is done to an event as a whole: answer its invitation, delete it, move it, or make one from
 // a sentence.
 import { Effect } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
-import { given } from "signalbox-connect/service";
 
 import { EventCancelled, NotInvited } from "./common.ts";
 import {

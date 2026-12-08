@@ -24,7 +24,7 @@ import {
   Track,
 } from "./shapes.ts";
 
-export { ServiceRefused, UnexpectedAnswer } from "signalbox-connect/service";
+export { ServiceRefused, UnexpectedAnswer } from "connect/service";
 export {
   Accepted,
   addToQueue,

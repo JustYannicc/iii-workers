@@ -1,9 +1,9 @@
+import { Id } from "connect/service";
 // What the worker offers: ids, typed input and output, typed failures. Every function takes
 // `account`, the name of a connected Grafana; without it the default account is used. Functions
 // that change nothing say readOnly; the four writes do not.
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect";
-import { Id } from "signalbox-connect/service";
 
 import { grafana } from "./service.ts";
 import { between } from "./settings.ts";
@@ -21,7 +21,7 @@ import {
   QueryResult,
 } from "./shapes.ts";
 
-export { ServiceRefused, UnexpectedAnswer } from "signalbox-connect/service";
+export { ServiceRefused, UnexpectedAnswer } from "connect/service";
 export {
   createInvite,
   createToken,

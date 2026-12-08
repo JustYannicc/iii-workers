@@ -1,13 +1,13 @@
 # trello
 
-Trello's boards, lists and cards as functions on the engine, for any Trello account connected through [`signalbox-connect`](https://github.com/JustYannicc/iii-workers/tree/main/workers/connect).
+Trello's boards, lists and cards as functions on the engine, for any Trello account connected through [`connect`](https://github.com/JustYannicc/iii-workers/tree/main/workers/connect).
 
 The worker holds no token and has no settings. It tells connect how Trello signs people in and where its API is, and sends every request through `connect::request`, which adds the account's token.
 
 ## Install
 
 ```sh
-iii call compose::add worker=trello worker=signalbox-connect
+iii call compose::add worker=trello worker=connect
 ```
 
 ## Quickstart
@@ -24,14 +24,14 @@ iii call trello::cards::list board_id=…
 
 ## Configuration
 
-No settings: Trello accounts are connected through `signalbox-connect`, with an OAuth app set up once.
+No settings: Trello accounts are connected through `connect`, with an OAuth app set up once.
 
 ### Set up the OAuth app, once
 
 Atlassian lets no app register itself, so whoever runs the engine sets one up:
 
 1. At `https://trello.com/apps/admin`, open an app (or create one), and its **OAuth 2.0** tab. Make the client **confidential**, add `<public_url>/connect/callback` as a callback URL (`connect::clients::list` shows the exact address), and allow at least the scopes `read:member:trello`, `read:board:trello` and `write:board:trello`. Save.
-2. Put the client secret in the token store with `signalbox-connect` as its reader: `secrets::set` `{"name":"TRELLO_CLIENT_SECRET","value":"…","consumers":["signalbox-connect"]}`.
+2. Put the client secret in the token store with `connect` as its reader: `secrets::set` `{"name":"TRELLO_CLIENT_SECRET","value":"…","consumers":["connect"]}`.
 3. `iii call connect::clients::set service=trello client_id=… client_secret=secret://TRELLO_CLIENT_SECRET`.
 
 An app that is a Power-Up gets workspace-restricted tokens: a person who wants boards of several Workspaces signs in once per Workspace. A client of an app that is not a Power-Up has no such limit.
@@ -62,7 +62,7 @@ Every function takes `account`, the name of a connected Trello account, and uses
 | `trello::comments::create` | A comment on a card |
 
 ```sh
-pnpm --filter signalbox-connect dev
+pnpm --filter connect dev
 pnpm --filter trello dev
 pnpm call trello::boards::list
 pnpm call trello::cards::list '{"board_id":"…"}'

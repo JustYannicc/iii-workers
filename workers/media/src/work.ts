@@ -1,5 +1,5 @@
 // The work of each job: ask the site about a link, fetch its captions, put its speech into
-// words, download its file. Moved from signalbox-reader's media.ts; the programs are in
+// words, download its file. Moved from reader's media.ts; the programs are in
 // ./programs.ts and ./speech.ts, and this decides between them.
 import { lstat, mkdir, rm } from "node:fs/promises";
 import path from "node:path";

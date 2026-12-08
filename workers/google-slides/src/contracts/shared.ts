@@ -1,8 +1,8 @@
 /* oxlint-disable no-redeclare, max-classes-per-file -- a schema and its type share a name; the two failures of a named object. */
 // What every Slides contract shares: the account, ids, failures, and the shape of a page as this
 // worker describes it.
+import { Id } from "connect/service";
 import { Schema } from "effect";
-import { Id } from "signalbox-connect/service";
 
 import { KINDS } from "../google.ts";
 import { service } from "../service.ts";

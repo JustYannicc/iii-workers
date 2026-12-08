@@ -2,10 +2,10 @@
 // Watches: Google tells a Cloud Pub/Sub topic when a form or its answers change. A watch belongs
 // to the Google Cloud project of the OAuth app the accounts sign in with, and lasts seven days
 // unless renewed.
+import { Id } from "connect/service";
 import { Schema } from "effect";
 import { reads, writes } from "google-suite";
 import { defineFunction } from "iii-effect";
-import { Id } from "signalbox-connect/service";
 
 import { account, Failure, formId } from "./shared.ts";
 

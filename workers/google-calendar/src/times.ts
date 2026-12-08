@@ -1,8 +1,8 @@
+import { given } from "connect/service";
 // When an event is, as Google takes it: a day, a local time in a time zone, or a moment with its
 // offset. A local time, or any timed event that repeats, needs a time zone; the calendar's own is
 // asked for when the caller gives none.
 import { Effect, Schema } from "effect";
-import { given } from "signalbox-connect/service";
 
 import { BadTimes } from "./common.ts";
 import { V3 } from "./google.ts";

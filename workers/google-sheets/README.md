@@ -1,6 +1,6 @@
 # google-sheets
 
-A person's Google Sheets as functions on the engine: what a spreadsheet holds, the values of its ranges, writing, appending and clearing cells, making spreadsheets, changing their tabs, formatting and structure, and developer metadata, for any Google account connected through [`signalbox-connect`](https://github.com/JustYannicc/iii-workers/tree/main/workers/connect).
+A person's Google Sheets as functions on the engine: what a spreadsheet holds, the values of its ranges, writing, appending and clearing cells, making spreadsheets, changing their tabs, formatting and structure, and developer metadata, for any Google account connected through [`connect`](https://github.com/JustYannicc/iii-workers/tree/main/workers/connect).
 
 iii's stock `document` worker turns Office files into Markdown, and nothing in iii edits a spreadsheet, so Sheets is not a backend of a stock layer: everything that reads or edits cells of a Google Sheet is here. A Sheet as one CSV is Drive's export (`google-drive::files::read`); an `.xlsx` file kept in Drive goes to `document` once connect can carry bytes.
 
@@ -9,7 +9,7 @@ Sheets is a service of the Google suite. One Google sign-in serves [Gmail](https
 ## Install
 
 ```sh
-iii call compose::add worker=google-sheets worker=signalbox-connect
+iii call compose::add worker=google-sheets worker=connect
 ```
 
 ## Quickstart
@@ -80,7 +80,7 @@ Ranges are A1 notation (`Sheet1!A1:D20`, `'My tab'!B:B`), a tab's name for all o
 A tab is named by its sheet id (from `google-sheets::spreadsheets::get`), not its title. A data filter is one of `a1_range`, `grid_range` (a tab's rows and columns by number, from 0, the end left out) or `developer_metadata_lookup` (the rows, columns or tabs that matching developer metadata is attached to); the filter functions take a list, and an item matching any of them counts. `google-sheets::spreadsheets::batch-update` takes Google's own [Request](https://developers.google.com/workspace/sheets/api/reference/rest/v4/spreadsheets/request) objects in Google's camelCase, each with a single key naming its kind; the worker checks that shape and Google checks the rest. Developer metadata is made, changed and deleted through it (`createDeveloperMetadata`, `updateDeveloperMetadata`, `deleteDeveloperMetadata`).
 
 ```sh
-pnpm --filter signalbox-connect dev
+pnpm --filter connect dev
 pnpm --filter google-sheets dev
 pnpm call google-sheets::spreadsheets::read '{"spreadsheet_id":"<id>","range":"Sheet1!A1:D20"}'
 pnpm call google-sheets::values::append '{"account":"work","spreadsheet_id":"<id>","range":"Sheet1","rows":[["2026-12-08","Coffee",3.5]]}'

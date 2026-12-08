@@ -4,8 +4,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { withConnect } from "connect/testing";
 import { call, serve } from "iii-effect";
-import { withConnect } from "signalbox-connect/testing";
 
 import { getMemberLive, listBoardsLive, listListsLive } from "../src/boards.ts";
 import { getCardLive, listCardsLive } from "../src/cards.ts";

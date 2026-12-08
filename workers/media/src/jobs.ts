@@ -4,7 +4,7 @@
 // Each job is one wide event of its own (`media.job`), in the trace of the call that started
 // it, with every step it took; each stage and its end are raised as media::on-job.
 //
-// Adapted from signalbox-reader's readings.ts. This lives in the process's memory: a restart
+// Adapted from reader's readings.ts. This lives in the process's memory: a restart
 // loses the jobs under way, and the next call for such a job starts over.
 import {
   Context,
@@ -55,7 +55,7 @@ export interface StartOptions<A, R> {
 export class Announce extends Context.Service<
   Announce,
   { readonly send: (event: JobEvent) => Effect.Effect<void> }
->()("signalbox-media/Announce") {}
+>()("media/Announce") {}
 
 // A finished job stays findable for a while, so a caller that was told "working" gets the
 // result, or the failure, on its next call instead of starting the job again. A failure that
@@ -92,7 +92,7 @@ export class Jobs extends Context.Service<
       olderThan: Duration.Duration
     ) => Effect.Effect<void>;
   }
->()("signalbox-media/Jobs") {}
+>()("media/Jobs") {}
 
 export const jobsLive = Layer.effect(
   Jobs,

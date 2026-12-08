@@ -1,10 +1,10 @@
+import type { Answer } from "connect/testing";
 // Google Docs in memory, for the stand-in (packages/google-suite/live/stand-in.ts): documents.get,
 // documents.create and documents.batchUpdate, per account, in the shapes Google documents. A batch
 // applies all its requests or none; with writeMode SUGGEST it records them as one suggestion that
 // acceptSuggestion applies later. The parts are in live/fake/.
 // https://developers.google.com/workspace/docs/api/reference/rest/v1/documents
 import { Schema } from "effect";
-import type { Answer } from "signalbox-connect/testing";
 
 import type { Fake } from "../../../packages/google-suite/live/fake.ts";
 import { content } from "./fake/content.ts";

@@ -1,3 +1,4 @@
+import { Id } from "connect/service";
 // The contracts of what a person does with a Google Doc as a file: copying, renaming, moving,
 // starring, trashing, its details and versions, sharing, publishing, approvals and downloading.
 // Google's Drive API does these, not the Docs API, so each calls a function of the google-drive
@@ -5,7 +6,6 @@
 import { Schema } from "effect";
 import { reads, writes } from "google-suite";
 import { defineFunction } from "iii-effect";
-import { Id } from "signalbox-connect/service";
 
 import { account, documentId, Failure, NotOffered } from "./fields.ts";
 

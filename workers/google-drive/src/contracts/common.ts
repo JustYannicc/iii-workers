@@ -4,7 +4,7 @@ import { Schema } from "effect";
 import { ID } from "../links.ts";
 import { service } from "../service.ts";
 
-export { ServiceRefused, UnexpectedAnswer } from "signalbox-connect/service";
+export { ServiceRefused, UnexpectedAnswer } from "connect/service";
 
 /** What any Drive function can fail with. The first two say what a person has to do. */
 export const { Failure, account } = service;

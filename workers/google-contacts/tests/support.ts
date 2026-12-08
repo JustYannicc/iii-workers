@@ -1,9 +1,9 @@
+import { listAccounts } from "connect/contracts";
+import type { Account } from "connect/contracts";
 // What the tests share: made-up accounts as connect lists them, and the worker's functions served
 // beside a stand-in for connect::accounts::list.
 import { Effect, Layer } from "effect";
 import { implement, serve } from "iii-effect";
-import { listAccounts } from "signalbox-connect/contracts";
-import type { Account } from "signalbox-connect/contracts";
 
 import { served } from "../src/served.ts";
 

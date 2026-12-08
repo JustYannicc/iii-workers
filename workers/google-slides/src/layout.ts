@@ -1,8 +1,8 @@
+import { given } from "connect/service";
 // The handlers for skipping, backgrounds, grouping, alt text, stacking order, bullets, alignment,
 // lines and YouTube videos. Each is one batchUpdate request, in Google's shape:
 // https://developers.google.com/workspace/slides/api/reference/rest/v1/presentations/request
 import { implement } from "iii-effect";
-import { given } from "signalbox-connect/service";
 
 import { changeOne, createOne } from "./api.ts";
 import {

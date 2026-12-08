@@ -1,5 +1,5 @@
 // What the Drive fake's routes share: Drive's error shape, a small router, and a made-up user.
-import type { Answer, Sent } from "signalbox-connect/testing";
+import type { Answer, Sent } from "connect/testing";
 
 export type Request = Sent & { readonly account: string };
 

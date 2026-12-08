@@ -1,9 +1,9 @@
+import { given } from "connect/service";
 // The handlers of a document's make-up: each one batchUpdate request (batch.ts), its reply read
 // where Google answers with what it made.
 // https://developers.google.com/workspace/docs/api/reference/rest/v1/documents/response
 import { Effect, Schema } from "effect";
 import { implement } from "iii-effect";
-import { given } from "signalbox-connect/service";
 
 import {
   at,

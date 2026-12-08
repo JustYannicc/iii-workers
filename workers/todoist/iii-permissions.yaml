@@ -1,4 +1,4 @@
-# Agent permissions for the signalbox-todoist worker. First match wins.
+# Agent permissions for the todoist worker. First match wins.
 #
 # Reading a person's tasks, projects, sections, labels and comments changes nothing, so an agent
 # may do it without approval. Everything that writes to Todoist (create, update, close, reopen,

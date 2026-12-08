@@ -1,7 +1,7 @@
+import { given } from "connect/service";
 // Data filters and developer metadata between this worker's fields and Google's: a filter is
 // sent in Google's camelCase, and metadata comes back in it.
 import { Schema } from "effect";
-import { given } from "signalbox-connect/service";
 
 import type { DeveloperMetadata } from "./contracts/metadata.ts";
 import type { DataFilter, MetadataLookup } from "./contracts/shared.ts";

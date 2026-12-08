@@ -1,8 +1,8 @@
 /* oxlint-disable no-redeclare -- a schema and its type share a name. */
 // The fake's answers to spreadsheets.values.*: by A1 range in the path, and in batches by range
 // or by data filter in the body.
+import type { Answer } from "connect/testing";
 import { Schema } from "effect";
-import type { Answer } from "signalbox-connect/testing";
 
 import { Cell as CellSchema } from "../src/contracts.ts";
 import { a1, clear, resolve, select, valueRange, write } from "./book.ts";

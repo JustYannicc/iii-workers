@@ -21,7 +21,7 @@ import {
   workerOn,
 } from "./harness.ts";
 
-const target = onLog("signalbox-events::on-log");
+const target = onLog("events::on-log");
 
 // 300 shop events, one a second up to noon: every seventh a failure, three functions.
 const shop = Array.from({ length: 300 }, (_, index) => {
@@ -29,7 +29,7 @@ const shop = Array.from({ length: 300 }, (_, index) => {
   return [
     {
       action: fn,
-      iii: { function: fn, worker: "signalbox-shop" },
+      iii: { function: fn, worker: "shop" },
       order: {
         id: `ord-${index}`,
         tags: index % 2 === 0 ? ["gift", "rush"] : [],
@@ -296,16 +296,13 @@ await test("the worker's own events are not stored; everyone else's are", async 
     worker,
     Effect.gen(function* delivering() {
       yield* call(target, {
-        input: searchEvent("signalbox-events", "events::search"),
+        input: searchEvent("events", "events::search"),
       });
       yield* call(target, {
-        input: searchEvent("signalbox-events-other", "other::search"),
+        input: searchEvent("events-other", "other::search"),
       });
       yield* call(target, {
-        input: logRecord(
-          { action: "x", service: "signalbox-events" },
-          NOON - 500
-        ),
+        input: logRecord({ action: "x", service: "events" }, NOON - 500),
       });
       const recorder = yield* Recorder;
       yield* recorder.flush;

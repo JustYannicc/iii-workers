@@ -1,8 +1,8 @@
+import { given, Id } from "connect/service";
 // Cards and their comments: one request through connect each. Trello takes a card's labels and
 // members as comma-separated ids, so lists are joined before they are sent.
 import { Effect, Schema } from "effect";
 import { implement } from "iii-effect";
-import { given, Id } from "signalbox-connect/service";
 
 import {
   Card,

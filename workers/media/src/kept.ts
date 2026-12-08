@@ -2,7 +2,7 @@
 // Finished results, kept on the worker's own disk: one JSON file per job id under the data
 // directory. A transcript takes minutes to make and megabytes are cheap, so nothing is done
 // twice while it is still good. What has outlived `keepTextHours` is deleted, at start and
-// every hour. Adapted from signalbox-reader's store.ts.
+// every hour. Adapted from reader's store.ts.
 import {
   mkdir,
   readdir,
@@ -58,7 +58,7 @@ export class Store extends Context.Service<
       value: A
     ) => Effect.Effect<void>;
   }
->()("signalbox-media/Store") {}
+>()("media/Store") {}
 
 const text = Schema.fromJsonString(KeptValue);
 

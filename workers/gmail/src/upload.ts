@@ -5,7 +5,7 @@
 // https://developers.google.com/workspace/gmail/api/guides/uploads
 import { randomBytes } from "node:crypto";
 
-import type { ServiceCall } from "signalbox-connect/service";
+import type { ServiceCall } from "connect/service";
 
 import { MOST_RAW_BYTES } from "./compose-contracts.ts";
 

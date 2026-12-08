@@ -6,9 +6,9 @@ description: >-
 
 # miro
 
-This worker turns Miro into functions. Each one acts as one Miro account that a person connected by signing in through `signalbox-connect`; the worker itself holds no token. An account reaches the boards of the one Miro team it was given for. A person can connect several accounts and give each a name, such as `work`. Every function takes that name as `account`, and uses the default account when it is left out.
+This worker turns Miro into functions. Each one acts as one Miro account that a person connected by signing in through `connect`; the worker itself holds no token. An account reaches the boards of the one Miro team it was given for. A person can connect several accounts and give each a name, such as `work`. Every function takes that name as `account`, and uses the default account when it is left out.
 
-It needs `signalbox-connect` running on the same engine and at least one connected Miro account.
+It needs `connect` running on the same engine and at least one connected Miro account.
 
 ## When to Use
 

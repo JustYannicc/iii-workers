@@ -1,6 +1,6 @@
 // How Spotify signs people in and where its Web API lives: everything connect needs to offer
 // "Connect Spotify". Connect's README explains each field.
-import { defineService } from "signalbox-connect/service";
+import { defineService } from "connect/service";
 
 /** Spotify's description as connect keeps it. */
 export const spotify = {

@@ -1,9 +1,9 @@
+import { ServiceRefused } from "connect/service";
 // The handlers of keep.ts. An invitation's code never passes through here: the list drops it, and
 // revoking, which would put it in a path connect logs, waits for connect.
 import { Effect, Predicate, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 import type { FunctionSpec } from "iii-effect";
-import { ServiceRefused } from "signalbox-connect/service";
 
 import { text } from "./fields.ts";
 import {

@@ -1,8 +1,8 @@
+import { given } from "connect/service";
 // Comments and replies. Drive answers them only with the fields asked for, so each request names
 // them. Their words never go on the wide event.
 import { Effect, Schema } from "effect";
 import { implement } from "iii-effect";
-import { given } from "signalbox-connect/service";
 
 import {
   createComment,

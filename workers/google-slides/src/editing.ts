@@ -1,9 +1,9 @@
+import { given } from "connect/service";
 // The handlers that make, move, copy and delete slides and elements. Each is one batchUpdate;
 // the request shapes are Google's:
 // https://developers.google.com/workspace/slides/api/reference/rest/v1/presentations/request
 import { Effect } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
-import { given } from "signalbox-connect/service";
 
 import {
   apply,

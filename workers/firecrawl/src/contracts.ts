@@ -2,13 +2,13 @@
 // What the worker offers: ids, typed input and output, typed failures. Every function takes
 // `account`, the name of a connected Firecrawl key; without it the default one is used. Reading
 // one page as text is the reader's (reader::read), not this worker's.
+import { Id } from "connect/service";
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect";
-import { Id } from "signalbox-connect/service";
 
 import { service } from "./service.ts";
 
-export { ServiceRefused, UnexpectedAnswer } from "signalbox-connect/service";
+export { ServiceRefused, UnexpectedAnswer } from "connect/service";
 
 /** What any Firecrawl function can fail with. The first two say what a person has to do. */
 export const { Failure } = service;

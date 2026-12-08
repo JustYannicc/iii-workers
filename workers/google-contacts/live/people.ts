@@ -1,6 +1,6 @@
 // The fake's saved and other contacts: search (with Google's warm-up), list, get, and every
 // change, as the People API answers them.
-import type { Answer, Sent } from "signalbox-connect/testing";
+import type { Answer, Sent } from "connect/testing";
 
 import type { Book, Person } from "./book.ts";
 import {

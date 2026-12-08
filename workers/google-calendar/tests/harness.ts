@@ -1,11 +1,11 @@
+import { listAccounts } from "connect/contracts";
+import type { Account } from "connect/contracts";
+import type { Answer, Sent } from "connect/testing";
 // The worker's functions on a test worker: connect::request stands in through withConnect, and
 // connect::accounts::list answers as connect does (accounts kept under the suite `google`,
 // filtered by the service asked for).
 import { Effect, Layer, Predicate } from "effect";
 import { implement, serve } from "iii-effect";
-import { listAccounts } from "signalbox-connect/contracts";
-import type { Account } from "signalbox-connect/contracts";
-import type { Answer, Sent } from "signalbox-connect/testing";
 
 import { functions as served } from "../src/served.ts";
 import { settings } from "../src/settings.ts";
@@ -77,4 +77,4 @@ export const google =
       : { body, status: 200 };
   };
 
-export { withConnect } from "signalbox-connect/testing";
+export { withConnect } from "connect/testing";

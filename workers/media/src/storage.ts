@@ -98,7 +98,7 @@ export class Storage extends Context.Service<
       bucket: string
     ) => Effect.Effect<{ readonly ready: boolean; readonly note: string }>;
   }
->()("signalbox-media/Storage") {}
+>()("media/Storage") {}
 
 /** A failed call to the storage worker as a Trouble. */
 const troubleOf =

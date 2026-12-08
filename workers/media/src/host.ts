@@ -21,7 +21,7 @@ export class Host extends Context.Service<
     /** How many jobs have a container at once. */
     readonly concurrency: number;
   }
->()("signalbox-media/Host") {}
+>()("media/Host") {}
 
 export const HOST_DEFAULTS: Host["Service"] = {
   allowPrivateAddresses: false,

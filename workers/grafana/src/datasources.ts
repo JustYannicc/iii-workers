@@ -1,8 +1,8 @@
+import { request, ServiceUnavailable } from "connect/contracts";
+import { ServiceRefused } from "connect/service";
 // Data sources, and running a query against one as a panel would (POST /api/ds/query).
 import { Effect, Predicate, Schema } from "effect";
 import { call, EvlogLogger, implement } from "iii-effect";
-import { request, ServiceUnavailable } from "signalbox-connect/contracts";
-import { ServiceRefused } from "signalbox-connect/service";
 
 import type { QueryRange } from "./contracts.ts";
 import { listDatasources, queryDatasource, runQuery } from "./contracts.ts";

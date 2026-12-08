@@ -6,9 +6,9 @@ description: >-
 
 # sample-service
 
-This worker turns Sample Service into functions. Each one acts as one Sample Service account that a person connected through `signalbox-connect` by picking its API key from the secret store; the worker itself holds no key. A person can connect several accounts and give each a name, such as `personal` and `work`. Every function takes that name as `account`, and uses the default account when it is left out.
+This worker turns Sample Service into functions. Each one acts as one Sample Service account that a person connected through `connect` by picking its API key from the secret store; the worker itself holds no key. A person can connect several accounts and give each a name, such as `personal` and `work`. Every function takes that name as `account`, and uses the default account when it is left out.
 
-It needs `signalbox-connect` running on the same engine and at least one connected Sample Service account.
+It needs `connect` running on the same engine and at least one connected Sample Service account.
 
 ## When to Use
 

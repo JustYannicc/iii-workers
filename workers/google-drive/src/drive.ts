@@ -1,9 +1,9 @@
 /* oxlint-disable no-redeclare -- a schema and its type share a name. */
 // What every handler shares: the parts of Drive's answers this worker reads, the request that
 // lists files, and Drive's search language.
+import type { ServiceCall } from "connect/service";
 import { Effect, Schema } from "effect";
 import { EvlogLogger } from "iii-effect";
-import type { ServiceCall } from "signalbox-connect/service";
 
 import type { File, FileDetails } from "./contracts.ts";
 import { ID } from "./links.ts";

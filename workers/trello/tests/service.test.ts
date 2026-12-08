@@ -3,8 +3,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { Service } from "connect/contracts";
 import { Schema } from "effect";
-import { Service } from "signalbox-connect/contracts";
 
 import { service } from "../src/service.ts";
 

@@ -1,13 +1,13 @@
 # gmail
 
-A person's Gmail as functions on the engine: everything a person does in Gmail itself, from searching every connected account at once to snoozing, scheduling a send, blocking a sender and changing the vacation responder. Where Google's API offers it, a function calls it; where it does not, the worker takes another route behind a function of the same kind, or the function refuses with `NotOffered`, naming what is missing and the route planned for it, so no gap is silent. Any Google account connected through [`signalbox-connect`](https://github.com/JustYannicc/iii-workers/tree/main/workers/connect) serves it; the worker holds no token.
+A person's Gmail as functions on the engine: everything a person does in Gmail itself, from searching every connected account at once to snoozing, scheduling a send, blocking a sender and changing the vacation responder. Where Google's API offers it, a function calls it; where it does not, the worker takes another route behind a function of the same kind, or the function refuses with `NotOffered`, naming what is missing and the route planned for it, so no gap is silent. Any Google account connected through [`connect`](https://github.com/JustYannicc/iii-workers/tree/main/workers/connect) serves it; the worker holds no token.
 
 Gmail is a service of the Google suite. One Google sign-in serves Gmail, [Google Drive](https://github.com/JustYannicc/iii-workers/tree/main/workers/google-drive) and any other Google service a person turns on; turning one on later asks Google only for what it adds.
 
 ## Install
 
 ```sh
-iii call compose::add worker=gmail worker=signalbox-connect
+iii call compose::add worker=gmail worker=connect
 ```
 
 ## Quickstart
@@ -149,7 +149,7 @@ Every function takes `account`, the name of a connected Google account, and uses
 Scheduled sends and snoozes run on [`iii-effect-workflow`](https://github.com/JustYannicc/iii-workers/tree/main/packages/iii-effect-workflow): the engine needs iii's `state` and `cron` workers. The wait survives the worker's restart: on a local engine, sends due while the worker was killed (`kill -9`) went out on its first sweep after it came back (the pull request has the run). The automations helper (`iii-effect-flow`, a draft in PR #32) can take the waiting over later; the functions stay as they are.
 
 ```sh
-pnpm --filter signalbox-connect dev
+pnpm --filter connect dev
 pnpm --filter gmail dev
 pnpm call gmail::messages::search '{"query":"is:unread newer_than:2d"}'
 pnpm call gmail::scheduled::create '{"account":"work","to":["ada@example.com"],"subject":"Hi","body":"Tomorrow","send_at":"2026-12-24T08:00:00+01:00"}'

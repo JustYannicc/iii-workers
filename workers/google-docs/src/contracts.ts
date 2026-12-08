@@ -149,7 +149,7 @@ export {
   Paragraph,
   Table,
 } from "./reading.ts";
-export { ServiceRefused, UnexpectedAnswer } from "signalbox-connect/service";
+export { ServiceRefused, UnexpectedAnswer } from "connect/service";
 
 export const createDocument = defineFunction({
   ...writes,

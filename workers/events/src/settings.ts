@@ -57,6 +57,6 @@ export type EventsSettings = typeof Settings.Type;
 
 export const settings = defineSettings({
   description:
-    "What signalbox-events stores, for how long, and how long a search may take.",
+    "What the events worker stores, for how long, and how long a search may take.",
   schema: Settings,
 });

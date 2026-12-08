@@ -1,10 +1,10 @@
 ---
-name: signalbox-connect
+name: connect
 description: >-
   Holds the accounts of outside services such as Todoist: a person connects one by signing in through a link, it renews itself, and other workers send requests as it. Use it to see which accounts exist, to get a sign-in link for a person, and to react when an account needs a person again.
 ---
 
-# signalbox-connect
+# connect
 
 Every outside service a person uses (a task list, a mailbox, a calendar) needs a sign-in before a worker can act there. This worker owns those sign-ins. A person opens a link, signs in at the service, and is sent back; from then on the account has a name, such as `personal` or `work`, and the functions of that service's worker take the name as their `account` argument. Nobody types or pastes a token, and no function here ever returns one.
 

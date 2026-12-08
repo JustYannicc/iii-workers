@@ -4,10 +4,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { withConnect } from "connect/testing";
+import type { Answer } from "connect/testing";
 import { Layer, Schema } from "effect";
 import { call, serve } from "iii-effect";
-import { withConnect } from "signalbox-connect/testing";
-import type { Answer } from "signalbox-connect/testing";
 
 import { answer, readPages, search, ServiceRefused } from "../src/contracts.ts";
 import { answerLive, readPagesLive, searchLive } from "../src/functions.ts";

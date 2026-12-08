@@ -1,5 +1,5 @@
 iii: v1
-name: signalbox-events
+name: events
 language: javascript
 description: Makes the engine's wide events searchable by any field.
 deploy: bundle
@@ -7,7 +7,6 @@ manifest: package.json
 license: Apache-2.0
 repo: https://github.com/JustYannicc/iii-workers
 tags:
-  - signalbox
   - observability
   - wide-events
 scripts:

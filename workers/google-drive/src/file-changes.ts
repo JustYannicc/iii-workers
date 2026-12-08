@@ -1,7 +1,7 @@
+import { given } from "connect/service";
 // Making, changing and removing files, and the labels on them. Every request is JSON: no bytes.
 import { Effect, Schema } from "effect";
 import { implement } from "iii-effect";
-import { given } from "signalbox-connect/service";
 
 import {
   copyFile,

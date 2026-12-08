@@ -1,7 +1,7 @@
 // How Google Sheets signs people in and where its API lives. Sheets is one service of the Google
 // suite: one Google sign-in serves Gmail, Drive, Sheets and any other Google service a person
 // turns on.
-import { defineService, suites } from "signalbox-connect/service";
+import { defineService, suites } from "connect/service";
 
 export const service = defineService(
   suites.google({

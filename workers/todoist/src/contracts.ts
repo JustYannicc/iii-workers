@@ -1,9 +1,9 @@
 /* oxlint-disable no-redeclare -- a schema and its type share a name. */
 // What the worker offers: ids, typed input and output, typed failures. Every function takes
 // `account`, the name of a connected Todoist account; without it the default account is used.
+import { Id } from "connect/service";
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect";
-import { Id } from "signalbox-connect/service";
 
 import { todoist } from "./service.ts";
 import {
@@ -16,7 +16,7 @@ import {
 } from "./shapes.ts";
 
 export { Comment, Due, Label, Project, Section, Task, page } from "./shapes.ts";
-export { ServiceRefused, UnexpectedAnswer } from "signalbox-connect/service";
+export { ServiceRefused, UnexpectedAnswer } from "connect/service";
 
 /** What any Todoist function can fail with. The first two say what a person has to do. */
 export const { Failure } = todoist;

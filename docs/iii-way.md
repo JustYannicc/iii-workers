@@ -203,7 +203,7 @@ A ✔ means `pnpm check:worker` ([#43](https://github.com/JustYannicc/iii-worker
 | iii | Ours | Kind | Why, or what to do | Evidence |
 | --- | --- | --- | --- | --- |
 | `iii: v1`, `language: javascript`, `deploy: bundle`, `manifest: package.json`, `license` (SPDX), one-sentence `description` — in all 94 of iii's. | The same in every worker. | same ✔ |  | source |
-| `name` equals the folder (CI-enforced) and is bare: `state`, not `iii-state`. | New workers and the templates: the folder. The eight older workers: `signalbox-<folder>`. | accident | The plain-names rename (#18) fixed the templates and scaffolds; the older workers are being renamed. The check requires `name` = the package name; it requires `name` = folder once they are. | source |
+| `name` equals the folder (CI-enforced) and is bare: `state`, not `iii-state`. | Every worker: the folder. | same ✔ | The plain-names rename (#18 for the templates and scaffolds, #23 for the rest) made every name its folder; `pnpm check:worker` requires it, and `node scripts/rename-plain.ts` renames a worker that still says `signalbox-<folder>`. | source |
 | `tags`: a non-empty list (CI-enforced). | Non-empty everywhere. | same ✔ |  | source |
 | `repo`: not in iii's own manifests; the publishing guide lists it. | Set to this repository. | same ✔ |  | docs |
 | `scripts.start` required, `scripts.setup` refused for a bundle. | The same; `pack-worker` refuses `setup`. | same ✔ |  | docs, source |
@@ -217,10 +217,10 @@ A ✔ means `pnpm check:worker` ([#43](https://github.com/JustYannicc/iii-worker
 | iii | Ours | Kind | Why, or what to do | Evidence |
 | --- | --- | --- | --- | --- |
 | `<worker>::<verb>` or `<worker>::<noun>::<verb>`, kebab-case; about 40 of 94 use a shorter domain than the worker name. | `<x>::<verb>` and `<x>::<things>::<verb>`. | same ✔ |  | docs, source |
-| One prefix per worker. | Two: contracts use `<x>::`, the ids `iii-effect` builds (`on-config-change`, `ui-read`) use `signalbox-<x>::`. | accident ✔ | Disappears with the rename, when `<x>` is the worker's name. The check then requires every id to start with `<name>::`. | source |
+| One prefix per worker. | One: `<name>::`, for contracts and the ids `iii-effect` builds (`on-config-change`, `ui-read`) alike. | same ✔ | Since the rename (#23) the worker's name is its prefix; `pnpm check:worker` requires every id to start with `<name>::`. | source |
 | Events: `<worker>::on-<event>`, `private: true`, the handler returns the event. | The same (`media::on-job`, `connect::accounts::on-changed`). | same |  | docs, source |
 | `<worker>::on-config-change` with `metadata: { internal: true }`, so `engine::functions::list` leaves it out (69 workers). | Registered as an ordinary function: the live engine listed `events` and `reader` hooks beside their real functions. | accident | Fixed: `defineFunction` takes `internal: true` and the settings hook sets it ([#26](https://github.com/JustYannicc/iii-workers/pull/26), merged). | source, run |
-| `metadata: { internal: true }` on all plumbing: route and observer targets, console assets (81 workers). | Only `ui-read`. `connect::pages::*` (routes), `connect::tokens::on-store-changed` (an observer's target), `door::mcp` and `events`' `on-log` are listed. | accident | Marked `internal: true` in [#47](https://github.com/JustYannicc/iii-workers/pull/47). | source, run |
+| `metadata: { internal: true }` on all plumbing: route and observer targets, console assets (81 workers). | Only `ui-read`. `connect::pages::*` (routes), `connect::tokens::on-store-changed` (an observer's target), `mcp-apps::mcp` and `events`' `on-log` are listed. | accident | Marked `internal: true` in [#47](https://github.com/JustYannicc/iii-workers/pull/47). | source, run |
 | `metadata: { trace_hidden: true }` hides plumbing spans (23 workers). | Not used. | accident | Low value: a wide event per invocation already says what happened. Worth it only on a hot path such as `events`' `on-log`. | docs |
 | `private: true` for functions only the worker calls. | The same (`defineFunction({ private: true })`). | same |  | source |
 
@@ -257,7 +257,7 @@ A ✔ means `pnpm check:worker` ([#43](https://github.com/JustYannicc/iii-worker
 | iii | Ours | Kind | Why, or what to do | Evidence |
 | --- | --- | --- | --- | --- |
 | `# <name>`, one paragraph, `## Install` (`iii call compose::add worker=<name>`), `## Quickstart` (1–3 functions, ≤30 lines), `## Configuration`; a how-to, not a reference (`worker-readme.md`). | `# <name>`, then `## Functions`, `## View`, `## Settings`, `## Permissions`, `## Observability`; no Install, no Quickstart; Settings instead of Configuration. | accident ✔ | The README is the worker's page on the registry: a stranger needs Install and Quickstart first. The templates are converted ([#46](https://github.com/JustYannicc/iii-workers/pull/46)); our Functions, Permissions and Observability sections stay after iii's three. The eight older workers are on `README_NOT_YET`, which can only shrink. | docs, source |
-| Links absolute: a relative link out of the worker folder 404s on the registry. | `../door`, `../connect/README.md#…` in several READMEs. | accident ✔ | The templates link absolutely ([#46](https://github.com/JustYannicc/iii-workers/pull/46)); the older workers convert with their README. | docs |
+| Links absolute: a relative link out of the worker folder 404s on the registry. | `../mcp-apps`, `../connect/README.md#…` in several READMEs. | accident ✔ | The templates link absolutely ([#46](https://github.com/JustYannicc/iii-workers/pull/46)); the older workers convert with their README. | docs |
 | Names the workers it needs through `dependencies`. | `docs/publishing.md` asks the README to name them instead; several don't. | accident | Moot once `dependencies` are declared (above). | source |
 
 ### Versions and publishing
@@ -293,7 +293,7 @@ A ✔ means `pnpm check:worker` ([#43](https://github.com/JustYannicc/iii-worker
 
 | iii | Ours | Kind | Why, or what to do | Evidence |
 | --- | --- | --- | --- | --- |
-| `registry check` (offline) wants a `.tar.gz` with `iii.worker.yaml` at its root, `name`, `scripts.start`, no `scripts.setup`. | `signalbox-hello`'s bundle passes. | same |  | run |
+| `registry check` (offline) wants a `.tar.gz` with `iii.worker.yaml` at its root, `name`, `scripts.start`, no `scripts.setup`. | `greeter`'s bundle (then `signalbox-hello`) passes. | same |  | run |
 | A bundle without `scripts.install` warns on every start; iii's bundles set one. | None set. | accident | Set `install: ""`: there is nothing to install. | docs |
 | `registry publish` takes `--tag next` for a candidate and `--access` for a private `@org/name` (CLI 0.10). | `publish-worker` passes only `--publish` and drops every other flag silently. | accident | Pass the flags on, or refuse them. | source, run |
 | The version comes from the worker folder's `package.json`; private binaries are allowed to any organisation. | `docs/publishing.md` says the bundle's `package.json`, and that binaries need a verified organisation. | accident | Correct the doc. | docs |

@@ -1,12 +1,12 @@
+import { request } from "connect/contracts";
+import { withConnect } from "connect/testing";
+import type { Answer, Sent } from "connect/testing";
 // The worker's functions with connect standing in, answered by a fixed Google answer or by the
 // in-memory fake of Google Forms (live/fake.ts), which refuses what Google refuses.
 import { Effect, Layer } from "effect";
 import type { WideEvent } from "evlog";
 import { implement, serve, testLayer } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
-import { request } from "signalbox-connect/contracts";
-import { withConnect } from "signalbox-connect/testing";
-import type { Answer, Sent } from "signalbox-connect/testing";
 
 import fake from "../live/fake.ts";
 import { functions } from "../src/functions.ts";

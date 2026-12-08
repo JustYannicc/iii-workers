@@ -1,10 +1,10 @@
+import { Id } from "connect/service";
 // What a person can do in Google Calendar that Google's API does not offer. Each has its function
 // already, under the name and with the input and output it will keep, so a caller's code does not
 // change the day its route is built: today it fails with NeedsAnotherRoute, naming that route.
 import { Schema } from "effect";
 import { reads, writes } from "google-suite";
 import { defineFunction } from "iii-effect";
-import { Id } from "signalbox-connect/service";
 
 import { ListEntry, Setting, WorkingHours } from "./calendar-shapes.ts";
 import {

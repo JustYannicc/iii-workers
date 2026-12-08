@@ -1,7 +1,7 @@
 iii: v1
 name: google-slides
 language: javascript
-description: Reads and edits a person's Google Slides presentations, for any Google account connected through signalbox-connect.
+description: Reads and edits a person's Google Slides presentations, for any Google account connected through the connect worker.
 deploy: bundle
 manifest: package.json
 license: Apache-2.0

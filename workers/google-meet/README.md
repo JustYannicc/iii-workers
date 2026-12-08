@@ -1,15 +1,15 @@
 # google-meet
 
-A person's Google Meet as functions on the engine: past and ongoing conferences, who took part, recordings, transcripts and Gemini's notes, and meeting spaces and their members, for any Google account connected through [`signalbox-connect`](https://github.com/JustYannicc/iii-workers/tree/main/workers/connect).
+A person's Google Meet as functions on the engine: past and ongoing conferences, who took part, recordings, transcripts and Gemini's notes, and meeting spaces and their members, for any Google account connected through [`connect`](https://github.com/JustYannicc/iii-workers/tree/main/workers/connect).
 
 Meet is a service of the Google suite. One Google sign-in serves [Gmail](https://github.com/JustYannicc/iii-workers/tree/main/workers/gmail), [Google Drive](https://github.com/JustYannicc/iii-workers/tree/main/workers/google-drive), Meet and any other Google service a person turns on; turning one on later asks Google only for what it adds. The worker holds no token.
 
-**Where it sits in iii.** iii has no meetings layer, so this worker is it. What a meeting leaves behind belongs to other workers: a transcript or smart note is a Google Doc, read as text with `google-drive::files::read`; a recording is an MP4 in Drive, for [`signalbox-media`](https://github.com/JustYannicc/iii-workers/tree/main/workers/media) or iii's `voice` worker to put into words once connect can carry its bytes (see [Not here](#not-here)).
+**Where it sits in iii.** iii has no meetings layer, so this worker is it. What a meeting leaves behind belongs to other workers: a transcript or smart note is a Google Doc, read as text with `google-drive::files::read`; a recording is an MP4 in Drive, for [`media`](https://github.com/JustYannicc/iii-workers/tree/main/workers/media) or iii's `voice` worker to put into words once connect can carry its bytes (see [Not here](#not-here)).
 
 ## Install
 
 ```sh
-iii call compose::add worker=google-meet worker=signalbox-connect
+iii call compose::add worker=google-meet worker=connect
 ```
 
 ## Quickstart
@@ -74,7 +74,7 @@ Every function takes `account`, the name of a connected Google account, and uses
 | `google-meet::members::create`, `google-meet::members::update`, `google-meet::members::batch-update`, `google-meet::members::delete` | Adds a member by email, changes roles (one or up to 500), removes one |
 
 ```sh
-pnpm --filter signalbox-connect dev
+pnpm --filter connect dev
 pnpm --filter google-meet dev
 pnpm call google-meet::conferences::list '{"filter":"start_time>=\"2026-12-01T00:00:00Z\""}'
 pnpm call google-meet::transcripts::list '{"account":"work","conference_id":"<id from the list>"}'

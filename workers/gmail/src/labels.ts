@@ -1,9 +1,9 @@
+import { given } from "connect/service";
 // Labels: each account's, with counts when asked, and a label named by id or by name resolved to
 // its id for changing messages.
 import { Effect, Schema } from "effect";
 import { everyAccount } from "google-suite";
 import { EvlogLogger, implement } from "iii-effect";
-import { given } from "signalbox-connect/service";
 
 import { listLabels } from "./contracts.ts";
 import { AT_ONCE, Label, LabelList, ME } from "./google.ts";

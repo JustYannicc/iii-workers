@@ -3,11 +3,11 @@
 // run when its time comes, or by a cancel before that, never both.
 import { randomBytes } from "node:crypto";
 
+import { ServiceUnavailable } from "connect/contracts";
 import { Effect, Schedule, Schema } from "effect";
 import { call } from "iii-effect";
 import type { CallFailed } from "iii-effect";
 import { stateGet, stateList, stateSet, stateSwap } from "iii-effect/state";
-import { ServiceUnavailable } from "signalbox-connect/contracts";
 
 import { InvalidTime } from "./scheduled-contracts.ts";
 

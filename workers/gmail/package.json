@@ -13,13 +13,13 @@
     "test": "node --test \"tests/*.test.ts\""
   },
   "dependencies": {
+    "connect": "workspace:*",
     "effect": "4.2.0",
     "evlog": "2.39.0",
     "google-suite": "workspace:*",
     "iii-effect": "workspace:*",
     "iii-effect-workflow": "workspace:*",
-    "linkedom": "0.18.15",
-    "signalbox-connect": "workspace:*"
+    "linkedom": "0.18.15"
   },
   "devDependencies": {
     "@types/node": "^24.10.0",

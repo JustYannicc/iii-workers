@@ -1,13 +1,13 @@
 # vercel
 
-Vercel's teams, projects, deployments, build logs and environment variable names as functions on the engine, for any Vercel access token linked through [`signalbox-connect`](https://github.com/JustYannicc/iii-workers/tree/main/workers/connect). Every function only reads.
+Vercel's teams, projects, deployments, build logs and environment variable names as functions on the engine, for any Vercel access token linked through [`connect`](https://github.com/JustYannicc/iii-workers/tree/main/workers/connect). Every function only reads.
 
 The worker holds no token and has no settings. It tells connect how Vercel is reached, and sends every request through `connect::request`, which adds the account's token.
 
 ## Install
 
 ```sh
-iii call compose::add worker=vercel worker=signalbox-connect
+iii call compose::add worker=vercel worker=connect
 ```
 
 ## Quickstart
@@ -24,7 +24,7 @@ iii call vercel::deployments::events deployment=dpl_…
 
 ## Configuration
 
-No settings: Vercel access tokens are linked through `signalbox-connect`.
+No settings: Vercel access tokens are linked through `connect`.
 
 Create an access token at Vercel (Account Settings, Tokens). Its scope decides what it reaches:
 
@@ -34,7 +34,7 @@ Create an access token at Vercel (Account Settings, Tokens). Its scope decides w
 | A team | that team's projects | yes, as far as is known (see below) |
 | A project | that one project | no: Vercel refuses it the user lookup connect checks a token with |
 
-Put the token in the engine's secret store and allow `signalbox-connect` to read it. Then open `<public_url>/connect`, give the account a name and the token's place, such as `secret://VERCEL_TOKEN`, and press **Link Vercel key**. Connect asks Vercel whose the token is (`GET /v2/user`) before it keeps the account, so a wrong or expired token is refused there. The token itself is never typed on the page or into a chat.
+Put the token in the engine's secret store and allow `connect` to read it. Then open `<public_url>/connect`, give the account a name and the token's place, such as `secret://VERCEL_TOKEN`, and press **Link Vercel key**. Connect asks Vercel whose the token is (`GET /v2/user`) before it keeps the account, so a wrong or expired token is refused there. The token itself is never typed on the page or into a chat.
 
 An agent can link one the same way:
 
@@ -68,7 +68,7 @@ Every function takes `account`, the name of a linked token, and uses the default
 Lists come in pages: `next_cursor` goes back as `cursor`. A deployment's commit (`ref`, `sha`, `message`) is gathered from Vercel's `meta`, whichever git host it names.
 
 ```sh
-pnpm --filter signalbox-connect dev
+pnpm --filter connect dev
 pnpm --filter vercel dev
 pnpm call vercel::deployments::list '{"project":"shop","limit":5}'
 ```

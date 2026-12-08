@@ -1,7 +1,7 @@
+import { given } from "connect/service";
 // A file's versions: what is known about them, keeping and publishing them, deleting them.
 import { Effect, Schema } from "effect";
 import { implement } from "iii-effect";
-import { given } from "signalbox-connect/service";
 
 import {
   deleteRevision,

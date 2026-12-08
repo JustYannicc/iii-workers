@@ -1,8 +1,8 @@
+import { given } from "connect/service";
 // Calendars themselves: read, made, changed, deleted, cleared and given away, with their working
 // hours, event labels and public addresses.
 import { Effect } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
-import { given } from "signalbox-connect/service";
 
 import {
   clearCalendar,

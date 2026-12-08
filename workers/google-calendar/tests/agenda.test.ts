@@ -3,11 +3,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { request } from "connect/contracts";
+import type { Sent } from "connect/testing";
 import { Effect, Layer } from "effect";
 import type { WideEvent } from "evlog";
 import { call, implement, serve, testLayer, waitFor } from "iii-effect";
-import { request } from "signalbox-connect/contracts";
-import type { Sent } from "signalbox-connect/testing";
 
 import { agenda, BadTimes, freeBusy, listCalendars } from "../src/contracts.ts";
 import { account, functions, google, withConnect } from "./harness.ts";

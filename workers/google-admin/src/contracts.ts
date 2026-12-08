@@ -2,7 +2,7 @@
 // contract, with typed input, output and failures, and the shapes they share. Every function takes
 // `account`, the name of a connected Google account that administers a Workspace; without it the
 // default account is used.
-export { ServiceRefused, UnexpectedAnswer } from "signalbox-connect/service";
+export { ServiceRefused, UnexpectedAnswer } from "connect/service";
 
 /** What any Google Admin function can fail with. The first two say what a person has to do. */
 export { Failure } from "./shared.ts";

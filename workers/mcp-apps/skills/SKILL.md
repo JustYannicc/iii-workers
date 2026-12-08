@@ -1,12 +1,12 @@
 ---
-name: signalbox-door
+name: mcp-apps
 description: >-
   The MCP address of each app on this engine, POST /mcp/<worker> on the http worker: an MCP host connected there gets the app's functions that have a view as tools and draws their views. Use it when a person wants an app's views in an MCP host such as Claude; agents on the engine call the app's functions directly.
 ---
 
-# signalbox-door
+# mcp-apps
 
-The door gives every app on the engine an MCP address of its own, `/mcp/<worker name>` on iii's `http` worker. An MCP host connected to that address is offered the app's functions that have a view as tools, and draws each view (an MCP App) beside the tool's result. It exists because iii's own `mcp-server` cannot carry views.
+`mcp-apps` (the door) gives every app on the engine an MCP address of its own, `/mcp/<worker name>` on iii's `http` worker. An MCP host connected to that address is offered the app's functions that have a view as tools, and draws each view (an MCP App) beside the tool's result. It exists because iii's own `mcp-server` cannot carry views.
 
 One address per app is the security boundary: a view can call only the server that showed it, so it reaches only its own app's functions, and of those only the read-only and the view-only ones.
 
@@ -21,8 +21,8 @@ One address per app is the security boundary: a view can call only the server th
 - It offers only functions whose metadata has `ui`, of one app per address. For every other function, call it directly or use iii's `mcp-server`.
 - It holds no sign-in: whoever reaches the address can call what it offers. Do not publish it beyond the people who may.
 - It cannot tell a view's call from the model's; which of them may call what is the MCP host's to enforce.
-- Do not call `door::mcp` yourself; the `http` worker calls it with each request. Do not call `signalbox-door::on-config-change`.
+- Do not call `mcp-apps::mcp` yourself; the `http` worker calls it with each request. Do not call `mcp-apps::on-config-change`.
 
 ## Functions
 
-- `door::mcp` — the MCP endpoint of one app: tools, `ui://` views and their calls, over stateless Streamable HTTP.
+- `mcp-apps::mcp` — the MCP endpoint of one app: tools, `ui://` views and their calls, over stateless Streamable HTTP.

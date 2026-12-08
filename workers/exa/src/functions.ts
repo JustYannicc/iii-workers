@@ -1,9 +1,9 @@
 /* oxlint-disable no-redeclare -- a schema and its type share a name. */
 // The handlers: each is one request through connect, decoded with Exa's own answer shape and
 // turned into the contract's. What a caller leaves out comes from the settings.
+import { given } from "connect/service";
 import { Effect, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
-import { given } from "signalbox-connect/service";
 
 import { answer, readPages, search } from "./contracts.ts";
 import type { Page } from "./contracts.ts";

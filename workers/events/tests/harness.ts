@@ -73,7 +73,7 @@ export const incoming = (
 export const logRecord = (event: Record<string, unknown>, time: number) => ({
   attributes: { "evlog.wide_event": true, outcome: event.outcome ?? "success" },
   body: JSON.stringify(event),
-  service_name: "signalbox-shop",
+  service_name: "shop",
   severity_text: "INFO",
   span_id: event.spanId ?? null,
   timestamp_unix_nano: time * 1e6,
@@ -84,7 +84,7 @@ export const logRecord = (event: Record<string, unknown>, time: number) => ({
 export const temporaryFile = (
   cleanup: (remove: () => void) => void
 ): string => {
-  const dir = mkdtempSync(path.join(tmpdir(), "signalbox-events-"));
+  const dir = mkdtempSync(path.join(tmpdir(), "events-"));
   cleanup(() => {
     rmSync(dir, { force: true, recursive: true });
   });
@@ -143,8 +143,8 @@ export const workerOn = (
       recorder({
         file,
         now: options.now ?? (() => NOON),
-        name: "signalbox-events",
-        own: options.own ?? "signalbox-events",
+        name: "events",
+        own: options.own ?? "events",
         settings: () => recorderSettings,
       })
     ),

@@ -1,5 +1,5 @@
 // The fake's contact groups, copying other contacts, and the Workspace directory.
-import type { Answer, Sent } from "signalbox-connect/testing";
+import type { Answer, Sent } from "connect/testing";
 
 import type { Book, Group } from "./book.ts";
 import {

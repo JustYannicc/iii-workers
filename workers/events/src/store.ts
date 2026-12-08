@@ -18,7 +18,7 @@ export class Store extends Context.Service<
     /** The open store, or `StoreUnavailable` while there is none to read. */
     readonly open: Effect.Effect<OpenStore, StoreUnavailable>;
   }
->()("signalbox-events/Store") {}
+>()("events/Store") {}
 
 /**
  * Where the store is kept: `EVENTS_DATA_DIR`, else `data/events` under the working directory

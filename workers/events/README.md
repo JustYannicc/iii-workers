@@ -1,11 +1,11 @@
-# signalbox-events
+# events
 
 Finds wide events by any field. Every function call on an engine whose workers use [`iii-effect`](https://github.com/JustYannicc/iii-workers/tree/main/packages/iii-effect) leaves one wide event: what the call learned, its outcome, its trace id. The engine keeps the newest of them for an hour and lists them by trace, time and severity only, so there is no way to ask for "the event where the order number is 1042". This worker stores each wide event as the engine receives it and answers that: from something you know (an order number, an account, a link, a failure) to the events, and from each event to its trace.
 
 ## Install
 
 ```sh
-iii call compose::add worker=signalbox-events
+iii call compose::add worker=events
 ```
 
 ## Quickstart
@@ -27,7 +27,7 @@ iii call engine::traces::tree trace_id=<trace>
 
 ## Configuration
 
-Entry `signalbox-events` in iii's configuration worker. Change it with `configuration::set` (or by editing the engine's `config/signalbox-events.yaml`); it applies without a restart.
+Entry `events` in iii's configuration worker. Change it with `configuration::set` (or by editing the engine's `config/events.yaml`); it applies without a restart.
 
 | Setting | Default | What it does |
 | --- | --- | --- |
@@ -40,7 +40,7 @@ Entry `signalbox-events` in iii's configuration worker. Change it with `configur
 
 ```json
 {
-  "id": "signalbox-events",
+  "id": "events",
   "value": {
     "retentionDays": 14,
     "neverStore": ["*password*", "*token", "customer.email"]
@@ -117,7 +117,7 @@ A touch that arrives while a session is ending opens a new one under the same ke
 The engine calls the event function `observability::on-log` for every log record it stores. The worker observes it with a filter, so the engine delivers only records marked `evlog.wide_event` (the mark `iii-effect` puts on each wide event), and stores those whose body is a JSON object.
 
 - **It cannot slow the calls that produced the events.** The engine stores a record and hands it to observers on a separate task; nothing waits for an observer. The worker takes a record by putting it in memory and answering, and writes batches a few times a second.
-- **It cannot feed itself.** The recorder runs in a thread of its own with a second connection to the engine, `signalbox-events-recorder`, that has telemetry switched off: taking a record leaves no wide event and no span. (On the worker's own connection each record would leave a span holding the whole record in the engine's trace store.) The engine also keeps records produced inside an `on-log` activation from reaching `on-log` again. And the worker's own wide events, one per search with what was searched for on it, are not stored: a search never finds earlier searches.
+- **It cannot feed itself.** The recorder runs in a thread of its own with a second connection to the engine, `events-recorder`, that has telemetry switched off: taking a record leaves no wide event and no span. (On the worker's own connection each record would leave a span holding the whole record in the engine's trace store.) The engine also keeps records produced inside an `on-log` activation from reaching `on-log` again. And the worker's own wide events, one per search with what was searched for on it, are not stored: a search never finds earlier searches.
 - **The store** is one SQLite file through Node's built-in `node:sqlite`: each event's JSON, and one row per leaf of it, `(field, value, event)`, which is the index. An event's id is its time, so newest-first and time windows need no second index. The same field/value index is what ClickHouse-based log stores build for this; at a few million events on one server a file needs no second process. It is not iii's `database` worker (which Effect's `SqlClient` runs on here, through `iii-effect-adapters`): every insert and every search would be a call through the engine, and any caller of that worker could read and write the tables.
 - **Searches do not hold the worker.** A search runs a few milliseconds at a time and lets other calls in between; interrupting the caller stops it.
 
@@ -151,7 +151,7 @@ Beyond a few million events the single file is the limit: writes slow as the ind
 
 ## Permissions
 
-The five functions only read, so agents may call them without approval where they may see every event. `signalbox-events::on-log` takes log records from the engine's observer and `signalbox-events::on-config-change` re-reads the settings; agents may not call either.
+The five functions only read, so agents may call them without approval where they may see every event. `events::on-log` takes log records from the engine's observer and `events::on-config-change` re-reads the settings; agents may not call either.
 
 ## Observability
 

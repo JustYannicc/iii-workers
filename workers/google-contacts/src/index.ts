@@ -12,7 +12,7 @@ process.env.III_DISABLE_TRACE_PAYLOADS ??= "1";
 
 const worker = layer({
   description:
-    "Reads and changes the people a person keeps in Google Contacts, their groups and their organization's directory, for any Google account connected through signalbox-connect.",
+    "Reads and changes the people a person keeps in Google Contacts, their groups and their organization's directory, for any Google account connected through the connect worker.",
   name: manifest.name,
   version: manifest.version,
 });

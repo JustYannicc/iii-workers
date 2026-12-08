@@ -2,9 +2,9 @@
 // made of the API calls it takes.
 import { randomUUID } from "node:crypto";
 
+import { given } from "connect/service";
 import { Clock, Effect } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
-import { given } from "signalbox-connect/service";
 
 import { BadTimes } from "./common.ts";
 import { PRIMARY, read } from "./events.ts";

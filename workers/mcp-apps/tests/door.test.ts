@@ -20,17 +20,17 @@ const fn = (id: string) =>
 // Two apps as the engine lists them: shop with a view, a view-only helper, a function open to
 // both that changes things, and one with no view; vault with a view-only function of its own.
 const LISTING: Record<string, readonly ListedFunction[]> = {
-  "signalbox-shop": [
+  shop: [
     {
       description: "Greets.",
       function_id: "shop::greet",
       metadata: {
         read_only: true,
         ui: {
-          resourceUri: "ui://signalbox-shop/greet.html",
+          resourceUri: "ui://shop/greet.html",
           visibility: ["model", "app"],
         },
-        ui_read: "signalbox-shop::ui-read",
+        ui_read: "shop::ui-read",
       },
     },
     {
@@ -47,11 +47,11 @@ const LISTING: Record<string, readonly ListedFunction[]> = {
     },
     { function_id: "shop::welcome", metadata: null },
     {
-      function_id: "signalbox-shop::ui-read",
+      function_id: "shop::ui-read",
       metadata: { internal: true },
     },
   ],
-  "signalbox-vault": [
+  vault: [
     {
       function_id: "vault::wipe",
       metadata: { ui: { visibility: ["app"] } },
@@ -84,7 +84,7 @@ const engine = serve(
   implement(functionsList, ({ worker }) =>
     Effect.suspend(() => {
       listings += 1;
-      return worker === "signalbox-broken"
+      return worker === "broken"
         ? Effect.die(new Error("the engine is away"))
         : Effect.succeed({ functions: LISTING[worker] ?? [] });
     })
@@ -110,7 +110,7 @@ const engine = serve(
   implement(
     defineFunction({
       description: "x",
-      id: "signalbox-shop::ui-read",
+      id: "shop::ui-read",
       input: Schema.Struct({ uri: Schema.String }),
       output: Schema.Struct({
         _meta: Schema.Record(Schema.String, Schema.Json),
@@ -138,7 +138,7 @@ const door = (closedApps: readonly string[] = []) =>
         origins: ["http://127.0.0.1:8418"],
       })
     ),
-    Layer.provideMerge(testLayer({ name: "signalbox-door" }))
+    Layer.provideMerge(testLayer({ name: "mcp-apps" }))
   );
 
 /** POST one MCP message to `/mcp/<app>`; the HTTP answer, its body parsed. */
@@ -195,7 +195,7 @@ const rpc = async (
 };
 
 await test("an app's address lists its functions with ui metadata, and only them", async () => {
-  const { result } = await rpc("signalbox-shop", "tools/list");
+  const { result } = await rpc("shop", "tools/list");
   const tools = Schema.decodeUnknownSync(Tools)(result?.tools);
   assert.deepEqual(
     tools.map((tool) => [tool.name, tool._meta]),
@@ -204,10 +204,10 @@ await test("an app's address lists its functions with ui metadata, and only them
         "shop__greet",
         {
           ui: {
-            resourceUri: "ui://signalbox-shop/greet.html",
+            resourceUri: "ui://shop/greet.html",
             visibility: ["model", "app"],
           },
-          "ui/resourceUri": "ui://signalbox-shop/greet.html",
+          "ui/resourceUri": "ui://shop/greet.html",
         },
       ],
       ["shop__shout", { ui: { visibility: ["app"] } }],
@@ -221,7 +221,7 @@ await test("an app's address lists its functions with ui metadata, and only them
 });
 
 await test("a call runs the app's function and answers its output as text and structured content", async () => {
-  const { result } = await rpc("signalbox-shop", "tools/call", {
+  const { result } = await rpc("shop", "tools/call", {
     arguments: { message: "Hi" },
     name: "shop__shout",
   });
@@ -233,7 +233,7 @@ await test("a call runs the app's function and answers its output as text and st
 
 await test("a view of one app cannot reach another app's function or view through its address", async () => {
   calls.length = 0;
-  const cross = await rpc("signalbox-shop", "tools/call", {
+  const cross = await rpc("shop", "tools/call", {
     arguments: { message: "x" },
     name: "vault__wipe",
   });
@@ -241,20 +241,20 @@ await test("a view of one app cannot reach another app's function or view throug
     code: -32_602,
     message: "Unknown tool: vault__wipe",
   });
-  const unlisted = await rpc("signalbox-shop", "tools/call", {
+  const unlisted = await rpc("shop", "tools/call", {
     arguments: { message: "x" },
     name: "shop__welcome",
   });
   assert.equal(unlisted.error?.code, -32_602);
-  const otherView = await rpc("signalbox-shop", "resources/read", {
-    uri: "ui://signalbox-vault/wipe.html",
+  const otherView = await rpc("shop", "resources/read", {
+    uri: "ui://vault/wipe.html",
   });
   assert.equal(otherView.error?.code, -32_002);
   assert.deepEqual(calls, []);
 });
 
 await test("a function whose tool name would read back as another id is left out", () => {
-  const offer = offerOf("signalbox-shop", [
+  const offer = offerOf("shop", [
     { function_id: "shop::a__b", metadata: { ui: { visibility: ["app"] } } },
     { function_id: "shop_::c", metadata: { ui: { visibility: ["app"] } } },
   ]);
@@ -263,7 +263,7 @@ await test("a function whose tool name would read back as another id is left out
 });
 
 await test("an empty batch is an invalid request", async () => {
-  const { body, status } = await post("signalbox-shop", []);
+  const { body, status } = await post("shop", []);
   assert.equal(status, 400);
   assert.deepEqual(body, {
     error: { code: -32_600, message: "Invalid Request" },
@@ -273,28 +273,28 @@ await test("an empty batch is an invalid request", async () => {
 });
 
 await test("a view address that climbs out of the app's own is refused", () => {
-  const offer = offerOf("signalbox-probe", [
+  const offer = offerOf("probe", [
     {
       function_id: "probe::show",
       metadata: {
         ui: {
-          resourceUri: "ui://signalbox-probe/../signalbox-shop/greet.html",
+          resourceUri: "ui://probe/../shop/greet.html",
         },
-        ui_read: "signalbox-probe::ui-read",
+        ui_read: "probe::ui-read",
       },
     },
-    { function_id: "signalbox-probe::ui-read", metadata: { internal: true } },
+    { function_id: "probe::ui-read", metadata: { internal: true } },
   ]);
   assert.equal(offer.tools.get("probe__show")?.view, undefined);
 });
 
 await test("an app cannot claim another app's view address", () => {
-  const offer = offerOf("signalbox-vault", [
+  const offer = offerOf("vault", [
     {
       function_id: "vault::show",
       metadata: {
-        ui: { resourceUri: "ui://signalbox-shop/greet.html" },
-        ui_read: "signalbox-shop::ui-read",
+        ui: { resourceUri: "ui://shop/greet.html" },
+        ui_read: "shop::ui-read",
       },
     },
   ]);
@@ -303,18 +303,18 @@ await test("an app cannot claim another app's view address", () => {
 });
 
 await test("the views are resources, read through the app's ui_read function", async () => {
-  const listed = await rpc("signalbox-shop", "resources/list");
+  const listed = await rpc("shop", "resources/list");
   assert.deepEqual(listed.result, {
     resources: [
       {
         mimeType: "text/html;profile=mcp-app",
-        name: "signalbox-shop/greet.html",
-        uri: "ui://signalbox-shop/greet.html",
+        name: "shop/greet.html",
+        uri: "ui://shop/greet.html",
       },
     ],
   });
-  const read = await rpc("signalbox-shop", "resources/read", {
-    uri: "ui://signalbox-shop/greet.html",
+  const read = await rpc("shop", "resources/read", {
+    uri: "ui://shop/greet.html",
   });
   assert.deepEqual(read.result, {
     contents: [
@@ -322,41 +322,41 @@ await test("the views are resources, read through the app's ui_read function", a
         _meta: { ui: { prefersBorder: true } },
         mimeType: "text/html;profile=mcp-app",
         text: "<html>greet</html>",
-        uri: "ui://signalbox-shop/greet.html",
+        uri: "ui://shop/greet.html",
       },
     ],
   });
 });
 
 await test("initialize answers the protocol version asked for when it knows it", async () => {
-  const { result } = await rpc("signalbox-shop", "initialize", {
+  const { result } = await rpc("shop", "initialize", {
     capabilities: {},
     clientInfo: { name: "test", version: "1" },
     protocolVersion: "2025-06-18",
   });
   assert.equal(result?.protocolVersion, "2025-06-18");
   assert.deepEqual(result?.serverInfo, {
-    name: "signalbox-door/signalbox-shop",
+    name: "mcp-apps/shop",
     version: "0.0.1",
   });
 });
 
 await test("a notification gets 202 and no body; an unknown method an error", async () => {
-  const note = await post("signalbox-shop", {
+  const note = await post("shop", {
     jsonrpc: "2.0",
     method: "notifications/initialized",
   });
   assert.deepEqual(note, { body: undefined, status: 202 });
-  const unknown = await rpc("signalbox-shop", "sampling/createMessage");
+  const unknown = await rpc("shop", "sampling/createMessage");
   assert.equal(unknown.error?.code, -32_601);
 });
 
 await test("an app with nothing for the door, or a closed one, has no address", async () => {
   const shop = { id: 1, jsonrpc: "2.0", method: "initialize" };
-  const nobody = await post("signalbox-nobody", shop);
+  const nobody = await post("nobody", shop);
   assert.equal(nobody.status, 404);
-  const closed = await post("signalbox-shop", shop, {
-    closed: ["signalbox-shop"],
+  const closed = await post("shop", shop, {
+    closed: ["shop"],
   });
   assert.equal(closed.status, 404);
 });
@@ -365,7 +365,7 @@ await test("a browser page is let in only from a listed origin; a request with n
   const message = { id: 1, jsonrpc: "2.0", method: "ping" };
   const from = async (origin?: string) => {
     const answer = await post(
-      "signalbox-shop",
+      "shop",
       message,
       origin === undefined ? {} : { headers: { origin } }
     );
@@ -381,7 +381,7 @@ await test("a browser page is let in only from a listed origin; a request with n
 });
 
 await test("a failing function answers isError with what it said", async () => {
-  const { result } = await rpc("signalbox-shop", "tools/call", {
+  const { result } = await rpc("shop", "tools/call", {
     arguments: { message: 42 },
     name: "shop__greet",
   });
@@ -393,7 +393,7 @@ await test("a failing function answers isError with what it said", async () => {
 });
 
 await test("a typed failure answers isError with its tag and fields", async () => {
-  const { result } = await rpc("signalbox-shop", "tools/call", {
+  const { result } = await rpc("shop", "tools/call", {
     arguments: { message: "x" },
     name: "shop__refuse",
   });
@@ -404,7 +404,7 @@ await test("a typed failure answers isError with its tag and fields", async () =
 });
 
 await test("when the engine cannot be listed, each message says so", async () => {
-  const { body, status } = await post("signalbox-broken", [
+  const { body, status } = await post("broken", [
     { id: 1, jsonrpc: "2.0", method: "tools/list" },
     { id: 2, jsonrpc: "2.0", method: "ping" },
   ]);
@@ -416,7 +416,7 @@ await test("when the engine cannot be listed, each message says so", async () =>
 
 await test("a batch reads the app's functions from the engine once", async () => {
   listings = 0;
-  const { body } = await post("signalbox-shop", [
+  const { body } = await post("shop", [
     { id: 1, jsonrpc: "2.0", method: "tools/list" },
     { id: 2, jsonrpc: "2.0", method: "resources/list" },
     {

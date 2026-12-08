@@ -8,7 +8,7 @@ description: >-
 
 This worker reaches a person's Google Photos the only ways Google allows since 2025. Their own photos are reached by picking: `google-photos::sessions::create` answers a link; the person opens it, signed in to the same Google account, chooses photos and videos in Google's own page and presses Done; the worker then reads what they picked. Separately, the worker can keep albums of its own in their library and read and describe media items it uploaded itself; it never sees the person's other albums or photos that way.
 
-Each function acts in one Google account connected through `signalbox-connect`; the worker holds no token. Every function takes the account's name as `account`, and uses the default account when it is left out. Picking needs the `google-photos` service turned on for the account; albums and library items need `google-photos-library`.
+Each function acts in one Google account connected through `connect`; the worker holds no token. Every function takes the account's name as `account`, and uses the default account when it is left out. Picking needs the `google-photos` service turned on for the account; albums and library items need `google-photos-library`.
 
 ## When to Use
 

@@ -1,6 +1,6 @@
 // What the Drive fake does with bytes: answers base64 when connect asks for it, and reads an
 // upload's multipart body.
-import type { Answer } from "signalbox-connect/testing";
+import type { Answer } from "connect/testing";
 
 import type { Request } from "./fake-kit.ts";
 

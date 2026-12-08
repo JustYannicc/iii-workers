@@ -83,7 +83,7 @@ const answer = (
           typeof asked === "string" && VERSIONS.includes(asked)
             ? asked
             : VERSIONS[0],
-        serverInfo: { name: `signalbox-door/${app}`, version: "0.0.1" },
+        serverInfo: { name: `mcp-apps/${app}`, version: "0.0.1" },
       });
     }
     case "ping": {

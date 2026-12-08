@@ -1,6 +1,6 @@
 // How Todoist signs people in and where its API lives. This is everything connect needs to offer
 // "Connect Todoist"; the functions in this worker only ever name the service and an account.
-import { defineService } from "signalbox-connect/service";
+import { defineService } from "connect/service";
 
 export const todoist = defineService({
   api: {

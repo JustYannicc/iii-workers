@@ -1,8 +1,8 @@
+import { given } from "connect/service";
 // Sharing: permissions on a file or shared drive, and requests for access. Addresses go to
 // Google and back to the caller, never onto the wide event.
 import { Effect, Schema } from "effect";
 import { implement } from "iii-effect";
-import { given } from "signalbox-connect/service";
 
 import {
   createPermission,

@@ -1,3 +1,5 @@
+import { listAccounts } from "connect/contracts";
+import { defineService, suites } from "connect/service";
 // How Google Contacts signs people in and where its API (the People API) lives. Contacts is one
 // service of the Google suite: one Google sign-in serves it, Gmail, Drive and the rest.
 //
@@ -6,8 +8,6 @@
 // cannot grant would keep Contacts off for every personal Google account.
 import { Effect } from "effect";
 import { call } from "iii-effect";
-import { listAccounts } from "signalbox-connect/contracts";
-import { defineService, suites } from "signalbox-connect/service";
 
 export const service = defineService(
   suites.google({

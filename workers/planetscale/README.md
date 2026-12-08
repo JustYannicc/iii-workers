@@ -1,13 +1,13 @@
 # planetscale
 
-PlanetScale the platform as functions on the engine: organizations, databases, branches, metrics, Query Insights, backups, roles and deploy requests, for any PlanetScale account connected through [`signalbox-connect`](https://github.com/JustYannicc/iii-workers/tree/main/workers/connect).
+PlanetScale the platform as functions on the engine: organizations, databases, branches, metrics, Query Insights, backups, roles and deploy requests, for any PlanetScale account connected through [`connect`](https://github.com/JustYannicc/iii-workers/tree/main/workers/connect).
 
 The worker holds no token and has no settings. It tells connect how PlanetScale signs people in and where its API is, and sends every request through `connect::request`, which adds the account's token.
 
 ## Install
 
 ```sh
-iii call compose::add worker=planetscale worker=signalbox-connect
+iii call compose::add worker=planetscale worker=connect
 ```
 
 ## Quickstart
@@ -27,7 +27,7 @@ iii call planetscale::metrics::get organization=acme database=app-db branch=main
 
 ## Configuration
 
-No settings: PlanetScale accounts are connected through `signalbox-connect`.
+No settings: PlanetScale accounts are connected through `connect`.
 
 With both workers running, open `<public_url>/connect`, name the account and press **Connect PlanetScale**, or hand a person the link from `connect::accounts::sign-in` with `{"service":"planetscale"}`. They sign in at PlanetScale and choose which organizations and databases to allow.
 
@@ -88,7 +88,7 @@ Every function takes `account`, the name of a connected PlanetScale account, and
 | `planetscale::cluster-sizes::list` | The cluster sizes an organization can use, with prices when asked |
 
 ```sh
-pnpm --filter signalbox-connect dev
+pnpm --filter connect dev
 pnpm --filter planetscale dev
 pnpm call planetscale::organizations::list
 pnpm call planetscale::metrics::get '{"organization":"acme","database":"app-db","branch":"main","metrics":["queries","latency_p99"],"period":"1h"}'

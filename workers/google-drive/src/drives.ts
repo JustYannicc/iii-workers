@@ -1,9 +1,9 @@
 // Shared drives. Their names never go on the wide event.
 import { randomUUID } from "node:crypto";
 
+import { given } from "connect/service";
 import { Effect, Schema } from "effect";
 import { implement } from "iii-effect";
-import { given } from "signalbox-connect/service";
 
 import {
   createDrive,

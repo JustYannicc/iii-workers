@@ -1,8 +1,8 @@
+import type { Answer } from "connect/testing";
 // The fake's events: list, read, create, change, delete, occurrences, move, import, quick add, and
 // busy times, in the shapes Google documents
 // (https://developers.google.com/workspace/calendar/api/v3/reference/events).
 import { Schema } from "effect";
-import type { Answer } from "signalbox-connect/testing";
 
 import {
   calendarOf,

@@ -1,10 +1,10 @@
+import { Id } from "connect/service";
 // Typed changes to a form: its title and description, its settings, and its questions and other
 // items. Each is one forms.batchUpdate; google-forms::forms::batch-update takes Google's own
 // requests for anything else.
 import { Schema } from "effect";
 import { writes } from "google-suite";
 import { defineFunction } from "iii-effect";
-import { Id } from "signalbox-connect/service";
 
 import { account, Changed, Failure, formId, ItemNotFound } from "./shared.ts";
 

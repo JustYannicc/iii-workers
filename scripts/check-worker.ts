@@ -106,9 +106,8 @@ const checkWorker = async (folder: string): Promise<string[]> => {
   const read = (file: string) => readFileSync(path.join(dir, file), "utf-8");
   const pkg = readJson(path.join(dir, "package.json"));
   const name = text(pkg.name);
-  // Contracts use the folder's word, hooks iii-effect builds use the package name; they are one
-  // and the same once a worker's name is its folder.
-  const prefixes = [...new Set([folder, name])];
+  // The worker's name is its folder, so contracts and the hooks iii-effect builds share one prefix.
+  const prefixes = [name];
 
   const contracts: unknown = await import(
     pathToFileURL(path.join(dir, "src/contracts.ts")).href
@@ -142,6 +141,11 @@ const checkWorker = async (folder: string): Promise<string[]> => {
   ].filter((id) => !registered.some((fn) => fn.id === id));
   const known = [...registered, ...[...new Set(hooks)].map(hook)];
   const naming = [
+    ...(name === folder
+      ? []
+      : [
+          `its package is named ${name}, its folder ${folder}. Fix: name the package after its folder; an old signalbox-<name> is renamed by node scripts/rename-plain.ts`,
+        ]),
     ...(LAYER_NOUNS.includes(name)
       ? [
           `${name} is a bare noun kept for a layer over many vendors. Fix: name a vendor's product <vendor>-<product> (google-${name}); a brand of its own (gmail, jira) stays`,

@@ -3,12 +3,8 @@
 // the read asks again while the media worker answers working, and shows its stage meanwhile.
 import { Data, Duration, Effect } from "effect";
 import { call } from "iii-effect";
-import { transcript } from "signalbox-media/contracts";
-import type {
-  MediaFailed,
-  Step,
-  TranscriptDone,
-} from "signalbox-media/contracts";
+import { transcript } from "media/contracts";
+import type { MediaFailed, Step, TranscriptDone } from "media/contracts";
 
 import { Progress, setKind, stage, step } from "./progress.ts";
 import { plainReading } from "./reading.ts";
@@ -119,7 +115,7 @@ const ask = (link: string, youtube: boolean, fresh: boolean, asking: Asking) =>
           error.code === "function_not_found" && !asking.reached
             ? new Trouble({
                 message:
-                  "The media worker is not on this engine; the reader needs it for video and audio (iii call compose::add worker=signalbox-media).",
+                  "The media worker is not on this engine; the reader needs it for video and audio (iii call compose::add worker=media).",
                 reason: "unavailable",
               })
             : new Trouble({

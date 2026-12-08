@@ -109,7 +109,7 @@ const fakeThreads = (behaviour: { readonly stops: boolean }) => {
 const layerOf = (start: (data: RecorderData) => RecorderThread) =>
   recorderThread(start, {
     file: "/nowhere/events.sqlite",
-    name: "signalbox-events",
+    name: "events",
     restartAfter: 20,
     version: "0.0.1",
   }).pipe(Layer.provide(settings.of(DEFAULTS)));
@@ -148,8 +148,8 @@ await test("the recorder thread starts with the settings, reports its counts, an
   const [life] = threads.started;
   assert.deepEqual(life?.data, {
     file: "/nowhere/events.sqlite",
-    name: "signalbox-events",
-    role: "signalbox-events-recorder",
+    name: "events",
+    role: "events-recorder",
     settings: {
       catchUp: DEFAULTS.catchUp,
       maxMegabytes: DEFAULTS.maxMegabytes,

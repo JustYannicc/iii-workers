@@ -1,7 +1,7 @@
 /* oxlint-disable no-redeclare, max-classes-per-file -- a schema and its type share a name; the failures every Forms contract may name. */
 // What every Forms contract shares: the account, the form id, failures, and the shape of a form.
+import { Id } from "connect/service";
 import { Schema } from "effect";
-import { Id } from "signalbox-connect/service";
 
 import { service } from "../service.ts";
 

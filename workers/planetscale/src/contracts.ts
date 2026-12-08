@@ -1,10 +1,10 @@
+import { Id } from "connect/service";
 // What the worker offers: ids, typed input and output, typed failures. Every function takes
 // `account`, the name of a connected PlanetScale account; without it the default account is used.
 // Every function only reads and is marked `readOnly`, except creating and deleting a branch.
 // The metrics and Query Insights contracts are in performance-contracts.ts.
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect";
-import { Id } from "signalbox-connect/service";
 
 import {
   account,
@@ -29,7 +29,7 @@ import {
   Role,
 } from "./schemas.ts";
 
-export { ServiceRefused, UnexpectedAnswer } from "signalbox-connect/service";
+export { ServiceRefused, UnexpectedAnswer } from "connect/service";
 export { Failure } from "./fields.ts";
 // Every contract is reachable from here, as tooling that reads a worker's contracts expects.
 export {

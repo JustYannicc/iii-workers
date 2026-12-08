@@ -4,9 +4,9 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
+import { withConnect } from "connect/testing";
 import { Predicate } from "effect";
 import { call } from "iii-effect";
-import { withConnect } from "signalbox-connect/testing";
 
 import {
   listLicenses,

@@ -1,9 +1,9 @@
 /* oxlint-disable no-redeclare -- a schema and its type share a name. */
 // Filters, as users.settings.filters keeps them.
 // https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.settings.filters
+import { given } from "connect/service";
 import { Effect, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
-import { given } from "signalbox-connect/service";
 
 import { createFilter, deleteFilter, listFilters } from "./filter-contracts.ts";
 import { ME } from "./google.ts";

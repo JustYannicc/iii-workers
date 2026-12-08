@@ -1,9 +1,9 @@
+import { given } from "connect/service";
 // The handlers of comments and suggestions. Reading them is documents.get with comments included;
 // changing them is one batchUpdate request each. The wide event gets counts, never what anyone
 // wrote or who they are.
 import { Effect, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
-import { given } from "signalbox-connect/service";
 
 import { edit, one, rangeOf, replied } from "./batch.ts";
 import {

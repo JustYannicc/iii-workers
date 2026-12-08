@@ -1,10 +1,10 @@
+import { Id } from "connect/service";
 // What a person does in the Docs editor that no Google API offers. Each function has the input and
 // output it will keep once iii's browser worker does it in the editor; until then it fails with
 // NotOffered. Checked against the Docs API's request list:
 // https://developers.google.com/workspace/docs/api/reference/rest/v1/documents/request
 import { Schema } from "effect";
 import { writes } from "google-suite";
-import { Id } from "signalbox-connect/service";
 
 import {
   account,

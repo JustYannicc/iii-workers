@@ -17,7 +17,7 @@ import {
   serve,
 } from "iii-effect";
 // Another worker's contract, imported from its package.
-import { price } from "signalbox-pricing/contracts";
+import { price } from "pricing/contracts";
 
 import manifest from "../package.json" with { type: "json" };
 
@@ -204,7 +204,7 @@ Function metadata the engine stores and lists (`engine::functions::list`), a con
 
 ### What a view may call
 
-MCP hosts let a view call only the MCP server that showed it. [`signalbox-door`](../../workers/door) gives each app its own address, so a view reaches only its own app's functions that have `ui` metadata. Of those, until rules decide per call:
+MCP hosts let a view call only the MCP server that showed it. [`mcp-apps`](../../workers/mcp-apps) gives each app its own address, so a view reaches only its own app's functions that have `ui` metadata. Of those, until rules decide per call:
 
 - **view-only functions** (`visibility: ["app"]`) run;
 - **read-only functions** (`readOnly: true`) run;
@@ -227,7 +227,7 @@ Whatever shows it, a view reaches every address its `csp` names. One that names 
 
 ### Seeing a view
 
-Run the worker and the door, then point an MCP host at the app's address: `http://<the http worker>/mcp/<worker>` (by default port 3111 on the engine's machine). The [reference host](https://github.com/modelcontextprotocol/ext-apps/tree/main/examples/basic-host) shows one without any account: `SERVERS='["http://127.0.0.1:3111/mcp/greeter"]' npm start`. A view's file is read again on every open, so an edit shows on the next call without a restart.
+Run the worker and [`mcp-apps`](../../workers/mcp-apps) (the door), then point an MCP host at the app's address: `http://<the http worker>/mcp/<worker>` (by default port 3111 on the engine's machine). The [reference host](https://github.com/modelcontextprotocol/ext-apps/tree/main/examples/basic-host) shows one without any account: `SERVERS='["http://127.0.0.1:3111/mcp/greeter"]' npm start`. A view's file is read again on every open, so an edit shows on the next call without a restart.
 
 ### Testing a view
 
@@ -378,7 +378,7 @@ evlog also prints each event in the worker's own output (pretty in development, 
 - From a session: the session's event lists the traces that touched it, and each of their events names the session's trace.
 - From a settings change: the `configuration::set` trace holds only the call; the reload is a separate trace the engine starts for `configuration::on-updated`. Its event carries the notice's invocation id, event type and time (`settings.change`), not the trace of the change: find it by entry and time.
 - From a time window: `engine::logs::list` also filters by time and severity. Its filters (engine 0.27) are trace id, span id, severity and time; it cannot search attributes. The engine keeps only its newest 1000 log records, for an hour (`logs_max_count`, `logs_retention_seconds`; checked on engine 0.27.1), so `total` never passes 1000 and a busy engine's list reaches back minutes, not the hour.
-- From something the event holds (an order number, an account, a link, a failure): [`signalbox-events`](../../workers/events) stores every wide event and searches it by any field; each result carries its trace id.
+- From something the event holds (an order number, an account, a link, a failure): [`events`](../../workers/events) stores every wide event and searches it by any field; each result carries its trace id.
 
 ## Why one package
 

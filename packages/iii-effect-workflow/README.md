@@ -71,11 +71,11 @@ const approveLive = implement(approveOrder, ({ by, executionId }) =>
 runMain(
   serve(startLive, approveLive).pipe(
     Layer.provide(OrderLive),
-    Layer.provide(IIIWorkflow.layer({ worker: "signalbox-shop" })),
+    Layer.provide(IIIWorkflow.layer({ worker: "shop" })),
     Layer.provide(
       layer({
         description: "Takes orders.",
-        name: "signalbox-shop",
+        name: "shop",
         version: "1.0.0",
       })
     )

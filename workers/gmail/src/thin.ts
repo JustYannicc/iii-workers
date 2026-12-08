@@ -1,9 +1,9 @@
+import type { ServiceCall } from "connect/service";
 // Thin functions: one Gmail method each, its answer passed on in Google's own field names. The
 // settings, send-as, client-side encryption, history and watch functions are built this way.
 import { Effect, Schema } from "effect";
 import type { FunctionSpec } from "iii-effect";
 import { implement } from "iii-effect";
-import type { ServiceCall } from "signalbox-connect/service";
 
 import { service } from "./service.ts";
 

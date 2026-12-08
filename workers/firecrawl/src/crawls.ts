@@ -1,8 +1,8 @@
+import { given } from "connect/service";
 // Crawls run at Firecrawl: start one, read what it has so far, stop it. A crawl is capped by the
 // worker's settings before Firecrawl is asked, since every page costs a credit.
 import { Effect } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
-import { given } from "signalbox-connect/service";
 
 import {
   CancelAnswer,

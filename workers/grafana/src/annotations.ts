@@ -1,7 +1,7 @@
+import { given } from "connect/service";
 // Annotations: the notes on a Grafana's graphs, read and written.
 import { Clock, Effect, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
-import { given } from "signalbox-connect/service";
 
 import { createAnnotation, listAnnotations } from "./contracts.ts";
 import { grafana } from "./service.ts";

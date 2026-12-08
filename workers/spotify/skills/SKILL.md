@@ -6,9 +6,9 @@ description: >-
 
 # spotify
 
-This worker turns Spotify's Web API into functions. Each one acts as one Spotify account that a person connected by signing in through `signalbox-connect`; the worker itself holds no token. A person can connect several accounts and give each a name, such as `personal`. Every function takes that name as `account`, and uses the default account when it is left out.
+This worker turns Spotify's Web API into functions. Each one acts as one Spotify account that a person connected by signing in through `connect`; the worker itself holds no token. A person can connect several accounts and give each a name, such as `personal`. Every function takes that name as `account`, and uses the default account when it is left out.
 
-It needs `signalbox-connect` running on the same engine with Spotify's OAuth app set once by whoever runs the engine, and a connected account. Controlling playback needs Spotify Premium; reading and playlists do not.
+It needs `connect` running on the same engine with Spotify's OAuth app set once by whoever runs the engine, and a connected account. Controlling playback needs Spotify Premium; reading and playlists do not.
 
 ## When to Use
 

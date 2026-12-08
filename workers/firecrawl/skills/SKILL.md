@@ -8,7 +8,7 @@ description: >-
 
 This worker turns Firecrawl, a hosted search and scraping service, into functions. It covers what reading one link does not: finding pages by searching, listing every address of a site, reading a whole site or a part of it, and having a model pull named fields out of a page as JSON. Each call spends the person's Firecrawl credits.
 
-Each function acts as one Firecrawl account that a person connected through `signalbox-connect` by picking its API key from the secret store; the worker holds no key. Every function takes the account's name as `account` and uses the default account when it is left out. It needs `signalbox-connect` on the same engine and one connected Firecrawl account.
+Each function acts as one Firecrawl account that a person connected through `connect` by picking its API key from the secret store; the worker holds no key. Every function takes the account's name as `account` and uses the default account when it is left out. It needs `connect` on the same engine and one connected Firecrawl account.
 
 ## When to Use
 

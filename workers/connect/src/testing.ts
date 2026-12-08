@@ -1,4 +1,4 @@
-// Testing a service worker without an engine, connect or the service (`signalbox-connect/testing`):
+// Testing a service worker without an engine, connect or the service (`connect/testing`):
 // its functions on a test worker, with a stand-in for connect::request that records what it was
 // asked and answers as the service would. Given the service's description, it also holds the
 // worker to what connect would: a description connect refuses, a path connect would not send,

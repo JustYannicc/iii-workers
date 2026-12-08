@@ -1,9 +1,9 @@
+import type { Answer } from "connect/testing";
 // Drive for the local proof (packages/google-suite/live/stand-in.ts): a few made-up files per
 // account, answered in the shapes Drive documents, with the refusals the worker has to live with.
 //
 //   III_URL=ws://127.0.0.1:49364 node packages/google-suite/live/stand-in.ts workers/google-drive/live/fake.ts
 import { Predicate } from "effect";
-import type { Answer } from "signalbox-connect/testing";
 
 import type { Fake } from "../../../packages/google-suite/live/fake.ts";
 import { ACCOUNT } from "./fake-account.ts";

@@ -2,7 +2,7 @@
 // suite, and only a Workspace administrator's account can use it: Google refuses its scopes to
 // anyone else, so turn it on for that one account only. The Directory, Reports and Data Transfer
 // APIs all live under admin.googleapis.com.
-import { defineService, suites } from "signalbox-connect/service";
+import { defineService, suites } from "connect/service";
 
 const scope = (name: string) => `https://www.googleapis.com/auth/${name}`;
 

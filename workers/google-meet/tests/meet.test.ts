@@ -4,12 +4,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { listAccounts } from "connect/contracts";
+import type { Account } from "connect/contracts";
+import { withConnect } from "connect/testing";
+import type { Answer, Sent } from "connect/testing";
 import { Effect, Layer } from "effect";
 import { call, implement, serve } from "iii-effect";
-import { listAccounts } from "signalbox-connect/contracts";
-import type { Account } from "signalbox-connect/contracts";
-import { withConnect } from "signalbox-connect/testing";
-import type { Answer, Sent } from "signalbox-connect/testing";
 
 import {
   batchUpdateMembers,

@@ -1,6 +1,6 @@
 # google-contacts
 
-The people a person keeps in Google Contacts as functions on the engine, for any Google account connected through [`signalbox-connect`](https://github.com/JustYannicc/iii-workers/tree/main/workers/connect): find someone by name, email address or phone number across every connected Google account; read, list, create, change and delete saved contacts and their photos; manage contact groups (labels) and who is in them; list other contacts and save one; and search the Workspace directory of a person's organization. It works through Google's People API.
+The people a person keeps in Google Contacts as functions on the engine, for any Google account connected through [`connect`](https://github.com/JustYannicc/iii-workers/tree/main/workers/connect): find someone by name, email address or phone number across every connected Google account; read, list, create, change and delete saved contacts and their photos; manage contact groups (labels) and who is in them; list other contacts and save one; and search the Workspace directory of a person's organization. It works through Google's People API.
 
 iii ships no people layer: no stock worker reads an address book. [docs/upstream.md](https://github.com/JustYannicc/iii-workers/blob/main/docs/upstream.md#layers-a-service-plugs-into) proposes one, a stock `contacts` worker that forwards to a provider's worker (this one for Google), offering the same search, get, list and changes. Until it exists, this worker answers under its own name, `google-contacts::`, so it never takes the ids a stock `contacts` worker would use.
 
@@ -9,7 +9,7 @@ Contacts is a service of the Google suite. One Google sign-in serves it, [Gmail]
 ## Install
 
 ```sh
-iii call compose::add worker=google-contacts worker=signalbox-connect
+iii call compose::add worker=google-contacts worker=connect
 ```
 
 ## Quickstart
@@ -109,7 +109,7 @@ Google's People API does not offer everything Google Contacts does. These functi
 The planned browser route is iii's stock `browser` worker driving Google Contacts' own page behind the same function, so once it is built a caller will see no difference. It will need the Google account signed in once in the browser worker's shared, persistent profile, by a person (`browser::handoff` for the password and second factor); this worker never signs in.
 
 ```sh
-pnpm --filter signalbox-connect dev
+pnpm --filter connect dev
 pnpm --filter google-contacts dev
 pnpm call google-contacts::people::search '{"query":"ada"}'
 pnpm call google-contacts::people::get '{"resource_name":"<people/c… from the search>"}'

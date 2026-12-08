@@ -1,8 +1,8 @@
+import { defineService, given } from "connect/service";
 // How Trello signs people in and where its API lives: everything connect needs to offer
 // "Connect Trello". The functions in this worker only ever name the service and an account.
 import { Effect } from "effect";
 import { EvlogLogger } from "iii-effect";
-import { defineService, given } from "signalbox-connect/service";
 
 /** Put what a call is about on its wide event, beside the account and status the kit adds. */
 export const note = (

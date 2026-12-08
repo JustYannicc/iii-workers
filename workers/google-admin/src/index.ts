@@ -7,7 +7,7 @@ import { service } from "./service.ts";
 
 const worker = layer({
   description:
-    "A Google Workspace's administration for an administrator's Google account connected through signalbox-connect: users, groups, org units, domains, roles, devices, printers, rooms, audit and usage reports, data transfers.",
+    "A Google Workspace's administration for an administrator's Google account connected through connect: users, groups, org units, domains, roles, devices, printers, rooms, audit and usage reports, data transfers.",
   name: manifest.name,
   version: manifest.version,
 });

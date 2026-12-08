@@ -1,4 +1,4 @@
-# Agent permissions for the signalbox-reader worker. First match wins.
+# Agent permissions for the reader worker. First match wins.
 #
 # reader::read only reads: it fetches a link the agent names and returns text. It is allowed
 # without approval, as iii allows web::fetch, because reading links is what agents use it for.
@@ -15,6 +15,6 @@ version: 1
 
 rules:
   # Re-reads the worker's settings; only the configuration worker's event should run it.
-  - "!signalbox-reader::on-config-change"
+  - "!reader::on-config-change"
   - reader::read
   - reader::status

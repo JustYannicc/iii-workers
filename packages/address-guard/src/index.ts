@@ -1,7 +1,7 @@
 // Keeps a caller from using a worker that opens links to reach what only the worker's host can
 // reach: the host's own services, the private network around it, a tailnet. A worker checks
 // the address a link's name resolves to before it opens the link, and again for every redirect
-// it follows itself. signalbox-reader and signalbox-media use it.
+// it follows itself. reader and media use it.
 //
 // What this cannot close: the name is looked up here and again by whatever makes the request,
 // so a name that changes its answer in between gets through this check. Whatever makes the

@@ -1,9 +1,9 @@
+import { given } from "connect/service";
 // The handlers that change a spreadsheet's structure: Google's batchUpdate requests as they are,
 // the common tab changes as one request each, and a tab copied into another spreadsheet. The
 // wide event gets ids, counts and request kinds, never a title.
 import { Effect, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
-import { given } from "signalbox-connect/service";
 
 import {
   addTab,

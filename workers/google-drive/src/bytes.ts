@@ -3,9 +3,9 @@
 // wide event; ids, types and sizes do.
 import { randomUUID } from "node:crypto";
 
+import { given } from "connect/service";
 import { Effect, Schema } from "effect";
 import { implement } from "iii-effect";
-import { given } from "signalbox-connect/service";
 
 import {
   downloadFile,

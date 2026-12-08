@@ -6,9 +6,9 @@ description: >-
 
 # google-forms
 
-This worker reads and changes Google Forms and reads their answers. Each function acts in one Google account that a person connected by signing in through `signalbox-connect`; the worker itself holds no token. A person can connect several Google accounts and give each a name, such as `personal` and `work`. Every function takes that name as `account`, and uses the default account when it is left out.
+This worker reads and changes Google Forms and reads their answers. Each function acts in one Google account that a person connected by signing in through `connect`; the worker itself holds no token. A person can connect several Google accounts and give each a name, such as `personal` and `work`. Every function takes that name as `account`, and uses the default account when it is left out.
 
-A form's id is the one in its edit link (`docs.google.com/forms/d/<id>/edit`), not the one in the link people answer it at. It needs `signalbox-connect` running on the same engine and a Google account with Forms turned on.
+A form's id is the one in its edit link (`docs.google.com/forms/d/<id>/edit`), not the one in the link people answer it at. It needs `connect` running on the same engine and a Google account with Forms turned on.
 
 ## When to Use
 

@@ -1,3 +1,6 @@
+import { listAccounts, request } from "connect/contracts";
+import type { Account } from "connect/contracts";
+import type { Answer, Sent } from "connect/testing";
 // The worker's functions on a test worker, with stand-ins for connect::request (answering as
 // Gmail would) and connect::accounts::list, and the wide events kept. No engine, no connect, no
 // Google.
@@ -5,9 +8,6 @@ import { Effect, Layer, ManagedRuntime } from "effect";
 import type { WideEvent } from "evlog";
 import { implement, serve, testLayer, waitFor } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
-import { listAccounts, request } from "signalbox-connect/contracts";
-import type { Account } from "signalbox-connect/contracts";
-import type { Answer, Sent } from "signalbox-connect/testing";
 
 import { functions } from "../src/functions.ts";
 import { settings } from "../src/settings.ts";

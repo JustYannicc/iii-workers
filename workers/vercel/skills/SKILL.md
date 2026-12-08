@@ -6,11 +6,11 @@ description: >-
 
 # vercel
 
-This worker turns Vercel's API into functions that only read. Each one acts as one Vercel access token that a person linked through `signalbox-connect` by naming where it is kept in the secret store; the worker itself holds no token. A person can link several tokens and give each a name, such as `personal` and `work`. Every function takes that name as `account`, and uses the default account when it is left out.
+This worker turns Vercel's API into functions that only read. Each one acts as one Vercel access token that a person linked through `connect` by naming where it is kept in the secret store; the worker itself holds no token. A person can link several tokens and give each a name, such as `personal` and `work`. Every function takes that name as `account`, and uses the default account when it is left out.
 
 One token can reach several teams. Which team a question is about is the `team` argument of each call, by id (`team_…`) or slug, as `vercel::teams::list` gives them. Left out, Vercel uses the token's own scope: the team a team-scoped token was made for, or the default team of a full-account token (`defaultTeamId` from `vercel::user::get`).
 
-It needs `signalbox-connect` running on the same engine and at least one linked Vercel token.
+It needs `connect` running on the same engine and at least one linked Vercel token.
 
 ## When to Use
 

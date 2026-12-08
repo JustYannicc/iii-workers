@@ -1,10 +1,10 @@
+import { Id } from "connect/service";
 // The rest of what a person does in Grafana. Any HTTP endpoint, read or written, for everything
 // the typed functions do not name. A dashboard or panel as Grafana draws it. And what Grafana's
 // HTTP API does not offer: each stands under the name it will keep and fails with
 // NeedsAnotherRoute, naming the route that will do it, so an agent sees the gap and its reason.
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect";
-import { Id } from "signalbox-connect/service";
 
 import { grafana } from "./service.ts";
 import { between } from "./settings.ts";

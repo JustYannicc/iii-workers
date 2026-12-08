@@ -1,10 +1,10 @@
 ---
-name: signalbox-media
+name: media
 description: >-
   Gets video and audio from a link on YouTube or another site yt-dlp knows: what it is, its captions, its speech put into words by a local Whisper model, or the file itself into iii's storage worker; also puts a stored audio or video file into words. Use it for the file, its details or timed segments; for a link a person just wants to read, reader is simpler and calls media itself.
 ---
 
-# signalbox-media
+# media
 
 The media worker is for work on video and audio as such: knowing what a video is, getting its timed captions, getting what is said in it when it has no captions, or getting the file to keep, cut or play. It runs yt-dlp, ffmpeg and whisper.cpp in a Podman container on its own host, one container per job, and puts downloads into a bucket of iii's `storage` worker, from where any caller gets them with a signed link or in ranges. To turn any link into readable text without caring whether it is a video, use `reader::read` instead; the reader calls this worker for video and audio.
 
@@ -41,7 +41,7 @@ It needs the container program and the worker's image on its host, and iii's `st
 - `media::download` — the video, or its audio alone, from a link into iii's storage worker.
 - `media::status` — what the worker can do on this engine right now, and what is missing for what it cannot.
 - `media::on-job` — the event raised at each stage of a job and at its end; observe it, never call it.
-- `signalbox-media::on-config-change` — re-reads the worker's settings when the configuration worker reports a change; the configuration worker's event runs it, nothing else should.
+- `media::on-config-change` — re-reads the worker's settings when the configuration worker reports a change; the configuration worker's event runs it, nothing else should.
 
 ## Observing events
 

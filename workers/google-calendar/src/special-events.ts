@@ -1,9 +1,9 @@
+import { given } from "connect/service";
 // Out of office, focus time and working location: events of their own kind, created on the
 // account's primary calendar
 // (https://developers.google.com/workspace/calendar/api/v3/reference/events#eventType).
 import { Effect } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
-import { given } from "signalbox-connect/service";
 
 import { BadTimes } from "./common.ts";
 import { PRIMARY } from "./events.ts";

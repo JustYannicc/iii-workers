@@ -2,10 +2,10 @@
 // and what it made of Drive's answer.
 import assert from "node:assert/strict";
 
+import { withConnect } from "connect/testing";
 import { Layer } from "effect";
 import { call } from "iii-effect";
 import type { FunctionSpec } from "iii-effect";
-import { withConnect } from "signalbox-connect/testing";
 
 import { functions } from "../src/functions.ts";
 import { service } from "../src/service.ts";

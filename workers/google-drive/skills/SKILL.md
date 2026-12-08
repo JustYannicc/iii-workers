@@ -6,9 +6,9 @@ description: >-
 
 # google-drive
 
-This worker is Google Drive as functions, My Drive and shared drives alike. Each function acts in a Google account that a person connected by signing in through `signalbox-connect`; the worker holds no token. A person can connect several Google accounts and name each, such as `personal` and `work`. `google-drive::files::search` looks in all of them unless one is named; every other function takes the name as `account` and uses the default account when it is left out.
+This worker is Google Drive as functions, My Drive and shared drives alike. Each function acts in a Google account that a person connected by signing in through `connect`; the worker holds no token. A person can connect several Google accounts and name each, such as `personal` and `work`. `google-drive::files::search` looks in all of them unless one is named; every other function takes the name as `account` and uses the default account when it is left out.
 
-It needs `signalbox-connect` on the same engine and a Google account with Drive turned on. Calls usually need a person's approval: they show or change private files.
+It needs `connect` on the same engine and a Google account with Drive turned on. Calls usually need a person's approval: they show or change private files.
 
 ## When to Use
 

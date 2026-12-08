@@ -1,7 +1,7 @@
+import { ServiceRefused } from "connect/service";
 // Blocking senders with a filter, and unsubscribing by List-Unsubscribe (RFC 2369, RFC 8058).
 import { Effect, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
-import { ServiceRefused } from "signalbox-connect/service";
 
 import { InvalidMessage } from "./compose-contracts.ts";
 import { prepare } from "./compose.ts";

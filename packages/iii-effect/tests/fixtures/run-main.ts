@@ -17,7 +17,7 @@ const [mode] = process.argv.slice(2);
 if (mode === "refused") {
   const sdk = fakeSdk({
     fatal: () =>
-      Object.assign(new Error("worker name signalbox-test is taken"), {
+      Object.assign(new Error("worker name test is taken"), {
         code: "WORKER_NAMESPACE_CONFLICT",
       }),
   });

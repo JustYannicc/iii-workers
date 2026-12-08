@@ -1,8 +1,8 @@
+import { given } from "connect/service";
 // The handlers for watches: Google tells a Cloud Pub/Sub topic when a form or its answers change.
 // https://developers.google.com/workspace/forms/api/reference/rest/v1/forms.watches
 import { Effect } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
-import { given } from "signalbox-connect/service";
 
 import { formPath } from "./api.ts";
 import {

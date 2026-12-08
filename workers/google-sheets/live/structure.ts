@@ -2,8 +2,8 @@
 // The fake's answer to spreadsheets.batchUpdate: the requests it carries out (adding, renaming
 // and deleting tabs, and making developer metadata), all or none; any other kind is accepted
 // with an empty reply.
+import type { Sent } from "connect/testing";
 import { Option, Schema } from "effect";
-import type { Sent } from "signalbox-connect/testing";
 
 import { tab } from "./book.ts";
 import type { Book, Metadata } from "./book.ts";

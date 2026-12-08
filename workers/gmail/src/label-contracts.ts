@@ -1,9 +1,9 @@
+import { Id } from "connect/service";
 // A person's own labels: made, renamed or shown differently, and deleted. System labels (INBOX,
 // STARRED and the rest) cannot be changed; Gmail refuses.
 import { Schema } from "effect";
 import { writes } from "google-suite";
 import { defineFunction } from "iii-effect";
-import { Id } from "signalbox-connect/service";
 
 import { service } from "./service.ts";
 

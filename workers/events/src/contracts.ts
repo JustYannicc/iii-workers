@@ -1,7 +1,7 @@
 /* oxlint-disable max-classes-per-file -- the two ways a search fails, a few lines each. */
 // What the worker offers: ids, typed input and output, typed failures. The engine shows the JSON
 // Schemas derived from these, so an agent writes a search from them alone; a worker that calls
-// them imports this file (`import { search } from "signalbox-events/contracts"`).
+// them imports this file (`import { search } from "events/contracts"`).
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect";
 

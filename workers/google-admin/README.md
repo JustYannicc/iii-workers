@@ -1,6 +1,6 @@
 # google-admin
 
-A Google Workspace's administration as functions on the engine, for the Google account that administers it, connected through [`signalbox-connect`](https://github.com/JustYannicc/iii-workers/tree/main/workers/connect): users, groups and members, org units, domains, admin roles, custom user fields, sign-in security, the Workspace account itself, ChromeOS and mobile devices, printers, rooms and buildings, the audit log and usage reports, and data transfers. Every function goes through Google's Admin SDK (Directory, Reports and Data Transfer APIs).
+A Google Workspace's administration as functions on the engine, for the Google account that administers it, connected through [`connect`](https://github.com/JustYannicc/iii-workers/tree/main/workers/connect): users, groups and members, org units, domains, admin roles, custom user fields, sign-in security, the Workspace account itself, ChromeOS and mobile devices, printers, rooms and buildings, the audit log and usage reports, and data transfers. Every function goes through Google's Admin SDK (Directory, Reports and Data Transfer APIs).
 
 Google Admin is a service of the Google suite, and it is **off by default**: the worker runs only where someone adds it, and connect's sign-in page leaves **Google Admin** unticked (`opt_in`), so a Google sign-in asks for its scopes only when a person ticks it. Google gives those scopes only to a Workspace administrator, so tick it for that one account. The worker holds no token and has no settings.
 
@@ -9,7 +9,7 @@ iii has no layer for a Workspace directory (no stock worker manages users or gro
 ## Install
 
 ```sh
-iii call compose::add worker=google-admin worker=signalbox-connect
+iii call compose::add worker=google-admin worker=connect
 ```
 
 ## Quickstart
@@ -185,7 +185,7 @@ Every function takes `account`, the name of a connected Google account, and uses
 | `google-admin::transfers::list` | reads | Lists data transfers, optionally from or to one user or by status. |
 
 ```sh
-pnpm --filter signalbox-connect dev
+pnpm --filter connect dev
 pnpm --filter google-admin dev
 pnpm call google-admin::users::list '{"query":"isSuspended=true"}'
 pnpm call google-admin::members::add '{"group":"sales@example.com","member":"ada@example.com"}'

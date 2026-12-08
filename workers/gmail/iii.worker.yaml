@@ -1,7 +1,7 @@
 iii: v1
 name: gmail
 language: javascript
-description: Everything a person does in Gmail, for any Google account connected through signalbox-connect. Search, read, organise, snooze, block, write, schedule and send, and manage filters, labels and settings.
+description: Everything a person does in Gmail, for any Google account connected through the connect worker. Search, read, organise, snooze, block, write, schedule and send, and manage filters, labels and settings.
 deploy: bundle
 manifest: package.json
 license: Apache-2.0

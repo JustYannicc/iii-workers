@@ -1,3 +1,4 @@
+import { Id } from "connect/service";
 // What in Grafana comes with a credential: invitations (their codes join the org), contact points
 // (their secrets reach Slack, PagerDuty, email), service account tokens. Each is here so a person's
 // capability stays an agent's too, and the credential stays out of every answer: an invitation is
@@ -5,7 +6,6 @@
 // the credential itself kept for later waits for connect to keep it in the secret store.
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect";
-import { Id } from "signalbox-connect/service";
 
 import { NeedsAnotherRoute } from "./reach.ts";
 import { grafana } from "./service.ts";

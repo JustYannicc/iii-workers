@@ -1,6 +1,6 @@
 // How Sample Service signs people in and where its API lives: everything connect needs to offer
 // "Connect Sample Service". Connect's README explains each field.
-import { defineService } from "signalbox-connect/service";
+import { defineService } from "connect/service";
 
 export const service = defineService({
   api: {
@@ -10,7 +10,7 @@ export const service = defineService({
   // A key the person already has: they pick where it is kept in the secret store on connect's
   // page, and connect puts it on each request. In a header as here, or in the query:
   // `{ in: "query", name: "api_key", type: "api_key" }` (`prefix` is optional). For a service
-  // people sign in to, use `type: "oauth2"`, or a suite from `suites` in signalbox-connect/service.
+  // people sign in to, use `type: "oauth2"`, or a suite from `suites` in connect/service.
   auth: {
     in: "header",
     name: "Authorization",

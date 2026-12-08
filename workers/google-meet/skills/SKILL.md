@@ -6,9 +6,9 @@ description: >-
 
 # google-meet
 
-This worker is Google Meet on the engine. Each function acts in one Google account that a person connected by signing in through `signalbox-connect`; the worker holds no token. A person can connect several Google accounts and name each, such as `personal` and `work`. Every function takes that name as `account` and uses the default account when it is left out; `google-meet::conferences::list` without it asks every account and says which it could not ask.
+This worker is Google Meet on the engine. Each function acts in one Google account that a person connected by signing in through `connect`; the worker holds no token. A person can connect several Google accounts and name each, such as `personal` and `work`. Every function takes that name as `account` and uses the default account when it is left out; `google-meet::conferences::list` without it asks every account and says which it could not ask.
 
-A conference is one time people met in a space. Its participants, recordings, transcripts and smart notes hang under it, addressed by the conference's id and their own. Google keeps a conference record for 30 days after it ends. It needs `signalbox-connect` on the same engine and a Google account with Meet turned on.
+A conference is one time people met in a space. Its participants, recordings, transcripts and smart notes hang under it, addressed by the conference's id and their own. Google keeps a conference record for 30 days after it ends. It needs `connect` on the same engine and a Google account with Meet turned on.
 
 ## When to Use
 

@@ -1,8 +1,8 @@
+import { given } from "connect/service";
 // Approvals on a file. Reviewers' addresses go to Google and back to the caller, never onto the
 // wide event.
 import { Effect, Schema } from "effect";
 import { implement } from "iii-effect";
-import { given } from "signalbox-connect/service";
 
 import {
   approveApproval,

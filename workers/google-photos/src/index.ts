@@ -8,7 +8,7 @@ import { settings } from "./settings.ts";
 
 const worker = layer({
   description:
-    "Lets a person pick photos and videos from Google Photos and reads what they picked, and keeps albums of its own, for any Google account connected through signalbox-connect.",
+    "Lets a person pick photos and videos from Google Photos and reads what they picked, and keeps albums of its own, for any Google account connected through the connect worker.",
   name: manifest.name,
   version: manifest.version,
 });

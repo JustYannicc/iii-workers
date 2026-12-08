@@ -2,13 +2,13 @@
 // What the worker offers: ids, typed input and output, typed failures. Every function takes
 // `account`, the name of a connected Trello account; without it the default account is used.
 // Outputs keep Trello's own field names, so what a person sees in Trello's API docs holds here.
+import { Id } from "connect/service";
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect";
-import { Id } from "signalbox-connect/service";
 
 import { service } from "./service.ts";
 
-export { ServiceRefused, UnexpectedAnswer } from "signalbox-connect/service";
+export { ServiceRefused, UnexpectedAnswer } from "connect/service";
 
 /** What any Trello function can fail with. The first two say what a person has to do. */
 export const { Failure } = service;

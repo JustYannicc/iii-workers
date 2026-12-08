@@ -1,9 +1,9 @@
+import { Id } from "connect/service";
 // The mailbox as a whole: who it is and how big, what changed since a point, conversations by
 // search, messages put in without sending them, and push notifications to a Pub/Sub topic.
 import { Schema } from "effect";
 import { reads, writes } from "google-suite";
 import { defineFunction } from "iii-effect";
-import { Id } from "signalbox-connect/service";
 
 import { InvalidMessage, TooLarge } from "./compose-contracts.ts";
 import { service } from "./service.ts";

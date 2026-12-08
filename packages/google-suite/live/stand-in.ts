@@ -10,6 +10,15 @@
 // machine, so the last check is the one that holds. Each fake module default-exports a `Fake`.
 import { pathToFileURL } from "node:url";
 
+import {
+  AccountNotFound,
+  listAccounts,
+  registerService,
+  request,
+  ServiceRejected,
+  UnknownService,
+} from "connect/contracts";
+import type { Account } from "connect/contracts";
 import { Effect, Layer, Predicate, Schema } from "effect";
 import {
   call,
@@ -19,15 +28,6 @@ import {
   runMain,
   serve,
 } from "iii-effect";
-import {
-  AccountNotFound,
-  listAccounts,
-  registerService,
-  request,
-  ServiceRejected,
-  UnknownService,
-} from "signalbox-connect/contracts";
-import type { Account } from "signalbox-connect/contracts";
 
 import type { Fake } from "./fake.ts";
 

@@ -5,8 +5,8 @@
 // every function: `personal` and `work` each have a spreadsheet of their own, and both can open
 // `shared-sheet`. The spreadsheet resource is answered here; values are in values.ts and the
 // cells, ranges and filters in book.ts.
+import type { Answer, Sent } from "connect/testing";
 import { Option, Schema } from "effect";
-import type { Answer, Sent } from "signalbox-connect/testing";
 
 import type { Fake } from "../../../packages/google-suite/live/fake.ts";
 import { book, cellsOf, lookup, resolve, select, shown, tab } from "./book.ts";

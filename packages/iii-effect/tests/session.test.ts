@@ -51,7 +51,7 @@ const worker = (events: WideEvent[], state: MemoryState = memoryState()) =>
     Layer.provide(thread.layer),
     Layer.provideMerge(
       testLayer({
-        name: "signalbox-test",
+        name: "test",
         onEvent: (event) => {
           events.push(event);
         },
@@ -90,7 +90,7 @@ await test("invocations under one key build one session event, linked both ways 
   const [t1] = sessions;
   assert.equal(at(t1, "session.end"), "closed");
   assert.equal(at(t1, "session.touches"), 3);
-  assert.equal(at(t1, "iii.worker"), "signalbox-test");
+  assert.equal(at(t1, "iii.worker"), "test");
   assert.deepEqual(at(t1, "thread"), { lastText: "bye" });
   const traces = at(t1, "session.traces");
   const invocations = at(t1, "session.invocations");

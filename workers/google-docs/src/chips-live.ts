@@ -1,9 +1,9 @@
+import { given } from "connect/service";
 // The handlers of smart chips: one batchUpdate request each, the dropdown ones reading back the
 // ids Google made.
 // https://developers.google.com/workspace/docs/api/reference/rest/v1/documents/response
 import { Effect, Schema } from "effect";
 import { implement } from "iii-effect";
-import { given } from "signalbox-connect/service";
 
 import { edit, one, replied, where } from "./batch.ts";
 import {

@@ -2,7 +2,7 @@
 // (`gmail/contracts`). Every function takes `account`, the name of a connected Google account;
 // without it the default account is used, or, for a search and the labels, every connected one.
 // Each group of functions has a file of its own.
-export { ServiceRefused, UnexpectedAnswer } from "signalbox-connect/service";
+export { ServiceRefused, UnexpectedAnswer } from "connect/service";
 export {
   Compose,
   createDraft,

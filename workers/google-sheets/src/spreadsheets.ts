@@ -1,10 +1,10 @@
+import { given } from "connect/service";
 // The handlers of google-sheets::spreadsheets::* but batch-update: what a spreadsheet is, the read that
 // asks every account, the read by data filter, and making one. The wide event gets the
 // spreadsheet's id and counts, never a title or a cell.
 import { Effect } from "effect";
 import { everyAccount } from "google-suite";
 import { EvlogLogger, implement } from "iii-effect";
-import { given } from "signalbox-connect/service";
 
 import { cappedAll } from "./answers.ts";
 import { cap } from "./cells.ts";
