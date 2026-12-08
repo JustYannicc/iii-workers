@@ -3,15 +3,10 @@
 // words. Versions, sharing and downloads are in sharing-live.ts. The wide event gets the document's id and
 // which Drive function was called, never a title or what anyone wrote.
 import { Effect } from "effect";
-import {
-  copyFile,
-  createFile,
-  getFile,
-  updateFile,
-} from "google-drive/contracts";
+import { copyFile, createFile, updateFile } from "google-drive/contracts";
 import { implement } from "iii-effect";
 
-import { accountOf, DONE, drive, onDocument } from "./drive.ts";
+import { accountOf, DONE, drive, theDocument } from "./drive.ts";
 import {
   copyDocument,
   documentDetails,
@@ -23,7 +18,7 @@ import {
 
 export const copyDocumentLive = implement(copyDocument, (input) =>
   Effect.gen(function* copy() {
-    const file = yield* onDocument(input);
+    const { file } = yield* theDocument(input);
     const made = yield* drive(copyFile, {
       ...file,
       ...(input.title === undefined ? {} : { name: input.title }),
@@ -35,7 +30,7 @@ export const copyDocumentLive = implement(copyDocument, (input) =>
 
 export const renameDocumentLive = implement(renameDocument, (input) =>
   Effect.gen(function* rename() {
-    const file = yield* onDocument(input);
+    const { file } = yield* theDocument(input);
     yield* drive(updateFile, { ...file, name: input.title });
     return DONE;
   })
@@ -43,7 +38,7 @@ export const renameDocumentLive = implement(renameDocument, (input) =>
 
 export const starDocumentLive = implement(starDocument, (input) =>
   Effect.gen(function* star() {
-    const file = yield* onDocument(input);
+    const { file } = yield* theDocument(input);
     yield* drive(updateFile, { ...file, starred: input.starred });
     return DONE;
   })
@@ -51,7 +46,7 @@ export const starDocumentLive = implement(starDocument, (input) =>
 
 export const trashDocumentLive = implement(trashDocument, (input) =>
   Effect.gen(function* trash() {
-    const file = yield* onDocument(input);
+    const { file } = yield* theDocument(input);
     yield* drive(updateFile, { ...file, trashed: input.restore !== true });
     return DONE;
   })
@@ -59,8 +54,7 @@ export const trashDocumentLive = implement(trashDocument, (input) =>
 
 export const moveDocumentLive = implement(moveDocument, (input) =>
   Effect.gen(function* move() {
-    const file = yield* onDocument(input);
-    const now = yield* drive(getFile, file);
+    const { details: now, file } = yield* theDocument(input);
     if (input.shortcut === true) {
       yield* drive(createFile, {
         ...accountOf(input),
@@ -82,8 +76,7 @@ export const moveDocumentLive = implement(moveDocument, (input) =>
 
 export const documentDetailsLive = implement(documentDetails, (input) =>
   Effect.gen(function* details() {
-    const file = yield* onDocument(input);
-    const found = yield* drive(getFile, file);
+    const { details: found } = yield* theDocument(input);
     return {
       created_at: found.created_at,
       folder_ids: found.parents,

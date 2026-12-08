@@ -2,6 +2,7 @@
 // worker not answering is ServiceUnavailable; a file that is not a Google Doc is refused as Docs
 // would refuse it.
 import { Effect } from "effect";
+import { getFile } from "google-drive/contracts";
 import { call, CallFailed, EvlogLogger } from "iii-effect";
 import type { FunctionSpec } from "iii-effect";
 import { ServiceUnavailable } from "signalbox-connect/contracts";
@@ -11,20 +12,33 @@ export const GOOGLE_DOC = "application/vnd.google-apps.document";
 
 export const DONE = { done: true } as const;
 
-/** Call a google-drive function; Drive's worker not answering is ServiceUnavailable. */
+// Drive's worker not running, or not answering in time; anything else it refuses is its answer.
+const AWAY = new Set(["TIMEOUT", "function_not_found"]);
+
+/**
+ * Call a google-drive function. Its worker away is ServiceUnavailable; a call it refuses for
+ * another reason (an id it does not take, say) is ServiceRefused, without echoing the input.
+ */
 export const drive = <I, O, E>(contract: FunctionSpec<I, O, E>, input: I) =>
   Effect.gen(function* send() {
     const log = yield* EvlogLogger;
     log.set({ drive: { function: contract.id } });
     return yield* call(contract, input).pipe(
-      Effect.mapError((error) =>
-        error instanceof CallFailed
+      Effect.mapError((error) => {
+        if (!(error instanceof CallFailed)) {
+          return error;
+        }
+        return AWAY.has(error.code)
           ? new ServiceUnavailable({
-              reason: `the google-drive worker did not answer: ${error.message}`,
+              reason: `the google-drive worker did not answer (${error.code})`,
               service: "google-docs",
             })
-          : error
-      )
+          : new ServiceRefused({
+              reason: `the google-drive worker refused the call (${error.code})`,
+              service: "Google Drive",
+              status: 400,
+            });
+      })
     );
   });
 
@@ -40,13 +54,21 @@ export const notADoc = (mimeType: string) =>
 export const accountOf = (input: { readonly account?: string | undefined }) =>
   input.account === undefined ? {} : { account: input.account };
 
-/** The document as a Drive file, named on the wide event. */
-export const onDocument = (input: {
+/**
+ * The document as a Drive file, named on the wide event, and what Drive knows of it. Anything
+ * that is not a Google Doc, such as a folder or an uploaded PDF, is refused before it is touched.
+ */
+export const theDocument = (input: {
   readonly account?: string | undefined;
   readonly document_id: string;
 }) =>
-  Effect.gen(function* name() {
+  Effect.gen(function* find() {
     const log = yield* EvlogLogger;
     log.set({ document: { id: input.document_id } });
-    return { ...accountOf(input), id: input.document_id };
+    const file = { ...accountOf(input), id: input.document_id };
+    const details = yield* drive(getFile, file);
+    if (details.mime_type !== GOOGLE_DOC) {
+      return yield* notADoc(details.mime_type);
+    }
+    return { details, file };
   });

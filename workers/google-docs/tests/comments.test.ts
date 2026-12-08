@@ -376,3 +376,40 @@ await test("comments are limited in UTF-8 bytes as Google counts, and an assigne
     0
   );
 });
+
+const startedTogether = (id: string) => ({
+  anchorId: "kix.none",
+  commentId: id,
+  headPost: post(`p${id}`, "x".repeat(200), {
+    createTime: "2026-12-08T09:00:00Z",
+  }),
+  status: "OPEN",
+});
+
+await test("threads started at the same moment page in one order whatever their ids' case", async () => {
+  const ids = ["_x", "a-b", "aaa", "AAB", "ab", "Zz", "zz"];
+  const { run } = withConnect(
+    functions({ getMaxChars: 1000 }),
+    answerWith(ids.map(startedTogether).toReversed())
+  );
+  const pageAt = async (after: string | undefined) =>
+    await run(
+      call(listComments, {
+        document_id: "doc1",
+        ...(after === undefined ? {} : { after }),
+      })
+    );
+  const seen: string[] = [];
+  let after: string | undefined;
+  let pages = 0;
+  do {
+    // oxlint-disable-next-line no-await-in-loop -- each page starts where the one before ended
+    const page = await pageAt(after);
+    assert.ok(page._tag === "Success");
+    seen.push(...page.success.comments.map((each) => each.comment_id));
+    after = page.success.next ?? undefined;
+    pages += 1;
+  } while (after !== undefined && pages < 20);
+  assert.deepEqual(seen.toSorted(), ids.toSorted());
+  assert.equal(new Set(seen).size, ids.length);
+});

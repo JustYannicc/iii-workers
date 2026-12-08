@@ -85,7 +85,7 @@ No Google API offers these; the route is iii's stock `browser` worker driving th
 | `google-docs::reactions::add` | Emoji reactions |
 | `google-docs::spelling::check`, `google-docs::documents::compare`, `google-docs::documents::translate`, `google-docs::citations::insert`, `google-docs::preferences::update` | Tools > Spelling and grammar, Compare documents, Translate document, Citations, Preferences |
 
-The document as a file. Google's Drive API does these, not the Docs API; each calls the [Drive worker](../google-drive)'s function named, so that worker must run on the same engine with Drive turned on for the account:
+The document as a file. Google's Drive API does these, not the Docs API; each calls the [Drive worker](../google-drive)'s function named, so that worker must run on the same engine with Drive turned on for the account. Each first asks Drive what the file is and refuses anything that is not a Google Doc, such as a folder or an uploaded PDF:
 
 | Function | What a person does | Calls |
 | --- | --- | --- |
@@ -94,7 +94,7 @@ The document as a file. Google's Drive API does these, not the Docs API; each ca
 | `google-docs::documents::move` | Move; add a shortcut | `google-drive::files::get`, then `google-drive::files::update` or `google-drive::files::create` |
 | `google-docs::documents::details` | File > Details | `google-drive::files::get` |
 | `google-docs::versions::list` | See version history | `google-drive::revisions::list` |
-| `google-docs::documents::publish` | Publish to the web | `google-drive::revisions::list`, then `google-drive::revisions::update` on the latest |
+| `google-docs::documents::publish` | Publish to the web, republishing as it changes; stop publishing | `google-drive::revisions::list`, then `google-drive::revisions::update` on the latest, or on every published version to stop |
 | `google-docs::documents::share` | Share, general access, transfer ownership | `google-drive::permissions::create` |
 | `google-docs::approvals::request` | File > Approvals | `google-drive::approvals::start` |
 | `google-docs::documents::export` | Download as Markdown, PDF or Word; print (PDF) | `google-drive::files::read`, `google-drive::files::download`; .txt, .html, .odt, .rtf and .epub fail with `NotOffered` until the Drive worker exports them |
@@ -129,7 +129,7 @@ Change them with `configuration::set` on the entry `google-docs` while the worke
 | `UnexpectedAnswer` | Google answered with something this worker cannot read | For an edit, read the document before sending it again: it may have happened |
 | `TabNotFound` | The document has no tab with that `tab_id` | Pick one of the `tabs` it lists |
 | `NotOffered` | This worker cannot do it yet | Read its `reason` and `planned_route`; a person does it in the editor or Drive meanwhile |
-| `ServiceUnavailable` from a file function | The google-drive worker is not running on the engine | Start it, with Drive turned on for the account |
+| `ServiceUnavailable` from a file function | The google-drive worker is not running on the engine, or did not answer in time | Start it, with Drive turned on for the account |
 | `SegmentNotFound` | The tab has no header, footer or footnote with that `segment_id` | Take one from `google-docs::documents::get` |
 | `PatternTooSlow` | A regular expression ran over half a second and was stopped | Write it without nested repetition |
 
@@ -139,7 +139,7 @@ Change them with `configuration::set` on the entry `google-docs` while the worke
 
 ## Wide events
 
-Each call's event carries the document's id, the tab, counts (paragraphs, elements, matches, words, comments returned, occurrences replaced), the kinds of requests sent and whether they were suggestions; never a title, any text, a comment or who wrote it.
+Each call's event carries the document's id, the tab, counts (paragraphs, elements, matches, words, comments returned, occurrences replaced), the kinds of requests sent and whether they were suggestions, and for a file function the Drive function it called (`drive.function`); never a title, any text, a comment or who wrote it.
 
 ## What is not here
 
@@ -157,7 +157,7 @@ Each call's event carries the document's id, the tab, counts (paragraphs, elemen
 | `src/fields.ts` | The fields and failures functions share |
 | `src/contracts.ts` | Creating a document and raw batch updates; every contract is exported from here |
 | `src/reading.ts`, `src/edits.ts`, `src/structure.ts`, `src/tables.ts`, `src/chips.ts`, `src/comments.ts` | The contracts, by what they do |
-| `src/files.ts`, `src/files-live.ts` | The document as a file, through the Drive worker |
+| `src/files.ts`, `src/files-live.ts`, `src/sharing-live.ts`, `src/drive.ts` | The document as a file, through the Drive worker: its contracts, their handlers, and the one way they call Drive |
 | `src/planned.ts`, `src/planned-editor.ts`, `src/planned-tools.ts`, `src/planned-files.ts` | The functions that are not offered yet, and the one way they refuse |
 | `src/read.ts`, `src/write.ts`, `src/structure-live.ts`, `src/tables-live.ts`, `src/chips-live.ts`, `src/comments-live.ts` | Their handlers; `src/functions.ts` lists them all |
 | `src/document.ts`, `src/parts.ts`, `src/threads.ts` | Google's document, comments and suggestions, and how they become answers |
