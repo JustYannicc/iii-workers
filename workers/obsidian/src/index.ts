@@ -1,19 +1,28 @@
 import { Layer } from "effect";
 import { layer, runMain, serve } from "iii-effect";
 
+// First: keeps the notes out of the engine's traces before anything is served.
+import "./private.ts";
 import manifest from "../package.json" with { type: "json" };
-import { functions } from "./functions.ts";
+import { explore } from "./explore.ts";
+import { reads } from "./functions.ts";
+import { records } from "./records.ts";
 import { settings } from "./settings.ts";
+import { sync } from "./sync.ts";
+import { writes } from "./writes.ts";
 
 // The worker's name is the package name; the engine address comes from III_URL, else the local
-// default. It must run on a machine that has the notes folder: the folder setting names it.
+// default. It runs where the vault's folder is, and needs the `git` binary (2.38 or later).
 const worker = layer({
   description:
-    "A folder of Markdown notes, such as an Obsidian vault, to search, read, follow links in and write to.",
+    "An Obsidian vault as a Git repository the engine holds, with search, links, tags, writes, history and device sync.",
   name: manifest.name,
   version: manifest.version,
 });
 
 runMain(
-  serve(...functions).pipe(Layer.provide(settings.layer), Layer.provide(worker))
+  serve(...reads, ...explore, ...writes, ...records, ...sync).pipe(
+    Layer.provide(settings.layer),
+    Layer.provide(worker)
+  )
 );
