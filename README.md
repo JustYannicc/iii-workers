@@ -94,6 +94,7 @@ Shared code the workers are built on; each is bundled into the workers that use 
 | [google-suite](packages/google-suite) | What every Google service worker (`gmail`, `google-drive`, `google-sheets`, `google-calendar` and the rest) shares beyond connect's kit. |
 | [iii-effect](packages/iii-effect) | Write iii workers in Effect 4, with one evlog wide event per function invocation. |
 | [iii-effect-adapters](packages/iii-effect-adapters) | Parts of Effect 4.2.0 that run on an iii engine. |
+| [iii-effect-flow](packages/iii-effect-flow) | An automation as a declared **flow**. |
 | [iii-effect-workflow](packages/iii-effect-workflow) | Effect workflows (`effect/workflow`) that outlive the worker running them. |
 | [zoho-suite](packages/zoho-suite) | What every Zoho service worker shares beyond connect's kit. |
 
