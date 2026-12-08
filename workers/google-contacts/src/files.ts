@@ -113,33 +113,55 @@ const batches = <A>(items: readonly A[]) =>
     items.slice(index * BATCH, (index + 1) * BATCH)
   );
 
-export const importPeopleLive = implement(importPeople, (input) =>
-  Effect.gen(function* importFile() {
-    const log = yield* EvlogLogger;
-    const { contacts, skipped } = readFile(input.text, input.format);
-    log.set({ import: { contacts: contacts.length, skipped: skipped.length } });
-    if (contacts.length === 0) {
-      return { created: [], label: null, skipped };
+/** Google keeps at most this many contacts in one account. */
+const MOST_CONTACTS = 25_000;
+
+/** The label an import goes under: one with that name already, or a new one. */
+const labelFor = (account: string | undefined, name: string) =>
+  Effect.gen(function* label() {
+    const existing = yield* labelNames(account);
+    const found = [...existing].find(([, shown]) => shown === name)?.[0];
+    if (found !== undefined) {
+      return found;
     }
-    const today = DateTime.formatIsoDate(yield* DateTime.now);
-    const label = yield* service
+    const created = yield* service
       .send({
-        account: input.account,
-        body: {
-          contactGroup: { name: input.label_name ?? `Imported on ${today}` },
-        },
+        account,
+        body: { contactGroup: { name } },
         method: "POST",
         path: "/v1/contactGroups",
       })
       .pipe(service.as(Schema.Struct({ resourceName: Schema.String })));
-    const labelled = contacts.map((each): ContactFields => ({
+    return created.resourceName;
+  });
+
+export const importPeopleLive = implement(importPeople, (input) =>
+  Effect.gen(function* importFile() {
+    const log = yield* EvlogLogger;
+    const { contacts, skipped } = readFile(input.text, input.format);
+    const start = input.start_at ?? 0;
+    const wanted = contacts.slice(start, start + MOST_CONTACTS);
+    log.set({
+      import: { contacts: contacts.length, skipped: skipped.length, start },
+    });
+    if (wanted.length === 0) {
+      return { created: [], label: null, skipped, stopped: null };
+    }
+    const today = DateTime.formatIsoDate(yield* DateTime.now);
+    const label = yield* labelFor(
+      input.account,
+      input.label_name ?? `Imported on ${today}`
+    );
+    const labelled = wanted.map((each): ContactFields => ({
       ...each,
-      labels: ["contactGroups/myContacts", label.resourceName],
+      labels: ["contactGroups/myContacts", label],
     }));
-    // One batch after another: Google asks that changes for one person not run at once.
-    const answers = yield* Effect.forEach(
-      batches(labelled),
-      (batch) =>
+    const created: string[] = [];
+    let stopped: { at: number; reason: string } | null = null;
+    // One batch after another, as Google asks for changes to one person; the first refusal stops
+    // the import and says where, so a second call goes on from there without repeats.
+    for (const [index, batch] of batches(labelled).entries()) {
+      const answer = yield* Effect.result(
         service
           .send({
             account: input.account,
@@ -152,15 +174,27 @@ export const importPeopleLive = implement(importPeople, (input) =>
             method: "POST",
             path: "/v1/people:batchCreateContacts",
           })
-          .pipe(service.as(Created)),
-      { concurrency: 1 }
-    );
-    const created = answers.flatMap((answer) =>
-      (answer.createdPeople ?? []).flatMap((each) =>
-        each.person === undefined ? [] : [each.person.resourceName]
-      )
-    );
-    log.set({ import: { created: created.length, label: label.resourceName } });
-    return { created, label: label.resourceName, skipped };
+          .pipe(service.as(Created))
+      );
+      if (answer._tag === "Failure") {
+        stopped = { at: start + index * BATCH, reason: answer.failure.message };
+        break;
+      }
+      created.push(
+        ...(answer.success.createdPeople ?? []).flatMap((each) =>
+          each.person === undefined ? [] : [each.person.resourceName]
+        )
+      );
+    }
+    if (stopped === null && start + wanted.length < contacts.length) {
+      stopped = {
+        at: start + wanted.length,
+        reason: `Google keeps at most ${MOST_CONTACTS} contacts in an account.`,
+      };
+    }
+    log.set({
+      import: { created: created.length, label, stopped: stopped?.at ?? null },
+    });
+    return { created, label, skipped, stopped };
   })
 );

@@ -85,8 +85,13 @@ export const undoChanges = defineFunction({
   id: "google-contacts::changes::undo",
   input: Schema.Struct({
     account,
-    to: Schema.String.annotate({
-      description: "The moment to go back to, as an ISO time.",
+    to: Schema.String.check(
+      Schema.isPattern(
+        /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})$/u
+      )
+    ).annotate({
+      description:
+        "The moment to go back to, as an ISO time with its zone, such as 2026-12-01T09:00:00Z.",
     }),
   }),
   output: Schema.Struct({ undone_to: Schema.String }),
@@ -198,4 +203,28 @@ export const removeDelegate = defineFunction({
   id: "google-contacts::delegates::remove",
   input: Schema.Struct({ account, email: Email }),
   output: Schema.Struct({ delegates: Schema.Array(Email) }),
+});
+
+export const getFileAs = defineFunction({
+  ...reads,
+  description:
+    "Reads how a saved contact is filed (File as), which Google Contacts sorts by. Google's API neither reads nor writes it: fails with NotOffered naming the planned route.",
+  error,
+  id: "google-contacts::file-as::get",
+  input: Schema.Struct({ account, resource_name: ContactName }),
+  output: Schema.Struct({ file_as: Schema.NullOr(Schema.String) }),
+});
+
+export const updateFileAs = defineFunction({
+  ...writes,
+  description:
+    "Sets how a saved contact is filed (File as); null files it by name again. Google's API neither reads nor writes it: fails with NotOffered naming the planned route.",
+  error,
+  id: "google-contacts::file-as::update",
+  input: Schema.Struct({
+    account,
+    file_as: Schema.NullOr(Schema.String),
+    resource_name: ContactName,
+  }),
+  output: Schema.Struct({ file_as: Schema.NullOr(Schema.String) }),
 });

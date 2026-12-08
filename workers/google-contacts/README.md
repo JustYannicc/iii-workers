@@ -68,9 +68,10 @@ Google's People API does not offer everything Google Contacts does. These functi
 | `google-contacts::people::frequent` | Frequently contacted | Browser |
 | `google-contacts::other-contacts::delete` | Deleting other contacts | Browser |
 | `google-contacts::settings::get`, `::settings::update` | Name format, sort order, saving people one interacts with | Browser |
-| `google-contacts::delegates::list`, `::delegates::add`, `::delegates::remove` | Delegate access to one's contacts (Workspace) | Browser |
+| `google-contacts::delegates::list`, `::delegates::add`, `::delegates::remove` | Delegate access to one's contacts (Workspace) | Browser; an administrator has the Admin SDK's Contact Delegation API |
+| `google-contacts::file-as::get`, `::file-as::update` | File as, how a contact is filed and sorted | Browser, the contact's edit page: Google's API neither reads nor writes it |
 
-The browser route is iii's stock `browser` worker driving Google Contacts' own page behind the same function, so a caller sees no difference. It needs the Google account signed in once in the browser worker's shared, persistent profile, by a person (`browser::handoff` for the password and second factor); this worker never signs in.
+The planned browser route is iii's stock `browser` worker driving Google Contacts' own page behind the same function, so once it is built a caller will see no difference. It will need the Google account signed in once in the browser worker's shared, persistent profile, by a person (`browser::handoff` for the password and second factor); this worker never signs in.
 
 ```sh
 pnpm --filter signalbox-connect dev
@@ -94,9 +95,9 @@ pnpm call google-contacts::people::update '{"resource_name":"people/c…","etag"
 
 Google's API has no merge, export or import, so the worker does them with its own reads and writes.
 
-- **Duplicates** reads every saved contact (10000 unless `most_contacts` says otherwise) and groups those sharing an email address (any case), a phone number (its last nine digits, so +41 79 … and 079 … match) or a name.
-- **Merge** reads each contact, then writes the first one with every list combined without repeats (emails, phones, addresses, websites, labels and the rest), its own name, birthday and file-as kept (another's used where it has none) and all notes joined, and only then deletes the others. A failure in between leaves copies, never a loss. Photos are not merged: copying one needs its bytes, which connect cannot carry yet.
-- **Export** writes the file in the worker and answers its text; **import** reads the text, puts each contact under a new label ("Imported on" and the date, as Google does) and creates them 200 at a time, one batch after another.
+- **Duplicates** reads every saved contact (10000 unless `most_contacts` says otherwise) and pairs those sharing an email address (any case), a phone number (its last nine digits, so +41 79 … and 079 … match) or a name. Each group lists its pairs and what each pair shares, since a group can join two people through a third. A key held by more than five contacts (a switchboard, a family landline, a shared mailbox) joins nobody.
+- **Merge** reads every field a change can write from each contact, then writes the first one with every list combined without repeats (emails, phones by Google's canonical number, addresses, websites, labels, occupations and the rest), its own name, birthday and gender kept (another's used where it has none; the others' names and birthdays are not kept), and all notes joined paragraph by paragraph. Only then are the others deleted, so a failure in between leaves copies. What is lost: the others' photos (copying one needs its bytes, which connect cannot carry yet), and a change made to another contact between the read and the delete, since Google's delete takes no etag.
+- **Export** writes the file in the worker and answers its text. **Import** reads the text, puts each contact under a label ("Imported on" and the date, as Google does, or `label_name`; an existing label of that name is used) and creates them 200 at a time, one batch after another. When Google refuses a batch, the answer says what was created and `stopped.at`; calling again with `start_at` goes on without repeats.
 
 ### How a search works
 
@@ -128,7 +129,7 @@ The reads show other people's names, email addresses, phone numbers, postal addr
 
 ## Logs
 
-Each call's wide event carries counts and ids: how many people a search found, how many came from other contacts, how many warm-ups it sent, which accounts answered; the resource names a read or a change touched and which fields a change replaced; how many people or groups a page listed. Never the query, names, group names, email addresses, phone numbers, postal addresses or photo bytes.
+Each call's wide event carries counts and ids: how many people a search found, how many came from other contacts, how many warm-ups it sent, which accounts answered; the resource names a read or a change touched and which fields a change replaced; how many people or groups a page listed. Never the query, names, group names, email addresses, phone numbers, postal addresses, photo bytes or file text. The worker turns off iii's copying of function input and output into traces (`III_DISABLE_TRACE_PAYLOADS`), which would otherwise hold people's details and, on export and import, whole address books.
 
 ## Not here
 
@@ -146,11 +147,11 @@ Each call's wide event carries counts and ids: how many people a search found, h
 | `src/changes.ts` | Create, update, delete, photos |
 | `src/groups.ts` | Contact groups and members |
 | `src/others.ts` | Other contacts and the directory |
-| `src/fix.ts` | Duplicates and merge |
+| `src/duplicates.ts`, `src/merge.ts` | Merge & fix: duplicates and merge |
 | `src/files.ts`, `src/formats.ts` | Export and import, and the vCard and CSV formats |
 | `src/planned.ts` | What Google's API does not offer, failing with the planned route |
 | `src/body.ts` | The Person body a change sends |
-| `src/person.ts` | Google's Person as the People API answers it, how it becomes this worker's person, and the body a change sends |
+| `src/person.ts` | Google's Person as the People API answers it, and how it becomes this worker's person |
 | `src/warm-up.ts` | The memory of which account and source had their warm-up |
 | `src/served.ts` | Every function the worker serves |
 | `tests/` | The handlers against a stand-in for connect |

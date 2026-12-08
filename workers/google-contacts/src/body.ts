@@ -59,9 +59,6 @@ export const bodyOf = (fields: ContactFields) => {
   put("events", fields.events, (events) =>
     events.map((each) => given({ date: day(each.date), type: each.type }))
   );
-  put("fileAses", fields.file_as, (fileAs) =>
-    fileAs === null ? [] : [{ value: fileAs }]
-  );
   put("sipAddresses", fields.internet_calls, labelled);
   put("memberships", fields.labels, (labels) =>
     labels.map((name) => ({

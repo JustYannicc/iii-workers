@@ -1,11 +1,13 @@
 // vCard files read into contacts: 2.1, 3.0 (RFC 2426) and 4.0 (RFC 6350), as phones, Apple
 // Contacts, Outlook and Google write them, item groups' X-ABLabel read as types.
 // CATEGORIES are not read: a label needs a group's resource name, which a file does not have.
-import type { Draft, Imported, Kind } from "./shared.ts";
-import { dayOf, emptyDraft, imported, typeOf } from "./shared.ts";
+import type { Day, Draft, Imported } from "./shared.ts";
+import { dayOf, emptyDraft, imported } from "./shared.ts";
+import type { Kind } from "./types.ts";
+import { typeOf } from "./types.ts";
 import type { Property } from "./vcard-lines.ts";
 import { cardsOf, partsOf, unescaped } from "./vcard-lines.ts";
-import { CHAT_PROPERTIES, VCARD_TYPES } from "./vcard.ts";
+import { CHAT_PROPERTIES, VCARD_TYPES } from "./vcard-types.ts";
 
 interface Context {
   readonly draft: Draft;
@@ -118,10 +120,25 @@ const impp: Handler = (context, property) => {
   });
 };
 
+// Apple writes a date without a year with the year 1604, and says so:
+// BDAY;X-APPLE-OMIT-YEAR=1604:1604-03-15.
+const APPLE_NO_YEAR = 1604;
+
+const dateOf = (property: Property): Day | undefined => {
+  const date = dayOf(textOf(property));
+  const omitted = property.params.get("X-APPLE-OMIT-YEAR")?.[0];
+  const placeholder =
+    date?.year === APPLE_NO_YEAR ||
+    (omitted !== undefined && date?.year === Number(omitted));
+  return date === undefined || !placeholder
+    ? date
+    : { day: date.day, month: date.month };
+};
+
 const event =
   (fixed: string | undefined): Handler =>
   (context, property) => {
-    const date = dayOf(textOf(property));
+    const date = dateOf(property);
     if (date !== undefined) {
       const type = fixed ?? typeFor(context, property, "event");
       context.draft.events.push({ date, type });
@@ -157,12 +174,6 @@ const HANDLERS: ReadonlyMap<string, Handler> = new Map<string, Handler>([
   ["X-PHONETIC-FIRST-NAME", namePart("phonetic_given")],
   ["X-PHONETIC-MIDDLE-NAME", namePart("phonetic_middle")],
   ["X-PHONETIC-LAST-NAME", namePart("phonetic_family")],
-  [
-    "SORT-STRING",
-    (context, property) => {
-      context.draft.file_as = textOf(property);
-    },
-  ],
   [
     "ORG",
     (context, property) => {
@@ -204,7 +215,7 @@ const HANDLERS: ReadonlyMap<string, Handler> = new Map<string, Handler>([
   [
     "BDAY",
     ({ draft }, property) => {
-      draft.birthday ??= dayOf(textOf(property));
+      draft.birthday ??= dateOf(property);
     },
   ],
   ["X-ABDATE", event(undefined)],
@@ -243,6 +254,25 @@ const HANDLERS: ReadonlyMap<string, Handler> = new Map<string, Handler>([
   ]),
 ]);
 
+/**
+ * A card with only a formatted name (FN) keeps it as the given name, as Google's names have no
+ * field for a whole name. Not when FN is the company or an email: writers, this one included, put
+ * those there for a card without a name, and they are no person's name.
+ */
+const nameFromFull = (draft: Draft, properties: readonly Property[]) => {
+  const named = Object.values(draft.name).some(
+    (part) => (part ?? "").trim() !== ""
+  );
+  const fullProperty = properties.find(({ name }) => name === "FN");
+  const full = fullProperty === undefined ? "" : textOf(fullProperty).trim();
+  const standIns = [...draft.organizations, ...draft.emails].flatMap(
+    ({ name, value }) => [name?.trim(), value?.trim()]
+  );
+  if (!named && full !== "" && !standIns.includes(full)) {
+    draft.name.given = full;
+  }
+};
+
 const draftOf = (properties: readonly Property[]): Draft => {
   const labels = new Map(
     properties.flatMap((property) =>
@@ -262,15 +292,7 @@ const draftOf = (properties: readonly Property[]): Draft => {
   }
   const { draft } = context;
   draft.organizations.push(...context.organizations.values());
-  // A card with only a formatted name (FN) keeps it as the given name: Google's names have no
-  // field for a whole name.
-  const named = Object.values(draft.name).some(
-    (part) => (part ?? "").trim() !== ""
-  );
-  const full = properties.find(({ name }) => name === "FN");
-  if (!named && full !== undefined) {
-    draft.name.given = textOf(full);
-  }
+  nameFromFull(draft, properties);
   return draft;
 };
 

@@ -8,7 +8,7 @@ import type { Person, PersonDetails } from "./contracts/person.ts";
 export const LIST_FIELDS =
   "names,emailAddresses,phoneNumbers,organizations,photos";
 /** And one person on their own: everything of the edit form, and the sources an update needs. */
-export const DETAIL_FIELDS = `${LIST_FIELDS},addresses,birthdays,biographies,nicknames,fileAses,urls,relations,events,userDefined,imClients,sipAddresses,memberships,metadata`;
+export const DETAIL_FIELDS = `${LIST_FIELDS},addresses,birthdays,biographies,nicknames,urls,relations,events,userDefined,imClients,sipAddresses,memberships,metadata`;
 
 // The parts of Google's Person this worker reads; the rest is dropped.
 // https://developers.google.com/people/api/rest/v1/people#Person
@@ -42,7 +42,6 @@ export const GooglePerson = Schema.Struct({
   birthdays: Many({ date: GoogleDate, text: Text }),
   emailAddresses: Many({ type: Text, value: Text }),
   events: Many({ date: GoogleDate, type: Text }),
-  fileAses: Many({ value: Text }),
   imClients: Many({ protocol: Text, type: Text, username: Text }),
   memberships: Many({
     contactGroupMembership: Schema.optionalKey(
@@ -222,7 +221,6 @@ export const detailsOf = (person: GooglePerson): PersonDetails => ({
     date: dateOf(each.date),
     type: each.type ?? null,
   })),
-  file_as: values(person.fileAses)[0] ?? null,
   internet_calls: labelled(person.sipAddresses),
   labels: (person.memberships ?? []).flatMap((each) => {
     const name = each.contactGroupMembership?.contactGroupResourceName;

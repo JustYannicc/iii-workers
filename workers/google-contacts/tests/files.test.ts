@@ -108,7 +108,12 @@ await test("importing creates each contact under a new label, in batches of 200"
     })
   );
   assert.ok(result._tag === "Success");
-  assert.deepEqual(sent[0]?.body, { contactGroup: { name: "From my phone" } });
+  assert.deepEqual(
+    sent.find(
+      (each) => each.method === "POST" && each.path === "/v1/contactGroups"
+    )?.body,
+    { contactGroup: { name: "From my phone" } }
+  );
   const batches = sent.filter(
     (each) => each.path === "/v1/people:batchCreateContacts"
   );
@@ -128,6 +133,7 @@ await test("importing creates each contact under a new label, in batches of 200"
   ]);
   assert.equal(result.success.created.length, 201);
   assert.equal(result.success.label, "contactGroups/new1");
+  assert.equal(result.success.stopped, null);
 });
 
 await test("a file with no contact in it creates nothing, not even a label", async () => {
@@ -139,4 +145,60 @@ await test("a file with no contact in it creates nothing, not even a label", asy
   assert.deepEqual(result.success.created, []);
   assert.equal(result.success.label, null);
   assert.equal(sent.length, 0);
+});
+
+await test("an import Google refuses part way answers what was created and where it stopped, and goes on from there", async () => {
+  let refuseSecond = true;
+  const { run, sent } = withConnect(functions(), (asked) => {
+    if (asked.path === "/v1/people:batchCreateContacts") {
+      const batch = list(field(asked.body, "contacts")).length;
+      const creates = sent.filter((each) => each.path === asked.path).length;
+      if (refuseSecond && creates === 2) {
+        return {
+          body: { error: { code: 429, message: "Quota exceeded." } },
+          status: 429,
+        };
+      }
+      return {
+        body: {
+          createdPeople: Array.from({ length: batch }, (_, index) => ({
+            person: { resourceName: `people/c${creates * 1000 + index}` },
+          })),
+        },
+        status: 200,
+      };
+    }
+    return google(asked);
+  });
+  const cards = Array.from(
+    { length: 250 },
+    (_, index) =>
+      `BEGIN:VCARD\r\nVERSION:3.0\r\nFN:P ${index}\r\nN:${index};P;;;\r\nEND:VCARD\r\n`
+  ).join("");
+  const first = await run(
+    call(importPeople, { format: "vcard", label_name: "Friends", text: cards })
+  );
+  assert.ok(first._tag === "Success");
+  assert.equal(first.success.created.length, 200);
+  assert.equal(first.success.stopped?.at, 200);
+  assert.match(first.success.stopped?.reason ?? "", /Quota/u);
+  // The label of that name already existed, so none was created.
+  assert.equal(first.success.label, "contactGroups/f1");
+  assert.ok(
+    !sent.some(
+      (each) => each.method === "POST" && each.path === "/v1/contactGroups"
+    )
+  );
+  refuseSecond = false;
+  const rest = await run(
+    call(importPeople, {
+      format: "vcard",
+      label_name: "Friends",
+      start_at: 200,
+      text: cards,
+    })
+  );
+  assert.ok(rest._tag === "Success");
+  assert.equal(rest.success.created.length, 50);
+  assert.equal(rest.success.stopped, null);
 });

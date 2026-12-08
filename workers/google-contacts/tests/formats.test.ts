@@ -20,7 +20,6 @@ const NO_ONE: PersonDetails = {
   emails: [],
   etag: null,
   events: [],
-  file_as: null,
   internet_calls: [],
   labels: [],
   name: null,
@@ -86,7 +85,6 @@ const ada: PersonDetails = {
     { type: "other", value: "ada.other@example.com" },
   ],
   events: [{ date: "1835-07-08", type: "anniversary" }],
-  file_as: "Lovelace, Ada",
   internet_calls: [{ type: "work", value: "sip:ada@example.com" }],
   labels: ["contactGroups/myContacts", "contactGroups/f1"],
   name: "Ada Lovelace",
@@ -157,7 +155,6 @@ await test("a vCard export read back gives every field it wrote", () => {
       { type: "other", value: "ada.other@example.com" },
     ],
     events: [{ date: { day: 8, month: 7, year: 1835 }, type: "anniversary" }],
-    file_as: "Lovelace, Ada",
     internet_calls: [{ type: "work", value: "sip:ada@example.com" }],
     name: {
       family: "Lovelace",
@@ -401,7 +398,9 @@ await test("a Google CSV export read back gives what Google CSV holds", () => {
   ]);
   assert.deepEqual(contact.custom_fields, ada.custom_fields);
   assert.deepEqual(contact.nicknames, ada.nicknames);
-  assert.equal(contact.file_as, "Lovelace, Ada");
+  // File As is not kept by Google's API: the column is there, empty, and never read.
+  const [header = [], row = []] = rowsOf(text);
+  assert.equal(row[header.indexOf("File As")], "");
   assert.equal(contact.notes, ada.biographies[0]?.value);
   assert.equal(
     contact.addresses?.[0]?.street,
@@ -534,4 +533,117 @@ await test("CSV cells are parsed as RFC 4180 says, a trailing comma included", (
     ["f\ng", "", ""],
   ]);
   assert.deepEqual(rowsOf("x,y,"), [["x", "y", ""]]);
+});
+
+await test("a custom field with an empty value keeps the contact and the field", () => {
+  const person = {
+    ...NO_ONE,
+    custom_fields: [{ key: "Pet", value: "" }],
+    name_parts: { ...PARTS, given: "Ada" },
+  };
+  const vcard = importPeople(
+    exportPeople([person], "vcard", new Map()),
+    "vcard"
+  );
+  assert.deepEqual(vcard.skipped, []);
+  assert.deepEqual(vcard.contacts[0]?.custom_fields, [
+    { key: "Pet", value: "" },
+  ]);
+  const csv = importPeople(
+    "First Name,Custom Field 1 - Label,Custom Field 1 - Value\r\nAda,Pet,\r\n",
+    "csv"
+  );
+  assert.deepEqual(csv.skipped, []);
+  assert.deepEqual(csv.contacts[0]?.custom_fields, [{ key: "Pet", value: "" }]);
+});
+
+await test("Outlook's Primary Phone and Company Main Phone are two phones", () => {
+  const text =
+    "First Name,Primary Phone,Company Main Phone\r\nAda,+44 20 0000 0010,+44 20 0000 0011\r\n";
+  assert.deepEqual(importPeople(text, "csv").contacts[0]?.phones, [
+    { type: "main", value: "+44 20 0000 0010" },
+    { type: "main", value: "+44 20 0000 0011" },
+  ]);
+});
+
+await test("Apple's year 1604 stands for no year", () => {
+  const text = [
+    "BEGIN:VCARD",
+    "VERSION:3.0",
+    "N:Lovelace;Ada;;;",
+    // check-public: allow-next-line a vCard property and a date, not a host
+    "BDAY;X-APPLE-OMIT-YEAR=1604:1604-03-15",
+    "item1.X-ABDATE;X-APPLE-OMIT-YEAR=1604:1604-06-01",
+    "item1.X-ABLabel:_$!<Anniversary>!$_",
+    "END:VCARD",
+  ].join("\r\n");
+  const [contact] = importPeople(text, "vcard").contacts;
+  assert.deepEqual(contact?.birthday, { day: 15, month: 3 });
+  assert.deepEqual(contact?.events, [
+    { date: { day: 1, month: 6 }, type: "anniversary" },
+  ]);
+});
+
+await test("a card without a name does not get its company or email back as a name", () => {
+  const company = {
+    ...NO_ONE,
+    emails: [{ type: null, value: "office@example.com" }],
+    organizations: [{ department: null, name: "Example Works", title: null }],
+  };
+  const mailOnly = {
+    ...NO_ONE,
+    emails: [{ type: null, value: "someone@example.com" }],
+  };
+  const text = exportPeople([company, mailOnly], "vcard", new Map());
+  assert.ok(text.includes("FN:Example Works\r\n"));
+  assert.ok(text.includes("FN:someone@example.com\r\n"));
+  const { contacts } = importPeople(text, "vcard");
+  assert.deepEqual(
+    contacts.map(({ name }) => name),
+    [undefined, undefined]
+  );
+});
+
+await test("a chat service with a colon, semicolon or comma is quoted and read back whole", () => {
+  const person = {
+    ...NO_ONE,
+    chat: [
+      { protocol: "my:chat", type: null, username: "ada" },
+      { protocol: "a,b;c", type: "home", username: "ada2" },
+    ],
+    name_parts: { ...PARTS, given: "Ada" },
+  };
+  const text = exportPeople([person], "vcard", new Map());
+  assert.ok(text.includes('IMPP;X-SERVICE-TYPE="my:chat":ada\r\n'));
+  assert.deepEqual(importPeople(text, "vcard").contacts[0]?.chat, [
+    { protocol: "my:chat", username: "ada" },
+    { protocol: "a,b;c", type: "home", username: "ada2" },
+  ]);
+});
+
+await test("a value holding ::: stays whole; only ' ::: ' separates values", () => {
+  const text = [
+    "First Name,Nickname,Website 1 - Value",
+    "Ada,Tri:::ple ::: Ada,https://example.com/a:::b",
+  ].join("\r\n");
+  const [contact] = importPeople(text, "csv").contacts;
+  assert.deepEqual(contact?.nicknames, ["Tri:::ple", "Ada"]);
+  assert.deepEqual(contact?.websites, [{ value: "https://example.com/a:::b" }]);
+});
+
+const card = (version: string, note: string) =>
+  `BEGIN:VCARD\r\nVERSION:${version}\r\nN:Lovelace;Ada\r\n${note}\r\nEND:VCARD\r\n`;
+
+await test("2.1 keeps the space a continuation starts with, 3.0 drops it, and base64 text is decoded", () => {
+  const encoded = Buffer.from("Grüße, Ada").toString("base64");
+  const text = [
+    card("2.1", "NOTE:Analytical\r\n engine"),
+    card("3.0", "NOTE:Analytical\r\n  engine"),
+    card("3.0", `NOTE;ENCODING=b;CHARSET=UTF-8:${encoded}`),
+  ].join("");
+  const { contacts } = importPeople(text, "vcard");
+  assert.deepEqual(
+    contacts.map(({ notes }) => notes),
+    ["Analytical engine", "Analytical engine", "Grüße, Ada"]
+  );
 });

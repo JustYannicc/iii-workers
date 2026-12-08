@@ -47,7 +47,7 @@ export const exportPeople = defineFunction({
 export const importPeople = defineFunction({
   ...writes,
   description:
-    "Imports contacts from a vCard or CSV file's text (Google CSV, Outlook CSV), as Google Contacts' Import does: each becomes a saved contact, under a new label named for the import.",
+    "Imports contacts from a vCard or CSV file's text (Google CSV, Outlook CSV), as Google Contacts' Import does: each becomes a saved contact, under a label named for the import. When Google refuses part way, it answers what was created and where it stopped; call again with start_at to go on without repeats.",
   error: Failure,
   id: "google-contacts::people::import",
   input: Schema.Struct({
@@ -57,6 +57,12 @@ export const importPeople = defineFunction({
       Schema.NonEmptyString.annotate({
         description:
           "The label the imported contacts go under, Imported on and the date unless given.",
+      })
+    ),
+    start_at: Schema.optionalKey(
+      Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)).annotate({
+        description:
+          "Skip the file's first contacts: the stopped.at of an import that stopped part way.",
       })
     ),
     text: Schema.NonEmptyString.check(Schema.isMaxLength(5_000_000)).annotate({
@@ -69,5 +75,14 @@ export const importPeople = defineFunction({
     skipped: Schema.Array(
       Schema.Struct({ index: Schema.Int, reason: Schema.String })
     ).annotate({ description: "Entries of the file that held no contact." }),
+    stopped: Schema.NullOr(
+      Schema.Struct({
+        at: Schema.Int.annotate({
+          description:
+            "The first contact not created, counting the file's contacts from 0; pass as start_at.",
+        }),
+        reason: Schema.String,
+      })
+    ).annotate({ description: "null when every contact was created." }),
   }),
 });

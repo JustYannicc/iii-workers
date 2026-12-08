@@ -11,6 +11,7 @@ import {
   deleteOtherContacts,
   emptyTrash,
   frequentPeople,
+  getFileAs,
   getSettings,
   listDelegates,
   listTrash,
@@ -18,6 +19,7 @@ import {
   removeDelegate,
   restoreTrash,
   undoChanges,
+  updateFileAs,
   updateSettings,
 } from "./contracts/planned.ts";
 
@@ -95,16 +97,26 @@ export const plannedLive = [
   refuse(
     listDelegates,
     "contact delegation to a person",
-    browser("contacts.google.com (Delegate access)")
+    `${browser("contacts.google.com (Delegate access)")}; an administrator can use the Admin SDK's Contact Delegation API instead`
   ),
   refuse(
     addDelegate,
     "contact delegation to a person",
-    browser("contacts.google.com (Delegate access)")
+    `${browser("contacts.google.com (Delegate access)")}; an administrator can use the Admin SDK's Contact Delegation API instead`
   ),
   refuse(
     removeDelegate,
     "contact delegation to a person",
-    browser("contacts.google.com (Delegate access)")
+    `${browser("contacts.google.com (Delegate access)")}; an administrator can use the Admin SDK's Contact Delegation API instead`
+  ),
+  refuse(
+    getFileAs,
+    "reading File as",
+    browser("the contact's edit page on contacts.google.com")
+  ),
+  refuse(
+    updateFileAs,
+    "setting File as",
+    browser("the contact's edit page on contacts.google.com")
   ),
 ] as const;

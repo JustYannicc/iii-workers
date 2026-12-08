@@ -31,13 +31,26 @@ export const findDuplicates = defineFunction({
     }),
     groups: Schema.Array(
       Schema.Struct({
-        because: Schema.Array(Schema.Literals(["email", "phone", "name"])),
+        matches: Schema.Array(
+          Schema.Struct({
+            a: ContactName,
+            b: ContactName,
+            because: Schema.Array(Schema.Literals(["email", "phone", "name"])),
+          })
+        ).annotate({
+          description:
+            "Each pair that looks like one person, and what the two share. A group can join people through others, so check its pairs before merging it whole.",
+        }),
         names: Schema.Array(Schema.NullOr(Schema.String)),
         resource_names: Schema.Array(ContactName),
       })
     ).annotate({
       description:
-        "Contacts that look like one person; pass resource_names to google-contacts::people::merge.",
+        "Contacts joined by their matches; pass the ones that are one person to google-contacts::people::merge.",
+    }),
+    ignored_keys: Schema.Int.annotate({
+      description:
+        "Email addresses, numbers and names held by more than five contacts, such as a switchboard, which join nobody.",
     }),
     read: Schema.Int,
   }),
@@ -46,7 +59,7 @@ export const findDuplicates = defineFunction({
 export const mergePeople = defineFunction({
   ...writes,
   description:
-    "Merges saved contacts of one person into the first one named, as Google Contacts' Merge does: email addresses, phone numbers, addresses, websites, labels and the other lists are combined without repeats, the first contact's name, birthday and file-as win where it has them, notes are joined, and the other contacts are deleted.",
+    "Merges saved contacts of one person into the first one named, as Google Contacts' Merge does: email addresses, phone numbers, addresses, websites, labels and the other lists are combined without repeats, the first contact's name, birthday and gender win where it has them (another's fill in where it has none), notes are joined, and the other contacts are deleted. Photos are not carried over.",
   error: Schema.Union([Failure, Changed]),
   id: "google-contacts::people::merge",
   input: Schema.Struct({
