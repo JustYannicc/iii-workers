@@ -1,0 +1,15 @@
+iii: v1
+name: trello
+language: javascript
+description: Trello boards, lists and cards as functions, for any Trello account connected through Connect.
+deploy: bundle
+manifest: package.json
+license: Apache-2.0
+repo: https://github.com/JustYannicc/iii-workers
+tags:
+  - signalbox
+  - trello
+  - kanban
+scripts:
+  start: node dist/index.js
+iii_engine_version: ">=0.27.0 <0.28.0"

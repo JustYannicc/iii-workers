@@ -1,0 +1,45 @@
+// How Trello signs people in and where its API lives: everything connect needs to offer
+// "Connect Trello". The functions in this worker only ever name the service and an account.
+import { Effect } from "effect";
+import { EvlogLogger } from "iii-effect";
+import { defineService, given } from "signalbox-connect/service";
+
+/** Put what a call is about on its wide event, beside the account and status the kit adds. */
+export const note = (
+  fields: Readonly<Record<string, string | number | undefined>>
+) =>
+  Effect.gen(function* noteOnEvent() {
+    const log = yield* EvlogLogger;
+    log.set({ trello: given(fields) });
+  });
+
+export const service = defineService({
+  // Bearer tokens from Trello's OAuth 2.0 are taken here as well as at trello.com/1.
+  api: { base_url: "https://api.trello.com" },
+  auth: {
+    // Trello's sign-in runs on Atlassian's authorization server, but with a client of its own,
+    // made on the "OAuth 2.0" tab of an app at trello.com/apps/admin, and scopes that are
+    // Trello's alone. It is not part of an Atlassian suite: no audience, no site, and a different
+    // client, so one consent cannot cover Trello and Jira.
+    authorization_params: { prompt: "consent" },
+    // Atlassian lets no app register itself, so whoever runs the engine sets one up once.
+    client: { type: "operator" },
+    issuer: "https://auth.atlassian.com",
+    // Each renewal returns a new refresh token, and the old one may not be used again; an unused
+    // one expires after 90 days.
+    rotating_refresh_tokens: true,
+    // Enough to read the person, their boards, lists and cards, and to write cards and comments.
+    // offline_access is what makes Atlassian hand out a refresh token at all. Adding a scope later
+    // means every connected account signs in again.
+    scopes: [
+      "read:member:trello",
+      "read:board:trello",
+      "write:board:trello",
+      "offline_access",
+    ],
+    type: "oauth2",
+  },
+  id: "trello",
+  identity: { id: "id", name: "username", path: "/1/members/me" },
+  name: "Trello",
+});
