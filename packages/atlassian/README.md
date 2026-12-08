@@ -7,3 +7,11 @@ What the Atlassian suite's service workers share: [`jira`](../../workers/jira), 
 - `siteField`, `Site`, `SiteNotFound`: the `site` input every product function takes, and its failure.
 - Tests build the lookup once with `makeSiteLookup(service, product)` and provide `TenantLookup` themselves.
 - `toAdf(text)`, `fromAdf(document)`: plain text to and from Atlassian Document Format, the JSON Jira keeps descriptions and comments in. Blank lines part paragraphs; reading keeps lists, headings, mentions, cards and status by what they show, and drops formatting.
+
+## Atlassian's REST APIs as functions
+
+Every operation Atlassian publishes for a product is a typed function, generated from Atlassian's own OpenAPI documents rather than written by hand:
+
+- `openapi/sources.json` pins each document (Jira platform, Jira Software, Confluence v2 and v1, Jira Service Management) by address and sha256, names the POST operations that only read (a JQL search), and lists the operations left out with the reason: those only a Connect or Forge app's own credential may call, and those Atlassian offers to basic authentication only.
+- `pnpm --filter atlassian openapi` fetches each document, refuses one whose hash changed (a person reads the change and pins the new hash), and writes `openapi/<document>.json`: per operation its name, method, path, read or write, the OAuth scopes it names, and its input as JSON Schema (path and query parameters, and `body` for JSON or `files` for an upload).
+- `apiFunctions({ table, failure, at })` (`src/api.ts`, with the tables in `atlassian/tables`) turns a table into functions `<worker>::<segment>::<operation>`, such as `jira::api::get-issue`. The input is imported from the JSON Schema; reads are `readOnly`, the rest writes. `at` is the product's site lookup: it gives the path prefix (`/ex/jira/<cloud id>`) and sends as the account the site was chosen for. An upload is sent as `multipart/form-data` bytes, a part per file. The answer is Atlassian's JSON as it comes; Atlassian's documented response shapes are too loose to decode strictly without refusing real answers.
