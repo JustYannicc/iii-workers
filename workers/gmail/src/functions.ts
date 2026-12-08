@@ -1,14 +1,22 @@
 // Every function the worker serves, for the worker and its tests.
 import { serve } from "iii-effect";
 
-import { createDraftLive, deleteDraftLive, sendDraftLive } from "./compose.ts";
-import { listDraftsLive } from "./drafts.ts";
+import { cseFunctions } from "./cse.ts";
+import {
+  createDraftLive,
+  deleteDraftLive,
+  getDraftLive,
+  listDraftsLive,
+  sendDraftLive,
+  updateDraftLive,
+} from "./drafts.ts";
 import {
   createFilterLive,
   deleteFilterLive,
   listFiltersLive,
 } from "./filters.ts";
-import { listLabelsLive } from "./labels.ts";
+import { labelFunctions, listLabelsLive } from "./labels.ts";
+import { mailboxFunctions } from "./mailbox.ts";
 import {
   getAttachmentLive,
   getMessageLive,
@@ -18,6 +26,13 @@ import {
   searchMessagesLive,
 } from "./messages.ts";
 import { modifyMessagesLive, modifyThreadsLive } from "./modify.ts";
+import { preferenceFunctions } from "./preferences.ts";
+import {
+  cancelScheduledLive,
+  createScheduledLive,
+  listScheduledLive,
+} from "./scheduled.ts";
+import { sendAsFunctions } from "./send-as.ts";
 
 export const functions = serve(
   listMessagesLive,
@@ -26,14 +41,24 @@ export const functions = serve(
   readMessageLive,
   readThreadLive,
   getAttachmentLive,
-  createDraftLive,
-  listDraftsLive,
-  sendDraftLive,
-  deleteDraftLive,
   modifyMessagesLive,
   modifyThreadsLive,
   listLabelsLive,
+  ...labelFunctions,
+  createDraftLive,
+  listDraftsLive,
+  getDraftLive,
+  updateDraftLive,
+  sendDraftLive,
+  deleteDraftLive,
+  createScheduledLive,
+  listScheduledLive,
+  cancelScheduledLive,
   listFiltersLive,
   createFilterLive,
-  deleteFilterLive
+  deleteFilterLive,
+  ...mailboxFunctions,
+  ...preferenceFunctions,
+  ...sendAsFunctions,
+  ...cseFunctions
 );

@@ -519,6 +519,9 @@ importers:
       iii-effect:
         specifier: workspace:*
         version: link:../../packages/iii-effect
+      iii-effect-workflow:
+        specifier: workspace:*
+        version: link:../../packages/iii-effect-workflow
       linkedom:
         specifier: 0.18.15
         version: 0.18.15

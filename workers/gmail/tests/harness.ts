@@ -1,7 +1,7 @@
 // The worker's functions on a test worker, with stand-ins for connect::request (answering as
 // Gmail would) and connect::accounts::list, and the wide events kept. No engine, no connect, no
 // Google.
-import { Effect, Layer } from "effect";
+import { Effect, Layer, ManagedRuntime } from "effect";
 import type { WideEvent } from "evlog";
 import { implement, serve, testLayer, waitFor } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
@@ -10,6 +10,7 @@ import type { Account } from "signalbox-connect/contracts";
 import type { Answer, Sent } from "signalbox-connect/testing";
 
 import { functions } from "../src/functions.ts";
+import { workflowLayer } from "../src/scheduled.ts";
 import { settings } from "../src/settings.ts";
 
 export const account = (name: string, services = ["gmail"]): Account => ({
@@ -61,6 +62,10 @@ export const gmail = (
           maxBodyChars: options.maxBodyChars ?? 20_000,
           searchLimit: 20,
         })
+      ),
+      // No cron here: a clock's own timer calls the sweep when it is due.
+      Layer.provide(
+        workflowLayer({ flush: false, sweep: false, worker: "gmail" })
       )
     ),
     connect
@@ -92,6 +97,20 @@ export const gmail = (
       await Effect.runPromise(
         Effect.result(effect).pipe(Effect.provide(layer))
       ),
+    /**
+     * One worker that lives across calls, as a process does, for what waits (scheduled sends).
+     * Dispose it at the end of the test.
+     */
+    runtime: () => {
+      const runtime = ManagedRuntime.make(layer);
+      return {
+        dispose: async () => {
+          await runtime.dispose();
+        },
+        run: async <A, E>(effect: Effect.Effect<A, E, IIIWorker>) =>
+          await runtime.runPromise(Effect.result(effect)),
+      };
+    },
     sent,
   };
 };
