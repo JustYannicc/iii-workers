@@ -15,6 +15,7 @@
   "dependencies": {
     "effect": "4.2.0",
     "evlog": "2.39.0",
+    "google-drive": "workspace:*",
     "google-suite": "workspace:*",
     "iii-effect": "workspace:*",
     "signalbox-connect": "workspace:*"

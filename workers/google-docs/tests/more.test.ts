@@ -15,21 +15,16 @@ import {
   removeBullets,
   restoreVersion,
   SegmentNotFound,
-  shareDocument,
 } from "../src/contracts.ts";
 import { insertGaps } from "../src/planned-editor.ts";
 import { fileGaps } from "../src/planned-files.ts";
-import { sharingGaps } from "../src/planned-sharing.ts";
 import { toolGaps } from "../src/planned-tools.ts";
 import { DOCUMENT, functions, once, textRun } from "./fixture.ts";
 
 const google = { body: DOCUMENT, status: 200 };
-const plannedIds = [
-  ...insertGaps,
-  ...toolGaps,
-  ...fileGaps,
-  ...sharingGaps,
-].map((contract) => contract.id);
+const plannedIds = [...insertGaps, ...toolGaps, ...fileGaps].map(
+  (contract) => contract.id
+);
 
 await test("find answers each match's range, tables included, and case matters only when asked", async () => {
   const { run } = withConnect(functions(), google);
@@ -100,7 +95,7 @@ await test("text goes into a header from index 0 by its segment id, and bullets 
 });
 
 await test("every capability no API offers is a function that says so and names its route, asking Google nothing", async () => {
-  assert.equal(plannedIds.length, 39);
+  assert.equal(plannedIds.length, 28);
   assert.ok(plannedIds.every((id) => id.startsWith("google-docs::")));
   assert.equal(new Set(plannedIds).size, plannedIds.length);
   const { run, sent } = withConnect(functions(), google);
@@ -200,38 +195,4 @@ await test("a pattern that would run for ever is stopped and named, and matched 
   assert.ok(bounded._tag === "Success");
   assert.equal(bounded.success.matches.length, 10);
   assert.equal(bounded.success.cut, true);
-});
-
-await test("sharing takes only the combinations Drive's permissions take", async () => {
-  const ok = await once(shareDocument, {
-    document_id: "doc1",
-    email: "bo@example.com",
-    role: "commenter",
-  });
-  assert.ok(
-    ok.result._tag === "Failure" && ok.result.failure instanceof NotOffered
-  );
-  const noEmail = await once(shareDocument, {
-    document_id: "doc1",
-    role: "reader",
-  });
-  const ownerless = await once(shareDocument, {
-    document_id: "doc1",
-    email: "bo@example.com",
-    role: "owner",
-  });
-  assert.equal(noEmail.result._tag, "Failure");
-  assert.equal(ownerless.result._tag, "Failure");
-  assert.ok(
-    !(
-      noEmail.result._tag === "Failure" &&
-      noEmail.result.failure instanceof NotOffered
-    )
-  );
-  assert.ok(
-    !(
-      ownerless.result._tag === "Failure" &&
-      ownerless.result.failure instanceof NotOffered
-    )
-  );
 });

@@ -1,0 +1,244 @@
+// The contracts of what a person does with a Google Doc as a file: copying, renaming, moving,
+// starring, trashing, its details and versions, sharing, publishing, approvals and downloading.
+// Google's Drive API does these, not the Docs API, so each calls a function of the google-drive
+// worker, which must run on the same engine with Drive turned on for the account.
+import { Schema } from "effect";
+import { reads, writes } from "google-suite";
+import { defineFunction } from "iii-effect";
+import { Id } from "signalbox-connect/service";
+
+import { account, documentId, Failure, NotOffered } from "./fields.ts";
+
+const doc = { account, document_id: documentId };
+const email = Schema.String.check(Schema.isPattern(/^[^@\s]+@[^@\s]+$/u));
+const Done = Schema.Struct({ done: Schema.Boolean });
+const calls = (func: string) =>
+  ` It calls google-drive::${func}, so the google-drive worker must run and Drive be turned on for the account.`;
+
+export const copyDocument = defineFunction({
+  ...writes,
+  description: `Copies a Google Doc, as File > Make a copy does, optionally under a new title or into another folder; copying a template makes a new document from it.${calls("files::copy")}`,
+  error: Failure,
+  id: "google-docs::documents::copy",
+  input: Schema.Struct({
+    ...doc,
+    folder_id: Schema.optionalKey(
+      Id.annotate({
+        description: "The copy's folder; the original's unless given.",
+      })
+    ),
+    title: Schema.optionalKey(Schema.String.check(Schema.isMinLength(1))),
+  }),
+  output: Schema.Struct({
+    document_id: Schema.String,
+    web_link: Schema.NullOr(Schema.String),
+  }),
+});
+
+export const renameDocument = defineFunction({
+  ...writes,
+  description: `Renames a Google Doc, as File > Rename does.${calls("files::update")}`,
+  error: Failure,
+  id: "google-docs::documents::rename",
+  input: Schema.Struct({
+    ...doc,
+    title: Schema.String.check(Schema.isMinLength(1)),
+  }),
+  output: Done,
+});
+
+export const moveDocument = defineFunction({
+  ...writes,
+  description: `Moves a Google Doc to a folder, as File > Move does, or with shortcut adds a shortcut to it there, as File > Add shortcut to Drive does.${calls("files::update and google-drive::files::create")}`,
+  error: Failure,
+  id: "google-docs::documents::move",
+  input: Schema.Struct({
+    ...doc,
+    folder_id: Id,
+    shortcut: Schema.optionalKey(
+      Schema.Boolean.annotate({
+        description: "Add a shortcut there instead of moving it.",
+      })
+    ),
+  }),
+  output: Done,
+});
+
+export const starDocument = defineFunction({
+  ...writes,
+  description: `Stars a Google Doc, or takes its star away.${calls("files::update")}`,
+  error: Failure,
+  id: "google-docs::documents::star",
+  input: Schema.Struct({ ...doc, starred: Schema.Boolean }),
+  output: Done,
+});
+
+export const trashDocument = defineFunction({
+  ...writes,
+  description: `Moves a Google Doc to the trash, as File > Move to trash does, or with restore takes it out again.${calls("files::update")}`,
+  error: Failure,
+  id: "google-docs::documents::trash",
+  input: Schema.Struct({
+    ...doc,
+    restore: Schema.optionalKey(
+      Schema.Boolean.annotate({
+        description: "Take it out of the trash instead.",
+      })
+    ),
+  }),
+  output: Done,
+});
+
+export const documentDetails = defineFunction({
+  ...reads,
+  description: `Reads a Google Doc's details as File > Details shows them: title, folders, when it was made and changed, whether it is shared, starred or in the trash.${calls("files::get")}`,
+  error: Failure,
+  id: "google-docs::documents::details",
+  input: Schema.Struct(doc),
+  output: Schema.Struct({
+    created_at: Schema.NullOr(Schema.String),
+    folder_ids: Schema.Array(Schema.String),
+    modified_at: Schema.String,
+    owned_by_me: Schema.Boolean,
+    shared: Schema.Boolean,
+    starred: Schema.Boolean,
+    title: Schema.String,
+    trashed: Schema.Boolean,
+    web_link: Schema.NullOr(Schema.String),
+  }),
+});
+
+export const listVersions = defineFunction({
+  ...reads,
+  description: `Lists a Google Doc's versions, oldest first, as File > Version history shows them.${calls("revisions::list")}`,
+  error: Failure,
+  id: "google-docs::versions::list",
+  input: Schema.Struct({
+    ...doc,
+    page_token: Schema.optionalKey(Schema.String),
+  }),
+  output: Schema.Struct({
+    next_page_token: Schema.NullOr(Schema.String).annotate({
+      description: "Pass as page_token for more; null on the last page.",
+    }),
+    versions: Schema.Array(
+      Schema.Struct({
+        modified_at: Schema.String,
+        modified_by: Schema.NullOr(Schema.String),
+        published: Schema.Boolean,
+        revision_id: Schema.String,
+      })
+    ),
+  }),
+});
+
+export const shareDocument = defineFunction({
+  ...writes,
+  description: `Shares a Google Doc, as Share does: with a person or group by email, a domain, or anyone with the link. Making someone owner needs transfer_ownership true.${calls("permissions::create")}`,
+  error: Failure,
+  id: "google-docs::documents::share",
+  input: Schema.Struct({
+    ...doc,
+    domain: Schema.optionalKey(Schema.String),
+    email: Schema.optionalKey(email),
+    message: Schema.optionalKey(Schema.String),
+    notify: Schema.optionalKey(Schema.Boolean),
+    role: Schema.Literals(["reader", "commenter", "writer", "owner"]),
+    transfer_ownership: Schema.optionalKey(
+      Schema.Boolean.annotate({
+        description: "Needed, as true, with role owner.",
+      })
+    ),
+    type: Schema.optionalKey(
+      Schema.Literals(["user", "group", "domain", "anyone"]).annotate({
+        description: "user unless given.",
+      })
+    ),
+  }).check(
+    Schema.makeFilter(
+      (input: {
+        readonly type?: string;
+        readonly email?: string;
+        readonly domain?: string;
+        readonly role: string;
+        readonly transfer_ownership?: boolean;
+      }) => {
+        const type = input.type ?? "user";
+        if (
+          (type === "user" || type === "group") !==
+          (input.email !== undefined)
+        ) {
+          return "email goes with type user or group, and only with them";
+        }
+        if ((type === "domain") !== (input.domain !== undefined)) {
+          return "domain goes with type domain, and only with it";
+        }
+        return (
+          (input.role === "owner") === (input.transfer_ownership === true) ||
+          "role owner needs transfer_ownership true, and only it"
+        );
+      }
+    )
+  ),
+  output: Schema.Struct({ permission_id: Schema.String }),
+});
+
+export const publishDocument = defineFunction({
+  ...writes,
+  description: `Publishes a Google Doc to the web, as File > Share > Publish to web does, or stops publishing it.${calls("revisions::list and google-drive::revisions::update")}`,
+  error: Failure,
+  id: "google-docs::documents::publish",
+  input: Schema.Struct({ ...doc, published: Schema.Boolean }),
+  output: Schema.Struct({
+    published: Schema.Boolean,
+    web_link: Schema.NullOr(Schema.String).annotate({
+      description: "The published page, while it is published.",
+    }),
+  }),
+});
+
+export const requestApproval = defineFunction({
+  ...writes,
+  description: `Asks people to approve a Google Doc, as File > Approvals does; Drive emails them.${calls("approvals::start")}`,
+  error: Failure,
+  id: "google-docs::approvals::request",
+  input: Schema.Struct({
+    ...doc,
+    due_at: Schema.optionalKey(Schema.String),
+    message: Schema.optionalKey(Schema.String),
+    reviewers: Schema.Array(email).check(Schema.isMinLength(1)),
+  }),
+  output: Schema.Struct({ approval_id: Schema.String }),
+});
+
+export const ExportFormat = Schema.Literals([
+  "md",
+  "pdf",
+  "docx",
+  "txt",
+  "html",
+  "odt",
+  "rtf",
+  "epub",
+]);
+
+export const exportDocument = defineFunction({
+  ...reads,
+  description: `Downloads a Google Doc, as File > Download does: md as Markdown text, pdf and docx as the file's bytes in base64. txt, html, odt, rtf and epub fail with NotOffered until the Drive worker exports them.${calls("files::read and google-drive::files::download")}`,
+  error: Schema.Union([Failure, NotOffered]),
+  id: "google-docs::documents::export",
+  input: Schema.Struct({ ...doc, format: ExportFormat }),
+  output: Schema.Struct({
+    base64: Schema.NullOr(Schema.String).annotate({
+      description: "The file, for pdf and docx.",
+    }),
+    content_type: Schema.String,
+    text: Schema.NullOr(Schema.String).annotate({
+      description: "The file, for md.",
+    }),
+    truncated: Schema.Boolean.annotate({
+      description:
+        "The text was longer than the textMaxChars setting and was cut there.",
+    }),
+  }),
+});

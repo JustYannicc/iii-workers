@@ -1,8 +1,8 @@
 # Agent permissions for the google-docs worker. First match wins.
 #
 # The functions that only read (documents::get, documents::text, text::find, documents::count,
-# comments::list, suggestions::list, and the not yet offered documents::export, versions::list,
-# documents::details, documents::activity and spelling::check) read a person's documents and what
+# comments::list, suggestions::list, documents::export, versions::list, documents::details, and the
+# not yet offered documents::activity and spelling::check) read a person's documents and what
 # people wrote about them. Until a rule decides what an agent may read unattended, none is listed
 # here, so each call needs approval. Every other function creates or changes something in the
 # person's name and needs approval.
