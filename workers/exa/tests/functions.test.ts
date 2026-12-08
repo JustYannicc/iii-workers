@@ -1,0 +1,344 @@
+// The functions on a test worker with a stand-in for connect: what they ask connect to send, and
+// what they make of Exa's answer. No engine, no connect, no Exa. The answers are shaped as Exa's
+// OpenAPI document (exa.ai/docs/exa-spec.yaml) describes them.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import { Layer, Schema } from "effect";
+import { call, serve } from "iii-effect";
+import { withConnect } from "signalbox-connect/testing";
+import type { Answer } from "signalbox-connect/testing";
+
+import { answer, readPages, search, ServiceRefused } from "../src/contracts.ts";
+import { answerLive, readPagesLive, searchLive } from "../src/functions.ts";
+import { exa } from "../src/service.ts";
+import { settings } from "../src/settings.ts";
+import type { ExaSettings } from "../src/settings.ts";
+
+// The defaults a fresh engine stores, as the settings schema declares them.
+const defaults: ExaSettings = Schema.decodeUnknownSync(settings.schema)({});
+
+const exaWith = (
+  reply: Answer,
+  changed: Partial<ExaSettings> = {}
+): ReturnType<typeof withConnect> =>
+  withConnect(
+    serve(searchLive, answerLive, readPagesLive).pipe(
+      Layer.provide(settings.of({ ...defaults, ...changed }))
+    ),
+    reply
+  );
+
+await test("a search sends the query with the settings' defaults and keeps the contract's fields", async () => {
+  const { run, sent } = exaWith({
+    body: {
+      costDollars: { search: { neural: 0.005 }, total: 0.005 },
+      requestId: "r1",
+      results: [
+        {
+          author: null,
+          highlights: ["Rust's borrow checker"],
+          id: "https://example.com/a",
+          publishedDate: "2026-03-01T00:00:00.000Z",
+          title: "A",
+          url: "https://example.com/a",
+        },
+        { title: null, url: "https://example.com/b" },
+      ],
+      searchTime: 812,
+    },
+    status: 200,
+  });
+  const result = await run(
+    call(search, { account: "work", query: "posts about Rust" })
+  );
+  assert.deepEqual(sent, [
+    {
+      account: "work",
+      body: {
+        contents: { highlights: true },
+        numResults: 10,
+        query: "posts about Rust",
+        type: "auto",
+      },
+      method: "POST",
+      path: "/search",
+      service: "exa",
+    },
+  ]);
+  assert.ok(result._tag === "Success");
+  assert.deepEqual(result.success, {
+    cost_dollars: 0.005,
+    results: [
+      {
+        highlights: ["Rust's borrow checker"],
+        published: "2026-03-01T00:00:00.000Z",
+        title: "A",
+        url: "https://example.com/a",
+      },
+      { url: "https://example.com/b" },
+    ],
+  });
+});
+
+await test("a deep search asking for text passes every filter and returns Exa's synthesis", async () => {
+  const { run, sent } = exaWith(
+    {
+      body: {
+        output: { content: "Three vendors lead.", grounding: [] },
+        results: [
+          { text: "Full text", title: "C", url: "https://example.com/c" },
+        ],
+      },
+      status: 200,
+    },
+    { searchContents: "none", searchType: "lite" }
+  );
+  const result = await run(
+    call(search, {
+      category: "news",
+      contents: "text",
+      exclude_domains: ["spam.example"],
+      include_domains: ["example.com"],
+      location: "CH",
+      max_characters: 500,
+      published_after: "2026-01-01",
+      published_before: "2026-12-31T18:00:00+01:00",
+      query: "vector database vendors",
+      results: 3,
+      type: "deep",
+    })
+  );
+  assert.deepEqual(sent[0]?.body, {
+    category: "news",
+    contents: { text: { maxCharacters: 500 } },
+    endPublishedDate: "2026-12-31T18:00:00+01:00",
+    excludeDomains: ["spam.example"],
+    includeDomains: ["example.com"],
+    numResults: 3,
+    query: "vector database vendors",
+    startPublishedDate: "2026-01-01T00:00:00.000Z",
+    type: "deep",
+    userLocation: "CH",
+  });
+  assert.equal(sent[0]?.account, undefined);
+  assert.ok(result._tag === "Success");
+  assert.deepEqual(result.success, {
+    results: [{ text: "Full text", title: "C", url: "https://example.com/c" }],
+    synthesis: "Three vendors lead.",
+  });
+});
+
+await test("a search with no contents tells Exa to send neither text nor highlights", async () => {
+  const { run, sent } = exaWith(
+    { body: { results: [] }, status: 200 },
+    { searchContents: "none" }
+  );
+  const result = await run(call(search, { query: "anything" }));
+  assert.ok(result._tag === "Success");
+  assert.deepEqual(sent[0]?.body, {
+    contents: { highlights: false, text: false },
+    numResults: 10,
+    query: "anything",
+    type: "auto",
+  });
+});
+
+await test("an answer sends the question with the model and instructions, and names its sources", async () => {
+  const { run, sent } = exaWith(
+    {
+      body: {
+        answer: "Bern.",
+        citations: [
+          {
+            author: null,
+            id: "x",
+            publishedDate: "2025-05-05T00:00:00.000Z",
+            title: "Switzerland",
+            url: "https://example.org/ch",
+          },
+        ],
+        costDollars: { total: 0.01 },
+      },
+      status: 200,
+    },
+    { answerModel: "exa-pro" }
+  );
+  const result = await run(
+    call(answer, {
+      instructions: "One word.",
+      query: "What is the capital of Switzerland?",
+    })
+  );
+  assert.deepEqual(sent[0]?.body, {
+    model: "exa-pro",
+    query: "What is the capital of Switzerland?",
+    systemPrompt: "One word.",
+  });
+  assert.equal(sent[0]?.path, "/answer");
+  assert.ok(result._tag === "Success");
+  assert.deepEqual(result.success, {
+    answer: "Bern.",
+    citations: [
+      {
+        published: "2025-05-05T00:00:00.000Z",
+        title: "Switzerland",
+        url: "https://example.org/ch",
+      },
+    ],
+    cost_dollars: 0.01,
+  });
+});
+
+await test("reading pages returns their text and says which ones Exa could not give, and why", async () => {
+  const { run, sent } = exaWith({
+    body: {
+      results: [{ text: "Hello", title: "A", url: "https://example.com/a" }],
+      statuses: [
+        { id: "https://example.com/a", source: "cached", status: "success" },
+        {
+          error: { httpStatusCode: 404, tag: "CRAWL_NOT_FOUND" },
+          id: "https://example.com/gone",
+          status: "error",
+        },
+        { error: null, id: "https://example.com/odd", status: "error" },
+      ],
+    },
+    status: 200,
+  });
+  const result = await run(
+    call(readPages, {
+      max_age_hours: 24,
+      urls: [
+        "https://example.com/a",
+        "https://example.com/gone",
+        "https://example.com/odd",
+      ],
+    })
+  );
+  assert.deepEqual(sent[0]?.body, {
+    maxAgeHours: 24,
+    text: { maxCharacters: 20_000 },
+    urls: [
+      "https://example.com/a",
+      "https://example.com/gone",
+      "https://example.com/odd",
+    ],
+  });
+  assert.equal(sent[0]?.path, "/contents");
+  assert.ok(result._tag === "Success");
+  assert.deepEqual(result.success, {
+    missed: [
+      { reason: "CRAWL_NOT_FOUND, HTTP 404", url: "https://example.com/gone" },
+      { reason: "no reason given", url: "https://example.com/odd" },
+    ],
+    pages: [
+      {
+        source: "cached",
+        text: "Hello",
+        title: "A",
+        url: "https://example.com/a",
+      },
+    ],
+  });
+});
+
+await test("reading pages Exa gave nothing for, with no cost reported, is an answer with every page missed", async () => {
+  const { run, sent } = exaWith({
+    body: {
+      statuses: [
+        {
+          error: { httpStatusCode: 403, tag: "CRAWL_FORBIDDEN" },
+          id: "https://example.com/private",
+          status: "error",
+        },
+      ],
+    },
+    status: 200,
+  });
+  const result = await run(
+    call(readPages, {
+      max_characters: 1000,
+      urls: ["https://example.com/private"],
+    })
+  );
+  assert.deepEqual(sent[0]?.body, {
+    text: { maxCharacters: 1000 },
+    urls: ["https://example.com/private"],
+  });
+  assert.ok(result._tag === "Success");
+  assert.deepEqual(result.success, {
+    missed: [
+      {
+        reason: "CRAWL_FORBIDDEN, HTTP 403",
+        url: "https://example.com/private",
+      },
+    ],
+    pages: [],
+  });
+});
+
+await test("a search Exa would refuse for its category is refused before anything is sent or spent", async () => {
+  const { run, sent } = exaWith({ body: { results: [] }, status: 200 });
+  const dated = await run(
+    call(search, {
+      category: "people",
+      published_after: "2026-01-01",
+      query: "founders",
+    })
+  );
+  const excluding = await run(
+    call(search, {
+      category: "people",
+      exclude_domains: ["example.com"],
+      query: "founders",
+    })
+  );
+  const allowed = await run(
+    call(search, {
+      category: "company",
+      exclude_domains: ["example.com"],
+      query: "vendors",
+    })
+  );
+  assert.equal(dated._tag, "Failure");
+  assert.equal(excluding._tag, "Failure");
+  assert.equal(allowed._tag, "Success");
+  assert.equal(sent.length, 1);
+});
+
+await test("the description connect keeps sends the key in x-api-key to Exa's API only, and asks Exa whose it is", () => {
+  assert.deepEqual(exa.service, {
+    api: { base_url: "https://api.exa.ai" },
+    auth: { in: "header", name: "x-api-key", type: "api_key" },
+    id: "exa",
+    identity: { id: "id", name: "name", path: "/websets/v0/teams/me" },
+    name: "Exa",
+  });
+});
+
+await test("Exa refusing a call, as when the team is out of credits, reaches the caller with Exa's reason", async () => {
+  const { run } = exaWith({
+    body: {
+      error: "You have exceeded your credits limit",
+      requestId: "r9",
+      tag: "NO_MORE_CREDITS",
+    },
+    status: 402,
+  });
+  const result = await run(call(search, { query: "anything" }));
+  assert.ok(
+    result._tag === "Failure" && result.failure instanceof ServiceRefused
+  );
+  assert.equal(
+    result.failure.message,
+    "Exa answered HTTP 402: You have exceeded your credits limit"
+  );
+});
+
+await test("an answer that is not Exa's shape is a typed failure, not a guess", async () => {
+  const { run } = exaWith({ body: { answer: { nested: true } }, status: 200 });
+  const result = await run(call(answer, { query: "anything" }));
+  assert.ok(result._tag === "Failure");
+  assert.equal(result.failure._tag, "UnexpectedAnswer");
+});

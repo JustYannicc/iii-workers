@@ -1,0 +1,218 @@
+/* oxlint-disable no-redeclare -- a schema and its type share a name. */
+// What the worker offers: ids, typed input and output, typed failures. Every function takes
+// `account`, the name of a connected Exa key; without it the default one is used. None of them
+// changes anything at Exa, but each one spends the team's credits.
+import { Schema } from "effect";
+import { defineFunction } from "iii-effect";
+
+import { exa } from "./service.ts";
+import {
+  AnswerModel,
+  characters,
+  Contents,
+  resultCount,
+  SearchType,
+} from "./settings.ts";
+
+export { ServiceRefused, UnexpectedAnswer } from "signalbox-connect/service";
+
+/** What any Exa function can fail with. The first two say what a person has to do. */
+export const { Failure } = exa;
+const { account } = exa;
+const optional = <S extends Schema.Top>(schema: S, description: string) =>
+  Schema.optionalKey(schema.annotate({ description }));
+
+const Url = Schema.String.check(
+  Schema.isPattern(/^https?:\/\/\S+$/u),
+  Schema.isMaxLength(2048)
+);
+const Domains = Schema.Array(Schema.NonEmptyString).check(
+  Schema.isMaxLength(1200)
+);
+// A day, or a moment with its offset. A day alone is sent as its first moment in UTC.
+const Day = Schema.String.check(
+  Schema.isPattern(
+    /^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2}))?$/u
+  )
+);
+const Category = Schema.Literals([
+  "company",
+  "people",
+  "news",
+  "publication",
+  "personal site",
+  "financial report",
+]);
+/** The categories that refuse published dates (Exa answers them with HTTP 400). */
+const NO_DATES: ReadonlySet<typeof Category.Type> = new Set([
+  "company",
+  "people",
+]);
+
+/** Where the text of a page came from. */
+export const Source = Schema.Literals(["cached", "crawled"]);
+const Country = Schema.String.check(Schema.isPattern(/^[A-Z]{2}$/u));
+const Cost = Schema.Finite.annotate({
+  description: "What Exa says the call cost, in US dollars. An estimate.",
+});
+
+/** One page as Exa describes it, with the fields this worker stands behind. */
+export const Page = Schema.Struct({
+  author: Schema.optionalKey(Schema.String),
+  highlights: optional(
+    Schema.Array(Schema.String),
+    "The passages most relevant to the query."
+  ),
+  published: optional(
+    Schema.String,
+    "When the page was published, as Exa estimates it."
+  ),
+  source: optional(
+    Source,
+    "From exa::pages::read only: whether the text is Exa's stored copy or was fetched for this call."
+  ),
+  text: optional(
+    Schema.String,
+    "The page's text, cut at the characters asked for."
+  ),
+  title: Schema.optionalKey(Schema.String),
+  url: Schema.String,
+});
+export type Page = typeof Page.Type;
+
+export const search = defineFunction({
+  description:
+    "Searches the web with Exa, by meaning rather than keywords, and returns the matching pages, each with the passages that answer the query, its text, or neither (contents). Use it to find pages; to read a page whose address you already have, use reader::read.",
+  error: Failure,
+  id: "exa::web::search",
+  input: Schema.Struct({
+    account,
+    category: optional(
+      Category,
+      "Look only for this kind of page. company and people take no published dates, and people takes no exclude_domains."
+    ),
+    contents: Schema.optionalKey(Contents),
+    exclude_domains: optional(
+      Domains,
+      "Leave out pages from these sites, such as example.com or example.com/blog."
+    ),
+    include_domains: optional(
+      Domains,
+      "Only pages from these sites, such as example.com or example.com/docs."
+    ),
+    location: optional(
+      Country,
+      "The country the results are for, as a two-letter code such as CH."
+    ),
+    max_characters: optional(
+      characters,
+      "Most characters of text per result, when contents is text."
+    ),
+    published_after: optional(
+      Day,
+      "Only pages published after this day, such as 2026-01-31."
+    ),
+    published_before: optional(
+      Day,
+      "Only pages published before this day, such as 2026-12-31."
+    ),
+    query: Schema.NonEmptyString.annotate({
+      description:
+        "What to find, written as a description of the page you want, such as 'blog posts comparing vector databases'.",
+    }),
+    results: optional(resultCount, "How many pages to return."),
+    type: Schema.optionalKey(SearchType),
+  }).check(
+    Schema.makeFilter((input) => {
+      if (input.category === undefined || !NO_DATES.has(input.category)) {
+        return true;
+      }
+      if (
+        input.published_after !== undefined ||
+        input.published_before !== undefined
+      ) {
+        return `Exa refuses published dates with the category ${input.category}`;
+      }
+      return input.category === "people" && input.exclude_domains !== undefined
+        ? "Exa refuses exclude_domains with the category people"
+        : true;
+    })
+  ),
+  output: Schema.Struct({
+    cost_dollars: Schema.optionalKey(Cost),
+    results: Schema.Array(Page),
+    synthesis: Schema.optionalKey(
+      Schema.String.annotate({
+        description:
+          "What deep-lite and deep searches write from the pages they found.",
+      })
+    ),
+  }),
+  readOnly: true,
+});
+
+/** A page an answer is drawn from. */
+export const Citation = Schema.Struct({
+  author: Schema.optionalKey(Schema.String),
+  published: Schema.optionalKey(Schema.String),
+  title: Schema.optionalKey(Schema.String),
+  url: Schema.String,
+});
+
+export const answer = defineFunction({
+  description:
+    "Answers a question from a web search with Exa, and names the pages the answer is drawn from.",
+  error: Failure,
+  id: "exa::web::answer",
+  input: Schema.Struct({
+    account,
+    instructions: optional(
+      Schema.NonEmptyString,
+      "How to answer: which sources to prefer, how long, in what form."
+    ),
+    location: optional(
+      Country,
+      "The country the answer is for, as a two-letter code such as CH."
+    ),
+    model: Schema.optionalKey(AnswerModel),
+    query: Schema.NonEmptyString.annotate({
+      description: "The question.",
+    }),
+  }),
+  output: Schema.Struct({
+    answer: Schema.String,
+    citations: Schema.Array(Citation),
+    cost_dollars: Schema.optionalKey(Cost),
+  }),
+  readOnly: true,
+});
+
+/** A page Exa could not give, and why. */
+export const Missed = Schema.Struct({
+  reason: Schema.String,
+  url: Schema.String,
+});
+
+export const readPages = defineFunction({
+  description:
+    "The text of pages by their addresses, from Exa's copy of the web, or fetched again by Exa when max_age_hours says its copy is too old; each page's source says which. For reading one link prefer reader::read, which reads any page itself; use this for many pages at once, or for results of exa::web::search.",
+  error: Failure,
+  id: "exa::pages::read",
+  input: Schema.Struct({
+    account,
+    max_age_hours: optional(
+      Schema.Int.check(Schema.isBetween({ maximum: 720, minimum: 0 })),
+      "Fetch a page again when Exa's copy is older than this many hours; 0 always tries. When that fetch fails, Exa returns its copy whatever its age, with source cached. Left out, Exa's copy is used whatever its age."
+    ),
+    max_characters: optional(characters, "Most characters of text per page."),
+    urls: Schema.Array(Url)
+      .check(Schema.isMinLength(1), Schema.isMaxLength(100))
+      .annotate({ description: "The pages, at most 100." }),
+  }),
+  output: Schema.Struct({
+    cost_dollars: Schema.optionalKey(Cost),
+    missed: Schema.Array(Missed),
+    pages: Schema.Array(Page),
+  }),
+  readOnly: true,
+});
