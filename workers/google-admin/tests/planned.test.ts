@@ -7,18 +7,22 @@ import { test } from "node:test";
 import { call } from "iii-effect";
 import { withConnect } from "signalbox-connect/testing";
 
-import { NotOffered } from "../src/contracts.ts";
+import { listLicenses, NotOffered } from "../src/contracts.ts";
 import { plannedContracts, plannedRoutes } from "../src/planned.ts";
 import { served } from "../src/served.ts";
+import { plannedCases } from "./cases/planned.ts";
 
 const ROUTE =
   /^(?:Google's .+ API \(.+, scope .+\)|iii's browser worker on admin\.google\.com|the Directory API's v1\.1beta1 )/u;
 
-for (const contract of plannedContracts) {
+for (const { contract, input } of plannedCases) {
   // oxlint-disable-next-line no-await-in-loop -- node:test runs top-level tests one after another
-  await test(`${contract.id} refuses with its planned route`, async () => {
+  await test(`${contract.id} takes its full input and refuses with its planned route`, async () => {
     const { run, sent } = withConnect(served, { body: {}, status: 200 });
-    const result = await run(call(contract, { account: "work" }));
+    const result = await run(
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- each case pairs a contract with its own input, which the table's type cannot say
+      call(contract as never, { account: "work", ...input } as never)
+    );
     assert.ok(
       result._tag === "Failure" && result.failure instanceof NotOffered,
       contract.id
@@ -33,9 +37,27 @@ for (const contract of plannedContracts) {
   });
 }
 
-await test("eighteen console capabilities are planned, each under its own name", () => {
+await test("eighteen console capabilities are planned, each under its own name, each with a case", () => {
   const ids = plannedContracts.map((contract) => contract.id);
   assert.equal(new Set(ids).size, 18);
+  assert.deepEqual(
+    plannedCases.map((each) => each.contract.id).toSorted(),
+    ids.toSorted()
+  );
+});
+
+await test("a refusing function checks its input as it will once built", async () => {
+  const { run, sent } = withConnect(served, { body: {}, status: 200 });
+  const result = await run(
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the missing product_id is the point
+    call(listLicenses, { account: "work" } as never)
+  );
+  assert.ok(
+    result._tag === "Failure" &&
+      result.failure._tag === "CallFailed" &&
+      result.failure.code === "invalid_input"
+  );
+  assert.deepEqual(sent, []);
 });
 
 await test("the README's table of planned functions says what the code does", () => {
