@@ -55,7 +55,7 @@ pnpm call vercel::deployments::list '{"project":"shop","limit":5}'
 
 ## What never comes out
 
-Vercel puts environment variable values in a project's `env` and in the env list, and deploy hook addresses, which deploy on a bare POST, in a project's `link`. The service description asks connect to withhold `value` and `deployHooks` from every Vercel answer, so neither reaches this worker, its wide events or its callers. Withholding is by field name across all of Vercel's answers: a later function that needs a field called `value` (a DNS record, an Edge Config item) needs that narrowed first.
+Vercel puts environment variable values in a project's `env` and in the env list, and deploy hook addresses, which deploy on a bare POST, in a project's `link`. Projects also carry their automation bypass secrets in `protectionBypass`. The service description asks connect to withhold `value`, `vsmValue`, `legacyValue`, `encryptedValue`, `deployHooks` and `protectionBypass` from every Vercel answer, so none of those fields reaches this worker, its wide events or its callers. Withholding is by field name across all of Vercel's answers: a later function that needs a field called `value` (a DNS record, an Edge Config item) needs that narrowed first.
 
 ## Failures
 
@@ -73,7 +73,7 @@ Every function only reads and none returns a secret, so agents may call them all
 
 ## Not here
 
-Signalbox's Vercel app generated about 495 tools from Vercel's API. These eight are the ones its transcripts show in use (user, teams, projects, deployments) and the brief asked for (build log, variable names). Deploying, cancelling, promoting, rolling back, domains, DNS, Edge Config, logs drains, firewall, analytics and the rest come back with connect's importer for generated tools, or as functions written here when wanted; anything that changes Vercel then needs approval.
+Vercel's API has several hundred operations; these eight read what is deployed and why it failed. Deploying, cancelling, promoting, rolling back, domains, DNS, Edge Config, log drains, firewall, analytics and the rest come back with connect's importer for generated tools, or as functions written here when wanted; anything that changes Vercel then needs approval.
 
 ## Files
 
