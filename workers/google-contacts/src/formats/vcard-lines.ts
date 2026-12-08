@@ -1,6 +1,6 @@
 // vCard content lines (RFC 2426 section 4, RFC 6350 section 3.3) read into cards of properties:
 // lines unfolded, parameters split outside quotes, vCard 2.1's bare parameters (TEL;CELL) and
-// quoted-printable values understood, escaped values split and unescaped.
+// quoted-printable values and base64 text understood, escaped values split and unescaped.
 import { BOM } from "./shared.ts";
 
 export interface Property {
@@ -20,18 +20,31 @@ const softBreak = (line: string) => {
   );
 };
 
+// Joins a line to the one before it, saying whether it did. vCard 2.1 folds as RFC 822 does, so the
+// space starting a continuation is part of the value; 3.0 and 4.0 drop it.
+const joinedOnto = (lines: string[], line: string, legacy: boolean) => {
+  const last = lines.at(-1);
+  const folded = /^[ \t]/u.test(line);
+  if (last === undefined || (!folded && !softBreak(last))) {
+    return false;
+  }
+  lines[lines.length - 1] = softBreak(last)
+    ? `${last.slice(0, -1)}${line}`
+    : `${last}${legacy ? line : line.slice(1)}`;
+  return true;
+};
+
 const linesOf = (text: string) => {
   const lines: string[] = [];
-  for (const line of (text.startsWith(BOM) ? text.slice(1) : text).split(
-    /\r\n|\r|\n/u
-  )) {
-    const last = lines.at(-1);
-    if (last !== undefined && softBreak(last)) {
-      lines[lines.length - 1] = `${last.slice(0, -1)}${line}`;
-    } else if (last !== undefined && /^[ \t]/u.test(line)) {
-      lines[lines.length - 1] = `${last}${line.slice(1)}`;
-    } else {
+  let legacy = false;
+  const source = text.startsWith(BOM) ? text.slice(1) : text;
+  for (const line of source.split(/\r\n|\r|\n/u)) {
+    if (!joinedOnto(lines, line, legacy)) {
       lines.push(line);
+      // A card's VERSION comes before anything folded; a new card starts over.
+      legacy =
+        /^VERSION:2\.1\s*$/iu.test(line) ||
+        (legacy && !/^BEGIN:VCARD/iu.test(line));
     }
   }
   return lines.filter((line) => line.trim() !== "");
@@ -66,9 +79,14 @@ const paramsOf = (raw: readonly string[]) => {
     // vCard 2.1 writes a bare type (TEL;CELL) or a bare encoding (;QUOTED-PRINTABLE).
     const bareKey = ENCODINGS.has(param.toUpperCase()) ? "ENCODING" : "TYPE";
     const key = equals === -1 ? bareKey : param.slice(0, equals).toUpperCase();
-    const values = (equals === -1 ? param : param.slice(equals + 1))
-      .replaceAll('"', "")
-      .split(",");
+    // A quoted value is one value, commas and all (X-SERVICE-TYPE="a,b"), except that TYPE="work,cell"
+    // lists types, as vCard 4.0 writers do.
+    const values = splitOutside(
+      equals === -1 ? param : param.slice(equals + 1),
+      ","
+    )
+      .map((value) => value.replaceAll('"', ""))
+      .flatMap((value) => (key === "TYPE" ? value.split(",") : [value]));
     params.set(key, [...(params.get(key) ?? []), ...values]);
   }
   return params;
@@ -94,6 +112,25 @@ const quotedPrintable = (text: string, charset: string) => {
   );
 };
 
+// Binary values (a photo, a key) are not read, so not decoded either.
+const BINARY = new Set(["PHOTO", "LOGO", "SOUND", "KEY"]);
+
+const decoded = (
+  raw: string,
+  name: string,
+  params: ReadonlyMap<string, readonly string[]>
+) => {
+  const encoding = params.get("ENCODING")?.[0]?.toUpperCase();
+  const charset = params.get("CHARSET")?.[0] ?? "utf-8";
+  if (encoding === "QUOTED-PRINTABLE") {
+    return quotedPrintable(raw, charset);
+  }
+  if ((encoding === "B" || encoding === "BASE64") && !BINARY.has(name)) {
+    return decoderFor(charset).decode(Buffer.from(raw, "base64"));
+  }
+  return raw;
+};
+
 const propertyOf = (line: string): Property | undefined => {
   const [head = "", ...rest] = splitOutside(line, ":");
   if (rest.length === 0) {
@@ -102,15 +139,12 @@ const propertyOf = (line: string): Property | undefined => {
   const [qualified = "", ...rawParams] = splitOutside(head, ";");
   const dot = qualified.lastIndexOf(".");
   const params = paramsOf(rawParams);
-  const raw = rest.join(":");
-  const encoding = params.get("ENCODING")?.[0]?.toUpperCase();
-  const charset = params.get("CHARSET")?.[0] ?? "utf-8";
+  const name = qualified.slice(dot + 1).toUpperCase();
   return {
     group: dot === -1 ? undefined : qualified.slice(0, dot).toLowerCase(),
-    name: qualified.slice(dot + 1).toUpperCase(),
+    name,
     params,
-    value:
-      encoding === "QUOTED-PRINTABLE" ? quotedPrintable(raw, charset) : raw,
+    value: decoded(rest.join(":"), name, params),
   };
 };
 

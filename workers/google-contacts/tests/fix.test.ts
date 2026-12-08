@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { Effect } from "effect";
+import { Effect, Predicate } from "effect";
 import { call } from "iii-effect";
 import { withConnect } from "signalbox-connect/testing";
 import type { Answer, Sent } from "signalbox-connect/testing";
@@ -81,11 +81,15 @@ await test("duplicates are contacts sharing an email, a phone number or a name, 
     complete: true,
     groups: [
       {
-        because: ["email", "phone"],
+        matches: [
+          { a: "people/c1", b: "people/c2", because: ["email"] },
+          { a: "people/c1", b: "people/c3", because: ["phone"] },
+        ],
         names: ["Ada Lovelace", "A. Lovelace", "Countess"],
         resource_names: ["people/c1", "people/c2", "people/c3"],
       },
     ],
+    ignored_keys: 0,
     read: 4,
   });
 });
@@ -214,4 +218,65 @@ await test("what Google's API does not offer fails with NotOffered naming the ro
     );
   }
   assert.equal(sent.length, 0);
+});
+
+await test("a key many contacts share, such as a switchboard, joins nobody", async () => {
+  const switchboard = { phoneNumbers: [{ value: "+1 555 0100 00" }] };
+  const { run } = withConnect(functions(), {
+    body: {
+      connections: Array.from({ length: 6 }, (_, index) =>
+        person(String(index + 1), `Colleague ${index + 1}`, switchboard)
+      ),
+    },
+    status: 200,
+  });
+  const result = await run(call(findDuplicates, {}));
+  assert.ok(result._tag === "Success");
+  assert.deepEqual(result.success.groups, []);
+  assert.equal(result.success.ignored_keys, 1);
+});
+
+await test("a merge counts one number written two ways once, and notes merged before only once", async () => {
+  const contacts: Record<string, unknown> = {
+    "/v1/people/c1": person("1", "Ada", {
+      biographies: [{ contentType: "TEXT_PLAIN", value: "First.\n\nSecond." }],
+      phoneNumbers: [
+        { canonicalForm: "+41791234567", value: "+41 79 123 45 67" },
+      ],
+    }),
+    "/v1/people/c2": person("2", "Ada", {
+      biographies: [{ contentType: "TEXT_PLAIN", value: "Second." }],
+      phoneNumbers: [{ canonicalForm: "+41791234567", value: "079 123 45 67" }],
+    }),
+  };
+  const { run, sent } = withConnect(functions(), (asked: Sent): Answer =>
+    asked.method === "GET"
+      ? { body: contacts[asked.path], status: 200 }
+      : {
+          body: asked.method === "PATCH" ? person("1", "Ada") : {},
+          status: 200,
+        }
+  );
+  await run(call(mergePeople, { resource_names: ["people/c1", "people/c2"] }));
+  const update = sent.find((each) => each.method === "PATCH");
+  const body = update?.body;
+  assert.ok(Predicate.hasProperty(body, "phoneNumbers"));
+  assert.ok(Predicate.hasProperty(body, "biographies"));
+  assert.deepEqual(body.biographies, [
+    { contentType: "TEXT_PLAIN", value: "First.\n\nSecond." },
+  ]);
+  assert.deepEqual(body.phoneNumbers, [
+    { canonicalForm: "+41791234567", value: "+41 79 123 45 67" },
+  ]);
+  // Every field a change can write is read, so deleting the other contact loses none of them.
+  const read = String(sent[0]?.query?.personFields).split(",");
+  for (const kept of [
+    "externalIds",
+    "genders",
+    "occupations",
+    "locations",
+    "metadata",
+  ]) {
+    assert.ok(read.includes(kept), kept);
+  }
 });

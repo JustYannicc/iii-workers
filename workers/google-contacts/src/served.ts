@@ -12,8 +12,8 @@ import {
   updatePersonLive,
   updatePhotoLive,
 } from "./changes.ts";
+import { findDuplicatesLive } from "./duplicates.ts";
 import { exportPeopleLive, importPeopleLive } from "./files.ts";
-import { findDuplicatesLive, mergePeopleLive } from "./fix.ts";
 import {
   createGroupLive,
   deleteGroupLive,
@@ -23,6 +23,7 @@ import {
   modifyMembersLive,
   updateGroupLive,
 } from "./groups.ts";
+import { mergePeopleLive } from "./merge.ts";
 import {
   copyOtherContactLive,
   listDirectoryLive,
