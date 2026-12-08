@@ -8,9 +8,12 @@ export const service = defineService(
     base_url: "https://forms.googleapis.com",
     id: "forms",
     name: "Google Forms",
-    // Reading a form and setting how it is published. forms.body.readonly would do for reading,
-    // but setPublishSettings needs forms.body, which covers both. Responses and watches ask for
-    // more, and every account signs in again.
-    scopes: ["https://www.googleapis.com/auth/forms.body"],
+    // forms.body: read, create and change forms, set how they are published, and keep watches
+    // (forms.body.readonly would only read). forms.responses.readonly: read the answers. Each is
+    // the narrowest Google lists for those methods; a Drive scope would reach far more.
+    scopes: [
+      "https://www.googleapis.com/auth/forms.body",
+      "https://www.googleapis.com/auth/forms.responses.readonly",
+    ],
   })
 );
