@@ -275,6 +275,45 @@ const everyFunction = async () => {
     path: "/api/v2/tickets/8.json",
   });
   check("api::write", has(written, "body.ticket.priority", "low"), written);
+  const tokens = await call("zendesk::api-tokens::list", deskA);
+  check(
+    "api-tokens::list shows no token value",
+    has(tokens, "tokens.0.id", 4) &&
+      !JSON.stringify(tokens).includes("never-shown"),
+    tokens
+  );
+  const clients = await call("zendesk::oauth-clients::list", deskA);
+  check(
+    "oauth-clients::list shows no client secret",
+    has(clients, "clients.0.identifier", "proof-client") &&
+      !JSON.stringify(clients).includes(secret),
+    clients
+  );
+  const signIns = await call("zendesk::oauth-tokens::list", deskA);
+  check("oauth-tokens::list", has(signIns, "tokens.0.id", 12), signIns);
+  // Zendesk answers a delete with 204 and no body, which connect cannot read yet: shown as a gap.
+  const dropped = await attempt("zendesk::api-tokens::delete", {
+    ...deskA,
+    id: 4,
+  });
+  if ("error" in dropped && dropped.error.includes("EmptyBody")) {
+    say(
+      "gap  api-tokens::delete: connect cannot read Zendesk's 204 with no body (Needs from Connect)"
+    );
+  } else {
+    check("api-tokens::delete", has(dropped.ok, "removed", true), dropped);
+  }
+  const refused = await attempt("zendesk::reports::get", {
+    ...deskA,
+    dashboard: "Support",
+  });
+  check(
+    "reports::get refuses with NotOffered and its route",
+    "error" in refused &&
+      refused.error.includes("NotOffered") &&
+      refused.error.includes("browser"),
+    refused
+  );
 };
 
 // The second subdomain, after the first has done everything: its own data, untouched by the

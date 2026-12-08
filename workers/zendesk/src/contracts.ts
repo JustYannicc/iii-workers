@@ -32,6 +32,29 @@ export {
   View,
 } from "./shapes.ts";
 export { ServiceRefused, UnexpectedAnswer } from "signalbox-connect/service";
+export { NotOffered } from "./not-offered.ts";
+export {
+  deleteApiToken,
+  deleteOAuthClient,
+  listApiTokens,
+  listOAuthClients,
+  listOAuthTokens,
+  revokeOAuthToken,
+} from "./credential-contracts.ts";
+export {
+  changePassword,
+  createApiToken,
+  createOAuthClient,
+  getBilling,
+  getReport,
+  listConversations,
+  placeCall,
+  readApp,
+  replyToConversation,
+  setUpTwoFactor,
+  storeWebhookSecret,
+  ticketViewers,
+} from "./planned-contracts.ts";
 
 /** What any Zendesk function can fail with. The first two say what a person has to do. */
 export const { Failure } = service;
@@ -375,8 +398,8 @@ export const createUpload = defineFunction({
 // Everything else in Zendesk's Support API v2: triggers, automations, SLAs, organizations, groups,
 // users, custom objects and the rest of its 693 operations. The path is fixed under /api/v2 of the
 // account's own subdomain.
-// Paths that mint or show Zendesk's own credentials are refused outright: API tokens, OAuth
-// clients and tokens, webhook signing secrets.
+// Paths that mint or show Zendesk's own credentials are refused here: API tokens, OAuth clients
+// and tokens, and webhook signing secrets have functions of their own that never return one.
 const CREDENTIALS =
   /^\/api\/v2\/(?:api_tokens|oauth)(?:[/.]|$)|signing_secret/u;
 const ApiPath = Schema.String.check(
@@ -388,7 +411,7 @@ const ApiPath = Schema.String.check(
   )
 ).annotate({
   description:
-    "A path of Zendesk's Support API v2, such as /api/v2/organizations/12.json, as in Zendesk's API reference. Paths for API tokens, OAuth clients and tokens, and webhook signing secrets are refused.",
+    "A path of Zendesk's Support API v2, such as /api/v2/organizations/12.json, as in Zendesk's API reference. Paths for API tokens, OAuth clients and tokens, and webhook signing secrets are refused: use zendesk::api-tokens::*, zendesk::oauth-clients::*, zendesk::oauth-tokens::* and zendesk::webhooks::signing-secret.",
 });
 const ApiQuery = optional(
   Schema.Record(Schema.String, Schema.String),

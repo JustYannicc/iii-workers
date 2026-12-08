@@ -25,3 +25,12 @@ rules:
   - zendesk::ticket-fields::list
   - zendesk::macros::list
   - zendesk::api::read
+  - zendesk::api-tokens::list
+  - zendesk::oauth-clients::list
+  - zendesk::oauth-tokens::list
+  # Not carried out yet; they will only read once they are.
+  - zendesk::reports::get
+  - zendesk::billing::get
+  - zendesk::conversations::list
+  - zendesk::tickets::viewers
+  - zendesk::apps::read

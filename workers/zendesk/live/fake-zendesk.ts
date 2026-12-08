@@ -432,6 +432,55 @@ const API: readonly (readonly [string, RegExp, Route])[] = [
   ["POST", /^\/api\/v2\/uploads\.json$/u, upload],
   [
     "GET",
+    /^\/api\/v2\/api_tokens\.json$/u,
+    ok(() => ({
+      api_tokens: [
+        {
+          active: true,
+          created_at: "2026-01-01T00:00:00Z",
+          description: "Reporting",
+          full_token: "never-shown",
+          id: 4,
+        },
+      ],
+    })),
+  ],
+  ["DELETE", /^\/api\/v2\/api_tokens\/4\.json$/u, () => [204, null]],
+  [
+    "GET",
+    /^\/api\/v2\/oauth\/clients\.json$/u,
+    ok((at) => ({
+      clients: [
+        {
+          created_at: "2026-01-01T00:00:00Z",
+          id: 9,
+          identifier: CLIENT_ID,
+          name: "Agents",
+          redirect_uri: [`${at.origin}/connect/callback`],
+          secret: CLIENT_SECRET,
+        },
+      ],
+    })),
+  ],
+  [
+    "GET",
+    /^\/api\/v2\/oauth\/tokens\.json$/u,
+    ok((at) => ({
+      tokens: [
+        {
+          client_id: 9,
+          created_at: "2026-01-01T00:00:00Z",
+          id: 12,
+          scopes: ["read", "write"],
+          used_at: null,
+          user_id: at.me.id,
+        },
+      ],
+    })),
+  ],
+  ["DELETE", /^\/api\/v2\/oauth\/tokens\/12\.json$/u, () => [204, null]],
+  [
+    "GET",
     /^\/api\/v2\/organizations\/12\.json$/u,
     ok((at) => ({
       organization: { id: 12, name: `Customer of ${at.me.name}` },
