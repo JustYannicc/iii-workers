@@ -14,8 +14,8 @@ version: 1
 rules:
   # Re-reads the worker's settings; only the configuration worker's event should run it.
   - "!firecrawl::on-config-change"
-  - firecrawl::web::search
-  - firecrawl::pages::extract
-  - firecrawl::sites::map
-  - firecrawl::crawls::get
-  - firecrawl::credits::get
+  - firecrawl::search
+  - firecrawl::extract-json
+  - firecrawl::map
+  - firecrawl::crawl::items
+  - firecrawl::credits
