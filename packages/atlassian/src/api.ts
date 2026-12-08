@@ -1,3 +1,4 @@
+import type { Withheld } from "connect/contracts";
 import type { ServiceCall } from "connect/service";
 // Atlassian's REST APIs as typed functions, from the operation tables scripts/openapi.ts writes
 // out of Atlassian's own OpenAPI documents: one function per operation, `<worker>::<segment>::
@@ -9,6 +10,11 @@ import type { ServiceCall } from "connect/service";
 import type { JsonSchema } from "effect";
 import { Effect, Schema, SchemaRepresentation } from "effect";
 import { defineFunction, EvlogLogger, implement } from "iii-effect";
+
+import { dotSegment, requestOf } from "./request.ts";
+import { answersOf, bodyRefusal } from "./withheld.ts";
+
+export { multipart } from "./request.ts";
 
 /** One operation, as scripts/openapi.ts writes it. */
 export interface Operation {
@@ -56,6 +62,11 @@ export interface OperationTable {
   readonly operations: readonly Operation[];
   readonly loosened: readonly string[];
 }
+
+const NO_DOWNLOAD: Refusal = {
+  reason: "It answers with a file's bytes, and this worker gives no download.",
+  route: "A download through connect's service.download.",
+};
 
 /** Where a call goes, as each product's site lookup answers it. */
 export interface Sender<F, R> {
@@ -126,173 +137,9 @@ const ROOT_FIELDS = {
   },
 };
 
-/** A query value as Atlassian reads it: lists comma-joined, objects as JSON. */
-const queryValue = (value: unknown): string | undefined => {
-  if (value === undefined || value === null) {
-    return undefined;
-  }
-  if (Array.isArray(value)) {
-    return value.map((each) => queryValue(each) ?? "").join(",");
-  }
-  if (typeof value === "string") {
-    return value;
-  }
-  return typeof value === "number" || typeof value === "boolean"
-    ? String(value)
-    : JSON.stringify(value);
-};
-
-const File = Schema.Struct({
-  base64: Schema.String,
-  content_type: Schema.String,
-  name: Schema.String,
-});
-type Upload = typeof File.Type;
-
-// The input's files, already checked against the contract; anything else is none.
-const filesOf = (files: unknown): readonly Upload[] =>
-  Schema.decodeUnknownOption(Schema.Array(File))(files).pipe((decoded) =>
-    decoded._tag === "Some" ? decoded.value : []
-  );
-
-// The input's form fields, already checked against the contract.
-const formOf = (form: unknown): Readonly<Record<string, unknown>> =>
-  typeof form === "object" && form !== null && !Array.isArray(form)
-    ? Object.fromEntries(Object.entries(form))
-    : {};
-
-/** Whether a query parameter's value goes as the name repeated: a list of several. */
-const repeated = (
-  param: Operation["params"][number],
-  given: Readonly<Record<string, unknown>>
-) => {
-  const value = given[param.name];
-  return param.repeat === true && Array.isArray(value) && value.length > 1;
-};
-
-/**
- * A path value that is empty, `.` or `..` would move the request to another address (URL
- * parsing removes dot segments, encoded or not), past the checks made for this operation.
- */
-const dotSegment = (
-  operation: Operation,
-  given: Readonly<Record<string, unknown>>
-): Refusal | undefined => {
-  const bad = operation.params.find((param) => {
-    if (param.in !== "path") {
-      return false;
-    }
-    const value = (queryValue(given[param.name]) ?? "").toLowerCase();
-    return ["", ".", "..", "%2e", "%2e%2e", ".%2e", "%2e."].includes(value);
-  });
-  return bad === undefined
-    ? undefined
-    : {
-        reason: `${bad.name} may not be empty, "." or "..": it would send the request to another address.`,
-        route: `The real ${bad.name}.`,
-      };
-};
-
-// The input's file, already checked against the contract.
-const fileOf = (file: unknown) =>
-  Schema.decodeUnknownOption(
-    Schema.Struct({ base64: Schema.String, content_type: Schema.String })
-  )(file).pipe((decoded) =>
-    decoded._tag === "Some" ? decoded.value : { base64: "", content_type: "" }
-  );
-
 // An operation that documents no answer (204) answers null, whatever comes back.
 const answersNothing = (operation: Operation) =>
   JSON.stringify(operation.output) === JSON.stringify({ type: "null" });
-
-/** A multipart/form-data body holding `files` under the field `file`, as Atlassian takes uploads. */
-export const multipart = (
-  files: readonly Upload[],
-  form: Readonly<Record<string, unknown>> = {}
-) => {
-  const boundary = `atlassian-${crypto.randomUUID()}`;
-  // Form fields are text parts; a list is one part per item.
-  const fields = Object.entries(form).flatMap(([name, value]) =>
-    (Array.isArray(value) ? value : [value]).map((each) =>
-      Buffer.from(
-        `--${boundary}\r\nContent-Disposition: form-data; name="${name.replaceAll(/["\r\n]/gu, "_")}"\r\n\r\n${queryValue(each) ?? ""}\r\n`
-      )
-    )
-  );
-  const parts = files.map((file) =>
-    Buffer.concat([
-      Buffer.from(
-        `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="${file.name.replaceAll(/["\r\n]/gu, "_")}"\r\nContent-Type: ${file.content_type.replaceAll(/[\r\n]/gu, "")}\r\n\r\n`
-      ),
-      Buffer.from(file.base64, "base64"),
-      Buffer.from("\r\n"),
-    ])
-  );
-  return {
-    base64: Buffer.concat([
-      ...fields,
-      ...parts,
-      Buffer.from(`--${boundary}--\r\n`),
-    ]).toString("base64"),
-    content_type: `multipart/form-data; boundary=${boundary}`,
-  };
-};
-
-/** The request an operation's call becomes: its path filled, its query and its body. */
-const requestOf = (
-  table: OperationTable,
-  operation: Operation,
-  given: Readonly<Record<string, unknown>>,
-  root: string
-): Omit<ServiceCall, "account"> => {
-  // The site's cloud id, for a path that names it (the Operations API's).
-  const cloudId = decodeURIComponent(root.split("/").at(-1) ?? "");
-  let path = `${table.root === "api" ? "" : root}${operation.path}`;
-  for (const param of operation.params) {
-    if (param.in === "site") {
-      path = path.replace(`{${param.name}}`, encodeURIComponent(cloudId));
-    } else if (param.in === "path") {
-      path = path.replace(
-        `{${param.name}}`,
-        encodeURIComponent(String(given[param.name]))
-      );
-    }
-  }
-  const query = Object.fromEntries(
-    operation.params
-      .filter((param) => param.in === "query" && !repeated(param, given))
-      .flatMap((param) => {
-        const value = queryValue(given[param.name]);
-        return value === undefined ? [] : [[param.name, value]];
-      })
-  );
-  // A list Atlassian takes as the name repeated goes in the path's own query, which
-  // connect keeps: its query map holds one value per name.
-  const repeats = operation.params
-    .filter((param) => repeated(param, given))
-    .flatMap((param) => {
-      const values = given[param.name];
-      return (Array.isArray(values) ? values : []).map(
-        (each: unknown) =>
-          `${encodeURIComponent(param.name)}=${encodeURIComponent(queryValue(each) ?? "")}`
-      );
-    });
-  if (repeats.length > 0) {
-    path = `${path}?${repeats.join("&")}`;
-  }
-  return {
-    method: operation.method,
-    path,
-    ...(Object.keys(query).length === 0 ? {} : { query }),
-    ...(operation.body === "json" && given.body !== undefined
-      ? { body: given.body }
-      : {}),
-    ...(operation.body === "multipart"
-      ? { bytes: multipart(filesOf(given.files), formOf(given.form)) }
-      : {}),
-    ...(operation.body === "bytes" ? { bytes: fileOf(given.file) } : {}),
-  };
-};
 
 /**
  * The functions of `table`: their contracts, and their implementations on `at`, which resolves
@@ -311,6 +158,16 @@ export const apiFunctions = <F, R>(options: {
    */
   readonly scopes?: readonly string[];
   readonly refuse?: (operation: Operation, refusal: Refusal) => F;
+  /**
+   * Operations refused unsent whatever the scopes, by `<segment>::<operation>` (`ops::create-jec-channel`),
+   * with why and what would make them callable: one whose answer is a credential, say.
+   */
+  readonly refused?: Readonly<Record<string, Refusal>>;
+  /**
+   * The service's `withhold`: connect answers `[withheld]` for each field it names, so those
+   * fields of an answer take any JSON rather than what Atlassian documents.
+   */
+  readonly withhold?: readonly Withheld[];
 }) => {
   const { table } = options;
   const [first] = table.operations;
@@ -321,16 +178,13 @@ export const apiFunctions = <F, R>(options: {
     ...operation.input,
     properties: { ...ROOT_FIELDS, ...operation.input.properties },
   }));
+  const answers = answersOf(table, options.withhold ?? []);
   // Inputs and answers in one import, so the definitions they share are read once.
   const imported = SchemaRepresentation.fromJsonSchemaMultiDocument(
     {
-      definitions: table.defs,
+      definitions: answers.defs,
       dialect: "draft-2020-12",
-      schemas: [
-        roots[0] ?? {},
-        ...roots.slice(1),
-        ...table.operations.map((operation) => operation.output),
-      ],
+      schemas: [roots[0] ?? {}, ...roots.slice(1), ...answers.outputs],
     },
     { patterns: "ignore" }
   );
@@ -360,30 +214,34 @@ export const apiFunctions = <F, R>(options: {
             .map((param) => [param.name, String(given[param.name])])
         );
         log.set({ [table.worker]: { operation: operation.name } });
-        const refusal =
+        const refuseWith = (refusal: Refusal) =>
+          Effect.gen(function* refused() {
+            log.set({ [table.worker]: { refused: refusal.reason } });
+            return yield* options.refuse === undefined
+              ? Effect.die(new Error(refusal.reason))
+              : Effect.fail(options.refuse(operation, refusal));
+          });
+        const early =
+          options.refused?.[`${table.segment}::${operation.name}`] ??
           dotSegment(operation, given) ??
           (options.scopes === undefined
             ? undefined
             : scopeRefusal(operation, options.scopes, table.worker));
-        if (refusal !== undefined) {
-          log.set({ [table.worker]: { refused: refusal.reason } });
-          return yield* options.refuse === undefined
-            ? Effect.die(new Error(refusal.reason))
-            : Effect.fail(options.refuse(operation, refusal));
+        if (early !== undefined) {
+          return yield* refuseWith(early);
         }
         const at = yield* options.at(given, keys);
         const request = requestOf(table, operation, given, at.root);
-        if (operation.file) {
-          if (at.download === undefined) {
-            const noDownload = {
-              reason:
-                "It answers with a file's bytes, and this worker gives no download.",
-              route: "A download through connect's service.download.",
-            };
-            return yield* options.refuse === undefined
-              ? Effect.die(new Error(noDownload.reason))
-              : Effect.fail(options.refuse(operation, noDownload));
-          }
+        // The request is built but not sent: a credential in its body, or a file with no download.
+        const late =
+          bodyRefusal(request, options.withhold) ??
+          (operation.file && at.download === undefined
+            ? NO_DOWNLOAD
+            : undefined);
+        if (late !== undefined) {
+          return yield* refuseWith(late);
+        }
+        if (operation.file && at.download !== undefined) {
           return yield* at.download(request);
         }
         const answer = yield* at.send(request);
