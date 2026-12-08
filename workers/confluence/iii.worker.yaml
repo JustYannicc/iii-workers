@@ -1,0 +1,17 @@
+iii: v1
+name: confluence
+language: javascript
+description: Every operation of Confluence Cloud's REST APIs as a function, with pages, blog posts and comments read and written as text, for any Atlassian account connected through connect.
+deploy: bundle
+manifest: package.json
+license: Apache-2.0
+repo: https://github.com/JustYannicc/iii-workers
+tags:
+  - atlassian
+  - confluence
+  - wiki
+  - docs
+  - knowledge-base
+scripts:
+  start: node dist/index.js
+iii_engine_version: ">=0.27.0 <0.28.0"

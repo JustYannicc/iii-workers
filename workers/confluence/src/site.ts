@@ -1,0 +1,69 @@
+// Where a call goes: the account's site, by name or the default, as a path prefix under
+// api.atlassian.com. Every handler starts here; it puts the site and the call's ids on the wide
+// event, and hands back requests already bound to the account and the site.
+import { SiteLookup } from "atlassian";
+import type { ServiceCall } from "connect/service";
+import { Effect } from "effect";
+import { EvlogLogger } from "iii-effect";
+
+import { service } from "./service.ts";
+import { settings } from "./settings.ts";
+
+/** The default_site setting, or undefined when it is empty. */
+export const preferredSite = settings.get.pipe(
+  Effect.map(({ default_site }) =>
+    default_site === "" ? undefined : default_site
+  )
+);
+
+/**
+ * The site a call means, and its requests: `send` as the call's account, `download` the same for
+ * an answer that is a file, `root` the site's prefix
+ * `/ex/confluence/<cloud id>` Atlassian's documents put their paths under, `v2` the REST prefix
+ * `/ex/confluence/<cloud id>/wiki/api/v2`, `v1` the older one search lives under, `web(path)`
+ * where a person opens what Confluence links as `path`. `keys` go on the wide event: ids, never
+ * text.
+ */
+export const siteOf = Effect.fn("confluence.siteOf")(function* siteOf(
+  input: { readonly account?: string; readonly site?: string },
+  keys: Readonly<Record<string, string>> = {}
+) {
+  const log = yield* EvlogLogger;
+  log.set({ confluence: keys });
+  const lookup = yield* SiteLookup;
+  const { account, site: chosen } = yield* lookup.resolve(
+    input.account,
+    input.site,
+    yield* preferredSite
+  );
+  log.set({ confluence: { site: chosen.id } });
+  const root = `/ex/confluence/${encodeURIComponent(chosen.id)}`;
+  const wiki = `${root}/wiki`;
+  return {
+    download: (request: Omit<ServiceCall, "account">) =>
+      service.download({ ...request, account }),
+    root,
+    send: (request: Omit<ServiceCall, "account">) =>
+      service.send({ ...request, account }),
+    v1: `${wiki}/rest/api`,
+    v2: `${wiki}/api/v2`,
+    web: (path: string | undefined) =>
+      path === undefined
+        ? null
+        : `${chosen.url.replace(/\/+$/u, "")}/wiki${path}`,
+  };
+});
+
+/** How many a list answers: what the call asked, else the page_size setting. */
+export const pageOf = (limit: number | undefined) =>
+  limit === undefined
+    ? settings.get.pipe(Effect.map(({ page_size }) => page_size))
+    : Effect.succeed(limit);
+
+/** The cursor in a next-page link Confluence gives, such as /wiki/api/v2/pages?cursor=…. */
+export const cursorOf = (next: string | undefined) => {
+  if (next === undefined) {
+    return null;
+  }
+  return new URLSearchParams(next.split("?")[1] ?? "").get("cursor");
+};
