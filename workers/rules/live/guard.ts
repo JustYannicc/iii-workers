@@ -1,9 +1,11 @@
-// Proof on the engine in III_URL that one rule stops a guarded function for every kind of caller,
-// that a changed setting changes the next decision without a restart, and that with the rules
-// worker stopped a guarded function refuses while one listed in runWhenRulesAway runs.
+// Proof on the engine in III_URL that one rule stops a guarded function for every caller that is
+// not an agent, that an agent's call through the harness is left to approval-gate while
+// rules::check answers as the gate would ask it, that a changed setting changes the next decision
+// without a restart, and that with the rules worker stopped a guarded function refuses while one
+// listed in runWhenRulesAway runs.
 //   node --env-file=.env workers/rules/live/guard.ts          the proof
 //   node --env-file=.env workers/rules/live/guard.ts bench    the cost of the guard per call
-// It starts signalbox-rules and a throwaway guarded worker (signalbox-probe-rules), plays the
+// It starts rules and a throwaway guarded worker (signalbox-probe-rules), plays the
 // callers from a third connection, prints each call's wide events as the engine stored them, and
 // removes what it added: observers, dead-lettered deliveries, the agent's session, and the rules'
 // settings (back to the defaults). It creates no configuration entry but the rules worker's own.
@@ -19,7 +21,7 @@ import { text } from "node:stream/consumers";
 import { Duration, Effect, Layer, Option, Schedule, Schema } from "effect";
 import { call, implement, layer, observe, serve } from "iii-effect";
 
-import { list } from "../src/contracts.ts";
+import { check as gatePolicy, list } from "../src/contracts.ts";
 import {
   configurationGet,
   configurationSet,
@@ -38,7 +40,7 @@ import {
 } from "./contracts.ts";
 
 const ROOT = path.resolve(import.meta.dirname, "../../..");
-const RULES_ENTRY = "signalbox-rules";
+const RULES_ENTRY = "rules";
 const TOPIC = "probe_rules";
 const mode = process.argv[2] ?? "proof";
 const failures: string[] = [];
@@ -268,7 +270,7 @@ const startWorkers = (quiet: boolean) =>
       "workers/rules/src/index.ts",
       quiet
     );
-    yield* waitFor("signalbox-rules answers", answers(call(list, {})));
+    yield* waitFor("rules answers", answers(call(list, {})));
     yield* setRules(PROOF);
     yield* waitFor(
       "the proof's settings are read",
@@ -449,37 +451,50 @@ const agentSession = Effect.acquireRelease(
 
 const byAgent = (since: number) =>
   Effect.gen(function* agent() {
+    // An agent's call through the harness is approval-gate's to decide: the guard asks nothing.
     const session = yield* agentSession;
     const purge = yield* agentCall(session, probePurge.id, "probe-work");
     yield* check(
-      "an agent's call is denied",
-      purge.failed && purge.text.includes("denied"),
+      "an agent's call through the harness is left to approval-gate: the guard lets it run",
+      !purge.failed,
       purge.text.slice(0, 240)
     );
-    yield* showEvent(
+    const event = yield* showEvent(
       since,
       probePurge.id,
       (each) => callerOf(each, "worker") === "harness"
     );
+    yield* check(
+      "its event says the gate decides it",
+      Option.isSome(event) &&
+        JSON.stringify(event.value.guard?.reason ?? "").includes(
+          "approval-gate"
+        )
+    );
 
-    yield* say("\n2. held-account-writes and the fallbacks, for an agent");
-    const read = yield* agentCall(session, probeRead.id, "probe-work");
-    yield* check(
-      "an agent reading the open account goes ahead",
-      !read.failed,
-      read.text
+    yield* say(
+      "\n2. rules::check, as approval-gate asks it for an agent's call"
     );
-    const send = yield* agentCall(session, probeSend.id, "probe-home");
+    const asked = (fn: string, args: Record<string, string>) =>
+      call(gatePolicy, { args, function_id: fn, session_id: session });
+    const denied = yield* asked(probePurge.id, { account: "probe-work" });
     yield* check(
-      "an agent sending from the held account is held",
-      send.failed && send.text.includes("held"),
-      send.text.slice(0, 240)
+      "a function on the never-run list is denied, naming the rule",
+      denied.decision === "deny" && denied.rule_id === "never-run",
+      JSON.stringify(denied)
     );
-    const other = yield* agentCall(session, probeRead.id, "probe-home");
+    const held = yield* asked(probeSend.id, { account: "probe-home" });
     yield* check(
-      "an agent reading an account no rule opens falls to the agent fallback: held",
-      other.failed && other.text.includes("held"),
-      other.text.slice(0, 240)
+      "a send from the held account needs his approval",
+      held.decision === "needs_approval" &&
+        held.rule_id === "held-account-writes",
+      JSON.stringify(held)
+    );
+    const read = yield* asked(probeRead.id, { account: "probe-home" });
+    yield* check(
+      "a function the engine lists as read-only is allowed",
+      read.decision === "allow" && read.rule_id === "reads-go-ahead",
+      JSON.stringify(read)
     );
   }).pipe(Effect.scoped);
 

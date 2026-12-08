@@ -1,7 +1,7 @@
 iii: v1
-name: signalbox-rules
+name: rules
 language: javascript
-description: Rules a person can read, answering continue, deny or hold before a guarded function runs.
+description: Rules a person can read, answering continue, deny or hold for a call about to run, as the policy of approval-gate for agents and of the guard for everyone else.
 deploy: bundle
 manifest: package.json
 license: Apache-2.0

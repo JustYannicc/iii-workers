@@ -1,31 +1,35 @@
 ---
-name: signalbox-rules
+name: rules
 description: >-
-  Rules a person reads in one sentence each, which every guarded function asks before it runs; read it to find out why a call was denied or held, or what the rules would say about a call.
+  Rules a person reads in one sentence each, which decide whether a call may run: approval-gate asks them for an agent's calls and the guard for everyone else's. Read it to find out why a call was denied or held, or what the rules would say about a call.
 ---
 
-# signalbox-rules
+# rules
 
-Every function served with iii-effect's guard asks `rules::decide` before it runs, whoever calls it: an agent, another worker, a cron tick, a queued delivery, a web request or a program. Each rule is a function with a sentence a person wrote, the functions it looks at, and its parameters as settings; it answers continue, deny, hold, or skip when the call is not its business. The strictest answer wins (one deny stops the call, otherwise one hold), and when no rule answers, a default for the kind of caller decides: agents and unknown callers are held, a caller with no name yet is told to try again, the rest continue.
+A person's rules for one engine, each a function with a sentence he wrote, the functions it looks at, and its parameters as settings; a rule answers continue, deny, hold, or skip when the call is not its business. The strictest answer wins (one deny stops the call, otherwise one hold), and when no rule answers, a default for the kind of caller decides.
 
-A refused call fails with code `denied`, `held` or `rules_unavailable`. Its message names the rule and its sentence when a rule decided, or the default that did. A held call is refused for now: nothing waits for a person's answer yet. `rules_unavailable` means this worker is not running, is starting, or answered something unreadable.
+Two things ask them. For an agent's call, iii's `approval-gate` asks `rules::check` when none of its own patterns match, and holds the call in the agent's turn until the person answers when the rules say hold. For a call from anything else (another worker, a schedule, a queued delivery, a web request), a function served with iii-effect's guard asks `rules::decide`; it cannot wait for a person, so a held call is refused and says a person is needed.
+
+A call the guard refuses fails with code `denied`, `held` or `rules_unavailable`, its message naming the rule and its sentence, or the default that decided. `rules_unavailable` means this worker is not running, is starting, or answered something unreadable.
 
 ## When to Use
 
-- A call failed with `denied` or `held` and you need to know which rule stopped it and what it says.
-- You want to know which rules exist and what each one looks at, before acting.
+- A call was denied or held and you need to know which rule stopped it and what it says.
+- You want to know which rules exist, what each one looks at, and its examples, before acting.
 - A guarded function failed with `rules_unavailable`: this worker is not running.
 
 ## Boundaries
 
 - Do not try another route to the same effect after a deny or a hold: the rules do not ask who is calling for what they protect. Tell the person what was refused and why. Try again only when the reason says to (a caller not named yet, a rule that failed to answer).
-- Do not change the rules' settings (`configuration::set` on the `signalbox-rules` entry): that is a person's decision. Never call `signalbox-rules::on-config-change`.
-- Asking a rule or `rules::decide` yourself runs nothing and approves nothing; the guard asks on every call anyway.
-- The rules see each call's input with credential-like values replaced by `[REDACTED]`, never a secret.
+- Do not change the rules' settings (`configuration::set` on the `rules` entry): that is a person's decision. Never call `rules::on-config-change`.
+- Asking `rules::check`, `rules::decide` or a rule yourself runs nothing and approves nothing.
+- The rules see a call's input with credentials replaced by `[REDACTED]`, never a secret.
 
 ## Functions
 
-- `rules::decide` — the question every guarded function asks: continue, deny or hold for one call about to run, with the deciding rule and every rule's answer.
+- `rules::check` — approval-gate's question for an agent's call: allow, deny or needs_approval, with the deciding rule.
+- `rules::decide` — the guard's question for any other caller: continue, deny or hold, with the deciding rule and every rule's answer.
 - `rules::list` — the rules as a person reads them: each sentence with its examples, what it looks at, whether it is on, the defaults, and what runs while the rules are away.
 - `rules::never-run` — the rule "Nobody may run the functions on this list, whoever asks."
 - `rules::held-account-writes` — the rule "Reading an open account goes ahead; sending, changing or deleting in a held account is stopped for a person, whoever asks."
+- `rules::reads-go-ahead` — the rule "Anything that only reads goes ahead, whoever asks."

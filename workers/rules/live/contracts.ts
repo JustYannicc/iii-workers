@@ -11,7 +11,7 @@ const Account = Schema.Struct({
 const Done = Schema.Struct({ account: Schema.String, did: Schema.String });
 
 /** One of the probe's guarded functions; the facts are its own, the effect fixed per verb. */
-const probeFunction = (verb: "read" | "send" | "purge") =>
+const probeFunction = (verb: "read" | "send" | "purge", readOnly = false) =>
   defineFunction({
     description: `Throwaway: says it would ${verb} for an account. Guarded.`,
     guard: {
@@ -23,9 +23,11 @@ const probeFunction = (verb: "read" | "send" | "purge") =>
     id: `probe-rules::${verb}`,
     input: Account,
     output: Done,
+    readOnly,
   });
 
-export const probeRead = probeFunction("read");
+// The engine lists it as read-only, which is how approval-gate's policy learns it only reads.
+export const probeRead = probeFunction("read", true);
 export const probeSend = probeFunction("send");
 export const probePurge = probeFunction("purge");
 

@@ -1,5 +1,5 @@
 // Whether a function reads or writes, said once per contract: `defineFunction({ ...writes, … })`.
-// The rules (signalbox-rules) hold writes on some accounts, and they learn which calls write and
+// The rules (the `rules` worker) hold writes on some accounts, and they learn which calls write and
 // for which account from the contract's `guard` facts.
 //
 // `readOnly` is in iii-effect today: MCP hosts show it, and a view may call such a function.
