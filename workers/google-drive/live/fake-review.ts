@@ -1,8 +1,8 @@
-// The Drive fake's review: approvals, comments, replies and versions.
+// The Drive fake's review: approvals, comments and replies.
 import { Predicate } from "effect";
 import type { Answer } from "signalbox-connect/testing";
 
-import { bodyOf, error, notFound, NOW, ok, userOf } from "./fake-kit.ts";
+import { bodyOf, notFound, NOW, ok, userOf } from "./fake-kit.ts";
 import type { Request, Route } from "./fake-kit.ts";
 import {
   at,
@@ -14,32 +14,7 @@ import {
   remove,
   stateOf,
 } from "./fake-store.ts";
-import type { Account, Row } from "./fake-store.ts";
-
-const revisionsOf = (state: Account, fileId: string) => {
-  const rows = listOf(state.revisions, fileId);
-  if (rows.length === 0) {
-    rows.push(
-      {
-        id: "r1",
-        keepForever: false,
-        kind: "drive#revision",
-        mimeType: "text/plain",
-        modifiedTime: "2026-12-01T08:00:00.000Z",
-        size: "20",
-      },
-      {
-        id: "r2",
-        keepForever: false,
-        kind: "drive#revision",
-        mimeType: "text/plain",
-        modifiedTime: "2026-12-06T07:30:00.000Z",
-        size: "27",
-      }
-    );
-  }
-  return rows;
-};
+import type { Row } from "./fake-store.ts";
 
 const approvalAnswer =
   (status: string, response: string) =>
@@ -224,7 +199,7 @@ const withReplies =
       : answer(rows, request, parts);
   };
 
-export const REPLIES_AND_VERSIONS: readonly Route[] = [
+export const REPLIES: readonly Route[] = [
   {
     answer: withReplies((rows) =>
       ok({ kind: "drive#replyList", replies: rows })
@@ -271,46 +246,5 @@ export const REPLIES_AND_VERSIONS: readonly Route[] = [
     answer: withReplies((rows, _r, parts) => remove(rows, parts[2], "Reply")),
     method: "DELETE",
     pattern: at(`files/${ID}/comments/${ID}/replies/${ID}`),
-  },
-  // revisions
-  {
-    answer: (r, [f]) =>
-      ok({
-        kind: "drive#revisionList",
-        revisions: revisionsOf(stateOf(r.account), f ?? ""),
-      }),
-    method: "GET",
-    pattern: at(`files/${ID}/revisions`),
-  },
-  {
-    answer: (r, [f, id]) =>
-      one(revisionsOf(stateOf(r.account), f ?? ""), id, "Revision"),
-    method: "GET",
-    pattern: at(`files/${ID}/revisions/${ID}`),
-  },
-  {
-    answer: (r, [f, id]) =>
-      patch(
-        revisionsOf(stateOf(r.account), f ?? ""),
-        id,
-        "Revision",
-        bodyOf(r)
-      ),
-    method: "PATCH",
-    pattern: at(`files/${ID}/revisions/${ID}`),
-  },
-  {
-    answer: (r, [f, id]) => {
-      const rows = revisionsOf(stateOf(r.account), f ?? "");
-      return rows.length === 1
-        ? error(
-            403,
-            "The last revision cannot be deleted.",
-            "cannotDeleteOnlyRevision"
-          )
-        : remove(rows, id, "Revision");
-    },
-    method: "DELETE",
-    pattern: at(`files/${ID}/revisions/${ID}`),
   },
 ];

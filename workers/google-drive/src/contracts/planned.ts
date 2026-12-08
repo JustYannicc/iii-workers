@@ -1,11 +1,23 @@
-// What a person can do in Drive that this worker cannot do yet: each is a function that refuses
-// with NotOffered, naming why and the route planned for it, so the gap is visible to a caller.
+// What a person can do in Drive that Google's API does not offer. Each has its function already,
+// under the name it will keep and with the input and output it will have, so the gap is visible
+// and a caller's code does not change the day its route lands: today it fails with NotOffered,
+// naming why and the route planned. When a route is built, only the handler changes.
 import { Schema } from "effect";
 import { reads, writes } from "google-suite";
 import { defineFunction } from "iii-effect";
-import type { WireSchema } from "iii-effect";
 
-import { account, Email, FileId, Id } from "./common.ts";
+import {
+  account,
+  Email,
+  Failure,
+  FileId,
+  Id,
+  NextPage,
+  PageInput,
+  Person,
+  RFC3339,
+} from "./common.ts";
+import { File } from "./files.ts";
 
 /** Something a person can do in Drive that this function cannot do yet, and the route planned. */
 export class NotOffered extends Schema.TaggedError<NotOffered>()("NotOffered", {
@@ -25,249 +37,425 @@ export interface Plan {
   readonly route: string;
 }
 
-const BYTES = "connect passes on JSON and text only, not a file's bytes.";
-const BYTES_ROUTE =
-  "Drive's own API once connect carries bytes (its open change adds downloads and uploads).";
 const SECOND_ORIGIN = (api: string, host: string) =>
   `${api} lives on ${host}, and connect sends a service's sign-in to one address only.`;
 const BROWSER =
-  "iii's browser worker driving drive.google.com in a profile where the account is signed in; a person signs in there once.";
+  "iii's browser worker driving drive.google.com in a browser profile where the account is signed in; a person signs in there once and agrees to agents acting through it.";
 
-const refusing = <I>(
-  spec: {
-    readonly id: string;
-    readonly does: string;
-    readonly write: boolean;
-    readonly input: WireSchema<I>;
-  } & Plan
+const Done = Schema.Struct({ done: Schema.Boolean });
+
+const Refusal = Schema.Union([Failure, NotOffered]);
+
+/** The parts every refusing contract shares, and the plan its handler refuses with. */
+const refusing = (does: string, plan: Plan) => ({ does, plan });
+
+/** A contract made from `make`, with its plan attached for the handler that refuses. */
+const planned = <C extends object>(
+  { does, plan }: ReturnType<typeof refusing>,
+  make: (parts: { description: string; error: typeof Refusal }) => C
 ) =>
   Object.assign(
-    defineFunction({
-      ...(spec.write ? writes : reads),
-      description: `${spec.does} Not possible yet: ${spec.reason} It fails with NotOffered until then.`,
-      error: NotOffered,
-      id: spec.id,
-      input: spec.input,
-      output: Schema.Struct({}),
+    make({
+      description: `${does} Not possible yet: ${plan.reason} It fails with NotOffered, naming the planned route.`,
+      error: Refusal,
     }),
-    {
-      plan: {
-        capability: spec.capability,
-        reason: spec.reason,
-        route: spec.route,
-      } satisfies Plan,
-    }
+    { plan }
   );
 
-export const downloadFile = refusing({
-  capability: "Downloading a file",
-  does: "Downloads a file of a Google Drive account as it is: a PDF, an image, an Office file, or a Google file exported as PDF or Office.",
-  id: "google-drive::files::download",
-  input: Schema.Struct({ account, id: FileId }),
-  reason: BYTES,
-  route: BYTES_ROUTE,
-  write: false,
-});
-
-export const uploadFile = refusing({
-  capability: "Uploading a file",
-  does: "Uploads a file into a Google Drive account, or a new version of an existing one.",
-  id: "google-drive::files::upload",
-  input: Schema.Struct({
-    account,
-    base64: Schema.String,
-    content_type: Schema.String,
-    name: Schema.NonEmptyString,
-    parent_id: Schema.optionalKey(Id),
-    replace_id: Schema.optionalKey(FileId),
-  }),
-  reason: BYTES,
-  route: BYTES_ROUTE,
-  write: true,
-});
-
-export const downloadFolder = refusing({
-  capability: "Downloading a folder as a zip",
-  does: "Downloads a folder of a Google Drive account with everything in it, as one zip.",
-  id: "google-drive::folders::download",
-  input: Schema.Struct({ account, id: FileId }),
-  reason: `Google's API has no zip of a folder, and ${BYTES}`,
-  route:
-    "download each file through Drive's API and zip them in the worker, once connect carries bytes.",
-  write: false,
-});
-
-export const downloadRevision = refusing({
-  capability: "Downloading an earlier version",
-  does: "Downloads an earlier version of a file as it was.",
-  id: "google-drive::revisions::download",
-  input: Schema.Struct({ account, file_id: FileId, id: Id }),
-  reason: BYTES,
-  route: BYTES_ROUTE,
-  write: false,
-});
-
-export const restoreRevision = refusing({
-  capability: "Restoring an earlier version",
-  does: "Makes an earlier version of a file the current one again.",
-  id: "google-drive::revisions::restore",
-  input: Schema.Struct({ account, file_id: FileId, id: Id }),
-  reason:
-    "Google's API cannot restore a version of a Google Doc, Sheet or Slides, and restoring any other file means uploading the old bytes again.",
-  route: `for Google's own files, ${BROWSER} For other files, download the version and upload it as the new one, once connect carries bytes.`,
-  write: true,
-});
-
-export const listActivity = refusing({
-  capability: "Seeing a file's activity",
-  does: "Lists who viewed, edited, moved, shared or commented on a file or a folder's files, and when.",
-  id: "google-drive::activity::list",
-  input: Schema.Struct({ account, file_id: Schema.optionalKey(FileId) }),
-  reason: SECOND_ORIGIN(
-    "Google's Drive Activity API",
-    "driveactivity.googleapis.com"
+export const downloadFolder = planned(
+  refusing(
+    "Downloads a folder of a Google Drive account with everything in it, as one zip, Google files exported as Office files.",
+    {
+      capability: "Downloading a folder as a zip",
+      reason:
+        "Google's API has no zip of a folder, and the worker does not zip files yet.",
+      route:
+        "list the folder, download each file through google-drive::files::download, and zip them in the worker; each file within connect's answer size.",
+    }
   ),
-  route:
-    "the Drive Activity API (scope drive.activity.readonly), once connect lets a service reach a second address.",
-  write: false,
-});
+  (parts) =>
+    defineFunction({
+      ...reads,
+      ...parts,
+      id: "google-drive::folders::download",
+      input: Schema.Struct({ account, id: FileId }),
+      output: Schema.Struct({
+        base64: Schema.String,
+        files: Schema.Int.annotate({
+          description: "How many files the zip holds.",
+        }),
+        name: Schema.String,
+        skipped: Schema.Array(
+          Schema.Struct({ id: Schema.String, reason: Schema.String })
+        ),
+      }),
+    })
+);
 
-export const listLabelDefinitions = refusing({
-  capability: "Seeing and managing the labels a Workspace offers",
-  does: "Lists the labels and fields a Google Workspace organization defines, to apply them with google-drive::labels::modify.",
-  id: "google-drive::label-definitions::list",
-  input: Schema.Struct({ account }),
-  reason: SECOND_ORIGIN(
-    "Google's Drive Labels API",
-    "drivelabels.googleapis.com"
+export const listActivity = planned(
+  refusing(
+    "Lists who viewed, edited, created, moved, renamed, shared, commented on or deleted a file, or anything in a folder or the whole Drive, newest first.",
+    {
+      capability: "Seeing activity",
+      reason: SECOND_ORIGIN(
+        "Google's Drive Activity API",
+        "driveactivity.googleapis.com"
+      ),
+      route:
+        "the Drive Activity API (scope drive.activity.readonly), once connect lets a service reach a second address.",
+    }
   ),
-  route:
-    "the Drive Labels API (scope drive.labels.readonly), once connect lets a service reach a second address.",
-  write: false,
-});
+  (parts) =>
+    defineFunction({
+      ...reads,
+      ...parts,
+      id: "google-drive::activity::list",
+      input: Schema.Struct({
+        account,
+        file_id: Schema.optionalKey(
+          FileId.annotate({
+            description: "One file; leave out for the whole Drive.",
+          })
+        ),
+        folder_id: Schema.optionalKey(
+          Id.annotate({
+            description: "Everything in this folder, at any depth.",
+          })
+        ),
+        kinds: Schema.optionalKey(
+          Schema.Array(
+            Schema.Literals([
+              "create",
+              "edit",
+              "move",
+              "rename",
+              "delete",
+              "restore",
+              "permission_change",
+              "comment",
+            ])
+          )
+        ),
+        since: Schema.optionalKey(RFC3339),
+        ...PageInput(100, "50"),
+      }),
+      output: Schema.Struct({
+        activities: Schema.Array(
+          Schema.Struct({
+            actors: Schema.Array(Person),
+            file_ids: Schema.Array(Schema.String),
+            kind: Schema.String,
+            time: Schema.String,
+          })
+        ),
+        next_page_token: NextPage,
+      }),
+    })
+);
 
-export const requestAccess = refusing({
-  capability: "Requesting access to a file",
-  does: "Asks the owner of a file the account cannot open for access to it.",
-  id: "google-drive::access::request",
-  input: Schema.Struct({
-    account,
-    file_id: FileId,
-    message: Schema.optionalKey(Schema.String),
-    role: Schema.optionalKey(
-      Schema.Literals(["reader", "commenter", "writer"])
-    ),
+export const listLabelDefinitions = planned(
+  refusing(
+    "Lists the labels a Google Workspace organization offers, with their fields and choices, to apply with google-drive::labels::modify.",
+    {
+      capability: "Seeing the labels a Workspace offers",
+      reason: SECOND_ORIGIN(
+        "Google's Drive Labels API",
+        "drivelabels.googleapis.com"
+      ),
+      route:
+        "the Drive Labels API (scope drive.labels.readonly), once connect lets a service reach a second address.",
+    }
+  ),
+  (parts) =>
+    defineFunction({
+      ...reads,
+      ...parts,
+      id: "google-drive::label-definitions::list",
+      input: Schema.Struct({
+        account,
+        include_disabled: Schema.optionalKey(Schema.Boolean),
+        ...PageInput(200, "50"),
+      }),
+      output: Schema.Struct({
+        labels: Schema.Array(
+          Schema.Struct({
+            fields: Schema.Array(
+              Schema.Struct({
+                choices: Schema.Array(
+                  Schema.Struct({ id: Schema.String, name: Schema.String })
+                ),
+                id: Schema.String,
+                name: Schema.String,
+                type: Schema.String,
+              })
+            ),
+            id: Schema.String,
+            name: Schema.String,
+          })
+        ),
+        next_page_token: NextPage,
+      }),
+    })
+);
+
+export const createAppFile = planned(
+  refusing(
+    "Creates a Google Site, a My Maps map or an Apps Script project in a Google Drive account.",
+    {
+      capability: "Creating a Google Site, My Map or Apps Script project",
+      reason:
+        "Google's API cannot create Sites or My Maps; Apps Script projects are made by the Apps Script API on script.googleapis.com, a second address.",
+      route: `${BROWSER} For Apps Script, the Apps Script API once connect lets a service reach a second address.`,
+    }
+  ),
+  (parts) =>
+    defineFunction({
+      ...writes,
+      ...parts,
+      id: "google-drive::files::create-app",
+      input: Schema.Struct({
+        account,
+        name: Schema.NonEmptyString,
+        parent_id: Schema.optionalKey(Id),
+        type: Schema.Literals(["site", "map", "script"]),
+      }),
+      output: File,
+    })
+);
+
+export const requestAccess = planned(
+  refusing(
+    "Asks the owner of a file the account cannot open for access to it, with a role and a message.",
+    {
+      capability: "Requesting access to a file",
+      reason:
+        "Google's API lets an owner answer requests for access, not ask for it.",
+      route: BROWSER,
+    }
+  ),
+  (parts) =>
+    defineFunction({
+      ...writes,
+      ...parts,
+      id: "google-drive::access::request",
+      input: Schema.Struct({
+        account,
+        file_id: FileId,
+        message: Schema.optionalKey(Schema.String),
+        role: Schema.optionalKey(
+          Schema.Literals(["reader", "commenter", "writer"])
+        ),
+      }),
+      output: Done,
+    })
+);
+
+export const blockUser = planned(
+  refusing(
+    "Blocks a person: their files no longer reach the account and they cannot share with it.",
+    {
+      capability: "Blocking someone",
+      reason: "Google's API has no blocking.",
+      route: BROWSER,
+    }
+  ),
+  (parts) =>
+    defineFunction({
+      ...writes,
+      ...parts,
+      id: "google-drive::users::block",
+      input: Schema.Struct({ account, email: Email }),
+      output: Done,
+    })
+);
+
+export const listSpam = planned(
+  refusing("Lists the files Drive moved to its spam view.", {
+    capability: "Seeing Drive's spam",
+    reason: "Google's API does not show Drive's spam view.",
+    route: BROWSER,
   }),
-  reason:
-    "Google's API lets an owner answer requests for access, not ask for it.",
-  route: BROWSER,
-  write: true,
-});
+  (parts) =>
+    defineFunction({
+      ...reads,
+      ...parts,
+      id: "google-drive::spam::list",
+      input: Schema.Struct({ account, ...PageInput(100, "50") }),
+      output: Schema.Struct({
+        files: Schema.Array(File),
+        next_page_token: NextPage,
+      }),
+    })
+);
 
-export const blockUser = refusing({
-  capability: "Blocking someone",
-  does: "Blocks a person, so their files no longer reach the account and they cannot share with it.",
-  id: "google-drive::users::block",
-  input: Schema.Struct({ account, email: Email }),
-  reason: "Google's API has no blocking.",
-  route: BROWSER,
-  write: true,
-});
+export const reportFile = planned(
+  refusing(
+    "Reports a file shared with the account as spam or abuse, as Drive's Report does.",
+    {
+      capability: "Reporting a file as spam or abuse",
+      reason: "Google's API has no report.",
+      route: BROWSER,
+    }
+  ),
+  (parts) =>
+    defineFunction({
+      ...writes,
+      ...parts,
+      id: "google-drive::files::report",
+      input: Schema.Struct({
+        account,
+        details: Schema.optionalKey(Schema.String),
+        id: FileId,
+        reason: Schema.Literals(["spam", "abuse"]),
+      }),
+      output: Done,
+    })
+);
 
-export const listSpam = refusing({
-  capability: "Seeing Drive's spam",
-  does: "Lists the files Drive moved to its spam view.",
-  id: "google-drive::spam::list",
-  input: Schema.Struct({ account }),
-  reason: "Google's API does not show Drive's spam view.",
-  route: BROWSER,
-  write: false,
-});
-
-export const reportFile = refusing({
-  capability: "Reporting a file as spam or abuse",
-  does: "Reports a file shared with the account as spam or abuse, as Drive's Report does.",
-  id: "google-drive::files::report",
-  input: Schema.Struct({
-    account,
-    id: FileId,
-    reason: Schema.Literals(["spam", "abuse"]),
+const Settings = Schema.Struct({
+  convert_uploads: Schema.Boolean.annotate({
+    description: "Uploaded Office files become Google files.",
   }),
-  reason: "Google's API has no report.",
-  route: BROWSER,
-  write: true,
-});
-
-export const getSettings = refusing({
-  capability: "Seeing Drive's settings",
-  does: "Reads the account's Drive settings: converting uploads to Google formats, language, notifications, suggestions, offline use, density and theme.",
-  id: "google-drive::settings::get",
-  input: Schema.Struct({ account }),
-  reason: "Google's API does not show Drive's settings.",
-  route: BROWSER,
-  write: false,
-});
-
-export const updateSettings = refusing({
-  capability: "Changing Drive's settings",
-  does: "Changes the account's Drive settings.",
-  id: "google-drive::settings::update",
-  input: Schema.Struct({
-    account,
-    convert_uploads: Schema.optionalKey(Schema.Boolean),
-    notifications: Schema.optionalKey(Schema.Boolean),
+  density: Schema.Literals(["comfortable", "cozy", "compact"]),
+  language: Schema.String,
+  notifications: Schema.Struct({
+    browser: Schema.Boolean,
+    email: Schema.Boolean,
   }),
-  reason: "Google's API cannot change Drive's settings.",
-  route: BROWSER,
-  write: true,
-});
-
-export const listComputers = refusing({
-  capability: "Seeing backed-up computers",
-  does: "Lists the computers Drive for desktop backs up into the account, and their folders.",
-  id: "google-drive::computers::list",
-  input: Schema.Struct({ account }),
-  reason: "Google's API does not show the Computers view.",
-  route: BROWSER,
-  write: false,
-});
-
-export const requestSignature = refusing({
-  capability: "Requesting an eSignature",
-  does: "Asks people to sign a PDF or a Google Doc with Drive's eSignature.",
-  id: "google-drive::signatures::request",
-  input: Schema.Struct({
-    account,
-    file_id: FileId,
-    signers: Schema.Array(Email),
+  offline: Schema.Boolean.annotate({
+    description: "Recent files are kept on this computer.",
   }),
-  reason: "Google's API has no eSignature.",
-  route: BROWSER,
-  write: true,
-});
-
-export const installApp = refusing({
-  capability: "Connecting an app to Drive",
-  does: "Installs an app from the Google Workspace Marketplace into Drive.",
-  id: "google-drive::apps::install",
-  input: Schema.Struct({ account, id: Schema.String }),
-  reason: "Google's API lists connected apps but cannot connect one.",
-  route: BROWSER,
-  write: true,
-});
-
-export const createSite = refusing({
-  capability: "Creating a Google Site, My Map or Apps Script project",
-  does: "Creates a Google Site, a My Maps map or an Apps Script project in Drive.",
-  id: "google-drive::files::create-app",
-  input: Schema.Struct({
-    account,
-    name: Schema.NonEmptyString,
-    parent_id: Schema.optionalKey(Id),
-    type: Schema.Literals(["site", "map", "script"]),
+  suggestions: Schema.Boolean.annotate({
+    description: "Suggested files on Drive's home.",
   }),
-  reason:
-    "Google's API cannot create Sites or My Maps; Apps Script projects are made by the Apps Script API on script.googleapis.com, a second address.",
-  route: `${BROWSER} For Apps Script, the Apps Script API once connect lets a service reach a second address.`,
-  write: true,
+  theme: Schema.Literals(["light", "dark", "device"]),
 });
+
+export const getSettings = planned(
+  refusing(
+    "Reads the account's Drive settings: converting uploads, language, notifications, suggestions, offline use, density and theme.",
+    {
+      capability: "Seeing Drive's settings",
+      reason: "Google's API does not show Drive's settings.",
+      route: BROWSER,
+    }
+  ),
+  (parts) =>
+    defineFunction({
+      ...reads,
+      ...parts,
+      id: "google-drive::settings::get",
+      input: Schema.Struct({ account }),
+      output: Settings,
+    })
+);
+
+export const updateSettings = planned(
+  refusing(
+    "Changes the account's Drive settings; leaves out what is not given.",
+    {
+      capability: "Changing Drive's settings",
+      reason: "Google's API cannot change Drive's settings.",
+      route: BROWSER,
+    }
+  ),
+  (parts) =>
+    defineFunction({
+      ...writes,
+      ...parts,
+      id: "google-drive::settings::update",
+      input: Schema.Struct({
+        account,
+        convert_uploads: Schema.optionalKey(Schema.Boolean),
+        density: Schema.optionalKey(
+          Schema.Literals(["comfortable", "cozy", "compact"])
+        ),
+        language: Schema.optionalKey(Schema.String),
+        notifications: Schema.optionalKey(
+          Schema.Struct({
+            browser: Schema.optionalKey(Schema.Boolean),
+            email: Schema.optionalKey(Schema.Boolean),
+          })
+        ),
+        offline: Schema.optionalKey(Schema.Boolean),
+        suggestions: Schema.optionalKey(Schema.Boolean),
+        theme: Schema.optionalKey(Schema.Literals(["light", "dark", "device"])),
+      }),
+      output: Settings,
+    })
+);
+
+export const listComputers = planned(
+  refusing(
+    "Lists the computers Drive for desktop backs up into the account, with the folders each backs up.",
+    {
+      capability: "Seeing backed-up computers",
+      reason: "Google's API does not show the Computers view.",
+      route: BROWSER,
+    }
+  ),
+  (parts) =>
+    defineFunction({
+      ...reads,
+      ...parts,
+      id: "google-drive::computers::list",
+      input: Schema.Struct({ account }),
+      output: Schema.Struct({
+        computers: Schema.Array(
+          Schema.Struct({
+            folders: Schema.Array(File),
+            name: Schema.String,
+          })
+        ),
+      }),
+    })
+);
+
+export const requestSignature = planned(
+  refusing(
+    "Asks people to sign a PDF or a Google Doc with Drive's eSignature, in the order given.",
+    {
+      capability: "Requesting an eSignature",
+      reason: "Google's API has no eSignature.",
+      route: BROWSER,
+    }
+  ),
+  (parts) =>
+    defineFunction({
+      ...writes,
+      ...parts,
+      id: "google-drive::signatures::request",
+      input: Schema.Struct({
+        account,
+        due_at: Schema.optionalKey(RFC3339),
+        file_id: FileId,
+        message: Schema.optionalKey(Schema.String),
+        signers: Schema.Array(Email).check(Schema.isMinLength(1)),
+      }),
+      output: Schema.Struct({ request_id: Schema.String }),
+    })
+);
+
+export const installApp = planned(
+  refusing(
+    "Connects an app from the Google Workspace Marketplace to the account's Drive.",
+    {
+      capability: "Connecting an app to Drive",
+      reason: "Google's API lists connected apps but cannot connect one.",
+      route: BROWSER,
+    }
+  ),
+  (parts) =>
+    defineFunction({
+      ...writes,
+      ...parts,
+      id: "google-drive::apps::install",
+      input: Schema.Struct({
+        account,
+        id: Schema.String.annotate({
+          description: "The app's Marketplace id.",
+        }),
+      }),
+      output: Done,
+    })
+);

@@ -5,10 +5,8 @@ import type { FunctionSpec } from "iii-effect";
 
 import {
   blockUser,
-  createSite,
-  downloadFile,
+  createAppFile,
   downloadFolder,
-  downloadRevision,
   getSettings,
   installApp,
   listActivity,
@@ -19,15 +17,15 @@ import {
   reportFile,
   requestAccess,
   requestSignature,
-  restoreRevision,
   updateSettings,
-  uploadFile,
 } from "./contracts.ts";
-import type { Plan } from "./contracts.ts";
+import type { Failure, Plan } from "./contracts.ts";
 import { note } from "./drive.ts";
 
-const refuse = <I>(
-  contract: FunctionSpec<I, object, NotOffered> & { readonly plan: Plan }
+const refuse = <I, O>(
+  contract: FunctionSpec<I, O, NotOffered | typeof Failure.Type> & {
+    readonly plan: Plan;
+  }
 ) =>
   implement(contract, () =>
     note({ refused: { capability: contract.plan.capability } }).pipe(
@@ -36,13 +34,10 @@ const refuse = <I>(
   );
 
 export const plannedFunctions = [
-  refuse(downloadFile),
-  refuse(uploadFile),
   refuse(downloadFolder),
-  refuse(downloadRevision),
-  refuse(restoreRevision),
   refuse(listActivity),
   refuse(listLabelDefinitions),
+  refuse(createAppFile),
   refuse(requestAccess),
   refuse(blockUser),
   refuse(listSpam),
@@ -52,5 +47,4 @@ export const plannedFunctions = [
   refuse(listComputers),
   refuse(requestSignature),
   refuse(installApp),
-  refuse(createSite),
 ] as const;

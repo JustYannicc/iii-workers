@@ -12,6 +12,7 @@ import type { Answer, Sent } from "signalbox-connect/testing";
 
 import { searchFiles, ServiceRefused } from "../src/contracts.ts";
 import { searchFilesLive, searchOf } from "../src/search.ts";
+import { service } from "../src/service.ts";
 
 const account = (name: string, services: string[]): Account => ({
   account: name,
@@ -84,7 +85,8 @@ await test("searches every account with Drive on, newest first, each file with i
         body: { files: [file("w1", "2026-12-05T00:00:00.000Z")] },
         status: 200,
       },
-    })
+    }),
+    { service: service.service }
   );
   const result = await run(call(searchFiles, { limit: 2, text: "budget" }));
   assert.deepEqual(
@@ -124,7 +126,8 @@ await test("an account that fails is listed in missed and the others still answe
         body: { error: { code: 403, message: "Drive API is not enabled." } },
         status: 403,
       },
-    })
+    }),
+    { service: service.service }
   );
   const result = await run(call(searchFiles, { query: "starred = true" }));
   assert.ok(result._tag === "Success");
@@ -136,10 +139,14 @@ await test("an account that fails is listed in missed and the others still answe
 });
 
 await test("a named account is the only one searched, sorted by Drive when there are no words", async () => {
-  const { run, sent } = withConnect(serve(searchFilesLive, accounts(BOTH)), {
-    body: { files: [file("w1", "2026-12-05T00:00:00.000Z")] },
-    status: 200,
-  });
+  const { run, sent } = withConnect(
+    serve(searchFilesLive, accounts(BOTH)),
+    {
+      body: { files: [file("w1", "2026-12-05T00:00:00.000Z")] },
+      status: 200,
+    },
+    { service: service.service }
+  );
   const result = await run(
     call(searchFiles, { account: "work", type: "document" })
   );
@@ -153,20 +160,28 @@ await test("a named account is the only one searched, sorted by Drive when there
 });
 
 await test("a search Drive could not finish in some shared drive says so", async () => {
-  const { run } = withConnect(serve(searchFilesLive, accounts(BOTH)), {
-    body: { files: [], incompleteSearch: true },
-    status: 200,
-  });
+  const { run } = withConnect(
+    serve(searchFilesLive, accounts(BOTH)),
+    {
+      body: { files: [], incompleteSearch: true },
+      status: 200,
+    },
+    { service: service.service }
+  );
   const result = await run(call(searchFiles, { text: "plan" }));
   assert.ok(result._tag === "Success");
   assert.equal(result.success.incomplete, true);
 });
 
 await test("when every account fails, the caller gets the failure, not an empty answer", async () => {
-  const { run } = withConnect(serve(searchFilesLive, accounts(BOTH)), {
-    body: { error: { code: 500, message: "Backend Error" } },
-    status: 500,
-  });
+  const { run } = withConnect(
+    serve(searchFilesLive, accounts(BOTH)),
+    {
+      body: { error: { code: 500, message: "Backend Error" } },
+      status: 500,
+    },
+    { service: service.service }
+  );
   const result = await run(call(searchFiles, { text: "plan" }));
   assert.ok(
     result._tag === "Failure" && result.failure instanceof ServiceRefused

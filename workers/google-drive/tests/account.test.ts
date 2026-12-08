@@ -21,6 +21,7 @@ import {
   unhideDrive,
   updateDrive,
 } from "../src/contracts.ts";
+import { service } from "../src/service.ts";
 import { expectCall, served, USER } from "./harness.ts";
 
 const SHARED = {
@@ -112,7 +113,11 @@ await test("shared drives: list, get, create once, update, hide, unhide, delete"
 });
 
 await test("a shared drive made without a request id gets a fresh one, so the create is idempotent", async () => {
-  const { run, sent } = withConnect(served, { body: SHARED, status: 200 });
+  const { run, sent } = withConnect(
+    served,
+    { body: SHARED, status: 200 },
+    { service: service.service }
+  );
   await run(call(createDrive, { name: "Team" }));
   assert.match(sent[0]?.query?.requestId ?? "", /^[0-9a-f-]{36}$/u);
 });

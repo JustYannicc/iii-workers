@@ -8,6 +8,7 @@ import type { FunctionSpec } from "iii-effect";
 import { withConnect } from "signalbox-connect/testing";
 
 import { functions } from "../src/functions.ts";
+import { service } from "../src/service.ts";
 import { settings } from "../src/settings.ts";
 
 export const served = functions.pipe(
@@ -38,7 +39,11 @@ export const expectCall = async <I, O, E>(
   answer: unknown,
   expected: Expected
 ): Promise<O> => {
-  const { run, sent } = withConnect(served, { body: answer, status: 200 });
+  const { run, sent } = withConnect(
+    served,
+    { body: answer, status: 200 },
+    { service: service.service }
+  );
   const result = await run(call(spec, input));
   assert.ok(
     result._tag === "Success",
