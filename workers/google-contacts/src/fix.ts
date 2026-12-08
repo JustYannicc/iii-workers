@@ -5,41 +5,11 @@ import { EvlogLogger, implement } from "iii-effect";
 
 import { changedSince } from "./changes.ts";
 import { findDuplicates, mergePeople } from "./contracts/fix.ts";
-import { personPath } from "./people.ts";
-import { DETAIL_FIELDS, detailsOf, GooglePerson, Text } from "./person.ts";
+import { personPath, readEveryone } from "./people.ts";
+import { DETAIL_FIELDS, detailsOf, GooglePerson } from "./person.ts";
 import { service } from "./service.ts";
 
 const Raw = Schema.Record(Schema.String, Schema.Unknown);
-
-// https://developers.google.com/people/api/rest/v1/people.connections/list#response-body
-const Page = Schema.Struct({
-  connections: Schema.optionalKey(Schema.Array(GooglePerson)),
-  nextPageToken: Text,
-});
-
-/** Every saved contact's names, emails and phones, page by page, up to `most`. */
-const readAll = (account: string | undefined, most: number) =>
-  Effect.gen(function* readEveryone() {
-    const people: GooglePerson[] = [];
-    let token: string | undefined;
-    do {
-      const page = yield* service
-        .send({
-          account,
-          method: "GET",
-          path: "/v1/people/me/connections",
-          query: {
-            pageSize: Math.min(1000, most - people.length),
-            pageToken: token,
-            personFields: "names,emailAddresses,phoneNumbers",
-          },
-        })
-        .pipe(service.as(Page));
-      people.push(...(page.connections ?? []));
-      token = page.nextPageToken;
-    } while (token !== undefined && people.length < most);
-    return { complete: token === undefined, people };
-  });
 
 type Because = "email" | "phone" | "name";
 
@@ -118,9 +88,10 @@ const groupsOf = (people: readonly GooglePerson[]) => {
 export const findDuplicatesLive = implement(findDuplicates, (input) =>
   Effect.gen(function* duplicates() {
     const log = yield* EvlogLogger;
-    const { complete, people } = yield* readAll(
+    const { complete, people } = yield* readEveryone(
       input.account,
-      input.most_contacts ?? 10_000
+      input.most_contacts ?? 10_000,
+      "names,emailAddresses,phoneNumbers"
     );
     const groups = groupsOf(people);
     log.set({

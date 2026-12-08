@@ -259,13 +259,16 @@ A provider seam (`provider: <worker>`, forwarding each `email::*` call to `email
 
 Why upstream: the layer's names belong to iii, and a backend can only plug into a layer iii ships. Until then ours lives under `google-calendar::`, so it never collides with a stock `calendar`; once the layer exists, `google-calendar` becomes its Google backend.
 
-**A people layer, so any worker can ask who someone is.** iii has none: nothing in the repository or the registry reads an address book. Who is behind an email address or a phone number is what an inbox, a pipeline or a briefing asks, and the answer lives with whichever provider a person keeps their contacts at. The proposal: a stock `contacts` worker that names a person's address books as accounts and forwards each call to a `contacts-<provider>` backend (Google, Microsoft, CardDAV), as `judge` forwards to its providers. Its functions, taken from `workers/google-contacts`:
+**A people layer, so any worker can ask who someone is.** iii has none: nothing in the repository or the registry reads an address book. Who is behind an email address or a phone number is what an inbox, a pipeline or a briefing asks, and the answer lives with whichever provider a person keeps their contacts at. The proposal: a stock `contacts` worker that names a person's address books as accounts and forwards each call to a provider's worker (`google-contacts`, and later `microsoft-contacts` or a CardDAV one), as `judge` forwards to its providers. Its functions, taken from `workers/google-contacts`:
 
 - `contacts::people::search`: who matches the start of a name, email address or phone number, in every address book or one, each result saying where it came from (saved, or collected from mail) and which account it is in, with the accounts that could not answer.
-- `contacts::people::get`: one person by the id a search or list gave: names, email addresses, phone numbers, organizations, photo, postal addresses, birthdays, notes.
+- `contacts::people::get`: one person by the id a search or list gave: names, email addresses, phone numbers, organizations, photo, postal addresses, birthdays, notes and the version a change must match.
 - `contacts::people::list`: the saved people of one account, a page at a time, by first name, last name or last change.
+- `contacts::people::create`, `::update`, `::delete`: save, change (each field given replaces that field, guarded by the version) and delete one person.
+- `contacts::groups::list` and `contacts::group-members::modify`: the labels a person sorts contacts under, and who is in them.
+- `contacts::people::export`, `::import`: vCard in and out, which every address book speaks.
 
-Why upstream: only iii can name a layer that every registry worker calls. Until it exists, ours answers under `google-contacts::people::*`, so it never collides with a stock `contacts` worker, and becomes its Google backend when one ships.
+Why upstream: only iii can name a layer that every registry worker calls. Until it exists, ours answers under `google-contacts::*`, so it never collides with a stock `contacts` worker, and becomes its Google provider when one ships. Google-only parts stay under `google-contacts::`: other contacts, the Workspace directory, merge suggestions and the photo.
 
 **Documents, meetings, photos.** `document` turns Office files into Markdown and edits nothing; Google Docs, Sheets and Slides are edited by their own workers, and an Office file in Drive goes to `document::to-markdown` through `google-drive::files::download`. Meet's recordings and Photos' items go to `media` and `voice` the same way. No layer is missing for these: they are services, not backends of something.
 

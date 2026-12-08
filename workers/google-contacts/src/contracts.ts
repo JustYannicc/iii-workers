@@ -66,3 +66,4 @@ export {
   undoChanges,
   updateSettings,
 } from "./contracts/planned.ts";
+export { exportPeople, importPeople } from "./contracts/files.ts";
