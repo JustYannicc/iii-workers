@@ -4,7 +4,7 @@ A person's Google Sheets as functions on the engine: what a spreadsheet holds, t
 
 iii's stock `document` worker turns Office files into Markdown, and nothing in iii edits a spreadsheet, so Sheets is not a backend of a stock layer: everything that reads or edits cells of a Google Sheet is here. A Sheet as one CSV is Drive's export (`google-drive::files::read`); an `.xlsx` file kept in Drive goes to `document` once connect can carry bytes.
 
-Sheets is a service of the Google suite. One Google sign-in serves [Gmail](../gmail), [Google Drive](../drive), Sheets and any other Google service a person turns on; turning one on later asks Google only for what it adds. The worker holds no token.
+Sheets is a service of the Google suite. One Google sign-in serves [Gmail](../gmail), [Google Drive](../google-drive), Sheets and any other Google service a person turns on; turning one on later asks Google only for what it adds. The worker holds no token.
 
 ## Connect an account
 
