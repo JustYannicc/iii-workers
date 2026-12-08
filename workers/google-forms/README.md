@@ -9,8 +9,10 @@ Forms is a service of the Google suite. One Google sign-in serves Forms, [Gmail]
 ## Install
 
 ```sh
-iii call compose::add worker=google-forms worker=connect
+iii call compose::add worker=google-forms worker=connect worker=google-drive
 ```
+
+`google-drive` does what Drive keeps for a form: copying, renaming, the bin and sharing; without it those functions fail with `ServiceUnavailable`.
 
 ## Quickstart
 
