@@ -32,7 +32,7 @@ It needs `signalbox-connect` running on the same engine and an Atlassian account
 - A generated function answers Jira's JSON as it comes, and refuses an input that does not match Atlassian's documented parameters before sending it.
 - A download larger than connect's answer limit fails with `AnswerTooLarge`.
 - Atlassian refuses OAuth apps the automation rules, the language and redaction; those functions fail with `NotOffered` naming an API token account as the route, which connect cannot hold beside a sign-in in one suite yet. Exports, reports, board column changes, filter subscriptions and the notification inbox name iii's browser worker.
-- The `jira::agile::*` functions for builds, deployments, development information, feature flags, remote links, security and operations need a provider app's credential, not a person's, and Jira refuses them for a signed-in person.
+- The 44 `jira::agile::*` functions for builds, deployments, development information, feature flags, remote links, security, operations and DevOps components need a provider app's credential, not a person's: they fail with `NotOffered` before sending, naming the scope or credential.
 - Confluence pages and Service Management requests are other workers of the Atlassian suite.
 
 ## Functions
