@@ -1,7 +1,7 @@
 ---
 name: signalbox-door
 description: >-
-  The MCP address of each app on this engine, POST /mcp/<worker> on the http worker: an MCP host connected there gets the app's functions that have a view as tools and draws their views.
+  The MCP address of each app on this engine, POST /mcp/<worker> on the http worker: an MCP host connected there gets the app's functions that have a view as tools and draws their views. Use it when a person wants an app's views in an MCP host such as Claude; agents on the engine call the app's functions directly.
 ---
 
 # signalbox-door

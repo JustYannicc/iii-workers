@@ -576,6 +576,8 @@ const page = (id: string, description: string) =>
     description: `${description} Served by iii's http worker; not for agents.`,
     id,
     input: HttpRequest,
+    // A route's target: default listings leave it out, as iii's workers do with theirs.
+    internal: true,
     output: HttpResponse,
   });
 
@@ -600,6 +602,8 @@ export const storeChanged = defineFunction({
   description:
     "Tells connect that a sign-in changed in the token store, so it reads it again. Run by an observer of secrets::on-changed; not for agents.",
   id: "connect::tokens::on-store-changed",
+  // An observer's target: default listings leave it out.
+  internal: true,
   // The change as an observer's target receives it; only the name is read.
   input: Schema.Struct({ input: Schema.Struct({ name: Schema.String }) }),
   output: Schema.Struct({}),

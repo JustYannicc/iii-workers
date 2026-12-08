@@ -11,6 +11,8 @@ export const mcp = defineFunction({
   description:
     "The MCP endpoint of one app (POST /mcp/<app>): its functions that have a view as tools, its views as ui:// resources. Called by iii's http worker.",
   id: "door::mcp",
+  // The http worker's route target: default listings leave it out.
+  internal: true,
   input: HttpRequest,
   output: HttpReply,
 });
