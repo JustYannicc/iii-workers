@@ -1,0 +1,19 @@
+iii: v1
+name: google-maps
+language: javascript
+description: Everything a person does in Google Maps as functions - places, reviews, photos, addresses, routes with traffic, tolls and fares, weather and air quality through the Maps Platform API, the rest named with its route.
+deploy: bundle
+manifest: package.json
+license: Apache-2.0
+repo: https://github.com/JustYannicc/iii-workers
+tags:
+  - google-maps
+  - maps
+  - places
+  - geocoding
+  - routes
+  - weather
+  - air-quality
+scripts:
+  start: node dist/index.js
+iii_engine_version: ">=0.27.0 <0.28.0"

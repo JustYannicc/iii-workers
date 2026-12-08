@@ -1,0 +1,51 @@
+/* oxlint-disable max-classes-per-file -- the worker's own failures, beside connect's shared ones. */
+// The failures this worker adds to what connect's kit gives every service.
+import { Schema } from "effect";
+
+/**
+ * Something a person can do in Google Maps that the Maps Platform API does not offer, because it
+ * is the person's own Maps data or lives in their Google account rather than behind a key. The
+ * function stands under the name it will keep, and says which route will do it.
+ */
+export class NeedsAnotherRoute extends Schema.TaggedError<NeedsAnotherRoute>()(
+  "NeedsAnotherRoute",
+  { capability: Schema.String, route: Schema.String }
+) {
+  override get message() {
+    return `The Google Maps Platform API does not offer ${this.capability}; planned route: ${this.route}.`;
+  }
+}
+
+/** A route asks for things Google does not offer together. */
+export class CannotCombine extends Schema.TaggedError<CannotCombine>()(
+  "CannotCombine",
+  { reason: Schema.String }
+) {
+  override get message() {
+    return this.reason;
+  }
+}
+
+/** A transit matrix asks for more trips than Google computes at once. */
+export class TooManyTrips extends Schema.TaggedError<TooManyTrips>()(
+  "TooManyTrips",
+  { asked: Schema.Int, most: Schema.Int }
+) {
+  override get message() {
+    return `A transit matrix can have at most ${this.most} trips (origins times destinations); this asks for ${this.asked}. Split it.`;
+  }
+}
+
+/**
+ * Something a person does in Google Maps that no route can do for an agent: it happens on the
+ * person's phone, from where the phone is. The function stands so an agent sees why, and what to
+ * do instead.
+ */
+export class NotPossible extends Schema.TaggedError<NotPossible>()(
+  "NotPossible",
+  { capability: Schema.String, reason: Schema.String }
+) {
+  override get message() {
+    return `${this.capability} cannot be done from here: ${this.reason}`;
+  }
+}
