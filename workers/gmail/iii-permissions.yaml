@@ -11,5 +11,5 @@ version: 1
 rules:
   # Re-reads the worker's settings; only the configuration worker's event should run it.
   - "!gmail::on-config-change"
-  # Wakes the scheduled sends; only the cron tick and the worker's own clocks should run it.
+  # Wakes the scheduled sends and snoozes; only the cron tick and the worker's own clocks should run it.
   - "!gmail::workflow::sweep"

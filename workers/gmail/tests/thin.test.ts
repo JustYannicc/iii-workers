@@ -104,12 +104,20 @@ await test("addresses and ids in a path are escaped, and . or .. never reach it"
   assert.equal(sent.length, 1);
 });
 
-await test("send-as: listed, and changed by PATCH of the fields given", async () => {
-  const { run, sent } = gmail((request) =>
-    request.method === "GET"
-      ? ok({ sendAs: [{ isPrimary: true, sendAsEmail: "bo@example.com" }] })
-      : ok({ sendAsEmail: "bo@example.com", signature: "<b>Bo</b>" })
-  );
+await test("send-as: listed, the account's own address changed by PATCH, an alias refused", async () => {
+  const { run, sent } = gmail((request) => {
+    if (request.method === "PATCH") {
+      return ok({ sendAsEmail: "bo@example.com", signature: "<b>Bo</b>" });
+    }
+    if (request.path.endsWith("/sendAs")) {
+      return ok({
+        sendAs: [{ isPrimary: true, sendAsEmail: "bo@example.com" }],
+      });
+    }
+    return request.path.endsWith("bo%40example.com")
+      ? ok({ isPrimary: true, sendAsEmail: "bo@example.com" })
+      : ok({ sendAsEmail: "team@example.com", verificationStatus: "accepted" });
+  });
   const listed = await run(call(listSendAs, {}));
   assert.ok(listed._tag === "Success");
   assert.equal(listed.success.sendAs[0]?.sendAsEmail, "bo@example.com");
@@ -121,13 +129,19 @@ await test("send-as: listed, and changed by PATCH of the fields given", async ()
   );
   assert.ok(changed._tag === "Success");
   assert.deepEqual(
-    [sent[1]?.method, sent[1]?.path, sent[1]?.body],
+    [sent.at(-1)?.method, sent.at(-1)?.path, sent.at(-1)?.body],
     [
       "PATCH",
       `${ME}/settings/sendAs/bo%40example.com`,
       { signature: "<b>Bo</b>" },
     ]
   );
+  const before = sent.length;
+  const alias = await run(
+    call(updateSendAs, { displayName: "Team", sendAsEmail: "team@example.com" })
+  );
+  assert.ok(alias._tag === "Failure" && alias.failure._tag === "NotOffered");
+  assert.equal(sent.length, before + 1, "only the read, no PATCH");
 });
 
 await test("an S/MIME key goes in, and never comes back out", async () => {

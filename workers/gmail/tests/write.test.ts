@@ -556,3 +556,38 @@ await test("a forward carries the original's headers, text and files, and Fwd: o
   );
   assert.ok(both._tag === "Failure" && both.failure instanceof InvalidMessage);
 });
+
+await test("a forward with HTML carries the forwarded message in the HTML too", async () => {
+  const { run, sent } = gmail((request) =>
+    request.path.endsWith("/messages/m1")
+      ? ok({
+          id: "m1",
+          payload: {
+            body: { data: Buffer.from("The <plan>.").toString("base64url") },
+            headers: [{ name: "Subject", value: "Plan" }],
+            mimeType: "text/plain",
+          },
+          threadId: "t1",
+        })
+      : routes(request)
+  );
+  await run(
+    call(createDraft, {
+      forward_message_id: "m1",
+      html: "<p>FYI</p>",
+      to: ["cy@example.com"],
+    })
+  );
+  const message = rawOf(sent.find((each) => each.method === "POST"));
+  const htmlPart = message.split("Content-Type: text/html")[1] ?? "";
+  const encoded =
+    (htmlPart.split("\r\n\r\n")[1] ?? "").split("\r\n--")[0] ?? "";
+  const html = Buffer.from(encoded.replaceAll("\r\n", ""), "base64").toString(
+    "utf-8"
+  );
+  assert.match(
+    html,
+    /^<p>FYI<\/p><br><br><div style="white-space:pre-wrap">---------- Forwarded message ---------/u
+  );
+  assert.match(html, /The &lt;plan&gt;\./u);
+});

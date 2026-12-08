@@ -1,0 +1,326 @@
+// What a person can do in Gmail that Google's API does not offer to their own sign-in. Each has
+// its function already, under the name and with the input and output it will keep, so a caller's
+// code does not change the day its route is built: today it fails with NotOffered, naming the
+// route planned for it. When a route lands only the handler changes.
+import { Schema } from "effect";
+import { reads, writes } from "google-suite";
+import { defineFunction, SecretRef } from "iii-effect";
+import { Id } from "signalbox-connect/service";
+
+import { Compose, MessageSent } from "./compose-contracts.ts";
+import { NotOffered } from "./not-offered.ts";
+import { AutoForwarding, ForwardingAddress } from "./preference-contracts.ts";
+import { SendAs } from "./send-as-contracts.ts";
+import { service } from "./service.ts";
+import { AddressInPath } from "./thin.ts";
+
+const { account, Failure } = service;
+const opt = Schema.optionalKey;
+
+/** What every refusing function shares: its failures, and a description that says it refuses. */
+const refusing = (description: string) => ({
+  description: `${description} Not offered yet: fails with NotOffered, which names the planned route.`,
+  error: Schema.Union([Failure, NotOffered]),
+});
+
+const Done = Schema.Struct({ done: Schema.Literal(true) });
+const Ids = (most: number, what: string) =>
+  Schema.Array(Id)
+    .check(Schema.isMinLength(1), Schema.isMaxLength(most))
+    .annotate({ description: `The ${what}, up to ${most}.` });
+
+// Mail
+
+export const muteThread = defineFunction({
+  ...writes,
+  ...refusing(
+    "Mutes conversations: they leave the inbox, and later replies skip it too."
+  ),
+  id: "gmail::threads::mute",
+  input: Schema.Struct({
+    account,
+    ids: Ids(100, "conversations (thread ids)"),
+    muted: opt(Schema.Boolean.annotate({ description: "false unmutes." })),
+  }),
+  output: Schema.Struct({ ids: Schema.Array(Schema.String) }),
+});
+
+export const reportPhishing = defineFunction({
+  ...writes,
+  ...refusing("Reports a message as phishing to Google and moves it to Spam."),
+  id: "gmail::messages::report-phishing",
+  input: Schema.Struct({ account, message_id: Id }),
+  output: Done,
+});
+
+const Template = Schema.Struct({
+  body: Schema.String,
+  id: Schema.String,
+  name: Schema.String,
+  subject: Schema.String,
+});
+
+export const listTemplates = defineFunction({
+  ...reads,
+  ...refusing(
+    "Lists the account's saved templates (Templates in Gmail's compose window)."
+  ),
+  id: "gmail::templates::list",
+  input: Schema.Struct({ account }),
+  output: Schema.Struct({ templates: Schema.Array(Template) }),
+});
+
+export const saveTemplate = defineFunction({
+  ...writes,
+  ...refusing("Saves a draft as a template, or over an existing one."),
+  id: "gmail::templates::save",
+  input: Schema.Struct({
+    account,
+    draft_id: Id,
+    replace_id: opt(
+      Schema.String.annotate({ description: "Overwrite this template." })
+    ),
+  }),
+  output: Template,
+});
+
+export const sendConfidential = defineFunction({
+  ...writes,
+  ...refusing(
+    "Sends an email in confidential mode: it expires, cannot be forwarded, copied, printed or downloaded, and may need a passcode."
+  ),
+  id: "gmail::messages::send-confidential",
+  input: Schema.Struct({
+    ...Compose.fields,
+    expires_in_days: Schema.Literals([1, 7, 30, 90, 1825]).annotate({
+      description:
+        "1 day, a week, a month, 3 months or 5 years, as Gmail offers.",
+    }),
+    passcode: opt(
+      Schema.Literals(["none", "sms"]).annotate({
+        description: "sms: recipients get a passcode by text message.",
+      })
+    ),
+  }),
+  output: MessageSent,
+});
+
+// Settings
+
+export const Display = Schema.Struct({
+  auto_advance: opt(Schema.Literals(["newer", "older", "list"])),
+  conversation_view: opt(Schema.Boolean),
+  density: opt(Schema.Literals(["default", "comfortable", "compact"])),
+  desktop_notifications: opt(Schema.Literals(["off", "all", "important"])),
+  inbox_type: opt(
+    Schema.Literals([
+      "default",
+      "important_first",
+      "unread_first",
+      "starred_first",
+      "priority",
+      "multiple",
+    ])
+  ),
+  keyboard_shortcuts: opt(Schema.Boolean),
+  nudges: opt(Schema.Boolean),
+  reading_pane: opt(Schema.Literals(["none", "right", "below"])),
+  smart_compose: opt(Schema.Boolean),
+  smart_reply: opt(Schema.Boolean),
+  tabs: opt(
+    Schema.Array(
+      Schema.Literals(["social", "promotions", "updates", "forums"])
+    ).annotate({
+      description: "The inbox tabs shown beside Primary.",
+    })
+  ),
+  theme: opt(Schema.String),
+  undo_send_seconds: opt(Schema.Literals([5, 10, 20, 30])),
+});
+
+export const getDisplay = defineFunction({
+  ...reads,
+  ...refusing(
+    "Reads Gmail's display and behaviour settings: inbox type and tabs, reading pane, density, conversation view, undo-send period, smart compose and reply, nudges, shortcuts, notifications, auto-advance, theme."
+  ),
+  id: "gmail::settings::display::get",
+  input: Schema.Struct({ account }),
+  output: Display,
+});
+
+export const updateDisplay = defineFunction({
+  ...writes,
+  ...refusing(
+    "Changes Gmail's display and behaviour settings; only the fields given change."
+  ),
+  id: "gmail::settings::display::update",
+  input: Schema.Struct({ ...Display.fields, account }),
+  output: Display,
+});
+
+export const checkMailFrom = defineFunction({
+  ...writes,
+  ...refusing(
+    "Adds another mailbox whose mail Gmail fetches by POP (Check mail from other accounts)."
+  ),
+  id: "gmail::settings::accounts::check-mail-from",
+  input: Schema.Struct({
+    account,
+    address: AddressInPath,
+    label: opt(
+      Schema.String.annotate({ description: "Label fetched mail with this." })
+    ),
+    leave_copy: opt(
+      Schema.Boolean.annotate({
+        description: "Leave a copy on the other server.",
+      })
+    ),
+    password: SecretRef.annotate({
+      description:
+        "The other mailbox's password, as secret://NAME in iii's secrets worker.",
+    }),
+    port: Schema.Int.check(Schema.isBetween({ maximum: 65_535, minimum: 1 })),
+    server: Schema.String.annotate({
+      description: "The POP server, such as pop.example.com.",
+    }),
+    ssl: opt(Schema.Boolean),
+    username: Schema.String,
+  }),
+  output: Done,
+});
+
+export const getStorage = defineFunction({
+  ...reads,
+  ...refusing(
+    "Reads how much of the account's storage is used, Gmail's share of it, and the limit."
+  ),
+  id: "gmail::profile::storage",
+  input: Schema.Struct({ account }),
+  output: Schema.Struct({
+    gmail_bytes: Schema.NullOr(Schema.Int),
+    limit_bytes: Schema.NullOr(
+      Schema.Int.annotate({ description: "null when unlimited." })
+    ),
+    used_bytes: Schema.Int,
+  }),
+});
+
+// Open only to an administrator's service account
+
+export const updateAutoForwarding = defineFunction({
+  ...writes,
+  ...refusing(
+    "Turns forwarding of all mail on or off, to a verified forwarding address."
+  ),
+  id: "gmail::settings::auto-forwarding::update",
+  input: Schema.Struct({ ...AutoForwarding.fields, account }),
+  output: AutoForwarding,
+});
+
+export const createForwardingAddress = defineFunction({
+  ...writes,
+  ...refusing(
+    "Adds a forwarding address; Gmail sends it a confirmation email before it can be used."
+  ),
+  id: "gmail::settings::forwarding-addresses::create",
+  input: Schema.Struct({ account, forwardingEmail: AddressInPath }),
+  output: ForwardingAddress,
+});
+
+export const deleteForwardingAddress = defineFunction({
+  ...writes,
+  ...refusing("Removes a forwarding address."),
+  id: "gmail::settings::forwarding-addresses::delete",
+  input: Schema.Struct({ account, forwardingEmail: AddressInPath }),
+  output: Schema.Struct({ forwardingEmail: Schema.String }),
+});
+
+export const createSendAs = defineFunction({
+  ...writes,
+  ...refusing(
+    "Adds a send-as address; one outside the account's domain is verified by email first."
+  ),
+  id: "gmail::send-as::create",
+  input: Schema.Struct({
+    account,
+    displayName: opt(Schema.String),
+    replyToAddress: opt(Schema.String),
+    sendAsEmail: AddressInPath,
+    signature: opt(Schema.String),
+    treatAsAlias: opt(Schema.Boolean),
+  }),
+  output: SendAs,
+});
+
+export const deleteSendAs = defineFunction({
+  ...writes,
+  ...refusing("Removes a send-as address."),
+  id: "gmail::send-as::delete",
+  input: Schema.Struct({ account, sendAsEmail: AddressInPath }),
+  output: Schema.Struct({ sendAsEmail: Schema.String }),
+});
+
+export const verifySendAs = defineFunction({
+  ...writes,
+  ...refusing("Sends a send-as address its verification email again."),
+  id: "gmail::send-as::verify",
+  input: Schema.Struct({ account, sendAsEmail: AddressInPath }),
+  output: Schema.Struct({ sendAsEmail: Schema.String }),
+});
+
+const Delegate = Schema.Struct({
+  delegateEmail: Schema.String,
+  verificationStatus: opt(Schema.String),
+});
+
+export const listDelegates = defineFunction({
+  ...reads,
+  ...refusing(
+    "Lists who may read, send and delete mail as the account (delegates)."
+  ),
+  id: "gmail::settings::delegates::list",
+  input: Schema.Struct({ account }),
+  output: Schema.Struct({ delegates: Schema.Array(Delegate) }),
+});
+
+export const createDelegate = defineFunction({
+  ...writes,
+  ...refusing("Grants someone access to the account as a delegate."),
+  id: "gmail::settings::delegates::create",
+  input: Schema.Struct({ account, delegateEmail: AddressInPath }),
+  output: Delegate,
+});
+
+export const deleteDelegate = defineFunction({
+  ...writes,
+  ...refusing("Removes a delegate."),
+  id: "gmail::settings::delegates::delete",
+  input: Schema.Struct({ account, delegateEmail: AddressInPath }),
+  output: Schema.Struct({ delegateEmail: Schema.String }),
+});
+
+// Needs the widest scope
+
+export const deleteForever = defineFunction({
+  ...writes,
+  ...refusing("Deletes messages for good, skipping the trash."),
+  id: "gmail::messages::delete-forever",
+  input: Schema.Struct({ account, ids: Ids(1000, "messages") }),
+  output: Schema.Struct({ ids: Schema.Array(Schema.String) }),
+});
+
+export const emptyTrash = defineFunction({
+  ...writes,
+  ...refusing("Deletes everything in the trash for good."),
+  id: "gmail::trash::empty",
+  input: Schema.Struct({ account }),
+  output: Schema.Struct({ deleted: Schema.Int }),
+});
+
+export const emptySpam = defineFunction({
+  ...writes,
+  ...refusing("Deletes everything in Spam for good."),
+  id: "gmail::spam::empty",
+  input: Schema.Struct({ account }),
+  output: Schema.Struct({ deleted: Schema.Int }),
+});

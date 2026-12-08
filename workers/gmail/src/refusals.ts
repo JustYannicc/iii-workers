@@ -1,23 +1,36 @@
-// What a person can do in Gmail but Google's API does not offer to their own sign-in. Each is a
-// function under the name it will keep, which refuses with NotOffered: what is missing, and the
-// route planned for it, so a gap is visible to a caller and never silent.
-import { Effect, Schema } from "effect";
-import { reads, writes } from "google-suite";
-import { defineFunction, implement } from "iii-effect";
-import type { Implementation } from "iii-effect";
+// The handlers of what Google's API does not offer: each fails with NotOffered, saying why and
+// what route is planned. The contracts, with the inputs they will keep, are in refusal-contracts.ts.
+import { Effect } from "effect";
+import type { FunctionSpec } from "iii-effect";
+import { implement } from "iii-effect";
 
-import { service } from "./service.ts";
+import { NotOffered } from "./not-offered.ts";
+import {
+  checkMailFrom,
+  createDelegate,
+  createForwardingAddress,
+  createSendAs,
+  deleteDelegate,
+  deleteForever,
+  deleteForwardingAddress,
+  deleteSendAs,
+  emptySpam,
+  emptyTrash,
+  getDisplay,
+  getStorage,
+  listDelegates,
+  listTemplates,
+  muteThread,
+  reportPhishing,
+  saveTemplate,
+  sendConfidential,
+  updateAutoForwarding,
+  updateDisplay,
+  verifySendAs,
+} from "./refusal-contracts.ts";
+import type { service } from "./service.ts";
 
-/** Google's API does not offer this to a person's own sign-in; `route` says what will. */
-export class NotOffered extends Schema.TaggedError<NotOffered>()("NotOffered", {
-  capability: Schema.String,
-  reason: Schema.String,
-  route: Schema.String,
-}) {
-  override get message() {
-    return `${this.capability} is not available yet: ${this.reason} Planned route: ${this.route}`;
-  }
-}
+export { NotOffered } from "./not-offered.ts";
 
 const BROWSER =
   "iii's browser worker driving Gmail's own page, with the account signed in once in the browser worker's profile by a person.";
@@ -29,176 +42,77 @@ const FULL_SCOPE =
 const FULL_ROUTE =
   "a separate full-access Gmail service in connect that an account turns on only when it wants permanent deletes.";
 
-const lives: Implementation<
-  { readonly account?: string },
-  Record<string, never>,
-  NotOffered | typeof service.Failure.Type,
-  never
->[] = [];
-
-const refusal = (
-  id: string,
-  kind: "reads" | "writes",
+const refuse = <I, O>(
+  contract: FunctionSpec<I, O, NotOffered | typeof service.Failure.Type>,
   capability: string,
   reason: string,
   route: string
-) => {
-  const spec = defineFunction({
-    ...(kind === "reads" ? reads : writes),
-    description: `${capability}. Not available yet: ${reason} It refuses with NotOffered until its planned route is built.`,
-    error: Schema.Union([service.Failure, NotOffered]),
-    id,
-    input: Schema.Struct({ account: service.account }),
-    output: Schema.Struct({}),
-  });
-  lives.push(
-    implement(spec, () =>
-      Effect.fail(new NotOffered({ capability, reason, route }))
-    )
+) =>
+  implement(contract, () =>
+    Effect.fail(new NotOffered({ capability, reason, route }))
   );
-  return spec;
-};
-
-export const muteThread = refusal(
-  "gmail::threads::mute",
-  "writes",
-  "Muting a conversation",
-  NO_API,
-  BROWSER
-);
-export const reportPhishing = refusal(
-  "gmail::messages::report-phishing",
-  "writes",
-  "Reporting a message as phishing",
-  NO_API,
-  BROWSER
-);
-export const listTemplates = refusal(
-  "gmail::templates::list",
-  "reads",
-  "Listing saved templates",
-  NO_API,
-  BROWSER
-);
-export const saveTemplate = refusal(
-  "gmail::templates::save",
-  "writes",
-  "Saving a draft as a template",
-  NO_API,
-  BROWSER
-);
-export const sendConfidential = refusal(
-  "gmail::messages::send-confidential",
-  "writes",
-  "Sending in confidential mode (expiry, passcode)",
-  NO_API,
-  BROWSER
-);
-export const getDisplay = refusal(
-  "gmail::settings::display::get",
-  "reads",
-  "Reading Gmail's display and behaviour settings: inbox type and tabs, reading pane, density, conversation view, undo-send period, smart compose and reply, nudges, keyboard shortcuts, stars, notifications, auto-advance",
-  NO_API,
-  BROWSER
-);
-export const updateDisplay = refusal(
-  "gmail::settings::display::update",
-  "writes",
-  "Changing Gmail's display and behaviour settings: inbox type and tabs, reading pane, density, conversation view, undo-send period, smart compose and reply, nudges, keyboard shortcuts, stars, notifications, auto-advance",
-  NO_API,
-  BROWSER
-);
-export const checkMailFrom = refusal(
-  "gmail::settings::accounts::check-mail-from",
-  "writes",
-  "Checking mail from other accounts, and importing mail and contacts",
-  NO_API,
-  BROWSER
-);
-export const updateAutoForwarding = refusal(
-  "gmail::settings::auto-forwarding::update",
-  "writes",
-  "Turning auto-forwarding on or off",
-  ADMIN_ONLY,
-  BROWSER
-);
-export const createForwardingAddress = refusal(
-  "gmail::settings::forwarding-addresses::create",
-  "writes",
-  "Adding a forwarding address",
-  ADMIN_ONLY,
-  BROWSER
-);
-export const deleteForwardingAddress = refusal(
-  "gmail::settings::forwarding-addresses::delete",
-  "writes",
-  "Removing a forwarding address",
-  ADMIN_ONLY,
-  BROWSER
-);
-export const createSendAs = refusal(
-  "gmail::send-as::create",
-  "writes",
-  "Adding a send-as address",
-  ADMIN_ONLY,
-  BROWSER
-);
-export const deleteSendAs = refusal(
-  "gmail::send-as::delete",
-  "writes",
-  "Removing a send-as address",
-  ADMIN_ONLY,
-  BROWSER
-);
-export const verifySendAs = refusal(
-  "gmail::send-as::verify",
-  "writes",
-  "Sending a send-as address its verification email again",
-  ADMIN_ONLY,
-  BROWSER
-);
-export const listDelegates = refusal(
-  "gmail::settings::delegates::list",
-  "reads",
-  "Listing who may read and send as the account (delegates)",
-  ADMIN_ONLY,
-  BROWSER
-);
-export const createDelegate = refusal(
-  "gmail::settings::delegates::create",
-  "writes",
-  "Granting someone access to the account (a delegate)",
-  ADMIN_ONLY,
-  BROWSER
-);
-export const deleteDelegate = refusal(
-  "gmail::settings::delegates::delete",
-  "writes",
-  "Removing a delegate",
-  ADMIN_ONLY,
-  BROWSER
-);
-export const deleteForever = refusal(
-  "gmail::messages::delete-forever",
-  "writes",
-  "Deleting messages for good",
-  FULL_SCOPE,
-  FULL_ROUTE
-);
-export const emptyTrash = refusal(
-  "gmail::trash::empty",
-  "writes",
-  "Emptying the trash",
-  FULL_SCOPE,
-  FULL_ROUTE
-);
-export const emptySpam = refusal(
-  "gmail::spam::empty",
-  "writes",
-  "Emptying spam",
-  FULL_SCOPE,
-  FULL_ROUTE
-);
 
 /** Every refusing function, to serve. */
-export const refusalFunctions = lives;
+export const refusalFunctions = [
+  refuse(muteThread, "Muting a conversation", NO_API, BROWSER),
+  refuse(reportPhishing, "Reporting a message as phishing", NO_API, BROWSER),
+  refuse(listTemplates, "Listing saved templates", NO_API, BROWSER),
+  refuse(saveTemplate, "Saving a draft as a template", NO_API, BROWSER),
+  refuse(sendConfidential, "Sending in confidential mode", NO_API, BROWSER),
+  refuse(
+    getDisplay,
+    "Reading Gmail's display and behaviour settings",
+    NO_API,
+    BROWSER
+  ),
+  refuse(
+    updateDisplay,
+    "Changing Gmail's display and behaviour settings",
+    NO_API,
+    BROWSER
+  ),
+  refuse(checkMailFrom, "Checking mail from another account", NO_API, BROWSER),
+  refuse(
+    getStorage,
+    "Reading the storage used",
+    "Gmail's API does not report storage; Google Drive's does (about.storageQuota), for the whole account.",
+    "the google-drive worker's storage quota, which counts Gmail's share."
+  ),
+  refuse(
+    updateAutoForwarding,
+    "Turning auto-forwarding on or off",
+    ADMIN_ONLY,
+    BROWSER
+  ),
+  refuse(
+    createForwardingAddress,
+    "Adding a forwarding address",
+    ADMIN_ONLY,
+    BROWSER
+  ),
+  refuse(
+    deleteForwardingAddress,
+    "Removing a forwarding address",
+    ADMIN_ONLY,
+    BROWSER
+  ),
+  refuse(createSendAs, "Adding a send-as address", ADMIN_ONLY, BROWSER),
+  refuse(deleteSendAs, "Removing a send-as address", ADMIN_ONLY, BROWSER),
+  refuse(
+    verifySendAs,
+    "Verifying a send-as address again",
+    ADMIN_ONLY,
+    BROWSER
+  ),
+  refuse(listDelegates, "Listing delegates", ADMIN_ONLY, BROWSER),
+  refuse(
+    createDelegate,
+    "Granting someone access to the account",
+    ADMIN_ONLY,
+    BROWSER
+  ),
+  refuse(deleteDelegate, "Removing a delegate", ADMIN_ONLY, BROWSER),
+  refuse(deleteForever, "Deleting messages for good", FULL_SCOPE, FULL_ROUTE),
+  refuse(emptyTrash, "Emptying the trash", FULL_SCOPE, FULL_ROUTE),
+  refuse(emptySpam, "Emptying spam", FULL_SCOPE, FULL_ROUTE),
+] as const;
