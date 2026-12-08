@@ -1,0 +1,84 @@
+// A service shaped like Slack: the person's token under authed_user in the token answer, scopes
+// asked for as user_scope, and a refused token answered with 200 and ok: false.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import { Effect, Exit } from "effect";
+
+import type { OAuthService } from "../src/contracts.ts";
+import { requestLive } from "../src/functions.ts";
+import { connect, makeWorld, open } from "./harness.ts";
+import { startProvider } from "./provider.ts";
+
+const provider = await startProvider();
+provider.slack = true;
+
+const chat: OAuthService = {
+  ...provider.service,
+  api: {
+    base_url: provider.service.api.base_url,
+    token_refused: {
+      field: "error",
+      values: ["invalid_auth", "token_revoked"],
+    },
+  },
+  auth: {
+    ...provider.service.auth,
+    scope_param: "user_scope",
+    token_path: "authed_user",
+  },
+  id: "chat",
+  name: "Chat",
+};
+
+const get = () =>
+  requestLive.handler({ method: "GET", path: "/api/items", service: "chat" });
+
+await test("a token under authed_user signs in, and scopes go out as user_scope", async () => {
+  const { close, run } = open(makeWorld());
+  const exit = await run(
+    Effect.gen(function* signIn() {
+      const { record } = yield* connect(provider, "main", chat);
+      return { record, response: yield* get() };
+    })
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit));
+  assert.deepEqual(provider.asked, ["read", "write"]);
+  assert.equal(exit.value.record.identity.name, "ada@example.com");
+  assert.equal(exit.value.response.status, 200);
+});
+
+await test("a refused token answered with 200 and ok: false is renewed like a 401", async () => {
+  const { close, run } = open(makeWorld());
+  const exit = await run(
+    Effect.gen(function* renewed() {
+      yield* connect(provider, "main", chat);
+      const { refreshes } = provider;
+      provider.expireAccessToken();
+      const response = yield* get();
+      return { refreshes: provider.refreshes - refreshes, response };
+    })
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit));
+  assert.equal(exit.value.refreshes, 1);
+  assert.equal(exit.value.response.status, 200);
+});
+
+await test("a sign-in the service ended surfaces as one that needs a person", async () => {
+  const { close, run } = open(makeWorld());
+  const exit = await run(
+    Effect.gen(function* ended() {
+      yield* connect(provider, "main", chat);
+      provider.revoked = true;
+      return yield* Effect.exit(get());
+    })
+  );
+  provider.revoked = false;
+  await close();
+  assert.ok(Exit.isSuccess(exit));
+  assert.ok(Exit.isFailure(exit.value));
+  const [reason] = exit.value.cause.reasons;
+  assert.ok(reason?._tag === "Fail" && reason.error._tag === "SignInRequired");
+});

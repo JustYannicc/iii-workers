@@ -205,6 +205,16 @@ const parse = (text: string, contentType: string | undefined): unknown => {
   return text;
 };
 
+/** An answer that says the token was refused, from an API that says so with a 200 (Slack). */
+const refusedToken = (service: Service, body: unknown): boolean => {
+  const rule = service.api.token_refused;
+  if (rule === undefined) {
+    return false;
+  }
+  const value = field(body, rule.field);
+  return value !== undefined && rule.values.includes(value);
+};
+
 /** The request with its body: JSON, or bytes as they are. Never both. */
 const withBody = (
   base: HttpClientRequest.HttpClientRequest,
@@ -274,7 +284,7 @@ export const send = Effect.fn("connect.send")(function* send(
     return {
       body,
       content_type: type,
-      status: response.status,
+      status: refusedToken(service, body) ? 401 : response.status,
     } satisfies ApiResponse;
   }).pipe(
     Effect.timeout(TIMEOUT),

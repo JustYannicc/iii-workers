@@ -40,6 +40,8 @@ export interface Provider {
   readonly expireAccessToken: () => void;
   /** What the browser would do: give consent and come back with a code. */
   readonly consent: (authorizeUrl: string) => Record<string, string>;
+  /** Answer as Slack does: tokens under authed_user, scopes in user_scope, a refused token as 200. */
+  slack: boolean;
   /** Scopes the person unticks on the consent page. */
   withhold: string[];
   /** The scopes the last consent page asked for. */
@@ -103,6 +105,7 @@ export const startProvider = async (): Promise<Provider> => {
     headers: [] as Record<string, string | string[] | undefined>[],
     keys: new Map<string, { id: string; email: string }>(),
     withhold: [] as string[],
+    slack: false,
     down: false,
     lifetime: 3600,
     loseNextAnswer: false,
@@ -154,7 +157,19 @@ export const startProvider = async (): Promise<Provider> => {
         json(response, 400, { error: "invalid_grant" });
         return;
       }
-      json(response, 200, issue(code.person, code.scope));
+      const answer = issue(code.person, code.scope);
+      // As Slack does: the person's token under authed_user, called a user token.
+      json(
+        response,
+        200,
+        state.slack
+          ? {
+              app_id: "A1",
+              authed_user: { ...answer, token_type: "user" },
+              ok: true,
+            }
+          : answer
+      );
       return;
     }
     const refresh = form.get("refresh_token") ?? "";
@@ -218,6 +233,10 @@ export const startProvider = async (): Promise<Provider> => {
       tokens.get(bearer) ??
       state.keys.get(String(request.headers["x-api-key"] ?? ""));
     if (state.revoked || person === undefined) {
+      if (state.slack) {
+        json(response, 200, { error: "invalid_auth", ok: false });
+        return;
+      }
       json(response, 401, { error: "unauthorized" });
       return;
     }
@@ -295,7 +314,9 @@ export const startProvider = async (): Promise<Provider> => {
       const url = new URL(authorizeUrl);
       issued += 1;
       const code = `code-${issued}`;
-      state.asked = (url.searchParams.get("scope") ?? "")
+      state.asked = (
+        url.searchParams.get(state.slack ? "user_scope" : "scope") ?? ""
+      )
         .split(" ")
         .filter((scope) => scope !== "");
       codes.set(code, {

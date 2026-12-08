@@ -121,6 +121,55 @@ const transport = (issuer: string, signal: AbortSignal) => {
   return { signal, [oauth.allowInsecureRequests]: loopback };
 };
 
+/**
+ * A token endpoint that puts the person's token under a key of its own (Slack: authed_user) is
+ * read as if it were at the top. The token is used as a bearer token whatever the service calls
+ * it, which is how connect sends it.
+ */
+const lifted =
+  (path: string | undefined) =>
+  async (
+    url: string,
+    options: oauth.CustomFetchOptions<"POST", URLSearchParams>
+  ) => {
+    const response = await fetch(url, options);
+    if (path === undefined) {
+      return response;
+    }
+    const text = await response.text();
+    let body: unknown;
+    try {
+      body = JSON.parse(text);
+    } catch {
+      return new Response(text, response);
+    }
+    if (typeof body !== "object" || body === null) {
+      return new Response(text, response);
+    }
+    const nested: unknown = Reflect.get(body, path);
+    if (
+      typeof nested !== "object" ||
+      nested === null ||
+      typeof Reflect.get(nested, "access_token") !== "string"
+    ) {
+      return new Response(text, response);
+    }
+    return Response.json(
+      { ...body, ...nested, token_type: "bearer" },
+      response
+    );
+  };
+
+/** How a token request is sent for a service: over loopback HTTP only to this machine. */
+const tokenTransport = (
+  service: Service,
+  issuer: string,
+  signal: AbortSignal
+) => ({
+  ...transport(issuer, signal),
+  [oauth.customFetch]: lifted(service.auth.token_path),
+});
+
 const classify = (error: unknown): OAuthRejected | OAuthUnavailable => {
   if (
     error instanceof oauth.ResponseBodyError ||
@@ -306,7 +355,7 @@ export const oauthLive: Layer.Layer<OAuth, never, TokenStore> = Layer.effect(
         url.searchParams.set("client_id", clientId);
         url.searchParams.set("redirect_uri", input.redirectUri);
         url.searchParams.set(
-          "scope",
+          service.auth.scope_param ?? "scope",
           input.scopes.join(service.auth.scope_separator ?? " ")
         );
         url.searchParams.set("state", input.state);
@@ -332,7 +381,7 @@ export const oauthLive: Layer.Layer<OAuth, never, TokenStore> = Layer.effect(
             params,
             input.redirectUri,
             input.verifier,
-            transport(as.issuer, signal)
+            tokenTransport(input.service, as.issuer, signal)
           );
           return tokensOf(
             await oauth.processAuthorizationCodeResponse(as, client, response)
@@ -349,7 +398,7 @@ export const oauthLive: Layer.Layer<OAuth, never, TokenStore> = Layer.effect(
             client,
             auth,
             Redacted.value(input.refreshToken),
-            transport(as.issuer, signal)
+            tokenTransport(input.service, as.issuer, signal)
           );
           return tokensOf(
             await oauth.processRefreshTokenResponse(as, client, response)

@@ -63,6 +63,22 @@ const FORBIDDEN_HEADERS = new Set([
 const badHeader = (name: string) =>
   !HEADER.test(name) || FORBIDDEN_HEADERS.has(name.toLowerCase());
 
+/** Why a service's way of saying who is signed in cannot be taken, if it cannot. */
+const whyNotIdentity = ({ api, identity }: Service): string | undefined => {
+  if (identity === undefined) {
+    return undefined;
+  }
+  if ((identity.path === undefined) === (identity.url === undefined)) {
+    return "identity needs either path or url";
+  }
+  if (identity.path !== undefined && !identity.path.startsWith("/")) {
+    return `identity.path must be a path under ${api.base_url}`;
+  }
+  return identity.url !== undefined && !safeAddress(identity.url)
+    ? `${identity.url} is not an HTTPS address`
+    : undefined;
+};
+
 /** Why a service's description cannot be taken, if it cannot. */
 export const whyNot = (service: Service): string | undefined => {
   const { api, auth, identity } = service;
@@ -92,16 +108,9 @@ export const whyNot = (service: Service): string | undefined => {
   if (header !== undefined) {
     return `api.headers may not set ${header}`;
   }
-  if (identity !== undefined) {
-    if ((identity.path === undefined) === (identity.url === undefined)) {
-      return "identity needs either path or url";
-    }
-    if (identity.path !== undefined && !identity.path.startsWith("/")) {
-      return `identity.path must be a path under ${api.base_url}`;
-    }
-    if (identity.url !== undefined && !safeAddress(identity.url)) {
-      return `${identity.url} is not an HTTPS address`;
-    }
+  const badIdentity = whyNotIdentity(service);
+  if (badIdentity !== undefined) {
+    return badIdentity;
   }
   if (auth.type === "api_key") {
     return auth.in === "header" && badHeader(auth.name)
@@ -110,6 +119,13 @@ export const whyNot = (service: Service): string | undefined => {
   }
   if (identity === undefined) {
     return "a service people sign in to needs identity, to tell whose account a sign-in is";
+  }
+  if (
+    auth.scope_param !== undefined &&
+    ((auth.scope_param !== "scope" && RESERVED.has(auth.scope_param)) ||
+      Object.hasOwn(auth.authorization_params ?? {}, auth.scope_param))
+  ) {
+    return `scope_param may not be ${auth.scope_param}`;
   }
   const reserved = Object.keys(auth.authorization_params ?? {}).find((name) =>
     RESERVED.has(name)

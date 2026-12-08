@@ -207,7 +207,7 @@ defineService(
 );
 ```
 
-- `api.base_url` is the only origin the service's credential is sent to. `api.headers` are sent with every request, for an API that wants its version named; they may not carry a credential. `api.withhold` names fields removed from every answer, for an API that hands out a credential of its own.
+- `api.base_url` is the only origin the service's credential is sent to. `api.headers` are sent with every request, for an API that wants its version named; they may not carry a credential. `api.withhold` names fields removed from every answer, for an API that hands out a credential of its own. `api.token_refused` is for an API that answers a refused token with 200 and says so in the body, as Slack does with `{"ok": false, "error": "invalid_auth"}`: `{ "field": "error", "values": ["invalid_auth", "token_revoked"] }` makes connect treat such an answer as a 401, so it renews the token or asks the person.
 - `identity` says whose the credential is: `path`, a `GET` under `base_url`, or `url`, a full address for a suite whose services have no who-am-I of their own (Google's userinfo, which `suites.google` fills in). `id` and `name` name fields of its answer, dotted for nested ones (`user.emailAddress`). It names the account on the page, keeps two people apart, and is the health check. It is required for a sign-in. For a key it is optional; without it a key is linked untested and two accounts are told apart by where their keys are kept. In a suite every service's `id` must give the same value for one person. A `url` is bound to the account like `base_url`: if it moves, the account asks to be signed in again.
 - `auth.type: "api_key"`: `in` is `header` or `query`, `name` the header or parameter, `prefix` what goes before the key, such as `Bearer ` with its space.
 - `auth.type: "oauth2"` (authorization code with PKCE):
@@ -216,7 +216,8 @@ defineService(
   - `scopes` are what this service needs, spelled as the service spells them in its token answers. A sign-in asks for the scopes of the services being turned on, and a service is turned on only if all its scopes were granted.
   - `rotating_refresh_tokens` is `true` when each renewal returns a new refresh token.
   - `authorization_params` are extra parameters for the consent page.
-  - `scope_separator` joins the scopes, a space unless the service differs.
+  - `scope_separator` joins the scopes, a space unless the service differs. `scope_param` names the consent page's parameter for them when it is not `scope`: Slack takes a person's own scopes as `user_scope`.
+  - `token_path` says where the person's token is in the token answer when it is not at the top: Slack puts it under `authed_user`. Whatever the service calls it, it is sent as a bearer token.
 - `suite: { id, name }` makes the service part of a suite. Every service of a suite must sign in the same way: the same `auth` but for `scopes`. Connect refuses one that differs.
 
 Every address in a description must be HTTPS, or `localhost`.
