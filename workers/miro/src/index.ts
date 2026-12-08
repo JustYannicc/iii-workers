@@ -1,0 +1,36 @@
+import { Layer } from "effect";
+import { layer, runMain, serve } from "iii-effect";
+
+import manifest from "../package.json" with { type: "json" };
+import {
+  createStickyNoteLive,
+  createTextLive,
+  getBoardLive,
+  getItemLive,
+  listBoardsLive,
+  listItemsLive,
+  readBoardLive,
+} from "./functions.ts";
+import { service } from "./service.ts";
+
+const worker = layer({
+  description:
+    "Miro boards and what is on them as functions, for any Miro account connected through signalbox-connect.",
+  name: manifest.name,
+  version: manifest.version,
+});
+
+const functions = serve(
+  listBoardsLive,
+  getBoardLive,
+  readBoardLive,
+  listItemsLive,
+  getItemLive,
+  createStickyNoteLive,
+  createTextLive
+);
+
+// The functions, and the description connect needs, registered when the worker starts.
+runMain(
+  Layer.mergeAll(functions, service.registered).pipe(Layer.provide(worker))
+);
