@@ -85,6 +85,6 @@ const fake: Fake = {
       status: 404,
     };
   },
-  service: "admin",
+  service: "google-admin",
 };
 export default fake;

@@ -6,7 +6,7 @@ import { defineService, suites } from "signalbox-connect/service";
 export const service = defineService(
   suites.google({
     base_url: "https://admin.googleapis.com",
-    id: "admin",
+    id: "google-admin",
     name: "Google Admin",
     // Reading users, groups and members only (https://developers.google.com/workspace/admin/directory/v1/guides/authorizing).
     // Changing them asks for more, and the account signs in again.

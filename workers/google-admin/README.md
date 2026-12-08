@@ -1,4 +1,4 @@
-# admin
+# google-admin
 
 A Google Workspace's directory as functions on the engine: users, groups and their members, read only, for the Google account that administers the Workspace, connected through [`signalbox-connect`](../connect).
 
@@ -11,7 +11,7 @@ iii has no layer for a Workspace directory (no stock worker manages users or gro
 Whoever runs the engine has set up the Google OAuth app (connect's README, "Setting up a suite that needs an OAuth app") with the **Admin SDK API** enabled. Then the administrator opens `<public_url>/connect` and, on their Google account, presses **Turn on Google Admin**, or:
 
 ```sh
-pnpm call connect::accounts::sign-in '{"service":"admin","account":"<the admin account>"}'
+pnpm call connect::accounts::sign-in '{"service":"google-admin","account":"<the admin account>"}'
 ```
 
 Scopes it asks for:
@@ -27,17 +27,17 @@ Every function takes `account`, the name of a connected Google account, and uses
 
 | Function | Does |
 | --- | --- |
-| `admin::users::list` | The Workspace's users by first name, optionally matching a [Directory search](https://developers.google.com/workspace/admin/directory/v1/guides/search-users) |
-| `admin::users::get` | One user by id or email address |
-| `admin::groups::list` | The Workspace's groups, or the groups one user belongs to (not both with a search) |
-| `admin::groups::get` | One group by id or email address |
-| `admin::members::list` | A group's members, their role (owner, manager, member) and kind (user, group) |
+| `google-admin::users::list` | The Workspace's users by first name, optionally matching a [Directory search](https://developers.google.com/workspace/admin/directory/v1/guides/search-users) |
+| `google-admin::users::get` | One user by id or email address |
+| `google-admin::groups::list` | The Workspace's groups, or the groups one user belongs to (not both with a search) |
+| `google-admin::groups::get` | One group by id or email address |
+| `google-admin::members::list` | A group's members, their role (owner, manager, member) and kind (user, group) |
 
 ```sh
 pnpm --filter signalbox-connect dev
-pnpm --filter admin dev
-pnpm call admin::users::list '{"query":"isSuspended=true"}'
-pnpm call admin::members::list '{"group":"sales@example.com"}'
+pnpm --filter google-admin dev
+pnpm call google-admin::users::list '{"query":"isSuspended=true"}'
+pnpm call google-admin::members::list '{"group":"sales@example.com"}'
 ```
 
 ## What is not here
@@ -54,7 +54,7 @@ Signalbox's Google Admin app had 139 tools generated from the Directory, Reports
 | `ServiceRefused` | Google refused, such as 403 for an account that does not administer a Workspace, or 404 for an unknown user | Read its `reason` |
 | `UnexpectedAnswer` | Google answered with something this worker cannot read | Report it |
 
-This worker's wide event carries how many users, groups or members came back, never who. Connect's own event for the same call records the request's path, which for `admin::users::get`, `admin::groups::get` and `admin::members::list` holds the key it was given, often an email address.
+This worker's wide event carries how many users, groups or members came back, never who. Connect's own event for the same call records the request's path, which for `google-admin::users::get`, `google-admin::groups::get` and `google-admin::members::list` holds the key it was given, often an email address.
 
 ## Permissions
 
