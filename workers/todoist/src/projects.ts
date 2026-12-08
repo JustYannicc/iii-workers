@@ -6,10 +6,14 @@ import {
   Comment,
   createComment,
   getProject,
+  Label,
   listComments,
+  listLabels,
   listProjects,
+  listSections,
   page,
   Project,
+  Section,
 } from "./contracts.ts";
 import { todoist } from "./service.ts";
 
@@ -40,6 +44,44 @@ export const getProjectLive = implement(getProject, ({ account, id }) =>
       path: `/api/v1/projects/${encodeURIComponent(id)}`,
     })
     .pipe(todoist.as(Project))
+);
+
+export const listSectionsLive = implement(
+  listSections,
+  ({ account, cursor, limit, project_id }) =>
+    todoist
+      .send({
+        account,
+        method: "GET",
+        path: "/api/v1/sections",
+        query: { cursor, limit, project_id },
+      })
+      .pipe(
+        todoist.as(page(Section)),
+        Effect.map(({ next_cursor, results }) => ({
+          next_cursor,
+          sections: results,
+        }))
+      )
+);
+
+export const listLabelsLive = implement(
+  listLabels,
+  ({ account, cursor, limit }) =>
+    todoist
+      .send({
+        account,
+        method: "GET",
+        path: "/api/v1/labels",
+        query: { cursor, limit },
+      })
+      .pipe(
+        todoist.as(page(Label)),
+        Effect.map(({ next_cursor, results }) => ({
+          labels: results,
+          next_cursor,
+        }))
+      )
 );
 
 export const listCommentsLive = implement(

@@ -1,7 +1,7 @@
 ---
 name: signalbox-todoist
 description: >-
-  Reads and changes a person's Todoist: tasks, projects and comments, for any of their connected Todoist accounts. Use it when a person asks what is on their list, wants something added, changed or finished, or when an automation needs their tasks.
+  Reads and changes a person's Todoist: tasks, projects, sections, labels and comments, for any of their connected Todoist accounts. Use it when a person asks what is on their list, wants something added, changed or finished, or when an automation needs their tasks.
 ---
 
 # signalbox-todoist
@@ -13,6 +13,8 @@ Use it for Todoist and nothing else: it knows Todoist's own vocabulary (projects
 ## When to Use
 
 - A person asks what they have to do: `todoist::tasks::list` with a `filter` such as `today | overdue`.
+- A person asks what they got done, for a review or a report: `todoist::tasks::list-completed` with `since` and `until`.
+- You need a project's structure, or the names to filter by: `todoist::sections::list` and `todoist::labels::list`.
 - A person asks to add, reword, reschedule, finish or delete a task.
 - You need the tasks or comments of one project, for a summary or a report.
 - A person has more than one Todoist account and names which one: pass it as `account`.
@@ -24,16 +26,21 @@ Use it for Todoist and nothing else: it knows Todoist's own vocabulary (projects
 - It cannot connect an account. That is a person signing in through the link `connect::accounts::sign-in` returns.
 - A filter is Todoist's own query language (`today`, `#Work & p1`, `@label`), not free text search.
 - `todoist::tasks::delete` removes a task for good. To mark one done, use `todoist::tasks::close`.
-- It does not create or change projects, sections, labels or reminders, and it does not read completed tasks.
+- It does not create or change projects, sections, labels or reminders.
+- `todoist::tasks::list-completed` takes full date-times (`2026-12-01T00:00:00Z`); `until` is exclusive, and Todoist refuses a range longer than three months. Ask for a long stretch in three-month pieces.
+- Every function that changes something (create, update, close, reopen, delete, comment) acts in the person's name and needs their approval; the reads do not.
 - Lists come in pages: pass `next_cursor` back as `cursor` until it is null.
 
 ## Functions
 
 - `todoist::tasks::list` — open tasks, optionally of one project, section or label, or matching a Todoist filter.
 - `todoist::tasks::get` — one task by id.
+- `todoist::tasks::list-completed` — tasks completed between two moments, optionally of one project, section or parent, or matching a filter.
 - `todoist::tasks::create` — add a task, with an optional project, due date, priority and labels.
 - `todoist::tasks::update` — change fields of a task; the rest stay.
 - `todoist::tasks::close` and `todoist::tasks::reopen` — complete a task, or undo that.
 - `todoist::tasks::delete` — remove a task for good.
 - `todoist::projects::list` and `todoist::projects::get` — the account's projects, or one of them.
+- `todoist::sections::list` — the sections of one project, or of all of them.
+- `todoist::labels::list` — the account's personal labels, the names `@label` filters use.
 - `todoist::comments::list` and `todoist::comments::create` — the comments on a task or a project, and adding one.
