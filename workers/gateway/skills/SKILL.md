@@ -8,7 +8,7 @@ description: >-
 
 The front door listens on its own address and passes model requests to a CLIProxyAPI instance unchanged, streams and WebSockets included, so agents on the engine and coding tools use the proxy's pooled subscriptions without signing in anywhere themselves. iii's `llm-router` reaches it by pointing a provider's `api_url` at it. Every request it relays becomes one call of `gateway::turn`, with caller, model, outcome, timings and tokens and never the text.
 
-CLIProxyAPI pools model subscriptions (Claude, Codex, xAI and others) behind one address. This worker reads what such a proxy knows, through its own management API, and gives it typed functions on the engine: the accounts with their state, cooldowns and the vendor's limit figures (percent used, reset time, per window), the models on offer, and request counts per account. It writes nothing to the proxy.
+CLIProxyAPI pools model subscriptions (Claude, Codex, xAI and others) behind one address. This worker reads what such a proxy knows, through its own management API, and gives it typed functions on the engine: the accounts with their state, cooldowns and the vendor's limit figures (percent used, reset time, per window), the models on offer, and request counts per account. Its accounts page in iii's console (Models) also turns accounts on and off, removes them and signs new ones in, through the proxy's own management calls.
 
 Which proxy is configuration: the worker's `instances` setting lists each instance by name, address and a `secret://` reference to its management key. The address may be the proxy itself or a management front that forwards `/v0/management/` with its own copy of the key, such as CPA Manager Plus. Calls name an instance, or take the first.
 
@@ -22,7 +22,7 @@ Which proxy is configuration: the worker's `instances` setting lists each instan
 
 ## Boundaries
 
-- Reads only. It does not change weights, routing, accounts or sign-ins; there are no functions for that yet.
+- The reads only read. The writes (turning an account on or off, removing it, signing one in) are for a person on the accounts page; an agent should not call them unasked: removing an account deletes its sign-in on the proxy. It does not change weights or routing.
 - Limit figures are what the vendor said on the last answer an account gave. An account that has not served a request since the proxy started has none, and the worker does not send requests to find out.
 - Request counts are the proxy's in-memory counters since it last started, not a history. It does not read the proxy's usage queue, which another collector may depend on.
 - No tokens, email addresses or API keys are returned. Accounts are named by the instance's `labels` setting, else by vendor and the start of the proxy's account index.
@@ -34,6 +34,12 @@ Which proxy is configuration: the worker's `instances` setting lists each instan
 - `gateway::models::list` — the models the instance serves, with the vendors and number of accounts behind each.
 - `gateway::turn` — private: one relayed turn's facts, called by the worker itself after each request.
 - `gateway::usage::read` — requests succeeded and failed per account since the proxy started, and per 10 minutes for the last 200 minutes.
+- `gateway::accounts::set-enabled` — turns an account on or off by its index; a turned-off account keeps its sign-in and serves nothing.
+- `gateway::accounts::remove` — removes one account by its index, deleting its sign-in on the proxy; never more than that one.
+- `gateway::sign-in::start` — starts a sign-in for a vendor: a url to open, a `state`, and for device flows (xai, meta, kimi) a `userCode` to enter there.
+- `gateway::sign-in::finish` — completes a redirect sign-in with the address the browser landed on (localhost or 127.0.0.1); answers wait, ok or error.
+- `gateway::sign-in::status` — whether a sign-in has finished: wait, ok or error.
+- `gateway::sign-in::cancel` — abandons a sign-in that has not finished.
 
 `gateway::on-config-change` re-reads the settings when the configuration worker reports a change; do not call it.
 
