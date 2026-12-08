@@ -23,6 +23,10 @@ interface Source {
   /** Operations whose answer is a file's bytes though Atlassian documents it as JSON. */
   readonly files: readonly string[];
   readonly queries: readonly string[];
+  /** GETs that change something, such as a heartbeat ping. */
+  readonly writes?: readonly string[];
+  /** Scope sets where Atlassian's document understates them, by operation id. */
+  readonly scopes?: Readonly<Record<string, readonly (readonly string[])[]>>;
   readonly excluded: readonly {
     readonly operationId: string;
     readonly method: string;
@@ -179,7 +183,12 @@ interface Operation {
   effect: "read" | "write";
   body: "json" | "multipart" | "bytes" | "none";
   tag: string;
-  params: { name: string; in: "path" | "query" | "site"; required: boolean }[];
+  params: {
+    name: string;
+    in: "path" | "query" | "site";
+    required: boolean;
+    repeat?: boolean;
+  }[];
   oauth: boolean;
   scopes: string[][];
   file: boolean;
@@ -212,6 +221,7 @@ const FILE: Node = {
 
 /** A document's shared parts, and what an operation's input reaches into them. */
 interface Context {
+  readonly schemas: Node;
   readonly parameters: Node;
   readonly bodies: Node;
   readonly refs: Set<string>;
@@ -256,12 +266,68 @@ const parametersInto = (
     if (isRequired) {
       input.required.push(param.name);
     }
-    params.push({ in: param.in, name: param.name, required: isRequired });
+    // A list in the query is sent as the name repeated (OpenAPI's default, form style exploded)
+    // unless the document says it is one comma-separated value.
+    const repeat =
+      param.in === "query" &&
+      cleaned.type === "array" &&
+      param.explode !== false;
+    params.push({
+      in: param.in,
+      name: param.name,
+      required: isRequired,
+      ...(repeat ? { repeat: true } : {}),
+    });
   }
   return params;
 };
 
 /** The request body: JSON under `body`, or files under `files` for a multipart upload. */
+// A multipart part that carries a file: one named for files. Atlassian documents some text
+// fields as binary too (Confluence's `minorEdit`), so the type alone does not tell.
+const FILE_PART = /^files?$/u;
+
+/**
+ * A multipart body: its file parts as `files`, its other parts as `form`, each as documented.
+ * Some take no file at all, only form fields (Jira's column settings).
+ */
+const multipartInto = (
+  context: Context,
+  raw: Json | undefined,
+  input: { properties: Node; required: string[] }
+): Operation["body"] => {
+  const schema = deref(raw, context.schemas);
+  const parts =
+    isNode(schema) && isNode(schema.properties) ? schema.properties : {};
+  const required = isNode(schema) ? strings(schema.required) : [];
+  const names = Object.keys(parts);
+  const fileParts = names.filter((name) => FILE_PART.test(name));
+  const formParts = names.filter((name) => !FILE_PART.test(name));
+  if (fileParts.length > 0 || names.length === 0) {
+    input.properties.files = FILES;
+    input.required.push("files");
+  }
+  if (formParts.length > 0) {
+    input.properties.form = {
+      description: "The upload's other parts, each sent as a text part.",
+      properties: Object.fromEntries(
+        formParts.map((name) => {
+          const part = clean(parts[name], context.refs);
+          // A text part documented as binary is text all the same.
+          delete part.format;
+          return [name, part];
+        })
+      ),
+      required: required.filter((name) => formParts.includes(name)),
+      type: "object",
+    };
+    if (required.some((name) => formParts.includes(name))) {
+      input.required.push("form");
+    }
+  }
+  return "multipart";
+};
+
 const bodyInto = (
   context: Context,
   raw: Json | undefined,
@@ -281,10 +347,13 @@ const bodyInto = (
     }
     return "json";
   }
-  if (Object.keys(content).some((type) => type.startsWith("multipart/"))) {
-    input.properties.files = FILES;
-    input.required.push("files");
-    return "multipart";
+  const multipartType = Object.keys(content).find((type) =>
+    type.startsWith("multipart/")
+  );
+  const multipartContent =
+    multipartType === undefined ? undefined : content[multipartType];
+  if (isNode(multipartContent)) {
+    return multipartInto(context, multipartContent.schema, input);
   }
   // Anything else is the bytes themselves, such as an avatar's image.
   if (Object.keys(content).length > 0) {
@@ -343,12 +412,26 @@ const summaryOf = (op: Node, operationId: string) =>
   );
 
 // A GET reads; so does a POST the source names a query, such as a JQL search. The rest write.
+/**
+ * A GET reads, unless the source lists it among the writes (Operations' heartbeat ping, which
+ * resets a timer); a POST the source names a query, such as a JQL search, reads. The rest write.
+ * Scopes do not tell: Confluence asks a write scope to read a page's classification.
+ */
 const effectOf = (
   method: string,
   operationId: string,
-  queries: ReadonlySet<string>
-): Operation["effect"] =>
-  READ_METHODS.has(method) || queries.has(operationId) ? "read" : "write";
+  source: {
+    readonly queries: ReadonlySet<string>;
+    readonly writes: ReadonlySet<string>;
+  }
+): Operation["effect"] => {
+  if (source.writes.has(operationId)) {
+    return "write";
+  }
+  return READ_METHODS.has(method) || source.queries.has(operationId)
+    ? "read"
+    : "write";
+};
 
 // An answer's schema is read leniently: what Atlassian documents is shown, but nothing it
 // documents is required, any value may be null, numbers need not be whole, and enumerations,
@@ -430,7 +513,8 @@ const relax = (
       );
     }
   }
-  return out;
+  // An allOf is null as a whole where its parts cannot be (`IssueBean.changelog`).
+  return !part && Array.isArray(out.allOf) ? { anyOf: [out, NULL] } : out;
 };
 
 /** The schema of the operation's answer: its first documented 2xx JSON answer, read leniently. */
@@ -464,8 +548,15 @@ const answerOf = (op: Node, responses: Node, refs: Set<string>): Node => {
 };
 
 // A name not yet taken in the document; an operation id repeated gets its method added.
-const unique = (seen: Set<string>, wanted: string, method: string) => {
-  let name = wanted;
+// An id Atlassian uses twice in a document (the Operations API's `delete`) is told apart by the
+// area it is filed under, so the name says what it acts on and does not depend on order.
+const unique = (
+  seen: Set<string>,
+  wanted: string,
+  tag: string,
+  method: string
+) => {
+  let name = seen.has(wanted) ? `${kebab(tag)}-${wanted}` : wanted;
   while (seen.has(name)) {
     name = `${name}-${method}`;
   }
@@ -532,6 +623,24 @@ const offersOAuth = (op: Node) =>
       Object.keys(entry).some((scheme) => /oauth/iu.test(scheme))
   );
 
+/** An operation's input: its parameters and its body, with the site's own filled in. */
+const inputOf = (
+  context: Context,
+  op: Node,
+  shared: readonly Json[],
+  fullPath: string
+) => {
+  const input = { properties: {} as Node, required: [] as string[] };
+  const params = parametersInto(
+    context,
+    [...shared, ...(Array.isArray(op.parameters) ? op.parameters : [])],
+    input
+  );
+  const body = bodyInto(context, op.requestBody, input);
+  siteParams(fullPath, params, input);
+  return { body, input, params };
+};
+
 /** The area Atlassian files the operation under. */
 const tagOf = (op: Node) =>
   Array.isArray(op.tags) && typeof op.tags[0] === "string"
@@ -546,12 +655,16 @@ const build = (source: Source, document: string) => {
   const responses = isNode(components.responses) ? components.responses : {};
   const answerRefs = new Set<string>();
   const context: Context = {
+    schemas,
     bodies: isNode(components.requestBodies) ? components.requestBodies : {},
     parameters: isNode(components.parameters) ? components.parameters : {},
     refs: new Set<string>(),
   };
   const excluded = new Set(source.excluded.map((each) => each.operationId));
-  const queries = new Set(source.queries);
+  const kinds = {
+    queries: new Set(source.queries),
+    writes: new Set(source.writes),
+  };
   const files = new Set(source.files);
   const operations: Operation[] = [];
   const seen = new Set<string>();
@@ -568,19 +681,18 @@ const build = (source: Source, document: string) => {
       ) {
         continue;
       }
-      const name = unique(seen, kebab(op.operationId), method);
-      const input = { properties: {} as Node, required: [] as string[] };
-      const params = parametersInto(
+      const name = unique(seen, kebab(op.operationId), tagOf(op), method);
+      const scopes = source.scopes?.[op.operationId] ?? scopeSetsOf(op);
+      const { body, input, params } = inputOf(
         context,
-        [...shared, ...(Array.isArray(op.parameters) ? op.parameters : [])],
-        input
+        op,
+        shared,
+        `${source.base}${path}`
       );
-      const body = bodyInto(context, op.requestBody, input);
-      siteParams(`${source.base}${path}`, params, input);
       const file = answersFile(op, responses) || files.has(op.operationId);
       operations.push({
         body,
-        effect: effectOf(method, op.operationId, queries),
+        effect: effectOf(method, op.operationId, kinds),
         experimental: op["x-experimental"] === true,
         input: { ...input, type: "object" },
         method: method.toUpperCase(),
@@ -591,7 +703,7 @@ const build = (source: Source, document: string) => {
         operationId: op.operationId,
         params,
         path: `${source.base}${path}`,
-        scopes: scopeSetsOf(op),
+        scopes: scopes.map((set) => [...set]),
         summary: summaryOf(op, op.operationId),
         tag: tagOf(op),
       });

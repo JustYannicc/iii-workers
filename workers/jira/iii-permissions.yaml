@@ -32,7 +32,7 @@ rules:
   - jira::reports::get
   - jira::notifications::list
   - jira::automation::rules::list
-  # The generated reads: 344 of Atlassian's documented operations.
+  # The generated reads: 350 of Atlassian's documented operations.
   - jira::api::get-banner
   - jira::api::get-custom-fields-configurations
   - jira::api::get-custom-field-configuration
@@ -121,6 +121,7 @@ rules:
   - jira::api::find-users-and-groups
   - jira::api::get-license
   - jira::api::get-audit-entries
+  - jira::api::bulk-fetch-issues
   - jira::api::get-create-issue-meta
   - jira::api::get-create-issue-meta-issue-types
   - jira::api::get-create-issue-meta-issue-type-id
@@ -300,17 +301,22 @@ rules:
   - jira::api::get-version-unresolved-issues
   - jira::api::get-dynamic-webhooks-for-app
   - jira::api::get-failed-webhooks
+  - jira::api::read-workflow-from-history
+  - jira::api::list-workflow-history
   - jira::api::get-workflows-paginated
   - jira::api::get-workflow-project-issue-type-usages
   - jira::api::get-project-usages-for-workflow
   - jira::api::get-workflow-scheme-usages-for-workflow
+  - jira::api::read-workflows
   - jira::api::workflow-capabilities
   - jira::api::validate-create-workflows
   - jira::api::get-default-editor
+  - jira::api::read-workflow-previews
   - jira::api::search-workflows
   - jira::api::validate-update-workflows
   - jira::api::get-all-workflow-schemes
   - jira::api::get-workflow-scheme-project-associations
+  - jira::api::read-workflow-schemes
   - jira::api::get-required-workflow-scheme-mappings
   - jira::api::get-workflow-scheme
   - jira::api::get-default-workflow

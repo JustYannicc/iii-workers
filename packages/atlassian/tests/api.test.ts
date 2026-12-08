@@ -72,7 +72,7 @@ const run = async <A, E>(
     )
   );
 
-await test("a call fills the path, joins list queries and sends the body as documented", async () => {
+await test("a call fills the path, repeats list queries and sends the body as documented", async () => {
   sent.length = 0;
   const getIssue = byName(tables.jira, "get-issue");
   const result = await run(
@@ -84,10 +84,11 @@ await test("a call fills the path, joins list queries and sends the body as docu
     })
   );
   assert.equal(result._tag, "Success");
+  // A list Jira documents as repeated goes as the name repeated, in the path's own query.
   assert.deepEqual(sent[0], {
     method: "GET",
-    path: "/ex/jira/cloud-1/rest/api/3/issue/PROJ%201",
-    query: { expand: "names", fields: "summary,status" },
+    path: "/ex/jira/cloud-1/rest/api/3/issue/PROJ%201?fields=summary&fields=status",
+    query: { expand: "names" },
   });
   const editIssue = byName(tables.jira, "edit-issue");
   assert.equal(editIssue.spec.readOnly, undefined);
@@ -250,5 +251,145 @@ await test("an operation the service's scopes do not cover is refused unsent, na
   assert.match(
     scopeRefusal(operation, [], "jira")?.reason ?? "",
     /needs read:jira-work/u
+  );
+});
+
+await test("a path value of '', '.' or '..' is refused unsent: it would reach another address", async () => {
+  sent.length = 0;
+  const deleteComment = byName(tables.jira, "delete-comment");
+  for (const id of ["..", ".", "%2e%2E", ""]) {
+    // oxlint-disable-next-line no-await-in-loop -- one value after the other keeps the failure readable
+    const result = await run(
+      deleteComment,
+      call(deleteComment.spec, { id, issueIdOrKey: "PROJ-1" })
+    );
+    assert.equal(result._tag, "Failure", id);
+  }
+  assert.deepEqual(sent, []);
+});
+
+await test("a multipart upload sends its form fields as text parts beside the files", async () => {
+  sent.length = 0;
+  const createAttachment = byName(tables.confluenceV1, "create-attachment");
+  await run(
+    createAttachment,
+    call(createAttachment.spec, {
+      files: [
+        {
+          base64: Buffer.from("hi").toString("base64"),
+          content_type: "text/plain",
+          name: "a.txt",
+        },
+      ],
+      form: { comment: "first", minorEdit: "true" },
+      id: "1001",
+    })
+  );
+  const { bytes } = Schema.decodeUnknownSync(
+    Schema.Struct({
+      bytes: Schema.Struct({
+        base64: Schema.String,
+        content_type: Schema.String,
+      }),
+    })
+  )(sent[0]);
+  const text = Buffer.from(bytes.base64, "base64").toString();
+  assert.match(text, /name="minorEdit"\r\n\r\ntrue\r\n/u);
+  assert.match(text, /name="comment"\r\n\r\nfirst\r\n/u);
+  assert.match(text, /name="file"; filename="a.txt"/u);
+  // A multipart body of form fields only takes no files (Jira's column settings).
+  const setColumns = tables.jira.operations.find(
+    (op) => op.name === "set-user-columns"
+  );
+  assert.ok(setColumns?.input.properties?.form);
+  assert.equal(setColumns.input.properties.files, undefined);
+});
+
+await test("an allOf in an answer may be null as a whole, as Atlassian sends it", async () => {
+  next = { changelog: null, id: "10001", key: "PROJ-1", operations: null };
+  const getIssue = byName(tables.jira, "get-issue");
+  const result = await run(
+    getIssue,
+    call(getIssue.spec, { issueIdOrKey: "PROJ-1" })
+  );
+  assert.ok(result._tag === "Success");
+  assert.deepEqual(result.success, next);
+  next = { ok: true };
+});
+
+await test("an operation answering a file goes through the download, and is refused without one", async () => {
+  const downloads: unknown[] = [];
+  const withDownload = () =>
+    Effect.succeed({
+      download: (request: unknown) =>
+        Effect.sync(() => {
+          downloads.push(request);
+          return { base64: "aGk=", content_type: "image/png" };
+        }),
+      root: "/ex/jira/cloud-1",
+      send: () => Effect.succeed(null),
+    });
+  const table = {
+    ...tables.jira,
+    operations: tables.jira.operations.filter(
+      (op) => op.name === "get-attachment-thumbnail"
+    ),
+  };
+  const [thumbnail] = apiFunctions({
+    at: withDownload,
+    failure: Refused,
+    table,
+  });
+  assert.ok(thumbnail);
+  const result = await run(thumbnail, call(thumbnail.spec, { id: "10" }));
+  assert.ok(result._tag === "Success");
+  assert.deepEqual(result.success, {
+    base64: "aGk=",
+    content_type: "image/png",
+  });
+  assert.equal(downloads.length, 1);
+  const [without] = apiFunctions({
+    at,
+    failure: Refused,
+    refuse: () => new Refused(),
+    table,
+  });
+  assert.ok(without);
+  const refused = await run(without, call(without.spec, { id: "10" }));
+  assert.ok(refused._tag === "Failure" && refused.failure instanceof Refused);
+});
+
+const find = (table: OperationTable, name: string) => {
+  const found = table.operations.find((op) => op.name === name);
+  assert.ok(found, name);
+  return found;
+};
+
+await test("the source's overrides hold: a heartbeat ping is a write, an AQL search a read, an understated delete needs its scope", () => {
+  assert.equal(
+    find(tables.jiraServiceManagementOps, "ping-heartbeat").effect,
+    "write"
+  );
+  assert.equal(find(tables.assets, "objects-by-aql").effect, "read");
+  assert.equal(find(tables.jira, "bulk-fetch-issues").effect, "read");
+  const deletes = tables.jiraServiceManagementOps.operations.filter(
+    (op) => op.operationId === "deleteGlobalPolicies"
+  );
+  assert.equal(deletes.length, 2);
+  for (const each of deletes) {
+    assert.equal(
+      scopeRefusal(
+        each,
+        ["read:ops-config:jira-service-management"],
+        "x"
+      )?.reason.includes("delete:ops-config"),
+      true
+    );
+  }
+  // Ids Atlassian repeats in a document are told apart by their area, not their order.
+  assert.ok(
+    tables.jiraServiceManagementOps.operations.every(
+      (op) => !/-delete-delete/u.test(op.name)
+    )
   );
 });
