@@ -8,6 +8,7 @@ import { call } from "iii-effect";
 import {
   BadTimes,
   createEvent,
+  EventCancelled,
   getEvent,
   NotInvited,
   respond,
@@ -334,4 +335,49 @@ await test("Google's error message reaches the caller", async () => {
     result.failure.message,
     "Google Calendar answered HTTP 404: Not Found"
   );
+});
+
+await test("an event its organizer deleted reads as cancelled, without times, and cannot be answered", async () => {
+  // https://developers.google.com/workspace/calendar/api/v3/reference/events#status: a deleted
+  // event is only guaranteed its id.
+  const { run, sent } = withConnect(functions(), {
+    body: { id: "e1", kind: "calendar#event", status: "cancelled" },
+    status: 200,
+  });
+  const read = await run(call(getEvent, { id: "e1" }));
+  assert.ok(read._tag === "Success", JSON.stringify(read));
+  assert.equal(read.success.status, "cancelled");
+  assert.equal(read.success.when, null);
+  const answered = await run(call(respond, { id: "e1", response: "accepted" }));
+  assert.ok(
+    answered._tag === "Failure" && answered.failure instanceof EventCancelled
+  );
+  assert.ok(sent.every((each) => each.method === "GET"));
+});
+
+await test("a create with its own id sends it, so a retry is refused rather than made twice", async () => {
+  const { run, sent } = withConnect(functions(), {
+    body: meeting,
+    status: 200,
+  });
+  const result = await run(
+    call(createEvent, {
+      end: "2026-12-09T10:30:00Z",
+      id: "plants20261209",
+      start: "2026-12-09T10:00:00Z",
+      summary: "Plants",
+    })
+  );
+  assert.ok(result._tag === "Success");
+  assert.equal(at(sent[0]?.body, "id"), "plants20261209");
+  const refused = await run(
+    call(createEvent, {
+      end: "2026-12-09T10:30:00Z",
+      id: "Not_Base32",
+      start: "2026-12-09T10:00:00Z",
+      summary: "Plants",
+    })
+  );
+  assert.ok(refused._tag === "Failure");
+  assert.equal(sent.length, 1);
 });

@@ -14,9 +14,9 @@ It needs `signalbox-connect` running on the same engine and a Google account wit
 
 - A person asks what is on today or this week: `calendar::agenda` with `days`, or `from` and `to` with their offset.
 - An automation briefs a person on their day: `calendar::agenda`; each event says its account, calendar, whether it is all-day, and how the person answered.
-- Finding a time to meet: `calendar::free-busy` across every account, then pick a gap in `busy`. Give a colleague's address in `calendar_ids` to see theirs where the account may.
+- Finding a time to meet: `calendar::free-busy` across every account, then pick a gap in `busy`. Give a colleague's address in `calendar_ids` to see theirs where the account may; when `complete` is false a calendar could not be read, and a gap is not proof of free time.
 - A person asks to put something in their calendar: `calendar::events::create`. A local time such as `2026-12-09T10:00` is taken in the calendar's time zone; a day such as `2026-12-09` makes an all-day event; `meet` adds a Google Meet link.
-- A person accepts or declines an invitation: `calendar::events::respond` with the event id from the agenda and its `calendar_id`.
+- A person accepts or declines an invitation: `calendar::events::respond` with the event id from the agenda and its `calendar_id`. That answers one occurrence; to answer a whole repeating series, pass its `recurring_event_id` as the id.
 - Check what a create or answer did: `calendar::events::get`.
 - A function fails with `AccountNotFound` or `SignInRequired`: give the person the `sign_in_url` it carries.
 
@@ -25,8 +25,9 @@ It needs `signalbox-connect` running on the same engine and a Google account wit
 - It cannot change or delete an event, move it, share a calendar or change settings. Repeating events cannot be created.
 - An all-day event's end is the day after its last day, in what it answers and what it takes.
 - `calendar::free-busy` answers busy intervals, not free slots, and never event titles.
-- A create or answer that fails with `UnexpectedAnswer` may have happened: look before sending it again.
-- Creating an event with `send_updates` `all` emails the guests; leave it out to email nobody.
+- A create or answer that fails with `UnexpectedAnswer` or `ServiceUnavailable` may have happened: look before sending it again. A create given its own `id` cannot be made twice.
+- Creating an event with `send_updates` `all` emails the guests; without it Google sends no invitations, though it may still send some notices.
+- A new event's Meet link may not be there yet: read the event again with `calendar::events::get`.
 
 ## Functions
 
