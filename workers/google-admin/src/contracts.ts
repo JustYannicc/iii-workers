@@ -182,24 +182,35 @@ export {
   updateUser,
   User,
 } from "./users.ts";
+export { NotOffered } from "./planned/refusal.ts";
 export {
   createSupportCase,
-  listAccessLevels,
-  listAlerts,
-  listChromeBrowsers,
-  listEndpointDevices,
   listLicenses,
-  listSettings,
-  listSsoProfiles,
   listSubscriptions,
-  listVaultMatters,
-  NotOffered,
   startDataExport,
   startDataMigration,
-  updateAppAccess,
-  updateChromePolicies,
   updateGroupSettings,
   updateRecovery,
-  updateSettings,
   verifyDomain,
-} from "./planned.ts";
+} from "./planned/account.ts";
+export {
+  ChromeBrowser,
+  EndpointDevice,
+  listChromeBrowsers,
+  listEndpointDevices,
+  updateChromePolicies,
+} from "./planned/devices.ts";
+export {
+  AccessLevel,
+  Alert,
+  listAccessLevels,
+  listAlerts,
+  listSettings,
+  listSsoProfiles,
+  listVaultMatters,
+  Matter,
+  Setting,
+  SsoProfile,
+  updateAppAccess,
+  updateSettings,
+} from "./planned/security.ts";
