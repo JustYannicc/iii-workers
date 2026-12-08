@@ -60,9 +60,10 @@ export const homePageLive = implement(homePage, ({ headers }) =>
           id: suite,
           name,
           needsSetUp,
-          services: members.map(({ id, name: called }) => ({
+          services: members.map(({ id, name: called, opt_in: optIn }) => ({
             id,
             name: called,
+            ...(optIn === true ? { optIn } : {}),
           })),
           ...keyUserOf(first),
           ...(first?.site === undefined

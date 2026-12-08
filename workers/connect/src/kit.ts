@@ -104,30 +104,22 @@ const reasonOf = (body: unknown): string => {
 };
 
 /** One request to the service's API, as one of its accounts. */
-interface CallTo {
+export interface ServiceCall {
   /** The account to act as; the default account when left out. */
   readonly account?: string | undefined;
   readonly method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
   /** A path under the service's base_url, with every id in it passed through encodeURIComponent. */
   readonly path: string;
-  readonly query?: Query;
+  readonly query?: Query | undefined;
+  /** Sent as JSON. Not with `bytes`: connect refuses a request with both. */
+  readonly body?: unknown;
+  /** In place of `body`: bytes to send as they are, such as a file to upload. */
+  readonly bytes?:
+    | { readonly base64: string; readonly content_type: string }
+    | undefined;
   /** The Accept header, for an API that picks what to send by it. JSON unless given. */
-  readonly accept?: string;
+  readonly accept?: string | undefined;
 }
-
-/** A request with a JSON body, bytes in its place, or neither; never both. */
-export type ServiceCall = CallTo &
-  (
-    | { readonly body?: unknown; readonly bytes?: never }
-    | {
-        readonly body?: never;
-        /** Bytes to send as they are, such as a file to upload. */
-        readonly bytes: {
-          readonly base64: string;
-          readonly content_type: string;
-        };
-      }
-  );
 
 /** A file or an image as the service answered it. */
 export interface Download {
@@ -218,7 +210,7 @@ export const defineService = (service: Service) => {
         typeof response.body === "string"
           ? Effect.succeed<Download>({
               base64: response.body,
-              content_type: response.content_type,
+              content_type: response.content_type ?? null,
             })
           : Effect.fail(
               new UnexpectedAnswer({
@@ -319,6 +311,8 @@ export const suites = {
     readonly base_url: string;
     readonly scopes: readonly string[];
     readonly withhold?: readonly string[];
+    /** A product few accounts need, such as Admin: left unticked on the page. */
+    readonly opt_in?: boolean;
   }): Service => ({
     api: {
       base_url: service.base_url,
@@ -347,6 +341,7 @@ export const suites = {
       url: "https://openidconnect.googleapis.com/v1/userinfo",
     },
     name: service.name,
+    ...(service.opt_in === true ? { opt_in: true } : {}),
     suite: { id: "google", name: "Google" },
   }),
 };

@@ -201,6 +201,12 @@ export const Service = Schema.Struct({
     })
   ),
   name: Schema.String.annotate({ description: "What people call it." }),
+  opt_in: Schema.optionalKey(
+    Schema.Boolean.annotate({
+      description:
+        "A product of a suite few accounts need, such as Google Admin: the page leaves it unticked, so a sign-in asks for its scopes only when the person ticks it or turns it on for an account.",
+    })
+  ),
   site: Schema.optionalKey(
     Schema.Struct({
       example: Schema.String.annotate({
@@ -722,17 +728,24 @@ export const request = defineFunction({
       description:
         "Parsed JSON, or text, or null when the response was empty. With answer base64, the bytes base64-encoded.",
     }),
-    content_type: Schema.NullOr(Schema.String).annotate({
-      description: "The answer's Content-Type, when the service gave one.",
-    }),
-    headers: Schema.Record(Schema.String, Schema.String).annotate({
-      description:
-        "The answer's headers a caller may need: link (the next page), location, retry-after, and the rate limits (x-ratelimit-*, ratelimit-*). Never one that could carry a credential.",
-    }),
-    labels: Schema.Array(Schema.String).annotate({
-      description:
-        "The labels of the account the request was made as, such as personal or work.",
-    }),
+    // Optional so a stand-in written before they existed still answers: connect always fills them.
+    content_type: Schema.optionalKey(
+      Schema.NullOr(Schema.String).annotate({
+        description: "The answer's Content-Type, when the service gave one.",
+      })
+    ),
+    headers: Schema.optionalKey(
+      Schema.Record(Schema.String, Schema.String).annotate({
+        description:
+          "The answer's headers a caller may need: link (the next page), location, retry-after, and the rate limits (x-ratelimit-*, ratelimit-*). Never one that could carry a credential.",
+      })
+    ),
+    labels: Schema.optionalKey(
+      Schema.Array(Schema.String).annotate({
+        description:
+          "The labels of the account the request was made as, such as personal or work.",
+      })
+    ),
     status: Schema.Int,
   }),
 });
