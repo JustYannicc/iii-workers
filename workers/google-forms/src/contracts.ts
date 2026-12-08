@@ -30,7 +30,6 @@ export {
   createFileUpload,
   deleteResponses,
   DRIVE,
-  EMAIL,
   linkSheet,
   PLANNED,
   renameForm,
