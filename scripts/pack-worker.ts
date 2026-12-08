@@ -1,6 +1,7 @@
 // Build the bundle the iii registry accepts for one worker: a .tar.gz with iii.worker.yaml,
 // README.md, package.json, skills/ and dist/index.js at its root.
 //   pnpm pack-worker greeter
+import { execFileSync } from "node:child_process";
 import {
   cpSync,
   existsSync,
@@ -206,6 +207,17 @@ await build({
 });
 for (const file of ["iii.worker.yaml", "README.md"]) {
   cpSync(path.join(dir, file), path.join(out, file));
+}
+// A worker with a page in iii's console (ui/, built by ui/build.mjs with @iii-dev/console-ui)
+// ships the built files beside its code, where it reads them: ui/dist.
+if (existsSync(path.join(dir, "ui/build.mjs"))) {
+  execFileSync("node", ["build.mjs"], {
+    cwd: path.join(dir, "ui"),
+    stdio: "inherit",
+  });
+  cpSync(path.join(dir, "ui/dist"), path.join(out, "ui/dist"), {
+    recursive: true,
+  });
 }
 // Agents read SKILL.md from the bundle; `registry publish --skills` publishes the same folder.
 cpSync(path.join(dir, "skills"), path.join(out, "skills"), { recursive: true });
