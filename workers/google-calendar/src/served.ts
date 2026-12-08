@@ -30,14 +30,25 @@ import {
   quickAddLive,
   respondLive,
 } from "./event-actions.ts";
+import { updateEventLive } from "./event-update.ts";
 import {
   createEventLive,
   getEventLive,
   importEventLive,
   listEventsLive,
   listInstancesLive,
-  updateEventLive,
 } from "./events.ts";
+import { plannedLive } from "./planned.ts";
+import {
+  duplicateEventLive,
+  exportCalendarLive,
+  importIcsLive,
+} from "./routes.ts";
+import {
+  createFocusTimeLive,
+  createOutOfOfficeLive,
+  setWorkingLocationLive,
+} from "./special-events.ts";
 
 export const functions = serve(
   agendaLive,
@@ -70,5 +81,12 @@ export const functions = serve(
   deleteRuleLive,
   getColorsLive,
   listSettingsLive,
-  getSettingLive
+  getSettingLive,
+  createOutOfOfficeLive,
+  createFocusTimeLive,
+  setWorkingLocationLive,
+  duplicateEventLive,
+  importIcsLive,
+  exportCalendarLive,
+  ...plannedLive
 );

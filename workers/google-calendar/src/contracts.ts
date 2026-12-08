@@ -7,10 +7,10 @@ import { Schema } from "effect";
 import { Missed, reads } from "google-suite";
 import { defineFunction } from "iii-effect";
 
+import { Calendar } from "./calendar-shapes.ts";
 import { account, BadTimes, Failure } from "./common.ts";
 import {
   AgendaEvent,
-  Calendar,
   CalendarId,
   Instant,
   Interval,
@@ -22,6 +22,7 @@ export {
   BadTimes,
   EventCancelled,
   Failure,
+  NeedsAnotherRoute,
   NotInvited,
   ServiceRefused,
   UnexpectedAnswer,
@@ -62,19 +63,44 @@ export {
   listInstances,
   updateEvent,
 } from "./event-contracts.ts";
+export {
+  createFocusTime,
+  createOutOfOffice,
+  setWorkingLocation,
+} from "./special-contracts.ts";
+export {
+  changeOwner,
+  createAppointmentSchedule,
+  createBirthday,
+  createTask,
+  listRooms,
+  listTasks,
+  proposeTime,
+  restoreEvent,
+  secretAddress,
+  subscribeUrl,
+  updateSetting,
+} from "./planned.ts";
+export {
+  duplicateEvent,
+  exportCalendar,
+  importIcs,
+} from "./route-contracts.ts";
 // What callers read in the answers, from one import.
 export {
-  AclRule,
   AgendaEvent,
   Attendee,
-  Calendar,
   CalendarId,
-  CalendarInfo,
   Event,
-  ListEntry,
   Response,
   When,
 } from "./shapes.ts";
+export {
+  AclRule,
+  Calendar,
+  CalendarInfo,
+  ListEntry,
+} from "./calendar-shapes.ts";
 
 const range = {
   days: Schema.optionalKey(

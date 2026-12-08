@@ -12,6 +12,7 @@ import {
   Failure,
   SendUpdates,
 } from "./common.ts";
+import { extras } from "./event-extras.ts";
 import {
   Email,
   Event,
@@ -88,6 +89,7 @@ export const createEvent = defineFunction({
   id: "google-calendar::events::create",
   input: Schema.Struct({
     account,
+    ...extras,
     attendees: Schema.optionalKey(
       Schema.Array(Email).annotate({
         description: "Addresses of the guests to invite.",
@@ -141,6 +143,19 @@ export const listEvents = defineFunction({
     show_deleted: Schema.optionalKey(
       Schema.Boolean.annotate({
         description: "Include cancelled events.",
+      })
+    ),
+    event_type: Schema.optionalKey(
+      Schema.Literals([
+        "default",
+        "outOfOffice",
+        "focusTime",
+        "workingLocation",
+        "birthday",
+        "fromGmail",
+      ]).annotate({
+        description:
+          "Only events of this kind, such as outOfOffice or workingLocation; every kind unless given.",
       })
     ),
     single_events: Schema.optionalKey(
@@ -202,6 +217,7 @@ export const updateEvent = defineFunction({
   id: "google-calendar::events::update",
   input: Schema.Struct({
     account,
+    ...extras,
     attendees: Schema.optionalKey(
       Schema.Array(Email).annotate({
         description:

@@ -21,6 +21,11 @@ const Time = Schema.Struct({
   dateTime: Schema.optionalKey(Schema.String),
   timeZone: Schema.optionalKey(Schema.String),
 });
+const TimePatch = Schema.Struct({
+  date: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  dateTime: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  timeZone: Schema.optionalKey(Schema.NullOr(Schema.String)),
+});
 const FreeBusyRequest = Schema.Struct({
   items: Schema.Array(Schema.Struct({ id: Schema.String })),
   timeMax: Schema.String,
@@ -52,13 +57,36 @@ const Patch = Schema.Struct({
   ),
   attendeesOmitted: Schema.optionalKey(Schema.Boolean),
   description: Schema.optionalKey(Schema.String),
-  end: Schema.optionalKey(Time),
+  end: Schema.optionalKey(TimePatch),
   location: Schema.optionalKey(Schema.String),
   recurrence: Schema.optionalKey(Schema.Array(Schema.String)),
-  start: Schema.optionalKey(Time),
+  start: Schema.optionalKey(TimePatch),
   summary: Schema.optionalKey(Schema.String),
   transparency: Schema.optionalKey(Schema.String),
 });
+
+// What an event carries beyond its time, kept as Google keeps it.
+const EXTRAS = [
+  "colorId",
+  "eventLabelId",
+  "visibility",
+  "transparency",
+  "eventType",
+  "outOfOfficeProperties",
+  "focusTimeProperties",
+  "workingLocationProperties",
+  "attachments",
+  "guestsCanModify",
+  "guestsCanInviteOthers",
+  "guestsCanSeeOtherGuests",
+] as const;
+const Fields = Schema.Record(Schema.String, Schema.Unknown);
+const extrasOf = (body: unknown) => {
+  const fields = Schema.decodeUnknownSync(Fields)(body ?? {});
+  return Object.fromEntries(
+    EXTRAS.flatMap((key) => (key in fields ? [[key, fields[key]]] : []))
+  );
+};
 
 const inWindow = (each: FakeEvent, query: Readonly<Record<string, string>>) => {
   const from = Date.parse(query.timeMin ?? "");
@@ -89,6 +117,11 @@ const list = (calendar: Calendar, { query = {} }: Asked) => {
       .filter(
         (each) => query.iCalUID === undefined || each.iCalUID === query.iCalUID
       )
+      .filter(
+        (each) =>
+          query.eventTypes === undefined ||
+          (each.eventType ?? "default") === query.eventTypes
+      )
       .toSorted((a, b) => startOf(a) - startOf(b))
   );
 };
@@ -115,6 +148,7 @@ const create = (calendar: Calendar, { body, query = {} }: Asked) => {
             })),
           }),
       ...(meet ? { hangoutLink: "https://meet.example.com/new-call" } : {}),
+      ...extrasOf(body),
     }
   );
   if (calendar.events.some((each) => each.id === made.id)) {
@@ -135,7 +169,26 @@ const create = (calendar: Calendar, { body, query = {} }: Asked) => {
 const patch = (found: FakeEvent, { body, query = {} }: Asked) => {
   const { attendees, attendeesOmitted, recurrence, ...rest } =
     Schema.decodeUnknownSync(Patch)(body);
-  Object.assign(found, rest);
+  // Google merges a patch's objects into what is there; a null takes a field away.
+  for (const key of ["start", "end"] as const) {
+    const given = rest[key];
+    if (given !== undefined) {
+      const merged = Object.fromEntries(
+        Object.entries({ ...found[key], ...given }).filter(
+          ([, value]) => value !== null
+        )
+      );
+      if ("date" in merged && "dateTime" in merged) {
+        return {
+          body: { error: { code: 400, message: "Invalid start time." } },
+          status: 400,
+        };
+      }
+      found[key] = merged;
+    }
+  }
+  const { end: _end, start: _start, ...plain } = rest;
+  Object.assign(found, plain, extrasOf(body));
   if (recurrence !== undefined) {
     found.recurrence = [...recurrence];
   }

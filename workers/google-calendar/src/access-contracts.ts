@@ -3,8 +3,8 @@ import { Schema } from "effect";
 import { reads, writes } from "google-suite";
 import { defineFunction } from "iii-effect";
 
+import { AclRule, Color, Role, RuleId, Setting } from "./calendar-shapes.ts";
 import { account, calendarId, Failure } from "./common.ts";
-import { AclRule, Color, Role, RuleId, Setting } from "./shapes.ts";
 
 const notify = Schema.optionalKey(
   Schema.Boolean.annotate({

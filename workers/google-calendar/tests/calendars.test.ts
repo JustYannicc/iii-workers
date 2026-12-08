@@ -73,10 +73,16 @@ await test("a calendar is read, made, changed, deleted, cleared and given away",
   assert.deepEqual(read.success, {
     data_owner: "ada@example.com",
     description: null,
+    embed_url:
+      "https://calendar.google.com/calendar/embed?src=team%40example.org",
+    event_labels: [],
     id: "team@example.org",
     location: null,
+    public_ical_url:
+      "https://calendar.google.com/calendar/ical/team%40example.org/public/basic.ics",
     summary: "Team",
     time_zone: "Europe/Zurich",
+    working_hours: null,
   });
   const results = await Promise.all([
     run(call(createCalendar, { summary: "Team", time_zone: "Europe/Zurich" })),
@@ -139,6 +145,8 @@ await test("the calendar list: read one entry, add, change and remove, colours a
   assert.deepEqual(read.success, {
     access_role: "reader",
     color: "#9fe1e7",
+    default_reminders: [],
+    email_notifications: [],
     hidden: false,
     id: "team@example.org",
     primary: false,

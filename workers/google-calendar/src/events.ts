@@ -12,8 +12,8 @@ import {
   importEvent,
   listEvents,
   listInstances,
-  updateEvent,
 } from "./event-contracts.ts";
+import { extrasBody, extrasQuery, guestsOf } from "./event-extras.ts";
 import {
   EventList,
   eventsPath,
@@ -22,7 +22,7 @@ import {
   withSeconds,
 } from "./google.ts";
 import { service } from "./service.ts";
-import { calendarZone, kindOf, meetRequest, timesOf } from "./times.ts";
+import { kindOf, meetRequest, timesOf } from "./times.ts";
 
 export const PRIMARY = "primary";
 
@@ -52,17 +52,15 @@ export const createEventLive = implement(createEvent, (input) =>
     const times = yield* timesOf(input.account, calendarId, input);
     const meet = input.meet === true;
     const body = given({
-      attendees: input.attendees?.map((email) => ({ email })),
+      ...extrasBody(input),
+      attendees: guestsOf(input.attendees, input.optional_attendees),
       conferenceData: meet ? meetRequest(randomUUID()) : undefined,
       description: input.description,
       end: times.end,
       id: input.id,
       location: input.location,
       recurrence: input.recurrence,
-      reminders:
-        input.reminders === undefined
-          ? undefined
-          : { overrides: input.reminders, useDefault: false },
+      reminders: remindersOf(input.reminders),
       start: times.start,
       summary: input.summary,
     });
@@ -73,6 +71,7 @@ export const createEventLive = implement(createEvent, (input) =>
         method: "POST",
         path: eventsPath(calendarId),
         query: {
+          ...extrasQuery(input),
           conferenceDataVersion: meet ? 1 : undefined,
           sendUpdates: input.send_updates,
         },
@@ -83,13 +82,23 @@ export const createEventLive = implement(createEvent, (input) =>
         all_day: kindOf(input.start) === "day",
         repeats: (input.recurrence ?? []).length > 0,
         event_id: event.id,
-        guests: input.attendees?.length ?? 0,
+        guests:
+          (input.attendees?.length ?? 0) +
+          (input.optional_attendees?.length ?? 0),
         meet,
       },
     });
     return shaped(calendarId, event);
   })
 );
+
+/** Reminders in place of the calendar's own, when given. */
+export const remindersOf = (
+  reminders: readonly { method: string; minutes: number }[] | undefined
+) =>
+  reminders === undefined
+    ? undefined
+    : { overrides: reminders, useDefault: false };
 
 const pageOf = (calendarId: string) => (list: typeof EventList.Type) => ({
   events: (list.items ?? []).map((event) => shaped(calendarId, event)),
@@ -107,6 +116,8 @@ export const listEventsLive = implement(listEvents, (input) =>
         method: "GET",
         path: eventsPath(calendarId),
         query: {
+          // One kind; Google takes several as a repeated key, which connect cannot send yet.
+          eventTypes: input.event_type,
           iCalUID: input.ical_uid,
           maxResults: input.limit ?? 250,
           // Google sorts by start only when each occurrence comes on its own.
@@ -153,80 +164,6 @@ export const listInstancesLive = implement(listInstances, (input) =>
       .pipe(service.as(EventList), Effect.map(pageOf(calendarId)));
     log.set({ event_id: input.id, events: { count: page.events.length } });
     return page;
-  })
-);
-
-/** Google's word for whether an event blocks time. */
-const transparencyOf = (busy: boolean) => (busy ? "opaque" : "transparent");
-
-export const updateEventLive = implement(updateEvent, (input) =>
-  Effect.gen(function* update() {
-    const log = yield* EvlogLogger;
-    const calendarId = input.calendar_id ?? PRIMARY;
-    log.set({ event_id: input.id });
-    const noTimes = input.start === undefined && input.end === undefined;
-    const repeatOnly = noTimes && (input.recurrence ?? []).length > 0;
-    const meet = input.meet === true;
-    // Read first only when the change depends on what is there.
-    const current =
-      input.attendees !== undefined || meet || repeatOnly
-        ? yield* read(input.account, calendarId, input.id)
-        : undefined;
-    const times = yield* timesOf(input.account, calendarId, input, {
-      replacing: true,
-    });
-    // A zone alone, or a repeat added to a timed event written without one (Google needs it):
-    // the zone on both ends, which a patch merges in beside their times.
-    let zoneOnly: { timeZone: string } | undefined;
-    if (noTimes && input.time_zone !== undefined) {
-      zoneOnly = { timeZone: input.time_zone };
-    } else if (
-      repeatOnly &&
-      current?.start?.dateTime !== undefined &&
-      current.start.timeZone === undefined
-    ) {
-      zoneOnly = { timeZone: yield* calendarZone(input.account, calendarId) };
-    }
-    // A guest kept keeps their entry, answer and all: the list replaces the event's whole list.
-    const attendees = input.attendees?.map(
-      (email) =>
-        current?.attendees?.find(
-          (each) => each.email?.toLowerCase() === email.toLowerCase()
-        ) ?? { email }
-    );
-    // A new Meet link only where there is none: another would change the link guests have.
-    const addMeet =
-      meet &&
-      current?.hangoutLink === undefined &&
-      (current?.conferenceData?.entryPoints ?? []).length === 0;
-    const event = yield* service
-      .send({
-        account: input.account,
-        body: given({
-          attendees,
-          conferenceData: addMeet ? meetRequest(randomUUID()) : undefined,
-          description: input.description,
-          end: times.end ?? zoneOnly,
-          location: input.location,
-          recurrence: input.recurrence,
-          reminders:
-            input.reminders === undefined
-              ? undefined
-              : { overrides: input.reminders, useDefault: false },
-          start: times.start ?? zoneOnly,
-          summary: input.summary,
-          transparency:
-            input.busy === undefined ? undefined : transparencyOf(input.busy),
-        }),
-        method: "PATCH",
-        path: eventsPath(calendarId, input.id),
-        query: {
-          conferenceDataVersion: addMeet ? 1 : undefined,
-          sendUpdates: input.send_updates,
-        },
-      })
-      .pipe(service.as(GoogleEvent));
-    return shaped(calendarId, event);
   })
 );
 
