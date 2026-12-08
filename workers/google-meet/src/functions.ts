@@ -19,6 +19,7 @@ import {
   listParticipantSessionsLive,
   listParticipantsLive,
 } from "./conferences.ts";
+import { plannedLive } from "./planned.ts";
 import {
   batchUpdateMembersLive,
   createMemberLive,
@@ -56,5 +57,6 @@ export const functions = serve(
   createMemberLive,
   updateMemberLive,
   batchUpdateMembersLive,
-  deleteMemberLive
+  deleteMemberLive,
+  ...plannedLive
 );

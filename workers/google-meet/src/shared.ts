@@ -208,6 +208,26 @@ export const Space = Schema.Struct({
   meeting_link: Schema.NullOr(Schema.String).annotate({
     description: "The link people open to join.",
   }),
+  phone_access: Schema.Array(
+    Schema.Struct({
+      language: Schema.NullOr(Schema.String),
+      number: Schema.NullOr(Schema.String).annotate({
+        description: "The number to dial, such as +12025550123.",
+      }),
+      pin: Schema.NullOr(Schema.String).annotate({
+        description: "The PIN to enter after dialling.",
+      }),
+      region: Schema.NullOr(Schema.String),
+    })
+  ).annotate({ description: "How people join by phone; empty when none." }),
+  sip_access: Schema.Array(
+    Schema.Struct({
+      access_code: Schema.NullOr(Schema.String),
+      uri: Schema.NullOr(Schema.String),
+    })
+  ).annotate({
+    description: "How a room system joins by SIP; empty when none.",
+  }),
 });
 
 export const Role = Schema.Literals(["COHOST", "ROLE_UNSPECIFIED"]).annotate({

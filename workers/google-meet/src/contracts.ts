@@ -45,3 +45,17 @@ export {
   updateSpace,
 } from "./space-contracts.ts";
 export { ServiceRefused, UnexpectedAnswer } from "signalbox-connect/service";
+export {
+  admitParticipant,
+  createPoll,
+  joinConference,
+  listChat,
+  muteParticipant,
+  NotOffered,
+  removeParticipant,
+  sendChat,
+  setBreakoutRooms,
+  startLiveStream,
+  startRecording,
+  stopRecording,
+} from "./planned.ts";
