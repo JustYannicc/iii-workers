@@ -25,7 +25,7 @@ interface Gap {
 const gaps = new Map<string, Gap>();
 
 /** A function for something this worker cannot do yet: it fails with NotOffered, saying why. */
-export const notOffered = <I, O>(
+export const notOffered = <I extends object, O>(
   spec: Gap & {
     readonly id: string;
     readonly mark: typeof reads | typeof writes;
