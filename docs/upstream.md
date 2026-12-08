@@ -17,11 +17,11 @@ Every entry was checked on 8 December 2026 against iii `ba3b5fe` (0.28.0-rc.4), 
 | Status                    | Entries |
 | ------------------------- | ------: |
 | Filed                     |      10 |
-| To file as a pull request |      41 |
-| To file as an issue       |      40 |
+| To file as a pull request |      42 |
+| To file as an issue       |      45 |
 | Ours, not upstream        |      19 |
 | Withdrawn                 |      11 |
-| **All**                   | **121** |
+| **All**                   | **127** |
 
 | Filing | Entry | State | Looked after by |
 | --- | --- | --- | --- |
@@ -248,6 +248,32 @@ The engine gives a function id to whichever connection registers it first (`engi
 Status: **issue** to iii-hq/iii. _Security._
 
 iii's agentic spec (`tech-specs/2026-06-08-agentic/README.md:500-505`) says the engine MUST carry agent provenance through nested calls, so that a function an agent calls cannot launder a call by making it itself. A call's caller has one level of parent, asserted by the SDK (`protocol.rs:840-870`); the harness's `__harness_session` metadata stops at the first hop. Ask where it stands. Related: #2040, #2039.
+
+## To iii: the CLI and Compose
+
+### Update the engine within its minor line
+
+Status: **issue** to iii-hq/iii (`engine/src/cli`).
+
+`iii update` goes only to the latest release and takes no version (`main.rs:250-262`, `update.rs:95-200`), so an engine that must stay on the minor its workers' SDK shares (the one-version-line rule) cannot be kept patched by iii itself. Workers already stay inside their range through `compose::update`. A `--within minor` (or a version argument) would let a host keep the engine current without a script of its own.
+
+### Publish dates, and a minimum age on `compose::update`
+
+Status: **issue** to iii-hq/iii (Compose, registry).
+
+A host that wants releases to settle for a few days before taking them has no date to go by: the registry's resolve answer carries none, so a script reads the CDN's `Last-Modified`. Publish dates in the resolve answer and an optional minimum age on `compose::update` would make a cooldown one setting.
+
+### Let `compose::stop` wait for work in flight
+
+Status: **issue** to iii-hq/iii (Compose).
+
+Compose cannot list the operations in flight and `compose::stop` does not wait for them, so stopping a worker for an update can cut a call or a delivery in half; a host has to read traces to guess when it is quiet. A drain option on stop (stop taking new work, wait up to a bound for what is running) would make updates safe by default.
+
+### Print the call's trace id from `iii call`
+
+Status: **issue** to iii-hq/iii (`engine/src/cli/cli_call`).
+
+`iii call` prints the result but not the trace id of the call it made, so finding that call's logs and spans takes a time-window search. `scripts/call.ts` here exists only to print it; printing it (on stderr, or with a flag) would let it go.
 
 ## To iii-hq/workers, by worker
 
@@ -563,6 +589,12 @@ Status: **pr** to iii-hq/workers (`provider-anthropic`, `provider-openai`).
 
 Both send their request to `api_url` with a plain client and no `traceparent` (`provider-anthropic/src/upstream.rs:91-96`, `provider-openai/src/upstream.rs:68`), so whatever serves `api_url` (our `gateway`) cannot join the harness's trace. The Rust helpers have `inject_traceparent`; the context has to be captured before the spawned task. Opt-in, since it goes to third parties.
 
+### Stop retrying a subscription's usage limit through a gateway
+
+Status: **pr** to iii-hq/workers (`provider-anthropic`, `provider-openai`), once the gateway's answer for a used-up account is confirmed.
+
+`provider-anthropic` and `provider-openai` treat every 429 as retryable (`provider-anthropic/src/errors.rs:17`, `provider-openai/src/errors.rs:17`), while the router skips its retries only for `usage_limit` (`llm-router/README.md:104-111`), which `provider-claude-code` and `provider-openai-codex` already detect (`limits.rs:43-86`, `errors.rs:56-58`). Pointed at a gateway that pools subscription accounts, a used-up account's 429 is retried as if it were a burst. Recognising the vendor's usage-limit answer and reporting `usage_limit` makes the router move on at once. First confirm what the gateway returns when every account is used up.
+
 ### A server for `auth::get_token`, and its contract written down
 
 Status: **issue** to iii-hq/workers.
@@ -617,6 +649,14 @@ Status: **pr** to iii-hq/workers (docs), one pull request.
 - `worker-readme.md:160` asks for "the `config.yaml` block"; the configuration SOP says integrated workers ship no `config.yaml`.
 - `DOCUMENTATION_GUIDELINES.md:141` says agents read `SKILL.md` from the bundle; the publish script strips skills.
 - The README says each worker ships a skill; the guidelines say "when present", and 46 of 94 have none.
+
+## To CLIProxyAPI
+
+### Limit windows from the vendors' headers
+
+Status: **issue** to router-for-me/CLIProxyAPI, before any pull request.
+
+The proxy stores each vendor's rate-limit headers raw (`sdk/cliproxy/auth/types.go:370`) and reads them only for its own cooldowns, so anything that shows an account's weekly or five-hour window parses them again (`workers/gateway/src/limits.ts` here). Normalised windows (used, limit, resets at) on the management API would let that go. None of the earlier pull requests offered there has been merged, so this asks whether they want it first.
 
 ## To Effect
 
