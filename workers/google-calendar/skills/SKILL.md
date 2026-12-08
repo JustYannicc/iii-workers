@@ -1,7 +1,7 @@
 ---
 name: google-calendar
 description: >-
-  Reads a person's Google Calendar across every connected Google account (the agenda, when they are busy, their calendars, one event) and, with approval, creates events and answers invitations. Use it to brief a person on their day, find a time to meet, or put something in their calendar.
+  A person's Google Calendar across every connected Google account: the agenda, when they are busy, events with their recurrence, and, with approval, creating, rescheduling, cancelling and answering events, and managing calendars and who they are shared with. Use it to brief a person on their day, find a time to meet, or change what is in their calendar.
 ---
 
 # google-calendar
@@ -17,12 +17,18 @@ It needs `signalbox-connect` running on the same engine and a Google account wit
 - Finding a time to meet: `google-calendar::free-busy` across every account, then pick a gap in `busy`. Give a colleague's address in `calendar_ids` to see theirs where the account may; when `complete` is false a calendar could not be read, and a gap is not proof of free time.
 - A person asks to put something in their calendar: `google-calendar::events::create`. A local time such as `2026-12-09T10:00` is taken in the calendar's time zone; a day such as `2026-12-09` makes an all-day event; `meet` adds a Google Meet link.
 - A person accepts or declines an invitation: `google-calendar::events::respond` with the event id from the agenda and its `calendar_id`. That answers one occurrence; to answer a whole repeating series, pass its `recurring_event_id` as the id.
+- A person moves or renames a meeting, changes its guests or makes it repeat: `google-calendar::events::update` with only what changes; for a repeating event pass the series id to change every occurrence, or an occurrence's id for that one.
+- A person cancels a meeting: `google-calendar::events::delete`, with `send_updates` `all` to tell the guests.
+- A repeating event: `google-calendar::events::create` with `recurrence` lines such as `RRULE:FREQ=WEEKLY;BYDAY=MO;COUNT=10`; read a series with `google-calendar::events::list` (each series once, with its rules) and its dates with `google-calendar::events::instances`.
+- A person shares a calendar or asks who sees it: `google-calendar::acl::list`, then `google-calendar::acl::create`, `google-calendar::acl::update` or `google-calendar::acl::delete`.
 - Check what a create or answer did: `google-calendar::events::get`.
 - A function fails with `AccountNotFound` or `SignInRequired`: give the person the `sign_in_url` it carries.
 
 ## Boundaries
 
-- It cannot change or delete an event, move it, share a calendar or change settings. Repeating events cannot be created.
+- It cannot watch for changes as they happen: list with `updated_since` to see what changed. It reads settings but cannot change them.
+- `google-calendar::calendars::delete` and `google-calendar::calendars::clear` delete events for good; `google-calendar::acl::create` with `scope_type` `default` makes a calendar public.
+- `google-calendar::events::update` with `attendees` replaces the guest list; guests kept keep their answers.
 - An all-day event's end is the day after its last day, in what it answers and what it takes.
 - `google-calendar::free-busy` answers busy intervals, not free slots, and never event titles.
 - A create or answer that fails with `UnexpectedAnswer` or `ServiceUnavailable` may have happened: look before sending it again. A create given its own `id` cannot be made twice.
@@ -32,8 +38,13 @@ It needs `signalbox-connect` running on the same engine and a Google account wit
 ## Functions
 
 - `google-calendar::agenda` — events between two times from every shown calendar of every account, sorted by start.
-- `google-calendar::calendars::list` — each account's calendars with ids, time zones, access and whether they are shown.
 - `google-calendar::free-busy` — busy intervals merged across accounts, and each account's own.
-- `google-calendar::events::get` — one event with its guests and their answers.
-- `google-calendar::events::create` — a new event, with guests, a Meet link and reminders.
+- `google-calendar::calendars::list` — each account's calendars with ids, time zones, access and whether they are shown.
+- `google-calendar::events::get`, `google-calendar::events::list`, `google-calendar::events::instances` — one event; a calendar's events with their recurrence; a series' occurrences.
+- `google-calendar::events::create`, `google-calendar::events::update`, `google-calendar::events::delete` — make, change (reschedule, guests, recurrence, Meet link) and cancel events.
 - `google-calendar::events::respond` — accept, decline or tentatively accept an invitation; other guests stay as they are.
+- `google-calendar::events::move`, `google-calendar::events::import`, `google-calendar::events::quick-add` — move an event to another calendar, copy one in by its UID, make one from a sentence.
+- `google-calendar::calendars::get`, `google-calendar::calendars::create`, `google-calendar::calendars::update`, `google-calendar::calendars::delete`, `google-calendar::calendars::clear`, `google-calendar::calendars::transfer` — calendars themselves.
+- `google-calendar::calendar-list::get`, `google-calendar::calendar-list::add`, `google-calendar::calendar-list::update`, `google-calendar::calendar-list::remove` — which calendars the account has, shows and in what colour.
+- `google-calendar::acl::list`, `google-calendar::acl::get`, `google-calendar::acl::create`, `google-calendar::acl::update`, `google-calendar::acl::delete` — who a calendar is shared with.
+- `google-calendar::colors::get`, `google-calendar::settings::list`, `google-calendar::settings::get` — the palette and the account's settings.
