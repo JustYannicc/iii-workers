@@ -1,0 +1,330 @@
+// One record's life, in four files: this one holds what they share (the runtime, leases, the
+// record's data, moving it on, ending it); work.ts is one try of a work stage, ask.ts the question
+// and its reminder, attend.ts what a record needs whenever anything looks at it. Every step
+// re-reads the record and changes it by compare-and-set against the stage and visit it saw, so a
+// step that comes late (a second copy, a crash's leftovers, an old answer) changes nothing.
+import { Cause, Clock, Duration, Effect, Option, Schema } from "effect";
+import type { Semaphore } from "effect";
+import { CallFailed } from "iii-effect";
+import type { FunctionSpec, IIIWorker } from "iii-effect";
+
+import { mayMove } from "./declare.ts";
+import type { Asked, Context, Next, Stage, WorkStage } from "./declare.ts";
+import { MoveRefusedError } from "./refused.ts";
+import type { Lease, Store, Stored } from "./store.ts";
+
+export const TryInput = Schema.Struct({
+  key: Schema.String,
+  visit: Schema.Int,
+});
+export const Outcome = Schema.Struct({ outcome: Schema.String });
+export type StageSpec = FunctionSpec<
+  typeof TryInput.Type,
+  typeof Outcome.Type,
+  CallFailed
+>;
+
+const HISTORY = 50;
+export const millis = (input: Duration.Input) =>
+  Duration.toMillis(Duration.fromInputUnsafe(input));
+export const messageOf = (cause: Cause.Cause<unknown>) =>
+  Cause.pretty(cause).split("\n")[0] ?? "failed";
+
+/** What the record functions share: the declaration, the store, and this process. */
+export interface Runtime<D, R> {
+  readonly id: string;
+  readonly version: number;
+  readonly stages: Readonly<Record<string, Stage<D, string, R>>>;
+  readonly store: Store;
+  /** This process, as a lease names it. */
+  readonly owner: string;
+  /** How long a lease lasts without being renewed: how long work a crash cut off keeps others away. */
+  readonly leaseMillis: number;
+  /** The tokens of the tries, reminders and closes running in this process now: each names its lease. */
+  readonly running: Set<string>;
+  readonly decode: (json: unknown) => Effect.Effect<D, unknown>;
+  /** Check a value of the data's own type (not its JSON form), such as data with a patch applied. */
+  readonly validate: (value: unknown) => Effect.Effect<D, unknown>;
+  readonly encode: (data: D) => Effect.Effect<Schema.Json, unknown>;
+  readonly migrate: ((old: unknown, fromVersion: number) => D) | undefined;
+  readonly stageSpecs: Readonly<Record<string, StageSpec>>;
+  readonly answerId: string;
+  /** Hands a question to whatever reaches the person: the flow's `askWith`. */
+  readonly askWith: (
+    question: Asked
+  ) => Effect.Effect<void, unknown, R | IIIWorker>;
+  /** Start `effect` in the background, inside the flow's layer: it stops when the layer does. */
+  readonly fork: (effect: Effect.Effect<void, never, R | IIIWorker>) => void;
+  /** Look at `key` again at `at` (epoch ms). */
+  readonly arm: (key: string, at: number) => Effect.Effect<void>;
+  /** Call `<id>::<stage>` for one try. */
+  readonly dispatch: (record: Stored) => Effect.Effect<void>;
+  /** The places of a work stage: a try holds one while it runs in this process. */
+  readonly places: (stage: string) => Semaphore.Semaphore | undefined;
+  /** Do what the record needs now: attend.ts, passed in so the files do not import each other in a ring. */
+  readonly attend: (
+    record: Stored
+  ) => Effect.Effect<void, unknown, R | IIIWorker>;
+  /** A record that ended or failed belongs to a set: count it. */
+  readonly memberEnded: (
+    set: string,
+    key: string
+  ) => Effect.Effect<void, unknown, R | IIIWorker>;
+}
+
+/** A token of its own for one try, reminder or close: its lease names it, and only it clears it. */
+export const newToken = <D, R>(rt: Runtime<D, R>) =>
+  `${rt.owner}#${crypto.randomUUID()}`;
+
+/**
+ * Whether a lease still holds. One of this process holds while the call that took it still runs
+ * here; one this process left behind (its call ended badly) is free. Another process's holds
+ * until it expires.
+ */
+export const holds = <D, R>(
+  rt: Runtime<D, R>,
+  lease: Lease | undefined,
+  now: number
+) => {
+  if (lease === undefined) {
+    return false;
+  }
+  return lease.owner.startsWith(`${rt.owner}#`)
+    ? rt.running.has(lease.owner)
+    : lease.until > now;
+};
+
+/** A call to a function no worker serves (its worker is restarting, or not there yet) never ran. */
+export const unserved = (
+  cause: Cause.Cause<unknown>,
+  calls: readonly { readonly id: string }[] | undefined
+) =>
+  cause.reasons.some((reason) => {
+    if (reason._tag !== "Fail" || !(reason.error instanceof CallFailed)) {
+      return false;
+    }
+    const { code, functionId } = reason.error;
+    // Only a function the stage declares it calls: one missing deeper down was reached by a call that ran.
+    return (
+      code === "function_not_found" &&
+      (calls ?? []).some((spec) => spec.id === functionId)
+    );
+  });
+
+/** Work stopped because its lease could not be renewed: another process may take it over now. */
+export class LeaseLostError extends Error {
+  override readonly name = "LeaseLostError";
+}
+
+/**
+ * Run `work` while renewing its lease every third of `leaseMillis`. A lease held by work that still
+ * runs never expires, and one whose process died expires within `leaseMillis`. When renewals keep
+ * failing (the state worker or the engine away), the work is stopped, with a warning, before its
+ * last renewal runs out: another process may take the work over then, and two must not run it.
+ */
+export const whileHeld = <A, E, R2, D, R>(
+  rt: Runtime<D, R>,
+  heldUntil: number,
+  renew: (until: number) => Effect.Effect<boolean, unknown>,
+  work: Effect.Effect<A, E, R2>
+): Effect.Effect<A, E | LeaseLostError, R2> => {
+  const period = Math.max(1, rt.leaseMillis / 3);
+  const held = { until: heldUntil };
+  const watch: Effect.Effect<never, LeaseLostError> = Effect.gen(
+    function* holdLease() {
+      for (;;) {
+        yield* Effect.sleep(Duration.millis(period));
+        const now = yield* Clock.currentTimeMillis;
+        const until = now + rt.leaseMillis;
+        if (
+          yield* renew(until).pipe(
+            // A renewal that cannot answer within a period counts as failed: the watch keeps its time.
+            Effect.timeoutOption(Duration.millis(period)),
+            Effect.map(
+              (answered) => answered._tag === "Some" && answered.value
+            ),
+            Effect.orElseSucceed(() => false)
+          )
+        ) {
+          held.until = until;
+        } else {
+          yield* Effect.logWarning(
+            `${rt.id}: a lease could not be renewed; it lasts until ${new Date(held.until).toISOString()}`
+          );
+        }
+        // Read again: the renewal itself took time. Stop while a period is still left.
+        if ((yield* Clock.currentTimeMillis) + period >= held.until) {
+          return yield* Effect.fail(
+            new LeaseLostError(
+              `${rt.id}: stopped before its lease ran out unrenewed`
+            )
+          );
+        }
+      }
+    }
+  );
+  return Effect.raceFirst(work, watch);
+};
+
+export const same = (record: Stored) => (other: Stored) =>
+  other.stage === record.stage && other.visit === record.visit;
+
+export const contextOf = <D, R>(
+  rt: Runtime<D, R>,
+  record: Stored,
+  suffix = ""
+): Context => ({
+  attempt: record.attempts,
+  idempotencyKey: `${rt.id}/${record.key}/${record.stage}/${record.visit}${suffix}`,
+  key: record.key,
+  visit: record.visit,
+});
+
+/** The record's data in today's shape. One that cannot be read is marked `broken` and left; the mark goes when it can. */
+export const dataOf = <D, R>(rt: Runtime<D, R>, record: Stored) => {
+  const { migrate } = rt;
+  const read =
+    record.v < rt.version && migrate !== undefined
+      ? Effect.try({
+          catch: (error) => error,
+          try: () => migrate(record.data, record.v),
+        })
+      : rt.decode(record.data);
+  return read.pipe(
+    Effect.tapCause((cause) =>
+      rt.store
+        .update(record.key, same(record), (stored) => ({
+          ...stored,
+          broken: messageOf(cause),
+        }))
+        .pipe(Effect.ignore)
+    ),
+    Effect.tap(() =>
+      record.broken === undefined
+        ? Effect.void
+        : rt.store
+            .update(record.key, same(record), (stored) => {
+              const { broken: _mended, ...rest } = stored;
+              return rest;
+            })
+            .pipe(Effect.ignore)
+    )
+  );
+};
+
+/**
+ * Move a record on: the new stage, the next visit, the data patched, every flag of the old stage
+ * dropped. With `lease`, only while the record is still held by that lease: a try that lost its
+ * lease to another process cannot move the record its successor is working on.
+ */
+export const move = <D, R>(
+  rt: Runtime<D, R>,
+  record: Stored,
+  next: Next,
+  lease?: string
+) =>
+  Effect.gen(function* moveRecord() {
+    const from = rt.stages[record.stage];
+    if (!mayMove(from, next.to)) {
+      return yield* Effect.fail(
+        new MoveRefusedError(
+          `${rt.id}: ${record.stage} may not move to ${next.to}`
+        )
+      );
+    }
+    const data = yield* dataOf(rt, record);
+    // A patch is checked against the data's schema; a field the schema does not have is refused,
+    // rather than dropped without a word.
+    const patched =
+      next.patch === undefined
+        ? data
+        : yield* rt.validate({ ...data, ...next.patch });
+    const unknown = Object.keys(next.patch ?? {}).filter(
+      (field) =>
+        !(
+          typeof patched === "object" &&
+          patched !== null &&
+          Object.hasOwn(patched, field)
+        ) && next.patch?.[field] !== undefined
+    );
+    if (unknown.length > 0) {
+      return yield* Effect.fail(
+        new MoveRefusedError(
+          `${rt.id}: the data has no field ${unknown.join(", ")}`
+        )
+      );
+    }
+    const encoded = yield* rt.encode(patched);
+    const now = yield* Clock.currentTimeMillis;
+    const moved: Stored = {
+      attempts: 0,
+      data: encoded,
+      enteredAt: now,
+      history: [...record.history, { at: now, stage: next.to }].slice(-HISTORY),
+      key: record.key,
+      stage: next.to,
+      v: rt.version,
+      visit: record.visit + 1,
+      ...(record.set === undefined ? {} : { set: record.set }),
+    };
+    const written = yield* rt.store.update(
+      record.key,
+      (other) =>
+        same(record)(other) &&
+        (lease === undefined || other.lease?.owner === lease),
+      () => moved
+    );
+    if (Option.isSome(written)) {
+      yield* rt.attend(written.value);
+    }
+    return Option.isSome(written);
+  });
+
+/** The record ended: stamp it, move it to the ended scope, and count it in its set. */
+export const finish = <D, R>(rt: Runtime<D, R>, record: Stored) =>
+  Effect.gen(function* finishRecord() {
+    const now = yield* Clock.currentTimeMillis;
+    const stamped =
+      record.endedAt === undefined ? { ...record, endedAt: now } : record;
+    if (
+      record.endedAt === undefined &&
+      Option.isNone(
+        yield* rt.store.update(record.key, same(record), () => stamped)
+      )
+    ) {
+      return;
+    }
+    yield* rt.store.retire(stamped);
+    if (stamped.set !== undefined) {
+      yield* rt.memberEnded(stamped.set, stamped.key);
+    }
+  });
+
+/** Gave up: to `onFail`, or marked failed where it is (which a set counts as ended). */
+export const giveUp = <D, R>(
+  rt: Runtime<D, R>,
+  record: Stored,
+  stage: WorkStage<D, string, R>,
+  reason: string,
+  lease?: string
+) =>
+  Effect.gen(function* giveUpRecord() {
+    if (stage.onFail !== undefined) {
+      yield* move(rt, record, { to: stage.onFail }, lease);
+      return;
+    }
+    const { lease: _lease, retryAt: _retry, ...rest } = record;
+    const marked = yield* rt.store.update(
+      record.key,
+      (other) =>
+        same(record)(other) &&
+        (lease === undefined || other.lease?.owner === lease),
+      () => ({
+        ...rest,
+        failed: reason,
+      })
+    );
+    if (Option.isSome(marked) && record.set !== undefined) {
+      yield* rt.memberEnded(record.set, record.key);
+    }
+  });
