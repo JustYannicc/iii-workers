@@ -143,14 +143,14 @@ await test("a search warms up each source once, then asks both with the fields e
         method: "GET",
         pageSize: "5",
         path: "/v1/otherContacts:search",
-        service: "contacts",
+        service: "google-contacts",
       },
       {
         account: "work",
         method: "GET",
         pageSize: "5",
         path: "/v1/people:searchContacts",
-        service: "contacts",
+        service: "google-contacts",
       },
     ]
   );
@@ -208,8 +208,8 @@ await test("two searches that start together send one warm-up per source between
 await test("with no account named, every Google account with Contacts on is searched, each warmed up on its own", async () => {
   const { run, sent } = withConnect(
     functions([
-      account("personal", ["contacts", "gmail"]),
-      account("work", ["contacts"]),
+      account("personal", ["google-contacts", "gmail"]),
+      account("work", ["google-contacts"]),
       account("mail-only", ["gmail"]),
     ]),
     google
@@ -245,8 +245,8 @@ await test("with no account named, every Google account with Contacts on is sear
 await test("an account Google refuses is missed, and the others still answer", async () => {
   const { run, sent } = withConnect(
     functions([
-      account("personal", ["contacts"]),
-      account("work", ["contacts"]),
+      account("personal", ["google-contacts"]),
+      account("work", ["google-contacts"]),
     ]),
     (asked) =>
       asked.account === "work"
@@ -330,7 +330,7 @@ await test("reading a contact asks for its details and shapes addresses, birthda
         personFields:
           "names,emailAddresses,phoneNumbers,organizations,photos,addresses,birthdays,biographies",
       },
-      service: "contacts",
+      service: "google-contacts",
     },
   ]);
   assert.ok(result._tag === "Success");
@@ -402,7 +402,7 @@ await test("listing passes the page, its size and the order, and answers the nex
         personFields: "names,emailAddresses,phoneNumbers,organizations,photos",
         sortOrder: "LAST_MODIFIED_DESCENDING",
       },
-      service: "contacts",
+      service: "google-contacts",
     },
   ]);
   assert.ok(result._tag === "Success");
@@ -449,8 +449,8 @@ await test("wide events carry counts and ids, never the search, names, email add
   );
   const layer = Layer.mergeAll(
     functions([
-      account("personal", ["contacts"]),
-      account("work", ["contacts"]),
+      account("personal", ["google-contacts"]),
+      account("work", ["google-contacts"]),
     ]),
     connect
   ).pipe(

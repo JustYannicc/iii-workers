@@ -242,7 +242,13 @@ A provider seam (`provider: <worker>`, forwarding each `email::*` call to `email
 
 **No calendar layer.** Nothing in the repository or the registry reads or writes a calendar. `workers/calendar` is written as that layer with Google as its first backend: provider-neutral ids (`calendar::agenda`, `calendar::free-busy`, `calendar::events::create`), accounts by name. A stock `calendar` worker with `calendar-<provider>` backends (Google, Microsoft, CalDAV) would let scheduling and briefing workers from the registry find free time without knowing whose calendar it is.
 
-**No people layer.** Nothing reads an address book. `workers/contacts` is written the same way (`contacts::people::search`, `::get`, `::list`), Google first. Who someone is, across mail, chat and HR systems, is what an inbox or a pipeline asks; a stock `contacts` layer with providers (Google, Microsoft, CardDAV) is the place for it.
+**A people layer, so any worker can ask who someone is.** iii has none: nothing in the repository or the registry reads an address book. Who is behind an email address or a phone number is what an inbox, a pipeline or a briefing asks, and the answer lives with whichever provider a person keeps their contacts at. The proposal: a stock `contacts` worker that names a person's address books as accounts and forwards each call to a `contacts-<provider>` backend (Google, Microsoft, CardDAV), as `judge` forwards to its providers. Its functions, taken from `workers/google-contacts`:
+
+- `contacts::people::search`: who matches the start of a name, email address or phone number, in every address book or one, each result saying where it came from (saved, or collected from mail) and which account it is in, with the accounts that could not answer.
+- `contacts::people::get`: one person by the id a search or list gave: names, email addresses, phone numbers, organizations, photo, postal addresses, birthdays, notes.
+- `contacts::people::list`: the saved people of one account, a page at a time, by first name, last name or last change.
+
+Why upstream: only iii can name a layer that every registry worker calls. Until it exists, ours answers under `google-contacts::people::*`, so it never collides with a stock `contacts` worker, and becomes its Google backend when one ships.
 
 **Documents, meetings, photos.** `document` turns Office files into Markdown and edits nothing; Google Docs, Sheets and Slides are edited by their own workers, and an Office file in Drive goes to `document::to-markdown` once Connect carries bytes. Meet's recordings and Photos' items go to `media` and `voice` the same way. No layer is missing for these: they are services, not backends of something.
 

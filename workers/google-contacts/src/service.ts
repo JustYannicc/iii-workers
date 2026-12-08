@@ -5,7 +5,7 @@ import { defineService, suites } from "signalbox-connect/service";
 export const service = defineService(
   suites.google({
     base_url: "https://people.googleapis.com",
-    id: "contacts",
+    id: "google-contacts",
     name: "Google Contacts",
     // Reading only: saved contacts, and "other contacts" (people a person wrote to but never
     // saved), which have a scope of their own. Creating, changing or deleting contacts asks for
