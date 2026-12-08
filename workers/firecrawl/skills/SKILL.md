@@ -1,7 +1,7 @@
 ---
 name: firecrawl
 description: >-
-  Searches the web, lists and crawls whole sites, and pulls structured data out of pages through a person's Firecrawl account. Use it to find pages, take in a site, or get fields out of a page as JSON; to read one known link as text, use reader::read.
+  Searches the web, lists and crawls whole sites, and pulls structured data out of pages through a person's Firecrawl account. Use it to find pages, take in a site, or get fields out of a page as JSON; to read one known link, use web::fetch or reader::read.
 ---
 
 # firecrawl
@@ -12,16 +12,16 @@ Each function acts as one Firecrawl account that a person connected through `sig
 
 ## When to Use
 
-- A person needs pages they have no links for yet, or recent news on a subject: `firecrawl::web::search`, with `read: true` to get each result's text at once.
-- A person wants specific fields out of a page (prices, names, a table) in a fixed shape: `firecrawl::pages::extract` with a `prompt`, a JSON `schema`, or both.
-- A person wants to know what a site contains before reading it: `firecrawl::sites::map`.
-- A person wants a whole documentation site, or every page under a path, as text: `firecrawl::crawls::start`, then `firecrawl::crawls::get` until its `status` is `completed`, following `next_skip` for the rest of the pages.
-- A call fails with `ServiceRefused` and HTTP 402, or a person asks what is left: `firecrawl::credits::get`.
+- A person needs pages they have no links for yet, or recent news on a subject: `firecrawl::search`, with `read: true` to get each result's text at once.
+- A person wants specific fields out of a page (prices, names, a table) in a fixed shape: `firecrawl::extract-json` with a `prompt`, a JSON `schema`, or both.
+- A person wants to know what a site contains before reading it: `firecrawl::map`.
+- A person wants a whole documentation site, or every page under a path, as text: `firecrawl::crawl`, then `firecrawl::crawl::items` until its `status` is `completed`, passing `next_after` as `after` for the rest of the pages. For a small crawl on the engine's own machine, `browser::crawl` costs no credits.
+- A call fails with `ServiceRefused` and HTTP 402, or a person asks what is left: `firecrawl::credits`.
 - A function fails with `AccountNotFound` or `SignInRequired`: give the person the `sign_in_url` it carries; only they can link a key.
 
 ## Boundaries
 
-- Reading one known link as text belongs to `reader::read`, which is free and handles PDFs, documents, video and posts too.
+- Reading one known link belongs to `web::fetch` or `reader::read`, which run on the engine for free; rendering a page and acting on it belongs to `browser`.
 - It cannot connect an account. A person links a key on connect's page or names where it is kept with `connect::accounts::link`. Never ask anyone to paste a key into a chat.
 - A crawl is limited by the worker's `crawl_pages_most` setting, a search with `read` by `search_read_most` and a map by `map_links_most`; asking more fails with `TooManyPages` and spends nothing. Starting and cancelling a crawl need a person's approval.
 - A crawl runs at Firecrawl, not in the call: start it, then look at it later. Its pages are kept there for 24 hours.
@@ -29,8 +29,8 @@ Each function acts as one Firecrawl account that a person connected through `sig
 
 ## Functions
 
-- `firecrawl::web::search` — web and news results for a query, each page's Markdown when asked.
-- `firecrawl::pages::extract` — one page's data as JSON, shaped by a prompt or a JSON Schema.
-- `firecrawl::sites::map` — the addresses of a site, from its sitemap and links, without reading them.
-- `firecrawl::crawls::start`, `firecrawl::crawls::get`, `firecrawl::crawls::cancel` — start a crawl of a site, read its state and pages a part at a time, stop it.
-- `firecrawl::credits::get` — credits left in the billing period.
+- `firecrawl::search` — web and news results for a query, each page's Markdown when asked.
+- `firecrawl::extract-json` — one page's data as JSON, shaped by a prompt or a JSON Schema.
+- `firecrawl::map` — the addresses of a site, from its sitemap and links, without reading them.
+- `firecrawl::crawl`, `firecrawl::crawl::items`, `firecrawl::crawl::cancel` — start a crawl of a site, read its state and pages a part at a time, stop it.
+- `firecrawl::credits` — credits left in the billing period.

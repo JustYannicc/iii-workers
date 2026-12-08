@@ -4,19 +4,21 @@
 
 The worker holds no key. It tells connect how Firecrawl is reached and sends every request through `connect::request`, which adds the account's key.
 
-## What it is for, and what it is not
+## Where it sits among iii's workers
 
-Reading one link as text is [`reader::read`](../reader): it already turns pages, PDFs, documents, video and posts into Markdown, on the engine, for free. This worker covers what the reader does not do:
+iii's stock [`web`](https://github.com/iii-hq/workers/tree/main/web) and [`browser`](https://github.com/iii-hq/workers/tree/main/browser) workers fetch and render pages on the engine's own machine: `web::fetch` is a general HTTP client, and `browser` adds JavaScript rendering, a stealth tier and a local breadth-first `browser::crawl`. Neither takes a remote backend, so Firecrawl is not wired in behind them; it is a worker of its own beside them, as the registry's [`tabstack`](https://iii.dev/registry) is for Tabstack's hosted browsing. Its names follow theirs: `firecrawl::crawl` and `firecrawl::crawl::items` page like `browser::crawl` and `browser::crawl::items` (`after`, `next_after`), and `firecrawl::extract-json` is named like `tabstack::extract-json`.
+
+Reading one known link is `web::fetch` or [`reader::read`](../reader), which turns pages, PDFs, documents, video and posts into Markdown on the engine, for free. This worker covers what they do not:
 
 | Need | Function |
 | --- | --- |
-| Find pages you do not have links for yet | `firecrawl::web::search` |
-| Every address of a site, without reading them | `firecrawl::sites::map` |
-| A whole site, or a part of it, as Markdown | `firecrawl::crawls::start`, `firecrawl::crawls::get` |
-| Fields out of a page (a price, a list of people, a table) as JSON | `firecrawl::pages::extract` |
-| How many credits are left | `firecrawl::credits::get` |
+| Find pages you do not have links for yet | `firecrawl::search` |
+| Every address of a site, without reading them | `firecrawl::map` |
+| A whole site, or a part of it, as Markdown | `firecrawl::crawl`, `firecrawl::crawl::items` |
+| Fields out of a page (a price, a list of people, a table) as JSON | `firecrawl::extract-json` |
+| How many credits are left | `firecrawl::credits` |
 
-iii's `browser` worker can also crawl, on the engine's own machine (`browser::crawl`). Firecrawl's crawl runs at Firecrawl, uses the site's sitemap, gets past more bot checks, and costs credits instead of the engine's time and bandwidth.
+`browser::crawl` crawls too, on the engine's own machine, up to its in-memory limits. `firecrawl::crawl` runs at Firecrawl, uses the site's sitemap, gets past more bot checks, and costs credits instead of the engine's time and bandwidth.
 
 ## Connect an account
 
@@ -36,24 +38,24 @@ Every function takes `account`, the name of a connected Firecrawl account, and u
 
 | Function | Does | Changes |
 | --- | --- | --- |
-| `firecrawl::web::search` | Web results, and news with `news: true`; each page's Markdown with `read: true` | Nothing; costs credits, one per result read |
-| `firecrawl::pages::extract` | One page's data as JSON, following a `prompt`, a JSON `schema`, or both | Nothing; costs credits |
-| `firecrawl::sites::map` | A site's addresses, with titles where known | Nothing; costs a credit |
-| `firecrawl::crawls::start` | Starts a crawl and returns its `id` | Starts a job that spends a credit per page |
-| `firecrawl::crawls::get` | The crawl's state and its pages so far, a part at a time (`skip`, `next_skip`) | Nothing |
-| `firecrawl::crawls::cancel` | Stops a crawl | Stops a job |
-| `firecrawl::credits::get` | Credits left in this billing period | Nothing |
+| `firecrawl::search` | Web results, and news with `news: true`; each page's Markdown with `read: true` | Nothing; costs credits, one per result read |
+| `firecrawl::extract-json` | One page's data as JSON, following a `prompt`, a JSON `schema`, or both | Nothing; costs credits |
+| `firecrawl::map` | A site's addresses, with titles where known | Nothing; costs a credit |
+| `firecrawl::crawl` | Starts a crawl and returns its `id` | Starts a job that spends a credit per page |
+| `firecrawl::crawl::items` | The crawl's state and its pages so far, a few at a time (`after`, `next_after`) | Nothing |
+| `firecrawl::crawl::cancel` | Stops a crawl | Stops a job |
+| `firecrawl::credits` | Credits left in this billing period | Nothing |
 
 ```sh
 pnpm --filter signalbox-connect dev
 pnpm --filter firecrawl dev
-pnpm call firecrawl::web::search '{"query":"iii engine workers","limit":5}'
-pnpm call firecrawl::pages::extract '{"url":"https://iii.dev","prompt":"The product name and its one-line pitch"}'
-pnpm call firecrawl::crawls::start '{"url":"https://iii.dev/docs","limit":20}'
-pnpm call firecrawl::crawls::get '{"id":"…"}'
+pnpm call firecrawl::search '{"query":"iii engine workers","limit":5}'
+pnpm call firecrawl::extract-json '{"url":"https://iii.dev","prompt":"The product name and its one-line pitch"}'
+pnpm call firecrawl::crawl '{"url":"https://iii.dev/docs","limit":20}'
+pnpm call firecrawl::crawl::items '{"crawl_id":"…"}'
 ```
 
-A crawl finishes at Firecrawl in its own time; `firecrawl::crawls::get` says `scraping` until it is `completed`, `failed` or `cancelled`. Firecrawl keeps its pages for 24 hours.
+A crawl finishes at Firecrawl in its own time; `firecrawl::crawl::items` says `scraping` until it is `completed`, `failed` or `cancelled`. Firecrawl keeps its pages for 24 hours.
 
 A search or an extract gives Firecrawl 25 seconds, so that Firecrawl stops before connect gives up on the request at 30: a page that takes longer fails with Firecrawl's own answer instead of being charged for and then retried.
 
@@ -66,7 +68,7 @@ A search or an extract gives Firecrawl 25 seconds, so that Firecrawl stops befor
 | `search_read_most` | `20` | The most results a search with `read: true` may fetch, web and news together; more is refused with `TooManyPages` |
 | `map_links` | `500` | Links a map returns when the caller gives no `limit`, or `map_links_most` if that is lower |
 | `map_links_most` | `5000` | The most links any map may ask for; more is refused with `TooManyPages` |
-| `crawl_read_pages` | `20` | Pages `firecrawl::crawls::get` returns per call; `next_skip` points at the rest |
+| `crawl_read_pages` | `20` | Pages `firecrawl::crawl::items` returns per call; `next_after` points at the rest |
 
 Change them while the worker runs: `pnpm call configuration::set '{"id":"firecrawl","value":{"crawl_pages_most":200}}'`.
 
@@ -78,7 +80,7 @@ Change them while the worker runs: `pnpm call configuration::set '{"id":"firecra
 | `SignInRequired` | Firecrawl refused the key, or the key is gone from the secret store | A person links a working key |
 | `ServiceUnavailable` | Firecrawl or connect could not be reached | Try again later |
 | `ServiceRefused` | Firecrawl answered with an error, such as `402` for no credits left | Read its `reason` |
-| `UnexpectedAnswer` | Firecrawl answered with something this worker cannot read | For a crawl, look with `firecrawl::crawls::get` before starting it again |
+| `UnexpectedAnswer` | Firecrawl answered with something this worker cannot read | For a crawl, look with `firecrawl::crawl::items` before starting it again |
 | `TooManyPages` | A crawl, a reading search or a map asked for more than its setting (`crawl_pages_most`, `search_read_most`, `map_links_most`); nothing was spent | Ask for fewer, or raise the setting it names |
 
 ## Permissions

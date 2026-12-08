@@ -251,7 +251,7 @@ await test("a crawl without a limit takes the crawl_pages setting and reads page
     },
   ]);
   assert.ok(result._tag === "Success");
-  assert.deepEqual(result.success, { id: "0b9e5c1e-crawl", limit: 50 });
+  assert.deepEqual(result.success, { crawl_id: "0b9e5c1e-crawl", limit: 50 });
 });
 
 await test("a crawl asking more than crawl_pages_most is refused before Firecrawl is asked", async () => {
@@ -303,7 +303,7 @@ await test("a search that reads nothing is not limited by search_read_most", asy
   assert.equal(sent.length, 1);
 });
 
-await test("reading a crawl passes skip on and gives back only where the next part starts", async () => {
+await test("reading a crawl passes after on as Firecrawl's skip, and gives back only where the next part starts", async () => {
   const { run, sent } = withConnect(
     ok({
       completed: 12,
@@ -325,7 +325,7 @@ await test("reading a crawl passes skip on and gives back only where the next pa
       total: 40,
     })
   );
-  const result = await run(call(getCrawl, { id: "abc", skip: 10 }));
+  const result = await run(call(getCrawl, { after: 10, crawl_id: "abc" }));
   assert.deepEqual(sent, [
     {
       method: "GET",
@@ -339,8 +339,7 @@ await test("reading a crawl passes skip on and gives back only where the next pa
     completed: 12,
     credits_used: 12,
     expires_at: "2026-12-09T10:00:00Z",
-    next_skip: 20,
-    pages: [
+    items: [
       {
         error: null,
         markdown: "# One",
@@ -349,6 +348,7 @@ await test("reading a crawl passes skip on and gives back only where the next pa
         url: "https://docs.example.org/1",
       },
     ],
+    next_after: 20,
     status: "scraping",
     total: 40,
   });
@@ -356,18 +356,18 @@ await test("reading a crawl passes skip on and gives back only where the next pa
 
 await test("a crawl id that is not an id never becomes part of the address", async () => {
   const { run, sent } = withConnect(ok({ status: "cancelled" }));
-  const result = await run(call(cancelCrawl, { id: "../team" }));
+  const result = await run(call(cancelCrawl, { crawl_id: "../team" }));
   assert.ok(result._tag === "Failure");
   assert.deepEqual(sent, []);
 });
 
 await test("cancelling a crawl deletes it at Firecrawl", async () => {
   const { run, sent } = withConnect(ok({ status: "cancelled" }));
-  const result = await run(call(cancelCrawl, { id: "abc" }));
+  const result = await run(call(cancelCrawl, { crawl_id: "abc" }));
   assert.equal(sent[0]?.method, "DELETE");
   assert.equal(sent[0]?.path, "/v2/crawl/abc");
   assert.ok(result._tag === "Success");
-  assert.deepEqual(result.success, { id: "abc", status: "cancelled" });
+  assert.deepEqual(result.success, { crawl_id: "abc", status: "cancelled" });
 });
 
 await test("credits come back under the contract's names", async () => {
@@ -445,12 +445,12 @@ await test("reading a crawl hands out crawl_read_pages pages and asks Firecrawl 
       status: "completed",
     })
   );
-  const result = await run(call(getCrawl, { id: "abc", skip: 4 }));
+  const result = await run(call(getCrawl, { after: 4, crawl_id: "abc" }));
   assert.ok(result._tag === "Success");
   assert.deepEqual(
-    result.success.pages.map((p) => p.url),
+    result.success.items.map((item) => item.url),
     ["https://docs.example.org/1", "https://docs.example.org/2"]
   );
-  assert.equal(result.success.next_skip, 6);
+  assert.equal(result.success.next_after, 6);
   assert.equal(result.success.completed, null);
 });

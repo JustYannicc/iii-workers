@@ -80,9 +80,9 @@ export const Since = Schema.Literals(["hour", "day", "week", "month", "year"]);
 
 export const search = defineFunction({
   description:
-    "Searches the web through Firecrawl and returns the results, with each page's text as Markdown when `read` is true. For reading a link already known, use reader::read.",
+    "Searches the web through Firecrawl and returns the results, with each page's text as Markdown when `read` is true. For a link already known, read it with reader::read or web::fetch.",
   error: Costly,
-  id: "firecrawl::web::search",
+  id: "firecrawl::search",
   input: Schema.Struct({
     account,
     country: Schema.optionalKey(
@@ -137,7 +137,7 @@ export const extract = defineFunction({
   description:
     "Reads one page and has Firecrawl's model pull structured data out of it, following a prompt, a JSON Schema, or both.",
   error: Failure,
-  id: "firecrawl::pages::extract",
+  id: "firecrawl::extract-json",
   input: Schema.Struct({
     account,
     prompt: Schema.optionalKey(
@@ -180,7 +180,7 @@ export const map = defineFunction({
   description:
     "Lists the addresses of a site, from its sitemap and its links, without reading the pages. Fast and cheap; use it to choose what to read or crawl.",
   error: Costly,
-  id: "firecrawl::sites::map",
+  id: "firecrawl::map",
   input: Schema.Struct({
     account,
     limit: Count(
@@ -216,9 +216,9 @@ const Patterns = (description: string) =>
 
 export const startCrawl = defineFunction({
   description:
-    "Starts reading a whole site, or a part of it, as Markdown, page by page. It runs at Firecrawl; follow it with firecrawl::crawls::get. Every page costs a credit.",
+    "Starts reading a whole site, or a part of it, as Markdown, page by page, at Firecrawl, and returns at once with its crawl_id; read the pages with firecrawl::crawl::items. Every page costs a credit. For a small crawl run on the engine's own machine, browser::crawl.",
   error: Costly,
-  id: "firecrawl::crawls::start",
+  id: "firecrawl::crawl",
   input: Schema.Struct({
     account,
     depth: Schema.optionalKey(
@@ -247,7 +247,7 @@ export const startCrawl = defineFunction({
     url: Link,
   }),
   output: Schema.Struct({
-    id: Schema.String,
+    crawl_id: Schema.String,
     limit: Schema.Int.annotate({
       description: "The most pages this crawl will take.",
     }),
@@ -265,17 +265,18 @@ export type CrawledPage = typeof CrawledPage.Type;
 
 export const getCrawl = defineFunction({
   description:
-    "How a crawl is doing, and the pages it has read so far, a few at a time (the crawl_read_pages setting): call again with `skip` set to `next_skip` for the next part.",
+    "How a crawl is doing, and the pages it has read so far in crawl order, a few at a time (the crawl_read_pages setting): call again with `after` set to `next_after` for the next ones.",
   error: Failure,
-  id: "firecrawl::crawls::get",
+  id: "firecrawl::crawl::items",
   input: Schema.Struct({
     account,
-    id: Id,
-    skip: Schema.optionalKey(
+    after: Schema.optionalKey(
       Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)).annotate({
-        description: "Pages to pass over, from next_skip of the last answer.",
+        description:
+          "How many pages were already read: next_after of the last answer.",
       })
     ),
+    crawl_id: Id,
   }),
   output: Schema.Struct({
     completed: Schema.NullOr(Schema.Int).annotate({
@@ -283,11 +284,11 @@ export const getCrawl = defineFunction({
     }),
     credits_used: Schema.NullOr(Schema.Int),
     expires_at: Text,
-    next_skip: Schema.NullOr(Schema.Int).annotate({
+    items: Schema.Array(CrawledPage),
+    next_after: Schema.NullOr(Schema.Int).annotate({
       description:
-        "Where the next part starts; null when there is no more yet.",
+        "Pass as `after` for the next pages; null when there are no more yet.",
     }),
-    pages: Schema.Array(CrawledPage),
     status: Schema.String.annotate({
       description: "scraping, completed, failed or cancelled.",
     }),
@@ -302,9 +303,9 @@ export const cancelCrawl = defineFunction({
   description:
     "Stops a crawl. Pages already read stay readable until the crawl expires.",
   error: Failure,
-  id: "firecrawl::crawls::cancel",
-  input: Schema.Struct({ account, id: Id }),
-  output: Schema.Struct({ id: Schema.String, status: Schema.String }),
+  id: "firecrawl::crawl::cancel",
+  input: Schema.Struct({ account, crawl_id: Id }),
+  output: Schema.Struct({ crawl_id: Schema.String, status: Schema.String }),
 });
 
 // --- Credits --------------------------------------------------------------------------------
@@ -313,7 +314,7 @@ export const getCredits = defineFunction({
   description:
     "The credits the Firecrawl account has left in this billing period.",
   error: Failure,
-  id: "firecrawl::credits::get",
+  id: "firecrawl::credits",
   input: Schema.Struct({ account }),
   output: Schema.Struct({
     period_end: Text,
