@@ -33,19 +33,46 @@ interface Thread {
 const keyOf = (thread: Thread, id: string) =>
   `${thread.head?.created_at ?? ""}|${id}`;
 
-/** A thread with its last replies left out until it fits `most` characters of JSON. */
-const fitted = <A extends Thread>(thread: A, most: number): A => {
-  let replies = [...thread.replies];
-  while (
-    replies.length > 0 &&
-    JSON.stringify({ ...thread, replies }).length > most
-  ) {
-    replies = replies.slice(0, -1);
+/** Code-unit order, the same for sorting and for the cursor, whatever the locale. */
+const order = (a: string, b: string) => {
+  if (a === b) {
+    return 0;
   }
+  return a < b ? -1 : 1;
+};
+
+// Room in an answer for what wraps its threads: cut, next and revision_id.
+const WRAPPER = 300;
+
+const size = (value: unknown) => JSON.stringify(value).length;
+
+/**
+ * A thread made to fit `most` characters of JSON: its last replies left out first, then its quote
+ * shortened. Linear in its replies: each one's size is measured once.
+ */
+const fitted = <A extends Thread & { readonly quote?: string | null }>(
+  thread: A,
+  most: number
+): A => {
+  let total = size({ ...thread, replies: [], replies_cut: true });
+  const kept: unknown[] = [];
+  for (const reply of thread.replies) {
+    const more = size(reply) + 1;
+    if (total + more > most) {
+      break;
+    }
+    kept.push(reply);
+    total += more;
+  }
+  const quote =
+    typeof thread.quote === "string" && total > most
+      ? thread.quote.slice(0, Math.max(0, thread.quote.length - (total - most)))
+      : thread.quote;
   return {
     ...thread,
-    replies,
-    replies_cut: replies.length < thread.replies.length,
+    ...(quote === undefined ? {} : { quote }),
+    replies: kept,
+    replies_cut: kept.length < thread.replies.length || quote !== thread.quote,
   };
 };
 
@@ -53,19 +80,22 @@ const fitted = <A extends Thread>(thread: A, most: number): A => {
  * The threads after the cursor, oldest first, that fit `most` characters of JSON, at least one so
  * a long thread cannot stall the reading, and the cursor for the next page.
  */
-const pageOf = <A extends Thread>(
+const pageOf = <A extends Thread & { readonly quote?: string | null }>(
   all: readonly A[],
   idOf: (thread: A) => string,
   after: string | undefined,
-  most: number
+  answerMost: number
 ) => {
+  const most = answerMost - WRAPPER;
   const sorted = all.toSorted((a, b) =>
-    keyOf(a, idOf(a)).localeCompare(keyOf(b, idOf(b)))
+    order(keyOf(a, idOf(a)), keyOf(b, idOf(b)))
   );
   const rest =
     after === undefined
       ? sorted
-      : sorted.filter((thread) => keyOf(thread, idOf(thread)) > after);
+      : sorted.filter(
+          (thread) => order(keyOf(thread, idOf(thread)), after) > 0
+        );
   const fits = within(rest, most);
   const [first] = rest;
   const kept =

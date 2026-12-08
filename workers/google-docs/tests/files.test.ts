@@ -167,11 +167,13 @@ const drive = () => {
     body: {},
     status: 200,
   });
-  return { asked, run };
+  // What was asked beside the lookup every function makes first, to check the file is a Doc.
+  const changes = () => asked.filter((each) => each.id !== getFile.id);
+  return { asked, changes, run };
 };
 
 await test("copy, rename and trash go to Drive's copy and update with the document's id", async () => {
-  const { asked, run } = drive();
+  const { changes, run } = drive();
   const copied = await run(
     call(copyDocument, {
       document_id: "doc1",
@@ -184,7 +186,7 @@ await test("copy, rename and trash go to Drive's copy and update with the docume
   await run(call(renameDocument, { document_id: "doc1", title: "Plans" }));
   await run(call(trashDocument, { document_id: "doc1" }));
   await run(call(trashDocument, { document_id: "doc1", restore: true }));
-  assert.deepEqual(asked, [
+  assert.deepEqual(changes(), [
     {
       id: copyFile.id,
       input: { id: "doc1", name: "Plans 2", parent_id: "folderB" },
@@ -270,12 +272,24 @@ await test("publishing updates the latest version, read across every page of ver
   });
   assert.deepEqual(asked.at(-1), {
     id: updateRevision.id,
-    input: { file_id: "doc1", id: "2", published: true },
+    input: { file_id: "doc1", id: "2", publish_auto: true, published: true },
   });
+  const stop = await run(
+    call(publishDocument, { document_id: "doc1", published: false })
+  );
+  assert.ok(stop._tag === "Success");
+  // Version 2 is the published one: stopping unpublishes it, not only the latest.
+  assert.deepEqual(
+    asked.findLast((each) => each.id === updateRevision.id),
+    {
+      id: updateRevision.id,
+      input: { file_id: "doc1", id: "2", published: false },
+    }
+  );
 });
 
 await test("sharing and approvals pass what Drive takes, and refuse what it would not", async () => {
-  const { asked, run } = drive();
+  const { changes, run } = drive();
   const shared = await run(
     call(shareDocument, {
       document_id: "doc1",
@@ -293,7 +307,7 @@ await test("sharing and approvals pass what Drive takes, and refuse what it woul
   );
   assert.ok(approval._tag === "Success");
   assert.equal(approval.success.approval_id, "appr1");
-  assert.deepEqual(asked, [
+  assert.deepEqual(changes(), [
     {
       id: createPermission.id,
       input: {
@@ -318,13 +332,35 @@ await test("sharing and approvals pass what Drive takes, and refuse what it woul
       role: "owner",
     })
   );
-  assert.equal(noEmail._tag, "Failure");
-  assert.equal(ownerless._tag, "Failure");
-  assert.equal(asked.length, 2);
+  const groupOwner = await run(
+    call(shareDocument, {
+      document_id: "doc1",
+      email: "team@example.com",
+      role: "owner",
+      transfer_ownership: true,
+      type: "group",
+    })
+  );
+  const mailedLink = await run(
+    call(shareDocument, {
+      document_id: "doc1",
+      notify: true,
+      role: "reader",
+      type: "anyone",
+    })
+  );
+  for (const refused of [noEmail, ownerless, groupOwner, mailedLink]) {
+    assert.ok(
+      refused._tag === "Failure" &&
+        refused.failure._tag === "CallFailed" &&
+        refused.failure.code === "invalid_input"
+    );
+  }
+  assert.equal(changes().length, 2);
 });
 
 await test("export gives Markdown as text, PDF and Word as bytes, and names what Drive cannot export yet", async () => {
-  const { asked, run } = drive();
+  const { changes, run } = drive();
   const markdown = await run(
     call(exportDocument, { document_id: "doc1", format: "md" })
   );
@@ -342,7 +378,7 @@ await test("export gives Markdown as text, PDF and Word as bytes, and names what
   });
   await run(call(exportDocument, { document_id: "doc1", format: "docx" }));
   assert.deepEqual(
-    asked.map((each) => each.input),
+    changes().map((each) => each.input),
     [
       { id: "doc1", max_chars: 100_000 },
       { as: "pdf", id: "doc1" },
@@ -367,17 +403,13 @@ await test("with the google-drive worker away, a file function says Drive is not
 
 await test("exporting a file that is not a Google Doc is refused as Docs would", async () => {
   const slides = {
-    format: "text" as const,
-    id: "slides1",
+    ...DETAILS,
     mime_type: "application/vnd.google-apps.presentation",
-    name: "Review",
-    text: "Quarterly review",
-    truncated: false,
   };
   const { run } = withConnect(
     Layer.mergeAll(
       functions(),
-      serve(implement(readFile, () => Effect.succeed(slides)))
+      serve(implement(getFile, () => Effect.succeed(slides)))
     ),
     { body: {}, status: 200 }
   );
@@ -387,4 +419,37 @@ await test("exporting a file that is not a Google Doc is refused as Docs would",
   assert.ok(
     result._tag === "Failure" && result.failure._tag === "ServiceRefused"
   );
+});
+
+await test("a file function refuses anything that is not a Google Doc before changing it", async () => {
+  const asked: string[] = [];
+  const folder = {
+    ...DETAILS,
+    mime_type: "application/vnd.google-apps.folder",
+  };
+  const { run } = withConnect(
+    Layer.mergeAll(
+      functions(),
+      serve(
+        implement(getFile, () =>
+          Effect.sync(() => {
+            asked.push("get");
+            return folder;
+          })
+        ),
+        implement(updateFile, () =>
+          Effect.sync(() => {
+            asked.push("update");
+            return folder;
+          })
+        )
+      )
+    ),
+    { body: {}, status: 200 }
+  );
+  const result = await run(call(trashDocument, { document_id: "folder1" }));
+  assert.ok(
+    result._tag === "Failure" && result.failure._tag === "ServiceRefused"
+  );
+  assert.deepEqual(asked, ["get"]);
 });

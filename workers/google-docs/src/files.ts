@@ -162,6 +162,8 @@ export const shareDocument = defineFunction({
         readonly domain?: string;
         readonly role: string;
         readonly transfer_ownership?: boolean;
+        readonly notify?: boolean;
+        readonly message?: string;
       }) => {
         const type = input.type ?? "user";
         if (
@@ -173,9 +175,22 @@ export const shareDocument = defineFunction({
         if ((type === "domain") !== (input.domain !== undefined)) {
           return "domain goes with type domain, and only with it";
         }
+        if ((input.role === "owner") !== (input.transfer_ownership === true)) {
+          return "role owner needs transfer_ownership true, and only it";
+        }
+        if (input.role === "owner" && type !== "user") {
+          return "only a person, type user, can be made owner";
+        }
+        if (
+          (input.notify !== undefined || input.message !== undefined) &&
+          type !== "user" &&
+          type !== "group"
+        ) {
+          return "notify and message go with type user or group: a domain or anyone is not emailed";
+        }
         return (
-          (input.role === "owner") === (input.transfer_ownership === true) ||
-          "role owner needs transfer_ownership true, and only it"
+          !(input.transfer_ownership === true && input.notify === false) ||
+          "Drive always emails the new owner, so notify false cannot go with transfer_ownership"
         );
       }
     )
