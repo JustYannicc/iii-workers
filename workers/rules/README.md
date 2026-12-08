@@ -1,9 +1,60 @@
 # rules
 
-Rules a person can read, answering continue, deny or hold for a call that is about to run. They are the policy behind two askers:
+Rules a person can read, answering continue, deny or hold for a call that is about to run, whoever makes it. iii's `approval-gate` asks them about an agent's call (`rules::check`, as its `policy`), and the guard in our own workers asks them about every other caller (`rules::decide`). Each rule is a sentence, examples that run as its tests, and settings.
 
-- **iii's `approval-gate`, for an agent's call.** The gate is the agent harness's pre-call hook: it holds an agent's call in its turn until a person answers, keeps the list of what waits (`approval::list-pending`), and has inline patterns of its own. A call none of its patterns match it asks `rules::check` (its `policy` setting), and holds it when the answer is `needs_approval`. The `policy` setting is in the fork of `approval-gate` offered upstream as [iii-hq/workers#2116](https://github.com/iii-hq/workers/pull/2116) ([`docs/upstream.md`](../../docs/upstream.md)).
-- **The guard, for every other caller.** A function served with [`iii-effect`](../../packages/iii-effect/README.md#guard)'s `guard()` asks `rules::decide` before its handler runs: for another worker, a queued delivery, a `cron` tick, a web request, a program, and an agent reaching in through MCP. It is off unless a worker provides `guard()`. A call from the agent harness was decided by the gate: the rules still refuse what a rule refuses, and let through what a rule would only hold, because the gate already asked the person (`decidedByGate`).
+## Install
+
+```sh
+iii call compose::add worker=rules
+```
+
+For agents, `approval-gate` needs its `policy` set to `rules::check`; that setting is in the fork offered upstream as [iii-hq/workers#2116](https://github.com/iii-hq/workers/pull/2116). Other workers ask through the guard once they provide it ([`iii-effect`, Guard](https://github.com/JustYannicc/iii-workers/tree/main/packages/iii-effect#guard)).
+
+## Quickstart
+
+```sh
+iii call rules::check --json '{"function_id":"mail::send","session_id":"s1","args":{"to":"a@example.com"}}'
+# { "decision": "needs_approval", "reason": "no rule answers this call, and a call from an AI agent that no rule answers is stopped for a person (whenNoRuleApplies.agent)" }
+
+iii call rules::list
+# { "mode": "on", "rules": [{ "id": "never-run", "sentence": "Nobody may run the functions on this list, whoever asks.", … }, …], … }
+```
+
+With `mail::purge` in `never-run`'s `functions`, `rules::check` for it answers `deny`, naming the rule.
+
+## Configuration
+
+Entry `rules` in iii's configuration worker (under Compose, `default-rules`). Change it with `configuration::set`; the next decision uses it, without a restart. Nothing personal has a default: account names and lists are set on the engine.
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `mode` | `on` | `on`: the rules decide. `watch`: every call continues and the reason says what would have happened. `off`: every call continues, no rule is asked. In every mode, while the rules are not running, the guard runs only `runWhenRulesAway`, and the gate denies what it would have asked. |
+| `decidedByGate` | `harness` calling from `harness::*` | Calls approval-gate decided before they were made. A rule that refuses still refuses them; what a rule or a default would hold goes ahead, because the gate asked a person. A program can take the name while the harness is away, and with approval-gate down the harness does not wait for it: then such calls get only the refusals. |
+| `callerKinds` | `harness`, `mcp-server`, and any worker calling from `door::mcp` (what the door forwards for an MCP host): agent. `http`: web. `queue`, `cron`, and `iii-engine` calling from `cron::*`: schedule. `iii-workers-call-*`: program. | Which kind each caller name is, first match first. A name no line matches is `unknown`; a call with no caller name is `unidentified`. |
+| `whenNoRuleApplies` | agent: `hold`. unknown: `hold`. unidentified: `deny` (try again). worker, automation, schedule, web, program: `continue`. | The answer when no rule answers, per kind of caller. Workers have plain names: add a `callerKinds` line for each of your workers that calls guarded functions, or their calls are unknown and held. |
+| `runWhenRulesAway` | `[]` | Functions the guard still runs, with no rule asked, while this worker is stopped, starting, or not answering. The guard reads this list itself, from this entry. It overrides `never-run` while the rules are away, so list exact names. |
+| `rules` | each rule's own | `rules["<id>"].mode` (`on`, `watch`, `off`) and `functions`, plus the rule's own settings. |
+
+```json
+{
+  "id": "rules",
+  "value": {
+    "rules": {
+      "never-run": { "functions": ["mail::purge"] },
+      "held-account-writes": {
+        "openAccounts": ["work"],
+        "heldAccounts": ["home"]
+      }
+    },
+    "runWhenRulesAway": ["mail::read"]
+  }
+}
+```
+
+## Who asks
+
+- **iii's `approval-gate`, for an agent's call.** The gate is the agent harness's pre-call hook: it holds an agent's call in its turn until a person answers, keeps the list of what waits (`approval::list-pending`), and has inline patterns of its own. A call none of its patterns match it asks `rules::check` (its `policy` setting), and holds it when the answer is `needs_approval`. The `policy` setting is in the fork of `approval-gate` offered upstream as [iii-hq/workers#2116](https://github.com/iii-hq/workers/pull/2116) ([`docs/upstream.md`](https://github.com/JustYannicc/iii-workers/tree/main/docs/upstream.md)).
+- **The guard, for every other caller.** A function served with [`iii-effect`](https://github.com/JustYannicc/iii-workers/tree/main/packages/iii-effect#guard)'s `guard()` asks `rules::decide` before its handler runs: for another worker, a queued delivery, a `cron` tick, a web request, a program, and an agent reaching in through MCP. It is off unless a worker provides `guard()`. A call from the agent harness was decided by the gate: the rules still refuse what a rule refuses, and let through what a rule would only hold, because the gate already asked the person (`decidedByGate`).
 
 ## The rules
 
@@ -48,35 +99,6 @@ A rule protects something without asking who calls: every write to a held accoun
 | `rules::never-run`, `rules::held-account-writes`, `rules::reads-go-ahead` | the call as the rules saw it, with its caller's kind | `{ answer, reason }` |
 
 `rules::decide` is iii-effect's `decide` contract; the guard is its caller. `rules::check` answers `needs_approval` while the rules are in `watch` or `off`, so the gate asks the person, as it does with no policy, rather than letting the call through. It looks up whether a function only reads once per function and namespace for ten seconds. Until this worker has read its stored settings once since it started, `rules::decide`, `rules::check` and `rules::list` fail with `RulesNotReady` instead of answering on their defaults, which are looser than what a person set: the guard treats that as the rules being away, and the gate denies the call. Each rule is a function of this worker, asked in-process; each has its own wide event in the same trace.
-
-## Settings
-
-Entry `rules` in iii's configuration worker (under Compose, `default-rules`). Change it with `configuration::set`; the next decision uses it, without a restart. Nothing personal has a default: account names and lists are set on the engine.
-
-| Setting | Default | What it does |
-| --- | --- | --- |
-| `mode` | `on` | `on`: the rules decide. `watch`: every call continues and the reason says what would have happened. `off`: every call continues, no rule is asked. In every mode, while the rules are not running, the guard runs only `runWhenRulesAway`, and the gate denies what it would have asked. |
-| `decidedByGate` | `harness` calling from `harness::*` | Calls approval-gate decided before they were made. A rule that refuses still refuses them; what a rule or a default would hold goes ahead, because the gate asked a person. A program can take the name while the harness is away, and with approval-gate down the harness does not wait for it: then such calls get only the refusals. |
-| `callerKinds` | `harness`, `mcp-server`, and any worker calling from `door::mcp` (what the door forwards for an MCP host): agent. `http`: web. `queue`, `cron`, and `iii-engine` calling from `cron::*`: schedule. `iii-workers-call-*`: program. | Which kind each caller name is, first match first. A name no line matches is `unknown`; a call with no caller name is `unidentified`. |
-| `whenNoRuleApplies` | agent: `hold`. unknown: `hold`. unidentified: `deny` (try again). worker, automation, schedule, web, program: `continue`. | The answer when no rule answers, per kind of caller. Workers have plain names: add a `callerKinds` line for each of your workers that calls guarded functions, or their calls are unknown and held. |
-| `runWhenRulesAway` | `[]` | Functions the guard still runs, with no rule asked, while this worker is stopped, starting, or not answering. The guard reads this list itself, from this entry. It overrides `never-run` while the rules are away, so list exact names. |
-| `rules` | each rule's own | `rules["<id>"].mode` (`on`, `watch`, `off`) and `functions`, plus the rule's own settings. |
-
-```json
-{
-  "id": "rules",
-  "value": {
-    "rules": {
-      "never-run": { "functions": ["mail::purge"] },
-      "held-account-writes": {
-        "openAccounts": ["work"],
-        "heldAccounts": ["home"]
-      }
-    },
-    "runWhenRulesAway": ["mail::read"]
-  }
-}
-```
 
 ## A new rule
 
