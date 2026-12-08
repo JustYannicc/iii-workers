@@ -29,7 +29,7 @@ Every function takes `account`, the name of a connected Zendesk account, and use
 | Function | Does | Writes |
 | --- | --- | --- |
 | `zendesk::me::get` | The connected person's own Zendesk user and role |  |
-| `zendesk::tickets::list` | Every ticket the person can see, by cursor |  |
+| `zendesk::tickets::list` | The tickets the person can see, by cursor; archived ones only through `zendesk::search` |  |
 | `zendesk::tickets::get` | One ticket with every field a person sees, and its `link` |  |
 | `zendesk::tickets::create` | Open a ticket, for the person or a requester by user id or email | yes |
 | `zendesk::tickets::update` | Status, priority, type, assignee, group, tags, subject, due date, custom fields; `updated_at` refuses a stale change | yes |
@@ -41,7 +41,7 @@ Every function takes `account`, the name of a connected Zendesk account, and use
 | `zendesk::views::list` | The person's active views; `complete` is false if there were more than 2000 |  |
 | `zendesk::views::tickets` | The tickets in one view, in its order |  |
 | `zendesk::users::get` | One user: contact details, role, organization, agents' notes |  |
-| `zendesk::ticket-fields::list` | The account's ticket fields and their allowed values |  |
+| `zendesk::ticket-fields::list` | The account's ticket fields and the choices of their drop-downs (custom ticket statuses not among them) |  |
 | `zendesk::macros::list` | The macros the person can use |  |
 | `zendesk::macros::apply` | Apply a macro and save the ticket, refused if it changed meanwhile | yes |
 | `zendesk::api::read` | Any other GET of the Support API v2 |  |
@@ -79,17 +79,19 @@ Reads, including `zendesk::api::read`, are open to agents in `iii-permissions.ya
 
 ## Proving it without a Zendesk
 
-`live/fake-zendesk.ts` is a stand-in Zendesk with two accounts on two loopback ports, each its own subdomain with its own tickets, agent and sign-ins: OAuth with PKCE and a client secret, rotating refresh tokens, and the Support API calls this worker makes. `live/prove.ts` registers the service with connect at `http://localhost:{site}` (the one plain-HTTP address connect takes, the port being the site), signs both accounts in by calling connect's pages as the http worker would, calls every function through the engine, and removes the accounts, the client, the secret and the service record afterwards. The worker's settings entry stays.
+`live/fake-zendesk.ts` is a stand-in Zendesk with two accounts on two loopback ports, each its own subdomain with its own tickets, agent and sign-ins: OAuth with PKCE and a client secret, rotating refresh tokens, and the Support API calls this worker makes, shaped as Zendesk documents them. It proves the wiring (sites, sign-in, renewal, every function through engine and connect), not that Zendesk takes each request as written: that waits for a real account.
+
+`live/prove.ts` registers the service with connect at `http://localhost:{site}` (the one plain-HTTP address connect takes, the port being the site) and gives connect the stand-in's client for each site in turn. It signs the first account in by calling connect's pages as the http worker would, calls every function as it, then signs in the second and checks it sees only its own Zendesk. Afterwards it removes the accounts, the client and the secret, and registers the worker's real description again. It refuses to run on an engine that already has a Zendesk client or account, because it replaces both while it runs. The worker's settings entry stays.
 
 ```sh
 export FAKE_ZENDESK_CLIENT_SECRET=$(openssl rand -hex 16)
-node workers/zendesk/live/fake-zendesk.ts 39411 39412 --answer-200
+node workers/zendesk/live/fake-zendesk.ts 39411 39412 --answer-200 --short-tokens
 pnpm --filter signalbox-connect dev    # connect first, then the worker
 pnpm --filter zendesk dev
 III_DISABLE_TRACE_PAYLOADS=1 node --env-file-if-exists=.env workers/zendesk/live/prove.ts 39411 39412
 ```
 
-Zendesk answers a token request with `201 Created`; the stand-in does too unless started with `--answer-200`. Connect takes only `200` from a token endpoint today, so without the flag the sign-in fails as it would against Zendesk.
+Zendesk answers a token request with `201 Created`; the stand-in does too unless started with `--answer-200`. Connect takes only `200` from a token endpoint today, so without the flag the sign-in fails as it would against Zendesk. `--short-tokens` makes access tokens last a minute, less than connect renews ahead of, so every call renews and the rotating refresh token is used again and again.
 
 ## Files
 

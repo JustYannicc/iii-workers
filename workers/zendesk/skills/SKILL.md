@@ -30,13 +30,13 @@ It needs `connect` running on the same engine and at least one connected Zendesk
 - It cannot connect an account. A person signs in on connect's page; never ask for a password or token in a chat.
 - Every function that writes acts in the person's name and needs approval; a public reply reaches a customer by email.
 - Zendesk's search returns at most 1000 results across pages; narrow the query rather than paging far.
-- It covers Zendesk Support. Help Center articles, Messaging, Talk, Explore reports and Admin Center billing are other Zendesk products and are not here.
+- It covers what lives under `/api/v2` of the account's subdomain: Support, and through `zendesk::api::read` the Help Center's articles and Talk's call logs. Messaging and live chat (another API and key), Explore reports (no API) and placing calls are not here.
 - `zendesk::api::*` take paths under `/api/v2` only and return Zendesk's answer untyped; prefer a typed function when one fits.
 
 ## Functions
 
 - `zendesk::me::get` — the connected person's own Zendesk user and role.
-- `zendesk::tickets::list` — every ticket the person can see, newest change first, by cursor.
+- `zendesk::tickets::list` — the tickets the person can see, newest change first, by cursor; archived ones only through search.
 - `zendesk::tickets::get` — one ticket with every field a person sees on it.
 - `zendesk::tickets::create` — open a ticket, for the person or a requester by user id or email. A write.
 - `zendesk::tickets::update` — change status, priority, type, assignee, group, tags, subject, due date or custom fields. A write.
@@ -48,7 +48,7 @@ It needs `connect` running on the same engine and at least one connected Zendesk
 - `zendesk::views::list` — the person's active views.
 - `zendesk::views::tickets` — the tickets in one view, in its order.
 - `zendesk::users::get` — one user: contact details, role, organization, agents' notes.
-- `zendesk::ticket-fields::list` — the account's ticket fields and their allowed values.
+- `zendesk::ticket-fields::list` — the account's ticket fields and the choices of their drop-downs.
 - `zendesk::macros::list` — the macros the person can use.
 - `zendesk::macros::apply` — apply a macro to a ticket and save it. A write.
 - `zendesk::api::read` — any other GET of Zendesk's Support API v2.

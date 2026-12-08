@@ -164,17 +164,24 @@ await test("ticket fields say which are Zendesk's own and what a drop-down takes
   });
 });
 
-await test("applying a macro saves what it changes and its comment, refused if the ticket moved", async () => {
+await test("applying a macro saves what it changes and its comment, against the time the ticket was read", async () => {
   const { run, sent } = zendesk({
+    "GET /api/v2/tickets/7.json": ok({ ticket: rawTicket(7) }),
     "GET /api/v2/macros/active.json": ok({
       macros: [{ description: "", id: 3, title: "Close and thank" }],
       next_page: null,
     }),
     "GET /api/v2/tickets/7/macros/3/apply.json": ok({
       result: {
-        comment: { body: "Thanks!", html_body: "<p>Thanks!</p>", public: true },
+        comment: {
+          body: "Thanks!",
+          html_body: "<p>Thanks!</p>",
+          public: true,
+          uploads: ["macro-file"],
+        },
         ticket: {
           ...rawTicket(7),
+          email_cc_ids: [77],
           requester_id: 901,
           status: "solved",
           tags: ["hardware", "thanked"],
@@ -188,10 +195,15 @@ await test("applying a macro saves what it changes and its comment, refused if t
     { description: null, id: 3, title: "Close and thank" },
   ]);
   success(await run(call(applyMacro, { id: 3, ticket_id: 7 })));
-  assert.deepEqual(sent[2]?.body, {
+  assert.deepEqual(sent[3]?.body, {
     ticket: {
       assignee_id: null,
-      comment: { html_body: "<p>Thanks!</p>", public: true },
+      comment: {
+        html_body: "<p>Thanks!</p>",
+        public: true,
+        uploads: ["macro-file"],
+      },
+      email_cc_ids: [77],
       group_id: 360,
       priority: "high",
       safe_update: true,
@@ -249,7 +261,7 @@ await test("the rest of the API is reached under /api/v2 only, reads apart from 
   assert.equal(sent.length, 2);
 });
 
-await test("a macro's comment inside the ticket is sent too, and the ticket's time is read when the answer lacks it", async () => {
+await test("a macro's comment inside the ticket is sent too, and the ticket's time is read before the macro", async () => {
   const { updated_at: _stamp, ...after } = rawTicket(7);
   const { run, sent } = zendesk({
     "GET /api/v2/tickets/7.json": ok({ ticket: rawTicket(7) }),
@@ -268,8 +280,8 @@ await test("a macro's comment inside the ticket is sent too, and the ticket's ti
   assert.deepEqual(
     sent.map(({ method, path }) => `${method} ${path}`),
     [
-      "GET /api/v2/tickets/7/macros/3/apply.json",
       "GET /api/v2/tickets/7.json",
+      "GET /api/v2/tickets/7/macros/3/apply.json",
       "PUT /api/v2/tickets/7.json",
     ]
   );
@@ -307,4 +319,51 @@ await test("a configuration list cut short says so", async () => {
   assert.equal(listed.complete, false);
   assert.equal(listed.macros.length, 20);
   assert.equal(sent.length, 20);
+});
+
+await test("paths that mint or show Zendesk credentials are refused, and credential fields never come back", async () => {
+  const { run, sent } = zendesk({
+    "GET /api/v2/targets/5.json": ok({
+      target: { id: 5, signing_secret: { secret: "s3cr3t" } },
+    }),
+  });
+  const refused = await Promise.all(
+    [
+      "/api/v2/api_tokens.json",
+      "/api/v2/oauth/clients.json",
+      "/api/v2/oauth/tokens/current.json",
+      "/api/v2/webhooks/01H/signing_secret",
+    ].map(async (path) => {
+      const result = await run(call(apiRead, { path }));
+      return result._tag;
+    })
+  );
+  assert.deepEqual(new Set(refused), new Set(["Failure"]));
+  assert.equal(sent.length, 0);
+  const found = success(
+    await run(call(apiRead, { path: "/api/v2/targets/5.json" }))
+  );
+  assert.deepEqual(found.body, {
+    target: { id: 5, signing_secret: { secret: "[withheld]" } },
+  });
+});
+
+await test("Zendesk's own drop-downs list their choices too", async () => {
+  const { run } = zendesk({
+    "GET /api/v2/ticket_fields.json": ok({
+      next_page: null,
+      ticket_fields: [
+        {
+          active: true,
+          id: 2,
+          removable: false,
+          system_field_options: [{ name: "Urgent", value: "urgent" }],
+          title: "Priority",
+          type: "priority",
+        },
+      ],
+    }),
+  });
+  const { fields } = success(await run(call(listTicketFields, {})));
+  assert.deepEqual(fields[0]?.options, [{ name: "Urgent", value: "urgent" }]);
 });

@@ -275,6 +275,11 @@ const everyFunction = async () => {
     path: "/api/v2/tickets/8.json",
   });
   check("api::write", has(written, "body.ticket.priority", "low"), written);
+};
+
+// The second subdomain, after the first has done everything: its own data, untouched by the
+// first's changes; then what connect's one client per service does to the first account.
+const secondDesk = async () => {
   const other = await call("zendesk::tickets::get", {
     account: "desk-b",
     id: 7,
@@ -293,25 +298,65 @@ const everyFunction = async () => {
     has(health, "status", "connected"),
     health
   );
+  // desk-a's client was replaced by desk-b's, so its next renewal goes without a client secret
+  // and Zendesk refuses it: the gap the pull request names, shown rather than assumed.
+  const first = await attempt("zendesk::me::get", { account: "desk-a" });
+  say(
+    `note desk-a after desk-b's client was set: ${"error" in first ? first.error.slice(0, 160) : "still works"}`
+  );
 };
 
-try {
-  await call("connect::services::register", standIn);
-  await call("secrets::set", {
-    consumers: ["signalbox-connect"],
-    name: SECRET_NAME,
-    value: secret,
-  });
-  // In turn: each site's client is set just before its own sign-in.
-  await connectAt(...accounts[0]);
-  await connectAt(...accounts[1]);
-  if (failed === 0) {
-    await Promise.all(
-      accounts.map(async ([account, site]) => {
-        await ownDesk(account, site);
-      })
+// The entries of a list that are Zendesk's.
+const zendeskIn = (list: unknown): unknown[] =>
+  Array.isArray(list)
+    ? list.filter(
+        (entry: unknown) =>
+          has(entry, "suite", "zendesk") || has(entry, "id", "zendesk")
+      )
+    : [];
+
+// Refuses an engine where Zendesk is already set up: the proof replaces connect's Zendesk
+// client and description while it runs.
+const engineIsFree = async () => {
+  const clients = await call("connect::clients::list", {});
+  const services = await call("connect::services::list", {});
+  const taken =
+    zendeskIn(pick(clients, "clients")).some((entry) =>
+      has(entry, "state", "set")
+    ) ||
+    zendeskIn(pick(services, "services")).some((entry) => {
+      const held = pick(entry, "accounts");
+      return Array.isArray(held) && held.length > 0;
+    });
+  if (taken) {
+    say(
+      "this engine already has a Zendesk client or accounts; the proof would replace them. Run it on an engine without."
     );
-    await everyFunction();
+  }
+  return !taken;
+};
+
+const free = await engineIsFree();
+try {
+  if (free) {
+    await call("connect::services::register", standIn);
+    await call("secrets::set", {
+      consumers: ["signalbox-connect"],
+      name: SECRET_NAME,
+      value: secret,
+    });
+    // One subdomain through everything, renewing its rotating token on every call when the
+    // stand-in's tokens are short; then the second.
+    await connectAt(...accounts[0]);
+    if (failed === 0) {
+      await ownDesk(...accounts[0]);
+      await everyFunction();
+      await connectAt(...accounts[1]);
+    }
+    if (failed === 0) {
+      await ownDesk(...accounts[1]);
+      await secondDesk();
+    }
   }
 } catch (error) {
   check(
@@ -320,26 +365,29 @@ try {
     error instanceof Error ? error.message : String(error)
   );
 } finally {
-  await Promise.all(
-    accounts.map(
-      async ([account]) =>
-        await attempt("connect::accounts::remove", {
-          account,
-          service: "zendesk",
-        })
-    )
-  );
-  await attempt("secrets::delete", { name: SECRET_NAME });
-  await attempt("state::delete", {
-    key: "zendesk",
-    scope: "connect.operator-clients",
-  });
-  await attempt("state::delete", { key: "zendesk", scope: "connect.services" });
-  say(
-    failed === 0
-      ? "proved; the accounts, the client, the secret and the service are removed"
-      : `${failed} failed; cleaned up`
-  );
+  if (free) {
+    await Promise.all(
+      accounts.map(
+        async ([account]) =>
+          await attempt("connect::accounts::remove", {
+            account,
+            service: "zendesk",
+          })
+      )
+    );
+    await attempt("secrets::delete", { name: SECRET_NAME });
+    await attempt("state::delete", {
+      key: "zendesk",
+      scope: "connect.operator-clients",
+    });
+    // The running worker's own description goes back, so it keeps working after the proof.
+    await attempt("connect::services::register", service.service);
+    say(
+      failed === 0
+        ? "proved; the accounts, the client and the secret are removed, and the real description is back"
+        : `${failed} failed; cleaned up`
+    );
+  }
   await worker.shutdown();
 }
-process.exitCode = failed === 0 ? 0 : 1;
+process.exitCode = free && failed === 0 ? 0 : 1;

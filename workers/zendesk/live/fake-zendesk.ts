@@ -3,7 +3,7 @@
 // API and OAuth endpoints do (authorization code with PKCE, client secret in the body, refresh
 // tokens that rotate). For proving the worker through a real engine and connect before any
 // Zendesk is connected. A token is good only at the port that issued it.
-//   FAKE_ZENDESK_CLIENT_SECRET=… node workers/zendesk/live/fake-zendesk.ts <port-a> <port-b> [--answer-200]
+//   FAKE_ZENDESK_CLIENT_SECRET=… node workers/zendesk/live/fake-zendesk.ts <port-a> <port-b> [--answer-200] [--short-tokens]
 // Zendesk answers a token request with 201 Created; --answer-200 answers 200 instead, which is
 // what connect accepts today (see "Proving it without a Zendesk" in the README).
 import { createHash, randomBytes } from "node:crypto";
@@ -15,6 +15,9 @@ const CLIENT_ID = "proof-client";
 const CLIENT_SECRET = process.env.FAKE_ZENDESK_CLIENT_SECRET ?? "";
 const ports = process.argv.slice(2).filter((arg) => /^\d+$/u.test(arg));
 const tokenStatus = process.argv.includes("--answer-200") ? 200 : 201;
+// --short-tokens: access tokens that last a minute, less than connect renews ahead of, so every
+// call renews and the rotating refresh token is used again and again.
+const expiresIn = process.argv.includes("--short-tokens") ? 60 : 1800;
 if (ports.length === 0 || CLIENT_SECRET === "") {
   console.error(
     "usage: FAKE_ZENDESK_CLIENT_SECRET=… node fake-zendesk.ts <port> [<port>…] [--answer-200]"
@@ -137,7 +140,7 @@ const issue = (at: Desk): Reply => {
     tokenStatus,
     {
       access_token: access,
-      expires_in: 1800,
+      expires_in: expiresIn,
       refresh_token: refresh,
       refresh_token_expires_in: 2_592_000,
       scope: "read write",
@@ -278,8 +281,11 @@ const applyMacro = ({ at, id }: Asked): Reply => {
               html_body: "<p>Thanks, this is fixed.</p>",
               public: true,
             },
+            // As Zendesk's documented example: no updated_at in the ticket after the macro.
             ticket: {
-              ...ticket,
+              ...Object.fromEntries(
+                Object.entries(ticket).filter(([key]) => key !== "updated_at")
+              ),
               status: "solved",
               tags: [...strings(ticket.tags), "thanked"],
             },

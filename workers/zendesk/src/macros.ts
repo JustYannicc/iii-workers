@@ -47,6 +47,8 @@ const CHANGEABLE = [
   "collaborator_ids",
   "custom_fields",
   "custom_status_id",
+  // Who the macro copies in (CCs).
+  "email_cc_ids",
   // Zendesk's other name for custom_fields, which its examples of applied macros use.
   "fields",
   "follower_ids",
@@ -64,7 +66,8 @@ const Applied = Schema.Struct({
   result: Schema.Struct({ comment: maybe(Fields), ticket: Fields }),
 });
 
-// A macro's comment, in the form Zendesk takes it back: formatted when the macro is.
+// A macro's comment, in the form Zendesk takes it back: formatted when the macro is, with the
+// files the macro attaches.
 const commentOf = (comment: unknown) => {
   if (!Predicate.isObject(comment)) {
     return null;
@@ -72,6 +75,7 @@ const commentOf = (comment: unknown) => {
   const html = Reflect.get(comment, "html_body");
   const plain = Reflect.get(comment, "body");
   const visible = Reflect.get(comment, "public");
+  const uploads: unknown = Reflect.get(comment, "uploads");
   let text: { html_body: string } | { body: string } | null = null;
   if (typeof html === "string" && html !== "") {
     text = { html_body: html };
@@ -81,7 +85,11 @@ const commentOf = (comment: unknown) => {
   if (text === null) {
     return null;
   }
-  return Predicate.isBoolean(visible) ? { ...text, public: visible } : text;
+  return {
+    ...text,
+    ...(Predicate.isBoolean(visible) ? { public: visible } : {}),
+    ...(Array.isArray(uploads) && uploads.length > 0 ? { uploads } : {}),
+  };
 };
 
 const UpdatedAt = Schema.Struct({
@@ -94,7 +102,10 @@ export const applyMacroLive = implement(applyMacro, (input) =>
     log.set({ zendesk: { macro: input.id, ticket: input.ticket_id } });
     const { account } = input;
     // Zendesk works out the ticket after the macro without saving it; this saves it, refused if
-    // the ticket changed in between. The time it was read at comes with the answer, or is read.
+    // the ticket changed since it was read here, before the macro was worked out.
+    const before = yield* service
+      .send({ account, method: "GET", path: ticketPath(input.ticket_id) })
+      .pipe(service.as(UpdatedAt));
     const { result } = yield* service
       .send({
         account,
@@ -102,13 +113,6 @@ export const applyMacroLive = implement(applyMacro, (input) =>
         path: `/api/v2/tickets/${input.ticket_id}/macros/${input.id}/apply.json`,
       })
       .pipe(service.as(Applied));
-    const given_stamp = result.ticket.updated_at;
-    const stamp =
-      typeof given_stamp === "string"
-        ? given_stamp
-        : (yield* service
-            .send({ account, method: "GET", path: ticketPath(input.ticket_id) })
-            .pipe(service.as(UpdatedAt))).ticket.updated_at;
     const changes = Object.fromEntries(
       CHANGEABLE.filter((key) => key in result.ticket).map((key) => [
         key,
@@ -125,7 +129,7 @@ export const applyMacroLive = implement(applyMacro, (input) =>
             ...changes,
             comment: comment ?? undefined,
             safe_update: true,
-            updated_stamp: stamp,
+            updated_stamp: before.ticket.updated_at,
           }),
         },
         method: "PUT",
