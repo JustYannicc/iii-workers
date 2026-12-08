@@ -1,6 +1,7 @@
 // A message's parts as a person reads them: its text, and the files attached to it. Gmail sends
 // every part's content base64url-encoded, in the character set the part names, nested as the
-// message's MIME tree is. Text is preferred over HTML; HTML alone is turned into readable text.
+// message's MIME tree is. Within each multipart/alternative the plain text is preferred, else the
+// HTML is turned into readable text; the parts of a mixed message are read in order.
 import { parseHTML } from "linkedom";
 
 import { header } from "./google.ts";
@@ -41,38 +42,69 @@ const isAttachment = (part: Part): boolean =>
     header(part.headers ?? [], "Content-Disposition") ?? ""
   );
 
-interface Found {
-  readonly plain: string[];
-  readonly html: string[];
-  readonly attachments: Attachment[];
-}
+/** The type a listing names: the part's own, with its character set when the part names one. */
+const listedType = (part: Part): string => {
+  const type = part.mimeType ?? "application/octet-stream";
+  const named = /charset="?(?<name>[^";\s]+)/iu.exec(
+    header(part.headers ?? [], "Content-Type") ?? ""
+  )?.groups?.name;
+  return named === undefined ? type : `${type}; charset=${named}`;
+};
 
-const walk = (part: Part, found: Found): void => {
-  const type = (part.mimeType ?? "").toLowerCase();
-  if (part.parts !== undefined && part.parts.length > 0) {
-    for (const each of part.parts) {
-      walk(each, found);
-    }
-    return;
+// A MIME tree deeper than this is not a real message; what is below is left out.
+const MOST_DEPTH = 32;
+
+/** Every attachment in the tree, in order. */
+const attachmentsOf = (part: Part, depth = 0): Attachment[] => {
+  if (depth > MOST_DEPTH) {
+    return [];
   }
-  if (isAttachment(part)) {
-    found.attachments.push({
-      attachment_id: part.body?.attachmentId ?? null,
-      filename: part.filename ?? "",
-      mime_type: part.mimeType ?? "application/octet-stream",
-      part_id: part.partId ?? null,
-      size: part.body?.size ?? 0,
-    });
-    return;
+  if (part.parts !== undefined && part.parts.length > 0) {
+    return part.parts.flatMap((each) => attachmentsOf(each, depth + 1));
+  }
+  return isAttachment(part)
+    ? [
+        {
+          attachment_id: part.body?.attachmentId ?? null,
+          filename: part.filename ?? "",
+          mime_type: listedType(part),
+          part_id: part.partId ?? null,
+          size: part.body?.size ?? 0,
+        },
+      ]
+    : [];
+};
+
+const typeOf = (part: Part) => (part.mimeType ?? "").toLowerCase();
+
+/** The readable text of a part: one alternative of each multipart/alternative, every part of others. */
+const textsOf = (part: Part, depth = 0): string[] => {
+  if (depth > MOST_DEPTH || isAttachment(part)) {
+    return [];
+  }
+  const children = part.parts ?? [];
+  if (children.length > 0 && typeOf(part) === "multipart/alternative") {
+    const plain = children.find((each) => typeOf(each) === "text/plain");
+    if (plain !== undefined) {
+      return textsOf(plain, depth + 1);
+    }
+    // Alternatives come plainest first; the last one with text is the richest.
+    return (
+      children
+        .map((each) => textsOf(each, depth + 1))
+        .findLast((texts) => texts.length > 0) ?? []
+    );
+  }
+  if (children.length > 0) {
+    return children.flatMap((each) => textsOf(each, depth + 1));
   }
   if (part.body?.data === undefined) {
-    return;
+    return [];
   }
-  if (type === "text/plain") {
-    found.plain.push(decoded(part));
-  } else if (type === "text/html") {
-    found.html.push(decoded(part));
+  if (typeOf(part) === "text/plain") {
+    return [decoded(part)];
   }
+  return typeOf(part) === "text/html" ? [htmlToText(decoded(part))] : [];
 };
 
 const SKIP = new Set([
@@ -151,24 +183,37 @@ const target = (link: Node): string => {
     : "";
 };
 
-const render = (node: Node, out: string[]): void => {
-  for (const child of node.childNodes) {
-    if (child.nodeType === TEXT) {
-      out.push((child.textContent ?? "").replaceAll(/\s+/gu, " "));
+/**
+ * The text of a tree of nodes, walked with a stack of its own: mail can nest elements deeper than
+ * the call stack goes.
+ */
+const render = (root: Node): string[] => {
+  const out: string[] = [];
+  const pending: (Node | string)[] = [...root.childNodes].toReversed();
+  for (let item = pending.pop(); item !== undefined; item = pending.pop()) {
+    if (typeof item === "string") {
+      out.push(item);
       continue;
     }
-    const tag = child.nodeType === ELEMENT ? (child.tagName ?? "") : "";
+    if (item.nodeType === TEXT) {
+      out.push((item.textContent ?? "").replaceAll(/\s+/gu, " "));
+      continue;
+    }
+    const tag = item.nodeType === ELEMENT ? (item.tagName ?? "") : "";
     if (tag === "BR") {
       out.push("\n");
     } else if (tag === "PRE") {
-      out.push("\n", child.textContent ?? "", "\n");
+      out.push("\n", item.textContent ?? "", "\n");
     } else if (tag !== "" && !SKIP.has(tag)) {
       const [before, after] = around(tag);
       out.push(before);
-      render(child, out);
-      out.push(tag === "A" ? target(child) : "", after);
+      pending.push(
+        `${tag === "A" ? target(item) : ""}${after}`,
+        ...[...item.childNodes].toReversed()
+      );
     }
   }
+  return out;
 };
 
 /** HTML as the text a person would read in it: paragraphs, lists, line breaks, link targets. */
@@ -187,9 +232,7 @@ export const htmlToText = (html: string): string => {
   if (!isNode(body)) {
     return "";
   }
-  const out: string[] = [];
-  render(body, out);
-  return out
+  return render(body)
     .join("")
     .replaceAll(/[ \t]+\n/gu, "\n")
     .replaceAll(/\n[ \t]+/gu, "\n")
@@ -200,17 +243,13 @@ export const htmlToText = (html: string): string => {
 /** A message's readable text and its attachments. */
 export const bodyOf = (
   payload: Part | undefined
-): { text: string; attachments: Attachment[] } => {
-  const found: Found = { attachments: [], html: [], plain: [] };
-  if (payload !== undefined) {
-    walk(payload, found);
-  }
-  const text =
-    found.plain.length > 0
-      ? found.plain.join("\n\n")
-      : found.html.map(htmlToText).join("\n\n");
-  return {
-    attachments: found.attachments,
-    text: text.replaceAll("\r\n", "\n"),
-  };
-};
+): { text: string; attachments: Attachment[] } =>
+  payload === undefined
+    ? { attachments: [], text: "" }
+    : {
+        attachments: attachmentsOf(payload),
+        text: textsOf(payload)
+          .filter((each) => each.trim() !== "")
+          .join("\n\n")
+          .replaceAll("\r\n", "\n"),
+      };

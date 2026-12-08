@@ -69,14 +69,15 @@ pnpm call gmail::messages::read '{"account":"work","id":"<id from the search>"}'
 
 A message's text is its plain-text part; a message with only HTML has it turned into text (paragraphs, lists, line breaks, link targets kept). Every part is decoded from Gmail's base64url and from the character set it names, through nested multiparts. Each message lists its attachments with file name, type, size and the attachment id `gmail::attachments::get` takes. Gmail gives an attachment a new id each time the message is read; every one stays valid.
 
-`gmail::attachments::get` returns a text file (`text/*`, JSON, XML, CSV, YAML) as text. Any other file is not fetched: its bytes cannot travel until connect carries binary answers.
+An attachment's `mime_type` carries the character set its part names (`text/csv; charset=ISO-8859-1`), so `gmail::attachments::get` reads it in that set. It returns a text file (`text/*`, JSON, XML, CSV, YAML) as text. Any other file is not fetched: its bytes cannot travel until connect carries binary answers.
 
 ### Drafts, replies and sending
 
 `gmail::drafts::create` builds the message itself (RFC 5322: CRLF line ends, RFC 2047 encoded words for any header beyond ASCII, base64 MIME parts, RFC 2231 file names) and hands it to Gmail as `raw`.
 
-- A reply (`reply_to_message_id`) stays in the original's conversation (`threadId`, `In-Reply-To`, `References`), goes to its `Reply-To` or sender (to whom it was sent, when the original is the account's own), and takes `Re: ` before the original subject unless that already starts with it. `reply_all` adds everyone in the original's To and Cc except the account's own addresses. `to`, `cc` and `subject`, when given, are used instead of the ones worked out.
-- `from` must be the account's own address or one of its verified send-as aliases in Gmail's settings (`users.settings.sendAs`); anything else is refused with the ones it may use.
+- A reply (`reply_to_message_id`) joins the original's conversation (`threadId`, `In-Reply-To`, `References`), goes to its `Reply-To` or sender (to whom it was sent, when the original is the account's own), comes from the send-as alias the original was sent to, and takes `Re: ` before the original subject unless that already starts with it. `reply_all` adds everyone in the original's To and Cc except the account's own addresses. `to`, `cc` and `from`, when given, are used instead of the ones worked out. A `subject` given instead starts a new conversation: Gmail keeps a reply in its conversation only when the subjects match.
+- `from` must be the account's own address or one of its verified send-as aliases in Gmail's settings (`users.settings.sendAs`); anything else is refused with the ones it may use in `allowed`.
+- A long name, subject or file name is folded (encoded words, RFC 2231 pieces), so no line of the message passes 78 characters.
 - Files come inline as base64. The whole message, encoded, may be at most 5 MiB (5,242,880 bytes), so about 2.7 MiB of files together (each file is base64 inside the message, and the message base64 again): that is what a JSON request to Gmail carries. Larger messages need Gmail's upload endpoint, which connect cannot reach yet (it sends JSON bodies only); a larger message fails with `TooLarge` before anything is sent.
 
 `gmail::drafts::send` sends the draft as it is then. It fails with `DraftNotFound` when the draft is gone, which Gmail answers with 404; every other refusal stays `ServiceRefused` with Gmail's status.
@@ -88,7 +89,12 @@ Gmail's API cannot schedule a message, so this worker has no scheduled send; sen
 1. The person's draft, kept with `gmail::drafts::create`: Gmail holds the message, and the person can still change it in Gmail.
 2. A run that waits until the time, then calls `gmail::drafts::send {account, id}`.
 3. `DraftNotFound` from that call means the person sent or deleted the draft by hand: the run ends quietly.
-4. Any other failure (`ServiceRefused`, `SignInRequired`, `ServiceUnavailable`, …): the run asks the person, in the Inbox, whether to try again or keep the draft. Nothing was sent; the draft is still there.
+4. `ServiceRefused`, `SignInRequired` or `AccountNotFound`: Gmail did not send it and the draft is still there. The run asks the person, in the Inbox, whether to try again or keep the draft.
+5. `ServiceUnavailable` or `UnexpectedAnswer`: the answer was lost, and Gmail may have sent it. The run calls `gmail::drafts::send` again: `DraftNotFound` then means it went out (step 3), and anything else goes on as above. Sending a draft consumes it, so a second send never sends twice.
+
+### Changing messages
+
+`gmail::messages::modify` changes labels on up to 1000 messages in one request, then moves each to or out of the trash; `gmail::threads::modify` changes and trashes each conversation in turn. Label names are resolved first, so an unknown one changes nothing (`LabelNotFound`). A failure after that (a 404 for one id, Gmail away) can leave some ids changed: call again, as each change is safe to repeat. Do not add and remove the same label in one call.
 
 ### Settings
 
@@ -106,12 +112,12 @@ Gmail's API cannot schedule a message, so this worker has no scheduled send; sen
 | `ServiceUnavailable` | Google or connect could not be reached; the sign-in is kept | Try again later |
 | `ServiceRefused` | Gmail answered with an error, such as 404 for an unknown message | Read its `reason` and `status` |
 | `UnexpectedAnswer` | Gmail answered with something this worker cannot read; a change may have happened | Look before trying again |
-| `InvalidMessage` | A draft could not be written: an address, a file, a `from` that is not the account's | Read its `reason` |
+| `InvalidMessage` | A draft could not be written: an address, a file, a `from` that is not the account's | Read its `reason` (the field) and `allowed` |
 | `TooLarge` | A draft is over 5 MiB encoded | Send a link instead |
 | `DraftNotFound` | The draft was sent or deleted | Nothing left to do |
-| `LabelNotFound` | A label named is not the account's; nothing was changed | `gmail::labels::list` |
+| `LabelNotFound` | A label named (in `label`) is not the account's; nothing was changed | `gmail::labels::list` |
 
-Wide events carry ids, counts and account names, never subjects, text, addresses or file names.
+Wide events carry ids, counts and account names, never subjects, text, addresses or file names: a failure's message names the field at fault and leaves what it held in the failure's own fields. Gmail's own refusal reason (`ServiceRefused`) is passed on as Gmail wrote it.
 
 ## Not here, and why
 

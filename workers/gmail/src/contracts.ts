@@ -5,6 +5,7 @@
 import { Schema } from "effect";
 import { Missed, reads } from "google-suite";
 import { defineFunction } from "iii-effect";
+import { AccountLabel } from "signalbox-connect/contracts";
 import { Id } from "signalbox-connect/service";
 
 import { service } from "./service.ts";
@@ -145,7 +146,7 @@ export const searchMessages = defineFunction({
   id: "gmail::messages::search",
   input: Schema.Struct({
     account: Schema.optionalKey(
-      Schema.String.annotate({
+      AccountLabel.annotate({
         description:
           "Search only this connected Google account, such as work. Leave out to search all of them.",
       })
@@ -238,7 +239,7 @@ export const listLabels = defineFunction({
   id: "gmail::labels::list",
   input: Schema.Struct({
     account: Schema.optionalKey(
-      Schema.String.annotate({
+      AccountLabel.annotate({
         description:
           "Only this connected Google account, such as work. Leave out for all of them.",
       })

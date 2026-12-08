@@ -13,8 +13,10 @@ export class LabelNotFound extends Schema.TaggedError<LabelNotFound>()(
   "LabelNotFound",
   { label: Schema.String }
 ) {
+  // The label stays in its field: a failure's message lands on the wide event.
+  // oxlint-disable-next-line class-methods-use-this -- the message must not read the label.
   override get message() {
-    return `The account has no label ${this.label}; nothing was changed. gmail::labels::list lists them.`;
+    return "A label named is not one of the account's (label says which); nothing was changed. gmail::labels::list lists them.";
   }
 }
 
