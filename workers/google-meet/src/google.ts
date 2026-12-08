@@ -182,9 +182,22 @@ export const GoogleSpace = Schema.Struct({
     Schema.Struct({ conferenceRecord: Text })
   ),
   config: Schema.optionalKey(GoogleSpaceConfig),
+  gatewaySipAccess: Schema.optionalKey(
+    Schema.Array(Schema.Struct({ sipAccessCode: Text, uri: Text }))
+  ),
   meetingCode: Text,
   meetingUri: Text,
   name: Schema.String,
+  phoneAccess: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({
+        languageCode: Text,
+        phoneNumber: Text,
+        pin: Text,
+        regionCode: Text,
+      })
+    )
+  ),
 });
 
 type Config = typeof GoogleSpaceConfig.Type;
@@ -219,6 +232,16 @@ export const spaceOf = (space: typeof GoogleSpace.Type) => ({
   id: idOf(space.name),
   meeting_code: space.meetingCode ?? null,
   meeting_link: space.meetingUri ?? null,
+  phone_access: (space.phoneAccess ?? []).map((phone) => ({
+    language: phone.languageCode ?? null,
+    number: phone.phoneNumber ?? null,
+    pin: phone.pin ?? null,
+    region: phone.regionCode ?? null,
+  })),
+  sip_access: (space.gatewaySipAccess ?? []).map((sip) => ({
+    access_code: sip.sipAccessCode ?? null,
+    uri: sip.uri ?? null,
+  })),
 });
 
 // https://developers.google.com/workspace/meet/api/reference/rest/v2/spaces.members

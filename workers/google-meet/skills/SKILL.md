@@ -26,7 +26,8 @@ A conference is one time people met in a space. Its participants, recordings, tr
 - A meeting code reads a space (`google-meet::spaces::get`); every other space function wants the space id it answers.
 - Transcript entries are cut at the `entryTextLimit` setting and say `truncated`.
 - Lists come in pages: pass `next_page_token` back as `page_token`. For `google-meet::conferences::list`, pass the `account` and `page_token` from `next_pages` together, with the same `filter`.
-- It does not schedule meetings in a calendar or send invitations.
+- It does not schedule meetings in a calendar or send invitations: `google-calendar::events::create` with `meet: true` does.
+- It cannot act inside a call yet (join, admit, remove, mute, chat, start or stop recording, polls, breakout rooms, live streams). Those functions exist and fail with `NotOffered`, which names the planned route.
 
 ## Functions
 
@@ -45,3 +46,6 @@ A conference is one time people met in a space. Its participants, recordings, tr
 - `google-meet::members::create` — add a person by email, as co-host or plain member.
 - `google-meet::members::update` / `google-meet::members::batch-update` — change one member's role, or up to 500 at once.
 - `google-meet::members::delete` — remove a member.
+- `google-meet::conferences::join` / `google-meet::participants::admit` / `google-meet::participants::remove` / `google-meet::participants::mute` — not built yet: fail with `NotOffered`.
+- `google-meet::chat::send` / `google-meet::chat::list` / `google-meet::recordings::start` / `google-meet::recordings::stop` — not built yet: fail with `NotOffered`.
+- `google-meet::polls::create` / `google-meet::breakout-rooms::set` / `google-meet::live-streams::start` — not built yet: fail with `NotOffered`.

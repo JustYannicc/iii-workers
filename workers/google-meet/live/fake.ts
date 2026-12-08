@@ -31,6 +31,14 @@ const seeded = (account: string): State => {
           meetingCode: `${account.slice(0, 3)}-abcd-xyz`,
           meetingUri: `https://meet.google.com/${account.slice(0, 3)}-abcd-xyz`,
           name: `spaces/${space}`,
+          phoneAccess: [
+            {
+              languageCode: "en-US",
+              phoneNumber: "+12025550123",
+              pin: "123456789",
+              regionCode: "US",
+            },
+          ],
         },
       ],
     ]),
