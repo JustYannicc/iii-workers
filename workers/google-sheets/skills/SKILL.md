@@ -31,7 +31,7 @@ A spreadsheet is named by its id, the part after `/d/` in its address. Ranges ar
 - In rows to write, `null` leaves a cell as it is and `""` empties it. `google-sheets::values::clear` empties values and keeps formatting.
 - `google-sheets::spreadsheets::batch-update` passes Google's requests through in Google's camelCase; the worker checks only that each is one kind with its body. All apply or none do. Prefer the named tab functions for tab changes.
 - Deleting a tab, or a `deleteSheet` request, takes its cells away; only Google Sheets' version history brings them back. Confirm with the person first.
-- It does not find spreadsheets by name, share them, list versions or read comments: those are Drive's, in google-drive.
+- It does not find spreadsheets by name: that is Drive's search. Sharing, copying, moving, trashing, importing, emailing, versions and comments have functions here that fail with `NotOffered` until their route through google-drive is built.
 - Restoring or naming a version, a cell's edit history, named functions, images over cells, drawings, Apps Script, linking a form, notification settings, spelling, Gemini, data extraction, download, publish, the activity dashboard, timelines and add-ons have functions that fail with `NotOffered` until their route is built.
 - A 404 means the account cannot open the spreadsheet: try another account, or read without `account`.
 
@@ -62,4 +62,9 @@ A spreadsheet is named by its id, the part after `/d/` in its address. Ranges ar
 - `google-sheets::activity::get` — who viewed the spreadsheet; not offered yet.
 - `google-sheets::timelines::create` — a timeline view; not offered yet.
 - `google-sheets::add-ons::install` — install an add-on; not offered yet.
+- `google-sheets::spreadsheets::copy`, `google-sheets::spreadsheets::share`, `google-sheets::spreadsheets::move` and `google-sheets::spreadsheets::trash` — the spreadsheet as a Drive file; not offered yet.
+- `google-sheets::spreadsheets::import` and `google-sheets::spreadsheets::email` — make a sheet from a file, or email it as one; not offered yet.
+- `google-sheets::versions::list` — the list of versions; not offered yet.
+- `google-sheets::comments::list` and `google-sheets::comments::add` — read, add, reply to and resolve comments; not offered yet.
+- `google-sheets::chips::insert-file` — a file smart chip; not offered yet.
 - `google-sheets::developer-metadata::get` and `google-sheets::developer-metadata::search` — developer metadata by id, or by data filter.

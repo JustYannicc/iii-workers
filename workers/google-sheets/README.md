@@ -105,9 +105,15 @@ What a person can do in Google Sheets and the API cannot is a function all the s
 | `google-sheets::activity::get` | Browser worker: Tools > Activity dashboard; the Drive Activity API reports edits, not views |
 | `google-sheets::timelines::create` | Browser worker: Insert > Timeline |
 | `google-sheets::add-ons::install` | Browser worker: Extensions > Add-ons |
+| `google-sheets::spreadsheets::copy`, `::share`, `::move`, `::trash` | google-drive, which holds Drive's origin and scopes: `files.copy`, `permissions.create`/`update`, `files.update` (parents, trashed) |
+| `google-sheets::spreadsheets::import` | google-drive: `files.create` converting an xlsx, ods or csv upload, once connect carries bytes. CSV text into an existing tab works now: pasteData through `google-sheets::spreadsheets::batch-update` |
+| `google-sheets::spreadsheets::email` | google-drive's export once connect carries bytes, then a Gmail draft with the file |
+| `google-sheets::versions::list` | google-drive: `revisions.list` |
+| `google-sheets::comments::list`, `google-sheets::comments::add` | google-drive: `comments.list`, `comments.create`, `replies.create` |
+| `google-sheets::chips::insert-file` | The `drive.file` scope added to google-sheets (every account signs in again), then `updateCells` with a rich link chip |
 | `google-sheets::spreadsheets::publish` | google-drive, which holds Drive's scopes: `revisions.list`, then `revisions.update` with `published` on the latest revision |
 
-A browser route needs the account signed in to Google in the browser worker's profile, once, by a person; nothing here signs in. Sharing, comments, the list of versions, copying, moving and trashing a spreadsheet, and finding one by name are Drive's, in google-drive.
+A browser route needs the account signed in to Google in the browser worker's profile, once, by a person; nothing here signs in. Finding a spreadsheet by name and its file details work now through Drive's search and get (`drive::files::list`, `drive::files::get`).
 
 ## Files
 
