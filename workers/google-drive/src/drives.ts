@@ -17,7 +17,8 @@ import {
 import { ask, at, note } from "./drive.ts";
 
 // https://developers.google.com/workspace/drive/api/reference/rest/v3/drives#Drive
-const FIELDS = "id,name,colorRgb,themeId,createdTime,hidden,restrictions";
+// themeId is write-only: a drive answers its color, not the theme it came from.
+const FIELDS = "id,name,colorRgb,createdTime,hidden,restrictions";
 const Restrictions = Schema.Struct({
   adminManagedRestrictions: Schema.optionalKey(Schema.Boolean),
   copyRequiresWriterPermission: Schema.optionalKey(Schema.Boolean),
@@ -32,7 +33,6 @@ const GoogleDrive = Schema.Struct({
   id: Schema.String,
   name: Schema.String,
   restrictions: Schema.optionalKey(Restrictions),
-  themeId: Schema.optionalKey(Schema.String),
 });
 
 const shared = (found: typeof GoogleDrive.Type) => ({
@@ -50,7 +50,6 @@ const shared = (found: typeof GoogleDrive.Type) => ({
     sharing_folders_requires_organizer:
       found.restrictions?.sharingFoldersRequiresOrganizerPermission ?? false,
   },
-  theme_id: found.themeId ?? null,
 });
 
 const one = (

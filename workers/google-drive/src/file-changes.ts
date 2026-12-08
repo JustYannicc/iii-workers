@@ -67,7 +67,13 @@ export const updateFileLive = implement(updateFile, (input) =>
       contentRestrictions:
         input.locked === undefined
           ? undefined
-          : [given({ readOnly: input.locked, reason: input.lock_reason })],
+          : [
+              given({
+                readOnly: input.locked,
+                // Drive keeps a reason only on a lock.
+                reason: input.locked ? input.lock_reason : undefined,
+              }),
+            ],
       copyRequiresWriterPermission:
         input.viewers_can_copy === undefined
           ? undefined

@@ -492,3 +492,23 @@ await test("what the API cannot do refuses with NotOffered, naming the route, an
   assert.match(result.failure.route, /second address/u);
   assert.equal(sent.length, 0);
 });
+
+await test("an order is dropped when the query has a fullText term, which Drive cannot sort", async () => {
+  const { run, sent } = withConnect(served, {
+    body: { files: [] },
+    status: 200,
+  });
+  await run(
+    call(listFiles, { order: "largest", query: "fullText contains 'budget'" })
+  );
+  assert.equal(sent[0]?.query?.orderBy, undefined);
+});
+
+await test("a lock reason goes only with a lock", async () => {
+  const { run, sent } = withConnect(served, { body: FOLDER, status: 200 });
+  const refused = await run(
+    call(updateFile, { id: "folder1", lock_reason: "done", locked: false })
+  );
+  assert.equal(refused._tag, "Failure");
+  assert.equal(sent.length, 0);
+});
