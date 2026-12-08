@@ -19,12 +19,14 @@ export const NewType = Schema.Literals([
   "document",
   "spreadsheet",
   "presentation",
+  "drawing",
+  "shortcut",
 ]);
 
 export const createFile = defineFunction({
   ...writes,
   description:
-    "Creates an empty folder, Google Doc, Sheet or Slides in a Google Drive account, in My Drive or in a folder. Uploading a file's bytes is not possible yet.",
+    "Creates an empty folder, Google Doc, Sheet, Slides or Drawing in a Google Drive account, or a shortcut to another file (with target_id), in My Drive or in a folder. A Google Form is made by the google-forms worker; uploading a file's bytes is not possible yet.",
   error: Failure,
   id: "google-drive::files::create",
   input: Schema.Struct({
@@ -36,15 +38,24 @@ export const createFile = defineFunction({
         description: "The folder to put it in; My Drive's root unless given.",
       })
     ),
+    target_id: Schema.optionalKey(
+      Id.annotate({ description: "For a shortcut: the file it points to." })
+    ),
     type: NewType,
-  }),
+  }).check(
+    Schema.makeFilter((file) =>
+      (file.type === "shortcut") === (file.target_id !== undefined)
+        ? undefined
+        : "target_id goes with type shortcut, and only with it."
+    )
+  ),
   output: FileDetails,
 });
 
 export const updateFile = defineFunction({
   ...writes,
   description:
-    "Changes a file of a Google Drive account: renames it, describes it, stars it, moves it between folders, or moves it to or out of the trash (which can be undone, unlike google-drive::files::delete). Its content is not touched.",
+    "Changes a file of a Google Drive account: renames, describes or stars it, colors a folder, moves it between folders, moves it to or out of the trash (which can be undone, unlike google-drive::files::delete), locks it against edits, or sets whether editors may share it and viewers may download, print or copy it. Its content is not touched.",
   error: Failure,
   id: "google-drive::files::update",
   input: Schema.Struct({
@@ -60,8 +71,30 @@ export const updateFile = defineFunction({
         description: "Folders to take it out of; with add_parents, a move.",
       })
     ),
+    editors_can_share: Schema.optionalKey(
+      Schema.Boolean.annotate({
+        description:
+          "Editors may change who it is shared with; true by default.",
+      })
+    ),
+    folder_color: Schema.optionalKey(
+      Schema.String.check(Schema.isPattern(/^#[0-9A-Fa-f]{6}$/u)).annotate({
+        description: "A folder's color as #RRGGBB; Drive picks its nearest.",
+      })
+    ),
+    locked: Schema.optionalKey(
+      Schema.Boolean.annotate({
+        description: "Lock the content against edits, or unlock it.",
+      })
+    ),
+    lock_reason: Schema.optionalKey(Schema.String),
     starred: Schema.optionalKey(Schema.Boolean),
     trashed: Schema.optionalKey(Schema.Boolean),
+    viewers_can_copy: Schema.optionalKey(
+      Schema.Boolean.annotate({
+        description: "Commenters and viewers may download, print and copy it.",
+      })
+    ),
   }),
   output: FileDetails,
 });

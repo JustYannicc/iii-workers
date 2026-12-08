@@ -17,6 +17,10 @@ import {
 import { ask, at, note, person, User } from "./drive.ts";
 
 // https://developers.google.com/workspace/drive/api/reference/rest/v3/approvals#Approval
+// Approvals answer only the fields asked for:
+// https://developers.google.com/workspace/drive/api/guides/fields-parameter
+const FIELDS =
+  "approvalId,targetFileId,createTime,modifyTime,completeTime,dueTime,status,initiator,reviewerResponses,approvedRevisionId";
 const Time = Schema.optionalKey(Schema.String);
 const GoogleApproval = Schema.Struct({
   approvalId: Schema.String,
@@ -68,7 +72,11 @@ const one = (
   input: { readonly account?: string; readonly file_id: string },
   request: { method: "GET" | "POST"; path: string; body?: unknown }
 ) =>
-  ask(GoogleApproval, { account: input.account, ...request }).pipe(
+  ask(GoogleApproval, {
+    account: input.account,
+    ...request,
+    query: { fields: FIELDS },
+  }).pipe(
     Effect.tap((found) => noted(input.file_id, found)),
     Effect.map(approval(input.file_id))
   );
@@ -87,7 +95,11 @@ export const listApprovalsLive = implement(listApprovals, (input) =>
       account: input.account,
       method: "GET",
       path: at("files", input.file_id, "approvals"),
-      query: { pageSize: input.limit, pageToken: input.page_token },
+      query: {
+        fields: `nextPageToken,items(${FIELDS})`,
+        pageSize: input.limit,
+        pageToken: input.page_token,
+      },
     }
   ).pipe(
     Effect.tap((page) =>

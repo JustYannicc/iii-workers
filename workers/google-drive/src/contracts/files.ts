@@ -38,15 +38,29 @@ export type File = typeof File.Type;
 /** A file with where it is and what a person did to it. */
 export const FileDetails = Schema.Struct({
   ...File.fields,
+  created_at: Schema.NullOr(Schema.String),
   description: Schema.NullOr(Schema.String),
   drive_id: Schema.NullOr(Schema.String).annotate({
     description: "The shared drive it is in; null in My Drive.",
   }),
+  editors_can_share: Schema.Boolean,
+  folder_color: Schema.NullOr(Schema.String),
+  locked: Schema.Boolean,
+  owned_by_me: Schema.Boolean,
   parents: Schema.Array(Schema.String).annotate({
     description: "The folders it is in, by id.",
   }),
+  shared: Schema.Boolean,
+  shortcut_to: Schema.NullOr(Schema.String),
+  size: Schema.NullOr(Schema.String).annotate({
+    description: "Bytes, as text; null for Google's own formats and folders.",
+  }),
   starred: Schema.Boolean,
   trashed: Schema.Boolean,
+  viewed_at: Schema.NullOr(Schema.String).annotate({
+    description: "When the account's owner last opened it.",
+  }),
+  viewers_can_copy: Schema.Boolean,
 });
 export type FileDetails = typeof FileDetails.Type;
 
@@ -63,12 +77,26 @@ const DriveQuery = Schema.String.annotate({
 export const listFiles = defineFunction({
   ...reads,
   description:
-    "Finds files in one Google Drive account, shared drives included, a page at a time: most recently changed first, or by relevance when query has a fullText term (Drive cannot sort those).",
+    "Finds files in one Google Drive account, shared drives included, a page at a time: most recently changed first unless order says otherwise, or by relevance when query has a fullText term (Drive cannot sort those). Drive's own views are queries: shared with me is sharedWithMe, starred is starred = true, trash is trashed = true.",
   error: Failure,
   id: "google-drive::files::list",
   input: Schema.Struct({
     account,
     limit: Schema.optionalKey(Limit("on a page")),
+    order: Schema.optionalKey(
+      Schema.Literals([
+        "modified",
+        "opened",
+        "created",
+        "shared",
+        "name",
+        "largest",
+        "folders_first",
+      ]).annotate({
+        description:
+          "modified (newest first, the default), opened (Recent), created, shared (when shared with me), name, largest (Storage), folders_first.",
+      })
+    ),
     page_token: Schema.optionalKey(Schema.String),
     query: Schema.optionalKey(DriveQuery),
   }),

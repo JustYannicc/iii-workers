@@ -41,7 +41,12 @@ await test("shared drives: list, get, create once, update, hide, unhide, delete"
     {
       method: "GET",
       path: "/drive/v3/drives",
-      query: { q: "name contains 'Team'", useDomainAdminAccess: "true" },
+      query: {
+        fields:
+          "nextPageToken,drives(id,name,colorRgb,themeId,createdTime,hidden,restrictions)",
+        q: "name contains 'Team'",
+        useDomainAdminAccess: "true",
+      },
     }
   );
   assert.deepEqual(listed.drives[0], {
@@ -50,6 +55,13 @@ await test("shared drives: list, get, create once, update, hide, unhide, delete"
     hidden: false,
     id: "sd1",
     name: "Team",
+    restrictions: {
+      admin_managed: false,
+      copy_requires_writer: false,
+      domain_users_only: false,
+      members_only: false,
+      sharing_folders_requires_organizer: false,
+    },
     theme_id: "abacus",
   });
   await expectCall(getDrive, { id: "sd1" }, SHARED, {
@@ -60,13 +72,21 @@ await test("shared drives: list, get, create once, update, hide, unhide, delete"
     body: { name: "Team" },
     method: "POST",
     path: "/drive/v3/drives",
-    query: { requestId: "req-1" },
+    query: {
+      fields: "id,name,colorRgb,themeId,createdTime,hidden,restrictions",
+      requestId: "req-1",
+    },
   });
-  await expectCall(updateDrive, { color: "#000000", id: "sd1" }, SHARED, {
-    body: { colorRgb: "#000000" },
-    method: "PATCH",
-    path: "/drive/v3/drives/sd1",
-  });
+  await expectCall(
+    updateDrive,
+    { color: "#000000", id: "sd1", restrictions: { members_only: true } },
+    SHARED,
+    {
+      body: { colorRgb: "#000000", restrictions: { driveMembersOnly: true } },
+      method: "PATCH",
+      path: "/drive/v3/drives/sd1",
+    }
+  );
   const hidden = await expectCall(
     hideDrive,
     { id: "sd1" },

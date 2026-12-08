@@ -2,12 +2,15 @@
 // account, answered in the shapes Drive documents, with the refusals the worker has to live with.
 //
 //   III_URL=ws://127.0.0.1:49364 node packages/google-suite/live/stand-in.ts workers/google-drive/live/fake.ts
+import { Predicate } from "effect";
 import type { Answer } from "signalbox-connect/testing";
 
 import type { Fake } from "../../../packages/google-suite/live/fake.ts";
-import { bodyOf, error, notFound, NOW, ok } from "./fake-kit.ts";
+import { ACCOUNT } from "./fake-account.ts";
+import { bodyOf, error, notFound, NOW, ok, routed } from "./fake-kit.ts";
 import type { Request } from "./fake-kit.ts";
-import { others } from "./fake-more.ts";
+import { APPROVALS_AND_COMMENTS, REPLIES_AND_VERSIONS } from "./fake-review.ts";
+import { SHARING } from "./fake-sharing.ts";
 
 interface Stored {
   readonly id: string;
@@ -93,21 +96,26 @@ const DRIVES: Record<string, Stored[]> = {
 };
 
 // https://developers.google.com/workspace/drive/api/reference/rest/v3/files#File
-const resource = (file: Stored) => ({
-  id: file.id,
-  kind: "drive#file",
-  mimeType: file.mimeType,
-  modifiedTime: file.modifiedTime,
-  name: file.name,
-  ...(file.target === undefined
-    ? {}
-    : { shortcutDetails: { targetId: file.target, targetMimeType: SHEET } }),
-  parents: file.parents ?? ["root"],
-  starred: file.starred ?? false,
-  trashed: file.trashed ?? false,
-  webViewLink: `https://drive.google.com/file/d/${file.id}/view`,
-  ...(file.description === undefined ? {} : { description: file.description }),
-});
+const resource = (file: Stored) => {
+  const { content, target, ...fields } = file;
+  return {
+    createdTime: "2026-01-01T00:00:00.000Z",
+    kind: "drive#file",
+    ownedByMe: true,
+    shared: false,
+    ...(file.mimeType.startsWith("application/vnd.google-apps.")
+      ? {}
+      : { size: String(content.length) }),
+    ...fields,
+    parents: file.parents ?? ["root"],
+    starred: file.starred ?? false,
+    trashed: file.trashed ?? false,
+    webViewLink: `https://drive.google.com/file/d/${file.id}/view`,
+    ...(target === undefined
+      ? {}
+      : { shortcutDetails: { targetId: target, targetMimeType: SHEET } }),
+  };
+};
 
 const unquoted = (value: string) => value.replaceAll(/\\(?<c>.)/gu, "$<c>");
 
@@ -149,6 +157,14 @@ const list = (files: readonly Stored[], query: Record<string, string>) => {
   };
 };
 
+const ROUTES = [
+  ...SHARING,
+  ...APPROVALS_AND_COMMENTS,
+  ...REPLIES_AND_VERSIONS,
+  ...ACCOUNT,
+];
+const others = (request: Request) => routed(ROUTES, request);
+
 let made = 0;
 const newId = (prefix: string) => {
   made += 1;
@@ -158,21 +174,25 @@ const newId = (prefix: string) => {
 const textOf = (value: unknown) =>
   typeof value === "string" ? value : undefined;
 
+// A new file from what a create sent: metadata only.
+const created = (given: Record<string, unknown>): Stored => ({
+  content: "",
+  id: newId("1New"),
+  mimeType: textOf(given.mimeType) ?? "application/octet-stream",
+  modifiedTime: NOW,
+  name: textOf(given.name) ?? "Untitled",
+  parents: Array.isArray(given.parents) ? given.parents.map(String) : ["root"],
+  ...(Predicate.hasProperty(given.shortcutDetails, "targetId")
+    ? { target: String(given.shortcutDetails.targetId) }
+    : {}),
+});
+
 // Creating, changing, copying and deleting, as JSON: no bytes.
 const write = (request: Request, files: Stored[]): Answer | undefined => {
   const { method, path, query = {} } = request;
   const given = bodyOf(request);
   if (method === "POST" && path === "/drive/v3/files") {
-    const file: Stored = {
-      content: "",
-      id: newId("1New"),
-      mimeType: textOf(given.mimeType) ?? "application/octet-stream",
-      modifiedTime: NOW,
-      name: textOf(given.name) ?? "Untitled",
-      parents: Array.isArray(given.parents)
-        ? given.parents.map(String)
-        : ["root"],
-    };
+    const file = created(given);
     files.push(file);
     return ok(resource(file));
   }

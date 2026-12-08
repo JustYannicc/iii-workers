@@ -2,7 +2,7 @@
 
 A person's Gmail as functions on the engine: messages and labels, read only, for any Google account connected through [`signalbox-connect`](../connect).
 
-Gmail is a service of the Google suite. One Google sign-in serves Gmail, [Google Drive](../drive) and any other Google service a person turns on; turning one on later asks Google only for what it adds. The worker holds no token and has no settings.
+Gmail is a service of the Google suite. One Google sign-in serves Gmail, [Google Drive](../google-drive) and any other Google service a person turns on; turning one on later asks Google only for what it adds. The worker holds no token and has no settings.
 
 ## Connect an account
 

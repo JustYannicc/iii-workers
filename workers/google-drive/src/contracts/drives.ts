@@ -18,6 +18,23 @@ export const SharedDrive = Schema.Struct({
   hidden: Schema.Boolean,
   id: Schema.String,
   name: Schema.String,
+  restrictions: Schema.Struct({
+    admin_managed: Schema.Boolean.annotate({
+      description: "Only administrators change these restrictions.",
+    }),
+    copy_requires_writer: Schema.Boolean.annotate({
+      description: "Commenters and viewers cannot download, print or copy.",
+    }),
+    domain_users_only: Schema.Boolean.annotate({
+      description: "Only people of the Workspace domain may be given access.",
+    }),
+    members_only: Schema.Boolean.annotate({
+      description: "Only members of the shared drive may reach its files.",
+    }),
+    sharing_folders_requires_organizer: Schema.Boolean.annotate({
+      description: "Only organizers share folders.",
+    }),
+  }),
   theme_id: Schema.NullOr(Schema.String),
 });
 
@@ -77,7 +94,8 @@ export const createDrive = defineFunction({
 
 export const updateDrive = defineFunction({
   ...writes,
-  description: "Renames a shared drive or changes its color or theme.",
+  description:
+    "Renames a shared drive, changes its color or theme, or changes its restrictions: who may be given access, whether viewers may download, who shares folders.",
   error: Failure,
   id: "google-drive::drives::update",
   input: Schema.Struct({
@@ -88,6 +106,15 @@ export const updateDrive = defineFunction({
     ),
     id: DriveId,
     name: Schema.optionalKey(Schema.NonEmptyString),
+    restrictions: Schema.optionalKey(
+      Schema.Struct({
+        admin_managed: Schema.optionalKey(Schema.Boolean),
+        copy_requires_writer: Schema.optionalKey(Schema.Boolean),
+        domain_users_only: Schema.optionalKey(Schema.Boolean),
+        members_only: Schema.optionalKey(Schema.Boolean),
+        sharing_folders_requires_organizer: Schema.optionalKey(Schema.Boolean),
+      })
+    ),
     theme_id: Schema.optionalKey(Schema.String),
   }),
   output: SharedDrive,

@@ -62,6 +62,7 @@ import {
   resolveAccessProposalLive,
   updatePermissionLive,
 } from "./permissions.ts";
+import { plannedFunctions } from "./planned.ts";
 import {
   deleteRevisionLive,
   getRevisionLive,
@@ -126,5 +127,6 @@ export const functions = serve(
   updateDriveLive,
   deleteDriveLive,
   hideDriveLive,
-  unhideDriveLive
+  unhideDriveLive,
+  ...plannedFunctions
 );
