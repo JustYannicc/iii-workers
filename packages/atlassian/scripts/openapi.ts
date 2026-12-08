@@ -173,7 +173,8 @@ interface Operation {
   path: string;
   summary: string;
   effect: "read" | "write";
-  body: "json" | "multipart" | "none";
+  body: "json" | "multipart" | "bytes" | "none";
+  tag: string;
   params: { name: string; in: "path" | "query"; required: boolean }[];
   scopes: string[];
   experimental: boolean;
@@ -194,6 +195,13 @@ const FILES: Node = {
   },
   minItems: 1,
   type: "array",
+};
+
+const FILE: Node = {
+  description: "The bytes to send, as base64 with their type.",
+  properties: { base64: { type: "string" }, content_type: { type: "string" } },
+  required: ["base64", "content_type"],
+  type: "object",
 };
 
 /** A document's shared parts, and what an operation's input reaches into them. */
@@ -224,7 +232,13 @@ const parametersInto = (
     ) {
       continue;
     }
-    const schema = clean(param.schema, context.refs);
+    const cleaned = clean(param.schema, context.refs);
+    // A query value is text. Atlassian documents a few as objects (a sprint's `state`), which no
+    // caller could send; they take text, several values separated by commas.
+    const schema: Node =
+      param.in === "query" && cleaned.type === "object"
+        ? { type: "string" }
+        : cleaned;
     if (
       typeof param.description === "string" &&
       schema.description === undefined
@@ -265,6 +279,12 @@ const bodyInto = (
     input.properties.files = FILES;
     input.required.push("files");
     return "multipart";
+  }
+  // Anything else is the bytes themselves, such as an avatar's image.
+  if (Object.keys(content).length > 0) {
+    input.properties.file = FILE;
+    input.required.push("file");
+    return "bytes";
   }
   return "none";
 };
@@ -474,6 +494,10 @@ const build = (source: Source, document: string) => {
         path: `${source.base}${path}`,
         scopes: scopesOf(op),
         summary: summaryOf(op, op.operationId),
+        tag:
+          Array.isArray(op.tags) && typeof op.tags[0] === "string"
+            ? op.tags[0]
+            : "Other",
       });
     }
   }

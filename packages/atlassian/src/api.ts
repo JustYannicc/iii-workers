@@ -18,7 +18,9 @@ export interface Operation {
   readonly path: string;
   readonly summary: string;
   readonly effect: "read" | "write";
-  readonly body: "json" | "multipart" | "none";
+  readonly body: "json" | "multipart" | "bytes" | "none";
+  /** The area of the API it belongs to, as Atlassian tags it (Issues, Sprint). */
+  readonly tag: string;
   readonly params: readonly {
     readonly name: string;
     readonly in: "path" | "query";
@@ -96,6 +98,14 @@ type Upload = typeof File.Type;
 const filesOf = (files: unknown): readonly Upload[] =>
   Schema.decodeUnknownOption(Schema.Array(File))(files).pipe((decoded) =>
     decoded._tag === "Some" ? decoded.value : []
+  );
+
+// The input's file, already checked against the contract.
+const fileOf = (file: unknown) =>
+  Schema.decodeUnknownOption(
+    Schema.Struct({ base64: Schema.String, content_type: Schema.String })
+  )(file).pipe((decoded) =>
+    decoded._tag === "Some" ? decoded.value : { base64: "", content_type: "" }
   );
 
 // An operation that documents no answer (204) answers null, whatever comes back.
@@ -211,6 +221,7 @@ export const apiFunctions = <F, R>(options: {
           ...(operation.body === "multipart"
             ? { bytes: multipart(filesOf(given.files)) }
             : {}),
+          ...(operation.body === "bytes" ? { bytes: fileOf(given.file) } : {}),
         };
         const answer = yield* at.send(request);
         return answersNothing(operation) ? null : (answer ?? null);
