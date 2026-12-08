@@ -77,15 +77,15 @@ const createBlock = (
 
 export const blockSenderLive = implement(blockSender, ({ account, address }) =>
   createBlock(account, address, "SPAM").pipe(
+    Effect.map((filter) => ({ filter, to: "spam" as const })),
     Effect.catchIf(
       (failure) => failure instanceof ServiceRefused && failure.status === 400,
-      () => createBlock(account, address, "TRASH")
+      () =>
+        createBlock(account, address, "TRASH").pipe(
+          Effect.map((filter) => ({ filter, to: "trash" as const }))
+        )
     ),
-    Effect.map((filter) => ({
-      address,
-      filter_id: filter.id,
-      to: blockTarget(filter) ?? "spam",
-    }))
+    Effect.map(({ filter, to }) => ({ address, filter_id: filter.id, to }))
   )
 );
 
