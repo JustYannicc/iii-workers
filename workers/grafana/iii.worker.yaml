@@ -1,0 +1,18 @@
+iii: v1
+name: grafana
+language: javascript
+description: Grafana dashboards, data source queries, alerts and annotations as functions, for any Grafana instance connected through the connect worker.
+deploy: bundle
+manifest: package.json
+license: Apache-2.0
+repo: https://github.com/JustYannicc/iii-workers
+tags:
+  - signalbox
+  - grafana
+  - observability
+  - prometheus
+  - loki
+  - alerting
+scripts:
+  start: node dist/index.js
+iii_engine_version: ">=0.27.0 <0.28.0"
