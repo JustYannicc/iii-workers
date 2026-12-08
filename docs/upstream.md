@@ -28,7 +28,7 @@ Every entry was checked on 8 December 2026 against iii `ba3b5fe` (0.28.0-rc.4), 
 | [iii-hq/workers#2117](https://github.com/iii-hq/workers/pull/2117) | [`secrets`: say when the master key is missing or wrong](#secrets-say-when-the-master-key-is-missing-or-wrong) | open | the secrets thread, title to confirm |
 | [iii-hq/workers#2118](https://github.com/iii-hq/workers/pull/2118) | [`secrets`: a store behind the vault](#secrets-a-store-behind-the-vault) | draft tech spec for discussion | the secrets thread, title to confirm |
 | [iii-hq/workers#2116](https://github.com/iii-hq/workers/pull/2116) | [`approval-gate`: ask a policy function, and keep a floor no mode lifts](#approval-gate-ask-a-policy-function-and-keep-a-floor-no-mode-lifts) | open | Rules: the guard and rules::decide, first build |
-| [iii-hq/workers#2110](https://github.com/iii-hq/workers/pull/2110) | [`github`: take the token by reference](#github-take-the-token-by-reference) | open | Move GitHub to iii |
+| [iii-hq/workers#2110](https://github.com/iii-hq/workers/pull/2110) | [`github`: take the token by reference](#github-take-the-token-by-reference) | merged as `865b5aa` | Move GitHub to iii |
 | [iii-hq/workers#2111](https://github.com/iii-hq/workers/pull/2111) | [`slack`: a person, several workspaces, tokens by reference](#slack-a-person-several-workspaces-tokens-by-reference) | open, one check failing | Move Slack to iii |
 | [iii-hq/workers#2112](https://github.com/iii-hq/workers/pull/2112) | [`email`: log in with OAuth](#email-log-in-with-oauth) | open | Move Google to iii: the whole suite |
 | [iii-hq/workers#2114](https://github.com/iii-hq/workers/pull/2114) | [`storage`: a bucket another worker serves](#storage-a-bucket-another-worker-serves) | open | Move Google to iii: the whole suite |
@@ -537,9 +537,9 @@ The console (now the `ade` worker) requires a registered form for every entry an
 
 ### `github`: take the token by reference
 
-Status: **filed** [iii-hq/workers#2110](https://github.com/iii-hq/workers/pull/2110), open; thread: Move GitHub to iii.
+Status: **filed** [iii-hq/workers#2110](https://github.com/iii-hq/workers/pull/2110), merged as `865b5aa`; thread: Move GitHub to iii.
 
-The worker passed its configuration's `token` to `gh` as written, so a `secret://` reference reached `gh` as the token. The pull request resolves it through `secrets`. Until it merges, the fork's branch runs in place of stock `github`.
+The worker passed its configuration's `token` to `gh` as written, so a `secret://` reference reached `gh` as the token. The pull request resolves it through `secrets`, keeps a resolved token through a secrets outage for at most ten minutes after it was last confirmed, and asks GitHub again whose the token is when it changes (both from review). It is merged; until a stock release after 0.6.1 carries it, the fork's branch runs in place of stock `github`.
 
 ### `github`: more than one account
 
