@@ -245,7 +245,15 @@
           "path": "/rest/internal/api/latest/worklog/bulk",
           "reason": "The official operation has no OAuth 2.0 authorization alternative."
         }
-      ]
+      ],
+      "files": [
+        "getAttachmentContent",
+        "getAttachmentThumbnail",
+        "getAvatarImageByType",
+        "getAvatarImageByID",
+        "getAvatarImageByOwner"
+      ],
+      "root": "site"
     },
     {
       "document": "jira-software",
@@ -256,7 +264,9 @@
       "sha256": "01d888e057c7b6aab7752c6e7c9eb253625975d0b3eba86259de9815a3dcbdfe",
       "base": "",
       "queries": [],
-      "excluded": []
+      "excluded": [],
+      "files": [],
+      "root": "site"
     },
     {
       "document": "confluence-v2",
@@ -314,7 +324,9 @@
           "path": "/app/properties/{propertyKey}",
           "reason": "Connect/Forge app ownership or asApp authentication is required."
         }
-      ]
+      ],
+      "files": [],
+      "root": "site"
     },
     {
       "document": "confluence-v1",
@@ -324,7 +336,9 @@
       "url": "https://developer.atlassian.com/cloud/confluence/swagger.v3.json",
       "sha256": "06af2acc09b67d96dbfa1aeb2b92422d8c183cb6d511cb5f250c05e399d80231",
       "base": "",
-      "queries": ["checkContentPermission"],
+      "queries": [
+        "checkContentPermission"
+      ],
       "excluded": [
         {
           "operationId": "getPrivacyUnsafeUserEmail",
@@ -356,7 +370,9 @@
           "path": "/wiki/rest/atlassian-connect/1/app/module/dynamic",
           "reason": "Connect/Forge app ownership or asApp authentication is required."
         }
-      ]
+      ],
+      "files": [],
+      "root": "site"
     },
     {
       "document": "jira-service-management",
@@ -366,7 +382,10 @@
       "url": "https://developer.atlassian.com/cloud/jira/service-desk/swagger.v3.json",
       "sha256": "44e74145d9c3e473b4afaee48a33183d58ac5bc3048ef96a12f80e031d2826fd",
       "base": "",
-      "queries": ["validateCustomerRequest", "checkRequestTypePermissions"],
+      "queries": [
+        "validateCustomerRequest",
+        "checkRequestTypePermissions"
+      ],
       "excluded": [
         {
           "operationId": "createCustomer",
@@ -380,7 +399,38 @@
           "path": "/rest/servicedeskapi/servicedesk/{serviceDeskId}/customer/skip-permission-check",
           "reason": "The official operation has no OAuth 2.0 authorization alternative."
         }
-      ]
+      ],
+      "files": [
+        "getAttachmentContent",
+        "getAttachmentThumbnail"
+      ],
+      "root": "site"
+    },
+    {
+      "document": "assets",
+      "worker": "jira-service-management",
+      "segment": "assets",
+      "title": "Assets REST API (Jira Service Management)",
+      "url": "https://developer.atlassian.com/cloud/assets/swagger.v3.json",
+      "sha256": "cfc3d24046d2ea26ad1db64511d91dd376c1da8ab1ba17ec6857e9a15bcabd6d",
+      "base": "/jsm/assets/workspace/{workspaceId}/v1",
+      "queries": [],
+      "excluded": [],
+      "files": [],
+      "root": "site"
+    },
+    {
+      "document": "jira-service-management-ops",
+      "worker": "jira-service-management",
+      "segment": "ops",
+      "title": "Jira Service Management Operations REST API (on-call, alerts, incidents)",
+      "url": "https://developer.atlassian.com/cloud/jira/service-desk-ops/swagger.v3.json",
+      "sha256": "844c974750a3d8ac2aab6fc7301b889b13f002f843fe6c020093eef9e7b3d7cc",
+      "base": "/jsm/ops",
+      "queries": [],
+      "excluded": [],
+      "files": [],
+      "root": "api"
     }
   ]
 }
