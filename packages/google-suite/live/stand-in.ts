@@ -1,5 +1,5 @@
 // A stand-in for connect and Google, for proving a Google service worker on a real engine with no
-// Google account: it serves connect::request, connect::accounts::list and
+// Google account: it serves connect::request, connect::accounts::get, connect::accounts::list and
 // connect::services::register, and answers each request from a fake of the service's API.
 //
 //   III_URL=ws://127.0.0.1:49360 node packages/google-suite/live/stand-in.ts workers/gmail/live/fake.ts
@@ -12,6 +12,7 @@ import { pathToFileURL } from "node:url";
 
 import {
   AccountNotFound,
+  getAccount,
   listAccounts,
   registerService,
   request,
@@ -140,6 +141,28 @@ const requestLive = implement(request, (sent) => {
   });
 });
 
+// Which account a call would use, as connect answers it: the one named, or the default (the
+// first). The service may be the suite or any service that registered.
+const getAccountLive = implement(getAccount, (given) => {
+  if (given.service !== SUITE && !registered.has(given.service)) {
+    return Effect.fail(
+      new UnknownService({ known: [...registered], service: given.service })
+    );
+  }
+  const name = given.account ?? names[0];
+  const found = accounts.find((each) => each.account === name);
+  return found === undefined
+    ? Effect.fail(
+        new AccountNotFound({
+          ...(given.account === undefined ? {} : { account: given.account }),
+          available: names,
+          service: SUITE,
+          sign_in_url: "http://127.0.0.1:3111/connect",
+        })
+      )
+    : Effect.succeed(found);
+});
+
 const listAccountsLive = implement(listAccounts, (given) =>
   Effect.succeed({
     accounts: accounts.filter(
@@ -186,7 +209,7 @@ const functions = Layer.unwrap(
         )
       );
     }
-    return serve(requestLive, listAccountsLive, registerLive);
+    return serve(requestLive, getAccountLive, listAccountsLive, registerLive);
   })
 );
 
