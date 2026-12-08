@@ -15,6 +15,7 @@ import {
   batchGetLibraryItems,
   createAlbum,
   deleteAlbum,
+  share,
   downloadMedia,
   getLibraryItem,
   listLibrary,
@@ -399,10 +400,16 @@ await test("what is not built yet refuses with the route planned, and sends noth
   const download = await run(
     call(downloadMedia, {
       base_url: "https://lh3.googleusercontent.com/picked-1",
+      source: "picked",
+      type: "VIDEO",
     })
   );
   const elsewhere = await run(
-    call(downloadMedia, { base_url: "https://example.com/picked-1" })
+    call(downloadMedia, {
+      base_url: "https://example.com/picked-1",
+      source: "picked",
+      type: "PHOTO",
+    })
   );
   const deleted = await run(call(deleteAlbum, { id: "album-1" }));
   assert.ok(
@@ -422,4 +429,18 @@ await test("what is not built yet refuses with the route planned, and sends noth
   );
   assert.equal(download.failure.why, "needs_connect");
   assert.deepEqual(sent, []);
+});
+
+await test("a refusing function still checks its input, as it will once built", async () => {
+  const { run } = withConnect(functions, ok({}));
+  const nothing = await run(call(share, { album_id: "a1" }));
+  const both = await run(
+    call(share, { album_id: "a1", item_ids: ["i1"], link: true })
+  );
+  const fine = await run(call(share, { album_id: "a1", link: true }));
+  assert.ok(
+    nothing._tag === "Failure" && nothing.failure._tag !== "NotOffered"
+  );
+  assert.ok(both._tag === "Failure" && both.failure._tag !== "NotOffered");
+  assert.ok(fine._tag === "Failure" && fine.failure._tag === "NotOffered");
 });
