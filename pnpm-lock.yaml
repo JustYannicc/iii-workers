@@ -229,6 +229,28 @@ importers:
         specifier: 7.0.2
         version: 7.0.2
 
+  packages/atlassian:
+    dependencies:
+      connect:
+        specifier: workspace:*
+        version: link:../../workers/connect
+      effect:
+        specifier: 4.2.0
+        version: 4.2.0
+      evlog:
+        specifier: 2.39.0
+        version: 2.39.0(effect@4.2.0)(react@19.3.1)
+      iii-effect:
+        specifier: workspace:*
+        version: link:../iii-effect
+    devDependencies:
+      '@types/node':
+        specifier: ^24.10.0
+        version: 24.19.4
+      typescript:
+        specifier: 7.0.2
+        version: 7.0.2
+
   packages/google-suite:
     dependencies:
       connect:
@@ -239,7 +261,7 @@ importers:
         version: 4.2.0
       evlog:
         specifier: 2.39.0
-        version: 2.39.0(effect@4.2.0)
+        version: 2.39.0(effect@4.2.0)(react@19.3.1)
       iii-effect:
         specifier: workspace:*
         version: link:../iii-effect
@@ -267,7 +289,7 @@ importers:
         version: 4.2.0
       evlog:
         specifier: 2.39.0
-        version: 2.39.0(effect@4.2.0)
+        version: 2.39.0(effect@4.2.0)(react@19.3.1)
       iii-sdk:
         specifier: 0.27.1
         version: 0.27.1
@@ -295,7 +317,7 @@ importers:
         version: 4.2.0
       evlog:
         specifier: 2.39.0
-        version: 2.39.0(effect@4.2.0)
+        version: 2.39.0(effect@4.2.0)(react@19.3.1)
       iii-effect:
         specifier: workspace:*
         version: link:../iii-effect
@@ -317,7 +339,7 @@ importers:
         version: 4.2.0
       evlog:
         specifier: 2.39.0
-        version: 2.39.0(effect@4.2.0)
+        version: 2.39.0(effect@4.2.0)(react@19.3.1)
       iii-effect:
         specifier: workspace:*
         version: link:../iii-effect
@@ -339,7 +361,7 @@ importers:
         version: 4.2.0
       evlog:
         specifier: 2.39.0
-        version: 2.39.0(effect@4.2.0)
+        version: 2.39.0(effect@4.2.0)(react@19.3.1)
       iii-effect:
         specifier: workspace:*
         version: link:../../packages/iii-effect
@@ -358,7 +380,7 @@ importers:
         version: 4.2.0
       evlog:
         specifier: 2.39.0
-        version: 2.39.0(effect@4.2.0)
+        version: 2.39.0(effect@4.2.0)(react@19.3.1)
       iii-effect:
         specifier: workspace:*
         version: link:../../packages/iii-effect
@@ -402,7 +424,7 @@ importers:
         version: 4.2.0
       evlog:
         specifier: 2.39.0
-        version: 2.39.0(effect@4.2.0)
+        version: 2.39.0(effect@4.2.0)(react@19.3.1)
       iii-effect:
         specifier: workspace:*
         version: link:../../packages/iii-effect
@@ -424,7 +446,7 @@ importers:
         version: 4.2.0
       evlog:
         specifier: 2.39.0
-        version: 2.39.0(effect@4.2.0)
+        version: 2.39.0(effect@4.2.0)(react@19.3.1)
       iii-effect:
         specifier: workspace:*
         version: link:../../packages/iii-effect
@@ -489,7 +511,7 @@ importers:
         version: 4.2.0
       evlog:
         specifier: 2.39.0
-        version: 2.39.0(effect@4.2.0)
+        version: 2.39.0(effect@4.2.0)(react@19.3.1)
       google-suite:
         specifier: workspace:*
         version: link:../../packages/google-suite
@@ -520,7 +542,7 @@ importers:
         version: 4.2.0
       evlog:
         specifier: 2.39.0
-        version: 2.39.0(effect@4.2.0)
+        version: 2.39.0(effect@4.2.0)(react@19.3.1)
       google-suite:
         specifier: workspace:*
         version: link:../../packages/google-suite
@@ -545,7 +567,7 @@ importers:
         version: 4.2.0
       evlog:
         specifier: 2.39.0
-        version: 2.39.0(effect@4.2.0)
+        version: 2.39.0(effect@4.2.0)(react@19.3.1)
       google-suite:
         specifier: workspace:*
         version: link:../../packages/google-suite
@@ -570,7 +592,7 @@ importers:
         version: 4.2.0
       evlog:
         specifier: 2.39.0
-        version: 2.39.0(effect@4.2.0)
+        version: 2.39.0(effect@4.2.0)(react@19.3.1)
       google-suite:
         specifier: workspace:*
         version: link:../../packages/google-suite
@@ -595,7 +617,7 @@ importers:
         version: 4.2.0
       evlog:
         specifier: 2.39.0
-        version: 2.39.0(effect@4.2.0)
+        version: 2.39.0(effect@4.2.0)(react@19.3.1)
       google-drive:
         specifier: workspace:*
         version: link:../google-drive
@@ -623,7 +645,7 @@ importers:
         version: 4.2.0
       evlog:
         specifier: 2.39.0
-        version: 2.39.0(effect@4.2.0)
+        version: 2.39.0(effect@4.2.0)(react@19.3.1)
       google-suite:
         specifier: workspace:*
         version: link:../../packages/google-suite
@@ -648,7 +670,7 @@ importers:
         version: 4.2.0
       evlog:
         specifier: 2.39.0
-        version: 2.39.0(effect@4.2.0)
+        version: 2.39.0(effect@4.2.0)(react@19.3.1)
       google-suite:
         specifier: workspace:*
         version: link:../../packages/google-suite
@@ -673,7 +695,7 @@ importers:
         version: 4.2.0
       evlog:
         specifier: 2.39.0
-        version: 2.39.0(effect@4.2.0)
+        version: 2.39.0(effect@4.2.0)(react@19.3.1)
       google-suite:
         specifier: workspace:*
         version: link:../../packages/google-suite
@@ -698,7 +720,7 @@ importers:
         version: 4.2.0
       evlog:
         specifier: 2.39.0
-        version: 2.39.0(effect@4.2.0)
+        version: 2.39.0(effect@4.2.0)(react@19.3.1)
       google-suite:
         specifier: workspace:*
         version: link:../../packages/google-suite
@@ -723,7 +745,7 @@ importers:
         version: 4.2.0
       evlog:
         specifier: 2.39.0
-        version: 2.39.0(effect@4.2.0)
+        version: 2.39.0(effect@4.2.0)(react@19.3.1)
       google-suite:
         specifier: workspace:*
         version: link:../../packages/google-suite
@@ -748,7 +770,7 @@ importers:
         version: 4.2.0
       evlog:
         specifier: 2.39.0
-        version: 2.39.0(effect@4.2.0)
+        version: 2.39.0(effect@4.2.0)(react@19.3.1)
       google-suite:
         specifier: workspace:*
         version: link:../../packages/google-suite
@@ -773,7 +795,7 @@ importers:
         version: 4.2.0
       evlog:
         specifier: 2.39.0
-        version: 2.39.0(effect@4.2.0)
+        version: 2.39.0(effect@4.2.0)(react@19.3.1)
       iii-effect:
         specifier: workspace:*
         version: link:../../packages/iii-effect
@@ -792,7 +814,32 @@ importers:
         version: 4.2.0
       evlog:
         specifier: 2.39.0
-        version: 2.39.0(effect@4.2.0)
+        version: 2.39.0(effect@4.2.0)(react@19.3.1)
+      iii-effect:
+        specifier: workspace:*
+        version: link:../../packages/iii-effect
+    devDependencies:
+      '@types/node':
+        specifier: ^24.10.0
+        version: 24.19.4
+      typescript:
+        specifier: 7.0.2
+        version: 7.0.2
+
+  workers/jira:
+    dependencies:
+      atlassian:
+        specifier: workspace:*
+        version: link:../../packages/atlassian
+      connect:
+        specifier: workspace:*
+        version: link:../connect
+      effect:
+        specifier: 4.2.0
+        version: 4.2.0
+      evlog:
+        specifier: 2.39.0
+        version: 2.39.0(effect@4.2.0)(react@19.3.1)
       iii-effect:
         specifier: workspace:*
         version: link:../../packages/iii-effect
@@ -811,7 +858,7 @@ importers:
         version: 4.2.0
       evlog:
         specifier: 2.39.0
-        version: 2.39.0(effect@4.2.0)
+        version: 2.39.0(effect@4.2.0)(react@19.3.1)
       iii-effect:
         specifier: workspace:*
         version: link:../../packages/iii-effect
@@ -836,7 +883,7 @@ importers:
         version: 4.2.0
       evlog:
         specifier: 2.39.0
-        version: 2.39.0(effect@4.2.0)
+        version: 2.39.0(effect@4.2.0)(react@19.3.1)
       iii-effect:
         specifier: workspace:*
         version: link:../../packages/iii-effect
@@ -858,7 +905,7 @@ importers:
         version: 4.2.0
       evlog:
         specifier: 2.39.0
-        version: 2.39.0(effect@4.2.0)
+        version: 2.39.0(effect@4.2.0)(react@19.3.1)
       iii-effect:
         specifier: workspace:*
         version: link:../../packages/iii-effect
@@ -877,7 +924,7 @@ importers:
         version: 4.2.0
       evlog:
         specifier: 2.39.0
-        version: 2.39.0(effect@4.2.0)
+        version: 2.39.0(effect@4.2.0)(react@19.3.1)
       iii-effect:
         specifier: workspace:*
         version: link:../../packages/iii-effect
@@ -902,7 +949,7 @@ importers:
         version: 4.2.0
       evlog:
         specifier: 2.39.0
-        version: 2.39.0(effect@4.2.0)
+        version: 2.39.0(effect@4.2.0)(react@19.3.1)
       iii-effect:
         specifier: workspace:*
         version: link:../../packages/iii-effect
@@ -927,7 +974,7 @@ importers:
         version: 4.2.0
       evlog:
         specifier: 2.39.0
-        version: 2.39.0(effect@4.2.0)
+        version: 2.39.0(effect@4.2.0)(react@19.3.1)
       iii-effect:
         specifier: workspace:*
         version: link:../../packages/iii-effect
@@ -955,7 +1002,7 @@ importers:
         version: 4.2.0
       evlog:
         specifier: 2.39.0
-        version: 2.39.0(effect@4.2.0)
+        version: 2.39.0(effect@4.2.0)(react@19.3.1)
       iii-effect:
         specifier: workspace:*
         version: link:../../packages/iii-effect
@@ -977,7 +1024,7 @@ importers:
         version: 4.2.0
       evlog:
         specifier: 2.39.0
-        version: 2.39.0(effect@4.2.0)
+        version: 2.39.0(effect@4.2.0)(react@19.3.1)
       iii-effect:
         specifier: workspace:*
         version: link:../../packages/iii-effect
@@ -999,7 +1046,7 @@ importers:
         version: 4.2.0
       evlog:
         specifier: 2.39.0
-        version: 2.39.0(effect@4.2.0)
+        version: 2.39.0(effect@4.2.0)(react@19.3.1)
       iii-effect:
         specifier: workspace:*
         version: link:../../packages/iii-effect
@@ -1021,7 +1068,7 @@ importers:
         version: 4.2.0
       evlog:
         specifier: 2.39.0
-        version: 2.39.0(effect@4.2.0)
+        version: 2.39.0(effect@4.2.0)(react@19.3.1)
       iii-effect:
         specifier: workspace:*
         version: link:../../packages/iii-effect
@@ -1043,7 +1090,7 @@ importers:
         version: 4.2.0
       evlog:
         specifier: 2.39.0
-        version: 2.39.0(effect@4.2.0)
+        version: 2.39.0(effect@4.2.0)(react@19.3.1)
       iii-effect:
         specifier: workspace:*
         version: link:../../packages/iii-effect
@@ -3003,10 +3050,6 @@ snapshots:
       '@esbuild/win32-arm64': 0.27.7
       '@esbuild/win32-ia32': 0.27.7
       '@esbuild/win32-x64': 0.27.7
-
-  evlog@2.39.0(effect@4.2.0):
-    optionalDependencies:
-      effect: 4.2.0
 
   evlog@2.39.0(effect@4.2.0)(react@19.3.1):
     optionalDependencies:

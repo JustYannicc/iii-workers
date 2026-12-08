@@ -1,7 +1,7 @@
 // How Jira signs people in and where its API lives. Jira is one service of the Atlassian suite:
 // one Atlassian sign-in serves Jira, Confluence and Service Management, each turned on by itself.
 import { atlassian } from "atlassian";
-import { defineService } from "signalbox-connect/service";
+import { defineService } from "connect/service";
 
 /**
  * What a person consents to. Classic scopes wherever Atlassian accepts them (the platform API);

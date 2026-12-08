@@ -16,10 +16,10 @@
     "openapi": "node scripts/openapi.ts"
   },
   "dependencies": {
+    "connect": "workspace:*",
     "effect": "4.2.0",
     "evlog": "2.39.0",
-    "iii-effect": "workspace:*",
-    "signalbox-connect": "workspace:*"
+    "iii-effect": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "^24.10.0",

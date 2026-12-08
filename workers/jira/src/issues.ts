@@ -2,9 +2,9 @@
 // requests through connect under the site's REST prefix. Summaries, descriptions and comments
 // never go on the wide event; keys, counts and the site do.
 import { fromAdf } from "atlassian";
+import { given } from "connect/service";
 import { Effect, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
-import { given } from "signalbox-connect/service";
 
 import {
   ChoiceNotFound,

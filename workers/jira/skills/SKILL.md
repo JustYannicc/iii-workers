@@ -6,11 +6,11 @@ description: >-
 
 # jira
 
-This worker works with Jira Cloud as one Atlassian account that a person connected through `signalbox-connect`; the worker itself holds no token. A person can connect several accounts and name each, such as `work`. Every function takes that name as `account` and uses the default account without it. One account can reach several Jira sites, so every function also takes `site`: a site's name (`example`), address (`example.atlassian.net`) or cloud id, left out when the account reaches one site or the `default_site` setting names one.
+This worker works with Jira Cloud as one Atlassian account that a person connected through `connect`; the worker itself holds no token. A person can connect several accounts and name each, such as `work`. Every function takes that name as `account` and uses the default account without it. One account can reach several Jira sites, so every function also takes `site`: a site's name (`example`), address (`example.atlassian.net`) or cloud id, left out when the account reaches one site or the `default_site` setting names one.
 
 It has three kinds of functions. Hand-written ones under their own names (`jira::issues::search`, `jira::worklogs::add`) read and write descriptions and comments as plain text and take names where Jira wants ids: start with these. Generated ones cover every operation Atlassian documents, `jira::api::<operation>` for the Jira platform REST API v3 and `jira::agile::<operation>` for Jira Software, named for Atlassian's operationId in kebab case (`getIssueWatchers` is `jira::api::get-issue-watchers`); they take the documented parameters by their documented names and answer Jira's JSON in its documented shape. A few functions name something Atlassian's OAuth API does not offer yet and fail with `NotOffered`, which says why and which route will carry it.
 
-It needs `signalbox-connect` running on the same engine and an Atlassian account with Jira turned on.
+It needs `connect` running on the same engine and an Atlassian account with Jira turned on.
 
 ## When to Use
 

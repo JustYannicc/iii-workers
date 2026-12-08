@@ -1,4 +1,7 @@
 /* oxlint-disable max-classes-per-file, no-redeclare -- two small services the site lookup needs; a schema and its type share a name. */
+import type { Account } from "connect/contracts";
+import { listAccounts, ServiceUnavailable } from "connect/contracts";
+import type { defineService } from "connect/service";
 // Which Atlassian site a call goes to. Every product call is /ex/<product>/<cloud id>/…, the same
 // whether the account signed in or is an API token. A signed-in account asks Atlassian which
 // sites it reaches; a token cannot, so its site is the one the call or the default_site setting
@@ -6,9 +9,6 @@
 // site by name, address or cloud id, or leaves it out when there is only one.
 import { Cache, Context, Effect, Exit, Layer, Option, Schema } from "effect";
 import { call } from "iii-effect";
-import type { Account } from "signalbox-connect/contracts";
-import { listAccounts, ServiceUnavailable } from "signalbox-connect/contracts";
-import type { defineService } from "signalbox-connect/service";
 
 import { SUITE_SCOPES } from "./suite.ts";
 import type { Product } from "./suite.ts";
