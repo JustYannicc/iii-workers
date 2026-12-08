@@ -9,6 +9,7 @@ import {
   act,
   ask,
   at,
+  bareId,
   CUSTOMER,
   Done,
   Failure,
@@ -16,6 +17,7 @@ import {
   listed,
   Most,
   NextPage,
+  OrgUnitId,
   PageToken,
   reads,
   Segment,
@@ -77,14 +79,16 @@ export const createRoleAssignment = defineFunction({
       description: "The user's or group's id (not its address).",
     }),
     condition: Schema.optionalKey(Schema.String),
-    org_unit_id: Schema.optionalKey(
-      Schema.String.annotate({
-        description: "With scope ORG_UNIT: the unit's id.",
-      })
-    ),
+    org_unit_id: Schema.optionalKey(OrgUnitId),
     role: RoleId,
     scope: Schema.Literals(["CUSTOMER", "ORG_UNIT"]),
-  }),
+  }).check(
+    Schema.makeFilter(
+      (given) =>
+        (given.scope === "ORG_UNIT") === (given.org_unit_id !== undefined) ||
+        "Give org_unit_id exactly when scope is ORG_UNIT."
+    )
+  ),
   output: RoleAssignment,
 });
 
@@ -142,7 +146,7 @@ export const roleAssignments = serve(
           scopeType: input.scope,
           ...(input.org_unit_id === undefined
             ? {}
-            : { orgUnitId: input.org_unit_id }),
+            : { orgUnitId: bareId(input.org_unit_id) }),
           ...(input.condition === undefined
             ? {}
             : { condition: input.condition }),

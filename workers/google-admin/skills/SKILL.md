@@ -146,7 +146,7 @@ It needs `signalbox-connect` running on the same engine. It is off by default: i
 - `google-admin::reports::entity-usage` — Reads usage figures of entities other than users, such as communities, for one day.
 - `google-admin::reports::activities` — Reads the audit log of one application (admin, login, drive, gmail, groups, token and more): who did what, when, from where.
 - `google-admin::reports::user-usage` — Reads usage figures per user for one day, such as mail sent or Drive files made.
-- `google-admin::transfers::create` — Transfers one user's data in the applications given to another user. Google copies it; the first user keeps theirs until deleted.
+- `google-admin::transfers::create` — Transfers ownership of one user's data in the applications given (such as Drive files and calendars) to another user, such as before deleting the first.
 - `google-admin::transfers::applications::get` — Reads one application whose data can be transferred, with its choices.
 - `google-admin::transfers::get` — Reads one data transfer and how far it got.
 - `google-admin::transfers::applications::list` — Lists the applications whose data can be transferred between users, with the choices each takes.

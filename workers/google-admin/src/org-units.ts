@@ -135,7 +135,7 @@ export const orgUnits = serve(
       {
         account: input.account,
         path: BASE,
-        query: { orgUnitPath: input.under, type: input.which },
+        query: { orgUnitPath: input.under, type: input.which ?? "all" },
       },
       Schema.Struct({
         organizationUnits: Schema.optionalKey(Schema.Array(OrgUnit)),

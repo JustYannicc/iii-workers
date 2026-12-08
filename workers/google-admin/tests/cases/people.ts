@@ -37,6 +37,7 @@ const salesOut = {
   name: "Sales",
 };
 const owner = {
+  delivery_settings: "ALL_MAIL",
   email: "ada@example.com",
   id: "1001",
   role: "OWNER",
@@ -44,6 +45,7 @@ const owner = {
   type: "USER",
 };
 const ownerOut = {
+  delivery_settings: "ALL_MAIL",
   email: "ada@example.com",
   id: "1001",
   role: "OWNER",
@@ -423,7 +425,7 @@ export const people: readonly Case[] = [
     },
   },
   {
-    answer: { ...owner, role: "MANAGER" },
+    answer: { ...owner, delivery_settings: "DIGEST", role: "MANAGER" },
     contract: admin.updateMember,
     input: {
       delivery_settings: "DIGEST",
@@ -431,10 +433,10 @@ export const people: readonly Case[] = [
       member: "1001",
       role: "MANAGER",
     },
-    output: { ...ownerOut, role: "MANAGER" },
+    output: { ...ownerOut, delivery_settings: "DIGEST", role: "MANAGER" },
     sent: {
       body: { delivery_settings: "DIGEST", role: "MANAGER" },
-      method: "PATCH",
+      method: "PUT",
       path: `${D}/groups/g1/members/1001`,
     },
   },

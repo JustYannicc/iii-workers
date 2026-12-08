@@ -25,7 +25,7 @@ Scopes it asks for, each the narrowest Google lists for that resource's reads an
 | `admin.directory.domain` | domains and domain aliases |
 | `admin.directory.rolemanagement` | admin roles, role assignments, privileges |
 | `admin.directory.userschema` | custom user fields |
-| `admin.directory.customer` | the Workspace account; also read by the printer functions for its id |
+| `admin.directory.customer` | the Workspace account; the printer functions read its id first, so an admin who manages printers also needs to read the account |
 | `admin.directory.device.chromeos` | ChromeOS devices and their commands |
 | `admin.directory.device.mobile` | mobile devices (`device.mobile.action` would not cover removing one) |
 | `admin.chrome.printers` | printers, print servers, printer models |
@@ -36,7 +36,7 @@ Scopes it asks for, each the narrowest Google lists for that resource's reads an
 
 ## Functions
 
-Every function takes `account`, the name of a connected Google account, and uses the default account without it. Users, groups and members come back in this worker's own shape (`email`, `is_admin`, `last_login_at`); everything else comes back in Google's field names, as its reference documents them, and changes are given in Google's field names too. A list hands back `next_page_token` when there is another page.
+Every function takes `account`, the name of a connected Google account, and uses the default account without it. Its own parameters are snake_case (`page_token`, `org_unit_id`). Users, groups and members come back in this worker's own shape (`email`, `is_admin`, `last_login_at`), as do photos (base64 `data`), aliases and backup codes (plain lists), privileges (flattened, each with its `parent`) and the few answers Google gives no shape of its own. Everything else comes back in Google's field names, as its reference documents them, and a `changes`, `user`, `printer` or other resource object a caller gives uses Google's field names too. A list hands back `next_page_token` when there is another page.
 
 | Function | Reads or writes | Does |
 | --- | --- | --- |
@@ -155,7 +155,7 @@ Every function takes `account`, the name of a connected Google account, and uses
 | `google-admin::reports::entity-usage` | reads | Reads usage figures of entities other than users, such as communities, for one day. |
 | `google-admin::reports::activities` | reads | Reads the audit log of one application (admin, login, drive, gmail, groups, token and more): who did what, when, from where. |
 | `google-admin::reports::user-usage` | reads | Reads usage figures per user for one day, such as mail sent or Drive files made. |
-| `google-admin::transfers::create` | writes | Transfers one user's data in the applications given to another user. Google copies it; the first user keeps theirs until deleted. |
+| `google-admin::transfers::create` | writes | Transfers ownership of one user's data in the applications given (such as Drive files and calendars) to another user, such as before deleting the first. |
 | `google-admin::transfers::applications::get` | reads | Reads one application whose data can be transferred, with its choices. |
 | `google-admin::transfers::get` | reads | Reads one data transfer and how far it got. |
 | `google-admin::transfers::applications::list` | reads | Lists the applications whose data can be transferred between users, with the choices each takes. |
