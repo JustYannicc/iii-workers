@@ -17,6 +17,29 @@ const fieldsOf = (body: unknown) =>
 const text = (value: unknown) =>
   typeof value === "string" ? value : undefined;
 
+// Google gives a new event label its id.
+const Labels = Schema.Struct({
+  eventLabels: Schema.optionalKey(
+    Schema.Array(Schema.Record(Schema.String, Schema.Unknown))
+  ),
+});
+const withLabelIds = (fields: Readonly<Record<string, unknown>>) => {
+  if (fields.labelProperties === undefined) {
+    return fields;
+  }
+  const labels =
+    Schema.decodeUnknownSync(Labels)(fields.labelProperties).eventLabels ?? [];
+  return {
+    ...fields,
+    labelProperties: {
+      eventLabels: labels.map((each, index) => ({
+        id: `label${index + 1}`,
+        ...each,
+      })),
+    },
+  };
+};
+
 const calendarList = (asked: Asked, id?: string): Answer => {
   const calendars = state[asked.account]?.calendars ?? {};
   if (id === undefined && asked.method === "POST") {
@@ -99,7 +122,7 @@ const calendars = (asked: Asked, id?: string, action?: string): Answer => {
     return acl(found, asked);
   }
   if (asked.method === "PATCH") {
-    Object.assign(found.info, fieldsOf(asked.body));
+    Object.assign(found.info, withLabelIds(fieldsOf(asked.body)));
   }
   if (asked.method === "DELETE") {
     if (found.entry.primary === true) {
