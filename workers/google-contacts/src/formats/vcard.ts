@@ -6,8 +6,9 @@
 // X-AIM, X-JABBER and the like, SIP addresses in Android's X-SIP, and custom fields, which have no
 // common property, in X-CUSTOM-FIELD with the field's name on X-ABLabel.
 import type { PersonDetails } from "../contracts/person.ts";
-import type { Kind } from "./shared.ts";
-import { appleLabel, labelNames } from "./shared.ts";
+import type { Kind } from "./types.ts";
+import { appleLabel, labelNames } from "./types.ts";
+import { CHAT_PROPERTIES, VCARD_TYPES } from "./vcard-types.ts";
 
 const CRLF = "\r\n";
 
@@ -45,75 +46,12 @@ export const folded = (line: string): string => {
   return parts.join(`${CRLF} `);
 };
 
-// What the TYPE parameter says for each of Google's types; types not here are labelled instead.
-export const VCARD_TYPES: ReadonlyMap<
-  Kind,
-  ReadonlyMap<string, readonly string[]>
-> = new Map([
-  [
-    "address",
-    new Map([
-      ["home", ["HOME"]],
-      ["work", ["WORK"]],
-    ]),
-  ],
-  [
-    "chat",
-    new Map([
-      ["home", ["HOME"]],
-      ["work", ["WORK"]],
-    ]),
-  ],
-  [
-    "email",
-    new Map([
-      ["home", ["HOME"]],
-      ["work", ["WORK"]],
-    ]),
-  ],
-  [
-    "phone",
-    new Map([
-      ["home", ["HOME"]],
-      ["work", ["WORK"]],
-      ["mobile", ["CELL"]],
-      ["homeFax", ["HOME", "FAX"]],
-      ["workFax", ["WORK", "FAX"]],
-      ["otherFax", ["FAX"]],
-      ["pager", ["PAGER"]],
-      ["workMobile", ["WORK", "CELL"]],
-      ["workPager", ["WORK", "PAGER"]],
-      ["main", ["MAIN"]],
-    ]),
-  ],
-  [
-    "sip",
-    new Map([
-      ["home", ["HOME"]],
-      ["work", ["WORK"]],
-      ["mobile", ["CELL"]],
-    ]),
-  ],
-  [
-    "website",
-    new Map([
-      ["home", ["HOME"]],
-      ["work", ["WORK"]],
-    ]),
-  ],
-]);
-
-// Chat services with a property of their own, as Apple's and Google's vCards write them.
-export const CHAT_PROPERTIES: ReadonlyMap<string, string> = new Map([
-  ["aim", "X-AIM"],
-  ["googleTalk", "X-GOOGLE-TALK"],
-  ["icq", "X-ICQ"],
-  ["jabber", "X-JABBER"],
-  ["msn", "X-MSN"],
-  ["qq", "X-QQ"],
-  ["skype", "X-SKYPE"],
-  ["yahoo", "X-YAHOO"],
-]);
+/**
+ * A parameter value, quoted when it holds a colon, semicolon or comma (RFC 2426 section 4, RFC 6350
+ * section 3.3). A quoted value cannot hold a double quote, so those are left out.
+ */
+export const parameter = (text: string) =>
+  /[:;,"]/u.test(text) ? `"${text.replaceAll('"', "")}"` : text;
 
 interface Card {
   readonly lines: string[];
@@ -204,9 +142,6 @@ const putName = (card: Card, person: PersonDetails) => {
       put(card, name, escaped(value));
     }
   }
-  if (person.file_as !== null) {
-    put(card, "SORT-STRING", escaped(person.file_as));
-  }
 };
 
 // With more than one, each ORG and its TITLE share an item group so they stay together.
@@ -276,7 +211,7 @@ const putOthers = (card: Card, person: PersonDetails) => {
     const service =
       protocol === null || own !== undefined
         ? []
-        : [`X-SERVICE-TYPE=${protocol}`];
+        : [`X-SERVICE-TYPE=${parameter(protocol)}`];
     const chat = { kind: "chat", name: own ?? "IMPP" } as const;
     putTyped(card, chat, escaped(username), type, service);
   }

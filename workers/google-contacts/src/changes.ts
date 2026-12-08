@@ -46,7 +46,7 @@ export const changedSince =
       Effect.mapError((failure) =>
         failure instanceof ServiceRefused &&
         failure.status === 400 &&
-        /etag|precondition/iu.test(failure.reason)
+        /etag/iu.test(failure.reason)
           ? new Changed({ resource_name: resourceName })
           : failure
       )
@@ -204,13 +204,20 @@ export const updatePeopleLive = implement(updatePeople, (input) =>
         ),
         changedSince(changing.map((each) => each.name).join(", "))
       );
-    return {
-      people: [
+    // In the order the contacts were given, whether they changed or not.
+    const answered = new Map(
+      [
         ...Object.values(answer.updateResult ?? {}).flatMap((each) =>
           each.person === undefined ? [] : [detailsOf(each.person)]
         ),
         ...unchanged.map((each) => detailsOf(each.current)),
-      ],
+      ].map((person) => [person.resource_name, person])
+    );
+    return {
+      people: input.contacts.flatMap((change) => {
+        const person = answered.get(change.resource_name);
+        return person === undefined ? [] : [person];
+      }),
     };
   })
 );

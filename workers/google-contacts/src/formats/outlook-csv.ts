@@ -7,7 +7,7 @@
 // form, so the file reads the same everywhere.
 import type { PersonDetails } from "../contracts/person.ts";
 import { csvOf, firstDate, notesOf } from "./csv.ts";
-import { labelNames } from "./shared.ts";
+import { labelNames } from "./types.ts";
 
 const OUTLOOK_HEADER = [
   "First Name",

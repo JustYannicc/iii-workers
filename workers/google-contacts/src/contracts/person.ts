@@ -81,9 +81,6 @@ export const PersonDetails = Schema.Struct({
   events: Schema.Array(Schema.Struct({ date: DateText, type: Maybe })).annotate(
     { description: "Significant dates, such as an anniversary." }
   ),
-  file_as: Maybe.annotate({
-    description: "How the contact is filed and sorted.",
-  }),
   internet_calls: Schema.Array(Labelled).annotate({
     description: "SIP addresses for internet calls.",
   }),
@@ -173,11 +170,6 @@ export const ContactFields = Schema.Struct({
         ),
       })
     )
-  ),
-  file_as: Schema.optionalKey(
-    Schema.NullOr(Schema.String).annotate({
-      description: "null files it by name again.",
-    })
   ),
   internet_calls: Schema.optionalKey(Schema.Array(LabelledIn)),
   labels: Schema.optionalKey(

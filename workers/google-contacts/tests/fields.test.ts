@@ -26,7 +26,6 @@ await test("every field of the edit form becomes the Person field Google writes"
     chat: [{ protocol: "jabber", username: "ada.chat@example.com" }],
     custom_fields: [{ key: "Team", value: "Engines" }],
     events: [{ date: { day: 8, month: 7, year: 1835 }, type: "anniversary" }],
-    file_as: "Lovelace, Ada",
     internet_calls: [{ type: "work", value: "sip:ada@example.com" }],
     labels: ["contactGroups/myContacts", "contactGroups/f1"],
     name: {
@@ -42,7 +41,6 @@ await test("every field of the edit form becomes the Person field Google writes"
   });
   assert.deepEqual(mask, [
     "events",
-    "fileAses",
     "imClients",
     "memberships",
     "names",
@@ -54,7 +52,6 @@ await test("every field of the edit form becomes the Person field Google writes"
   ]);
   assert.deepEqual(body, {
     events: [{ date: { day: 8, month: 7, year: 1835 }, type: "anniversary" }],
-    fileAses: [{ value: "Lovelace, Ada" }],
     imClients: [{ protocol: "jabber", username: "ada.chat@example.com" }],
     memberships: [
       {
@@ -88,7 +85,6 @@ await test("every field of the edit form becomes the Person field Google writes"
 await test("a contact read with every field shows each of them", () => {
   const person = Schema.decodeUnknownSync(GooglePerson)({
     events: [{ date: { day: 8, month: 7 }, type: "anniversary" }],
-    fileAses: [{ value: "Lovelace, Ada" }],
     imClients: [{ protocol: "jabber", type: "work", username: "ada" }],
     memberships: [
       {
@@ -118,7 +114,6 @@ await test("a contact read with every field shows each of them", () => {
       chat: details.chat,
       custom_fields: details.custom_fields,
       events: details.events,
-      file_as: details.file_as,
       internet_calls: details.internet_calls,
       labels: details.labels,
       name_parts: details.name_parts,
@@ -130,7 +125,6 @@ await test("a contact read with every field shows each of them", () => {
       chat: [{ protocol: "jabber", type: "work", username: "ada" }],
       custom_fields: [{ key: "Team", value: "Engines" }],
       events: [{ date: "--07-08", type: "anniversary" }],
-      file_as: "Lovelace, Ada",
       internet_calls: [{ type: null, value: "sip:ada@example.com" }],
       labels: ["contactGroups/f1"],
       name_parts: {

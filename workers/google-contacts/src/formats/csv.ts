@@ -10,12 +10,14 @@
 // names; they follow Website here, named like the rest (IM 1 - Label, - Service, - Value, as the
 // older export's IM 1 - Type, - Service, - Value). Numbered columns run to the most any person has.
 import type { PersonDetails } from "../contracts/person.ts";
-import type { Kind } from "./shared.ts";
-import { labelNames, shownType } from "./shared.ts";
+import type { Kind } from "./types.ts";
+import { labelNames, shownType } from "./types.ts";
 
 const CRLF = "\r\n";
 
 /** A cell as RFC 4180 writes it: quoted, quotes doubled, when it holds a comma, quote or break. */
+// Cells that look like formulas (=, +, -, @) are written as they are: escaping them would change
+// the data when the file is imported again.
 const cellOf = (text: string) =>
   /[",\r\n]/u.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
 
@@ -52,7 +54,8 @@ const GOOGLE_COLUMNS: readonly (readonly [string, Read])[] = [
   ["Name Prefix", (person) => person.name_parts?.prefix],
   ["Name Suffix", (person) => person.name_parts?.suffix],
   ["Nickname", (person) => person.nicknames.join(" ::: ")],
-  ["File As", (person) => person.file_as],
+  // Google's People API neither reads nor writes File As, so the column stays empty.
+  ["File As", () => ""],
   ["Organization Name", (person) => person.organizations[0]?.name],
   ["Organization Title", (person) => person.organizations[0]?.title],
   ["Organization Department", (person) => person.organizations[0]?.department],

@@ -57,6 +57,7 @@ export {
   deleteOtherContacts,
   emptyTrash,
   frequentPeople,
+  getFileAs,
   getSettings,
   listDelegates,
   listTrash,
@@ -64,6 +65,7 @@ export {
   removeDelegate,
   restoreTrash,
   undoChanges,
+  updateFileAs,
   updateSettings,
 } from "./contracts/planned.ts";
 export { exportPeople, importPeople } from "./contracts/files.ts";
