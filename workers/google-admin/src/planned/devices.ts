@@ -24,6 +24,12 @@ export const updateChromePolicies = defineFunction({
     org_unit_id: OrgUnitId,
     policies: Schema.Array(
       Schema.Struct({
+        additional_target_keys: Schema.optionalKey(
+          Schema.Record(Schema.String, Schema.String).annotate({
+            description:
+              "What else the policy is for, such as app_id for chrome.users.apps.* or printer_id.",
+          })
+        ),
         schema: Schema.String.annotate({
           description:
             "The policy's schema, such as chrome.users.MaxConnectionsPerProxy.",
