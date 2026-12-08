@@ -8,6 +8,8 @@ import { stateGet, stateList, stateSwap, stateTake } from "iii-effect/state";
 
 import type { Slot, Table } from "./records.ts";
 
+export type { Slot, Table } from "./records.ts";
+
 /**
  * The five operations a workflow journal offers. A failure of any operation is a `CallFailed`
  * the journal's own retries could not absorb; a journal over another store reports its failures
