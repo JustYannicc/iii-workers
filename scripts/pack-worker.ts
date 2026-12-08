@@ -1,7 +1,6 @@
 // Build the bundle the iii registry accepts for one worker: a .tar.gz with iii.worker.yaml,
 // README.md, package.json, skills/ and dist/index.js at its root.
 //   pnpm pack-worker hello
-import { execFileSync } from "node:child_process";
 import {
   cpSync,
   existsSync,
@@ -15,6 +14,8 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 
 import { build } from "esbuild";
+
+import { tarball } from "./tarball.ts";
 
 const fail = (message: string): never => {
   console.error(message);
@@ -222,8 +223,7 @@ if (existsSync(path.join(dir, permissions))) {
   cpSync(path.join(dir, permissions), path.join(out, permissions));
 }
 
-const tarball = path.join(dir, `${name}-${version}.tar.gz`);
-execFileSync("tar", ["-czf", tarball, "-C", out, "."], {
-  env: { ...process.env, COPYFILE_DISABLE: "1" },
-});
-console.log(tarball);
+// The same code packs to the same bytes, so a checksum says whether the code changed.
+const bundle = path.join(dir, `${name}-${version}.tar.gz`);
+writeFileSync(bundle, tarball(out));
+console.log(bundle);

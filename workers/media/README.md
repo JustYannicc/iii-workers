@@ -39,7 +39,7 @@ Jobs under way live in the worker's memory: a restart cuts them, and the next ca
 
 A video does not fit in an answer: iii's messages stop at 64 MiB, and an hour of video is gigabytes. `media::download` puts the file into the storage worker's bucket named by the `bucket` setting (`media` by default), under `downloads/<job id>/<title>.<ext>`, with a signed PUT that streams it from this worker's disk. The answer says where it is. A caller then gets it:
 
-- **As a link** with `storage::presignUrl` (`method: "GET"`). On a local bucket the link answers `Range`, so a player can seek; it is reachable from other hosts when the storage worker's `public_url` is.
+- **As a link** with `storage::presignUrl` (`method: "GET"`). On a local bucket the link answers `Range`, so a player can seek; it is reachable from other hosts when the storage worker's `public_url` is. A local bucket signs with a key the storage worker makes at each start, so **a signed link stops working when the storage worker restarts** (it answers 401): ask `storage::presignUrl` again for a new one. Keep the `file` (`bucket`, `key`), not the link.
 - **In pieces** through the engine, with `storage::getObject` and `{ offset, length }` up to 10 MiB each, from any host.
 
 Downloads are deleted `keepFileHours` after they were made (24 by default), by an hourly sweep of `downloads/` only. Anything else in the bucket is left alone. `media::transcript` with a `file` reads an object from the buckets of the `fileBuckets` setting (`media` by default), up to `maxDownloadMb`; a file elsewhere fails with `refused`, so an agent allowed to ask for transcripts cannot read every recording in storage.
