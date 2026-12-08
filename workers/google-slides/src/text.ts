@@ -28,13 +28,16 @@ interface Cell {
   readonly column: number;
 }
 
-const cellLocation = (cell: Cell | undefined) =>
+export const cellLocation = (cell: Cell | undefined) =>
   cell === undefined
     ? {}
     : { cellLocation: { columnIndex: cell.column, rowIndex: cell.row } };
 
 // https://developers.google.com/workspace/slides/api/reference/rest/v1/presentations/request#range
-const rangeOf = (range: { start_index?: number; end_index?: number }) => {
+export const rangeOf = (range: {
+  start_index?: number;
+  end_index?: number;
+}) => {
   if (range.end_index !== undefined) {
     return {
       endIndex: range.end_index,
@@ -106,6 +109,13 @@ export const replaceTextLive = implement(replaceText, (input) =>
 
 const hex = (color: string, at: number) =>
   Number.parseInt(color.slice(at, at + 2), 16) / 255;
+
+/** A #RRGGBB colour as Google's RgbColor, each part from 0 to 1. */
+export const rgbOf = (color: string) => ({
+  blue: hex(color, 5),
+  green: hex(color, 3),
+  red: hex(color, 1),
+});
 
 // https://developers.google.com/workspace/slides/api/reference/rest/v1/presentations.pages/text#textstyle
 const textStyleOf = (style: typeof styleText.input.Type.style) => {

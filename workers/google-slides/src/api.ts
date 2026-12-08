@@ -100,10 +100,13 @@ export const changeOne = (
 /** The requests that make one object, each answering its id in a reply of the same name. */
 export type Making =
   | "createImage"
+  | "createLine"
   | "createShape"
   | "createSlide"
   | "createTable"
-  | "duplicateObject";
+  | "createVideo"
+  | "duplicateObject"
+  | "groupObjects";
 
 /** One request that makes an object, and what changed with the new object's id. */
 export const createOne = Effect.fn("google-slides.createOne")(

@@ -6,7 +6,18 @@ export const EMU = 12_700;
 
 export interface Element {
   id: string;
-  kind: "shape" | "image" | "table";
+  kind: "shape" | "image" | "table" | "line" | "video" | "group";
+  /** A group's members. */
+  children?: Element[];
+  /** Alt text. */
+  title?: string;
+  description?: string;
+  /** A line's category, a video's YouTube id. */
+  category?: string;
+  videoId?: string;
+  /** Paragraph bullets and alignment, as last set on the whole text. */
+  bullets?: string;
+  alignment?: string;
   shapeType?: string;
   placeholder?: string;
   text?: string;
@@ -26,6 +37,9 @@ export interface Slide {
   notes: string | null;
   /** Set once the notes shape is made, which gives it an id of its own. */
   notesMade?: boolean;
+  skipped?: boolean;
+  /** The background colour as Google's RgbColor. */
+  background?: Record<string, number>;
   elements: Element[];
 }
 
@@ -81,9 +95,11 @@ export const titleSlide = (
   notes,
 });
 
-const elementOf = (deck: Deck, id: string) => {
+export const elementOf = (deck: Deck, id: string) => {
   for (const slide of deck.slides) {
-    const element = slide.elements.find((each) => each.id === id);
+    const element = slide.elements
+      .flatMap((each) => [each, ...(each.children ?? [])])
+      .find((each) => each.id === id);
     if (element !== undefined) {
       return { element, slide };
     }
@@ -91,7 +107,7 @@ const elementOf = (deck: Deck, id: string) => {
   throw new RefusedError(`The object (${id}) could not be found.`);
 };
 
-const slideOf = (deck: Deck, id: string) => {
+export const slideOf = (deck: Deck, id: string) => {
   const slide = deck.slides.find((each) => each.id === id);
   if (slide === undefined) {
     throw new RefusedError(`The page (${id}) could not be found.`);
@@ -108,7 +124,7 @@ interface TextTarget {
 }
 
 /** The text a text request names, a shape's, a cell's or a slide's notes, to read and write. */
-const textAt = (deck: Deck, target: TextTarget) => {
+export const textAt = (deck: Deck, target: TextTarget) => {
   const notes = deck.slides.find((slide) => notesId(slide) === target.objectId);
   if (notes !== undefined) {
     return {
@@ -160,7 +176,7 @@ const inPoints = (
     : dimension.magnitude / EMU;
 };
 
-const place = (
+export const place = (
   deck: Deck,
   given: {
     readonly elementProperties: Given<"createShape">["elementProperties"];

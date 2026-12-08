@@ -25,8 +25,9 @@ Every change is one Google batchUpdate, applied whole or not at all, and answers
 - A long deck is described up to a set number of slides (50 unless changed); `slides_truncated` says so, and `google-slides::pages::get` reads the rest one at a time.
 - Images come from a public https address, PNG, JPEG or GIF under 50 MB. It cannot insert a private Drive file or uploaded bytes.
 - A thumbnail is a link, valid 30 minutes, that shows the slide to anyone holding it. Give it only to the person who asked.
-- To read a deck as one plain text, `google-drive::files::read` also works. Comments and sharing are Drive's.
+- To read a deck as one plain text, `google-drive::files::read` also works. Comments, sharing and downloads go through Drive: their functions here fail with `NeedsAnotherRoute` until that route is built.
 - A 400 `ServiceRefused` after a read-then-change (`google-slides::notes::update`, `google-slides::objects::transform`) means someone changed the deck in between: call again.
+- A function fails with `NeedsAnotherRoute`: Google's API cannot do that yet. Tell the person, with the reason, and that they can do it in Google Slides for now.
 - An element inside a group moves with its group: `google-slides::objects::transform` on it fails with `GroupedElement`; transform the group instead.
 
 ## Functions
@@ -43,3 +44,8 @@ Every change is one Google batchUpdate, applied whole or not at all, and answers
 - `google-slides::text::insert`, `google-slides::text::delete`, `google-slides::text::style` — change the text of one shape or table cell.
 - `google-slides::text::replace` — replace some text everywhere in the deck, or on some slides.
 - `google-slides::notes::update` — replace a slide's speaker notes.
+- `google-slides::slides::skip`, `google-slides::slides::background` — skip a slide when presenting; fill its background.
+- `google-slides::objects::group`, `google-slides::objects::ungroup`, `google-slides::objects::alt-text`, `google-slides::objects::order` — group and ungroup elements, give them alt text, change their stacking order.
+- `google-slides::text::bullets`, `google-slides::text::align` — bulleted or numbered paragraphs; alignment.
+- `google-slides::lines::create`, `google-slides::videos::create` — a line; a YouTube video.
+- Waiting for another route, each failing with `NeedsAnotherRoute` until it is built: `google-slides::presentations::rename`, `google-slides::presentations::copy`, `google-slides::presentations::trash`, `google-slides::presentations::share`, `google-slides::presentations::export`, `google-slides::presentations::history`, `google-slides::presentations::publish`, `google-slides::comments::list`, `google-slides::comments::create` (the Drive API); `google-slides::slides::import`, `google-slides::slides::set-layout`, `google-slides::slides::transition`, `google-slides::objects::animate`, `google-slides::presentations::set-theme`, `google-slides::word-art::create`, `google-slides::images::crop` (a browser on Google's own editor); `google-slides::images::upload`, `google-slides::videos::create-from-drive`, `google-slides::charts::create` (another scope or bytes).

@@ -41,6 +41,15 @@ Every function takes `account`, the name of a connected Google account, and uses
 | `google-slides::text::replace` | Replaces some text everywhere, or on some slides |
 | `google-slides::text::style` | Bold, italic, underline, strikethrough, font, size, colour or link on text |
 | `google-slides::notes::update` | Replaces a slide's speaker notes |
+| `google-slides::slides::skip` | Skips a slide when presenting, or stops skipping it |
+| `google-slides::slides::background` | Fills a slide's background with a colour |
+| `google-slides::objects::group`, `google-slides::objects::ungroup` | Groups elements, or ungroups them |
+| `google-slides::objects::alt-text` | An element's alt text |
+| `google-slides::objects::order` | Brings elements forward or to the front, or sends them back |
+| `google-slides::text::bullets` | Bulleted or numbered paragraphs, or plain again |
+| `google-slides::text::align` | Paragraph alignment |
+| `google-slides::lines::create` | A straight, bent or curved line |
+| `google-slides::videos::create` | A YouTube video |
 
 ```sh
 pnpm --filter signalbox-connect dev
@@ -70,15 +79,42 @@ Changed in iii while the worker runs (the package README of `iii-effect`, "Setti
 | `ServiceUnavailable` | Google or connect could not be reached; the sign-in is kept | Try again later |
 | `ServiceRefused` | Slides answered with an error: 404 for an unknown deck, 400 for a request it refuses or a stale revision | Read its `reason` |
 | `UnexpectedAnswer` | Slides answered with something this worker cannot read | For a change, look before sending it again: it may have happened |
+| `NeedsAnotherRoute` | Google's API does not offer this yet; the reason names the planned route | Tell the person; do it in Google Slides meanwhile |
 | `ObjectNotFound` | `google-slides::objects::transform` or `google-slides::notes::update` named a slide or element the deck does not have | Read the deck for its object ids |
 | `GroupedElement` | `google-slides::objects::transform` named an element inside a group | Transform the group, its `group_id` |
 
-## Not here, and why
+### What Google's API does not offer
 
-- **Every account at once.** A presentation id belongs to one account, so each function acts in the one named.
-- **Images from Drive or from bytes.** Google fetches an image from a public address; a private Drive file would need a Drive scope, and uploading bytes needs connect to carry them.
-- **The thumbnail itself.** Connect answers JSON or text, never bytes, so the function answers Google's link to the image rather than the PNG.
-- **Comments and revision history** are Drive's, not the Slides API's.
+Everything a person can do in Google Slides has a function here. Where Google's Slides API has no way to do it, the function stands under the name it will keep and fails with `NeedsAnotherRoute`, naming what is missing and the route planned for it, so an agent sees the gap instead of a silence.
+
+| Function | Does | Planned route |
+| --- | --- | --- |
+| `google-slides::presentations::rename` | The title, which is its name in Drive | Drive |
+| `google-slides::presentations::copy` | Making a copy | Drive |
+| `google-slides::presentations::trash` | Moving it to the bin | Drive |
+| `google-slides::presentations::share` | Sharing with people or groups | Drive |
+| `google-slides::presentations::export` | Downloading as PPTX, PDF, text, or a slide as an image | Drive, once connect carries bytes |
+| `google-slides::presentations::history` | Version history | Drive |
+| `google-slides::presentations::publish` | Publishing to the web | Drive |
+| `google-slides::comments::list`, `google-slides::comments::create` | Reading and adding comments | Drive |
+| `google-slides::slides::import` | Importing slides from another presentation | Browser |
+| `google-slides::slides::set-layout` | Another layout for an existing slide | Browser |
+| `google-slides::slides::transition` | Slide transitions | Browser |
+| `google-slides::objects::animate` | Animations | Browser |
+| `google-slides::presentations::set-theme` | Changing the theme | Browser |
+| `google-slides::word-art::create` | Word art | Browser |
+| `google-slides::images::crop` | Cropping an image | Browser |
+| `google-slides::images::upload` | An image from Drive or a file | Drive, once connect carries bytes and the worker asks for `drive.file` |
+| `google-slides::videos::create-from-drive` | A video from Drive | The Slides API, once the worker asks for `drive.file` |
+| `google-slides::charts::create` | A chart from Google Sheets | The Slides API, once the worker asks for `spreadsheets.readonly` |
+
+- **Drive:** the Google Drive API through the `google-drive` worker, whose rename, copy, trash, permissions, export, revisions and comments functions are being ported; then these call them.
+- **Browser:** iii's `browser` worker driving Google's own Slides editor, behind the same function, so a caller cannot tell the difference. It needs the Google account signed in in the browser worker's profile, which a person does once on the machine the browser worker runs on; nothing here signs in.
+- **Scope:** another scope makes every connected account sign in again, so it waits until someone wants these.
+
+All are planned; none is built. Presenting a deck is the only thing left out: a slideshow plays on a person's own screen, and there is nothing beyond the slides and their thumbnails for an agent to do or show.
+
+Other limits: a presentation id belongs to one account, so each function acts in the one named; and `google-slides::pages::thumbnail` answers Google's link to the image, as connect answers JSON or text, never bytes.
 
 ## Permissions
 
@@ -93,6 +129,7 @@ Every function needs approval: the reading ones show what is in a person's decks
 | `src/contracts.ts`, `src/contracts/` | The functions' contracts, the shape of a page and element |
 | `src/google.ts` | The parts of Google's answers the worker reads |
 | `src/describe.ts` | Google's pages as the worker describes them |
+| `src/layout.ts`, `src/routes.ts` | Handlers: skipping, backgrounds, grouping and the like; what waits for another route |
 | `src/api.ts` | The requests to Slides: reading a deck, and one batchUpdate for every change |
 | `src/reading.ts`, `src/editing.ts`, `src/text.ts` | The handlers |
 | `tests/` | The handlers against a stand-in for connect and a fake of Slides |

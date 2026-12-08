@@ -14,11 +14,24 @@ import {
   transformObjectLive,
 } from "./editing.ts";
 import {
+  alignTextLive,
+  createLineLive,
+  createVideoLive,
+  groupObjectsLive,
+  orderObjectsLive,
+  setAltTextLive,
+  setBackgroundLive,
+  setBulletsLive,
+  skipSlideLive,
+  ungroupObjectsLive,
+} from "./layout.ts";
+import {
   getPageLive,
   getPresentationLive,
   getThumbnailLive,
   readPresentationLive,
 } from "./reading.ts";
+import { routesLive } from "./routes.ts";
 import {
   deleteTextLive,
   insertTextLive,
@@ -46,5 +59,16 @@ export const functions = serve(
   deleteTextLive,
   replaceTextLive,
   styleTextLive,
-  updateNotesLive
+  updateNotesLive,
+  skipSlideLive,
+  setBackgroundLive,
+  groupObjectsLive,
+  ungroupObjectsLive,
+  setAltTextLive,
+  orderObjectsLive,
+  setBulletsLive,
+  alignTextLive,
+  createLineLive,
+  createVideoLive,
+  ...routesLive
 );
