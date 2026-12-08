@@ -3,8 +3,7 @@
 // token only works with the OAuth app it was issued to, which must be the one set for the suite.
 // It is renewed once, the service says who it is, and from then on it is an account like any
 // other. No token passes through a call.
-import { Effect, Option } from "effect";
-import type { Redacted } from "effect";
+import { Effect, Option, Redacted } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 
 import {
@@ -46,10 +45,10 @@ const refused = (
 
 // Only a secret made for the import is read as a refresh token, and deleted once connect has its
 // own: never a key, a client secret or a token another worker reads.
-const IMPORT_PREFIX = "IMPORT_";
+export const IMPORT_PREFIX = "IMPORT_";
 
 /** The refresh token the export put in the store, read by reference. */
-const exported = Effect.fnUntraced(function* exported(
+export const exported = Effect.fnUntraced(function* exported(
   reference: string,
   suite: string,
   account: string
@@ -117,6 +116,18 @@ const renewExport = (
     }
     const aside = `${name}_RENEWED`;
     if (yield* put(aside, Option.none())) {
+      // The export still holding the token this renewal spent is of no use to anyone: it goes.
+      // One the exporter wrote again meanwhile holds something else, and stays.
+      const left = yield* store
+        .read(name)
+        .pipe(Effect.orElseSucceed(Option.none));
+      if (
+        Option.isSome(left) &&
+        Redacted.value(left.value) === Redacted.value(token) &&
+        given.auth.rotating_refresh_tokens === true
+      ) {
+        yield* store.remove(name).pipe(Effect.ignore);
+      }
       return { answer, parked: aside };
     }
     return yield* refused(
@@ -294,6 +305,19 @@ export const importLive = implement(importAccount, (input) =>
       }
       yield* announceConnected(suiteName(given), record, at);
       // The imported copy has done its job; connect keeps its own.
+      // An export left beside the parked copy still holding what was read goes too; one written
+      // again meanwhile stays.
+      if (parked !== undefined && parked !== name) {
+        const left = yield* store
+          .read(name)
+          .pipe(Effect.orElseSucceed(Option.none));
+        if (
+          Option.isSome(left) &&
+          Redacted.value(left.value) === Redacted.value(token)
+        ) {
+          yield* store.remove(name).pipe(Effect.ignore);
+        }
+      }
       yield* store.remove(parked ?? name).pipe(
         Effect.catch(({ message }) =>
           Effect.sync(() => {

@@ -44,6 +44,8 @@ type Scope = (typeof SCOPES)[number];
 export interface World {
   /** The token store refuses writes while this is set. */
   storeDown: boolean;
+  /** The token store refuses the next write only. */
+  failNextWrite: boolean;
   /** How many values the token store has taken. */
   writes: number;
   /** How many times the token store has been read. */
@@ -60,7 +62,12 @@ export interface World {
 }
 
 const makeLayer = (
-  world: { storeDown: boolean; writes: number; reads: number },
+  world: {
+    storeDown: boolean;
+    failNextWrite: boolean;
+    writes: number;
+    reads: number;
+  },
   changes: PubSub.PubSub<string>,
   secrets: Map<string, string>,
   state: MemoryState,
@@ -83,7 +90,8 @@ const makeLayer = (
       }),
     write: (name, value, expected) =>
       Effect.suspend(() => {
-        if (world.storeDown) {
+        if (world.storeDown || world.failNextWrite) {
+          world.failNextWrite = false;
           return Effect.fail(
             new TokenStoreFailed({
               operation: "save a sign-in",
@@ -129,7 +137,7 @@ export const makeWorld = (changed: Partial<Settings> = {}): World => {
   const secrets = new Map<string, string>();
   const state = memoryState();
   const events: AccountEvent[] = [];
-  const world = { reads: 0, storeDown: false, writes: 0 };
+  const world = { failNextWrite: false, reads: 0, storeDown: false, writes: 0 };
   const changes = Effect.runSync(PubSub.unbounded<string>());
   const ask = (functionId: string, payload: unknown): unknown =>
     state(functionId, payload)?.value;
