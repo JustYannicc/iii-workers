@@ -42,5 +42,6 @@ It needs `signalbox-connect` running on the same engine and a Google account wit
 - `google-docs::tables::insert`, `google-docs::images::insert`, `google-docs::page-breaks::insert` — an empty table, an image from a public address, or a page break.
 - `google-docs::named-ranges::create`, `google-docs::named-ranges::delete`, `google-docs::named-ranges::replace` — a name on a range that survives edits, removing it, and replacing the text it covers.
 - `google-docs::documents::batch-update` — Google's own batchUpdate requests, applied together, for anything else.
+- `google-docs::on-config-change` — re-reads the worker's settings when the configuration worker reports a change; the configuration worker's event runs it, nothing else should.
 
 Every edit answers the document's new `revision_id`.

@@ -6,7 +6,7 @@ import { serve } from "iii-effect";
 
 import { getDocumentLive, getTextLive } from "../src/read.ts";
 import { settings } from "../src/settings.ts";
-import type { DocsSettings } from "../src/settings.ts";
+import type { GoogleDocsSettings } from "../src/settings.ts";
 import { handlers } from "../src/write.ts";
 
 export const textRun = (start: number, content: string) => ({
@@ -126,7 +126,7 @@ export const DOCUMENT = {
 };
 
 /** Every function, on fixed settings. */
-export const functions = (given: Partial<DocsSettings> = {}) =>
+export const functions = (given: Partial<GoogleDocsSettings> = {}) =>
   serve(getDocumentLive, getTextLive, ...handlers).pipe(
     Layer.provide(
       settings.of({ getMaxChars: 100_000, textMaxChars: 100_000, ...given })
