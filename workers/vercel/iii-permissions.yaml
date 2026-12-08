@@ -1,0 +1,20 @@
+# Agent permissions for the vercel worker. First match wins.
+#
+# Every function only reads, and none returns a secret (environment variable values and deploy
+# hook addresses are withheld by connect), so an agent may call them all without approval. A
+# function that changes Vercel (deploy, cancel, promote, set a variable) acts in the person's
+# name: when one is added, leave it out of this list, so it needs approval.
+#
+# No process loads this file at runtime: the live policy is the approval-gate configuration
+# entry of the deployment. This file records the posture the worker is written for.
+version: 1
+
+rules:
+  - vercel::user::get
+  - vercel::teams::list
+  - vercel::projects::list
+  - vercel::projects::get
+  - vercel::deployments::list
+  - vercel::deployments::get
+  - vercel::deployments::events
+  - vercel::env::list
