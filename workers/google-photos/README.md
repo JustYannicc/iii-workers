@@ -62,7 +62,7 @@ Picked items cannot go into the worker's albums: Google lets an app add only ite
 
 ## Not built yet
 
-What a person can do in Google Photos that Google's API does not offer, or that connect cannot carry yet, each has its function already. It fails with `NotOffered`, naming what is missing and the route planned, so the gap is never silent.
+What a person can do in Google Photos that Google's API does not offer, or that connect cannot carry yet, each has its function already, with the input and output it will keep. It fails with `NotOffered`, naming what is missing and the route planned, so the gap is never silent and a caller's code does not change the day the route is built.
 
 | Function | A person can | Route planned |
 | --- | --- | --- |
@@ -72,7 +72,10 @@ What a person can do in Google Photos that Google's API does not offer, or that 
 | `google-photos::library::update` | Favourite, archive, change date, time or location | The browser worker |
 | `google-photos::library::edit` | Crop, adjust, filters, Magic Eraser | The browser worker |
 | `google-photos::my-albums::list` | See their own albums and those shared with them | The browser worker |
-| `google-photos::sharing::share` | Share by link or with people; join or leave shared albums | The browser worker (Google took sharing out of the Library API on 31 March 2025) |
+| `google-photos::my-albums::update` | Rename their own albums, add or remove their photos | The browser worker (the Library API changes only albums this app made) |
+| `google-photos::albums::delete` | Delete an album, theirs or this app's | The browser worker (the Library API deletes no album) |
+| `google-photos::sharing::share` | Share photos or an album by link or with people | The browser worker (Google took sharing out of the Library API on 31 March 2025) |
+| `google-photos::shared-albums::join`, `google-photos::shared-albums::leave` | Join or leave an album shared with them | The browser worker (taken out of the Library API on 31 March 2025) |
 | `google-photos::people::list` | See the people and pets Google recognises | The browser worker |
 | `google-photos::memories::list` | See memories and highlights | The browser worker |
 | `google-photos::creations::create` | Make collages, animations, highlight videos | The browser worker |
