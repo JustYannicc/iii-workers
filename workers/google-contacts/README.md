@@ -14,13 +14,21 @@ Google lets no app register itself, so whoever runs the engine sets up one Googl
 pnpm call connect::accounts::sign-in '{"service":"google-contacts","account":"work"}'   # the link to open
 ```
 
-It asks Google for three scopes. Each was checked on its method's page in the [People API reference](https://developers.google.com/people/api/rest):
+The worker registers two services of the Google suite, each with its own scopes, checked on its method's page in the [People API reference](https://developers.google.com/people/api/rest):
 
-| Scope | For |
-| --- | --- |
-| `https://www.googleapis.com/auth/contacts` | Saved contacts and contact groups: read and change (it includes `contacts.readonly`) |
-| `https://www.googleapis.com/auth/contacts.other.readonly` | Other contacts, people the person exchanged mail with but never saved: search, list, copy into saved contacts. `contacts` does not cover them |
-| `https://www.googleapis.com/auth/directory.readonly` | The Workspace directory of the person's organization. A personal Google account has none: its directory functions answer with Google's refusal |
+| Service | Scope | For |
+| --- | --- | --- |
+| `google-contacts` (Google Contacts) | `https://www.googleapis.com/auth/contacts` | Saved contacts and contact groups: read and change (it includes `contacts.readonly`) |
+|  | `https://www.googleapis.com/auth/contacts.other.readonly` | Other contacts, people the person exchanged mail with but never saved: search, list, copy into saved contacts. `contacts` does not cover them |
+| `google-contacts-directory` (Google Contacts directory) | `https://www.googleapis.com/auth/directory.readonly` | The Workspace directory of the person's organization: `google-contacts::directory::search`, `::directory::list`, and `google-contacts::people::get` / `::get-many` of a directory person (`people/` and digits) |
+
+**Turn the directory on only for a Workspace account** (a work or school account of an organization on Google Workspace). It is left unticked on connect's page: a personal Google account has no directory, and asking it for that scope must not keep Contacts itself off. For a Workspace account, tick **Google Contacts directory** as well, or:
+
+```sh
+pnpm call connect::accounts::sign-in '{"service":"google-contacts-directory","account":"work"}'
+```
+
+Without it, the directory functions fail with `SignInRequired` (or `AccountNotFound`) and its `sign_in_url`; every other function works.
 
 An account connected when this worker asked for read-only scopes signs in again once to turn the new ones on.
 
@@ -141,12 +149,13 @@ Each call's wide event carries counts and ids: how many people a search found, h
 
 | File | For |
 | --- | --- |
-| `src/service.ts` | Contacts in the Google suite: its address and scopes |
+| `src/service.ts` | Contacts and its directory in the Google suite: their address, scopes, and the directory's opt-in |
 | `src/contracts.ts`, `src/contracts/` | The functions' contracts by resource, and the shape of a person and a group |
 | `src/people.ts` | Search, get, get-many, list |
 | `src/changes.ts` | Create, update, delete, photos |
 | `src/groups.ts` | Contact groups and members |
-| `src/others.ts` | Other contacts and the directory |
+| `src/others.ts` | Other contacts |
+| `src/directory.ts`, `src/contracts/directory.ts` | The Workspace directory, through the directory service |
 | `src/duplicates.ts`, `src/merge.ts` | Merge & fix: duplicates and merge |
 | `src/files.ts`, `src/formats.ts` | Export and import, and the vCard and CSV formats |
 | `src/planned.ts` | What Google's API does not offer, failing with the planned route |
@@ -155,4 +164,4 @@ Each call's wide event carries counts and ids: how many people a search found, h
 | `src/warm-up.ts` | The memory of which account and source had their warm-up |
 | `src/served.ts` | Every function the worker serves |
 | `tests/` | The handlers against a stand-in for connect |
-| `live/` | A fake People API for the local proof (`packages/google-suite`'s README) |
+| `live/` | A fake People API for the local proof (`packages/google-suite`'s README): `fake.ts` for Contacts, `directory-fake.ts` for the directory; pass both to the stand-in |

@@ -100,6 +100,11 @@ await test("the directory is searched and listed by one source at a time", async
     sources: "DIRECTORY_SOURCE_TYPE_DOMAIN_CONTACT",
   });
   assert.equal(sent[1]?.path, "/v1/people:listDirectoryPeople");
+  // The directory is its own service, turned on only for Workspace accounts.
+  assert.deepEqual(
+    sent.map((each) => each.service),
+    ["google-contacts-directory", "google-contacts-directory"]
+  );
   assert.equal(found.success.people[0]?.resource_name, "people/1001");
 });
 
@@ -130,6 +135,15 @@ await test("reading many people reads each, and lists the ones Google refused as
     "/v1/people/c1",
     "/v1/people/c404",
   ]);
+  // A directory person is read through the directory service, a saved contact through Contacts.
+  assert.deepEqual(
+    sent.map((each) => `${each.path} ${each.service}`).toSorted(),
+    [
+      "/v1/people/1001 google-contacts-directory",
+      "/v1/people/c1 google-contacts",
+      "/v1/people/c404 google-contacts",
+    ]
+  );
   assert.ok(result._tag === "Success");
   assert.deepEqual(
     result.success.people.map((each) => each.resource_name),

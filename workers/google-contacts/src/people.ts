@@ -13,7 +13,7 @@ import {
   personOf,
   Text,
 } from "./person.ts";
-import { service } from "./service.ts";
+import { directory, service } from "./service.ts";
 import { warmOnce } from "./warm-up.ts";
 
 // https://developers.google.com/people/api/rest/v1/SearchResponse
@@ -126,20 +126,29 @@ export const searchPeopleLive = implement(searchPeople, (input) =>
 export const personPath = (resourceName: string, suffix = "") =>
   `/v1/people/${encodeURIComponent(resourceName.slice("people/".length))}${suffix}`;
 
-/** One person as Google answers it, read with `fields`. */
+/** A directory person's name is people/ and digits; a saved contact's is people/c and an id. */
+const isDirectoryPerson = (resourceName: string) =>
+  /^people\/\d+$/u.test(resourceName);
+
+/**
+ * One person as Google answers it, read with `fields`. A directory person is read through the
+ * directory service, whose sign-in holds the scope Google asks for them.
+ */
 export const readPerson = (
   account: string | undefined,
   resourceName: string,
   fields: string = DETAIL_FIELDS
-) =>
-  service
+) => {
+  const through = isDirectoryPerson(resourceName) ? directory : service;
+  return through
     .send({
       account,
       method: "GET",
       path: personPath(resourceName),
       query: { personFields: fields },
     })
-    .pipe(service.as(GooglePerson));
+    .pipe(through.as(GooglePerson));
+};
 
 export const getPersonLive = implement(getPerson, (input) =>
   Effect.gen(function* get() {
