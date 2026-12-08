@@ -5,6 +5,7 @@ import { test } from "node:test";
 
 import { Effect } from "effect";
 import { call, waitFor } from "iii-effect";
+import { stateGet, stateSet } from "iii-effect/state";
 import type { Answer, Sent } from "signalbox-connect/testing";
 
 import {
@@ -50,7 +51,11 @@ const settled = async (
             result._tag === "Success"
               ? result.success.scheduled.find((each) => each.id === id)
               : undefined;
-          return row !== undefined && row.status !== "waiting";
+          return (
+            row !== undefined &&
+            row.status !== "waiting" &&
+            row.status !== "sending"
+          );
         })
       )
     )
@@ -224,5 +229,95 @@ await test("a time without its offset, a draft that is gone, and an unknown id a
   assert.ok(
     unknown._tag === "Failure" && unknown.failure instanceof ScheduleNotFound
   );
+  await dispose();
+});
+
+const SCOPE = "gmail.scheduled";
+
+/** Change a row under the worker's feet, as another process or an earlier run would have. */
+const edit = async (
+  run: ReturnType<typeof scheduler>["run"],
+  id: string,
+  change: Record<string, unknown>
+) =>
+  await run(
+    call(stateGet, { key: id, scope: SCOPE }).pipe(
+      Effect.flatMap((row) =>
+        call(stateSet, {
+          key: id,
+          scope: SCOPE,
+          value: {
+            ...(typeof row === "object" && row !== null ? row : {}),
+            ...change,
+          },
+        })
+      )
+    )
+  );
+
+await test("a run replayed after a crash mid-send counts Gmail's 404 as sent, not gone", async () => {
+  const { dispose, run } = scheduler([
+    refused(404, "Requested entity was not found."),
+  ]);
+  const created = await run(
+    call(createScheduled, {
+      account: "work",
+      draft_id: "r1",
+      send_at: soon(300),
+    })
+  );
+  assert.ok(created._tag === "Success");
+  // An earlier run asked Gmail once and died before it could record the answer.
+  await edit(run, created.success.id, { send_attempts: 1 });
+  const row = await settled(run, created.success.id);
+  assert.equal(row.status, "sent");
+  assert.equal(row.send_attempts, 2);
+  await dispose();
+});
+
+await test("a cancel that comes once the send has begun stops nothing and says so", async () => {
+  const { dispose, run, sent } = scheduler([ok({ id: "m9", threadId: "t9" })]);
+  const created = await run(
+    call(createScheduled, {
+      account: "work",
+      draft_id: "r1",
+      send_at: soon(300),
+    })
+  );
+  assert.ok(created._tag === "Success");
+  await edit(run, created.success.id, { status: "sending" });
+  const cancelled = await run(
+    call(cancelScheduled, { id: created.success.id })
+  );
+  assert.ok(cancelled._tag === "Success");
+  assert.equal(cancelled.success.status, "sending");
+  const row = await settled(run, created.success.id);
+  assert.equal(row.status, "sent");
+  assert.equal(
+    sent.filter((each) => each.path.endsWith("/drafts/send")).length,
+    1
+  );
+  await dispose();
+});
+
+await test("a failed send can be dismissed, and leaves the open list", async () => {
+  const { dispose, run } = scheduler([refused(400, "Invalid To header")]);
+  const created = await run(
+    call(createScheduled, {
+      account: "work",
+      draft_id: "r1",
+      send_at: soon(100),
+    })
+  );
+  assert.ok(created._tag === "Success");
+  await settled(run, created.success.id);
+  const dismissed = await run(
+    call(cancelScheduled, { id: created.success.id })
+  );
+  assert.ok(dismissed._tag === "Success");
+  assert.equal(dismissed.success.status, "cancelled");
+  const open = await run(call(listScheduled, {}));
+  assert.ok(open._tag === "Success");
+  assert.deepEqual(open.success.scheduled, []);
   await dispose();
 });

@@ -65,7 +65,7 @@ export const listSnoozed = defineFunction({
 export const cancelSnoozed = defineFunction({
   ...writes,
   description:
-    "Unsnoozes a conversation: puts it back in the inbox now and stops the wait.",
+    "Unsnoozes a conversation: puts it back in the inbox now and stops the wait. A snooze that failed to come back is put back and dismissed.",
   error: Schema.Union([Failure, ScheduleNotFound]),
   id: "gmail::snoozed::cancel",
   input: Schema.Struct({ id: Id }),

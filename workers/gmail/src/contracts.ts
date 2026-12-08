@@ -73,6 +73,7 @@ export {
   updateVacation,
   Vacation,
 } from "./preference-contracts.ts";
+export { NotOffered } from "./not-offered.ts";
 export {
   checkMailFrom,
   createDelegate,
@@ -82,20 +83,21 @@ export {
   deleteForever,
   deleteForwardingAddress,
   deleteSendAs,
+  Display,
   emptySpam,
   emptyTrash,
   getDisplay,
+  getStorage,
   listDelegates,
   listTemplates,
   muteThread,
-  NotOffered,
   reportPhishing,
   saveTemplate,
   sendConfidential,
   updateAutoForwarding,
   updateDisplay,
   verifySendAs,
-} from "./refusals.ts";
+} from "./refusal-contracts.ts";
 export {
   blockSender,
   listBlocked,
@@ -129,6 +131,7 @@ export {
   updateSendAs,
 } from "./send-as-contracts.ts";
 export {
+  ConflictingChanges,
   LabelNotFound,
   modifyMessages,
   modifyThreads,

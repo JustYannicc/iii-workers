@@ -1,11 +1,12 @@
 // What the durable workflows (scheduled sends, snoozes) keep for listing: one row per run in a
-// state scope of iii's state worker, written when it starts and when it ends.
+// state scope of iii's state worker. A waiting row is moved on once, by compare-and-set: by the
+// run when its time comes, or by a cancel before that, never both.
 import { randomBytes } from "node:crypto";
 
-import { Effect, Schema } from "effect";
+import { Effect, Schedule, Schema } from "effect";
 import { call } from "iii-effect";
 import type { CallFailed } from "iii-effect";
-import { stateGet, stateList, stateSet } from "iii-effect/state";
+import { stateGet, stateList, stateSet, stateSwap } from "iii-effect/state";
 import { ServiceUnavailable } from "signalbox-connect/contracts";
 
 import { InvalidTime } from "./scheduled-contracts.ts";
@@ -58,6 +59,14 @@ export const rowsIn = <A extends Row>(
       ),
     put: (row: A) =>
       call(stateSet, { key: row.id, scope, value: row }).pipe(Effect.asVoid),
+    /**
+     * Replace `expected` with `next` only if the row is still `expected`: the run and a cancel
+     * both move a waiting row on, and only one of them may.
+     */
+    swap: (expected: A, next: A) =>
+      call(stateSwap, { expected, key: next.id, scope, value: next }).pipe(
+        Effect.map((answer) => answer.swapped)
+      ),
   };
 };
 
@@ -79,3 +88,20 @@ export const timeOf = (field: string, text: string) => {
 /** How long until a time; zero when it is past. */
 export const untilTime = (iso: string) =>
   Math.max(0, Date.parse(iso) - Date.now());
+
+/** Retries a state call through a short outage: up to about half a minute. */
+export const throughOutage = Schedule.max([
+  Schedule.exponential("500 millis"),
+  Schedule.recurs(6),
+]);
+
+const LOST = new Set(["ServiceUnavailable", "UnexpectedAnswer", "CallFailed"]);
+
+/** A failure worth asking again: the answer was lost, or Gmail is briefly unwell (429, 5xx). */
+export const passing = (failure: {
+  readonly _tag: string;
+  readonly status?: number;
+}): boolean =>
+  LOST.has(failure._tag) ||
+  (failure._tag === "ServiceRefused" &&
+    (failure.status === 429 || (failure.status ?? 0) >= 500));

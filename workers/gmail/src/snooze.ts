@@ -6,7 +6,15 @@ import { call, CallFailed, EvlogLogger, implement } from "iii-effect";
 import { ServiceUnavailable } from "signalbox-connect/contracts";
 
 import { modifyThreads } from "./modify-contracts.ts";
-import { newId, rowsIn, timeOf, unavailable, untilTime } from "./rows.ts";
+import {
+  newId,
+  passing,
+  rowsIn,
+  throughOutage,
+  timeOf,
+  unavailable,
+  untilTime,
+} from "./rows.ts";
 import { ScheduleNotFound } from "./scheduled-contracts.ts";
 import {
   cancelSnoozed,
@@ -60,7 +68,7 @@ export const SnoozeLive = Snooze.toLayer((payload) =>
     // Putting a conversation back is safe to repeat, so the activity retries on its own.
     const outcome = yield* Activity.make({
       execute: backInInbox(payload.account, payload.thread_id).pipe(
-        Effect.retry({ times: 2 }),
+        Effect.retry({ schedule: throughOutage, while: passing }),
         Effect.match({
           onFailure: (failure) => ({
             failure: failure._tag,
@@ -75,18 +83,22 @@ export const SnoozeLive = Snooze.toLayer((payload) =>
       name: "back",
       success: Outcome,
     });
+    // Only a row still waiting takes the outcome: a cancel that came first keeps its own.
     yield* Activity.make({
       error: CallFailed,
       execute: rows.get(payload.id).pipe(
         Effect.flatMap((row) =>
-          row._tag === "None"
+          row._tag === "None" || row.value.status !== "waiting"
             ? Effect.void
-            : rows.put({
-                ...row.value,
-                ...outcome,
-                finished_at: new Date().toISOString(),
-              })
-        )
+            : rows
+                .swap(row.value, {
+                  ...row.value,
+                  ...outcome,
+                  finished_at: new Date().toISOString(),
+                })
+                .pipe(Effect.asVoid)
+        ),
+        Effect.retry(throughOutage)
       ),
       name: "record",
     });
@@ -101,16 +113,26 @@ const payloadOf = (row: Snoozed) => ({
   until: row.until,
 });
 
+const put = (
+  account: string,
+  threadId: string,
+  change: { archive: boolean; read?: boolean }
+) =>
+  relabel(account, threadId, change).pipe(
+    Effect.catchTag("CallFailed", (failure) =>
+      Effect.fail(unanswered(failure))
+    ),
+    // Archiving or putting back names no label and asks nothing that conflicts.
+    Effect.catchTags({
+      ConflictingChanges: Effect.die,
+      LabelNotFound: Effect.die,
+    })
+  );
+
 export const createSnoozedLive = implement(createSnoozed, (input) =>
   Effect.gen(function* create() {
     const log = yield* EvlogLogger;
     const until = yield* timeOf("until", input.until);
-    yield* relabel(input.account, input.thread_id, { archive: true }).pipe(
-      Effect.catchTag("CallFailed", (failure) =>
-        Effect.fail(unanswered(failure))
-      ),
-      Effect.catchTag("LabelNotFound", Effect.die)
-    );
     const row: Snoozed = {
       account: input.account,
       id: newId(),
@@ -119,7 +141,20 @@ export const createSnoozedLive = implement(createSnoozed, (input) =>
       thread_id: input.thread_id,
       until,
     };
+    // The row first: a conversation is never archived without a snooze to bring it back.
     yield* rows.put(row).pipe(Effect.mapError(unavailable));
+    yield* put(input.account, input.thread_id, { archive: true }).pipe(
+      Effect.tapError((failure) =>
+        rows
+          .put({
+            ...row,
+            failure: failure._tag,
+            finished_at: new Date().toISOString(),
+            status: "failed",
+          })
+          .pipe(Effect.ignore)
+      )
+    );
     yield* Snooze.execute(payloadOf(row), { discard: true });
     log.set({ gmail: { snooze_id: row.id, thread_id: row.thread_id } });
     return row;
@@ -138,27 +173,28 @@ export const listSnoozedLive = implement(listSnoozed, (input) =>
 
 export const cancelSnoozedLive = implement(cancelSnoozed, ({ id }) =>
   Effect.gen(function* cancel() {
-    const found = yield* rows.get(id).pipe(Effect.mapError(unavailable));
-    if (found._tag === "None") {
-      return yield* new ScheduleNotFound({ id });
+    for (;;) {
+      const found = yield* rows.get(id).pipe(Effect.mapError(unavailable));
+      if (found._tag === "None") {
+        return yield* new ScheduleNotFound({ id });
+      }
+      const row = found.value;
+      if (row.status !== "waiting" && row.status !== "failed") {
+        return row;
+      }
+      const cancelled: Snoozed = {
+        ...row,
+        finished_at: new Date().toISOString(),
+        status: "cancelled",
+      };
+      if (yield* rows.swap(row, cancelled).pipe(Effect.mapError(unavailable))) {
+        if (row.status === "waiting") {
+          yield* Snooze.interrupt(yield* Snooze.executionId(payloadOf(row)));
+        }
+        // Back in the inbox either way: unsnoozing, or dismissing one that failed to come back.
+        yield* put(row.account, row.thread_id, { archive: false, read: false });
+        return cancelled;
+      }
     }
-    const row = found.value;
-    if (row.status !== "waiting") {
-      return row;
-    }
-    yield* Snooze.interrupt(yield* Snooze.executionId(payloadOf(row)));
-    yield* backInInbox(row.account, row.thread_id).pipe(
-      Effect.catchTag("CallFailed", (failure) =>
-        Effect.fail(unanswered(failure))
-      ),
-      Effect.catchTag("LabelNotFound", Effect.die)
-    );
-    const cancelled: Snoozed = {
-      ...row,
-      finished_at: new Date().toISOString(),
-      status: "cancelled",
-    };
-    yield* rows.put(cancelled).pipe(Effect.mapError(unavailable));
-    return cancelled;
   })
 );
