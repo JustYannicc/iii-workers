@@ -42,10 +42,12 @@ export interface Batch {
 }
 
 /** Send the requests, all applied or none, and answer Google's reply. */
-export const apply = Effect.fn("slides.apply")(function* apply(batch: Batch) {
+export const apply = Effect.fn("google-slides.apply")(function* apply(
+  batch: Batch
+) {
   const log = yield* EvlogLogger;
   log.set({
-    slides: {
+    "google-slides": {
       presentation: batch.presentation_id,
       // The kinds of request, such as createShape: never their text.
       requests: batch.requests.flatMap((request) => Object.keys(request)),
@@ -104,27 +106,29 @@ export type Making =
   | "duplicateObject";
 
 /** One request that makes an object, and what changed with the new object's id. */
-export const createOne = Effect.fn("slides.createOne")(function* createOne(
-  target: Target,
-  kind: Making,
-  body: Readonly<Record<string, unknown>>
-) {
-  const answer = yield* apply({
-    account: target.account,
-    presentation_id: target.presentation_id,
-    requests: [{ [kind]: body }],
-  });
-  // https://developers.google.com/workspace/slides/api/reference/rest/v1/presentations/response
-  const reply = yield* Effect.succeed(answer.replies?.[0]).pipe(
-    service.as(
-      Schema.Record(
-        Schema.Literal(kind),
-        Schema.Struct({ objectId: Schema.String })
+export const createOne = Effect.fn("google-slides.createOne")(
+  function* createOne(
+    target: Target,
+    kind: Making,
+    body: Readonly<Record<string, unknown>>
+  ) {
+    const answer = yield* apply({
+      account: target.account,
+      presentation_id: target.presentation_id,
+      requests: [{ [kind]: body }],
+    });
+    // https://developers.google.com/workspace/slides/api/reference/rest/v1/presentations/response
+    const reply = yield* Effect.succeed(answer.replies?.[0]).pipe(
+      service.as(
+        Schema.Record(
+          Schema.Literal(kind),
+          Schema.Struct({ objectId: Schema.String })
+        )
       )
-    )
-  );
-  const log = yield* EvlogLogger;
-  const { objectId } = reply[kind];
-  log.set({ slides: { created: objectId } });
-  return { ...changed(answer), object_id: objectId };
-});
+    );
+    const log = yield* EvlogLogger;
+    const { objectId } = reply[kind];
+    log.set({ "google-slides": { created: objectId } });
+    return { ...changed(answer), object_id: objectId };
+  }
+);

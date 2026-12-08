@@ -151,7 +151,7 @@ const DECK = {
   title: "Plans",
 };
 
-const isRead = (event: object) => "slides" in event;
+const isRead = (event: object) => "google-slides" in event;
 
 await test("a presentation is described in points, its groups opened and its texts cut at the setting", async () => {
   const { run, sent } = slides(
@@ -174,7 +174,7 @@ await test("a presentation is described in points, its groups opened and its tex
         fields:
           "presentationId,title,locale,revisionId,pageSize,layouts(objectId,layoutProperties),slides",
       },
-      service: "slides",
+      service: "google-slides",
     },
   ]);
   assert.ok(result._tag === "Success");

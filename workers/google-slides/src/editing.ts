@@ -77,7 +77,7 @@ export const createPresentationLive = implement(
           path: "/v1/presentations",
         })
         .pipe(service.as(Presentation));
-      log.set({ slides: { created: deck.presentationId } });
+      log.set({ "google-slides": { created: deck.presentationId } });
       return {
         edit_link: editLink(deck.presentationId),
         presentation_id: deck.presentationId,

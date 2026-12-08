@@ -14,9 +14,9 @@ import {
 export const getPresentation = defineFunction({
   ...reads,
   description:
-    "Describes a Google Slides presentation: its title, page size, layouts, and each slide's elements with their kind, position, size and the start of their text. Use the object ids it gives to change the deck. Long decks are cut after slideLimit slides (50 unless changed); read the rest with slides::pages::get.",
+    "Describes a Google Slides presentation: its title, page size, layouts, and each slide's elements with their kind, position, size and the start of their text. Use the object ids it gives to change the deck. Long decks are cut after slideLimit slides (50 unless changed); read the rest with google-slides::pages::get.",
   error: Failure,
-  id: "slides::presentations::get",
+  id: "google-slides::presentations::get",
   input: Schema.Struct({ account, presentation_id: presentationId }),
   output: Schema.Struct({
     edit_link: Schema.String,
@@ -49,7 +49,7 @@ export const readPresentation = defineFunction({
   description:
     "Reads the text of a Google Slides presentation, slide by slide in order: the text of each shape and table cell with its object id, and each slide's speaker notes.",
   error: Failure,
-  id: "slides::presentations::read",
+  id: "google-slides::presentations::read",
   input: Schema.Struct({ account, presentation_id: presentationId }),
   output: Schema.Struct({
     presentation_id: Schema.String,
@@ -81,7 +81,7 @@ export const getPage = defineFunction({
   description:
     "Describes one page of a Google Slides presentation, a slide, layout or master, by its object id: its elements with their kind, position, size and the start of their text.",
   error: Failure,
-  id: "slides::pages::get",
+  id: "google-slides::pages::get",
   input: Schema.Struct({
     account,
     page_id: objectId,
@@ -95,7 +95,7 @@ export const getThumbnail = defineFunction({
   description:
     "Renders a slide as a PNG and answers a link to it. Anyone with the link sees the image as the account that asked, for 30 minutes. Each one counts as an expensive read against Google's quota.",
   error: Failure,
-  id: "slides::pages::thumbnail",
+  id: "google-slides::pages::thumbnail",
   input: Schema.Struct({
     account,
     page_id: objectId,
