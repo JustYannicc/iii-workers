@@ -272,3 +272,16 @@ await test("a contract input without an account states the effect alone", () => 
   assert.deepEqual(reads.guard.facts({ query: "x" }), { effect: "read" });
   assert.deepEqual(writes.guard.facts({ account: 3 }), { effect: "write" });
 });
+
+await test("when the default account answers though connect lists none with the service on, the result names it", async () => {
+  const { asked, result } = await run(
+    [account("personal", ["drive"]), account("work", ["drive"])],
+    () => Effect.succeed("answered")
+  );
+  assert.deepEqual(asked, [undefined]);
+  assert.ok(result._tag === "Success");
+  // `account("personal", …)` is the one marked default.
+  assert.deepEqual(result.success.found, [
+    { account: "personal", hit: "answered" },
+  ]);
+});
