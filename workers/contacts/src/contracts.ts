@@ -69,9 +69,17 @@ export const PersonDetails = Schema.Struct({
       type: Schema.NullOr(Schema.String),
     })
   ),
-  biographies: Schema.Array(Schema.String).annotate({
-    description: "The notes kept about the person.",
-  }),
+  biographies: Schema.Array(
+    Schema.Struct({
+      content_type: Schema.NullOr(
+        Schema.Literals(["text_plain", "text_html"])
+      ).annotate({
+        description:
+          "text_html when the note is HTML markup; null when Google does not say.",
+      }),
+      value: Schema.String,
+    })
+  ).annotate({ description: "The notes kept about the person." }),
   birthdays: Schema.Array(
     Schema.Struct({
       date: Schema.NullOr(Schema.String).annotate({
@@ -105,7 +113,7 @@ export const searchPeople = defineFunction({
     ),
     query: Schema.NonEmptyString.annotate({
       description:
-        "The start of a word in a name, email address or phone number, such as ada or +4179.",
+        "The start of a word in a name, email address, phone number or (saved contacts only) organization, such as ada or +4179.",
     }),
   }),
   output: Schema.Struct({

@@ -20,8 +20,8 @@ Google keeps two kinds of people: saved contacts, which the person added, and ot
 ## Boundaries
 
 - It only reads. It cannot add, change or delete contacts or contact groups.
-- A search matches the start of words, so `ada` finds Ada but `da` does not. It answers at most 30 people per source and account, with no further pages.
-- A contact saved or changed moments ago may be missing from a search: Google's search cache lags one request behind. Search again before telling a person someone is not there.
+- A search matches the start of words in names, email addresses, phone numbers and, for saved contacts, organizations, so `ada` finds Ada but `da` does not. It answers at most 30 people per source and account, with no further pages.
+- A search can miss anything changed in an account since the worker last searched it, the first search after the worker starts included: Google's search cache is refreshed after each request. Search again before telling a person someone is not there.
 - Other contacts carry only names, email addresses and phone numbers, and `contacts::people::get` reads only saved contacts (`people/c…`), not other contacts (`otherContacts/c…`).
 - It does not search a company directory.
 

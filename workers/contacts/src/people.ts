@@ -7,7 +7,7 @@ import { EvlogLogger, implement } from "iii-effect";
 import { getPerson, listPeople, searchPeople } from "./contracts.ts";
 import { detailsOf, GooglePerson, personOf, Text } from "./person.ts";
 import { service } from "./service.ts";
-import { WarmedUp, warmUpKey } from "./warm-up.ts";
+import { warmOnce } from "./warm-up.ts";
 
 // https://developers.google.com/people/api/rest/v1/SearchResponse
 const SearchResponse = Schema.Struct({
@@ -47,8 +47,8 @@ const ORDER = {
 } as const;
 
 /**
- * One source of one account: the warm-up the first time this worker searches it, then the
- * search. A failed warm-up is not remembered, so the next search warms up again.
+ * One source of one account: the warm-up the first time this worker searches it (or waiting for
+ * the one under way), then the search. A failed warm-up is forgotten, so the next search sends it again.
  */
 const searchSource = (
   source: Source,
@@ -57,19 +57,17 @@ const searchSource = (
   limit: number
 ) =>
   Effect.gen(function* searchOne() {
-    const warmed = yield* WarmedUp;
     const { fields, path } = SOURCES[source];
-    const key = warmUpKey(account, source);
-    const warmUp = !warmed.has(key);
-    if (warmUp) {
-      yield* service.send({
+    const warmUp = yield* warmOnce(
+      account,
+      source,
+      service.send({
         account,
         method: "GET",
         path,
         query: { query: "", readMask: fields },
-      });
-      warmed.add(key);
-    }
+      })
+    );
     const answer = yield* service
       .send({
         account,

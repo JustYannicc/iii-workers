@@ -26,7 +26,9 @@ export const GooglePerson = Schema.Struct({
     )
   ),
   biographies: Schema.optionalKey(
-    Schema.Array(Schema.Struct({ metadata: Metadata, value: Text }))
+    Schema.Array(
+      Schema.Struct({ contentType: Text, metadata: Metadata, value: Text })
+    )
   ),
   birthdays: Schema.optionalKey(
     Schema.Array(
@@ -110,6 +112,12 @@ export const personOf = (person: GooglePerson): Person => ({
   resource_name: person.resourceName,
 });
 
+// https://developers.google.com/people/api/rest/v1/people#contenttype
+const CONTENT_TYPES: Record<string, "text_plain" | "text_html"> = {
+  TEXT_HTML: "text_html",
+  TEXT_PLAIN: "text_plain",
+};
+
 const two = (value: number) => String(value).padStart(2, "0");
 
 /** A birthday as YYYY-MM-DD, --MM-DD without a year, or null without a month and day. */
@@ -137,7 +145,14 @@ export const detailsOf = (person: GooglePerson): PersonDetails => ({
     type: each.type ?? null,
   })),
   biographies: primaryFirst(person.biographies).flatMap((each) =>
-    each.value === undefined ? [] : [each.value]
+    each.value === undefined
+      ? []
+      : [
+          {
+            content_type: CONTENT_TYPES[each.contentType ?? ""] ?? null,
+            value: each.value,
+          },
+        ]
   ),
   birthdays: primaryFirst(person.birthdays).map((each) => ({
     date: dateOf(each.date),
