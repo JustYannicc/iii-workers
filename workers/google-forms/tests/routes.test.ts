@@ -36,7 +36,7 @@ await test("a capability Google's API lacks fails with NeedsAnotherRoute and sen
   assert.equal(deleted.failure.route, BROWSER);
   assert.match(
     deleted.failure.message,
-    /does not offer deleting responses; planned route/u
+    /Not offered yet: deleting responses\. Planned route/u
   );
   assert.equal(sent.length, 0);
 });

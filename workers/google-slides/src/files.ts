@@ -21,6 +21,12 @@ import {
 } from "./contracts.ts";
 import { drive, thePresentation } from "./drive.ts";
 
+/** A file name safe to save: no slashes, and the format's extension. */
+const fileName = (name: string, extension: string) => {
+  const safe = name.replaceAll(/[/\\]/gu, "-");
+  return safe.toLowerCase().endsWith(extension) ? safe : `${safe}${extension}`;
+};
+
 const editLink = (id: string) =>
   `https://docs.google.com/presentation/d/${encodeURIComponent(id)}/edit`;
 
@@ -102,15 +108,15 @@ const textExport = (
     );
     if (read.truncated) {
       return yield* new ServiceRefused({
-        reason: `the presentation's text is longer than ${MOST_TEXT} characters`,
-        service: "Google Drive",
+        reason: `the presentation's text is longer than the ${MOST_TEXT} characters a text export holds`,
+        service: "Google Slides export",
         status: 413,
       });
     }
     return {
       base64: Buffer.from(read.text, "utf-8").toString("base64"),
       content_type: "text/plain; charset=utf-8",
-      file_name: `${name}.txt`,
+      file_name: fileName(name, ".txt"),
     };
   });
 
@@ -146,9 +152,7 @@ export const exportPresentationLive = implement(exportPresentation, (input) =>
       base64: downloaded.base64,
       content_type: downloaded.mime_type,
       // Drive names an exported Google file as the file, without the format's extension.
-      file_name: downloaded.name.toLowerCase().endsWith(extension)
-        ? downloaded.name
-        : `${downloaded.name}${extension}`,
+      file_name: fileName(downloaded.name, extension),
     };
   })
 );

@@ -30,7 +30,7 @@ A form's id is the one in its edit link (`docs.google.com/forms/d/<id>/edit`), n
 - A watch delivers to a Cloud Pub/Sub topic in the OAuth app's Cloud project, never to the engine itself. Each account may have one per event type per form. Something must subscribe to that topic.
 - It acts in one account at a time: a form id belongs to one account.
 
-- A function fails with `NeedsAnotherRoute`: Google's API cannot do that yet. Tell the person, with the reason, and that they can do it in Google Forms for now.
+- A function fails with `NeedsAnotherRoute`: that cannot be done yet; its reason names the route planned for it. Tell the person, and that they can do it in Google Forms for now.
 
 ## Functions
 

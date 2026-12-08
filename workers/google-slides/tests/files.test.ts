@@ -14,7 +14,7 @@ import {
   updateFile,
 } from "google-drive/contracts";
 import { call, implement, serve } from "iii-effect";
-import { ServiceRefused } from "signalbox-connect/service";
+import { AnswerTooLarge, ServiceRefused } from "signalbox-connect/service";
 import { withConnect } from "signalbox-connect/testing";
 
 import {
@@ -253,4 +253,68 @@ await test("google-drive not running is ServiceUnavailable, not a crash", async 
   );
   assert.ok(result._tag === "Failure");
   assert.equal(result.failure._tag, "ServiceUnavailable");
+});
+
+await test("google-drive's own failures reach the caller as they are; a shortcut is named; long text is refused", async () => {
+  const stands = serve(
+    implement(getFile, (input) =>
+      Effect.sync(() =>
+        input.id === "short1"
+          ? {
+              ...DETAILS,
+              id: "short1",
+              mime_type: "application/vnd.google-apps.shortcut",
+              shortcut_to: "deck1",
+            }
+          : DETAILS
+      )
+    ),
+    implement(downloadFile, () =>
+      Effect.fail(
+        new AnswerTooLarge({
+          bytes: 40_000_000,
+          most: 10_485_760,
+          service: "google-drive",
+        })
+      )
+    ),
+    implement(readFile, () =>
+      Effect.succeed({
+        format: "text" as const,
+        id: "deck1",
+        mime_type: DETAILS.mime_type,
+        name: DETAILS.name,
+        text: "x",
+        truncated: true,
+      })
+    )
+  );
+  const served = functions.pipe(Layer.provide(settings.of({ ...DEFAULTS })));
+  const { run } = withConnect(Layer.mergeAll(served, stands), {
+    body: {},
+    status: 500,
+  });
+  const big = await run(
+    call(exportPresentation, {
+      account: "work",
+      format: "pdf",
+      presentation_id: "deck1",
+    })
+  );
+  const long = await run(
+    call(exportPresentation, { format: "txt", presentation_id: "deck1" })
+  );
+  const shortcut = await run(
+    call(renamePresentation, { presentation_id: "short1", title: "x" })
+  );
+  assert.ok(big._tag === "Failure" && big.failure instanceof AnswerTooLarge);
+  assert.ok(long._tag === "Failure" && long.failure instanceof ServiceRefused);
+  assert.match(long.failure.message, /2000000 characters/u);
+  assert.ok(
+    shortcut._tag === "Failure" && shortcut.failure instanceof ServiceRefused
+  );
+  assert.match(
+    shortcut.failure.message,
+    /shortcut: call again with the file it points to, deck1/u
+  );
 });

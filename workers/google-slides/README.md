@@ -102,13 +102,13 @@ pnpm call google-slides::notes::update '{"presentation_id":"<id>","slide_id":"<o
 | `AccountNotFound` | No Google account is connected, or none has that name | A person opens its `sign_in_url` |
 | `SignInRequired` | The sign-in was revoked, or Slides is not turned on for the account | A person opens its `sign_in_url` |
 | `ServiceUnavailable` | Google or connect could not be reached; the sign-in is kept | Try again later |
-| `ServiceRefused` | Slides answered with an error: 404 for an unknown deck, 400 for a request it refuses or a stale revision | Read its `reason` |
+| `ServiceRefused` | Slides or Drive answered with an error: 404 for an unknown deck, 400 for a request it refuses or a stale revision, or a file that is not a Google Slides presentation | Read its `reason` |
 | `UnexpectedAnswer` | Slides answered with something this worker cannot read | For a change, look before sending it again: it may have happened |
 | `NeedsAnotherRoute` | Google's API does not offer this yet; the reason names the planned route | Tell the person; do it in Google Slides meanwhile |
 | `ObjectNotFound` | `google-slides::objects::transform` or `google-slides::notes::update` named a slide or element the deck does not have | Read the deck for its object ids |
 | `GroupedElement` | `google-slides::objects::transform` named an element inside a group | Transform the group, its `group_id` |
 
-Renaming, copying, the bin, sharing and downloading are Drive's, not the Slides API's: these functions check the file is a Google Slides presentation with `google-drive::files::get`, then call `google-drive::files::update`, `::files::copy`, `::permissions::create`, `::files::download` or `::files::read`. They need the `google-drive` worker running and Google Drive turned on for the account; without it they fail with `ServiceUnavailable`. A download larger than connect passes on is `AnswerTooLarge`.
+Renaming, copying, the bin, sharing and downloading are Drive's, not the Slides API's: these functions check the file is a Google Slides presentation with `google-drive::files::get`, then call `google-drive::files::update`, `::files::copy`, `::permissions::create`, `::files::download` or `::files::read`. They need the `google-drive` worker running (else `ServiceUnavailable`) and Google Drive turned on for the account (else `SignInRequired`, whose link turns it on). A change whose call to `google-drive` ended without an answer is `UnexpectedAnswer`: it may have reached Google, so look before sending it again. A download larger than connect passes on is `AnswerTooLarge`; a text export longer than 2,000,000 characters is refused.
 
 ### What Google's API does not offer
 
