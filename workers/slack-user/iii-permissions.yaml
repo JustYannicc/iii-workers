@@ -1,0 +1,20 @@
+# Agent permissions for the slack-user worker. First match wins.
+#
+# Reading changes nothing, so an agent may search and read messages, conversations and people
+# without approval. Posting a message and adding a reaction are left out and need approval: they
+# appear in Slack under the person's own name, where colleagues see them.
+#
+# No process loads this file at runtime: the live policy is the approval-gate configuration
+# entry of the deployment. This file records the posture the worker is written for.
+version: 1
+
+rules:
+  - slack-user::messages::search
+  - slack-user::messages::list
+  - slack-user::messages::replies
+  - slack-user::messages::permalink
+  - slack-user::conversations::list
+  - slack-user::conversations::get
+  - slack-user::users::get
+  - slack-user::users::list
+  - slack-user::users::find
