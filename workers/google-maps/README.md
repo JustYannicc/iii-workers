@@ -1,0 +1,183 @@
+# google-maps
+
+What a person does in Google Maps, as functions on the engine. It finds places and what people say about them, turns addresses into points and back, and plans routes. It also says what the weather and air are like at a point. All of that goes through the Google Maps Platform API with an API key linked through [`connect`](https://github.com/JustYannicc/iii-workers/tree/main/workers/connect). The rest of Google Maps — a person's saved places, lists, labels, reviews, history and Timeline — lives in their Google account, which a Platform key cannot reach. Those functions already exist under their final names and fail with `NeedsAnotherRoute`, which names the route that will do them. The worker holds no key.
+
+**iii's stock workers.** iii has nothing for maps: no stock worker or registry entry covers places, geocoding, directions or location, so this worker is the only layer. The planned routes run on iii's stock `browser` worker.
+
+## Install
+
+```sh
+iii call compose::add worker=google-maps worker=connect
+```
+
+## Quickstart
+
+With a key linked (see Configuration):
+
+```sh
+iii call google-maps::places::search query='art museum' near='{"latitude":48.86,"longitude":2.34}'
+# { "places": [ { "id": "ChIJ…", "name": "Musée du Louvre", "address": "Rue de Rivoli, 75001 Paris, France",
+#   "location": { "latitude": 48.86, "longitude": 2.338 }, "google_maps_url": "https://maps.google.com/?cid=…", … } ] }
+
+iii call google-maps::routes::compute origin='{"address":"Gare de Lyon"}' destination='{"address":"Lyon"}' mode=TRANSIT
+# { "routes": [ { "distance_meters": 124000, "duration_seconds": 3720, "legs": [ … ], "warnings": [] } ],
+#   "google_maps_url": "https://www.google.com/maps/dir/?api=1&origin=Gare+de+Lyon&destination=Lyon&travelmode=transit" }
+```
+
+## Configuration
+
+Entry `google-maps` in iii's configuration worker, changed with `configuration::set` while the worker runs. A call's own `language` or `region` wins.
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `language` | `en` | The language of names, addresses, directions and weather. Empty leaves it to Google |
+| `region` | empty | The region results lean towards, such as `fr` |
+| `units` | `METRIC` | Units of route instructions and weather; numbers in the output are always meters and seconds |
+
+```json
+{ "id": "google-maps", "value": { "region": "fr" } }
+```
+
+### Link a key
+
+1. In Google Cloud, set up a project with billing. Enable **Places API (New)**, **Geocoding API**, **Routes API**, **Weather API** and **Air Quality API**, and create an API key restricted to them. Set quotas on the project to cap what calls can cost.
+2. Put the key in the secret store with `connect` as its reader, for example `secrets::set` `{"name":"GOOGLE_MAPS_KEY","value":"…","consumers":["connect"]}`.
+3. Link it for each of the worker's five services, under one account name:
+
+```sh
+for service in geocoding places routes weather air-quality; do
+  iii call connect::accounts::link service=google-maps-$service account=main secret=secret://GOOGLE_MAPS_KEY
+done
+```
+
+Each Maps API answers on its own host, and connect sends a credential to one host per service. So the worker registers five services in one suite, `google-maps`, that share the key. Connect's page links a key for the suite's first service only; the others need the calls above.
+
+Google has no request that says whose a key is, so a key is linked untested and a wrong key shows up at the first call. Google refuses a bad key with HTTP 400 or 403, not 401, so the account is not marked as needing a person. The call fails with `ServiceRefused` and Google's reason.
+
+## What a person can do in Google Maps
+
+| Through the API | Through another route         | Not possible |
+| --------------- | ----------------------------- | ------------ |
+| 17              | 18 (2 work today, 16 planned) | 6            |
+
+**Through the Maps Platform API (17)**, all working:
+
+| Capability | Function |
+| --- | --- |
+| Search for places by words | `google-maps::places::search` |
+| Search along a route: petrol or coffee on the way | `google-maps::places::search` with `along_route` |
+| Explore what is nearby by kind: restaurants, petrol, hotels | `google-maps::places::nearby` |
+| Suggestions while typing in the search box | `google-maps::places::autocomplete` |
+| A place's address, hours, open now, phone, website, price level, local time | `google-maps::places::get` |
+| A charging station's chargers or a petrol station's prices | `google-maps::places::get` with `energy` |
+| Read a place's rating and reviews | `google-maps::places::reviews` |
+| See a place's photos | `google-maps::places::photos` |
+| Find where an address is | `google-maps::addresses::geocode` |
+| Drop a pin: what is at a point | `google-maps::addresses::reverse` |
+| Directions by car, foot, bike, transit or motorbike, with stops, things to avoid, a time to leave, and the lines and stops of a transit trip | `google-maps::routes::compute` |
+| Arrive by a time, by public transport | `google-maps::routes::compute` with `arrival_time` |
+| Travel time with today's traffic | `google-maps::routes::compute` with `traffic` |
+| Toll prices on the way, and the transit fare | `google-maps::routes::compute` with `tolls`; `fare` on transit routes |
+| The most fuel-efficient route, by car or motorbike without stops | `google-maps::routes::compute` with `fuel_efficient` |
+| Compare times and distances to several places | `google-maps::routes::matrix` |
+| Weather and air quality at a place | `google-maps::weather::current`, `google-maps::air-quality::current` |
+
+**Through another route (18).** Two work today through [Maps URLs](https://developers.google.com/maps/documentation/urls/get-started), Google's documented links, which need no key:
+
+| Capability | Function |
+| --- | --- |
+| Open or share a place or a route in Google Maps | `google_maps_url` on `google-maps::places::*` and `google-maps::routes::compute` |
+| See Street View at a point | `google-maps::street-view::link` |
+
+The other 16 depend on the person's own Google account, on what Maps shows only on its own pages, or on answers that are pictures. Each function is defined with the input and output it will have, and fails with `NeedsAnotherRoute` until its route exists:
+
+| Capability | Function | Planned route |
+| --- | --- | --- |
+| See saved places and lists | `google-maps::saved::list` | Browser |
+| Save a place to a list, or remove it | `google-maps::saved::add`, `google-maps::saved::remove` | Browser |
+| Make a list, or share one | `google-maps::lists::create`, `google-maps::lists::share` | Browser |
+| Home, Work and labelled places | `google-maps::labels::list`, `google-maps::labels::set` | Browser |
+| See your own reviews, photos and edits | `google-maps::contributions::list` | Browser |
+| Write or change a review | `google-maps::reviews::write` | Browser |
+| Add a photo to a place | `google-maps::photos::upload` | Browser |
+| Suggest an edit, report a closed place, add a missing one | `google-maps::places::suggest-edit` | Browser |
+| Search and directions history | `google-maps::history::list` | Browser |
+| Timeline: where you have been | `google-maps::timeline::read` | Export |
+| Popular times: how busy a place is | `google-maps::places::busy-times` | Browser |
+| Live departures at a transit stop | `google-maps::transit::departures` | Browser |
+| See people who share their location with you | `google-maps::location-sharing::list` | Browser |
+| Book a table or appointment from a place's page | `google-maps::places::book` | Browser |
+| Arrive by a time when driving, walking or cycling | `google-maps::routes::compute` with `arrival_time` | Browser |
+| See the map itself: a picture around a point or a route | `google-maps::maps::image` | Bytes |
+
+- **Browser:** iii's `browser` worker driving google.com/maps behind the same function, so a caller cannot tell the difference. It needs the person's Google account signed in to the browser worker's profile. A person does that once on the machine the browser worker runs on; nothing here signs in.
+- **Export:** Timeline is kept only on the person's phone. The Maps app exports it to a file, and the function reads that file.
+- **Bytes:** the Maps Static API draws the map with the key, but answers with a PNG, and `connect` carries JSON and text only for now.
+
+**Not possible (6).** These happen on the person's phone, from where the phone is, and no route reaches them. Each still has a function, which fails with `NotPossible`, saying why and what to use instead:
+
+| Capability | Function | Instead |
+| --- | --- | --- |
+| Turn-by-turn voice navigation | `google-maps::navigation::start` | `google-maps::routes::compute` and its `google_maps_url` |
+| Offline maps | `google-maps::offline-maps::download` | The person downloads them in the app |
+| Sharing your own live location or trip progress | `google-maps::location::share` | Seeing others' is `google-maps::location-sharing::list` |
+| Saving where you parked | `google-maps::parking::save` | `google-maps::saved::add`, once its route exists |
+| Live View and Immersive View | `google-maps::live-view::open` | `google-maps::street-view::link` |
+| Reporting an incident on the road | `google-maps::incidents::report` | A wrong or closed place is `google-maps::places::suggest-edit` |
+
+## Functions
+
+Every function takes `account`, the name a key was linked under, and uses the default without it.
+
+| Function | Does | Google API |
+| --- | --- | --- |
+| `google-maps::places::search` | Places matching words, optionally near a point or open now | Text Search (New), Pro |
+| `google-maps::places::nearby` | Places of some kinds inside a circle | Nearby Search (New), Pro |
+| `google-maps::places::autocomplete` | Search-box suggestions | Autocomplete (New) |
+| `google-maps::places::get` | One place in detail | Place Details (New), Enterprise; Enterprise + Atmosphere with `energy` |
+| `google-maps::places::reviews` | Rating and up to five reviews | Place Details (New), Enterprise + Atmosphere |
+| `google-maps::places::photos` | Photo addresses | Place Details and Place Photos (New) |
+| `google-maps::addresses::geocode`, `google-maps::addresses::reverse` | Address to point, point to addresses | Geocoding |
+| `google-maps::routes::compute` | A route with distance, time, a Maps link, and steps, tolls and fares when asked | Routes: Essentials; Pro with `traffic`; Enterprise for `TWO_WHEELER`; Pro with `fuel_efficient`; higher with `tolls` |
+| `google-maps::routes::matrix` | Times and distances from each origin to each destination | Route Matrix |
+| `google-maps::street-view::link` | A Street View link | None |
+| `google-maps::weather::current` | Weather now | Weather |
+| `google-maps::air-quality::current` | Air quality now | Air Quality |
+
+The 18 planned and 6 not-possible functions are listed above. Places and Routes return only the fields a request names, and the names set the price. So each function names exactly what its output holds, in the `fields` query parameter, which Google takes in place of the `X-Goog-FieldMask` header.
+
+## Failures
+
+| Failure | Means | What helps |
+| --- | --- | --- |
+| `AccountNotFound` | No key is linked, or none under that name | Link a key |
+| `SignInRequired` | The key is gone from the store, or this service was not linked for the account | `connect::accounts::link` for that service |
+| `ServiceUnavailable` | Google or connect could not be reached, or Geocoding answered `UNKNOWN_ERROR` | Try again later |
+| `ServiceRefused` | Google refused: an API not enabled, a key restriction, a quota, a bad argument. Geocoding refuses inside HTTP 200 (`REQUEST_DENIED`, `OVER_QUERY_LIMIT`) | Read its `reason` |
+| `UnexpectedAnswer` | Google answered with something this worker cannot read | Report it |
+| `NeedsAnotherRoute` | A planned function: the Platform API does not offer it | Tell the person; do it in Google Maps meanwhile |
+| `NotPossible` | It happens on the person's phone; no route reaches it | Its `reason` says what to use instead |
+| `TooManyTrips` | A transit matrix of more than 100 trips | Split it |
+| `CannotCombine` | A fuel-efficient route asked for on foot, by bike or transit, or with stops | Drop the stops, or ask by car |
+
+## Permissions
+
+Agents may call the functions that only read public map data without approval: places, reviews, photos, addresses, routes, the matrix, Street View, weather, air quality, and the planned popular times, departures and map picture. Each call is billed to the key's Google Cloud project, so cap spending there with quotas. The planned functions need approval too: those that read the person's own data (saved places, labels, contributions, history, Timeline, shared locations), and those that would change something in the person's name (saving, lists, labels, reviews, photos, edits, bookings). `google-maps::on-config-change` re-reads the settings when the configuration worker reports a change; agents may not call it.
+
+## Observability
+
+Each invocation is one wide event in the engine's logs (`engine::logs::list` with the call's trace id). It carries the place id or the number of results, the travel mode, and for a planned function its id.
+
+## Files
+
+| File | For |
+| --- | --- |
+| `src/service.ts` | The five services of the `google-maps` suite, and how the key is sent |
+| `src/settings.ts` | Language, region and units |
+| `src/contracts.ts`, `src/contracts/` | The functions' contracts, one file per area; `planned.ts` holds those waiting for a route, `impossible.ts` those no route reaches |
+| `src/google-places.ts` | Places answers as the worker reads them, and the fields it names |
+| `src/google-routes.ts` | Routes answers as the worker reads them, and the fields it names |
+| `src/places.ts`, `src/place-media.ts` | Places handlers: search, nearby, suggestions, details; reviews and photos |
+| `src/geocoding.ts`, `src/routes.ts`, `src/links.ts`, `src/conditions.ts` | Addresses; routes and the matrix; Maps links; weather and air quality |
+| `src/planned.ts`, `src/impossible.ts` | The handlers that refuse with their route, or with why it cannot be done |
+| `tests/` | The handlers against a stand-in for connect |
