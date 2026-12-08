@@ -64,6 +64,7 @@ export {
   updateEvent,
 } from "./event-contracts.ts";
 export {
+  createBirthday,
   createFocusTime,
   createOutOfOffice,
   setWorkingLocation,
@@ -71,7 +72,6 @@ export {
 export {
   changeOwner,
   createAppointmentSchedule,
-  createBirthday,
   createTask,
   listRooms,
   listTasks,

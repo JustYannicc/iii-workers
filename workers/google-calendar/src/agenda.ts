@@ -8,20 +8,12 @@ import { EvlogLogger, implement } from "iii-effect";
 import { agenda, BadTimes, freeBusy, listCalendars } from "./contracts.ts";
 import { CalendarList, entryOf } from "./google-resources.ts";
 import type { CalendarEntry } from "./google-resources.ts";
-import {
-  EventList,
-  eventsPath,
-  FreeBusyAnswer,
-  merged,
-  rangeOf,
-  shaped,
-  startsAt,
-  V3,
-} from "./google.ts";
+import { EventList, eventsPath, FreeBusyAnswer, shaped, V3 } from "./google.ts";
 import type { GoogleEvent } from "./google.ts";
 import { service } from "./service.ts";
 import { settings } from "./settings.ts";
 import type { AgendaEvent } from "./shapes.ts";
+import { merged, rangeOf, startsAt } from "./time-math.ts";
 
 // Google pages a calendar list 250 at a time; nobody has ten pages of calendars.
 const MOST_LIST_PAGES = 10;

@@ -29,7 +29,7 @@ const restoreEventGap: Gap = {
   id: "google-calendar::events::restore",
   reason:
     "Google's API deletes events but does not take them back out of Google Calendar's bin.",
-  route: `${BROWSER} (Settings, Bin)`,
+  route: `a patch to status confirmed once proven on a real account; else ${BROWSER} (Settings, Bin)`,
   writes: true,
 };
 const proposeTimeGap: Gap = {
@@ -124,16 +124,6 @@ const createTaskGap: Gap = {
   route: "a google-tasks worker on the Google Tasks API (tasks)",
   writes: true,
 };
-const createBirthdayGap: Gap = {
-  capability: "Add a birthday",
-  fields: { name: Schema.String, date: Schema.String },
-  id: "google-calendar::birthdays::create",
-  reason:
-    "Google Calendar shows birthdays from Google Contacts; its API makes a birthday event only from a contact, so adding one is setting a contact's birthday.",
-  route:
-    "google-contacts, setting the contact's birthday (people.updateContact)",
-  writes: true,
-};
 
 const refusing = (gap: Gap) => {
   const contract = defineFunction({
@@ -174,7 +164,6 @@ const secretAddressRefusal = refusing(secretAddressGap);
 const listRoomsRefusal = refusing(listRoomsGap);
 const listTasksRefusal = refusing(listTasksGap);
 const createTaskRefusal = refusing(createTaskGap);
-const createBirthdayRefusal = refusing(createBirthdayGap);
 
 export const restoreEvent = restoreEventRefusal.contract;
 export const proposeTime = proposeTimeRefusal.contract;
@@ -187,7 +176,6 @@ export const secretAddress = secretAddressRefusal.contract;
 export const listRooms = listRoomsRefusal.contract;
 export const listTasks = listTasksRefusal.contract;
 export const createTask = createTaskRefusal.contract;
-export const createBirthday = createBirthdayRefusal.contract;
 
 /** Every planned capability, refusing with its reason. */
 export const plannedLive = [
@@ -201,5 +189,4 @@ export const plannedLive = [
   listRoomsRefusal.live,
   listTasksRefusal.live,
   createTaskRefusal.live,
-  createBirthdayRefusal.live,
 ] as const;

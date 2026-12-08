@@ -14,14 +14,9 @@ import {
   listInstances,
 } from "./event-contracts.ts";
 import { extrasBody, extrasQuery, guestsOf } from "./event-extras.ts";
-import {
-  EventList,
-  eventsPath,
-  GoogleEvent,
-  shaped,
-  withSeconds,
-} from "./google.ts";
+import { EventList, eventsPath, GoogleEvent, shaped } from "./google.ts";
 import { service } from "./service.ts";
+import { withSeconds } from "./time-math.ts";
 import { kindOf, meetRequest, timesOf } from "./times.ts";
 
 export const PRIMARY = "primary";

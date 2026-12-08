@@ -7,6 +7,8 @@ import { test } from "node:test";
 import { call } from "iii-effect";
 
 import {
+  BadTimes,
+  createBirthday,
   createEvent,
   createFocusTime,
   createOutOfOffice,
@@ -100,11 +102,12 @@ await test("an all-day event made timed clears its date, and the other way round
   await run(
     call(updateEvent, { end: "2026-12-10", id: "t1", start: "2026-12-09" })
   );
-  assert.deepEqual(at(sent[0]?.body, "start"), {
+  const patches = sent.filter((each) => each.method === "PATCH");
+  assert.deepEqual(at(patches[0]?.body, "start"), {
     date: null,
     dateTime: "2026-12-09T10:00:00Z",
   });
-  assert.deepEqual(at(sent[1]?.body, "start"), {
+  assert.deepEqual(at(patches[1]?.body, "start"), {
     date: "2026-12-09",
     dateTime: null,
     timeZone: null,
@@ -157,8 +160,8 @@ await test("out of office, focus time and working location go on the primary cal
       call(createOutOfOffice, {
         auto_decline: "new",
         decline_message: "Away until Monday",
-        end: "2026-12-12",
-        start: "2026-12-10",
+        end: "2026-12-12T00:00:00Z",
+        start: "2026-12-10T00:00:00Z",
       })
     ),
     run(
@@ -220,7 +223,7 @@ await test("working hours and labels on a calendar; default reminders and emails
             },
             workingHours: {
               availableTimes: [
-                { dayOfWeek: "MONDAY", periodEnd: 1020, periodStart: 540 },
+                { dayOfWeek: "monday", periodEnd: 1020, periodStart: 540 },
               ],
               workingHoursEnabled: true,
             },
@@ -247,7 +250,7 @@ await test("working hours and labels on a calendar; default reminders and emails
   ]);
   assert.deepEqual(at(sent[0]?.body, "workingHours"), {
     availableTimes: [
-      { dayOfWeek: "MONDAY", periodEnd: 1020, periodStart: 540 },
+      { dayOfWeek: "monday", periodEnd: 1020, periodStart: 540 },
     ],
     workingHoursEnabled: true,
   });
@@ -288,4 +291,85 @@ await test("what Google's API does not offer refuses with its reason and route, 
     );
   }
   assert.deepEqual(sent, []);
+});
+
+await test("out of office over whole days is refused before anything is sent: Google takes only times", async () => {
+  const { run, sent } = withConnect(
+    functions(),
+    google(() => zoneless)
+  );
+  const result = await run(
+    call(createOutOfOffice, { end: "2026-12-12", start: "2026-12-10" })
+  );
+  assert.ok(result._tag === "Failure" && result.failure instanceof BadTimes);
+  assert.deepEqual(sent, []);
+});
+
+await test("a birthday is one private, free, yearly whole day; the 29th of February repeats on the last of the month", async () => {
+  const { run, sent } = withConnect(
+    functions(),
+    google(() => allDay)
+  );
+  await run(
+    call(createBirthday, { date: "2028-02-29", summary: "Ada's birthday" })
+  );
+  assert.deepEqual(sent[0]?.body, {
+    birthdayProperties: { type: "birthday" },
+    end: { date: "2028-03-01" },
+    eventType: "birthday",
+    recurrence: ["RRULE:FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=-1"],
+    start: { date: "2028-02-29" },
+    summary: "Ada's birthday",
+    transparency: "transparent",
+    visibility: "private",
+  });
+});
+
+await test("naming the guests again keeps an optional guest optional", async () => {
+  const optional = {
+    ...zoneless,
+    attendees: [
+      { email: "ada@example.com", responseStatus: "accepted" },
+      { email: "bo@example.com", optional: true, responseStatus: "tentative" },
+    ],
+  };
+  const { run, sent } = withConnect(
+    functions(),
+    google(() => optional)
+  );
+  await run(
+    call(updateEvent, {
+      attendees: ["ada@example.com", "bo@example.com", "cy@example.com"],
+      id: "t1",
+    })
+  );
+  assert.deepEqual(at(sent.at(-1)?.body, "attendees"), [
+    { email: "ada@example.com", responseStatus: "accepted" },
+    { email: "bo@example.com", optional: true, responseStatus: "tentative" },
+    { email: "cy@example.com" },
+  ]);
+});
+
+await test("a repeating all-day event made timed at moments gets the calendar's zone", async () => {
+  const repeating = { ...allDay, recurrence: ["RRULE:FREQ=WEEKLY"] };
+  const { run, sent } = withConnect(
+    functions(),
+    google((asked) =>
+      asked.path.includes("calendarList")
+        ? { timeZone: "Europe/Zurich" }
+        : repeating
+    )
+  );
+  await run(
+    call(updateEvent, {
+      end: "2026-12-09T11:00:00Z",
+      id: "d1",
+      start: "2026-12-09T10:00:00Z",
+    })
+  );
+  assert.deepEqual(at(sent.at(-1)?.body, "start"), {
+    date: null,
+    dateTime: "2026-12-09T10:00:00Z",
+    timeZone: "Europe/Zurich",
+  });
 });

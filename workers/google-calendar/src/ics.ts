@@ -1,6 +1,7 @@
-// iCalendar (RFC 5545) text, read and written: the events of an .ics file as Google's event
-// bodies, and Google's events as an .ics file. Only what an event's when, what and where need.
-import type { GoogleEvent } from "./google.ts";
+// iCalendar (RFC 5545) text read: the events of an .ics file as Google's event bodies. Only what an
+// event's when, what and where need; alarms are skipped, and changed occurrences are named, not
+// imported. Writing is in ics-write.ts.
+import { ianaZone } from "./ics-zones.ts";
 
 /** One event read from an .ics file, as Google's import takes it. */
 export interface IcsEvent {
@@ -15,7 +16,7 @@ export interface IcsEvent {
   readonly floating: boolean;
 }
 
-// A long line goes on in the next one, which starts with a space or a tab.
+// A long line goes on in the next, which starts with a space or a tab (RFC 5545, 3.1).
 const unfold = (text: string) =>
   text.replaceAll(/\r?\n[ \t]/gu, "").split(/\r?\n/u);
 
@@ -24,8 +25,11 @@ const unescape = (value: string) =>
     char === "n" || char === "N" ? "\n" : char
   );
 
-const escape = (value: string) =>
-  value.replaceAll(/[\\;,]/gu, (char) => `\\${char}`).replaceAll("\n", "\\n");
+/** A text value as RFC 5545 writes it. */
+export const escape = (value: string) =>
+  value
+    .replaceAll(/[\\;,]/gu, (char) => `\\${char}`)
+    .replaceAll(/\r?\n/gu, "\\n");
 
 interface Property {
   readonly name: string;
@@ -34,8 +38,22 @@ interface Property {
   readonly line: string;
 }
 
+/** Where a property's name and parameters end: the first colon outside quotes. */
+const valueStart = (line: string) => {
+  let quoted = false;
+  for (let index = 0; index < line.length; index += 1) {
+    const char = line[index];
+    if (char === '"') {
+      quoted = !quoted;
+    } else if (char === ":" && !quoted) {
+      return index;
+    }
+  }
+  return -1;
+};
+
 const propertyOf = (line: string): Property | undefined => {
-  const colon = line.indexOf(":");
+  const colon = valueStart(line);
   if (colon <= 0) {
     return undefined;
   }
@@ -45,10 +63,15 @@ const propertyOf = (line: string): Property | undefined => {
     name: name.toUpperCase(),
     params: Object.fromEntries(
       params.flatMap((each) => {
-        const [key, value] = each.split("=");
-        return key === undefined || value === undefined
+        const equals = each.indexOf("=");
+        return equals <= 0
           ? []
-          : [[key.toUpperCase(), value.replaceAll('"', "")]];
+          : [
+              [
+                each.slice(0, equals).toUpperCase(),
+                each.slice(equals + 1).replaceAll('"', ""),
+              ],
+            ];
       })
     ),
     value: line.slice(colon + 1),
@@ -59,85 +82,133 @@ const DATE = /^(?<y>\d{4})(?<m>\d{2})(?<d>\d{2})$/u;
 const DATE_TIME =
   /^(?<y>\d{4})(?<m>\d{2})(?<d>\d{2})T(?<hh>\d{2})(?<mm>\d{2})(?<ss>\d{2})(?<z>Z?)$/u;
 
+type Time =
+  | {
+      readonly floating: boolean;
+      readonly time: Readonly<Record<string, string>>;
+    }
+  | { readonly reason: string };
+
 /** A DTSTART or DTEND as Google's start or end; floating when it names no zone. */
-const timeOf = (property: Property) => {
+const timeOf = (property: Property): Time => {
   const day = DATE.exec(property.value)?.groups;
   if (day !== undefined) {
     return { floating: false, time: { date: `${day.y}-${day.m}-${day.d}` } };
   }
   const at = DATE_TIME.exec(property.value)?.groups;
   if (at === undefined) {
-    return null;
+    return {
+      reason: `${property.name} ${property.value} is not a date or a time`,
+    };
   }
   const local = `${at.y}-${at.m}-${at.d}T${at.hh}:${at.mm}:${at.ss}`;
   if (at.z === "Z") {
     return { floating: false, time: { dateTime: `${local}Z` } };
   }
-  const zone = property.params.TZID;
+  const tzid = property.params.TZID;
+  if (tzid === undefined) {
+    return { floating: true, time: { dateTime: local } };
+  }
+  const zone = ianaZone(tzid);
   return zone === undefined
-    ? { floating: true, time: { dateTime: local } }
+    ? { reason: `its time zone ${tzid} is not one Google knows` }
     : { floating: false, time: { dateTime: local, timeZone: zone } };
 };
 
-const nextDay = (date: string) =>
-  new Date(Date.parse(`${date}T00:00:00Z`) + 86_400_000)
+const count = (part: string | undefined) => Number(part ?? 0);
+
+const DURATION =
+  /^(?<sign>[+-]?)P(?:(?<w>\d+)W)?(?:(?<d>\d+)D)?(?:T(?:(?<h>\d+)H)?(?:(?<m>\d+)M)?(?:(?<s>\d+)S)?)?$/u;
+
+/** The milliseconds of an RFC 5545 duration (3.3.6), or null. */
+const durationOf = (value: string) => {
+  const parts = DURATION.exec(value)?.groups;
+  if (parts === undefined) {
+    return null;
+  }
+  const seconds =
+    count(parts.w) * 604_800 +
+    count(parts.d) * 86_400 +
+    count(parts.h) * 3600 +
+    count(parts.m) * 60 +
+    count(parts.s);
+  return (parts.sign === "-" ? -1 : 1) * seconds * 1000;
+};
+
+/** The end a start and a duration make, in the start's form. */
+const plus = (start: Readonly<Record<string, string>>, ms: number) => {
+  if (start.date !== undefined) {
+    const date = new Date(Date.parse(`${start.date}T00:00:00Z`) + ms);
+    return { date: date.toISOString().slice(0, 10) };
+  }
+  const dateTime = start.dateTime ?? "";
+  const utc = dateTime.endsWith("Z");
+  const moved = new Date(Date.parse(utc ? dateTime : `${dateTime}Z`) + ms)
     .toISOString()
-    .slice(0, 10);
+    .replace(".000Z", utc ? "Z" : "");
+  return { ...start, dateTime: moved };
+};
 
 const RECURRENCE = new Set(["RRULE", "EXRULE", "RDATE", "EXDATE"]);
 
-/** The events of an .ics file; one it cannot read is named by its UID (or position) and why. */
-export const readIcs = (text: string) => {
-  const events: IcsEvent[] = [];
-  const unreadable: { uid: string; reason: string }[] = [];
-  let block: Property[] | undefined;
-  for (const line of unfold(text)) {
-    if (/^BEGIN:VEVENT$/iu.test(line)) {
-      block = [];
-    } else if (/^END:VEVENT$/iu.test(line) && block !== undefined) {
-      const found = eventOf(block, events.length + unreadable.length + 1);
-      if ("reason" in found) {
-        unreadable.push(found);
-      } else {
-        events.push(found);
-      }
-      block = undefined;
-    } else if (block !== undefined) {
-      const property = propertyOf(line);
-      if (property !== undefined) {
-        block.push(property);
-      }
-    }
-  }
-  return { events, unreadable };
-};
-
 type Read = IcsEvent | { uid: string; reason: string };
+
+/**
+ * An event's end: its DTEND, else its start plus its DURATION, else a day for a day and no time for
+ * a moment (RFC 5545, 3.6.1).
+ */
+const endOf = (
+  start: Readonly<Record<string, string>>,
+  dtend: Property | undefined,
+  duration: Property | undefined
+): Time => {
+  if (dtend !== undefined) {
+    return timeOf(dtend);
+  }
+  const length = durationOf(duration?.value ?? "");
+  if (length !== null) {
+    return { floating: false, time: plus(start, length) };
+  }
+  return {
+    floating: false,
+    time: plus(start, start.date === undefined ? 0 : 86_400_000),
+  };
+};
 
 const eventOf = (block: readonly Property[], position: number): Read => {
   const get = (name: string) => block.find((each) => each.name === name);
   const uid = get("UID")?.value ?? `event ${position}`;
-  const startProperty = get("DTSTART");
-  const start = startProperty === undefined ? null : timeOf(startProperty);
-  if (start === null || get("UID") === undefined) {
-    return { reason: "it has no UID or no DTSTART Google can read", uid };
+  if (get("UID") === undefined) {
+    return { reason: "it has no UID", uid };
   }
-  const endProperty = get("DTEND");
-  const end = endProperty === undefined ? null : timeOf(endProperty);
-  // Without an end, a day lasts the day and a moment takes no time (RFC 5545, 3.6.1).
-  const endTime =
-    end?.time ??
-    ("date" in start.time && start.time.date !== undefined
-      ? { date: nextDay(start.time.date) }
-      : start.time);
+  // A changed occurrence shares its series' UID; imported on its own it would replace the series.
+  if (get("RECURRENCE-ID") !== undefined) {
+    return {
+      reason:
+        "it changes one occurrence of a series; the series is imported as it repeats",
+      uid,
+    };
+  }
+  const startProperty = get("DTSTART");
+  if (startProperty === undefined) {
+    return { reason: "it has no DTSTART", uid };
+  }
+  const start = timeOf(startProperty);
+  if ("reason" in start) {
+    return { reason: start.reason, uid };
+  }
+  const end = endOf(start.time, get("DTEND"), get("DURATION"));
+  if ("reason" in end) {
+    return { reason: end.reason, uid };
+  }
   const text = (name: string) => {
     const value = get(name)?.value;
     return value === undefined ? undefined : unescape(value);
   };
-  const event: IcsEvent = {
+  return {
     description: text("DESCRIPTION"),
-    end: endTime,
-    floating: start.floating || (end?.floating ?? false),
+    end: end.time,
+    floating: start.floating || end.floating,
     location: text("LOCATION"),
     recurrence: block
       .filter((each) => RECURRENCE.has(each.name))
@@ -146,61 +217,37 @@ const eventOf = (block: readonly Property[], position: number): Read => {
     summary: text("SUMMARY") ?? "",
     uid,
   };
-  return event;
 };
 
-const stamp = (iso: string) =>
-  iso.replaceAll(/[-:]/gu, "").replace(/\.\d+/u, "");
-
-const icsTime = (name: string, time: GoogleEvent["start"]) => {
-  if (time?.date !== undefined) {
-    return `${name};VALUE=DATE:${time.date.replaceAll("-", "")}`;
-  }
-  if (time?.dateTime === undefined) {
-    return null;
-  }
-  // As UTC: the moment is the same wherever it is read.
-  return `${name}:${stamp(new Date(time.dateTime).toISOString())}`;
-};
-
-// Lines longer than 75 octets go on in the next, after a space (RFC 5545, 3.1).
-const fold = (line: string) =>
-  line.length <= 74 ? line : (line.match(/.{1,73}/gu) ?? [line]).join("\r\n ");
-
-/** Google's events as an .ics file, one VEVENT each. */
-export const writeIcs = (
-  name: string,
-  events: readonly GoogleEvent[],
-  now: Date
-) => {
-  const lines = [
-    "BEGIN:VCALENDAR",
-    "VERSION:2.0",
-    "PRODID:-//iii-workers//google-calendar//EN",
-    `X-WR-CALNAME:${escape(name)}`,
-  ];
-  for (const event of events) {
-    const start = icsTime("DTSTART", event.start);
-    if (event.status === "cancelled" || start === null) {
-      continue;
+/** The events of an .ics file; one it cannot read is named by its UID (or position) and why. */
+export const readIcs = (text: string) => {
+  const events: IcsEvent[] = [];
+  const unreadable: { uid: string; reason: string }[] = [];
+  let block: Property[] | undefined;
+  // Inside an event, an alarm's lines (and any other component's) are the alarm's own.
+  let nested = 0;
+  for (const line of unfold(text)) {
+    if (/^BEGIN:VEVENT$/iu.test(line)) {
+      block = [];
+      nested = 0;
+    } else if (block !== undefined && /^BEGIN:/iu.test(line)) {
+      nested += 1;
+    } else if (block !== undefined && nested > 0 && /^END:/iu.test(line)) {
+      nested -= 1;
+    } else if (/^END:VEVENT$/iu.test(line) && block !== undefined) {
+      const found = eventOf(block, events.length + unreadable.length + 1);
+      if ("reason" in found) {
+        unreadable.push(found);
+      } else {
+        events.push(found);
+      }
+      block = undefined;
+    } else if (block !== undefined && nested === 0) {
+      const property = propertyOf(line);
+      if (property !== undefined) {
+        block.push(property);
+      }
     }
-    lines.push(
-      "BEGIN:VEVENT",
-      `UID:${escape(event.iCalUID ?? `${event.id}@google.com`)}`,
-      `DTSTAMP:${stamp(now.toISOString())}`,
-      start,
-      ...[icsTime("DTEND", event.end)].filter((each) => each !== null),
-      `SUMMARY:${escape(event.summary ?? "")}`,
-      ...(event.description === undefined
-        ? []
-        : [`DESCRIPTION:${escape(event.description)}`]),
-      ...(event.location === undefined
-        ? []
-        : [`LOCATION:${escape(event.location)}`]),
-      ...(event.recurrence ?? []),
-      "END:VEVENT"
-    );
   }
-  lines.push("END:VCALENDAR");
-  return `${lines.map(fold).join("\r\n")}\r\n`;
+  return { events, unreadable };
 };

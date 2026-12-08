@@ -9,21 +9,16 @@ import { given } from "signalbox-connect/service";
 import { BadTimes } from "./common.ts";
 import { PRIMARY, read } from "./events.ts";
 import { GoogleCalendar } from "./google-resources.ts";
-import {
-  EventList,
-  eventsPath,
-  GoogleEvent,
-  shaped,
-  V3,
-  withSeconds,
-} from "./google.ts";
-import { readIcs, writeIcs } from "./ics.ts";
+import { EventList, eventsPath, GoogleEvent, shaped, V3 } from "./google.ts";
+import { writeIcs } from "./ics-write.ts";
+import { readIcs } from "./ics.ts";
 import {
   duplicateEvent,
   exportCalendar,
   importIcs,
 } from "./route-contracts.ts";
 import { service } from "./service.ts";
+import { withSeconds } from "./time-math.ts";
 import { calendarZone, meetRequest, timesOf } from "./times.ts";
 
 const timeOnly = (time: GoogleEvent["start"]) =>
@@ -46,7 +41,11 @@ export const duplicateEventLive = implement(duplicateEvent, (input) =>
     }
     const original = yield* read(input.account, calendarId, input.id);
     const target = input.destination ?? calendarId;
-    const times = yield* timesOf(input.account, target, input);
+    // A repeating copy at new moments needs a zone, as its original's rules do.
+    const times = yield* timesOf(input.account, target, {
+      ...input,
+      recurrence: original.recurrence,
+    });
     const meet = original.hangoutLink !== undefined;
     const copy = yield* service
       .send({
@@ -57,12 +56,18 @@ export const duplicateEventLive = implement(duplicateEvent, (input) =>
             .map((each) =>
               given({ email: each.email, optional: each.optional })
             ),
+          attachments: original.attachments,
           colorId: original.colorId,
           conferenceData: meet ? meetRequest(randomUUID()) : undefined,
           description: original.description,
           end: times.end ?? timeOnly(original.end),
+          eventLabelId: original.eventLabelId,
+          guestsCanInviteOthers: original.guestsCanInviteOthers,
+          guestsCanModify: original.guestsCanModify,
+          guestsCanSeeOtherGuests: original.guestsCanSeeOtherGuests,
           location: original.location,
           recurrence: original.recurrence,
+          reminders: original.reminders,
           start: times.start ?? timeOnly(original.start),
           summary: original.summary,
           transparency: original.transparency,
@@ -72,7 +77,11 @@ export const duplicateEventLive = implement(duplicateEvent, (input) =>
         path: eventsPath(target),
         query: {
           conferenceDataVersion: meet ? 1 : undefined,
+          eventLabelVersion:
+            original.eventLabelId === undefined ? undefined : 1,
           sendUpdates: input.send_updates,
+          supportsAttachments:
+            original.attachments === undefined ? undefined : true,
         },
       })
       .pipe(service.as(GoogleEvent));
@@ -86,31 +95,51 @@ export const importIcsLive = implement(importIcs, (input) =>
     const log = yield* EvlogLogger;
     const calendarId = input.calendar_id ?? PRIMARY;
     const { events, unreadable } = readIcs(input.ics);
-    // A time the file names no zone for is meant in the calendar's.
-    const zone = events.some((each) => each.floating)
-      ? yield* calendarZone(input.account, calendarId).pipe(
-          Effect.orElseSucceed(() => "UTC")
-        )
+    // A time the file names no zone for is meant in the calendar's; when the calendar does not
+    // say, those events fail rather than land hours off.
+    const calendar = events.some((each) => each.floating)
+      ? yield* Effect.result(calendarZone(input.account, calendarId))
       : undefined;
-    const zoned = (time: Readonly<Record<string, string>>) =>
-      time.dateTime !== undefined &&
-      time.timeZone === undefined &&
-      !time.dateTime.endsWith("Z")
-        ? { ...time, timeZone: zone ?? "UTC" }
-        : time;
+    const zone = calendar?._tag === "Success" ? calendar.success : undefined;
+    const noZone =
+      calendar?._tag === "Failure"
+        ? `the calendar's time zone, which its floating times need, could not be read: ${calendar.failure.message}`
+        : undefined;
+    // Google expands a repeating event in its zone, and needs one: a UTC start repeats in UTC.
+    const zoned = (
+      time: Readonly<Record<string, string>>,
+      repeats: boolean
+    ) => {
+      if (time.dateTime === undefined || time.timeZone !== undefined) {
+        return time;
+      }
+      if (time.dateTime.endsWith("Z")) {
+        return repeats ? { ...time, timeZone: "UTC" } : time;
+      }
+      return { ...time, timeZone: zone ?? "UTC" };
+    };
+    const failedEarly =
+      noZone === undefined
+        ? []
+        : events
+            .filter((each) => each.floating)
+            .map((each) => ({ reason: noZone, uid: each.uid }));
+    const sendable =
+      noZone === undefined ? events : events.filter((each) => !each.floating);
     const results = yield* Effect.all(
-      events.map((event) =>
-        service
+      sendable.map((event) => {
+        const repeats = event.recurrence.length > 0;
+        return service
           .send({
             account: input.account,
             body: given({
               description: event.description,
-              end: zoned(event.end),
+              end: zoned(event.end, repeats),
               iCalUID: event.uid,
               location: event.location,
               recurrence:
                 event.recurrence.length === 0 ? undefined : event.recurrence,
-              start: zoned(event.start),
+              start: zoned(event.start, repeats),
               summary: event.summary,
             }),
             method: "POST",
@@ -120,15 +149,22 @@ export const importIcsLive = implement(importIcs, (input) =>
             service.as(GoogleEvent),
             Effect.result,
             Effect.map((result) => ({ result, uid: event.uid }))
-          )
-      )
+          );
+      }),
+      // A few at once: a long file must not outlast the call.
+      { concurrency: 4 }
     );
     const imported = results.flatMap(({ result, uid }) =>
       result._tag === "Success" ? [{ id: result.success.id, uid }] : []
     );
-    const failed = results.flatMap(({ result, uid }) =>
-      result._tag === "Failure" ? [{ reason: result.failure.message, uid }] : []
-    );
+    const failed = [
+      ...failedEarly,
+      ...results.flatMap(({ result, uid }) =>
+        result._tag === "Failure"
+          ? [{ reason: result.failure.message, uid }]
+          : []
+      ),
+    ];
     log.set({
       imported: {
         failed: failed.length,
