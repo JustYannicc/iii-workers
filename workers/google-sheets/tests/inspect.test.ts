@@ -10,6 +10,7 @@ import {
   askGemini,
   exportSpreadsheet,
   getCells,
+  getValues,
   getStructure,
   NotOffered,
   restoreVersion,
@@ -195,4 +196,46 @@ await test("what Google's API does not offer fails with NotOffered naming the ro
     /browser worker/u
   );
   assert.equal(sent.length, 0);
+});
+
+await test("a range of 200,000 rows answers under the cap instead of crashing", async () => {
+  const rows = 200_000;
+  const cells = withConnect(functions(), {
+    body: {
+      sheets: [
+        {
+          data: [
+            {
+              rowData: Array.from({ length: rows }, (_, row) => ({
+                values: [{ formattedValue: String(row) }],
+              })),
+            },
+          ],
+          properties: { title: "Big" },
+        },
+      ],
+    },
+    status: 200,
+  });
+  const read = await cells.run(
+    call(getCells, { range: "Big", spreadsheet_id: ID })
+  );
+  assert.ok(read._tag === "Success", JSON.stringify(read).slice(0, 300));
+  assert.equal(read.success.rows.length, 10_000);
+  assert.equal(read.success.truncated, true);
+  assert.equal(read.success.rest_range, "'Big'!A10001:A");
+
+  const values = withConnect(functions(), {
+    body: {
+      range: `Big!A1:A${rows}`,
+      values: Array.from({ length: rows }, (_, row) => [row]),
+    },
+    status: 200,
+  });
+  const got = await values.run(
+    call(getValues, { range: "Big", spreadsheet_id: ID })
+  );
+  assert.ok(got._tag === "Success", JSON.stringify(got).slice(0, 300));
+  assert.equal(got.success.rows.length, 10_000);
+  assert.equal(got.success.rest_range, `Big!A10001:A${rows}`);
 });
