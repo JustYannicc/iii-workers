@@ -591,9 +591,9 @@ Both send their request to `api_url` with a plain client and no `traceparent` (`
 
 ### Stop retrying a subscription's usage limit through a gateway
 
-Status: **pr** to iii-hq/workers (`provider-anthropic`, `provider-openai`), once the gateway's answer for a used-up account is confirmed.
+Status: **pr** to iii-hq/workers (`provider-anthropic`, `provider-openai`), once the answer's shape on each API surface is confirmed.
 
-`provider-anthropic` and `provider-openai` treat every 429 as retryable (`provider-anthropic/src/errors.rs:17`, `provider-openai/src/errors.rs:17`), while the router skips its retries only for `usage_limit` (`llm-router/README.md:104-111`), which `provider-claude-code` and `provider-openai-codex` already detect (`limits.rs:43-86`, `errors.rs:56-58`). Pointed at a gateway that pools subscription accounts, a used-up account's 429 is retried as if it were a burst. Recognising the vendor's usage-limit answer and reporting `usage_limit` makes the router move on at once. First confirm what the gateway returns when every account is used up.
+`provider-anthropic` and `provider-openai` treat every 429 as retryable (`provider-anthropic/src/errors.rs:17`, `provider-openai/src/errors.rs:17`), while the router skips its retries only for `usage_limit` (`llm-router/README.md:104-111`), which `provider-claude-code` and `provider-openai-codex` already detect (`limits.rs:43-86`, `errors.rs:56-58`). Pointed at a gateway that pools subscription accounts, a used-up account's 429 is retried as if it were a burst. What arrives is the vendor's own usage-limit answer: Anthropic's 429 with `anthropic-ratelimit-unified-status: rejected` and its reset, or OpenAI's `usage_limit_reached`; CLIProxyAPI, once every account is cooling down, answers 429 itself with `Retry-After` to the earliest reset, the same Anthropic headers, and `error.code: "model_cooldown"` (`sdk/cliproxy/auth/selector.go`). The change recognises the vendors' own signals, which hold whether or not a gateway is in between, and reports `usage_limit` with the reset; a gateway's own code is not something to match on. Before writing it, confirm on a current CLIProxyAPI how its answer reads on the Anthropic Messages and OpenAI Responses surfaces.
 
 ### A server for `auth::get_token`, and its contract written down
 
