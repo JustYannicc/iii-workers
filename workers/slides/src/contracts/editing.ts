@@ -10,6 +10,7 @@ import {
   Changed,
   Created,
   Failure,
+  GroupedElement,
   newObjectId,
   ObjectId,
   ObjectNotFound,
@@ -38,15 +39,25 @@ const placement = {
   width_pt: Schema.optionalKey(Points),
   x_pt: Schema.optionalKey(
     Points.annotate({
-      description: "From the slide's left edge, in points; 0 unless given.",
+      description:
+        "From the slide's left edge, in points; 0 when only y_pt is given. Without either, Google picks the place.",
     })
   ),
   y_pt: Schema.optionalKey(
     Points.annotate({
-      description: "From the slide's top edge, in points; 0 unless given.",
+      description:
+        "From the slide's top edge, in points; 0 when only x_pt is given. Without either, Google picks the place.",
     })
   ),
 };
+
+/** A size is both lengths or neither. */
+const wholeSize = Schema.makeFilter(
+  (input: { readonly width_pt?: number; readonly height_pt?: number }) =>
+    (input.width_pt === undefined) === (input.height_pt === undefined)
+      ? true
+      : "give both width_pt and height_pt, or neither"
+);
 
 const textRange = {
   end_index: Schema.optionalKey(
@@ -189,8 +200,8 @@ export const duplicateObject = defineFunction({
 export const transformObject = defineFunction({
   ...writes,
   description:
-    "Moves or scales an element of a Google Slides presentation. absolute (the default) puts it at x_pt, y_pt and sets its scale, keeping what is not given; relative moves it by x_pt, y_pt and multiplies its scale.",
-  error: Schema.Union([Failure, ObjectNotFound]),
+    "Moves or scales an element of a Google Slides presentation, keeping its top-left corner where it is unless x_pt or y_pt moves it. absolute (the default) puts it at x_pt, y_pt and sets its scale; relative moves it by x_pt, y_pt and multiplies its scale. What is not given is kept. An element inside a group fails with GroupedElement: transform the group.",
+  error: Schema.Union([Failure, ObjectNotFound, GroupedElement]),
   id: "slides::objects::transform",
   input: Schema.Struct({
     account,
@@ -220,7 +231,7 @@ export const createImage = defineFunction({
       description: "Where Google fetches it; at most 2 kB.",
     }),
     ...placement,
-  }),
+  }).check(wholeSize),
   output: Created,
 });
 
@@ -261,7 +272,7 @@ export const createTable = defineFunction({
     presentation_id: presentationId,
     rows: Schema.Int.check(Schema.isBetween({ maximum: 20, minimum: 1 })),
     ...placement,
-  }),
+  }).check(wholeSize),
   output: Created,
 });
 
@@ -352,7 +363,15 @@ export const styleText = defineFunction({
       ),
       strikethrough: Schema.optionalKey(Schema.Boolean),
       underline: Schema.optionalKey(Schema.Boolean),
-    }).annotate({ description: "At least one field." }),
+    })
+      .check(
+        Schema.makeFilter((style: Readonly<Record<string, unknown>>) =>
+          Object.values(style).some((value) => value !== undefined)
+            ? true
+            : "give at least one style field"
+        )
+      )
+      .annotate({ description: "At least one field." }),
     ...textRange,
   }),
   output: Changed,

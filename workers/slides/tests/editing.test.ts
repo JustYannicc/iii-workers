@@ -19,6 +19,7 @@ import {
   deleteText,
   duplicateObject,
   getPresentation,
+  GroupedElement,
   insertText,
   moveSlides,
   ObjectNotFound,
@@ -99,7 +100,7 @@ await test("notes that do not exist yet are only inserted, and clearing empty no
   const { run, sent } = slides();
   const account = "notes-b";
   const presentation_id = `deck-${account}`;
-  success(
+  const made = success(
     await run(
       call(updateNotes, {
         account,
@@ -108,6 +109,12 @@ await test("notes that do not exist yet are only inserted, and clearing empty no
         text: "Two",
       })
     )
+  );
+  // The insert made the notes shape under an id of its own, which is read back.
+  assert.equal(made.notes_object_id, "slide_two:notes_made");
+  assert.deepEqual(
+    sent.map((each) => each.method),
+    ["GET", "POST", "GET"]
   );
   assert.deepEqual(batches(sent), [
     {
@@ -166,7 +173,7 @@ await test("notes of a slide the deck does not have are ObjectNotFound, and noth
   assert.equal(batches(sent).length, 0);
 });
 
-await test("an absolute move keeps the scale it does not set, in points, at the revision read", async () => {
+await test("a move or scale is sent as an absolute transform worked out from the element, at the revision read", async () => {
   const { run, sent } = slides();
   const account = "move-a";
   const presentation_id = `deck-${account}`;
@@ -217,20 +224,21 @@ await test("an absolute move keeps the scale it does not set, in points, at the 
       requests: [
         {
           updatePageElementTransform: {
-            applyMode: "RELATIVE",
+            applyMode: "ABSOLUTE",
             objectId: "p_title",
             transform: {
               scaleX: 2,
               scaleY: 1,
               shearX: 0,
               shearY: 0,
-              translateX: 0,
-              translateY: 10,
+              translateX: 100,
+              translateY: 50,
               unit: "PT",
             },
           },
         },
       ],
+      writeControl: { requiredRevisionId: "rev2" },
     },
   ]);
   const deck = success(
@@ -252,6 +260,71 @@ await test("an absolute move keeps the scale it does not set, in points, at the 
   assert.ok(
     missing._tag === "Failure" && missing.failure instanceof ObjectNotFound
   );
+});
+
+await test("an element inside a group is not moved on its own: GroupedElement, and nothing is sent", async () => {
+  // A presentations.get answer with a group, as Google documents it.
+  const deck = {
+    presentationId: "g1deck",
+    revisionId: "r1",
+    slides: [
+      {
+        objectId: "s1",
+        pageElements: [
+          {
+            elementGroup: { children: [{ objectId: "member1" }] },
+            objectId: "group1",
+          },
+        ],
+      },
+    ],
+  };
+  const { run, sent } = slides({ body: deck, status: 200 });
+  const result = await run(
+    call(transformObject, {
+      object_id: "member1",
+      presentation_id: "g1deck",
+      x_pt: 5,
+    })
+  );
+  assert.ok(
+    result._tag === "Failure" && result.failure instanceof GroupedElement
+  );
+  assert.equal(result.failure.group_id, "group1");
+  assert.equal(batches(sent).length, 0);
+});
+
+await test("a style with no field, or a size with one length, is refused before anything is sent", async () => {
+  const { run, sent } = slides();
+  const style = await run(
+    call(styleText, {
+      object_id: "p_title",
+      presentation_id: "deck-work",
+      style: {},
+    })
+  );
+  const image = await run(
+    call(createImage, {
+      page_id: "p",
+      presentation_id: "deck-work",
+      url: "https://example.com/a.png",
+      width_pt: 10,
+    })
+  );
+  const table = await run(
+    call(createTable, {
+      columns: 2,
+      height_pt: 10,
+      page_id: "p",
+      presentation_id: "deck-work",
+      rows: 2,
+    })
+  );
+  assert.deepEqual(
+    [style._tag, image._tag, table._tag],
+    ["Failure", "Failure", "Failure"]
+  );
+  assert.equal(sent.length, 0);
 });
 
 await test("a shape is made, filled and styled; its id comes from Google's reply", async () => {
@@ -514,6 +587,7 @@ await test("slides are made, moved, copied and deleted, and images and tables pu
         account,
         page_id: copy.object_id,
         presentation_id,
+        height_pt: 200,
         url: "https://example.com/chart.png",
         width_pt: 300,
       })

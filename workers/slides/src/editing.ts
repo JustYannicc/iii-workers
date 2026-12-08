@@ -21,6 +21,7 @@ import {
   createTable,
   deleteObject,
   duplicateObject,
+  GroupedElement,
   moveSlides,
   ObjectNotFound,
   transformObject,
@@ -146,67 +147,64 @@ export const duplicateObjectLive = implement(duplicateObject, (input) =>
   createOne(input, "duplicateObject", { objectId: input.object_id })
 );
 
-// What a transform starts from: nothing for a relative one; for an absolute one, which replaces
-// the whole matrix, the element as it is now and the revision it was read at, so what is not
-// given is kept and nobody's change in between is overwritten.
-const startOf = Effect.fn("slides.startOf")(function* startOf(
-  input: typeof transformObject.input.Type
-) {
-  if (input.mode === "relative") {
-    return {
-      mode: "RELATIVE",
-      now: placeOf(undefined),
-      revision: undefined,
-      x: 0,
-      y: 0,
-    } as const;
-  }
-  const { account, object_id, presentation_id } = input;
-  const deck = yield* fetchPresentation(
-    account,
-    presentation_id,
-    "revisionId,slides.pageElements"
-  );
-  const element = flatten(
-    (deck.slides ?? []).flatMap((slide) => slide.pageElements ?? [])
-  ).find((each) => each.objectId === object_id);
-  if (element === undefined) {
-    return yield* new ObjectNotFound({ object_id, presentation_id });
-  }
-  const now = placeOf(element.transform);
-  return {
-    mode: "ABSOLUTE",
-    now,
-    revision: deck.revisionId,
-    x: now.x_pt,
-    y: now.y_pt,
-  } as const;
-});
-
+// Every transform is sent as an absolute one, worked out from the element as it is now and sent
+// at the revision it was read at, so what is not given is kept and nobody's change in between is
+// overwritten. Google's own relative mode multiplies matrices, which would scale an element's
+// position along with its size.
+// https://developers.google.com/workspace/slides/api/reference/rest/v1/presentations/request#updatepageelementtransformrequest
 export const transformObjectLive = implement(transformObject, (input) =>
   Effect.gen(function* transformObjectHandler() {
-    const start = yield* startOf(input);
+    const { account, object_id, presentation_id } = input;
+    const deck = yield* fetchPresentation(
+      account,
+      presentation_id,
+      "revisionId,slides.pageElements"
+    );
+    const top = (deck.slides ?? []).flatMap(
+      (slide) => slide.pageElements ?? []
+    );
+    const element = top.find((each) => each.objectId === object_id);
+    if (element === undefined) {
+      const group = top.find((each) =>
+        flatten(each.elementGroup?.children ?? []).some(
+          (member) => member.objectId === object_id
+        )
+      );
+      return yield* group === undefined
+        ? new ObjectNotFound({ object_id, presentation_id })
+        : new GroupedElement({ group_id: group.objectId, object_id });
+    }
+    const now = placeOf(element.transform);
+    const relative = input.mode === "relative";
     const answer = yield* apply({
-      account: input.account,
-      presentation_id: input.presentation_id,
+      account,
+      presentation_id,
       requests: [
         {
           updatePageElementTransform: {
-            applyMode: start.mode,
-            objectId: input.object_id,
+            applyMode: "ABSOLUTE",
+            objectId: object_id,
             transform: {
-              scaleX: input.scale_x ?? start.now.scale_x,
-              scaleY: input.scale_y ?? start.now.scale_y,
-              shearX: start.now.shear_x,
-              shearY: start.now.shear_y,
-              translateX: input.x_pt ?? start.x,
-              translateY: input.y_pt ?? start.y,
+              scaleX: relative
+                ? now.scale_x * (input.scale_x ?? 1)
+                : (input.scale_x ?? now.scale_x),
+              scaleY: relative
+                ? now.scale_y * (input.scale_y ?? 1)
+                : (input.scale_y ?? now.scale_y),
+              shearX: now.shear_x,
+              shearY: now.shear_y,
+              translateX: relative
+                ? now.x_pt + (input.x_pt ?? 0)
+                : (input.x_pt ?? now.x_pt),
+              translateY: relative
+                ? now.y_pt + (input.y_pt ?? 0)
+                : (input.y_pt ?? now.y_pt),
               unit: "PT",
             },
           },
         },
       ],
-      revision: start.revision,
+      revision: deck.revisionId,
     });
     return changed(answer);
   })

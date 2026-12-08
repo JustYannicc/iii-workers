@@ -28,6 +28,7 @@ export {
 export {
   Element,
   Failure,
+  GroupedElement,
   ObjectNotFound,
   PageSummary,
 } from "./contracts/shared.ts";

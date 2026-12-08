@@ -18,7 +18,7 @@ export const settings = defineSettings({
     )
       .annotate({
         description:
-          "Most characters of each element's text that slides::presentations::get and slides::pages::get show; slides::presentations::read has all of it.",
+          "Most characters of each element's text that slides::presentations::get and slides::pages::get show; slides::presentations::read is held to textLimit instead.",
       })
       .pipe(
         Schema.withDecodingDefaultKey(Effect.succeed(DEFAULTS.elementTextLimit))

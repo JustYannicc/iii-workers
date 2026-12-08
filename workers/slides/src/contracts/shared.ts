@@ -1,4 +1,4 @@
-/* oxlint-disable no-redeclare -- a schema and its type share a name. */
+/* oxlint-disable no-redeclare, max-classes-per-file -- a schema and its type share a name; the two failures of a named object. */
 // What every Slides contract shares: the account, ids, failures, and the shape of a page as this
 // worker describes it.
 import { Schema } from "effect";
@@ -14,6 +14,16 @@ export class ObjectNotFound extends Schema.TaggedError<ObjectNotFound>()(
 ) {
   override get message() {
     return `The presentation has no slide or element ${this.object_id}.`;
+  }
+}
+
+/** An element inside a group: it is placed relative to the group, so it is moved with the group. */
+export class GroupedElement extends Schema.TaggedError<GroupedElement>()(
+  "GroupedElement",
+  { group_id: Schema.String, object_id: Schema.String }
+) {
+  override get message() {
+    return `${this.object_id} is part of group ${this.group_id}: move or scale the group.`;
   }
 }
 
