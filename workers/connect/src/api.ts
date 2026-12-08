@@ -1,7 +1,7 @@
 // Requests to a service's API as one of its accounts. The token or key goes only to the
 // service's own origin, and a refused token is renewed once before the answer is given up on.
 import { Effect, Option, Predicate, Redacted } from "effect";
-import { HttpClient, HttpClientRequest } from "effect/http";
+import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 
 import type { AccountRecord } from "./accounts.ts";
 import {
@@ -12,6 +12,7 @@ import {
 } from "./contracts.ts";
 import type { Service } from "./contracts.ts";
 import { Credentials } from "./credentials.ts";
+import { isLoopbackHttp } from "./oauth.ts";
 import { settings } from "./settings.ts";
 
 export interface ApiRequest {
@@ -215,6 +216,76 @@ const refusedToken = (service: Service, body: unknown): boolean => {
   return value !== undefined && rule.values.includes(value);
 };
 
+const MOST_HOPS = 5;
+
+// fetch follows redirects itself unless told not to, and would take the credential along.
+const manual = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+  Effect.provideService(effect, FetchHttpClient.RequestInit, {
+    redirect: "manual",
+  });
+const REDIRECTS = new Set([301, 302, 303, 307, 308]);
+
+/**
+ * Send a request, following redirects here rather than in fetch. A redirect within the
+ * service's own origin is followed with the credential; one to anywhere else is followed with
+ * nothing of it, as a pre-signed download link expects. A redirect to plain HTTP is not followed.
+ */
+const follow = Effect.fnUntraced(function* follow(
+  client: HttpClient.HttpClient,
+  service: Service,
+  token: Redacted.Redacted,
+  request: ApiRequest,
+  first: HttpClientRequest.HttpClientRequest
+) {
+  const own = new URL(service.api.base_url).origin;
+  let response = yield* manual(client.execute(first));
+  let at = new URL(first.url);
+  for (
+    let hop = 0;
+    hop < MOST_HOPS && REDIRECTS.has(response.status);
+    hop += 1
+  ) {
+    const { location } = response.headers;
+    if (location === undefined || !URL.canParse(location, at.href)) {
+      break;
+    }
+    const next = new URL(location, at);
+    if (next.protocol !== "https:" && !isLoopbackHttp(next.href)) {
+      break;
+    }
+    // 307 and 308 repeat the request; the others turn it into a GET without a body.
+    const repeat = response.status === 307 || response.status === 308;
+    const plain = HttpClientRequest.make(repeat ? request.method : "GET")(
+      next
+    ).pipe(HttpClientRequest.acceptJson);
+    const withCredential =
+      next.origin === own
+        ? plain.pipe(
+            HttpClientRequest.setHeaders(service.api.headers ?? {}),
+            credential(service, token)
+          )
+        : plain;
+    const again = repeat
+      ? yield* withBody(withCredential, request)
+      : withCredential;
+    response = yield* manual(client.execute(again));
+    at = next;
+  }
+  return response;
+});
+
+/** A text answer with the credential blanked out wherever the service echoed it. */
+const scrub = (text: string, token: Redacted.Redacted): string => {
+  const value = Redacted.value(token);
+  // Too short to be told from ordinary text; no real credential is.
+  if (value.length < 8) {
+    return text;
+  }
+  return text
+    .replaceAll(value, "[withheld]")
+    .replaceAll(encodeURIComponent(value), "[withheld]");
+};
+
 /** The request with its body: JSON, or bytes as they are. Never both. */
 const withBody = (
   base: HttpClientRequest.HttpClientRequest,
@@ -263,7 +334,7 @@ export const send = Effect.fn("connect.send")(function* send(
   const tooLarge = (bytes: number) =>
     new AnswerTooLarge({ bytes, most, service: service.id });
   return yield* Effect.gen(function* exchange() {
-    const response = yield* client.execute(outgoing);
+    const response = yield* follow(client, service, token, request, outgoing);
     const type = response.headers["content-type"] ?? null;
     // A size the service announces is refused before anything is read.
     const announced = Number(response.headers["content-length"] ?? Number.NaN);
@@ -278,7 +349,10 @@ export const send = Effect.fn("connect.send")(function* send(
       request.answer === "base64"
         ? Buffer.from(bytes).toString("base64")
         : withhold(
-            parse(new TextDecoder().decode(bytes), type ?? undefined),
+            parse(
+              scrub(new TextDecoder().decode(bytes), token),
+              type ?? undefined
+            ),
             service.api.withhold ?? []
           );
     return {

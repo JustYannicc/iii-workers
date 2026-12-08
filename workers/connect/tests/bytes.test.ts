@@ -1,5 +1,5 @@
-// Files through connect::request: an answer passed on byte for byte, an upload sent as it is,
-// and an answer too large to hand on, against the stand-in service on this machine.
+// What travels through connect::request besides JSON: files both ways, an answer too large to
+// hand on, redirects, and a credential the service echoes, against the stand-in service.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { test } from "node:test";
@@ -105,4 +105,43 @@ await test("an answer larger than the setting is refused with its size", async (
   const refused = failure(exit);
   assert.equal(refused._tag, "AnswerTooLarge");
   assert.ok(refused._tag === "AnswerTooLarge" && refused.bytes === FILE.length);
+});
+
+const call = (path: string) =>
+  requestLive.handler({ method: "GET", path, service: "tasks" });
+
+await test("a redirect within the service is followed with the token, one elsewhere without it", async () => {
+  const { close, run } = open(makeWorld());
+  const exit = await run(
+    Effect.gen(function* redirects() {
+      yield* connect(provider, "main");
+      return { away: yield* call("/api/away"), hop: yield* call("/api/hop") };
+    })
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit));
+  const { away, hop } = exit.value;
+  assert.equal(hop.status, 200);
+  assert.deepEqual(hop.body, { email: "ada@example.com", id: "u-1" });
+  assert.equal(away.status, 200);
+  const arrived = provider.away.at(-1);
+  assert.ok(arrived !== undefined, "the redirect elsewhere was followed");
+  assert.equal(arrived.authorization, undefined);
+  assert.doesNotMatch(JSON.stringify(arrived), /access-/u);
+});
+
+await test("a token the service echoes is blanked out of the answer", async () => {
+  const { close, run } = open(makeWorld());
+  const exit = await run(
+    Effect.gen(function* echoed() {
+      yield* connect(provider, "main");
+      return yield* call("/api/echo");
+    })
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit));
+  assert.deepEqual(exit.value.body, {
+    link: "https://x.example.com/?key=[withheld]",
+    token: "[withheld]",
+  });
 });

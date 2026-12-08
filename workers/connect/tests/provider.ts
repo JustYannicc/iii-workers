@@ -50,6 +50,8 @@ export interface Provider {
   readonly clientSecrets: string[];
   /** API keys the API accepts in x-api-key, and whose each is. */
   readonly keys: Map<string, { id: string; email: string }>;
+  /** The headers of every request that reached the other origin's open page. */
+  readonly away: Record<string, string | string[] | undefined>[];
   /** The headers of every API request. */
   readonly headers: Record<string, string | string[] | undefined>[];
 }
@@ -106,6 +108,7 @@ export const startProvider = async (): Promise<Provider> => {
     keys: new Map<string, { id: string; email: string }>(),
     withhold: [] as string[],
     slack: false,
+    away: [] as Record<string, string | string[] | undefined>[],
     down: false,
     lifetime: 3600,
     loseNextAnswer: false,
@@ -244,6 +247,27 @@ export const startProvider = async (): Promise<Provider> => {
       json(response, 200, person);
       return;
     }
+    // A redirect within the API, and one to another origin (localhost against 127.0.0.1).
+    if (url.pathname === "/api/hop") {
+      response.writeHead(302, { location: "/api/me" }).end();
+      return;
+    }
+    if (url.pathname === "/api/away") {
+      response
+        .writeHead(302, {
+          location: `http://localhost:${url.port}/open/headers`,
+        })
+        .end();
+      return;
+    }
+    // An API that hands the caller's own credential back, as some profiles and links do.
+    if (url.pathname === "/api/echo") {
+      json(response, 200, {
+        link: `https://x.example.com/?key=${encodeURIComponent(bearer)}`,
+        token: bearer,
+      });
+      return;
+    }
     // A file as it is: every byte value, so nothing may be read as text on the way.
     if (url.pathname === "/api/file") {
       response.writeHead(200, { "content-type": "image/png" });
@@ -297,6 +321,10 @@ export const startProvider = async (): Promise<Provider> => {
         });
       } else if (url.pathname === "/token") {
         await token(request, response);
+      } else if (url.pathname === "/open/headers") {
+        // Anyone may call it. What it was sent is kept for the test to read.
+        state.away.push({ ...request.headers });
+        json(response, 200, {});
       } else if (url.pathname.startsWith("/api/")) {
         await api(request, response, url);
       } else {
