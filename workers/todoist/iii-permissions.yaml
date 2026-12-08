@@ -1,8 +1,9 @@
 # Agent permissions for the signalbox-todoist worker. First match wins.
 #
 # Reading a person's tasks, projects, sections, labels and comments changes nothing, so an agent
-# may do it without approval. Everything that writes to Todoist (create, update, close, reopen, delete, comment) is
-# left out and needs approval: it acts in the person's name where other people may see it.
+# may do it without approval. Everything that writes to Todoist (create, update, close, reopen,
+# delete, comment) is left out and needs approval: it acts in the person's name where other people
+# may see it.
 #
 # No process loads this file at runtime: the live policy is the approval-gate configuration
 # entry of the deployment. This file records the posture the worker is written for. The same reads,

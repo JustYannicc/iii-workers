@@ -78,8 +78,13 @@ export const getTask = defineFunction({
   readOnly: true,
 });
 
+// Todoist takes only a full date and time here; a bare day is refused before it is sent.
 const instant = (description: string) =>
-  Schema.String.annotate({ description });
+  Schema.String.check(
+    Schema.isPattern(
+      /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})$/u
+    )
+  ).annotate({ description });
 
 export const listCompletedTasks = defineFunction({
   description:

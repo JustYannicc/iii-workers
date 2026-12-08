@@ -163,6 +163,18 @@ await test("the last page of completed tasks, which leaves next_cursor out, ends
   assert.deepEqual(result.success, { next_cursor: null, tasks: [] });
 });
 
+await test("a bare day for since or until is refused before anything is sent", async () => {
+  const { run, sent } = withConnect({ body: {}, status: 200 });
+  const result = await run(
+    call(listCompletedTasks, {
+      since: "2026-12-01",
+      until: "2026-12-08T00:00:00Z",
+    })
+  );
+  assert.ok(result._tag === "Failure");
+  assert.deepEqual(sent, []);
+});
+
 await test("exactly the functions that change nothing are read-only, and only those are open to agents", async () => {
   const exported: readonly unknown[] = Object.values(
     await import("../src/contracts.ts")
