@@ -1,0 +1,14 @@
+# Agent permissions for the agent-guard worker. First match wins.
+#
+# The hook is the harness's to call, and the list is a person's to change: an agent may only read
+# the status. The worker's own default list denies agents configuration::*, so its settings stay
+# out of their reach too.
+#
+# No process loads this file at runtime: the live policy is the approval-gate configuration
+# entry of the deployment. This file records the posture the worker is written for.
+version: 1
+
+rules:
+  - "!agent-guard::pre-call"
+  - "!agent-guard::on-config-change"
+  - agent-guard::status

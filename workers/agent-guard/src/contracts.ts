@@ -1,0 +1,39 @@
+// What the guard offers: the hook the agent harness calls before every function an agent asks
+// for, and its status.
+import { Schema } from "effect";
+import { defineFunction } from "iii-effect";
+
+/** The part of the harness's pre-call hook input the guard reads. Never a call's arguments. */
+export const PreCallInput = Schema.Struct({
+  call: Schema.Struct({
+    function_id: Schema.String,
+    namespace: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  }),
+  session_id: Schema.optionalKey(Schema.String),
+  agent_id: Schema.optionalKey(Schema.NullOr(Schema.String)),
+});
+
+export const preCall = defineFunction({
+  description:
+    "The agent harness's pre-call hook: denies a call to a function on the guard's list, for every agent session. Run by the harness; not for agents.",
+  id: "agent-guard::pre-call",
+  input: PreCallInput,
+  output: Schema.Struct({
+    decision: Schema.Literals(["continue", "deny"]),
+    reason: Schema.optionalKey(Schema.String),
+  }),
+  // Not private: the engine refuses a private function as an observer's target, and the harness
+  // reaches the hook through its observer. Calling it directly decides nothing for anyone.
+});
+
+export const status = defineFunction({
+  description:
+    "Whether the guard's hook is registered with the agent harness, and the functions it denies to agents.",
+  id: "agent-guard::status",
+  input: Schema.Struct({}),
+  output: Schema.Struct({
+    hooked: Schema.Boolean,
+    deny: Schema.Array(Schema.String),
+  }),
+  readOnly: true,
+});

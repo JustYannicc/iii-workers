@@ -307,6 +307,25 @@ importers:
         specifier: 7.0.2
         version: 7.0.2
 
+  workers/agent-guard:
+    dependencies:
+      effect:
+        specifier: 4.2.0
+        version: 4.2.0
+      evlog:
+        specifier: 2.39.0
+        version: 2.39.0(effect@4.2.0)
+      iii-effect:
+        specifier: workspace:*
+        version: link:../../packages/iii-effect
+    devDependencies:
+      '@types/node':
+        specifier: ^24.10.0
+        version: 24.19.4
+      typescript:
+        specifier: 7.0.2
+        version: 7.0.2
+
   workers/connect:
     dependencies:
       effect:
