@@ -20,7 +20,7 @@ const tokenStatus = process.argv.includes("--answer-200") ? 200 : 201;
 const expiresIn = process.argv.includes("--short-tokens") ? 60 : 1800;
 if (ports.length === 0 || CLIENT_SECRET === "") {
   console.error(
-    "usage: FAKE_ZENDESK_CLIENT_SECRET=… node fake-zendesk.ts <port> [<port>…] [--answer-200]"
+    "usage: FAKE_ZENDESK_CLIENT_SECRET=… node fake-zendesk.ts <port> [<port>…] [--answer-200] [--short-tokens]"
   );
   process.exit(2);
 }
