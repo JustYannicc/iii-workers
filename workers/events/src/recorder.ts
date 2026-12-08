@@ -77,6 +77,8 @@ export const onLog = (id: string) =>
       "Receives each wide event the engine stores, from the observer the recorder keeps on observability::on-log. Not for agents.",
     id,
     input: Schema.Struct({ input: Schema.optional(Schema.Unknown) }),
+    // An observer's target: default listings leave it out.
+    internal: true,
     output: Schema.Struct({}),
   });
 

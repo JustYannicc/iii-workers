@@ -1,7 +1,7 @@
 ---
 name: signalbox-media
 description: >-
-  Gets video and audio from a link on YouTube or another site yt-dlp knows: what it is, its captions, its speech put into words by a local Whisper model, or the file itself into iii's storage worker; also puts a stored audio or video file into words.
+  Gets video and audio from a link on YouTube or another site yt-dlp knows: what it is, its captions, its speech put into words by a local Whisper model, or the file itself into iii's storage worker; also puts a stored audio or video file into words. Use it for the file, its details or timed segments; for a link a person just wants to read, reader is simpler and calls media itself.
 ---
 
 # signalbox-media
@@ -47,15 +47,18 @@ It needs the container program and the worker's image on its host, and iii's `st
 
 `media::on-job` is raised each time a job starts a stage (`status: "working"`) and once when it ends (`done` or `failed`, with a `reason`). Observe it when you start long jobs, such as an hour of audio or a large download, and would rather be told than poll: a video app showing progress, or a workflow that waits for a transcript. Once it says `done`, call the function that started the job again with the same input: the result comes back at once. Do not observe it for short jobs whose answer you already wait for.
 
-Register a target function, then observe `media::on-job` with a filter on `id`, which every `working` answer carries, or on `function` and `subject` (the link, or `bucket/key`). The event's fields are in `get function info` for `media::on-job`.
+Register a target function, then observe `media::on-job` with a filter on `input.id`, which every `working` answer carries, or on `input.function` and `input.subject` (the link, or `bucket/key`). The target receives the observation, with the event as its `input`; the event's fields are in `get function info` for `media::on-job`.
 
 ```ts
-iii.registerFunction({ id: "myapp::on-media-job" }, async (event) => {
-  if (event.status !== "working") await refresh(event.subject);
-  return event;
+worker.registerFunction("myapp::on-media-job", async ({ input }) => {
+  if (input.status !== "working") await refresh(input.subject);
+  return null;
 });
-iii.observe(
-  { function_id: "media::on-job", filters: { function: "media::download" } },
+worker.observe(
+  {
+    function_id: "media::on-job",
+    filters: { "input.function": { $eq: "media::download" } },
+  },
   "myapp::on-media-job"
 );
 ```

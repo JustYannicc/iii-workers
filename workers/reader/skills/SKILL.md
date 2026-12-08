@@ -1,7 +1,7 @@
 ---
 name: signalbox-reader
 description: >-
-  Turns one link into readable text with its title, source and kind, whatever it points at: a web page (in a real browser when it needs one), a PDF or office file, a video or audio page (its captions, or a transcript made from the audio), or a post on X.
+  Turns one link into readable text with its title, source and kind, whatever it points at: a web page (in a real browser when it needs one), a PDF or office file, a video or audio page (its captions, or a transcript made from the audio), or a post on X. Use it whenever a person hands over a link and wants to know what it says; for the file itself, timed segments or a stored file, use media.
 ---
 
 # signalbox-reader
