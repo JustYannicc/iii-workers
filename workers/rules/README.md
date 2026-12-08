@@ -2,7 +2,7 @@
 
 Rules a person can read, answering continue, deny or hold for a call that is about to run. They are the policy behind two askers:
 
-- **iii's `approval-gate`, for an agent's call.** The gate is the agent harness's pre-call hook: it holds an agent's call in its turn until a person answers, keeps the list of what waits (`approval::list-pending`), and has inline patterns of its own. A call none of its patterns match it asks `rules::check` (its `policy` setting), and holds it when the answer is `needs_approval`. The `policy` setting is in the fork of `approval-gate` offered upstream ([`docs/upstream.md`](../../docs/upstream.md)).
+- **iii's `approval-gate`, for an agent's call.** The gate is the agent harness's pre-call hook: it holds an agent's call in its turn until a person answers, keeps the list of what waits (`approval::list-pending`), and has inline patterns of its own. A call none of its patterns match it asks `rules::check` (its `policy` setting), and holds it when the answer is `needs_approval`. The `policy` setting is in the fork of `approval-gate` offered upstream as [iii-hq/workers#2116](https://github.com/iii-hq/workers/pull/2116) ([`docs/upstream.md`](../../docs/upstream.md)).
 - **The guard, for every other caller.** A function served with [`iii-effect`](../../packages/iii-effect/README.md#guard)'s `guard()` asks `rules::decide` before its handler runs: for another worker, a queued delivery, a `cron` tick, a web request, a program, and an agent reaching in through MCP. It is off unless a worker provides `guard()`. A call from the agent harness was decided by the gate: the rules still refuse what a rule refuses, and let through what a rule would only hold, because the gate already asked the person (`decidedByGate`).
 
 ## The rules
