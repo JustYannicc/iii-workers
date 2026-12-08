@@ -16,6 +16,12 @@ rules:
   - "!connect::on-config-change"
   # The account event; only connect calls it, others observe it.
   - "!connect::accounts::on-changed"
+  # For whoever runs the engine, never an agent: bringing in a sign-in exported from another
+  # product (and its dry run, which reads what an export holds), and setting an OAuth app's
+  # client secret.
+  - "!connect::accounts::import"
+  - "!connect::accounts::import-check"
+  - "!connect::clients::set"
   - connect::services::list
   - connect::accounts::list
   - connect::accounts::sign-in
