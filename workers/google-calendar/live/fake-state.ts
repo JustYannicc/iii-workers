@@ -30,6 +30,7 @@ export interface FakeEvent {
   recurringEventId?: string;
   status: string;
   transparency?: string;
+  eventType?: string;
 }
 export interface Rule {
   id: string;

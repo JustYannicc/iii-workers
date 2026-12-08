@@ -4,14 +4,15 @@ import { Schema } from "effect";
 import { reads, writes } from "google-suite";
 import { defineFunction } from "iii-effect";
 
-import { account, calendarId, Failure } from "./common.ts";
 import {
-  CalendarId,
   CalendarInfo,
-  Email,
   ListEntry,
-  TimeZone,
-} from "./shapes.ts";
+  Notification,
+  Reminder,
+  WorkingHours,
+} from "./calendar-shapes.ts";
+import { account, calendarId, Failure } from "./common.ts";
+import { CalendarId, Email, TimeZone } from "./shapes.ts";
 
 const which = CalendarId.annotate({
   description: "The calendar's id, from google-calendar::calendars::list.",
@@ -27,6 +28,17 @@ const Removed = Schema.Struct({ calendar_id: Schema.String });
 
 const Color = Schema.String.check(Schema.isPattern(/^#[0-9a-fA-F]{6}$/u));
 const look = {
+  default_reminders: Schema.optionalKey(
+    Schema.Array(Reminder).check(Schema.isMaxLength(5)).annotate({
+      description: "The reminders its new events get; [] for none.",
+    })
+  ),
+  email_notifications: Schema.optionalKey(
+    Schema.Array(Notification).annotate({
+      description:
+        "What Google emails the account about, in place of what it does: eventCreation, eventChange, eventCancellation, eventResponse, agenda (the morning agenda); [] for nothing.",
+    })
+  ),
   color: Schema.optionalKey(
     Color.annotate({ description: "Its colour, as #rrggbb." })
   ),
@@ -72,13 +84,35 @@ export const createCalendar = defineFunction({
 export const updateCalendar = defineFunction({
   ...writes,
   description:
-    "Changes a calendar's name, description, place or time zone, for everyone who has it; only the fields given change.",
+    "Changes a calendar for everyone who has it: its name, description, place, time zone, event labels, or (primary calendar of a Workspace account) working hours. Only the fields given change.",
   error: Failure,
   id: "google-calendar::calendars::update",
   input: Schema.Struct({
     account,
     calendar_id: which,
+    event_labels: Schema.optionalKey(
+      Schema.Array(
+        Schema.Struct({
+          color: Schema.String.check(Schema.isPattern(/^#[0-9a-fA-F]{6}$/u)),
+          id: Schema.optionalKey(
+            Schema.String.annotate({ description: "To keep a label, its id." })
+          ),
+          name: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(50))),
+        })
+      )
+        .check(Schema.isMaxLength(200))
+        .annotate({
+          description:
+            "The calendar's event labels, in place of the ones it has; a label left out is removed.",
+        })
+    ),
     summary: Schema.optionalKey(Schema.String),
+    working_hours: Schema.optionalKey(
+      WorkingHours.annotate({
+        description:
+          "When the account works, whole; a Workspace account's primary calendar only.",
+      })
+    ),
     ...about,
   }),
   output: CalendarInfo,

@@ -4,7 +4,7 @@
 import { Schema } from "effect";
 
 import { Response } from "./shapes.ts";
-import type { Event, ListEntry, When } from "./shapes.ts";
+import type { Event, When } from "./shapes.ts";
 
 /** Under the service's base_url. */
 export const V3 = "/calendar/v3";
@@ -36,6 +36,15 @@ export type GoogleAttendee = typeof GoogleAttendee.Type;
 
 // https://developers.google.com/workspace/calendar/api/v3/reference/events#resource
 export const GoogleEvent = Schema.Struct({
+  attachments: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({
+        fileUrl: Schema.String,
+        mimeType: Schema.optionalKey(Schema.String),
+        title: Schema.optionalKey(Schema.String),
+      })
+    )
+  ),
   attendees: Schema.optionalKey(Schema.Array(GoogleAttendee)),
   conferenceData: Schema.optionalKey(
     Schema.Struct({
@@ -46,9 +55,12 @@ export const GoogleEvent = Schema.Struct({
       ),
     })
   ),
+  colorId: Schema.optionalKey(Schema.String),
   description: Schema.optionalKey(Schema.String),
   // A deleted event is only guaranteed its id (and status cancelled).
   end: Schema.optionalKey(GoogleTime),
+  eventLabelId: Schema.optionalKey(Schema.String),
+  eventType: Schema.optionalKey(Schema.String),
   hangoutLink: Schema.optionalKey(Schema.String),
   htmlLink: Schema.optionalKey(Schema.String),
   iCalUID: Schema.optionalKey(Schema.String),
@@ -63,6 +75,7 @@ export const GoogleEvent = Schema.Struct({
   status: Schema.optionalKey(Schema.String),
   summary: Schema.optionalKey(Schema.String),
   transparency: Schema.optionalKey(Schema.String),
+  visibility: Schema.optionalKey(Schema.String),
 });
 export type GoogleEvent = typeof GoogleEvent.Type;
 
@@ -71,26 +84,6 @@ export const EventList = Schema.Struct({
   items: Schema.optionalKey(Schema.Array(GoogleEvent)),
   nextPageToken: Schema.optionalKey(Schema.String),
   timeZone: Schema.optionalKey(Schema.String),
-});
-
-// https://developers.google.com/workspace/calendar/api/v3/reference/calendarList#resource
-export const CalendarEntry = Schema.Struct({
-  accessRole: Schema.String,
-  backgroundColor: Schema.optionalKey(Schema.String),
-  hidden: Schema.optionalKey(Schema.Boolean),
-  id: Schema.String,
-  primary: Schema.optionalKey(Schema.Boolean),
-  selected: Schema.optionalKey(Schema.Boolean),
-  summary: Schema.optionalKey(Schema.String),
-  summaryOverride: Schema.optionalKey(Schema.String),
-  timeZone: Schema.optionalKey(Schema.String),
-});
-export type CalendarEntry = typeof CalendarEntry.Type;
-
-// https://developers.google.com/workspace/calendar/api/v3/reference/calendarList/list#response
-export const CalendarList = Schema.Struct({
-  items: Schema.optionalKey(Schema.Array(CalendarEntry)),
-  nextPageToken: Schema.optionalKey(Schema.String),
 });
 
 // https://developers.google.com/workspace/calendar/api/v3/reference/freebusy/query#response
@@ -112,18 +105,6 @@ export const FreeBusyAnswer = Schema.Struct({
       })
     )
   ),
-});
-
-/** A calendar list entry as the functions answer it. */
-export const entryOf = (entry: CalendarEntry): ListEntry => ({
-  access_role: entry.accessRole,
-  color: entry.backgroundColor ?? null,
-  hidden: entry.hidden ?? false,
-  id: entry.id,
-  primary: entry.primary ?? false,
-  selected: entry.selected ?? false,
-  summary: entry.summaryOverride ?? entry.summary ?? entry.id,
-  time_zone: entry.timeZone ?? null,
 });
 
 // An answer Google adds later reads as no answer rather than failing the whole event.
@@ -154,34 +135,58 @@ export const selfOf = (event: GoogleEvent) =>
   event.attendees?.find((each) => each.self === true);
 
 /** Google's event as the functions answer it. */
-export const shaped = (calendarId: string, event: GoogleEvent): Event => ({
-  attendees: (event.attendees ?? []).map((each) => ({
+const attachmentsOf = (event: GoogleEvent) =>
+  (event.attachments ?? []).map((each) => ({
+    file_url: each.fileUrl,
+    mime_type: each.mimeType ?? null,
+    title: each.title ?? null,
+  }));
+
+const attendeesOf = (event: GoogleEvent) =>
+  (event.attendees ?? []).map((each) => ({
     email: each.email ?? null,
     name: each.displayName ?? null,
     optional: each.optional ?? false,
     organizer: each.organizer ?? false,
     response: responseOf(each.responseStatus),
     self: each.self ?? false,
-  })),
+  }));
+
+// A label Google removed reads as an empty string.
+const labelOf = (event: GoogleEvent) =>
+  event.eventLabelId === undefined || event.eventLabelId === ""
+    ? null
+    : event.eventLabelId;
+
+const meetOf = (event: GoogleEvent) =>
+  event.hangoutLink ??
+  event.conferenceData?.entryPoints?.find(
+    (each) => each.entryPointType === "video"
+  )?.uri ??
+  null;
+
+/** Google's event as the functions answer it. */
+export const shaped = (calendarId: string, event: GoogleEvent): Event => ({
+  attachments: attachmentsOf(event),
+  attendees: attendeesOf(event),
   busy: event.transparency !== "transparent",
   calendar_id: calendarId,
+  color_id: event.colorId ?? null,
   description: event.description ?? null,
+  event_type: event.eventType ?? "default",
   html_link: event.htmlLink ?? null,
   ical_uid: event.iCalUID ?? null,
   id: event.id,
+  label_id: labelOf(event),
   location: event.location ?? null,
-  meet_link:
-    event.hangoutLink ??
-    event.conferenceData?.entryPoints?.find(
-      (each) => each.entryPointType === "video"
-    )?.uri ??
-    null,
+  meet_link: meetOf(event),
   my_response: responseOf(selfOf(event)?.responseStatus),
   organizer_self: event.organizer?.self ?? false,
   recurrence: event.recurrence ?? [],
   recurring_event_id: event.recurringEventId ?? null,
   status: event.status ?? "confirmed",
   summary: event.summary ?? null,
+  visibility: event.visibility ?? "default",
   when: whenOf(event),
 });
 

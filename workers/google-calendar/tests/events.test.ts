@@ -63,6 +63,7 @@ await test("reading an event shapes it, with the account's own answer and the vi
   ]);
   assert.ok(result._tag === "Success");
   assert.deepEqual(result.success, {
+    attachments: [],
     attendees: [
       {
         email: "ada@example.com",
@@ -83,10 +84,13 @@ await test("reading an event shapes it, with the account's own answer and the vi
     ],
     busy: true,
     calendar_id: "primary",
+    color_id: null,
     description: null,
+    event_type: "default",
     html_link: "https://www.google.com/calendar/event?eid=e1",
     ical_uid: null,
     id: "e1",
+    label_id: null,
     location: null,
     meet_link: "https://meet.google.com/abc-defg-hij",
     my_response: "needsAction",
@@ -95,6 +99,7 @@ await test("reading an event shapes it, with the account's own answer and the vi
     recurring_event_id: null,
     status: "confirmed",
     summary: "Plants",
+    visibility: "default",
     when: {
       all_day: false,
       end: "2026-12-09T11:00:00+01:00",
