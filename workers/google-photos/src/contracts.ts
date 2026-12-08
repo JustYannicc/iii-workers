@@ -2,9 +2,9 @@
 // What the worker offers: ids, typed input and output, typed failures. Every function takes
 // `account`, the name of a connected Google account; without it the default account is used.
 //
-// A person's photos are reached by picking: photos::sessions::create gives a link, the person
-// opens it and picks in Google's own page, photos::sessions::get says when they are done, and
-// photos::media::list reads what they picked.
+// A person's photos are reached by picking: google-photos::sessions::create gives a link, the person
+// opens it and picks in Google's own page, google-photos::sessions::get says when they are done, and
+// google-photos::media::list reads what they picked.
 import { Schema } from "effect";
 import { reads, writes } from "google-suite";
 import { defineFunction } from "iii-effect";
@@ -20,7 +20,7 @@ const { account } = service;
 
 const SessionId = Id.annotate({
   description:
-    "A picking session's id, as photos::sessions::create answers it.",
+    "A picking session's id, as google-photos::sessions::create answers it.",
 });
 
 const Seconds = Schema.NullOr(Schema.Finite);
@@ -33,7 +33,7 @@ export const Session = Schema.Struct({
   id: Schema.String,
   picked: Schema.Boolean.annotate({
     description:
-      "The person has picked and pressed Done: photos::media::list reads what they picked.",
+      "The person has picked and pressed Done: google-photos::media::list reads what they picked.",
   }),
   picker_link: Schema.String.annotate({
     description:
@@ -41,7 +41,7 @@ export const Session = Schema.Struct({
   }),
   poll_every_seconds: Seconds.annotate({
     description:
-      "How often Google asks to be polled with photos::sessions::get until picked; null once picked.",
+      "How often Google asks to be polled with google-photos::sessions::get until picked; null once picked.",
   }),
   stop_polling_after_seconds: Seconds.annotate({
     description: "When to give up polling; null once picked. 0 means stop now.",
@@ -75,9 +75,9 @@ export const createSession = defineFunction({
   // so it is not read-only: a view or a loop must not make them unattended.
   ...writes,
   description:
-    "Starts picking photos or videos from a Google Photos account: answers a link for the person to open and pick in. Poll photos::sessions::get until picked, then read them with photos::media::list.",
+    "Starts picking photos or videos from a Google Photos account: answers a link for the person to open and pick in. Poll google-photos::sessions::get until picked, then read them with google-photos::media::list.",
   error: Failure,
-  id: "photos::sessions::create",
+  id: "google-photos::sessions::create",
   input: Schema.Struct({
     account,
     max_items: Schema.optionalKey(
@@ -96,7 +96,7 @@ export const getSession = defineFunction({
   description:
     "Reads a picking session: whether the person has picked yet, and how often to ask again.",
   error: Failure,
-  id: "photos::sessions::get",
+  id: "google-photos::sessions::get",
   input: Schema.Struct({ account, id: SessionId }),
   output: Session,
 });
@@ -108,7 +108,7 @@ export const deleteSession = defineFunction({
   description:
     "Ends a picking session, and with it access to what was picked in it. Google asks apps to end each session once they have read it.",
   error: Failure,
-  id: "photos::sessions::delete",
+  id: "google-photos::sessions::delete",
   input: Schema.Struct({ account, id: SessionId }),
   output: Schema.Struct({ id: Schema.String }),
 });
@@ -118,7 +118,7 @@ export const listMedia = defineFunction({
   description:
     "Lists the photos and videos a person picked in a session: kind, type, file name, when taken, size, and where the bytes are. Fails with ServiceRefused while they are still picking.",
   error: Failure,
-  id: "photos::media::list",
+  id: "google-photos::media::list",
   input: Schema.Struct({
     account,
     limit: Schema.optionalKey(

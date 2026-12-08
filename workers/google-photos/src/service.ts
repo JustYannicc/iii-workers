@@ -14,7 +14,7 @@ import { defineService, suites } from "signalbox-connect/service";
 export const service = defineService(
   suites.google({
     base_url: "https://photospicker.googleapis.com",
-    id: "photos",
+    id: "google-photos",
     name: "Google Photos",
     // Only what the person picks, read only.
     scopes: [
@@ -26,7 +26,7 @@ export const service = defineService(
 export const library = defineService(
   suites.google({
     base_url: "https://photoslibrary.googleapis.com",
-    id: "photos-library",
+    id: "google-photos-library",
     name: "Google Photos Library",
     // What Google still allows since 31 March 2025, all limited to what this app made:
     // https://developers.google.com/photos/overview/authorization

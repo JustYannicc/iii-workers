@@ -1,0 +1,25 @@
+# Agent permissions for the google-photos worker. First match wins.
+#
+# Open: reading a picking session and what was picked in it shows only what the person chose to
+# share in Google's own page; reading albums and items of the Library shows only what this app
+# put there itself (Google allows nothing else since 31 March 2025).
+#
+# Not listed, so each call needs approval: google-photos::sessions::create (it makes a session on
+# Google's side, which Google limits per person), google-photos::sessions::delete, and every album and
+# item change.
+#
+# No process loads this file at runtime: the live policy is the approval-gate configuration
+# entry of the deployment. This file records the posture the worker is written for.
+version: 1
+
+rules:
+  # Re-reads the worker's settings; only the configuration worker's event should run it.
+  - "!google-photos::on-config-change"
+  - google-photos::sessions::get
+  - google-photos::media::list
+  - google-photos::albums::get
+  - google-photos::albums::list
+  - google-photos::library-items::get
+  - google-photos::library-items::batch-get
+  - google-photos::library-items::list
+  - google-photos::library-items::search

@@ -1,6 +1,6 @@
 /* oxlint-disable no-redeclare -- a schema and its type share a name. */
 // Albums this app made in a person's Google Photos, through the Library API (service
-// photos-library). Google lets an app see and change only the albums it made itself.
+// google-photos-library). Google lets an app see and change only the albums it made itself.
 import { Schema } from "effect";
 import { reads, writes } from "google-suite";
 import { defineFunction } from "iii-effect";
@@ -27,7 +27,7 @@ const ItemIds = Schema.Array(Id)
   )
   .annotate({
     description:
-      "Up to 50 media items this app uploaded, by the ids photos::library-items answers.",
+      "Up to 50 media items this app uploaded, by the ids google-photos::library-items answers.",
   });
 
 const Place = Schema.Struct({
@@ -61,7 +61,7 @@ export const createAlbum = defineFunction({
   description:
     "Makes an album in a person's Google Photos, owned by this app, for items it uploads and for enrichments.",
   error: Failure,
-  id: "photos::albums::create",
+  id: "google-photos::albums::create",
   input: Schema.Struct({
     account,
     title: Schema.String.check(Schema.isMaxLength(500)),
@@ -73,7 +73,7 @@ export const getAlbum = defineFunction({
   ...reads,
   description: "Reads one album this app made: its title, size and cover.",
   error: Failure,
-  id: "photos::albums::get",
+  id: "google-photos::albums::get",
   input: Schema.Struct({ account, id: AlbumId }),
   output: Album,
 });
@@ -83,7 +83,7 @@ export const listAlbums = defineFunction({
   description:
     "Lists the albums this app made in a person's Google Photos. Albums the person made are out of reach since Google's 2025 change.",
   error: Failure,
-  id: "photos::albums::list",
+  id: "google-photos::albums::list",
   input: Schema.Struct({
     account,
     limit: Schema.optionalKey(
@@ -104,7 +104,7 @@ export const updateAlbum = defineFunction({
   description:
     "Renames an album this app made, or sets its cover to one of its items. Only what is given changes.",
   error: Failure,
-  id: "photos::albums::update",
+  id: "google-photos::albums::update",
   input: Schema.Struct({
     account,
     cover_item_id: Schema.optionalKey(Id),
@@ -128,7 +128,7 @@ export const addEnrichment = defineFunction({
   description:
     "Adds a line of text, a place or a map of a journey to an album this app made, at the start, the end, or after an item or enrichment.",
   error: Failure,
-  id: "photos::albums::add-enrichment",
+  id: "google-photos::albums::add-enrichment",
   input: Schema.Struct({
     account,
     after_enrichment_id: Schema.optionalKey(
@@ -167,7 +167,7 @@ export const addAlbumItems = defineFunction({
   description:
     "Adds media items this app uploaded to an album this app made. A person's own photos cannot be added: Google allows only the app's own.",
   error: Failure,
-  id: "photos::albums::add-items",
+  id: "google-photos::albums::add-items",
   input: Schema.Struct({ account, id: AlbumId, item_ids: ItemIds }),
   output: Schema.Struct({ added: Schema.Int }),
 });
@@ -177,7 +177,7 @@ export const removeAlbumItems = defineFunction({
   description:
     "Takes media items out of an album this app made. The items stay in the person's library.",
   error: Failure,
-  id: "photos::albums::remove-items",
+  id: "google-photos::albums::remove-items",
   input: Schema.Struct({ account, id: AlbumId, item_ids: ItemIds }),
   output: Schema.Struct({ removed: Schema.Int }),
 });

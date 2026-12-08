@@ -1,5 +1,5 @@
 // The Library functions on a test worker with a stand-in for connect: what they ask connect to
-// send through the photos-library service, and what they make of Google's answers, in the shapes
+// send through the google-photos-library service, and what they make of Google's answers, in the shapes
 // Google documents. No engine, no connect, no Google.
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -66,7 +66,7 @@ await test("making an album sends its title to the Library and answers it with n
       body: { album: { title: "Garden" } },
       method: "POST",
       path: "/v1/albums",
-      service: "photos-library",
+      service: "google-photos-library",
     },
   ]);
   assert.ok(result._tag === "Success");
@@ -97,7 +97,7 @@ await test("changing an album names only what was given in the update mask", asy
     method: "PATCH",
     path: "/v1/albums/album-1",
     query: { updateMask: "title" },
-    service: "photos-library",
+    service: "google-photos-library",
   });
 });
 
@@ -286,7 +286,7 @@ await test("a search sends only the filters given, with a day range and the olde
     },
     method: "POST",
     path: "/v1/mediaItems:search",
-    service: "photos-library",
+    service: "google-photos-library",
   });
   assert.ok(result._tag === "Success");
   assert.equal(result.success.items.length, 1);
@@ -315,7 +315,7 @@ await test("describing an item changes only its description", async () => {
     method: "PATCH",
     path: "/v1/mediaItems/item-1",
     query: { updateMask: "description" },
-    service: "photos-library",
+    service: "google-photos-library",
   });
 });
 

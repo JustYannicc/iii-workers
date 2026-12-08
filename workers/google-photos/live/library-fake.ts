@@ -198,7 +198,7 @@ const fake: Fake = {
       ? itemAnswer(state, method, path, given)
       : undefined;
   },
-  service: "photos-library",
+  service: "google-photos-library",
 };
 
 export default fake;
