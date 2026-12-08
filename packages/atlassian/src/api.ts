@@ -23,13 +23,15 @@ export interface Operation {
   readonly tag: string;
   readonly params: readonly {
     readonly name: string;
-    readonly in: "path" | "query";
+    readonly in: "path" | "query" | "site";
     readonly required: boolean;
   }[];
   /** The scope sets any one of which lets an OAuth token call it; empty when none is named. */
   readonly scopes: readonly (readonly string[])[];
   /** Whether a successful answer is a file's bytes. */
   readonly file: boolean;
+  /** Whether a person's OAuth sign-in may call it at all, not only an app's credential. */
+  readonly oauth: boolean;
   readonly experimental: boolean;
   readonly input: JsonSchema.JsonSchema & {
     readonly properties?: Record<string, JsonSchema.JsonSchema>;
@@ -46,6 +48,8 @@ export interface OperationTable {
   readonly sha256: string;
   readonly worker: string;
   readonly segment: string;
+  /** "site": paths go under the site's prefix; "api": from api.atlassian.com itself. */
+  readonly root?: "site" | "api";
   readonly defs: JsonSchema.Definitions;
   readonly operations: readonly Operation[];
   readonly loosened: readonly string[];
@@ -85,6 +89,13 @@ export const scopeRefusal = (
   scopes: readonly string[],
   worker: string
 ): Refusal | undefined => {
+  if (!operation.oauth) {
+    return {
+      reason:
+        "Atlassian offers it only to an app's own credential (Connect, Forge) or to basic authentication, not to a person's sign-in.",
+      route: `An app credential or an API token account for ${worker} through connect.`,
+    };
+  }
   if (
     operation.scopes.length === 0 ||
     operation.scopes.some((set) => set.every((scope) => scopes.includes(scope)))
@@ -250,9 +261,13 @@ export const apiFunctions = <F, R>(options: {
           return yield* Effect.fail(options.refuse(operation, refusal));
         }
         const at = yield* options.at(given, keys);
-        let path = `${at.root}${operation.path}`;
+        // The site's cloud id, for a path that names it (the Operations API's).
+        const cloudId = decodeURIComponent(at.root.split("/").at(-1) ?? "");
+        let path = `${table.root === "api" ? "" : at.root}${operation.path}`;
         for (const param of operation.params) {
-          if (param.in === "path") {
+          if (param.in === "site") {
+            path = path.replace(`{${param.name}}`, encodeURIComponent(cloudId));
+          } else if (param.in === "path") {
             path = path.replace(
               `{${param.name}}`,
               encodeURIComponent(String(given[param.name]))

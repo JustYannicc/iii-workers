@@ -86,8 +86,8 @@ await test("the scopes asked for cover every operation a person can call; the pr
       );
     }
   }
-  // 31 refused for a DevOps scope, 13 more for naming none: all 44 provider operations.
-  assert.equal(refused.length, 31);
+  // 31 refused for a DevOps scope and 13 that offer no OAuth at all: all 44 provider operations.
+  assert.equal(refused.length, 44);
   assert.ok(asked.length < 50);
   assert.deepEqual(service.service.api.headers, {
     "X-Atlassian-Token": "no-check",

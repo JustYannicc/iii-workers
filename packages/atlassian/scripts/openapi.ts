@@ -18,6 +18,10 @@ interface Source {
   readonly url: string;
   readonly sha256: string;
   readonly base: string;
+  /** "site": paths go under the site's prefix (/ex/jira/<cloud id>); "api": from api.atlassian.com. */
+  readonly root: "site" | "api";
+  /** Operations whose answer is a file's bytes though Atlassian documents it as JSON. */
+  readonly files: readonly string[];
   readonly queries: readonly string[];
   readonly excluded: readonly {
     readonly operationId: string;
@@ -175,7 +179,8 @@ interface Operation {
   effect: "read" | "write";
   body: "json" | "multipart" | "bytes" | "none";
   tag: string;
-  params: { name: string; in: "path" | "query"; required: boolean }[];
+  params: { name: string; in: "path" | "query" | "site"; required: boolean }[];
+  oauth: boolean;
   scopes: string[][];
   file: boolean;
   experimental: boolean;
@@ -486,6 +491,53 @@ const reachable = (
   }
 };
 
+/**
+ * The site's cloud id is filled from the site a call chose, never asked for: a `cloudId` path
+ * parameter becomes `site`. A variable of the path the document does not declare (an Assets
+ * `workspaceId` in its base) is asked for like any path parameter.
+ */
+const siteParams = (
+  base: string,
+  params: Operation["params"],
+  input: { properties: Node; required: string[] }
+) => {
+  for (const param of params) {
+    if (param.name === "cloudId" && param.in === "path") {
+      param.in = "site";
+      delete input.properties.cloudId;
+      input.required.splice(input.required.indexOf("cloudId"), 1);
+    }
+  }
+  for (const [, name] of base.matchAll(/\{(?<name>[^}]+)\}/gu)) {
+    if (name !== undefined && !params.some((param) => param.name === name)) {
+      params.push({
+        in: name === "cloudId" ? "site" : "path",
+        name,
+        required: true,
+      });
+      if (name !== "cloudId") {
+        input.properties[name] = { type: "string" };
+        input.required.push(name);
+      }
+    }
+  }
+};
+
+/** Whether a person's OAuth sign-in may call it at all: not only an app's own credential or basic auth. */
+const offersOAuth = (op: Node) =>
+  scopeSetsOf(op).length > 0 ||
+  (Array.isArray(op.security) ? op.security : []).some(
+    (entry) =>
+      isNode(entry) &&
+      Object.keys(entry).some((scheme) => /oauth/iu.test(scheme))
+  );
+
+/** The area Atlassian files the operation under. */
+const tagOf = (op: Node) =>
+  Array.isArray(op.tags) && typeof op.tags[0] === "string"
+    ? op.tags[0]
+    : "Other";
+
 const build = (source: Source, document: string) => {
   const parsed: unknown = JSON.parse(document);
   const spec = isNode(parsed) ? parsed : {};
@@ -500,6 +552,7 @@ const build = (source: Source, document: string) => {
   };
   const excluded = new Set(source.excluded.map((each) => each.operationId));
   const queries = new Set(source.queries);
+  const files = new Set(source.files);
   const operations: Operation[] = [];
   const seen = new Set<string>();
   const paths = isNode(spec.paths) ? spec.paths : {};
@@ -523,26 +576,24 @@ const build = (source: Source, document: string) => {
         input
       );
       const body = bodyInto(context, op.requestBody, input);
+      siteParams(`${source.base}${path}`, params, input);
+      const file = answersFile(op, responses) || files.has(op.operationId);
       operations.push({
         body,
         effect: effectOf(method, op.operationId, queries),
         experimental: op["x-experimental"] === true,
         input: { ...input, type: "object" },
         method: method.toUpperCase(),
-        file: answersFile(op, responses),
-        output: answersFile(op, responses)
-          ? FILE_ANSWER
-          : answerOf(op, responses, answerRefs),
+        file,
+        oauth: offersOAuth(op),
+        output: file ? FILE_ANSWER : answerOf(op, responses, answerRefs),
         name,
         operationId: op.operationId,
         params,
         path: `${source.base}${path}`,
         scopes: scopeSetsOf(op),
         summary: summaryOf(op, op.operationId),
-        tag:
-          Array.isArray(op.tags) && typeof op.tags[0] === "string"
-            ? op.tags[0]
-            : "Other",
+        tag: tagOf(op),
       });
     }
   }
@@ -625,7 +676,7 @@ for (const source of sources) {
   const loosened = loosen(defs, operations);
   writeFileSync(
     new URL(`${source.document}.json`, here),
-    `${JSON.stringify({ defs, document: source.document, loosened, operations, segment: source.segment, sha256, title: source.title, url: source.url, worker: source.worker })}\n`
+    `${JSON.stringify({ defs, document: source.document, loosened, operations, root: source.root, segment: source.segment, sha256, title: source.title, url: source.url, worker: source.worker })}\n`
   );
   console.log(
     `${source.document}: ${operations.length} operations (${operations.filter((op) => op.effect === "read").length} reads), ${source.excluded.length} left out, ${loosened.length} with a loosened input`
