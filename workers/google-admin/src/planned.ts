@@ -24,9 +24,9 @@ export class NotOffered extends Schema.TaggedError<NotOffered>()("NotOffered", {
 const BROWSER =
   "iii's browser worker on admin.google.com, signed in to the administrator's account in its profile";
 
-/** Another Google API: its own origin, so its own service in connect, with its own scope. */
+/** Another Google API: its own scope and base path, so a service of its own in connect. */
 const api = (name: string, origin: string, scope: string) =>
-  `Google's ${name} (${origin}, scope ${scope}), as a service of its own in connect, since connect sends a service to one origin`;
+  `Google's ${name} (${origin}, scope ${scope}), as a service of its own in connect`;
 
 const contractOf = (id: string, capability: string, write: boolean) =>
   defineFunction({
@@ -119,18 +119,15 @@ export const updateChromePolicies = plan(
 );
 export const listChromeBrowsers = plan(
   "google-admin::chrome-browsers::list",
-  "the Chrome browsers the Workspace manages",
+  "the Chrome browsers the Workspace manages, which only the Directory API's v1.1beta1 has",
   {
-    route: api(
-      "Chrome Browser Cloud Management API",
-      "www.googleapis.com/admin/directory/v1.1beta1",
-      "admin.directory.device.chromebrowsers.readonly"
-    ),
+    route:
+      "the Directory API's v1.1beta1 chromebrowsers on admin.googleapis.com, this service's own origin, once scope admin.directory.device.chromebrowsers.readonly is added here",
   }
 );
 export const listEndpointDevices = plan(
   "google-admin::endpoint-devices::list",
-  "company-owned and endpoint devices (Windows, Mac, iOS and Android under endpoint management)",
+  "company-owned devices, and Windows, Mac and Linux endpoints (Android and iOS: google-admin::mobile-devices::list)",
   {
     route: api(
       "Cloud Identity Devices API",
@@ -175,7 +172,10 @@ export const listSettings = plan(
 export const updateSettings = plan(
   "google-admin::settings::update",
   "changing security and app settings, and Gmail routing, compliance and spam settings",
-  { write: true }
+  {
+    route: `${api("Cloud Identity Policy API", "cloudidentity.googleapis.com", "cloud-identity.policies")} for the settings Google marks mutable (Drive and Docs sharing defaults, Meet, Chat, passkeys, DLP rules and more); ${BROWSER} for the rest (Gmail, passwords, two-step verification, API controls)`,
+    write: true,
+  }
 );
 export const listSsoProfiles = plan(
   "google-admin::sso-profiles::list",
@@ -208,7 +208,7 @@ export const listAccessLevels = plan(
 /** Every planned contract, for tests and the live proof. */
 export const plannedContracts = plans.map(({ contract }) => contract);
 
-/** What each planned function refuses with, for the docs. */
+/** What each planned function refuses with: the README's table is checked against it. */
 export const plannedRoutes = plans.map(({ contract, refusal }) => ({
   capability: refusal.capability,
   id: contract.id,
