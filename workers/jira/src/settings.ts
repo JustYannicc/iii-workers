@@ -7,7 +7,7 @@ export const settings = defineSettings({
   schema: Schema.Struct({
     default_site: Schema.String.annotate({
       description:
-        "The site a call uses when it names none and the account reaches several: its name, address or cloud id. Empty: such a call must name one.",
+        "The site a call uses when it names none and the account reaches several, and always for an API token account: its name or address (a cloud id works for a sign-in only). Empty: such a call must name one.",
     }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(""))),
     page_size: Schema.Int.check(Schema.isBetween({ maximum: 100, minimum: 1 }))
       .annotate({

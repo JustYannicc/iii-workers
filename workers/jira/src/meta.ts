@@ -68,8 +68,40 @@ export const listProjectsLive = implement(listProjects, (input) =>
   })
 );
 
-// Create metadata comes in pages; one page of the most Jira gives holds any real project's.
-const ALL = 200;
+type At = Effect.Success<ReturnType<typeof siteOf>>;
+
+// Create metadata comes in pages of at most 200. All of them are read, up to a bound no real
+// project reaches, so a list is never cut short without a word.
+const PAGE = 200;
+const MOST_PAGES = 10;
+
+/** Every page of a create-metadata list, whichever name Jira gives the list. */
+const allOf = <A>(at: At, path: string, item: Schema.Codec<A, unknown>) =>
+  Effect.gen(function* allPages() {
+    const page = Schema.Struct({
+      // Jira's documents name the lists issueTypes and fields; some sites answer values.
+      fields: Schema.optionalKey(Schema.Array(item)),
+      issueTypes: Schema.optionalKey(Schema.Array(item)),
+      total: Schema.optionalKey(Schema.Int),
+      values: Schema.optionalKey(Schema.Array(item)),
+    });
+    const all: A[] = [];
+    for (let read = 0; read < MOST_PAGES; read += 1) {
+      const got = yield* at
+        .send({
+          method: "GET",
+          path,
+          query: { maxResults: PAGE, startAt: all.length },
+        })
+        .pipe(service.as(page));
+      const items = got.issueTypes ?? got.fields ?? got.values ?? [];
+      all.push(...items);
+      if (items.length === 0 || all.length >= (got.total ?? all.length)) {
+        break;
+      }
+    }
+    return all;
+  });
 
 const RawIssueType = Schema.Struct({
   description: Schema.optionalKey(Schema.String),
@@ -78,41 +110,23 @@ const RawIssueType = Schema.Struct({
   subtask: Schema.optionalKey(Schema.Boolean),
 });
 
-const createMetaOf = (
-  at: Effect.Success<ReturnType<typeof siteOf>>,
-  project: string
-) => `${at.api}/issue/createmeta/${encodeURIComponent(project)}/issuetypes`;
+const createMetaOf = (at: At, project: string) =>
+  `${at.api}/issue/createmeta/${encodeURIComponent(project)}/issuetypes`;
 
-const issueTypesOf = (
-  at: Effect.Success<ReturnType<typeof siteOf>>,
-  project: string
-) =>
-  at
-    .send({
-      method: "GET",
-      path: createMetaOf(at, project),
-      query: { maxResults: ALL },
-    })
-    .pipe(
-      // Jira's documents name the list issueTypes; some sites answer values.
-      service.as(
-        Schema.Struct({
-          issueTypes: Schema.optionalKey(Schema.Array(RawIssueType)),
-          values: Schema.optionalKey(Schema.Array(RawIssueType)),
-        })
-      ),
-      Effect.map((page) =>
-        (page.issueTypes ?? page.values ?? []).map((type) => ({
-          description:
-            type.description === undefined || type.description === ""
-              ? null
-              : type.description,
-          id: type.id,
-          name: type.name,
-          subtask: type.subtask ?? false,
-        }))
-      )
-    );
+const issueTypesOf = (at: At, project: string) =>
+  allOf(at, createMetaOf(at, project), RawIssueType).pipe(
+    Effect.map((types) =>
+      types.map((type) => ({
+        description:
+          type.description === undefined || type.description === ""
+            ? null
+            : type.description,
+        id: type.id,
+        name: type.name,
+        subtask: type.subtask ?? false,
+      }))
+    )
+  );
 
 export const listIssueTypesLive = implement(listIssueTypes, (input) =>
   Effect.gen(function* listIssueTypesHandler() {
@@ -171,21 +185,12 @@ export const listCreateFieldsLive = implement(listCreateFields, (input) =>
       }
       typeId = found.id;
     }
-    const page = yield* at
-      .send({
-        method: "GET",
-        path: `${createMetaOf(at, input.project)}/${encodeURIComponent(typeId)}`,
-        query: { maxResults: ALL },
-      })
-      .pipe(
-        service.as(
-          Schema.Struct({
-            fields: Schema.optionalKey(Schema.Array(RawField)),
-            values: Schema.optionalKey(Schema.Array(RawField)),
-          })
-        )
-      );
-    const fields = (page.fields ?? page.values ?? []).map((field) => ({
+    const found = yield* allOf(
+      at,
+      `${createMetaOf(at, input.project)}/${encodeURIComponent(typeId)}`,
+      RawField
+    );
+    const fields = found.map((field) => ({
       allowed_values:
         field.allowedValues === undefined
           ? null

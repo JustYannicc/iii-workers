@@ -83,7 +83,7 @@ pnpm call jira::issues::search '{"account":"proof","jql":"project = PROJ"}'
 
 | Setting | Default | What it changes |
 | --- | --- | --- |
-| `default_site` | empty | The site a call uses when it names none and the account reaches several, or always for an API token account |
+| `default_site` | empty | The site a call uses when it names none and the account reaches several, or always for an API token account (by name or address, not cloud id) |
 | `page_size` | `25` | How many a list answers when the call does not say (1 to 100) |
 
 `pnpm call configuration::set '{"id":"jira","value":{"default_site":"example","page_size":25}}'`
@@ -95,7 +95,7 @@ pnpm call jira::issues::search '{"account":"proof","jql":"project = PROJ"}'
 | `AccountNotFound` | No Atlassian account is connected, or none has that name | A person opens its `sign_in_url` |
 | `SignInRequired` | The sign-in was revoked, or Jira is not turned on for the account | A person opens its `sign_in_url` |
 | `ServiceUnavailable` | Atlassian or connect could not be reached; the sign-in is kept | Try again later |
-| `ServiceRefused` | Jira answered with an error, such as 404 for an unknown issue or 400 for a field it refuses | Read its `reason` |
+| `ServiceRefused` | Jira answered with an error, such as 404 for an unknown issue or 400 for a field it refuses | Its `status`; its `reason` says "no reason given" until connect reads Jira's `errorMessages` and `errors` |
 | `UnexpectedAnswer` | Jira answered with something this worker cannot read | For a change, look before sending it again: it may have happened |
 | `SiteNotFound` | The site named is not one the account reaches, or it reaches several and none was named | Pass `site`, or set `default_site` |
 | `ChoiceNotFound` | A transition or issue type named that the issue or project does not offer | Its message lists the ones there are |
@@ -106,7 +106,7 @@ Reads may run without approval. Everything marked "yes" above writes in the pers
 
 ## What it does not do yet
 
-Attachments (uploads need a binary body and the `X-Atlassian-Token` header, which `connect::request` does not carry yet), worklogs, watchers, links between issues, sprints and boards (Jira Software's own API), and Jira's administration. Signalbox's generated tools covered Jira's whole REST API; those come back through an importer of Atlassian's OpenAPI documents, not by hand.
+Attachments (uploads need a binary body and the `X-Atlassian-Token` header, which `connect::request` does not carry yet), worklogs, watchers, links between issues, sprints and boards (Jira Software's own API), and Jira's administration.
 
 ## Files
 
