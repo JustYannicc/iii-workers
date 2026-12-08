@@ -32,7 +32,12 @@ export const edit = (
     log.set({
       document: {
         id: target.document_id,
-        requests: requests.map((each) => Object.keys(each).join("+")),
+        // The kinds of request, as Google names them; a key that is not a name is not logged.
+        requests: requests.map((each) =>
+          Object.keys(each)
+            .map((kind) => (/^[A-Za-z]{1,64}$/u.test(kind) ? kind : "?"))
+            .join("+")
+        ),
         revision_required: target.required_revision_id !== undefined,
       },
     });

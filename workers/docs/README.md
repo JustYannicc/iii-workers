@@ -42,7 +42,7 @@ Every function takes `account`, the name of a connected Google account, and uses
 | `docs::named-ranges::replace` | The text of named ranges replaced, by name or id | `replaceNamedRangeContent` |
 | `docs::documents::batch-update` | Google's own requests, applied together, all or none; answers every reply | `documents.batchUpdate` |
 
-Every edit is one `documents.batchUpdate` and answers `revision_id`, the document's revision after it. The ones that address an index take `required_revision_id`: Google refuses the edit with 400 if the document is no longer at that revision, so a caller edits only what it read. The text and JSON readers answer the `revision_id` they read.
+Every edit is one `documents.batchUpdate` and answers `revision_id`, the document's revision after it. Every edit but `docs::documents::create` takes `required_revision_id`: Google refuses the edit with 400 if the document is no longer at that revision, so a caller edits only what it read. The text and JSON readers answer the `revision_id` they read.
 
 Styles are Google's own objects, such as `{"bold":true}` or `{"namedStyleType":"HEADING_1"}`; `fields` names which of them to set, and is the style's own keys when left out.
 
@@ -56,7 +56,7 @@ pnpm call docs::documents::text '{"document_id":"<id>"}'
 
 ## Long documents
 
-`docs::documents::text` and `docs::documents::get` answer at most a setting's worth and say where to go on: `next_index` is null at the end of the body, and otherwise goes back in as `from_index`. A paragraph the limit cuts is given in two parts that meet. An element of `docs::documents::get` that is larger than an answer may be on its own, such as a long table, is replaced by `{ startIndex, endIndex, omitted }`; read its text with `docs::documents::text`.
+`docs::documents::text` and `docs::documents::get` answer at most a setting's worth and say where to go on: `next_index` is null at the end of the body, and otherwise goes back in as `from_index`. A paragraph the limit cuts is given in two parts that meet. An element of `docs::documents::get` that is larger than an answer may be on its own, such as a long table, is replaced by `{ startIndex, endIndex, omitted }`; read its text with `docs::documents::text`. The tab's style, named ranges and header, footer and footnote ids come with the first part only; the two lists get at most a quarter of an answer each, and `lists_cut` says when they were cut.
 
 | Setting | Default | For |
 | --- | --- | --- |

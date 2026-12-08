@@ -75,7 +75,7 @@ export const Paragraph = Schema.Struct({
   }),
   text: Schema.String.annotate({
     description:
-      "The paragraph's text, ending in its line break. Character n is at start_index + n; what is not text (an image, a page break) is U+FFFC.",
+      "The paragraph's text, ending in its line break unless the answer's limit cut it there (the rest comes from next_index). Character n is at start_index + n; what is not text (an image, a page break) is U+FFFC.",
   }),
 });
 export type Paragraph = typeof Paragraph.Type;
@@ -112,11 +112,20 @@ export const getDocument = defineFunction({
       description:
         "The body's structural elements (paragraphs, tables, section breaks) from from_index on, as Google gives them. One too large to carry is replaced by { startIndex, endIndex, omitted }.",
     }),
-    document_style: Schema.Unknown,
+    document_style: Schema.Unknown.annotate({
+      description: "The tab's document style; null after the first part.",
+    }),
     footer_ids: Schema.Array(Schema.String),
     footnote_ids: Schema.Array(Schema.String),
     header_ids: Schema.Array(Schema.String),
-    named_ranges: Schema.Array(NamedRange),
+    lists_cut: Schema.Boolean.annotate({
+      description:
+        "named_ranges or footnote_ids were longer than a quarter of an answer and were cut; raising the getMaxChars setting shows more.",
+    }),
+    named_ranges: Schema.Array(NamedRange).annotate({
+      description:
+        "The tab's named ranges. These, the style and the header, footer and footnote ids come with the first part only, when from_index is left out.",
+    }),
   }),
 });
 
