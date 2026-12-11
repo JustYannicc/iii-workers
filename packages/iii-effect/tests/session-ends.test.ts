@@ -247,9 +247,8 @@ await test("a touch refused by the global cap leaves nothing behind for its key"
         testLayer({
           intercept: (made, proceed) =>
             made.functionId.startsWith("state::") ? Effect.fail(away) : proceed,
-        })
-      ),
-      Effect.provide(TestClock.layer())
+        }).pipe(Layer.provideMerge(TestClock.layer()))
+      )
     )
   );
   assert.equal(sizes.before, keys);

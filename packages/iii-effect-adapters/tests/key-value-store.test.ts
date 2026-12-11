@@ -221,7 +221,7 @@ await test("a modify that loses a race starts again from the winner's value", as
 
 await kvTest("toSchemaStore works on a prefixed view", (kv) =>
   Effect.gen(function* schemaStore() {
-    const User = Schema.Struct({ name: Schema.String, visits: Schema.Number });
+    const User = Schema.Struct({ name: Schema.String, visits: Schema.Int });
     const users = KeyValueStore.toSchemaStore(
       KeyValueStore.prefix(kv, "user/"),
       User
@@ -425,7 +425,7 @@ class Square extends Persistable.Class<{ payload: { readonly n: number } }>()(
   "Square",
   {
     primaryKey: (p) => `square/${p.n}`,
-    success: Schema.Number,
+    success: Schema.Int,
   }
 ) {}
 

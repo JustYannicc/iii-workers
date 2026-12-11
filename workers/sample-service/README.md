@@ -88,6 +88,7 @@ The page calls `sample-service::items::list` and nothing else, and carries no ot
 | A function that spends or sends is marked `onBehalf` and runs only on a person's approval of exactly that call, once, with the amount among its arguments, and says what it would do and for how much | `placeOrder` in `src/contracts.ts` and `src/functions.ts` |
 | What the function learned on the wide event, beside the account connect's kit records | `src/functions.ts` |
 | Trace payloads off: a person's data stays out of the engine's traces | `src/index.ts` |
+| A type check by tsc, with tsrs and Effect's diagnostics beside it in `pnpm typecheck` | `package.json` (`typecheck: tsc --noEmit -p tsconfig.json`), `tsconfig.json` (extends the base, no plugins of its own) |
 | Tests against `connect/testing` and `person-approval/testing`, the stand-ins connect and person-approval export on purpose as their `testing` entries: what is sent, what comes back, and what a person approved | `tests/functions.test.ts` |
 | A page in iii's console reading a function through its contract, a connect failure shown with its sign-in link | `ui/page.tsx`, `ui/src/state.ts`, `ui/src/page.tsx`, `tests/page.test.ts` |
 | Permissions: reads allowed, writes left to approval | `iii-permissions.yaml` |

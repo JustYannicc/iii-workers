@@ -1,0 +1,245 @@
+// The type check: tsc, the gate, and the Effect-patched tsrs beside it, on every project.
+//   pnpm typecheck                              the root's (scripts/) and every package's
+//   node scripts/typecheck.ts workers/greeter   one package's
+// A project is a `-p <tsconfig>` of a package's `typecheck` script (`tsc --noEmit -p …`), plus the
+// root's tsconfig.json. It fails when tsc reports anything; when tsrs reports one of Effect's
+// diagnostics (TS377xxx) at error or warning; and when the two report different plain TypeScript
+// diagnostics, printing both. tsrs is a release candidate in a 0.x package, so tsc stays the gate
+// until both are stable and CI has seen them agree for a while. Every project runs before it
+// fails, so a branch sees all of its findings at once.
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
+import { createRequire } from "node:module";
+import { availableParallelism } from "node:os";
+import path from "node:path";
+import { text } from "node:stream/consumers";
+
+import { isRecord, projectsOf, text as textOf } from "./worker-shape.ts";
+
+const root = path.resolve(import.meta.dirname, "..");
+const TSC = path.join(root, "node_modules/typescript/bin/tsc");
+const EFFECT_TSGO = path.join(
+  root,
+  "node_modules/@effect/tsgo/dist/effect-tsgo.cjs"
+);
+
+const DIAGNOSTIC =
+  /^(?:(?<file>.+)\((?<line>\d+),(?<column>\d+)\): )?(?<category>error|warning|suggestion|message) TS(?<code>\d+): /u;
+
+/** A checker's report, split into plain TypeScript and Effect diagnostics, each with its lines. */
+export const diagnosticsOf = (output: string) => {
+  const plain = new Map<string, string[]>();
+  const effect = new Map<string, string[]>();
+  let current: string[] | undefined;
+  for (const line of output.split("\n")) {
+    const found = DIAGNOSTIC.exec(line)?.groups;
+    if (found === undefined) {
+      // A message's further lines are indented under it.
+      if (current !== undefined && /^\s+\S/u.test(line)) {
+        current.push(line);
+      }
+      continue;
+    }
+    const where =
+      found.file === undefined
+        ? ""
+        : `${found.file}(${found.line},${found.column}): `;
+    const key = `${where}${found.category} TS${found.code}`;
+    const into = found.code?.startsWith("377") === true ? effect : plain;
+    current = into.get(key) ?? [];
+    current.push(line);
+    into.set(key, current);
+  }
+  return { effect, plain };
+};
+
+/** Effect's diagnostics that fail the check: errors and warnings. */
+const failing = (effect: ReadonlyMap<string, string[]>) =>
+  [...effect]
+    .filter(
+      ([key]) => !key.includes(" suggestion ") && !key.includes(" message ")
+    )
+    .flatMap(([, lines]) => lines);
+
+/** Why tsrs cannot run here, or undefined when it can. */
+const tsrsMissing = (): string | undefined => {
+  const report: unknown = process.report.getReport();
+  const header =
+    isRecord(report) && isRecord(report.header) ? report.header : {};
+  if (
+    process.platform === "linux" &&
+    header.glibcVersionRuntime === undefined
+  ) {
+    return `linux-${process.arch} with musl, for which @effect/tsgo ships no build`;
+  }
+  try {
+    // From where pnpm keeps @effect/tsgo, beside its platform packages.
+    createRequire(realpathSync(EFFECT_TSGO)).resolve(
+      `@effect/tsgo-${process.platform}-${process.arch}/package.json`
+    );
+    return undefined;
+  } catch {
+    return `${process.platform}-${process.arch}, for which @effect/tsgo ships no build`;
+  }
+};
+
+interface Checked {
+  readonly exitCode: number;
+  readonly output: string;
+}
+
+const check = async (
+  args: readonly string[],
+  cwd: string
+): Promise<Checked> => {
+  const child = spawn(process.execPath, args, {
+    cwd,
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  const [stdout, stderr] = await Promise.all([
+    text(child.stdout),
+    text(child.stderr),
+    once(child, "close"),
+  ]);
+  return {
+    // null when a signal ended it.
+    exitCode: child.exitCode ?? 1,
+    output: `${stdout}${stderr}`,
+  };
+};
+
+const shown = (output: string) =>
+  output.trim() === "" ? "(nothing)" : output.trimEnd();
+
+/** The problems of one project: what tsc reports, Effect's findings, and any disagreement. */
+export const projectProblems = (
+  name: string,
+  tsc: Checked,
+  tsrs: Checked | undefined
+): string[] => {
+  const ours = diagnosticsOf(tsc.output);
+  const problems: string[] = [];
+  if (tsc.exitCode !== 0 || ours.plain.size > 0) {
+    problems.push(`${name}: tsc fails.\n${tsc.output.trimEnd()}`);
+  }
+  if (tsrs === undefined) {
+    return problems;
+  }
+  const theirs = diagnosticsOf(tsrs.output);
+  const effect = failing(theirs.effect);
+  if (effect.length > 0) {
+    problems.push(
+      `${name}: Effect's diagnostics (tsrs). Fix them, or keep one on purpose as AGENTS.md says.\n${effect.join("\n")}`
+    );
+  }
+  const same =
+    ours.plain.size === theirs.plain.size &&
+    [...ours.plain.keys()].every((key) => theirs.plain.has(key));
+  if (!same) {
+    problems.push(
+      `${name}: tsc and tsrs disagree on TypeScript's own diagnostics; tsc is the gate, so report this to tsrs or @effect/tsgo.\n--- tsc\n${shown(tsc.output)}\n--- tsrs\n${shown(tsrs.output)}`
+    );
+  } else if (
+    tsrs.exitCode !== 0 &&
+    theirs.plain.size === 0 &&
+    effect.length === 0
+  ) {
+    problems.push(
+      `${name}: tsrs exited ${tsrs.exitCode} without a diagnostic.\n${tsrs.output.trimEnd()}`
+    );
+  }
+  return problems;
+};
+
+/** Runs `tasks` with at most `limit` at a time; the results in their order. */
+const pooled = async <A>(
+  tasks: readonly (() => Promise<A>)[],
+  limit: number
+): Promise<A[]> => {
+  const results: A[] = [];
+  let next = 0;
+  const worker = async (): Promise<void> => {
+    const index = next;
+    next += 1;
+    const task = tasks[index];
+    if (task !== undefined) {
+      results[index] = await task();
+      await worker();
+    }
+  };
+  await Promise.all(Array.from({ length: limit }, worker));
+  return results;
+};
+
+const packagesOf = (given: readonly string[]): string[] =>
+  given.length > 0
+    ? given.map((dir) => dir.replace(/\/$/u, ""))
+    : ["packages", "workers"].flatMap((group) =>
+        readdirSync(path.join(root, group), { withFileTypes: true })
+          .filter(
+            (entry) =>
+              entry.isDirectory() &&
+              existsSync(path.join(root, group, entry.name, "package.json"))
+          )
+          .map((entry) => `${group}/${entry.name}`)
+      );
+
+const main = async () => {
+  const given = process.argv.slice(2);
+  const unreadable: string[] = [];
+  const projects = [
+    ...(given.length > 0 ? [] : [{ dir: ".", tsconfig: "tsconfig.json" }]),
+    ...packagesOf(given).flatMap((dir) => {
+      const pkg: unknown = JSON.parse(
+        readFileSync(path.join(root, dir, "package.json"), "utf-8")
+      );
+      const scripts = isRecord(pkg) && isRecord(pkg.scripts) ? pkg.scripts : {};
+      const found = projectsOf(textOf(scripts.typecheck));
+      if (found === undefined) {
+        unreadable.push(
+          `${dir}: its typecheck script is not \`tsc --noEmit -p <tsconfig>\` (\`&&\` for more), so no project of it is checked. Fix: "typecheck": "tsc --noEmit -p tsconfig.json"`
+        );
+        return [];
+      }
+      return found.map((tsconfig) => ({ dir, tsconfig }));
+    }),
+  ];
+  const missing = tsrsMissing();
+  if (missing !== undefined) {
+    console.log(`tsrs skipped on ${missing}; tsc still checks.`);
+  }
+  const started = performance.now();
+  const problems = await pooled(
+    projects.map(({ dir, tsconfig }) => async () => {
+      const cwd = path.join(root, dir);
+      const args = ["--noEmit", "--pretty", "false", "-p", tsconfig];
+      const [tsc, tsrs] = await Promise.all([
+        check([TSC, ...args], cwd),
+        missing === undefined
+          ? check([EFFECT_TSGO, "tsrs", ...args], cwd)
+          : Promise.resolve(undefined),
+      ]);
+      return projectProblems(path.join(dir, tsconfig), tsc, tsrs);
+    }),
+    Math.max(2, Math.floor(availableParallelism() / 2))
+  );
+  const all = [...unreadable, ...problems.flat()];
+  for (const problem of all) {
+    console.error(`\n${problem}`);
+  }
+  const seconds = ((performance.now() - started) / 1000).toFixed(1);
+  if (all.length > 0) {
+    console.error(
+      `\n${all.length} problem${all.length === 1 ? "" : "s"} in ${projects.length} projects (${seconds} s).`
+    );
+    process.exit(1);
+  }
+  console.log(
+    `${projects.length} projects: tsc passes${missing === undefined ? ", tsrs agrees, and Effect's diagnostics are clean" : ""} (${seconds} s).`
+  );
+};
+
+if (import.meta.main) {
+  await main();
+}

@@ -93,6 +93,31 @@ const isDependencyMap = (dependencies: unknown) =>
 const scriptsOf = (manifest: Record<string, unknown>) =>
   isRecord(manifest.scripts) ? manifest.scripts : {};
 
+/** The type check of one project, as a package's `typecheck` script runs it. */
+export const TYPECHECK = "tsc --noEmit -p tsconfig.json";
+
+/**
+ * A package's projects, from its `typecheck` script: `tsc --noEmit -p <tsconfig>`, `&&` for
+ * more. `pnpm typecheck` (scripts/typecheck.ts) reads them to run tsc and tsrs on each.
+ */
+export const projectsOf = (script: string): string[] | undefined => {
+  const projects = script
+    .split(" && ")
+    .map((command) => /^tsc --noEmit -p (?<p>\S+)$/u.exec(command)?.groups?.p);
+  return projects.every((project) => project !== undefined)
+    ? projects
+    : undefined;
+};
+
+/** The worker's own project first, then any inside the worker (a UI). */
+const isTypecheck = (script: string) => {
+  const [first, ...rest] = projectsOf(script) ?? [];
+  return (
+    first === "tsconfig.json" &&
+    rest.every((project) => /^(?:[\w-]+\/)+tsconfig\.json$/u.test(project))
+  );
+};
+
 const MANIFEST_RULES: readonly ManifestRule[] = [
   fixed("iii", "v1"),
   fixed("language", "javascript"),
@@ -144,7 +169,36 @@ const MANIFEST_RULES: readonly ManifestRule[] = [
     isRecord(pkg.exports) && "./contracts" in pkg.exports
       ? undefined
       : 'package.json does not export ./contracts, so callers cannot import them. Fix: `"exports": { "./contracts": "./src/contracts.ts" }`',
+  (_manifest, pkg) =>
+    isRecord(pkg.scripts) && isTypecheck(text(pkg.scripts.typecheck))
+      ? undefined
+      : `package.json typecheck is not \`tsc --noEmit -p <tsconfig>\`, so pnpm typecheck finds no project of it to check with tsc and tsrs. Fix: \`"typecheck": "${TYPECHECK}"\``,
 ];
+
+/**
+ * The worker's `tsconfig.json` takes the repository's options, Effect's diagnostics among them:
+ * `extends` the base, and no `plugins` of its own, which would replace the base's whole list.
+ */
+export const tsconfigProblems = (
+  tsconfig: Record<string, unknown> | undefined
+): string[] =>
+  tsconfig === undefined
+    ? [
+        "tsconfig.json is not plain JSON (a comment or a trailing comma). Fix: keep it as workers/greeter/tsconfig.json has it",
+      ]
+    : [
+        ...(tsconfig.extends === "../../tsconfig.base.json"
+          ? []
+          : [
+              'tsconfig.json does not extend the repository\'s, so the type check runs without its options and Effect\'s diagnostics. Fix: `"extends": "../../tsconfig.base.json"`',
+            ]),
+        ...(isRecord(tsconfig.compilerOptions) &&
+        "plugins" in tsconfig.compilerOptions
+          ? [
+              "tsconfig.json sets compilerOptions.plugins, which replaces the base's and turns Effect's diagnostics off. Fix: remove it; keep a diagnostic on purpose with @effect-diagnostics-next-line (AGENTS.md)",
+            ]
+          : []),
+      ];
 
 /** `iii.worker.yaml` against `package.json` and the engine range of the pinned SDK. */
 export const manifestProblems = (

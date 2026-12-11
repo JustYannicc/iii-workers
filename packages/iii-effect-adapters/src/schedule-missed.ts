@@ -1,7 +1,15 @@
 // A job's records in state, all moved by compare-and-set: the fire claimed across copies (`claim`),
 // and for `missed: { run: "once" }` the last fire handled, the fires of the Cron between it and a
 // later time being what was missed.
-import { Cron, Duration, Effect, Predicate, Ref, Schedule } from "effect";
+import {
+  Cron,
+  Duration,
+  Effect,
+  Predicate,
+  Ref,
+  Schedule,
+  Schema,
+} from "effect";
 import { call, EvlogLogger } from "iii-effect";
 import type { CallFailed, FunctionSpec, IIIWorker } from "iii-effect";
 import { stateGet, stateSwap } from "iii-effect/state";
@@ -16,6 +24,12 @@ const STATE_TIMEOUT = "5 seconds";
 /** How often a running job looks for a missed fire, and how old a fire must be to count as missed. */
 const CHECK_EVERY: Duration.Input = "1 minute";
 const GRACE: Duration.Input = "5 seconds";
+
+/** Other runs kept moving the record: this one gave up after `ATTEMPTS` compare-and-sets. */
+class RecordContended extends Schema.TaggedError<RecordContended>()(
+  "RecordContended",
+  { message: Schema.String }
+) {}
 
 /** The fires missed: how many (at most 10,000), the first and the latest. */
 export interface Missed {
@@ -125,9 +139,9 @@ const recordFire = (cron: Cron.Cron, where: Where, at: Date) =>
       }
       record = recordOf(result.current);
     }
-    return yield* Effect.fail(
-      new Error(`the record kept changing (${ATTEMPTS} attempts)`)
-    );
+    return yield* new RecordContended({
+      message: `the record kept changing (${ATTEMPTS} attempts)`,
+    });
   });
 
 /**
@@ -175,7 +189,7 @@ export const makeMissed = (
     const graceMs = Duration.toMillis(grace);
     const warned = yield* Ref.make(false);
     const settle = <A extends { readonly corrupt: boolean }>(
-      attempt: Effect.Effect<A, CallFailed | Error, IIIWorker>
+      attempt: Effect.Effect<A, CallFailed | RecordContended, IIIWorker>
     ) =>
       Effect.gen(function* settleRecord() {
         const log = yield* EvlogLogger;

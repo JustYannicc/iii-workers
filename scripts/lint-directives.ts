@@ -1,13 +1,43 @@
+// Directives that turn a check off in place, held to what the repository agreed.
+//
 // A file-level `oxlint-disable` covers only what comes after it, and rules about the whole file
 // (max-classes-per-file and the like) report at line 1, so a directive anywhere but line 1 lets
 // them through. A formatter that sorts imports moves imports above it without a word; this says
 // so before lint does.
+//
+// An `@effect-diagnostics-next-line` directive turns Effect's diagnostics off for one line of the
+// type check. Each says why after ` -- `, and the rules they turn off are counted exactly per file
+// in EFFECT_SUPPRESSIONS: one more, or one fewer, fails until the list says so, so the list only
+// shrinks. A directive for the whole file is refused. tsrs itself reports one that suppresses
+// nothing.
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
 /** A file-level directive: not `oxlint-disable-next-line` or `-line`. */
 const FILE_LEVEL = /^\s*(?:\/\*|\/\/)\s*oxlint-disable(?![\w-])/u;
+
+/**
+ * One directive, from its name to the next one: tsrs honours it in any comment, after code, even
+ * in a string. Without `rule:setting` pairs right after the name it is words about one.
+ */
+const EFFECT_DIRECTIVE =
+  /^@effect-diagnostics(?<site>-next-line)?(?<rules>(?:\s+[\w*]+:[\w-]+)+)(?<rest>.*)$/su;
+
+/** Why it is there, after the rules. */
+const REASON = /^\s+--\s+\S/u;
+
+/**
+ * The Effect diagnostics each file turns off, exactly. Lower a count when a suppression goes;
+ * raise one only with a reason on the directive that a reviewer accepts.
+ */
+export const EFFECT_SUPPRESSIONS: Readonly<Record<string, number>> = {
+  // Schema.Number is what defineFunction and defineSettings must refuse.
+  "packages/iii-effect/tests/contract.test.ts": 3,
+  // Contracts that must not compile: @ts-expect-error does not cover Effect's diagnostics
+  // (https://github.com/Effect-TS/tsgo/issues/1101).
+  "packages/iii-effect/tests/types.test.ts": 5,
+};
 
 /** The problems in one file's text: each file-level directive that is not its first line. */
 export const directiveProblems = (file: string, text: string): string[] =>
@@ -21,19 +51,85 @@ export const directiveProblems = (file: string, text: string): string[] =>
         : []
     );
 
-/** Every tracked TypeScript file in the repository. */
-export const lintDirectiveProblems = (root: string): string[] =>
-  execFileSync("git", ["ls-files", "*.ts"], { cwd: root, encoding: "utf-8" })
-    .split("\n")
-    .filter((file) => file !== "")
-    .flatMap((file) => {
-      try {
-        return directiveProblems(
-          file,
-          readFileSync(path.join(root, file), "utf-8")
-        );
-      } catch {
-        // Listed but deleted in the working tree.
-        return [];
-      }
-    });
+/**
+ * One file's `@effect-diagnostics` directives against the `allowed` count of rules they turn off.
+ * Each covers one site (`-next-line`) and says why.
+ */
+export const effectSuppressionProblems = (
+  file: string,
+  text: string,
+  allowed = 0
+): string[] => {
+  const directives = text.split("\n").flatMap((line, index) =>
+    line.split(/(?=@effect-diagnostics)/u).flatMap((part) => {
+      const groups = EFFECT_DIRECTIVE.exec(part)?.groups;
+      return groups === undefined ? [] : [{ groups, number: index + 1 }];
+    })
+  );
+  const problems = directives.flatMap(({ groups, number }) => [
+    ...(groups.site === undefined
+      ? [
+          `${file}:${number}: an @effect-diagnostics directive for the whole file. Fix: one @effect-diagnostics-next-line on the line before each site`,
+        ]
+      : []),
+    ...(groups.rules ?? "")
+      .trim()
+      .split(/\s+/u)
+      .filter((rule) => !/^\w+:off$/u.test(rule))
+      .map(
+        (rule) =>
+          `${file}:${number}: ${rule} is not one named rule :off (* is every rule, skip-file the whole file, a severity hides as much). Fix: \`<rule>:off\` on the line before the site`
+      ),
+    ...(REASON.test(groups.rest ?? "")
+      ? []
+      : [
+          `${file}:${number}: an @effect-diagnostics directive without a reason. Fix: say why after \` -- \`, or fix what it hides`,
+        ]),
+  ]);
+  const count = directives.reduce(
+    (sum, { groups }) => sum + (groups.rules ?? "").trim().split(/\s+/u).length,
+    0
+  );
+  if (count === allowed) {
+    return problems;
+  }
+  const fix =
+    count > allowed
+      ? "fix what the new one hides; when it must stay, raise the count in EFFECT_SUPPRESSIONS (scripts/lint-directives.ts) in the same change"
+      : "lower the count in EFFECT_SUPPRESSIONS (scripts/lint-directives.ts) to match";
+  return [
+    ...problems,
+    `${file}: ${count} Effect rule${count === 1 ? "" : "s"} turned off, ${allowed} counted. Fix: ${fix}`,
+  ];
+};
+
+/** Every tracked TypeScript file in the repository (`.ts`, `.tsx`, `.mts`, `.cts`). */
+export const lintDirectiveProblems = (root: string): string[] => {
+  const texts = new Map<string, string>();
+  for (const file of execFileSync(
+    "git",
+    ["ls-files", "*.ts", "*.tsx", "*.mts", "*.cts"],
+    {
+      cwd: root,
+      encoding: "utf-8",
+    }
+  ).split("\n")) {
+    try {
+      texts.set(file, readFileSync(path.join(root, file), "utf-8"));
+    } catch {
+      // The empty last line, or listed but deleted in the working tree.
+    }
+  }
+  return [
+    ...[...texts].flatMap(([file, text]) => [
+      ...directiveProblems(file, text),
+      ...effectSuppressionProblems(file, text, EFFECT_SUPPRESSIONS[file]),
+    ]),
+    ...Object.keys(EFFECT_SUPPRESSIONS)
+      .filter((file) => !texts.has(file))
+      .map(
+        (file) =>
+          `${file}: counted in EFFECT_SUPPRESSIONS but not in the repository. Fix: remove its entry`
+      ),
+  ];
+};

@@ -45,7 +45,8 @@ try {
   run("pnpm", "check:public");
   run("pnpm", "check:worker");
   for (const folder of [WORKER, SERVICE]) {
-    run("pnpm", "--filter", folder, "typecheck");
+    // tsc, and tsrs with Effect's diagnostics beside it, as pnpm typecheck runs them.
+    run("node", "scripts/typecheck.ts", `workers/${folder}`);
     run("pnpm", "--filter", folder, "test");
     run("pnpm", "pack-worker", folder);
   }

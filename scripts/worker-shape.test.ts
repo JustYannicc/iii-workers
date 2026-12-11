@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { directiveProblems } from "./lint-directives.ts";
+import {
+  directiveProblems,
+  effectSuppressionProblems,
+} from "./lint-directives.ts";
 import {
   readmeProblems as readmeFixes,
   skillProblems as skillFixes,
@@ -12,6 +15,8 @@ import {
   functionProblems as functionFixes,
   manifestProblems as manifestFixes,
   permissionProblems as permissionFixes,
+  tsconfigProblems as tsconfigFixes,
+  TYPECHECK,
 } from "./worker-shape.ts";
 import type { Registered } from "./worker-shape.ts";
 
@@ -29,6 +34,7 @@ const permissionProblems = problemsOf(permissionFixes);
 const skillProblems = problemsOf(skillFixes);
 const unknownIds = problemsOf(unknownIdFixes);
 const readmeProblems = problemsOf(readmeFixes);
+const tsconfigProblems = problemsOf(tsconfigFixes);
 
 const fn = (id: string, extra: Partial<Registered> = {}): Registered => ({
   description: "Does one thing.",
@@ -44,6 +50,7 @@ const pkg = {
   exports: { "./contracts": "./src/contracts.ts" },
   license: "Apache-2.0",
   name: "notes",
+  scripts: { typecheck: TYPECHECK },
   version: "0.1.0",
 };
 const manifest = `iii: v1
@@ -78,6 +85,49 @@ await test("a manifest fails on what the registry refuses or iii does not know",
   assert.ok(problems.some((line) => line.includes("scripts.setup")));
   assert.ok(problems.some((line) => line.includes("tags")));
   assert.ok(problems.some((line) => line.includes("key flavour")));
+});
+
+await test("the typecheck script is tsc on the worker's projects, as every branch has it", () => {
+  const engine = engineRange("0.27.1");
+  const withScript = (typecheck: string) =>
+    manifestProblems(manifest, { ...pkg, scripts: { typecheck } }, engine);
+  assert.deepEqual(withScript("tsc --noEmit -p tsconfig.json"), []);
+  assert.deepEqual(
+    withScript(`${TYPECHECK} && tsc --noEmit -p ui/tsconfig.json`),
+    []
+  );
+  for (const script of [
+    "effect-tsgo tsrs --noEmit -p tsconfig.json",
+    `${TYPECHECK} && tsc --noEmit -p ../other/tsconfig.json`,
+    "tsc --noEmit -p ui/tsconfig.json",
+    "",
+  ]) {
+    assert.deepEqual(withScript(script), [
+      "package.json typecheck is not `tsc --noEmit -p <tsconfig>`, so pnpm typecheck finds no project of it to check with tsc and tsrs",
+    ]);
+  }
+});
+
+await test("a worker's tsconfig extends the base and keeps its plugins", () => {
+  const base = {
+    extends: "../../tsconfig.base.json",
+    include: ["src", "tests"],
+  };
+  assert.deepEqual(tsconfigProblems(base), []);
+  assert.deepEqual(tsconfigProblems(undefined), [
+    "tsconfig.json is not plain JSON (a comment or a trailing comma)",
+  ]);
+  assert.deepEqual(
+    tsconfigProblems({
+      ...base,
+      compilerOptions: { plugins: [] },
+      extends: "x",
+    }),
+    [
+      "tsconfig.json does not extend the repository's, so the type check runs without its options and Effect's diagnostics",
+      "tsconfig.json sets compilerOptions.plugins, which replaces the base's and turns Effect's diagnostics off",
+    ]
+  );
 });
 
 await test("a function needs the worker's prefix, a description and typed schemas", () => {
@@ -294,6 +344,62 @@ await test("a file-level oxlint-disable belongs on line 1", () => {
     directiveProblems(
       "a.ts",
       "const a = 1;\n// oxlint-disable-next-line no-shadow\n"
+    ),
+    []
+  );
+});
+
+await test("@effect-diagnostics directives say why, and are counted exactly", () => {
+  // Split, so the type check does not read the fixture as a directive of this file.
+  const directive = ["@effect", "diagnostics"].join("-");
+  const off = `// ${directive}-next-line schemaNumber:off -- what the test refuses\nconst a = 1;\n`;
+  assert.deepEqual(effectSuppressionProblems("a.ts", off, 1), []);
+  assert.deepEqual(effectSuppressionProblems("a.ts", "const a = 1;\n"), []);
+  const unknown = effectSuppressionProblems("a.ts", off);
+  assert.equal(unknown.length, 1);
+  assert.match(unknown[0] ?? "", /1 Effect rule turned off, 0 counted.*raise/u);
+  const fewer = effectSuppressionProblems("a.ts", off, 2);
+  assert.match(fewer[0] ?? "", /lower the count/u);
+  // A directive for the whole file is refused, and one without a reason.
+  const whole = effectSuppressionProblems(
+    "a.ts",
+    `/* ${directive} floatingEffect:off */\n`,
+    1
+  );
+  assert.equal(whole.length, 2);
+  assert.match(whole[0] ?? "", /^a\.ts:1: .*for the whole file/u);
+  assert.match(whole[1] ?? "", /^a\.ts:1: .*without a reason/u);
+  // tsrs honours a directive after code, inside a doc comment, two on a line, several rules in
+  // one: each rule counts.
+  const hidden = [
+    `const a = 1; // ${directive}-next-line floatingEffect:off -- why`,
+    `/**\n * ${directive}-next-line floatingEffect:off -- why\n */`,
+    `/* ${directive}-next-line a:off -- why */ /* ${directive}-next-line b:off c:off -- why */`,
+  ].join("\n");
+  assert.deepEqual(effectSuppressionProblems("a.ts", hidden, 5), []);
+  // Only :off, at one site: skip-file turns a rule off for the whole file.
+  const skip = effectSuppressionProblems(
+    "a.ts",
+    `// ${directive}-next-line schemaNumber:skip-file -- why\n`,
+    1
+  );
+  assert.equal(skip.length, 1);
+  assert.match(
+    skip[0] ?? "",
+    /schemaNumber:skip-file is not one named rule :off/u
+  );
+  const every = effectSuppressionProblems(
+    "a.ts",
+    `// ${directive}-next-line *:off -- why\n`,
+    1
+  );
+  assert.equal(every.length, 1);
+  assert.match(every[0] ?? "", /\*:off is not one named rule/u);
+  // Words about directives are not directives.
+  assert.deepEqual(
+    effectSuppressionProblems(
+      "a.ts",
+      `// an ${directive} directive, counted\n`
     ),
     []
   );

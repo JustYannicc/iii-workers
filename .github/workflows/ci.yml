@@ -34,8 +34,9 @@ jobs:
       - run: pnpm upstream --check
       # Every module of every Effect package is on the map in scripts/effect-map/.
       - run: pnpm check:effect
+      # tsc on every project, scripts/ included, and the Effect-patched tsrs beside it: Effect's
+      # diagnostics, and any TypeScript diagnostic the two report differently.
       - run: pnpm typecheck
-      - run: pnpm exec tsc --noEmit -p tsconfig.json
       # The anki worker's tests run Anki's own library and sync server, which uv fetches.
       - uses: astral-sh/setup-uv@v10.4.0
       - run: pnpm --filter anki python

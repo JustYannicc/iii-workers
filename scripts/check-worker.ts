@@ -26,6 +26,7 @@ import {
   manifestProblems,
   permissionProblems,
   text,
+  tsconfigProblems,
 } from "./worker-shape.ts";
 import type { Registered } from "./worker-shape.ts";
 import { uiProblems } from "./worker-ui.ts";
@@ -42,6 +43,15 @@ const sdk = text(
     : undefined
 );
 
+/** The worker's tsconfig.json; a comment or trailing comma makes it unreadable here. */
+const tsconfigOf = (dir: string): Record<string, unknown> | undefined => {
+  try {
+    return readJson(path.join(dir, "tsconfig.json"));
+  } catch {
+    return undefined;
+  }
+};
+
 const REQUIRED = [
   "iii.worker.yaml",
   "README.md",
@@ -50,6 +60,7 @@ const REQUIRED = [
   "iii-permissions.yaml",
   "src/contracts.ts",
   "src/index.ts",
+  "tsconfig.json",
 ];
 
 /** A contract as `defineFunction` returns it. */
@@ -184,6 +195,7 @@ const checkWorker = async (folder: string): Promise<string[]> => {
   return [
     ...naming,
     ...manifestProblems(read("iii.worker.yaml"), pkg, engineRange(sdk)),
+    ...tsconfigProblems(tsconfigOf(dir)),
     ...functionProblems(registered, prefixes),
     ...onBehalfProblems(actsFor, source),
     ...permissionProblems(read("iii-permissions.yaml"), known, reloadHook),

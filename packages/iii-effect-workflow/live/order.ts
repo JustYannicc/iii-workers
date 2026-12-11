@@ -70,9 +70,9 @@ const driver = await connect(`${name}-driver`, url);
 const { invoke } = driver;
 
 const RanStep = Schema.Struct({
-  at: Schema.Number,
+  at: Schema.Int,
   id: Schema.String,
-  pid: Schema.Number,
+  pid: Schema.Int,
   step: Schema.String,
 });
 const ranSteps = (): (typeof RanStep.Type)[] => {

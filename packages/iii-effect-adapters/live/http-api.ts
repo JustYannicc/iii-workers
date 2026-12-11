@@ -311,8 +311,9 @@ const whileServed = Effect.gen(function* requests() {
 const program = Effect.gen(function* liveHttpApi() {
   console.log(`http worker at ${HTTP_URL}, routes under ${BASE}`);
   yield* whileServed.pipe(
-    Effect.provide(Layer.merge(api(PREFIX), router)),
-    Effect.provide(worker(NAME))
+    Effect.provide(
+      Layer.merge(api(PREFIX), router).pipe(Layer.provideMerge(worker(NAME)))
+    )
   );
   // The same worker again, under the same name: its routes take the same observer ids.
   yield* Effect.gen(function* restarted() {
@@ -323,7 +324,7 @@ const program = Effect.gen(function* liveHttpApi() {
       again.status === 200,
       `GET hello/ana after a restart -> ${again.status} ${body}`
     );
-  }).pipe(Effect.provide(api(PREFIX)), Effect.provide(worker(NAME)));
+  }).pipe(Effect.provide(api(PREFIX).pipe(Layer.provideMerge(worker(NAME)))));
   // The worker has left the engine: its routes go with it.
   const after = yield* send(`${BASE}/hello/ana`).pipe(
     Effect.tap((response) =>
