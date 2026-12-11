@@ -57,11 +57,10 @@ const field = (key: string): string | undefined => {
       : undefined;
   return typeof value === "string" ? value : undefined;
 };
-const name = field("name");
-const version = field("version");
-if (name === undefined || version === undefined) {
+const missing = () =>
   fail(`workers/${folder}/package.json needs a name and a version`);
-}
+const name = field("name") ?? missing();
+const version = field("version") ?? missing();
 
 // The package name is the worker's name; every other place that states it must agree.
 const manifest = read("iii.worker.yaml");
