@@ -1,0 +1,16 @@
+iii: v1
+name: anki
+language: javascript
+description: Anki flashcards kept by the engine, with decks, notes, cards, reviews, media, stats and sync with your own Anki sync server.
+deploy: bundle
+manifest: package.json
+license: Apache-2.0
+repo: https://github.com/JustYannicc/iii-workers
+tags:
+  - anki
+  - flashcards
+  - spaced-repetition
+  - learning
+scripts:
+  start: node dist/index.js
+iii_engine_version: ">=0.27.0 <0.28.0"

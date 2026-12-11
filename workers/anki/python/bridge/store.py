@@ -1,0 +1,169 @@
+"""The one collection this process holds open, and the rules every write goes through.
+
+The rules protect a person's review history on every device that syncs with the same server:
+
+- before its first sync the worker writes nothing, so its first sync is never a choice between
+  overwriting the server and throwing away what an agent wrote;
+- the first write after the collection is opened makes a backup first;
+- a write that would force a full sync (adding a field or a template, deleting a note type,
+  changing a note's type) is undone at once and refused, because the next sync would then have
+  to overwrite one side.
+"""
+
+from __future__ import annotations
+
+import os
+import shutil
+from collections.abc import Callable
+from typing import Any, TypeVar
+
+from anki.collection import Collection
+
+from .core import Fail
+
+T = TypeVar("T")
+
+PENDING_TABLES = ("notes", "cards", "revlog", "graves", "decks", "deck_config", "notetypes", "tags", "config")
+
+
+class Store:
+    def __init__(self) -> None:
+        self.col: Collection | None = None
+        self.folder = ""
+        self.sync_configured = False
+        self.backed_up = False
+
+    # Opening and closing
+
+    def open(self, folder: str, sync_configured: bool) -> dict[str, Any]:
+        if self.col is not None and self.folder == folder:
+            self.sync_configured = sync_configured
+            return self.describe()
+        self.close()
+        os.makedirs(os.path.join(folder, "backups"), exist_ok=True)
+        # Copies a dry run left when the process died in the middle of one; only the worker's own.
+        shutil.rmtree(os.path.join(folder, ".scratch"), ignore_errors=True)
+        self.col = Collection(self.path_in(folder))
+        self.folder = folder
+        self.sync_configured = sync_configured
+        self.backed_up = False
+        return self.describe()
+
+    @staticmethod
+    def path_in(folder: str) -> str:
+        return os.path.join(folder, "collection.anki2")
+
+    @property
+    def path(self) -> str:
+        return self.path_in(self.folder)
+
+    @property
+    def owed_marker(self) -> str:
+        """Present while the server asks for a full sync a person has not decided yet; kept on disk
+        so a restart does not forget it before the next sync finds it again."""
+        return os.path.join(self.folder, "full-sync-owed")
+
+    @property
+    def full_sync_owed(self) -> bool:
+        return os.path.exists(self.owed_marker)
+
+    @property
+    def owed_direction(self) -> str | None:
+        """upload (the server holds no collection) or either, as the last sync found; None if none owed."""
+        if not self.full_sync_owed:
+            return None
+        with open(self.owed_marker) as marker:
+            return marker.read().strip() or "either"
+
+    def owe_full_sync(self, direction: str | None) -> None:
+        if direction is not None:
+            with open(self.owed_marker, "w") as marker:
+                marker.write(direction + "\n")
+        elif self.full_sync_owed:
+            os.remove(self.owed_marker)
+
+    @property
+    def backups(self) -> str:
+        return os.path.join(self.folder, "backups")
+
+    def close(self) -> None:
+        if self.col is not None:
+            self.col.close()
+            self.col = None
+
+    def need(self) -> Collection:
+        if self.col is None:
+            raise Fail("NotSetUp", setting="folder")
+        return self.col
+
+    def describe(self) -> dict[str, Any]:
+        col = self.need()
+        return {
+            "notes": col.note_count(),
+            "cards": col.card_count(),
+            "last_sync": self.last_sync(),
+            "schema_changed": bool(col.schema_changed()),
+        }
+
+    # What sync needs to know
+
+    def last_sync(self) -> int:
+        """When the collection last synced, in milliseconds; 0 if it never has."""
+        return int(self.need().db.scalar("select ls from col") or 0)
+
+    def pending(self) -> dict[str, int]:
+        """Changes made here that the server does not have yet, per kind of record."""
+        col = self.need()
+        # An error here must not read as "nothing pending": that count authorises a download.
+        return {table: int(col.db.scalar(f"select count() from {table} where usn = -1") or 0) for table in PENDING_TABLES}  # noqa: S608
+
+    # Writes
+
+    def write(self, operation: str, run: Callable[[Collection], T]) -> T:
+        col = self.need()
+        if self.sync_configured and self.last_sync() == 0:
+            raise Fail("NotSyncedYet")
+        owed = self.owed_direction
+        if owed is not None or (self.sync_configured and col.schema_changed()):
+            # A full sync is owed already: anything written now could reach the server only by
+            # overwriting one side. Also while sync is switched off: it is still owed when it is on.
+            raise Fail("FullSyncRequired", direction=owed or "either", pending=self.pending())
+        if not self.backed_up:
+            self.backup()
+        schema_before = bool(col.schema_changed())
+        try:
+            result = run(col)
+        except BaseException:
+            # A write that failed after changing the schema is undone as well.
+            if not schema_before and col.schema_changed():
+                self.undo_schema_change(col)
+            raise
+        if not schema_before and col.schema_changed():
+            undone = self.undo_schema_change(col)
+            raise Fail("WouldForceFullSync", operation=operation, undone=undone)
+        return result
+
+    def copy(self, path: str) -> Collection:
+        """A copy of the collection, opened: for dry runs that must change something to count it."""
+        col = self.need()
+        col.db.execute("vacuum into ?", path)
+        return Collection(path)
+
+    @staticmethod
+    def undo_schema_change(col: Collection) -> bool:
+        try:
+            if col.undo_status().undo:
+                col.undo()
+        except Exception:  # noqa: BLE001 - reported as undone=false below
+            return False
+        return not col.schema_changed()
+
+    def backup(self) -> bool:
+        """A backup in Anki's own format and rotation; True when one was written."""
+        col = self.need()
+        created = col.create_backup(backup_folder=self.backups, force=True, wait_for_completion=True)
+        self.backed_up = True
+        return bool(created)
+
+
+STORE = Store()

@@ -1,0 +1,232 @@
+// What happens without anyone calling: every minute the engine's cron runs anki::tick, which keeps
+// the sync server running when serve is on, syncs on the schedule (and within a minute after a
+// write), and compares what is due with the last check to raise anki::on-due and
+// anki::on-deck-finished. A sync that moved something raises anki::on-synced.
+//
+// After a sync fails the tick waits RETRY before trying again, so a refused sign-in is not sent
+// every minute. The last check lives in this process only: after a restart the first check is the baseline and
+// raises nothing, so a deck that came due or was finished while the worker was down is not raised.
+import { Effect, Schema, Semaphore } from "effect";
+import { call, EvlogLogger, implement } from "iii-effect";
+import type { FunctionSpec } from "iii-effect/contract";
+
+import { Activity } from "./activity.ts";
+import type { DeckDue } from "./activity.ts";
+import { mirror } from "./backups.ts";
+import { askBridge, operationOf } from "./bridged.ts";
+import { onDeckFinished, onDue } from "./contract/cards.ts";
+import type { Failure } from "./contract/failures.ts";
+import { onSynced, sync, tick } from "./contract/sync.ts";
+import { machine } from "./machine.ts";
+import { SyncServer } from "./server.ts";
+import { settings } from "./settings.ts";
+
+const Watched = Schema.Struct({
+  decks: Schema.Array(
+    Schema.Struct({
+      id: Schema.Int,
+      learning: Schema.Int,
+      name: Schema.String,
+      new: Schema.Int,
+      review: Schema.Int,
+      reviewed_today: Schema.Int,
+    })
+  ),
+  today: Schema.Int,
+});
+const RETRY_MS = 5 * 60_000;
+
+const total = (deck: DeckDue) => deck.new + deck.learning + deck.review;
+
+/** Tells observers; a raise that fails is logged, never the caller's failure. */
+const raise = <A>(spec: FunctionSpec<A, A, never>, event: A) =>
+  call(spec, event).pipe(
+    Effect.asVoid,
+    Effect.catchTag("CallFailed", ({ message }) =>
+      Effect.logWarning(`${spec.id} was not raised: ${message}`)
+    )
+  );
+
+/** Compares what is due with the last check and raises the events. */
+export const check = Effect.gen(function* check() {
+  const activity = yield* Activity;
+  const now = yield* askBridge(Watched, "watch", {});
+  yield* activity.stamp("checked");
+  const before = yield* activity.swap(now);
+  if (before === undefined) {
+    return { baseline: true, due: 0, finished: 0 };
+  }
+  const earlier = new Map(before.decks.map((deck) => [deck.id, deck]));
+  let raisedDue = 0;
+  let raisedFinished = 0;
+  for (const deck of now.decks) {
+    const was = earlier.get(deck.id);
+    if (was === undefined) {
+      continue;
+    }
+    const left = total(deck);
+    if (total(was) === 0 && left > 0) {
+      raisedDue += 1;
+      yield* raise(onDue, {
+        deck: deck.name,
+        deck_id: deck.id,
+        learning: deck.learning,
+        new: deck.new,
+        review: deck.review,
+        total: left,
+      });
+    } else if (
+      now.today === before.today &&
+      total(was) > 0 &&
+      left === 0 &&
+      deck.reviewed_today > 0
+    ) {
+      raisedFinished += 1;
+      yield* raise(onDeckFinished, {
+        deck: deck.name,
+        deck_id: deck.id,
+        reviewed_today: deck.reviewed_today,
+      });
+    }
+  }
+  return { baseline: false, due: raisedDue, finished: raisedFinished };
+});
+
+const logCheckFailure = (failure: Failure) =>
+  Effect.logWarning(`the due check failed: ${failure._tag}`);
+
+/** A check whose failure is logged, never the caller's: the events are a side effect. */
+export const checkQuietly = check.pipe(
+  Effect.asVoid,
+  Effect.catchTags({
+    BadInput: logCheckFailure,
+    ChangedSince: logCheckFailure,
+    DuplicateNote: logCheckFailure,
+    FullSyncRequired: logCheckFailure,
+    NotFound: logCheckFailure,
+    NotOffered: logCheckFailure,
+    NotSetUp: logCheckFailure,
+    NotSyncedYet: logCheckFailure,
+    RuntimeUnavailable: logCheckFailure,
+    SyncFailed: logCheckFailure,
+    TooLarge: logCheckFailure,
+    WouldForceFullSync: logCheckFailure,
+  })
+);
+
+/** One sync, as anki::sync and the tick run it; raises anki::on-synced when it moved something. */
+export const syncNow = (args: { readonly media?: boolean }) =>
+  Effect.gen(function* syncNowRun() {
+    const activity = yield* Activity;
+    const result = yield* askBridge(
+      sync.output,
+      operationOf(sync.id),
+      args
+    ).pipe(Effect.tapError(() => activity.stamp("failed")));
+    yield* activity.stamp("synced");
+    const sent = Object.values(result.sent).reduce(
+      (sum, count) => sum + count,
+      0
+    );
+    if (result.received || sent > 0) {
+      yield* raise(onSynced, {
+        at: result.at,
+        full_sync: result.full_sync,
+        received: result.received,
+        sent,
+      });
+    }
+    return result;
+  });
+
+export const syncLive = implement(sync, (input) =>
+  syncNow(input).pipe(Effect.tap(() => checkQuietly))
+);
+
+const describe = (failure: Failure) => `${failure._tag}: ${failure.message}`;
+
+// One round at a time: a fire that finds the last round still running (a slow first start, a
+// long sync) is skipped, instead of the engine queueing fires behind it.
+const rounds = Semaphore.makeUnsafe(1);
+
+const round = Effect.gen(function* tickRound() {
+  const wide = yield* EvlogLogger;
+  const current = yield* settings.get;
+  const server = yield* (yield* SyncServer).ensure;
+  wide.set({
+    anki: { server: server.running, server_problem: server.problem },
+  });
+  if (machine().folder === "") {
+    return { checked: false, server: server.problem, synced: null };
+  }
+  const activity = yield* Activity;
+  const times = yield* activity.times;
+  const now = Date.now();
+  let synced: string | null = null;
+  if (machine().account !== "") {
+    const scheduled =
+      current.syncEveryMinutes > 0 &&
+      now - times.synced >= current.syncEveryMinutes * 60_000;
+    const afterWrite = current.syncAfterWrites && times.wrote > times.synced;
+    // Only while the last attempt failed: a sync that worked since ends the rest.
+    const resting =
+      times.failed > times.synced && now - times.failed < RETRY_MS;
+    if ((scheduled || afterWrite) && !resting) {
+      synced = yield* syncNow({}).pipe(
+        Effect.as("ok"),
+        Effect.catch((error) => Effect.succeed(describe(error)))
+      );
+      wide.set({
+        anki: {
+          sync: synced,
+          sync_reason: afterWrite ? "write" : "schedule",
+        },
+      });
+    }
+  }
+  let checked = false;
+  if (
+    current.checkEveryMinutes > 0 &&
+    (synced === "ok" ||
+      now - times.checked >= current.checkEveryMinutes * 60_000)
+  ) {
+    const outcome = yield* check.pipe(
+      Effect.map((counts) => ({ ...counts, failure: null as string | null })),
+      Effect.catch((error) =>
+        Effect.succeed({
+          baseline: false,
+          due: 0,
+          failure: describe(error),
+          finished: 0,
+        })
+      )
+    );
+    wide.set({ anki: { check: outcome } });
+    checked = outcome.failure === null;
+  }
+  // Backups Anki wrote since the last round go to the storage bucket.
+  const backups = yield* mirror.pipe(
+    Effect.map(
+      (done) => done.problem ?? `${done.copied} copied, ${done.removed} removed`
+    ),
+    Effect.catch((error) => Effect.succeed(describe(error)))
+  );
+  wide.set({ anki: { backups } });
+  return { checked, server: server.problem, synced };
+});
+
+export const tickLive = implement(tick, () =>
+  rounds
+    .withPermitsIfAvailable(1)(round)
+    .pipe(
+      Effect.map((ran) =>
+        ran._tag === "Some"
+          ? ran.value
+          : {
+              checked: false,
+              server: null,
+              synced: "skipped: the last round is still running",
+            }
+      )
+    )
+);

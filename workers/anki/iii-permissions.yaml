@@ -1,0 +1,41 @@
+# Agent permissions for the anki worker. First match wins.
+#
+# The reads change nothing, so an agent may call them without approval: decks, note types, notes,
+# cards, what is due, the review history, statistics, media and sync status. review::next only
+# selects the deck to study, as opening it in Anki does.
+#
+# Every write is left out and needs approval: it changes a person's collection on every device
+# at the next sync. That includes the bulk writes, whose dry run is the default, and
+# review::answer, which records a review in their history.
+#
+# The events and the tick are the worker's own: only it raises them, and the cron runs the tick.
+#
+# No process loads this file at runtime: the live policy is the approval-gate configuration
+# entry of the deployment. This file records the posture the worker is written for.
+version: 1
+
+rules:
+  # Re-reads the worker's settings; only the configuration worker's event should run it.
+  - "!anki::on-config-change"
+  - "!anki::tick"
+  - "!anki::on-due"
+  - "!anki::on-deck-finished"
+  - "!anki::on-synced"
+  - anki::sync::status
+  - anki::backups::list
+  - anki::decks::list
+  - anki::decks::options::get
+  - anki::note-types::list
+  - anki::note-types::get
+  - anki::notes::find
+  - anki::notes::get
+  - anki::tags::list
+  - anki::cards::find
+  - anki::cards::get
+  - anki::review::next
+  - anki::due
+  - anki::reviews::list
+  - anki::stats
+  - anki::media::get
+  - anki::media::list
+  - anki::export
