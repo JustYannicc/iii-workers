@@ -95,6 +95,7 @@ await test("the typecheck script is the Effect-patched tsrs, for every project",
   );
   for (const script of [
     "tsc --noEmit -p tsconfig.json",
+    `${TYPECHECK} && effect-tsgo tsrs --noEmit -p ../other/tsconfig.json`,
     `${TYPECHECK} && tsc --noEmit -p ui/tsconfig.json`,
     "",
   ]) {
@@ -344,4 +345,19 @@ await test("@effect-diagnostics directives say why, and are counted exactly", ()
   );
   assert.equal(bare.length, 1);
   assert.match(bare[0] ?? "", /^a\.ts:1: .*without a reason/u);
+  // tsrs honours a directive after code, inside a doc comment, two on a line: each counts.
+  const hidden = [
+    `const a = 1; // ${directive}-next-line floatingEffect:off -- why`,
+    `/**\n * ${directive} floatingEffect:off -- why\n */`,
+    `/* ${directive} a:off -- why */ /* ${directive} b:off -- why */`,
+  ].join("\n");
+  assert.deepEqual(effectSuppressionProblems("a.ts", hidden, 4), []);
+  // Words about directives are not directives.
+  assert.deepEqual(
+    effectSuppressionProblems(
+      "a.ts",
+      `// an ${directive} directive, counted\n`
+    ),
+    []
+  );
 });

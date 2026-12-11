@@ -243,17 +243,19 @@ const ask = (spec: AnySpec, policy: GuardPolicy, input: unknown) =>
   Effect.gen(function* askTheRules() {
     const started = performance.now();
     const log = yield* EvlogLogger;
-    // A function whose facts throw has a bug: it dies as one, naming no value of its input.
-    const stated = yield* Effect.sync((): GuardFacts => {
-      try {
-        return spec.guarding?.facts(input) ?? {};
-      } catch (error) {
-        throw new Error(
-          `${spec.id}: its facts for the rules threw ${nameOf(error)}`,
-          { cause: error }
-        );
-      }
-    });
+    // A function whose facts throw has a bug: it dies as one, naming no value of its input. The
+    // thrown value is dropped, not kept as a cause: its message may quote the input.
+    const stated = yield* Effect.sync(
+      (): GuardFacts => spec.guarding?.facts(input) ?? {}
+    ).pipe(
+      Effect.catchDefect((error) =>
+        Effect.die(
+          new Error(
+            `${spec.id}: its facts for the rules threw ${nameOf(error)}`
+          )
+        )
+      )
+    );
     // A contract that does not say whether the call writes is read from `readOnly`, as the gate's
     // policy reads it from the engine: a function that does not say it only reads counts as a write.
     const facts: GuardFacts = {

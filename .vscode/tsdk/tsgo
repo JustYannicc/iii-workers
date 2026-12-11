@@ -3,7 +3,6 @@
 // the Effect-patched tsrs instead, the checker `pnpm typecheck` runs, so the editor shows the same
 // type errors and Effect diagnostics, without patching node_modules.
 "use strict";
-const { spawnSync } = require("node:child_process");
 const path = require("node:path");
 
 const args = [
@@ -11,10 +10,6 @@ const args = [
   "tsrs",
   ...process.argv.slice(2),
 ];
-if (process.platform !== "win32" && typeof process.execve === "function") {
-  // Replaces this process, as effect-tsgo then replaces itself with tsrs: nothing in between.
-  process.execve(process.execPath, [process.execPath, ...args]);
-}
-// Windows has no execve: run it as a child, on this process's stdio.
-const { status } = spawnSync(process.execPath, args, { stdio: "inherit" });
-process.exit(status ?? 1);
+// Replaces this process, as effect-tsgo then replaces itself with tsrs: nothing in between. On
+// Windows the extension looks for tsgo.exe and uses its own checker; this is for macOS and Linux.
+process.execve(process.execPath, [process.execPath, ...args]);

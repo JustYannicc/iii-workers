@@ -16,9 +16,11 @@ import path from "node:path";
 /** A file-level directive: not `oxlint-disable-next-line` or `-line`. */
 const FILE_LEVEL = /^\s*(?:\/\*|\/\/)\s*oxlint-disable(?![\w-])/u;
 
-/** `@effect-diagnostics` or `@effect-diagnostics-next-line`, opening a comment. */
-const EFFECT_DIRECTIVE =
-  /^\s*(?:\/\*|\/\/)\s*@effect-diagnostics(?:-next-line)?\s/u;
+/**
+ * `@effect-diagnostics` or `@effect-diagnostics-next-line` and a `rule:setting`, anywhere on a
+ * line: tsrs honours one in any comment, after code, even in a string.
+ */
+const EFFECT_DIRECTIVE = /@effect-diagnostics(?:-next-line)?\s+\S+:\w/gu;
 
 /** Why it is there, after the rules. */
 const REASON = /\s--\s+\S/u;
@@ -53,11 +55,12 @@ export const effectSuppressionProblems = (
   text: string,
   allowed = 0
 ): string[] => {
-  const lines = text
-    .split("\n")
-    .flatMap((line, index) =>
-      EFFECT_DIRECTIVE.test(line) ? [{ line, number: index + 1 }] : []
-    );
+  const lines = text.split("\n").flatMap((line, index) =>
+    Array.from(line.matchAll(EFFECT_DIRECTIVE), () => ({
+      line,
+      number: index + 1,
+    }))
+  );
   const unexplained = lines
     .filter(({ line }) => !REASON.test(line))
     .map(

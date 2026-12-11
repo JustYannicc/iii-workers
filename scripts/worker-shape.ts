@@ -108,7 +108,7 @@ const isTypecheck = (script: string) => {
     rest.every(
       (command) =>
         command.startsWith(TYPECHECK_PROJECT) &&
-        /^[\w./-]+\/tsconfig\.json$/u.test(
+        /^(?:[\w-]+\/)+tsconfig\.json$/u.test(
           command.slice(TYPECHECK_PROJECT.length)
         )
     )
