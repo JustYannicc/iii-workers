@@ -69,6 +69,7 @@ One outside product each, reached as the accounts a person connected through `co
 | [gitlab](workers/gitlab) | GitLab merge requests, pipelines and job logs, issues, repositories and search as functions, for any GitLab instance and account connected through Connect. |
 | [google-maps](workers/google-maps) | Everything a person does in Google Maps as functions - places, reviews, photos, addresses, routes with traffic, tolls and fares, weather and air quality through the Maps Platform API, the rest named with its route. |
 | [grafana](workers/grafana) | Grafana dashboards, data source queries, alerts and annotations as functions, for any Grafana instance connected through the connect worker. |
+| [luma](workers/luma) | Luma events from both sides, as a guest and as a host - events, registrations, tickets, guests, check-in, and changes raised as events - for any Luma account connected through Connect. |
 | [miro](workers/miro) | Miro boards and what is on them as functions, for any Miro account connected through the connect worker. |
 | [planetscale](workers/planetscale) | PlanetScale's organizations, databases, branches, metrics and Query Insights as functions, for any PlanetScale account connected through connect. |
 | [spotify](workers/spotify) | Spotify search, playlists and playback control as functions, for any Spotify account connected through connect. |
@@ -99,6 +100,7 @@ Shared code the workers are built on; each is bundled into the workers that use 
 | [iii-effect](packages/iii-effect) | Write iii workers in Effect 4, with one evlog wide event per function invocation. |
 | [iii-effect-adapters](packages/iii-effect-adapters) | Parts of Effect 4.2.0 that run on an iii engine. |
 | [iii-effect-flow](packages/iii-effect-flow) | An automation as a declared **flow**. |
+| [iii-effect-ui](packages/iii-effect-ui) | A worker's page in iii's console, written in Effect. |
 | [iii-effect-workflow](packages/iii-effect-workflow) | Effect workflows (`effect/workflow`) that outlive the worker running them. |
 | [zoho-suite](packages/zoho-suite) | What every Zoho service worker shares beyond connect's kit. |
 
