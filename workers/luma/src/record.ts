@@ -5,7 +5,7 @@
 // A snapshot is written only when it differs from the one kept.
 import { Effect, Option, Schema } from "effect";
 import { KeyValueStore } from "effect/persistence";
-import { call } from "iii-effect";
+import { raise } from "iii-effect";
 
 import { Mark, sourceChanges } from "./changes.ts";
 import type { Found, Seens, SourceOptions } from "./changes.ts";
@@ -125,7 +125,7 @@ export const raiseAll = (
 ) =>
   Effect.all(
     changes.map((change) =>
-      call(onChange, {
+      raise(onChange, {
         ...change,
         account: source.account,
         fields: [...change.fields],

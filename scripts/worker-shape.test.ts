@@ -3,6 +3,8 @@ import { test } from "node:test";
 
 import { directiveProblems } from "./lint-directives.ts";
 import {
+  eventProblems as eventFixes,
+  raiseProblems as raiseFixes,
   readmeProblems as readmeFixes,
   skillProblems as skillFixes,
   unknownIds as unknownIdFixes,
@@ -29,6 +31,8 @@ const permissionProblems = problemsOf(permissionFixes);
 const skillProblems = problemsOf(skillFixes);
 const unknownIds = problemsOf(unknownIdFixes);
 const readmeProblems = problemsOf(readmeFixes);
+const eventProblems = problemsOf(eventFixes);
+const raiseProblems = problemsOf(raiseFixes);
 
 const fn = (id: string, extra: Partial<Registered> = {}): Registered => ({
   description: "Does one thing.",
@@ -314,5 +318,85 @@ await test("a file-level oxlint-disable belongs on line 1", () => {
       "const a = 1;\n// oxlint-disable-next-line no-shadow\n"
     ),
     []
+  );
+});
+
+const typed = {
+  properties: { note_id: { type: "string" } },
+  type: "object",
+};
+const events = (body: string) =>
+  `# notes\n\nKeeps notes.\n\n## Events\n\n${body}\n\n## Files\n`;
+
+await test("an event a README lists is private and typed; unregistered ids are left to unknownIds, other functions are not judged", () => {
+  const registered = [
+    fn("notes::get"),
+    fn("notes::on-written", {
+      private: true,
+      requestFormat: typed,
+      responseFormat: typed,
+    }),
+  ];
+  assert.deepEqual(
+    eventProblems(
+      events(
+        "- `notes::on-written` — a note written; read it with `notes::get`. `notes::on-written::poll` looks now."
+      ),
+      "notes",
+      registered,
+      true
+    ),
+    []
+  );
+  assert.deepEqual(
+    eventProblems(
+      events("- `notes::on-gone`, `notes::on-read`, `notes::on-moved`"),
+      "notes",
+      [fn("notes::on-read"), fn("notes::on-moved", { private: true })],
+      false
+    ),
+    [
+      "README.md Events names notes::on-read, which is not private: anyone could call it and fake the event",
+      "README.md Events names notes::on-moved, whose payload has no typed fields",
+    ]
+  );
+});
+
+await test("a worker that offers events with changes() lists them under ## Events", () => {
+  const readme = "# notes\n\nKeeps notes.\n\n## Functions\n";
+  assert.deepEqual(eventProblems(readme, "notes", [], false), []);
+  assert.deepEqual(eventProblems(readme, "notes", [], true), [
+    "README.md has no ## Events, and the worker offers events with changes()",
+  ]);
+});
+
+await test("a worker raises its own events with raise(), never call()", () => {
+  const own = [{ exported: "itemChanged", id: "shop::on-item-changed" }];
+  assert.deepEqual(
+    raiseProblems(own, [
+      { file: "src/a.ts", text: "yield* call(itemChanged, change);" },
+      { file: "src/b.ts", text: "call(contracts.itemChanged, change)" },
+      { file: "src/c.ts", text: "yield* raise(itemChanged, change);" },
+      { file: "src/d.ts", text: "call(itemChangedLater, change)" },
+      { file: "src/e.ts", text: "yield* call(listItems, {});" },
+      {
+        file: "src/h.ts",
+        text: 'yield* call("shop::on-item-changed", change);',
+      },
+      {
+        file: "src/f.ts",
+        text: "const tell = <A>(spec: FunctionSpec<A, A, never>, event: A) => call(spec, event);",
+      },
+      {
+        file: "src/g.ts",
+        text: "const tell = <A>(spec: FunctionSpec<A, A, never>, event: A) => raise(spec, event);",
+      },
+    ]),
+    [
+      "src/a.ts raises shop::on-item-changed with call(), which runs it in this process",
+      "src/b.ts raises shop::on-item-changed with call(), which runs it in this process",
+      "src/h.ts raises shop::on-item-changed with call(), which runs it in this process",
+      "src/f.ts raises the event it is given (spec) with call(), which runs it in this process",
+    ]
   );
 });

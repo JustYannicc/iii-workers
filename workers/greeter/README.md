@@ -46,6 +46,27 @@ Entry `greeter` in iii's configuration worker. Change it with `configuration::se
 
 `greeter::shout` puts a message in capitals; only the greeting's view calls it. `BlankName` means the name was empty or only spaces; `CallFailed` means `greeter::greet` failed for another reason (timed out, not running). `greeter::compose` asks the engine's model router (`llm-router`), so the worker holds no key: `NoModel` means the setting `model` is empty, `ModelFailed` that the router or the model failed, named by its `effect/ai` reason.
 
+## Events
+
+| Event | Reports |
+| --- | --- |
+| `greeter::on-greeted` | Someone was greeted by `greeter::greet`: `name` and `word` |
+
+Observe it to act on a greeting without changing greeter:
+
+```ts
+worker.registerFunction("guestbook::on-greeted", async ({ input }) => {
+  await sign(input.name);
+  return null;
+});
+worker.observe(
+  { function_id: "greeter::on-greeted", capture: ["input"] },
+  "guestbook::on-greeted"
+);
+```
+
+Only greeter calls it, and only while something observes it. iii hands each greeting to every observer once, and keeps nothing for an observer that is away. An event a service polls for is shown in [sample-service](https://github.com/JustYannicc/iii-workers/tree/main/workers/sample-service).
+
 ## View
 
 `greeter::greet` has a view, `views/greet.html`: MCP hosts that call it through [`mcp-apps`](https://github.com/JustYannicc/iii-workers/tree/main/workers/mcp-apps) at `/mcp/greeter` draw the greeting with a "Shout it" button, which calls `greeter::shout`. `greeter::shout` is marked for views only (`visibility: ["app"]`), so MCP hosts do not offer it to the model, and for the app only (`callers: "app"`), so the worker refuses another worker, an agent's session and `iii call` with `denied`. Anyone who reaches greeter's `mcp-apps` address calls it as the view does, which is fine for putting a message in capitals. `greeter::ui-read` hands out the view's HTML.
@@ -80,9 +101,10 @@ What `greeter::compose` sends to the model (the prompt with the name in it) and 
 | A page's state, reads and calls as Effect atoms over the worker's contracts: a read kept current by observing a function (`query`), a call (`action`), a control driven by `useAtom` with no adapter | `ui/src/state.ts`, `ui/src/page.tsx` |
 | A page's state tested without a browser, on an in-memory console client | `tests/page.test.ts` |
 | A function that needs a model asks it through iii's model router with `effect/ai`, the model a setting and no key held. A toolkit for that model takes `preCallHooks` as its gate; the greeter gives its model no tools, so that half is shown in the [adapters README](https://github.com/JustYannicc/iii-workers/blob/main/packages/iii-effect-adapters/README.md#toolgate). The README says the router's traces keep what is sent, and that a real worker decides deliberately whether an agent may spend tokens without approval | `src/compose.ts` (`composeLive`), `src/settings.ts` (`model`), `tests/compose.test.ts`, Observability above |
+| An event: a private function the worker calls and others observe, called only while observed, raised with `raise` (through the engine) | `src/contracts.ts` (`greeted`), `src/greet.ts`, Events above |
 | Tests on `testLayer`, reading the wide events; a test that waits with `waitFor` for what it asserts. A stand-in other workers test against is exported on purpose as a `testing` entry; nothing else under `tests/` is public | `tests/greet.test.ts` (the last test changes the setting and waits for the new greeting); `greeter` exports no stand-in |
 | Every function says whether it changes anything: `readOnly: true` when it changes nothing, else `onBehalf` saying in whose name. One that spends, sends or acts in the physical world would be `"spends"`, `"sends"` or `"acts_physically"` and use `person-approval` (`workers/sample-service` shows it); `compose` changes nothing of anyone's, costs the person nothing (the tokens are the deployment's) and reaches nobody else, so it is `"nobody_else"` | `src/contracts.ts` (`welcome`, `compose`) |
-| Permissions: pure functions allowed, the reload hook denied | `iii-permissions.yaml` |
+| Permissions: pure functions allowed, the reload hook and the event denied | `iii-permissions.yaml` |
 | A skill in iii's layout | `skills/SKILL.md` |
 | A README that is a registry page: Install, Quickstart, Configuration first | this file |
 | Lint that keeps tests honest (`@interfere/landmines`): no fixed sleeps, no raised timeouts, the real thing under test | `oxlint.config.ts` at the root; `tests/greet.test.ts` waits with `waitFor` instead of sleeping |

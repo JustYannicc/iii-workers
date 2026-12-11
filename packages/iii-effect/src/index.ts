@@ -18,8 +18,15 @@ export {
 export type { GuardOptions } from "./guard.ts";
 export { implement, serve } from "./serve.ts";
 export type { Implementation } from "./serve.ts";
-export { call, observe, reconnects } from "./call.ts";
-export type { CallOptions } from "./call.ts";
+export {
+  call,
+  isObserved,
+  neverLanded,
+  observe,
+  raise,
+  reconnects,
+} from "./call.ts";
+export type { CallOptions, RaiseOptions } from "./call.ts";
 export { layer } from "./connection.ts";
 export type { WorkerOptions } from "./connection.ts";
 export { runMain } from "./main.ts";

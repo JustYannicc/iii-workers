@@ -1,6 +1,8 @@
 // A stand-in for the public services: the test engine's web::fetch answers by address and records
 // every request, and the worker's functions are served on it. Answers are trimmed copies of real
 // ones.
+import assert from "node:assert/strict";
+
 import { Effect, Layer, Result, Schema } from "effect";
 import type { KeyValueStore } from "effect/persistence";
 import type { WideEvent } from "evlog";
@@ -70,7 +72,7 @@ const Fetch = Schema.Struct({
 
 /**
  * Serves the worker on a test engine whose web::fetch is the stand-in, and runs `effect` there.
- * `raised` holds every event the worker raised, by function id.
+ * `raised` holds every event the worker raised, by function id; `tried`, every one it tried to.
  */
 export const run = async <A, E>(
   effect: Effect.Effect<
@@ -87,8 +89,8 @@ export const run = async <A, E>(
     readonly state?: MemoryState;
     /** web's max_response_bytes: 5 MiB as shipped. */
     readonly webMaxBytes?: number;
-    /** Every event the worker raises fails, as when the engine cannot be reached. */
-    readonly failRaises?: boolean;
+    /** Every event the worker raises fails with this code: the engine away, or refusing it. */
+    readonly failRaises?: "TIMEOUT" | "FORBIDDEN";
   } = {}
 ) => {
   const state = options.state ?? memoryState();
@@ -96,6 +98,8 @@ export const run = async <A, E>(
   const sent: Sent[] = [];
   const events: WideEvent[] = [];
   const raised: { readonly id: string; readonly payload: unknown }[] = [];
+  // Every event the worker tried to raise, whether or not it got through.
+  const tried: string[] = [];
   const worker = serve(...functions).pipe(
     // Every name resolves to a documentation address, except one that stands for the machine.
     Layer.provideMerge(
@@ -108,14 +112,17 @@ export const run = async <A, E>(
     Layer.provideMerge(keyValueStore({ scope: "swiss-open-data" })),
     Layer.provideMerge(
       testLayer({
-        intercept: ({ functionId, payload }, proceed) => {
+        intercept: ({ dispatch, functionId, payload }, proceed) => {
           if (functionId.startsWith("swiss-open-data::on-")) {
-            if (options.failRaises === true) {
+            // A raise always goes through the engine, even to a function this worker hosts.
+            assert.equal(dispatch, "remote");
+            tried.push(functionId);
+            if (options.failRaises !== undefined) {
               return Effect.fail(
                 new CallFailed({
-                  code: "TIMEOUT",
+                  code: options.failRaises,
                   functionId,
-                  message: "the engine did not answer",
+                  message: `the engine answered ${options.failRaises}`,
                 })
               );
             }
@@ -165,7 +172,7 @@ export const run = async <A, E>(
   const result = await Effect.runPromise(
     Effect.result(effect).pipe(Effect.provide(worker))
   );
-  return { events, raised, result, sent };
+  return { events, raised, result, sent, tried };
 };
 
 /** The value of a successful result, or a failed assertion naming the failure. */

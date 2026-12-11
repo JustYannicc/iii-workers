@@ -1,9 +1,8 @@
-import { Effect, Layer } from "effect";
-import { call, layer, runMain, serve } from "iii-effect";
-import type { IIIWorker } from "iii-effect";
+import { Layer } from "effect";
+import { layer, runMain, serve } from "iii-effect";
 
 import manifest from "../package.json" with { type: "json" };
-import { onJob } from "./contracts.ts";
+import { announceLive } from "./announce.ts";
 import {
   captionsLive,
   detailsLive,
@@ -11,7 +10,7 @@ import {
   transcriptLive,
 } from "./handlers.ts";
 import { hostLive } from "./host.ts";
-import { Announce, jobsLive } from "./jobs.ts";
+import { jobsLive } from "./jobs.ts";
 import { storeLive } from "./kept.ts";
 import { settings } from "./settings.ts";
 import { onJobLive, statusLive } from "./status.ts";
@@ -26,24 +25,6 @@ const worker = layer({
   version: manifest.version,
 });
 
-/** Raises media::on-job. Nobody observing is fine; a failed raise is logged, never the job's. */
-const announce = Layer.effect(
-  Announce,
-  Effect.gen(function* announceService() {
-    const context = yield* Effect.context<IIIWorker>();
-    return {
-      send: (event) =>
-        call(onJob, event).pipe(
-          Effect.asVoid,
-          Effect.catchTag("CallFailed", ({ message }) =>
-            Effect.logWarning(`media::on-job was not raised: ${message}`)
-          ),
-          Effect.provideContext(context)
-        ),
-    };
-  })
-);
-
 runMain(
   serve(
     detailsLive,
@@ -54,7 +35,7 @@ runMain(
     onJobLive
   ).pipe(
     Layer.provide([jobsLive, storeLive, toolsLive, storageLive]),
-    Layer.provide([announce, settings.layer, hostLive]),
+    Layer.provide([announceLive, settings.layer, hostLive]),
     Layer.provide(worker)
   )
 );

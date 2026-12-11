@@ -2,7 +2,7 @@
 
 Todoist's tasks, projects, sections, labels and comments as functions on the engine, for any Todoist account connected through [`connect`](https://github.com/JustYannicc/iii-workers/tree/main/workers/connect). It is the first service built on connect and the one to copy for the next.
 
-The worker holds no token and has no settings. It tells connect how Todoist signs people in, and sends every request through `connect::request`, which adds the account's token and renews it.
+The worker holds no token. It tells connect how Todoist signs people in, and sends every request through `connect::request`, which adds the account's token and renews it.
 
 ## Install
 
@@ -24,7 +24,16 @@ iii call todoist::tasks::create content='Water the plants' due_string=tomorrow
 
 ## Configuration
 
-No settings: Todoist accounts are connected through `connect`.
+Two settings, both for the task event (changed with `configuration::set` on the entry `todoist`):
+
+| Setting | Default | Means |
+| --- | --- | --- |
+| `poll_seconds` | `60` | Seconds between two questions to Todoist while something observes `todoist::on-task-changed` (10 to 3600). Todoist allows 1000 a quarter hour per person. |
+| `event_attempts` | `5` | Looks a task change may stay due (its call timed out, or it was sent and its record not saved) before it is passed over with `gave_up` on the poll's wide event (1 to 100) |
+| `due_limit` | `1000` | How many task changes may wait to be sent before a look is held: the cursor stays and the poll's wide event says `due_full` until they go out (1 to 100000) |
+| `events_account` | `""` | The connected account whose tasks the event reports; empty for the default account. |
+
+Todoist accounts are connected through `connect`.
 
 With both workers running, open `<public_url>/connect`, press **Connect Todoist** and agree at Todoist. Todoist lets an app register itself, so there is no OAuth app to create and nothing to configure.
 
@@ -60,6 +69,40 @@ pnpm call todoist::tasks::list-completed '{"since":"2026-12-01T00:00:00Z","until
 pnpm call todoist::tasks::create '{"content":"Water the plants","due_string":"tomorrow","account":"work"}'
 ```
 
+## Events
+
+| Event | Reports |
+| --- | --- |
+| `todoist::on-task-changed` | A task created, changed, completed or deleted in the account `events_account` names: `kind`, `task_id`, `project_id`, `account`, `at` and `event_id`. Never the task's content: read it with `todoist::tasks::get`. |
+
+Observe it, filtering on `input.kind` or `input.project_id`:
+
+```ts
+worker.registerFunction("inbox::on-task-done", async ({ input }) => {
+  await note(input.task_id);
+  return null;
+});
+worker.observe(
+  {
+    function_id: "todoist::on-task-changed",
+    filters: { "input.kind": { $eq: "completed" } },
+    capture: ["input"],
+  },
+  "inbox::on-task-done"
+);
+```
+
+Todoist cannot reach an engine on a private network, so the worker asks Todoist's sync endpoint what changed since its last sync token, every `poll_seconds`, but only while something observes the event: one request per tick however many observe it, and none while nobody does. `todoist::on-task-changed::poll` is that tick; call it to look now. Its wide event names the task ids and kinds it found, never their content. A refusal from Todoist (429, 5xx) doubles the wait, up to 30 minutes.
+
+What a subscriber may rely on:
+
+- **At least once.** The sync token in `state` (`changes` / `todoist::on-task-changed`) moves only after every change of a poll was sent, so a crash in between sends them again: act once per `event_id`. It is the account, the task and Todoist's own time of the task's last change (`<account>/<task>/deleted/<time>` for a deletion, so a task deleted, restored and deleted again is sent twice), so it is the same in every copy of the worker and whichever sync token the change came after. A task Todoist answers without any time is not sent; the poll's wide event names it under `unreadable`.
+- **Oldest first** within one poll. Several changes to one task between two polls arrive as one, named by the most final of them: `deleted`, then `completed`, then `created`, then `changed`.
+- **While nothing observes, nothing is lost.** The token stays where it was, and the first subscriber back gets what changed meanwhile. While others observe, one that is away misses what they got (iii delivers at most once to each observer).
+- **Across restarts** of the worker, a subscriber or the engine it resumes from the stored token. The very first poll only marks where now is; older tasks are read with `todoist::tasks::list`. So does a poll after `events_account` names another account (`account_changed` on the poll's wide event), and one that Todoist answers with everything because it dropped the token (`token_dropped`): what changed in between is not reported.
+- **Bounded.** A change whose call the engine refused stays due until it goes out. One whose call timed out, or that was sent and whose record could not be saved, is sent again on at most `event_attempts` looks, then passed over with `gave_up` on the poll's wide event. While `due_limit` or more changes wait, the look is held: the cursor stays, the poll says `due_full`, and they go out from there once the engine takes them.
+- `kind` is `created` when Todoist added the task after the newest time it had recorded at the previous poll, `completed` when it was completed after it, `deleted`, and otherwise `changed` (edited, moved, rescheduled, reopened). Todoist's own times are compared; only when a first answer carries no time of Todoist's does the worker's clock stand in.
+
 ## Failures
 
 | Failure | Means | What helps |
@@ -86,4 +129,7 @@ pnpm call todoist::tasks::create '{"content":"Water the plants","due_string":"to
 | `src/contracts.ts` | The functions' contracts |
 | `src/shapes.ts` | What Todoist answers: a task, a project, a section, a label, a comment, a page |
 | `src/tasks.ts`, `src/projects.ts` | The handlers: tasks; projects, sections, labels and comments |
+| `src/events.ts` | `todoist::on-task-changed` and the sync poll behind it |
+| `src/settings.ts` | The event's settings: how often, which account |
+| `live/` | The event's proof on a scratch engine: a stand-in for connect and Todoist, a subscriber that knows only the event, and restarts of each side and of the engine |
 | `tests/` | The handlers against a stand-in for connect |

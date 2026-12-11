@@ -2,7 +2,7 @@
 // watching::on-watch. Nobody observing is fine; a raise that fails is logged, never the call's.
 import { Clock, Duration, Effect } from "effect";
 import { SqlClient } from "effect/sql";
-import { call, EvlogLogger, implement } from "iii-effect";
+import { call, EvlogLogger, implement, raise as raiseEvent } from "iii-effect";
 import type { CallFailed } from "iii-effect/contract";
 
 import {
@@ -40,7 +40,7 @@ const asUnavailable = Effect.mapError(
 const raise = (change: WatchChange) =>
   change.change === "unchanged"
     ? Effect.void
-    : call(onWatch, change).pipe(
+    : raiseEvent(onWatch, change).pipe(
         Effect.asVoid,
         Effect.catch(({ message }) =>
           Effect.logWarning(`watching::on-watch was not raised: ${message}`)

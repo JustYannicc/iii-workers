@@ -27,3 +27,19 @@ The smallest complete worker: it connects to the engine, registers four function
 - `greeter::welcome` — greet the given name through `greeter::greet` and welcome them. A blank name fails with `BlankName`.
 - `greeter::shout` — put a message in capitals. Only the greeting's view calls it; MCP hosts do not offer it to agents, and the worker refuses another worker or an agent's session with `denied`.
 - `greeter::compose` — ask a model, through the engine's model router, for a one-line greeting. Fails with `NoModel` until the setting `model` names one, and with `ModelFailed` when the model does not answer.
+- `greeter::on-greeted` — the greeting event: observe it, never call it (only greeter does).
+
+## Observing events
+
+`greeter::on-greeted` is called each time `greeter::greet` greets someone, with `name` and `word`. Observe it to act on a greeting without changing greeter; filter on `input.name` for one person. It is not called while nothing observes it, and an observer that was away does not get what it missed.
+
+```ts
+worker.registerFunction("guestbook::on-greeted", async ({ input }) => {
+  await sign(input.name);
+  return null;
+});
+worker.observe(
+  { function_id: "greeter::on-greeted", capture: ["input"] },
+  "guestbook::on-greeted"
+);
+```

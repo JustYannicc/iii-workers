@@ -16,10 +16,12 @@ import { pathToFileURL } from "node:url";
 
 import { build } from "esbuild";
 
+import { pollId } from "../packages/iii-effect-adapters/src/changes.ts";
 import { configChangeId, uiContentId } from "../packages/iii-effect/src/ids.ts";
 import { viewReaderId } from "../packages/iii-effect/src/view-spec.ts";
 import { tarball } from "./tarball.ts";
 import { TEMPLATES } from "./templates.ts";
+import { isEventId } from "./worker-docs.ts";
 
 const fail = (message: string): never => {
   console.error(message);
@@ -129,6 +131,7 @@ for (const template of TEMPLATES.filter((each) => each !== name)) {
 // The worker's name is its prefix. iii-effect adds two functions of its own under it: settings
 // bring `<name>::on-config-change`, views bring `<name>::ui-read`; and a worker may serve one
 // built from its name by hand (`${options.name}::on-log`), as check-worker also reads them.
+// iii-effect-adapters' changes() adds `<event>::poll` (below).
 const prefix = `${name}::`;
 const built = textFiles("src").flatMap((file) =>
   [...read(file).matchAll(/`\$\{[\w.]*name\}::(?<rest>[a-z0-9:-]+)`/gu)].map(
@@ -157,7 +160,19 @@ const specs = Object.values(
     ? [value]
     : []
 );
-const offered = new Set([...specs.map((spec) => spec.id), ...added]);
+// An event served with changes() from iii-effect-adapters has its poll, `<event>::poll`, beside it.
+const polled = textFiles("src").some((file) =>
+  /from ["']iii-effect-adapters\/changes["']/u.test(read(file))
+)
+  ? specs.flatMap((spec) => {
+      // The filter above kept only specs whose id is a string.
+      const id = String(spec.id);
+      return "private" in spec && spec.private === true && isEventId(id)
+        ? [pollId(id)]
+        : [];
+    })
+  : [];
+const offered = new Set([...specs.map((spec) => spec.id), ...added, ...polled]);
 
 // Every view a contract names is a file in views/; each goes into the bundle as text.
 const viewNames = new Set(

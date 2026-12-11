@@ -88,6 +88,9 @@ export const skillProblems = (
   return problems;
 };
 
+// A function id in backticks, as the docs write them.
+const FUNCTION_ID = /`(?<id>[a-z0-9-]+::[a-z0-9:_-]+)`/gu;
+
 /** Ids in backticks under one of the worker's prefixes that it does not register. */
 export const unknownIds = (
   file: string,
@@ -97,9 +100,7 @@ export const unknownIds = (
 ): string[] => {
   const ids = new Set(registered.map((fn) => fn.id));
   const problems: string[] = [];
-  for (const match of markdown.matchAll(
-    /`(?<id>[a-z0-9-]+::[a-z0-9:_-]+)`/gu
-  )) {
+  for (const match of markdown.matchAll(FUNCTION_ID)) {
     const id = match.groups?.id ?? "";
     if (
       prefixes.some((prefix) => id.startsWith(`${prefix}::`)) &&
@@ -168,4 +169,105 @@ export const readmeProblems = (readme: string, name: string): string[] => {
         `README.md does not start with # ${name}. Fix: make that its first line`,
       ];
   return [...title, ...pageProblems(readme, name)];
+};
+
+const EVENTS = "Events";
+/** An event's id, as iii names them: the last part starts with `on-`. */
+export const isEventId = (id: string) =>
+  (id.split("::").at(-1) ?? "").startsWith("on-");
+
+/**
+ * A worker's own events, called with `call` anywhere in its source: an event is raised with
+ * `raise` from iii-effect, which always goes through the engine. A plain `call` of a function the
+ * worker hosts runs it in-process, and its observers are fed from a buffer lost if the worker
+ * stops right after the answer.
+ */
+export const raiseProblems = (
+  events: readonly { readonly exported: string; readonly id: string }[],
+  files: readonly { readonly file: string; readonly text: string }[]
+) => [
+  ...events.flatMap(({ exported, id }) => {
+    // By its binding (`call(onChanged, …)`, `call(contracts.onChanged, …)`) or by its id as a
+    // string (`call("<worker>::on-changed", …)`). Text matching: an alias of the binding
+    // (`const e = onChanged; call(e, …)`) passes it.
+    const ownId = id.replaceAll(/[.*+?^${}()|[\]\\]/gu, String.raw`\$&`);
+    const called = new RegExp(
+      String.raw`\bcall\(\s*(?:(?:[\w$]+\.)?${exported}\s*[,)]|["'\x60]${ownId}["'\x60])`,
+      "u"
+    );
+    return files.flatMap((source) =>
+      called.test(source.text)
+        ? [
+            `${source.file} raises ${id} with call(), which runs it in this process. Fix: raise(${exported}, …) from iii-effect, through the engine (node scripts/raise-events.ts does it)`,
+          ]
+        : []
+    );
+  }),
+  // A helper of its own that raises whichever event it is given (`FunctionSpec<A, A, never>`,
+  // an event's shape) with call().
+  ...files.flatMap((source) =>
+    [
+      ...source.text.matchAll(
+        /\(\s*(?<param>[\w$]+)\s*:\s*FunctionSpec<\s*(?<shape>[\w$]+)\s*,\s*\k<shape>\s*,\s*never\s*>/gu
+      ),
+    ].flatMap((match) => {
+      const param = match.groups?.param ?? "";
+      const calls = new RegExp(String.raw`\bcall\(\s*${param}\s*[,)]`, "u");
+      return calls.test(source.text)
+        ? [
+            `${source.file} raises the event it is given (${param}) with call(), which runs it in this process. Fix: raise(${param}, …) from iii-effect, through the engine`,
+          ]
+        : [];
+    })
+  ),
+];
+
+/** Whether both of a function's schemas are objects naming at least one field. */
+const hasFields = (fn: Registered) =>
+  [fn.requestFormat, fn.responseFormat].every(
+    (format) =>
+      isRecord(format) &&
+      isRecord(format.properties) &&
+      Object.keys(format.properties).length > 0
+  );
+/**
+ * README.md `## Events`: every event it names (`…::on-<what>`) is one the worker registers, private (only the
+ * worker calls it, others observe it) and typed with fields, the way iii's stock events are. A
+ * worker that offers events with `changes()` from iii-effect-adapters lists them there.
+ */
+export const eventProblems = (
+  readme: string,
+  name: string,
+  registered: readonly Registered[],
+  usesChanges: boolean
+): string[] => {
+  const listed = sections(readme).get(EVENTS);
+  if (listed === undefined) {
+    return usesChanges
+      ? [
+          `README.md has no ## Events, and the worker offers events with changes(). Fix: a ## Events section after ## Functions naming each event id in backticks, what it reports and what a subscriber may rely on, as workers/sample-service/README.md does`,
+        ]
+      : [];
+  }
+  const problems: string[] = [];
+  for (const match of listed.matchAll(FUNCTION_ID)) {
+    const id = match.groups?.id ?? "";
+    // Events are named `<worker>::…::on-<what>`; the functions a subscriber calls to read the
+    // item, and `<event>::poll` behind a polled event, may be named beside them.
+    const fn = registered.find((candidate) => candidate.id === id);
+    if (!id.startsWith(`${name}::`) || !isEventId(id) || fn === undefined) {
+      // One the worker does not register is unknownIds' to report.
+      continue;
+    }
+    if (!fn.private) {
+      problems.push(
+        `README.md Events names ${id}, which is not private: anyone could call it and fake the event. Fix: private: true on its contract, as iii's stock events are`
+      );
+    } else if (!hasFields(fn)) {
+      problems.push(
+        `README.md Events names ${id}, whose payload has no typed fields. Fix: a Schema.Struct of the ids and what changed, as both its input and output`
+      );
+    }
+  }
+  return [...new Set(problems)];
 };

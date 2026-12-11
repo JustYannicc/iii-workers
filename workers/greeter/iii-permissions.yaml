@@ -11,6 +11,8 @@ version: 1
 rules:
   # Re-reads the worker's settings; only the configuration worker's event should run it.
   - "!greeter::on-config-change"
+  # The event: observed, never called; only greeter raises it.
+  - "!greeter::on-greeted"
   - greeter::greet
   - greeter::welcome
   # Only the app calls it (callers: "app"); the worker refuses an agent's session either way.

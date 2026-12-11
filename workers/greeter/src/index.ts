@@ -3,7 +3,7 @@ import { consolePage, layer, runMain, serve } from "iii-effect";
 
 import manifest from "../package.json" with { type: "json" };
 import { composeLive } from "./compose.ts";
-import { greetLive, shoutLive, welcomeLive } from "./greet.ts";
+import { greetedLive, greetLive, shoutLive, welcomeLive } from "./greet.ts";
 import { settings } from "./settings.ts";
 
 // The worker's name is the package name; the engine address comes from III_URL, else the local default.
@@ -19,7 +19,7 @@ const page = consolePage(new URL("../ui/dist/", import.meta.url));
 
 runMain(
   Layer.mergeAll(
-    serve(greetLive, welcomeLive, shoutLive, composeLive),
+    serve(greetLive, welcomeLive, shoutLive, composeLive, greetedLive),
     page
   ).pipe(Layer.provide(settings.layer), Layer.provide(worker))
 );

@@ -4,7 +4,7 @@
 // that starts, pauses, resumes or stops is raised as plex::on-play. The watching layer merges a
 // play reported both ways into one.
 import { Duration, Effect, Layer, Schedule } from "effect";
-import { call, EvlogLogger, implement } from "iii-effect";
+import { call, EvlogLogger, implement, raise as raiseEvent } from "iii-effect";
 import type { Play } from "watching/backend";
 import { record } from "watching/contracts";
 
@@ -46,7 +46,7 @@ const keep = (play: Play, account: string | undefined) =>
   );
 
 const raise = (event: PlayEvent) =>
-  call(onPlay, event).pipe(
+  raiseEvent(onPlay, event).pipe(
     Effect.asVoid,
     Effect.catch(({ message }) =>
       Effect.logWarning(`plex::on-play was not raised: ${message}`)

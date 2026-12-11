@@ -29,7 +29,7 @@ Prices, credits and the catalogue are the account's own store's. A copy of a boo
 - Returns happen only on Audible's website; `audible::book::return` refuses until a signed-in web session can drive it.
 - Bookmarks, notes and clips live on another Amazon address; `audible::bookmarks::list` refuses until connect can sign requests there.
 - Some titles are offered only with Widevine; their download fails with `not_licensed`.
-- Events come from a check every `checkEveryMinutes` (60): they arrive within that time, not at once.
+- Events come from a check every `checkEveryMinutes` (60): they arrive within that time, not at once. A raise that failed is raised again at the next check, up to `eventAttempts` (5) tries that may have landed, then given up (`gave_up` on the check's wide event); one the engine refused stays due until it goes out. An event can arrive twice: a purchase or an arrival dedupes on `account` and `asin`.
 
 ## Functions
 

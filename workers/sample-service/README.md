@@ -2,9 +2,9 @@
 
 Sample Service's items as functions on the engine, for any Sample Service account connected through [`connect`](https://github.com/JustYannicc/iii-workers/tree/main/workers/connect).
 
-This is the template `pnpm new-service` copies: a service that takes an API key, with a function that reads and one that spends (an order, which runs only on a person's approval of exactly that call).
+This is the template `pnpm new-service` copies: a service that takes an API key, with a function that reads, one that spends (an order, which runs only on a person's approval of exactly that call), and an event.
 
-The worker holds no key and has no settings. It tells connect how Sample Service is reached, and sends every request through `connect::request`, which adds the account's key.
+The worker holds no key. It tells connect how Sample Service is reached, and sends every request through `connect::request`, which adds the account's key.
 
 ## Install
 
@@ -23,7 +23,15 @@ iii call sample-service::items::list limit=5
 
 ## Configuration
 
-No settings: Sample Service accounts are connected through `connect`. With both workers running, put the key in the engine's secret store and allow `connect` to read it. Then open `<public_url>/connect`, give the account a name and the key's place, such as `secret://SAMPLE_SERVICE_KEY`, and press **Link Sample Service key**. The key itself is never typed on the page or into a chat.
+One setting, for the item event (entry `sample-service`, changed with `configuration::set`):
+
+| Setting | Default | Means |
+| --- | --- | --- |
+| `poll_seconds` | `60` | Seconds between two questions to Sample Service while something observes `sample-service::on-item-changed` (10 to 3600) |
+| `event_attempts` | `5` | Looks a change may stay due (its call timed out, or it was sent and its record not saved) before it is passed over with `gave_up` on the poll's wide event (1 to 100) |
+| `due_limit` | `1000` | How many item changes may wait to be sent before a look is held: the cursor stays and the poll's wide event says `due_full` until they go out (1 to 100000) |
+
+Sample Service accounts are connected through `connect`. With both workers running, put the key in the engine's secret store and allow `connect` to read it. Then open `<public_url>/connect`, give the account a name and the key's place, such as `secret://SAMPLE_SERVICE_KEY`, and press **Link Sample Service key**. The key itself is never typed on the page or into a chat.
 
 An agent can link one the same way:
 
@@ -39,6 +47,37 @@ Every function takes `account`, the name of a connected Sample Service account, 
 | --- | --- |
 | `sample-service::items::list` | The account's items |
 | `sample-service::orders::place` | Orders an item for the total the person approves, once, after the person approves exactly that call |
+
+## Events
+
+| Event | Reports |
+| --- | --- |
+| `sample-service::on-item-changed` | An item created, changed or deleted in the default account: `kind`, `item_id`, `at`, `event_id`. Never what the item says: read it with `sample-service::items::list`. |
+
+```ts
+worker.registerFunction("inbox::on-item-created", async ({ input }) => {
+  await note(input.item_id);
+  return null;
+});
+worker.observe(
+  {
+    function_id: "sample-service::on-item-changed",
+    filters: { "input.kind": { $eq: "created" } },
+    capture: ["input"],
+  },
+  "inbox::on-item-created"
+);
+```
+
+The service cannot reach an engine on a private network, so the worker asks it what changed since its cursor every `poll_seconds`, only while something observes the event: one request per tick however many observe, none while nobody does. `sample-service::on-item-changed::poll` is that tick; call it to look now. A refusal doubles the wait, up to 30 minutes. A service whose webhooks can reach the engine calls the event from its webhook handler instead, with the same contract.
+
+What a subscriber may rely on, from `changes()` in [`iii-effect-adapters`](https://github.com/JustYannicc/iii-workers/tree/main/packages/iii-effect-adapters#changes):
+
+- **At least once:** the cursor in `state` moves only after every change of a poll was sent. Act once per `event_id`: the item and the service's change time (`<item>/deleted/<time>` for a deletion), the same in every copy of the worker.
+- **In the service's order** within one poll.
+- **While nothing observes, nothing is lost:** the cursor waits, and the first subscriber back gets what changed. While others observe, one that is away misses what they got.
+- **Across restarts** of the worker, a subscriber or the engine it resumes from the cursor. The very first poll only marks where now is.
+- **Bounded:** a change whose call the engine refused stays due until it goes out. One whose call timed out, or that was sent and whose record could not be saved, is sent again on at most `event_attempts` looks, then passed over with `gave_up` on the poll's wide event. While `due_limit` or more changes wait, the look is held: the cursor stays, the poll says `due_full`, and they go out from there once the engine takes them.
 
 ## Failures
 
@@ -70,6 +109,8 @@ The page calls `sample-service::items::list` and nothing else, and carries no ot
 | `src/service.ts`   | How Sample Service is reached and whose a key is  |
 | `src/contracts.ts` | The functions' contracts and the shape of an item |
 | `src/functions.ts` | The handlers                                      |
+| `src/events.ts`    | The item event and the poll behind it             |
+| `src/settings.ts`  | How often the event's poll runs                   |
 | `tests/`           | The handlers against a stand-in for connect       |
 | `ui/`              | The console page                                  |
 
@@ -88,9 +129,10 @@ The page calls `sample-service::items::list` and nothing else, and carries no ot
 | A function that spends, sends or acts in the physical world is marked `onBehalf` (`"spends"`, `"sends"`, `"acts_physically"`) and runs only on a person's approval of exactly that call, asked before its handler does anything but log, once, with the amount among its arguments, and says what it would do and for how much. One whose route is not built yet says why with `refuses: "…"` and is served by `refusing(<contract>, …)` from `person-approval`, which answers its refusal before asking anyone; it keeps the rest. A function that changes nothing is `readOnly: true`; every other says in whose name (`onBehalf`; `"nobody_else"` when it changes only the person's own things or the worker's own state, costs nothing and reaches nobody else) | `placeOrder` and `listItems` in `src/contracts.ts`, `src/functions.ts` |
 | What the function learned on the wide event, beside the account connect's kit records | `src/functions.ts` |
 | Trace payloads off: a person's data stays out of the engine's traces | `src/index.ts` |
-| Tests against `connect/testing` and `person-approval/testing`, the stand-ins connect and person-approval export on purpose as their `testing` entries: what is sent, what comes back, and what a person approved | `tests/functions.test.ts` |
+| Tests against `connect/testing` and `person-approval/testing`, the stand-ins connect and person-approval export on purpose as their `testing` entries: what is sent, what comes back, and what a person approved | `tests/functions.test.ts`, `tests/events.test.ts` |
+| A change as an event: a private `<worker>::on-<thing>` with ids only, polled with `changes()` while observed, its cursor in `state`, an `event_id` from the item and its change time, its interval and bound settings | `src/events.ts`, `src/contracts.ts` (`itemChanged`), `src/settings.ts`, Events above |
 | A page in iii's console reading a function through its contract, a connect failure shown with its sign-in link | `ui/page.tsx`, `ui/src/state.ts`, `ui/src/page.tsx`, `tests/page.test.ts` |
-| Permissions: reads allowed, writes left to approval | `iii-permissions.yaml` |
+| Permissions: reads allowed, writes left to approval, the reload hook, the event and its poll denied | `iii-permissions.yaml` |
 | A skill in iii's layout, and a README that is a registry page | `skills/SKILL.md`, this file |
 | A function that needs a model asks it through iii's model router with `effect/ai`, holding no vendor key: a service worker adds it as `workers/greeter` does (`src/compose.ts`), not through the service's own sign-in. The router's traces keep what is sent, whatever this worker's `III_DISABLE_TRACE_PAYLOADS`: a service worker that sends a person's content to a model says so in its README, and decides deliberately whether an agent may spend tokens without approval | `workers/greeter` |
 | Lint that keeps tests honest (`@interfere/landmines`): the real handler under test, behind a stand-in for connect only | `oxlint.config.ts` at the root; `tests/functions.test.ts` |

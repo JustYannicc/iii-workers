@@ -25,6 +25,15 @@ export const settings = defineSettings({
       }),
       60
     ),
+    eventAttempts: withDefault(
+      Schema.Int.check(Schema.isBetween({ maximum: 100, minimum: 1 })).annotate(
+        {
+          description:
+            "How many times the check raises an event whose raise may have landed (it timed out) before it gives up on it and says gave_up; a raise the engine refused is raised again without bound.",
+        }
+      ),
+      5
+    ),
     maxDownloadMb: withDefault(
       Schema.Int.check(
         Schema.isBetween({ maximum: 20_000, minimum: 1 })

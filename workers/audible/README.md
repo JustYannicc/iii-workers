@@ -41,6 +41,7 @@ Every setting changes while the worker runs, with `configuration::set` on the en
 | `waitSeconds` | 20 | How long `audible::book::download` waits before answering `working` |
 | `checkEveryMinutes` | 60 | How often the library, orders and wishlist are checked for events; 0 never |
 | `watchAccounts` | `[]` | The accounts checked, by name; empty checks the default account |
+| `eventAttempts` | 5 | Tries an event whose raise may have landed gets before the check gives it up (`gave_up`); a refused raise is tried without bound |
 
 ### Accounts
 
@@ -74,7 +75,7 @@ Each Audible store is its own address and its own account in connect: `api.audib
 
 **The device facts are credential material.** A download's voucher is sealed for the account's device registration: customer id, device serial number and device type. With them, the worker opens a book's voucher into that book's key. So they are treated like a credential: the worker asks connect for them only to open a voucher, keeps them and the key in memory for that copy alone, never returns them from a function, never puts them on a wide event or a log line, and keeps every payload out of traces. `connect::accounts::device` answering them must be closed to agents (Needs from Connect).
 
-**Events.** `audible::on-purchase`, `audible::on-preorder-arrived` and `audible::on-wishlist-sale` come from a check every `checkEveryMinutes`, which keeps what it saw in `state` (scope `audible.watch`). The first check of an account records what is there and raises nothing.
+**Events.** `audible::on-purchase`, `audible::on-preorder-arrived` and `audible::on-wishlist-sale` come from a check every `checkEveryMinutes`, which keeps what it saw in `state` (scope `audible.watch`). The first check of an account records what is there and raises nothing. Each event is raised through the engine on its own: one that fails holds nothing after it. What a check saw is recorded whatever its raises answer, and a raise that failed stays due (`due` in that record, by `purchase/<asin>`, `arrived/<asin>` or `sale/<asin>`, with its tries) and is raised again at the next check while it still applies: the book is still in the library, or the title is still on the wishlist, on sale and cheaper than the price it dropped from, which a sale still due keeps. A failed raise is said on the check's wide event as `not_raised`, with the engine's code. A raise that may have landed (`TIMEOUT`, a lost answer) counts a try; after `eventAttempts` tries the check gives the event up for good and says `gave_up` with its id. A raise the engine refused (`FORBIDDEN`, `function_not_found`) never landed, counts nothing, and stays due until the engine takes it. So an event arrives at least once, except one given up on, which is always said: a purchase or an arrival dedupes on `account` and `asin`.
 
 ## What Audible's app does, and where it is here
 
@@ -137,6 +138,6 @@ Each invocation is one wide event with the account, Audible's status, and what t
 | `src/download.ts`, `src/copies.ts`, `src/files.ts` | A copy: licence, download, decryption, storage; the copy outliving its call |
 | `src/aaxc.ts`, `src/voucher.ts` | AAXC decryption in place, and opening a licence's voucher |
 | `src/device.ts` | The device facts asked of connect |
-| `src/watch.ts` | The check behind the events |
+| `src/watch.ts`, `src/look.ts`, `src/raises.ts` | The check behind the events: what it reads, what changed, raising each and what stays due |
 | `live/stand-in.ts` | A stand-in Audible on loopback and `connect::accounts::device`, for a proof on a throwaway engine: run the worker with `AUDIBLE_API_URL` pointing at it and `AUDIBLE_ALLOW_PRIVATE_CONTENT=1`, and link an account with the token it expects. Both variables are the host's, never a caller's |
 | `tests/` | Every function against connect's stand-in; a copy end to end with a stand-in download server and storage, on a chaptered M4B encrypted as Audible serves it |

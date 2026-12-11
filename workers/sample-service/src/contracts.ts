@@ -82,3 +82,27 @@ export const placeOrder = defineFunction({
 
 /** What the person approving an order reads; approval-gate calls it. It changes nothing. */
 export const describeOrder = describeContract(placeOrder);
+
+/** `sample-service::on-item-changed`: one item created, changed or deleted. Ids only. */
+export const ItemChange = Schema.Struct({
+  at: Schema.String.annotate({ description: "When it happened (RFC 3339)." }),
+  event_id: Schema.String.annotate({
+    description:
+      "The same for the same change: an event can come twice, so act once per event_id.",
+  }),
+  item_id: Schema.String,
+  kind: Schema.Literals(["created", "changed", "deleted"]),
+});
+export type ItemChange = typeof ItemChange.Type;
+
+// An event is a function only its worker calls (`private`) and others observe, as iii's own are.
+// It carries ids and what happened; a subscriber reads the item through the worker's functions,
+// so nothing from the person's account reaches every observer.
+export const itemChanged = defineFunction({
+  description:
+    "Called by sample-service once per item created, changed or deleted. Observe it and filter on input.kind; read the item with sample-service::items::list. Only sample-service calls it.",
+  id: "sample-service::on-item-changed",
+  input: ItemChange,
+  output: ItemChange,
+  private: true,
+});

@@ -49,6 +49,8 @@ export const consoleWorker = (iii: ExtensionIii): Layer.Layer<IIIWorker> =>
           }),
       });
     },
+    // A page offers no events of its own, and the console client does not say who observes.
+    isObserved: () => false,
     name: `console-${iii.browserId}`,
     observe: (source, target, options) =>
       Effect.acquireRelease(

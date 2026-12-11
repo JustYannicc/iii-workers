@@ -2,7 +2,7 @@
 // become rows, the batch is one transaction, and a change is announced on health::on-changed.
 import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
-import { call, EvlogLogger } from "iii-effect";
+import { EvlogLogger, raise } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 
 import { changed, StoreUnavailable } from "./contracts.ts";
@@ -35,19 +35,15 @@ export const announce = (written: Written, provider: string) =>
   written.changed > 0 &&
   written.first !== undefined &&
   written.last !== undefined
-    ? call(
-        changed,
-        {
-          after: written.after,
-          changed: written.changed,
-          cursor: written.cursor,
-          first: written.first,
-          kinds: written.kinds,
-          last: written.last,
-          provider,
-        },
-        { dispatch: "remote" }
-      ).pipe(
+    ? raise(changed, {
+        after: written.after,
+        changed: written.changed,
+        cursor: written.cursor,
+        first: written.first,
+        kinds: written.kinds,
+        last: written.last,
+        provider,
+      }).pipe(
         Effect.asVoid,
         Effect.catch(({ code, message }) =>
           Effect.gen(function* notAnnounced() {

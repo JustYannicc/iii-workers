@@ -6,6 +6,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
+import { pollId } from "../packages/iii-effect-adapters/src/changes.ts";
 import { registration } from "../packages/iii-effect/src/contract.ts";
 import { configChangeId, uiContentId } from "../packages/iii-effect/src/ids.ts";
 import { viewReaderId } from "../packages/iii-effect/src/view-spec.ts";
@@ -20,6 +21,7 @@ import {
   sendsOrSpendsCount,
 } from "./on-behalf-ratchet.ts";
 import { onBehalfProblems, unmarkedWrites } from "./on-behalf.ts";
+import { RAISE_PENDING } from "./raise-pending.ts";
 import { LAYER_NOUNS, STOCK } from "./templates.ts";
 import {
   actsFor,
@@ -27,7 +29,14 @@ import {
   isInternal,
   namedContracts,
 } from "./worker-contracts.ts";
-import { readmeProblems, skillProblems, unknownIds } from "./worker-docs.ts";
+import {
+  eventProblems,
+  isEventId,
+  raiseProblems,
+  readmeProblems,
+  skillProblems,
+  unknownIds,
+} from "./worker-docs.ts";
 import {
   engineRange,
   functionProblems,
@@ -100,6 +109,18 @@ const missingFiles = (dir: string): string[] => {
   );
 };
 
+/** The raise rule, but for a worker on raise-pending.ts's list, which must still break it. */
+const raisePending = (name: string, problems: readonly string[]) => {
+  if (!RAISE_PENDING.has(name)) {
+    return problems;
+  }
+  return problems.length > 0
+    ? []
+    : [
+        `${name} raises its events with raise() now. Fix: take it off scripts/raise-pending.ts`,
+      ];
+};
+
 const checkWorker = async (folder: string): Promise<string[]> => {
   const dir = path.join(root, "workers", folder);
   const missing = missingFiles(dir);
@@ -138,8 +159,31 @@ const checkWorker = async (folder: string): Promise<string[]> => {
   const reloadHook = existsSync(path.join(dir, "src/settings.ts"))
     ? configChangeId(name)
     : undefined;
+  const sources = tsFiles(path.join(dir, "src")).map((file) =>
+    readFileSync(file, "utf-8")
+  );
+  // A worker offering events with changes() serves `<event>::poll` behind each of them.
+  const usesChanges = sources.some((file) =>
+    /from ["']iii-effect-adapters\/changes["']/u.test(file)
+  );
+  // Its own events, raised only through raise().
+  const ownEvents = named
+    .filter(
+      ({ spec }) =>
+        spec.private && isEventId(spec.id) && spec.id.startsWith(`${name}::`)
+    )
+    .map(({ exported, spec }) => ({ exported, id: spec.id }));
+  const sourceFiles = tsFiles(path.join(dir, "src")).map((file) => ({
+    file: path.relative(dir, file),
+    text: readFileSync(file, "utf-8"),
+  }));
   const hooks = [
     ...(reloadHook === undefined ? [] : [reloadHook]),
+    ...(usesChanges
+      ? specs
+          .filter((spec) => spec.private && isEventId(spec.id))
+          .map((spec) => pollId(spec.id))
+      : []),
     ...(specs.some((spec) => spec.view !== undefined)
       ? [viewReaderId(name)]
       : []),
@@ -185,6 +229,8 @@ const checkWorker = async (folder: string): Promise<string[]> => {
     ...permissionProblems(read("iii-permissions.yaml"), known, reloadHook),
     ...skillProblems(skill, name, registered),
     ...readmeProblems(readme, name),
+    ...eventProblems(readme, name, registered, usesChanges),
+    ...raisePending(name, raiseProblems(ownEvents, sourceFiles)),
     ...unknownIds("README.md", readme, prefixes, known),
     ...unknownIds("skills/SKILL.md", skill, prefixes, known),
     ...(await uiProblems(dir)),

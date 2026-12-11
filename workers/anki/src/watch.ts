@@ -7,7 +7,7 @@
 // every minute. The last check lives in this process only: after a restart the first check is the baseline and
 // raises nothing, so a deck that came due or was finished while the worker was down is not raised.
 import { Effect, Schema, Semaphore } from "effect";
-import { call, EvlogLogger, implement } from "iii-effect";
+import { EvlogLogger, implement, raise as raiseEvent } from "iii-effect";
 import type { FunctionSpec } from "iii-effect/contract";
 
 import { Activity } from "./activity.ts";
@@ -40,7 +40,7 @@ const total = (deck: DeckDue) => deck.new + deck.learning + deck.review;
 
 /** Tells observers; a raise that fails is logged, never the caller's failure. */
 const raise = <A>(spec: FunctionSpec<A, A, never>, event: A) =>
-  call(spec, event).pipe(
+  raiseEvent(spec, event).pipe(
     Effect.asVoid,
     Effect.catchTag("CallFailed", ({ message }) =>
       Effect.logWarning(`${spec.id} was not raised: ${message}`)
