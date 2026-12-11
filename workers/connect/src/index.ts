@@ -46,7 +46,7 @@ import {
   linkPageLive,
   startPageLive,
 } from "./routes.ts";
-import { removeServiceLive } from "./service-owners.ts";
+import { pinsChecked, removeServiceLive } from "./service-owners.ts";
 import {
   listClientsLive,
   listServicesLive,
@@ -200,7 +200,7 @@ const services = signInsLive.pipe(
 );
 
 runMain(
-  Layer.mergeAll(observers, recovery, consoleUiLayer).pipe(
+  Layer.mergeAll(observers, recovery, consoleUiLayer, pinsChecked).pipe(
     Layer.provide(functions),
     Layer.provide(services),
     Layer.provide(worker)

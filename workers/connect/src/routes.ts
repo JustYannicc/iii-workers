@@ -4,16 +4,22 @@ import { Effect, Option, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 
 import {
+  accountsOf,
+  confirmationOf,
   findService,
+  movedSince,
+  onOf,
   publicAccount,
   publicAccounts,
   publicUrl,
   services,
   signInUrl,
   suiteName,
+  suiteOf,
   suitesOf,
   takesOf,
 } from "./accounts.ts";
+import type { AccountRecord, Move } from "./accounts.ts";
 import {
   AccountLabel,
   callbackPage,
@@ -123,6 +129,21 @@ const ticked = (query: Readonly<Record<string, string>>): string[] =>
     .filter((name) => name.startsWith("on."))
     .map((name) => name.slice(3));
 
+/** Every move of these services, as registered now, since the account was connected. */
+const movedAmong = Effect.fnUntraced(function* movedAmong(
+  ids: readonly string[],
+  record: AccountRecord
+) {
+  const moves: Move[] = [];
+  for (const id of new Set(ids)) {
+    const found = yield* services.get(id);
+    if (Option.isSome(found)) {
+      moves.push(...movedSince(found.value, record));
+    }
+  }
+  return moves;
+});
+
 export const startPageLive = implement(
   startPage,
   ({ headers, query_params: query }) =>
@@ -151,6 +172,30 @@ export const startPageLive = implement(
           "That name cannot be used. Pick a short one made of letters and digits, such as work."
         );
       }
+      // Services to turn on come from this page's own form only, never from a link.
+      const fromThisPage = headers["sec-fetch-site"] === "same-origin";
+      const turnOn = fromThisPage ? ticked(query) : [];
+      // A service that moved since this account was connected is shown before the sign-in goes
+      // there, for every service the sign-in asks for again: the person confirms every new address
+      // at once on this page, whose form carries them back as confirm.
+      const existing = (yield* accountsOf(suiteOf(service))).find(
+        (record) => record.account === account
+      );
+      const moves =
+        existing === undefined
+          ? []
+          : yield* movedAmong(
+              [service.id, ...Object.keys(onOf(existing)), ...turnOn],
+              existing
+            );
+      const confirmation = confirmationOf(moves);
+      if (
+        moves.length > 0 &&
+        !(fromThisPage && query.confirm === confirmation)
+      ) {
+        log.set({ connect: { moved: moves } });
+        return pages.movedPage(base, moves, confirmation, query, turnOn);
+      }
       // An address named by a link, not typed on this page, is shown before anyone goes there.
       const site = filled(query.site)?.toLowerCase();
       if (
@@ -164,20 +209,18 @@ export const startPageLive = implement(
         ).origin;
         return pages.confirmPage(base, suiteName(service), address, query);
       }
-      return yield* (yield* SignIns)
-        .begin(service, account, ticked(query), site)
-        .pipe(
-          Effect.map(pages.redirect),
-          Effect.catch((error) =>
-            Effect.sync(() => {
-              log.set({ connect: { refused: error.kind } });
-              return pages.failedPage(base, 502, error.reason, {
-                href: signInUrl(base, service.id, account, site),
-                label: "Try again",
-              });
-            })
-          )
-        );
+      return yield* (yield* SignIns).begin(service, account, turnOn, site).pipe(
+        Effect.map(pages.redirect),
+        Effect.catch((error) =>
+          Effect.sync(() => {
+            log.set({ connect: { refused: error.kind } });
+            return pages.failedPage(base, 502, error.reason, {
+              href: signInUrl(base, service.id, account, site),
+              label: "Try again",
+            });
+          })
+        )
+      );
     })
 );
 

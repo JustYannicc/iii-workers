@@ -133,9 +133,13 @@ const makeLayer = (
   );
 };
 
-export const makeWorld = (changed: Partial<Settings> = {}): World => {
+export const makeWorld = (
+  changed: Partial<Settings> = {},
+  /** Stands in front of the state worker, to make it answer as a busy engine might. */
+  wrapState: (inner: MemoryState) => MemoryState = (inner) => inner
+): World => {
   const secrets = new Map<string, string>();
-  const state = memoryState();
+  const state = wrapState(memoryState());
   const events: AccountEvent[] = [];
   const world = { failNextWrite: false, reads: 0, storeDown: false, writes: 0 };
   const changes = Effect.runSync(PubSub.unbounded<string>());

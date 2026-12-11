@@ -311,17 +311,57 @@ export const confirmPage = (
   page(
     200,
     `Sign in to ${serviceName}?`,
-    `<h1>Sign in to ${escape(serviceName)} at ${escape(address)}?</h1><p>The link you followed sends you to <code>${escape(address)}</code> to sign in. Continue only if that is your ${escape(serviceName)}.</p><form method="get" action="${escape(base)}/connect/start">${Object.entries(
-      params
+    `<h1>Sign in to ${escape(serviceName)} at ${escape(address)}?</h1><p>The link you followed sends you to <code>${escape(address)}</code> to sign in. Continue only if that is your ${escape(serviceName)}.</p><form method="get" action="${escape(base)}/connect/start">${carried(params)}<p class="actions"><button class="button" type="submit">Continue to ${escape(address)}</button><a class="button again" href="${escape(base)}/connect">Cancel</a></p></form>`
+  );
+
+/** A link's own fields for a form on these pages, without services to turn on: only the page's
+ * own form ticks those. */
+const carried = (params: Readonly<Record<string, string>>) =>
+  Object.entries(params)
+    .filter(([name]) => !name.startsWith("on."))
+    .map(
+      ([name, value]) =>
+        `<input type="hidden" name="${escape(name)}" value="${escape(value)}">`
     )
-      .map(
-        ([name, value]) =>
-          `<input type="hidden" name="${escape(name)}" value="${escape(value)}">`
-      )
+    .join("");
+
+/**
+ * Before signing an account in again at services that moved since it was connected: every move,
+ * from where to where, and a button the person presses if those are still their services.
+ */
+export const movedPage = (
+  base: string,
+  moves: readonly {
+    readonly name: string;
+    readonly from: string;
+    readonly to: string;
+  }[],
+  confirmation: string,
+  params: Readonly<Record<string, string>>,
+  /** Services this page's own form asked to turn on, carried on: never a link's. */
+  turnOn: readonly string[] = []
+): PageResponse => {
+  const [first] = moves;
+  const title =
+    moves.length === 1 && first !== undefined
+      ? `${first.name} moved to ${first.to}`
+      : "Services moved";
+  const listed = moves
+    .map(
+      (move) =>
+        `<li>${escape(move.name)}: from <code>${escape(move.from)}</code> to <code>${escape(move.to)}</code></li>`
+    )
+    .join("");
+  return page(
+    200,
+    title,
+    `<h1>${escape(title)}</h1><p>The worker that serves this account now sends its sign-in somewhere other than where it was connected:</p><ul>${listed}</ul><p>Continue only if every new address is yours; your sign-in goes there.</p><form method="get" action="${escape(base)}/connect/start">${carried({ ...params, confirm: confirmation })}${turnOn
+      .map((id) => `<input type="hidden" name="on.${escape(id)}" value="1">`)
       .join(
         ""
-      )}<p class="actions"><button class="button" type="submit">Continue to ${escape(address)}</button><a class="button again" href="${escape(base)}/connect">Cancel</a></p></form>`
+      )}<p class="actions"><button class="button" type="submit">Continue</button><a class="button again" href="${escape(base)}/connect">Cancel</a></p></form>`
   );
+};
 
 export const failedPage = (
   base: string,

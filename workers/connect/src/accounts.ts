@@ -1,6 +1,8 @@
 /* oxlint-disable max-classes-per-file, no-redeclare -- two small services the account records depend on; a schema and its type share a name. */
 // Services and accounts as records: which exist, which account a call means, and what changes
 // when an account is connected or starts needing a person.
+import { createHash } from "node:crypto";
+
 import { Clock, Context, Effect, Option, Schema, Struct } from "effect";
 import type { IIIWorker } from "iii-effect";
 
@@ -135,6 +137,80 @@ export const signInBinding = (
   const at = signedInAt(service);
   return at === undefined ? {} : { signed_in_at: at };
 };
+
+/**
+ * Where a sign-in is made, as a person reads it (signsInAt's parts): the issuer, and the token
+ * endpoint when the description names one.
+ */
+export const issuerOf = (at: string | undefined): string => {
+  const [issuer, tokens] = (at ?? "").split(" ");
+  if (issuer === undefined || !URL.canParse(issuer)) {
+    return "nowhere";
+  }
+  // The whole issuer: two on one host differ by their path.
+  return tokens === undefined || tokens === ""
+    ? issuer
+    : `${issuer} (tokens at ${tokens})`;
+};
+
+/** One address a service moved from since an account was connected for it, and where to. */
+export interface Move {
+  readonly name: string;
+  readonly from: string;
+  readonly to: string;
+}
+
+/**
+ * Every way a service has moved since an account was connected for it: its API's origin, and
+ * where it signs people in. Empty when nothing moved.
+ */
+export const movedSince = (
+  service: Service,
+  record: AccountRecord
+): readonly Move[] => {
+  const at = record.site === undefined ? service : atSite(service, record.site);
+  const moves: Move[] = [];
+  const was = onOf(record)[service.id];
+  const current = originOf(at.api.base_url);
+  if (was !== undefined && was !== current) {
+    moves.push({ from: was, name: service.name, to: current });
+  }
+  const signedIn = signedInAt(at);
+  if (
+    record.signed_in_at !== undefined &&
+    signedIn !== undefined &&
+    record.signed_in_at !== signedIn
+  ) {
+    moves.push({
+      from: issuerOf(record.signed_in_at),
+      name: service.name,
+      to: issuerOf(signedIn),
+    });
+  }
+  // Where it asks who is signed in: the fresh token goes there right after the sign-in.
+  const asks =
+    at.identity?.url === undefined
+      ? undefined
+      : new URL(at.identity.url).origin;
+  if (asks !== undefined && asks !== record.identity_origin) {
+    moves.push({
+      from: record.identity_origin ?? "nowhere",
+      name: `${service.name} (who is signed in)`,
+      to: asks,
+    });
+  }
+  return moves;
+};
+
+/**
+ * What a person confirms for a set of moves: a digest of every new address, so one value covers
+ * them all and travels in a form unchanged.
+ */
+export const confirmationOf = (moves: readonly Move[]): string =>
+  createHash("sha256")
+    .update([...new Set(moves.map((move) => move.to))].toSorted().join("\n"))
+    .digest("hex")
+    .slice(0, 32);
 
 /** The origin a service's tokens may be sent to. */
 export const originOf = (baseUrl: string): string => new URL(baseUrl).origin;
