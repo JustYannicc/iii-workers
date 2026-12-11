@@ -22,7 +22,7 @@ rules:
   - "!connect::accounts::import"
   - "!connect::accounts::import-check"
   - "!connect::clients::set"
-  # For whoever runs the engine: forgetting a service, or freeing its id for another worker.
+  # For whoever runs the engine: forgetting the description of a service no worker serves.
   - "!connect::services::remove"
   - connect::services::list
   - connect::accounts::list

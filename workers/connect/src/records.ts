@@ -3,7 +3,13 @@
 import { Effect, Option, Schema } from "effect";
 import { call } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
-import { stateGet, stateList, stateSet, stateTake } from "iii-effect/state";
+import {
+  stateGet,
+  stateList,
+  stateSet,
+  stateSwap,
+  stateTake,
+} from "iii-effect/state";
 
 // A state call that fails is a defect: without its records the worker can answer nothing
 // truthfully, and the engine reports the failed call.
@@ -18,6 +24,11 @@ export const collection = <A>(
   const decode = Schema.decodeUnknownOption(schema);
   const encode = Schema.encodeSync(schema);
   return {
+    /** Writes the value only if the key holds none (compare-and-set): whether it was written. */
+    create: (key: string, value: A) =>
+      state(call(stateSwap, { key, scope, value: encode(value) })).pipe(
+        Effect.map(({ swapped }) => swapped)
+      ),
     get: (key: string) =>
       state(call(stateGet, { key, scope })).pipe(Effect.map(decode)),
     list: state(call(stateList, { scope })).pipe(

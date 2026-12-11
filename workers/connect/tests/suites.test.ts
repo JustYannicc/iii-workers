@@ -567,7 +567,7 @@ await test("a refresh token goes back only to where it came from", async () => {
   assert.equal(exit.value.asked, 0, "the refresh token was not sent anywhere");
   assert.match(
     failure(exit.value.result).message,
-    /signs people in somewhere else/u
+    /now signs people in at .+, not .+\. Sign in again only if that is Tasks/u
   );
 });
 
@@ -705,7 +705,7 @@ await test("a client's secret goes only to the token endpoint it was linked with
   assert.equal(exit.value.asked, 0);
   assert.match(
     failure(exit.value.result).message,
-    /asks for tokens somewhere else/u
+    /now asks for tokens at .+, not .+\. Link it again only if that is Fleet/u
   );
 });
 

@@ -475,7 +475,7 @@ export const registerService = defineFunction({
 
 export const removeService = defineFunction({
   description:
-    "Forgets a registered service: its description, and which worker it belongs to. For whoever runs the engine, to clear a service no worker serves any more, or to let another worker register its id; not for agents. Accounts stay.",
+    "Forgets a registered service's description, to clear one no worker serves any more. The id stays with the worker it belongs to, which may register it again; accounts stay. For whoever runs the engine; not for agents.",
   error: UnknownService,
   id: "connect::services::remove",
   input: Schema.Struct({ service: ServiceId }),

@@ -1,21 +1,23 @@
 // Which worker a service belongs to, and which services are offered now.
 //
-// The owner is the worker that registered the id last while no other owner was running. Any
-// worker can call connect::services::register, so without this one could re-register a running
-// worker's service, move it into another suite or change its addresses. A registration from
-// another worker is refused while the owner is running; once the owner has stopped, the next
-// worker to register the id takes it over (a worker renamed, a test run's stand-in gone).
-// connect::services::remove frees an id at any time. It is for whoever runs the engine, but only
-// agents are kept from it (iii-permissions.yaml): a worker can call it. So owners keep workers
-// from changing each other's services by mistake; they are no lock against a worker that sets
-// out to, which is the engine's boundary (README, Trust).
+// A service id belongs to one worker for good. Any worker can call connect::services::register, so
+// without this one could re-register another's service, move it into another suite or change its
+// addresses, and the next sign-in a person makes would go there. An id connect has never seen goes
+// to the first worker that registers it; one it already describes but nobody owns (registered
+// before owners were kept, or whose pin was taken away) only to a worker named for it: named
+// exactly like the id, or the id is its name and a dash and more (luma registers luma-feed). After
+// that, another worker's registration is refused whether the owner runs or not, and so is
+// a call that names no worker; connect::services::remove forgets a description but never its
+// owner. Only whoever runs the engine moves an id to another worker (a worker renamed), by naming
+// it in CONNECT_SERVICE_OWNERS, the environment the server definition gives connect, which no
+// worker can write.
 //
 // The name is the one the engine knows the calling worker by. The engine runs one worker per
-// name, so while a service's worker runs nobody else can take its name or its service; once it has
-// stopped, anyone could start a worker under that name. That boundary is the engine's. Owning an
-// id does not stop another worker registering a new id in the same suite: what a person turns on
-// for an account is theirs to check on the page.
-import { Effect, Option, Schema } from "effect";
+// name, so while a service's worker runs nobody else can register as it; once it has stopped,
+// anyone could start a worker under that name. That boundary is the engine's. Owning an id does not
+// stop another worker registering a new id in the same suite: what a person turns on for an
+// account is theirs to check on the page.
+import { Context, Effect, Layer, Option, Schema } from "effect";
 import { call, CurrentInvocation, EvlogLogger, implement } from "iii-effect";
 
 import { accountsOf, services, suiteOf } from "./accounts.ts";
@@ -26,6 +28,68 @@ import { collection } from "./records.ts";
 
 const Owner = Schema.Struct({ service: Schema.String, worker: Schema.String });
 const owners = collection("connect.service-owners", Owner);
+
+/**
+ * The owners whoever runs the engine names, by service id, from CONNECT_SERVICE_OWNERS (JSON such
+ * as {"todoist": "todoist-2"}). They win over the first registrant: this is how an id moves.
+ */
+export const parsePinnedOwners = (
+  given: string | undefined
+): Readonly<Record<string, string>> => {
+  try {
+    const parsed: unknown = JSON.parse(given ?? "{}");
+    return typeof parsed === "object" &&
+      parsed !== null &&
+      !Array.isArray(parsed)
+      ? Object.fromEntries(
+          Object.entries(parsed).filter(
+            (entry): entry is [string, string] =>
+              typeof entry[1] === "string" && entry[1] !== ""
+          )
+        )
+      : {};
+  } catch {
+    return {};
+  }
+};
+
+/** Why CONNECT_SERVICE_OWNERS is ignored, when it is set and is not JSON by service id. */
+export const pinsProblem = (given: string | undefined): string | undefined => {
+  if (given === undefined || given.trim() === "") {
+    return undefined;
+  }
+  try {
+    const parsed: unknown = JSON.parse(given);
+    return typeof parsed === "object" &&
+      parsed !== null &&
+      !Array.isArray(parsed)
+      ? undefined
+      : "CONNECT_SERVICE_OWNERS is not a JSON object by service id; no owner is pinned";
+  } catch {
+    return "CONNECT_SERVICE_OWNERS is not JSON; no owner is pinned";
+  }
+};
+
+/** At start, says so in the log when the operator's pins cannot be read. */
+export const pinsChecked = Layer.effectDiscard(
+  Effect.suspend(() => {
+    const problem = pinsProblem(process.env.CONNECT_SERVICE_OWNERS);
+    return problem === undefined ? Effect.void : Effect.logWarning(problem);
+  })
+);
+
+export const PinnedOwners = Context.Reference<Readonly<Record<string, string>>>(
+  "connect/PinnedOwners",
+  { defaultValue: () => parsePinnedOwners(process.env.CONNECT_SERVICE_OWNERS) }
+);
+
+/** Who owns an id: the operator's pin, else the first worker that registered it. */
+const ownerOf = Effect.fn("connect.ownerOf")(function* ownerOf(id: string) {
+  const pinned = (yield* PinnedOwners)[id];
+  return pinned === undefined
+    ? (yield* owners.get(id)).pipe(Option.map((owner) => owner.worker))
+    : Option.some(pinned);
+});
 
 // What engine::workers::list says of a worker that runs: a connected one, or one of the
 // engine's own modules, which run in its process.
@@ -58,43 +122,70 @@ const runningNow = Effect.gen(function* runningNow() {
 });
 
 /**
- * Let the calling worker register this service id: refused while another worker that owns it
- * runs. A call that names no worker (not from the engine) may register an id nobody owns, and
- * owns nothing; it may not touch one somebody owns.
+ * Whether a worker is named for a service id: named exactly like it, or the id is the worker's
+ * name followed by a dash, as a worker that serves more than one service names its others
+ * (google-contacts registers google-contacts-directory, luma registers luma-feed).
+ */
+export const namedFor = (worker: string | undefined, id: string) =>
+  worker !== undefined && (worker === id || id.startsWith(`${worker}-`));
+
+/**
+ * Let the calling worker register this service id. An id somebody owns (stored, or pinned by
+ * whoever runs the engine) is that worker's alone. An id nobody owns yet but that connect already
+ * describes (registered before owners were kept, or whose pin was taken away) goes only to a
+ * worker named for it (namedFor), since a service worker is named for its service; any other
+ * worker needs a pin. Only an id connect has never seen goes to the first worker that registers it.
+ * A call that names no worker never owns anything, and may register only an id nobody owns that
+ * connect has never seen.
  */
 export const claim = Effect.fn("connect.claim")(function* claim(id: string) {
   // An empty name names no worker either.
   const named = (yield* CurrentInvocation)?.caller?.worker;
   const caller = named === undefined || named === "" ? undefined : named;
-  const owner = yield* owners.get(id);
-  if (caller === undefined) {
-    if (Option.isSome(owner)) {
+  const owner = yield* ownerOf(id);
+  const pin =
+    "Whoever runs the engine names its owner in CONNECT_SERVICE_OWNERS";
+  if (Option.isSome(owner)) {
+    if (owner.value !== caller) {
       yield* new ServiceRejected({
-        reason: `${id} belongs to the worker ${owner.value.worker}; a call from no worker cannot change it`,
+        reason: `${id} belongs to the worker ${owner.value}. ${pin}`,
       });
+    }
+    // A pinned id keeps no owner of its own: the pinned worker's registration forgets one stored
+    // before, so when the pin goes the rule below (the worker named like the id) applies again.
+    if ((yield* PinnedOwners)[id] !== undefined) {
+      yield* owners.remove(id);
     }
     return;
   }
-  if (Option.isSome(owner) && owner.value.worker !== caller) {
-    const running = yield* runningNow;
-    if (Option.isNone(running) || running.value.has(owner.value.worker)) {
+  const described = Option.isSome(yield* services.get(id));
+  if (described && !namedFor(caller, id)) {
+    yield* new ServiceRejected({
+      reason: `${id} has no owner yet: only a worker named ${id}, or one whose name and a dash begin it, may take it. ${pin}`,
+    });
+  }
+  if (caller === undefined) {
+    return;
+  }
+  // Written only if no owner is there yet: of two workers taking a new id at once, the first wins
+  // and the other is refused.
+  if (!(yield* owners.create(id, { service: id, worker: caller }))) {
+    const first = yield* owners.get(id);
+    if (Option.isNone(first) || first.value.worker !== caller) {
       yield* new ServiceRejected({
-        reason: `${id} belongs to the worker ${owner.value.worker}, which is running; whoever runs the engine frees it with connect::services::remove`,
+        reason: `${id} belongs to the worker ${Option.match(first, {
+          onNone: () => "that registered it first",
+          onSome: (stored) => stored.worker,
+        })}. ${pin}`,
       });
     }
-    yield* Effect.logInfo(
-      `${caller} takes over ${id} from ${owner.value.worker}, which is not running`
-    );
-  }
-  if (Option.isNone(owner) || owner.value.worker !== caller) {
-    yield* owners.set(id, { service: id, worker: caller });
   }
 });
 
 /**
- * The services to offer a person: those whose owner runs now, or a running worker carries the
- * service's id as its name (a service worker is named for its service, so one registered before
- * owners were kept shows while its worker runs), or one with no owner that has accounts. When
+ * The services to offer a person: one somebody owns while its owner runs; one nobody owns yet
+ * while a worker named for it runs (namedFor: a service worker is named for its service, so one
+ * registered before owners were kept shows while its worker runs) or while it has accounts. When
  * the engine cannot say which workers run, every service is offered.
  */
 export const liveServices = Effect.fn("connect.liveServices")(
@@ -103,31 +194,32 @@ export const liveServices = Effect.fn("connect.liveServices")(
     if (Option.isNone(running)) {
       return known;
     }
-    const [records, owned] = yield* Effect.all([accountsOf(), owners.list], {
-      concurrency: "unbounded",
-    });
-    const ownerOf = new Map(owned.map((each) => [each.service, each.worker]));
+    const [records, owned, pinned] = yield* Effect.all(
+      [accountsOf(), owners.list, PinnedOwners],
+      { concurrency: "unbounded" }
+    );
+    const stored = new Map(owned.map((each) => [each.service, each.worker]));
     return known.filter((service) => {
-      const owner = ownerOf.get(service.id);
-      if (running.value.has(service.id)) {
-        return true;
+      const owner = pinned[service.id] ?? stored.get(service.id);
+      if (owner !== undefined) {
+        return running.value.has(owner);
       }
-      return owner === undefined
-        ? records.some((record) => record.service === suiteOf(service))
-        : running.value.has(owner);
+      // Nobody owns it yet: offered while a worker named for it runs, or while it has accounts.
+      return (
+        [...running.value].some((worker) => namedFor(worker, service.id)) ||
+        records.some((record) => record.service === suiteOf(service))
+      );
     });
   }
 );
 
+/** Forgets a description. Its owner stays: the id is still that worker's to register again. */
 export const removeServiceLive = implement(removeService, ({ service }) =>
   Effect.gen(function* removeServiceHandler() {
     const log = yield* EvlogLogger;
     log.set({ connect: { removed: service } });
-    const [found, owner] = yield* Effect.all([
-      services.get(service),
-      owners.get(service),
-    ]);
-    if (Option.isNone(found) && Option.isNone(owner)) {
+    const found = yield* services.get(service);
+    if (Option.isNone(found)) {
       const known = yield* services.list;
       return yield* new UnknownService({
         known: known.map((each) => each.id),
@@ -135,7 +227,6 @@ export const removeServiceLive = implement(removeService, ({ service }) =>
       });
     }
     yield* services.remove(service);
-    yield* owners.remove(service);
     return { service };
   })
 );

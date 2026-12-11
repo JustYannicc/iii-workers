@@ -24,6 +24,7 @@ import {
   signInBinding,
   suiteName,
   onOf,
+  issuerOf,
   originOf,
   publicUrl,
   signInUrl,
@@ -274,7 +275,7 @@ export const credentialsLive: Layer.Layer<
       });
       if (!(yield* turnedOn(service, record))) {
         return yield* fail(
-          `${service.name}'s address changed since this key was linked. Link it again to confirm it.`
+          `${service.name} moved from ${onOf(record)[service.id] ?? "another address"} to ${originOf(service.api.base_url)} since this key was linked. Link it again only if ${originOf(service.api.base_url)} is ${service.name}.`
         );
       }
       // A client's own token that was refused is only stale: a fresh one is asked for below.
@@ -304,7 +305,7 @@ export const credentialsLive: Layer.Layer<
         record.signed_in_at !== signedInAt(service)
       ) {
         return yield* fail(
-          `${service.name} asks for tokens somewhere else now. Link it again to confirm it.`
+          `${service.name} now asks for tokens at ${issuerOf(signedInAt(service))}, not ${issuerOf(record.signed_in_at)}. Link it again only if that is ${service.name}.`
         );
       }
       if (service.auth.type === "client_credentials") {
@@ -427,7 +428,7 @@ export const credentialsLive: Layer.Layer<
       }
       if (!(yield* turnedOn(service, current.value))) {
         return yield* fail(
-          `${service.name}'s address changed since this account signed in. Sign in again to confirm it.`,
+          `${service.name} moved from ${onOf(current.value)[service.id] ?? "another address"} to ${originOf(service.api.base_url)} since this account signed in. Sign in again only if ${originOf(service.api.base_url)} is ${service.name}.`,
           `signed in for ${onOf(current.value)[service.id]}, registered now as ${service.api.base_url}`
         );
       }
@@ -436,7 +437,7 @@ export const credentialsLive: Layer.Layer<
       const where = current.value.signed_in_at;
       if (where !== undefined && where !== signedInAt(service)) {
         return yield* fail(
-          `${suiteName(service)} signs people in somewhere else now. Sign in again to confirm it.`,
+          `${suiteName(service)} now signs people in at ${issuerOf(signedInAt(service))}, not ${issuerOf(where)}. Sign in again only if that is ${suiteName(service)}.`,
           `signed in at ${where}, registered now at ${signedInAt(service) ?? "none"}`
         );
       }
