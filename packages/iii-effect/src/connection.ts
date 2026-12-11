@@ -2,6 +2,7 @@
 // watch that tells the worker when the engine refused it or the connection came back.
 import {
   Config,
+  Context,
   Duration,
   Effect,
   Layer,
@@ -13,10 +14,15 @@ import { initLoggerLayer, loggerLayer } from "evlog/effect";
 import { registerWorker } from "iii-sdk";
 
 import { engineDrain } from "./event-record.ts";
-import { fromClient, stoppedOf } from "./sdk-client.ts";
-import type { SdkClient } from "./sdk-client.ts";
+import { callVoid, fromClient, stoppedOf } from "./sdk-client.ts";
+import type { CallVoid, SdkClient } from "./sdk-client.ts";
 import { IIIWorker, OnWorkerStopped } from "./service.ts";
 import { tracerLayer } from "./tracer.ts";
+
+/** How the wide-event drain reaches the engine's logs: the worker's own client. */
+class EngineLogCall extends Context.Service<EngineLogCall, CallVoid>()(
+  "iii-effect/EngineLogCall"
+) {}
 
 // The SDK reports neither a refusal nor a reconnect as an event, so the connection asks. A lost
 // connection waits at least 0.7 s before the SDK tries again, so this sees every reconnect.
@@ -82,8 +88,7 @@ export interface WorkerOptions {
 }
 
 const connection = (options: WorkerOptions) =>
-  Layer.effect(
-    IIIWorker,
+  Layer.effectContext(
     Effect.gen(function* connect() {
       const env = yield* Config.all({
         serviceName: Config.option(Config.String("OTEL_SERVICE_NAME")),
@@ -117,13 +122,16 @@ const connection = (options: WorkerOptions) =>
       );
       const reconnected = yield* PubSub.unbounded<undefined>();
       yield* Effect.forkScoped(watchConnection(client, reconnected));
-      return fromClient(client, {
+      const worker = fromClient(client, {
         name: options.name,
         reconnects: Stream.fromPubSub(reconnected),
         shutdownGrace: Duration.fromInputUnsafe(
           options.shutdownGrace ?? DEFAULT_SHUTDOWN_GRACE
         ),
       });
+      return Context.make(IIIWorker, worker).pipe(
+        Context.add(EngineLogCall, callVoid(client))
+      );
     })
   );
 
@@ -153,9 +161,14 @@ export const layer = (options: WorkerOptions): Layer.Layer<IIIWorker> =>
     ? untraced(options)
     : Layer.mergeAll(
         tracerLayer,
-        initLoggerLayer({
-          drain: engineDrain,
-          env: { service: options.name, version: options.version },
-        }),
+        Layer.unwrap(
+          Effect.gen(function* engineLogger() {
+            const send = yield* EngineLogCall;
+            return initLoggerLayer({
+              drain: engineDrain(send),
+              env: { service: options.name, version: options.version },
+            });
+          })
+        ),
         loggerLayer()
       ).pipe(Layer.provideMerge(connection(options)));
