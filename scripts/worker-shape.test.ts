@@ -15,6 +15,7 @@ import {
   functionProblems as functionFixes,
   manifestProblems as manifestFixes,
   permissionProblems as permissionFixes,
+  tsconfigProblems as tsconfigFixes,
   TYPECHECK,
 } from "./worker-shape.ts";
 import type { Registered } from "./worker-shape.ts";
@@ -33,6 +34,7 @@ const permissionProblems = problemsOf(permissionFixes);
 const skillProblems = problemsOf(skillFixes);
 const unknownIds = problemsOf(unknownIdFixes);
 const readmeProblems = problemsOf(readmeFixes);
+const tsconfigProblems = problemsOf(tsconfigFixes);
 
 const fn = (id: string, extra: Partial<Registered> = {}): Registered => ({
   description: "Does one thing.",
@@ -103,6 +105,25 @@ await test("the typecheck script is the Effect-patched tsrs, for every project",
       "package.json typecheck is not the Effect-patched tsrs, so Effect's diagnostics do not run",
     ]);
   }
+});
+
+await test("a worker's tsconfig extends the base and keeps its plugins", () => {
+  const base = {
+    extends: "../../tsconfig.base.json",
+    include: ["src", "tests"],
+  };
+  assert.deepEqual(tsconfigProblems(base), []);
+  assert.deepEqual(
+    tsconfigProblems({
+      ...base,
+      compilerOptions: { plugins: [] },
+      extends: "x",
+    }),
+    [
+      "tsconfig.json does not extend the repository's, so the type check runs without its options and Effect's diagnostics",
+      "tsconfig.json sets compilerOptions.plugins, which replaces the base's and turns Effect's diagnostics off",
+    ]
+  );
 });
 
 await test("a function needs the worker's prefix, a description and typed schemas", () => {
@@ -332,26 +353,26 @@ await test("@effect-diagnostics directives say why, and are counted exactly", ()
   assert.deepEqual(effectSuppressionProblems("a.ts", "const a = 1;\n"), []);
   const unknown = effectSuppressionProblems("a.ts", off);
   assert.equal(unknown.length, 1);
-  assert.match(
-    unknown[0] ?? "",
-    /1 @effect-diagnostics directive, 0 counted.*raise/u
-  );
+  assert.match(unknown[0] ?? "", /1 Effect rule turned off, 0 counted.*raise/u);
   const fewer = effectSuppressionProblems("a.ts", off, 2);
   assert.match(fewer[0] ?? "", /lower the count/u);
-  const bare = effectSuppressionProblems(
+  // A directive for the whole file is refused, and one without a reason.
+  const whole = effectSuppressionProblems(
     "a.ts",
     `/* ${directive} floatingEffect:off */\n`,
     1
   );
-  assert.equal(bare.length, 1);
-  assert.match(bare[0] ?? "", /^a\.ts:1: .*without a reason/u);
-  // tsrs honours a directive after code, inside a doc comment, two on a line: each counts.
+  assert.equal(whole.length, 2);
+  assert.match(whole[0] ?? "", /^a\.ts:1: .*for the whole file/u);
+  assert.match(whole[1] ?? "", /^a\.ts:1: .*without a reason/u);
+  // tsrs honours a directive after code, inside a doc comment, two on a line, several rules in
+  // one: each rule counts.
   const hidden = [
     `const a = 1; // ${directive}-next-line floatingEffect:off -- why`,
-    `/**\n * ${directive} floatingEffect:off -- why\n */`,
-    `/* ${directive} a:off -- why */ /* ${directive} b:off -- why */`,
+    `/**\n * ${directive}-next-line floatingEffect:off -- why\n */`,
+    `/* ${directive}-next-line a:off -- why */ /* ${directive}-next-line b:off c:off -- why */`,
   ].join("\n");
-  assert.deepEqual(effectSuppressionProblems("a.ts", hidden, 4), []);
+  assert.deepEqual(effectSuppressionProblems("a.ts", hidden, 5), []);
   // Words about directives are not directives.
   assert.deepEqual(
     effectSuppressionProblems(

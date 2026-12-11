@@ -19,6 +19,7 @@ import {
   manifestProblems,
   permissionProblems,
   text,
+  tsconfigProblems,
 } from "./worker-shape.ts";
 import type { Registered } from "./worker-shape.ts";
 
@@ -42,6 +43,7 @@ const REQUIRED = [
   "iii-permissions.yaml",
   "src/contracts.ts",
   "src/index.ts",
+  "tsconfig.json",
 ];
 
 /** A contract as `defineFunction` returns it. */
@@ -163,6 +165,7 @@ const checkWorker = async (folder: string): Promise<string[]> => {
   return [
     ...naming,
     ...manifestProblems(read("iii.worker.yaml"), pkg, engineRange(sdk)),
+    ...tsconfigProblems(readJson(path.join(dir, "tsconfig.json"))),
     ...functionProblems(registered, prefixes),
     ...permissionProblems(read("iii-permissions.yaml"), known, reloadHook),
     ...skillProblems(skill, name, registered),

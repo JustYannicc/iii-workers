@@ -40,13 +40,14 @@ CI runs it on every worker; each failure names its fix. [docs/iii-way.md](docs/i
 
 | Rule | Fix |
 | --- | --- |
-| Files: `iii.worker.yaml`, `README.md`, `package.json`, `skills/SKILL.md`, `iii-permissions.yaml`, `src/contracts.ts`, `src/index.ts`, `tests/*.test.ts` | Copy the missing one from `workers/greeter` |
+| Files: `iii.worker.yaml`, `README.md`, `package.json`, `tsconfig.json`, `skills/SKILL.md`, `iii-permissions.yaml`, `src/contracts.ts`, `src/index.ts`, `tests/*.test.ts` | Copy the missing one from `workers/greeter` |
 | Name: not a stock iii worker's, not a bare noun from `scripts/templates.ts` | Another plain word; `<vendor>-<product>` for a vendor's product |
 | Manifest: `iii: v1`, `language: javascript`, `deploy: bundle`, `manifest: package.json`, `name` = package name, one-line `description`, `license`, `repo`, `iii_engine_version` = the SDK's minor | Set the field as `workers/greeter/iii.worker.yaml` has it |
 | Manifest: `tags` is a non-empty list of distinct lowercase words | `tags:` with the service and what it does |
 | Manifest: `scripts.start`, no `scripts.setup`, no keys iii does not know | `start: node dist/index.js`; remove the rest |
 | `package.json` exports `./contracts`, version `MAJOR.MINOR.PATCH` | `"exports": { "./contracts": "./src/contracts.ts" }` |
 | `package.json` `typecheck` is the Effect-patched tsrs (a second project after `&&` the same way) | `"typecheck": "effect-tsgo tsrs --noEmit -p tsconfig.json"` |
+| `tsconfig.json` extends `../../tsconfig.base.json` and sets no `compilerOptions.plugins` (they would replace Effect's) | Copy `workers/greeter/tsconfig.json` |
 | Every function: an id `<worker>::…` in kebab-case, never in a stock worker's namespace (`email::`, `github::`, …), a description, typed request and response schemas | Rename under the worker's prefix; use or plug into the stock worker; a `Schema.Struct` with fields |
 | `iii-permissions.yaml`: `version: 1`, `rules:` naming only the worker's functions | Correct or remove the line |
 | `iii-permissions.yaml` denies `<worker>::on-config-change` when the worker has settings, and every event function | `- "!<worker>::on-config-change"` as the first rule |
@@ -55,6 +56,6 @@ CI runs it on every worker; each failure names its fix. [docs/iii-way.md](docs/i
 | README: `# <worker>`, a paragraph, then `## Install` (`iii call compose::add worker=<worker>`, plus the workers of this repository it needs), a quickstart section, `## Configuration`; links out of the worker's folder are absolute | Put those three sections first, as `workers/greeter/README.md` does |
 | README and skill name only functions the worker registers | Correct the id |
 | A file-level `oxlint-disable` (in any `.ts` file of the repository) is on line 1 | Move it above the comments and imports; an import sort may have pushed it down |
-| An `@effect-diagnostics` directive (in any `.ts` file) says why after `--`, and each file has exactly as many as `EFFECT_SUPPRESSIONS` in `scripts/lint-directives.ts` counts | Fix what it hides, or change the count in the same pull request |
+| An `@effect-diagnostics` directive (in any `.ts` file) is `-next-line`, says why after `--`, and each file turns off exactly as many rules as `EFFECT_SUPPRESSIONS` in `scripts/lint-directives.ts` counts | Fix what it hides, or change the count in the same pull request |
 
 The root `README.md`'s tables are written by `pnpm readme` from the workers' manifests; CI on `main` reruns it after every merge and commits the result, so nobody updates them by hand.

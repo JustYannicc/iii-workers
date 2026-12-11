@@ -66,7 +66,7 @@ Each invocation is one wide event in the engine's logs (`engine::logs::list` wit
 | A setting a person changes while the worker runs, read on each call | `src/settings.ts`, read in `src/greet.ts` |
 | A view: one HTML file, `view:` on the contract, a function only the view calls (`visibility: ["app"]`), a function that changes nothing (`readOnly`) | `views/greet.html`, `src/contracts.ts` (`greet`, `shout`) |
 | Contracts other workers import | `package.json` (`exports: ./contracts`) |
-| A type check by the Effect-patched tsrs: type errors and Effect's diagnostics, warnings failing too | `package.json` (`typecheck: effect-tsgo tsrs --noEmit -p tsconfig.json`) |
+| A type check by the Effect-patched tsrs: type errors and Effect's diagnostics, warnings failing too | `package.json` (`typecheck: effect-tsgo tsrs --noEmit -p tsconfig.json`), `tsconfig.json` (extends the base, no plugins of its own) |
 | Tests on `testLayer`, reading the wide events; a test that waits with `waitFor` for what it asserts | `tests/greet.test.ts` (the last test changes the setting and waits for the new greeting) |
 | Permissions: pure functions allowed, the reload hook denied | `iii-permissions.yaml` |
 | A skill in iii's layout | `skills/SKILL.md` |

@@ -5,10 +5,11 @@
 // them through. A formatter that sorts imports moves imports above it without a word; this says
 // so before lint does.
 //
-// An `@effect-diagnostics` directive turns one of Effect's diagnostics off in the type check.
-// Each says why after ` -- `, and they are counted exactly per file in EFFECT_SUPPRESSIONS: one
-// more, or one fewer, fails until the list says so, so the list only shrinks. tsrs itself reports
-// a directive that suppresses nothing.
+// An `@effect-diagnostics-next-line` directive turns Effect's diagnostics off for one line of the
+// type check. Each says why after ` -- `, and the rules they turn off are counted exactly per file
+// in EFFECT_SUPPRESSIONS: one more, or one fewer, fails until the list says so, so the list only
+// shrinks. A directive for the whole file is refused. tsrs itself reports one that suppresses
+// nothing.
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -17,13 +18,14 @@ import path from "node:path";
 const FILE_LEVEL = /^\s*(?:\/\*|\/\/)\s*oxlint-disable(?![\w-])/u;
 
 /**
- * `@effect-diagnostics` or `@effect-diagnostics-next-line` and a `rule:setting`, anywhere on a
- * line: tsrs honours one in any comment, after code, even in a string.
+ * One directive, from its name to the next one: tsrs honours it in any comment, after code, even
+ * in a string. Without `rule:setting` pairs right after the name it is words about one.
  */
-const EFFECT_DIRECTIVE = /@effect-diagnostics(?:-next-line)?\s+\S+:\w/gu;
+const EFFECT_DIRECTIVE =
+  /^@effect-diagnostics(?<site>-next-line)?(?<rules>(?:\s+[\w*]+:[\w-]+)+)(?<rest>.*)$/su;
 
 /** Why it is there, after the rules. */
-const REASON = /\s--\s+\S/u;
+const REASON = /^\s+--\s+\S/u;
 
 /**
  * The Effect diagnostics each file turns off, exactly. Lower a count when a suppression goes;
@@ -49,34 +51,47 @@ export const directiveProblems = (file: string, text: string): string[] =>
         : []
     );
 
-/** One file's `@effect-diagnostics` directives against the `allowed` count. */
+/**
+ * One file's `@effect-diagnostics` directives against the `allowed` count of rules they turn off.
+ * Each covers one site (`-next-line`) and says why.
+ */
 export const effectSuppressionProblems = (
   file: string,
   text: string,
   allowed = 0
 ): string[] => {
-  const lines = text.split("\n").flatMap((line, index) =>
-    Array.from(line.matchAll(EFFECT_DIRECTIVE), () => ({
-      line,
-      number: index + 1,
-    }))
+  const directives = text.split("\n").flatMap((line, index) =>
+    line.split(/(?=@effect-diagnostics)/u).flatMap((part) => {
+      const groups = EFFECT_DIRECTIVE.exec(part)?.groups;
+      return groups === undefined ? [] : [{ groups, number: index + 1 }];
+    })
   );
-  const unexplained = lines
-    .filter(({ line }) => !REASON.test(line))
-    .map(
-      ({ number }) =>
-        `${file}:${number}: an @effect-diagnostics directive without a reason. Fix: say why after \` -- \`, or fix what it hides`
-    );
-  if (lines.length === allowed) {
-    return unexplained;
+  const problems = directives.flatMap(({ groups, number }) => [
+    ...(groups.site === undefined
+      ? [
+          `${file}:${number}: an @effect-diagnostics directive for the whole file. Fix: one @effect-diagnostics-next-line on the line before each site`,
+        ]
+      : []),
+    ...(REASON.test(groups.rest ?? "")
+      ? []
+      : [
+          `${file}:${number}: an @effect-diagnostics directive without a reason. Fix: say why after \` -- \`, or fix what it hides`,
+        ]),
+  ]);
+  const count = directives.reduce(
+    (sum, { groups }) => sum + (groups.rules ?? "").trim().split(/\s+/u).length,
+    0
+  );
+  if (count === allowed) {
+    return problems;
   }
   const fix =
-    lines.length > allowed
+    count > allowed
       ? "fix what the new one hides; when it must stay, raise the count in EFFECT_SUPPRESSIONS (scripts/lint-directives.ts) in the same change"
       : "lower the count in EFFECT_SUPPRESSIONS (scripts/lint-directives.ts) to match";
   return [
-    ...unexplained,
-    `${file}: ${lines.length} @effect-diagnostics directive${lines.length === 1 ? "" : "s"}, ${allowed} counted. Fix: ${fix}`,
+    ...problems,
+    `${file}: ${count} Effect rule${count === 1 ? "" : "s"} turned off, ${allowed} counted. Fix: ${fix}`,
   ];
 };
 
