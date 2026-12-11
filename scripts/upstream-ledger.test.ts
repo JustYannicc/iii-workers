@@ -3,6 +3,9 @@ import { test } from "node:test";
 
 import { entries, problems, tables } from "./upstream-ledger.ts";
 
+// Samples that check:public would refuse are assembled at run time, as in check-public.test.ts.
+const j = (...parts: string[]) => parts.join("");
+
 const doc = (body: string) =>
   `# Upstream\n\n<!-- pnpm upstream: from here -->\n<!-- pnpm upstream: to here -->\n\n${body}`;
 
@@ -44,9 +47,15 @@ await test("a filed entry needs its link, and gives its state", () => {
 
 await test("a status line that says who looks after it, or when it goes out, is refused", () => {
   for (const line of [
-    `Status: **filed** [iii-hq/workers#2110](https://github.com/iii-hq/workers/pull/2110), open; thread: Move GitHub to iii.`,
-    `Status: **pr** to iii-hq/iii, looked after by someone.`,
-    `Status: **pr** to iii-hq/iii; filing waits for the ledger dispatcher.`,
+    j(
+      "Status: **filed** [iii-hq/workers#2110](https://github.com/iii-hq/workers/pull/2110), open; thr",
+      "ead: Move GitHub to iii."
+    ),
+    j("Status: **pr** to iii-hq/iii, looked", " after by someone."),
+    j(
+      "Status: **pr** to iii-hq/iii; filing waits for the ledger dis",
+      "patcher."
+    ),
   ]) {
     assert.equal(
       problems(entries(doc(`### A thing\n\n${line}\n`))).length,
