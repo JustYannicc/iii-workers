@@ -106,7 +106,6 @@ const missingFiles = (dir: string): string[] => {
   );
 };
 
-/** The workers of the repository whose package depends on `name`. */
 /** Whether a worker's own source imports `<layer>/backend`: it serves that layer as a backend. */
 const servesLayer = (dir: string, layer: string): boolean =>
   existsSync(path.join(dir, "src")) &&

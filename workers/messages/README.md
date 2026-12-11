@@ -36,6 +36,7 @@ Entry `messages` in iii's configuration worker. Change it with `configuration::s
 | `backendSeconds` | `30` | How long the hub waits for a backend before saying it is unavailable. A send that times out may still have gone out: check with `messages::get` before sending again |
 | `sendsPerMinute` | `6` | The most writes to people per network in a minute, whoever calls |
 | `sendsPerHour` | `60` | The same, per hour |
+| `ownChats` | none | The chats the person names as their own, by id, one per network they read: the only chats a write reaches without a recorded allow, and where `notify::send` delivers. Named by the person, in the settings; `messages::chats::own-candidates` proposes some |
 
 ## What a person can do, and how
 
@@ -75,7 +76,7 @@ Every row is something a person does in a network's own app, with the function f
 
 ¹ within 15 minutes. ² in encrypted chats only. ³ within 60 minutes. ⁴ through a `linkedin` worker on the person's signed-in web session.
 
-Writes that reach another person (send, edit, unsend, react, start a chat, make a group, add people, polls, stories, calls) are in the table as what the route can do; today each is refused with `AwaitingPersonAllow` unless it goes to the person's own chat, as [Writes show what they do](#writes-show-what-they-do) says.
+Writes that reach another person (send, edit, unsend, react, start a chat, make a group, add people, polls, stories, calls) are in the table as what the route can do; today each is refused with `AwaitingPersonAllow` unless it goes to a chat the person named as their own, as [Writes show what they do](#writes-show-what-they-do) says.
 
 ## Functions
 
@@ -90,6 +91,7 @@ Writes that reach another person (send, edit, unsend, react, start a chat, make 
 | `messages::chats::update`, `messages::chats::mark-read`, `messages::chats::mark-unread` | A chat's settings and read state |
 | `messages::chats::members`, `messages::chats::leave`, `messages::people::block`, `messages::typing`, `messages::pin`, `messages::polls::create`, `messages::profile::update`, `messages::calls::start`, `messages::stories::post` | The rows above |
 | `messages::attachments::get`, `messages::people::search` | A file's bytes; people to write to |
+| `messages::chats::own`, `messages::chats::own-candidates` | The chats the person named as their own; chats that look like theirs, to name |
 | `messages::on-message` | Event: a message arrived, was edited or deleted. Private: only messages calls it, others observe it |
 | `messages::backends::deliver` | How a backend hands over events. Internal |
 
@@ -101,7 +103,7 @@ Writes that reach another person (send, edit, unsend, react, start a chat, make 
 
 Every write names, besides the chat's or account's id, who it is about and the `network`, in words: `to` (the chat's title) for a write in a chat, and a `name` beside every person's id. That is what the person approving it reads, with the text, and the hub checks each against the chat, the account and the network's own directory before anything happens: a mismatch, or an id that no longer resolves to the name shown, is refused with `NotWhatWasShown`. Each write tells the rules guard it writes.
 
-**Writing to another person waits on the person.** Sending someone something is treated like spending: it needs the person's allow, recorded for exactly that recipient, network and content, and used once. iii does not record one yet: approval-gate keeps no decision a worker could check. So until it does, every write that reaches another person (send, edit, unsend, react, start a chat, make a group, add people, polls, stories, calls) is refused with `AwaitingPersonAllow`, saying so, whatever approved the call: an approval that is not recorded, a standing rule and a permissive mode do not count. A write to the person's own chat, one whose every participant is the account itself, needs none: that is how [`notify`](https://github.com/JustYannicc/iii-workers/tree/main/workers/notify) reaches them. What only the owner sees or shows of themselves (archive, mute, read state, typing, pinning, leaving, blocking, their profile) needs approval only.
+**Writing to another person waits on the person.** Sending someone something is treated like spending: it needs the person's allow, recorded for exactly that recipient, network and content, and used once. iii does not record one yet: approval-gate keeps no decision a worker could check. So until it does, every write that reaches another person (send, edit, unsend, react, start a chat, make a group, add people, polls, stories, calls) is refused with `AwaitingPersonAllow`, saying so, whatever approved the call: an approval that is not recorded, a standing rule and a permissive mode do not count. A write to a chat the person named as their own in the `ownChats` setting needs none: that is how [`notify`](https://github.com/JustYannicc/iii-workers/tree/main/workers/notify) reaches them. The chat is matched by its exact id, never by how it looks: a group whose new member the backend has not seen yet, a bridge that marks another identity as the account itself, or a channel that counts only its owner would all look like the person's own, so looking like it decides nothing. `messages::chats::own-candidates` proposes chats that look like theirs, for the person to name; `messages::chats::own` lists what they named. What only the owner sees or shows of themselves (archive, mute, read state, typing, pinning, leaving, blocking, their profile) needs approval only.
 
 **A person's pace.** Writes that reach people keep `sendsPerMinute` and `sendsPerHour` per network whoever calls, counted in iii's `state` worker so a restart does not reset them; past either, `TooFast` says when to try again. Sending is attempted once.
 

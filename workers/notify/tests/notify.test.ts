@@ -4,56 +4,40 @@ import { test } from "node:test";
 import { Effect, Layer } from "effect";
 import { call, implement, serve, testLayer } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
-import { chatsGet, send } from "messages/contracts";
+import { chatsOwn, send } from "messages/contracts";
 
 import manifest from "../package.json" with { type: "json" };
 import { NowhereToTell, notify } from "../src/contracts.ts";
 import { notifyLive } from "../src/send.ts";
-import { settings } from "../src/settings.ts";
 
-// notify on a test worker, with messages standing in: a chat of the person's own and one shared
-// with someone else.
+// notify on a test worker, with messages standing in: the chats the person named as their own,
+// none unless a test names one.
 const sent: unknown[] = [];
-const chat = (id: string, own: boolean) => ({
-  account: "beeper:whatsapp",
-  id,
-  kind: "direct" as const,
+const named = {
+  chat: "beeper:!self:beeper.com",
   network: "WhatsApp",
-  participant_count: own ? 1 : 2,
-  participants: own
-    ? [{ id: "me", is_self: true, name: "Me" }]
-    : [
-        { id: "me", is_self: true, name: "Me" },
-        { id: "ada", name: "Ada" },
-      ],
-  title: own ? "Notes" : "Ada",
-  unread_count: 0,
-});
+  title: "Notes",
+};
 
 const run = async <A, E>(
   effect: Effect.Effect<A, E, IIIWorker>,
-  at: string
+  own: readonly (typeof named)[]
 ) => {
   sent.length = 0;
   const worker = serve(
     notifyLive,
-    implement(chatsGet, (input) =>
-      Effect.succeed({ chat: chat(input.chat, input.chat.includes("self")) })
-    ),
+    implement(chatsOwn, () => Effect.succeed({ chats: own })),
     implement(send, (input) => {
       sent.push(input);
       return Effect.succeed({ chat: input.chat, message: "m1" });
     })
-  ).pipe(
-    Layer.provide(settings.of({ chat: at })),
-    Layer.provideMerge(testLayer({ name: manifest.name }))
-  );
+  ).pipe(Layer.provideMerge(testLayer({ name: manifest.name })));
   return await Effect.runPromise(
     Effect.result(effect).pipe(Effect.provide(worker))
   );
 };
 
-await test("delivers to the person's own chat: title, body, link and each action, urgent marked", async () => {
+await test("delivers to the chat the person named as their own: title, body, link and each action, urgent marked", async () => {
   const result = await run(
     call(notify, {
       actions: [
@@ -65,7 +49,7 @@ await test("delivers to the person's own chat: title, body, link and each action
       title: "Approval waiting",
       urgency: "urgent",
     }),
-    "beeper:!self:beeper.com"
+    [named]
   );
   assert.ok(result._tag === "Success");
   assert.deepEqual(sent, [
@@ -84,15 +68,8 @@ await test("delivers to the person's own chat: title, body, link and each action
   ]);
 });
 
-await test("a chat that is not the person's own, or none set, delivers nothing", async () => {
-  const shared = await run(
-    call(notify, { body: "x", title: "x" }),
-    "beeper:!ada:beeper.com"
-  );
-  assert.ok(
-    shared._tag === "Failure" && shared.failure instanceof NowhereToTell
-  );
-  const unset = await run(call(notify, { body: "x", title: "x" }), "");
+await test("with no chat named as the person's own, nothing is delivered", async () => {
+  const unset = await run(call(notify, { body: "x", title: "x" }), []);
   assert.ok(unset._tag === "Failure" && unset.failure instanceof NowhereToTell);
   assert.deepEqual(sent, []);
 });

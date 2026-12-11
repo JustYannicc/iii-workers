@@ -134,6 +134,36 @@ export const chatsGet = defineFunction({
   output: Schema.Struct({ chat: Chat }),
 });
 
+/** A chat the person named as their own, as the backend shows it. */
+const OwnChat = Schema.Struct({
+  chat: said("The chat's id."),
+  network: Schema.String,
+  title: Schema.String,
+});
+
+export const chatsOwn = defineFunction({
+  ...read,
+  description:
+    "The chats the person named as their own in the messages settings (ownChats): the only ones a write reaches without a recorded allow, and where notify::send delivers.",
+  error: Failure,
+  id: "messages::chats::own",
+  input: Schema.Struct({}),
+  output: Schema.Struct({ chats: Schema.Array(OwnChat) }),
+});
+
+export const chatsOwnCandidates = defineFunction({
+  ...read,
+  description:
+    "Chats that look like the person's own (a direct chat with nobody but the account itself), for the person to name in the messages settings. Looking like it decides nothing.",
+  error: Failure,
+  id: "messages::chats::own-candidates",
+  input: Schema.Struct({}),
+  output: Schema.Struct({
+    chats: Schema.Array(OwnChat),
+    unanswered: Unanswered,
+  }),
+});
+
 export const chatsStart = defineFunction({
   ...write,
   description:
@@ -391,4 +421,3 @@ export const deliver = defineFunction({
   internal: true,
   output: Schema.Struct({ delivered: Schema.Int }),
 });
-export { isOwn } from "./allow.ts";

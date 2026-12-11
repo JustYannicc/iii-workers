@@ -4,12 +4,14 @@
 import { Effect } from "effect";
 import { call, implement } from "iii-effect";
 
+import { isOwn } from "./allow.ts";
 import { ask, gather } from "./backends.ts";
 import * as c from "./contracts.ts";
 import { cursorOf, tag } from "./ids.ts";
 import { BadId } from "./model.ts";
 import type { Chat, Message } from "./model.ts";
 import { newestFirst, note, pageAcross, plan, via, viaChat } from "./route.ts";
+import { settings } from "./settings.ts";
 
 export const backendsListLive = implement(c.backendsList, () =>
   Effect.gen(function* listing() {
@@ -159,6 +161,46 @@ export const peopleSearchLive = implement(c.peopleSearch, (input) =>
     const { answer } = yield* via("account", input, (b) => b.people);
     yield* note({ found: answer.people.length });
     return answer;
+  })
+);
+
+export const chatsOwnLive = implement(c.chatsOwn, () =>
+  Effect.gen(function* listing() {
+    const { ownChats } = yield* settings.get;
+    const chats = yield* Effect.all(
+      ownChats.map((id) =>
+        via("chat", { chat: id }, (b) => b.chat).pipe(
+          Effect.map(({ answer }) => ({
+            chat: id,
+            network: answer.chat.network,
+            title: answer.chat.title,
+          }))
+        )
+      ),
+      { concurrency: "unbounded" }
+    );
+    yield* note({ named: chats.length });
+    return { chats };
+  })
+);
+
+export const chatsOwnCandidatesLive = implement(c.chatsOwnCandidates, () =>
+  Effect.gen(function* proposing() {
+    const gathered = yield* gather((backend) =>
+      ask(backend, (b) => b.chats, { kind: "direct", limit: 100 })
+    );
+    const chats = gathered.answers.flatMap(({ answer, backend }) =>
+      answer.chats
+        .map(tag(backend).chat)
+        .filter(isOwn)
+        .map((each) => ({
+          chat: each.id,
+          network: each.network,
+          title: each.title,
+        }))
+    );
+    yield* note({ candidates: chats.length });
+    return { chats, unanswered: gathered.unanswered };
   })
 );
 

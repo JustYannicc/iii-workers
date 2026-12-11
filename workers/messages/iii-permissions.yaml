@@ -22,6 +22,8 @@ rules:
   - messages::get
   - messages::attachments::get
   - messages::people::search
+  - messages::chats::own
+  - messages::chats::own-candidates
   # Not listed, so each needs approval: every write (send, edit, delete, react, typing, pin,
   # chats::start, chats::create, chats::update, chats::mark-read, chats::mark-unread,
   # chats::members, chats::leave, people::block, polls::create, profile::update, calls::start,

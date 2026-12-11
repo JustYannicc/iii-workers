@@ -20,7 +20,7 @@ Start with `messages::accounts::list` or `messages::chats::list`: the ids they g
 
 - Email is iii's `email` layer, not this one.
 - Every write acts in the person's name and needs approval. It names who it is about in words: `to` (the chat's title, as `chats::list` shows it) and `network` beside a chat's id, and a `name` beside every person's id. The hub checks them before anything is done and refuses a mismatch with `NotWhatWasShown`.
-- A write that reaches another person (send, edit, unsend, react, start a chat or group, add people, polls, stories, calls) fails with `AwaitingPersonAllow` until a person's allow can be recorded for exactly that message; no approval or rule lifts it. Tell the person, and offer to draft the message for them to send; do not retry. A write to the person's own chat is not affected: to tell the person something, use `notify::send`.
+- A write that reaches another person (send, edit, unsend, react, start a chat or group, add people, polls, stories, calls) fails with `AwaitingPersonAllow` until a person's allow can be recorded for exactly that message; no approval or rule lifts it. Tell the person, and offer to draft the message for them to send; do not retry. A write to a chat the person named as their own (`messages::chats::own`) is not affected: to tell the person something, use `notify::send`. A chat that only looks like theirs is not one.
 - Writes to people keep a person's pace whoever calls: past it they fail with `TooFast` and its `retry_after_seconds`. Wait or ask the person; do not loop.
 - `send` is attempted once. If its answer is lost, check with `messages::get` (it finds a pending id) before sending again.
 - `NotSupported` means the network or backend cannot do it; its `route` says whether another route exists. Say so; do not retry.
@@ -48,6 +48,8 @@ Start with `messages::accounts::list` or `messages::chats::list`: the ids they g
 - `messages::react` — an emoji `reaction`, or `remove: true`
 - `messages::attachments::get` — an attachment's bytes, base64, refused above `most_bytes`
 - `messages::people::search` — people one `account` can message
+- `messages::chats::own` — the chats the person named as their own, the only ones a write reaches without a recorded allow
+- `messages::chats::own-candidates` — chats that look like the person's own, for them to name; looking like it decides nothing
 - `messages::chats::members` — `add` or `remove` people in a group; may answer `NotSupported`
 - `messages::chats::leave` — leave a group; may answer `NotSupported`
 - `messages::people::block` — block or unblock a `person`; may answer `NotSupported`

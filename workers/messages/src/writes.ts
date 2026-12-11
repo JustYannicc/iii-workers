@@ -1,13 +1,13 @@
 // The hub's writes. Each shows the person who approves it who it is about and on which network,
 // in words, and is checked against the real chat, account or person before anything happens. A
 // write that reaches other people also needs a person's recorded allow (allow.ts), which nothing
-// gives yet, so it is refused unless it goes to the person's own chat; and it keeps a person's
+// gives yet, so it is refused unless it goes to a chat the person named as their own; and it keeps a person's
 // pace, whoever calls.
 import { Effect } from "effect";
 import { implement } from "iii-effect";
 import type { FunctionSpec } from "iii-effect/contract";
 
-import { allowed, isOwn } from "./allow.ts";
+import { allowed } from "./allow.ts";
 import type { BackendContracts } from "./backend.ts";
 import { ask } from "./backends.ts";
 import * as c from "./contracts.ts";
@@ -15,6 +15,7 @@ import { split, tag } from "./ids.ts";
 import { BadId, NotWhatWasShown } from "./model.ts";
 import { pace } from "./pace.ts";
 import { note } from "./route.ts";
+import { settings } from "./settings.ts";
 
 const same = (a: string, b: string) =>
   a.trim().toLowerCase() === b.trim().toLowerCase();
@@ -64,13 +65,16 @@ const checkedChat = (input: {
     const { chat } = yield* ask(backend, (b) => b.chat, { chat: native });
     yield* differs("network", input.network, chat.network);
     yield* differs("to", input.to, chat.title);
-    yield* note({ backend, network: chat.network, own: isOwn(chat) });
+    // Named by its exact id in the settings, never judged by how the chat looks.
+    const { ownChats } = yield* settings.get;
+    const named = ownChats.includes(input.chat);
+    yield* note({ backend, named, network: chat.network });
     return {
       account: chat.account,
       backend,
+      named,
       native,
       network: chat.network,
-      own: isOwn(chat),
     };
   });
 
@@ -121,8 +125,8 @@ const inChat = <
     yield* checkedPeople(target.backend, target.account, people);
     if (reach === "others") {
       yield* allowed({
+        named: target.named,
         network: target.network,
-        own: target.own,
         to: input.to,
       });
       yield* pace(target.network);
@@ -137,7 +141,7 @@ const inChat = <
 
 /**
  * A write as an account: the account and the people it names checked; one that reaches others
- * needs the person's allow and keeps the pace. It is never to the person's own chat.
+ * needs the person's allow and keeps the pace. It never goes to a chat the person named as their own.
  */
 const asAccount = <
   I extends { readonly account: string; readonly network: string },
@@ -154,7 +158,7 @@ const asAccount = <
     const target = yield* checkedAccount(input);
     yield* checkedPeople(target.backend, target.native, people);
     if (reach === "others") {
-      yield* allowed({ network: target.network, own: false, to });
+      yield* allowed({ named: false, network: target.network, to });
       yield* pace(target.network);
     }
     const { network: _network, ...rest } = input;

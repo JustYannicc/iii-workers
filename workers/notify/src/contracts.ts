@@ -6,7 +6,7 @@ import { Schema } from "effect";
 import { CallFailed, defineFunction } from "iii-effect/contract";
 import { Failure as MessagesFailure } from "messages/contracts";
 
-/** The chat to deliver to is not set, or is not the person's own. */
+/** The person has named no chat of their own to deliver to. */
 export class NowhereToTell extends Schema.TaggedError<NowhereToTell>()(
   "NowhereToTell",
   {
@@ -28,9 +28,9 @@ const said = (description: string) => Schema.String.annotate({ description });
 
 export const notify = defineFunction({
   description:
-    "Tells the person something, in a chat of their own they already read: a title, a body, how urgent, a link that opens the thing, and actions to choose from.",
+    "Tells the person something, in a chat they named as their own and already read: a title, a body, how urgent, a link that opens the thing, and actions to choose from.",
   error: Failure,
-  // It writes, but only to the person's own chat: nobody else receives it.
+  // It writes, but only to a chat the person named as their own: nobody else receives it.
   guard: { facts: () => ({ effect: "write" as const }) },
   id: "notify::send",
   input: Schema.Struct({

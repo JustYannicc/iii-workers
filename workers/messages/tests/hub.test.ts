@@ -30,6 +30,7 @@ import {
   NoSuchBackend,
   NotSupported,
   AwaitingPersonAllow,
+  chatsOwn,
   NotWhatWasShown,
   peopleBlock,
   TooFast,
@@ -66,6 +67,53 @@ const chat = (id: string, last_activity: string): Chat => ({
   title: id,
   unread_count: 0,
 });
+
+const me = { id: "me", is_self: true, name: "Me" };
+/**
+ * What the stand-in backends say a chat is. Ids that say self are the person's own; the
+ * lookalikes look like it too, each the way a backend can mislead: a group whose new member
+ * the backend has not seen, a bridge that marks another identity as the account itself, a
+ * channel that counts only its owner.
+ */
+const chatAt = (id: string): Chat => {
+  const base = chat(id, "2026-12-01");
+  if (id.includes("self")) {
+    return {
+      ...base,
+      participant_count: 1,
+      participants: [me],
+      title: "Notes",
+    };
+  }
+  if (id.includes("unsynced-group")) {
+    return {
+      ...base,
+      kind: "group",
+      participant_count: 1,
+      participants: [me],
+      title: "Family",
+    };
+  }
+  if (id.includes("puppets")) {
+    const other = { id: "other", is_self: true, name: "Me" };
+    return {
+      ...base,
+      participant_count: 2,
+      participants: [me, other],
+      title: "Notes",
+    };
+  }
+  if (id.includes("channel")) {
+    return {
+      ...base,
+      kind: "group",
+      participant_count: 1,
+      participants: [me],
+      title: "Announcements",
+    };
+  }
+  return { ...base, title: "Ada" };
+};
 
 const backend = (name: string, failing = false) => {
   const b = backendContracts(name);
@@ -106,15 +154,7 @@ const backend = (name: string, failing = false) => {
     implement(
       b.chat,
       seen(b.chat.id, (input: { chat: string }) => ({
-        // A chat whose id says self is the account's own: its only participant is itself.
-        chat: input.chat.includes("self")
-          ? {
-              ...chat(input.chat, "2026-12-01"),
-              participant_count: 1,
-              participants: [{ id: "me", is_self: true, name: "Me" }],
-              title: "Notes",
-            }
-          : { ...chat(input.chat, "2026-12-01"), title: "Ada" },
+        chat: chatAt(input.chat),
       }))
     ),
     implement(
@@ -158,7 +198,6 @@ const backend = (name: string, failing = false) => {
   ] as const;
 };
 
-/** Rules that let every call through: a standing allow, as permissive as rules get. */
 /**
  * The rules, standing in: by default a standing rule that lets every call through, as permissive
  * as rules get; a test may have them hold the call instead.
@@ -210,7 +249,13 @@ const run = async <A, E>(
       RateLimiter.layer.pipe(Layer.provide(RateLimiter.layerStoreMemory))
     ),
     Layer.provide(
-      settings.of({ backendSeconds: 5, sendsPerHour: 60, sendsPerMinute: 2 })
+      settings.of({
+        backendSeconds: 5,
+        // The person's own chats, named once: the only chats a write reaches without an allow.
+        ownChats: ["alpha:self", "beta:!self:beeper.com"],
+        sendsPerHour: 60,
+        sendsPerMinute: 2,
+      })
     ),
     Layer.provideMerge(
       testLayer({
@@ -533,4 +578,42 @@ await test("a person a write names must still be found under that id with that n
   );
   assert.equal(wrong.result.failure.field, "person");
   assert.ok(!asked.some((each) => each.id.endsWith("::people::block")));
+});
+
+/** A send to a chat that only looks like the person's own: refused, and nothing sent. */
+const lookalike = async (chatId: string, to: string, how: string) => {
+  await test(`a chat that only looks like the person's own is refused: ${how}`, async () => {
+    const { result } = await run(
+      call(send, { chat: chatId, network: "WhatsApp", text: "x", to })
+    );
+    assert.ok(
+      result._tag === "Failure" && result.failure instanceof AwaitingPersonAllow
+    );
+    assert.ok(!asked.some((each) => each.id.endsWith("::send")));
+  });
+};
+
+await lookalike(
+  "alpha:unsynced-group",
+  "Family",
+  "a group whose new member the backend has not seen yet"
+);
+await lookalike(
+  "alpha:puppets",
+  "Notes",
+  "a chat whose bridge marks another identity as the account itself"
+);
+await lookalike(
+  "alpha:channel",
+  "Announcements",
+  "a channel that counts only its owner"
+);
+
+await test("the chats the person named are what messages::chats::own lists", async () => {
+  const { result: named } = await run(call(chatsOwn, {}));
+  assert.ok(named._tag === "Success");
+  assert.deepEqual(
+    named.success.chats.map((each) => each.chat),
+    ["alpha:self", "beta:!self:beeper.com"]
+  );
 });
