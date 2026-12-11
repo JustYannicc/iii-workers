@@ -250,7 +250,7 @@ A backend serves every operation of the contract with its own ids:
 - `info`, `areas::list`, `devices::list`, `states::list`, `actions::list`;
 - `reach`, the facts the rules judge a call by;
 - `act`, `history`, `media::search`, `media::browse`;
-- `image`, which takes calls from the layer alone: start its handler with `yield* fromLayer`, as `act` and `reach` do. The layer gives it a signed address; it PUTs the picture there and answers its type and size. The picture never crosses the engine.
+- `image`, which takes calls from the layer alone: start its handler with `yield* fromLayer()`, as `act` and `reach` do. The layer gives it a signed address; it PUTs the picture there and answers its type and size. The picture never crosses the engine.
 
 Every list takes `cursor` and `limit` and answers `next_cursor` (null on the last page). A backend reports each state change to `home::changes::report`; the layer takes the backend's name from the calling worker, as the engine names it, never from the payload, and refuses a report from a worker that serves no backend. `home::backends::list` shows it at once. The layer uses only a backend whose `info` answers the `CONTRACT` it speaks, and lists the others with the reason.
 
@@ -258,8 +258,8 @@ A backend's name is its worker's name, and an engine runs one worker per name, s
 
 What the layer relies on, which every backend does:
 
-- **Only the layer may act.** `act` and `reach` refuse any caller but the worker `home`, read from the invocation (`CurrentInvocation`), never the payload, so a call cannot go around the rules by calling the backend directly. Agents are denied `<backend>::*` as well: agent-guard denies `*::home::*` by default.
-- **Only the layer may request an image.** `image` also starts with `yield* fromLayer`: it PUTs the picture to the signed address the layer gives it, so a direct caller cannot choose where the backend sends a camera's picture.
+- **Only the layer may act.** `act` and `reach` refuse any caller but the worker `home`, read from the invocation (`CurrentInvocation`), never the payload, so a call cannot go around the rules by calling the backend directly. `act` is `onBehalf: "acts_physically"` with `approvedBy: "home::actions::call-sensitive"`: the layer judged the call everyday or asked the person, so the backend asks nobody, and `pnpm check:worker` holds its handler to start with `yield* fromLayer()`. Agents are denied `<backend>::*` as well: agent-guard denies `*::home::*` by default.
+- **Only the layer may request an image.** `image` also starts with `yield* fromLayer()`: it PUTs the picture to the signed address the layer gives it, so a direct caller cannot choose where the backend sends a camera's picture.
 - **`reach` reports everything a call reaches**, each entity the call names included, with the members of groups and scenes. An entity whose effect the backend cannot see through (a script, an automation, a template entity, a scene from an integration) is reported `opaque`, and the layer treats opaque as sensitive. What it leaves out needs a person. A backend that cannot tell whether an entity stands behind another (`hidden`), what shares its device (`siblings`) or what an action runs (`opaque`), as a protocol that reports none of it, reports every entity it reaches `opaque`: every call through it then needs a person, which is the right answer when nothing can be judged.
 - **Ids are plain parts**, as above, in everything it answers.
 

@@ -87,6 +87,26 @@ test("a backend write that refuses every caller but its hub first, behind a hub 
   );
 });
 
+test("home's fromLayer refuses every caller but the layer, as fromHub does", () => {
+  assert.deepEqual(
+    onBehalfProblems(
+      [backend()],
+      served("    yield* fromLayer();\n    return yield* client.send(input);"),
+      context()
+    ),
+    []
+  );
+  // Named but not called first, it is the same miss as fromHub's.
+  assert.equal(
+    onBehalfProblems(
+      [backend()],
+      served("    yield* client.send(input);\n    yield* fromLayer();"),
+      context()
+    ).length,
+    1
+  );
+});
+
 test("a backend handler that does not refuse other callers first is named", () => {
   for (const [body, says] of [
     [
