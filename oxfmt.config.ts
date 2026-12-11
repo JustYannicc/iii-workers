@@ -8,5 +8,9 @@ export default defineConfig({
   ignorePatterns: [
     ...(ultracite.ignorePatterns ?? []),
     "packages/atlassian/openapi/*.json",
+    // shadcn's registry items as its CLI fetches them, and the registry as its CLI builds it; the
+    // example's tests compare them with what the CLI does, so they stay byte for byte.
+    "examples/shadcn-atoms/registry-source/**",
+    "examples/shadcn-atoms/registry/r/**",
   ],
 });
