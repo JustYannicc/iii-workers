@@ -4,7 +4,7 @@ import { Id } from "connect/service";
 // change the day its route is built: today it fails with NeedsAnotherRoute, naming that route.
 import { Schema } from "effect";
 import { reads, writes } from "google-suite";
-import { defineFunction } from "iii-effect";
+import { defineFunction } from "iii-effect/contract";
 
 import { ListEntry, Setting, WorkingHours } from "./calendar-shapes.ts";
 import {

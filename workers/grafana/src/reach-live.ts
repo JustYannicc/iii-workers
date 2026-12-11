@@ -1,7 +1,7 @@
 // The handlers of reach.ts: any endpoint, a drawn dashboard, and the planned routes.
 import { Effect, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
-import type { FunctionSpec } from "iii-effect";
+import type { FunctionSpec } from "iii-effect/contract";
 
 import {
   apiGet,

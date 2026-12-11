@@ -3,7 +3,7 @@
 // is built, the contract stays and only its handler here changes.
 import { Effect } from "effect";
 import { implement } from "iii-effect";
-import type { FunctionSpec } from "iii-effect";
+import type { FunctionSpec } from "iii-effect/contract";
 
 import {
   admitParticipant,

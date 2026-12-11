@@ -3,7 +3,7 @@
 import { Clock, Deferred, Duration, Effect, Exit, Fiber, Option } from "effect";
 import type { Schema } from "effect";
 import { Workflow, WorkflowEngine } from "effect/workflow";
-import type { CallFailed } from "iii-effect";
+import type { CallFailed } from "iii-effect/contract";
 
 import { makeInflight } from "./inflight.ts";
 import type { Journal } from "./journal.ts";

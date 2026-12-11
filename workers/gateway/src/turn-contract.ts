@@ -1,7 +1,7 @@
 // One model turn the front door relayed, as facts: who asked, which model, how it went, the
 // tokens. Never the text of the request or the answer, never a key.
 import { Schema } from "effect";
-import { defineFunction } from "iii-effect";
+import { defineFunction } from "iii-effect/contract";
 
 const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
 

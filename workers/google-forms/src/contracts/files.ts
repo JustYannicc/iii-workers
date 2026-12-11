@@ -4,7 +4,7 @@ import { Id } from "connect/service";
 // checking the file is a Google Form.
 import { Schema } from "effect";
 import { writes } from "google-suite";
-import { defineFunction } from "iii-effect";
+import { defineFunction } from "iii-effect/contract";
 
 import { account, Failure, formId, NeedsAnotherRoute } from "./shared.ts";
 

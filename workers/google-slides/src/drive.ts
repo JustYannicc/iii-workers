@@ -6,7 +6,7 @@ import { ServiceRefused, UnexpectedAnswer } from "connect/service";
 import { Effect } from "effect";
 import { getFile } from "google-drive/contracts";
 import { call, CallFailed, EvlogLogger } from "iii-effect";
-import type { FunctionSpec } from "iii-effect";
+import type { FunctionSpec } from "iii-effect/contract";
 
 import { service } from "./service.ts";
 

@@ -2,7 +2,7 @@
 // bytes, as base64, which the generated operations leave to two calls (an upload to the desk,
 // then attaching it) or answer as Atlassian's JSON.
 import { Schema } from "effect";
-import { defineFunction } from "iii-effect";
+import { defineFunction } from "iii-effect/contract";
 
 import {
   account,

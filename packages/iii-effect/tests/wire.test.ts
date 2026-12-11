@@ -6,7 +6,7 @@ import { test } from "node:test";
 import { Cause, Effect, Exit, Schema } from "effect";
 
 import { defineFunction, registration } from "../src/contract.ts";
-import { CallFailed } from "../src/errors.ts";
+import { CallFailed } from "../src/failures.ts";
 import { callFailure, InvalidInput, wireError } from "../src/wire.ts";
 
 class NameTooLong extends Schema.TaggedError<NameTooLong>()("NameTooLong", {

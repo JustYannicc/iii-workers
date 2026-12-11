@@ -2,7 +2,7 @@
 // route will do it for an agent, and where the person does it.
 import { Effect } from "effect";
 import { implement } from "iii-effect";
-import type { FunctionSpec } from "iii-effect";
+import type { FunctionSpec } from "iii-effect/contract";
 
 import {
   changePassword,

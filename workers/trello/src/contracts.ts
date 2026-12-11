@@ -4,7 +4,7 @@
 // Outputs keep Trello's own field names, so what a person sees in Trello's API docs holds here.
 import { Id } from "connect/service";
 import { Schema } from "effect";
-import { defineFunction } from "iii-effect";
+import { defineFunction } from "iii-effect/contract";
 
 import { service } from "./service.ts";
 

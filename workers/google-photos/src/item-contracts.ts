@@ -4,7 +4,7 @@ import { Id } from "connect/service";
 // person's own photos are reached by picking (google-photos::sessions::create).
 import { Schema } from "effect";
 import { reads, writes } from "google-suite";
-import { defineFunction } from "iii-effect";
+import { defineFunction } from "iii-effect/contract";
 
 import {
   AlbumId,

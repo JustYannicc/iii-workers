@@ -3,7 +3,7 @@
 // person's name. Google lets an app end a call or manage members only in spaces it made itself.
 import { Schema } from "effect";
 import { reads, writes } from "google-suite";
-import { defineFunction } from "iii-effect";
+import { defineFunction } from "iii-effect/contract";
 
 import {
   account,

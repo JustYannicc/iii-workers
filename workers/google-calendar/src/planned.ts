@@ -7,7 +7,7 @@
 // nothing here signs in.
 import { Effect } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
-import type { FunctionSpec } from "iii-effect";
+import type { FunctionSpec } from "iii-effect/contract";
 
 import { NeedsAnotherRoute } from "./common.ts";
 import {

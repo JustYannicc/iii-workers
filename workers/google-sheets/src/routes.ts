@@ -3,7 +3,7 @@
 // The wide event names the capability.
 import { Effect } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
-import type { FunctionSpec } from "iii-effect";
+import type { FunctionSpec } from "iii-effect/contract";
 
 import type { Failure } from "./contracts.ts";
 import {

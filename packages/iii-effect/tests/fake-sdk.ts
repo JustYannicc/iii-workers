@@ -7,7 +7,7 @@ import { randomBytes } from "node:crypto";
 import { context, trace, TraceFlags } from "@opentelemetry/api";
 import { InvocationError } from "iii-sdk";
 
-import { isRecord } from "../src/event-safe.ts";
+import { isRecord } from "../src/is-record.ts";
 import type { SdkClient } from "../src/sdk-client.ts";
 import { memoryState } from "../src/state.ts";
 

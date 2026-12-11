@@ -1,7 +1,7 @@
 /* oxlint-disable no-redeclare -- a schema and its type share a name. */
 // Search across GitLab, a group or a project; releases; and any other endpoint of GitLab's API.
 import { Schema } from "effect";
-import { defineFunction } from "iii-effect";
+import { defineFunction } from "iii-effect/contract";
 
 import { Issue } from "./issues.ts";
 import { MergeRequest } from "./mrs.ts";

@@ -5,7 +5,7 @@
 // worker on admin.google.com) and sends nothing, so the gap is never silent.
 import { Effect } from "effect";
 import { EvlogLogger, implement, serve } from "iii-effect";
-import type { FunctionSpec } from "iii-effect";
+import type { FunctionSpec } from "iii-effect/contract";
 
 import {
   createSupportCase,

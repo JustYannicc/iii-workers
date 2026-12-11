@@ -3,10 +3,7 @@
 import type { EnrichContext } from "evlog";
 
 import { cleanPaths } from "./host-paths.ts";
-
-/** A plain object, not an array. */
-export const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
+import { isRecord } from "./is-record.ts";
 
 // Large enough for a real event, small enough that one runaway field cannot flood the logs.
 export const MAX_EVENT_BYTES = 64 * 1024;

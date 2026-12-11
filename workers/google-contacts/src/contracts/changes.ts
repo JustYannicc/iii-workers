@@ -2,7 +2,7 @@
 // one is a write. Google asks that writes for one person be sent one after another.
 import { Schema } from "effect";
 import { writes } from "google-suite";
-import { defineFunction } from "iii-effect";
+import { defineFunction } from "iii-effect/contract";
 
 import { ContactFields, PersonDetails } from "./person.ts";
 import { account, Changed, ContactName, Failure } from "./shared.ts";

@@ -3,7 +3,8 @@ import { SeverityNumber, getLogger } from "@iii-dev/helpers/observability";
 import { ROOT_CONTEXT, TraceFlags, trace } from "@opentelemetry/api";
 import type { DrainContext, WideEvent } from "evlog";
 
-import { isRecord, jsonSafe } from "./event-safe.ts";
+import { jsonSafe } from "./event-safe.ts";
+import { isRecord } from "./is-record.ts";
 
 const SEVERITY: Record<string, SeverityNumber> = {
   debug: SeverityNumber.DEBUG,

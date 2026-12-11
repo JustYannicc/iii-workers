@@ -5,7 +5,7 @@ import { Id } from "connect/service";
 // fails with NotOffered naming it. Each function takes the inputs it will keep.
 import { Schema } from "effect";
 import { reads, writes } from "google-suite";
-import { defineFunction } from "iii-effect";
+import { defineFunction } from "iii-effect/contract";
 
 import { Done, NotOffered, refusing } from "./routes.ts";
 import { account, Failure, Range, sheet_id, spreadsheet_id } from "./shared.ts";

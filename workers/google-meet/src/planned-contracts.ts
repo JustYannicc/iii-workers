@@ -4,7 +4,7 @@
 // it fails with NotOffered, naming what is missing and the route planned.
 import { Schema } from "effect";
 import { reads, writes } from "google-suite";
-import { defineFunction } from "iii-effect";
+import { defineFunction } from "iii-effect/contract";
 
 import {
   account,

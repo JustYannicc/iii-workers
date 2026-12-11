@@ -2,7 +2,7 @@
 // what to do instead. Nothing is sent. The wide event names the function.
 import { Effect } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
-import type { FunctionSpec } from "iii-effect";
+import type { FunctionSpec } from "iii-effect/contract";
 
 import {
   IMPOSSIBLE,

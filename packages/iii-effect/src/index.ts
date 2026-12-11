@@ -34,7 +34,7 @@ export type {
 } from "./service.ts";
 // The invocation a handler runs in, with the worker that called it (as the engine names it).
 export { CurrentInvocation } from "./service.ts";
-export { CallFailed, ObserveFailed } from "./errors.ts";
+export { CallFailed, ObserveFailed } from "./failures.ts";
 export { EvlogLogger } from "evlog/effect";
 export { defineSession } from "./session.ts";
 export type { Session } from "./session.ts";

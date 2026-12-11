@@ -8,7 +8,7 @@ import {
   observe,
   serve,
 } from "iii-effect";
-import type { CallFailed } from "iii-effect";
+import type { CallFailed } from "iii-effect/contract";
 
 import type { Inflight } from "./inflight.ts";
 import type { Journal } from "./journal.ts";

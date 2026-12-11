@@ -4,7 +4,7 @@
 // and a caller's code does not change the day its route lands: today it fails with NotOffered,
 // naming why and the route planned.
 import { Schema } from "effect";
-import { defineFunction } from "iii-effect";
+import { defineFunction } from "iii-effect/contract";
 
 import {
   account,

@@ -5,7 +5,7 @@ import { Id } from "connect/service";
 // listed and revoked without its code, a contact point read with its secrets blanked. What needs
 // the credential itself kept for later waits for connect to keep it in the secret store.
 import { Schema } from "effect";
-import { defineFunction } from "iii-effect";
+import { defineFunction } from "iii-effect/contract";
 
 import { NeedsAnotherRoute } from "./reach.ts";
 import { grafana } from "./service.ts";

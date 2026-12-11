@@ -2,7 +2,7 @@
 // function anyway, so an agent that reaches for it learns why it cannot be done and what to do
 // instead, rather than finding nothing; it always fails with NotPossible.
 import { Schema } from "effect";
-import { defineFunction } from "iii-effect";
+import { defineFunction } from "iii-effect/contract";
 
 import { account, Failure, site } from "./shared.ts";
 

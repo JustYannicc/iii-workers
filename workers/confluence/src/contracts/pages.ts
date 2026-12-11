@@ -2,7 +2,7 @@
 // Sites, search, spaces and pages: the contracts. Pages read back as text and as storage format.
 import { Site } from "atlassian";
 import { Schema } from "effect";
-import { defineFunction } from "iii-effect";
+import { defineFunction } from "iii-effect/contract";
 
 import {
   account,

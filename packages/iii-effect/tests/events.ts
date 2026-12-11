@@ -1,5 +1,5 @@
 // Reading wide events in tests, whose fields are `unknown`.
-import { isRecord } from "../src/event-safe.ts";
+import { isRecord } from "../src/is-record.ts";
 
 /** The value at a dotted path (`iii.caller.function`), or `undefined`. */
 export const at = (value: unknown, dotted: string): unknown => {

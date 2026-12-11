@@ -2,7 +2,7 @@
 // Finding and reading files.
 import { Schema } from "effect";
 import { Missed, reads } from "google-suite";
-import { defineFunction } from "iii-effect";
+import { defineFunction } from "iii-effect/contract";
 
 import { ID, LINK } from "../links.ts";
 import { account, Failure, FileId } from "./common.ts";

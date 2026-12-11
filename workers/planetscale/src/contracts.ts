@@ -4,7 +4,7 @@ import { Id } from "connect/service";
 // Every function only reads and is marked `readOnly`, except creating and deleting a branch.
 // The metrics and Query Insights contracts are in performance-contracts.ts.
 import { Schema } from "effect";
-import { defineFunction } from "iii-effect";
+import { defineFunction } from "iii-effect/contract";
 
 import {
   account,

@@ -2,7 +2,7 @@
 // Timers in Zoho People's time tracker, and a manager's decision on a timesheet. Zoho lets a
 // timer run only for the person who started it, and its "stop" pauses: the time log stays.
 import { Schema } from "effect";
-import { defineFunction } from "iii-effect";
+import { defineFunction } from "iii-effect/contract";
 
 import {
   Day,

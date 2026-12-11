@@ -1,6 +1,6 @@
 // The contracts for how a branch is doing: its metrics over time and now, and Query Insights.
 import { Schema } from "effect";
-import { defineFunction } from "iii-effect";
+import { defineFunction } from "iii-effect/contract";
 
 import {
   dir,
