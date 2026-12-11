@@ -17,11 +17,11 @@ Every entry was checked on 8 December 2026 against iii `ba3b5fe` (0.28.0-rc.4), 
 | Status                    | Entries |
 | ------------------------- | ------: |
 | Filed                     |      13 |
-| To file as a pull request |      69 |
+| To file as a pull request |      70 |
 | To file as an issue       |      17 |
 | Ours, not upstream        |      19 |
 | Withdrawn                 |      11 |
-| **All**                   | **129** |
+| **All**                   | **130** |
 
 | Filing | Entry | State | Looked after by |
 | --- | --- | --- | --- |
@@ -261,6 +261,12 @@ iii's agentic spec (`tech-specs/2026-06-08-agentic/README.md:500-505`) says the 
 Status: **pr** to iii-hq/iii (`engine/src/cli`): a version argument on `iii update`.
 
 `iii update` goes only to the latest release and takes no version (`main.rs:250-262`, `update.rs:95-200`), so an engine that must stay on the minor its workers' SDK shares (the one-version-line rule) cannot be kept patched by iii itself. Workers already stay inside their range through `compose::update`. A `--within minor` (or a version argument) would let a host keep the engine current without a script of its own.
+
+### `compose::update`: a dry run
+
+Status: **pr** to iii-hq/iii (`crates/iii-compose`): prepared as `compose::update-check` on the fork branch `feat/compose-update-check`, not filed yet; filing waits for the ledger dispatcher; thread: Upstream: compose::update dry run, title to confirm.
+
+`compose::update` cannot say what it would change without changing it, so a host that wants to see or log what an update would move before running it resolves versions itself. The change adds `compose::update-check` beside it, as `compose::engine-check` sits beside `compose::engine-update`: it takes the update's `file`, `worker` and `workers`, runs the update's own resolution (one shared function, not a second resolver), and answers for each worker the locked version, the version it would get, the selector the file would declare, and why it stays (`current`, `pinned`, `path`, `not_requested`, `unreached`), writing, downloading and restarting nothing. Checked again at iii `ccc8151`: no dry run, plan or check exists for workers; `compose::engine-check` covers only the engine. A bare `compose::update` declares `latest` for every package it selects: only a named worker stays inside the selector the file declares.
 
 ### Publish dates, and a minimum age on `compose::update`
 
