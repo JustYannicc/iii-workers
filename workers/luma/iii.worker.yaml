@@ -1,0 +1,19 @@
+iii: v1
+name: luma
+language: javascript
+description: Luma events from both sides, as a guest and as a host - events, registrations, tickets, guests, check-in, and changes raised as events - for any Luma account connected through Connect.
+deploy: bundle
+manifest: package.json
+license: Apache-2.0
+repo: https://github.com/JustYannicc/iii-workers
+tags:
+  - luma
+  - events
+  - tickets
+  - guests
+  - registrations
+  - calendar
+  - automations
+scripts:
+  start: node dist/index.js
+iii_engine_version: ">=0.27.0 <0.28.0"
