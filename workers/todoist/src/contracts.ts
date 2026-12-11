@@ -271,3 +271,38 @@ export const createComment = defineFunction({
   }),
   output: Comment,
 });
+
+/** `todoist::on-task-changed`: one task created, changed, completed or deleted. Ids only. */
+export const TaskChange = Schema.Struct({
+  account: Schema.String.annotate({
+    description: "The connected account the task belongs to.",
+  }),
+  at: Schema.String.annotate({
+    description: "When it happened, as Todoist recorded it (RFC 3339).",
+  }),
+  event_id: Schema.String.annotate({
+    description:
+      "The same for the same change: an event can come twice, so act once per event_id.",
+  }),
+  kind: Schema.Literals([
+    "created",
+    "changed",
+    "completed",
+    "deleted",
+  ]).annotate({
+    description:
+      "created, completed and deleted say what happened; changed is anything else (edited, moved, rescheduled, reopened).",
+  }),
+  project_id: Schema.optionalKey(Id),
+  task_id: Id,
+});
+export type TaskChange = typeof TaskChange.Type;
+
+export const taskChanged = defineFunction({
+  description:
+    "Called by todoist once per task created, changed, completed or deleted in the account its settings name. Observe it and filter on input.kind or input.project_id; read the task with todoist::tasks::get. Only todoist calls it.",
+  id: "todoist::on-task-changed",
+  input: TaskChange,
+  output: TaskChange,
+  private: true,
+});

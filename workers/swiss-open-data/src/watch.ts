@@ -6,7 +6,7 @@
 // starts the same way.
 import { Effect, Option, Result, Schema } from "effect";
 import { KeyValueStore } from "effect/persistence";
-import { call, EvlogLogger } from "iii-effect";
+import { EvlogLogger, raise as raiseEvent } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 import { cronForInterval, schedule } from "iii-effect-adapters/schedule";
 
@@ -106,7 +106,7 @@ export const watchDisruptions = Effect.gen(function* watchDisruptions() {
     "disruptions",
     found,
     (each) => each.id,
-    (each) => raise(call(onDisruption, each), onDisruption.id)
+    (each) => raise(raiseEvent(onDisruption, each), onDisruption.id)
   );
 });
 
@@ -124,7 +124,7 @@ export const watchWarnings = Effect.gen(function* watchWarnings() {
     (region) => `${region.warning.id} ${region.warning.area}`,
     (region) =>
       raise(
-        call(onWarning, {
+        raiseEvent(onWarning, {
           ...region.warning,
           postcodes: postcodes
             .filter((point) => covers(region, point.location))

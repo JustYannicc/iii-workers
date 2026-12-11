@@ -2,12 +2,14 @@ import { Layer } from "effect";
 import { consolePage, layer, runMain, serve } from "iii-effect";
 
 import manifest from "../package.json" with { type: "json" };
+import { itemEvents } from "./events.ts";
 import {
   listItemsLive,
   describeOrderLive,
   placeOrderLive,
 } from "./functions.ts";
 import { service } from "./service.ts";
+import { settings } from "./settings.ts";
 
 // The SDK copies every function's input and output into the engine's traces, which anyone who
 // can read traces sees. A service worker returns what it reads from a person's account, so it
@@ -21,14 +23,16 @@ const worker = layer({
   version: manifest.version,
 });
 
-// The functions, and the description connect needs, registered when the worker starts.
+// The functions, the event and the poll behind it, and the description connect needs, registered
+// when the worker starts. The settings layer sits between them and the connection.
 // Its page in iii's console: ui/build.mjs writes ui/dist, which pnpm pack-worker ships beside the code.
 const page = consolePage(new URL("../ui/dist/", import.meta.url));
 
 runMain(
   Layer.mergeAll(
     serve(listItemsLive, placeOrderLive, describeOrderLive),
+    itemEvents.layer,
     service.registered,
     page
-  ).pipe(Layer.provide(worker))
+  ).pipe(Layer.provide(settings.layer), Layer.provide(worker))
 );

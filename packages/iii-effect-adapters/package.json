@@ -5,6 +5,7 @@
   "license": "Apache-2.0",
   "type": "module",
   "exports": {
+    "./changes": "./src/changes.ts",
     "./config": "./src/config.ts",
     "./front-door": "./src/front-door.ts",
     "./http-api": "./src/http-api.ts",

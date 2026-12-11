@@ -5,6 +5,7 @@
 import { Effect, Layer } from "effect";
 import { implement, memoryState, serve, testLayer } from "iii-effect";
 import type { MemoryState } from "iii-effect";
+import { CallFailed } from "iii-effect/contract";
 
 import { AsvzUnavailable, SignInRequired } from "../src/contracts.ts";
 import { egressStatus, egressVerify, proofsLayer } from "../src/egress.ts";
@@ -48,6 +49,8 @@ export interface Options {
   /** The pace's gap; the real one is a second, tests use less. */
   readonly gapMs?: number;
   readonly state?: MemoryState;
+  /** Every event raised fails at the engine with this code, as a timeout or a refusal does. */
+  readonly raiseFails?: "TIMEOUT" | "FORBIDDEN";
   /** How long a proof of the route is trusted; a minute unless said. */
   readonly proofTrustMs?: number;
   /** The tailscale worker's route: up unless said otherwise, and verified unless said otherwise. */
@@ -121,7 +124,11 @@ export const routeStandIn = (
 /** The worker against a stand-in ASVZ: what it sent, and the events it raised. */
 export const standIn = (asvz: Asvz, options: Options = {}) => {
   const sent: Sent[] = [];
-  const raised: { id: string; event: unknown }[] = [];
+  const raised: {
+    id: string;
+    event: unknown;
+    dispatch: "auto" | "remote" | undefined;
+  }[] = [];
   const answer = (request: Request, signedIn: boolean, account?: string) =>
     Effect.suspend(
       (): Effect.Effect<Answer, AsvzUnavailable | SignInRequired> => {
@@ -165,12 +172,26 @@ export const standIn = (asvz: Asvz, options: Options = {}) => {
     Layer.provide(settings.of({ ...defaults, ...options.settings })),
     Layer.provideMerge(
       testLayer({
-        intercept: (made, proceed) =>
-          Effect.sync(() => {
-            if (made.functionId.startsWith("asvz::on-")) {
-              raised.push({ event: made.payload, id: made.functionId });
-            }
-          }).pipe(Effect.andThen(proceed)),
+        intercept: (made, proceed) => {
+          if (!made.functionId.startsWith("asvz::on-")) {
+            return proceed;
+          }
+          raised.push({
+            dispatch: made.dispatch,
+            event: made.payload,
+            id: made.functionId,
+          });
+          const code = options.raiseFails;
+          return code === undefined
+            ? proceed
+            : Effect.fail(
+                new CallFailed({
+                  code,
+                  functionId: made.functionId,
+                  message: `the engine answered ${code}`,
+                })
+              );
+        },
         state: options.state ?? memoryState(),
       })
     )

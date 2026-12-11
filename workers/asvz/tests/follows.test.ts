@@ -360,3 +360,62 @@ await test("following a lesson again raises its opening no second time", async (
   await again.run(call(check, {}));
   assert.deepEqual(again.raised, []);
 });
+
+// Events go through the engine, where a raise can time out or be refused. The job still ends
+// well and keeps what it saw: a failed raise is logged and passed over, never raised again.
+const throughFailedRaises = async (code: "TIMEOUT" | "FORBIDDEN") => {
+  const state = memoryState();
+  let fields: LessonFields = {
+    enrollmentFrom: fromNow(-1000),
+    enrollmentUntil: fromNow(3_600_000),
+    ends: fromNow(7_200_000),
+    participantCount: 60,
+    participantsMax: 60,
+    starts: fromNow(3_600_000),
+  };
+  const asvz = () => ok(lesson(fields));
+  const options = {
+    raiseFails: code,
+    settings: { checkEveryMinutes: 0 },
+    state,
+  };
+  const first = standIn(asvz, options);
+  await first.run(call(follow, { lesson_id: 800_001 }));
+  const opened = await first.run(call(check, {}));
+  assert.ok(opened._tag === "Success", JSON.stringify(opened));
+  assert.equal(opened.success.ran, true);
+  assert.deepEqual(
+    first.raised.map(({ dispatch, id }) => ({ dispatch, id })),
+    [{ dispatch: "remote", id: "asvz::on-enrolment-opening" }]
+  );
+
+  fields = { ...fields, participantCount: 59, rooms: ["Halle B"] };
+  const second = standIn(asvz, options);
+  const changed = await second.run(call(check, {}));
+  assert.ok(changed._tag === "Success", JSON.stringify(changed));
+  assert.equal(changed.success.ran, true);
+  assert.deepEqual(
+    second.raised.map(({ dispatch, id }) => ({ dispatch, id })),
+    [
+      { dispatch: "remote", id: "asvz::on-lesson-moved" },
+      { dispatch: "remote", id: "asvz::on-place-freed" },
+    ]
+  );
+
+  // What was seen was kept: the engine back, nothing is raised a second time.
+  const after = standIn(asvz, { settings: { checkEveryMinutes: 0 }, state });
+  const quiet = await after.run(call(check, {}));
+  assert.ok(quiet._tag === "Success");
+  assert.deepEqual(after.raised, []);
+  const listed = await after.run(call(listFollows, {}));
+  assert.ok(listed._tag === "Success");
+  assert.equal(listed.success.follows.length, 1);
+};
+
+await test("a raise that times out fails no look, and what was seen is kept", async () => {
+  await throughFailedRaises("TIMEOUT");
+});
+
+await test("a raise the engine refuses fails no look, and what was seen is kept", async () => {
+  await throughFailedRaises("FORBIDDEN");
+});

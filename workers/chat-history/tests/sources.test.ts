@@ -96,7 +96,7 @@ await test("an import raises on-conversations-changed with ids, and an unchanged
   const folder = dataDir();
   offer(chats());
   raised.length = 0;
-  const { events } = await run(
+  const { dispatched, events } = await run(
     Effect.gen(function* twice() {
       yield* call(importConversations, { source: SOURCE });
       yield* call(importConversations, { source: SOURCE });
@@ -114,6 +114,7 @@ await test("an import raises on-conversations-changed with ids, and an unchanged
     source: SOURCE,
   });
   assert.equal(raised.length, 1);
+  assert.deepEqual(dispatched, ["remote"]);
   assert.deepEqual(raised[0], {
     added: 3,
     changed: 0,
@@ -122,6 +123,34 @@ await test("an import raises on-conversations-changed with ids, and an unchanged
     removed: 0,
     source: SOURCE,
   });
+});
+
+/** An import while every raise of on-conversations-changed fails with `code`. */
+const importWhileRaiseFails = async (code: string) => {
+  offer(chats());
+  const { dispatched, result } = await run(
+    call(importConversations, { source: SOURCE }),
+    { raiseFails: code }
+  );
+  assert.ok(
+    result._tag === "Success",
+    `the import failed: ${JSON.stringify(result)}`
+  );
+  assert.deepEqual(result.success.conversations, {
+    added: 3,
+    changed: 0,
+    removed: 0,
+    unchanged: 0,
+  });
+  assert.deepEqual(dispatched, ["remote"]);
+};
+
+await test("an import whose raise times out still succeeds", async () => {
+  await importWhileRaiseFails("TIMEOUT");
+});
+
+await test("an import whose raise the engine refuses still succeeds", async () => {
+  await importWhileRaiseFails("FORBIDDEN");
 });
 
 await test("status names each source, what it says of itself, and what the index holds", async () => {

@@ -6,7 +6,7 @@
 import { randomUUID } from "node:crypto";
 
 import { Context, Effect, Layer, Ref } from "effect";
-import { call, EvlogLogger, implement } from "iii-effect";
+import { EvlogLogger, implement, raise } from "iii-effect";
 
 import {
   ImportGone,
@@ -166,8 +166,21 @@ export const ingestFinishLive = implement(
         source: target.source,
       };
       if (event.added + event.changed + event.removed > 0) {
-        // Nobody observing is fine; a raise that fails is on its own wide event, never the import's.
-        yield* call(onConversationsChanged, event).pipe(Effect.ignore);
+        // Nobody observing is fine. A raise that fails never fails the import: it is said on this
+        // import's wide event with the engine's code, and the event is not raised again.
+        yield* raise(onConversationsChanged, event).pipe(
+          Effect.catchTag("CallFailed", ({ code, message }) =>
+            Effect.sync(() => {
+              log.set({ on_changed: { code, raised: false } });
+            }).pipe(
+              Effect.andThen(
+                Effect.logWarning(
+                  `chat-history::on-conversations-changed was not raised (${code}): ${message}`
+                )
+              )
+            )
+          )
+        );
       }
       const result = {
         conversations: {

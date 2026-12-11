@@ -5,7 +5,8 @@ import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 
 import type { AnySpec, FunctionSpec } from "./contract.ts";
-import type { CallFailed, ObserveFailed } from "./failures.ts";
+import { CallFailed } from "./failures.ts";
+import type { ObserveFailed } from "./failures.ts";
 import { IIIWorker } from "./service.ts";
 import type { ObserveOptions, ObserveSource } from "./service.ts";
 import { callFailure, decodeOutput, encodeInput } from "./wire-call.ts";
@@ -51,6 +52,34 @@ type FunctionRef = string | AnySpec;
 const functionId = (ref: FunctionRef) =>
   typeof ref === "string" ? ref : ref.id;
 
+/** A raise's options: a call's, without `dispatch`, which is always `remote`. */
+export type RaiseOptions = Omit<CallOptions, "dispatch">;
+
+/**
+ * Raise an event this worker hosts (`<worker>::on-<thing>`): always through the engine, so an
+ * answer means the engine took the event and passes it on to observers itself, and a refusal
+ * means it did not. A plain `call` of a function the worker hosts runs it in this process: its
+ * observers are fed from a buffer the SDK sends a few milliseconds after the answer, lost if the
+ * worker stops right after. Tell what a failure proves with `neverLanded`.
+ */
+export const raise = <I, O, E>(
+  event: FunctionSpec<I, O, E>,
+  input: I,
+  options: RaiseOptions = {}
+): Effect.Effect<O, E | CallFailed, IIIWorker> =>
+  call(event, input, { ...options, dispatch: "remote" });
+
+const NEVER_LANDED = new Set(["function_not_found", "FORBIDDEN"]);
+
+/**
+ * Whether a failed `raise` never reached anyone: the engine refused it (`function_not_found`,
+ * `FORBIDDEN`), so the event is still due. Any other failure may have landed (`TIMEOUT`, an
+ * interruption, a lost answer; a raise made while the worker had no connection is held by the
+ * SDK and fails as `TIMEOUT`, which does not say whether it was sent).
+ */
+export const neverLanded = (failure: { readonly _tag: string }): boolean =>
+  failure instanceof CallFailed && NEVER_LANDED.has(failure.code);
+
 /**
  * Run `target` on every call of `source` for as long as the scope lives. Succeeds once the
  * observer is active; the observer is disposed when the scope closes. `options` limit it, such
@@ -82,3 +111,15 @@ export const reconnects: Stream.Stream<void, never, IIIWorker> = Stream.unwrap(
     return worker.reconnects;
   })
 );
+
+/**
+ * Whether anything observes `ref`, a function this worker hosts, as the engine last told it:
+ * skip work nobody would receive. False while the connection is down.
+ */
+export const isObserved = (
+  ref: FunctionRef
+): Effect.Effect<boolean, never, IIIWorker> =>
+  Effect.gen(function* isObservedByAnyone() {
+    const worker = yield* IIIWorker;
+    return worker.isObserved(functionId(ref));
+  });

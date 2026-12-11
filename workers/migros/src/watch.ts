@@ -5,7 +5,7 @@
 // A look that cannot reach the shop raises nothing and says why on its wide event; the next look
 // tries again, never sooner.
 import { DateTime, Duration, Effect, Layer, Schema } from "effect";
-import { call, EvlogLogger, implement } from "iii-effect";
+import { EvlogLogger, implement, raise as raiseEvent } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 
 import { cartOf } from "./cart.ts";
@@ -130,7 +130,7 @@ const lookAtCart = (
     if (newlyOut.length > 0) {
       counts.cartUnavailable = newlyOut.length;
       yield* raise(
-        call(onCartUnavailable, {
+        raiseEvent(onCartUnavailable, {
           ...tag,
           products: newlyOut.map((line) => ({
             id: line.product.id,
@@ -167,7 +167,7 @@ export const look = (
       if (fresh || (from !== undefined && from !== order.state)) {
         counts.ordersChanged += 1;
         yield* raise(
-          call(onOrderChanged, {
+          raiseEvent(onOrderChanged, {
             ...tag,
             ...(from === undefined ? {} : { from }),
             order: order.id,
@@ -203,7 +203,9 @@ export const look = (
         .filter((each) => !known.includes(each.id))
         .slice(0, MOST_SLOTS)) {
         counts.slotsOpened += 1;
-        yield* raise(call(onSlotOpened, { ...tag, slot, watch: watch.id }));
+        yield* raise(
+          raiseEvent(onSlotOpened, { ...tag, slot, watch: watch.id })
+        );
       }
     }
 

@@ -127,6 +127,12 @@ export class IIIWorker extends Context.Service<
       target: string,
       options: ObserveOptions
     ) => Effect.Effect<void, ObserveFailed, Scope.Scope>;
+    /**
+     * Whether any observer, on any worker, is listening to a function this worker hosts, as the
+     * engine last told this connection: false while the connection is down, true again as soon
+     * as the engine hands the observers back. Cheap: nothing is sent.
+     */
+    readonly isObserved: (functionId: string) => boolean;
     /** Emits each time the connection to the engine is back after it was lost. */
     readonly reconnects: Stream.Stream<void>;
     /** How long `serve` lets running invocations finish at shutdown before interrupting them. */

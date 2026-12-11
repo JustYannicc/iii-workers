@@ -12,6 +12,7 @@ Parts of [Effect](https://effect.website) 4.2.1 that run on an iii engine: each 
 | `RateLimiterStore` for `RateLimiter` | `iii-effect-adapters/rate-limiter-store` | `state`: `get`, `compare-and-set` | a limit holds across every worker on the engine whose clocks agree | not fair under contention; no adaptive limiting |
 | A lock across workers (`withLock`) | `iii-effect-adapters/lock` | `state`: `compare-and-set`; `get` when a waiter gives up | one holder at a time while the lease runs | the lease is the only guarantee: no fencing, no renewal while held |
 | A job on a `Cron` (`schedule`) | `iii-effect-adapters/schedule` | `cron`: observes `cron::on-tick`; `state` for `claim` and `missed` | each fire is one invocation with its own wide event; with `missed`, run once if this worker's clock is within `grace` of the engine host's | fires missed while nobody observed are lost, or run once with `missed` |
+| A service's changes as an event (`changes`) | `iii-effect-adapters/changes` | the event's own observers (`isObserved`); `state`: `get`, `compare-and-set` for the cursor | while observed, each change emitted at least once, in the service's order within a poll; nothing polled while nobody observes | delivery to each observer is iii's: at most once, nothing kept for one that is away |
 | A work queue (`defineQueue`) | `iii-effect-adapters/queue` | `queue`: `queue::define`, `engine::queue::enqueue` | journaled once enqueued (not fsynced), delivered at least once | no dedup, no delay, unordered unless `fifo` |
 | A `Stream` in a payload or result | `iii-effect-adapters/stream` | the engine's streams, through the SDK | backpressure reaches the writer; an early stop cancels it, late | read once; a writer's typed failure arrives as `STREAM_ABORTED` |
 | `Metric` | `iii-effect-adapters/metrics` | the SDK's OpenTelemetry meter, read with `engine::metrics::list` | every kind reaches the engine, last values included | in the engine's memory for one hour; histograms become counters |
@@ -220,6 +221,131 @@ runMain(sweep.layer.pipe(Layer.provide(worker)));
 - Not done: running each missed fire (a catch-up runs once for all of them); a record of fires kept by the engine; durability of the record beyond the state worker's 5-second flush.
 
 **iii functions:** observes `cron::on-tick` with `args: { expression }`; `state::compare-and-set` with `claim`; `state::get` and `state::compare-and-set` with `missed`, and its own function for each check. **Live script:** `live/schedule.ts` needs the `cron` and `state` workers; it stops and restarts its workers to show a catch-up at a tick and at start, removes its state keys, and checks no observer or function is left.
+
+### Changes
+
+A service's changes as an event, offered the way iii's stock workers offer theirs (`email::on-new-mail`, `state::on-changed`): a private function `<worker>::on-<thing>` that only the worker calls and anyone observes. For a service whose webhooks cannot reach the engine, `changes({ event, poll, every, … })` polls behind it. Each tick is one call of `<event>::poll` (internal, with its own wide event), which asks the service what changed since a cursor kept in `state` and raises the event once per change.
+
+**Events.** A worker that raises events about content in a service (a new release, a task changed, a change to a list) follows these rules, whether it polls with `changes()`, which gives all nine, or raises from a webhook or a backend of its own:
+
+- **At least once, never promised exactly once.** It raises an event first and then records that it did by compare-and-set, so a crash or a lost record between the two raises it again rather than losing it.
+- **An `event_id` that depends only on the change itself,** the same in every copy and different for every change, which a subscriber that must act once deduplicates on. For a release it is the service, account and item. For a change of state it is the record and something that only grows: the service's own change time or version for that record where it has one, otherwise a counter kept with the record and advanced by the same compare-and-set that records the change. It is never built from the states themselves, which repeat when a state goes back and forth, nor from anything a single look may fail to fetch.
+- **A starting point, then only what was raised.** A worker's first look records what already exists as its starting point and raises nothing for it. After that, only what was raised is recorded as seen; something that does not yet qualify (a broadcast still live) is not recorded.
+- **Nothing lost silently.** A look that could not record what it raised, or that skipped something it could not read, says so on its wide event with a code.
+- **Raising again is bounded by what a failure proves.** A worker raises through the engine (`raise(event, payload)` from `iii-effect`, which calls with `dispatch: "remote"`), so an answer means the engine took the event and passes it on to observers itself, and a refusal means it did not. With the default dispatch a function the worker hosts runs in its own process: observers still get the event, but from a buffer the SDK sends a few milliseconds after the call has answered, so a worker that stops right after the answer loses the event although the raise succeeded. A try is claimed by compare-and-set immediately before that event's raise. A raise the engine refused (iii's `function_not_found` or `FORBIDDEN`) never landed: the event stays due and is raised again at every look, without bound. A raise that landed but could not be recorded, or that may have landed (it timed out, as `TIMEOUT`, was interrupted, or its answer was lost), counts toward a number of attempts the worker's README names; once it is reached, the worker stops raising that event and reports `gave_up`. A raise made while the worker has no connection to the engine is held by the SDK and fails as `TIMEOUT` when the connection is not back in time, which does not say whether it was sent, so it counts. A raise that fails leaves that event due and the look goes on to the next one: order across events is not promised, only that each event's own attempts are counted.
+- **Giving up is final.** When a worker gives up on an event (its attempts at a raise that may have landed are used up), it removes it from the due list, records it as seen, and reports `gave_up` with the `event_id` on the wide event. A restart or another copy does not bring it back. So the promise is at least once, except for an event the worker gave up on, which is always reported with its id. Only events the engine refused stay due, and those are what the cap bounds.
+- **A full due list holds the look.** At most N events wait to be raised per account (a setting, default 1,000, named in the README). When the list is full, the look does not advance: it records nothing new as seen, does not move its cursor, reports `due_full` with a code on every look, and raises again what is due. Once the engine takes events again the list drains and the look carries on from where it stopped. Nothing is re-baselined, since a first look raises nothing for what exists and would lose what was not recorded.
+- **An unreadable record stops the look.** A record the worker cannot read is never replaced by a new starting point, which would raise nothing for what it held and lose what was due. The look raises nothing, moves nothing, and says `record_unreadable` on every look until a person clears the record with the worker's named reset function, a write that agents are denied.
+- **What an event carries.** What identifies the change, and what is public about it (a public video's title, channel and link). Never private content: a message's text, a health value, an amount, nor the service-side account name, email or id of a person. The person's own account label (connect's label for a linked account) may go. Each worker's README says what its events carry.
+
+**The `event_id` recipe.** `changes()` takes the id from the change (`C extends { event_id: string }`) and never builds one. Build it as `<account>/<record id>/<what only grows>`: the service's own change time or version of the record (Todoist's `updated_at`, Google Calendar's `updated`), never the poll's cursor or sync token (two copies reading the same cursor would then raise one change under two ids), never the kind of change (which depends on what the cursor already covered), never the record's content. A deletion or a cancellation is marked and keeps the service's change time (`<account>/<record id>/deleted/<time>`), so a record deleted, restored and deleted again is deleted twice; only where the service reports it with nothing but the record's id does a fixed marker stand alone, and a subscriber that dedupes then drops a second deletion. **What a poll must guarantee about ids it builds.** `changes()` receives only the `event_id`, so a poll that builds one from a counter of its own owns that counter's promise: a held look asks again from the same cursor, and the same change must come out with the same id whatever else changed meanwhile, in every copy. A counter kept per record in the cursor does: it is written with the cursor, by its compare-and-set, and read back unchanged by a held look. A running counter over a list the service may reorder does not, and neither does anything read from the clock or counted in memory.
+
+```ts
+import { Effect, Layer, Schema } from "effect";
+import { defineFunction, runMain } from "iii-effect";
+import { changes, PollFailed } from "iii-effect-adapters/changes";
+
+import { api, settings, worker } from "./shop.ts";
+
+const OrderChange = Schema.Struct({
+  event_id: Schema.String,
+  order_id: Schema.String,
+  kind: Schema.Literals(["placed", "shipped"]),
+});
+// The event: what identifies the change. Subscribers read the order through the worker's functions.
+export const orderChanged = defineFunction({
+  description:
+    "Called by shop once per order placed or shipped. Only shop calls it.",
+  id: "shop::on-order-changed",
+  input: OrderChange,
+  output: OrderChange,
+  private: true,
+});
+
+const orders = changes({
+  // How many tries a change may have before it is given up on: a setting.
+  attempts: Effect.map(settings.get, ({ eventAttempts }) => eventAttempts),
+  event: orderChanged,
+  every: Effect.map(
+    settings.get,
+    ({ pollSeconds }) => `${pollSeconds} seconds` as const
+  ),
+  // One request per tick. Without a cursor, answer only where now is.
+  poll: (cursor) =>
+    api.ordersSince(cursor).pipe(
+      Effect.map(({ orders, next }) => ({
+        changes: orders.map((order) => ({
+          // The record and the shop's own change time: the same in every copy.
+          event_id: `${order.id}/${order.updated_at}`,
+          kind: order.status,
+          order_id: order.id,
+        })),
+        cursor: next,
+      })),
+      Effect.mapError((e) => new PollFailed({ reason: e.message }))
+    ),
+});
+
+runMain(
+  orders.layer.pipe(Layer.provide(settings.layer), Layer.provide(worker))
+);
+```
+
+**Options.** Besides `event`, `poll` and `every`, each a setting where it is a number or a duration:
+
+| Option | Default | What it does |
+| --- | --- | --- |
+| `attempts` | 5 | Tries a change may have before it is given up on (`gave_up`) |
+| `dueLimit` | 1,000 | Changes waiting behind a held cursor before each look says `due_full` |
+| `raisesPerLook` | 25 | Raises one look makes; the rest stay due, unclaimed (`more_due`), and the next look comes a second later |
+| `lookLimit` | 2 minutes | How long one look may take; a look past it fails, as after a call lost in an engine restart, and its lock's lease is this and 30 seconds |
+| `keys` | one record, `""` | The keys that each keep their own records, lock and due list (one per account; one per channel under an account), read every look; `poll(cursor, key)` is asked once per key, and one key failing does not hold the others |
+| `also`, `route` | `event` alone | More events of the same change raised from the same look (an upload, a live stream); `route(change)` names the event a change goes on, and the look runs while any of them is observed |
+| `whileObserved` | `true` | `false` looks at every tick with nobody observing, for a worker whose starting point or tracking must run regardless |
+| `slot` | scope `changes`, key the event's id | Where the records are kept |
+
+A poll can say what it skipped (`unreadable`), why it started again (`restarted`), and codes of the worker's own (`said`, such as `beyond_newest`), which the look reports beside its own. It reads the clock itself where it needs the time.
+
+**What it guarantees**
+
+- Nothing is polled while nothing observes the events (unless `whileObserved: false`): the loop asks the SDK's `isObserved` (what the engine last told this connection; no call is sent) before every tick, and the look checks again. A restarted worker sees the observers that were there at once.
+- One poll per tick and key however many observe, every `every` (read before each wait, at least 10 s). The loop waits 10 s before its first poll, so a restart does not poll the moment it is back. A poll answering `more: true`, or a look that left changes due past `raisesPerLook`, is followed by another a second later.
+- A look has `lookLimit`: a call in flight when the engine restarts is never answered, so a look that has not finished by then fails, and the next tick looks. A `PollFailed` (the service said 429, 5xx, timed out) doubles the wait, up to 30 minutes and never below its `retry_after_ms`, and resets on the next success; with `keys`, only when every key failed. The engine not answering (a restart) waits one tick.
+- **Two records per key**, each written by its own compare-and-set: the cursor (scope `changes`, key the event's id, or `<that>/<key>`) and, beside it at `<that>#due`, what is due behind it (each change's tries, the changes raised while the cursor is held, those given up on, and the look that last wrote it). Every write of either carries the record's `version` and one, the emptying of the due list included, so a record never returns to a value a stalled copy read before: that copy's compare-and-set conflicts and it raises nothing. Every write of the due list also carries `cursor_version`, the cursor's version it was planned from, and a look reads the due list before the cursor: a look whose due list was planned from a newer cursor than the one it read stops with `not_recorded`, asking the service nothing (its own writes never leave that: a reset came between its two reads, and another look started again after it), and one whose due list is older than its cursor (the cursor moved and the list was not emptied after it) starts the list afresh. A due list missing beside a cursor reads as unreadable, never as empty. A claim rewrites only the due list; the cursor is written at most once a look, when it moves. Keep a key's cursor small: one key per source, rather than one cursor holding every source.
+- **The order of writes**, and what a crash between them leaves: 0. A first look (no cursor): the due list first, planned from the cursor about to be written, then the cursor; a crash between the two leaves no cursor, and the next look starts again. A restart (a cursor and its due list there): the cursor first, then the due list emptied, as in 3; a crash between the two leaves a due list planned from an older cursor, which the next look drops. So there is never a cursor without its due list, nor a due list planned from a newer cursor than the one beside it, and a restart whose writes fail is tried again at the next look.
+  1. Each claim: a compare-and-set of the due list, from what this look last wrote of it, immediately before that change's raise. A look that loses this compare stops there and never re-reads; another copy carries on. A crash after a claim and before its raise leaves that one try counted, and the change still due.
+  2. Each raise. A crash after a raise was taken and before the next write of the due list leaves it unmarked as raised: the next look raises it again, under a claim of its own (at least once).
+  3. When nothing behind the cursor is due: the cursor, by compare-and-set from what the look read, and only then the due list emptied. A crash between the two leaves the cursor moved and a due list holding only what is now behind it, which the next look drops; emptying first would lose the counts and let a change be tried past `attempts`.
+  4. When something is still due: the due list alone, with what was raised, tried and given up on; the cursor is not written. If that write fails, the look says `not_recorded`: what it held (the raised marks, a try given back) is lost, and the next look raises those changes again under claims of their own.
+- **Bytes a look writes**, for a cursor of `P` bytes and a due list of `D` (about the length of each change's `event_id` and a count, for the changes waiting): each claim sends the due list twice (the expected value and the new one), so `2·D` a claim, at most `raisesPerLook` claims; the cursor, when it moves, `2·P`; emptying the due list, `2·D`. A look of 25 raises over a due list of 25 short ids is about 25 × 2 × 1.5 KB, some 75 KB, whatever the cursor's size, and the cursor's bytes once.
+- **At least once.** The changes of a look are raised in the order `poll` gave them, each claimed in the due list immediately before its raise. The cursor moves, by compare-and-set from the value the look read, only once nothing behind it is due, and the due list then empties. A crash or a lost record in between raises again under the same `event_id`.
+- **A failed raise holds nothing else.** It leaves that change due and the look goes on to the next one; what was raised meanwhile is kept as raised in the due list, so the next look raises only what is still due. Order across changes is not promised.
+- **A starting point.** The first look of a key (no cursor), and a look whose `poll` answers `restarted` (`token_dropped`, `account_changed`, `settings_changed`: the cursor could not be used), records where now is, raises nothing, and says `starting_point`. While nothing observes, the cursor stays: the first subscriber back gets what changed meanwhile, as long as the service still honours the cursor.
+- **Raising again, bounded by what a failure proves**, `attempts` tries per change.
+  - Each raise goes through the engine (`raise`, with `dispatch: "remote"`), never in-process, so the engine's answer says whether it took the event, and a worker that stops right after the answer does not lose it.
+  - A try is claimed by compare-and-set immediately before that event's raise: one claim per raise, never a reserve of several. A look stopped part way leaves at most the one raise in flight counted, and that raise may have landed. A claim whose answer is lost costs one try of one change, and the look stops there (`not_recorded`).
+  - A raise the engine refused (`function_not_found`, `FORBIDDEN`) never landed: its try is given back, in the look's next write of the due list, which is a compare-and-set over the record holding this look's own token, so a give-back never takes away a try another copy made. Any other failure (`TIMEOUT`, interrupted, an answer lost) may have landed and keeps its try.
+  - The count of tries is kept in the due list and advanced by the same compare-and-set that claims, so a restart or another copy continues it; the bound is per event, not per copy.
+  - Once a change has had `attempts` tries, the look gives up on it: it is not raised, the look says `gave_up` with its id (`changes.gave_up`, and `gave_up` in the answer), and the rest go on. Giving up is final: the id is kept in the due list while the cursor is held, so neither a restart nor another copy raises or reports it again, and once the cursor moves past it, it is behind the cursor for good. The look that gives up reports the id whatever its write answers, so an id given up on is reported at least once, possibly twice, never zero times, except when the worker stops in the middle of that look and its wide event is lost. `gave_up` can come with other codes: read the `gave_up` field.
+- **A full due list holds the look**, `dueLimit` changes pending: taken onto the due list (tried, or refused and given back) and neither raised nor given up on. Once that many are pending, the look takes no new change onto the due list: the others wait at the service, behind the held cursor, and are neither claimed nor raised. The look says `due_full` (and `changes.due`, how many are pending) at every look until the engine takes events again; then the pending drain and the look takes the next ones from where it stopped. What was raised while the cursor is held stays on the due list until the cursor moves, so it is bounded by what one poll answers: a poll pages (`more: true`) rather than answering more than it can hold.
+- **An unreadable record stops the look.** A cursor or due list this version cannot read is never replaced by a starting point: the look raises nothing, moves nothing, and says `record_unreadable` (with the record's scope and key, and how to clear it) at every look. `<event>::poll::reset` (internal, a write, denied to agents by agent-guard's `*::poll::*`) clears a key's two records, and the next look starts from now; what was due is not raised.
+- **Nothing lost silently.** The poll's wide event carries `changes.event`, `changes.found`, `changes.emitted`, `changes.more`, `changes.skipped` (`nobody observes`, `already polling`, `another copy is looking`, `first poll: starting from now`), `changes.restarted`, `changes.said`, and `changes.codes`, each with its details: `raise_refused` and `raise_failed` (`changes.failed`: the change's id, the engine's code, the reason), `not_recorded` (`changes.not_recorded`, the ids raised), `gave_up` (`changes.gave_up`), `due_full` (`changes.due`), `more_due`, `starting_point`, `restarted`, `record_unreadable` (`changes.record_unreadable`), and `unreadable` (`changes.unreadable`, what `poll` said it skipped). The poll function answers the same, and with `keys`, each key's look in `looks`.
+- **Size.** iii's stock `state` worker (0.23.5, on iii 0.27.1) took a 16 MiB value by `state::set` and by `state::compare-and-set`, and read it back whole; no smaller limit was found (`live/state-size.ts`). It saves every 5 seconds, so a large record costs at every write: hence one key per source and a due list beside the cursor.
+
+**What it does not**
+
+- iii delivers each call of the event to each observer at most once and keeps nothing for an observer that is away: while others observe, one that is away misses what they got. A subscriber that must not miss anything after an absence reads the current state through the worker's functions when it is back.
+- No order across changes or polls is promised to an observer: a failed raise lets later changes go first, and the engine runs deliveries concurrently.
+- A worker runs as one copy: the engine refuses a second process with the same worker name. Should two copies still overlap (a restart), a look holds a lock per key (`iii-effect-adapters/lock`, scope `<scope>-looking`, a lease of `lookLimit` and 30 s), and a copy that finds another looking skips that tick with `another copy is looking`. **The lock saves work; the count in the due list is the bound.** A lease is judged by two machines' clocks: the holder writes when its claim ends by its own clock, and a waiter compares that with its own. A look ends within `lookLimit` by the holder's clock and the lease runs 30 s past it, so the lock keeps copies apart while the waiter's clock runs no more than 30 s ahead of the holder's. A lease can still run out (a waiter's clock further ahead, a look stalled) and two copies then look at once; each try is claimed by compare-and-set immediately before its raise, so only one of them claims from a given record and the other stops, and a change is still tried at most `attempts` times. The state worker saves every 5 seconds without fsync: a hard kill of it can roll the cursor back, and the changes since are raised again.
+- Webhooks: none of ours reach an engine kept off the internet. A service whose webhooks can reach it calls the same event from its webhook handler, with the same contract, and needs no `changes()`.
+
+**What proves it**
+
+- Proven on a scratch engine: `workers/todoist/live/task-events.ts` runs the todoist worker against a stand-in for connect and Todoist (which refuses to start where connect is served) and a subscriber written with the plain SDK, through restarts of the worker, the subscriber and the engine under Compose: every change arrived once, without a task's words. `live/private-events.ts`: a call of a private event by another worker is refused by the engine (`FORBIDDEN`: only the worker that hosts it calls it), while its observer gets what the worker raises; the `::poll` function, internal only, runs for any caller, which is why agent-guard denies `*::poll` and `*::poll::*` (and `*::on-*`) to agents. `live/state-size.ts`: the size above.
+- Proven in tests, in CI: `tests/changes-restarts.test.ts`: a copy stalled after reading its due list, and one stalled after reading its cursor, while another copy timed the change out and gave it up, raise nothing (tried exactly `attempts` times, `gave_up` once); with the due list read first, the version or the cursor tie alone closes both, and the test fails with both removed, or with the cursor read first and no tie; a subscriber that knows only the event's id receives every change while it observes, after the worker restarts, after it was away itself (nothing polled meanwhile), and after the engine was away (calls failing, no observer known), and after calls of a poll were never answered, each once; a second copy trying to look while the first looks skips, and the change is raised once; with the lease run out and two copies looking at once, a change that keeps timing out is still tried exactly `attempts` times. `tests/changes-reset.test.ts`: a look that read its due list before a reset and its cursor after another look started again stops and asks the service nothing (the test fails without that check). `tests/changes.test.ts`: nothing polled while unobserved, or polled regardless with `whileObserved: false`; the first poll starts from now; changes in order and the cursor moved; a failed raise leaves only that change due while the rest go out; a raise that timed out gives up after `attempts` tries with `gave_up`; the bound holds per event across a restart and another copy, and two copies taking turns never raise one event more often than it; giving up reported once with its id and never raised again, reported even when its write lands and the answer is lost; a raise the engine refused stays due past `attempts` and goes out once the engine answers; a full due list keeps the cursor and says `due_full`, then each change arrives once; a look stopped at its first raise three times gives up no change it never raised; a claim's answer lost three times costs that one change its tries; at most `raisesPerLook` raises a look, the rest next; an unreadable record stops every look until reset; changes raised and never recorded stop after `attempts` tries; a restart raises nothing, and a restart whose cursor write fails leaves the key looking, not stalled; a refusal keeps the cursor; the clock's tick and its backoff on `TestClock`; a poll by hand while another runs. `tests/changes-keys.test.ts`: a record per key, one key failing holding no other, the poll failing only when every key did, each change on the event its route names, the poll's own codes.
+- Not done: webhooks; per-subscriber cursors (every observer shares the one cursor).
+
+**iii functions:** `state::get`, `state::compare-and-set` (the cursor, the due list, and the lock that keeps copies apart), `state::delete` (the reset); the SDK's `isObserved`. Registers `<event>` (and each of `also`), `<event>::poll` and `<event>::poll::reset`.
 
 ### Queue
 
@@ -836,6 +962,7 @@ What they create is named `signalbox-live-…` (`signalbox_live_…` for tables 
 | `src/schedule-missed.ts` | The job's records in state: the fire claimed across copies, the last fire handled, the missed-fire check |
 | `src/schedule-owed.ts` | The catch-up owed in `"skip"` mode: one missed fire, run once the run in progress ends |
 | `src/cron-expression.ts` | `Cron` to iii's expression, the superset guard, `cronForInterval`; re-exported by `schedule` |
+| `src/changes.ts` | `changes`, `PollFailed`: a service's changes as an event, polled while observed |
 | `src/queue.ts` | `defineQueue`, `QueueConfig` and the `queue::define` contract |
 | `src/stream.ts` | `IIIStream`, `toIIIStream`, `fromIIIStream`, `StreamFailed` |
 | `src/metrics.ts` | `layer`: Effect's metric registry read into the SDK's meter |

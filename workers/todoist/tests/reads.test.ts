@@ -185,7 +185,9 @@ await test("exactly the functions that change nothing are read-only, and only th
       value !== null &&
       "id" in value &&
       typeof value.id === "string" &&
-      value.id.startsWith("todoist::")
+      value.id.startsWith("todoist::") &&
+      // An event is called only by this worker; agents observe it, never call it.
+      !("private" in value && value.private === true)
   );
   const writes = new Set([
     "todoist::comments::create",
