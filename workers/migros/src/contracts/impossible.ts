@@ -1,0 +1,61 @@
+// What a person does in the shop that no route does for an agent. Each has a function anyway, so
+// an agent that reaches for it learns why and where the person does it; it always fails with
+// NotPossible.
+import { Schema } from "effect";
+import { defineFunction } from "iii-effect";
+
+import { account, readOnly } from "./shapes.ts";
+
+export class NotPossible extends Schema.TaggedError<NotPossible>()(
+  "NotPossible",
+  { capability: Schema.String, reason: Schema.String }
+) {
+  override get message() {
+    return `${this.capability} cannot be done for an agent: ${this.reason}`;
+  }
+}
+
+export const PAYMENT = {
+  capability: "Payment methods",
+  reason:
+    "payment details never pass through a function. Checkout uses the payment method saved in the shop; the person adds or changes one in the shop's own account pages (Account, Payment methods).",
+};
+
+export const SIGN_IN = {
+  capability: "Signing in, the password and the second factor",
+  reason:
+    "they hand over the account itself. The person connects the account once on Connect's page in iii, and changes the password or second factor on Migros's own account pages.",
+};
+
+export const VOUCHER = {
+  capability: "Redeeming a Cumulus voucher",
+  reason:
+    "a voucher is money, and the shop takes it only in its own checkout pages, where the person picks which voucher to spend. Checkout here does not take one; migros::cumulus::vouchers lists them.",
+};
+
+export const redeemVoucher = defineFunction({
+  ...readOnly,
+  description: `Spends a Cumulus voucher on an order. Always fails with NotPossible: ${VOUCHER.reason}`,
+  error: NotPossible,
+  id: "migros::cumulus::redeem",
+  input: Schema.Struct({ account, voucher: Schema.NonEmptyString }),
+  output: Schema.Struct({ done: Schema.Boolean }),
+});
+
+export const paymentMethods = defineFunction({
+  ...readOnly,
+  description: `Shows or changes the account's payment methods. Always fails with NotPossible: ${PAYMENT.reason}`,
+  error: NotPossible,
+  id: "migros::account::payment",
+  input: Schema.Struct({ account }),
+  output: Schema.Struct({ done: Schema.Boolean }),
+});
+
+export const signIn = defineFunction({
+  ...readOnly,
+  description: `Signs in to Migros, or changes the password or second factor. Always fails with NotPossible: ${SIGN_IN.reason}`,
+  error: NotPossible,
+  id: "migros::account::sign-in",
+  input: Schema.Struct({ account }),
+  output: Schema.Struct({ done: Schema.Boolean }),
+});

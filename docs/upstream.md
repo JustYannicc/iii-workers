@@ -22,6 +22,13 @@ Every entry was checked on 8 December 2026 against iii `ba3b5fe` (0.28.0-rc.4), 
 | Ours, not upstream        |      19 |
 | Withdrawn                 |      12 |
 | **All**                   | **140** |
+| **All**                   | **136** |
+| Filed                     |      14 |
+| To file as a pull request |      71 |
+| To file as an issue       |      18 |
+| Ours, not upstream        |      19 |
+| Withdrawn                 |      11 |
+| **All**                   | **133** |
 
 | Filing | Entry | State |
 | --- | --- | --- |
@@ -527,6 +534,12 @@ Status: **filed** [iii-hq/workers#2116](https://github.com/iii-hq/workers/pull/2
 Review (11 December): both maintainer comments taken (`f966892a3`): an unreadable `--config` is told from an omitted one, and a malformed policy answer is reported without its value.
 
 A `policy` setting names a function the gate asks about a call none of its inline rules match; `never` and `always_ask` are checked before modes, grants and rules. Its spec described the consult; 1.1.13 had only inline patterns. Until it is merged the fork runs under the stock name.
+
+### `approval-gate`: say on the pending record that a person allowed it
+
+Status: **pr** to iii-hq/workers (`approval-gate`).
+
+A function that spends money (`migros::checkout::place`) wants to run only when a person allowed that very call, not merely because the gate let it through. Today nothing tells it: the harness puts only the session on the released call, and `approval::resolve` calls `harness::function::resolve` first, then deletes the record, then emits `approval::on-pending-resolved` (`approval-gate/src/functions/resolve.rs`), so the event comes after the call has run. The pending record does still exist while the released call runs, but it looks the same whether the person has decided or not. The change: before releasing an allowed call, `resolve` stores `decision: { outcome: "allow", decided_at }` on the record (and compares the stored record, not the read one, when it checks for a follow-up hold), so `approval::list-pending` and `approval::get-pending` show the decision while the call runs. `migros` refuses every spending call until a record carries it.
 
 ### `approval-gate`: let a hold lapse
 
