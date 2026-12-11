@@ -1,0 +1,19 @@
+# Agent permissions for the dropout worker. First match wins.
+#
+# Reading changes nothing, so an agent may read series, seasons, search and profiles without
+# approval. dropout::membership::change moves money: it is left out, so it needs approval. The
+# dropout::watching::… functions are internal; agents reach them through the watching layer,
+# whose own permissions hold its writes.
+#
+# No process loads this file at runtime: the live policy is the approval-gate configuration
+# entry of the deployment. This file records the posture the worker is written for.
+version: 1
+
+rules:
+  # Re-reads the worker's settings; only the configuration worker's event should run it.
+  - "!dropout::on-config-change"
+  - dropout::series::list
+  - dropout::series::get
+  - dropout::episodes::list
+  - dropout::videos::search
+  - dropout::profiles::list
