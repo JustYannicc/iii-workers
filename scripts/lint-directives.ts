@@ -17,14 +17,16 @@ import path from "node:path";
 /** A file-level directive: not `oxlint-disable-next-line` or `-line`. */
 const FILE_LEVEL = /^\s*(?:\/\*|\/\/)\s*oxlint-disable(?![\w-])/u;
 
-/**
- * One directive, from its name to the next one: tsrs honours it in any comment, after code, even
- * in a string. Without `rule:setting` pairs right after the name it is words about one.
- */
-const EFFECT_DIRECTIVE =
-  /^@effect-diagnostics(?<site>-next-line)?(?<rules>(?:\s+[\w*]+:[\w-]+)+)(?<rest>.*)$/su;
+/** A directive's name: tsrs honours one in any comment, after code, even in a string. */
+const EFFECT_DIRECTIVE = /^@effect-diagnostics(?<site>-next-line)?(?=\s)/u;
 
-/** Why it is there, after the rules. */
+/**
+ * A `rule:setting` anywhere after the name, as tsrs reads them: before or after other words, and
+ * after a comma. A directive with none is words about one.
+ */
+const RULE = /(?:\w+|\*):\w+(?:-\w+)?/gu;
+
+/** Why it is there, after the last rule. */
 const REASON = /^\s+--\s+\S/u;
 
 /**
@@ -62,20 +64,24 @@ export const effectSuppressionProblems = (
 ): string[] => {
   const directives = text.split("\n").flatMap((line, index) =>
     line.split(/(?=@effect-diagnostics)/u).flatMap((part) => {
-      const groups = EFFECT_DIRECTIVE.exec(part)?.groups;
-      return groups === undefined
+      const name = EFFECT_DIRECTIVE.exec(part);
+      const after = part.slice(name?.[0].length ?? 0);
+      const found = [...after.matchAll(RULE)];
+      const last = found.at(-1);
+      return name === null || last === undefined
         ? []
         : [
             {
-              groups,
               number: index + 1,
-              rules: (groups.rules ?? "").trim().split(/\s+/u),
+              reason: after.slice(last.index + last[0].length),
+              rules: found.map((rule) => rule[0]),
+              site: name.groups?.site,
             },
           ];
     })
   );
-  const problems = directives.flatMap(({ groups, number, rules }) => [
-    ...(groups.site === undefined
+  const problems = directives.flatMap(({ number, reason, rules, site }) => [
+    ...(site === undefined
       ? [
           `${file}:${number}: an @effect-diagnostics directive for the whole file. Fix: one @effect-diagnostics-next-line on the line before each site`,
         ]
@@ -86,10 +92,10 @@ export const effectSuppressionProblems = (
         (rule) =>
           `${file}:${number}: ${rule} is not one named rule :off (* is every rule, skip-file the whole file, a severity hides as much). Fix: \`<rule>:off\` on the line before the site`
       ),
-    ...(REASON.test(groups.rest ?? "")
+    ...(REASON.test(reason)
       ? []
       : [
-          `${file}:${number}: an @effect-diagnostics directive without a reason. Fix: say why after \` -- \`, or fix what it hides`,
+          `${file}:${number}: an @effect-diagnostics directive without a reason after its last rule. Fix: say why after \` -- \`, or fix what it hides`,
         ]),
   ]);
   const count = directives.reduce((sum, { rules }) => sum + rules.length, 0);

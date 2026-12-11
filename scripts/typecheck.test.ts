@@ -1,7 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { diagnosticsOf, projectProblems } from "./typecheck.ts";
+import {
+  diagnosticsOf,
+  projectProblems,
+  shipsTsrs,
+  tsrsTarget,
+} from "./typecheck.ts";
 import { projectsOf } from "./worker-shape.ts";
 
 const ok = { exitCode: 0, output: "" };
@@ -74,4 +79,14 @@ await test("tsrs failing without a diagnostic is a problem; tsrs skipped leaves 
     /tsrs exited 1 without a diagnostic/u
   );
   assert.deepEqual(projectProblems("p", ok, undefined), []);
+});
+
+await test("tsrs runs where @effect/tsgo ships it; musl and 32-bit ARM are skipped", () => {
+  assert.equal(shipsTsrs(tsrsTarget("linux", "x64", "2.36")), true);
+  assert.equal(shipsTsrs(tsrsTarget("darwin", "arm64", undefined)), true);
+  assert.equal(shipsTsrs(tsrsTarget("win32", "x64", undefined)), true);
+  assert.equal(tsrsTarget("linux", "x64", undefined), "linux-x64-musl");
+  assert.equal(shipsTsrs(tsrsTarget("linux", "x64", undefined)), false);
+  assert.equal(shipsTsrs(tsrsTarget("linux", "arm", "2.36")), false);
+  assert.equal(shipsTsrs(tsrsTarget("freebsd", "x64", undefined)), false);
 });

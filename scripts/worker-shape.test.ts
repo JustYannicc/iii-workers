@@ -395,6 +395,20 @@ await test("@effect-diagnostics directives say why, and are counted exactly", ()
   );
   assert.equal(every.length, 1);
   assert.match(every[0] ?? "", /\*:off is not one named rule/u);
+  // tsrs reads a rule anywhere after the name: after words, and after the reason.
+  const sneaky = effectSuppressionProblems(
+    "a.ts",
+    [
+      `// ${directive}-next-line schemaNumber:off -- needed floatingEffect:off`,
+      `// ${directive}-next-line because schemaNumber:off -- why`,
+    ].join("\n"),
+    3
+  );
+  assert.equal(sneaky.length, 1);
+  assert.match(
+    sneaky[0] ?? "",
+    /^a\.ts:1: .*without a reason after its last rule/u
+  );
   // Words about directives are not directives.
   assert.deepEqual(
     effectSuppressionProblems(

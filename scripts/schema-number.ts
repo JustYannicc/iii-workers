@@ -1,9 +1,10 @@
 // Effect's `schemaNumber` diagnostic, fixed where it is mechanical: `Schema.Number` becomes
 // `Schema.Finite` and `Schema.NumberFromString` becomes `Schema.FiniteFromString`. Both refuse
 // NaN and ±Infinity, which this repository's contracts never carry (AGENTS.md: numbers are
-// `Schema.Finite` or `Schema.Int`). Left alone: a `Schema.Number` already checked with `isInt` or
-// `isFinite`, which the diagnostic accepts, and a line under a `schemaNumber:off` directive.
-// Whether a number is an integer is a judgement, so `Schema.Int` stays yours: read the diff.
+// `Schema.Finite` or `Schema.Int`). Left alone: a `Schema.Number` whose first check is `isInt` or
+// `isFinite`, which the diagnostic accepts, and a line under a `schemaNumber:off` directive. Only
+// `Schema.`-qualified uses change; an alias (`S.Number`) is yours. Whether a number is an integer
+// is a judgement, so `Schema.Int` stays yours too: read the diff.
 // Rerunnable; a second run changes nothing.
 //   pnpm schema-number                    every tracked TypeScript file
 //   pnpm schema-number workers/notes      the files under these paths

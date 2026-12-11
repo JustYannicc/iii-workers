@@ -79,16 +79,44 @@ export const diagnosticsOf = (output: string) => {
   return { effect, plain };
 };
 
+/** Where @effect/tsgo ships tsrs (its launcher's list; it publishes other platform packages too). */
+const TSRS_TARGETS = new Set([
+  "darwin-arm64",
+  "darwin-x64",
+  "linux-x64-gnu",
+  "linux-arm64-gnu",
+  "win32-x64",
+  "win32-arm64",
+]);
+
+/** The tsrs build a platform needs: Linux builds are per C library, glibc ("gnu") or musl. */
+export const tsrsTarget = (
+  platform: string,
+  arch: string,
+  glibc: unknown
+): string => {
+  let libc = "";
+  if (platform === "linux") {
+    libc = glibc === undefined ? "-musl" : "-gnu";
+  }
+  return `${platform}-${arch}${libc}`;
+};
+
+/** Whether @effect/tsgo ships tsrs for `target`. */
+export const shipsTsrs = (target: string) => TSRS_TARGETS.has(target);
+
 /** Why tsrs cannot run here, or undefined when it can. */
 const tsrsMissing = (): string | undefined => {
   const report: unknown = process.report.getReport();
   const header =
     isRecord(report) && isRecord(report.header) ? report.header : {};
-  if (
-    process.platform === "linux" &&
-    header.glibcVersionRuntime === undefined
-  ) {
-    return `linux-${process.arch} with musl, for which @effect/tsgo ships no build`;
+  const target = tsrsTarget(
+    process.platform,
+    process.arch,
+    header.glibcVersionRuntime
+  );
+  if (!shipsTsrs(target)) {
+    return `${target}, for which @effect/tsgo ships no tsrs`;
   }
   try {
     // From where pnpm keeps @effect/tsgo, beside its platform packages.
@@ -97,7 +125,7 @@ const tsrsMissing = (): string | undefined => {
     );
     return undefined;
   } catch {
-    return `${process.platform}-${process.arch}, for which @effect/tsgo ships no build`;
+    return `${target}, whose @effect/tsgo package is not installed`;
   }
 };
 
@@ -249,7 +277,9 @@ const main = async () => {
     console.error(
       `\n${all.length} problem${all.length === 1 ? "" : "s"} in ${projects.length} projects (${seconds} s).`
     );
-    process.exit(1);
+    // Not process.exit: a long report piped on macOS could be cut off.
+    process.exitCode = 1;
+    return;
   }
   console.log(
     `${projects.length} projects: tsc passes${missing === undefined ? ", tsrs agrees, and Effect's diagnostics are clean" : ""} (${seconds} s).`
