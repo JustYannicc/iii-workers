@@ -21,6 +21,7 @@
     "evlog": "2.39.0",
     "iii-effect": "workspace:*",
     "iii-effect-adapters": "workspace:*",
+    "iii-effect-ui": "workspace:*",
     "oauth4webapi": "3.8.9"
   },
   "devDependencies": {

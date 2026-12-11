@@ -1,0 +1,240 @@
+// The page's state, reads and calls, as Effect atoms: no React here, so tests read them directly.
+// Every call goes through connect's own contracts (src/contracts.ts), typed failures included;
+// the pure modules (suites.ts, waiting.ts, sign-in-tab.ts) say what is shown and what a click does.
+import type { LiveAnnouncement } from "@iii-dev/console-ui";
+import { errorMessage } from "@iii-dev/console-ui/format";
+import * as Cause from "effect/Cause";
+import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
+import { AtomRegistry } from "effect/reactivity/AtomRegistry";
+import * as Stream from "effect/Stream";
+import { consoleRuntime, events, query } from "iii-effect-ui";
+import { call } from "iii-effect/client";
+import type { IIIWorker } from "iii-effect/client";
+
+import {
+  accountChanged,
+  listAccounts,
+  listServices,
+  registerService,
+  removeService,
+  renameAccount,
+  setDefaultAccount,
+  signIn,
+} from "../../src/contracts.ts";
+import { openSignIn } from "./sign-in-tab.ts";
+import type { Opener, SignInLinks } from "./sign-in-tab.ts";
+import type { Action, Snapshot, SuiteRow } from "./suites.ts";
+import { accountOf, noWaits, waits } from "./waiting.ts";
+import type { WaitAction, WaitState } from "./waiting.ts";
+
+/**
+ * The functions whose calls change what the page shows; it reads again when any of them runs,
+ * in this tab, another tab or a sign-in finishing in the browser. on-changed is the one that
+ * matters most: connect raises it when a sign-in finishes, an account needs a person, or one is
+ * removed.
+ */
+export const CHANGES = [
+  accountChanged,
+  setDefaultAccount,
+  renameAccount,
+  registerService,
+  removeService,
+] as const;
+
+/** The services a running worker offers now. */
+export const services = query(listServices, {}, CHANGES);
+
+/** Every account, with its state. */
+export const accounts = query(listAccounts, {}, CHANGES);
+
+/** Why a read failed, in words. */
+const failureText = <A, E>(
+  result: AsyncResult.AsyncResult<A, E>
+): string | null =>
+  AsyncResult.isFailure(result)
+    ? errorMessage(Cause.squash(result.cause))
+    : null;
+
+/** What the page shows: both lists once read (the last good read while one fails), and why the last read failed. */
+export interface Shown {
+  readonly data: Snapshot | null;
+  readonly error: string | null;
+}
+
+/** Both reads as the page shows them; refreshing it reads both again. */
+export const shown = Atom.readable(
+  (get): Shown => {
+    const listed = get(services);
+    const connected = get(accounts);
+    const servicesNow = AsyncResult.value(listed);
+    const accountsNow = AsyncResult.value(connected);
+    const error = failureText(listed) ?? failureText(connected);
+    // A read starting again changes nothing shown: keep the same value, so nothing redraws.
+    const previous = Option.getOrUndefined(get.self<Shown>());
+    if (
+      previous !== undefined &&
+      previous.error === error &&
+      previous.data?.services ===
+        Option.getOrUndefined(servicesNow)?.services &&
+      previous.data?.accounts === Option.getOrUndefined(accountsNow)?.accounts
+    ) {
+      return previous;
+    }
+    return {
+      data:
+        Option.isSome(servicesNow) && Option.isSome(accountsNow)
+          ? {
+              accounts: accountsNow.value.accounts,
+              services: servicesNow.value.services,
+            }
+          : null,
+      error,
+    };
+  },
+  (refresh) => {
+    refresh(services);
+    refresh(accounts);
+  }
+);
+
+/** What the page last said out loud, for its live region. */
+export const announcement = Atom.make<LiveAnnouncement | null>(null).pipe(
+  Atom.keepAlive
+);
+
+const nextAnnouncement = (
+  previous: LiveAnnouncement | null,
+  text: string
+): LiveAnnouncement => ({
+  seq: (previous?.seq ?? 0) + 1,
+  text,
+  urgency: "polite",
+});
+
+/**
+ * Connect's account events, each handed to the waits, for as long as the waits are shown. The
+ * stream is folded here rather than held in an atom, which keeps only the last of a burst.
+ */
+const accountEvents = consoleRuntime.atom((get) =>
+  events(accountChanged).pipe(
+    Stream.runForEach((event) =>
+      Effect.sync(() => {
+        get.set(waitState, { event, type: "event" });
+      })
+    )
+  )
+);
+
+/**
+ * Sign-ins started here and not yet finished. Set it with a WaitAction (waiting.ts); connect's
+ * account events end the waits they finish, and what they end is said out loud.
+ */
+export const waitState: Atom.Writable<WaitState, WaitAction> = Atom.writable(
+  (get) => {
+    get.mount(accountEvents);
+    return noWaits;
+  },
+  (ctx, action) => {
+    const before = ctx.get(waitState);
+    const after = waits(before, action);
+    ctx.setSelf(after);
+    if (after.said !== null && after.said !== before.said) {
+      ctx.set(
+        announcement,
+        nextAnnouncement(ctx.get(announcement), after.said.text)
+      );
+    }
+  }
+);
+
+/** Why the last sign-in of a suite could not open, by suite. */
+export const problems = Atom.make<Readonly<Record<string, string>>>({}).pipe(
+  Atom.keepAlive
+);
+
+/** Suites whose sign-in is opening now: one at a time per suite. */
+const opening = Atom.make<readonly string[]>([]).pipe(Atom.keepAlive);
+
+// The sign-in link is built without calling a service; it waits on nothing outside the engine.
+const SIGN_IN_TIMEOUT = "20 seconds";
+
+/** A click that signs in: the suite, what the click does, and this tab's window. */
+export interface SignInStart {
+  readonly suite: SuiteRow;
+  readonly action: Action;
+  readonly browser: Opener;
+}
+
+/**
+ * Opens a sign-in in a tab of its own: waiting from the click on (so an event that comes before
+ * the tab is on its way counts), connect::accounts::sign-in called through its contract when the
+ * click needs a link, and why it could not open kept for the suite. A second click on a suite
+ * while its sign-in opens does nothing; sign-ins of different suites run side by side.
+ */
+export const startSignIn = consoleRuntime.fn<SignInStart>()(
+  ({ action: clicked, browser, suite }) =>
+    Effect.gen(function* signInTab() {
+      const registry = yield* AtomRegistry;
+      if (registry.get(opening).includes(suite.id)) {
+        return;
+      }
+      registry.set(opening, [...registry.get(opening), suite.id]);
+      const { [suite.id]: had, ...rest } = registry.get(problems);
+      if (had !== undefined) {
+        registry.set(problems, rest);
+      }
+      registry.set(waitState, {
+        entry: { name: suite.name, suite: suite.id, ...accountOf(clicked) },
+        type: "start",
+      });
+      const engine = yield* Effect.context<IIIWorker>();
+      const links: SignInLinks = {
+        signIn: async (input) =>
+          await Effect.runPromiseWith(engine)(
+            call(signIn, input, { timeout: SIGN_IN_TIMEOUT })
+          ),
+      };
+      yield* Effect.tryPromise({
+        catch: errorMessage,
+        try: async () => await openSignIn(clicked, links, browser),
+      }).pipe(
+        Effect.match({
+          onFailure: (message) => {
+            registry.set(waitState, { suite: suite.id, type: "stop" });
+            registry.set(problems, {
+              ...registry.get(problems),
+              [suite.id]: message,
+            });
+          },
+          onSuccess: (account) => {
+            if (account !== undefined) {
+              registry.set(waitState, {
+                account,
+                suite: suite.id,
+                type: "name",
+              });
+            }
+            registry.set(
+              announcement,
+              nextAnnouncement(
+                registry.get(announcement),
+                `The ${suite.name} sign-in opened in a new tab.`
+              )
+            );
+          },
+        }),
+        Effect.ensuring(
+          Effect.sync(() => {
+            registry.set(
+              opening,
+              registry.get(opening).filter((each) => each !== suite.id)
+            );
+          })
+        )
+      );
+    }),
+  { concurrent: true }
+);
