@@ -217,6 +217,7 @@ test("the default list covers every known way around step A", () => {
     "aws::script::run",
     "home::backups::restore",
     "home::users::manage",
+    "home-assistant::on-config-change",
   ]) {
     assert.ok(firstMatch(DEFAULT_DENY, id, "default") !== undefined, id);
   }

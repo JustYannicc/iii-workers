@@ -366,7 +366,7 @@ export const fakeBackend = (
     ),
     implement(home.reach, ({ action, target }) =>
       Effect.andThen(
-        fromLayer,
+        fromLayer(),
         Effect.suspend(() => {
           fake.reached.push({ action, target });
           if (flat.silent) {
@@ -433,7 +433,7 @@ export const fakeBackend = (
             reason: "fan.down said secret-4711",
           });
         }
-        yield* fromLayer;
+        yield* fromLayer();
         if (action === "nope.nothing") {
           return yield* new NotFound({ id: action, kind: "action" });
         }
@@ -471,7 +471,7 @@ export const fakeBackend = (
     ),
     implement(home.image, ({ upload }) =>
       Effect.gen(function* storePicture() {
-        yield* fromLayer;
+        yield* fromLayer();
         // The address for the picture's type; an odd type takes the JPEG one, as a backend that
         // lied about its type would, and the layer's check after the upload catches it.
         const byType = new Map([

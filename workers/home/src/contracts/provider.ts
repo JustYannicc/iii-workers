@@ -11,7 +11,7 @@
 // only backends that answer the version it speaks, and lists the others with the reason.
 //
 // What the layer relies on, which every backend does:
-// - `act`, `reach` and `image` start with `fromLayer` (`home/backend`): any caller but the worker
+// - `act`, `reach` and `image` start with `fromLayer()` (`home/backend`): any caller but the worker
 //   `home` is refused, so nothing reaches the home around the layer's rules. `image` receives a
 //   signed PUT address from that caller, so it must not be callable around the layer.
 // - `reach` reports every entity a call reaches, each one the call names included, with the
@@ -155,6 +155,11 @@ const make = (backend: string) => {
         response: optional(Schema.Boolean, "Ask for the action's answer."),
         target: backendTarget,
       }),
+      // It acts only for the worker home (`fromLayer()` in home/backend refuses every other
+      // caller first), after home judged the call everyday or a person approved it through
+      // home::actions::call-sensitive, which asks for the same mark.
+      approvedBy: "home::actions::call-sensitive",
+      onBehalf: "acts_physically",
       output: Schema.Struct({ response: Schema.NullOr(Schema.Json) }),
     }),
     actions: defineFunction({
@@ -250,7 +255,7 @@ const make = (backend: string) => {
     }),
     image: defineFunction({
       ...shared,
-      description: `Takes calls from the home layer alone (start with fromLayer, as act and reach do) and puts the current picture of a ${backend} camera or image entity at the signed address the layer gives for its type, with an HTTP PUT: the picture never crosses the engine.`,
+      description: `Takes calls from the home layer alone (start with fromLayer(), as act and reach do) and puts the current picture of a ${backend} camera or image entity at the signed address the layer gives for its type, with an HTTP PUT: the picture never crosses the engine.`,
       id: id("image"),
       input: Schema.Struct({
         entity: LocalId,

@@ -163,6 +163,8 @@ export const DEFAULT_DENY: readonly string[] = [
   "gateway::ui-content",
   // The configuration worker tells the gateway when its settings change.
   "gateway::on-config-change",
+  // The Home Assistant backend's own functions, its settings' reload included.
+  "home-assistant::*",
   // iii's tailscale worker: every function that changes something. It drives the node of the
   // machine it runs on (taking it off the tailnet, signing it out, shields-up, publishing a port to
   // the internet with Funnel, removing the engine's own routes, restarting the client) and, through
