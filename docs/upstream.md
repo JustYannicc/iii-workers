@@ -17,11 +17,11 @@ Every entry was checked against iii `ba3b5fe` (0.28.0-rc.4), iii-hq/workers `50b
 | Status                    | Entries |
 | ------------------------- | ------: |
 | Filed                     |      23 |
-| To file as a pull request |      98 |
+| To file as a pull request |     100 |
 | To file as an issue       |      20 |
 | Ours, not upstream        |      20 |
 | Withdrawn                 |      13 |
-| **All**                   | **174** |
+| **All**                   | **176** |
 
 | Filing | Entry | State |
 | --- | --- | --- |
@@ -767,6 +767,18 @@ The worker passed its configuration's `token` to `gh` as written, so a `secret:/
 Status: **pr** to iii-hq/workers (`github`).
 
 One worker acts with one token; a second account needs a second process with its own namespace and configuration name (`configuration.rs:30-38`), and every caller must name that namespace. A map of named tokens and an optional `account` on each function, as `gh auth switch` does for one `gh`, in the shape #2111 uses for Slack workspaces.
+
+### `github`: setup that writes another worker's settings
+
+Status: **pr** to iii-hq/workers (`github`).
+
+`github::setup::enable-http-listener` changes the `http` worker's configuration entry (`webhooks/setup.rs:521-555`, `configuration::set`), and `enable-webhooks` changes its own (`:586-598`). Its permissions file leaves both at the needs-approval default, so where no approval gate runs, an agent may call them, and one denied `configuration::*` changes another worker's settings through them. Setup that edits configuration is an operator's step: denying `github::setup::enable-*` to agents in the worker's `iii-permissions.yaml` (as it denies the internal hooks), and saying so in the README, would make that the default rather than something each deployment has to add. Why upstream: only the worker's own permissions file can make it the default.
+
+### `github`: limits on the `gh` passthrough
+
+Status: **pr** to iii-hq/workers (`github`).
+
+`github::exec` hands any argv to `gh` (`functions/passthrough.rs`): `gh auth token` prints the worker's token, and commands such as `gh run download` or `gh release download` write files on the worker's host. Its permissions file holds it for approval, which holds nothing where no approval gate runs. Refusing `auth` and the commands and flags that print a token or write files, unless a setting allows them, would keep the token inside the worker by default. Why upstream: only the worker sees the argv it runs.
 
 ### `slack`: a person, several workspaces, tokens by reference
 
