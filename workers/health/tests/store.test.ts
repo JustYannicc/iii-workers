@@ -714,6 +714,9 @@ await test("within a batch the last record for a key wins, a deletion included",
         weight("w1", "2026-12-01T06:30:00Z", 71),
         weight("w2", "2026-12-01T07:30:00Z", 72),
         { key: "w2", of: "sample", type: "deleted" },
+        // A refused record after a kept one changes nothing: w3 stays at 73.
+        weight("w3", "2026-12-01T08:30:00Z", 73),
+        weight("w3", "2026-12-01T08:30:00Z", 74, "furlong"),
       ],
     })
   );
@@ -722,7 +725,7 @@ await test("within a batch the last record for a key wins, a deletion included",
   );
   assert.deepEqual(
     page.samples.map((sample) => sample.value),
-    [71]
+    [71, 73]
   );
 });
 

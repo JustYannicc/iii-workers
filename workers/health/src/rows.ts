@@ -273,10 +273,41 @@ const slotOf = (record: HealthRecord): string =>
     ? `${record.of}\u0000${record.key}`
     : `${record.type}\u0000${record.type === "daily" ? dailyKey(record) : record.key}`;
 
+type Converted =
+  | { readonly kind: "sample"; readonly row: SampleRow | string }
+  | { readonly kind: "daily"; readonly row: DailyRow | string }
+  | { readonly kind: "sleep"; readonly row: SleepRow | string }
+  | { readonly kind: "workout"; readonly row: WorkoutRow | string }
+  | { readonly kind: "deleted"; readonly row: Deletion };
+
+const convert = (record: HealthRecord, zone: string): Converted => {
+  switch (record.type) {
+    case "sample": {
+      return { kind: "sample", row: sampleRow(record, zone) };
+    }
+    case "daily": {
+      return { kind: "daily", row: dailyRow(record) };
+    }
+    case "sleep": {
+      return { kind: "sleep", row: sleepRow(record, zone) };
+    }
+    case "workout": {
+      return { kind: "workout", row: workoutRow(record, zone) };
+    }
+    case "deleted": {
+      return { kind: "deleted", row: record };
+    }
+    default: {
+      return { kind: "deleted", row: record };
+    }
+  }
+};
+
 /**
- * Sorts a batch into rows per table. Within a batch the last record for a key wins, deletions
- * included, as it would have if handed in one by one. A refused record keeps its slot, so a
- * complete window does not delete what the source still has but sent in a form not taken.
+ * Sorts a batch into rows per table. Within a batch the last record kept for a key wins,
+ * deletions included, as it would have if handed in one by one; a refused record changes
+ * nothing. A key whose every record was refused keeps its stored copy, even inside a complete
+ * window: the source still has it, in a form not taken.
  */
 export const toRows = (
   records: readonly HealthRecord[],
@@ -291,51 +322,50 @@ export const toRows = (
     sleeps: [],
     workouts: [],
   };
+  const converted = records.map((record) => convert(record, zone));
   const last = new Map<string, number>();
   for (const [index, record] of records.entries()) {
-    last.set(slotOf(record), index);
+    if (typeof converted[index]?.row !== "string") {
+      last.set(slotOf(record), index);
+    }
   }
-  const keep = <R>(
-    index: number,
-    record: HealthRecord,
-    row: R | string,
-    into: R[]
-  ): void => {
-    if (typeof row === "string") {
-      rows.refused.push({ index, reason: row });
-      if (record.type !== "deleted") {
+  for (const [index, record] of records.entries()) {
+    const one = converted[index];
+    if (one === undefined) {
+      continue;
+    }
+    if (typeof one.row === "string") {
+      rows.refused.push({ index, reason: one.row });
+      if (record.type !== "deleted" && !last.has(slotOf(record))) {
         rows.refusedKeys.push({
           key: record.type === "daily" ? dailyKey(record) : record.key,
           of: record.type,
         });
       }
-    } else {
-      into.push(row);
+      continue;
     }
-  };
-  for (const [index, record] of records.entries()) {
     if (last.get(slotOf(record)) !== index) {
       continue;
     }
-    switch (record.type) {
+    switch (one.kind) {
       case "sample": {
-        keep(index, record, sampleRow(record, zone), rows.samples);
+        rows.samples.push(one.row);
         break;
       }
       case "daily": {
-        keep(index, record, dailyRow(record), rows.dailies);
+        rows.dailies.push(one.row);
         break;
       }
       case "sleep": {
-        keep(index, record, sleepRow(record, zone), rows.sleeps);
+        rows.sleeps.push(one.row);
         break;
       }
       case "workout": {
-        keep(index, record, workoutRow(record, zone), rows.workouts);
+        rows.workouts.push(one.row);
         break;
       }
       case "deleted": {
-        rows.deletions.push(record);
+        rows.deletions.push(one.row);
         break;
       }
       default: {
