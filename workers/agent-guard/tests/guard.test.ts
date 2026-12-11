@@ -162,6 +162,12 @@ await test("the default list covers every known way around step A", () => {
     "approval::approve-always",
     "approval::set-mode",
     "approval::receipt::consume",
+    "messages-beeper::send",
+    "messages-beeper::chats::update",
+    "messages-beeper::chats::mark-read",
+    "messages-beeper::attachments::get",
+    "messages-beeper::events::look",
+    "messages::backends::deliver",
   ]) {
     assert.ok(firstMatch(DEFAULT_DENY, id, "default") !== undefined, id);
   }
@@ -171,6 +177,9 @@ await test("the default list covers every known way around step A", () => {
     "harness::spawn",
     "connect::accounts::list",
     "audiobook-feed::books::list",
+    "messages::send",
+    "messages::chats::list",
+    "messages-beeper::reminders::set",
   ]) {
     assert.equal(firstMatch(DEFAULT_DENY, id, "default"), undefined, id);
   }

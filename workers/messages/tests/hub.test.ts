@@ -7,6 +7,7 @@ import type { WideEvent } from "evlog";
 import {
   call,
   CallFailed,
+  CurrentInvocation,
   decide,
   guard,
   implement,
@@ -23,20 +24,31 @@ import {
   chatsList,
   deliver,
   list,
-  react,
   search,
   send,
   BadId,
   NoSuchBackend,
   NotSupported,
   AwaitingPersonAllow,
+  callsStart,
+  chatsLeave,
+  chatsMembers,
   chatsOwn,
+  chatsUpdate,
+  markRead,
+  markUnread,
+  pin,
+  pollsCreate,
+  profileUpdate,
+  Refused,
+  typing,
   NotWhatWasShown,
   peopleBlock,
   TooFast,
 } from "../src/contracts.ts";
 import { functions } from "../src/functions.ts";
 import type { Chat, Message } from "../src/model.ts";
+import { OwnChats } from "../src/own.ts";
 import { settings } from "../src/settings.ts";
 
 // Two stand-in backends, `alpha` and `beta`, served beside the hub, and the engine's function
@@ -77,6 +89,15 @@ const me = { id: "me", is_self: true, name: "Me" };
  */
 const chatAt = (id: string): Chat => {
   const base = chat(id, "2026-12-01");
+  if (id.includes("self-grown")) {
+    const ada = { id: "ada", name: "Ada" };
+    return {
+      ...base,
+      participant_count: 2,
+      participants: [me, ada],
+      title: "Notes",
+    };
+  }
   if (id.includes("self")) {
     return {
       ...base,
@@ -151,12 +172,15 @@ const backend = (name: string, failing = false) => {
           : {}),
       }))
     ),
-    implement(
-      b.chat,
-      seen(b.chat.id, (input: { chat: string }) => ({
-        chat: chatAt(input.chat),
-      }))
-    ),
+    implement(b.chat, (input: { chat: string }) => {
+      asked.push({ id: b.chat.id, input });
+      // A named chat the backend cannot find.
+      return input.chat.includes("self-gone")
+        ? Effect.fail(
+            new Refused({ backend: name, reason: "no such chat", status: 404 })
+          )
+        : Effect.succeed({ chat: chatAt(input.chat) });
+    }),
     implement(
       b.people,
       seen(b.people.id, () => ({
@@ -181,15 +205,19 @@ const backend = (name: string, failing = false) => {
         message: "pending-1",
       }))
     ),
-    implement(b.react, () =>
+    implement(b.markUnread, () =>
       Effect.fail(
         new NotSupported({
           backend: name,
-          operation: "react",
-          reason: "no reactions here",
+          operation: "chats::mark-unread",
+          reason: "no unread mark here",
           route: "not_possible",
         })
       )
+    ),
+    implement(
+      b.update,
+      seen(b.update.id, () => ({ done: true as const }))
     ),
     implement(
       b.search,
@@ -245,14 +273,21 @@ const run = async <A, E>(
   const worker = (
     options.guarded === true ? served.pipe(Layer.provide(guard())) : served
   ).pipe(
+    // The chats named as the person's own, as the hub's environment would give them.
+    Layer.provide(
+      Layer.succeed(OwnChats, [
+        "alpha:self",
+        "beta:!self:beeper.com",
+        "alpha:self-grown",
+        "alpha:self-gone",
+      ])
+    ),
     Layer.provide(
       RateLimiter.layer.pipe(Layer.provide(RateLimiter.layerStoreMemory))
     ),
     Layer.provide(
       settings.of({
         backendSeconds: 5,
-        // The person's own chats, named once: the only chats a write reaches without an allow.
-        ownChats: ["alpha:self", "beta:!self:beeper.com"],
         sendsPerHour: 60,
         sendsPerMinute: 2,
       })
@@ -355,13 +390,7 @@ await test("puts the backend on a message's chat, account and attachments", asyn
 
 await test("a backend's NotSupported reaches the caller typed", async () => {
   const { result } = await run(
-    call(react, {
-      chat: "alpha:self",
-      message: "m1",
-      network: "WhatsApp",
-      reaction: "👍",
-      to: "Notes",
-    })
+    call(markUnread, { chat: "alpha:room", network: "WhatsApp", to: "Ada" })
   );
   assert.ok(
     result._tag === "Failure" && result.failure instanceof NotSupported
@@ -563,7 +592,11 @@ await test("a person a write names must still be found under that id with that n
       person: { id: "ada", name: "Ada" },
     })
   );
-  assert.ok(blocked.result._tag === "Success");
+  // The name matches, so the block gets as far as the person's allow.
+  assert.ok(
+    blocked.result._tag === "Failure" &&
+      blocked.result.failure instanceof AwaitingPersonAllow
+  );
   const wrong = await run(
     call(peopleBlock, {
       account: "alpha:acc",
@@ -577,6 +610,8 @@ await test("a person a write names must still be found under that id with that n
       wrong.result.failure instanceof NotWhatWasShown
   );
   assert.equal(wrong.result.failure.field, "person");
+  // Names stay out of the message, which reaches wide events.
+  assert.ok(!wrong.result.failure.message.includes("Grace"));
   assert.ok(!asked.some((each) => each.id.endsWith("::people::block")));
 });
 
@@ -613,7 +648,167 @@ await test("the chats the person named are what messages::chats::own lists", asy
   const { result: named } = await run(call(chatsOwn, {}));
   assert.ok(named._tag === "Success");
   assert.deepEqual(
-    named.success.chats.map((each) => each.chat),
-    ["alpha:self", "beta:!self:beeper.com"]
+    named.success.chats
+      .filter((each) => !each.chat.includes("-"))
+      .map((each) => [each.chat, each.alone]),
+    [
+      ["alpha:self", true],
+      ["beta:!self:beeper.com", true],
+    ]
   );
+});
+
+const named = (id: string) => ({ chat: id, network: "WhatsApp", to: "Notes" });
+
+await test("a named chat that gained a member is refused like any other", async () => {
+  const { result } = await run(
+    call(send, { ...named("alpha:self-grown"), text: "x" })
+  );
+  assert.ok(
+    result._tag === "Failure" && result.failure instanceof AwaitingPersonAllow
+  );
+  assert.ok(!asked.some((each) => each.id.endsWith("::send")));
+});
+
+await test("a named chat the backend cannot read is refused, and nothing is sent", async () => {
+  const { result } = await run(
+    call(send, { ...named("alpha:self-gone"), text: "x" })
+  );
+  assert.ok(result._tag === "Failure" && result.failure instanceof Refused);
+  assert.ok(!asked.some((each) => each.id.endsWith("::send")));
+});
+
+await test("only a plain text reaches a named chat without an allow: a file, members, a poll or a call do not", async () => {
+  const file = await run(
+    call(send, {
+      ...named("alpha:self"),
+      attachment: {
+        base64: "AQID",
+        file_name: "a.png",
+        mime_type: "image/png",
+      },
+    })
+  );
+  assert.ok(
+    file.result._tag === "Failure" &&
+      file.result.failure instanceof AwaitingPersonAllow
+  );
+  const members = await run(
+    call(chatsMembers, {
+      ...named("alpha:self"),
+      add: [{ id: "ada", name: "Ada" }],
+    })
+  );
+  assert.ok(
+    members.result._tag === "Failure" &&
+      members.result.failure instanceof AwaitingPersonAllow
+  );
+  const poll = await run(
+    call(pollsCreate, {
+      ...named("alpha:self"),
+      choices: ["a", "b"],
+      question: "?",
+    })
+  );
+  assert.ok(
+    poll.result._tag === "Failure" &&
+      poll.result.failure instanceof AwaitingPersonAllow
+  );
+  const ring = await run(call(callsStart, named("alpha:self")));
+  assert.ok(
+    ring.result._tag === "Failure" &&
+      ring.result.failure instanceof AwaitingPersonAllow
+  );
+});
+
+/**
+ * A write others see, refused three ways: under a hold alone (the gate held it, a person let it
+ * through, nothing recorded), under a standing allow-everything rule, and marked approved in a
+ * permissive mode. Nothing reaches the backend in any of them.
+ */
+const refusedThreeWays = async <A, E>(
+  what: string,
+  write: Effect.Effect<A, E, IIIWorker>
+) => {
+  await test(`${what} waits on a person's allow under a hold, a standing rule and a permissive mode`, async () => {
+    const held = await run(write, {
+      guarded: true,
+      rules: {
+        decision: "continue",
+        reason: "approval-gate held it and a person let it through",
+      },
+    });
+    assert.ok(
+      held.result._tag === "Failure" &&
+        held.result.failure instanceof AwaitingPersonAllow
+    );
+    const standing = await run(write, { guarded: true });
+    assert.ok(
+      standing.result._tag === "Failure" &&
+        standing.result.failure instanceof AwaitingPersonAllow
+    );
+    const permissive = await run(
+      write.pipe(
+        Effect.provideService(CurrentInvocation, {
+          caller: undefined,
+          functionId: "harness::send",
+          invocationId: "turn",
+          metadata: { __harness_session: "s1", mode: "full-access" },
+          within: undefined,
+        })
+      ),
+      { guarded: true }
+    );
+    assert.ok(
+      permissive.result._tag === "Failure" &&
+        permissive.result.failure instanceof AwaitingPersonAllow
+    );
+    assert.ok(
+      !asked.some(
+        (each) =>
+          !each.id.endsWith("::chats::get") &&
+          !each.id.endsWith("::people::search") &&
+          !each.id.endsWith("::accounts::list")
+      )
+    );
+  });
+};
+
+const ada = { chat: "alpha:room", network: "WhatsApp", to: "Ada" };
+await refusedThreeWays(
+  "a group's new name",
+  call(chatsUpdate, { ...ada, title: "Dinner" })
+);
+await refusedThreeWays(
+  "marking read, which sends a receipt",
+  call(markRead, ada)
+);
+await refusedThreeWays("leaving a group", call(chatsLeave, ada));
+await refusedThreeWays("typing", call(typing, { ...ada, typing: true }));
+await refusedThreeWays(
+  "pinning a message",
+  call(pin, { ...ada, message: "m1", pinned: true })
+);
+await refusedThreeWays(
+  "blocking someone",
+  call(peopleBlock, {
+    account: "alpha:acc",
+    blocked: true,
+    network: "WhatsApp",
+    person: { id: "ada", name: "Ada" },
+  })
+);
+await refusedThreeWays(
+  "changing the profile",
+  call(profileUpdate, {
+    about: "hi",
+    account: "alpha:acc",
+    network: "WhatsApp",
+  })
+);
+
+await test("archiving a chat changes only what the owner sees: approval alone", async () => {
+  const { result } = await run(call(chatsUpdate, { ...ada, archived: true }));
+  assert.ok(result._tag === "Success");
+  assert.ok(asked.some((each) => each.id.endsWith("::chats::update")));
 });

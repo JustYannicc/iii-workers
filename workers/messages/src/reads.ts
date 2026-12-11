@@ -10,8 +10,8 @@ import * as c from "./contracts.ts";
 import { cursorOf, tag } from "./ids.ts";
 import { BadId } from "./model.ts";
 import type { Chat, Message } from "./model.ts";
+import { OwnChats } from "./own.ts";
 import { newestFirst, note, pageAcross, plan, via, viaChat } from "./route.ts";
-import { settings } from "./settings.ts";
 
 export const backendsListLive = implement(c.backendsList, () =>
   Effect.gen(function* listing() {
@@ -166,15 +166,20 @@ export const peopleSearchLive = implement(c.peopleSearch, (input) =>
 
 export const chatsOwnLive = implement(c.chatsOwn, () =>
   Effect.gen(function* listing() {
-    const { ownChats } = yield* settings.get;
+    const named = yield* OwnChats;
     const chats = yield* Effect.all(
-      ownChats.map((id) =>
+      named.map((id) =>
         via("chat", { chat: id }, (b) => b.chat).pipe(
           Effect.map(({ answer }) => ({
+            alone: isOwn(answer.chat),
             chat: id,
             network: answer.chat.network,
             title: answer.chat.title,
-          }))
+          })),
+          // A named chat that cannot be read now is listed as such; nothing reaches it.
+          Effect.catch(() =>
+            Effect.succeed({ alone: false, chat: id, network: "", title: "" })
+          )
         )
       ),
       { concurrency: "unbounded" }

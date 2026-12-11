@@ -136,6 +136,12 @@ export const chatsGet = defineFunction({
 
 /** A chat the person named as their own, as the backend shows it. */
 const OwnChat = Schema.Struct({
+  alone: Schema.optionalKey(
+    Schema.Boolean.annotate({
+      description:
+        "Whether the chat holds nobody but the account now, as its backend reports it. A plain text reaches it without an allow only while this is true.",
+    })
+  ),
   chat: said("The chat's id."),
   network: Schema.String,
   title: Schema.String,
@@ -144,7 +150,7 @@ const OwnChat = Schema.Struct({
 export const chatsOwn = defineFunction({
   ...read,
   description:
-    "The chats the person named as their own in the messages settings (ownChats): the only ones a write reaches without a recorded allow, and where notify::send delivers.",
+    "The chats named as the person's own (MESSAGES_OWN_CHATS in the hub's environment, set by whoever runs the engine): where notify::send delivers, and where a plain text needs no recorded allow while the chat holds nobody else.",
   error: Failure,
   id: "messages::chats::own",
   input: Schema.Struct({}),
@@ -154,7 +160,7 @@ export const chatsOwn = defineFunction({
 export const chatsOwnCandidates = defineFunction({
   ...read,
   description:
-    "Chats that look like the person's own (a direct chat with nobody but the account itself), for the person to name in the messages settings. Looking like it decides nothing.",
+    "Chats that look like the person's own (a direct chat with nobody but the account itself), for the person to name. Looking like it decides nothing.",
   error: Failure,
   id: "messages::chats::own-candidates",
   input: Schema.Struct({}),

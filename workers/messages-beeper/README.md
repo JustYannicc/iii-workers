@@ -59,6 +59,10 @@ Beeper reaches several networks through bridges those networks did not make. Ins
 
 Every answer holds other people's messages: the worker keeps them out of traces (`III_DISABLE_TRACE_PAYLOADS=1`) and out of wide events, which carry counts, networks and media types only.
 
+## Answering only the hub
+
+Every backend function refuses a call that does not come from the `messages` hub, by the engine's name for the calling worker, so no write gets past the hub's rules; agent-guard also denies agents those functions by default. When the hub runs under another name (Compose names workers after their containers), set `MESSAGES_HUB_WORKER` in this worker's environment. The reminders, Beeper's own, are called by the person directly.
+
 ## Permissions
 
 Every function is denied to agents except the reminders, which need approval: the backend functions are reached through `messages`, which asks the rules, and their writes still say they write, so with the guard on a direct call is decided by the rules.

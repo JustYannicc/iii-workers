@@ -1,32 +1,36 @@
 // The hub's writes. Each shows the person who approves it who it is about and on which network,
-// in words, and is checked against the real chat, account or person before anything happens. A
-// write that reaches other people also needs a person's recorded allow (allow.ts), which nothing
-// gives yet, so it is refused unless it goes to a chat the person named as their own; and it keeps a person's
-// pace, whoever calls.
+// in words, and is checked against the real chat, account or person before anything happens.
+// Every write another person sees (allow.ts) also needs a person's recorded allow, which nothing
+// gives yet, so it is refused; the one exception is a plain text to a chat the person named as
+// their own while it holds nobody else. Writes that reach people keep a person's pace, whoever
+// calls. Only archiving, muting, pinning or marking a chat unread changes nothing others see.
 import { Effect } from "effect";
 import { implement } from "iii-effect";
 import type { FunctionSpec } from "iii-effect/contract";
 
-import { allowed } from "./allow.ts";
+import { allowed, isOwn } from "./allow.ts";
 import type { BackendContracts } from "./backend.ts";
 import { ask } from "./backends.ts";
 import * as c from "./contracts.ts";
 import { split, tag } from "./ids.ts";
 import { BadId, NotWhatWasShown } from "./model.ts";
+import { OwnChats } from "./own.ts";
 import { pace } from "./pace.ts";
 import { note } from "./route.ts";
-import { settings } from "./settings.ts";
 
 const same = (a: string, b: string) =>
   a.trim().toLowerCase() === b.trim().toLowerCase();
 
-const differs = (field: string, shown: string, actual: string) =>
+const differs = (id: string, field: string, shown: string, actual: string) =>
   same(shown, actual)
     ? Effect.void
-    : Effect.fail(new NotWhatWasShown({ actual, field, shown }));
+    : Effect.fail(new NotWhatWasShown({ actual, field, id, shown }));
 
-/** Whether a write reaches other people, or only changes what the owner sees or shows. */
-type Reach = "others" | "owner";
+/**
+ * Whether others see a write: `others` needs the allow (and keeps the pace), `text` is a plain
+ * text, exempt only in a named chat of nobody else, `owner` changes only what the owner sees.
+ */
+type Reach = "others" | "text" | "owner";
 
 /**
  * Each person a write names, checked: the account must still find them under that id with that
@@ -46,6 +50,7 @@ const checkedPeople = (
         });
         const match = found.find((each) => each.id === person.id);
         yield* differs(
+          person.id,
           "person",
           person.name,
           match?.name ?? "nobody of that id"
@@ -63,16 +68,17 @@ const checkedChat = (input: {
   Effect.gen(function* checking() {
     const { backend, native } = yield* split(input.chat);
     const { chat } = yield* ask(backend, (b) => b.chat, { chat: native });
-    yield* differs("network", input.network, chat.network);
-    yield* differs("to", input.to, chat.title);
-    // Named by its exact id in the settings, never judged by how the chat looks.
-    const { ownChats } = yield* settings.get;
-    const named = ownChats.includes(input.chat);
-    yield* note({ backend, named, network: chat.network });
+    yield* differs(input.chat, "network", input.network, chat.network);
+    yield* differs(input.chat, "to", input.to, chat.title);
+    // Named by its exact id in the hub's environment, and holding nobody else as the backend
+    // reports it now: both, at each write.
+    const named = (yield* OwnChats).includes(input.chat);
+    const alone = named && isOwn(chat);
+    yield* note({ alone, backend, named, network: chat.network });
     return {
       account: chat.account,
+      alone,
       backend,
-      named,
       native,
       network: chat.network,
     };
@@ -93,7 +99,7 @@ const checkedAccount = (input: {
         reason: "no such account: messages::accounts::list has them",
       });
     }
-    yield* differs("network", input.network, found.network);
+    yield* differs(input.account, "network", input.network, found.network);
     yield* note({ backend, network: found.network });
     return { backend, native, network: found.network };
   });
@@ -123,9 +129,10 @@ const inChat = <
   Effect.gen(function* writing() {
     const target = yield* checkedChat(input);
     yield* checkedPeople(target.backend, target.account, people);
-    if (reach === "others") {
+    if (reach !== "owner") {
       yield* allowed({
-        named: target.named,
+        chat: input.chat,
+        exempt: reach === "text" && target.alone,
         network: target.network,
         to: input.to,
       });
@@ -157,8 +164,13 @@ const asAccount = <
   Effect.gen(function* writing() {
     const target = yield* checkedAccount(input);
     yield* checkedPeople(target.backend, target.native, people);
-    if (reach === "others") {
-      yield* allowed({ named: false, network: target.network, to });
+    if (reach !== "owner") {
+      yield* allowed({
+        chat: input.account,
+        exempt: false,
+        network: target.network,
+        to,
+      });
       yield* pace(target.network);
     }
     const { network: _network, ...rest } = input;
@@ -178,7 +190,9 @@ export const sendLive = implement(c.send, (input) =>
       attachment: input.attachment?.mime_type,
       reply: input.reply_to !== undefined,
     });
-    const { answer, backend } = yield* inChat(input, (b) => b.send, "others");
+    // A plain text may go to a named chat of nobody else; a file never goes without the allow.
+    const reach = input.attachment === undefined ? "text" : "others";
+    const { answer, backend } = yield* inChat(input, (b) => b.send, reach);
     return { ...answer, chat: tag(backend).id(answer.chat) };
   })
 );
@@ -246,20 +260,26 @@ export const storyLive = implement(c.storiesPost, (input) =>
   ).pipe(Effect.map(answerOf))
 );
 
-// What only the owner sees or shows of themselves: they reach the network (read receipts, a
-// group's name, a block), so they show what they are about like any other write, and need
-// approval; they send nothing to anyone and are not paced.
+// Others see these too: leaving, a pinned message, a block, a profile, a read receipt, typing, a
+// group's name, description or disappearing timer. Like a message, each waits on the allow.
+// Archiving, muting, pinning a chat, low priority and marking unread change only what the owner
+// sees: approval alone.
+const seenByOthers = (input: typeof c.chatsUpdate.input.Type) =>
+  input.title !== undefined ||
+  input.description !== undefined ||
+  input.disappearing_seconds !== undefined;
+
 export const leaveLive = implement(c.chatsLeave, (input) =>
-  inChat(input, (b) => b.leave, "owner").pipe(Effect.map(answerOf))
+  inChat(input, (b) => b.leave, "others").pipe(Effect.map(answerOf))
 );
 export const pinLive = implement(c.pin, (input) =>
-  inChat(input, (b) => b.pin, "owner").pipe(Effect.map(answerOf))
+  inChat(input, (b) => b.pin, "others").pipe(Effect.map(answerOf))
 );
 export const blockLive = implement(c.peopleBlock, (input) =>
   asAccount(
     input,
     (b) => b.block,
-    "owner",
+    "others",
     [input.person],
     input.person.name
   ).pipe(Effect.map(answerOf))
@@ -268,22 +288,24 @@ export const profileLive = implement(c.profileUpdate, (input) =>
   asAccount(
     input,
     (b) => b.profile,
-    "owner",
+    "others",
     [],
     "the account's own profile"
   ).pipe(Effect.map(answerOf))
 );
 export const updateLive = implement(c.chatsUpdate, (input) =>
-  inChat(input, (b) => b.update, "owner").pipe(Effect.map(answerOf))
+  inChat(input, (b) => b.update, seenByOthers(input) ? "others" : "owner").pipe(
+    Effect.map(answerOf)
+  )
 );
 export const markReadLive = implement(c.markRead, (input) =>
-  inChat(input, (b) => b.markRead, "owner").pipe(Effect.map(answerOf))
+  inChat(input, (b) => b.markRead, "others").pipe(Effect.map(answerOf))
 );
 export const markUnreadLive = implement(c.markUnread, (input) =>
   inChat(input, (b) => b.markUnread, "owner").pipe(Effect.map(answerOf))
 );
 export const typingLive = implement(c.typing, (input) =>
-  inChat(input, (b) => b.typing, "owner").pipe(Effect.map(answerOf))
+  inChat(input, (b) => b.typing, "others").pipe(Effect.map(answerOf))
 );
 
 export const writes = [

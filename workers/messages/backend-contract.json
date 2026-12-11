@@ -4,7 +4,8 @@
     "Inputs and outputs carry the network's own ids. The hub puts the backend in front of account, chat and attachment ids and takes it off again; message and person ids stay as the backend gave them, always alongside their chat or account.",
     "An operation the network cannot do still answers, with the NotSupported failure. A failure is returned as the error message, a JSON envelope: {\"iii-effect\": 1, \"origin\": \"<the function's id>\", \"failure\": <one of failure_format>}. Any other error message reaches the caller as a plain failure.",
     "New, edited and deleted messages are handed to the hub by calling messages::backends::deliver with {\"backend\": \"{backend}\", \"events\": [...]} in the order they happened.",
-    "Other people's messages are private: a backend keeps message text and names out of its logs and traces."
+    "Other people's messages are private: a backend keeps message text and names out of its logs and traces.",
+    "A backend answers only the messages hub: it refuses a call whose calling worker, as the engine names it, is not the hub, since every rule a write passes is the hub's."
   ],
   "deliver": {
     "description": "A backend hands the hub new, edited or deleted messages, with its own ids; the hub calls messages::on-message for each. Only backends call it.",

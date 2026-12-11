@@ -27,6 +27,7 @@ export const contractDocument = () => {
       `An operation the network cannot do still answers, with the NotSupported failure. A failure is returned as the error message, a JSON envelope: {"iii-effect": 1, "origin": "<the function's id>", "failure": <one of failure_format>}. Any other error message reaches the caller as a plain failure.`,
       `New, edited and deleted messages are handed to the hub by calling ${deliver.id} with {"backend": "${PLACEHOLDER}", "events": [...]} in the order they happened.`,
       "Other people's messages are private: a backend keeps message text and names out of its logs and traces.",
+      "A backend answers only the messages hub: it refuses a call whose calling worker, as the engine names it, is not the hub, since every rule a write passes is the hub's.",
     ],
     deliver: {
       description: deliver.description,

@@ -5,18 +5,8 @@ import { defineSettings } from "iii-effect";
 
 export const settings = defineSettings({
   description:
-    "How the messages hub waits for its backends, the pace of writes to people, and the person's own chats.",
+    "How the messages hub waits for its backends, and the pace of writes to people.",
   schema: Schema.Struct({
-    ownChats: Schema.Array(
-      Schema.String.annotate({
-        description: "A chat's id, as messages::chats::list gives it.",
-      })
-    )
-      .annotate({
-        description:
-          "The chats the person has named as their own, one per network they read (Message yourself on WhatsApp, Note to Self on Signal, Saved Messages on Telegram). A write to one of these needs no recorded allow, and notify::send delivers to the first; every other chat needs the allow. messages::chats::own-candidates proposes some.",
-      })
-      .pipe(Schema.withDecodingDefaultKey(Effect.succeed([] as string[]))),
     backendSeconds: Schema.Int.check(
       Schema.isBetween({ maximum: 300, minimum: 1 })
     )

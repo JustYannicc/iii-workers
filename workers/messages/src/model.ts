@@ -235,10 +235,18 @@ export class NoSuchBackend extends Schema.TaggedError<NoSuchBackend>()(
  */
 export class NotWhatWasShown extends Schema.TaggedError<NotWhatWasShown>()(
   "NotWhatWasShown",
-  { actual: Schema.String, field: Schema.String, shown: Schema.String }
+  {
+    actual: Schema.String,
+    field: Schema.String,
+    id: Schema.String.annotate({
+      description: "The chat, account or person the write is about.",
+    }),
+    shown: Schema.String,
+  }
 ) {
+  // Names stay in the fields: a failure's message reaches wide events.
   override get message() {
-    return `the call shows ${this.field} ${JSON.stringify(this.shown)}, but the chat's is ${JSON.stringify(this.actual)}: nothing was sent`;
+    return `the call's ${this.field} for ${this.id} is not what the network has: nothing was sent`;
   }
 }
 
@@ -246,14 +254,23 @@ export class NotWhatWasShown extends Schema.TaggedError<NotWhatWasShown>()(
  * A write that reaches another person needs a person's allow, recorded for exactly this
  * recipient, network and content and used once, the way a payment does. Nothing records one yet:
  * an approval that is not recorded, a standing rule and a permissive mode do not count. Until one
- * does, such a write is refused. A write to the person's own chat needs none.
+ * does, such a write is refused. Only a plain text to a chat named as the person's own, holding
+ * nobody else, needs none.
  */
 export class AwaitingPersonAllow extends Schema.TaggedError<AwaitingPersonAllow>()(
   "AwaitingPersonAllow",
-  { network: Schema.String, to: Schema.String, waits_on: Schema.String }
+  {
+    chat: Schema.String.annotate({
+      description: "The chat or account the write is about.",
+    }),
+    network: Schema.String,
+    to: Schema.String,
+    waits_on: Schema.String,
+  }
 ) {
+  // Names stay in the fields: a failure's message reaches wide events.
   override get message() {
-    return `nothing was sent to ${this.to} on ${this.network}: ${this.waits_on}`;
+    return `nothing was sent in ${this.chat} on ${this.network}: ${this.waits_on}`;
   }
 }
 

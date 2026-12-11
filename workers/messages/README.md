@@ -29,14 +29,13 @@ iii call messages::send chat='beeper:!abc:beeper.com' to=Ada network=WhatsApp te
 
 ## Configuration
 
-Entry `messages` in iii's configuration worker. Change it with `configuration::set`; the next call uses the new value.
+The hub's environment, set by whoever runs the engine: `MESSAGES_OWN_CHATS`, the chats named as the person's own (below). Entry `messages` in iii's configuration worker for the rest. Change it with `configuration::set`; the next call uses the new value.
 
 | Setting | Default | What it does |
 | --- | --- | --- |
 | `backendSeconds` | `30` | How long the hub waits for a backend before saying it is unavailable. A send that times out may still have gone out: check with `messages::get` before sending again |
 | `sendsPerMinute` | `6` | The most writes to people per network in a minute, whoever calls |
 | `sendsPerHour` | `60` | The same, per hour |
-| `ownChats` | none | The chats the person names as their own, by id, one per network they read: the only chats a write reaches without a recorded allow, and where `notify::send` delivers. Named by the person, in the settings; `messages::chats::own-candidates` proposes some |
 
 ## What a person can do, and how
 
@@ -55,6 +54,7 @@ Every row is something a person does in a network's own app, with the function f
 | Unsend | `messages::delete` | API | API | API | API | API ² | API ³ | API | API ³ | API |
 | React | `messages::react` | API | API | API | API | API | API | API | API | API |
 | Mark read or unread | `messages::chats::mark-read`, `::mark-unread` | API | API | API | API | API | API | API | API | API |
+| Mark read without telling the others | none: `messages::list` reads without marking anything | — | — | — | — | — | — | — | — | — |
 | Archive, mute, pin a chat, rename a group, make messages disappear | `messages::chats::update` | API | API | API | API | API | API | API | API | API |
 | Start a chat with someone | `messages::chats::start` | API | API | API | API | API | API | API | API | API |
 | Make a group | `messages::chats::create` | API | API | API | API | API | API | API | API | API |
@@ -72,11 +72,11 @@ Every row is something a person does in a network's own app, with the function f
 | Change their own name, about line or photo; LinkedIn's headline, about, experience, education, skills, featured and open to work | `messages::profile::update` | route | route | route | route | route | route ⁴ | route | route | — |
 | Post a story or status | `messages::stories::post` | — | — | route | route | — | — | — | — | — |
 | Call | `messages::calls::start` | — | — | — | — | — | — | — | — | — |
-| **Through the API / needs another route / not possible** |  | **18 / 8 / 2** | **18 / 8 / 2** | **18 / 9 / 1** | **18 / 8 / 2** | **18 / 6 / 4** | **18 / 6 / 4** | **18 / 8 / 2** | **17 / 6 / 5** | **17 / 5 / 6** |
+| **Through the API / needs another route / not possible** |  | **18 / 8 / 3** | **18 / 8 / 3** | **18 / 9 / 2** | **18 / 8 / 3** | **18 / 6 / 5** | **18 / 6 / 5** | **18 / 8 / 3** | **17 / 6 / 6** | **17 / 5 / 7** |
 
 ¹ within 15 minutes. ² in encrypted chats only. ³ within 60 minutes. ⁴ through a `linkedin` worker on the person's signed-in web session.
 
-Writes that reach another person (send, edit, unsend, react, start a chat, make a group, add people, polls, stories, calls) are in the table as what the route can do; today each is refused with `AwaitingPersonAllow` unless it goes to a chat the person named as their own, as [Writes show what they do](#writes-show-what-they-do) says.
+Writes another person sees are in the table as what the route can do; today each is refused with `AwaitingPersonAllow` (only a plain text to the person's own chat goes out), as [Writes show what they do](#writes-show-what-they-do) says.
 
 ## Functions
 
@@ -103,7 +103,9 @@ Writes that reach another person (send, edit, unsend, react, start a chat, make 
 
 Every write names, besides the chat's or account's id, who it is about and the `network`, in words: `to` (the chat's title) for a write in a chat, and a `name` beside every person's id. That is what the person approving it reads, with the text, and the hub checks each against the chat, the account and the network's own directory before anything happens: a mismatch, or an id that no longer resolves to the name shown, is refused with `NotWhatWasShown`. Each write tells the rules guard it writes.
 
-**Writing to another person waits on the person.** Sending someone something is treated like spending: it needs the person's allow, recorded for exactly that recipient, network and content, and used once. iii does not record one yet: approval-gate keeps no decision a worker could check. So until it does, every write that reaches another person (send, edit, unsend, react, start a chat, make a group, add people, polls, stories, calls) is refused with `AwaitingPersonAllow`, saying so, whatever approved the call: an approval that is not recorded, a standing rule and a permissive mode do not count. A write to a chat the person named as their own in the `ownChats` setting needs none: that is how [`notify`](https://github.com/JustYannicc/iii-workers/tree/main/workers/notify) reaches them. The chat is matched by its exact id, never by how it looks: a group whose new member the backend has not seen yet, a bridge that marks another identity as the account itself, or a channel that counts only its owner would all look like the person's own, so looking like it decides nothing. `messages::chats::own-candidates` proposes chats that look like theirs, for the person to name; `messages::chats::own` lists what they named. What only the owner sees or shows of themselves (archive, mute, read state, typing, pinning, leaving, blocking, their profile) needs approval only.
+**Everything others see waits on the person.** Sending someone something is treated like spending: it needs the person's allow, recorded for exactly that recipient, network and content, and used once. iii does not record one yet: approval-gate keeps no decision a worker could check. So until it does, every write another person sees is refused with `AwaitingPersonAllow`, saying so, whatever approved the call: an approval that is not recorded, a standing rule and a permissive mode do not count. That is a message, an edit, an unsend, a reaction, a read receipt (marking read), typing, a pinned message, leaving a group, a group's name, description or disappearing timer, a new chat or group, people added, a poll, a call, a block, a profile and a story. Archiving, muting, pinning a chat, low priority and marking unread change only what the owner sees: approval alone.
+
+**One exception: a plain text to the person's own chat.** Whoever runs the engine names the person's own chats in the hub's environment (`MESSAGES_OWN_CHATS`, chat ids separated by commas), never in a setting any caller could change. A plain text, no file, to one of those needs no allow, and only while the backend reports nobody else in it, checked at each send: a named chat that gains a member, or cannot be read, is refused like any other. That is how [`notify`](https://github.com/JustYannicc/iii-workers/tree/main/workers/notify) reaches the person. Members, polls, calls, edits and reactions there wait on the allow like anywhere else. `messages::chats::own-candidates` proposes chats that look like the person's own, to name; `messages::chats::own` lists the named ones and whether each holds only the person now.
 
 **A person's pace.** Writes that reach people keep `sendsPerMinute` and `sendsPerHour` per network whoever calls, counted in iii's `state` worker so a restart does not reset them; past either, `TooFast` says when to try again. Sending is attempted once.
 
@@ -117,7 +119,7 @@ Some networks allow software to act for a person only through an official API, a
 
 ## Adding a backend
 
-A backend is a worker named `messages-<backend>` that serves every function `backendContracts("<backend>")` from `messages/backend` makes, internal, with the network's ids. The hub finds it by `messages-<backend>::accounts::list` in the engine's function list; nothing here changes. An operation its network cannot do still answers, with `NotSupported` and whether it needs another route or is not possible. It hands new, edited and deleted messages to `messages::backends::deliver`, which takes the backend's name from its input: it is internal and denied to agents, so only workers on the engine can call it.
+A backend is a worker named `messages-<backend>` that serves every function `backendContracts("<backend>")` from `messages/backend` makes, internal, with the network's ids. The hub finds it by `messages-<backend>::accounts::list` in the engine's function list; nothing here changes. An operation its network cannot do still answers, with `NotSupported` and whether it needs another route or is not possible. It hands new, edited and deleted messages to `messages::backends::deliver`, which takes the backend's name from its input: it is internal and denied to agents, so only workers on the engine can call it. A backend's functions answer only the hub: wrap each with `onlyFromHub` from `messages/hub-only`, which refuses a call from any other worker by the engine's name for it (`MESSAGES_HUB_WORKER` in the backend's environment when the hub runs under another name), and agent-guard denies agents every `messages-*` backend function by default.
 
 A backend not written in TypeScript (a phone app serving SMS) implements [`backend-contract.json`](https://github.com/JustYannicc/iii-workers/blob/main/workers/messages/backend-contract.json): every function's JSON Schemas as the engine registers them, the failures and how to return them, and the event call. `pnpm --filter messages contract` writes it from the code, and a test keeps them equal.
 

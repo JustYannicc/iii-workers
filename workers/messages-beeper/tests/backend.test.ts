@@ -5,7 +5,8 @@ import { SignInRequired } from "connect/contracts";
 import { withConnect } from "connect/testing";
 import type { Sent } from "connect/testing";
 import { Effect, Layer } from "effect";
-import { call, implement, serve } from "iii-effect";
+import { call, CurrentInvocation, implement, serve } from "iii-effect";
+import type { IIIWorker } from "iii-effect";
 import {
   BackendUnavailable,
   deliver,
@@ -55,8 +56,29 @@ const beeper = (sent: Sent) => {
     : { body: answer.json, status: answer.status };
 };
 
-const standIn = (answer: Reply = beeper) =>
-  withConnect(served, answer, { service: service.service });
+// The backend answers only the messages hub. Here the hub is the test worker, and each call is
+// made from an invocation of the hub's, as the engine would name it.
+process.env.MESSAGES_HUB_WORKER = "test-worker";
+const asHub = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+  effect.pipe(
+    Effect.provideService(CurrentInvocation, {
+      caller: undefined,
+      functionId: "messages::send",
+      invocationId: "hub-call",
+      within: undefined,
+    })
+  );
+
+const standIn = (answer: Reply = beeper) => {
+  const connect = withConnect(served, answer, { service: service.service });
+  return {
+    ...connect,
+    /** A call made outside any of the hub's invocations. */
+    fromNowhere: connect.run,
+    run: async <A, E>(effect: Effect.Effect<A, E, IIIWorker>) =>
+      await connect.run(asHub(effect)),
+  };
+};
 
 await test("lists accounts with the network's state in the model's words", async () => {
   const { run, sent } = standIn();
@@ -347,4 +369,12 @@ await test("what Beeper cannot do is refused for the chat's network: another rou
   );
   assert.ok(story._tag === "Failure" && story.failure instanceof NotSupported);
   assert.equal(story.failure.route, "not_possible");
+});
+
+await test("a backend function answers only the messages hub: a call from anywhere else is refused, and nothing is sent", async () => {
+  const { fromNowhere, sent } = standIn();
+  const result = await fromNowhere(call(c.send, { chat: ROOM, text: "x" }));
+  assert.ok(result._tag === "Failure" && result.failure instanceof Refused);
+  assert.match(result.failure.reason, /only the messages hub/u);
+  assert.deepEqual(sent, []);
 });

@@ -1,25 +1,25 @@
-// Whether a write may reach another person. Sending to someone is treated like spending: it needs
-// a person's allow, recorded for exactly this recipient, network and content, and used once. iii
-// records no such allow yet (approval-gate keeps no decision a worker could check), so until it
-// does every such write is refused, whatever approved the call, and says so.
+// Whether a write may reach the network. Anything another person sees (a message, an edit, a
+// reaction, a read receipt, a group's new name, leaving, typing, a block, a profile, a story) is
+// treated like spending: it needs a person's allow, recorded for exactly this recipient, network
+// and content, and used once. iii records no such allow yet (approval-gate keeps no decision a
+// worker could check), so until it does every such write is refused, whatever approved the call,
+// and says so.
 //
-// The one exception is a chat the person has named as their own in the messages settings
-// (`ownChats`), matched by its exact id: that is how a notification reaches them. What a chat
-// looks like (its participants, its kind) never decides it: a group whose new member the backend
-// has not seen yet, a bridge that marks other identities as the account itself, or a channel
-// whose audience is not counted would all look like the person's own. `isOwn` only proposes
-// chats for the person to name.
+// The one exception is a plain text to a chat the person named as their own (OwnChats, from the
+// hub's environment), and only while the backend reports nobody else in it, checked at each send:
+// that is how a notification reaches them. A named chat that gains a member, or cannot be read, is
+// refused like any other. `isOwn` alone never decides a write.
 import { Effect } from "effect";
 
 import { AwaitingPersonAllow } from "./model.ts";
 import type { Chat } from "./model.ts";
 
 export const WAITS_ON =
-  "writing to another person waits on a person's allow recorded for exactly this recipient, network and content and used once, which iii does not record yet; an approval that is not recorded, a standing rule or a permissive mode does not count";
+  "a write another person sees waits on a person's allow recorded for exactly this recipient, network and content and used once, which iii does not record yet; an approval that is not recorded, a standing rule or a permissive mode does not count";
 
 /**
- * Whether a chat looks like the person's own: a direct chat whose every participant is the
- * account itself. Only to propose chats the person may name in `ownChats`; never to decide a write.
+ * Whether the chat, as the backend reports it now, holds nobody but the account itself: a direct
+ * chat, every participant listed, each the account.
  */
 export const isOwn = (chat: Chat) =>
   chat.kind === "direct" &&
@@ -27,16 +27,18 @@ export const isOwn = (chat: Chat) =>
   chat.participants.length === chat.participant_count &&
   chat.participants.every((each) => each.is_self === true);
 
-/** Refuses a write that reaches another person; one to a chat the person named as theirs passes. */
+/** Refuses a write others see, unless it is exempt (a plain text to a named chat of nobody else). */
 export const allowed = (target: {
-  readonly named: boolean;
+  readonly exempt: boolean;
+  readonly chat: string;
   readonly to: string;
   readonly network: string;
 }) =>
-  target.named
+  target.exempt
     ? Effect.void
     : Effect.fail(
         new AwaitingPersonAllow({
+          chat: target.chat,
           network: target.network,
           to: target.to,
           waits_on: WAITS_ON,

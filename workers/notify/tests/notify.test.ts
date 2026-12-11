@@ -13,7 +13,13 @@ import { notifyLive } from "../src/send.ts";
 // notify on a test worker, with messages standing in: the chats the person named as their own,
 // none unless a test names one.
 const sent: unknown[] = [];
-const named = {
+const named: {
+  alone?: boolean;
+  chat: string;
+  network: string;
+  title: string;
+} = {
+  alone: true,
   chat: "beeper:!self:beeper.com",
   network: "WhatsApp",
   title: "Notes",
@@ -71,5 +77,15 @@ await test("delivers to the chat the person named as their own: title, body, lin
 await test("with no chat named as the person's own, nothing is delivered", async () => {
   const unset = await run(call(notify, { body: "x", title: "x" }), []);
   assert.ok(unset._tag === "Failure" && unset.failure instanceof NowhereToTell);
+  assert.deepEqual(sent, []);
+});
+
+await test("a named chat that holds someone else now is not used", async () => {
+  const shared = await run(call(notify, { body: "x", title: "x" }), [
+    { ...named, alone: false },
+  ]);
+  assert.ok(
+    shared._tag === "Failure" && shared.failure instanceof NowhereToTell
+  );
   assert.deepEqual(sent, []);
 });

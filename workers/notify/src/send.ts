@@ -1,6 +1,6 @@
-// notify::send: the notification as a message in a chat the person named as their own in the
-// messages settings (ownChats), sent through messages. Only a chat named there is used: the hub
-// lets a write reach it without a recorded allow, and refuses any other.
+// notify::send: the notification as a plain text in a chat named as the person's own
+// (MESSAGES_OWN_CHATS, in the messages hub's environment), sent through messages. Only a named chat
+// that holds nobody else right now is used; messages checks the same again when it sends.
 import { Effect } from "effect";
 import { call, EvlogLogger, implement } from "iii-effect";
 import { chatsOwn, send } from "messages/contracts";
@@ -24,11 +24,13 @@ export const notifyLive = implement(notify, (input) =>
   Effect.gen(function* notifying() {
     const log = yield* EvlogLogger;
     const { chats } = yield* call(chatsOwn, {});
-    const [first] = chats;
+    const first = chats.find((each) => each.alone === true);
     if (first === undefined) {
       return yield* new NowhereToTell({
         reason:
-          "the person has named no chat of their own: add one to ownChats in the messages settings (messages::chats::own-candidates proposes some)",
+          chats.length === 0
+            ? "no chat is named as the person's own: whoever runs the engine names one in MESSAGES_OWN_CHATS, in the messages hub's environment (messages::chats::own-candidates proposes some)"
+            : "no chat named as the person's own holds only the person now, so nothing goes out",
       });
     }
     log.set({

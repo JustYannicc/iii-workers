@@ -5,6 +5,7 @@ import * as RateLimiterStore from "iii-effect-adapters/rate-limiter-store";
 
 import manifest from "../package.json" with { type: "json" };
 import { functions } from "./functions.ts";
+import { ownChatsFromEnvironment } from "./own.ts";
 import { settings } from "./settings.ts";
 
 // Every answer holds a person's chats and other people's messages. The SDK would copy each
@@ -26,6 +27,7 @@ const pace = RateLimiter.layer.pipe(
 runMain(
   serve(...functions).pipe(
     Layer.provide(pace),
+    Layer.provide(ownChatsFromEnvironment),
     Layer.provide(settings.layer),
     Layer.provide(worker)
   )

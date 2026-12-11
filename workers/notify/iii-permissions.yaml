@@ -1,6 +1,6 @@
 # Agent permissions for the notify worker. First match wins.
 #
-# notify::send writes only to a chat the person named as their own, which nobody else receives, so agents and
+# notify::send writes a plain text only to a chat named as the person's own that holds nobody else, so agents and
 # automations may tell the person things without asking each time.
 #
 # No process loads this file at runtime: the live policy is the approval-gate configuration
