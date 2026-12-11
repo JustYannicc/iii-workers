@@ -1,0 +1,71 @@
+---
+name: plex
+description: >-
+  A person's own Plex Media Server and Plex account: what plays on it now, its libraries and search, and the plays it follows into the person's watch history as they happen. Use it for Plex-only things (who is watching what right now, a library's unwatched films, a show's episodes); for lists, progress, watched state and history across services use the watching worker, which reaches Plex too.
+---
+
+# plex
+
+This worker reaches the person's own Plex Media Server, at an address of their own, and their Plex account at plex.tv, where the watchlist lives. It acts as the account the person linked through `connect`; it holds no token itself.
+
+It is a backend of the `watching` layer, so On Deck, the watchlist, playlists, what was added, progress, watched state and the server's history are reached through `watching::…` with `service: "plex"`. What only Plex has is here: what plays now, libraries, items and search. It also follows plays on the server (every `poll_seconds`, and at once when the server's webhook calls) and records them in the watch history, raising `plex::on-play` for each start, pause and stop.
+
+## When to Use
+
+- "What's playing on the TV?", "is anyone watching Plex?": `plex::sessions::list`.
+- "What films haven't I seen?": `plex::libraries::list`, then `plex::library-items::list` with `unwatched: true`.
+- A show's seasons or a season's episodes, or where the person stands in one item: `plex::items::get`.
+- Find something on the server by title: `plex::items::search`, then use its `id` with `watching::…` and `service: "plex"`.
+- "Pause the film" or "skip ahead": `plex::players::list` for the player's `id`, then `plex::playback::control` or `plex::playback::seek`.
+- On Deck, the watchlist, playlists, progress, watched: `watching::list-items::list` and friends with `service: "plex"` (lists `on-deck`, `watchlist`, `playlist:<id>`).
+- A play just ended and the history should have it now: `plex::plays::check`.
+- A failure carries `sign_in_url`: hand it to the person.
+
+## Boundaries
+
+- It follows only the users in its `users` setting (the server's owner unless set); other people's plays on the server are not recorded.
+- Plex has no subscriptions and fills On Deck by itself; both answer `NotPossible`.
+- The watchlist lives at plex.tv: it needs the `plex-tv` link as well as the server's, under the same account name.
+- Item ids are the server's (digits); watchlist items have plex.tv's 24-character ids. Pass them back as given.
+
+## Functions
+
+- `plex::sessions::list` — what plays on the server now: who, on which device, how far, playing or paused.
+- `plex::libraries::list` — the server's libraries.
+- `plex::library-items::list` — one library's items, a page at a time, optionally only unwatched.
+- `plex::items::get` — one item with its children for a show or season, and where the person stands.
+- `plex::items::search` — films, shows and episodes on the server by title.
+- `plex::plays::check` — look at the server now: record plays in the watch history and raise `plex::on-play`.
+- `plex::on-play` — raised when a followed play starts, pauses, resumes or stops; observe it, never call it.
+- `plex::items::rate` — rate an item 0 to 10 (half stars); null clears it.
+- `plex::playlists::create` / `plex::playlists::rename` / `plex::playlists::delete` — make, retitle or delete a video playlist.
+- `plex::collections::list` / `plex::collection-items::list` — a library's collections; what one holds.
+- `plex::collection-items::add` / `plex::collection-items::remove` — put an item into a collection or take it out.
+- `plex::players::list` — the players the server can reach now, for playback.
+- `plex::playback::control` — pause, play, stop or skip on a player.
+- `plex::playback::seek` — move what a player plays to a position.
+- `plex::playback::cast` — start an item on a player; refuses with `NotOffered` for now.
+- `plex::recordings::list` — what the server's DVR is set to record.
+- `plex::live-tv::guide` / `plex::recordings::schedule` — live TV and recording; refuse with `NotOffered` for now.
+- `plex::items::download` — an item's file for offline viewing; refuses with `NotOffered` for now.
+- `plex::libraries::share` — share libraries with another Plex user; refuses with `NotOffered` for now.
+
+## Observing events
+
+`plex::on-play` carries `state` (`playing`, `paused`, `buffering`, `stopped`), the `item`, `device`, `user`, `position_seconds` and the server's `session` id. Observe it to react to watching as it happens: dim the lights when a film starts, note where a show was left. For what was watched, observe `watching::on-watch` instead: it is raised once per change to the history, from every service.
+
+```ts
+import { Effect } from "effect";
+import { observe } from "iii-effect";
+
+// onPlay is your own contract (myapp::on-plex-play, input PlayEvent from plex/contracts).
+export const watchPlays = Effect.gen(function* () {
+  yield* observe(
+    {
+      filters: { "input.state": { $eq: "playing" } },
+      function_id: "plex::on-play",
+    },
+    onPlay
+  );
+});
+```

@@ -1,0 +1,196 @@
+// Plex's own functions: what plays now, libraries, items and search. Each is one or two requests
+// through connect to the person's server.
+import { Effect, Schema } from "effect";
+import { EvlogLogger, implement } from "iii-effect";
+
+import {
+  getItem,
+  listLibraries,
+  listLibraryItems,
+  listSessions,
+  searchItems,
+} from "./contracts.ts";
+import type { Session } from "./contracts.ts";
+import {
+  container,
+  Directory,
+  machineId,
+  Metadata,
+  Page,
+  toItem,
+} from "./plex.ts";
+import { server } from "./service.ts";
+
+const who = (account: string | undefined) =>
+  account === undefined ? {} : { account };
+const note = (fields: Record<string, unknown>) =>
+  Effect.gen(function* noting() {
+    const log = yield* EvlogLogger;
+    log.set({ plex: fields });
+  });
+
+/** The plays on the server now, as Plex reports them. */
+export const sessionsNow = (account: string | undefined, known?: string) =>
+  Effect.gen(function* sessions() {
+    const machine = known ?? (yield* machineId(account));
+    const page = yield* server
+      .send({
+        ...who(account),
+        method: "GET",
+        path: "/status/sessions",
+        query: { includeGuids: 1 },
+      })
+      .pipe(server.as(Page));
+    return (page.MediaContainer.Metadata ?? []).map((metadata): Session => ({
+      device:
+        metadata.Player?.title ?? metadata.Player?.product ?? "a Plex player",
+      item: toItem(metadata, machine),
+      position_seconds: Math.round((metadata.viewOffset ?? 0) / 1000),
+      ...(metadata.Player?.product === undefined
+        ? {}
+        : { product: metadata.Player.product }),
+      // Plex's session id, or, from a server that gives none, its reused session number.
+      session:
+        metadata.Session?.id ??
+        `key-${metadata.sessionKey ?? metadata.ratingKey ?? ""}`,
+      state: metadata.Player?.state ?? "playing",
+      user: metadata.User?.title ?? "",
+      user_id: metadata.User?.id ?? "",
+    }));
+  });
+
+export const listSessionsLive = implement(listSessions, ({ account }) =>
+  sessionsNow(account).pipe(
+    Effect.tap((sessions) => note({ sessions: sessions.length })),
+    Effect.map((sessions) => ({ sessions }))
+  )
+);
+
+export const listLibrariesLive = implement(listLibraries, ({ account }) =>
+  Effect.gen(function* libraries() {
+    const answer = yield* server
+      .send({ ...who(account), method: "GET", path: "/library/sections" })
+      .pipe(
+        server.as(
+          container({ Directory: Schema.optionalKey(Schema.Array(Directory)) })
+        )
+      );
+    const found = (answer.MediaContainer.Directory ?? []).map(
+      ({ key, title, type }) => ({ id: key, kind: type, title })
+    );
+    yield* note({ libraries: found.length });
+    return { libraries: found };
+  })
+);
+
+export const listLibraryItemsLive = implement(
+  listLibraryItems,
+  ({ account, cursor, library, limit, unwatched }) =>
+    Effect.gen(function* libraryItems() {
+      const machine = yield* machineId(account);
+      const size = limit ?? 50;
+      const start = Number(cursor ?? 0) || 0;
+      const page = yield* server
+        .send({
+          ...who(account),
+          method: "GET",
+          path: `/library/sections/${library}/all`,
+          query: {
+            "X-Plex-Container-Size": size,
+            "X-Plex-Container-Start": start,
+            includeGuids: 1,
+            unwatched: unwatched === true ? 1 : undefined,
+          },
+        })
+        .pipe(server.as(Page));
+      const found = page.MediaContainer.Metadata ?? [];
+      const total = page.MediaContainer.totalSize;
+      yield* note({ library, listed: found.length });
+      return {
+        items: found.map((metadata) => toItem(metadata, machine)),
+        next_cursor:
+          found.length < size ||
+          (total !== undefined && start + found.length >= total)
+            ? null
+            : String(start + found.length),
+      };
+    })
+);
+
+export const getItemLive = implement(getItem, ({ account, id }) =>
+  Effect.gen(function* item() {
+    const machine = yield* machineId(account);
+    const page = yield* server
+      .send({
+        ...who(account),
+        method: "GET",
+        path: `/library/metadata/${id}`,
+        query: { includeGuids: 1 },
+      })
+      .pipe(server.as(Page));
+    const metadata = page.MediaContainer.Metadata?.[0] ?? { ratingKey: id };
+    const parent = metadata.type === "show" || metadata.type === "season";
+    const children = parent
+      ? yield* server
+          .send({
+            ...who(account),
+            method: "GET",
+            path: `/library/metadata/${id}/children`,
+          })
+          .pipe(server.as(Page))
+      : undefined;
+    yield* note({ item: id, kind: metadata.type });
+    return {
+      children: (children?.MediaContainer.Metadata ?? []).map((child) =>
+        toItem(child, machine)
+      ),
+      finished:
+        (metadata.viewCount ?? 0) > 0 && metadata.viewOffset === undefined,
+      item: toItem(metadata, machine),
+      position_seconds: Math.round((metadata.viewOffset ?? 0) / 1000),
+      ...(metadata.summary === undefined ? {} : { summary: metadata.summary }),
+      view_count: Math.round(metadata.viewCount ?? 0),
+    };
+  })
+);
+
+const Hubs = container({
+  Hub: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({ Metadata: Schema.optionalKey(Schema.Array(Metadata)) })
+    )
+  ),
+});
+
+export const searchItemsLive = implement(
+  searchItems,
+  ({ account, limit, query }) =>
+    Effect.gen(function* search() {
+      const machine = yield* machineId(account);
+      const answer = yield* server
+        .send({
+          ...who(account),
+          method: "GET",
+          path: "/hubs/search",
+          query: { limit: limit ?? 10, query },
+        })
+        .pipe(server.as(Hubs));
+      const items = (answer.MediaContainer.Hub ?? [])
+        .flatMap((hub) => hub.Metadata ?? [])
+        .filter((metadata) =>
+          ["movie", "show", "episode", "season"].includes(metadata.type ?? "")
+        )
+        .slice(0, limit ?? 10)
+        .map((metadata) => toItem(metadata, machine));
+      yield* note({ found: items.length });
+      return { items };
+    })
+);
+
+export const functionsLive = [
+  listSessionsLive,
+  listLibrariesLive,
+  listLibraryItemsLive,
+  getItemLive,
+  searchItemsLive,
+] as const;

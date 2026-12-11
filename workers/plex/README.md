@@ -1,0 +1,127 @@
+# plex
+
+A person's own Plex Media Server and Plex account as functions: On Deck, the watchlist and playlists, what was added, progress and watched state, the server's play history, what plays now, libraries and search. It is a backend of [`watching`](https://github.com/JustYannicc/iii-workers/tree/main/workers/watching), so a viewer over every service reads Plex through `watching::…` too. It also follows plays on the server into the person's watch history, the job a scrobbler does: what plays now is recorded with its position, what the server says was finished is recorded as finished, and each start, pause and stop is raised as `plex::on-play`.
+
+The worker holds no token. It tells [`connect`](https://github.com/JustYannicc/iii-workers/tree/main/workers/connect) where the server and plex.tv are, and every request goes through `connect::request`, which adds the token.
+
+## Install
+
+```sh
+iii call compose::add worker=plex worker=watching worker=connect
+```
+
+## Quickstart
+
+With the server and plex.tv linked (below):
+
+```sh
+iii call watching::list-items::list service=plex list=on-deck
+# { "entries": [ { "item": { "title": "…", "show": { "title": "…", "season": 2, "episode": 3 }, "url": "https://app.plex.tv/…" } } ], "next_cursor": null }
+
+iii call plex::sessions::list
+# { "sessions": [ { "user": "…", "device": "Living Room TV", "state": "playing", "position_seconds": 754, "item": { … } } ] }
+
+iii call watching::history::import service=plex
+# { "read": 812, "recorded": 812, "updated": 0, "forgotten": 0 }
+```
+
+## Configuration
+
+**Linking.** Connect has no flow for Plex's own sign-in (a PIN at plex.tv/link) yet, so the person's token is linked like a key: put the token in the engine's secret store once (say `secret://PLEX_TOKEN`), readable by `connect`, and link it twice under the same account name, once per place it works:
+
+```sh
+iii call connect::accounts::link service=plex secret=secret://PLEX_TOKEN site=plex.example.com
+iii call connect::accounts::link service=plex-tv secret=secret://PLEX_TOKEN
+```
+
+`plex` is the server, at an address of the person's own. Connect sends tokens only over HTTPS to a host name, never to an IP number or a port. On a tailnet, serve the server on 443 with a certificate (`tailscale serve --https=443 http://localhost:32400`) and use its name. `plex-tv` is the account at plex.tv, where the watchlist lives. Connect checks the server's token against the server's own account record when it is linked; the plex.tv link is untested until used.
+
+**Settings**, entry `plex`, changed with `configuration::set` while the worker runs:
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `poll_seconds` | `30` | How often the server is asked what plays now and what finished; `0` stops following |
+| `users` | `[]` | Whose plays are followed, by Plex user id or name (names are looked up in the server's accounts); empty for the server's owner only. Each user's plays stay apart in the history (`viewer` is the server's id and the user's) |
+| `account` | `""` | Which linked account's server is followed; empty for the default |
+| `catch_up_hours` | `24` | At start, how far back the server's history is read, for plays made while the worker was away; one look reads at most 5000 plays, and `watching::history::import` reads more |
+
+**The webhook** (optional, needs Plex Pass): in Plex's settings under Webhooks, add `<the engine's http address>/plex/webhook`. Each event makes the worker look at once instead of at the next poll. What the webhook says is not trusted: the worker asks the server, so a forged one records nothing. Looks never overlap: a webhook that arrives while one runs joins it, and one more look follows, so a burst of webhooks, forged or not, costs at most two.
+
+## Functions
+
+Every function takes `account`, the name of a linked Plex account, and uses the default without it.
+
+| Function | Does |
+| --- | --- |
+| `plex::sessions::list` | What plays on the server now: who, where, how far, playing or paused |
+| `plex::libraries::list` | The server's libraries |
+| `plex::library-items::list` | One library's items, a page at a time, optionally only unwatched |
+| `plex::items::get` | One item, with a show's or season's children and where the person stands |
+| `plex::items::search` | Films, shows and episodes on the server by title |
+| `plex::plays::check` | Look at the server now: record plays in the watch history, raise `plex::on-play`. Plays the history could not take are read again at the next look |
+| `plex::on-play` | The event for a followed play starting, pausing, resuming or stopping |
+| `plex::items::rate` | Rate an item 0 to 10 (half stars), or clear its rating |
+| `plex::playlists::create`, `plex::playlists::rename`, `plex::playlists::delete` | Make, retitle and delete video playlists; their items go through `watching::list-items::*` |
+| `plex::collections::list`, `plex::collection-items::list` | A library's collections, and what one holds |
+| `plex::collection-items::add`, `plex::collection-items::remove` | Put an item into a collection, or take it out |
+| `plex::players::list` | The players the server can reach and control now |
+| `plex::playback::control`, `plex::playback::seek` | Pause, resume, stop or skip what a player plays; move it to a position |
+| `plex::playback::cast` | Start an item from the server on a player; refuses with `NotOffered` until connect can hand a player the token it fetches with |
+| `plex::recordings::list` | What the server's DVR is set to record |
+| `plex::recordings::schedule`, `plex::live-tv::guide` | The live TV guide and scheduling a recording; refuse with `NotOffered` until built |
+| `plex::items::download` | Download an item's file; refuses with `NotOffered` until connect can stream a download into storage |
+| `plex::libraries::share` | Share libraries with another Plex user; refuses with `NotOffered` until connect reaches plex.tv's sharing API |
+
+Behind `watching` (internal, called through the layer as `plex::watching::…`): `lists::list` (On Deck, Watchlist, video playlists), `list-items::list`, `list-items::add` (watchlist, playlists), `list-items::remove` (watchlist, playlists, On Deck), `releases::list` (recently added since), `progress::get`, `progress::set`, `watched::set`, `history::list` (the server's finished plays). `subscriptions::list` fails with `NotPossible`: Plex follows nothing.
+
+## What a person can do in Plex, and how it is reached here
+
+| In Plex's own apps | Through the API | Needs another route | Not possible |
+| --- | --- | --- | --- |
+| See On Deck / Continue Watching; remove from it | `watching::list-items::list/remove` `list=on-deck` |  |  |
+| See, add to, remove from the watchlist | `watching::list-items::*` `list=watchlist` |  |  |
+| See a playlist; add to it, take from it | `watching::list-items::*` `list=playlist:<id>` |  |  |
+| Make, rename, delete a playlist | `plex::playlists::create/rename/delete` |  |  |
+| Collections: see them, see one, add, take out | `plex::collections::list`, `plex::collection-items::*` |  |  |
+| See what was added recently | `watching::releases::list` |  |  |
+| Mark watched or unwatched | `watching::watched::set` |  |  |
+| Set or read where one stands | `watching::progress::set/get` |  |  |
+| Rate an item | `plex::items::rate` |  |  |
+| See the server's watch history | `watching::history::import` |  |  |
+| See what plays now; follow plays as they happen | `plex::sessions::list`, `plex::plays::check`, `plex::on-play` |  |  |
+| Control a player: pause, resume, stop, skip, seek | `plex::players::list`, `plex::playback::control`, `plex::playback::seek` |  |  |
+| Browse libraries, open an item, a show's seasons and episodes | `plex::libraries::list`, `plex::library-items::list`, `plex::items::get` |  |  |
+| Search the server | `plex::items::search` |  |  |
+| See what the DVR will record | `plex::recordings::list` |  |  |
+| Live TV guide; schedule a recording | `plex::live-tv::guide`, `plex::recordings::schedule`: the server's live TV endpoints, not built yet (they refuse with `NotOffered` until they are) |  |  |
+| Play an item on a player (cast) |  | `plex::playback::cast`: connect filling in the token a player fetches with |  |
+| Download for offline viewing |  | `plex::items::download`: connect streaming a file into storage |  |
+| Share libraries with someone |  | `plex::libraries::share`: plex.tv's sharing API through connect |  |
+| Put something On Deck by hand |  |  | Plex fills it itself (`NotPossible`) |
+| Follow a channel or creator |  |  | Plex has no subscriptions (`NotPossible`) |
+
+Through the API: 16, one of them not built yet. Needs another route: 3. Not possible: 2.
+
+Two events: `plex::on-play` here, and `watching::on-watch` for every change the followed plays make to the watch history.
+
+## Failures
+
+Plex's own functions fail with connect's: `AccountNotFound` and `SignInRequired` (a person opens the `sign_in_url`), `ServiceUnavailable`, `ServiceRefused`, `UnexpectedAnswer`. Behind `watching` the same reach the caller as `ServiceFailed` with a `code`, and what Plex itself does not do as `NotPossible`.
+
+## Permissions
+
+Reads are open to agents. Changing a list, a playlist, a collection, a rating, progress or watched state, and controlling a player, act in the person's name, so they need approval; so does `plex::plays::check`, which writes to the watch history. Nothing here spends money or sends anything to another person. `plex::on-play`, the webhook and the settings hook are denied.
+
+## Files
+
+| File | For |
+| --- | --- |
+| `src/service.ts` | Where the server and plex.tv are, for connect |
+| `src/plex.ts` | Plex's answers, and turning them into the watching layer's shapes |
+| `src/contracts.ts` | Plex's own functions and events |
+| `src/functions.ts` | What plays now, libraries, items, search |
+| `src/watching.ts` | The functions behind `watching` |
+| `src/follow.ts` | Following plays into the watch history; the webhook; the poll |
+| `src/library.contracts.ts`, `src/library.ts` | Rating, playlists, collections |
+| `src/playback.contracts.ts`, `src/playback.ts` | Players, playback, recordings, and the functions that refuse |
+| `tests/` | All of it against stand-ins for connect, the server and the history |
