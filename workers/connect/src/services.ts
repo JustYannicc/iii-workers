@@ -28,6 +28,7 @@ import {
 } from "./contracts.ts";
 import type { Service } from "./contracts.ts";
 import { operatorClients, operatorSet } from "./oauth.ts";
+import { claim, liveServices } from "./service-owners.ts";
 import { atSite, isSite, whyNotSite } from "./sites.ts";
 import { keyName } from "./token-store.ts";
 
@@ -205,6 +206,7 @@ export const registerServiceLive = implement(registerService, (service) =>
     if (reason !== undefined) {
       return yield* new ServiceRejected({ reason });
     }
+    yield* claim(service.id);
     yield* services.set(service.id, service);
     return {
       service: service.id,
@@ -217,7 +219,8 @@ export const listServicesLive = implement(listServices, () =>
   Effect.gen(function* listServicesHandler() {
     const base = yield* publicUrl;
     const records = yield* accountsOf();
-    const known = yield* services.list;
+    // Only what a person can use now: a service whose worker has gone is not offered.
+    const known = yield* liveServices(yield* services.list);
     return {
       services: known
         .toSorted((a, b) => a.id.localeCompare(b.id))
@@ -232,7 +235,9 @@ export const listServicesLive = implement(listServices, () =>
           id: service.id,
           name: service.name,
           sign_in_url: signInUrl(base, service.id),
+          ...(service.site === undefined ? {} : { site: service.site.name }),
           suite: suiteOf(service),
+          suite_name: suiteName(service),
           takes: takesOf(service),
         })),
     };

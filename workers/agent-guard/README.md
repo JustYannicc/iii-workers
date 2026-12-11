@@ -45,7 +45,7 @@ Every function by which an agent reaches a secret, a shell or the files on the h
 | `directory::agents::*`, `directory::system-prompts::*`, `session::append*`, `session::store::*`, `session::update-message` | Plant instructions that later sessions read |
 | `engine::traces::*`, `engine::logs::*` | Call payloads as recorded |
 | `configuration::*`, `state::*`, `compose::*` | Any worker's settings (this one's included), raw state, adding workers |
-| `connect::request`, `connect::services::register`, `connect::accounts::remove`, `connect::accounts::set-default`, `connect::tokens::*` | Act as any connected account, or change where its tokens go; agents use a service's own functions |
+| `connect::request`, `connect::services::register`, `connect::services::remove`, `connect::accounts::remove`, `connect::accounts::set-default`, `connect::tokens::*` | Act as any connected account, or change where its tokens go; agents use a service's own functions |
 | `connect::accounts::import*`, `connect::clients::set` | Bring in a sign-in exported from another product, or set an OAuth app's client secret: whoever runs the engine does that |
 
 `harness::spawn` stays open: a child session's list is narrowed from its parent's.
