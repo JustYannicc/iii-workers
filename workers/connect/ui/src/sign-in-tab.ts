@@ -2,8 +2,13 @@
 // stays where it is. The tab opens inside the click, before the link is asked for, so the browser
 // does not block it; it is cut from this page (no opener) before it goes anywhere, and closed
 // again when there is nowhere it can go.
-import type { ConnectApi } from "./api.ts";
-import type { Action } from "./suites.ts";
+import type { signIn } from "../../src/contracts.ts";
+import type { Action, SignInInput } from "./suites.ts";
+
+/** What opening a sign-in needs of connect: the link it makes for a sign-in (connect::accounts::sign-in). */
+export interface SignInLinks {
+  readonly signIn: (input: SignInInput) => Promise<typeof signIn.output.Type>;
+}
 
 const LOOPBACK = new Set(["127.0.0.1", "localhost", "[::1]"]);
 
@@ -59,7 +64,7 @@ export interface SignInTab {
  */
 export const openSignIn = async (
   action: Action,
-  api: ConnectApi,
+  api: SignInLinks,
   browser: Opener
 ): Promise<string | undefined> => {
   const tab = browser.open("", "_blank");
