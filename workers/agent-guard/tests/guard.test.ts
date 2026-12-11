@@ -116,7 +116,7 @@ await test("lets a function off the list continue", async () => {
   assert.deepEqual(result.success, { decision: "continue" });
 });
 
-await test("the default list covers every way around step A that review found", () => {
+await test("the default list covers every known way around step A", () => {
   for (const id of [
     "secrets::access",
     "secrets::resolve",

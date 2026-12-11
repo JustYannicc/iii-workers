@@ -1,4 +1,4 @@
-// Every field of Google Contacts' edit form, written and read back, and the edges review found in
+// Every field of Google Contacts' edit form, written and read back, and the edges of
 // changes and batch reads.
 import assert from "node:assert/strict";
 import { test } from "node:test";

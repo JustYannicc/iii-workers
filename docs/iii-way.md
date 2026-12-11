@@ -3,12 +3,12 @@
 Workers here should slot in the way iii would build them: iii's stock workers are the layer, and a person's services sit behind them. This page has three parts:
 
 1. **The layer map**: every worker iii ships, and how a backend plugs into it.
-2. **Ours against the map**: each worker of ours, built or being built, against the stock worker that is its layer or its twin.
+2. **Ours against the map**: each worker of ours against the stock worker that is its layer or its twin.
 3. **Conventions**: how we build a worker compared with how iii does, one difference per row.
 
 **Read the map before you build a worker.** If a stock worker does the job, use it. If your service is a backend of a stock layer, plug in behind it. A worker of ours must never make other workers call it instead of a stock function that exists for the same job.
 
-It was checked on 8 December 2026 against engine and `iii-sdk` 0.27.1, using:
+It was checked against engine and `iii-sdk` 0.27.1, using:
 
 - the docs (https://iii.dev/docs/llms.txt, for 0.27.x);
 - the registry (https://iii.dev/registry, 119 workers) and `registry` CLI 0.9.0;

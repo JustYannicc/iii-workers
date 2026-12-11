@@ -1,0 +1,35 @@
+name: Public
+# A pull request's title, description and commit messages are as public as its files. This runs
+# check:public's built-in rules on them, again whenever the title or description is edited. It
+# needs no install: the check is plain Node. It runs the pull request's own copy of the script, so
+# a pull request can weaken the check and pass it; it guards against accidents, and a change to
+# the script is read in review like any other.
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize]
+permissions:
+  contents: read
+jobs:
+  text:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          # Nothing to install, so nothing to cache (its cache would look for pnpm).
+          package-manager-cache: false
+      # Passed through the environment, never into the script: the description is untrusted text.
+      - name: The pull request's title and description
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+          BODY: ${{ github.event.pull_request.body }}
+        run: printf '%s\n\n%s\n' "$TITLE" "$BODY" | node scripts/check-public.ts --text -
+      - name: The commit messages
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: node scripts/check-public.ts --commits "$BASE..$HEAD"

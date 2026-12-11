@@ -1,5 +1,10 @@
 // What makes a line look private: something that points at one machine, network or person.
-// Used by check-public.ts; tested by check-public.test.ts.
+// Used by check-public.ts; tested by check-public.test.ts. The rules about how the work was
+// organised are in public-process.ts.
+
+import { PROCESS_RULES } from "./public-process.ts";
+import { matches } from "./public-rule.ts";
+import type { Rule } from "./public-rule.ts";
 
 // The last label of a host a public document may name, besides any two-letter country code
 // (`.de`, `.rs`, `.co.uk`).
@@ -92,16 +97,6 @@ const PROSE = new Set([
   "with",
 ]);
 
-interface Rule {
-  readonly why: string;
-  readonly test: (line: string) => boolean;
-}
-
-const matches =
-  (pattern: RegExp) =>
-  (line: string): boolean =>
-    pattern.test(line);
-
 const RULES: readonly Rule[] = [
   { test: matches(/[a-z0-9-]+\.ts\.net/iu), why: "tailnet name" },
   {
@@ -114,7 +109,7 @@ const RULES: readonly Rule[] = [
         ...line.matchAll(
           /\b(?:10\.\d+|192\.168|172\.(?:1[6-9]|2\d|3[01])|169\.254)\.\d+\.\d+\b/gu
         ),
-      ].some((match) => !isVersion(line, match)),
+      ].find((match) => !isVersion(line, match))?.[0],
     why: "private network address",
   },
   {
@@ -124,14 +119,14 @@ const RULES: readonly Rule[] = [
         ...line.matchAll(
           /(?<![\w.])(?<ip>\d{1,3}(?:\.\d{1,3}){3}):\d{2,5}\b/gu
         ),
-      ].some((match) => {
+      ].find((match) => {
         const ip = match.groups?.ip ?? "";
         return (
           !LOCAL_HOSTS.has(ip) &&
           !ip.startsWith("127.") &&
           !isVersion(line, match)
         );
-      }),
+      })?.[0],
     why: "address of a machine",
   },
   {
@@ -141,10 +136,10 @@ const RULES: readonly Rule[] = [
         ...line.matchAll(
           /(?<![\w./:@<>${}-])(?<host>[a-z][\w-]*(?:\.[\w-]+)*):\d{4,5}\b/giu
         ),
-      ].some((match) => {
+      ].find((match) => {
         const host = (match.groups?.host ?? "").toLowerCase();
         return !NOT_HOSTS.has(host) && !publicHost(host);
-      }),
+      })?.[0],
     why: "a machine and port",
   },
   {
@@ -153,7 +148,7 @@ const RULES: readonly Rule[] = [
   },
   {
     test: matches(
-      /\b[a-z0-9-]+\.(?:local|lan|internal|home\.arpa|localdomain)\b(?![\w-])/iu
+      /\b[a-z0-9-]+\.(?:local|lan|internal|home\.arpa|localdomain)\b(?![\w-]|\.\w)/iu
     ),
     why: "local network name",
   },
@@ -164,7 +159,7 @@ const RULES: readonly Rule[] = [
         ...line.matchAll(
           /\b(?:wss?|https?|ssh|ftp|tcp|grpc|redis|postgres(?:ql)?):\/\/(?:[^\s/@]+@)?(?<host>\[[^\]]+\]|[^\s/:?#"'`)>]+)/giu
         ),
-      ].some((match) => !publicHost(match.groups?.host ?? "")),
+      ].find((match) => !publicHost(match.groups?.host ?? ""))?.[0],
     why: "URL of a private host",
   },
   {
@@ -174,16 +169,16 @@ const RULES: readonly Rule[] = [
         ...line.matchAll(
           /\b(?:ssh|scp|rsync|mosh)\s+(?:-\S+\s+(?:\S+\s+)?)*(?:[\w.-]+@)?(?<host>[a-z][\w.-]*)/giu
         ),
-      ].some(
+      ].find(
         (match) =>
           !PROSE.has((match.groups?.host ?? "").toLowerCase()) &&
           !publicHost(match.groups?.host ?? "")
-      ),
+      )?.[0],
     why: "a machine reached by name",
   },
   {
     test: matches(
-      /\/Users\/[A-Za-z]|\/home\/[A-Za-z]|\/root\/|\/(?:private\/)?var\/folders\/|[A-Za-z]:\\Users\\|~\/[A-Z]|~\/\.(?:ssh|aws|gnupg|kube|docker|netrc)\b/u
+      /(?<![\w.-])\/Users\/[A-Za-z]|(?<![\w.-])\/home\/[A-Za-z]|(?<![\w.-])\/root\/|\/(?:private\/)?var\/folders\/|[A-Za-z]:\\Users\\|~\/[A-Z]|~\/\.(?:ssh|aws|gnupg|kube|docker|netrc)\b/u
     ),
     why: "home or machine directory",
   },
@@ -206,7 +201,7 @@ const RULES: readonly Rule[] = [
         ...line.matchAll(
           /\b[\w.+-]+@(?<domain>[\w-]+(?:\.[\w-]+)*\.[a-z]{2,})\b/giu
         ),
-      ].some((match) => {
+      ].find((match) => {
         const domain = match.groups?.domain ?? "";
         // `git@github.com:owner/repo`: a git remote on a public host, not a person.
         if (line[match.index + match[0].length] === ":" && publicHost(domain)) {
@@ -215,15 +210,24 @@ const RULES: readonly Rule[] = [
         return !/^(?:example\.(?:com|org|net)|users\.noreply\.github\.com)$/iu.test(
           domain
         );
-      }),
+      })?.[0],
     why: "email address",
   },
-  {
-    // Who looks after an upstream filing, and when the next one goes out, are private notes.
-    test: matches(/;\s*thread: |\blooked after by\b|\bledger dispatcher\b/iu),
-    why: "who looks after a filing (private)",
-  },
+  ...PROCESS_RULES,
 ];
+
+/**
+ * The attribution lines a commit or pull request ends with, allowed as they are: the
+ * Co-Authored-By trailer with a no-reply address, and the "Generated with" line.
+ */
+export const attribution = (line: string): boolean =>
+  // check-public: allow-next-line the attribution trailer's own address
+  /^Co-Authored-By: [^<>]+ <(?:noreply@anthropic\.com|[\w.+-]+@users\.noreply\.github\.com)>$/iu.test(
+    line.trim()
+  ) ||
+  /^🤖 Generated with \[Claude Code\]\(https:\/\/claude\.com\/claude-code\)$/u.test(
+    line.trim()
+  );
 
 /** A literal or `/regex/flags` from the maintainer's local deny file, as a rule. */
 export const denyRule = (entry: string): Rule => {
@@ -243,15 +247,25 @@ const decoded = (line: string): string => {
   }
 };
 
-/** Why `line` looks private, or nothing. A URL-encoded line is read decoded too. */
+/**
+ * Why `line` looks private, each reason with the words that matched, or nothing. A URL-encoded
+ * line is read decoded too. `text` is a line of a commit message or a pull request's title or
+ * description, where a few more rules apply.
+ */
 export const problems = (
   line: string,
-  extra: readonly Rule[] = []
+  extra: readonly Rule[] = [],
+  { text = false }: { readonly text?: boolean } = {}
 ): string[] => {
   const forms = [...new Set([line, decoded(line)])];
   return [...RULES, ...extra]
-    .filter((rule) => forms.some((form) => rule.test(form)))
-    .map((rule) => rule.why);
+    .filter((rule) => text || rule.textOnly !== true)
+    .flatMap((rule) => {
+      const found = forms
+        .map((form) => rule.test(form))
+        .find((words) => words !== undefined);
+      return found === undefined ? [] : [`${rule.why}: "${found}"`];
+    });
 };
 
 /** `check-public: allow <reason>` allows the line it is on, and only that one. */
@@ -266,3 +280,35 @@ export const NEXT_LINE_ALLOW = /check-public: allow-next-line \S.{3,}/u;
 export const allowedByMarker = (lines: readonly string[], index: number) =>
   INLINE_ALLOW.test(lines[index] ?? "") ||
   NEXT_LINE_ALLOW.test(lines[index - 1] ?? "");
+
+/** Something to check: a name for the report, its lines, and whether it is text or a file. */
+export interface Source {
+  readonly name: string;
+  readonly lines: readonly string[];
+  /** A commit message or a pull request's title and description, not a file. */
+  readonly text: boolean;
+}
+
+/**
+ * The lines of `source` that look private, as `name:line: (reasons) text`. A marker allows a line
+ * of a file only; a title, a description or a commit message is reworded instead. The
+ * attribution lines and the lines `isAllowed` names pass.
+ */
+export const flaggedLines = (
+  { name, lines, text }: Source,
+  extra: readonly Rule[] = [],
+  isAllowed: (name: string, line: string) => boolean = () => false
+): string[] =>
+  lines.flatMap((line, index) => {
+    if (
+      (!text && allowedByMarker(lines, index)) ||
+      attribution(line) ||
+      isAllowed(name, line.trim())
+    ) {
+      return [];
+    }
+    const why = problems(line, extra, { text });
+    return why.length === 0
+      ? []
+      : [`${name}:${index + 1}: (${why.join(", ")}) ${line.trim()}`];
+  });
