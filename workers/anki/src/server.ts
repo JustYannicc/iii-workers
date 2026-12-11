@@ -30,7 +30,30 @@ export class SyncServer extends Context.Service<
 
 /** What the running server was started with; a change restarts it. No password: a hash. */
 const keyOf = (current: Machine, account: Account) =>
-  JSON.stringify([current.python, current.folder, account.fingerprint]);
+  JSON.stringify([
+    current.python,
+    current.folder,
+    current.serveListen,
+    account.fingerprint,
+  ]);
+
+/**
+ * ANKI_SERVE_LISTEN as a host and a port: `127.0.0.1:27701`, or `[::1]:27701` with an IPv6 host in
+ * brackets. undefined when it is not that: a value set but unreadable must stop the server, never
+ * let it fall back to the account's address in plain HTTP.
+ */
+export const listenOf = (
+  value: string
+): { readonly host: string; readonly port: number } | undefined => {
+  const match =
+    /^(?:\[(?<v6>[^\]]+)\]|(?<host>[^:[\]]+)):(?<port>\d{1,5})$/u.exec(value);
+  const port = Number(match?.groups?.port);
+  const host = match?.groups?.v6 ?? match?.groups?.host;
+  if (host === undefined || !(port >= 1 && port <= 65_535)) {
+    return undefined;
+  }
+  return { host, port };
+};
 
 export const syncServerLive = Layer.effect(
   SyncServer,
@@ -66,7 +89,7 @@ export const syncServerLive = Layer.effect(
     const launch = (
       current: Machine,
       account: Account,
-      host: string,
+      listen: { readonly host: string; readonly port: number },
       next: string
     ) =>
       Effect.sync(() => {
@@ -78,8 +101,8 @@ export const syncServerLive = Layer.effect(
           env: {
             ...process.env,
             SYNC_BASE: path.join(current.folder, "server"),
-            SYNC_HOST: host,
-            SYNC_PORT: String(account.port),
+            SYNC_HOST: listen.host,
+            SYNC_PORT: String(listen.port),
             SYNC_USER1: `${account.username}:${account.password}`,
           },
           stdio: ["ignore", "inherit", "inherit"],
@@ -121,9 +144,23 @@ export const syncServerLive = Layer.effect(
           const next = keyOf(current, read.account);
           if (next !== key || child === undefined) {
             yield* halt;
-            // Anki's server takes an IP address to listen on; the account may name the machine.
+            // Where it listens: ANKI_SERVE_LISTEN when a proxy in front serves the account's
+            // address, else that address. Anki's server takes an IP; the account may name the
+            // machine, so a name is resolved.
+            const wanted =
+              current.serveListen === ""
+                ? { host: read.account.host, port: read.account.port }
+                : listenOf(current.serveListen);
+            if (wanted === undefined) {
+              problem = `ANKI_SERVE_LISTEN is ${JSON.stringify(current.serveListen)}, not HOST:PORT ([HOST]:PORT for IPv6): the server stays stopped`;
+              return {
+                address: null,
+                problem,
+                running: false,
+              };
+            }
             const host = yield* Effect.tryPromise(async () => {
-              const name = read.account.host;
+              const name = wanted.host;
               // IPv4 first: an address that names both is reached over IPv4 by most clients.
               const found = await lookup(name, { family: 4 }).catch(
                 async () => await lookup(name)
@@ -131,9 +168,14 @@ export const syncServerLive = Layer.effect(
               return found.address;
             }).pipe(Effect.option);
             if (host._tag === "Some") {
-              yield* launch(current, read.account, host.value, next);
+              yield* launch(
+                current,
+                read.account,
+                { host: host.value, port: wanted.port },
+                next
+              );
             } else {
-              problem = `the sync account's host ${read.account.host} does not resolve to an address here`;
+              problem = `the sync server's host ${wanted.host} does not resolve to an address here`;
             }
           }
         } else {
