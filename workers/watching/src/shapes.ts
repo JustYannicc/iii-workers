@@ -296,7 +296,7 @@ export const Problem = Schema.Struct({
   account: Schema.optionalKey(Schema.String),
   code: ProblemCode.annotate({
     description:
-      "A service's code, or the layer's own: not_offered, not_possible, timed_out, backend_outdated (the service's worker speaks an older contract: update it), layer_outdated (it speaks a newer one: update watching), cut_short (more remain: pass its next_cursors entry back as cursors).",
+      "A service's code, or the layer's own: not_offered, not_possible, timed_out, backend_outdated (the service's worker speaks an older contract: update it), layer_outdated (it speaks a newer one: update watching), cut_short (more remain: pass its next_cursors entry back as cursors), skipped (the service left out sources it would not show).",
   }),
   message: Schema.String,
   service: ServiceId,
