@@ -1,0 +1,202 @@
+// Players and playback through the person's server: Plex's apps send a player's commands to the
+// server with the player named in X-Plex-Target-Client-Identifier, which Plex also takes as a
+// query parameter, so no header of connect's is needed. Recordings from the DVR schedule. And the
+// functions that refuse, each with the route planned.
+import { Effect, Schema } from "effect";
+import { EvlogLogger, implement } from "iii-effect";
+import { NotOffered } from "watching/backend";
+
+import {
+  castItem,
+  controlPlayback,
+  seekPlayback,
+  download,
+  listPlayers,
+  listRecordings,
+  liveTvGuide,
+  scheduleRecording,
+  shareLibrary,
+} from "./playback.contracts.ts";
+import { container } from "./plex.ts";
+import { server } from "./service.ts";
+
+const who = (account: string | undefined) =>
+  account === undefined ? {} : { account };
+const note = (fields: Record<string, unknown>) =>
+  Effect.gen(function* noting() {
+    const log = yield* EvlogLogger;
+    log.set({ plex: fields });
+  });
+
+const Clients = container({
+  Server: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({
+        machineIdentifier: Schema.String,
+        name: Schema.String,
+        product: Schema.optionalKey(Schema.String),
+      })
+    )
+  ),
+});
+
+export const listPlayersLive = implement(listPlayers, ({ account }) =>
+  Effect.gen(function* players() {
+    const answer = yield* server
+      .send({ ...who(account), method: "GET", path: "/clients" })
+      .pipe(server.as(Clients));
+    const found = (answer.MediaContainer.Server ?? []).map(
+      ({ machineIdentifier, name, product }) => ({
+        id: machineIdentifier,
+        name,
+        ...(product === undefined ? {} : { product }),
+      })
+    );
+    yield* note({ players: found.length });
+    return { players: found };
+  })
+);
+
+// Plex numbers a controller's commands, and a player ignores one it has already seen: start from
+// the clock so a restart of the worker does not reuse numbers.
+let commandId = Math.floor(Date.now() / 1000);
+const target = (player: string) => {
+  commandId += 1;
+  return {
+    "X-Plex-Target-Client-Identifier": player,
+    commandID: commandId,
+    type: "video",
+  };
+};
+
+const COMMANDS = {
+  pause: "pause",
+  play: "play",
+  "skip-next": "skipNext",
+  "skip-previous": "skipPrevious",
+  stop: "stop",
+} as const;
+
+export const controlPlaybackLive = implement(
+  controlPlayback,
+  ({ account, action, player }) =>
+    Effect.gen(function* control() {
+      yield* note({ action, player });
+      yield* server.send({
+        ...who(account),
+        method: "GET",
+        path: `/player/playback/${COMMANDS[action]}`,
+        query: target(player),
+      });
+      return {};
+    })
+);
+
+export const seekPlaybackLive = implement(
+  seekPlayback,
+  ({ account, player, position_seconds }) =>
+    Effect.gen(function* seek() {
+      yield* note({ player, position_seconds });
+      yield* server.send({
+        ...who(account),
+        method: "GET",
+        path: "/player/playback/seekTo",
+        query: { ...target(player), offset: position_seconds * 1000 },
+      });
+      return {};
+    })
+);
+
+const refuse = (capability: string, reason: string, route: string) =>
+  Effect.gen(function* refusing() {
+    yield* note({ refused: capability });
+    return yield* new NotOffered({
+      capability,
+      reason,
+      route,
+      service: "plex",
+    });
+  });
+
+export const castItemLive = implement(castItem, () =>
+  refuse(
+    "playing an item on a player",
+    "a player fetches what it is told to play from the server with a token handed to it in the command, and this worker never holds the token.",
+    "connect sending the command with the account's token filled in where the command names it, or a play queue on a player signed in to the same account."
+  )
+);
+
+const Subscriptions = container({
+  MediaSubscription: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({
+        key: Schema.String,
+        title: Schema.optionalKey(Schema.String),
+        type: Schema.optionalKey(Schema.Finite),
+      })
+    )
+  ),
+});
+
+const KINDS: Record<number, string> = { 1: "film", 2: "show", 4: "airing" };
+
+export const listRecordingsLive = implement(listRecordings, ({ account }) =>
+  Effect.gen(function* recordings() {
+    const answer = yield* server
+      .send({ ...who(account), method: "GET", path: "/media/subscriptions" })
+      .pipe(server.as(Subscriptions));
+    const found = (answer.MediaContainer.MediaSubscription ?? []).map(
+      ({ key, title, type }) => ({
+        id: key,
+        kind: KINDS[type ?? 0] ?? "other",
+        title: title ?? key,
+      })
+    );
+    yield* note({ recordings: found.length });
+    return { recordings: found };
+  })
+);
+
+export const downloadLive = implement(download, () =>
+  refuse(
+    "downloading an item's file",
+    "a film is gigabytes, and connect hands on at most most_answer_megabytes per answer.",
+    "the item's part streamed by connect into iii's storage worker, once connect can stream a download into storage."
+  )
+);
+
+export const liveTvGuideLive = implement(liveTvGuide, () =>
+  refuse(
+    "the live TV guide",
+    "Plex's API has it, but this function is not built yet: it needs a tuner or Plex's free channels set up to prove against.",
+    "the server's /livetv endpoints, through connect as every other call here; no other route is needed."
+  )
+);
+
+export const scheduleRecordingLive = implement(scheduleRecording, () =>
+  refuse(
+    "scheduling a recording",
+    "the server's DVR schedule takes a recording template that is not built yet.",
+    "the server's /media/subscriptions endpoints, built with the live TV guide."
+  )
+);
+
+export const shareLibraryLive = implement(shareLibrary, () =>
+  refuse(
+    "sharing libraries with another person",
+    "sharing is done at plex.tv, whose sharing API is not on an origin this worker's plex-tv account reaches.",
+    "plex.tv's shared servers API, once connect lets the plex-tv account reach plex.tv as well as its watchlist host."
+  )
+);
+
+export const playbackLive = [
+  listPlayersLive,
+  controlPlaybackLive,
+  seekPlaybackLive,
+  castItemLive,
+  listRecordingsLive,
+  downloadLive,
+  liveTvGuideLive,
+  scheduleRecordingLive,
+  shareLibraryLive,
+] as const;

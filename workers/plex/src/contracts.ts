@@ -1,0 +1,241 @@
+/* oxlint-disable no-redeclare -- a schema and its type share a name. */
+// What only Plex has, beside what it serves to the watching layer (watching.ts): what plays on
+// the server now, its libraries, items, search, following plays into the watch history, and the
+// plays as an event. Every function takes `account`, the name of a connected Plex account; without
+// it the default account is used.
+import { Schema } from "effect";
+import { HttpReply, HttpRequest } from "iii-effect-adapters/http-api";
+import { defineFunction } from "iii-effect/contract";
+import { backendContracts, Item } from "watching/backend";
+
+import { server } from "./service.ts";
+
+export { ServiceRefused, UnexpectedAnswer } from "connect/service";
+export {
+  Collection,
+  addToCollection,
+  createPlaylist,
+  deletePlaylist,
+  listCollectionItems,
+  listCollections,
+  rateItem,
+  removeFromCollection,
+  renamePlaylist,
+} from "./library.contracts.ts";
+export {
+  Player,
+  Recording,
+  castItem,
+  controlPlayback,
+  download,
+  listPlayers,
+  listRecordings,
+  liveTvGuide,
+  scheduleRecording,
+  seekPlayback,
+  shareLibrary,
+} from "./playback.contracts.ts";
+
+/** What any Plex function can fail with. The first two say what a person has to do. */
+export const { Failure } = server;
+const { account } = server;
+
+const optional = <S extends Schema.Top>(schema: S, description: string) =>
+  Schema.optionalKey(schema.annotate({ description }));
+
+const PlexId = Schema.String.check(
+  Schema.isPattern(/^[A-Za-z0-9]{1,64}$/u)
+).annotate({
+  description: "A Plex item's id (its ratingKey).",
+});
+
+/** One play on the server right now. */
+export const Session = Schema.Struct({
+  device: Schema.String.annotate({
+    description: "The player's name, such as Living Room TV.",
+  }),
+  item: Item,
+  position_seconds: Schema.Int,
+  product: Schema.optionalKey(Schema.String),
+  session: Schema.String.annotate({
+    description:
+      "The server's id for this play; key-<n> when the server gives only its reused session number.",
+  }),
+  state: Schema.String.annotate({
+    description: "playing, paused or buffering.",
+  }),
+  user: Schema.String.annotate({
+    description: "The Plex user watching, by name.",
+  }),
+  user_id: Schema.String,
+});
+export type Session = typeof Session.Type;
+
+export const listSessions = defineFunction({
+  description:
+    "What plays on the person's Plex server right now: who, on which device, how far in, playing or paused.",
+  error: Failure,
+  id: "plex::sessions::list",
+  input: Schema.Struct({ account }),
+  output: Schema.Struct({ sessions: Schema.Array(Session) }),
+  readOnly: true,
+});
+
+export const Library = Schema.Struct({
+  id: Schema.String,
+  kind: Schema.String.annotate({
+    description: "movie, show, artist or photo.",
+  }),
+  title: Schema.String,
+});
+
+export const listLibraries = defineFunction({
+  description:
+    "The libraries on the person's Plex server, such as Movies and TV Shows.",
+  error: Failure,
+  id: "plex::libraries::list",
+  input: Schema.Struct({ account }),
+  output: Schema.Struct({ libraries: Schema.Array(Library) }),
+  readOnly: true,
+});
+
+const Paged = Schema.Struct({
+  items: Schema.Array(Item),
+  next_cursor: Schema.NullOr(Schema.String),
+});
+
+export const listLibraryItems = defineFunction({
+  description:
+    "What one library holds, a page at a time, optionally only what the person has not watched.",
+  error: Failure,
+  id: "plex::library-items::list",
+  input: Schema.Struct({
+    account,
+    cursor: optional(Schema.String, "next_cursor from the previous page."),
+    library: Schema.String.check(Schema.isPattern(/^[0-9]{1,10}$/u)).annotate({
+      description: "The library's id from plex::libraries::list.",
+    }),
+    limit: optional(
+      Schema.Int.check(Schema.isBetween({ maximum: 200, minimum: 1 })),
+      "Most to return, 50 unless given."
+    ),
+    unwatched: optional(
+      Schema.Boolean,
+      "Only what the person has not watched."
+    ),
+  }),
+  output: Paged,
+  readOnly: true,
+});
+
+export const getItem = defineFunction({
+  description:
+    "One item on the server, with its children for a show or season (seasons, episodes) and where the person stands in it.",
+  error: Failure,
+  id: "plex::items::get",
+  input: Schema.Struct({ account, id: PlexId }),
+  output: Schema.Struct({
+    children: Schema.Array(Item),
+    finished: Schema.Boolean,
+    item: Item,
+    position_seconds: Schema.Int,
+    summary: Schema.optionalKey(Schema.String),
+    view_count: Schema.Int,
+  }),
+  readOnly: true,
+});
+
+export const searchItems = defineFunction({
+  description:
+    "Finds films, shows and episodes on the person's Plex server by title.",
+  error: Failure,
+  id: "plex::items::search",
+  input: Schema.Struct({
+    account,
+    limit: optional(
+      Schema.Int.check(Schema.isBetween({ maximum: 50, minimum: 1 })),
+      "Most to return, 10 unless given."
+    ),
+    query: Schema.NonEmptyString,
+  }),
+  output: Schema.Struct({ items: Schema.Array(Item) }),
+  readOnly: true,
+});
+
+/** A play on the server starting, pausing, resuming, moving, or ending. */
+export const PlayEvent = Schema.Struct({
+  at: Schema.String,
+  device: Schema.String,
+  item: Item,
+  position_seconds: Schema.Int,
+  session: Schema.String,
+  state: Schema.Literals(["playing", "paused", "buffering", "stopped"]),
+  user: Schema.String,
+});
+export type PlayEvent = typeof PlayEvent.Type;
+
+export const checkPlays = defineFunction({
+  description:
+    "Looks at the Plex server now: records what plays and what finished in the watch history (watching::history::record) and raises plex::on-play for each change. It runs by itself every poll_seconds.",
+  error: Failure,
+  id: "plex::plays::check",
+  input: Schema.Struct({}),
+  output: Schema.Struct({
+    finished: Schema.Int.annotate({
+      description: "Finished plays read from the server's history.",
+    }),
+    joined: Schema.Boolean.annotate({
+      description:
+        "True when a check was already running: this one joined it, and it looks once more when done.",
+    }),
+    lost: Schema.Int.annotate({
+      description:
+        "Plays the watch history could not take; they are read again at the next check.",
+    }),
+    playing: Schema.Int.annotate({
+      description: "Plays on the server now that are followed.",
+    }),
+    recorded: Schema.Int.annotate({
+      description: "Changes the watch history took.",
+    }),
+  }),
+});
+
+export const onPlay = defineFunction({
+  description:
+    "Raised when a followed play on the Plex server starts, pauses, resumes or stops. Observe it; never call it.",
+  id: "plex::on-play",
+  input: PlayEvent,
+  output: PlayEvent,
+  private: true,
+});
+
+export const WEBHOOK_PATH = "/plex/webhook";
+
+export const webhook = defineFunction({
+  description:
+    "Where a Plex server's webhook points (POST /plex/webhook): it makes the worker look at the server at once. What the webhook says is not trusted; the server is asked.",
+  guard: {
+    unguarded:
+      "A webhook from the person's server; it only makes the worker read the server sooner.",
+  },
+  id: "plex::webhook",
+  input: HttpRequest,
+  internal: true,
+  output: HttpReply,
+});
+
+// The contracts Plex serves behind the watching layer (src/watching.ts and src/lists.ts implement
+// them), each exported by name so the registry and check:worker see them as Plex's own.
+const watching = backendContracts("plex");
+export const watchingVersion = watching.version;
+export const watchingLists = watching.lists;
+export const watchingListItems = watching.listItems;
+export const watchingAddToList = watching.addToList;
+export const watchingRemoveFromList = watching.removeFromList;
+export const watchingSubscriptions = watching.subscriptions;
+export const watchingReleases = watching.releases;
+export const watchingProgress = watching.progress;
+export const watchingSetProgress = watching.setProgress;
+export const watchingSetWatched = watching.setWatched;
+export const watchingHistory = watching.history;
