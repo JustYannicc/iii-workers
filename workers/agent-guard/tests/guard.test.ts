@@ -11,6 +11,7 @@ import { preCall, status } from "../src/contracts.ts";
 import { firstMatch, matchesGlob } from "../src/globs.ts";
 import { hook, preCallLive, statusLive } from "../src/guard.ts";
 import { DEFAULT_DENY, settings } from "../src/settings.ts";
+import tailscaleFunctions from "./tailscale-functions.json" with { type: "json" };
 
 interface HookSource {
   readonly function_id: string;
@@ -143,6 +144,8 @@ await test("the default list covers every way around step A that review found", 
     "configuration::set",
     "compose::add",
     "connect::request",
+    "tailscale::state::compare-and-set",
+    "harness::state::get",
   ]) {
     assert.ok(firstMatch(DEFAULT_DENY, id, "default") !== undefined, id);
   }
@@ -210,4 +213,71 @@ await test("the wide event names the function and decision, never the call's arg
   assert.ok(text.includes('"decision":"deny"'));
   assert.equal(text.includes("MARKER-not-a-secret-guard"), false);
   assert.equal(text.includes("cat ~/.config"), false);
+});
+
+/**
+ * What an agent may call on iii's tailscale worker: the reads, so it sees what the person sees.
+ * Everything else it registers changes something and is on the default list.
+ */
+const TAILSCALE_READS = new Set([
+  "tailscale::status",
+  "tailscale::configuration",
+  "tailscale::version",
+  "tailscale::ip",
+  "tailscale::netcheck",
+  "tailscale::ping",
+  "tailscale::whois",
+  "tailscale::dns::status",
+  "tailscale::dns::query",
+  "tailscale::peers::list",
+  "tailscale::exit-node::list",
+  "tailscale::exit-node::suggest",
+  "tailscale::prefs::get",
+  "tailscale::serve::list",
+  "tailscale::file::targets",
+  "tailscale::drive::list",
+  "tailscale::lock::status",
+  "tailscale::accounts::list",
+  "tailscale::metrics",
+  "tailscale::devices::list",
+  "tailscale::devices::get",
+  "tailscale::devices::routes::list",
+  "tailscale::keys::list",
+  "tailscale::keys::get",
+  "tailscale::policy::get",
+  "tailscale::policy::validate",
+  "tailscale::policy::preview",
+  "tailscale::dns::config::get",
+  "tailscale::users::list",
+  "tailscale::users::get",
+  "tailscale::tailnet::settings::get",
+  "tailscale::api::get",
+  "tailscale::egress::status",
+  "tailscale::egress::verify",
+]);
+
+await test("every tailscale function is either a read agents keep or denied, none both", () => {
+  const all = [
+    ...tailscaleFunctions.stock,
+    ...tailscaleFunctions.fork,
+    ...tailscaleFunctions.private,
+  ];
+  assert.ok(all.length > 70, "the function list was read");
+  for (const id of all) {
+    const denied = firstMatch(DEFAULT_DENY, id, "default") !== undefined;
+    if (TAILSCALE_READS.has(id)) {
+      assert.equal(denied, false, `${id} is a read and must stay open`);
+    } else {
+      assert.ok(
+        denied,
+        `${id} changes something and is not denied: deny it, or list it as a read`
+      );
+    }
+  }
+  for (const id of TAILSCALE_READS) {
+    assert.ok(
+      all.includes(id),
+      `${id} is listed as a read but the worker does not register it`
+    );
+  }
 });
