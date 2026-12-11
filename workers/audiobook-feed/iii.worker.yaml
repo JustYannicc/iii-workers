@@ -1,0 +1,16 @@
+iii: v1
+name: audiobook-feed
+language: javascript
+description: Your audiobooks as private podcast feeds, one per book and one for the whole library, served from the engine and kept up to date.
+deploy: bundle
+manifest: package.json
+license: Apache-2.0
+repo: https://github.com/JustYannicc/iii-workers
+tags:
+  - audiobooks
+  - podcast
+  - rss
+  - audible
+scripts:
+  start: node dist/index.js
+iii_engine_version: ">=0.27.0 <0.28.0"

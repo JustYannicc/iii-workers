@@ -146,6 +146,8 @@ await test("the default list covers every known way around step A", () => {
     "connect::request",
     "tailscale::state::compare-and-set",
     "harness::state::get",
+    "audiobook-feed::feeds::mint",
+    "audiobook-feed::feeds::revoke",
   ]) {
     assert.ok(firstMatch(DEFAULT_DENY, id, "default") !== undefined, id);
   }
@@ -154,6 +156,7 @@ await test("the default list covers every known way around step A", () => {
     "todoist::tasks::list",
     "harness::spawn",
     "connect::accounts::list",
+    "audiobook-feed::books::list",
   ]) {
     assert.equal(firstMatch(DEFAULT_DENY, id, "default"), undefined, id);
   }
