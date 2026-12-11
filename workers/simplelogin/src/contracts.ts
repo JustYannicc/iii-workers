@@ -41,11 +41,13 @@ export {
   type Impossible,
 } from "./contracts/impossible.ts";
 export {
+  EVENTS,
   NotOffered,
   createDirectory,
   createDomain,
   importAliases,
   setMailboxPgp,
+  watchAccount,
   type Plan,
 } from "./contracts/planned.ts";
 export {

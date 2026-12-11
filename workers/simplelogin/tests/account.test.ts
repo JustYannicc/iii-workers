@@ -24,6 +24,7 @@ import {
   updateMailbox,
   updateSettings,
   upgradePlan,
+  watchAccount,
 } from "../src/contracts.ts";
 import { standIn, success } from "./support.ts";
 
@@ -106,6 +107,9 @@ await test("notifications page by SimpleLogin's more", async () => {
 
 await test("what the API cannot do refuses with its route, and what only the person does refuses with why; neither sends", async () => {
   const { run, sent } = standIn();
+  const watch = await run(call(watchAccount, {}));
+  assert.ok(watch._tag === "Failure" && watch.failure instanceof NotOffered);
+  assert.match(watch.failure.message, /polling/u);
   const domain = await run(call(createDomain, { domain: "example.net" }));
   assert.ok(domain._tag === "Failure" && domain.failure instanceof NotOffered);
   assert.match(domain.failure.message, /browser worker/u);
@@ -141,7 +145,7 @@ await test("exactly the functions that change nothing are read-only, and only th
     .flatMap(
       (line) => /^ {2}- (?<id>simplelogin::\S+)$/u.exec(line)?.groups?.id ?? []
     );
-  assert.equal(all.length, 35);
+  assert.equal(all.length, 36);
   assert.deepEqual(
     open.toSorted(),
     all
