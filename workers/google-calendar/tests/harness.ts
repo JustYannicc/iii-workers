@@ -47,7 +47,12 @@ export const functions = (
         settings.of({
           agendaDays: 7,
           concurrency: 4,
+          dueLimit: 1000,
+          eventAttempts: 5,
           mostEvents: 250,
+          pollSeconds: 60,
+          watchAccount: "",
+          watchCalendars: [{ calendar: "primary", label: "primary" }],
           ...tuned,
         })
       )
