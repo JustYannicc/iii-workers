@@ -1,0 +1,23 @@
+# Agent permissions for the health worker. First match wins.
+#
+# Reading changes nothing, so an agent may read kinds, sources, samples, days, sleep, workouts,
+# coverage and changes without approval. health::ingest and health::sources::forget write into the
+# person's health record, and health::sync makes requests to their accounts at Withings and Google,
+# so they are left out and need approval. health::on-changed is health's own event: only health
+# raises it. health::on-config-change is the settings reload hook: the engine calls it, agents may not.
+#
+# No process loads this file at runtime: the live policy is the approval-gate configuration
+# entry of the deployment. This file records the posture the worker is written for.
+version: 1
+
+rules:
+  - "!health::on-config-change"
+  - "!health::on-changed"
+  - health::kinds::list
+  - health::sources::list
+  - health::samples::list
+  - health::daily::list
+  - health::sleep::list
+  - health::workouts::list
+  - health::coverage
+  - health::changes::list
