@@ -16,6 +16,8 @@ import { pathToFileURL } from "node:url";
 
 import { build } from "esbuild";
 
+import { configChangeId, uiContentId } from "../packages/iii-effect/src/ids.ts";
+import { viewReaderId } from "../packages/iii-effect/src/view-spec.ts";
 import { tarball } from "./tarball.ts";
 import { TEMPLATES } from "./templates.ts";
 
@@ -134,7 +136,13 @@ const built = textFiles("src").flatMap((file) =>
     (match) => `${prefix}${match.groups?.rest ?? ""}`
   )
 );
-const added = [`${prefix}on-config-change`, `${prefix}ui-read`, ...built];
+const added = [
+  configChangeId(name),
+  viewReaderId(name),
+  // consolePage serves a ui/ page through it.
+  ...(existsSync(path.join(dir, "ui")) ? [uiContentId(name)] : []),
+  ...built,
+];
 const contracts: unknown = await import(
   pathToFileURL(path.join(dir, "src/contracts.ts")).href
 );

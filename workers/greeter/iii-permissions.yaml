@@ -15,3 +15,5 @@ rules:
   - greeter::shout
   # Hands out the HTML of the worker's views; it holds nothing private.
   - greeter::ui-read
+  # Hands iii's console the worker's page; it holds nothing private.
+  - greeter::ui-content

@@ -41,6 +41,8 @@ export type { Session } from "./session.ts";
 export { defineSettings, SecretRef } from "./settings.ts";
 export type { Settings } from "./settings.ts";
 export { NoSuchView, viewFiles, viewReader, ViewResource } from "./view.ts";
+export { consolePage, uiContent, UiAssetMissing } from "./console-page.ts";
+export { configChangeId, uiContentId } from "./ids.ts";
 export {
   VIEW_MIME,
   ViewMeta,

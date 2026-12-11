@@ -90,7 +90,8 @@ const descriptionOf = (template: string): string => {
 
 /**
  * Copy workers/<template> to workers/<name>, put `description` where the template's stood, and
- * apply `renames` to every TypeScript, Markdown, YAML and JSON file. Then link and format it.
+ * apply `renames` to every TypeScript, JavaScript module, CSS, Markdown, YAML, JSON and HTML file.
+ * Then link and format it.
  */
 export const scaffold = (options: {
   readonly template: string;
@@ -112,7 +113,8 @@ export const scaffold = (options: {
     ...options.renames,
     [placeholder, options.description],
   ];
-  const skipped = new Set(["node_modules", "build"]);
+  // ui/dist is the built page: each copy builds its own.
+  const skipped = new Set(["node_modules", "build", "dist"]);
   cpSync(source, target, {
     filter: (from) =>
       !skipped.has(path.basename(from)) && !from.endsWith(".tar.gz"),
@@ -125,7 +127,7 @@ export const scaffold = (options: {
       const child = path.join(relative, entry.name);
       if (entry.isDirectory()) {
         rename(child);
-      } else if (/\.(?:ts|md|ya?ml|json|html)$/u.test(entry.name)) {
+      } else if (/\.(?:tsx?|mjs|css|md|ya?ml|json|html)$/u.test(entry.name)) {
         const file = path.join(target, child);
         let text = readFileSync(file, "utf-8");
         for (const [from, to] of renames) {

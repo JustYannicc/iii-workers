@@ -46,9 +46,13 @@ Entry `greeter` in iii's configuration worker. Change it with `configuration::se
 
 `greeter::greet` has a view, `views/greet.html`: MCP hosts that call it through [`mcp-apps`](https://github.com/JustYannicc/iii-workers/tree/main/workers/mcp-apps) at `/mcp/greeter` draw the greeting with a "Shout it" button, which calls `greeter::shout`. `greeter::shout` is marked for views only (`visibility: ["app"]`), so MCP hosts do not offer it to the model. `greeter::ui-read` hands out the view's HTML.
 
+## Console page
+
+A **Greeter** page in iii's console: type a name, see the greeting `greeter::greet` gives it (read again whenever the greeting word changes in iii's settings, wherever it was changed), and welcome the name through `greeter::welcome`. It is drawn with iii's own components (`@iii-dev/console-ui`), and its state, reads and calls are Effect atoms over the worker's own contracts ([`iii-effect-ui`](https://github.com/JustYannicc/iii-workers/tree/main/packages/iii-effect-ui)). `pnpm --filter greeter build:ui` builds it into `ui/dist`, which `greeter::ui-content` hands to the console.
+
 ## Permissions
 
-All three functions are pure, so agents may call them without approval; so may `greeter::ui-read`, which only hands out the view. `greeter::on-config-change` re-reads the settings when the configuration worker reports a change; agents may not call it.
+All three functions are pure, so agents may call them without approval; so may `greeter::ui-read`, which only hands out the view, and `greeter::ui-content`, which only hands out the console page. `greeter::on-config-change` re-reads the settings when the configuration worker reports a change; agents may not call it.
 
 ## Observability
 
@@ -66,6 +70,9 @@ Each invocation is one wide event in the engine's logs (`engine::logs::list` wit
 | A setting a person changes while the worker runs, read on each call | `src/settings.ts`, read in `src/greet.ts` |
 | A view: one HTML file, `view:` on the contract, a function only the view calls (`visibility: ["app"]`), a function that changes nothing (`readOnly`) | `views/greet.html`, `src/contracts.ts` (`greet`, `shout`) |
 | Contracts other workers and the worker's own pages import, from `iii-effect/contract`, which needs no Node | `package.json` (`exports: ./contracts`), `src/contracts.ts` |
+| A page in iii's console: iii's components, `setup(host)`, built by iii's own driver (scope, tokens, strict lint), served by `consolePage` | `ui/page.tsx`, `ui/build.mjs`, `ui/styles.css`, `src/index.ts` |
+| A page's state, reads and calls as Effect atoms over the worker's contracts: a read kept current by observing a function (`query`), a call (`action`), a control driven by `useAtom` with no adapter | `ui/src/state.ts`, `ui/src/page.tsx` |
+| A page's state tested without a browser, on an in-memory console client | `tests/page.test.ts` |
 | Tests on `testLayer`, reading the wide events; a test that waits with `waitFor` for what it asserts | `tests/greet.test.ts` (the last test changes the setting and waits for the new greeting) |
 | Permissions: pure functions allowed, the reload hook denied | `iii-permissions.yaml` |
 | A skill in iii's layout | `skills/SKILL.md` |
