@@ -56,7 +56,23 @@ const [removing, removeOne] = useAtom(removeAccount);
 
 ## Any component, no adapter
 
-A component that takes a value and a change callback (iii's `Input` and `Select` take `value` and `onChange(next)`; shadcn's take `value` and `onValueChange`, `open` and `onOpenChange`) is driven by `useAtom` as it is: `const [value, set] = useAtom(atom)` hands over exactly that pair. A component that reports a DOM event (`Switch`, `Checkbox`) takes `onChange={(event) => set(event.target.checked)}`. Nothing here wraps a component, so a new component, ours or iii's or shadcn's, costs nothing to use.
+A component that takes a value and a change callback (iii's `Input` and `Select` take `value` and `onChange(next)`; shadcn's take `value` and `onValueChange`, `checked` and `onCheckedChange`, `open` and `onOpenChange`) is driven by `useAtom` as it is: `const [value, set] = useAtom(atom)` hands over exactly that pair. A component that reports a DOM event instead of a value takes `onChange={(event) => set(event.target.checked)}`. Nothing here wraps a component.
+
+[`examples/shadcn-atoms`](https://github.com/JustYannicc/iii-workers/tree/main/examples/shadcn-atoms) proves it on shadcn's own Select, Switch and Dialog, as the shadcn CLI writes them (`base-nova`, on Base UI, as iii's console uses), with tests that hold no adapter. A new shadcn component costs nothing: add it with the CLI and pass it `useAtom`'s pair. A form validates with the same Schema the contract uses: `Schema.toStandardSchemaV1(schema)` goes straight into react-hook-form's `standardSchemaResolver`, or any library that takes a Standard Schema.
+
+What a component of ours adds on top of shadcn's comes as a shadcn registry item, installed with shadcn's own CLI. `async-result` shows a `query` or `action` atom's `AsyncResult` with shadcn's Skeleton and Alert:
+
+```sh
+npx shadcn add https://raw.githubusercontent.com/JustYannicc/iii-workers/main/registry/r/async-result.json
+```
+
+```tsx
+<AsyncResultView result={useAtomValue(accounts)}>
+  {(list) => <AccountList accounts={list} />}
+</AsyncResultView>
+```
+
+The registry is [`registry/registry.json`](https://github.com/JustYannicc/iii-workers/blob/main/registry/registry.json); the example's README says how to add an item and rebuild it.
 
 ## Testing
 

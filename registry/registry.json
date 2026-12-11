@@ -1,0 +1,21 @@
+{
+  "$schema": "https://ui.shadcn.com/schema/registry.json",
+  "name": "iii-workers",
+  "homepage": "https://github.com/JustYannicc/iii-workers",
+  "items": [
+    {
+      "name": "async-result",
+      "type": "registry:component",
+      "title": "Async result",
+      "description": "Shows an Effect AsyncResult: a Skeleton before the first value, an Alert with the failure's message, and the value through a render prop, kept while it is read again.",
+      "dependencies": ["effect@^4.2.0"],
+      "registryDependencies": ["skeleton", "alert"],
+      "files": [
+        {
+          "path": "examples/shadcn-atoms/src/components/async-result.tsx",
+          "type": "registry:component"
+        }
+      ]
+    }
+  ]
+}
