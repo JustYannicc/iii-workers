@@ -1,13 +1,13 @@
 // The tables at the top of docs/upstream.md, written from the entries below them. Every entry is
 // a `### ` heading whose first line is its status:
-//   Status: **filed** [iii-hq/workers#2110](https://github.com/…), open; thread: Move GitHub to iii.
+//   Status: **filed** [iii-hq/workers#2110](https://github.com/…), open.
 //   Status: **pr** to iii-hq/workers (`state`). …
 //   Status: **issue** to iii-hq/iii. …
 //   Status: **ours**. <why it is not upstream>
 //   Status: **withdrawn**. <why: no longer true, done upstream, or a duplicate of …>
-// A filed entry names its link, its state and the one thread that looks after it, so a filing with
-// no thread is visible here. `--check` says whether the tables are current and every entry has a
-// status, without writing.
+// A filed entry names its link and its state. Who looks after a filing, and the order things will
+// be filed in, are private: this repository is public, so a status line that names them is refused.
+// `--check` says whether the tables are current and every entry has a status, without writing.
 //   pnpm upstream            write the tables
 //   pnpm upstream --check    exit 1 when an entry has no status or the tables are stale
 import { execFileSync } from "node:child_process";
@@ -39,6 +39,9 @@ export interface Entry {
 }
 
 const STATUS = /^Status: \*\*(?<kind>[a-z]+)\*\*/u;
+
+/** What a public status line must not say: who looks after a filing, or when it goes out. */
+const PRIVATE = /\bthread\b|looked after|dispatcher|waits for the|filed once/iu;
 
 /** Each `### ` heading after the generated tables, with the status line that follows it. */
 export const entries = (markdown: string): Entry[] => {
@@ -82,23 +85,21 @@ export const problems = (list: readonly Entry[]): string[] =>
         `${where}: the line after the heading must be "Status: **<${STATUSES.join("|")}>** …"`,
       ];
     }
-    if (entry.status === "filed") {
-      const out: string[] = [];
-      if (
-        !/\]\(https:\/\/github\.com\/[^)]+\/(?:pull|issues)\/\d+\)/u.test(
-          entry.statusLine
-        )
-      ) {
-        out.push(`${where}: a filed entry links its pull request or issue`);
-      }
-      if (!/thread: [^.;]+/u.test(entry.statusLine)) {
-        out.push(
-          `${where}: a filed entry names the thread that looks after it ("thread: <title>")`
-        );
-      }
-      return out;
+    const out: string[] = [];
+    if (PRIVATE.test(entry.statusLine)) {
+      out.push(
+        `${where}: who looks after a filing, and when it will be filed, are private; keep them in the private backlog`
+      );
     }
-    return [];
+    if (
+      entry.status === "filed" &&
+      !/\]\(https:\/\/github\.com\/[^)]+\/(?:pull|issues)\/\d+\)/u.test(
+        entry.statusLine
+      )
+    ) {
+      out.push(`${where}: a filed entry links its pull request or issue`);
+    }
+    return out;
   });
 
 const filedRow = (entry: Entry) => {
@@ -107,16 +108,12 @@ const filedRow = (entry: Entry) => {
       entry.statusLine
     );
   const state =
-    /\),\s*(?<state>[^;]+);/u.exec(entry.statusLine)?.groups?.state?.trim() ??
+    /\),\s*(?<state>[^.]+)/u.exec(entry.statusLine)?.groups?.state?.trim() ??
     "";
-  const thread =
-    /thread: (?<thread>[^.;]+)/u
-      .exec(entry.statusLine)
-      ?.groups?.thread?.trim() ?? "";
-  return `| ${link === null ? "" : `[${link.groups?.label}](${link.groups?.url})`} | [${entry.title}](#${anchor(entry.title)}) | ${state} | ${thread} |`;
+  return `| ${link === null ? "" : `[${link.groups?.label}](${link.groups?.url})`} | [${entry.title}](#${anchor(entry.title)}) | ${state} |`;
 };
 
-/** The generated block: counts by status, then every filing with its state and thread. */
+/** The generated block: counts by status, then every filing with its state. */
 export const tables = (list: readonly Entry[]): string => {
   const counts = STATUSES.map(
     (status) =>
@@ -131,8 +128,8 @@ export const tables = (list: readonly Entry[]): string => {
     ...counts,
     `| **All** | **${list.length}** |`,
     "",
-    "| Filing | Entry | State | Looked after by |",
-    "| --- | --- | --- | --- |",
+    "| Filing | Entry | State |",
+    "| --- | --- | --- |",
     ...filed.map(filedRow),
     "",
     END,
