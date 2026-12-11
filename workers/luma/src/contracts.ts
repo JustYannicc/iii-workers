@@ -1,0 +1,54 @@
+// What the worker offers, by area: ids, typed input and output, typed failures. Other workers
+// import these as `luma/contracts` to call luma's functions or observe luma::on-change.
+export {
+  calendarEvents,
+  FeedEvent,
+  FeedUnavailable,
+} from "./contracts/guest.ts";
+export { addGuests, cancelEvent } from "./contracts/host.ts";
+export {
+  accountSettings,
+  buy,
+  cancelRegistration,
+  Changed,
+  checkIn,
+  follow,
+  invitations,
+  myTicket,
+  NeedsAnotherRoute,
+  NotPossible,
+  NotThroughApproval,
+  quote,
+  Quote,
+  QuoteGone,
+  register,
+  registrationForm,
+  unfollow,
+} from "./contracts/routes.ts";
+export {
+  account,
+  ApprovalStatus,
+  CalendarId,
+  EventId,
+  Failure,
+  GuestRef,
+  Instant,
+  Money,
+  ServiceRefused,
+  UnexpectedAnswer,
+} from "./contracts/shapes.ts";
+export {
+  addWatch,
+  Change,
+  ChangeKind,
+  check,
+  CheckReport,
+  listWatches,
+  LookUnavailable,
+  onChange,
+  removeWatch,
+  Seen,
+  SeenGuest,
+  SourceKind,
+  Watch,
+} from "./contracts/watch.ts";
