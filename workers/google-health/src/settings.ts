@@ -19,13 +19,19 @@ export const settings = defineSettings({
     pageSize: between(100, 5000)
       .annotate({
         description:
-          "Data points asked for in one request. A pull answers at most 5000 records, so it stops before a page that could pass that. Sleep and exercise come 25 at a time whatever this says.",
+          "Data points asked for in one request. A pull answers at most 5000 records, so it stops before a page that could pass that; a type's day is declared complete only when all its pages fit in one answer. Sleep and exercise come 25 at a time whatever this says.",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(1000))),
+    lateDays: between(1, 30)
+      .annotate({
+        description:
+          "How many recent days google-health::health::pull reads again once a day, for data a tracker uploads late. Data that reaches Google Health more than this many days after the day it belongs to is not read.",
+      })
+      .pipe(Schema.withDecodingDefaultKey(Effect.succeed(7))),
     rereadDays: between(1, 14)
       .annotate({
         description:
-          "How many recent days each pass of google-health::health::pull reads again in full, so changes and deletions at Google reach the health layer. Google keeps no change feed.",
+          "How many recent days each pass of google-health::health::pull reads again in full, one day at a time, so changes and deletions at Google reach the health layer. Google keeps no change feed. A pass also reaches back to where the last one ended, however long ago.",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(3))),
     rereadEveryMinutes: between(0, 1440)

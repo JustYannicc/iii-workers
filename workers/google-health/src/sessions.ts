@@ -33,7 +33,11 @@ const STAGES: Readonly<Record<string, Stage>> = {
   RESTLESS: "awake",
 };
 
-const timesOf = (payload: Json | undefined) => {
+/** A session's times, with the offset of the end it is dated by: a night's end, a workout's start. */
+const timesOf = (
+  payload: Json | undefined,
+  datedBy: "startUtcOffset" | "endUtcOffset"
+) => {
   const interval = objectAt(payload, "interval");
   const start = textAt(interval, "startTime");
   const end = textAt(interval, "endTime");
@@ -42,7 +46,7 @@ const timesOf = (payload: Json | undefined) => {
     !isInstant(start) ||
     !isInstant(end)
     ? undefined
-    : { end, offset: offsetOf(textAt(interval, "startUtcOffset")), start };
+    : { end, offset: offsetOf(textAt(interval, datedBy)), start };
 };
 
 const SUMMARY = [
@@ -57,7 +61,9 @@ const flag = (value: unknown) => (value === true ? 1 : 0);
 
 export const sleepOf = (point: Point): HealthRecord[] => {
   const payload = payloadOf(point, "sleep");
-  const times = timesOf(payload);
+  // The layer dates a night by its end, so a night across a time-zone change keeps the offset
+  // of the day it ended on.
+  const times = timesOf(payload, "endUtcOffset");
   if (times === undefined) {
     return [];
   }
@@ -143,7 +149,7 @@ const secondsOf = (duration: string | undefined) => {
 
 export const workoutOf = (point: Point): HealthRecord[] => {
   const payload = payloadOf(point, "exercise");
-  const times = timesOf(payload);
+  const times = timesOf(payload, "startUtcOffset");
   if (times === undefined) {
     return [];
   }

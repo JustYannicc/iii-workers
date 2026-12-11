@@ -31,6 +31,7 @@ It needs `connect` running on the same engine, the suite's Google app set up for
 - The Daily Readiness score, the sleep score and the stress management score are not in the Google Health API: this worker cannot read them.
 - The Google Health iOS app copies only three months of Apple Health history from when it was connected. Older Apple Health data is not in Google Health; say so rather than calling it missing.
 - `google-health::daily::roll-up` takes at most 90 days, 14 for heart-rate, active-minutes, total-calories and calories-in-heart-rate-zone: ask in pieces.
+- The health layer gets data uploaded to Google Health up to the `lateDays` setting (7 unless changed) after the day it belongs to; later uploads stay out of the layer, and `google-health::data-points::list` still reads them.
 - `RateLimited` means Google's 300 requests a minute per person: wait `retry_after_seconds`, or a minute.
 - Lists page with `next_page_token`: pass it back as `page_token` to read on. `google-health::origins::list` stops at the `requestsPerPull` setting; `complete: false` and `stopped` say where.
 - Points from different platforms (`FITBIT`, `HEALTH_KIT`, `HEALTH_CONNECT`) can cover the same minutes: do not add them up; use the reconciled stream or the roll-up for one number.

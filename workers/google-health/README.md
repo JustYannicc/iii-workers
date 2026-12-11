@@ -34,7 +34,8 @@ Entry `google-health` in iii's configuration worker. Change it with `configurati
 | --- | --- | --- |
 | `requestsPerPull` | `30` | The most requests one pull, or one `google-health::origins::list`, sends to Google (1 to 250) |
 | `pageSize` | `1000` | Data points asked for in one request (100 to 5000); sleep and exercise come 25 at a time whatever it says. A pull stops before a page that could take its answer past 5000 records |
-| `rereadDays` | `3` | Recent days every pass reads again in full and declares complete, so a change or deletion at Google reaches the layer (1 to 14) |
+| `rereadDays` | `3` | Recent days every pass reads again in full, a day at a time, and declares complete, so a change or deletion at Google reaches the layer (1 to 14) |
+| `lateDays` | `7` | Recent days a pass reads again once a day, for data a tracker or app uploads late (1 to 30) |
 | `rereadEveryMinutes` | `60` | While history is still being read, how often a pass reads the recent days again; once history is done, every pull does (0 to 1440) |
 | `backfillFrom` | `""` | The earliest day, `YYYY-MM-DD`, the pull reaches back to; empty for as far back as Google Health has data |
 
@@ -111,7 +112,9 @@ Every record's origin is the platform with the app that wrote it and the device 
 
 **Wear time.** A Fitbit or Pixel Watch writes a steps point for every minute it is worn, without a `count` when no step was taken, and none for a minute off the wrist. So the minutes with a point are the minutes the device was worn, and a day with `steps` 0 and wear time is a still day, not a missing one. Only one-minute points from platform `FITBIT` that were not entered by hand count: a phone writes no point for a still minute and is not worn. Wear time comes only for the days a pass read whole in one answer (the recent days, below), and those days are declared complete for it, so a day whose points went away loses its wear time too. History read by the backfill gets none: its days come a page at a time and could be counted short.
 
-**The cursor.** Google Health has no change feed, so two things go on side by side, one request at a time within `requestsPerPull`. A pass reads the last `rereadDays` days (and back to the last pass's end after a pause, at most 30 days) type by type, and declares each type it read whole in one answer in `complete`, so what Google deleted is deleted in the layer. The backfill walks each type back through history from the first pass's first day, newest first, with no lower bound but `backfillFrom`, so months without data cost one request; total calories are rolled up 14 days a request down to the oldest day any type had a point. `more` is true while a pass is under way or history is left. A pull that Google rate-limits after some progress keeps what it read and goes on from there next time; a refused page token reads that stretch again from its start.
+**The cursor.** Google Health has no change feed, so two things go on side by side, one request at a time within `requestsPerPull`. A pass reads days again one day at a time, newest first, every type in turn and then the day's total calories, and declares each type's day it read whole in one answer in `complete`, so what Google deleted is deleted in the layer. It reads from tomorrow (UTC) back to the last `rereadDays` days, or back to the last day the previous pass read when that is earlier: after a pause, such as weeks waiting for a sign-in, every day in between is read, a day at a time across pulls. Once a day it reaches back `lateDays` instead, for data uploaded late. A day of a type that does not fit in what is left of an answer is read again from its start in the next one; a type's day with more than 5000 points never fits, so it is read a page at a time and not declared (its deletions do not reach the layer). The backfill walks each type back through history from the first pass's first day, newest first, with no lower bound but `backfillFrom`, so months without data cost one request; total calories are rolled up 14 days a request down to the oldest day any type had a point. Every list and roll-up follows Google's page token to the end, even past an empty page. `more` is true while a pass is under way or history is left. A pull that Google rate-limits after some progress keeps what it read and goes on from there next time; a refused page token reads that stretch again from its start.
+
+**What a pass still misses.** Data that reaches Google Health more than `lateDays` days after the day it belongs to, once that day's passes are done, is never read, nor is a deletion of it: raise `lateDays` for a tracker that syncs rarely. A pass costs a request per type and day (about 21 a day), so a long pause takes many pulls to catch up.
 
 ## What the API does not reach
 
@@ -151,6 +154,7 @@ Function payloads stay out of the engine's traces (`III_DISABLE_TRACE_PAYLOADS`)
 | `src/types.ts`, `src/points.ts` | Google Health's data types and their day filters; reading one point |
 | `src/records.ts`, `src/sessions.ts`, `src/wear.ts` | Points in the layer's shapes: samples and days, nights and workouts, wear time |
 | `src/cursor.ts`, `src/steps.ts`, `src/pull.ts` | The health pull: its cursor, its one-request steps, and the loop with its failures |
+| `src/pass.ts`, `src/backfill.ts`, `src/batch.ts` | The pass over recent days a day at a time, the backfill through history, and what one answer holds |
 | `src/reads.ts` | Google Health's own reads |
 | `src/settings.ts` | What a person tunes |
 | `tests/` | The functions against a stand-in for connect with a fake Google Health |

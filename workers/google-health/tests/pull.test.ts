@@ -1,10 +1,10 @@
 // google-health::health::pull against a fake Google Health: what each point becomes in the health
-// layer's shapes, the days it declares whole, and how the cursor walks back through history.
+// layer's shapes, and how the backfill walks back through history. tests/pass.test.ts has the
+// recent days read again and declared whole.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import type { HealthRecord, PullOutput } from "health/contracts";
-import { call } from "iii-effect";
+import type { HealthRecord } from "health/contracts";
 
 import {
   activeZoneMinutes,
@@ -21,9 +21,8 @@ import {
   walk,
   weight,
 } from "../live/shapes.ts";
-import { pull } from "../src/contracts.ts";
 import { PULLED } from "../src/records.ts";
-import { ago, at, standIn, today } from "./harness.ts";
+import { ago, at, drain, ofKind, pulled } from "./harness.ts";
 
 const recent = {
   "active-zone-minutes": [activeZoneMinutes(at(1, "07:10:00"), 2)],
@@ -44,20 +43,6 @@ const recent = {
   ],
   weight: [weight(at(1, "06:30:00"), 72_500)],
 };
-
-const pulled = async (
-  data: Parameters<typeof standIn>[0],
-  cursor?: string,
-  tuned = {}
-) => {
-  const { run, sent } = standIn(data, tuned);
-  const result = await run(call(pull, cursor === undefined ? {} : { cursor }));
-  assert.ok(result._tag === "Success", JSON.stringify(result));
-  return { output: result.success, sent };
-};
-
-const ofKind = (records: readonly HealthRecord[], kind: string) =>
-  records.filter((each) => "kind" in each && each.kind === kind);
 
 const sampleOf = (records: readonly HealthRecord[], kind: string) => {
   const [one] = ofKind(records, kind);
@@ -139,15 +124,15 @@ await test("days whose steps took more than one answer get no wear time", async 
         .replace(".000Z", "Z")
     )
   );
-  const tuned = { pageSize: 100, requestsPerPull: 1 };
-  const first = await pulled({ points: { steps: many } }, undefined, tuned);
-  const second = await pulled(
+  // One request an answer: the day's 150 minutes take two answers, whatever is tried.
+  const { outputs } = await drain(
     { points: { steps: many } },
-    first.output.cursor,
-    tuned
+    { tuned: { pageSize: 100, requestsPerPull: 1 } }
   );
-  assert.deepEqual(ofKind(first.output.records, "wear_time"), []);
-  assert.deepEqual(ofKind(second.output.records, "wear_time"), []);
+  assert.deepEqual(
+    outputs.flatMap((each) => ofKind(each.records, "wear_time")),
+    []
+  );
   // Read whole in one answer, the same minutes are 150 worn minutes.
   const whole = await pulled({ points: { steps: many } }, undefined, {
     pageSize: 100,
@@ -237,6 +222,17 @@ await test("a night keeps its stages, seconds per stage and Google's own numbers
   assert.equal(night.details?.["stagesSummary.DEEP.count"], 10);
 });
 
+await test("a night across a time-zone change keeps the offset of the day it ended on", async () => {
+  const night = sleep("1", at(2, "20:57:30"), FITBIT_AIR, "-18000s");
+  night.sleep.interval.endUtcOffset = "3600s";
+  const { output } = await pulled({ points: { sleep: [night] } }, undefined, {
+    requestsPerPull: 100,
+  });
+  const kept = output.records.find((each) => each.type === "sleep");
+  assert.ok(kept?.type === "sleep");
+  assert.equal(kept.offset, 60);
+});
+
 await test("an exercise becomes a workout in metres and kilocalories", async () => {
   const { output } = await pulled(
     { points: { exercise: recent.exercise } },
@@ -258,91 +254,6 @@ await test("an exercise becomes a workout in metres and kilocalories", async () 
     steps: 2038,
     type: "workout",
   });
-});
-
-const fullPass = (output: PullOutput) => {
-  const from = ago(2);
-  const to = new Date(Date.parse(`${today}T00:00:00Z`) + 86_400_000)
-    .toISOString()
-    .slice(0, 10);
-  return { from, to, windows: output.complete ?? [] };
-};
-
-await test("the re-read days are declared whole for every type and kind the pass read", async () => {
-  const { output, sent } = await pulled({ points: recent }, undefined, {
-    requestsPerPull: 100,
-  });
-  const { from, to, windows } = fullPass(output);
-  assert.ok(windows.every((each) => each.from === from && each.to === to));
-  for (const kind of [
-    "steps",
-    "weight",
-    "heart_rate",
-    "hrv_rmssd",
-    "hrv_sdnn",
-    "total_energy",
-  ]) {
-    assert.ok(
-      windows.some((each) => each.kind === kind),
-      `${kind} is declared`
-    );
-  }
-  assert.ok(
-    windows.some(
-      (each) => each.of === "daily" && each.kind === "resting_heart_rate"
-    )
-  );
-  assert.ok(windows.some((each) => each.of === "sleep"));
-  assert.ok(windows.some((each) => each.of === "workout"));
-  // The pass filters on the person's own days, to the day after its last.
-  const stepsAsked = sent.find((each) =>
-    each.path.endsWith("/steps/dataPoints")
-  );
-  assert.equal(
-    stepsAsked?.query?.filter,
-    `steps.interval.civil_start_time >= "${from}" AND steps.interval.civil_start_time < "${new Date(
-      Date.parse(`${to}T00:00:00Z`) + 86_400_000
-    )
-      .toISOString()
-      .slice(0, 10)}"`
-  );
-  const sleepAsked = sent.find((each) =>
-    each.path.endsWith("/sleep/dataPoints")
-  );
-  assert.match(
-    String(sleepAsked?.query?.filter),
-    /^sleep\.interval\.civil_end_time >= /u
-  );
-  assert.equal(sleepAsked?.query?.pageSize, "25");
-  assert.equal(sleepAsked?.query?.dataSourceFamily, undefined);
-});
-
-await test("a type whose days took more than one answer is not declared whole", async () => {
-  const many = Array.from({ length: 150 }, (_, minute) =>
-    steps(
-      new Date(Date.parse(at(1, "06:00:00")) + minute * 60_000)
-        .toISOString()
-        .replace(".000Z", "Z"),
-      minute
-    )
-  );
-  // 100 a page, 2 requests an answer: steps' second page comes in the next answer.
-  const first = await pulled({ points: { steps: many } }, undefined, {
-    pageSize: 100,
-    requestsPerPull: 1,
-  });
-  assert.equal(first.output.more, true);
-  assert.equal(ofKind(first.output.records, "steps").length, 100);
-  assert.equal(first.output.complete, undefined);
-  const second = await pulled(
-    { points: { steps: many } },
-    first.output.cursor,
-    { pageSize: 100, requestsPerPull: 1 }
-  );
-  assert.equal(ofKind(second.output.records, "steps").length, 50);
-  assert.ok(
-    !(second.output.complete ?? []).some((each) => each.kind === "steps")
-  );
 });
 
 await test("backfill walks back through history, skips empty months and ends with more false", async () => {
@@ -390,9 +301,10 @@ await test("backfill walks back through history, skips empty months and ends wit
   assert.equal(keys("steps").size, 4);
   assert.equal(keys("weight").size, 1);
   // Months of empty days cost nothing: two passes over the recent days (the first, and the one
-  // in the pull that finishes history), one request per type below them, and roll-ups of total
-  // calories from the frontier down to the oldest day seen.
-  const pass = PULLED.length + 1;
+  // in the pull that finishes history), each a request per type and a roll-up for each of its
+  // four days, one request per type below them, and roll-ups of total calories from the
+  // frontier down to the oldest day seen.
+  const pass = 4 * (PULLED.length + 1);
   const rollUps = Math.ceil((290 - 2) / 14);
   assert.equal(requests, 2 * pass + PULLED.length + rollUps);
   assert.ok(
@@ -404,10 +316,31 @@ await test("backfill walks back through history, skips empty months and ends wit
   assert.ok(typeof parsed === "object" && parsed !== null && "done" in parsed);
 
   // Once history is done, every pull reads the recent days again and is done.
-  const again = await pulled(data, cursor, { requestsPerPull: 30 });
+  const again = await pulled(data, cursor, { requestsPerPull: 100 });
   assert.equal(again.output.more, false);
-  assert.equal(again.sent.length, 22);
+  assert.equal(again.sent.length, pass);
   assert.ok((again.output.complete ?? []).length > 0);
+});
+
+await test("a page of history with no points but a page token is read on", async () => {
+  const data = { points: { steps: [steps(at(100, "12:00:00"), 5000)] } };
+  // Google may answer a filtered page empty and still have more: AIP-158 allows it.
+  const { outputs } = await drain(data, {
+    first: (sent) =>
+      sent.path.endsWith("/steps/dataPoints") &&
+      sent.query?.pageToken === undefined &&
+      !String(sent.query?.filter).includes(">=")
+        ? { body: { dataPoints: [], nextPageToken: "0" }, status: 200 }
+        : undefined,
+    tuned: { requestsPerPull: 100 },
+  });
+  assert.deepEqual(
+    valuesOf(
+      outputs.flatMap((each) => each.records),
+      "steps"
+    ),
+    [5000]
+  );
 });
 
 await test("history stops at the backfillFrom setting", async () => {
@@ -426,12 +359,16 @@ await test("history stops at the backfillFrom setting", async () => {
     });
     all.push(...output.records);
     ({ cursor } = output);
-    const below = sent.find(
-      (each) =>
+    // The backfill's requests are the ones below the frontier, the pass's first day.
+    const below = sent.find((each) => {
+      const before = /< "(?<day>[^"]+)"/u.exec(String(each.query?.filter))
+        ?.groups?.day;
+      return (
         each.path.endsWith("/steps/dataPoints") &&
-        String(each.query?.filter).includes("<") &&
-        !String(each.query?.filter).includes(`>= "${ago(2)}"`)
-    );
+        before !== undefined &&
+        before <= ago(2)
+      );
+    });
     if (below !== undefined) {
       assert.match(
         String(below.query?.filter),
@@ -498,24 +435,4 @@ await test("a day with more points than a page is read on with Google's page tok
     }
   }
   assert.equal(keys.size, 250);
-});
-
-await test("an answer stays under 5000 records, the rest comes in the next", async () => {
-  const data = {
-    points: {
-      "heart-rate": minutes(1, 6000, (moment) => heartRate(moment, 70)),
-    },
-  };
-  const first = await pulled(data, undefined, {
-    pageSize: 5000,
-    requestsPerPull: 30,
-  });
-  assert.equal(first.output.records.length, 5000);
-  assert.equal(first.output.more, true);
-  const second = await pulled(data, first.output.cursor, {
-    pageSize: 5000,
-    requestsPerPull: 30,
-  });
-  assert.ok(second.output.records.length <= 5000);
-  assert.equal(ofKind(second.output.records, "heart_rate").length, 1000);
 });

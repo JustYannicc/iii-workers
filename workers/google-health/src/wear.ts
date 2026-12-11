@@ -21,10 +21,10 @@ import { dayOfPoint } from "./records.ts";
 /** The data type wear time is counted from. */
 export const WORN_FROM = "steps";
 
-/** The most wear-time records one pass hands in: days of a pass times devices, with room. */
+/** The most wear-time records one day's steps hand in: devices worn that day, with room. */
 export const MOST_WORN = 200;
 
-/** Worn minutes per day and device, gathered over the pages of one pass. */
+/** Worn minutes per day and device, gathered over the pages of one day's steps. */
 export type Worn = Map<
   string,
   {
@@ -78,7 +78,7 @@ export const noteWorn = (worn: Worn, points: readonly Point[]) => {
 
 /**
  * One `wear_time` daily record per day and device: the minutes it was worn. Past MOST_WORN pairs
- * (more devices than anyone wears over a pass's days) the rest are left out rather than overflow
+ * (more devices than anyone wears in a day) the rest are left out rather than overflow
  * the answer.
  */
 export const wearOf = (worn: Worn): DailyRecord[] =>

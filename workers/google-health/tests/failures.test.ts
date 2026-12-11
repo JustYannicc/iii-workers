@@ -16,6 +16,7 @@ import {
   RateLimited,
 } from "../src/contracts.ts";
 import { objectAt } from "../src/points.ts";
+import { PULLED } from "../src/records.ts";
 import { at, standIn, watched } from "./harness.ts";
 
 const data = {
@@ -96,13 +97,21 @@ await test("Google's rate limit before anything was read refuses the pull and sa
 });
 
 await test("Google's rate limit after some pages keeps them, and the next pull goes on from there", async () => {
-  const { run, sent } = standIn(data, {}, (_sent, index) =>
-    index >= 7 ? limited : undefined
+  // A pass reads tomorrow, today, then yesterday, a request per type and a roll-up each day:
+  // the limit comes at yesterday's heart-rate variability, after its heart rate.
+  const day = PULLED.length + 1;
+  const stop =
+    2 * day +
+    PULLED.findIndex((each) => each.type === "heart-rate-variability");
+  const { run, sent } = standIn(
+    data,
+    { requestsPerPull: 100 },
+    (_sent, index) => (index >= stop ? limited : undefined)
   );
   const result = await run(call(pull, {}));
   assert.ok(result._tag === "Success", JSON.stringify(result));
   assert.equal(result.success.more, true);
-  assert.equal(sent.length, 8);
+  assert.equal(sent.length, stop + 1);
   const heart = result.success.records.filter(
     (each) => "kind" in each && each.kind === "heart_rate"
   );
@@ -120,7 +129,7 @@ await test("Google's rate limit after some pages keeps them, and the next pull g
 });
 
 await test("no wide event carries a value, a time, a device or a user id", async () => {
-  const { events, run } = watched(data);
+  const { events, run } = watched(data, { requestsPerPull: 100 });
   const pulled = await run(call(pull, {}));
   assert.ok(pulled._tag === "Success");
   await run(call(identity, {}));

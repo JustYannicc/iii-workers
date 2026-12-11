@@ -1,7 +1,8 @@
 // google-health::health::pull: records for the health layer, one bounded batch per call. The
 // cursor (cursor.ts) says where the pass over recent days and the backfill stand; each request
 // (steps.ts) moves one of them on by a page. A batch stops before a page could take it past 5000
-// records, at the requestsPerPull setting, or when Google limits requests after some progress.
+// records or 500 windows, at the requestsPerPull setting, or when Google limits requests after
+// some progress; a day's read it stopped part-way is read again whole next time (pass.ts).
 import { Clock, Effect, Predicate } from "effect";
 import { PullRefused } from "health/contracts";
 import { EvlogLogger, implement } from "iii-effect";
@@ -14,11 +15,11 @@ import { settings } from "./settings.ts";
 import {
   backfillLeft,
   dropToken,
+  fits,
   hasMore,
-  MOST,
+  leaveOff,
   newBatch,
   nextStep,
-  roomFor,
   runStep,
   tokenOf,
 } from "./steps.ts";
@@ -70,21 +71,21 @@ export const pullLive = implement(pull, (input) =>
       tuned,
     };
     const kept = readCursor(input.cursor);
-    const state = kept ?? fresh(today, tuned.rereadDays);
+    const state = kept ?? fresh(today, tuned);
     const batch = newBatch();
-    let requests = 0;
     let limited = false;
     let step = nextStep(state, batch, context);
     while (
       step !== undefined &&
-      requests < tuned.requestsPerPull &&
-      batch.records.length + roomFor(step, tuned) <= MOST
+      batch.requests < tuned.requestsPerPull &&
+      fits(step, state, batch, tuned)
     ) {
       const token = tokenOf(step, state);
       const outcome = yield* Effect.result(
         runStep(step, state, batch, context)
       );
-      requests += 1;
+      batch.requests += 1;
+      const { requests } = batch;
       if (outcome._tag === "Failure") {
         const { failure } = outcome;
         if (failure._tag === "RateLimited" && requests > 1) {
@@ -96,10 +97,11 @@ export const pullLive = implement(pull, (input) =>
           log.set({ pull: { failed_type: typeOf(step), requests } });
           return yield* refusalOf(failure);
         }
-        dropToken(step, state, batch);
+        dropToken(step, state);
       }
       step = nextStep(state, batch, context);
     }
+    leaveOff(state, batch, limited);
 
     const more = hasMore(state);
     let cursor = "read";
@@ -114,7 +116,7 @@ export const pullLive = implement(pull, (input) =>
         more,
         rate_limited: limited,
         records: batch.records.length,
-        requests,
+        requests: batch.requests,
         skipped: batch.skipped,
         types: batch.types,
         windows: batch.complete.length,
