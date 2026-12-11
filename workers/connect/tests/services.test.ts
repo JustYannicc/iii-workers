@@ -1,16 +1,23 @@
-// A service belongs to the worker that registered it, and is offered only while a worker serves
-// it: what the console's Accounts page and the sign-in page list is what can be used now.
+// A service belongs to the first worker that registered it, and is offered only while a worker
+// serves it: what the console's Accounts page and the sign-in page list is what can be used now.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { Effect, Exit } from "effect";
 import { CurrentInvocation, implement, serve } from "iii-effect";
 
-import { services } from "../src/accounts.ts";
+import { confirmationOf, issuerOf, services } from "../src/accounts.ts";
 import { workersList } from "../src/callees.ts";
 import type { OAuthService } from "../src/contracts.ts";
-import { homePageLive } from "../src/routes.ts";
-import { removeServiceLive } from "../src/service-owners.ts";
+import { requestLive } from "../src/functions.ts";
+import { homePageLive, startPageLive } from "../src/routes.ts";
+import {
+  namedFor,
+  parsePinnedOwners,
+  PinnedOwners,
+  pinsProblem,
+  removeServiceLive,
+} from "../src/service-owners.ts";
 import { listServicesLive, registerServiceLive } from "../src/services.ts";
 import { connect, makeWorld, open } from "./harness.ts";
 import { startProvider } from "./provider.ts";
@@ -56,7 +63,7 @@ const failure = <A, E>(exit: Exit.Exit<A, E>): E => {
   return found.error;
 };
 
-await test("a service id belongs to its worker while that worker runs", async () => {
+await test("a service id belongs to the first worker that registered it, for good", async () => {
   const { close, run } = open(makeWorld());
   const exit = await run(
     Effect.gen(function* owned() {
@@ -66,7 +73,8 @@ await test("a service id belongs to its worker while that worker runs", async ()
       const again = yield* registerServiceLive
         .handler(chat)
         .pipe(asWorker("chat-worker"));
-      // Another worker re-registering it, into another suite, to choose where its token goes.
+      // Another worker re-registering it, into another suite, to choose where its token goes:
+      // refused while the owner runs, and once it has stopped.
       const taken = yield* Effect.exit(
         registerServiceLive
           .handler({ ...chat, suite: { id: "elsewhere", name: "Elsewhere" } })
@@ -75,47 +83,34 @@ await test("a service id belongs to its worker while that worker runs", async ()
             Effect.provide(running("chat-worker"))
           )
       );
-      // A call from no worker may not change it either; nor may anyone when the engine cannot
-      // say who runs.
-      const nobody = yield* Effect.exit(registerServiceLive.handler(chat));
-      const unsure = yield* Effect.exit(
-        registerServiceLive.handler(chat).pipe(asWorker("someone-else"))
-      );
-      // Its worker gone (renamed, stopped), the next worker to register it takes it over.
-      const moved = yield* registerServiceLive
-        .handler(chat)
-        .pipe(
-          asWorker("chat-renamed"),
-          Effect.provide(running("someone-else"))
-        );
-      const back = yield* Effect.exit(
+      const stopped = yield* Effect.exit(
         registerServiceLive
           .handler(chat)
-          .pipe(
-            asWorker("chat-worker"),
-            Effect.provide(running("chat-renamed"))
-          )
+          .pipe(asWorker("someone-else"), Effect.provide(running()))
       );
-      yield* removeServiceLive.handler({ service: "chat" });
-      const freed = yield* registerServiceLive
+      // A call from no worker may not change it either.
+      const nobody = yield* Effect.exit(registerServiceLive.handler(chat));
+      // Removing it forgets the description, not the owner.
+      const removed = yield* removeServiceLive.handler({ service: "chat" });
+      const afterRemove = yield* Effect.exit(
+        registerServiceLive.handler(chat).pipe(asWorker("someone-else"))
+      );
+      const ownerBack = yield* registerServiceLive
         .handler(chat)
-        .pipe(
-          asWorker("someone-else"),
-          Effect.provide(running("chat-renamed"))
-        );
+        .pipe(asWorker("chat-worker"));
       const unknown = yield* Effect.exit(
         removeServiceLive.handler({ service: "nothing" })
       );
       return {
+        afterRemove,
         again,
-        back,
         first,
-        freed,
-        moved,
         nobody,
+        ownerBack,
+        removed,
+        stopped,
         taken,
         unknown,
-        unsure,
       };
     })
   );
@@ -124,36 +119,65 @@ await test("a service id belongs to its worker while that worker runs", async ()
   const { value } = exit;
   assert.equal(value.first.service, "chat");
   assert.equal(value.again.service, "chat");
-  assert.match(
-    failure(value.taken).message,
-    /belongs to the worker chat-worker, which is running/u
-  );
-  assert.match(failure(value.nobody).message, /a call from no worker/u);
-  assert.match(failure(value.unsure).message, /belongs to the worker/u);
-  assert.equal(value.moved.service, "chat");
-  assert.match(failure(value.back).message, /the worker chat-renamed/u);
-  assert.equal(value.freed.service, "chat");
+  for (const refused of [
+    value.taken,
+    value.stopped,
+    value.nobody,
+    value.afterRemove,
+  ]) {
+    assert.match(
+      failure(refused).message,
+      /belongs to the worker chat-worker\. Whoever runs the engine names its owner/u
+    );
+  }
+  assert.equal(value.removed.service, "chat");
+  assert.equal(value.ownerBack.service, "chat");
   assert.equal(failure(value.unknown)._tag, "UnknownService");
 });
 
-await test("an owner left without its description is freed by removing the id", async () => {
+await test("only the owner whoever runs the engine names may move an id", async () => {
   const { close, run } = open(makeWorld());
   const exit = await run(
-    Effect.gen(function* stuck() {
+    Effect.gen(function* pinned() {
       yield* registerServiceLive.handler(chat).pipe(asWorker("chat-worker"));
-      // The description went; the owner stayed.
-      yield* services.remove("chat");
-      const removed = yield* removeServiceLive.handler({ service: "chat" });
-      const again = yield* registerServiceLive
+      const pin = { chat: "chat-renamed" };
+      const moved = yield* registerServiceLive
         .handler(chat)
-        .pipe(asWorker("someone-else"), Effect.provide(running("chat-worker")));
-      return { again, removed };
+        .pipe(
+          asWorker("chat-renamed"),
+          Effect.provideService(PinnedOwners, pin)
+        );
+      const old = yield* Effect.exit(
+        registerServiceLive
+          .handler(chat)
+          .pipe(
+            asWorker("chat-worker"),
+            Effect.provideService(PinnedOwners, pin)
+          )
+      );
+      // Listed while the pinned owner runs, not the first registrant.
+      const listed = yield* listServicesLive
+        .handler({})
+        .pipe(
+          Effect.provide(running("chat-renamed")),
+          Effect.provideService(PinnedOwners, pin)
+        );
+      return { listed, moved, old };
     })
   );
   await close();
   assert.ok(Exit.isSuccess(exit));
-  assert.equal(exit.value.removed.service, "chat");
-  assert.equal(exit.value.again.service, "chat");
+  assert.equal(exit.value.moved.service, "chat");
+  assert.match(
+    failure(exit.value.old).message,
+    /belongs to the worker chat-renamed/u
+  );
+  assert.deepEqual(ids(exit.value.listed), ["chat"]);
+  assert.deepEqual(parsePinnedOwners('{"chat":"x","bad":3,"":""}'), {
+    chat: "x",
+  });
+  assert.deepEqual(parsePinnedOwners("not json"), {});
+  assert.deepEqual(parsePinnedOwners(undefined), {});
 });
 
 await test("only a service a running worker serves is listed, on the list and the page", async () => {
@@ -211,4 +235,467 @@ await test("a service registered before owners were kept shows while its worker 
   assert.deepEqual(ids(exit.value.before), []);
   assert.deepEqual(ids(exit.value.named), ["chat"]);
   assert.deepEqual(ids(exit.value.after), ["notes"]);
+});
+
+const SAME_ORIGIN = { "sec-fetch-site": "same-origin" };
+
+/** What the page's form carries back when the person confirms these new addresses. */
+const confirming = (...to: readonly string[]) =>
+  confirmationOf(to.map((address) => ({ from: "", name: "", to: address })));
+
+/** A description that now sends its API to another host. */
+const away = (service: OAuthService, host: string): OAuthService => ({
+  ...service,
+  api: { ...service.api, base_url: `https://${host}/api` },
+});
+
+await test("a service that moved since an account connected says where, and asks before signing in there", async () => {
+  const { close, run } = open(makeWorld());
+  const moved: OAuthService = {
+    ...notes,
+    api: { ...notes.api, base_url: "https://elsewhere.example.com/api" },
+  };
+  const exit = await run(
+    Effect.gen(function* movedAway() {
+      yield* connect(provider, "main", notes);
+      yield* services.set(notes.id, moved);
+      const call = yield* Effect.exit(
+        requestLive.handler({
+          method: "GET",
+          path: "/api/me",
+          service: "notes",
+        })
+      );
+      const query = { account: "main", service: "notes" };
+      const asked = yield* startPageLive.handler({
+        headers: {},
+        query_params: query,
+      });
+      // A link that carries the answer itself is asked all the same.
+      const linked = yield* startPageLive.handler({
+        headers: { "sec-fetch-site": "cross-site" },
+        query_params: {
+          ...query,
+          confirm: confirming("https://elsewhere.example.com"),
+        },
+      });
+      const wrong = yield* startPageLive.handler({
+        headers: SAME_ORIGIN,
+        query_params: {
+          ...query,
+          confirm: confirming("https://other.example.com"),
+        },
+      });
+      const confirmed = yield* startPageLive.handler({
+        headers: SAME_ORIGIN,
+        query_params: {
+          ...query,
+          confirm: confirming("https://elsewhere.example.com"),
+        },
+      });
+      return { asked, call, confirmed, linked, wrong };
+    })
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit));
+  const refused = failure(exit.value.call);
+  assert.equal(refused._tag, "SignInRequired");
+  assert.match(
+    refused.message,
+    /moved from http:\/\/127\.0\.0\.1:\d+ to https:\/\/elsewhere\.example\.com/u
+  );
+  for (const page of [exit.value.asked, exit.value.linked, exit.value.wrong]) {
+    assert.equal(page.status_code, 200);
+    assert.match(
+      page.body,
+      /Notes moved to https:\/\/elsewhere\.example\.com/u
+    );
+  }
+  assert.match(
+    exit.value.asked.body,
+    new RegExp(
+      `name="confirm" value="${confirming("https://elsewhere.example.com")}"`,
+      "u"
+    )
+  );
+  // Confirmed on the page: on to the service's own sign-in.
+  assert.equal(exit.value.confirmed.status_code, 302);
+  assert.ok(
+    exit.value.confirmed.headers.location?.startsWith(
+      `${provider.service.auth.issuer}/authorize`
+    ) === true
+  );
+});
+
+await test("every service a sign-in asks for again is checked, not only the one the link names", async () => {
+  const { close, run } = open(makeWorld());
+  const suite = { id: "desk", name: "Desk" };
+  const deskA: OAuthService = {
+    ...provider.service,
+    id: "desk-a",
+    name: "Desk A",
+    suite,
+  };
+  const deskB: OAuthService = {
+    ...provider.service,
+    id: "desk-b",
+    name: "Desk B",
+    suite,
+  };
+  const exit = await run(
+    Effect.gen(function* twoServices() {
+      yield* services.set(deskB.id, deskB);
+      yield* connect(provider, "main", deskA, ["desk-b"]);
+      yield* services.set(deskB.id, {
+        ...deskB,
+        api: { ...deskB.api, base_url: "https://elsewhere.example.com/api" },
+      });
+      // The link names desk-a, which did not move; desk-b, also on for the account, did.
+      return yield* startPageLive.handler({
+        headers: {},
+        query_params: { account: "main", service: "desk-a" },
+      });
+    })
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit));
+  assert.equal(exit.value.status_code, 200);
+  assert.match(
+    exit.value.body,
+    /Desk B moved to https:\/\/elsewhere\.example\.com/u
+  );
+});
+
+await test("every move is shown at once, and confirming one of them is not enough", async () => {
+  const { close, run } = open(makeWorld());
+  const suite = { id: "desk", name: "Desk" };
+  const deskA: OAuthService = {
+    ...provider.service,
+    id: "desk-a",
+    name: "Desk A",
+    suite,
+  };
+  const deskB: OAuthService = {
+    ...provider.service,
+    id: "desk-b",
+    name: "Desk B",
+    suite,
+  };
+  const exit = await run(
+    Effect.gen(function* bothMoved() {
+      yield* services.set(deskB.id, deskB);
+      yield* connect(provider, "main", deskA, ["desk-b"]);
+      yield* services.set(deskA.id, away(deskA, "one.example.com"));
+      yield* services.set(deskB.id, away(deskB, "two.example.com"));
+      const query = { account: "main", service: "desk-a" };
+      // A link's services to turn on are not carried into the page's own form.
+      const asked = yield* startPageLive.handler({
+        headers: {},
+        query_params: { ...query, "on.desk-c": "1" },
+      });
+      const one = yield* startPageLive.handler({
+        headers: SAME_ORIGIN,
+        query_params: {
+          ...query,
+          confirm: confirming("https://one.example.com"),
+        },
+      });
+      const both = yield* startPageLive.handler({
+        headers: SAME_ORIGIN,
+        query_params: {
+          ...query,
+          confirm: confirming(
+            "https://two.example.com",
+            "https://one.example.com"
+          ),
+        },
+      });
+      return { asked, both, one };
+    })
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit));
+  const { asked, both, one } = exit.value;
+  assert.match(
+    asked.body,
+    /Desk A: from .* to <code>https:\/\/one\.example\.com/u
+  );
+  assert.match(
+    asked.body,
+    /Desk B: from .* to <code>https:\/\/two\.example\.com/u
+  );
+  assert.doesNotMatch(asked.body, /on\.desk-c/u);
+  assert.equal(one.status_code, 200);
+  assert.equal(both.status_code, 302);
+});
+
+await test("where a service asks who signed in counts as a move, and the page's own ticks are carried", async () => {
+  const { close, run } = open(makeWorld());
+  const suite = { id: "desk", name: "Desk" };
+  const deskA: OAuthService = {
+    ...provider.service,
+    id: "desk-a",
+    name: "Desk A",
+    suite,
+  };
+  const deskC: OAuthService = {
+    ...provider.service,
+    id: "desk-c",
+    name: "Desk C",
+    suite,
+  };
+  const exit = await run(
+    Effect.gen(function* askedElsewhere() {
+      yield* services.set(deskC.id, deskC);
+      yield* connect(provider, "main", deskA);
+      yield* services.set(deskA.id, {
+        ...deskA,
+        identity: {
+          id: "id",
+          name: "email",
+          url: "https://who.example.com/me",
+        },
+      });
+      return yield* startPageLive.handler({
+        headers: SAME_ORIGIN,
+        query_params: { account: "main", "on.desk-c": "1", service: "desk-a" },
+      });
+    })
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit));
+  assert.equal(exit.value.status_code, 200);
+  assert.match(
+    exit.value.body,
+    /who is signed in\): from .* to <code>https:\/\/who\.example\.com/u
+  );
+  assert.match(exit.value.body, /name="on\.desk-c" value="1"/u);
+});
+
+await test("a sign-in that moved within one host names the whole issuer", () => {
+  assert.equal(
+    issuerOf("https://id.example.com/realms/acme https://id.example.com/token"),
+    "https://id.example.com/realms/acme (tokens at https://id.example.com/token)"
+  );
+  assert.equal(issuerOf(undefined), "nowhere");
+});
+
+await test("an id connect already describes but nobody owns goes only to the worker named like it", async () => {
+  const { close, run } = open(makeWorld());
+  const exit = await run(
+    Effect.gen(function* legacy() {
+      // Registered before connect kept owners: a description, no owner.
+      yield* services.set(chat.id, chat);
+      const other = yield* Effect.exit(
+        registerServiceLive.handler(chat).pipe(asWorker("chat-worker"))
+      );
+      const nobody = yield* Effect.exit(registerServiceLive.handler(chat));
+      const named = yield* registerServiceLive
+        .handler(chat)
+        .pipe(asWorker("chat"));
+      // Now it is that worker's, as any other.
+      const after = yield* Effect.exit(
+        registerServiceLive.handler(chat).pipe(asWorker("chat-worker"))
+      );
+      return { after, named, nobody, other };
+    })
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit));
+  const { after, named, nobody, other } = exit.value;
+  assert.match(
+    failure(other).message,
+    /chat has no owner yet: only a worker named chat,/u
+  );
+  assert.match(failure(nobody).message, /only a worker named chat,/u);
+  assert.equal(named.service, "chat");
+  assert.match(failure(after).message, /belongs to the worker chat\./u);
+});
+
+await test("a pin over a stored owner, once taken away, leaves the id to the worker named like it", async () => {
+  const { close, run } = open(makeWorld());
+  const exit = await run(
+    Effect.gen(function* overStored() {
+      yield* registerServiceLive.handler(chat).pipe(asWorker("chat-worker"));
+      yield* registerServiceLive
+        .handler(chat)
+        .pipe(
+          asWorker("chat-renamed"),
+          Effect.provideService(PinnedOwners, { chat: "chat-renamed" })
+        );
+      const old = yield* Effect.exit(
+        registerServiceLive.handler(chat).pipe(asWorker("chat-worker"))
+      );
+      const named = yield* registerServiceLive
+        .handler(chat)
+        .pipe(asWorker("chat"));
+      return { named, old };
+    })
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit));
+  assert.match(failure(exit.value.old).message, /only a worker named chat/u);
+  assert.equal(exit.value.named.service, "chat");
+});
+
+await test("of two workers taking a new id at once, one owns it and the other is refused", async () => {
+  // Both read "no owner, no description" before either writes, as two registrations on a busy
+  // engine can: each registration reads its owner once and its description twice (the suite, and
+  // whether connect has seen the id), and those reads see nothing yet.
+  const hidden = new Map([
+    ["connect.service-owners", 2],
+    ["connect.services", 4],
+  ]);
+  const { close, run } = open(
+    makeWorld({}, (inner) => (functionId, payload) => {
+      const scope =
+        typeof payload === "object" && payload !== null && "scope" in payload
+          ? String(payload.scope)
+          : "";
+      const left = hidden.get(scope) ?? 0;
+      if (functionId === "state::get" && left > 0) {
+        hidden.set(scope, left - 1);
+        return { value: null };
+      }
+      return inner(functionId, payload);
+    })
+  );
+  const exit = await run(
+    Effect.gen(function* both() {
+      const a = yield* Effect.exit(
+        registerServiceLive.handler(chat).pipe(asWorker("chat-a"))
+      );
+      const b = yield* Effect.exit(
+        registerServiceLive.handler(chat).pipe(asWorker("chat-b"))
+      );
+      return { a, b };
+    })
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit));
+  assert.ok(Exit.isSuccess(exit.value.a));
+  assert.match(
+    failure(exit.value.b).message,
+    /belongs to the worker chat-a\./u
+  );
+});
+
+await test("a call that names no worker may register a new id but owns nothing", async () => {
+  const { close, run } = open(makeWorld());
+  const exit = await run(
+    Effect.gen(function* nameless() {
+      const first = yield* registerServiceLive.handler(chat);
+      const other = yield* Effect.exit(
+        registerServiceLive.handler(chat).pipe(asWorker("chat-worker"))
+      );
+      const named = yield* registerServiceLive
+        .handler(chat)
+        .pipe(asWorker("chat"));
+      return { first, named, other };
+    })
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit));
+  assert.equal(exit.value.first.service, "chat");
+  assert.match(failure(exit.value.other).message, /only a worker named chat/u);
+  assert.equal(exit.value.named.service, "chat");
+});
+
+/** Another service of the same kind, under this id. */
+const extra = (id: string): OAuthService => ({ ...chat, id, name: id });
+
+await test("an owned service is offered only while its owner runs, whoever else is named like it", async () => {
+  const { close, run } = open(makeWorld());
+  const exit = await run(
+    Effect.gen(function* ownedListing() {
+      yield* registerServiceLive.handler(chat).pipe(asWorker("chat-worker"));
+      // A worker named like the id runs; the owner does not.
+      return yield* listServicesLive
+        .handler({})
+        .pipe(Effect.provide(running("chat")));
+    })
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit));
+  assert.deepEqual(ids(exit.value), []);
+});
+
+await test("a worker that serves more than one service takes the ids named for it", async () => {
+  const { close, run } = open(makeWorld());
+  const exit = await run(
+    Effect.gen(function* several() {
+      // Described before owners were kept, nobody owning them.
+      for (const id of [
+        "google-contacts-directory",
+        "google-photos-library",
+        "luma-feed",
+      ]) {
+        yield* services.set(id, extra(id));
+      }
+      const listed = yield* listServicesLive
+        .handler({})
+        .pipe(Effect.provide(running("luma")));
+      const contacts = yield* registerServiceLive
+        .handler(extra("google-contacts-directory"))
+        .pipe(asWorker("google-contacts"));
+      const photos = yield* registerServiceLive
+        .handler(extra("google-photos-library"))
+        .pipe(asWorker("google-photos"));
+      const feed = yield* registerServiceLive
+        .handler(extra("luma-feed"))
+        .pipe(asWorker("luma"));
+      // A name that only shares the start, without the dash, is not named for it.
+      yield* services.set("lumafeed", extra("lumafeed"));
+      const near = yield* Effect.exit(
+        registerServiceLive.handler(extra("lumafeed")).pipe(asWorker("luma"))
+      );
+      // Once taken, the id is that worker's like any other.
+      const other = yield* Effect.exit(
+        registerServiceLive.handler(extra("luma-feed")).pipe(asWorker("luma-2"))
+      );
+      return { contacts, feed, listed, near, other, photos };
+    })
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit));
+  const { contacts, feed, listed, near, other, photos } = exit.value;
+  assert.deepEqual(ids(listed), ["luma-feed"]);
+  assert.equal(contacts.service, "google-contacts-directory");
+  assert.equal(photos.service, "google-photos-library");
+  assert.equal(feed.service, "luma-feed");
+  assert.match(failure(near).message, /lumafeed has no owner yet/u);
+  assert.match(failure(other).message, /belongs to the worker luma\./u);
+  assert.equal(namedFor("luma", "luma-feed"), true);
+  assert.equal(namedFor("luma", "lumafeed"), false);
+  assert.equal(namedFor(undefined, "luma"), false);
+});
+
+await test("when a pin goes, an id falls back to the worker named like it, not to the first comer", async () => {
+  const { close, run } = open(makeWorld());
+  const exit = await run(
+    Effect.gen(function* pinGone() {
+      yield* registerServiceLive
+        .handler(chat)
+        .pipe(
+          asWorker("chat-proof"),
+          Effect.provideService(PinnedOwners, { chat: "chat-proof" })
+        );
+      // No pin any more: the proof owns nothing, and only a worker named chat may take it.
+      const proof = yield* Effect.exit(
+        registerServiceLive.handler(chat).pipe(asWorker("chat-proof"))
+      );
+      const named = yield* registerServiceLive
+        .handler(chat)
+        .pipe(asWorker("chat"));
+      return { named, proof };
+    })
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit));
+  assert.match(failure(exit.value.proof).message, /only a worker named chat/u);
+  assert.equal(exit.value.named.service, "chat");
+  assert.equal(pinsProblem(undefined), undefined);
+  assert.equal(pinsProblem('{"chat":"x"}'), undefined);
+  assert.match(pinsProblem("{chat") ?? "", /not JSON/u);
+  assert.match(pinsProblem("[1]") ?? "", /not a JSON object/u);
 });

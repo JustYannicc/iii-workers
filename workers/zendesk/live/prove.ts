@@ -1,6 +1,9 @@
 // Proves the worker through a real engine, connect and a stand-in Zendesk with two subdomains,
 // then removes what it made. Needs, against the engine in III_URL: connect and this worker
-// running, and live/fake-zendesk.ts on the two ports, started with the same client secret.
+// running, and live/fake-zendesk.ts on the two ports, started with the same client secret. The
+// proof puts a stand-in description in place of the zendesk worker's, which only the id's owner
+// may do, so run it on a scratch engine whose connect has
+// CONNECT_SERVICE_OWNERS={"zendesk":"zendesk-proof"}, and restart the zendesk worker afterwards.
 //   FAKE_ZENDESK_CLIENT_SECRET=… III_DISABLE_TRACE_PAYLOADS=1 \
 //     node --env-file-if-exists=.env workers/zendesk/live/prove.ts <port-a> <port-b>
 // Each port is one Zendesk account's subdomain: connect is told the service lives at
@@ -42,7 +45,7 @@ console.warn = note;
 
 const worker = registerWorker(undefined, {
   enableMetricsReporting: false,
-  workerName: `zendesk-proof-${process.pid}`,
+  workerName: "zendesk-proof",
 });
 const call = async (id: string, payload: unknown): Promise<unknown> =>
   await worker.call<unknown, unknown>({
@@ -398,9 +401,7 @@ let free = false;
 try {
   free = await engineIsFree();
   if (free) {
-    // The running zendesk worker owns the id: the proof frees it before putting its stand-in
-    // in, and frees it again before putting the real description back below.
-    await call("connect::services::remove", { service: "zendesk" });
+    // Refused unless this engine's connect names zendesk-proof the id's owner (see the top).
     await call("connect::services::register", standIn);
     await call("secrets::set", {
       consumers: ["connect"],
@@ -442,10 +443,8 @@ try {
       key: "zendesk",
       scope: "connect.operator-clients",
     });
-    // The running worker's own description goes back, so it keeps working after the proof. The
-    // proof owns it until the zendesk worker registers it again, which it may once the proof
-    // has stopped; connect offers it meanwhile because a worker named zendesk runs.
-    await attempt("connect::services::remove", { service: "zendesk" });
+    // The real description goes back while the proof still owns the id; the zendesk worker
+    // registers it itself again once the pin is gone and it restarts.
     await attempt("connect::services::register", service.service);
     say(
       failed === 0
