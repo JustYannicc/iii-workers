@@ -28,7 +28,7 @@ Every entry was checked on 8 December 2026 against iii `ba3b5fe` (0.28.0-rc.4), 
 | [evloghq/evlog#1298](https://github.com/evloghq/evlog/pull/1298) | [Name a failure without a message in the pretty output](#name-a-failure-without-a-message-in-the-pretty-output) | merged as `e309a3c` |
 | [iii-hq/iii#2734](https://github.com/iii-hq/iii/pull/2734) | [Let a handler choose its error code](#let-a-handler-choose-its-error-code) | open |
 | [iii-hq/iii#2697](https://github.com/iii-hq/iii/issues/2697) | [Find a log record by what it holds](#find-a-log-record-by-what-it-holds) | open |
-| [iii-hq/workers#2117](https://github.com/iii-hq/workers/pull/2117) | [`secrets`: say when the master key is missing or wrong](#secrets-say-when-the-master-key-is-missing-or-wrong) | open |
+| [iii-hq/workers#2117](https://github.com/iii-hq/workers/pull/2117) | [`secrets`: check an unchecked vault's key against a stored value](#secrets-check-an-unchecked-vaults-key-against-a-stored-value) | open |
 | [iii-hq/workers#2116](https://github.com/iii-hq/workers/pull/2116) | [`approval-gate`: ask a policy function, and keep a floor no mode lifts](#approval-gate-ask-a-policy-function-and-keep-a-floor-no-mode-lifts) | open |
 | [iii-hq/workers#2110](https://github.com/iii-hq/workers/pull/2110) | [`github`: take the token by reference](#github-take-the-token-by-reference) | merged as `865b5aa` |
 | [iii-hq/workers#2111](https://github.com/iii-hq/workers/pull/2111) | [`slack`: a person, several workspaces, tokens by reference](#slack-a-person-several-workspaces-tokens-by-reference) | open, conflicting |
@@ -477,17 +477,17 @@ Status: **pr** to iii-hq/workers (`secrets`), held for a private report first. _
 
 `secrets::access`, `set`, `delete` and `import` do not read the caller (`functions.rs:181,234,247,315`); only `compare-and-set` and `resolve` do. A check works only if the console's calls can be told from a worker's, and on 0.27.1 they cannot: the console page calls as an anonymous browser connection and the CLI as `<host>:<pid>`, and nothing marks either as the person's in a way a program on the worker port could not copy. So the change needs, first, a mark on a console call that the engine or the console vouches for. The fork's branch `secrets/caller-checks` carries a check on worker names meanwhile. That a worker's name is a claim while the real worker is offline (the README's Limits) is the engine's question: related iii#2050.
 
-### `secrets`: say when the master key is missing or wrong
+### `secrets`: check an unchecked vault's key against a stored value
 
 Status: **filed** [iii-hq/workers#2117](https://github.com/iii-hq/workers/pull/2117), open.
 
-Review (11 December): the maintainer comment taken: rebuilt on `main`'s read-only `key_health` from #2134, so `status` writes nothing (`2282719`).
+Review (11 December): the maintainer comment taken: rebuilt on `main`'s read-only `key_health` from #2134, so `status` writes nothing; every real check passes and CodeRabbit found nothing to act on.
 
-`secrets::status` reported a healthy count while every resolve failed for want of the right master key; the pull request reports `key_error`.
+A vault that held values but no key check pinned the first key that loaded, so a wrong key locked the right one out, and `secrets::status` reported a healthy count while every resolve failed. Now a key must open a stored value before its check is recorded, and `status` checks it the same way without writing. A lost key file there reads as `missing`.
 
 ### `secrets`: a store behind the vault
 
-Status: **pr** to iii-hq/workers (`secrets`), as working code with tests, by Plan secrets on 1Password for iii. The design-only [#2118](https://github.com/iii-hq/workers/pull/2118) was closed.
+Status: **pr** to iii-hq/workers (`secrets`), as working code with tests; built, not filed yet. The design-only [#2118](https://github.com/iii-hq/workers/pull/2118) was closed.
 
 The vault keeps values in its own encrypted file and `Store` is concrete (`store.rs:70`), so people who keep secrets in a password manager or a cloud secret manager copy them in and keep two copies current. The spec proposes backends behind the vault, registered as `llm-router`'s providers are, holding the values while names, references, consumer lists, caller checks and events stay in `secrets`. Same pattern as `storage`'s `provider: worker` (#2114).
 
