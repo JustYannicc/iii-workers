@@ -1,0 +1,16 @@
+iii: v1
+name: youtube
+language: javascript
+description: Reads and changes a person's YouTube subscriptions, playlists and liked videos, and serves YouTube behind the watching layer, for any Google account connected through the connect worker.
+deploy: bundle
+manifest: package.json
+license: Apache-2.0
+repo: https://github.com/JustYannicc/iii-workers
+tags:
+  - google
+  - youtube
+  - video
+  - watching
+scripts:
+  start: node dist/index.js
+iii_engine_version: ">=0.27.0 <0.28.0"
