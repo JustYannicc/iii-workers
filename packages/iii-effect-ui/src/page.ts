@@ -1,0 +1,172 @@
+// A page's state as Effect atoms. `consoleRuntime` runs Effects against the console tab's engine
+// client; `query` reads a function and reads it again whenever a function it names runs (in this
+// tab or anywhere else), as iii's useWorkerLive does; `action` calls a function when asked.
+import type { ExtensionIii } from "@iii-dev/console-ui";
+import { Effect, Layer, Queue, Stream } from "effect";
+import { Atom } from "effect/reactivity";
+import type { AsyncResult } from "effect/reactivity";
+import { call, IIIWorker } from "iii-effect/client";
+import type { ObserveSource } from "iii-effect/client";
+import type { CallFailed, FunctionSpec } from "iii-effect/contract";
+
+import { consoleWorker } from "./console.ts";
+
+/** The console tab's engine client; `ConsolePage` sets it from `host.iii`. */
+export const consoleClient = Atom.make<ExtensionIii | undefined>(
+  undefined
+).pipe(Atom.keepAlive);
+
+class NoConsoleClientError extends Error {
+  override readonly name = "NoConsoleClientError";
+  override readonly message =
+    "the page's atoms ran outside ConsolePage, so there is no engine client to call through";
+}
+
+/** Runs a page's Effects with `IIIWorker` over the console tab's client. */
+export const consoleRuntime = Atom.runtime((get) => {
+  const iii = get(consoleClient);
+  return iii === undefined
+    ? Layer.effect(IIIWorker, Effect.die(new NoConsoleClientError()))
+    : consoleWorker(iii);
+});
+
+/** What a query re-reads on: a function, by its contract or id, or a full observer source. */
+export type Source = { readonly id: string } | string | ObserveSource;
+
+const sourceOf = (source: Source): ObserveSource => {
+  if (typeof source === "string") {
+    return { function_id: source };
+  }
+  return "function_id" in source ? source : { function_id: source.id };
+};
+
+const REGISTRATION = {
+  description: "Tells a console page that something it shows has changed.",
+  request_format: {},
+  response_format: {},
+};
+
+/** What the fallback needs of `window` and `document`, so this module types without the DOM. */
+interface Listenable {
+  readonly addEventListener: (type: string, listener: () => void) => void;
+  readonly removeEventListener: (type: string, listener: () => void) => void;
+  readonly hidden?: boolean;
+}
+
+const listenable = (value: unknown): value is Listenable =>
+  typeof value === "object" &&
+  value !== null &&
+  "addEventListener" in value &&
+  typeof value.addEventListener === "function" &&
+  "removeEventListener" in value &&
+  typeof value.removeEventListener === "function";
+
+/**
+ * Re-read when the person comes back to the tab: the fallback when observing is refused. Outside
+ * a browser (a test) there is no tab, and nothing happens.
+ */
+const onReturn = (changed: () => void) => {
+  const win: unknown = Reflect.get(globalThis, "window");
+  const doc: unknown = Reflect.get(globalThis, "document");
+  if (!(listenable(win) && listenable(doc))) {
+    return Effect.void;
+  }
+  const visible = () => {
+    if (doc.hidden !== true) {
+      changed();
+    }
+  };
+  return Effect.acquireRelease(
+    Effect.sync(() => {
+      win.addEventListener("focus", visible);
+      doc.addEventListener("visibilitychange", visible);
+      return () => {
+        win.removeEventListener("focus", visible);
+        doc.removeEventListener("visibilitychange", visible);
+      };
+    }),
+    (remove) => Effect.sync(remove)
+  );
+};
+
+/**
+ * Counts the calls of `sources` while it runs. With no sources, or when the console refuses to
+ * observe them, it counts the times the person comes back to the tab instead, as iii's
+ * useWorkerLive does; with no sources it registers nothing with the engine.
+ */
+export const changes = (
+  sources: readonly Source[]
+): Stream.Stream<number, never, IIIWorker> =>
+  Stream.callback<number, never, IIIWorker>((queue) =>
+    Effect.gen(function* watchChanges() {
+      let count = 0;
+      const changed = () => {
+        count += 1;
+        Queue.offerUnsafe(queue, count);
+      };
+      const observed =
+        sources.length > 0 && (yield* observeAll(sources, changed));
+      if (!observed) {
+        yield* onReturn(changed);
+      }
+    })
+  );
+
+/** Observe `sources`, running `changed` on each call; whether the console agreed. */
+const observeAll = (sources: readonly Source[], changed: () => void) =>
+  Effect.gen(function* observeSources() {
+    const worker = yield* IIIWorker;
+    // Unique per tab: every page bundles its own copy of this module.
+    const id = `iii-effect-ui::changed::${crypto.randomUUID()}`;
+    yield* worker.register(
+      id,
+      async () => {
+        changed();
+        await Promise.resolve();
+      },
+      REGISTRATION
+    );
+    return yield* Effect.forEach(
+      sources,
+      (source) => worker.observe(sourceOf(source), id, {}),
+      { discard: true }
+    ).pipe(
+      Effect.tapError((refused) =>
+        Effect.logWarning(
+          "the console refused to observe; re-reading when the tab is back instead",
+          refused
+        )
+      ),
+      Effect.isSuccess
+    );
+  });
+
+/** A query's input read from other atoms. */
+type Reader<I> = (get: Atom.AtomContext) => I;
+
+// A function's input is a struct, never a function, so a function here is a reader.
+const isReader = <I>(input: I | Reader<I>): input is Reader<I> =>
+  typeof input === "function";
+
+/**
+ * A function's output as an atom: `AsyncResult` of its output or its typed failures. It reads
+ * again each time one of `refreshOn` runs (without `refreshOn`, when the person comes back to the
+ * tab); while it does, the last output stays shown (`waiting`). `input` may read other atoms
+ * (`(get) => ({ name: get(name) })`): it reads again when they change, with the same watcher.
+ * Define queries once, at module level or in an `Atom.family`, not while rendering.
+ */
+export const query = <I, O, E>(
+  contract: FunctionSpec<I, O, E>,
+  input: I | Reader<I>,
+  refreshOn: readonly Source[] = []
+): Atom.Atom<AsyncResult.AsyncResult<O, E | CallFailed>> => {
+  const changed = consoleRuntime.atom(changes(refreshOn));
+  return consoleRuntime.atom((get) => {
+    get(changed);
+    return call(contract, isReader(input) ? input(get) : input);
+  });
+};
+
+/** Calling a function as an atom: set it with the input, read its last `AsyncResult`. */
+export const action = <I, O, E>(contract: FunctionSpec<I, O, E>) =>
+  consoleRuntime.fn<I>()((input) => call(contract, input));

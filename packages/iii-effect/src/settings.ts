@@ -20,6 +20,7 @@ import { call, observe } from "./call.ts";
 import { assertFinite, defineFunction } from "./contract.ts";
 import type { WireSchema } from "./contract.ts";
 import { engineName } from "./engine-name.ts";
+import { configChangeId } from "./ids.ts";
 import { implement, serve } from "./serve.ts";
 import { IIIWorker, InvocationNotes } from "./service.ts";
 import {
@@ -174,7 +175,7 @@ export const defineSettings = <A>(spec: {
           unguarded:
             "It only re-reads this worker's own stored settings, whoever calls it; the rules' own settings reload through it.",
         },
-        id: `${worker.name}::on-config-change`,
+        id: configChangeId(worker.name),
         input: ConfigChange,
         // Only the configuration worker's event calls it, so listings leave it out, as iii's own
         // workers do with theirs.
