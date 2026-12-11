@@ -1,0 +1,17 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    // shadcn's components are written for TypeScript's defaults: Calendar passes `locale` through
+    // as `Partial<Locale> | undefined`, which this option refuses, and nobody edits those files.
+    "exactOptionalPropertyTypes": false,
+    "jsx": "react-jsx",
+    "lib": ["ES2024", "DOM", "DOM.Iterable"],
+    "module": "Preserve",
+    "moduleResolution": "Bundler",
+    "paths": {
+      "@/components/ui/*": ["./src/generated/ui/*"],
+      "@/*": ["./src/*"]
+    }
+  },
+  "include": ["src", "tests"]
+}

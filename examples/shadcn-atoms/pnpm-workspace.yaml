@@ -1,0 +1,7 @@
+# This folder is a workspace of its own, outside the repository's: its own lockfile, and only
+# what the example needs. It drives shadcn's components with @effect/atom-react directly, as a
+# page outside iii's console would.
+
+# Packages allowed to run install scripts.
+allowBuilds:
+  esbuild: true

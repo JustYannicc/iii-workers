@@ -1,0 +1,21 @@
+{
+  "$schema": "https://ui.shadcn.com/schema/registry-item.json",
+  "name": "async-result",
+  "title": "Async result",
+  "description": "Shows an Effect AsyncResult: a Skeleton before the first value, an Alert with the failure's message, and the value through a render prop, kept while it is read again.",
+  "dependencies": [
+    "effect@^4.2.0"
+  ],
+  "registryDependencies": [
+    "skeleton",
+    "alert"
+  ],
+  "files": [
+    {
+      "path": "src/components/async-result.tsx",
+      "content": "// Shows an Effect AsyncResult with shadcn's own parts: a Skeleton before the first value, an\n// Alert with the failure's message, and the value through `children` once there is one. While a\n// value is read again (`waiting`), the last one stays shown, as iii-effect-ui's `query` intends.\n// The item `async-result` in this example's shadcn registry (registry/), which is not published.\nimport { Cause } from \"effect\";\nimport { AsyncResult } from \"effect/reactivity\";\nimport type { ReactNode } from \"react\";\n\nimport { Alert, AlertDescription, AlertTitle } from \"@/components/ui/alert\";\nimport { Skeleton } from \"@/components/ui/skeleton\";\n\n/** The message a person reads for a failure: the error's own message, else its tag. */\nexport const failureMessage = (cause: Cause.Cause<unknown>): string => {\n  const error = Cause.squash(cause);\n  if (typeof error === \"object\" && error !== null) {\n    if (\n      \"message\" in error &&\n      typeof error.message === \"string\" &&\n      error.message !== \"\"\n    ) {\n      return error.message;\n    }\n    if (\"_tag\" in error && typeof error._tag === \"string\") {\n      return error._tag;\n    }\n  }\n  return String(error);\n};\n\nexport const AsyncResultView = <A, E>({\n  result,\n  children,\n  failureTitle = \"Something went wrong\",\n  skeletonClassName = \"h-6 w-full\",\n}: {\n  /** What a `query` or `action` atom holds. */\n  readonly result: AsyncResult.AsyncResult<A, E>;\n  /** Draws the value; `waiting` is true while it is read again. */\n  readonly children: (value: A, waiting: boolean) => ReactNode;\n  readonly failureTitle?: string;\n  readonly skeletonClassName?: string;\n}): ReactNode =>\n  AsyncResult.match(result, {\n    onFailure: (failure) => (\n      <Alert variant=\"destructive\">\n        <AlertTitle>{failureTitle}</AlertTitle>\n        <AlertDescription>{failureMessage(failure.cause)}</AlertDescription>\n      </Alert>\n    ),\n    onInitial: () => (\n      <Skeleton aria-busy=\"true\" className={skeletonClassName} />\n    ),\n    onSuccess: (success): ReactNode => children(success.value, success.waiting),\n  });\n",
+      "type": "registry:component"
+    }
+  ],
+  "type": "registry:component"
+}
