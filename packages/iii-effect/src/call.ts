@@ -6,7 +6,7 @@ import type { AnySpec, FunctionSpec } from "./contract.ts";
 import type { CallFailed, ObserveFailed } from "./failures.ts";
 import { IIIWorker } from "./service.ts";
 import type { ObserveOptions, ObserveSource } from "./service.ts";
-import { callFailure, decodeOutput, encodeInput } from "./wire.ts";
+import { callFailure, decodeOutput, encodeInput } from "./wire-call.ts";
 
 export interface CallOptions {
   /** How long to wait for the result; the engine's default when absent. */

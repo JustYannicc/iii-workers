@@ -360,6 +360,37 @@ importers:
         specifier: 7.0.2
         version: 7.0.2
 
+  packages/iii-effect-ui:
+    dependencies:
+      '@effect/atom-react':
+        specifier: 4.2.0
+        version: 4.2.0(effect@4.2.0)(react@19.3.1)(scheduler@0.27.0)
+      effect:
+        specifier: 4.2.0
+        version: 4.2.0
+      iii-effect:
+        specifier: workspace:*
+        version: link:../iii-effect
+      scheduler:
+        specifier: 0.27.0
+        version: 0.27.0
+    devDependencies:
+      '@iii-dev/console-ui':
+        specifier: 0.5.0
+        version: 0.5.0(react@19.3.1)
+      '@types/node':
+        specifier: ^24.10.0
+        version: 24.19.4
+      '@types/react':
+        specifier: ^19.3.3
+        version: 19.3.3
+      react:
+        specifier: ^19.3.1
+        version: 19.3.1
+      typescript:
+        specifier: 7.0.2
+        version: 7.0.2
+
   packages/iii-effect-workflow:
     dependencies:
       effect:
@@ -986,10 +1017,34 @@ importers:
       iii-effect:
         specifier: workspace:*
         version: link:../../packages/iii-effect
+      iii-effect-ui:
+        specifier: workspace:*
+        version: link:../../packages/iii-effect-ui
     devDependencies:
+      '@iii-dev/console-ui':
+        specifier: 0.5.0
+        version: 0.5.0(react@19.3.1)
       '@types/node':
         specifier: ^24.10.0
         version: 24.19.4
+      '@types/react':
+        specifier: ^19.3.3
+        version: 19.3.3
+      '@types/react-dom':
+        specifier: ^19.3.0
+        version: 19.3.0(@types/react@19.3.3)
+      esbuild:
+        specifier: ^0.27.7
+        version: 0.27.7
+      lucide-react:
+        specifier: ^1.88.0
+        version: 1.88.0(@types/react@19.3.3)(react@19.3.1)
+      react:
+        specifier: ^19.3.1
+        version: 19.3.1
+      react-dom:
+        specifier: ^19.3.1
+        version: 19.3.1(react@19.3.1)
       typescript:
         specifier: 7.0.2
         version: 7.0.2
@@ -1453,6 +1508,13 @@ packages:
   '@clack/prompts@1.9.0':
     resolution: {integrity: sha512-tEj8X2No2A1c9NDnZECxiiJ8TP3vmFlN9tLlLeSaMqVW4tUmVG2R4qpv/eP4zymWxnymYLkLcIYVV0VcWj3RCQ==}
     engines: {node: '>= 20.12.0'}
+
+  '@effect/atom-react@4.2.0':
+    resolution: {integrity: sha512-nOax5yBTt7wPDx5D5+IfmIphpLJE6zchpBZy2EMgKG46M9b8o3apcbegSOfL5SNb8xrzHA+fzIfSNiuQTi5nsA==}
+    peerDependencies:
+      effect: ^4.2.0
+      react: '>=19.0.0 <20.0.0'
+      scheduler: '>=0.25.0 <0.29.0'
 
   '@effect/opentelemetry@4.2.0':
     resolution: {integrity: sha512-Yz3lUZntQCUDjXbbZpR4T//2YsvAuViZ/w6JMZcnXcrfkroFzTOTUZ4EcPUFbmygv1yLmkSc87LdqGZRezP4WA==}
@@ -2634,6 +2696,9 @@ packages:
   run-parallel@1.2.0:
     resolution: {integrity: sha512-5l4VyZR86LZ/lDxZTR6jqL8AFE2S0IFLMP26AbjsLVADxHdhB/c0GUsH+y39UfCi3dzz8OlQuPmnaJOMoDHQBA==}
 
+  scheduler@0.27.0:
+    resolution: {integrity: sha512-eNv+WrVbKu1f3vbYJT/xtiF5syA5HPIMtf9IgY/nKg0sWqzAUEvqY/xm7OcZc/qafLx/iO9FgOmeSAp4v5ti/Q==}
+
   scheduler@0.28.0:
     resolution: {integrity: sha512-juorfCmIkIw8tT+p5BXSm6PJjQF/ycEYmKyzURCIt/RaZIhL+PulbQ9Yu2z1HdOJDdqDTlxA1+xKBmHXJsczAw==}
 
@@ -2797,6 +2862,12 @@ snapshots:
       fast-string-width: 3.0.2
       fast-wrap-ansi: 0.2.2
       sisteransi: 2.0.1
+
+  '@effect/atom-react@4.2.0(effect@4.2.0)(react@19.3.1)(scheduler@0.27.0)':
+    dependencies:
+      effect: 4.2.0
+      react: 19.3.1
+      scheduler: 0.27.0
 
   '@effect/opentelemetry@4.2.0(@opentelemetry/api@1.10.0)(@opentelemetry/semantic-conventions@1.45.0)(effect@4.2.0)':
     dependencies:
@@ -3674,6 +3745,8 @@ snapshots:
   run-parallel@1.2.0:
     dependencies:
       queue-microtask: 1.2.3
+
+  scheduler@0.27.0: {}
 
   scheduler@0.28.0: {}
 
