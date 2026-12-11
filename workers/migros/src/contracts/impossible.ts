@@ -2,7 +2,7 @@
 // an agent that reaches for it learns why and where the person does it; it always fails with
 // NotPossible.
 import { Schema } from "effect";
-import { defineFunction } from "iii-effect";
+import { defineFunction } from "iii-effect/contract";
 
 import { account, readOnly } from "./shapes.ts";
 

@@ -4,7 +4,7 @@
 // (`input.lines` `$any` `$eq` "S12"). They are raised while watching is on (the
 // watch_warnings_minutes and watch_disruptions_minutes settings).
 import { Schema } from "effect";
-import { defineFunction } from "iii-effect";
+import { defineFunction } from "iii-effect/contract";
 
 import { Disruption } from "./transit.ts";
 import { Warning } from "./weather.ts";

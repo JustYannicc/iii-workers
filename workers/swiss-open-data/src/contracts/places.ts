@@ -2,7 +2,7 @@
 // Where things are and what is true there: official addresses, the federal geodata layers at a
 // point, public and school holidays by canton, and when the bins are collected.
 import { Schema } from "effect";
-import { defineFunction } from "iii-effect";
+import { defineFunction } from "iii-effect/contract";
 
 import { NotFound, NotPublished, SourceFailure } from "./errors.ts";
 import {

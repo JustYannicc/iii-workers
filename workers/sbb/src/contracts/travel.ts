@@ -1,7 +1,7 @@
 /* oxlint-disable no-redeclare -- a schema and its type share a name. */
 // Travelling: EasyRide, parking at a station, compensation for a late train, and lost property.
 import { Schema } from "effect";
-import { defineFunction } from "iii-effect";
+import { defineFunction } from "iii-effect/contract";
 
 import {
   Changed,

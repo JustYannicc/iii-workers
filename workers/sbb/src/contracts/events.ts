@@ -1,7 +1,7 @@
 // The events of the person's account, with what each carries. Nothing in this worker raises them
 // without a signed-in SBB session.
 import { Schema } from "effect";
-import { defineFunction } from "iii-effect";
+import { defineFunction } from "iii-effect/contract";
 
 import { Travelcard } from "./account.ts";
 import { Day, Journey } from "./shared.ts";

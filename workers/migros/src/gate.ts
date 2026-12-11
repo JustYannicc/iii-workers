@@ -3,7 +3,7 @@
 // (approval-gate/src/types.rs, ListPendingRequest and PendingApprovalRecord). The gate publishes
 // no contract package, so the part this worker reads is written out here.
 import { Schema } from "effect";
-import { defineFunction } from "iii-effect";
+import { defineFunction } from "iii-effect/contract";
 
 export const PendingRecord = Schema.Struct({
   arguments_excerpt: Schema.Unknown,

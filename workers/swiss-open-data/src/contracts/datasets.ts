@@ -2,7 +2,7 @@
 // the cities and public companies publish (Bern's, Basel's, SBB's among them), described in
 // DCAT-AP CH. Search it, describe a dataset, and read one of its files as rows.
 import { Schema } from "effect";
-import { defineFunction } from "iii-effect";
+import { defineFunction } from "iii-effect/contract";
 
 import {
   NotFound,
