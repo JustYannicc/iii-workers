@@ -16,8 +16,8 @@ Every entry was checked on 8 December 2026 against iii `ba3b5fe` (0.28.0-rc.4), 
 
 | Status                    | Entries |
 | ------------------------- | ------: |
-| Filed                     |      13 |
-| To file as a pull request |      70 |
+| Filed                     |      14 |
+| To file as a pull request |      69 |
 | To file as an issue       |      17 |
 | Ours, not upstream        |      19 |
 | Withdrawn                 |      11 |
@@ -29,6 +29,7 @@ Every entry was checked on 8 December 2026 against iii `ba3b5fe` (0.28.0-rc.4), 
 | [iii-hq/iii#2734](https://github.com/iii-hq/iii/pull/2734) | [Let a handler choose its error code](#let-a-handler-choose-its-error-code) | open |
 | [iii-hq/iii#2697](https://github.com/iii-hq/iii/issues/2697) | [Find a log record by what it holds](#find-a-log-record-by-what-it-holds) | open |
 | [iii-hq/workers#2117](https://github.com/iii-hq/workers/pull/2117) | [`secrets`: check an unchecked vault's key against a stored value](#secrets-check-an-unchecked-vaults-key-against-a-stored-value) | open |
+| [iii-hq/workers#2180](https://github.com/iii-hq/workers/pull/2180) | [`secrets`: a store behind the vault](#secrets-a-store-behind-the-vault) | open |
 | [iii-hq/workers#2116](https://github.com/iii-hq/workers/pull/2116) | [`approval-gate`: ask a policy function, and keep a floor no mode lifts](#approval-gate-ask-a-policy-function-and-keep-a-floor-no-mode-lifts) | open |
 | [iii-hq/workers#2110](https://github.com/iii-hq/workers/pull/2110) | [`github`: take the token by reference](#github-take-the-token-by-reference) | merged as `865b5aa` |
 | [iii-hq/workers#2111](https://github.com/iii-hq/workers/pull/2111) | [`slack`: a person, several workspaces, tokens by reference](#slack-a-person-several-workspaces-tokens-by-reference) | open, conflicting |
@@ -487,7 +488,7 @@ A vault that held values but no key check pinned the first key that loaded, so a
 
 ### `secrets`: a store behind the vault
 
-Status: **pr** to iii-hq/workers (`secrets`), as working code with tests; built, not filed yet. The design-only [#2118](https://github.com/iii-hq/workers/pull/2118) was closed.
+Status: **filed** [iii-hq/workers#2180](https://github.com/iii-hq/workers/pull/2180), open. The design-only [#2118](https://github.com/iii-hq/workers/pull/2118) before it was closed.
 
 The vault keeps values in its own encrypted file and `Store` is concrete (`store.rs:70`), so people who keep secrets in a password manager or a cloud secret manager copy them in and keep two copies current. The spec proposes backends behind the vault, registered as `llm-router`'s providers are, holding the values while names, references, consumer lists, caller checks and events stay in `secrets`. Same pattern as `storage`'s `provider: worker` (#2114).
 
