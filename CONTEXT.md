@@ -28,6 +28,10 @@
 
 **Account**: one sign-in to a suite, or one key, with a name, such as `work` for a second mail inbox. Functions take the account's name as an argument and use the suite's default without it.
 
+**Layer**: what callers use for one kind of thing, whatever service is behind it. iii's stock workers are layers (`llm-router`, `judge`, `database`), taking backends as provider workers or settings entries. A layer of this repository is a worker tagged `layer`, named for what it serves (`photos`, `watching`), that finds its backends one of two ways: named in its settings (`photos`), or by the function ids they serve (`watching`).
+
+**Backend**: what sits behind a layer and does the work for one service. Behind a layer of this repository it is a worker serving the layer's backend contract under its own name (`google-photos::photos::*` behind `photos`), beside its own functions for what only its service does. In `photos`, a **library** is a settings entry naming a backend worker and an account.
+
 **Rule**: a function that answers continue, deny or hold before a call runs, or skip when the call is not its business. Its sentence is what a person reads.
 
 **Guard**: what makes a function ask the rules (`rules::decide`) after its input is decoded and before its handler runs (`guard()` in `iii-effect`). An agent's call through the harness is decided first by iii's `approval-gate`, whose policy is the same rules (`rules::check`); the guard then only refuses what a rule refuses. Every other caller is decided by the guard, agents reaching in through MCP included, and their held calls are refused.
