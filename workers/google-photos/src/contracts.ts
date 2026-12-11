@@ -10,6 +10,7 @@ import { Schema } from "effect";
 import { reads, writes } from "google-suite";
 import { defineFunction } from "iii-effect/contract";
 
+import { contracts as asLibrary } from "./library-contracts.ts";
 import { service } from "./service.ts";
 
 export { ServiceRefused, UnexpectedAnswer } from "connect/service";
@@ -49,12 +50,11 @@ export const Session = Schema.Struct({
 });
 export type Session = typeof Session.Type;
 
-/** One photo or video the person picked. */
+/**
+ * One photo or video the person picked. Google's base URL for its bytes is left out: whoever holds
+ * one may be able to fetch them, so it is treated as a credential, never handed on.
+ */
 export const PickedItem = Schema.Struct({
-  base_url: Schema.NullOr(Schema.String).annotate({
-    description:
-      "Where the file's bytes are, for an hour. Google answers it only with the account's token; this worker cannot fetch it yet.",
-  }),
   created_at: Schema.NullOr(Schema.String).annotate({
     description: "When the photo or video was taken, not uploaded.",
   }),
@@ -116,7 +116,7 @@ export const deleteSession = defineFunction({
 export const listMedia = defineFunction({
   ...reads,
   description:
-    "Lists the photos and videos a person picked in a session: kind, type, file name, when taken, size, and where the bytes are. Fails with ServiceRefused while they are still picking.",
+    "Lists the photos and videos a person picked in a session: kind, type, file name, when taken and size; not the bytes nor where they are (google-photos::media::download). Fails with ServiceRefused while they are still picking.",
   error: Failure,
   id: "google-photos::media::list",
   input: Schema.Struct({
@@ -159,21 +159,41 @@ export { Album, LibraryFailure, LibraryItem } from "./library-shapes.ts";
 export {
   createCreation,
   deleteAlbum,
+  describeDeleteAlbum,
+  describeJoinSharedAlbum,
+  describeLeaveSharedAlbum,
+  describeOrderPrints,
+  describeShare,
+  describeUpdateMyAlbum,
+  describeUpdateSettings,
   downloadMedia,
   editLibrary,
   joinSharedAlbum,
   leaveSharedAlbum,
-  listLibrary,
   listMemories,
   listMyAlbums,
   listPeople,
   NotOffered,
   orderPrints,
-  searchLibrary,
   share,
   trashLibrary,
   updateLibrary,
   updateMyAlbum,
   updateSettings,
-  uploadItems,
 } from "./planned-contracts.ts";
+export { listExports, readExport } from "./export-contracts.ts";
+
+// google-photos as a library behind the photos layer: the backend contract's functions, under
+// google-photos::photos::*. Internal: callers use photos::*.
+
+export const {
+  add: libraryAdd,
+  addToAlbum: libraryAddToAlbum,
+  createAlbum: libraryCreateAlbum,
+  get: libraryGet,
+  list: libraryList,
+  listAlbums: libraryListAlbums,
+  removeFromAlbum: libraryRemoveFromAlbum,
+  search: librarySearch,
+  version: libraryVersion,
+} = asLibrary;

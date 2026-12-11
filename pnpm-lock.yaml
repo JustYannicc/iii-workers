@@ -1177,12 +1177,21 @@ importers:
       evlog:
         specifier: 2.39.0
         version: 2.39.0(effect@4.2.1)(react@19.3.1)
+      google-drive:
+        specifier: workspace:*
+        version: link:../google-drive
       google-suite:
         specifier: workspace:*
         version: link:../../packages/google-suite
       iii-effect:
         specifier: workspace:*
         version: link:../../packages/iii-effect
+      person-approval:
+        specifier: workspace:*
+        version: link:../../packages/person-approval
+      photos:
+        specifier: workspace:*
+        version: link:../photos
     devDependencies:
       '@types/node':
         specifier: ^24.10.0

@@ -61,7 +61,7 @@ const Categories = Schema.optionalKey(
 export const getLibraryItem = defineFunction({
   ...reads,
   description:
-    "Reads one media item this app uploaded: type, file name, when taken, size, description, and where the bytes are.",
+    "Reads one media item this app uploaded: type, file name, when taken, size and description; not the bytes nor where they are.",
   error: Failure,
   id: "google-photos::library-items::get",
   input: Schema.Struct({ account, id: ItemId }),

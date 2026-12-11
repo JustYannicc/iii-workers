@@ -112,7 +112,6 @@ await test("listing what was picked names the session and keeps the fields a cal
   assert.deepEqual(result.success, {
     items: [
       {
-        base_url: "https://lh3.googleusercontent.com/picked-1",
         created_at: "2026-07-14T18:02:11Z",
         filename: "IMG_0001.jpg",
         height: 3024,
@@ -122,7 +121,6 @@ await test("listing what was picked names the session and keeps the fields a cal
         width: 4032,
       },
       {
-        base_url: null,
         created_at: null,
         filename: null,
         height: null,

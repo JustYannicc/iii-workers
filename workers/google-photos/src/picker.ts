@@ -126,7 +126,6 @@ export const listMediaLive = implement(listMedia, (input) =>
     service.as(MediaPage),
     Effect.map((page) => ({
       items: (page.mediaItems ?? []).map((item) => ({
-        base_url: item.mediaFile?.baseUrl ?? null,
         created_at: item.createTime ?? null,
         filename: item.mediaFile?.filename ?? null,
         height: item.mediaFile?.mediaFileMetadata?.height ?? null,

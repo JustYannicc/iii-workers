@@ -65,11 +65,9 @@ export const intOf = (value: string | undefined): number | null => {
   return Number.isSafeInteger(number) ? number : null;
 };
 
+// Google's base URLs (an item's bytes, an album's cover) are left out of every answer: whoever
+// holds one may be able to fetch the bytes, so they are treated as a credential, never handed on.
 export const Album = Schema.Struct({
-  cover_base_url: Schema.NullOr(Schema.String).annotate({
-    description:
-      "Where the cover photo's bytes are, for an hour; Google answers it only with the account's token.",
-  }),
   cover_item_id: Schema.NullOr(Schema.String),
   id: Schema.String,
   item_count: Schema.NullOr(Schema.Int),
@@ -85,7 +83,6 @@ export const Album = Schema.Struct({
 export type Album = typeof Album.Type;
 
 export const albumOf = (album: typeof GoogleAlbum.Type): Album => ({
-  cover_base_url: album.coverPhotoBaseUrl ?? null,
   cover_item_id: album.coverPhotoMediaItemId ?? null,
   id: album.id,
   // Google leaves the count out of an empty album.
@@ -96,10 +93,6 @@ export const albumOf = (album: typeof GoogleAlbum.Type): Album => ({
 });
 
 export const LibraryItem = Schema.Struct({
-  base_url: Schema.NullOr(Schema.String).annotate({
-    description:
-      "Where the bytes are, for an hour; Google answers it only with the account's token.",
-  }),
   created_at: Schema.NullOr(Schema.String).annotate({
     description: "When it was taken, not uploaded.",
   }),
@@ -127,7 +120,6 @@ const typeOf = (metadata: (typeof GoogleItem.Type)["mediaMetadata"]) => {
 };
 
 export const itemOf = (item: typeof GoogleItem.Type): LibraryItem => ({
-  base_url: item.baseUrl ?? null,
   created_at: item.mediaMetadata?.creationTime ?? null,
   description: item.description ?? null,
   filename: item.filename ?? null,
