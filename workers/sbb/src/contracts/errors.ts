@@ -39,6 +39,9 @@ export class Changed extends Schema.TaggedError<Changed>()("Changed", {
       "station",
       "dates",
       "plate",
+      "ticket",
+      "refund",
+      "fee",
       "total",
     ])
   ),
