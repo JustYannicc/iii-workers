@@ -4,7 +4,7 @@
 // https://developers.google.com/workspace/slides/api/reference/rest/v1/presentations/request
 import { Schema } from "effect";
 import { writes } from "google-suite";
-import { defineFunction } from "iii-effect";
+import { defineFunction } from "iii-effect/contract";
 
 import {
   account,

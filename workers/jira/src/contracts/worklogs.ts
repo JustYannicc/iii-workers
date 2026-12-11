@@ -2,7 +2,7 @@
 // Work logged on an issue, with its comment as plain text both ways. Everything else about
 // worklogs (moving, deleting in bulk, properties, what changed since) is a generated function.
 import { Schema } from "effect";
-import { defineFunction } from "iii-effect";
+import { defineFunction } from "iii-effect/contract";
 
 import {
   account,

@@ -2,7 +2,7 @@
 // Blog posts: a space's dated news, read as text and written from text or storage format, as
 // pages are. Their comments, labels, versions and the rest are the generated functions'.
 import { Schema } from "effect";
-import { defineFunction } from "iii-effect";
+import { defineFunction } from "iii-effect/contract";
 
 import {
   account,

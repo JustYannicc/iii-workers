@@ -5,7 +5,7 @@
 // on calendars and on sharing are in their own files and exported from here.
 import { Schema } from "effect";
 import { Missed, reads } from "google-suite";
-import { defineFunction } from "iii-effect";
+import { defineFunction } from "iii-effect/contract";
 
 import { Calendar } from "./calendar-shapes.ts";
 import { account, BadTimes, Failure } from "./common.ts";

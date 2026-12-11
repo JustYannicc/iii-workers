@@ -4,7 +4,7 @@
 // `secret`, `full_token` and `refresh_token` from every answer. Zendesk ended API tokens: none
 // can be created since 2026-10-27, and every remaining one is turned off on 2027-04-30.
 import { Schema } from "effect";
-import { defineFunction } from "iii-effect";
+import { defineFunction } from "iii-effect/contract";
 
 import { service } from "./service.ts";
 import { ZendeskId } from "./shapes.ts";

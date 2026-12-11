@@ -2,7 +2,7 @@
 // Contact groups (labels in Google Contacts): list, read, create, rename, delete, and who is in one.
 import { Schema } from "effect";
 import { reads, writes } from "google-suite";
-import { defineFunction } from "iii-effect";
+import { defineFunction } from "iii-effect/contract";
 
 import {
   account,

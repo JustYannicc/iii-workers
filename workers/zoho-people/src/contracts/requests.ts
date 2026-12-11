@@ -3,7 +3,7 @@
 // the office, an hourly permission, compensatory off for a day worked, and a leave grant. Each is
 // listed, raised and cancelled; deciding them is approvals::decide.
 import { Schema } from "effect";
-import { defineFunction } from "iii-effect";
+import { defineFunction } from "iii-effect/contract";
 
 import {
   Clock,

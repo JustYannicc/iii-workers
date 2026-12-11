@@ -3,7 +3,7 @@ import { Id } from "connect/service";
 // STARRED and the rest) cannot be changed; Gmail refuses.
 import { Schema } from "effect";
 import { writes } from "google-suite";
-import { defineFunction } from "iii-effect";
+import { defineFunction } from "iii-effect/contract";
 
 import { service } from "./service.ts";
 

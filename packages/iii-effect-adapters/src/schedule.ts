@@ -20,7 +20,7 @@ import {
   observe,
   serve,
 } from "iii-effect";
-import type { WireSchema } from "iii-effect";
+import type { WireSchema } from "iii-effect/contract";
 
 import { isFire, resolveCron, toIIIExpression } from "./cron-expression.ts";
 import { checkEvery, claimFire, makeMissed } from "./schedule-missed.ts";

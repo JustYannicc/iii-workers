@@ -7,7 +7,7 @@
 import { Effect, Schema } from "effect";
 import type { reads, writes } from "google-suite";
 import { defineFunction, implement } from "iii-effect";
-import type { FunctionSpec, WireSchema } from "iii-effect";
+import type { FunctionSpec, WireSchema } from "iii-effect/contract";
 
 import { Failure, NotOffered } from "./fields.ts";
 

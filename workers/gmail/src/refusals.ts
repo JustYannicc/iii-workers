@@ -1,8 +1,8 @@
 // The handlers of what Google's API does not offer: each fails with NotOffered, saying why and
 // what route is planned. The contracts, with the inputs they will keep, are in refusal-contracts.ts.
 import { Effect } from "effect";
-import type { FunctionSpec } from "iii-effect";
 import { implement } from "iii-effect";
+import type { FunctionSpec } from "iii-effect/contract";
 
 import { NotOffered } from "./not-offered.ts";
 import {

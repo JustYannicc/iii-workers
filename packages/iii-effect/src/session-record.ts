@@ -7,7 +7,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { Predicate } from "effect";
 
 import { messageOf } from "./errors.ts";
-import { isRecord } from "./event-safe.ts";
+import { isRecord } from "./is-record.ts";
 
 /** Enough to follow a long thread; a session that runs past it keeps counting. */
 export const MAX_LINKS = 100;

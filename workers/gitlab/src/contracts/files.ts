@@ -2,7 +2,7 @@
 // Files in and out: attachments, commits made without a clone (what the Web IDE does), branches,
 // and whole archives of a repository or a job's artifacts.
 import { Schema } from "effect";
-import { defineFunction } from "iii-effect";
+import { defineFunction } from "iii-effect/contract";
 
 import { Refusal } from "./planned.ts";
 import { Branch } from "./repos.ts";

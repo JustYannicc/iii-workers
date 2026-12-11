@@ -1,7 +1,7 @@
 // Who a calendar is shared with (its access rules), and the account's colours and settings.
 import { Schema } from "effect";
 import { reads, writes } from "google-suite";
-import { defineFunction } from "iii-effect";
+import { defineFunction } from "iii-effect/contract";
 
 import { AclRule, Color, Role, RuleId, Setting } from "./calendar-shapes.ts";
 import { account, calendarId, Failure } from "./common.ts";

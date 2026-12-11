@@ -1,7 +1,7 @@
 // Runs the journal cut short: counted on the run row, and at a limit the row is marked stuck so
 // sweeps stop replaying an execution whose journal writes keep failing.
 import { Effect, Option } from "effect";
-import type { CallFailed } from "iii-effect";
+import type { CallFailed } from "iii-effect/contract";
 
 import type { Journal } from "./journal.ts";
 import { tables } from "./records.ts";

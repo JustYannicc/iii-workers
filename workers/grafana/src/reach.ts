@@ -4,7 +4,7 @@ import { Id } from "connect/service";
 // HTTP API does not offer: each stands under the name it will keep and fails with
 // NeedsAnotherRoute, naming the route that will do it, so an agent sees the gap and its reason.
 import { Schema } from "effect";
-import { defineFunction } from "iii-effect";
+import { defineFunction } from "iii-effect/contract";
 
 import { grafana } from "./service.ts";
 import { between } from "./settings.ts";

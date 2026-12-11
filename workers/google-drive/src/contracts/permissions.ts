@@ -1,7 +1,7 @@
 // Who may do what with a file or shared drive, and the requests for access waiting on it.
 import { Schema } from "effect";
 import { reads, writes } from "google-suite";
-import { defineFunction } from "iii-effect";
+import { defineFunction } from "iii-effect/contract";
 
 import {
   account,

@@ -4,7 +4,7 @@ import { AccountLabel } from "connect/contracts";
 import { Id } from "connect/service";
 import { Schema } from "effect";
 import { Missed, reads } from "google-suite";
-import { defineFunction } from "iii-effect";
+import { defineFunction } from "iii-effect/contract";
 
 import { DraftNotFound } from "./compose-contracts.ts";
 import { service } from "./service.ts";

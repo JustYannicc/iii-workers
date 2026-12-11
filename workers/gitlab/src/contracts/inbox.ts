@@ -2,7 +2,7 @@
 // What GitLab tells a person: their to-do list (mentions, review requests, assignments, failed
 // pipelines), activity, and the CI/CD variables of a project, whose values never come back.
 import { Schema } from "effect";
-import { defineFunction } from "iii-effect";
+import { defineFunction } from "iii-effect/contract";
 
 import { Refusal } from "./planned.ts";
 import {

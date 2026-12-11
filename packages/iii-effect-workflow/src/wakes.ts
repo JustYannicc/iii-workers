@@ -2,7 +2,7 @@
 // the run row before anything else, so a crash at any point leaves nothing or a row a sweep finds.
 import { Effect, Exit, Fiber, Option } from "effect";
 import { WorkflowEngine } from "effect/workflow";
-import type { CallFailed } from "iii-effect";
+import type { CallFailed } from "iii-effect/contract";
 
 import type { Inflight } from "./inflight.ts";
 import type { Journal } from "./journal.ts";

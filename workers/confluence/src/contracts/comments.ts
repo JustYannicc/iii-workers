@@ -1,6 +1,6 @@
 // Comments: footer comments on a page, and inline comments on a passage of it, as text.
 import { Schema } from "effect";
-import { defineFunction } from "iii-effect";
+import { defineFunction } from "iii-effect/contract";
 
 import {
   account,

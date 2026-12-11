@@ -3,7 +3,7 @@ import { Id } from "connect/service";
 // search, messages put in without sending them, and push notifications to a Pub/Sub topic.
 import { Schema } from "effect";
 import { reads, writes } from "google-suite";
-import { defineFunction } from "iii-effect";
+import { defineFunction } from "iii-effect/contract";
 
 import { InvalidMessage, TooLarge } from "./compose-contracts.ts";
 import { service } from "./service.ts";

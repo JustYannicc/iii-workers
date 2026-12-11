@@ -1,6 +1,6 @@
 // What it is like at a place right now, as Maps shows it: weather and air quality.
 import { Schema } from "effect";
-import { defineFunction } from "iii-effect";
+import { defineFunction } from "iii-effect/contract";
 
 import { account, Failure, language, Location } from "./shared.ts";
 

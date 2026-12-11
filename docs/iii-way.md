@@ -193,7 +193,7 @@ A ✔ means `pnpm check:worker` ([#43](https://github.com/JustYannicc/iii-worker
 | on purpose | 8    |
 | accident   | 21   |
 | rebuilt    | 4    |
-| ours only  | 3    |
+| ours only  | 4    |
 
 ### Starting a worker
 
@@ -241,6 +241,7 @@ A ✔ means `pnpm check:worker` ([#43](https://github.com/JustYannicc/iii-worker
 | The engine does not validate input or output against the schemas. | `serve` decodes input (`invalid_input`) and encodes output. | ours only |  | docs |
 | Expected failures: "return a structured value"; thrown errors reach the caller as `invocation_failed` with the message (iii's workers prefix it: `SET_ERROR: …`). | Typed failures as a JSON envelope in the message (`iii-effect/failure`), decoded by `call`. | on purpose | The SDK drops a thrown error's code (`handlerErrorBody`), so a typed failure needs the message. Recorded in docs/upstream.md ("Let a handler choose its error code"). | docs, source |
 | Callers name the callee by string and get `any`. | Callers import the callee's contract (`<package>/contracts`). | ours only ✔ |  | source |
+| A console page calls its worker by string with hand-written types (`host.iii.call<T>(id, payload)`). | Contracts import from `iii-effect/contract`, which needs no Node, so the worker's page imports them too; a worker with a `ui/` must have contracts that bundle for a browser. | ours only ✔ | One contract for the worker, its callers and its page; no copy of its types to drift. | source |
 | `process.on('SIGTERM', () => iii.shutdown())` by hand in the template. | `runMain` (signals, drain, exit codes). | ours only | Same behaviour, wrapped. | source |
 
 ### Settings

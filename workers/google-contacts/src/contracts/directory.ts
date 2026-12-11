@@ -4,7 +4,7 @@ import { AccountLabel } from "connect/contracts";
 // keeps Google Contacts off for a personal account.
 import { Schema } from "effect";
 import { reads } from "google-suite";
-import { defineFunction } from "iii-effect";
+import { defineFunction } from "iii-effect/contract";
 
 import { directory } from "../service.ts";
 import { Person } from "./person.ts";

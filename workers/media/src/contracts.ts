@@ -6,7 +6,7 @@
 // its result, or `status: "working"` after `wait_seconds`; calling again with the same input
 // joins the same job. `media::on-job` tells observers each stage and the end.
 import { Schema } from "effect";
-import { defineFunction } from "iii-effect";
+import { defineFunction } from "iii-effect/contract";
 
 /** One thing a job tried, in order. A failed step is why a later one ran. */
 export const Step = Schema.Struct({

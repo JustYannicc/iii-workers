@@ -2,7 +2,7 @@
 // writes, and the turns its front door records. A worker that calls them imports this file
 // (`import { accountsList } from "gateway/contracts"`).
 import { Schema } from "effect";
-import { defineFunction } from "iii-effect";
+import { defineFunction } from "iii-effect/contract";
 
 import { ReadFailure } from "./failures.ts";
 

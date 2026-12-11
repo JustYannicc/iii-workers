@@ -4,7 +4,7 @@
 // repeatCell); read here.
 import { Schema } from "effect";
 import { reads } from "google-suite";
-import { defineFunction } from "iii-effect";
+import { defineFunction } from "iii-effect/contract";
 
 import { account, Failure, Range, spreadsheet_id } from "./shared.ts";
 

@@ -5,7 +5,7 @@
 // This file has the catalog and the playlists; playback.contracts.ts has devices, playback and
 // the queue.
 import { Schema } from "effect";
-import { defineFunction } from "iii-effect";
+import { defineFunction } from "iii-effect/contract";
 
 import { service } from "./service.ts";
 import {

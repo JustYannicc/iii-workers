@@ -4,7 +4,7 @@
 // README, "Not here").
 import { Schema } from "effect";
 import { reads } from "google-suite";
-import { defineFunction } from "iii-effect";
+import { defineFunction } from "iii-effect/contract";
 
 import {
   account,

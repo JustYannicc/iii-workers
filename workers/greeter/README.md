@@ -65,7 +65,7 @@ Each invocation is one wide event in the engine's logs (`engine::logs::list` wit
 | A call to another function through its contract, its failures passed on typed | `src/greet.ts` (`welcomeLive` calls `greet`) |
 | A setting a person changes while the worker runs, read on each call | `src/settings.ts`, read in `src/greet.ts` |
 | A view: one HTML file, `view:` on the contract, a function only the view calls (`visibility: ["app"]`), a function that changes nothing (`readOnly`) | `views/greet.html`, `src/contracts.ts` (`greet`, `shout`) |
-| Contracts other workers import | `package.json` (`exports: ./contracts`) |
+| Contracts other workers and the worker's own pages import, from `iii-effect/contract`, which needs no Node | `package.json` (`exports: ./contracts`), `src/contracts.ts` |
 | Tests on `testLayer`, reading the wide events; a test that waits with `waitFor` for what it asserts | `tests/greet.test.ts` (the last test changes the setting and waits for the new greeting) |
 | Permissions: pure functions allowed, the reload hook denied | `iii-permissions.yaml` |
 | A skill in iii's layout | `skills/SKILL.md` |

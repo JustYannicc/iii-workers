@@ -4,7 +4,7 @@ import { Context } from "effect";
 import type { Duration, Effect, Scope, Stream } from "effect";
 import { constUndefined, constVoid } from "effect/Function";
 
-import type { CallFailed, ObserveFailed, WorkerStopped } from "./errors.ts";
+import type { CallFailed, ObserveFailed, WorkerStopped } from "./failures.ts";
 
 /** The invocation being handled, as the engine reported it. */
 export interface Invocation {

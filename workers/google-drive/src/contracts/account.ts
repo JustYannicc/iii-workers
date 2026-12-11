@@ -1,7 +1,7 @@
 // The account as a whole: who and how much space, its apps, what changed, and long operations.
 import { Schema } from "effect";
 import { reads } from "google-suite";
-import { defineFunction } from "iii-effect";
+import { defineFunction } from "iii-effect/contract";
 
 import { account, Failure, Id, Limit, NextPage } from "./common.ts";
 import { File } from "./files.ts";
