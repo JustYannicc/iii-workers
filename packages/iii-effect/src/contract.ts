@@ -126,7 +126,21 @@ const NON_FINITE = new Set(["NaN", "Infinity", "-Infinity"]);
 const isObjectNode = (node: unknown): node is Record<string, unknown> =>
   typeof node === "object" && node !== null;
 
-/** JSON pointers of the places in a JSON Schema that admit NaN or ±Infinity (as strings). */
+const namesNonFinite = (node: unknown): boolean =>
+  isObjectNode(node) &&
+  ((Array.isArray(node.enum) &&
+    node.enum.some((value) => NON_FINITE.has(String(value)))) ||
+    (typeof node.const === "string" && NON_FINITE.has(node.const)));
+
+const isNumberNode = (node: unknown): boolean =>
+  isObjectNode(node) && (node.type === "number" || node.type === "integer");
+
+/**
+ * JSON pointers of the places in a JSON Schema that admit NaN or ±Infinity (as strings): an
+ * `anyOf` or `oneOf` with a number branch beside a branch naming them, which is the shape
+ * `Schema.Number` gives. A string `"Infinity"` elsewhere is a word, such as `Schema.Duration`'s
+ * `_tag`, and passes.
+ */
 const nonFinitePlaces = (node: unknown, at = ""): string[] => {
   if (Array.isArray(node)) {
     return node.flatMap((child, index) =>
@@ -136,14 +150,13 @@ const nonFinitePlaces = (node: unknown, at = ""): string[] => {
   if (!isObjectNode(node)) {
     return [];
   }
-  const record = node;
-  const admits =
-    (Array.isArray(record.enum) &&
-      record.enum.some((value) => NON_FINITE.has(String(value)))) ||
-    (typeof record.const === "string" && NON_FINITE.has(record.const));
+  const branches = [node.anyOf, node.oneOf].flatMap(
+    (list): readonly unknown[] => (Array.isArray(list) ? list : [])
+  );
+  const admits = branches.some(isNumberNode) && branches.some(namesNonFinite);
   return [
     ...(admits ? [at === "" ? "/" : at] : []),
-    ...Object.entries(record).flatMap(([key, child]) =>
+    ...Object.entries(node).flatMap(([key, child]) =>
       nonFinitePlaces(child, `${at}/${key}`)
     ),
   ];

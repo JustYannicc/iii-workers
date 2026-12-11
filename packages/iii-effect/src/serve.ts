@@ -243,18 +243,19 @@ export function serve(
         ): Promise<unknown> => {
           const cell: EventCell = {};
           const exit = await running.track(
-            runFork(
-              invocation(
-                servable,
-                admitted,
-                self,
-                payload,
-                incoming,
-                state.closing,
-                notes,
-                cell
-              )
-            ),
+            () =>
+              runFork(
+                invocation(
+                  servable,
+                  admitted,
+                  self,
+                  payload,
+                  incoming,
+                  state.closing,
+                  notes,
+                  cell
+                )
+              ),
             async () => {
               await runPromise(abandonedEvent(servable, incoming, cell));
             }

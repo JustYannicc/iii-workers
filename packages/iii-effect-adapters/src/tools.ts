@@ -2,7 +2,7 @@
 // iii functions as `effect/ai` tools, so an agent written in Effect can use anything on the
 // engine: a tool per function contract, or per function the engine describes, run by a call.
 /**
- * Built on `effect/ai`, which Effect 4.2.0 marks `@stability unstable`: its `Tool` and `Toolkit`
+ * Built on `effect/ai`, which Effect 4.2.1 marks `@stability unstable`: its `Tool` and `Toolkit`
  * shapes may change in a minor release, and this module changes with them.
  *
  * @module

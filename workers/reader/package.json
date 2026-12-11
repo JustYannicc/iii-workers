@@ -15,7 +15,7 @@
   "dependencies": {
     "address-guard": "workspace:*",
     "defuddle": "0.19.13",
-    "effect": "4.2.0",
+    "effect": "4.2.1",
     "evlog": "2.39.0",
     "iii-effect": "workspace:*",
     "linkedom": "0.18.15",
