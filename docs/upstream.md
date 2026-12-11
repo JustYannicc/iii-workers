@@ -35,7 +35,7 @@ Every entry was checked on 8 December 2026 against iii `ba3b5fe` (0.28.0-rc.4), 
 | [iii-hq/workers#2116](https://github.com/iii-hq/workers/pull/2116) | [`approval-gate`: ask a policy function, and keep a floor no mode lifts](#approval-gate-ask-a-policy-function-and-keep-a-floor-no-mode-lifts) | open |
 | [iii-hq/workers#2176](https://github.com/iii-hq/workers/pull/2176) | [`tailscale`: administer the tailnet through the admin API](#tailscale-administer-the-tailnet-through-the-admin-api) | open |
 | [iii-hq/workers#2110](https://github.com/iii-hq/workers/pull/2110) | [`github`: take the token by reference](#github-take-the-token-by-reference) | merged as `865b5aa` |
-| [iii-hq/workers#2111](https://github.com/iii-hq/workers/pull/2111) | [`slack`: a person, several workspaces, tokens by reference](#slack-a-person-several-workspaces-tokens-by-reference) | open, conflicting |
+| [iii-hq/workers#2111](https://github.com/iii-hq/workers/pull/2111) | [`slack`: a person, several workspaces, tokens by reference](#slack-a-person-several-workspaces-tokens-by-reference) | open |
 | [iii-hq/workers#2112](https://github.com/iii-hq/workers/pull/2112) | [`email`: log in with OAuth](#email-log-in-with-oauth) | open |
 | [iii-hq/workers#2114](https://github.com/iii-hq/workers/pull/2114) | [`storage`: a bucket another worker serves](#storage-a-bucket-another-worker-serves) | open |
 | [iii-hq/workers#2108](https://github.com/iii-hq/workers/pull/2108) | [`mcp-client`: keep MCP Apps views and typed results](#mcp-client-keep-mcp-apps-views-and-typed-results) | merged |
@@ -633,7 +633,7 @@ One worker acts with one token; a second account needs a second process with its
 
 ### `slack`: a person, several workspaces, tokens by reference
 
-Status: **filed** [iii-hq/workers#2111](https://github.com/iii-hq/workers/pull/2111), open, conflicting.
+Status: **filed** [iii-hq/workers#2111](https://github.com/iii-hq/workers/pull/2111), open.
 
 Review (11 December): one maintainer comment (reconnect Socket Mode when a reload changes the default workspace's app token) and four CodeRabbit comments, none answered since 8 December; the branch conflicts with `main`.
 
