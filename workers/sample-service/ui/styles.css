@@ -1,0 +1,5 @@
+/* The Sample Service page's layout. Every rule sits under the console's scope for this worker,
+   and colours, type and spacing come from the console's tokens. */
+[data-iii-ui="sample-service"] .sample-service-items {
+  padding: 8px 16px;
+}

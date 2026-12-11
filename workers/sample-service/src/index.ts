@@ -1,5 +1,5 @@
 import { Layer } from "effect";
-import { layer, runMain, serve } from "iii-effect";
+import { consolePage, layer, runMain, serve } from "iii-effect";
 
 import manifest from "../package.json" with { type: "json" };
 import { listItemsLive } from "./functions.ts";
@@ -18,8 +18,11 @@ const worker = layer({
 });
 
 // The functions, and the description connect needs, registered when the worker starts.
+// Its page in iii's console: ui/build.mjs writes ui/dist, which pnpm pack-worker ships beside the code.
+const page = consolePage(new URL("../ui/dist/", import.meta.url));
+
 runMain(
-  Layer.mergeAll(serve(listItemsLive), service.registered).pipe(
+  Layer.mergeAll(serve(listItemsLive), service.registered, page).pipe(
     Layer.provide(worker)
   )
 );

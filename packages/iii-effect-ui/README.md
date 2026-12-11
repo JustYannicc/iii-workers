@@ -52,6 +52,8 @@ const [removing, removeOne] = useAtom(removeAccount);
 | `changes(sources)` | The stream `query` uses: a count of the calls of `sources`. |
 | `events(contract)` | Each call of the contract's function, as what it returned (an event function returns its event), decoded by the contract's output, which is what the console hands an observer: for a page that reacts to the call itself, not only reads again. Fold it into an atom with `consoleRuntime.atom((get) => events(contract).pipe(Stream.runForEach(...)))`; a stream atom keeps only the last of a burst. On a console that refuses to observe it emits nothing. |
 | `consoleWorker(iii)` | The console tab's engine client (`host.iii`) as an `IIIWorker`. |
+| `failureOf(result)` | The typed failure an `AsyncResult` holds, or `undefined`: what a page words for the person, by class (`error instanceof SignInRequired`). |
+| `iii-effect-ui/tsconfig.page.json` | The one tsconfig a page extends: `{ "extends": "iii-effect-ui/tsconfig.page.json", "include": ["page.tsx", "src"] }` in `ui/tsconfig.json`. |
 | `iii-effect-ui/react`: `ConsolePage`, `useAtom`, `useAtomValue`, `useAtomSet`, `useAtomRefresh`, `useAtomMount` | `ConsolePage` gives the page's atoms the tab's engine client; the hooks are `@effect/atom-react`'s. |
 | `iii-effect-ui/testing`: `fakeConsole(answer)` | The console's engine client in memory: answers calls, keeps handlers and observers, and `fire(id, payload?)` runs what observes a function, handing it `payload`. |
 

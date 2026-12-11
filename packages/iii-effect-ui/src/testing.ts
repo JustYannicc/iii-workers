@@ -1,7 +1,7 @@
 // `iii-effect-ui/testing`: the console tab's engine client, in memory, for a page's tests. Calls
 // answer from `answer` (return the output, or throw the failure as the console would reject),
 // handlers and observers are kept, and `fire` runs what observes a function, handing it what the
-// call was given, as the engine does after it was called.
+// call returned, as the engine does after it was called.
 import type { ExtensionIii, ObserveSource } from "@iii-dev/console-ui";
 import { constVoid } from "effect/Function";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
@@ -48,7 +48,7 @@ export const fakeConsole = (
   const on: ExtensionIii["on"] = (functionId, handler) => {
     const id = `${functionId}::${BROWSER}`;
     handlers.set(id, async (payload) => {
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the handler is sent what the observed call was given, as the engine sends it.
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the handler is sent what the observed call returned, as the engine sends it.
       await handler(payload as never);
     });
     return () => {
@@ -78,7 +78,6 @@ export const fakeConsole = (
   };
   return {
     calls,
-    /** Runs what observes `functionId`, handing each observer `payload`: what the call was given. */
     /**
      * Runs what observes `functionId`, as the engine does after a call: each observer is handed
      * what the call returned (`output`; an event function returns its event).

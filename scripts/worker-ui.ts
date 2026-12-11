@@ -65,11 +65,15 @@ const shared = (specifier: string) =>
 // oxlint-disable-next-line require-unicode-regexp
 const FOLLOWED = new RegExp(`^(?:effect|${CONSOLE_SHARED.join("|")})(?:/|$)`);
 
-/** Files of this repository a page reaches that import Effect through a barrel. */
-const barrelImporters = async (page: string) => {
+/**
+ * The page bundled as the console loads it (the console's shared modules and Effect's barrels
+ * left out): its text, and the files of this repository that import Effect through a barrel.
+ */
+const pageBundle = async (page: string) => {
   const found = new Set<string>();
+  let text = "";
   try {
-    await build({
+    const result = await build({
       bundle: true,
       entryPoints: [page],
       format: "esm",
@@ -102,14 +106,45 @@ const barrelImporters = async (page: string) => {
       ],
       write: false,
     });
+    text = result.outputFiles.map((file) => file.text).join("\n");
   } catch (error) {
     // A page that does not build is ui/build.mjs's to report; anything else is this check's bug.
     if (!(isRecord(error) && Array.isArray(error.errors))) {
       throw error;
     }
   }
-  return [...found].toSorted();
+  return { barrels: [...found].toSorted(), text };
 };
+
+// Function ids a page may hold besides its own worker's: the browser-side handlers a page
+// registers itself, by the console's convention (`iii::`) and by iii-effect-ui's.
+const HANDLER_NAMESPACES = new Set(["iii", "iii-effect-ui"]);
+
+/**
+ * Function ids in a page's bundle that belong to another worker: string literals that are an id
+ * whole, as a contract's `id` or a call's first argument is, including one esbuild folded from a
+ * concatenation of literals and one inside an object. An id named inside a sentence (a
+ * description that says what observes what) is prose, not a contract or a call. An id built
+ * while the page runs (a template literal with a variable, `join("::")`) is not seen: this stops
+ * a careless import, and the rule that a page calls its own worker's functions only is the
+ * AGENTS.md line, not this check.
+ */
+export const foreignIds = (text: string, worker: string) =>
+  [
+    ...new Set(
+      [
+        ...text.matchAll(
+          /(?<quote>["'`])(?<id>(?<space>[a-z0-9][a-z0-9-]*)::[A-Za-z][A-Za-z0-9:_-]*)\k<quote>/gu
+        ),
+      ]
+        .filter(
+          (match) =>
+            match.groups?.space !== worker &&
+            !HANDLER_NAMESPACES.has(match.groups?.space ?? "")
+        )
+        .map((match) => match.groups?.id ?? "")
+    ),
+  ].toSorted();
 
 /** The problems of a worker's interfaces; a worker without ui/ has only the import rule. */
 export const uiProblems = async (dir: string) => {
@@ -123,11 +158,17 @@ export const uiProblems = async (dir: string) => {
   const { modules, others } = await browserBlockers(
     path.join(dir, "src/contracts.ts")
   );
-  const barrels = existsSync(path.join(dir, "ui/page.tsx"))
-    ? await barrelImporters(path.join(dir, "ui/page.tsx"))
-    : [];
+  const { barrels, text } = existsSync(path.join(dir, "ui/page.tsx"))
+    ? await pageBundle(path.join(dir, "ui/page.tsx"))
+    : { barrels: [], text: "" };
+  const foreign = foreignIds(text, path.basename(dir));
   return [
     ...imports,
+    ...(foreign.length === 0
+      ? []
+      : [
+          `its page holds other workers' function ids (${foreign.slice(0, 5).join(", ")}${foreign.length > 5 ? ", …" : ""}): a page calls its own worker's functions only, and carries no other worker's contracts. Fix: import what the page needs from a module that defines no other worker's functions (a service's failures and account field: "connect/service-contract")`,
+        ]),
     ...(barrels.length === 0
       ? []
       : [

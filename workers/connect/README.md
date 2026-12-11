@@ -198,7 +198,9 @@ makes `workers/notes`, package `notes`: a service worker that passes every check
 6. **Check**: `pnpm fix` formats and fixes what it can; `pnpm check`, `pnpm check:public`, `pnpm typecheck` and `pnpm test` must pass. `check:public` reads a host on an unusual suffix as private; a real service's public address gets `check-public: allow <reason>` on its line.
 7. **Prove it**: with connect and the worker running, connect an account on the page and `pnpm call <service>::<things>::list`.
 
-`connect/service` is all a service worker imports from connect:
+`connect/service` is what a service worker's code imports from connect. Its contracts, and its page in iii's console, import `connect/service-contract` instead: the failures (`AccountNotFound`, `SignInRequired`, `ServiceRefused`, …), `Id`, and `serviceContract({ id, name })`, which gives the `account` field and `Failure` that `defineService` gives, with nothing of connect that runs and none of connect's own contracts. `connect/service` re-exports all of it; `connect/contracts` re-exports only what connect's own functions use: `AccountLabel`, `AccountNotFound`, `AnswerTooLarge`, `ServiceUnavailable` and `SignInRequired`.
+
+`connect/service` gives:
 
 | From `defineService(description)` | For |
 | --- | --- |
@@ -307,7 +309,7 @@ Anything connected to the engine can call `connect::request`, and so act as any 
 | File | For |
 | --- | --- |
 | `src/contracts.ts` | Every function's contract, the `Service` and `Account` shapes, the failures (`connect/contracts`) |
-| `src/kit.ts`, `src/testing.ts` | What service workers import: `connect/service` and `connect/testing` |
+| `src/kit.ts`, `src/service-contract.ts`, `src/testing.ts` | What service workers import: `connect/service`, `connect/service-contract` (for contracts and pages) and `connect/testing` |
 | `src/token-store.ts` | The token store interface and its iii `secrets` implementation |
 | `src/records.ts`, `src/accounts.ts` | What is kept in `state`, suites, and which account a call means |
 | `src/services.ts` | Registering a service, and the OAuth apps an operator sets |

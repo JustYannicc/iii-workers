@@ -1,0 +1,4 @@
+{
+  "extends": "iii-effect-ui/tsconfig.page.json",
+  "include": ["page.tsx", "src"]
+}

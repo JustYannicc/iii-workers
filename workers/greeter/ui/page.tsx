@@ -9,7 +9,7 @@ import { Page } from "./src/page.tsx";
 export default function setup(host: Host) {
   host.pages.register({
     configurationId: "greeter",
-    id: "greeter",
+    id: "greeter-greeting",
     render: (props) => (
       <ConsolePage host={host}>
         <Page {...props} />

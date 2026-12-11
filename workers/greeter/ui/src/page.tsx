@@ -10,8 +10,8 @@ import {
   StatusPanel,
 } from "@iii-dev/console-ui";
 import type { PageRenderProps } from "@iii-dev/console-ui";
-import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
+import { failureOf } from "iii-effect-ui";
 import { useAtom, useAtomValue } from "iii-effect-ui/react";
 import { Hand } from "lucide-react";
 
@@ -19,26 +19,44 @@ import { BlankName } from "../../src/contracts.ts";
 import { name, preview, welcomeName } from "./state.ts";
 
 /** A failure in words: a blank name is the person's to fix, anything else is the engine's. */
-const failureText = <A, E extends Error>(
-  result: AsyncResult.AsyncResult<A, E>
-) =>
-  Option.match(AsyncResult.error(result), {
-    onNone: () => "Something failed.",
-    onSome: (error) =>
-      error instanceof BlankName ? "Type a name to greet." : error.message,
-  });
+const failureText = (error: Error | undefined) => {
+  if (error === undefined) {
+    return "Something failed.";
+  }
+  return error instanceof BlankName ? "Type a name to greet." : error.message;
+};
 
 const Preview = () => {
   const result = useAtomValue(preview);
+  let text = "…";
+  if (AsyncResult.isSuccess(result)) {
+    text = result.value.message;
+  } else if (AsyncResult.isFailure(result)) {
+    text = failureText(failureOf(result));
+  }
   return (
     <p aria-live="polite" className="greeter-preview">
-      {AsyncResult.match(result, {
-        onFailure: () => failureText(result),
-        onInitial: () => "…",
-        onSuccess: (success) => success.value.message,
-      })}
+      {text}
     </p>
   );
+};
+
+/** What greeter::welcome said, once it was asked. */
+const Welcomed = ({
+  result,
+}: {
+  readonly result: AsyncResult.AsyncResult<{ readonly message: string }, Error>;
+}) => {
+  if (AsyncResult.isSuccess(result)) {
+    return <p className="greeter-welcome">{result.value.message}</p>;
+  }
+  return AsyncResult.isFailure(result) ? (
+    <StatusPanel
+      detail={failureText(failureOf(result))}
+      headline="Not welcomed"
+      variant="alert"
+    />
+  ) : null;
 };
 
 export const Page = ({ onRequestClose }: PageRenderProps) => {
@@ -69,19 +87,7 @@ export const Page = ({ onRequestClose }: PageRenderProps) => {
             Welcome
           </Button>
         </form>
-        {AsyncResult.match(welcomed, {
-          onFailure: () => (
-            <StatusPanel
-              detail={failureText(welcomed)}
-              headline="Not welcomed"
-              variant="alert"
-            />
-          ),
-          onInitial: () => null,
-          onSuccess: (success) => (
-            <p className="greeter-welcome">{success.value.message}</p>
-          ),
-        })}
+        <Welcomed result={welcomed} />
       </PageMain>
     </PageShell>
   );
