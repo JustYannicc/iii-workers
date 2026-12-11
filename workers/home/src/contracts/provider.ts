@@ -155,6 +155,11 @@ const make = (backend: string) => {
         response: optional(Schema.Boolean, "Ask for the action's answer."),
         target: backendTarget,
       }),
+      // It acts only for the worker home (`fromLayer` in home/backend refuses every other
+      // caller), after home judged the call everyday or a person approved it through
+      // home::actions::call-sensitive. The mark says so until a backend can name the function
+      // that took the approval.
+      onBehalf: "nobody_else",
       output: Schema.Struct({ response: Schema.NullOr(Schema.Json) }),
     }),
     actions: defineFunction({

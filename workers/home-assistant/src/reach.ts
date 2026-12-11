@@ -1,0 +1,191 @@
+// What an action on a target reaches, and the facts about each entity the home layer judges it
+// by. Pure: the layer holds the rules; this only says what is there.
+import { Schema } from "effect";
+import type { Reached } from "home/provider";
+
+import type { Registry } from "./ha/backend.ts";
+import type { RawDevice, RawEntity, RawState } from "./ha/raw.ts";
+import { domainOf, text } from "./model.ts";
+
+// homeassistant.turn_on and its kin act on entities of any domain.
+const ACTS_ON_ANY = new Set(["homeassistant"]);
+
+// A script's own actions: anything else under script.* runs the script of that name.
+const SCRIPT_SERVICES = new Set(["turn_on", "turn_off", "toggle", "reload"]);
+
+// What does whatever its author wrote.
+const OPAQUE = new Set(["automation", "script"]);
+
+// Entities whose template platform runs actions of the author's choosing.
+const TEMPLATED = new Set([
+  "switch",
+  "button",
+  "select",
+  "number",
+  "cover",
+  "lock",
+  "fan",
+  "light",
+]);
+
+// Entity domains from the registry and from the states: a YAML scene or automation without an
+// id has a state but no registry entry.
+const entityDomains = (registry: Registry, states: readonly RawState[]) =>
+  new Set([
+    ...[...registry.entities.keys()].map(domainOf),
+    ...states.map((state) => domainOf(state.entity_id)),
+  ]);
+
+/**
+ * Of the entities a target references (as Home Assistant expands it: areas, devices and their
+ * child devices, floors, labels, old-style groups), those the action applies to. An action of an
+ * entity domain (light.turn_on) applies to that domain's entities; an integration's own action
+ * to that integration's; homeassistant.* to all of them. A script named as an action
+ * (script.open_gate) is reached too.
+ */
+export const touchedBy = (
+  registry: Registry,
+  action: string,
+  referenced: readonly string[],
+  states: readonly RawState[]
+): string[] => {
+  const domain = domainOf(action);
+  const service = action.slice(domain.length + 1);
+  const named =
+    domain === "script" && !SCRIPT_SERVICES.has(service) ? [action] : [];
+  if (ACTS_ON_ANY.has(domain)) {
+    return [...named, ...referenced];
+  }
+  if (domain === "script" || entityDomains(registry, states).has(domain)) {
+    return [
+      ...named,
+      ...referenced.filter((entity) => domainOf(entity) === domain),
+    ];
+  }
+  return [
+    ...named,
+    ...referenced.filter(
+      (entity) => registry.entities.get(entity)?.platform === domain
+    ),
+  ];
+};
+
+/** Members of groups and scenes among the entities, theirs too, each entity once. */
+export const withMembers = (
+  entities: readonly string[],
+  states: readonly RawState[]
+): string[] => {
+  const byId = new Map(states.map((state) => [state.entity_id, state]));
+  const seen = new Set<string>();
+  const queue = [...entities];
+  while (queue.length > 0) {
+    const entity = queue.shift();
+    if (entity === undefined || seen.has(entity)) {
+      continue;
+    }
+    seen.add(entity);
+    const members = byId.get(entity)?.attributes.entity_id;
+    if (Schema.is(Schema.Array(Schema.Json))(members)) {
+      queue.push(
+        ...members.filter((member) => Schema.is(Schema.String)(member))
+      );
+    }
+  }
+  return [...seen];
+};
+
+/** Nobody is home when no person is; a home with no person entity counts as nobody home. */
+export const nobodyHome = (states: readonly RawState[]) =>
+  !states.some(
+    (state) => domainOf(state.entity_id) === "person" && state.state === "home"
+  );
+
+const deviceClassOf = (
+  registry: Registry,
+  byId: ReadonlyMap<string, RawState>,
+  entity: string
+) => {
+  const known = registry.entities.get(entity);
+  const fromState = byId.get(entity)?.attributes.device_class;
+  return known?.device_class ?? known?.original_device_class ?? text(fromState);
+};
+
+/** Whether using it runs actions its author chose: a script, an automation, a template entity,
+ * a scene from an integration (whose scenes Home Assistant cannot see into). */
+const isOpaque = (registry: Registry, entity: string) => {
+  const domain = domainOf(entity);
+  const platform = registry.entities.get(entity)?.platform;
+  return (
+    OPAQUE.has(domain) ||
+    (domain === "scene" && (platform ?? "homeassistant") !== "homeassistant") ||
+    (TEMPLATED.has(domain) && platform === "template")
+  );
+};
+
+// The kinds whose setpoint the layer reads in a unit.
+const MEASURED = new Set(["climate", "water_heater"]);
+
+// Hidden behind "Switch as X", or an add-on's own switch (stopping it stops the add-on).
+const isHidden = (known: RawEntity | undefined) =>
+  known?.hidden_by === "integration" || known?.platform === "hassio";
+
+const deviceNameOf = (device: RawDevice | undefined) =>
+  device?.name_by_user ?? device?.name ?? null;
+
+/** Its own name as the person sees it: the friendly name, else the registry's. */
+const nameOf = (
+  byId: ReadonlyMap<string, RawState>,
+  known: RawEntity | undefined,
+  entity: string
+) => text(byId.get(entity)?.attributes.friendly_name) ?? known?.name ?? null;
+
+const deviceOf = (registry: Registry, deviceId: string | null) =>
+  deviceId === null ? undefined : registry.devicesById.get(deviceId);
+
+/** The other entities on an entity's device: id, kind and device class. */
+const siblingsOf = (
+  registry: Registry,
+  byId: ReadonlyMap<string, RawState>,
+  entity: string,
+  deviceId: string | null
+) =>
+  deviceId === null
+    ? []
+    : (registry.entitiesByDevice.get(deviceId) ?? []).flatMap((other) =>
+        other.entity_id === entity
+          ? []
+          : [
+              {
+                deviceClass: deviceClassOf(registry, byId, other.entity_id),
+                entity: other.entity_id,
+                kind: domainOf(other.entity_id),
+              },
+            ]
+      );
+
+/** The facts about each reached entity. */
+export const factsOf = (
+  registry: Registry,
+  states: readonly RawState[],
+  reached: readonly string[]
+): Reached[] => {
+  const byId = new Map(states.map((state) => [state.entity_id, state]));
+  return reached.map((entity) => {
+    const known = registry.entities.get(entity);
+    const device = deviceOf(registry, known?.device_id ?? null);
+    return {
+      // Its own area, else its device's: where the person may have trusted it.
+      area: known?.area_id ?? device?.area_id ?? null,
+      deviceClass: deviceClassOf(registry, byId, entity),
+      deviceName: deviceNameOf(device),
+      entity,
+      hidden: isHidden(known),
+      kind: domainOf(entity),
+      name: nameOf(byId, known, entity),
+      opaque: isOpaque(registry, entity),
+      siblings: siblingsOf(registry, byId, entity, known?.device_id ?? null),
+      // A heater's or a tank's setpoint is in the unit Home Assistant keeps temperatures in.
+      unit: MEASURED.has(domainOf(entity)) ? registry.temperatureUnit : null,
+    };
+  });
+};
