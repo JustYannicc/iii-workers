@@ -414,3 +414,43 @@ await test("a notification read before the poll, behind 20 older unread, is stil
     [30]
   );
 });
+
+await test("two copies sharing a cursor, the later write the older, lose nothing and repeat a change only with its event_id", async () => {
+  const { run, sl } = standIn();
+  sl.aliases.push({ contacts: [], created: T, id: 1, mail: [] });
+  const poll = async (which: "activity" | "notification", cursor: string) =>
+    success(await run(call(pollOnce, { cursor, which })));
+  const twoCopies = async (which: "activity" | "notification") => {
+    const start = success(await run(call(pollOnce, { which }))).cursor;
+    const add = (ts: number) =>
+      which === "activity"
+        ? sl.aliases[0]?.mail.push({ action: "forward", ts })
+        : sl.notifications.push({
+            id: sl.notifications.length + 100,
+            read: false,
+          });
+    // Copy A polls first; copy B, from the same cursor, sees more, and two in one second.
+    add(T + 60);
+    const a = await poll(which, start);
+    add(T + 61);
+    add(T + 61);
+    const b = await poll(which, start);
+    // A's older cursor lands last in state: the next poll starts from it.
+    const after = await poll(which, a.cursor);
+    const sent = [...a.changes, ...b.changes, ...after.changes].map(
+      ({ event_id }) => String(event_id)
+    );
+    assert.deepEqual(
+      new Set(sent),
+      new Set(b.changes.map(({ event_id }) => String(event_id))),
+      `${which}: every change B saw, under the same ids, and nothing else`
+    );
+    assert.equal(new Set(sent).size, 3, `${which}: three changes, none lost`);
+    assert.deepEqual(await poll(which, b.cursor), {
+      changes: [],
+      cursor: b.cursor,
+    });
+  };
+  await twoCopies("activity");
+  await twoCopies("notification");
+});
