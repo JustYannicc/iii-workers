@@ -6,7 +6,7 @@
   "scripts": {
     "check": "ultracite check",
     "fix": "ultracite fix",
-    "typecheck": "pnpm -r typecheck",
+    "typecheck": "effect-tsgo tsrs --noEmit -p tsconfig.json && pnpm -r typecheck",
     "test": "pnpm -r --if-present test && node --test \"scripts/*.test.ts\"",
     "call": "node --env-file-if-exists=.env scripts/call.ts",
     "pack-worker": "node scripts/pack-worker.ts",
@@ -21,6 +21,7 @@
     "check:templates": "node scripts/check-templates.ts"
   },
   "devDependencies": {
+    "@effect/tsgo": "0.76.2",
     "@iii-dev/helpers": "0.27.1",
     "@types/node": "^24.10.0",
     "esbuild": "^0.27.0",

@@ -1,0 +1,20 @@
+#!/usr/bin/env node
+// VS Code's TypeScript 7 extension starts `<js/ts.tsdk.path>/tsgo --lsp --stdio`. This becomes
+// the Effect-patched tsrs instead, the checker `pnpm typecheck` runs, so the editor shows the same
+// type errors and Effect diagnostics, without patching node_modules.
+"use strict";
+const { spawnSync } = require("node:child_process");
+const path = require("node:path");
+
+const args = [
+  path.join(__dirname, "../../node_modules/@effect/tsgo/dist/effect-tsgo.cjs"),
+  "tsrs",
+  ...process.argv.slice(2),
+];
+if (process.platform !== "win32" && typeof process.execve === "function") {
+  // Replaces this process, as effect-tsgo then replaces itself with tsrs: nothing in between.
+  process.execve(process.execPath, [process.execPath, ...args]);
+}
+// Windows has no execve: run it as a child, on this process's stdio.
+const { status } = spawnSync(process.execPath, args, { stdio: "inherit" });
+process.exit(status ?? 1);

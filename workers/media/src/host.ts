@@ -52,11 +52,12 @@ export const hostLive = Layer.effect(
         )
       ),
       containerArgs: yield* Schema.decodeUnknownEffect(Args)(args).pipe(
-        Effect.mapError(
-          () =>
+        Effect.catch(() =>
+          Effect.die(
             new Error(
               `MEDIA_CONTAINER_ARGS must be a JSON array of strings, such as ["--network=none"]; got ${args}`
             )
+          )
         )
       ),
       containerCommand: yield* text(

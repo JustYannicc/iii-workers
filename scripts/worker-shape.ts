@@ -93,6 +93,28 @@ const isDependencyMap = (dependencies: unknown) =>
 const scriptsOf = (manifest: Record<string, unknown>) =>
   isRecord(manifest.scripts) ? manifest.scripts : {};
 
+/**
+ * The type check every package runs: the Effect-patched tsrs (the Rust port of TypeScript 7), with
+ * Effect's diagnostics on from tsconfig.base.json. A worker with a second project (a UI) checks it
+ * after this one, the same way.
+ */
+const TYPECHECK_PROJECT = "effect-tsgo tsrs --noEmit -p ";
+export const TYPECHECK = `${TYPECHECK_PROJECT}tsconfig.json`;
+
+const isTypecheck = (script: string) => {
+  const [first, ...rest] = script.split(" && ");
+  return (
+    first === TYPECHECK &&
+    rest.every(
+      (command) =>
+        command.startsWith(TYPECHECK_PROJECT) &&
+        /^[\w./-]+\/tsconfig\.json$/u.test(
+          command.slice(TYPECHECK_PROJECT.length)
+        )
+    )
+  );
+};
+
 const MANIFEST_RULES: readonly ManifestRule[] = [
   fixed("iii", "v1"),
   fixed("language", "javascript"),
@@ -144,6 +166,10 @@ const MANIFEST_RULES: readonly ManifestRule[] = [
     isRecord(pkg.exports) && "./contracts" in pkg.exports
       ? undefined
       : 'package.json does not export ./contracts, so callers cannot import them. Fix: `"exports": { "./contracts": "./src/contracts.ts" }`',
+  (_manifest, pkg) =>
+    isRecord(pkg.scripts) && isTypecheck(text(pkg.scripts.typecheck))
+      ? undefined
+      : `package.json typecheck is not the Effect-patched tsrs, so Effect's diagnostics do not run. Fix: \`"typecheck": "${TYPECHECK}"\``,
 ];
 
 /** `iii.worker.yaml` against `package.json` and the engine range of the pinned SDK. */

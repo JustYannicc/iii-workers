@@ -141,8 +141,7 @@ const runJob = async <A, E>(
   // The clock stands at 1970, so a check at start finds nothing missed and writes nothing.
   const result = await Effect.runPromise(
     (checksAtStart ? Effect.andThen(startChecked, effect) : effect).pipe(
-      Effect.provide(live),
-      Effect.provide(TestClock.layer())
+      Effect.provide(live.pipe(Layer.provideMerge(TestClock.layer())))
     )
   );
   return { events, observers, result };

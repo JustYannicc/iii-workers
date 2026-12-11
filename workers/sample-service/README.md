@@ -75,6 +75,7 @@ Every function takes `account`, the name of a connected Sample Service account, 
 | Typed failures shared with connect (`ServiceRefused`, …) | `src/contracts.ts` |
 | What the function learned on the wide event, beside the account connect's kit records | `src/functions.ts` |
 | Trace payloads off: a person's data stays out of the engine's traces | `src/index.ts` |
+| A type check by the Effect-patched tsrs: type errors and Effect's diagnostics, warnings failing too | `package.json` (`typecheck: effect-tsgo tsrs --noEmit -p tsconfig.json`) |
 | Tests against a stand-in for connect: what is sent, what comes back | `tests/functions.test.ts` |
 | Permissions: reads allowed, writes left to approval | `iii-permissions.yaml` |
 | A skill in iii's layout, and a README that is a registry page | `skills/SKILL.md`, this file |

@@ -25,8 +25,8 @@ jobs:
       - run: pnpm check:worker
       # Every entry in docs/upstream.md has one status, and its tables are current.
       - run: pnpm upstream --check
+      # The Effect-patched tsrs: type errors and Effect's diagnostics, scripts/ included.
       - run: pnpm typecheck
-      - run: pnpm exec tsc --noEmit -p tsconfig.json
       - run: pnpm test
       # Every worker has to build into a bundle the registry accepts.
       - run: for dir in workers/*/; do pnpm pack-worker "$(basename "$dir")"; done

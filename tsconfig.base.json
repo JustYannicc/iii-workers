@@ -13,6 +13,37 @@
     "erasableSyntaxOnly": true,
     "allowImportingTsExtensions": true,
     "noEmit": true,
-    "skipLibCheck": true
+    "skipLibCheck": true,
+    // Effect's diagnostics, run by `effect-tsgo tsrs` (pnpm typecheck) and the editor. Errors and
+    // warnings fail the check; suggestions show in the editor only. AGENTS.md says how to keep one.
+    "plugins": [
+      {
+        "name": "@effect/language-service",
+        "includeSuggestionsInTsc": false,
+        "diagnosticSeverity": {
+          "floatingEffect": "error",
+          // AGENTS.md: numbers are Schema.Finite or Schema.Int.
+          "schemaNumber": "error",
+          // Its `return yield*` in a generator that returns nothing else fails Ultracite's
+          // typescript/consistent-return; where the narrowing it keeps matters, tsrs reports a
+          // type error anyway.
+          "missingReturnYieldStar": "off"
+        },
+        // The unstable Effect modules this repository builds on, on purpose; any other warns.
+        "allowedUnstableApis": [
+          "@effect/opentelemetry/OtelTracer",
+          "effect/ai",
+          "effect/ErrorReporter#isIgnored",
+          "effect/http",
+          "effect/http-api",
+          "effect/persistence",
+          "effect/reactivity",
+          "effect/schema/Model",
+          "effect/sql",
+          "effect/testing/TestConsole",
+          "effect/workflow"
+        ]
+      }
+    ]
   }
 }
