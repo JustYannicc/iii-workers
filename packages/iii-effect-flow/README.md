@@ -14,9 +14,13 @@ An automation as a declared **flow**: the **stages** a thing (a mail, an order, 
 
 **How it relates to `iii-effect-workflow`.** This package keeps its records through that package's state journal (`iii-effect-workflow/journal`): every read and write goes through its five operations, with their timeouts, retries, lost-answer handling and flush. It does not use that package's replay engine, which no worker in this repository uses.
 
-## A flow
+## A flow on an event
+
+Each expense submitted is checked against a limit, asked about over it with a reminder, and paid: one record per expense, keyed by its id. This is `examples/expenses.ts`, which `tests/examples.test.ts` runs end to end; the functions other workers serve are declared at the top as stand-ins for whatever the engine has.
 
 ```ts
+// A flow on an event: each expense submitted is checked against a limit, asked about over it,
+// with a reminder, and paid. One record per expense, keyed by its id.
 import { Effect, Layer, Schema } from "effect";
 import {
   call,
@@ -24,14 +28,55 @@ import {
   defineFunction,
   defineSettings,
   implement,
-  layer,
   observe,
-  runMain,
   serve,
 } from "iii-effect";
 import { defineFlow, goto } from "iii-effect-flow";
 
-const settings = defineSettings({
+const Expense = Schema.Struct({
+  amount: Schema.Finite,
+  id: Schema.String,
+  payee: Schema.String,
+});
+
+// Functions other workers serve. These ids stand in for whatever the engine has.
+export const submitted = defineFunction({
+  description: "Takes an expense someone submitted.",
+  id: "forms::expense",
+  input: Expense,
+  output: Schema.Struct({ ok: Schema.Boolean }),
+});
+export const chatAsk = defineFunction({
+  description: "Puts a question to the person in chat, one per key.",
+  id: "chat::ask",
+  input: Schema.Struct({
+    answerWith: Schema.String,
+    body: Schema.optionalKey(Schema.String),
+    key: Schema.String,
+    options: Schema.Array(Schema.String),
+    title: Schema.String,
+  }),
+  output: Schema.Struct({ ok: Schema.Boolean }),
+});
+export const notify = defineFunction({
+  description: "Tells the person something, once per key.",
+  id: "chat::notify",
+  input: Schema.Struct({ idempotencyKey: Schema.String, text: Schema.String }),
+  output: Schema.Struct({ ok: Schema.Boolean }),
+});
+export const transfer = defineFunction({
+  description: "Pays someone, once per key.",
+  id: "bank::transfer",
+  input: Schema.Struct({
+    amount: Schema.Finite,
+    idempotencyKey: Schema.String,
+    to: Schema.String,
+  }),
+  output: Schema.Struct({ ok: Schema.Boolean }),
+});
+
+// In iii's console, under the worker's configuration; a change applies on the next read.
+export const settings = defineSettings({
   description: "How expenses are paid.",
   schema: Schema.Struct({
     limit: Schema.Finite.pipe(
@@ -43,15 +88,11 @@ const settings = defineSettings({
   }),
 });
 
-const Expense = Schema.Struct({
-  amount: Schema.Finite,
-  id: Schema.String,
-  payee: Schema.String,
-});
-
-const flow = defineFlow({
-  id: "expenses", // functions expenses::…, state scopes flow.expenses…
-  worker: manifest.name, // the registry name of the worker that serves it
+export const expenses = defineFlow({
+  // Names the functions (expenses::…) and the state scopes (flow.expenses…).
+  id: "expenses",
+  // The name of the worker that serves it.
+  worker: "expenses",
   description: "Pays expenses, asking first over a limit",
   data: Expense,
   // How a question reaches the person; see Questions to a person.
@@ -81,6 +122,7 @@ const flow = defineFlow({
         after: settings.get.pipe(
           Effect.map((s) => `${s.remindAfterHours} hours` as const)
         ),
+        calls: [notify],
         run: (expense, { idempotencyKey }) =>
           call(notify, {
             idempotencyKey,
@@ -91,9 +133,9 @@ const flow = defineFlow({
     pay: {
       label: "Pay it",
       next: ["paid"],
-      calls: [bankTransfer],
+      calls: [transfer],
       run: (expense, { idempotencyKey }) =>
-        call(bankTransfer, {
+        call(transfer, {
           amount: expense.amount,
           idempotencyKey,
           to: expense.payee,
@@ -104,9 +146,9 @@ const flow = defineFlow({
   },
 });
 
-// The trigger is yours: a function that observes the event and starts a record. An observer
-// hands its target `{ input }`, the source's input.
-const onExpense = defineFunction({
+// The trigger: a function of this worker that observes the event and starts a record. An
+// observer hands its target `{ input }`, the source's input; a delivery seen twice starts one.
+export const onExpense = defineFunction({
   description: "Starts paying an expense that was submitted.",
   error: CallFailed,
   id: "expenses::on-expense",
@@ -114,37 +156,209 @@ const onExpense = defineFunction({
   output: Schema.Struct({ started: Schema.Boolean }),
 });
 const onExpenseLive = implement(onExpense, ({ input }) =>
-  flow.start(input.id, input).pipe(
+  expenses.start(input.id, input).pipe(
     Effect.map((started) => ({ started })),
     Effect.orDie
   )
 );
 
-runMain(
-  serve(onExpenseLive).pipe(
-    Layer.merge(
-      Layer.effectDiscard(
-        observe(expenseSubmitted, onExpense, {
-          id: "expenses::on-expense@expenses::on-submitted",
-        })
-      )
-    ),
-    Layer.provideMerge(flow.layer),
-    Layer.provide(settings.layer),
-    Layer.provide(
-      layer({
-        description: "Pays expenses.",
-        name: manifest.name,
-        version: manifest.version,
+/** The worker's functions. Its `main.ts`: `runMain(ExpensesLive.pipe(Layer.provide(layer({ … }))))`. */
+export const ExpensesLive = serve(onExpenseLive).pipe(
+  Layer.merge(
+    Layer.effectDiscard(
+      observe(submitted, onExpense, {
+        id: "expenses::on-expense@forms::expense",
       })
     )
-  )
+  ),
+  Layer.provideMerge(expenses.layer),
+  Layer.provide(settings.layer)
 );
 ```
 
 `flow.start(key, data)` is false when a record with that key exists or ended within `keepEnded`: an event delivered twice starts one record. `flow.startMany(set, items)` starts a set (see Sets). `flow.layer` must be provided to whatever calls `start`, and given what its stages need (here `settings.layer`).
 
 **Services.** A stage's Effects may use `IIIWorker` (every `call`) and the services the flow's layer is given; see Limits.
+
+## A flow on a schedule
+
+Every morning the briefing is gathered, picked, written, read aloud and delivered: one record per morning, keyed by the fire's time. This is `examples/briefing.ts`, which `tests/examples.test.ts` runs end to end from a cron tick.
+
+```ts
+// A flow on a schedule: every morning, gather what the sources published, pick the best of it,
+// write a briefing, read it aloud, and deliver it. One record per morning, keyed by the fire.
+import { Clock, Cron, Effect, Layer, Schema } from "effect";
+import { call, defineFunction } from "iii-effect";
+import { schedule } from "iii-effect-adapters/schedule";
+import { defineFlow, goto } from "iii-effect-flow";
+
+// Functions other workers serve. These ids stand in for whatever the engine has.
+const Item = Schema.Struct({
+  id: Schema.String,
+  summary: Schema.String,
+  title: Schema.String,
+  url: Schema.String,
+});
+export const recent = defineFunction({
+  description: "What the sources published since a time.",
+  id: "sources::recent",
+  input: Schema.Struct({ since: Schema.String }),
+  output: Schema.Struct({ items: Schema.Array(Item) }),
+});
+export const pick = defineFunction({
+  description: "The ids of the items most worth reading.",
+  id: "writer::pick",
+  input: Schema.Struct({ count: Schema.Int, items: Schema.Array(Item) }),
+  output: Schema.Struct({ ids: Schema.Array(Schema.String) }),
+});
+export const write = defineFunction({
+  description: "A briefing written from the items.",
+  id: "writer::write",
+  input: Schema.Struct({ items: Schema.Array(Item) }),
+  output: Schema.Struct({ text: Schema.String }),
+});
+export const speak = defineFunction({
+  description: "The text read aloud; answers where the audio is.",
+  id: "voice::speak",
+  input: Schema.Struct({ idempotencyKey: Schema.String, text: Schema.String }),
+  output: Schema.Struct({ audio: Schema.String }),
+});
+export const deliver = defineFunction({
+  description: "Sends the briefing to the person.",
+  id: "messages::send",
+  input: Schema.Struct({
+    audio: Schema.String,
+    idempotencyKey: Schema.String,
+    text: Schema.String,
+  }),
+  output: Schema.Struct({ ok: Schema.Boolean }),
+});
+
+/** 06:30 in Zurich, daylight saving included. */
+export const morning = Cron.parseUnsafe("30 6 * * *", "Europe/Zurich");
+const DAY = 24 * 60 * 60 * 1000;
+/** A morning not started this long after its time is skipped: a briefing at noon is no use. */
+const LATE = 3 * 60 * 60 * 1000;
+
+// Each stage keeps what it made in the record, so a retry or a restart starts from there. Keep
+// big things (the audio) where they are made, and a reference to them here.
+const Briefing = Schema.Struct({
+  audio: Schema.optionalKey(Schema.String),
+  fire: Schema.String,
+  items: Schema.optionalKey(Schema.Array(Item)),
+  picked: Schema.optionalKey(Schema.Array(Item)),
+  text: Schema.optionalKey(Schema.String),
+});
+
+/** The latest morning, if it is late by less than `LATE`: what the catch-up starts. */
+export const due = (now: number) => {
+  const fire = Cron.prev(morning, now);
+  return now - fire.getTime() < LATE ? fire.toISOString() : undefined;
+};
+
+export const briefing = defineFlow({
+  id: "briefing",
+  worker: "briefing",
+  description: "Writes, reads aloud and delivers the morning briefing",
+  data: Briefing,
+  start: "gather",
+  // The net under the schedule: a morning whose fire was missed, or whose start failed, starts
+  // here within a minute, unless it is too late.
+  catchUp: {
+    every: "1 minute",
+    poll: (cursor) =>
+      Clock.currentTimeMillis.pipe(
+        Effect.map((now) => {
+          const fire = due(now);
+          return fire === undefined || fire === cursor
+            ? { cursor: cursor ?? "", items: [] }
+            : { cursor: fire, items: [{ data: { fire }, key: fire }] };
+        })
+      ),
+  },
+  stages: {
+    gather: {
+      label: "Gather what was published",
+      next: ["pick", "nothing"],
+      calls: [recent],
+      run: ({ fire }) =>
+        call(recent, {
+          since: new Date(Date.parse(fire) - DAY).toISOString(),
+        }).pipe(
+          Effect.map(({ items }) =>
+            items.length === 0 ? goto("nothing") : goto("pick", { items })
+          )
+        ),
+    },
+    pick: {
+      label: "Pick the best",
+      next: ["write"],
+      calls: [pick],
+      run: ({ items = [] }) =>
+        call(pick, { count: 5, items }).pipe(
+          Effect.map(({ ids }) =>
+            goto("write", {
+              picked: items.filter((item) => ids.includes(item.id)),
+            })
+          )
+        ),
+    },
+    write: {
+      label: "Write it",
+      next: ["render"],
+      calls: [write],
+      run: ({ picked = [] }) =>
+        call(write, { items: picked }).pipe(
+          Effect.map(({ text }) => goto("render", { text }))
+        ),
+    },
+    render: {
+      label: "Read it aloud",
+      next: ["deliver"],
+      calls: [speak],
+      timeout: "5 minutes",
+      run: ({ text = "" }, { idempotencyKey }) =>
+        call(speak, { idempotencyKey, text }).pipe(
+          Effect.map(({ audio }) => goto("deliver", { audio }))
+        ),
+    },
+    deliver: {
+      label: "Deliver it",
+      next: ["delivered"],
+      calls: [deliver],
+      run: ({ audio = "", text = "" }, { idempotencyKey }) =>
+        call(deliver, { audio, idempotencyKey, text }).pipe(
+          Effect.as(goto("delivered"))
+        ),
+    },
+    delivered: "end",
+    nothing: "end",
+  },
+});
+
+// The schedule: the stock `cron` worker fires it, and the console lists it. Calling
+// `briefing::morning` with `{}` starts one now.
+export const job = schedule(
+  {
+    cron: morning,
+    description: "Starts the morning briefing.",
+    id: "briefing::morning",
+  },
+  ({ scheduled }) =>
+    briefing
+      .start(scheduled.toISOString(), { fire: scheduled.toISOString() })
+      .pipe(Effect.asVoid, Effect.orDie)
+);
+
+/** The worker's functions. Its `main.ts`: `runMain(BriefingLive.pipe(Layer.provide(layer({ … }))))`. */
+export const BriefingLive = job.layer.pipe(Layer.provideMerge(briefing.layer));
+```
+
+- **The stock `cron` worker fires it**, through `schedule` from `iii-effect-adapters`, so the job is listed in the console and a time in a zone keeps its hour across daylight saving. Calling `briefing::morning` with `{}` starts one now.
+- **One record per fire.** A fire delivered twice, or a catch-up for a fire that already started, starts nothing: the key is the fire's time.
+- **The catch-up is the net.** A fire nobody observed (the worker was down) or whose start failed is started by `catchUp` within a minute, unless it is later than `LATE`: a briefing at noon is no use. Something that must not come late at all, such as a wake-up song, also checks the time in its first stage (see [Time](#time-a-delayed-send-and-a-recurring-job)).
+- **Each stage keeps what it made** in the record (`items`, `picked`, `text`, `audio`), so a retry or a restart carries on from the last stage that finished, and `<id>::get` shows it. Keep large things where they are made and a reference here.
+- **Each outside call that changes something takes `idempotencyKey`**, the same on every try of a stage: read aloud twice after a failure, it is delivered once.
 
 ## Stages
 
@@ -208,26 +422,9 @@ yield * later.moveTo(id, "cancelled");
 yield * later.moveTo(id, "wait", { sendAt: newTime });
 ```
 
-A job on a schedule is the stock `cron` worker's, through `schedule` in `iii-effect-adapters`. When a run needs retries, a history or a question, each fire starts a record keyed by its time, so a fire delivered twice starts one record, and `missed: { run: "once" }` catches up a night the worker was down:
+A job on a schedule is the stock `cron` worker's: see [A flow on a schedule](#a-flow-on-a-schedule). A job that only calls one function needs no flow: `schedule` alone does it.
 
-```ts
-const nightly = schedule(
-  {
-    id: "reports::nightly",
-    cron: "0 0 3 * * *",
-    description: "Starts the nightly report.",
-    missed: { run: "once", scope: "reports-jobs" },
-  },
-  ({ scheduled }) =>
-    report
-      .start(`nightly/${scheduled.toISOString()}`, {
-        night: scheduled.toISOString(),
-      })
-      .pipe(Effect.asVoid)
-);
-```
-
-A job that only calls one function needs no flow: `schedule` alone does it.
+**A time that moves.** A wait stage's `until` is read again on every sweep, so a time it reads from a setting (a wake-up time the person changes in the console) applies within `sweep` (30 seconds). A daily cue at such a time is a schedule that starts one record a day, a wait stage until the setting's time, and work stages that make the calls (play on the speakers, say a line). Its first work stage compares the time with the cue's and moves to an end stage when it is late, since a retry or a restart can make it late as well as a missed fire.
 
 ## Sets
 
@@ -308,4 +505,4 @@ A sweep reads every moving record, each on its own: one that cannot be read or f
 
 ## Tests
 
-`pnpm --filter iii-effect-flow test` runs on `iii-effect`'s test layer with an in-memory state worker: `tests/flow.test.ts` (a mail through every stage, retries at their time, `migrate`, a refused move, a hold, concurrency, a crash mid-try, catch-up, a timer caught up when the connection comes back), `tests/timed.test.ts` (a send at its time, cancelled and rescheduled from outside, a recurring job keyed by its fire) and `tests/defects.test.ts` (each failure the package guards against, made to happen: ended records deleted after their time, a set's `done` once by key and never on part of a set, a lost count recounted, keys of their own on each visit, a lease a live copy respects and a dead one gives up, a leftover lease of this process freed, one bad record not stopping the sweep, a reminder sent again after a crash, the list). `live/restart.ts` runs a record and a set on a real engine across an engine restart, and deletes what it wrote. Every wait in the tests is on a condition, polled until it holds (`until` and `untilEffect` in `tests/harness.ts`); none is a fixed pause.
+`pnpm --filter iii-effect-flow test` runs on `iii-effect`'s test layer with an in-memory state worker: `tests/flow.test.ts` (a mail through every stage, retries at their time, `migrate`, a refused move, a hold, concurrency, a crash mid-try, catch-up, a timer caught up when the connection comes back), `tests/timed.test.ts` (a send at its time, cancelled and rescheduled from outside, a recurring job keyed by its fire), `tests/examples.test.ts` (both examples above end to end, and that this README shows them as they are) and `tests/defects.test.ts` (each failure the package guards against, made to happen: ended records deleted after their time, a set's `done` once by key and never on part of a set, a lost count recounted, keys of their own on each visit, a lease a live copy respects and a dead one gives up, a leftover lease of this process freed, one bad record not stopping the sweep, a reminder sent again after a crash, the list). `live/restart.ts` runs a record and a set on a real engine across an engine restart, and deletes what it wrote. Every wait in the tests is on a condition, polled until it holds (`until` and `untilEffect` in `tests/harness.ts`); none is a fixed pause.
