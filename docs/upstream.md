@@ -16,12 +16,12 @@ Every entry was checked against iii `ba3b5fe` (0.28.0-rc.4), iii-hq/workers `50b
 
 | Status                    | Entries |
 | ------------------------- | ------: |
-| Filed                     |      23 |
+| Filed                     |      25 |
 | To file as a pull request |      99 |
 | To file as an issue       |      20 |
 | Ours, not upstream        |      20 |
 | Withdrawn                 |      13 |
-| **All**                   | **175** |
+| **All**                   | **177** |
 
 | Filing | Entry | State |
 | --- | --- | --- |
@@ -45,6 +45,8 @@ Every entry was checked against iii `ba3b5fe` (0.28.0-rc.4), iii-hq/workers `50b
 | [iii-hq/workers#2109](https://github.com/iii-hq/workers/pull/2109) | [`provider-anthropic`: list only Anthropic's models from a multi-vendor gateway](#provider-anthropic-list-only-anthropics-models-from-a-multi-vendor-gateway) | merged |
 | [iii-hq/workers#2120](https://github.com/iii-hq/workers/pull/2120) | [`provider-anthropic`: honour `response_format` with structured outputs](#provider-anthropic-honour-responseformat-with-structured-outputs) | open |
 | [iii-hq/workers#2179](https://github.com/iii-hq/workers/pull/2179) | [`browser`: a proxy per private tab](#browser-a-proxy-per-private-tab) | open |
+| [iii-hq/workers#2178](https://github.com/iii-hq/workers/pull/2178) | [`validate_worker`: warn on skill docs and READMEs that depart from the guidelines](#validateworker-warn-on-skill-docs-and-readmes-that-depart-from-the-guidelines) | open |
+| [iii-hq/workers#2177](https://github.com/iii-hq/workers/pull/2177) | [`sandbox-libkrun`: accept `repo` in a local worker's manifest](#sandbox-libkrun-accept-repo-in-a-local-workers-manifest) | open |
 | [Effect-TS/tsgo#1195](https://github.com/Effect-TS/tsgo/pull/1195) | [`processEnv`: a write is not a read](#processenv-a-write-is-not-a-read) | merged as `99d3616` |
 | [Effect-TS/tsgo#1197](https://github.com/Effect-TS/tsgo/pull/1197) | [Say which tsrs build `effect-tsgo tsrs` runs](#say-which-tsrs-build-effect-tsgo-tsrs-runs) | open |
 | [haydenbleasel/ultracite#903](https://github.com/haydenbleasel/ultracite/pull/903) | [Ultracite: Effect's diagnostics without patching Oxlint](#ultracite-effects-diagnostics-without-patching-oxlint) | merged as `b1683c3` |
@@ -874,6 +876,18 @@ Status: **pr** to iii-hq/workers (`browser`).
 
 To sign in, `web-sessions` types a password through `browser::act { action: "type", text }`. The value crosses the engine in that call, and only `III_DISABLE_TRACE_PAYLOADS` on the browser worker keeps it out of its traces. With `act { action: "type", secret: "secret://NAME" }`, resolved by `browser` through `secrets::resolve` with itself as consumer, the value would never leave the secret store and the browser. Blanking what can be read back (snapshots, evaluation, the live view) still belongs in `browser`.
 
+### `validate_worker`: warn on skill docs and READMEs that depart from the guidelines
+
+Status: **filed** [iii-hq/workers#2178](https://github.com/iii-hq/workers/pull/2178), open.
+
+iii has no worker linter: `validate_worker.py` checks a changed worker's manifest, README presence and tests, and `collect_worker_interface.py` its schemas, but nothing reads `skills/SKILL.md` against `DOCUMENTATION_GUIDELINES.md` or `README.md` against `worker-readme.md`. The pull request adds `.github/scripts/worker_docs.py` and has `validate_worker.py` print each departure as a `::warning::`, never a failure: on its base, 139 warnings on 67 of the 94 workers. Our `pnpm check:worker` keeps the same rules as errors, since iii's check runs only in iii's repository ([iii-way.md](iii-way.md#pnpm-checkworker-against-iiis-own-checks)).
+
+### `sandbox-libkrun`: accept `repo` in a local worker's manifest
+
+Status: **filed** [iii-hq/workers#2177](https://github.com/iii-hq/workers/pull/2177), open.
+
+The Registry's publishing guide puts `repo:` in `iii.worker.yaml`; the strict key check a local (`path://`) worker passes before `sandbox::build`, `prepare` or `start` (`sandbox-libkrun/src/cli/project.rs:255`, `local_worker.rs:1027`) refused it as an unknown key. Every worker of ours sets `repo`, so one run from its folder in a VM would be refused. The pull request accepts it as publish metadata, never read. The manifest reference still leaves it out ("Docs that disagree with the engine").
+
 ## To iii: layers
 
 ### Layers for a person's own data
@@ -905,7 +919,7 @@ Status: **pr** to iii-hq/iii (`docs/`), one pull request.
 - The queues page says a subscriber without a `group` "has its own durable queue" (`queues.mdx:595`); it is durable for 30 s after its worker goes.
 - The Node SDK reference says an observer's default `id` is "stable across replays" (`sdk-node.mdx:321,1099`) without saying a restarted process gets a new one.
 - The engine protocol page lists a Prometheus endpoint on 9464 and metric names ending `.bytes` (`engine-protocol.mdx:33,1485-1489`); the engine refuses `prometheus` (`metrics.rs:80`) and the SDK sends `iii.worker.memory.rss`. The open #2410 repeats the port.
-- The manifest page says Compose "reads two fields" (`worker-manifest.mdx:12-16`); it reads `name`, `scripts.start`, `runtime` and `iii_engine_version`, and iii's own manifests use `language`, `bin`, `config` and `targets`, which the page does not list. It also asks for semver ranges in `dependencies`, while all 207 entries in iii's manifests are `latest`, and allows names the publish check (#2650) refuses.
+- The manifest page says Compose "reads two fields" (`worker-manifest.mdx:12-16`); it reads `name`, `scripts.start`, `runtime` and `iii_engine_version`, and iii's own manifests use `language`, `bin`, `config` and `targets`, which the page does not list. It also asks for semver ranges in `dependencies`, while all 207 entries in iii's manifests are `latest`, and allows names the publish check (#2650) refuses. Its publish metadata (`worker-manifest.mdx:193,210`) leaves out `repo`, which the Registry's publishing guide puts in its example manifest (#2177).
 - The configuration page says the console builds a form from an entry's schema (`configuration.mdx:82-84`); `ade`'s README says it does not.
 
 ### List `engine::metrics::list` with the other engine functions
