@@ -35,6 +35,8 @@
         // The unstable Effect modules this repository builds on, each on purpose; any other one
         // warns, which fails the check.
         "allowedUnstableApis": [
+          // iii-effect-ui: one atom registry for a worker's page in React.
+          "@effect/atom-react/RegistryContext",
           // iii-effect: spans into iii's traces.
           "@effect/opentelemetry/OtelTracer",
           // iii-effect-adapters: AI tools as iii functions.
