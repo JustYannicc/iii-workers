@@ -2,7 +2,7 @@
 // Weather for a place in Switzerland: MeteoSwiss's local forecast, the one its app shows for each
 // postcode, and MeteoSwiss's official warnings as it publishes them in CAP through MeteoAlarm.
 import { Schema } from "effect";
-import { defineFunction } from "iii-effect";
+import { defineFunction } from "iii-effect/contract";
 
 import { NotFound, SourceFailure } from "./errors.ts";
 import { Day, language, optional, Point, Postcode } from "./shared.ts";

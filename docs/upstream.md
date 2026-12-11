@@ -16,25 +16,12 @@ Every entry was checked on 8 December 2026 against iii `ba3b5fe` (0.28.0-rc.4), 
 
 | Status                    | Entries |
 | ------------------------- | ------: |
-| Filed                     |      18 |
-| To file as a pull request |      73 |
+| Filed                     |      19 |
+| To file as a pull request |      78 |
 | To file as an issue       |      18 |
 | Ours, not upstream        |      19 |
 | Withdrawn                 |      12 |
-| **All**                   | **140** |
-| **All**                   | **136** |
-| Filed                     |      14 |
-| To file as a pull request |      71 |
-| To file as an issue       |      18 |
-| Ours, not upstream        |      19 |
-| Withdrawn                 |      11 |
-| **All**                   | **133** |
-| Filed                     |      15 |
-| To file as a pull request |      74 |
-| To file as an issue       |      18 |
-| Ours, not upstream        |      19 |
-| Withdrawn                 |      11 |
-| **All**                   | **137** |
+| **All**                   | **146** |
 
 | Filing | Entry | State |
 | --- | --- | --- |

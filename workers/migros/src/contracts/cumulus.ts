@@ -2,7 +2,7 @@
 // Cumulus, Migros's loyalty programme: points, coupons to load onto the card, vouchers, and the
 // receipts of what was bought in stores and online.
 import { Schema } from "effect";
-import { defineFunction } from "iii-effect";
+import { defineFunction } from "iii-effect/contract";
 
 import {
   account,

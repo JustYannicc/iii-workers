@@ -2,7 +2,7 @@
 // Tickets: what the person bought, their own offers for a journey, buying, refunding, a ticket's
 // PDF, and showing one at inspection.
 import { Schema } from "effect";
-import { defineFunction } from "iii-effect";
+import { defineFunction } from "iii-effect/contract";
 
 import {
   Changed,

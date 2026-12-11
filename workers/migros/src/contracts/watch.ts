@@ -3,9 +3,9 @@
 // product in the cart going out of stock. The shop pushes nothing, so migros::watch::check looks
 // on a schedule, no more often than a person would, and raises the events for what changed.
 import { Context, Effect, Schema } from "effect";
-import { defineFunction } from "iii-effect";
 import type { EvlogLogger } from "iii-effect";
 import { schedule } from "iii-effect-adapters/schedule";
+import { defineFunction } from "iii-effect/contract";
 
 import { OrderState } from "./orders.ts";
 import {

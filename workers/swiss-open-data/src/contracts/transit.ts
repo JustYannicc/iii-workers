@@ -4,7 +4,7 @@
 // transport.opendata.ch (the national timetable and real-time feeds of opentransportdata.swiss)
 // and SBB's rail traffic information.
 import { Schema } from "effect";
-import { defineFunction } from "iii-effect";
+import { defineFunction } from "iii-effect/contract";
 
 import { NotFound, SourceFailure } from "./errors.ts";
 import { limit, optional, Point } from "./shared.ts";

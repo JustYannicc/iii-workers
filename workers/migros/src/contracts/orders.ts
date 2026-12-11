@@ -7,7 +7,7 @@
 // sees shows exactly what will be bought, when, where, how it is paid and for how much. Right
 // before placing it reads all five again and refuses with Changed if any differs.
 import { Schema } from "effect";
-import { defineFunction } from "iii-effect";
+import { defineFunction } from "iii-effect/contract";
 
 import {
   Address,

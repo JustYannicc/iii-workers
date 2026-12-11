@@ -1,7 +1,7 @@
 // The account itself: travelcards on the SwissPass, the person's details, the people they travel
 // with, their payment methods and their saved journeys.
 import { Schema } from "effect";
-import { defineFunction } from "iii-effect";
+import { defineFunction } from "iii-effect/contract";
 
 import { NeedsAnotherRoute } from "./errors.ts";
 import { account, Class, Day, needs, WEB } from "./shared.ts";

@@ -2,7 +2,7 @@
 // Finding things and filling the cart: the catalogue (no account needed), the account's favourites and
 // shopping lists, and the cart with its substitution rules.
 import { Schema } from "effect";
-import { defineFunction } from "iii-effect";
+import { defineFunction } from "iii-effect/contract";
 
 import {
   account,
