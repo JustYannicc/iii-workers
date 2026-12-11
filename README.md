@@ -20,6 +20,7 @@ Layers and tools beside iii's own workers.
 | --- | --- |
 | [agent-guard](workers/agent-guard) | Keeps every agent session away from the functions on its list, through the agent harness's pre-call hook. |
 | [anki](workers/anki) | Anki flashcards kept by the engine, with decks, notes, cards, reviews, media, stats and sync with your own Anki sync server. |
+| [audiobook-feed](workers/audiobook-feed) | Your audiobooks as private podcast feeds, one per book and one for the whole library, served from the engine and kept up to date. |
 | [connect](workers/connect) | Connects accounts of outside services by sign-in, keeps them renewed, and sends requests as them. |
 | [events](workers/events) | Makes the engine's wide events searchable by any field. |
 | [gateway](workers/gateway) | The model front door in front of CLIProxyAPI. Relays model traffic and records each turn, and reads accounts with their limits, models and usage. |
@@ -64,6 +65,7 @@ One outside product each, reached as the accounts a person connected through `co
 
 | Worker | What it does |
 | --- | --- |
+| [audible](workers/audible) | A person's Audible library, listening progress, catalogue, wishlist, membership and purchases, playable copies of their books in storage, and events for new books and wishlist sales. |
 | [exa](workers/exa) | Exa's web search, answers with citations and page contents as functions, for any Exa key connected through connect. |
 | [firecrawl](workers/firecrawl) | Searches the web, maps and crawls whole sites, and pulls structured data out of pages, through Firecrawl, for any Firecrawl key connected through connect. |
 | [gitlab](workers/gitlab) | GitLab merge requests, pipelines and job logs, issues, repositories and search as functions, for any GitLab instance and account connected through Connect. |
