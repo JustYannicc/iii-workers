@@ -558,13 +558,13 @@ The console (now the `ade` worker) requires a registered form for every entry an
 
 Status: **filed** [iii-hq/workers#2110](https://github.com/iii-hq/workers/pull/2110), merged as `865b5aa`.
 
-The worker passed its configuration's `token` to `gh` as written, so a `secret://` reference reached `gh` as the token. The pull request resolves it through `secrets`, keeps a resolved token through a secrets outage for at most ten minutes after it was last confirmed, and asks GitHub again whose the token is when it changes (both from review). It is merged; until a stock release after 0.6.1 carries it, the fork's branch runs in place of stock `github`.
+The worker passed its configuration's `token` to `gh` as written, so a `secret://` reference reached `gh` as the token. The pull request resolves it through `secrets`, keeps a resolved token through a secrets outage for at most ten minutes after it was last confirmed, and asks GitHub again whose the token is when it changes (both from review). Released in `github` 0.6.2.
 
 ### `github`: more than one account
 
-Status: **pr** to iii-hq/workers (`github`), after #2110, in the shape #2111 uses for Slack workspaces.
+Status: **pr** to iii-hq/workers (`github`).
 
-One worker acts with one token; a second account needs a second process with its own namespace and configuration name (`configuration.rs:30-38`), and every caller must name that namespace. A map of named tokens and an optional `account` on each function, as `gh auth switch` does for one `gh`.
+One worker acts with one token; a second account needs a second process with its own namespace and configuration name (`configuration.rs:30-38`), and every caller must name that namespace. A map of named tokens and an optional `account` on each function, as `gh auth switch` does for one `gh`, in the shape #2111 uses for Slack workspaces.
 
 ### `slack`: a person, several workspaces, tokens by reference
 
