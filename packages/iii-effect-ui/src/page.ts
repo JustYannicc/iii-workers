@@ -93,6 +93,15 @@ const onReturn = (changed: () => void) => {
 };
 
 /**
+ * 16 random bytes as hex. Not `crypto.randomUUID`: browsers offer it only on secure pages, and
+ * iii's console is often reached over plain http on a private network.
+ */
+const randomId = () =>
+  Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) =>
+    byte.toString(16).padStart(2, "0")
+  ).join("");
+
+/**
  * Counts the calls of `sources` while it runs. With no sources, or when the console refuses to
  * observe them, it counts the times the person comes back to the tab instead, as iii's
  * useWorkerLive does; with no sources it registers nothing with the engine.
@@ -119,8 +128,8 @@ export const changes = (
 const observeAll = (sources: readonly Source[], changed: () => void) =>
   Effect.gen(function* observeSources() {
     const worker = yield* IIIWorker;
-    // Unique per tab: every page bundles its own copy of this module.
-    const id = `iii-effect-ui::changed::${crypto.randomUUID()}`;
+    // Unique per tab: every page bundles its own copy of this module, so a counter is not.
+    const id = `iii-effect-ui::changed::${randomId()}`;
     yield* worker.register(
       id,
       async () => {

@@ -132,3 +132,18 @@ await test("a query with nothing to watch registers nothing with the engine", as
   await Effect.runPromise(AtomRegistry.getResult(registry, greetings));
   assert.equal(console.observers.length, 0);
 });
+
+await test("a watched query works where crypto.randomUUID does not, as on a plain-http page", async () => {
+  const original: unknown = Reflect.get(crypto, "randomUUID");
+  Reflect.set(crypto, "randomUUID", undefined);
+  try {
+    const console = fakeConsole(() => ({ greetings: [] }));
+    const registry = console.registry();
+    const greetings = query(recent, {}, [greet]);
+    registry.mount(greetings);
+    await Effect.runPromise(AtomRegistry.getResult(registry, greetings));
+    assert.equal(console.observers.length, 1);
+  } finally {
+    Reflect.set(crypto, "randomUUID", original);
+  }
+});
