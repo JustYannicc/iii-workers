@@ -25,6 +25,7 @@ import {
   isRecord,
   manifestProblems,
   permissionProblems,
+  projectsOf,
   readJson,
   text,
   tsconfigProblems,
@@ -40,10 +41,13 @@ const sdk = text(
     : undefined
 );
 
-/** The worker's tsconfig.json; a comment or trailing comma makes it unreadable here. */
-const tsconfigOf = (dir: string): Record<string, unknown> | undefined => {
+/** One of the worker's tsconfigs; missing, a comment or a trailing comma makes it unreadable here. */
+const tsconfigOf = (
+  dir: string,
+  project: string
+): Record<string, unknown> | undefined => {
   try {
-    return readJson(path.join(dir, "tsconfig.json"));
+    return readJson(path.join(dir, project));
   } catch {
     return undefined;
   }
@@ -192,7 +196,11 @@ const checkWorker = async (folder: string): Promise<string[]> => {
   return [
     ...naming,
     ...manifestProblems(read("iii.worker.yaml"), pkg, engineRange(sdk)),
-    ...tsconfigProblems(tsconfigOf(dir)),
+    ...(
+      projectsOf(
+        text(isRecord(pkg.scripts) ? pkg.scripts.typecheck : undefined)
+      ) ?? ["tsconfig.json"]
+    ).flatMap((project) => tsconfigProblems(project, tsconfigOf(dir, project))),
     ...functionProblems(registered, prefixes),
     ...onBehalfProblems(actsFor, source),
     ...permissionProblems(read("iii-permissions.yaml"), known, reloadHook),

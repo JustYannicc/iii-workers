@@ -2,6 +2,7 @@
 // Each rule takes what it reads as plain values and returns the problems it finds, one sentence
 // each, so the rules can be tested without a worker on disk. check-worker.ts reads the workers.
 import { readFileSync } from "node:fs";
+import path from "node:path";
 
 import { parse } from "yaml";
 
@@ -183,30 +184,59 @@ const MANIFEST_RULES: readonly ManifestRule[] = [
       : `package.json typecheck is not \`tsc --noEmit -p <tsconfig>\`, so pnpm typecheck finds no project of it to check with tsc and tsrs. Fix: \`"typecheck": "${TYPECHECK}"\``,
 ];
 
+/** The repository's files a worker's `project` extends, as paths from the repository's root. */
+const extendedFiles = (project: string, extended: unknown): string[] =>
+  (Array.isArray(extended) ? extended : [extended])
+    .filter(
+      (entry): entry is string =>
+        typeof entry === "string" && entry.startsWith(".")
+    )
+    .map((entry) =>
+      path.posix.normalize(
+        path.posix.join("workers/w", path.posix.dirname(project), entry)
+      )
+    );
+
 /**
- * The worker's `tsconfig.json` takes the repository's options, Effect's diagnostics among them:
- * `extends` the base, and no `plugins` of its own, which would replace the base's whole list.
+ * One of a worker's projects (`tsconfig.json`, or another its `typecheck` names, such as a page's
+ * `ui/tsconfig.json`) takes Effect's diagnostics, and sets no `plugins` of its own, which would
+ * replace them. The worker's own extends the base; another may extend another config beside
+ * `tsconfig.effect.json`, as a page does iii's console config.
  */
 export const tsconfigProblems = (
+  project: string,
   tsconfig: Record<string, unknown> | undefined
-): string[] =>
-  tsconfig === undefined
-    ? [
-        "tsconfig.json is not plain JSON (a comment or a trailing comma). Fix: keep it as workers/greeter/tsconfig.json has it",
-      ]
-    : [
-        ...(tsconfig.extends === "../../tsconfig.base.json"
-          ? []
-          : [
-              'tsconfig.json does not extend the repository\'s, so the type check runs without its options and Effect\'s diagnostics. Fix: `"extends": "../../tsconfig.base.json"`',
-            ]),
-        ...(isRecord(tsconfig.compilerOptions) &&
-        "plugins" in tsconfig.compilerOptions
-          ? [
-              "tsconfig.json sets compilerOptions.plugins, which replaces the base's and turns Effect's diagnostics off. Fix: remove it; keep a diagnostic on purpose with @effect-diagnostics-next-line (AGENTS.md)",
-            ]
-          : []),
-      ];
+): string[] => {
+  if (tsconfig === undefined) {
+    return [
+      `${project} cannot be read as plain JSON (missing, a comment or a trailing comma). Fix: keep it as workers/greeter has it`,
+    ];
+  }
+  const extended = extendedFiles(project, tsconfig.extends);
+  const own = project === "tsconfig.json";
+  const reaches = own
+    ? extended.includes("tsconfig.base.json")
+    : extended.some(
+        (file) =>
+          file === "tsconfig.base.json" || file === "tsconfig.effect.json"
+      );
+  const fix = own
+    ? '`"extends": "../../tsconfig.base.json"`'
+    : '`"extends": ["<its own base>", "../../../tsconfig.effect.json"]`, as workers/greeter/ui/tsconfig.json has it';
+  return [
+    ...(reaches
+      ? []
+      : [
+          `${project} does not extend ${own ? "the repository's" : "tsconfig.effect.json"}, so Effect's diagnostics do not run on it. Fix: ${fix}`,
+        ]),
+    ...(isRecord(tsconfig.compilerOptions) &&
+    "plugins" in tsconfig.compilerOptions
+      ? [
+          `${project} sets compilerOptions.plugins, which replaces Effect's and turns its diagnostics off. Fix: remove it; keep a diagnostic on purpose with @effect-diagnostics-next-line (AGENTS.md)`,
+        ]
+      : []),
+  ];
+};
 
 /** `iii.worker.yaml` against `package.json` and the engine range of the pinned SDK. */
 export const manifestProblems = (

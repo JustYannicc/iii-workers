@@ -108,25 +108,47 @@ await test("the typecheck script is tsc on the worker's projects, as every branc
   }
 });
 
-await test("a worker's tsconfig extends the base and keeps its plugins", () => {
-  const base = {
+await test("every project of a worker takes Effect's diagnostics and keeps their plugins", () => {
+  const own = {
     extends: "../../tsconfig.base.json",
     include: ["src", "tests"],
   };
-  assert.deepEqual(tsconfigProblems(base), []);
-  assert.deepEqual(tsconfigProblems(undefined), [
-    "tsconfig.json is not plain JSON (a comment or a trailing comma)",
+  assert.deepEqual(tsconfigProblems("tsconfig.json", own), []);
+  const page = {
+    extends: [
+      "@iii-dev/console-ui/tsconfig.worker-ui.json",
+      "../../../tsconfig.effect.json",
+    ],
+  };
+  assert.deepEqual(tsconfigProblems("ui/tsconfig.json", page), []);
+  assert.deepEqual(tsconfigProblems("tsconfig.json", undefined), [
+    "tsconfig.json cannot be read as plain JSON (missing, a comment or a trailing comma)",
   ]);
   assert.deepEqual(
-    tsconfigProblems({
-      ...base,
+    tsconfigProblems("tsconfig.json", {
+      ...own,
       compilerOptions: { plugins: [] },
       extends: "x",
     }),
     [
-      "tsconfig.json does not extend the repository's, so the type check runs without its options and Effect's diagnostics",
-      "tsconfig.json sets compilerOptions.plugins, which replaces the base's and turns Effect's diagnostics off",
+      "tsconfig.json does not extend the repository's, so Effect's diagnostics do not run on it",
+      "tsconfig.json sets compilerOptions.plugins, which replaces Effect's and turns its diagnostics off",
     ]
+  );
+  // A page on iii's console config alone gets no Effect diagnostics; the worker's own may not
+  // swap the base for tsconfig.effect.json, which carries none of its options.
+  assert.deepEqual(
+    tsconfigProblems("ui/tsconfig.json", {
+      extends: "@iii-dev/console-ui/tsconfig.worker-ui.json",
+    }),
+    [
+      "ui/tsconfig.json does not extend tsconfig.effect.json, so Effect's diagnostics do not run on it",
+    ]
+  );
+  assert.equal(
+    tsconfigProblems("tsconfig.json", { extends: "../../tsconfig.effect.json" })
+      .length,
+    1
   );
 });
 

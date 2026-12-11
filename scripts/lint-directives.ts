@@ -41,8 +41,9 @@ const REASON = /^\s+--\s+\S/u;
 export const EFFECT_SUPPRESSIONS: Readonly<Record<string, number>> = {
   // Schema.Number is what defineFunction and defineSettings must refuse.
   "packages/iii-effect/tests/contract.test.ts": 3,
-  // Contracts that must not compile: @ts-expect-error does not cover Effect's diagnostics
-  // (https://github.com/Effect-TS/tsgo/issues/1101).
+  // Type-level tests: 4 contracts that must not compile, where @ts-expect-error does not cover
+  // Effect's diagnostics (https://github.com/Effect-TS/tsgo/issues/1101), and the plain Error one of
+  // them must refuse.
   "packages/iii-effect/tests/types.test.ts": 5,
 };
 

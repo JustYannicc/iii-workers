@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
+  canaryProblem,
   diagnosticsOf,
   projectProblems,
   shipsTsrs,
@@ -89,4 +90,12 @@ await test("tsrs runs where @effect/tsgo ships it; musl and 32-bit ARM are skipp
   assert.equal(shipsTsrs(tsrsTarget("linux", "x64", undefined)), false);
   assert.equal(shipsTsrs(tsrsTarget("linux", "arm", "2.36")), false);
   assert.equal(shipsTsrs(tsrsTarget("freebsd", "x64", undefined)), false);
+});
+
+await test("the canary fails the check when its floating Effect goes unreported", () => {
+  assert.deepEqual(canaryProblem({ exitCode: 2, output: floating }), []);
+  assert.match(
+    canaryProblem({ exitCode: 0, output: "" })[0] ?? "",
+    /did not report the canary's floating Effect/u
+  );
 });

@@ -165,6 +165,21 @@ const check = async (
 const shown = (output: string) =>
   output.trim() === "" ? "(nothing)" : output.trimEnd();
 
+/** A floating Effect that tsrs must report, or Effect's diagnostics did not load. */
+const CANARY = {
+  dir: "packages/iii-effect",
+  tsconfig: "typecheck-canary/tsconfig.json",
+};
+const FLOATING_EFFECT = "TS377001";
+
+/** The problem when the canary's floating Effect went unreported. */
+export const canaryProblem = (tsrs: Checked): string[] =>
+  tsrs.output.includes(FLOATING_EFFECT)
+    ? []
+    : [
+        `${CANARY.dir}/${CANARY.tsconfig}: tsrs did not report the canary's floating Effect (${FLOATING_EFFECT}), so Effect's diagnostics did not load and their silence means nothing. Fix: check tsconfig.effect.json and the @effect/tsgo install.\n${shown(tsrs.output)}`,
+      ];
+
 /** The problems of one project: what tsc reports, Effect's findings, and any disagreement. */
 export const projectProblems = (
   name: string,
@@ -280,7 +295,23 @@ const main = async () => {
     }),
     Math.max(2, Math.floor(availableParallelism() / 2))
   );
-  const all = [...unreadable, ...problems.flat()];
+  const canary = runTsrs
+    ? canaryProblem(
+        await check(
+          [
+            EFFECT_TSGO,
+            "tsrs",
+            "--noEmit",
+            "--pretty",
+            "false",
+            "-p",
+            CANARY.tsconfig,
+          ],
+          path.join(root, CANARY.dir)
+        )
+      )
+    : [];
+  const all = [...unreadable, ...canary, ...problems.flat()];
   for (const problem of all) {
     console.error(`\n${problem}`);
   }
