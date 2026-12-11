@@ -872,16 +872,17 @@ To sign in, `web-sessions` types a password through `browser::act { action: "typ
 
 ### Layers for a person's own data
 
-Status: **issue** to iii-hq/workers, one design question for all four.
+Status: **issue** to iii-hq/workers, one design question for all five.
 
-iii has no layer for a person's tasks, calendar, contacts or music, so a registry worker that wants to file a task, find free time, ask who an address belongs to or play a playlist has to know whose service it is. The proposal is the shape `llm-router` and `judge` already use: a stock worker that names accounts and forwards each call to a provider worker. What each would offer, taken from ours:
+iii has no layer for a person's tasks, calendar, contacts, music or photos, so a registry worker that wants to file a task, find free time, ask who an address belongs to or play a playlist has to know whose service it is. The proposal is the shape `llm-router` and `judge` already use: a stock worker that names accounts and forwards each call to a provider worker. What each would offer, taken from ours:
 
 - `tasks`: create, list, get, update and complete a task (title, notes, due date, priority, labels, a list). `kanban` is a board for agent work in one `board.json` with no due dates; a store seam on it would fit badly. Ours: `todoist`.
 - `calendar`: `agenda` across accounts, `calendars::list`, `free-busy`, `events::get`, `events::create`, `events::respond`. Ours: `google-calendar`.
 - `contacts`: `people::search`, `get`, `list`, `create`, `update`, `delete`, `groups::list`, vCard import and export. Ours: `google-contacts`.
 - `playback`: devices, state, play, pause, next, volume, queue. Ours: `spotify`.
+- `photos`: `add` (bytes inline or from `storage`, album, when and where taken, description), `get`, `list`, `search`, `albums::list`, `create`, `add`, `remove`, and `on-added`. Nothing in iii holds photos: `storage` keeps objects with no date or album, `image-resize` only resizes. Ours is already this layer under the stock-style name `photos` (a bare noun this repository keeps for layers), with `google-photos` behind it serving `google-photos::photos::*`; its backend contract is in `workers/photos/README.md`. If iii ships its own `photos`, ours steps aside: its libraries move behind the stock one, since an engine runs one worker per name.
 
-Ask which, if any, they would want as stock layers, and whether they would name them; until then ours answer under their own ids (`google-calendar::`, `google-contacts::`), so they never collide with a stock one.
+Ask which, if any, they would want as stock layers, and whether they would name them; until then ours answer under their own ids (`google-calendar::`, `google-contacts::`), so they never collide with a stock one. `photos` is the exception: it takes the name a stock layer would likely take, and gives way to a stock `photos` the day iii ships one.
 
 ### A search layer
 
@@ -1043,9 +1044,9 @@ Status: **ours**. Idle means no request for 500 ms, as in Playwright, which disc
 
 Status: **ours**. Searching a password manager's items belongs to the store worker's own functions, as the `secrets` store spec says.
 
-### Documents, meetings, photos
+### Documents and meetings
 
-Status: **ours**. No layer is missing: `document` turns Office files into Markdown, and Meet's recordings and Photos' items go to our `media` and to `voice`.
+Status: **ours**. No layer is missing: `document` turns Office files into Markdown, and Meet's recordings go to our `media` and to `voice`. Photos are different: adding one to a person's library is one job many callers have, so it has a layer, `photos` (see [Layers for a person's own data](#layers-for-a-persons-own-data)); a photo's bytes still go to `media` and `storage`.
 
 ### mcp-server and our door
 

@@ -10,6 +10,7 @@ import path from "node:path";
 const root = path.resolve(import.meta.dirname, "..");
 const WORKER = "probe-worker";
 const SERVICE = "probe-service";
+const LAYER = "probe-layer";
 // What scaffolding and the checks write besides the two folders.
 const RESTORED = ["pnpm-lock.yaml", "README.md"];
 
@@ -27,12 +28,13 @@ const dirty = execFileSync(
     ...RESTORED,
     `workers/${WORKER}`,
     `workers/${SERVICE}`,
+    `workers/${LAYER}`,
   ],
   { cwd: root, encoding: "utf-8" }
 );
 if (dirty.trim() !== "") {
   console.error(
-    `check:templates writes ${RESTORED.join(", ")} and workers/${WORKER}, workers/${SERVICE}, and puts them back after; commit or set aside these changes first:\n${dirty}`
+    `check:templates writes ${RESTORED.join(", ")} and workers/${WORKER}, workers/${SERVICE}, workers/${LAYER}, and puts them back after; commit or set aside these changes first:\n${dirty}`
   );
   process.exit(2);
 }
@@ -41,10 +43,17 @@ let failed = false;
 try {
   run("pnpm", "new-worker", WORKER, "Probes that a new worker starts correct.");
   run("pnpm", "new-service", SERVICE, "Probe Service");
+  run(
+    "pnpm",
+    "new-worker",
+    LAYER,
+    "Probes that a new layer starts correct.",
+    "--layer"
+  );
   run("pnpm", "check");
   run("pnpm", "check:public");
   run("pnpm", "check:worker");
-  for (const folder of [WORKER, SERVICE]) {
+  for (const folder of [WORKER, SERVICE, LAYER]) {
     run("pnpm", "--filter", folder, "typecheck");
     run("pnpm", "--filter", folder, "test");
     run("pnpm", "pack-worker", folder);
@@ -55,7 +64,7 @@ try {
 } catch {
   failed = true;
 } finally {
-  for (const folder of [WORKER, SERVICE]) {
+  for (const folder of [WORKER, SERVICE, LAYER]) {
     rmSync(path.join(root, "workers", folder), {
       force: true,
       recursive: true,
@@ -74,5 +83,5 @@ if (failed) {
   process.exit(1);
 }
 console.log(
-  `\n${WORKER} and ${SERVICE}, fresh from the templates, pass every check.`
+  `\n${WORKER}, ${SERVICE} and ${LAYER}, fresh from the templates, pass every check.`
 );
