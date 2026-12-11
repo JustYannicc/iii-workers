@@ -8,3 +8,4 @@ build/
 .iii/
 # The maintainer's own deny patterns for check:public (host names that must not be published).
 .public-deny
+__pycache__/

@@ -224,6 +224,14 @@ if (existsSync(path.join(dir, "ui/build.mjs"))) {
     recursive: true,
   });
 }
+// A worker that drives a library of another language through a helper process (anki runs Anki's
+// own Python library) ships that helper's source beside its code, where it reads it: python/.
+if (existsSync(path.join(dir, "python"))) {
+  cpSync(path.join(dir, "python"), path.join(out, "python"), {
+    filter: (source) => !source.includes("__pycache__"),
+    recursive: true,
+  });
+}
 // Agents read SKILL.md from the bundle; `registry publish --skills` publishes the same folder.
 cpSync(path.join(dir, "skills"), path.join(out, "skills"), { recursive: true });
 // The bundle's manifest: everything is in dist/index.js, so it declares no dependencies, and no

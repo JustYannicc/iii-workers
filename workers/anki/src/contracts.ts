@@ -1,0 +1,95 @@
+// What the worker offers: ids, typed input and output, typed failures. A worker that calls these
+// imports this file (`import { notesAdd } from "anki/contracts"`). Sync and backups are in
+// contract/sync.ts, decks and note types in contract/decks.ts, notes and tags in
+// contract/notes.ts, cards, studying, due and history in contract/cards.ts, media, import and
+// export in contract/files.ts.
+export {
+  AnkiFailure,
+  BadInput,
+  ChangedSince,
+  DuplicateNote,
+  FullSyncRequired,
+  NotFound,
+  NotOffered,
+  NotSetUp,
+  NotSyncedYet,
+  Pending,
+  RuntimeUnavailable,
+  SyncFailed,
+  TooLarge,
+  WouldForceFullSync,
+} from "./contract/failures.ts";
+export {
+  cardsBury,
+  cardsFind,
+  cardsFlag,
+  cardsForget,
+  cardsGet,
+  cardsMove,
+  cardsReschedule,
+  cardsSuspend,
+  cardsUnbury,
+  cardsUnsuspend,
+  due,
+  DueEvent,
+  FinishedEvent,
+  onDeckFinished,
+  onDue,
+  reviewAnswer,
+  reviewNext,
+  reviewUndo,
+  reviewsList,
+  stats,
+} from "./contract/cards.ts";
+export {
+  decksCreate,
+  decksCreateFiltered,
+  decksDelete,
+  decksList,
+  decksRename,
+  fsrsOptimize,
+  fsrsSet,
+  noteTypesCreate,
+  noteTypesDelete,
+  noteTypesEdit,
+  noteTypesGet,
+  noteTypesList,
+  optionsGet,
+  optionsSet,
+} from "./contract/decks.ts";
+export {
+  exportDeck,
+  importDeck,
+  mediaAdd,
+  mediaCheck,
+  mediaDelete,
+  mediaGet,
+  mediaList,
+} from "./contract/files.ts";
+export {
+  notesAdd,
+  notesAddMany,
+  notesChangeType,
+  notesDelete,
+  notesFind,
+  notesFindReplace,
+  notesGet,
+  notesUpdate,
+  tagsAdd,
+  tagsList,
+  tagsRemove,
+  tagsRename,
+} from "./contract/notes.ts";
+export {
+  backupsCreate,
+  backupsList,
+  backupsRestore,
+  fullDownload,
+  fullUpload,
+  onSynced,
+  SyncedEvent,
+  sync,
+  syncStatus,
+  tick,
+} from "./contract/sync.ts";
+export { Bulk, Card, Note } from "./contract/shared.ts";
