@@ -38,6 +38,8 @@ const privateLines = [
   j("sk-", "ant-", "b".repeat(20)),
   j("xoxb-", "1234-abcdefghij"),
   j("AKIA", "ABCDEFGHIJKLMNOP"),
+  j("open; thr", "ead: Move GitHub to iii."),
+  j("| Looked ", "after by |"),
   j("alice", "@", "corp", ".co"),
   j("-----BEGIN OPENSSH ", "PRIVATE KEY-----"),
   // No scheme: a bare machine and port, an address and port.
@@ -51,6 +53,7 @@ const privateLines = [
 ];
 
 const publicLines = [
+  "    thread: Schema.String,",
   "https://iii.dev/docs/llms.txt",
   "ws://localhost:49134",
   j("ws://127.0.0.1", ":49134"),

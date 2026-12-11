@@ -2,7 +2,7 @@
 
 What we would change in other people's software so that ours works, and what we keep. Every entry below is one change, with one status line under its heading:
 
-- **filed**: a pull request or issue is open or closed upstream; the line links it, gives its state and names the one thread that looks after it until it is merged or closed.
+- **filed**: a pull request or issue is open or closed upstream; the line links it and gives its state.
 - **pr**: we have, or can write, the change; it goes out as a pull request with working code and tests their maintainers can merge as it stands, never a spec or a proposal on its own and never a draft. A change too big for one review goes out as its smallest complete piece, then the next.
 - **issue**: only where we cannot write the patch: the code is not public, or the decision is theirs before any code makes sense. It goes out with the evidence and the exact change asked for.
 - **ours**: not upstream, with the reason. Our service workers, our guard, the Effect layer and the 1Password store are ours to publish.
@@ -23,38 +23,23 @@ Every entry was checked on 8 December 2026 against iii `ba3b5fe` (0.28.0-rc.4), 
 | Withdrawn                 |      11 |
 | **All**                   | **130** |
 
-| Filing | Entry | State | Looked after by |
-| --- | --- | --- | --- |
-| [evloghq/evlog#1298](https://github.com/evloghq/evlog/pull/1298) | [Name a failure without a message in the pretty output](#name-a-failure-without-a-message-in-the-pretty-output) | merged as `e309a3c` | Upstream: evlog names a failure without a message |
-| [iii-hq/iii#2734](https://github.com/iii-hq/iii/pull/2734) | [Let a handler choose its error code](#let-a-handler-choose-its-error-code) | open | Upstream: Node SDK keeps a handler's error code |
-| [iii-hq/iii#2697](https://github.com/iii-hq/iii/issues/2697) | [Find a log record by what it holds](#find-a-log-record-by-what-it-holds) | open | Upstream: iii logs and wide events issue |
-| [iii-hq/workers#2117](https://github.com/iii-hq/workers/pull/2117) | [`secrets`: say when the master key is missing or wrong](#secrets-say-when-the-master-key-is-missing-or-wrong) | open | Plan secrets on 1Password for iii |
-| [iii-hq/workers#2116](https://github.com/iii-hq/workers/pull/2116) | [`approval-gate`: ask a policy function, and keep a floor no mode lifts](#approval-gate-ask-a-policy-function-and-keep-a-floor-no-mode-lifts) | open | Rules: the guard and rules::decide, first build |
-| [iii-hq/workers#2110](https://github.com/iii-hq/workers/pull/2110) | [`github`: take the token by reference](#github-take-the-token-by-reference) | merged as `865b5aa` | Move GitHub to iii |
-| [iii-hq/workers#2111](https://github.com/iii-hq/workers/pull/2111) | [`slack`: a person, several workspaces, tokens by reference](#slack-a-person-several-workspaces-tokens-by-reference) | open, conflicting | Move Slack to iii |
-| [iii-hq/workers#2112](https://github.com/iii-hq/workers/pull/2112) | [`email`: log in with OAuth](#email-log-in-with-oauth) | open | Move Google to iii: the whole suite |
-| [iii-hq/workers#2114](https://github.com/iii-hq/workers/pull/2114) | [`storage`: a bucket another worker serves](#storage-a-bucket-another-worker-serves) | open | Move Google to iii: the whole suite |
-| [iii-hq/workers#2108](https://github.com/iii-hq/workers/pull/2108) | [`mcp-client`: keep MCP Apps views and typed results](#mcp-client-keep-mcp-apps-views-and-typed-results) | merged | MCP importer: an MCP server becomes a worker, views kept |
-| [iii-hq/workers#2113](https://github.com/iii-hq/workers/pull/2113) | [`mcp-client`: sign in without pasting the callback](#mcp-client-sign-in-without-pasting-the-callback) | open | MCP importer: an MCP server becomes a worker, views kept |
-| [iii-hq/workers#2109](https://github.com/iii-hq/workers/pull/2109) | [`provider-anthropic`: list only Anthropic's models from a multi-vendor gateway](#provider-anthropic-list-only-anthropics-models-from-a-multi-vendor-gateway) | merged | Models: the gateway, first build |
-| [iii-hq/workers#2120](https://github.com/iii-hq/workers/pull/2120) | [`provider-anthropic`: honour `response_format` with structured outputs](#provider-anthropic-honour-responseformat-with-structured-outputs) | open | Effect's AI modules on iii's model stack |
+| Filing | Entry | State |
+| --- | --- | --- |
+| [evloghq/evlog#1298](https://github.com/evloghq/evlog/pull/1298) | [Name a failure without a message in the pretty output](#name-a-failure-without-a-message-in-the-pretty-output) | merged as `e309a3c` |
+| [iii-hq/iii#2734](https://github.com/iii-hq/iii/pull/2734) | [Let a handler choose its error code](#let-a-handler-choose-its-error-code) | open |
+| [iii-hq/iii#2697](https://github.com/iii-hq/iii/issues/2697) | [Find a log record by what it holds](#find-a-log-record-by-what-it-holds) | open |
+| [iii-hq/workers#2117](https://github.com/iii-hq/workers/pull/2117) | [`secrets`: say when the master key is missing or wrong](#secrets-say-when-the-master-key-is-missing-or-wrong) | open |
+| [iii-hq/workers#2116](https://github.com/iii-hq/workers/pull/2116) | [`approval-gate`: ask a policy function, and keep a floor no mode lifts](#approval-gate-ask-a-policy-function-and-keep-a-floor-no-mode-lifts) | open |
+| [iii-hq/workers#2110](https://github.com/iii-hq/workers/pull/2110) | [`github`: take the token by reference](#github-take-the-token-by-reference) | merged as `865b5aa` |
+| [iii-hq/workers#2111](https://github.com/iii-hq/workers/pull/2111) | [`slack`: a person, several workspaces, tokens by reference](#slack-a-person-several-workspaces-tokens-by-reference) | open, conflicting |
+| [iii-hq/workers#2112](https://github.com/iii-hq/workers/pull/2112) | [`email`: log in with OAuth](#email-log-in-with-oauth) | open |
+| [iii-hq/workers#2114](https://github.com/iii-hq/workers/pull/2114) | [`storage`: a bucket another worker serves](#storage-a-bucket-another-worker-serves) | open |
+| [iii-hq/workers#2108](https://github.com/iii-hq/workers/pull/2108) | [`mcp-client`: keep MCP Apps views and typed results](#mcp-client-keep-mcp-apps-views-and-typed-results) | merged |
+| [iii-hq/workers#2113](https://github.com/iii-hq/workers/pull/2113) | [`mcp-client`: sign in without pasting the callback](#mcp-client-sign-in-without-pasting-the-callback) | open |
+| [iii-hq/workers#2109](https://github.com/iii-hq/workers/pull/2109) | [`provider-anthropic`: list only Anthropic's models from a multi-vendor gateway](#provider-anthropic-list-only-anthropics-models-from-a-multi-vendor-gateway) | merged |
+| [iii-hq/workers#2120](https://github.com/iii-hq/workers/pull/2120) | [`provider-anthropic`: honour `response_format` with structured outputs](#provider-anthropic-honour-responseformat-with-structured-outputs) | open |
 
 <!-- pnpm upstream: to here -->
-
-## Order of filing
-
-Filed at most three a day across all repositories, and at most one new pull request a day to iii-hq/workers while six of ours are open there, so each lands with maintainers who have time to read it; the order is by what removes a workaround we carry or helps most users, smallest and least contested first. Each filing gets its own thread, started the day it goes out.
-
-1. [Let a handler choose its error code](#let-a-handler-choose-its-error-code) (iii, Node SDK)
-2. [Name a failure without a message in the pretty output](#name-a-failure-without-a-message-in-the-pretty-output) (evlog)
-3. [Find a log record by what it holds](#find-a-log-record-by-what-it-holds) (iii, the wide-events issue)
-4. [An `evlog/iii` integration](#an-evlogiii-integration) (evlog)
-5. [Allow savepoints inside a transaction](#allow-savepoints-inside-a-transaction) (workers, `database`)
-6. [Read the SDK's version without `../package.json`](#read-the-sdks-version-without-packagejson) (iii, Node SDK)
-7. [Tell a worker when its connection comes back](#tell-a-worker-when-its-connection-comes-back) (iii, Node SDK)
-8. [Request interception hangs `browser::dynamic-fetch`](#request-interception-hangs-browserdynamic-fetch) (workers, `browser`)
-9. [Metrics: a producer, the interval from the environment, one collect at shutdown](#metrics-a-producer-the-interval-from-the-environment-one-collect-at-shutdown) (iii, helpers)
-10. [Send error codes as codes](#send-error-codes-as-codes) (workers, `database` and `storage`)
 
 ## To evlog
 
@@ -66,7 +51,7 @@ Next to `evlog/effect`, `evlog/hono` and the other framework integrations, for p
 
 ### Name a failure without a message in the pretty output
 
-Status: **filed** [evloghq/evlog#1298](https://github.com/evloghq/evlog/pull/1298), merged as `e309a3c`; thread: Upstream: evlog names a failure without a message.
+Status: **filed** [evloghq/evlog#1298](https://github.com/evloghq/evlog/pull/1298), merged as `e309a3c`.
 
 A tagged error with no `message` is recorded correctly on the event, but the pretty renderer prints "Unknown error": `pickString` rejects an empty string (`pretty-error.ts:104-108`) and the entry prints only the message, never the name (`:428-431`). Falling back to the name, or printing `name: message`, makes it readable. Same code on `v3`.
 
@@ -82,7 +67,7 @@ The Effect page documents `traceparent` for `withLogger` but not that Effect's d
 
 ### Let a handler choose its error code
 
-Status: **filed** [iii-hq/iii#2734](https://github.com/iii-hq/iii/pull/2734), open; thread: Upstream: Node SDK keeps a handler's error code.
+Status: **filed** [iii-hq/iii#2734](https://github.com/iii-hq/iii/pull/2734), open.
 
 The Node SDK builds a handler's failure body itself (`handlerErrorBody`, `observable.ts:95-102`): `{ code: "invocation_failed", message, stacktrace }`, whatever was thrown, so a typed failure's code is lost and its stack reaches the caller. `deliverErrorBody` (`:109-120`) already keeps the code of a thrown `InvocationError`; the Go (`client.go:1904-1915`) and Rust (`dispatch.rs:278-300`) SDKs keep a typed error's code, and Go's comment says Node does too. Keeping it in Node and Python brings them level. A structured `data` field needs the protocol's `ErrorBody` (`engine/src/protocol.rs:1463`) and belongs in an issue (#2634 adds a `details` field for another reason). Removes most of `iii-effect`'s `src/wire.ts`, the JSON-in-the-message convention.
 
@@ -174,7 +159,7 @@ iii ships four SDKs at one version and no framework layer for any of them. The c
 
 ### Find a log record by what it holds
 
-Status: **filed** [iii-hq/iii#2697](https://github.com/iii-hq/iii/issues/2697), open; thread: Upstream: iii logs and wide events issue.
+Status: **filed** [iii-hq/iii#2697](https://github.com/iii-hq/iii/issues/2697), open.
 
 The write-up is [below](#logs-filter-by-attribute-keep-more-than-1000); it is also where every engine change wide events need is grouped.
 
@@ -264,7 +249,7 @@ Status: **pr** to iii-hq/iii (`engine/src/cli`): a version argument on `iii upda
 
 ### `compose::update`: a dry run
 
-Status: **pr** to iii-hq/iii (`crates/iii-compose`): prepared as `compose::update-check` on the fork branch `feat/compose-update-check`, not filed yet; filing waits for the ledger dispatcher; thread: Upstream: compose::update dry run, title to confirm.
+Status: **pr** to iii-hq/iii (`crates/iii-compose`): prepared as `compose::update-check` on the fork branch `feat/compose-update-check`, not filed yet.
 
 `compose::update` cannot say what it would change without changing it, so a host that wants to see or log what an update would move before running it resolves versions itself. The change adds `compose::update-check` beside it, as `compose::engine-check` sits beside `compose::engine-update`: it takes the update's `file`, `worker` and `workers`, runs the update's own resolution (one shared function, not a second resolver), and answers for each worker the locked version, the version it would get, the selector the file would declare, and why it stays (`current`, `pinned`, `path`, `not_requested`, `unreached`), writing, downloading and restarting nothing. Checked again at iii `ccc8151`: no dry run, plan or check exists for workers; `compose::engine-check` covers only the engine. A bare `compose::update` declares `latest` for every package it selects: only a named worker stays inside the selector the file declares.
 
@@ -488,13 +473,13 @@ Status: **pr** to iii-hq/workers (`browser`).
 
 ### `secrets`: check the caller on `access`, `set`, `delete` and `import`
 
-Status: **pr** to iii-hq/workers (`secrets`), held for a private report first; looked after by Plan secrets on 1Password for iii. _Security._
+Status: **pr** to iii-hq/workers (`secrets`), held for a private report first. _Security._
 
 `secrets::access`, `set`, `delete` and `import` do not read the caller (`functions.rs:181,234,247,315`); only `compare-and-set` and `resolve` do. A check works only if the console's calls can be told from a worker's, and on 0.27.1 they cannot: the console page calls as an anonymous browser connection and the CLI as `<host>:<pid>`, and nothing marks either as the person's in a way a program on the worker port could not copy. So the change needs, first, a mark on a console call that the engine or the console vouches for. The fork's branch `secrets/caller-checks` carries a check on worker names meanwhile. That a worker's name is a claim while the real worker is offline (the README's Limits) is the engine's question: related iii#2050.
 
 ### `secrets`: say when the master key is missing or wrong
 
-Status: **filed** [iii-hq/workers#2117](https://github.com/iii-hq/workers/pull/2117), open; thread: Plan secrets on 1Password for iii.
+Status: **filed** [iii-hq/workers#2117](https://github.com/iii-hq/workers/pull/2117), open.
 
 Review (11 December): the maintainer comment taken: rebuilt on `main`'s read-only `key_health` from #2134, so `status` writes nothing (`2282719`).
 
@@ -508,7 +493,7 @@ The vault keeps values in its own encrypted file and `Store` is concrete (`store
 
 ### `approval-gate`: ask a policy function, and keep a floor no mode lifts
 
-Status: **filed** [iii-hq/workers#2116](https://github.com/iii-hq/workers/pull/2116), open; thread: Rules: the guard and rules::decide, first build.
+Status: **filed** [iii-hq/workers#2116](https://github.com/iii-hq/workers/pull/2116), open.
 
 Review (11 December): both maintainer comments taken (`f966892a3`): an unreadable `--config` is told from an omitted one, and a malformed policy answer is reported without its value.
 
@@ -558,7 +543,7 @@ The console (now the `ade` worker) requires a registered form for every entry an
 
 ### `github`: take the token by reference
 
-Status: **filed** [iii-hq/workers#2110](https://github.com/iii-hq/workers/pull/2110), merged as `865b5aa`; thread: Move GitHub to iii.
+Status: **filed** [iii-hq/workers#2110](https://github.com/iii-hq/workers/pull/2110), merged as `865b5aa`.
 
 The worker passed its configuration's `token` to `gh` as written, so a `secret://` reference reached `gh` as the token. The pull request resolves it through `secrets`, keeps a resolved token through a secrets outage for at most ten minutes after it was last confirmed, and asks GitHub again whose the token is when it changes (both from review). It is merged; until a stock release after 0.6.1 carries it, the fork's branch runs in place of stock `github`.
 
@@ -570,7 +555,7 @@ One worker acts with one token; a second account needs a second process with its
 
 ### `slack`: a person, several workspaces, tokens by reference
 
-Status: **filed** [iii-hq/workers#2111](https://github.com/iii-hq/workers/pull/2111), open, conflicting; thread: Move Slack to iii.
+Status: **filed** [iii-hq/workers#2111](https://github.com/iii-hq/workers/pull/2111), open, conflicting.
 
 Review (11 December): one maintainer comment (reconnect Socket Mode when a reload changes the default workspace's app token) and four CodeRabbit comments, none answered since 8 December; the branch conflicts with `main`.
 
@@ -578,7 +563,7 @@ Review (11 December): one maintainer comment (reconnect Socket Mode when a reloa
 
 ### `email`: log in with OAuth
 
-Status: **filed** [iii-hq/workers#2112](https://github.com/iii-hq/workers/pull/2112), open; thread: Move Google to iii: the whole suite.
+Status: **filed** [iii-hq/workers#2112](https://github.com/iii-hq/workers/pull/2112), open.
 
 Review (11 December): both maintainer comments taken: OAuth refused without STARTTLS (`1b3b0fa9e`), a refused token retried only with another token (`d411ffa89`).
 
@@ -586,7 +571,7 @@ Review (11 December): both maintainer comments taken: OAuth refused without STAR
 
 ### `storage`: a bucket another worker serves
 
-Status: **filed** [iii-hq/workers#2114](https://github.com/iii-hq/workers/pull/2114), open; thread: Move Google to iii: the whole suite.
+Status: **filed** [iii-hq/workers#2114](https://github.com/iii-hq/workers/pull/2114), open.
 
 Review (11 December): both maintainer comments taken: a put whose reported size disagrees is refused (`93b239bd1`), an oversized body refused before decoding (`6629eb07b`).
 
@@ -594,13 +579,13 @@ A `provider: worker` bucket forwards `getObject` and the rest to `<worker>::stor
 
 ### `mcp-client`: keep MCP Apps views and typed results
 
-Status: **filed** [iii-hq/workers#2108](https://github.com/iii-hq/workers/pull/2108), merged; thread: MCP importer: an MCP server becomes a worker, views kept.
+Status: **filed** [iii-hq/workers#2108](https://github.com/iii-hq/workers/pull/2108), merged.
 
 Merged on 8 December 2026 (`0399dc8`); comes with the first `mcp-client` release after 0.2.2. What it does is [below](#mcp-client-keep-mcp-apps-views-and-typed-results-1).
 
 ### `mcp-client`: sign in without pasting the callback
 
-Status: **filed** [iii-hq/workers#2113](https://github.com/iii-hq/workers/pull/2113), open; thread: MCP importer: an MCP server becomes a worker, views kept.
+Status: **filed** [iii-hq/workers#2113](https://github.com/iii-hq/workers/pull/2113), open.
 
 Review (11 December): the maintainer comment taken: the README says the callback needs a private network, not an exposed port (`0c46c6a53`).
 
@@ -608,13 +593,13 @@ Review (11 December): the maintainer comment taken: the README says the callback
 
 ### `provider-anthropic`: list only Anthropic's models from a multi-vendor gateway
 
-Status: **filed** [iii-hq/workers#2109](https://github.com/iii-hq/workers/pull/2109), merged; thread: Models: the gateway, first build.
+Status: **filed** [iii-hq/workers#2109](https://github.com/iii-hq/workers/pull/2109), merged.
 
 Merged on 8 December 2026 as `12cf669`. `provider-anthropic` is still 1.3.8; until a release carries it, the stock worker lists other vendors' rows under `anthropic`.
 
 ### `provider-anthropic`: honour `response_format` with structured outputs
 
-Status: **filed** [iii-hq/workers#2120](https://github.com/iii-hq/workers/pull/2120), open; thread: Effect's AI modules on iii's model stack.
+Status: **filed** [iii-hq/workers#2120](https://github.com/iii-hq/workers/pull/2120), open.
 
 Review (11 December): one maintainer comment, not yet answered: keep the `submit_result` fallback for schema-less harness turns, refuse schema-less JSON only on direct provider calls, and a regression test at the harness/provider boundary.
 

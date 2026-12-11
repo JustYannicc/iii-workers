@@ -218,6 +218,11 @@ const RULES: readonly Rule[] = [
       }),
     why: "email address",
   },
+  {
+    // Who looks after an upstream filing, and when the next one goes out, are private notes.
+    test: matches(/;\s*thread: |\blooked after by\b|\bledger dispatcher\b/iu),
+    why: "who looks after a filing (private)",
+  },
 ];
 
 /** A literal or `/regex/flags` from the maintainer's local deny file, as a rule. */
