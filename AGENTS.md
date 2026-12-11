@@ -55,6 +55,7 @@ CI runs it on every worker; each failure names its fix. [docs/iii-way.md](docs/i
 | README: `# <worker>`, a paragraph, then `## Install` (`iii call compose::add worker=<worker>`, plus the workers of this repository it needs), a quickstart section, `## Configuration`; links out of the worker's folder are absolute | Put those three sections first, as `workers/greeter/README.md` does |
 | README and skill name only functions the worker registers | Correct the id |
 | An import from `iii-effect` whose names are all available from `iii-effect/contract` imports from `iii-effect/contract`; a worker with a `ui/` has a `src/contracts.ts` that bundles for a browser | `node scripts/contract-imports.ts`; keep modules that need Node out of the contracts |
+| A worker's page reaches Effect only through its modules (`effect/Schema`), never a barrel (`effect`, `effect/reactivity`) | `node scripts/effect-imports.ts <file>…` on the files it names |
 | A file-level `oxlint-disable` (in any `.ts` file of the repository) is on line 1 | Move it above the comments and imports; an import sort may have pushed it down |
 
 The root `README.md`'s tables are written by `pnpm readme` from the workers' manifests; CI on `main` reruns it after every merge and commits the result, so nobody updates them by hand.

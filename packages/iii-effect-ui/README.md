@@ -76,7 +76,7 @@ A worker's contracts must bundle for a browser for its page to import them: `pnp
 
 ## What it costs
 
-Effect, its Schema and the atoms add about 160 KB gzipped to a page's script; the page's own code is a few KB. iii's console caches it, and it is loaded once per page. Most of it is `effect`'s Schema and runtime, which every page of ours needs anyway; a script shared by all our pages is the next step to pay it once.
+The greeter's page is 64 KB gzipped: Effect's runtime, Schema and atoms, and a few KB of its own. That holds only while everything the page reaches imports Effect's modules (`import * as Schema from "effect/Schema"`) and not a barrel (`import { Schema } from "effect"`): esbuild keeps every module a barrel re-exports whole ([evanw/esbuild#1420](https://github.com/evanw/esbuild/issues/1420)), which put the same page at 168 KB. `pnpm check:worker` names a file of a page that reaches a barrel; `node scripts/effect-imports.ts <file>…` moves its imports.
 
 ## Not here yet
 

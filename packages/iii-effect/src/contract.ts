@@ -1,6 +1,6 @@
 // A function's contract: its id, its typed input, output and failure, and the JSON Schemas the
 // engine shows for it. Workers that call the function import the same contract.
-import { Schema } from "effect";
+import * as Schema from "effect/Schema";
 
 import { isRecord } from "./is-record.ts";
 import { declaredView, declaredVisibility } from "./view-spec.ts";

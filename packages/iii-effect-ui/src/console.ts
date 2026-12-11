@@ -3,7 +3,11 @@
 // `call(contract, input)` and observes them with `observe`, exactly as another worker does.
 import type { ExtensionIii } from "@iii-dev/console-ui";
 import { errorCode, errorMessage } from "@iii-dev/console-ui/format";
-import { Duration, Effect, Layer, Queue, Stream } from "effect";
+import * as Duration from "effect/Duration";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Queue from "effect/Queue";
+import * as Stream from "effect/Stream";
 import { IIIWorker, isRecord } from "iii-effect/client";
 import type { Handler } from "iii-effect/client";
 import { CallFailed, ObserveFailed } from "iii-effect/contract";

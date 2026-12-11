@@ -2,9 +2,12 @@
 // client; `query` reads a function and reads it again whenever a function it names runs (in this
 // tab or anywhere else), as iii's useWorkerLive does; `action` calls a function when asked.
 import type { ExtensionIii } from "@iii-dev/console-ui";
-import { Effect, Layer, Queue, Stream } from "effect";
-import { Atom } from "effect/reactivity";
-import type { AsyncResult } from "effect/reactivity";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Queue from "effect/Queue";
+import type * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
+import * as Stream from "effect/Stream";
 import { call, IIIWorker } from "iii-effect/client";
 import type { ObserveSource } from "iii-effect/client";
 import type { CallFailed, FunctionSpec } from "iii-effect/contract";
@@ -126,6 +129,7 @@ const observeAll = (sources: readonly Source[], changed: () => void) =>
       },
       REGISTRATION
     );
+    // oxlint-disable-next-line unicorn/no-array-for-each -- Effect.forEach, not an array's.
     return yield* Effect.forEach(
       sources,
       (source) => worker.observe(sourceOf(source), id, {}),

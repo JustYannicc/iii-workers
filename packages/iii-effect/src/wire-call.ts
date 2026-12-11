@@ -1,7 +1,9 @@
 // The caller's half of how failures cross the engine (wire.ts has the worker's half and says
 // why): reading the envelope a callee's failure arrives in, and encoding input and decoding output
 // with the callee's contract. It needs no Node, so a page in a browser calls functions with it.
-import { Effect, Predicate, Schema } from "effect";
+import * as Effect from "effect/Effect";
+import * as Predicate from "effect/Predicate";
+import * as Schema from "effect/Schema";
 
 import type { FunctionSpec } from "./contract.ts";
 import { CallFailed } from "./failures.ts";

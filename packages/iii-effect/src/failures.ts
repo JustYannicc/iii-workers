@@ -1,7 +1,7 @@
 /* oxlint-disable max-classes-per-file -- Effect's tagged errors are one-line classes; one file reads better than three. */
 // The failures a call or the worker can end in, as schemas. Apart from errors.ts, which reads this host's
 // paths, so contract-entry.ts can hand them to a browser page.
-import { Schema } from "effect";
+import * as Schema from "effect/Schema";
 
 /**
  * A call failed for a reason outside the callee's declared failures. `code` says why: iii's own
