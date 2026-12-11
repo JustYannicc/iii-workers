@@ -1,13 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import {
-  canaryProblem,
-  diagnosticsOf,
-  projectProblems,
-  shipsTsrs,
-  tsrsTarget,
-} from "./typecheck.ts";
+import { shipsTsrs, tsrsTarget } from "./tsrs.ts";
+import { canaryProblem, diagnosticsOf, projectProblems } from "./typecheck.ts";
 import { projectsOf } from "./worker-shape.ts";
 
 const ok = { exitCode: 0, output: "" };
@@ -93,9 +88,9 @@ await test("tsrs runs where @effect/tsgo ships it; musl and 32-bit ARM are skipp
 });
 
 await test("the canary fails the check when its floating Effect goes unreported", () => {
-  assert.deepEqual(canaryProblem({ exitCode: 2, output: floating }), []);
+  assert.deepEqual(canaryProblem("c", { exitCode: 2, output: floating }), []);
   assert.match(
-    canaryProblem({ exitCode: 0, output: "" })[0] ?? "",
+    canaryProblem("c", { exitCode: 0, output: "" })[0] ?? "",
     /did not report the canary's floating Effect/u
   );
 });

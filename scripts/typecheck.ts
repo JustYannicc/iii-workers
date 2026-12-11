@@ -9,12 +9,12 @@
 // fails, so a branch sees all of its findings at once.
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { existsSync, readdirSync, realpathSync } from "node:fs";
-import { createRequire } from "node:module";
+import { existsSync, readdirSync } from "node:fs";
 import { availableParallelism } from "node:os";
 import path from "node:path";
 import { text } from "node:stream/consumers";
 
+import { EFFECT_TSGO, tsrsHere } from "./tsrs.ts";
 import {
   isRecord,
   projectsOf,
@@ -25,18 +25,6 @@ import {
 
 const root = path.resolve(import.meta.dirname, "..");
 const TSC = path.join(root, "node_modules/typescript/bin/tsc");
-/** effect-tsgo's entry, from its package.json: the 0.x package may move it. */
-const EFFECT_TSGO = (() => {
-  const manifest = createRequire(import.meta.filename).resolve(
-    "@effect/tsgo/package.json"
-  );
-  const { bin } = readJson(manifest);
-  return path.join(
-    path.dirname(manifest),
-    textOf(isRecord(bin) ? bin["effect-tsgo"] : bin)
-  );
-})();
-
 const DIAGNOSTIC =
   /^(?:(?<file>.+)\((?<line>\d+),(?<column>\d+)\): )?(?<category>error|warning|suggestion|message) TS(?<code>\d+): /u;
 
@@ -79,64 +67,6 @@ export const diagnosticsOf = (output: string) => {
   return { effect, plain };
 };
 
-/** Where @effect/tsgo ships tsrs (its launcher's list; it publishes other platform packages too). */
-const TSRS_TARGETS = new Set([
-  "darwin-arm64",
-  "darwin-x64",
-  "linux-x64-gnu",
-  "linux-arm64-gnu",
-  "win32-x64",
-  "win32-arm64",
-]);
-
-/** The tsrs build a platform needs: Linux builds are per C library, glibc ("gnu") or musl. */
-export const tsrsTarget = (
-  platform: string,
-  arch: string,
-  glibc: unknown
-): string => {
-  let libc = "";
-  if (platform === "linux") {
-    libc = glibc === undefined ? "-musl" : "-gnu";
-  }
-  return `${platform}-${arch}${libc}`;
-};
-
-/** Whether @effect/tsgo ships tsrs for `target`. */
-export const shipsTsrs = (target: string) => TSRS_TARGETS.has(target);
-
-/**
- * Where tsrs runs: `skip` names a platform @effect/tsgo ships no tsrs for; `broken` says its build
- * for this platform is missing from node_modules, which fails the check rather than pass unchecked.
- */
-const tsrsHere = (): { skip?: string; broken?: string } => {
-  const report: unknown = process.report.getReport();
-  const header =
-    isRecord(report) && isRecord(report.header) ? report.header : {};
-  const target = tsrsTarget(
-    process.platform,
-    process.arch,
-    header.glibcVersionRuntime
-  );
-  if (!shipsTsrs(target)) {
-    return {
-      skip: `tsrs skipped on ${target}, for which @effect/tsgo ships no tsrs; tsc still checks.`,
-    };
-  }
-  const platformPackage = `@effect/tsgo-${process.platform}-${process.arch}`;
-  try {
-    // From where pnpm keeps @effect/tsgo, beside its platform packages.
-    createRequire(realpathSync(EFFECT_TSGO)).resolve(
-      `${platformPackage}/package.json`
-    );
-    return {};
-  } catch {
-    return {
-      broken: `${platformPackage} is not installed, though @effect/tsgo ships tsrs for ${target}: an optional dependency that failed to install. Fix: pnpm install`,
-    };
-  }
-};
-
 interface Checked {
   readonly exitCode: number;
   readonly output: string;
@@ -165,19 +95,23 @@ const check = async (
 const shown = (output: string) =>
   output.trim() === "" ? "(nothing)" : output.trimEnd();
 
-/** A floating Effect that tsrs must report, or Effect's diagnostics did not load. */
-const CANARY = {
-  dir: "packages/iii-effect",
-  tsconfig: "typecheck-canary/tsconfig.json",
-};
+/**
+ * Floating Effects tsrs must report, or Effect's diagnostics did not load: one configured as a
+ * package is (tsconfig.base.json), one as a worker's page is (iii's console config beside
+ * tsconfig.effect.json).
+ */
+const CANARIES = [
+  { dir: "packages/iii-effect", tsconfig: "typecheck-canary/tsconfig.json" },
+  { dir: "packages/iii-effect-ui", tsconfig: "typecheck-canary/tsconfig.json" },
+];
 const FLOATING_EFFECT = "TS377001";
 
 /** The problem when the canary's floating Effect went unreported. */
-export const canaryProblem = (tsrs: Checked): string[] =>
+export const canaryProblem = (name: string, tsrs: Checked): string[] =>
   tsrs.output.includes(FLOATING_EFFECT)
     ? []
     : [
-        `${CANARY.dir}/${CANARY.tsconfig}: tsrs did not report the canary's floating Effect (${FLOATING_EFFECT}), so Effect's diagnostics did not load and their silence means nothing. Fix: check tsconfig.effect.json and the @effect/tsgo install.\n${shown(tsrs.output)}`,
+        `${name}: tsrs did not report the canary's floating Effect (${FLOATING_EFFECT}), so Effect's diagnostics did not load and their silence means nothing. Fix: check tsconfig.effect.json and the @effect/tsgo install.\n${shown(tsrs.output)}`,
       ];
 
 /** The problems of one project: what tsc reports, Effect's findings, and any disagreement. */
@@ -295,23 +229,28 @@ const main = async () => {
     }),
     Math.max(2, Math.floor(availableParallelism() / 2))
   );
-  const canary = runTsrs
-    ? canaryProblem(
-        await check(
-          [
-            EFFECT_TSGO,
-            "tsrs",
-            "--noEmit",
-            "--pretty",
-            "false",
-            "-p",
-            CANARY.tsconfig,
-          ],
-          path.join(root, CANARY.dir)
+  const canaries = runTsrs
+    ? await Promise.all(
+        CANARIES.map(async ({ dir, tsconfig }) =>
+          canaryProblem(
+            path.join(dir, tsconfig),
+            await check(
+              [
+                EFFECT_TSGO,
+                "tsrs",
+                "--noEmit",
+                "--pretty",
+                "false",
+                "-p",
+                tsconfig,
+              ],
+              path.join(root, dir)
+            )
+          )
         )
       )
     : [];
-  const all = [...unreadable, ...canary, ...problems.flat()];
+  const all = [...unreadable, ...canaries.flat(), ...problems.flat()];
   for (const problem of all) {
     console.error(`\n${problem}`);
   }

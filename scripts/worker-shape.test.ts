@@ -16,6 +16,7 @@ import {
   manifestProblems as manifestFixes,
   permissionProblems as permissionFixes,
   tsconfigProblems as tsconfigFixes,
+  unnamedProjects as unnamedProjectFixes,
   TYPECHECK,
 } from "./worker-shape.ts";
 import type { Registered } from "./worker-shape.ts";
@@ -35,6 +36,7 @@ const skillProblems = problemsOf(skillFixes);
 const unknownIds = problemsOf(unknownIdFixes);
 const readmeProblems = problemsOf(readmeFixes);
 const tsconfigProblems = problemsOf(tsconfigFixes);
+const unnamedProjects = problemsOf(unnamedProjectFixes);
 
 const fn = (id: string, extra: Partial<Registered> = {}): Registered => ({
   description: "Does one thing.",
@@ -150,6 +152,19 @@ await test("every project of a worker takes Effect's diagnostics and keeps their
       .length,
     1
   );
+});
+
+await test("a page's project is named in the worker's typecheck", () => {
+  assert.deepEqual(
+    unnamedProjects(
+      ["ui/tsconfig.json"],
+      ["tsconfig.json", "ui/tsconfig.json"]
+    ),
+    []
+  );
+  assert.deepEqual(unnamedProjects(["ui/tsconfig.json"], ["tsconfig.json"]), [
+    "ui/tsconfig.json is a project its typecheck script does not name, so pnpm typecheck never checks it",
+  ]);
 });
 
 await test("a function needs the worker's prefix, a description and typed schemas", () => {

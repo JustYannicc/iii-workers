@@ -29,6 +29,7 @@ import {
   readJson,
   text,
   tsconfigProblems,
+  unnamedProjects,
 } from "./worker-shape.ts";
 import type { Registered } from "./worker-shape.ts";
 import { uiProblems } from "./worker-ui.ts";
@@ -40,6 +41,17 @@ const sdk = text(
     ? rootPackage.devDependencies["iii-sdk"]
     : undefined
 );
+
+/** The `tsconfig.json` files in the worker's own folders (a page's `ui/`), as worker paths. */
+const nestedProjects = (dir: string): string[] =>
+  readdirSync(dir, { withFileTypes: true })
+    .filter(
+      (entry) =>
+        entry.isDirectory() &&
+        entry.name !== "node_modules" &&
+        existsSync(path.join(dir, entry.name, "tsconfig.json"))
+    )
+    .map((entry) => `${entry.name}/tsconfig.json`);
 
 /** One of the worker's tsconfigs; missing, a comment or a trailing comma makes it unreadable here. */
 const tsconfigOf = (
@@ -191,16 +203,18 @@ const checkWorker = async (folder: string): Promise<string[]> => {
         ]
       : []),
   ];
+  const projects = projectsOf(
+    text(isRecord(pkg.scripts) ? pkg.scripts.typecheck : undefined)
+  ) ?? ["tsconfig.json"];
   const readme = read("README.md");
   const skill = read("skills/SKILL.md");
   return [
     ...naming,
     ...manifestProblems(read("iii.worker.yaml"), pkg, engineRange(sdk)),
-    ...(
-      projectsOf(
-        text(isRecord(pkg.scripts) ? pkg.scripts.typecheck : undefined)
-      ) ?? ["tsconfig.json"]
-    ).flatMap((project) => tsconfigProblems(project, tsconfigOf(dir, project))),
+    ...projects.flatMap((project) =>
+      tsconfigProblems(project, tsconfigOf(dir, project))
+    ),
+    ...unnamedProjects(nestedProjects(dir), projects),
     ...functionProblems(registered, prefixes),
     ...onBehalfProblems(actsFor, source),
     ...permissionProblems(read("iii-permissions.yaml"), known, reloadHook),

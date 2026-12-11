@@ -198,6 +198,21 @@ const extendedFiles = (project: string, extended: unknown): string[] =>
     );
 
 /**
+ * The worker's projects (`tsconfig.json` in a folder of the worker, such as `ui/`) that its
+ * `typecheck` does not name, so neither tsc nor Effect's diagnostics look at them.
+ */
+export const unnamedProjects = (
+  found: readonly string[],
+  named: readonly string[]
+): string[] =>
+  found
+    .filter((project) => !named.includes(project))
+    .map(
+      (project) =>
+        `${project} is a project its typecheck script does not name, so pnpm typecheck never checks it. Fix: add \` && tsc --noEmit -p ${project}\` to "typecheck"`
+    );
+
+/**
  * One of a worker's projects (`tsconfig.json`, or another its `typecheck` names, such as a page's
  * `ui/tsconfig.json`) takes Effect's diagnostics, and sets no `plugins` of its own, which would
  * replace them. The worker's own extends the base; another may extend another config beside
