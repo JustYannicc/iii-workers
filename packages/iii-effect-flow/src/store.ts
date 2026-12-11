@@ -3,8 +3,8 @@
 // compare-and-set through iii-effect-workflow's state journal (timeouts, retries, lost answers,
 // flush), and a record that cannot be read is reported, never a reason to stop reading the rest.
 import { Effect, Option, Schema } from "effect";
-import type { CallFailed } from "iii-effect";
 import type { Journal, Table } from "iii-effect-workflow/journal";
+import type { CallFailed } from "iii-effect/contract";
 
 /** A process that holds a record for a while: running one try, sending a reminder, closing a set. */
 export const LeaseRecord = Schema.Struct({
