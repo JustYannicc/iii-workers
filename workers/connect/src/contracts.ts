@@ -4,16 +4,25 @@
 import * as Schema from "effect/Schema";
 import { defineFunction } from "iii-effect/contract";
 
-const slug = (description: string) =>
-  Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9-]{0,31}$/u)).annotate({
-    description,
-  });
+import {
+  AccountLabel,
+  AccountNotFound,
+  AnswerTooLarge,
+  ServiceUnavailable,
+  SignInRequired,
+  slug,
+} from "./service-contract.ts";
+
+export {
+  AccountLabel,
+  AccountNotFound,
+  AnswerTooLarge,
+  ServiceUnavailable,
+  SignInRequired,
+} from "./service-contract.ts";
 
 export const ServiceId = slug(
   "The service's id, such as todoist: lowercase letters, digits and dashes."
-);
-export const AccountLabel = slug(
-  "The account's name, such as personal or work: lowercase letters, digits and dashes."
 );
 
 /** Where the OAuth client comes from. Neither kind puts a client id in a service's description. */
@@ -355,65 +364,12 @@ export class UnknownService extends Schema.TaggedError<UnknownService>()(
   }
 }
 
-export class AccountNotFound extends Schema.TaggedError<AccountNotFound>()(
-  "AccountNotFound",
-  {
-    account: Schema.optionalKey(Schema.String),
-    available: Schema.Array(Schema.String),
-    service: Schema.String,
-    sign_in_url: Schema.String,
-  }
-) {
-  override get message() {
-    const have = this.available.join(", ");
-    if (this.account !== undefined) {
-      return `No ${this.service} account is called ${this.account}.${have === "" ? "" : ` Connected: ${have}.`} To connect it, open ${this.sign_in_url}`;
-    }
-    return have === ""
-      ? `No ${this.service} account is connected. To connect one, open ${this.sign_in_url}`
-      : `No ${this.service} account is the default, so name one: ${have}.`;
-  }
-}
-
-export class SignInRequired extends Schema.TaggedError<SignInRequired>()(
-  "SignInRequired",
-  {
-    account: Schema.String,
-    reason: Schema.String,
-    service: Schema.String,
-    sign_in_url: Schema.String,
-  }
-) {
-  override get message() {
-    return `The ${this.service} account ${this.account} needs a person to sign in again: ${this.reason} Open ${this.sign_in_url}`;
-  }
-}
-
-export class ServiceUnavailable extends Schema.TaggedError<ServiceUnavailable>()(
-  "ServiceUnavailable",
-  { reason: Schema.String, service: Schema.String }
-) {
-  override get message() {
-    return `${this.service} could not be reached, and the saved sign-in was kept: ${this.reason}`;
-  }
-}
-
 export class RequestRefused extends Schema.TaggedError<RequestRefused>()(
   "RequestRefused",
   { reason: Schema.String }
 ) {
   override get message() {
     return `The request was not sent: ${this.reason}`;
-  }
-}
-
-/** The service's answer is larger than connect hands on (the most_answer_megabytes setting). */
-export class AnswerTooLarge extends Schema.TaggedError<AnswerTooLarge>()(
-  "AnswerTooLarge",
-  { bytes: Schema.Int, most: Schema.Int, service: Schema.String }
-) {
-  override get message() {
-    return `${this.service}'s answer is ${this.bytes} bytes, more than the ${this.most} connect hands on. The request was sent and may have taken effect.`;
   }
 }
 

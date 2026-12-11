@@ -1,16 +1,25 @@
 /* oxlint-disable no-redeclare -- a schema and its type share a name. */
 // What the worker offers: ids, typed input and output, typed failures. Every function takes
 // `account`, the name of a connected Sample Service account; without it the default account is used.
-import { Schema } from "effect";
+import { serviceContract } from "connect/service-contract";
+import * as Schema from "effect/Schema";
 import { defineFunction } from "iii-effect/contract";
 
-import { service } from "./service.ts";
+export {
+  AccountNotFound,
+  ServiceRefused,
+  SignInRequired,
+  UnexpectedAnswer,
+} from "connect/service-contract";
 
-export { ServiceRefused, UnexpectedAnswer } from "connect/service";
+/**
+ * Who the service is, to connect and in every account field: src/service.ts describes the rest.
+ * Kept here, so the contracts (and the page that imports them) need nothing of connect that runs.
+ */
+export const named = { id: "sample-service", name: "Sample Service" } as const;
 
 /** What any Sample Service function can fail with. The first two say what a person has to do. */
-export const { Failure } = service;
-const { account } = service;
+export const { Failure, account } = serviceContract(named);
 
 /** One item, with the fields this worker stands behind. Others in the answer are dropped. */
 export const Item = Schema.Struct({

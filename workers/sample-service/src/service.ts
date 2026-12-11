@@ -2,6 +2,8 @@
 // "Connect Sample Service". Connect's README explains each field.
 import { defineService } from "connect/service";
 
+import { named } from "./contracts.ts";
+
 export const service = defineService({
   api: {
     // The only origin the account's key is ever sent to.
@@ -17,10 +19,9 @@ export const service = defineService({
     prefix: "Bearer ",
     type: "api_key",
   },
-  id: "sample-service",
+  ...named,
   // A request that says whose the key is. It is how connect tells two accounts apart and checks
   // that a key still works. Leave it out for an API that has none: the key is then linked
   // untested, and README.md and SKILL.md should not promise that a bad key is caught at linking.
   identity: { id: "id", name: "email", path: "/v1/me" },
-  name: "Sample Service",
 });

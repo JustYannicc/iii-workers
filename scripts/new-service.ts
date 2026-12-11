@@ -40,8 +40,12 @@ scaffold({
 console.log(`workers/${id} is ${id}, a service on connect that passes every
 check as it is. It still points at a placeholder API. To make it ${name}, change:
   src/service.ts          base_url, how it signs in (api_key, oauth2, or a suite), identity
-  src/contracts.ts        the functions: ids ${id}::<things>::<verb>, typed input and output
+  src/contracts.ts        the functions: ids ${id}::<things>::<verb>, typed input and output;
+                          named (its id and name), failures from connect/service-contract
   src/functions.ts        their handlers, one connect request each
+  ui/                     its page in iii's console: ui/src/state.ts (atoms over the contracts),
+                          ui/src/page.tsx (iii's components); with no page, delete ui/, the
+                          consolePage line in src/index.ts and the ui-content permission
   tests/                  the handlers against a stand-in for connect
   iii.worker.yaml         description and tags (the description also in src/index.ts)
   README.md, skills/SKILL.md, iii-permissions.yaml

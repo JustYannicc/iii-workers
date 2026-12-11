@@ -1,0 +1,129 @@
+/* oxlint-disable max-classes-per-file -- the failures every service shares, one tagged class each. */
+// What a service's contracts and its page need from connect, and nothing that runs: the failures
+// a service's functions share, the account field, and the names they are spelled with. No
+// function contract and no logging, so a page that imports its worker's contracts carries none of
+// connect's (`connect/service-contract`). `connect/service` re-exports all of it;
+// `connect/contracts` re-exports what connect's own functions use (`AccountLabel`,
+// `AccountNotFound`, `AnswerTooLarge`, `ServiceUnavailable`, `SignInRequired`).
+import * as Schema from "effect/Schema";
+
+/** A lowercase name of letters, digits and dashes, at most 32 long. */
+export const slug = (description: string) =>
+  Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9-]{0,31}$/u)).annotate({
+    description,
+  });
+
+export const AccountLabel = slug(
+  "The account's name, such as personal or work: lowercase letters, digits and dashes."
+);
+
+/**
+ * An id as most APIs spell theirs: letters, digits, dashes and underscores. Anything else could
+ * be read as part of the address when the id goes into a path.
+ */
+export const Id = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_-]+$/u));
+
+export class AccountNotFound extends Schema.TaggedError<AccountNotFound>()(
+  "AccountNotFound",
+  {
+    account: Schema.optionalKey(Schema.String),
+    available: Schema.Array(Schema.String),
+    service: Schema.String,
+    sign_in_url: Schema.String,
+  }
+) {
+  override get message() {
+    const have = this.available.join(", ");
+    if (this.account !== undefined) {
+      return `No ${this.service} account is called ${this.account}.${have === "" ? "" : ` Connected: ${have}.`} To connect it, open ${this.sign_in_url}`;
+    }
+    return have === ""
+      ? `No ${this.service} account is connected. To connect one, open ${this.sign_in_url}`
+      : `No ${this.service} account is the default, so name one: ${have}.`;
+  }
+}
+
+export class SignInRequired extends Schema.TaggedError<SignInRequired>()(
+  "SignInRequired",
+  {
+    account: Schema.String,
+    reason: Schema.String,
+    service: Schema.String,
+    sign_in_url: Schema.String,
+  }
+) {
+  override get message() {
+    return `The ${this.service} account ${this.account} needs a person to sign in again: ${this.reason} Open ${this.sign_in_url}`;
+  }
+}
+
+export class ServiceUnavailable extends Schema.TaggedError<ServiceUnavailable>()(
+  "ServiceUnavailable",
+  { reason: Schema.String, service: Schema.String }
+) {
+  override get message() {
+    return `${this.service} could not be reached, and the saved sign-in was kept: ${this.reason}`;
+  }
+}
+
+/** The service's answer is larger than connect hands on (the most_answer_megabytes setting). */
+export class AnswerTooLarge extends Schema.TaggedError<AnswerTooLarge>()(
+  "AnswerTooLarge",
+  { bytes: Schema.Int, most: Schema.Int, service: Schema.String }
+) {
+  override get message() {
+    return `${this.service}'s answer is ${this.bytes} bytes, more than the ${this.most} connect hands on. The request was sent and may have taken effect.`;
+  }
+}
+
+/** The service answered with a status outside 2xx. */
+export class ServiceRefused extends Schema.TaggedError<ServiceRefused>()(
+  "ServiceRefused",
+  { reason: Schema.String, service: Schema.String, status: Schema.Int }
+) {
+  override get message() {
+    return `${this.service} answered HTTP ${this.status}: ${this.reason}`;
+  }
+}
+
+/**
+ * The service answered, and the answer was not what the worker knows. For anything that changes
+ * something, the change may have happened: look before sending it again.
+ */
+export class UnexpectedAnswer extends Schema.TaggedError<UnexpectedAnswer>()(
+  "UnexpectedAnswer",
+  { reason: Schema.String, service: Schema.String }
+) {
+  override get message() {
+    return `${this.service}'s answer could not be read, though the request reached it and may have taken effect: ${this.reason}`;
+  }
+}
+
+/** The failures any of a service's functions can end in. The first two need a person. */
+export const serviceFailures = [
+  AccountNotFound,
+  SignInRequired,
+  ServiceUnavailable,
+  ServiceRefused,
+  UnexpectedAnswer,
+  AnswerTooLarge,
+] as const;
+
+/**
+ * What a service's contracts share, from its id and name alone: the `account` field every
+ * function takes, and `Failure`, what any of them can fail with. `defineService` returns the same
+ * two; a contracts file that uses this one carries no part of connect that runs.
+ */
+export const serviceContract = (service: {
+  readonly id: string;
+  readonly name: string;
+}) => ({
+  /** The field every function takes to pick an account. */
+  account: Schema.optionalKey(
+    AccountLabel.annotate({
+      description: `Which connected ${service.name} account to use, such as work. Leave out for the default account.`,
+    })
+  ),
+  /** What any of the service's functions can fail with. The first two need a person. */
+  Failure: Schema.Union(serviceFailures),
+});

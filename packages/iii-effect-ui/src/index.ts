@@ -10,3 +10,4 @@ export {
   query,
 } from "./page.ts";
 export type { Source } from "./page.ts";
+export { failureOf } from "./result.ts";

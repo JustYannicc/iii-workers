@@ -1,61 +1,45 @@
-/* oxlint-disable max-classes-per-file -- the two failures every service worker shares. */
 // What a service worker needs from connect, in one import (`connect/service`): its
 // description registered with connect, the `account` field and failures its functions share, and
 // one call that sends a request as an account. A service worker never sees a token or a key.
-import {
-  Effect,
-  Layer,
-  pipe,
-  Predicate,
-  Record,
-  Schedule,
-  Schema,
-} from "effect";
-import { call, EvlogLogger } from "iii-effect";
+import * as Effect from "effect/Effect";
+import * as Base64 from "effect/encoding/Base64";
+import { pipe } from "effect/Function";
+import * as Layer from "effect/Layer";
+import * as Predicate from "effect/Predicate";
+import * as Record from "effect/Record";
+import * as Result from "effect/Result";
+import * as Schedule from "effect/Schedule";
+import * as Schema from "effect/Schema";
+import { EvlogLogger } from "evlog/effect";
+import { call } from "iii-effect/client";
 
+import { getAccount, registerService, request } from "./contracts.ts";
+import type { Service, Withheld } from "./contracts.ts";
 import {
+  serviceContract,
+  ServiceRefused,
+  ServiceUnavailable,
+  UnexpectedAnswer,
+} from "./service-contract.ts";
+
+export type { Service } from "./contracts.ts";
+export {
   AccountLabel,
   AccountNotFound,
   AnswerTooLarge,
-  getAccount,
-  registerService,
-  request,
+  Id,
+  serviceContract,
+  serviceFailures,
+  ServiceRefused,
   ServiceUnavailable,
   SignInRequired,
-} from "./contracts.ts";
-import type { Service, Withheld } from "./contracts.ts";
+  slug,
+  UnexpectedAnswer,
+} from "./service-contract.ts";
 
-export type { Service } from "./contracts.ts";
-export { AnswerTooLarge } from "./contracts.ts";
-
-/** The service answered with a status outside 2xx. */
-export class ServiceRefused extends Schema.TaggedError<ServiceRefused>()(
-  "ServiceRefused",
-  { reason: Schema.String, service: Schema.String, status: Schema.Int }
-) {
-  override get message() {
-    return `${this.service} answered HTTP ${this.status}: ${this.reason}`;
-  }
-}
-
-/**
- * The service answered, and the answer was not what the worker knows. For anything that changes
- * something, the change may have happened: look before sending it again.
- */
-export class UnexpectedAnswer extends Schema.TaggedError<UnexpectedAnswer>()(
-  "UnexpectedAnswer",
-  { reason: Schema.String, service: Schema.String }
-) {
-  override get message() {
-    return `${this.service}'s answer could not be read, though the request reached it and may have taken effect: ${this.reason}`;
-  }
-}
-
-/**
- * An id as most APIs spell theirs: letters, digits, dashes and underscores. Anything else could
- * be read as part of the address when the id goes into a path.
- */
-export const Id = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_-]+$/u));
+/** Base64 as text; text that is not Base64 as it is. Works without Node, so a page can load the kit. */
+const textOf = (base64: string) =>
+  Result.getOrElse(Base64.decodeString(base64), () => base64);
 
 // The most of a refusal's reason that is passed on.
 const MOST_REASON = 300;
@@ -129,14 +113,8 @@ export interface Download {
 
 /** Everything a service worker shares across its functions, made from its description. */
 export const defineService = (service: Service) => {
-  const failures = [
-    AccountNotFound,
-    SignInRequired,
-    ServiceUnavailable,
-    ServiceRefused,
-    UnexpectedAnswer,
-    AnswerTooLarge,
-  ] as const;
+  // The account field and the failures, as a contracts file gets them without the kit.
+  const shared = serviceContract(service);
 
   // One request through connect; a non-2xx answer is `ServiceRefused`.
   const exchange = Effect.fn(`${service.id}.send`)(function* exchange(
@@ -187,9 +165,7 @@ export const defineService = (service: Service) => {
         // A refusal asked for as bytes is still usually words.
         reason: reasonOf(
           answer === "base64" && typeof response.body === "string"
-            ? readRefusal(
-                Buffer.from(response.body, "base64").toString("utf-8")
-              )
+            ? readRefusal(textOf(response.body))
             : response.body
         ),
         service: service.name,
@@ -223,11 +199,7 @@ export const defineService = (service: Service) => {
 
   return {
     /** The field every function takes to pick an account. */
-    account: Schema.optionalKey(
-      AccountLabel.annotate({
-        description: `Which connected ${service.name} account to use, such as work. Leave out for the default account.`,
-      })
-    ),
+    account: shared.account,
     /** Decode an answer with the function's schema; a mismatch is `UnexpectedAnswer`. */
     as: <A>(schema: Schema.Codec<A, unknown>) =>
       Effect.flatMap((body: unknown) =>
@@ -242,7 +214,7 @@ export const defineService = (service: Service) => {
         )
       ),
     /** What any of the service's functions can fail with. The first two need a person. */
-    Failure: Schema.Union(failures),
+    Failure: shared.Failure,
     id: service.id,
     /**
      * Tells connect about the service when the worker starts. Connect keeps it, so once is

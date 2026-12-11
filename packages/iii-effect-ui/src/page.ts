@@ -2,6 +2,7 @@
 // client; `query` reads a function and reads it again whenever a function it names runs (in this
 // tab or anywhere else), as iii's useWorkerLive does; `action` calls a function when asked.
 import type { ExtensionIii } from "@iii-dev/console-ui";
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
@@ -64,33 +65,43 @@ const listenable = (value: unknown): value is Listenable =>
   "removeEventListener" in value &&
   typeof value.removeEventListener === "function";
 
+// Focus and visibilitychange within this of each other are one return to the tab.
+const RETURN_WINDOW_MS = 1000;
+
 /**
  * Re-read when the person comes back to the tab: the fallback when observing is refused. Outside
  * a browser (a test) there is no tab, and nothing happens.
  */
-const onReturn = (changed: () => void) => {
-  const win: unknown = Reflect.get(globalThis, "window");
-  const doc: unknown = Reflect.get(globalThis, "document");
-  if (!(listenable(win) && listenable(doc))) {
-    return Effect.void;
-  }
-  const visible = () => {
-    if (doc.hidden !== true) {
-      changed();
+const onReturn = (changed: () => void) =>
+  Effect.gen(function* listenForReturn() {
+    const win: unknown = Reflect.get(globalThis, "window");
+    const doc: unknown = Reflect.get(globalThis, "document");
+    if (!(listenable(win) && listenable(doc))) {
+      return;
     }
-  };
-  return Effect.acquireRelease(
-    Effect.sync(() => {
-      win.addEventListener("focus", visible);
-      doc.addEventListener("visibilitychange", visible);
-      return () => {
-        win.removeEventListener("focus", visible);
-        doc.removeEventListener("visibilitychange", visible);
-      };
-    }),
-    (remove) => Effect.sync(remove)
-  );
-};
+    // The fiber's clock, read in the browser's listeners: tests move it with TestClock.
+    const clock = yield* Clock.Clock;
+    // Coming back to the tab fires both events; one read is enough.
+    let last = Number.NEGATIVE_INFINITY;
+    const visible = () => {
+      const now = clock.currentTimeMillisUnsafe();
+      if (doc.hidden !== true && now - last > RETURN_WINDOW_MS) {
+        last = now;
+        changed();
+      }
+    };
+    yield* Effect.acquireRelease(
+      Effect.sync(() => {
+        win.addEventListener("focus", visible);
+        doc.addEventListener("visibilitychange", visible);
+        return () => {
+          win.removeEventListener("focus", visible);
+          doc.removeEventListener("visibilitychange", visible);
+        };
+      }),
+      (remove) => Effect.sync(remove)
+    );
+  });
 
 /**
  * 16 random bytes as hex. Not `crypto.randomUUID`: browsers offer it only on secure pages, and
@@ -125,8 +136,8 @@ export const changes = (
   );
 
 /**
- * Observe `sources` while the scope lives, handing `onCall` what each call was given; whether the
- * console agreed. `changes` and `events` are both this.
+ * Observe `sources` while the scope lives, handing `onCall` what each call returned (an event
+ * function returns its event); whether the console agreed. `changes` and `events` are both this.
  */
 export const observeCalls = (
   sources: readonly Source[],
