@@ -79,6 +79,19 @@ await writeFile(
   path.join(folder, "cut.zip"),
   zippedXml.slice(0, Math.floor(zippedXml.byteLength * 0.6))
 );
+// The export whole, then a route stored after it and cut in half.
+const route = strToU8(`<gpx>${"<trkpt/>".repeat(20_000)}</gpx>`);
+const withRoute = zipSync({
+  "apple_health_export/export.xml": xmlBytes,
+  "apple_health_export/workout-routes/route_2024-03-10.gpx": [
+    route,
+    { level: 0 },
+  ],
+});
+await writeFile(
+  path.join(folder, "cut-route.zip"),
+  withRoute.slice(0, withRoute.byteLength - Math.floor(route.byteLength / 2))
+);
 server.listen(0, "127.0.0.1");
 await once(server, "listening");
 // The process ends when the tests do.
@@ -540,17 +553,20 @@ await test("one import at a time; a second while the first runs is refused with 
   );
 });
 
-await test("an export cut short fails, saying so, as XML and as a zip", async () => {
+await test("an export cut short fails, saying so: as XML, as a zip, and as a zip cut in a route after it", async () => {
   const { result } = await run(() =>
     Effect.gen(function* cutShort() {
       const xml = yield* importAndWait({ path: path.join(folder, "cut.xml") });
       const zip = yield* importAndWait({ path: path.join(folder, "cut.zip") });
-      return { xml, zip };
+      const afterExport = yield* importAndWait({
+        path: path.join(folder, "cut-route.zip"),
+      });
+      return { afterExport, xml, zip };
     })
   );
   assert.ok(result._tag === "Success", JSON.stringify(result));
-  const { xml, zip } = result.success;
-  for (const progress of [xml, zip]) {
+  const { afterExport, xml, zip } = result.success;
+  for (const progress of [xml, zip, afterExport]) {
     assert.equal(progress.status, "failed");
     assert.match(progress.reason ?? "", /cut short/u);
   }

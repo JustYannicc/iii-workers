@@ -134,7 +134,7 @@ The Google Health iOS app copies Apple Health into Google, but only the last thr
 - `CallFailed`: `storage::presignUrl` or the state worker failed or is not running.
 - `NoSuchImport`: no import with that id; `apple-health::imports::list` names them.
 
-An import that started can still end as `status: "failed"` with a `reason`: the file is not an Apple Health export, the export is cut short (its XML ends before its root closes, as after an upload or a copy that stopped), the zip is unreadable, the file or object stopped arriving, the health worker did not take a batch after five attempts, or the worker stopped while it ran. Importing the same export again is always safe. Records the health layer refuses are counted in `refused`, with the first few reasons in `refusals`; they do not stop the import.
+An import that started can still end as `status: "failed"` with a `reason`: the file is not an Apple Health export, the export is cut short (its XML ends before its root closes, or the zip stops in a file after it, as after an upload or a copy that stopped), the zip is unreadable, the file or object stopped arriving, the health worker did not take a batch after five attempts, or the worker stopped while it ran. Importing the same export again is always safe. Records the health layer refuses are counted in `refused`, with the first few reasons in `refusals`; they do not stop the import.
 
 ## Permissions
 

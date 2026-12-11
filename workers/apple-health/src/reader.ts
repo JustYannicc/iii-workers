@@ -203,7 +203,7 @@ export class ExportReader {
     if (this.unzip === undefined) {
       this.document?.write(chunk);
     } else {
-      this.unzip.push(chunk, false);
+      this.pushZip(this.unzip, chunk, false);
     }
     this.check();
   }
@@ -213,14 +213,7 @@ export class ExportReader {
       this.document?.close();
       this.found = this.document?.isExport === true;
     } else {
-      try {
-        this.unzip.push(EMPTY, true);
-      } catch (error) {
-        // fflate throws on a zip that stops mid-file; it was cut short when that file was the export.
-        if (!this.documents.some((document) => document.cutShort)) {
-          throw error;
-        }
-      }
+      this.pushZip(this.unzip, EMPTY, true);
     }
     if (
       this.document?.cutShort === true ||
@@ -235,6 +228,21 @@ export class ExportReader {
       );
     }
     this.translator.finish();
+  }
+
+  /**
+   * fflate throws on a zip that stops mid-file. Cut short when it stopped inside the export, or
+   * anywhere after the export's root closed (a route or an ECG behind it); else unreadable.
+   */
+  private pushZip(unzip: Unzip, chunk: Uint8Array, final: boolean): void {
+    try {
+      unzip.push(chunk, final);
+    } catch (error) {
+      if (this.found || this.documents.some((document) => document.cutShort)) {
+        throw new ExportCutShortError();
+      }
+      throw error;
+    }
   }
 
   private check(): void {
@@ -277,9 +285,10 @@ export class ExportReader {
       }
       file.ondata = (error, data, final) => {
         if (error !== null) {
-          this.failure ??= new Error(
-            `The zip could not be read: ${error.message}`
-          );
+          // After the export's root closed, a file behind it breaking means the zip stopped.
+          this.failure ??= this.found
+            ? new ExportCutShortError()
+            : new Error(`The zip could not be read: ${error.message}`);
           return;
         }
         if (document === undefined || this.failure !== undefined) {
