@@ -1,0 +1,28 @@
+# Agent permissions for the chat-history worker. First match wins.
+#
+# Search, read, list and status only read the index, so an agent may call them without
+# approval. What they return is a person's own conversations: give this worker's functions only
+# to agents that act for that person.
+#
+# No process loads this file at runtime: the live policy is the approval-gate configuration
+# entry of the deployment. This file records the posture the worker is written for.
+version: 1
+
+rules:
+  # Re-reads the worker's settings; only the configuration worker's event should run it.
+  - "!chat-history::on-config-change"
+  # The event an import raises; observe it, never call it.
+  - "!chat-history::on-conversations-changed"
+  # The seam sources write through, and the worker's own background embedder.
+  - "!chat-history::ingest::begin"
+  - "!chat-history::ingest::add"
+  - "!chat-history::ingest::finish"
+  - "!chat-history::embed"
+  - chat-history::search
+  - chat-history::read
+  - chat-history::list
+  - chat-history::status
+  # Not listed, so they need approval: import, forget and forget-all change the index (and
+  # forget-all deletes the stored exports); continue, rename, move, archive, unarchive, delete,
+  # share, unshare, shared-links, archive-all and delete-all act in the assistant itself. Share
+  # also waits for the person to allow exactly that call.

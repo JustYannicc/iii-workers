@@ -1,0 +1,2 @@
+# The index and the import folder of a dev run hold a person's conversations: never commit them.
+data/

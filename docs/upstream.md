@@ -17,11 +17,11 @@ Every entry was checked against iii `ba3b5fe` (0.28.0-rc.4), iii-hq/workers `50b
 | Status                    | Entries |
 | ------------------------- | ------: |
 | Filed                     |      20 |
-| To file as a pull request |      88 |
+| To file as a pull request |      89 |
 | To file as an issue       |      19 |
 | Ours, not upstream        |      19 |
 | Withdrawn                 |      12 |
-| **All**                   | **158** |
+| **All**                   | **159** |
 
 | Filing | Entry | State |
 | --- | --- | --- |
@@ -112,7 +112,7 @@ A call in flight when the engine died returned only after its full timeout (`TIM
 
 Status: **pr** to iii-hq/iii, Node SDK first: honour `observable: false` (or a sibling flag) in payload capture. _Security_: described as the switch, without examples of what leaks.
 
-The Node SDK records every handler's input and output on its `execute` span unless `III_DISABLE_TRACE_PAYLOADS` is set for the whole process (`iii.ts:689-726`; Rust `dispatch.rs:157-171`), and redacts by key name only (`helpers/.../payload.ts:23-44`; the engine the same, #2564). `observable: false` is documented for "one whose payloads carry credentials" (`iii-types.ts:339-343`) yet does not stop capture. A `Schema.Redacted` field crosses a call as its plaintext like any other string, so the key rule decides whether it reaches the trace store (`iii-effect/tests/across-call-redacted.test.ts`). Upstream's own `secrets` worker turns payloads off for its whole process (`secrets/src/main.rs:35`), as `connect` here does; the harness, a Rust worker, records the user's message on `harness::send`'s span, kept 30 days. Honouring `observable: false` in capture, or a per-function switch, and redacting fields a schema marks `writeOnly` or `format: "password"`, would keep payloads where they are safe. Related: #2563, #2564, #2627.
+The Node SDK records every handler's input and output on its `execute` span unless `III_DISABLE_TRACE_PAYLOADS` is set for the whole process (`iii.ts:689-726`; Rust `dispatch.rs:157-171`), and redacts by key name only (`helpers/.../payload.ts:23-44`; the engine the same, #2564). `observable: false` is documented for "one whose payloads carry credentials" (`iii-types.ts:339-343`) yet does not stop capture. A `Schema.Redacted` field crosses a call as its plaintext like any other string, so the key rule decides whether it reaches the trace store (`iii-effect/tests/across-call-redacted.test.ts`). Upstream's own `secrets` worker turns payloads off for its whole process (`secrets/src/main.rs:35`), as `connect` here does; the harness, a Rust worker, records the user's message on `harness::send`'s span, kept 30 days. `llm-router`, `session-manager` and `database` keep payloads on (only `database`'s connection functions are `observable: false`), so a worker that embeds a person's text (`router::embed`), stores it as conversation entries, or writes and reads it through `database::execute` and `query` puts it in their spans however careful it is itself; `chat-history` keeps its index in a SQLite file of its own and leaves search by meaning off by default for that reason. Honouring `observable: false` in capture, or a per-function switch, and redacting fields a schema marks `writeOnly` or `format: "password"`, would keep payloads where they are safe. Related: #2563, #2564, #2627.
 
 ### Redact query strings in the fetch spans
 
@@ -507,6 +507,12 @@ The pool already refuses seven dangerous pragmas (`pool/sqlite.rs:18-47`), but a
 Status: **pr** to iii-hq/workers (`database`, `storage`).
 
 Both workers put their error as JSON inside a handler message (`database/src/error.rs:58-63`, `storage/src/error.rs:101`), so a caller gets `invocation_failed` with `handler error: {"code":"OBJECT_NOT_FOUND",…}` and a backtrace. The Rust SDK's `Error::Remote { code }`, which many of iii's workers use, carries the code itself. Removes the text parsing in our adapters.
+
+### Keep a database's rows out of traces
+
+Status: **pr** to iii-hq/workers (`database`), on the SDK's switch in [Keep a function's payloads out of traces](#keep-a-functions-payloads-out-of-traces).
+
+`database::query`, `execute` and the transaction functions keep trace payloads on: only the connection functions are `observable: false` (`main.rs:383-426`), and `III_DISABLE_TRACE_PAYLOADS` turns capture off for every database the worker serves and every caller. A worker that keeps a person's own text in a database (`chat-history`'s index of their conversations with assistants) would put every row it writes and every row a search returns into the engine's traces, so `chat-history` keeps a SQLite file of its own instead. A setting on a connection entry (`trace_payloads: false`) that the worker honours for every call on that connection, through the SDK's per-function or per-call switch.
 
 ### A `tool_choice` on `router::complete` and `router::chat`
 
