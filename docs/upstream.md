@@ -16,12 +16,12 @@ Every entry was checked on 8 December 2026 against iii `ba3b5fe` (0.28.0-rc.4), 
 
 | Status                    | Entries |
 | ------------------------- | ------: |
-| Filed                     |      14 |
+| Filed                     |      15 |
 | To file as a pull request |      74 |
-| To file as an issue       |      17 |
+| To file as an issue       |      18 |
 | Ours, not upstream        |      19 |
 | Withdrawn                 |      11 |
-| **All**                   | **135** |
+| **All**                   | **137** |
 
 | Filing | Entry | State |
 | --- | --- | --- |
@@ -29,6 +29,7 @@ Every entry was checked on 8 December 2026 against iii `ba3b5fe` (0.28.0-rc.4), 
 | [iii-hq/iii#2734](https://github.com/iii-hq/iii/pull/2734) | [Let a handler choose its error code](#let-a-handler-choose-its-error-code) | open |
 | [iii-hq/iii#2697](https://github.com/iii-hq/iii/issues/2697) | [Find a log record by what it holds](#find-a-log-record-by-what-it-holds) | open |
 | [iii-hq/workers#2117](https://github.com/iii-hq/workers/pull/2117) | [`secrets`: check an unchecked vault's key against a stored value](#secrets-check-an-unchecked-vaults-key-against-a-stored-value) | open |
+| [iii-hq/workers#2180](https://github.com/iii-hq/workers/pull/2180) | [`secrets`: a store behind the vault](#secrets-a-store-behind-the-vault) | open |
 | [iii-hq/workers#2116](https://github.com/iii-hq/workers/pull/2116) | [`approval-gate`: ask a policy function, and keep a floor no mode lifts](#approval-gate-ask-a-policy-function-and-keep-a-floor-no-mode-lifts) | open |
 | [iii-hq/workers#2176](https://github.com/iii-hq/workers/pull/2176) | [`tailscale`: administer the tailnet through the admin API](#tailscale-administer-the-tailnet-through-the-admin-api) | open |
 | [iii-hq/workers#2110](https://github.com/iii-hq/workers/pull/2110) | [`github`: take the token by reference](#github-take-the-token-by-reference) | merged as `865b5aa` |
@@ -494,7 +495,7 @@ A vault that held values but no key check pinned the first key that loaded, so a
 
 ### `secrets`: a store behind the vault
 
-Status: **pr** to iii-hq/workers (`secrets`), as working code with tests; built, not filed yet. The design-only [#2118](https://github.com/iii-hq/workers/pull/2118) was closed.
+Status: **filed** [iii-hq/workers#2180](https://github.com/iii-hq/workers/pull/2180), open. The design-only [#2118](https://github.com/iii-hq/workers/pull/2118) before it was closed.
 
 The vault keeps values in its own encrypted file and `Store` is concrete (`store.rs:70`), so people who keep secrets in a password manager or a cloud secret manager copy them in and keep two copies current. The spec proposes backends behind the vault, registered as `llm-router`'s providers are, holding the values while names, references, consumer lists, caller checks and events stay in `secrets`. Same pattern as `storage`'s `provider: worker` (#2114).
 
@@ -517,6 +518,18 @@ The agentic spec's expiry sweep (`expires_at`, `approval::sweep`; `tech-specs/20
 Status: **pr** to iii-hq/workers (`claude-code`); after checking it does not collide with #1944, which touches the same file.
 
 With `approval_gate: true`, the `claude-code` worker asks `policy::check_permissions` before every tool call and denies on any failure (`claude-code/src/run.ts:251-266`), but no worker registers that function (only an older spec names it), so every tool call is denied as "approval gate unreachable". `approval-gate` has `approval::evaluate`, which runs the gate's own decision ladder without writing a pending record. Asking it instead, with `allow` passing and anything else denied with the gate's reason, makes the option work; holding a call for a person through `harness::ask` is a later piece. Running Claude Code and Codex as harnesses needs nothing of ours: `acp-client` already offers them (`acp-claude`, `acp-codex`) to `harness::send`, with their permission prompts as `harness::ask` cards.
+
+### `approval-gate`: a question a worker asks
+
+Status: **pr** to iii-hq/workers (`approval-gate`): an `approval::request` a worker can call, listed and answered beside held calls.
+
+The pending list holds only calls the harness held for an agent (a session, a turn, a call id); a worker cannot add a record, and the answer is allow or deny. A question an automation asks ("send this reply?", with options or typed text, answered days later) has no stock home, so `iii-effect-flow` hands each question to a function its author names (`askWith`). A request with a key, a title, options and the function to call with the answer, in the same list and console, would give a flow the stock place. Related: [`control-plane`: show what waits for a person](#control-plane-show-what-waits-for-a-person).
+
+### `workflow`: automations that are not agents
+
+Status: **issue** to iii-hq/workers (`workflow`): whether the orchestrator should run plain steps is theirs to decide before any code; its function node is limited to `fp::` transforms on purpose.
+
+The stock `workflow` worker (0.3.16) runs a graph of agent sessions; a function node takes only `fp::` value transforms ("The call runs without a session, so no approval gate or pre-call hook would see another function"). Offered "when a mail arrives, draft a reply, ask me, remind me once, send it" and "read a batch three at a time, retry, honour a hold" on a scratch engine, it refused function nodes calling anything else, and every other node costs a model turn. Plain automations on it would need: a node that calls any function with the run as caller, so the rules see it; retries on failure, not only on timeout; a wait until a time; a wait for an event or a person's answer, carrying a value; a start from an event, keyed by the source's id; holds and concurrency caps across runs; ended runs kept longer than 24 hours; and parked time not counted toward `timeout_ms`. Meanwhile automations are workers on `iii-effect-flow`, over stock `state`, `cron` and `configuration`, beside a stock `workflow` on the same engine. Nothing of ours waits on this.
 
 ### `harness`: a ceiling on every session's list
 

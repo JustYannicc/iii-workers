@@ -20,6 +20,7 @@ Proposals to iii and to Effect are in [upstream.md](upstream.md).
 | You reach for | Import | It is backed by |
 | --- | --- | --- |
 | `Workflow`, `Activity`, `DurableClock`, `DurableDeferred` | `iii-effect-workflow` | `state` for the journal, `cron` for the sweep |
+| An automation: records moving through declared stages, a person, retries, a hold, sets (no Effect module; Effect's `Workflow` is the other way to write one) | `iii-effect-flow` | `iii-effect-workflow`'s state journal, `cron` for the net |
 | `KeyValueStore`, and on it `Persistence` and `PersistedCache` | `iii-effect-adapters/key-value-store` | `state` |
 | `RateLimiter` shared between workers | `iii-effect-adapters/rate-limiter-store` | `state` |
 | A lock across workers | `iii-effect-adapters/lock` | `state` |
@@ -74,6 +75,8 @@ Each table is one area. A row is an Effect API a worker author reaches for, what
 - `effect/rpc` is marked unstable in Effect 4.2.0, as is every module of the other subpaths in this matrix (`effect/workflow`, `effect/persistence`, `effect/sql`, `effect/http`, `effect/ai`, `effect/cluster`).
 
 ### Workflows
+
+Automations are better written as flows (`iii-effect-flow`): records in declared stages rather than code replayed from the top, so a fix reaches a waiting record and rules across records are part of the declaration. Its README says how the two relate. The rows below are Effect's own workflow module.
 
 | Effect capability | On iii it means | Backed by | Adapter | Status | Evidence |
 | --- | --- | --- | --- | --- | --- |

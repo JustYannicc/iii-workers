@@ -52,6 +52,8 @@ Every function by which an agent reaches a secret, a shell or the files on the h
 
 `harness::spawn` stays open: a child session's list is narrowed from its parent's.
 
+The test reads its list of tailscale functions from `tests/tailscale-functions.json`, a snapshot of the stock worker's and the fork's schema goldens (`tailscale/tests/golden/schemas`). When either gains a function, add its id there, then deny it or list it as a read; the test fails until one is done.
+
 Denying is the floor this worker can give. Where iii's `approval-gate` holds calls for a person, the writes above belong there instead: held for the person's approval rather than refused.
 
 ## Functions
