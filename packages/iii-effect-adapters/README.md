@@ -1,8 +1,8 @@
 # iii-effect-adapters
 
-Parts of [Effect](https://effect.website) 4.2.0 that run on an iii engine: each adapter backs an Effect service or capability with an iii worker's functions, through [`iii-effect`](../iii-effect/README.md) contracts. Each adapter is its own file, its own test and its own live script, so one can be read, reviewed or removed without the others.
+Parts of [Effect](https://effect.website) 4.2.1 that run on an iii engine: each adapter backs an Effect service or capability with an iii worker's functions, through [`iii-effect`](../iii-effect/README.md) contracts. Each adapter is its own file, its own test and its own live script, so one can be read, reviewed or removed without the others.
 
-[docs/effect-on-iii.md](../../docs/effect-on-iii.md) is the map of what works on iii and why; [`iii-effect`](../iii-effect/README.md) is the base every adapter is written on. Checked against Effect 4.2.0 and iii 0.27.1.
+[docs/effect-on-iii.md](../../docs/effect-on-iii.md) is the map of what works on iii and why; [`iii-effect`](../iii-effect/README.md) is the base every adapter is written on. Checked against Effect 4.2.1 and iii 0.27.1.
 
 ## The adapters
 
@@ -509,7 +509,7 @@ export const authorization = Effect.gen(function* () {
 
 ### Tools
 
-iii functions as [`effect/ai`](https://effect.website) tools, so an agent written in Effect can use anything on the engine. Effect 4.2.0 marks `effect/ai` unstable, and this module follows it.
+iii functions as [`effect/ai`](https://effect.website) tools, so an agent written in Effect can use anything on the engine. Effect 4.2.1 marks `effect/ai` unstable, and this module follows it.
 
 ```ts
 import { Effect } from "effect";

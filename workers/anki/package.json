@@ -15,7 +15,7 @@
     "python": "uv venv --allow-existing --python 3.12.16 python/.venv && uv pip sync --python python/.venv/bin/python --require-hashes python/requirements.txt"
   },
   "dependencies": {
-    "effect": "4.2.0",
+    "effect": "4.2.1",
     "evlog": "2.39.0",
     "iii-effect": "workspace:*",
     "iii-effect-adapters": "workspace:*"

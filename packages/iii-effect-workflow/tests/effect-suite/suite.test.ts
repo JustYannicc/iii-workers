@@ -1,9 +1,10 @@
 /* oxlint-disable func-names, typescript/no-floating-promises, no-plusplus, curly, typescript/array-type, typescript/no-unsafe-return, no-void, typescript/consistent-return, typescript/no-invalid-void-type, typescript/no-explicit-any, unicorn/numeric-separators-style, unicorn/consistent-function-scoping, unicorn/no-array-sort, unicorn/no-array-method-this-argument, typescript/require-array-sort-compare, typescript/no-non-null-assertion, no-shadow, max-classes-per-file -- Effect's code, whose style is its own */
 // Effect's own WorkflowEngine tests, run against this engine (see shim.ts).
 // Copied from https://github.com/Effect-TS/effect, packages/effect/test/workflow/WorkflowEngine.test.ts
-// at tag effect@4.2.0, under the MIT License below. Changed: the imports, and every
-// `WorkflowEngine.layerMemory` replaced by `layerIii`, and three `as const` / `!` where this
-// repository's tsconfig checks indexed access, and reformatted; the cases are otherwise Effect's.
+// at tag effect@4.2.0, under the MIT License below; the file is unchanged at effect@4.2.1.
+// Changed: the imports, and every `WorkflowEngine.layerMemory` replaced by `layerIii`, and three
+// `as const` / `!` where this repository's tsconfig checks indexed access, and reformatted; the
+// cases are otherwise Effect's.
 /*
  * MIT License
  *

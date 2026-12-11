@@ -17,11 +17,11 @@ Every entry was checked against iii `ba3b5fe` (0.28.0-rc.4), iii-hq/workers `50b
 | Status                    | Entries |
 | ------------------------- | ------: |
 | Filed                     |      20 |
-| To file as a pull request |      79 |
+| To file as a pull request |      87 |
 | To file as an issue       |      19 |
 | Ours, not upstream        |      19 |
 | Withdrawn                 |      12 |
-| **All**                   | **149** |
+| **All**                   | **157** |
 
 | Filing | Entry | State |
 | --- | --- | --- |
@@ -68,6 +68,12 @@ Status: **pr** to evloghq/evlog (`apps/docs/content/4.integrate/frameworks/17.ef
 
 The Effect page documents `traceparent` for `withLogger` but not that Effect's default tracer exports nothing: to make `withLogger`'s span part of a trace another system shows, install `@effect/opentelemetry`'s `layerGlobalTracer` and parent the unit with `OtelTracer.withSpanContext`. One paragraph.
 
+### Carry log spans onto the wide event
+
+Status: **pr** to evloghq/evlog (`packages/evlog/src/effect`, with a test).
+
+`loggerLayer` (evlog 2.39.0) records a line's message and `CurrentLogAnnotations` but not its log spans, so `Effect.withLogSpan` leaves nothing on the wide event, while Effect's own logger prints `label=12ms` (`iii-effect-adapters/tests/map-observability-logs.test.ts`). Reading `References.CurrentLogSpans` from the fiber in `record` and adding `spans: { [label]: elapsedMs }` to the line is enough: the engine stores a log record's attributes whatever they are.
+
 ## To iii: what a typed SDK needs from the Node SDK
 
 `packages/iii-effect`, `iii-effect-adapters` and `iii-effect-workflow` run Effect on iii. Everything in this section exists because the Node SDK or `@iii-dev/helpers` left them a workaround; each entry names the workaround that goes when the change lands. Four of them are places where Node is behind iii's Rust, Go, Python or browser SDKs. The SDKs live in iii-hq/iii under `sdk/packages/`; a change to public SDK API is one iii's `AGENTS.md` asks contributors to raise first, so those open with a short issue and follow with the pull request.
@@ -106,7 +112,7 @@ A call in flight when the engine died returned only after its full timeout (`TIM
 
 Status: **pr** to iii-hq/iii, Node SDK first: honour `observable: false` (or a sibling flag) in payload capture. _Security_: described as the switch, without examples of what leaks.
 
-The Node SDK records every handler's input and output on its `execute` span unless `III_DISABLE_TRACE_PAYLOADS` is set for the whole process (`iii.ts:689-726`; Rust `dispatch.rs:157-171`), and redacts by key name only (`helpers/.../payload.ts:23-44`; the engine the same, #2564). `observable: false` is documented for "one whose payloads carry credentials" (`iii-types.ts:339-343`) yet does not stop capture. Upstream's own `secrets` worker turns payloads off for its whole process (`secrets/src/main.rs:35`), as `connect` here does; the harness, a Rust worker, records the user's message on `harness::send`'s span, kept 30 days. Honouring `observable: false` in capture, or a per-function switch, and redacting fields a schema marks `writeOnly` or `format: "password"`, would keep payloads where they are safe. Related: #2563, #2564, #2627.
+The Node SDK records every handler's input and output on its `execute` span unless `III_DISABLE_TRACE_PAYLOADS` is set for the whole process (`iii.ts:689-726`; Rust `dispatch.rs:157-171`), and redacts by key name only (`helpers/.../payload.ts:23-44`; the engine the same, #2564). `observable: false` is documented for "one whose payloads carry credentials" (`iii-types.ts:339-343`) yet does not stop capture. A `Schema.Redacted` field crosses a call as its plaintext like any other string, so the key rule decides whether it reaches the trace store (`iii-effect/tests/across-call-redacted.test.ts`). Upstream's own `secrets` worker turns payloads off for its whole process (`secrets/src/main.rs:35`), as `connect` here does; the harness, a Rust worker, records the user's message on `harness::send`'s span, kept 30 days. Honouring `observable: false` in capture, or a per-function switch, and redacting fields a schema marks `writeOnly` or `format: "password"`, would keep payloads where they are safe. Related: #2563, #2564, #2627.
 
 ### Redact query strings in the fetch spans
 
@@ -162,6 +168,18 @@ Status: **issue** to iii-hq/iii, as a question to the maintainers, best asked in
 
 iii ships four SDKs at one version and no framework layer for any of them. The core of `packages/iii-effect` (a function as a contract with schemas, a handler as an Effect, `serve`, `call`, typed failures on the wire, a Layer for the connection; about 2,200 lines today, 1,600 to 1,800 once it is cut from our evlog wiring, guard and views, and once the entries above land) would give Node what the other SDKs have: typed registration. It could live beside the SDK as `sdk/packages/node/effect`, with `effect` as a peer dependency. Sessions, settings, views, the adapters, the workflow engine and the guard stay ours on top. The question to ask first: whether they want it, where it would live, and who would review Effect code. Nothing is filed as a pull request before that.
 
+### Cancel a call its caller gave up on
+
+Status: **pr** to iii-hq/iii (engine and Node SDK), the other SDKs after it.
+
+A caller that stops waiting (interrupted, its own timeout, its scope closed) cannot tell the callee: the Node SDK has no message for it, so the callee runs to its end, its finalizers see success, its side effects all happen, and its wide event says `success` (`iii-effect/tests/across-call-interrupt.test.ts`; on 0.27.1 with `iii-effect/live/across-call.ts`). A `cancelinvocation` message from caller to engine to the host, handed to the handler as an `AbortSignal` (already a field of the handler's context type in other SDKs), would let a wrapper such as `iii-effect` interrupt the handler's fiber. Unknown or finished invocations ignore it, so it is safe to send late.
+
+### Say how a stream ended on the writer's side
+
+Status: **pr** to iii-hq/iii (`sdk/packages/node/iii`, channels).
+
+A channel is pumped after the invocation's result is sent (iii-sdk 0.27.1), so the writer's invocation and wide event close before the reader reads anything, and nothing reports whether the stream then finished, lost its reader or aborted: every writer's event said `success` in 0 to 7 ms in all three cases (`iii-effect-adapters/live/map-stream-backpressure.ts`). A promise or callback on a returned stream, settled with how its channel closed, would let a wrapper record the stream's end on a second event.
+
 ## To iii: the engine
 
 ### Find a log record by what it holds
@@ -205,6 +223,12 @@ Status: **pr** to iii-hq/iii (`engine/src/workers/observability/otel.rs`): forwa
 Status: **pr** to iii-hq/iii (`engine/src/workers/worker/ws_handler.rs`, and the docs pages that state the limit).
 
 Between two workers the reader of an aborted channel gets `channel writer aborted: closed with code 1011`: the engine builds the reason from the close code and drops the reason the Node SDK sends (`ws_handler.rs:215-217`; `channels.ts:178` sends it). The limit is documented on the streaming page, the 0.26 upgrade page and the Node SDK reference. Relaying it, within the WebSocket close reason's 123 bytes, lets a typed failure of an Effect `Stream` travel as the abort itself instead of an in-band last line. Related: #2398.
+
+### An idle timeout for an attached channel
+
+Status: **pr** to iii-hq/iii (`engine/src/workers/worker/ws_handler.rs`, `engine::channels::create`).
+
+Neither end of an attached channel has a timer (0.27.1): a reader that never reads holds its writer, and up to 64 frames in the engine, for as long as both stay connected; the 5-minute sweep covers only an end that never attached. Read in source, not measured. An optional `idle_timeout_ms` on `engine::channels::create` that aborts the channel when no frame moves for that long.
 
 ### Tie a configuration change to its notice
 
@@ -352,6 +376,12 @@ Status: **issue** to iii-hq/workers (`state`). _Security._
 
 The state README calls the `harness_binding` scopes reserved; the worker reserves only its own claim and barrier scopes (`functions.rs:85-87,190-191`), and `harness_binding` becomes reserved only once the harness claims it. Say so in the README, or reserve the stock workers' scopes from the start.
 
+### `state`: compare-and-set on Redis watches the whole scope
+
+Status: **pr** to iii-hq/workers (`state`).
+
+On the Redis adapter `compare-and-set` watches the scope, not the key, and gives up after 8 tries (`REDIS_CAS_MAX_ATTEMPTS` in `state/src/adapters.rs`), so writers to different keys of one scope fail each other. A journal that keeps every pending row in one scope, as `iii-effect-workflow` does, would turn contention into failed writes; the stock `workflow` worker avoids compare-and-set for this reason. Read in source; the file adapter, the default, does not have it. Watching a version key per field, as the adapter's own comment suggests.
+
 ### `queue`: do not lose a topic's messages when a subscriber restarts
 
 Status: **pr** to iii-hq/workers (`queue`), in two pieces: the iii docs page corrected to what the code does, then delivery of held copies to a re-created subscription.
@@ -400,6 +430,12 @@ Status: **pr** to iii-hq/workers (`cron`); low.
 
 With the engine down for 7 s, four ticks of a 2-second schedule never fired and none was replayed; the scheduler counts from now on purpose and keeps no last fire. An opt-in `catch_up: "once"` for daily jobs that must not silently skip a day. Related: #1257.
 
+### `cron`: a one-shot that survives a restart
+
+Status: **pr** to iii-hq/workers (`cron`).
+
+No function in iii keeps a timer across a restart: the cron worker keeps nothing on disk and refuses a one-shot expression whose time has passed, `harness::on-timer` is armed in memory, and the stock `workflow` worker sweeps its own deadlines once a minute. So every durable wait is a record in `state` plus a sweep on a tick, written again by each worker that needs one (`iii-effect-workflow`'s `DurableClock` does it). Persisting the seven-field (year) expressions `cron` already accepts, and firing one at start when its time passed during downtime, would give every worker a timer. Related: [`cron`: optional catch-up](#cron-optional-catch-up).
+
 ### `http`: let a failed call reach a web caller as what it is
 
 Status: **pr** to iii-hq/workers (`http`).
@@ -428,7 +464,7 @@ Routes match `:name` segments only, with equal segment counts (`routes.rs:89-110
 
 Status: **pr** to iii-hq/workers (`database`).
 
-A cross join sent with `timeout_ms: 50` ran for 612 s, and while it ran every write on the engine failed with `database is locked` (0.27.1): the SQLite driver honours `timeout_ms` only as a budget around its blocking task (`driver/sqlite.rs:16-17`), and `terminateQuery` refuses SQLite. `sqlite3_interrupt` (or a progress handler) at the deadline.
+A cross join sent with `timeout_ms: 50` ran for 612 s, and while it ran every write on the engine failed with `database is locked` (0.27.1): the SQLite driver honours `timeout_ms` only as a budget around its blocking task (`driver/sqlite.rs:16-17`), and `terminateQuery` refuses SQLite. On `database` 0.6.8 a `timeout_ms: 300` read still ran to its end in 1.9 s, and a 20-million-row insert whose caller gave up after 300 ms landed in full while the next write waited for the lock (`iii-effect-adapters/live/map-sql.ts`, on a scratch engine). `sqlite3_interrupt` (or a progress handler) at the deadline.
 
 ### Roll back a transaction whose caller is gone
 
@@ -784,6 +820,18 @@ The proxy stores each vendor's rate-limit headers raw (`sdk/cliproxy/auth/types.
 Status: **pr** to Effect-TS/effect: the documentation and type say it re-raises; changing the behaviour is theirs.
 
 `toHandled` is typed `Effect<void, never, …>` (`http/HttpEffect.ts:63`) and documented as converting failures into responses, yet after writing the response it returns `Effect.failCause(cause)` (`:71`) with the original typed failures and a defect added (`HttpServerError.ts:304-344`). Either the type and docs say it re-raises, or a variant answers and swallows. Removes the `catchCause` in `iii-effect-adapters/src/http-api.ts:104-125`. Related, not duplicates: #10364, #10513, #10976.
+
+### Keep a description on a `Date`, `BigInt` or `Redacted` field's JSON Schema
+
+Status: **pr** to Effect-TS/effect (`Schema.toJsonSchemaDocument`).
+
+A `description` set with `annotate` on `Date`, `DateTimeUtc`, `DateTimeZoned`, `BigInt` or `Redacted` is dropped from the JSON Schema of its JSON codec; `annotateKey` keeps it, inside an `allOf` (effect 4.2.1, `iii-effect/tests/across-call-schema.test.ts`). Every function's `request_format` here is that document, and an agent reads the description to fill the field. Carrying a declaration's annotations onto its encoded form.
+
+### Let a consumer that leaves a stream early end it as interrupted
+
+Status: **pr** to Effect-TS/effect (`Stream.toAsyncIterable`).
+
+`return()` on the iterator closes the stream's scope with `Exit.void` (effect 4.2.1, `Stream.ts`), so `Stream.onExit` and `Stream.ensuring` see a consumer that left early as a completed stream, and a producer cannot tell "read to the end" from "abandoned" (`iii-effect-adapters/tests/map-stream-backpressure.test.ts`). Closing with an interruption.
 
 ## To Effect's lint tools
 

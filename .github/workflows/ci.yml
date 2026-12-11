@@ -25,6 +25,8 @@ jobs:
       - run: pnpm check:worker
       # Every entry in docs/upstream.md has one status, and its tables are current.
       - run: pnpm upstream --check
+      # Every module of every Effect package is on the map in scripts/effect-map/.
+      - run: pnpm check:effect
       - run: pnpm typecheck
       - run: pnpm exec tsc --noEmit -p tsconfig.json
       # The anki worker's tests run Anki's own library and sync server, which uv fetches.
