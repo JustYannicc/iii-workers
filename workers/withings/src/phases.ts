@@ -16,8 +16,6 @@ import { addDays, dateOf, midnightOf } from "./time.ts";
 
 // Every zone's day lies within 14 hours of the UTC day.
 const ZONE_MARGIN = 14 * 3600;
-// Nights waiting for stages that the cursor keeps; older ones are handed in without stages.
-const MOST_QUEUED = 3000;
 // Nights read in one go are at most this many days apart, so one summary read finds them.
 const QUEUE_SPAN_DAYS = 14;
 
@@ -229,13 +227,5 @@ export const stageWaiting = (run: Run) =>
       if (night !== undefined && run.has()) {
         yield* stage(run, night);
       }
-    }
-    // Beyond what the cursor keeps: the oldest nights go in without stages.
-    for (const [id] of run.waiting().slice(MOST_QUEUED)) {
-      const night = run.memory.get(id);
-      if (night !== undefined) {
-        run.hand(sleepOf(night, []));
-      }
-      run.queue.delete(id);
     }
   });

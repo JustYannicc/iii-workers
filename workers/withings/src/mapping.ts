@@ -96,6 +96,21 @@ const DURATIONS: readonly (readonly [Stage, string])[] = [
   ["rem", "remsleepduration"],
 ];
 
+/**
+ * Seconds per stage as Withings counts them. A night Withings got from another app may have
+ * only `asleepduration`, with light, deep and REM absent: that is time asleep, unstaged.
+ */
+const stageSecondsOf = (details: Readonly<Record<string, number>>) => {
+  const counted = DURATIONS.flatMap(([stage, field]) =>
+    details[field] === undefined ? [] : [[stage, details[field]] as const]
+  );
+  const staged = counted.some(([stage]) => stage !== "awake");
+  const asleep = details.asleepduration;
+  return staged || asleep === undefined
+    ? counted
+    : [...counted, ["asleep", asleep] as const];
+};
+
 /** Sleep Get's segments as the layer's spans, in order; states it does not know are left out. */
 export const stagesOf = (segments: readonly SleepSegment[]) =>
   segments
@@ -118,9 +133,7 @@ export const sleepOf = (
   segments: readonly SleepSegment[]
 ): SleepRecord => {
   const details = numbersOf(summary.data);
-  const counted = DURATIONS.flatMap(([stage, field]) =>
-    details[field] === undefined ? [] : [[stage, details[field]] as const]
-  );
+  const counted = stageSecondsOf(details);
   const score = details.sleep_score;
   return {
     details,

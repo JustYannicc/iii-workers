@@ -43,12 +43,20 @@ const Envelope = Schema.Struct({
 const MOST_REASON = 300;
 
 // Where an answer differed from what is expected, by field path only: the decoder's own words
-// quote the value it found, and a value is a person's health data.
+// quote the value it found, and a value is a person's health data. Series are keyed by the
+// moment measured, so a key of digits is masked too.
+const partOf = (part: PropertyKey | { readonly key: PropertyKey }): string => {
+  const key = typeof part === "object" ? part.key : part;
+  const text =
+    typeof key === "symbol" ? (key.description ?? "symbol") : String(key);
+  return /^\d+$/u.test(text) ? "*" : text;
+};
+
 const placesOf = (issue: SchemaIssue.Issue) =>
   [
     ...new Set(
       SchemaIssue.makeFormatterStandardSchemaV1()(issue).issues.map((one) =>
-        (one.path ?? []).map(String).join(".")
+        (one.path ?? []).map(partOf).join(".")
       )
     ),
   ]

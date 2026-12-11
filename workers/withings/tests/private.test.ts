@@ -18,7 +18,7 @@ import {
 } from "../src/contracts.ts";
 import { functions } from "../src/functions.ts";
 import { settings } from "../src/settings.ts";
-import { fake } from "./fixtures.ts";
+import { fake, ok, withings } from "./fixtures.ts";
 
 await test("no wide event carries a measured value, a day measured, a device id or a time zone", async () => {
   const events: unknown[] = [];
@@ -93,6 +93,32 @@ await test("no wide event carries a measured value, a day measured, a device id 
       `a wide event carries ${secret}`
     );
   }
+});
+
+await test("an answer Withings shapes differently names where, never the moment measured", async () => {
+  const stand = withings(
+    ok({
+      series: [
+        {
+          enddate: 1_618_692_053,
+          hr: { "1618691453": "seventy" },
+          startdate: 1_618_691_453,
+          state: 0,
+        },
+      ],
+    })
+  );
+  const result = await stand.run(
+    call(sleepSeries, {
+      end: "2021-04-17T21:54:13Z",
+      start: "2021-04-17T20:30:53Z",
+    })
+  );
+  assert.ok(
+    result._tag === "Failure" && result.failure._tag === "UnexpectedAnswer"
+  );
+  assert.equal(result.failure.message.includes("1618691453"), false);
+  assert.match(result.failure.message, /hr\.\*/u);
 });
 
 await test("the worker keeps function payloads out of traces before it serves anything", async () => {

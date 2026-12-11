@@ -76,11 +76,15 @@ export class Run {
     this.requests[name] = (this.requests[name] ?? 0) + 1;
   }
 
-  /** Whether a page's records still fit in this pull's answer. */
+  /**
+   * Whether a page's records still fit in this pull's answer. The first page always does, so a
+   * pull moves the cursor on even when one page alone is larger than the budget.
+   */
   fits(page: Page): boolean {
+    const held = this.records.size + this.memory.size;
     return (
-      this.records.size + page.records.length + page.nights.length <=
-      MOST_RECORDS
+      held === 0 ||
+      held + page.records.length + page.nights.length <= MOST_RECORDS
     );
   }
 

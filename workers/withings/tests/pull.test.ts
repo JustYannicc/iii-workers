@@ -9,7 +9,8 @@ import { PullRefused } from "health/contracts";
 import { call } from "iii-effect";
 
 import { pull } from "../src/contracts.ts";
-import { readCursor } from "../src/cursor.ts";
+import { readCursor, writeCursor } from "../src/cursor.ts";
+import { sleepOf } from "../src/mapping.ts";
 import {
   actionOf,
   fake,
@@ -380,4 +381,52 @@ await test("a cursor this worker cannot read starts from the beginning", async (
   const stand = withings(fake(), { recentDays: 0 });
   await pulled(stand, "not json");
   assert.equal(stand.sent[0]?.query?.lastupdate, "0");
+});
+
+await test("however many nights wait for their stages, the cursor drops none", async () => {
+  const caught = { since: 1_765_000_000 };
+  const waiting = Array.from(
+    { length: 3100 },
+    (_, index) =>
+      [
+        1_000_000 + index,
+        day(Date.UTC(2017, 0, 1) + index * 86_400_000),
+      ] as const
+  );
+  const cursor = writeCursor({
+    nights: waiting,
+    sweeps: { activity: caught, meas: caught, sleep: caught, workouts: caught },
+    v: 1,
+  });
+  const out = await pulled(
+    withings(fake(), { nightsPerPull: 1, recentDays: 0 }),
+    cursor
+  );
+  const kept = readCursor(out.cursor, "").cursor.nights;
+  // The newest night's day was read whole and it was not there: gone in Withings. Every other
+  // night still waits, the oldest included.
+  assert.equal(kept.length, 3099);
+  assert.deepEqual(kept.at(-1), waiting[0]);
+  assert.equal(out.more, true);
+});
+
+await test("a night Withings got from another app, with only time asleep, counts as asleep", () => {
+  const imported = {
+    ...night,
+    data: {
+      asleepduration: 25_200,
+      total_timeinbed: 27_000,
+      wakeupduration: 1800,
+    },
+  };
+  assert.deepEqual(sleepOf(imported, []).stage_seconds, {
+    asleep: 25_200,
+    awake: 1800,
+  });
+  // Staged nights keep their stages; asleepduration is not added on top.
+  assert.equal(
+    sleepOf({ ...night, data: { ...night.data, asleepduration: 18_660 } }, [])
+      .stage_seconds?.asleep,
+    undefined
+  );
 });
