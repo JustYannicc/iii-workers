@@ -17,7 +17,7 @@
   },
   "dependencies": {
     "connect": "workspace:*",
-    "effect": "4.2.0",
+    "effect": "4.2.1",
     "evlog": "2.39.0",
     "iii-effect": "workspace:*"
   },

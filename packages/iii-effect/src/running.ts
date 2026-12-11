@@ -12,17 +12,20 @@ const interruptibleNow = (fiber: Fiber.Fiber<unknown, unknown>) =>
   Reflect.get(fiber, "interruptible") !== false;
 
 interface Entry {
-  readonly fiber: Fiber.Fiber<unknown, unknown>;
+  /** Unset while `start` runs the fiber's first synchronous step. */
+  fiber: Fiber.Fiber<unknown, unknown> | undefined;
   readonly abandon: () => Promise<void>;
 }
 
 export interface Running {
   /**
-   * Runs `fiber` and resolves with its exit, or an interruption once the worker stops waiting;
-   * then `abandoned` runs, and the drain waits for it.
+   * Starts a fiber and resolves with its exit, or an interruption once the worker stops waiting;
+   * then `abandoned` runs, and the drain waits for it. The entry exists before `start` runs the
+   * fiber's first synchronous step, so a close that step causes still waits for it and interrupts
+   * it once `start` has returned.
    */
   readonly track: (
-    fiber: Fiber.Fiber<unknown, unknown>,
+    start: () => Fiber.Fiber<unknown, unknown>,
     abandoned?: () => Promise<void>
   ) => Promise<Exit.Exit<unknown, unknown>>;
   /**
@@ -45,7 +48,7 @@ export const makeRunning = (): Running => {
         yield* awaitSettled.pipe(Effect.timeoutOption(grace));
         const interruptWhenAllowed = Effect.sync(() => {
           for (const { fiber } of entries) {
-            if (interruptibleNow(fiber)) {
+            if (fiber !== undefined && interruptibleNow(fiber)) {
               fiber.interruptUnsafe();
             }
           }
@@ -63,7 +66,7 @@ export const makeRunning = (): Running => {
             )
         );
       }),
-    track: async (fiber, abandoned) => {
+    track: async (start, abandoned) => {
       const { promise, resolve } =
         Promise.withResolvers<Exit.Exit<unknown, unknown>>();
       const entry: Entry = {
@@ -72,9 +75,17 @@ export const makeRunning = (): Running => {
           resolve(Exit.interrupt());
           await abandoned?.();
         },
-        fiber,
+        fiber: undefined,
       };
       entries.add(entry);
+      let fiber: Fiber.Fiber<unknown, unknown>;
+      try {
+        fiber = start();
+      } catch (error) {
+        entries.delete(entry);
+        throw error;
+      }
+      entry.fiber = fiber;
       fiber.addObserver((exit) => {
         if (entries.delete(entry)) {
           resolve(exit);

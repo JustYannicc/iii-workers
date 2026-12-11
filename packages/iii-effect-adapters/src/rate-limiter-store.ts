@@ -1,5 +1,5 @@
 // Effect's `RateLimiterStore` on iii's `state` worker: one state key per limiter key, updated with
-// read, compute, compare-and-set. The arithmetic is Effect's memory store (effect 4.2.0).
+// read, compute, compare-and-set. The arithmetic is Effect's memory store (effect 4.2.1).
 import { randomBytes } from "node:crypto";
 
 import { Clock, Duration, Effect, Layer, Option, Schema } from "effect";
