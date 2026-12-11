@@ -11,6 +11,11 @@ version: 1
 # and the deployment puts it in approval-gate's always_ask so no mode or grant lifts that. Its
 # handler also refuses unless the person approved exactly this call (package person-approval).
 rules:
+  # Re-reads the worker's settings; only the configuration worker's event should run it.
+  - "!sample-service::on-config-change"
+  # The item event: observed, never called. Its poll asks the service on the worker's own clock.
+  - "!sample-service::on-item-changed"
+  - "!sample-service::on-item-changed::poll"
   - sample-service::items::list
   # Hands iii's console the worker's page; it holds nothing private.
   - sample-service::ui-content

@@ -35,6 +35,7 @@ Proposals to iii, evlog and Effect are in [upstream.md](upstream.md). Testing an
 | `RateLimiter` shared between workers | `iii-effect-adapters/rate-limiter-store` | `state` |
 | A lock across workers | `iii-effect-adapters/lock` | `state` |
 | A job on a `Cron` | `iii-effect-adapters/schedule` | `cron` |
+| A service's changes as an event, polled while observed | `iii-effect-adapters/changes` | `state` for the cursor |
 | A durable work queue | `iii-effect-adapters/queue` | `queue` |
 | A `Stream` in a call's payload or result | `iii-effect-adapters/stream` | the engine's streams |
 | `Metric` | `iii-effect-adapters/metrics` | the engine's metric store |
@@ -45,7 +46,7 @@ Proposals to iii, evlog and Effect are in [upstream.md](upstream.md). Testing an
 | `HttpApi` and `HttpRouter` behind the engine's HTTP port | `iii-effect-adapters/http-api` | `http` |
 | A worker's page in iii's console: atoms (`effect/reactivity`) that call the worker's functions | `iii-effect-ui` | the console's page host |
 
-**Designed, not built, and no worker here needs one yet:** a `DecisionModel` over `judge::evaluate`, an `HttpClient` through `web::fetch`, pub/sub across workers as a typed event, a one-shot timer outside a workflow, `PersistedQueue` and `CircuitBreaker` stores on `state`, adaptive rate limiting, `effect/rpc` as a second way to write functions, Postgres and MySQL through `database`, and an `ErrorReporter` in `serve`. Each row says what it would stand on.
+**Designed, not built, and no worker here needs one yet:** a `DecisionModel` over `judge::evaluate`, an `HttpClient` through `web::fetch`, a one-shot timer outside a workflow, `PersistedQueue` and `CircuitBreaker` stores on `state`, adaptive rate limiting, `effect/rpc` as a second way to write functions, Postgres and MySQL through `database`, and an `ErrorReporter` in `serve`. Each row says what it would stand on.
 
 **Does not fit:** `effect/cluster`'s sharding and runners (iii gives a function one host), anything that must survive a restart without a record (`Schedule`, `Effect.sleep`), websockets through the `http` worker, `FileSystem` over object storage, STM across workers, browser and edge runtimes.
 
@@ -68,14 +69,14 @@ Each table is one area. A row is an Effect API a worker author reaches for, what
 
 |                                            | Modules | Rows |
 | ------------------------------------------ | ------- | ---- |
-| **works as is**                            | 281     | 53   |
-| **adapter built**                          | 114     | 51   |
-| **designed**                               | 27      | 17   |
+| **works as is**                            | 282     | 54   |
+| **adapter built**                          | 114     | 52   |
+| **designed**                               | 26      | 16   |
 | **does not fit**                           | 296     | 29   |
 | in one process, on no row                  | 152     |      |
 | not placed                                 | 0       |      |
 | unverified: no `engine` or `test` evidence |         | 24   |
-| total                                      | 870     | 150  |
+| total                                      | 870     | 151  |
 
 <!-- pnpm effect-map: end -->
 
@@ -159,7 +160,8 @@ Automations are better written as flows (`iii-effect-flow`): records in declared
 | `Effect.sleep`, `Clock` across a restart | Process memory. A worker stopped mid-sleep answers its caller `CallFailed{interrupted}`, and the next process never wakes the sleep. The engine has no timer function, so a wait that must survive is a `DurableClock.sleep`. | nothing: in-process | none | **does not fit** | test: `tests/map-scheduling-in-process.test.ts`. source: `effect/src/Clock.ts`. Read in iii's workers at their current main: `cron`, `queue` and `workflow` offer no timer, and `harness::on-timer` is armed in memory |
 | A one-shot timer outside a workflow | A deadline record in `state`, flushed before it answers, and a sweep every second that calls the target. The same record-and-sweep runs today inside workflows as `DurableClock.sleep`. | `state::compare-and-set`, `<worker>::state::compare-and-set` with `durable: true`, `cron::on-tick` | a timer worker | **designed** | engine: `iii-effect-workflow/live/order.ts`. test: `iii-effect-workflow/tests/clocks.test.ts`. unverified: a timer outside a workflow: nothing in this repository builds one; the evidence is for the workflow's clocks, which use the same mechanism |
 | A durable work `Queue` across workers | iii's named function queue: a message is stored before `enqueue` returns, held while no consumer runs, retried with backoff, then dead-lettered. | `queue::define`, `engine::queue::enqueue`, `engine::queue::dlq_messages`, `iii::queue::redrive`, `iii::queue::discard_message` | `iii-effect-adapters/queue` `defineQueue({ name, id, payload, config })` | **adapter built** | engine: `live/queue.ts`. test: `tests/queue.test.ts`. The live script leaves a queue definition no function deletes, so it ran on a scratch engine |
-| `PubSub` across workers, at most once | An event function the source calls and subscribers observe. Each subscriber gets each event once, not in the order published; a failed delivery is not retried, and an event published while a subscriber is away never reaches it. It runs today with `serve` and `observe`; `defineEvent` would only name the pattern. | `observe` on the event's function id | `defineEvent({ id, payload })` | **designed** | engine: `live/map-pubsub.ts`. Run with `serve` and `observe`, not a `defineEvent`, which is not built. iii's `pubsub` worker (0.22.3) is deprecated in favour of this, and delivers at most once with no retention |
+| `PubSub` across workers, at most once | An event: a private `<worker>::on-<thing>` function its worker calls and subscribers observe, as iii's stock events are (`email::on-new-mail`, `state::on-changed`). Each subscriber gets each event once, not in the order published; a failed delivery is not retried, and an event published while a subscriber is away never reaches it. `isObserved` says whether anyone listens, so the source skips work nobody receives. | `observe` on the event's function id; the SDK's `isObserved` | `defineFunction({ private: true })`, `isObserved` from `iii-effect` | **works as is** | engine: `live/map-pubsub.ts`. test: `workers/greeter/tests/greet.test.ts`. `workers/greeter` raises `greeter::on-greeted` this way. iii's `pubsub` worker (0.22.3) is deprecated in favour of this, and delivers at most once with no retention |
+| A service's changes as an event | A poll behind the event, one request per tick from a cursor in `state`, only while observed, backing off on refusals: each change emitted at least once while observed, and kept for the first subscriber back while nobody observes. | `state::get`, `state::compare-and-set`, the SDK's `isObserved` | `iii-effect-adapters/changes` `changes({ event, poll, every })` | **adapter built** | engine: `workers/todoist/live/task-events.ts`, `live/private-events.ts`. test: `tests/changes.test.ts`, `tests/changes-restarts.test.ts`. The engine script runs `workers/todoist` on a scratch engine against a stand-in for the service, never an account |
 | `PubSub` across workers, durable | A topic with one queue per subscriber, retried while the subscriber is there. A subscriber away for longer than the queue worker's `subscriber_retention_ms` (30 s by default) misses what is published after that. | `iii::durable::publish`, `queue::on-message` | a topic form of `defineQueue` | **designed** | unverified: Not run from this repository: a topic leaves queue state that no function deletes. The losses in the notes rest on a measurement on a scratch engine whose script is not in this repository. Read in iii's queue worker 0.22.5 and 0.22.6: `subscriber_retention_ms` (default 30,000) decides how long an absent subscriber's queue keeps receiving, and a subscription's `delay_seconds` is parsed and never used |
 | `Stream` across the engine | An iii stream in a payload or a result, one JSON value per line, pulled as the reader reads. A stalled reader stops the writer once 9 to 38 MiB are in flight, none of it in the writer's memory. | the engine's stream channels, through the SDK | `iii-effect-adapters/stream` `IIIStream`, `toIIIStream`, `fromIIIStream` | **adapter built** | engine: `live/stream.ts`, `live/map-stream-backpressure.ts`. test: `tests/stream.test.ts`, `tests/map-stream-backpressure.test.ts`. source: `src/stream.ts` |
 

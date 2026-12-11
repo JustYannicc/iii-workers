@@ -59,6 +59,13 @@ export const DEFAULT_DENY: readonly string[] = [
   "compose::*",
   // A worker's private state scopes (state::claim-namespace): the accessors check no caller.
   "*::state::*",
+  // Events (`<worker>::on-<thing>`): only their worker raises one, and an agent raising it would
+  // hand every subscriber a change that never happened. Private already; this holds if one is not.
+  "*::on-*",
+  // The poll behind a polled event: each call is a request to the service, on its limits; and
+  // what clears its records (`::poll::reset`), which drops what was due.
+  "*::poll",
+  "*::poll::*",
   // Act as any connected account, or change where its tokens go.
   "connect::request",
   "connect::services::register",

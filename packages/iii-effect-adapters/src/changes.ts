@@ -1,0 +1,339 @@
+/* oxlint-disable no-redeclare -- a schema and its type share a name. */
+// A service's changes as an iii event, the way iii's stock workers offer theirs: a private
+// `<worker>::on-<thing>` function that only its worker calls and anyone observes. Behind it, for a
+// service whose webhooks cannot reach the engine, a poll: one upstream call per tick, from a
+// cursor kept in iii's `state`, and only while something observes the event.
+import { Duration, Effect, Layer, Schema, Semaphore } from "effect";
+import {
+  CallFailed,
+  call,
+  defineFunction,
+  EvlogLogger,
+  implement,
+  isObserved,
+  serve,
+} from "iii-effect";
+import { stateTake } from "iii-effect/state";
+
+import { dueKeyOf, lookOf, recordKeyOf } from "./changes-look.ts";
+import { PollFailed, PollOutput, pollId } from "./changes-shapes.ts";
+import type {
+  Change,
+  ChangesOptions,
+  KeyLook,
+  LookOutput,
+  SkipReason,
+} from "./changes-shapes.ts";
+import { withLock } from "./lock.ts";
+
+export {
+  PollFailed,
+  PollOutput,
+  pollId,
+  ProblemCode,
+  RestartReason,
+} from "./changes-shapes.ts";
+export type { Change, ChangesOptions, Poll } from "./changes-shapes.ts";
+
+const MIN_EVERY = Duration.seconds(10);
+const MAX_BACKOFF = Duration.minutes(30);
+const MORE_AFTER = Duration.seconds(1);
+const ATTEMPTS = 5;
+const atLeastOne = (n: number) => Math.max(1, Math.floor(n));
+
+const DUE_LIMIT = 1000;
+const RAISES_PER_LOOK = 25;
+// A call in flight when the engine restarts is never answered: a look longer than this has lost
+// one, gives up, and lets the next tick look. A setting per use (`lookLimit`), this unless given.
+const LOOK_LIMIT: Duration.Input = "2 minutes";
+const LEASE_MARGIN = Duration.seconds(30);
+
+/**
+ * Serves `event`, and a poll behind it: `<event>::poll`, internal, one invocation (with its wide
+ * event) per tick, which a person can also call to poll now.
+ *
+ * What a subscriber may rely on is the README's "Changes": at least once while observed, an
+ * `event_id` that depends only on the change, a starting point and then only what was raised,
+ * nothing lost silently, and raising again bounded by `attempts`.
+ */
+export const changes = <C extends Change, R = never, RE = never>(
+  options: ChangesOptions<C, R, RE>
+) => {
+  const { event } = options;
+  const events = [event, ...(options.also ?? [])];
+  const route = options.route ?? (() => event);
+  const scope = options.slot?.scope ?? "changes";
+  const key = options.slot?.key ?? event.id;
+  const attemptsOf = (options.attempts ?? Effect.succeed(ATTEMPTS)).pipe(
+    Effect.map(atLeastOne)
+  );
+  const dueLimitOf = (options.dueLimit ?? Effect.succeed(DUE_LIMIT)).pipe(
+    Effect.map(atLeastOne)
+  );
+  const raisesPerLookOf = (
+    options.raisesPerLook ?? Effect.succeed(RAISES_PER_LOOK)
+  ).pipe(Effect.map(atLeastOne));
+  const lookLimitOf = (options.lookLimit ?? Effect.succeed(LOOK_LIMIT)).pipe(
+    Effect.map(Duration.fromInputUnsafe)
+  );
+  const whileObserved = options.whileObserved !== false;
+  const spec = defineFunction({
+    description: `Polls for what ${event.id} reports and calls it once per change. Runs by itself while something observes ${event.id}; call it to poll now.`,
+    error: PollFailed,
+    id: pollId(event.id),
+    input: Schema.Struct({}),
+    internal: true,
+    // It asks the service and raises the worker's own event: in nobody's name.
+    onBehalf: "nobody_else",
+    output: PollOutput,
+  });
+  // Clears a key's records, so its next look starts from now. A person's step, after a record could
+  // not be read: it writes, and agents are denied it (`*::poll::*`).
+  const reset = defineFunction({
+    // State not answering: nothing may have been cleared; call again.
+    error: CallFailed,
+    description: `Clears the records behind ${event.id} for one key ("" unless given), so its next look starts again from now. For a record that could not be read (record_unreadable); what was due and not raised is not raised.`,
+    guard: { facts: () => ({ effect: "write" }) },
+    id: `${pollId(event.id)}::reset`,
+    input: Schema.Struct({ key: Schema.optionalKey(Schema.String) }),
+    internal: true,
+    onBehalf: "nobody_else",
+    output: Schema.Struct({ cleared: Schema.Array(Schema.String) }),
+    readOnly: false,
+  });
+
+  const layer = Layer.unwrap(
+    Effect.gen(function* changesLayer() {
+      const polling = yield* Semaphore.make(1);
+      // Polled while any of the events is observed, unless the worker looks regardless.
+      const anyObserved = Effect.all(events.map((one) => isObserved(one))).pipe(
+        Effect.map((observed) => observed.includes(true))
+      );
+      const due = whileObserved ? anyObserved : Effect.succeed(true);
+      const lookAt = lookOf({
+        attempts: attemptsOf,
+        due,
+        dueLimit: dueLimitOf,
+        event,
+        key,
+        poll: options.poll,
+        raisesPerLook: raisesPerLookOf,
+        route,
+        scope,
+      });
+
+      // One look at a time across copies of the worker (a restart that overlaps), per key: it saves
+      // doing the work twice. The bound is the count in the due list, claimed before each raise. A
+      // look ends within its limit, inside the lease. A copy that finds another looking skips.
+      const lockOf = (at: string, limit: Duration.Duration) =>
+        withLock(recordKeyOf(key, at), {
+          lease: Duration.sum(limit, LEASE_MARGIN),
+          scope: `${scope}-looking`,
+          timeout: "0 millis",
+        });
+
+      const skipWith = (skipped: typeof SkipReason.Type) =>
+        Effect.gen(function* skip() {
+          (yield* EvlogLogger).set({ changes: { event: event.id, skipped } });
+          return { emitted: 0, more: false, skipped } satisfies LookOutput;
+        });
+
+      // One key's look, bounded in time, under its lock.
+      const guarded = (at: string) =>
+        lookLimitOf
+          .pipe(
+            Effect.flatMap((limit) =>
+              lookAt(at).pipe(
+                Effect.timeoutOrElse({
+                  duration: limit,
+                  orElse: () =>
+                    Effect.fail(
+                      new PollFailed({
+                        reason: `no answer within ${Duration.format(limit)}: a call was lost, as in an engine restart`,
+                      })
+                    ),
+                }),
+                lockOf(at, limit)
+              )
+            )
+          )
+          .pipe(
+            Effect.catchTag("LockTimeout", () =>
+              skipWith("another copy is looking")
+            ),
+            Effect.catchTag("CallFailed", (failure) =>
+              Effect.fail(
+                new PollFailed({
+                  reason: `state did not answer: ${failure.message}`,
+                })
+              )
+            )
+          );
+
+      // Every key's look, one after the other; one key failing does not hold the others, and the
+      // poll fails (for the clock to back off) only when every key failed.
+      const lookAtEach = (keys: readonly string[]) =>
+        Effect.gen(function* everyKey() {
+          const looks = yield* Effect.all(
+            keys.map((at) =>
+              guarded(at).pipe(
+                Effect.map((one) => ({ ...one, key: at })),
+                Effect.result
+              )
+            )
+          );
+          const failures = looks.flatMap((one) =>
+            one._tag === "Failure" ? [one.failure] : []
+          );
+          const [first] = failures;
+          if (first !== undefined && failures.length === looks.length) {
+            return yield* Effect.fail(
+              new PollFailed({
+                reason: failures.map((failure) => failure.reason).join("; "),
+                retry_after_ms: Math.max(
+                  ...failures.map((failure) => failure.retry_after_ms ?? 0)
+                ),
+              })
+            );
+          }
+          const each = looks.map((one, index): KeyLook =>
+            one._tag === "Success"
+              ? one.success
+              : {
+                  emitted: 0,
+                  failed: one.failure.reason,
+                  key: keys[index] ?? "",
+                  more: false,
+                }
+          );
+          const codes = [...new Set(each.flatMap((one) => one.codes ?? []))];
+          const gaveUp = each.flatMap((one) => one.gave_up ?? []);
+          const summed: PollOutput = {
+            emitted: each.reduce((sum, one) => sum + one.emitted, 0),
+            looks: each,
+            more: each.some((one) => one.more),
+          };
+          const coded = codes.length === 0 ? summed : { ...summed, codes };
+          const said =
+            gaveUp.length === 0 ? coded : { ...coded, gave_up: gaveUp };
+          (yield* EvlogLogger).set({ changes: { ...said } });
+          return said;
+        });
+
+      const keysOf = options.keys;
+      const lookAll =
+        keysOf === undefined
+          ? guarded("")
+          : keysOf.pipe(Effect.flatMap(lookAtEach));
+
+      // One poll at a time in this process: a call by hand while the clock's poll runs is skipped.
+      const handler = () =>
+        Effect.gen(function* pollUnlessPolling() {
+          const ran = yield* Semaphore.withPermitsIfAvailable(
+            polling,
+            1
+          )(lookAll);
+          if (ran._tag === "Some") {
+            return ran.value;
+          }
+          return yield* skipWith("already polling");
+        });
+
+      const interval = options.every.pipe(
+        Effect.map((every) =>
+          Duration.max(Duration.fromInputUnsafe(every), MIN_EVERY)
+        )
+      );
+
+      // The clock: waits a tick, polls when observed, waits longer after a refusal. It starts with
+      // the shortest wait, so a worker that restarts does not poll the moment it is back, nor
+      // waits a whole interval read before its settings have loaded.
+      const loop = Effect.gen(function* loop() {
+        let failures = 0;
+        let wait = MIN_EVERY;
+        for (;;) {
+          yield* Effect.sleep(wait);
+          const every = yield* interval;
+          wait = every;
+          if (!(yield* due)) {
+            failures = 0;
+            continue;
+          }
+          // A tick looks at every key in turn, each within the look limit.
+          const looks =
+            options.keys === undefined ? 1 : (yield* options.keys).length;
+          const limit = Duration.times(yield* lookLimitOf, Math.max(1, looks));
+          // Through the engine, so each tick is an invocation with its wide event and trace.
+          const result = yield* call(
+            spec,
+            {},
+            { dispatch: "remote", timeout: Duration.sum(limit, LEASE_MARGIN) }
+          ).pipe(Effect.result);
+          if (result._tag === "Success") {
+            failures = 0;
+            // The service has more right now: read on, a second apart.
+            wait = result.success.more ? MORE_AFTER : every;
+            continue;
+          }
+          const error = result.failure;
+          if (error._tag === "PollFailed") {
+            // The service said no: back off, doubling, never sooner than it asked.
+            failures += 1;
+            const doubled = Duration.min(
+              Duration.times(every, 2 ** Math.min(failures, 8)),
+              MAX_BACKOFF
+            );
+            wait = Duration.max(
+              doubled,
+              Duration.millis(error.retry_after_ms ?? 0)
+            );
+          }
+          // Otherwise the engine did not answer (a restart): try again at the next tick.
+        }
+      });
+
+      // A defect (a setting that cannot be read) must not stop the clock for good.
+      const clock = loop.pipe(
+        Effect.catchCause((cause) =>
+          Effect.logError(`${event.id}: the poll clock stopped`, cause)
+        ),
+        Effect.andThen(Effect.sleep(MIN_EVERY)),
+        Effect.forever
+      );
+
+      return Layer.effectDiscard(Effect.forkScoped(clock)).pipe(
+        Layer.provideMerge(
+          serve(
+            implement(spec, handler),
+            implement(reset, ({ key: at }) =>
+              Effect.gen(function* clear() {
+                const placeKey = recordKeyOf(key, at ?? "");
+                const taken = yield* Effect.all(
+                  [placeKey, dueKeyOf(placeKey)].map((one) =>
+                    call(stateTake, { key: one, scope }).pipe(
+                      Effect.map((was) =>
+                        was === null || was === undefined ? [] : [one]
+                      )
+                    )
+                  )
+                );
+                const cleared = taken.flat();
+                (yield* EvlogLogger).set({ changes: { cleared } });
+                return { cleared };
+              })
+            ),
+            ...events.map((one) =>
+              implement(one, (change) =>
+                Effect.gen(function* emit() {
+                  (yield* EvlogLogger).set({ changes: { event: one.id } });
+                  return change;
+                })
+              )
+            )
+          )
+        )
+      );
+    })
+  );
+  return { layer, reset, spec };
+};

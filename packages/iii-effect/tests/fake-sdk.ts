@@ -57,6 +57,7 @@ export const fakeSdk = (
   const observed: unknown[] = [];
   let next = 0;
   const client: SdkClient = {
+    isObserved: () => false,
     async call({ function_id, payload }) {
       const builtin = options.builtins?.[function_id];
       if (builtin !== undefined) {

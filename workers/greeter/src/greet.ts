@@ -1,7 +1,7 @@
 import { Effect } from "effect";
-import { call, EvlogLogger, implement } from "iii-effect";
+import { call, EvlogLogger, implement, isObserved, raise } from "iii-effect";
 
-import { BlankName, greet, shout, welcome } from "./contracts.ts";
+import { BlankName, greet, greeted, shout, welcome } from "./contracts.ts";
 import { settings } from "./settings.ts";
 
 // Each handler puts what it learns on its invocation's wide event: the business key first (here
@@ -16,9 +16,23 @@ export const greetLive = implement(greet, ({ name }) =>
     }
     const { greeting } = yield* settings.get;
     log.set({ greeting: { word: greeting } });
+    // Tell observers, if there are any: `raise` sends it through the engine. The greeting stands
+    // whether or not the event got out.
+    if (yield* isObserved(greeted)) {
+      yield* raise(greeted, { name, word: greeting }).pipe(
+        Effect.catch((error) =>
+          Effect.sync(() => {
+            log.set({ greeting: { event_failed: error.message } });
+          })
+        )
+      );
+    }
     return { message: `${greeting}, ${name}` };
   })
 );
+
+// The event's own handler returns what it was called with: that is what observers receive.
+export const greetedLive = implement(greeted, (event) => Effect.succeed(event));
 
 export const welcomeLive = implement(welcome, ({ name }) =>
   Effect.gen(function* welcomeHandler() {

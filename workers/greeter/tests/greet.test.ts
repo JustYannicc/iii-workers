@@ -14,8 +14,13 @@ import {
 import type { IIIWorker } from "iii-effect";
 
 import manifest from "../package.json" with { type: "json" };
-import { BlankName, greet, shout, welcome } from "../src/contracts.ts";
-import { greetLive, shoutLive, welcomeLive } from "../src/greet.ts";
+import { BlankName, greet, greeted, shout, welcome } from "../src/contracts.ts";
+import {
+  greetedLive,
+  greetLive,
+  shoutLive,
+  welcomeLive,
+} from "../src/greet.ts";
 import { settings } from "../src/settings.ts";
 
 // Serve the worker's functions on a test worker, call them as another worker would, and read
@@ -186,4 +191,33 @@ await test("a greeting changed in iii is used without a restart", async () => {
     }).pipe(Effect.provide(worker))
   );
   assert.equal(seen, "Hello, Ada");
+});
+
+// What greeter::on-greeted receives from one greeting, with or without an observer.
+const raised = async (observed: boolean) => {
+  const seen: unknown[] = [];
+  const worker = serve(greetLive, greetedLive).pipe(
+    Layer.provide(settings.of({ greeting: "Hello", model: "" })),
+    Layer.provideMerge(
+      testLayer({
+        intercept: (made, proceed) =>
+          Effect.sync(() => {
+            if (made.functionId === greeted.id) {
+              seen.push(made.payload);
+            }
+          }).pipe(Effect.andThen(proceed)),
+        name: manifest.name,
+        observed: (id) => observed && id === greeted.id,
+      })
+    )
+  );
+  await Effect.runPromise(
+    call(greet, { name: "Ada" }).pipe(Effect.provide(worker))
+  );
+  return seen;
+};
+
+await test("a greeting raises greeter::on-greeted while something observes it, and only then", async () => {
+  assert.deepEqual(await raised(true), [{ name: "Ada", word: "Hello" }]);
+  assert.deepEqual(await raised(false), []);
 });

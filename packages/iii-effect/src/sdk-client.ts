@@ -66,6 +66,7 @@ export interface SdkClient {
         activation?: { observer_id?: string };
       }
     | undefined;
+  readonly isObserved: (functionId: string) => boolean;
   readonly getFatalError: () => Error | undefined;
   readonly getConnectionState: () => string;
   readonly shutdown: () => Promise<void>;
@@ -184,6 +185,7 @@ export const fromClient = (
         },
       });
     }),
+  isObserved: (functionId) => client.isObserved(functionId),
   name: options.name,
   observe: (source: ObserveSource, target, observeOptions: ObserveOptions) =>
     Effect.gen(function* observe() {

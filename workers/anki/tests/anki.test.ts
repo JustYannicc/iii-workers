@@ -23,6 +23,7 @@ import {
   waitFor,
 } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
+import { CallFailed } from "iii-effect/contract";
 
 import manifest from "../package.json" with { type: "json" };
 import { activityLive } from "../src/activity.ts";
@@ -188,6 +189,10 @@ const storage = [
 ];
 
 const events: WideEvent[] = [];
+// The engine's answer to every event raised while a test sets it: a timeout or a refusal.
+let raisesFail: "TIMEOUT" | "FORBIDDEN" | undefined;
+const raises: { readonly id: string; readonly dispatch: string | undefined }[] =
+  [];
 const runtime = ManagedRuntime.make(
   serve(...functions, secrets, ...storage).pipe(
     Layer.provide([bridgeLive, syncServerLive]),
@@ -203,6 +208,21 @@ const runtime = ManagedRuntime.make(
     ),
     Layer.provideMerge(
       testLayer({
+        intercept: (made, proceed) => {
+          if (!made.functionId.startsWith("anki::on-")) {
+            return proceed;
+          }
+          raises.push({ dispatch: made.dispatch, id: made.functionId });
+          return raisesFail === undefined
+            ? proceed
+            : Effect.fail(
+                new CallFailed({
+                  code: raisesFail,
+                  functionId: made.functionId,
+                  message: `the engine answered ${raisesFail}`,
+                })
+              );
+        },
         name: manifest.name,
         onEvent: (event) => {
           events.push(event);
@@ -476,6 +496,42 @@ await test("studying here: next card, answer, and the deck finished event", asyn
   assert.ok(fitted._tag === "Failure" && fitted.failure instanceof BadInput);
   const synced = await ok(call(sync, {}));
   assert.equal(synced.full_sync, null);
+});
+
+await test("a raise the engine times out or refuses fails no tick and no sync", async () => {
+  await ok(call(decksCreate, { name: "Unheard" }));
+  // A check sees the deck empty first, so the next one sees it come due.
+  await ok(call(tick, {}));
+  await ok(
+    call(notesAdd, {
+      deck: "Unheard",
+      fields: { Back: "b", Front: "unheard" },
+      note_type: "Basic",
+    })
+  );
+  raises.length = 0;
+  raisesFail = "TIMEOUT";
+  // The write is synced (anki::on-synced) and the deck came due (anki::on-due): both time out.
+  const ticked = await ok(call(tick, {}));
+  assert.equal(ticked.synced, "ok");
+  assert.equal(ticked.checked, true);
+  assert.deepEqual(raises, [
+    { dispatch: "remote", id: "anki::on-synced" },
+    { dispatch: "remote", id: "anki::on-due" },
+  ]);
+  raises.length = 0;
+  raisesFail = "FORBIDDEN";
+  await ok(
+    call(notesAdd, {
+      deck: "Unheard",
+      fields: { Back: "b", Front: "unheard again" },
+      note_type: "Basic",
+    })
+  );
+  const synced = await run(call(sync, {}));
+  raisesFail = undefined;
+  assert.ok(synced._tag === "Success", JSON.stringify(synced));
+  assert.deepEqual(raises, [{ dispatch: "remote", id: "anki::on-synced" }]);
 });
 
 await test("a buried learning card and a filtered deck read without failing", async () => {

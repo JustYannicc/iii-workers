@@ -86,3 +86,20 @@ export const compose = defineFunction({
   onBehalf: "nobody_else",
   output: Message,
 });
+
+/** `greeter::on-greeted`: someone was greeted. What happened, never more than a subscriber needs. */
+export const Greeted = Schema.Struct({
+  name: Schema.String.annotate({ description: "Who was greeted" }),
+  word: Schema.String.annotate({ description: "The greeting word used" }),
+});
+
+// An event is a function only its worker calls (`private`) and others observe, as iii's own are
+// (`email::on-new-mail`, `state::on-changed`): its input is what every observer receives.
+export const greeted = defineFunction({
+  description:
+    "Called by greeter each time greeter::greet greets someone. Observe it, filtering on input.name; only greeter calls it.",
+  id: "greeter::on-greeted",
+  input: Greeted,
+  output: Greeted,
+  private: true,
+});

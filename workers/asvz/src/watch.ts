@@ -3,7 +3,7 @@
 // checkEveryMinutes, and at each followed class's coming lessons as often. Its requests take their
 // turn like every other request here. It writes to state only when something changed.
 import { Clock, Effect, Option, Result } from "effect";
-import { call, EvlogLogger, implement } from "iii-effect";
+import { EvlogLogger, implement, raise as raiseEvent } from "iii-effect";
 import { schedule } from "iii-effect-adapters/schedule";
 import type { FunctionSpec } from "iii-effect/contract";
 
@@ -25,7 +25,7 @@ import { fetchLesson, sameClassIn } from "./timetable.ts";
 
 /** An event raised; nobody observing is fine, and a failed raise is logged, never the job's. */
 const raise = <I>(contract: FunctionSpec<I, I, never>, event: I) =>
-  call(contract, event).pipe(
+  raiseEvent(contract, event).pipe(
     Effect.asVoid,
     Effect.tapError((failed) =>
       Effect.logWarning(`${contract.id} was not raised: ${failed.message}`)

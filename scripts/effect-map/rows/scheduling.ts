@@ -124,13 +124,37 @@ export const area: Area = {
       id: "pubsub-across-workers-at-most-once",
       capability: "`PubSub` across workers, at most once",
       onIii:
-        "An event function the source calls and subscribers observe. Each subscriber gets each event once, not in the order published; a failed delivery is not retried, and an event published while a subscriber is away never reaches it. It runs today with `serve` and `observe`; `defineEvent` would only name the pattern.",
-      backedBy: "`observe` on the event's function id",
-      adapter: "`defineEvent({ id, payload })`",
-      status: "designed",
+        "An event: a private `<worker>::on-<thing>` function its worker calls and subscribers observe, as iii's stock events are (`email::on-new-mail`, `state::on-changed`). Each subscriber gets each event once, not in the order published; a failed delivery is not retried, and an event published while a subscriber is away never reaches it. `isObserved` says whether anyone listens, so the source skips work nobody receives.",
+      backedBy: "`observe` on the event's function id; the SDK's `isObserved`",
+      adapter:
+        "`defineFunction({ private: true })`, `isObserved` from `iii-effect`",
+      status: "works",
       evidence: {
         engine: [`${adapters}/live/map-pubsub.ts`],
-        note: "Run with `serve` and `observe`, not a `defineEvent`, which is not built. iii's `pubsub` worker (0.22.3) is deprecated in favour of this, and delivers at most once with no retention",
+        test: ["workers/greeter/tests/greet.test.ts"],
+        note: "`workers/greeter` raises `greeter::on-greeted` this way. iii's `pubsub` worker (0.22.3) is deprecated in favour of this, and delivers at most once with no retention",
+      },
+    },
+    {
+      id: "service-changes-as-an-event",
+      capability: "A service's changes as an event",
+      onIii:
+        "A poll behind the event, one request per tick from a cursor in `state`, only while observed, backing off on refusals: each change emitted at least once while observed, and kept for the first subscriber back while nobody observes.",
+      backedBy:
+        "`state::get`, `state::compare-and-set`, the SDK's `isObserved`",
+      adapter:
+        "`iii-effect-adapters/changes` `changes({ event, poll, every })`",
+      status: "adapter",
+      evidence: {
+        engine: [
+          "workers/todoist/live/task-events.ts",
+          `${adapters}/live/private-events.ts`,
+        ],
+        test: [
+          `${adapters}/tests/changes.test.ts`,
+          `${adapters}/tests/changes-restarts.test.ts`,
+        ],
+        note: "The engine script runs `workers/todoist` on a scratch engine against a stand-in for the service, never an account",
       },
     },
     {

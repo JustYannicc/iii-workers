@@ -4,9 +4,18 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { getAccount, request as connectRequest } from "connect/contracts";
 import { withConnect } from "connect/testing";
 import { Effect, Layer, Schema } from "effect";
-import { call, defineFunction, implement, serve } from "iii-effect";
+import type { WideEvent } from "evlog";
+import {
+  CallFailed,
+  call,
+  defineFunction,
+  implement,
+  serve,
+  testLayer,
+} from "iii-effect";
 import { layer as keyValueStore } from "iii-effect-adapters/key-value-store";
 
 import {
@@ -16,7 +25,7 @@ import {
 } from "../src/contracts.ts";
 import { service } from "../src/service.ts";
 import { settings } from "../src/settings.ts";
-import { checkAccount } from "../src/watch.ts";
+import { checkAccount, SCOPE, watch } from "../src/watch.ts";
 import type { Sent } from "./fixtures.ts";
 import { defaults, product } from "./fixtures.ts";
 
@@ -162,4 +171,263 @@ await test("a first check raises nothing; later checks raise purchases, arrivals
     { asin: "B000000002", id: "arrived" },
     { asin: "B000000003", extra: [30, 14.99], id: "sale" },
   ]);
+});
+
+const EVENT_KINDS = new Map([
+  [onPreorderArrived.id, "arrived"],
+  [onPurchase.id, "purchase"],
+  [onWishlistSale.id, "sale"],
+]);
+const Asin = Schema.Struct({ asin: Schema.String });
+
+/**
+ * The scheduled check on a test worker whose raises of audible's events fail with the code
+ * `failing(<kind>/<asin>)` names, as the engine answers it, or go through when it names none.
+ * Every raise sent is noted in `tried` by that id. Connect answers as Audible for one connected
+ * account.
+ */
+const watchingWhile = (
+  state: Account,
+  failing: (id: string) => string | undefined,
+  tried: string[],
+  events: WideEvent[],
+  eventAttempts = defaults.eventAttempts
+) => {
+  const answer = audible(state);
+  const connect = serve(
+    implement(connectRequest, (sent) =>
+      Effect.sync(() => {
+        const reply = answer(sent);
+        return {
+          account: sent.account ?? "us",
+          body: reply.body,
+          content_type: null,
+          headers: {},
+          labels: [],
+          status: reply.status,
+        };
+      })
+    ),
+    implement(getAccount, (input) =>
+      Effect.succeed({
+        account: input.account ?? "us",
+        connected_at: "2026-01-01T00:00:00.000Z",
+        default: input.account === undefined,
+        identity: { id: "1", name: "someone" },
+        labels: [],
+        scopes: [],
+        service: input.service,
+        services: [input.service],
+        sign_in_url: "http://127.0.0.1:3111/connect",
+        site: "api.audible.com",
+        status: "connected" as const,
+      })
+    )
+  );
+  return Layer.mergeAll(
+    recording,
+    connect,
+    watch.layer.pipe(Layer.provide(keyValueStore({ scope: SCOPE })))
+  ).pipe(
+    Layer.provide(settings.of({ ...defaults, eventAttempts })),
+    Layer.provideMerge(
+      testLayer({
+        intercept: (made, proceed) => {
+          const kind = EVENT_KINDS.get(made.functionId);
+          if (kind === undefined) {
+            return proceed;
+          }
+          assert.equal(made.dispatch, "remote");
+          const id = `${kind}/${Schema.decodeUnknownSync(Asin)(made.payload).asin}`;
+          tried.push(id);
+          const code = failing(id);
+          return code === undefined
+            ? proceed
+            : Effect.fail(
+                new CallFailed({
+                  code,
+                  functionId: made.functionId,
+                  message: `${code}: the engine did not take the event`,
+                })
+              );
+        },
+        name: "audible",
+        onEvent: (event) => {
+          events.push(event);
+        },
+      })
+    )
+  );
+};
+
+/** Runs the scheduled check once per step, after the step changes what Audible answers. */
+const ticks = async (
+  worker: ReturnType<typeof watchingWhile>,
+  steps: readonly (() => void)[]
+) =>
+  await Effect.runPromise(
+    Effect.result(
+      Effect.forEach(
+        steps,
+        (step) =>
+          Effect.suspend(() => {
+            step();
+            return call(watch.spec, {});
+          }),
+        { discard: true }
+      )
+    ).pipe(Effect.provide(worker))
+  );
+
+/** What each scheduled check said under `field` on its wide event. */
+const said = (events: readonly WideEvent[], field: string) =>
+  events.flatMap((event) =>
+    event.action === watch.spec.id ? [event[field] ?? null] : []
+  );
+
+const unchanged = () => {
+  // Audible answers as it did at the check before.
+};
+
+await test("a raise that times out or is refused stays due, the check goes on, and it is raised at a later check", async () => {
+  raised.length = 0;
+  const state: Account = {
+    library: ["B000000001"],
+    preorders: [],
+    wishlist: {},
+  };
+  const failures = ["TIMEOUT", "FORBIDDEN"];
+  const tried: string[] = [];
+  const events: WideEvent[] = [];
+  const worker = watchingWhile(state, () => failures.shift(), tried, events);
+  const result = await ticks(worker, [
+    // The first check only remembers the library.
+    unchanged,
+    () => {
+      state.library = ["B000000005", "B000000001"];
+    },
+    unchanged,
+    // Nothing fails now: the book bought is raised, since it stayed due.
+    unchanged,
+    // It went out: not raised again.
+    unchanged,
+  ]);
+  assert.ok(
+    result._tag === "Success",
+    String(result._tag === "Failure" && result.failure)
+  );
+  assert.deepEqual(tried, [
+    "purchase/B000000005",
+    "purchase/B000000005",
+    "purchase/B000000005",
+  ]);
+  assert.deepEqual(raised, [
+    { asin: "B000000005", extra: "owned", id: "purchase" },
+  ]);
+  assert.deepEqual(said(events, "not_raised"), [
+    null,
+    { "purchase/B000000005": "TIMEOUT" },
+    { "purchase/B000000005": "FORBIDDEN" },
+    null,
+    null,
+  ]);
+  assert.deepEqual(said(events, "gave_up"), [null, null, null, null, null]);
+});
+
+await test("a raise that times out every time is tried eventAttempts times, given up once, and holds nothing after it", async () => {
+  raised.length = 0;
+  const state: Account = {
+    library: ["B000000001"],
+    preorders: [],
+    wishlist: {},
+  };
+  const tried: string[] = [];
+  const events: WideEvent[] = [];
+  const worker = watchingWhile(
+    state,
+    (id) => (id === "purchase/B000000005" ? "TIMEOUT" : undefined),
+    tried,
+    events,
+    3
+  );
+  const result = await ticks(worker, [
+    unchanged,
+    // One book that never goes out, and one found after it in the same check.
+    () => {
+      state.library = ["B000000005", "B000000006", "B000000001"];
+    },
+    // Another bought while the first is still due.
+    () => {
+      state.library = ["B000000007", ...state.library];
+    },
+    unchanged,
+    unchanged,
+  ]);
+  assert.ok(
+    result._tag === "Success",
+    String(result._tag === "Failure" && result.failure)
+  );
+  assert.equal(tried.filter((id) => id === "purchase/B000000005").length, 3);
+  assert.deepEqual(raised, [
+    { asin: "B000000006", extra: "owned", id: "purchase" },
+    { asin: "B000000007", extra: "owned", id: "purchase" },
+  ]);
+  assert.deepEqual(said(events, "gave_up"), [
+    null,
+    null,
+    null,
+    ["purchase/B000000005"],
+    null,
+  ]);
+  assert.deepEqual(said(events, "not_raised"), [
+    null,
+    { "purchase/B000000005": "TIMEOUT" },
+    { "purchase/B000000005": "TIMEOUT" },
+    { "purchase/B000000005": "TIMEOUT" },
+    null,
+  ]);
+});
+
+await test("a refused raise stays due past eventAttempts and goes out once the engine answers, a sale with the price it dropped from", async () => {
+  raised.length = 0;
+  const state: Account = {
+    library: ["B000000001"],
+    preorders: [],
+    wishlist: { B000000003: 30 },
+  };
+  const tried: string[] = [];
+  const events: WideEvent[] = [];
+  let refusing = true;
+  const worker = watchingWhile(
+    state,
+    () => (refusing ? "FORBIDDEN" : undefined),
+    tried,
+    events,
+    2
+  );
+  const result = await ticks(worker, [
+    unchanged,
+    () => {
+      state.library = ["B000000005", "B000000001"];
+      state.wishlist = { B000000003: 14.99 };
+    },
+    unchanged,
+    unchanged,
+    unchanged,
+    () => {
+      refusing = false;
+    },
+    unchanged,
+  ]);
+  assert.ok(
+    result._tag === "Success",
+    String(result._tag === "Failure" && result.failure)
+  );
+  assert.equal(tried.filter((id) => id === "purchase/B000000005").length, 5);
+  assert.equal(tried.filter((id) => id === "sale/B000000003").length, 5);
+  assert.deepEqual(raised, [
+    { asin: "B000000005", extra: "owned", id: "purchase" },
+    { asin: "B000000003", extra: [30, 14.99], id: "sale" },
+  ]);
+  assert.ok(said(events, "gave_up").every((ids) => ids === null));
 });

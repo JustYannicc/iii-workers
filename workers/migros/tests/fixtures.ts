@@ -3,7 +3,12 @@
 import { Effect, Layer } from "effect";
 import type { WideEvent } from "evlog";
 import { call, serve, testLayer, memoryState } from "iii-effect";
-import type { FunctionSpec, IIIWorker, MemoryState } from "iii-effect";
+import type {
+  FunctionSpec,
+  IIIWorker,
+  MemoryState,
+  TestLayerOptions,
+} from "iii-effect";
 import { GateStandIn } from "person-approval/testing";
 
 import manifest from "../package.json" with { type: "json" };
@@ -44,6 +49,8 @@ export const withShop = async <A, E>(
     readonly shop?: Shop;
     readonly settings?: Partial<typeof defaults>;
     readonly route?: "stand-in" | "waiting";
+    /** Runs around every call the worker sends, as `testLayer`'s `intercept`. */
+    readonly intercept?: TestLayerOptions["intercept"];
   } = {}
 ) => {
   const shop = options.shop ?? makeShop({ today: TODAY });
@@ -63,6 +70,7 @@ export const withShop = async <A, E>(
         testLayer({
           // The agent harness releasing a call a person was asked about.
           caller: { worker: "harness" },
+          intercept: options.intercept ?? ((_call, proceed) => proceed),
           name: manifest.name,
           onEvent: (event) => {
             world.events.push(event);
