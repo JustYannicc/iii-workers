@@ -16,12 +16,12 @@ Every entry was checked on 8 December 2026 against iii `ba3b5fe` (0.28.0-rc.4), 
 
 | Status                    | Entries |
 | ------------------------- | ------: |
-| Filed                     |      14 |
-| To file as a pull request |      70 |
+| Filed                     |      16 |
+| To file as a pull request |      71 |
 | To file as an issue       |      18 |
 | Ours, not upstream        |      19 |
-| Withdrawn                 |      11 |
-| **All**                   | **132** |
+| Withdrawn                 |      12 |
+| **All**                   | **136** |
 
 | Filing | Entry | State |
 | --- | --- | --- |
@@ -39,6 +39,8 @@ Every entry was checked on 8 December 2026 against iii `ba3b5fe` (0.28.0-rc.4), 
 | [iii-hq/workers#2113](https://github.com/iii-hq/workers/pull/2113) | [`mcp-client`: sign in without pasting the callback](#mcp-client-sign-in-without-pasting-the-callback) | open |
 | [iii-hq/workers#2109](https://github.com/iii-hq/workers/pull/2109) | [`provider-anthropic`: list only Anthropic's models from a multi-vendor gateway](#provider-anthropic-list-only-anthropics-models-from-a-multi-vendor-gateway) | merged |
 | [iii-hq/workers#2120](https://github.com/iii-hq/workers/pull/2120) | [`provider-anthropic`: honour `response_format` with structured outputs](#provider-anthropic-honour-responseformat-with-structured-outputs) | open |
+| [Effect-TS/tsgo#1195](https://github.com/Effect-TS/tsgo/pull/1195) | [`processEnv`: a write is not a read](#processenv-a-write-is-not-a-read) | open |
+| [haydenbleasel/ultracite#903](https://github.com/haydenbleasel/ultracite/pull/903) | [Ultracite: Effect's diagnostics without patching Oxlint](#ultracite-effects-diagnostics-without-patching-oxlint) | open |
 
 <!-- pnpm upstream: to here -->
 
@@ -700,6 +702,30 @@ The proxy stores each vendor's rate-limit headers raw (`sdk/cliproxy/auth/types.
 Status: **pr** to Effect-TS/effect: the documentation and type say it re-raises; changing the behaviour is theirs.
 
 `toHandled` is typed `Effect<void, never, …>` (`http/HttpEffect.ts:63`) and documented as converting failures into responses, yet after writing the response it returns `Effect.failCause(cause)` (`:71`) with the original typed failures and a defect added (`HttpServerError.ts:304-344`). Either the type and docs say it re-raises, or a variant answers and swallows. Removes the `catchCause` in `iii-effect-adapters/src/http-api.ts:104-125`. Related, not duplicates: #10364, #10513, #10976.
+
+## To Effect's lint tools
+
+### `processEnv`: a write is not a read
+
+Status: **filed** [Effect-TS/tsgo#1195](https://github.com/Effect-TS/tsgo/pull/1195), open.
+
+`processEnv` and `processEnvInEffect` in `@effect/tsgo` report every `process.env.X` access, writes included, although the message says "reads". A worker that keeps its payloads out of traces sets `process.env.III_DISABLE_TRACE_PAYLOADS ??= "1"` before its layer (`workers/sample-service/src/index.ts`), so it gets reported. The fix skips write targets and `delete` operands, in the Go rule and its Rust port. Once it ships, the rule can be turned on without a suppression on that line.
+
+### Say which tsrs build `effect-tsgo tsrs` runs
+
+Status: **pr** to Effect-TS/tsgo (`_packages/tsgo/src/cli/proxy/resolve.ts`).
+
+When the installed `tsrs` (or `typescript`) has no packaged build, `selectVersion` quietly runs the latest supported one: `tsrs` 7.1.0-rc.3 installed, `effect-tsgo tsrs` 0.76.2 runs rc.2. The README documents this, but nothing says so at run time. Print one line to stderr naming the version that runs and why, with a test next to the existing `selectVersion` cases in `test/proxy.test.ts`.
+
+### Effect diagnostics under `// @ts-expect-error`
+
+Status: **withdrawn**. Already open upstream as a question to the maintainers, [Effect-TS/tsgo#1101](https://github.com/Effect-TS/tsgo/issues/1101): the compiler patches exempt Effect diagnostics from `@ts-expect-error` on purpose.
+
+### Ultracite: Effect's diagnostics without patching Oxlint
+
+Status: **filed** [haydenbleasel/ultracite#903](https://github.com/haydenbleasel/ultracite/pull/903), open.
+
+Ultracite's Effect section documents only the route that patches `oxlint` and `oxlint-tsgolint`, which is why it ships no Effect preset (#816). `effect-tsgo tsc --noEmit` with the `@effect/language-service` tsconfig plugin runs the same diagnostics in the type check, with stock Oxlint and nothing pinned.
 
 ## Ours, not upstream
 
