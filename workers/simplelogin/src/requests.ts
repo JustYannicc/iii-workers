@@ -1,9 +1,17 @@
-// The reads more than one handler makes: alias options, a page of aliases, one alias, the
-// mailboxes, the custom domains.
+// The reads more than one place makes: alias options, a page of aliases, one alias, an alias's
+// activity and contacts, the notifications, the mailboxes, the custom domains.
 import { Effect, Schema } from "effect";
 
 import { service } from "./service.ts";
-import { Alias, Domain, Mailbox, Suffix } from "./shapes.ts";
+import {
+  Activity,
+  Alias,
+  Contact,
+  Domain,
+  Mailbox,
+  Notification,
+  Suffix,
+} from "./shapes.ts";
 import type { AliasFilter } from "./shapes.ts";
 
 export type Account = string | undefined;
@@ -57,6 +65,52 @@ export const aliasesPage = (
     .pipe(service.as(Schema.Struct({ aliases: Schema.Array(Alias) })));
 
 export const aliasPath = (id: number) => `/api/aliases/${id}`;
+
+/** One page of an alias's activity, newest first. */
+export const activitiesPage = (account: Account, id: number, page: number) =>
+  service
+    .send({
+      account,
+      method: "GET",
+      path: `${aliasPath(id)}/activities`,
+      query: { page_id: page },
+    })
+    .pipe(
+      service.as(Schema.Struct({ activities: Schema.Array(Activity) })),
+      Effect.map(({ activities }) => activities)
+    );
+
+/** One page of an alias's contacts, newest first. */
+export const contactsPage = (account: Account, aliasId: number, page: number) =>
+  service
+    .send({
+      account,
+      method: "GET",
+      path: `${aliasPath(aliasId)}/contacts`,
+      query: { page_id: page },
+    })
+    .pipe(
+      service.as(Schema.Struct({ contacts: Schema.Array(Contact) })),
+      Effect.map(({ contacts }) => contacts)
+    );
+
+/** One page of notifications, unread first, newest first; `more` when another follows. */
+export const notificationsPage = (account: Account, page: number) =>
+  service
+    .send({
+      account,
+      method: "GET",
+      path: "/api/notifications",
+      query: { page },
+    })
+    .pipe(
+      service.as(
+        Schema.Struct({
+          more: Schema.Boolean,
+          notifications: Schema.Array(Notification),
+        })
+      )
+    );
 
 export const readAlias = (account: Account, id: number) =>
   service

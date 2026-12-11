@@ -10,7 +10,7 @@ import {
   listContacts,
   setContactBlocked,
 } from "./contracts.ts";
-import { aliasPath as alias } from "./requests.ts";
+import { aliasPath as alias, contactsPage } from "./requests.ts";
 import { note, service } from "./service.ts";
 import { Contact, nextPage } from "./shapes.ts";
 
@@ -19,20 +19,12 @@ const contact = (id: number) => `/api/contacts/${id}`;
 export const listContactsLive = implement(
   listContacts,
   ({ account, alias_id, page = 0 }) =>
-    service
-      .send({
-        account,
-        method: "GET",
-        path: `${alias(alias_id)}/contacts`,
-        query: { page_id: page },
-      })
-      .pipe(
-        service.as(Schema.Struct({ contacts: Schema.Array(Contact) })),
-        Effect.map(({ contacts }) => ({
-          contacts,
-          next_page: nextPage(page, contacts.length),
-        }))
-      )
+    contactsPage(account, alias_id, page).pipe(
+      Effect.map((contacts) => ({
+        contacts,
+        next_page: nextPage(page, contacts.length),
+      }))
+    )
 );
 
 export const createContactLive = implement(

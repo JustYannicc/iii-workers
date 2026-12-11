@@ -24,7 +24,6 @@ import {
   updateMailbox,
   updateSettings,
   upgradePlan,
-  watchAccount,
 } from "../src/contracts.ts";
 import { standIn, success } from "./support.ts";
 
@@ -107,9 +106,6 @@ await test("notifications page by SimpleLogin's more", async () => {
 
 await test("what the API cannot do refuses with its route, and what only the person does refuses with why; neither sends", async () => {
   const { run, sent } = standIn();
-  const watch = await run(call(watchAccount, {}));
-  assert.ok(watch._tag === "Failure" && watch.failure instanceof NotOffered);
-  assert.match(watch.failure.message, /polling/u);
   const domain = await run(call(createDomain, { domain: "example.net" }));
   assert.ok(domain._tag === "Failure" && domain.failure instanceof NotOffered);
   assert.match(domain.failure.message, /browser worker/u);
@@ -125,12 +121,12 @@ await test("what the API cannot do refuses with its route, and what only the per
   assert.deepEqual(sent, []);
 });
 
-await test("exactly the functions that change nothing are read-only, and only those are open to agents", async () => {
+await test("exactly the functions that change nothing are read-only and open to agents, and every event and its poll is denied", async () => {
   const exported: readonly unknown[] = Object.values(
     await import("../src/contracts.ts")
   );
   const all = exported.filter(
-    (value): value is { id: string; readOnly?: boolean } =>
+    (value): value is { id: string; private?: boolean; readOnly?: boolean } =>
       typeof value === "object" &&
       value !== null &&
       "id" in value &&
@@ -145,7 +141,20 @@ await test("exactly the functions that change nothing are read-only, and only th
     .flatMap(
       (line) => /^ {2}- (?<id>simplelogin::\S+)$/u.exec(line)?.groups?.id ?? []
     );
-  assert.equal(all.length, 36);
+  const denied = new Set(
+    permissions
+      .split("\n")
+      .flatMap(
+        (line) =>
+          /^ {2}- "!(?<id>simplelogin::\S+)"$/u.exec(line)?.groups?.id ?? []
+      )
+  );
+  const events = all.filter((one) => one.private === true).map(({ id }) => id);
+  assert.equal(all.length - events.length, 35);
+  assert.equal(events.length, 4);
+  for (const event of events) {
+    assert.ok(denied.has(event) && denied.has(`${event}::poll`), event);
+  }
   assert.deepEqual(
     open.toSorted(),
     all

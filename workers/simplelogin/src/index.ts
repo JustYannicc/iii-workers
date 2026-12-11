@@ -2,8 +2,10 @@ import { Layer } from "effect";
 import { layer, runMain } from "iii-effect";
 
 import manifest from "../package.json" with { type: "json" };
+import { events } from "./events.ts";
 import { functions } from "./functions.ts";
 import { service } from "./service.ts";
+import { settings } from "./settings.ts";
 
 // The SDK copies every function's input and output into the engine's traces, which anyone who
 // can read traces sees. Aliases, mailboxes and contacts are the person's addresses and who they
@@ -17,7 +19,12 @@ const worker = layer({
   version: manifest.version,
 });
 
-// The functions, and the description connect needs, registered when the worker starts.
+// The functions, the events and the polls behind them, and the description connect needs,
+// registered when the worker starts. The settings layer sits between them and the connection.
 runMain(
-  Layer.mergeAll(functions, service.registered).pipe(Layer.provide(worker))
+  Layer.mergeAll(
+    functions,
+    ...events.map((event) => event.layer),
+    service.registered
+  ).pipe(Layer.provide(settings.layer), Layer.provide(worker))
 );

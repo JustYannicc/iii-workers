@@ -12,6 +12,17 @@
 version: 1
 
 rules:
+  # Re-reads the worker's settings; only the configuration worker's event should run it.
+  - "!simplelogin::on-config-change"
+  # The events: observed, never called. Their polls ask SimpleLogin on the worker's own clock.
+  - "!simplelogin::on-alias-activity"
+  - "!simplelogin::on-alias-activity::poll"
+  - "!simplelogin::on-alias-created"
+  - "!simplelogin::on-alias-created::poll"
+  - "!simplelogin::on-contact-created"
+  - "!simplelogin::on-contact-created::poll"
+  - "!simplelogin::on-notification"
+  - "!simplelogin::on-notification::poll"
   - simplelogin::account::get
   - simplelogin::aliases::list
   - simplelogin::aliases::get

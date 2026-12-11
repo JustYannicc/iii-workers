@@ -41,15 +41,23 @@ export {
   type Impossible,
 } from "./contracts/impossible.ts";
 export {
-  EVENTS,
   NotOffered,
   createDirectory,
   createDomain,
   importAliases,
   setMailboxPgp,
-  watchAccount,
   type Plan,
 } from "./contracts/planned.ts";
+export {
+  AliasActivity,
+  AliasCreated,
+  ContactCreated,
+  NotificationPosted,
+  onAliasActivity,
+  onAliasCreated,
+  onContactCreated,
+  onNotification,
+} from "./contracts/events.ts";
 export {
   Activity,
   Alias,

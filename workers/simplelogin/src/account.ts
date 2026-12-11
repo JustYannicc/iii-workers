@@ -17,12 +17,11 @@ import {
   updateMailbox,
   updateSettings,
 } from "./contracts.ts";
-import { domains, mailboxes, options } from "./requests.ts";
+import { domains, mailboxes, notificationsPage, options } from "./requests.ts";
 import { note, service } from "./service.ts";
 import {
   Domain,
   Mailbox,
-  Notification,
   RandomDomain,
   Settings,
   Stats,
@@ -189,25 +188,12 @@ export const updateSettingsLive = implement(
 export const listNotificationsLive = implement(
   listNotifications,
   ({ account, page = 0 }) =>
-    service
-      .send({
-        account,
-        method: "GET",
-        path: "/api/notifications",
-        query: { page },
-      })
-      .pipe(
-        service.as(
-          Schema.Struct({
-            more: Schema.Boolean,
-            notifications: Schema.Array(Notification),
-          })
-        ),
-        Effect.map(({ more, notifications }) => ({
-          next_page: more ? page + 1 : null,
-          notifications,
-        }))
-      )
+    notificationsPage(account, page).pipe(
+      Effect.map(({ more, notifications }) => ({
+        next_page: more ? page + 1 : null,
+        notifications,
+      }))
+    )
 );
 
 // The docs give POST /api/notifications/:id; SimpleLogin's code serves it under /read.
