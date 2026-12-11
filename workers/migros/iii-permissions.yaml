@@ -1,0 +1,48 @@
+# Agent permissions for the migros worker. First match wins; a function no rule names needs
+# approval.
+#
+# Reading changes nothing, so an agent may search, read the cart, lists, orders, slots and Cumulus,
+# and prepare a checkout quote (it only prices the cart) without asking. Everything that changes the
+# account needs approval: the cart, lists, coupons, slot watches, and above all
+# migros::checkout::place, migros::order::edit and migros::order::reslot, which spend money, and
+# migros::order::cancel, which changes a booked delivery. They are left out on purpose: never add
+# an allow rule for them. The three that spend also refuse unless approval-gate records that a
+# person allowed that very call, so an allow rule or an "approve always" grant for them only makes
+# them refuse.
+#
+# The settings reload hook and the three events are the engine's and the worker's to call;
+# agents may not. migros::watch::check is the schedule's; an agent calling it by hand only looks once.
+#
+# No process loads this file at runtime: the live policy is the approval-gate configuration
+# entry of the deployment. This file records the posture the worker is written for.
+version: 1
+
+rules:
+  - "!migros::on-config-change"
+  - "!migros::on-order-changed"
+  - "!migros::on-slot-opened"
+  - "!migros::on-cart-unavailable"
+  - migros::product::search
+  - migros::product::view
+  - migros::offer::list
+  - migros::favourite::list
+  - migros::list::list
+  - migros::list::view
+  - migros::cart::view
+  - migros::address::list
+  - migros::slot::list
+  - migros::checkout::prepare
+  - migros::order::list
+  - migros::order::view
+  - migros::order::preview-edit
+  - migros::order::preview-reslot
+  - migros::cumulus::view
+  - migros::cumulus::coupons
+  - migros::cumulus::vouchers
+  - migros::cumulus::receipts
+  - migros::cumulus::receipt
+  - migros::watch::list
+  - migros::watch::check
+  - migros::account::payment
+  - migros::account::sign-in
+  - migros::cumulus::redeem

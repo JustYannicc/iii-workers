@@ -1,0 +1,217 @@
+/* oxlint-disable no-redeclare -- a schema and its type share a name. */
+// Finding things and filling the cart: the catalogue (no account needed), the account's favourites and
+// shopping lists, and the cart with its substitution rules.
+import { Schema } from "effect";
+import { defineFunction } from "iii-effect";
+
+import {
+  account,
+  Failure,
+  Id,
+  Money,
+  optional,
+  Product,
+  Quantity,
+  readOnly,
+  writes,
+} from "./shapes.ts";
+
+const limit = optional(
+  Schema.Int.check(Schema.isBetween({ maximum: 50, minimum: 1 })),
+  "Most products to return; the searchLimit setting (20) unless given."
+);
+
+export const searchProducts = defineFunction({
+  ...readOnly,
+  description:
+    "Searches Migros's online shop for products: price, size, unit price, what is on offer, and whether it can be delivered now. Needs no account.",
+  error: Failure,
+  id: "migros::product::search",
+  input: Schema.Struct({
+    limit,
+    query: Schema.NonEmptyString.annotate({
+      description: "What to look for, such as oat milk or M-Budget pasta.",
+    }),
+  }),
+  output: Schema.Struct({ products: Schema.Array(Product) }),
+});
+
+export const ProductDetail = Schema.Struct({
+  ...Product.fields,
+  allergens: Schema.Array(Schema.String),
+  description: Schema.optionalKey(Schema.String),
+  ingredients: Schema.optionalKey(Schema.String),
+  origin: Schema.optionalKey(Schema.String),
+});
+export type ProductDetail = typeof ProductDetail.Type;
+
+export const viewProduct = defineFunction({
+  ...readOnly,
+  description:
+    "Reads one product: price, size, offer, availability, description, ingredients, allergens and origin. Needs no account.",
+  error: Failure,
+  id: "migros::product::view",
+  input: Schema.Struct({ product: Id }),
+  output: ProductDetail,
+});
+
+export const listOffers = defineFunction({
+  ...readOnly,
+  description:
+    "Lists what is on offer in the online shop this week, optionally narrowed by a word. Needs no account.",
+  error: Failure,
+  id: "migros::offer::list",
+  input: Schema.Struct({
+    limit,
+    query: optional(
+      Schema.NonEmptyString,
+      "Narrows the offers, such as cheese."
+    ),
+  }),
+  output: Schema.Struct({ products: Schema.Array(Product) }),
+});
+
+export const listFavourites = defineFunction({
+  ...readOnly,
+  description:
+    "Lists the account's favourites and the products it buys often (My products in the shop).",
+  error: Failure,
+  id: "migros::favourite::list",
+  input: Schema.Struct({ account, limit }),
+  output: Schema.Struct({ products: Schema.Array(Product) }),
+});
+
+export const ShoppingList = Schema.Struct({
+  id: Id,
+  items: Schema.Int,
+  name: Schema.String,
+  shared: Schema.Boolean.annotate({
+    description: "Shared with other people, who see changes to it.",
+  }),
+});
+
+export const listLists = defineFunction({
+  ...readOnly,
+  description: "Lists the account's shopping lists, by name.",
+  error: Failure,
+  id: "migros::list::list",
+  input: Schema.Struct({ account }),
+  output: Schema.Struct({ lists: Schema.Array(ShoppingList) }),
+});
+
+export const ListItem = Schema.Struct({
+  note: Schema.optionalKey(Schema.String),
+  product: Product,
+  quantity: Quantity,
+});
+
+export const viewList = defineFunction({
+  ...readOnly,
+  description:
+    "Reads one shopping list with its products and quantities. migros::list::to-cart puts it in the cart.",
+  error: Failure,
+  id: "migros::list::view",
+  input: Schema.Struct({ account, list: Id }),
+  output: Schema.Struct({
+    id: Id,
+    items: Schema.Array(ListItem),
+    name: Schema.String,
+  }),
+});
+
+export const Substitution = Schema.Union([
+  Schema.Literals(["similar", "none"]),
+  Schema.Struct({ product: Id }),
+]).annotate({
+  description:
+    'If the product is missing on the day: "similar" lets the shop pick, "none" leaves it out, { product } names the replacement.',
+});
+export type Substitution = typeof Substitution.Type;
+
+export const CartLine = Schema.Struct({
+  note: Schema.optionalKey(Schema.String),
+  product: Product,
+  quantity: Quantity,
+  substitution: Substitution,
+  total: Money,
+});
+export type CartLine = typeof CartLine.Type;
+
+export const Cart = Schema.Struct({
+  lines: Schema.Array(CartLine),
+  total: Money.annotate({
+    description: "The products' total, before delivery fees.",
+  }),
+  unavailable: Schema.Array(Id).annotate({
+    description: "Products in the cart the shop cannot deliver now.",
+  }),
+});
+export type Cart = typeof Cart.Type;
+
+export const viewCart = defineFunction({
+  ...readOnly,
+  description:
+    "Reads the cart: each product, quantity, line total and substitution rule, the total, and what is unavailable.",
+  error: Failure,
+  id: "migros::cart::view",
+  input: Schema.Struct({ account }),
+  output: Cart,
+});
+
+export const addToCart = defineFunction({
+  ...writes,
+  description:
+    "Adds a product to the cart; a product already there gets the quantity added. Returns the cart.",
+  error: Failure,
+  id: "migros::cart::add",
+  input: Schema.Struct({
+    account,
+    note: optional(Schema.String, "A note for whoever picks it."),
+    product: Id,
+    quantity: Schema.optionalKey(Quantity),
+  }),
+  output: Cart,
+});
+
+export const setInCart = defineFunction({
+  ...writes,
+  description:
+    "Sets how many of a product the cart holds; 0 removes it. Returns the cart.",
+  error: Failure,
+  id: "migros::cart::set",
+  input: Schema.Struct({
+    account,
+    product: Id,
+    quantity: Schema.Int.check(Schema.isBetween({ maximum: 99, minimum: 0 })),
+  }),
+  output: Cart,
+});
+
+export const removeFromCart = defineFunction({
+  ...writes,
+  description: "Removes a product from the cart. Returns the cart.",
+  error: Failure,
+  id: "migros::cart::remove",
+  input: Schema.Struct({ account, product: Id }),
+  output: Cart,
+});
+
+export const substituteInCart = defineFunction({
+  ...writes,
+  description:
+    "Sets what the shop does if a product in the cart is missing on the day: a similar one, nothing, or a named product. Returns the cart.",
+  error: Failure,
+  id: "migros::cart::substitute",
+  input: Schema.Struct({ account, product: Id, substitution: Substitution }),
+  output: Cart,
+});
+
+export const listToCart = defineFunction({
+  ...writes,
+  description:
+    'Puts every product of a shopping list in the cart, adding to what is there: "the usual" in one call. Returns the cart.',
+  error: Failure,
+  id: "migros::list::to-cart",
+  input: Schema.Struct({ account, list: Id }),
+  output: Cart,
+});

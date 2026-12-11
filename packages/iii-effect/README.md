@@ -393,6 +393,7 @@ The session lives in iii's state worker (scope `sessions.<worker>.<name>`, with 
 | `layer` | The worker connection, tracing and wide events, as one scoped Layer. Options: `name`, `version`, `description`, `url`, `shutdownGrace`, `telemetry`. |
 | `runMain` | Runs a Layer until SIGINT or SIGTERM, then closes it. Exits 1 when it fails, or when the engine refuses the worker. |
 | `call` | Calls a function by its contract: `Effect<Output, Failure \| CallFailed, IIIWorker>`. Options: `timeout`, `metadata`, `namespace`, `dispatch`. |
+| `CurrentInvocation`, `Invocation` (type) | The call a handler is serving: its caller (`worker`, `function`), the observer it came through, and the per-call `metadata` the caller attached (the agent harness puts `{"__harness_session": "<id>"}` there). A handler reads it with `yield* CurrentInvocation`; it is `undefined` outside a handler. |
 | `observe` | Runs a target on every call of a source while the scope lives. Options (`ObserveOptions`): `id`, `max_fires`, `expires_in_ms`, `max_in_flight`, `metadata`. |
 | `reconnects` | A Stream that emits each time the connection to the engine is back after it was lost: when to re-read what may have changed or been missed meanwhile. |
 | `testLayer`, `memoryState`, `waitFor` | A worker without an engine, for tests (options `intercept`, `reconnects`, `onObserve`); iii's state worker in memory, to share between test layers; a wait for what a test asserts. See [Testing](#testing). |

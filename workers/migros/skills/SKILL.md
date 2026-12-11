@@ -1,0 +1,85 @@
+---
+name: migros
+description: >-
+  Does a person's grocery shopping in Migros's online shop: finds products and offers, fills the cart from favourites, shopping lists or past orders, books a delivery or pickup slot, places the order after the person approves it, follows and changes orders, and reads Cumulus points, coupons and receipts. Use it when a person wants groceries from Migros, or asks about a Migros order, slot or Cumulus.
+---
+
+# migros
+
+This worker turns Migros's online shop (migros.ch) into functions, so an agent can do what a person does in the shop's own app: search, fill the cart, pick a slot, check out, follow the order. Migros offers no API to its customers, so the worker makes the same calls the shop's web app makes, through a signed-in browser session that iii's Connect holds for the account; the worker never sees a password, cookie or payment detail. Until that route runs on the engine, every function that reaches the shop fails with `NeedsAnotherRoute`, naming it.
+
+Every function on the account takes `account`, the name of a connected Migros account, and uses the default account without it. Products, lists, slots, orders and coupons are named by the ids the functions return. Money is always in centimes: CHF 2.95 is `295`.
+
+Whatever changes what is charged is two steps: a preview offers a quote, and the spending function takes that quote as its whole input, so the person approving the call sees exactly what will happen. `migros::checkout::prepare` then `migros::checkout::place`; `migros::order::preview-edit` then `migros::order::edit`; `migros::order::preview-reslot` then `migros::order::reslot`. Each runs only when iii's approval-gate records that a person allowed that very call, uses its quote once, and refuses with `Changed` if anything moved since the quote.
+
+## When to Use
+
+- A person wants "the usual": `migros::list::list`, then `migros::list::to-cart`, or `migros::order::list` and `migros::order::reorder` for a past order.
+- A person names things to buy: `migros::product::search`, then `migros::cart::add` with the product's id; `migros::offer::list` for what is cheaper this week.
+- A person asks what is in the cart, or wants it changed: `migros::cart::view`, `migros::cart::set` (0 removes), `migros::cart::substitute` for what happens if something is missing on the day.
+- A person wants it delivered or picked up: `migros::slot::list`, then `migros::checkout::prepare` with a free slot, show the person the quote, then `migros::checkout::place` with it unchanged.
+- `migros::checkout::place` fails with `Changed` or `QuoteGone`: prepare again and show the new quote; never reuse the old one.
+- No slot is free when the person wants one: `migros::slot::watch`, and observe `migros::on-slot-opened`.
+- A person asks where an order is, or wants it changed: `migros::order::view`; `migros::order::cancel`; `migros::order::preview-reslot` then `migros::order::reslot`, or `migros::order::preview-edit` then `migros::order::edit`, each with the quote unchanged.
+- A person asks about Cumulus: `migros::cumulus::view`, `migros::cumulus::coupons` and `migros::cumulus::activate` before a shop, `migros::cumulus::receipts` for what was bought.
+- A function fails with `NeedsPerson`: tell the person what `fix` says (a second factor, a captcha, a payment to confirm in their app); do not retry.
+- A function fails with `NeedsAnotherRoute` or `RateLimited`: tell the person; do not retry sooner than `retryAfterSeconds`.
+
+## Boundaries
+
+- It never accepts or returns payment details. Checkout pays with the method saved in the shop; `migros::account::payment` always refuses and says where the person changes it.
+- It never signs in. The person connects the account once on Connect's page; `migros::account::sign-in` always refuses.
+- It spends only when iii's approval-gate records that a person allowed that very call; anything else (a call still waiting, another worker, an allow rule, an "approve always" grant, a session in full mode) gets `NotThroughApproval`. Never ask the person to grant it permanently.
+- It does not redeem Cumulus vouchers: `migros::cumulus::redeem` always refuses, and the person picks one at checkout in the shop.
+- It goes at a person's pace (one request per account at a time, at least `paceMillis` apart) and only calls what the shop's own pages call.
+- Stores' stock and opening hours, recipes and other Migros sites are not this worker.
+
+## Functions
+
+- `migros::product::search`, `migros::product::view` — find products; one product with ingredients and allergens.
+- `migros::offer::list` — what is on offer online this week.
+- `migros::favourite::list` — the account's favourites and products bought often.
+- `migros::list::list`, `migros::list::view` — shopping lists, and one with its products.
+- `migros::list::to-cart` — put a whole shopping list in the cart.
+- `migros::cart::view` — the cart, its total, and what cannot be delivered now.
+- `migros::cart::add`, `migros::cart::set`, `migros::cart::remove` — add to, set or remove a product in the cart.
+- `migros::cart::substitute` — what the shop does if a product is missing on the day.
+- `migros::address::list` — delivery addresses.
+- `migros::slot::list` — delivery or pickup slots with fees and which are free.
+- `migros::checkout::prepare` — a quote for the cart in one slot; changes nothing.
+- `migros::checkout::place` — place the quoted order and pay; spends money.
+- `migros::order::list`, `migros::order::view` — orders with their state; one order's lines.
+- `migros::order::reorder` — put a past order's products in the cart.
+- `migros::order::cancel` — cancel an order that can still be changed.
+- `migros::order::preview-reslot`, `migros::order::reslot` — quote, then make, a move to another slot; spends a different fee.
+- `migros::order::preview-edit`, `migros::order::edit` — quote, then make, a change to an order's products; spends.
+- `migros::cumulus::view` — the Cumulus card and its points.
+- `migros::cumulus::coupons`, `migros::cumulus::activate`, `migros::cumulus::deactivate` — personal coupons; load one onto the card or take it off.
+- `migros::cumulus::vouchers` — Cumulus vouchers and their value.
+- `migros::cumulus::receipts`, `migros::cumulus::receipt` — purchases with the card; one receipt's lines.
+- `migros::slot::watch`, `migros::slot::unwatch`, `migros::watch::list` — watch for a slot to open; end or list watches.
+- `migros::watch::check` — look now for order changes, opened slots and products gone from stock (runs every 15 minutes).
+- `migros::account::payment`, `migros::account::sign-in`, `migros::cumulus::redeem` — always refuse, saying where the person does it.
+- `migros::on-order-changed`, `migros::on-slot-opened`, `migros::on-cart-unavailable` — events to observe (below), not to call.
+
+## Observing events
+
+The shop tells nobody when something changes, so `migros::watch::check` looks every 15 minutes (or less often, by the `watchMinutes` setting) and raises:
+
+- `migros::on-order-changed` — an order moved to a new state (placed, in-preparation, on-the-way, ready-for-pickup, delivered, picked-up, cancelled); `from` is absent the first time an open order is seen.
+- `migros::on-slot-opened` — a slot a `migros::slot::watch` looks for became free.
+- `migros::on-cart-unavailable` — products in the cart can no longer be delivered; only the newly unavailable ones.
+
+Observe them to tell the person when the delivery is on its way, to book the moment a slot opens, or to swap a product that ran out before checkout. Do not observe them to learn the result of your own call: every function returns what it changed. Filter on `input.account` for one account, `input.order` for one order or `input.watch` for one watch; the event fields are in `get function info` for each event.
+
+```ts
+worker.registerFunction("myapp::on-migros-order", async ({ input }) => {
+  if (input.to === "on-the-way")
+    await tell(`Order ${input.order} is on its way`);
+  return null;
+});
+worker.observe(
+  { function_id: "migros::on-order-changed" },
+  "myapp::on-migros-order"
+);
+```

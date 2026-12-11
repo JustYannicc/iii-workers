@@ -1,0 +1,132 @@
+# migros
+
+Migros's online shop (migros.ch) as functions on the engine, so an agent can do the grocery shopping a person does in the shop's own app. It covers the catalogue and offers, favourites, shopping lists and past orders (so "the usual" is one call), the cart with substitution rules, delivery and pickup slots, checkout behind a person's approval, orders and changes to them, Cumulus points, coupons, vouchers and receipts, and events for an order's state, a slot opening and a product in the cart running out. Migros has no API for its customers, so the worker makes the calls the shop's own web app makes, through a signed-in browser session the `web-sessions` worker holds for the account. It never sees a password, a cookie or a payment detail.
+
+## Install
+
+```sh
+iii call compose::add worker=migros worker=web-sessions
+```
+
+Spending money (placing, editing or moving an order) also needs iii's [`approval-gate`](https://github.com/iii-hq/workers/tree/main/approval-gate) on the engine, in a version that records a person's decision on the call it releases ([below](#what-spends-money)). Without it every spending call is refused.
+
+**Not usable against the real shop yet.** The worker reaches Migros only through `web-sessions`, and does not call it yet: every function that reaches the shop fails with `NeedsAnotherRoute` and names that route. Everything is proven against a stand-in shop ([below](#prove-it-against-the-stand-in-shop)).
+
+## Quickstart
+
+```sh
+iii call migros::product::search query="oat drink"
+# { "products": [ { "id": "100000001", "name": "Oat drink", "price": 195, "size": "1 l", "available": true, … } ] }
+
+iii call migros::list::to-cart list=usual1
+# { "lines": [ … ], "total": 1540, "unavailable": [] }
+
+iii call migros::checkout::prepare slot=d-20990602-14
+# { "quote": "…", "lines": [ … ], "slot": { … }, "address": { … }, "payment": "twint", "fees": 990, "total": 2530, "expires": "…" }
+```
+
+Then an agent calls `migros::checkout::place` with that quote, unchanged, and a person approves it. Money is in centimes: `2530` is CHF 25.30.
+
+## Configuration
+
+Entry `migros` in iii's configuration worker. Change it with `configuration::set`; the next call uses the new value, without a restart.
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `paceMillis` | `2000` | Least time between two requests to the shop for one account (at least 500): never faster than a person clicking. `web-sessions` keeps its own floor of 2 s on top |
+| `searchLimit` | `20` | How many products a search, the offers or the favourites return when the caller does not say |
+| `quoteMinutes` | `10` | How long a quote from `migros::checkout::prepare`, `migros::order::preview-edit` or `migros::order::preview-reslot` can be used |
+| `watch` | `true` | Whether `migros::watch::check` looks for changes |
+| `watchMinutes` | `15` | Least time between two looks (15 to 1440) |
+| `watchAccounts` | `[]` | Which accounts the watch looks at, by name; the default account when empty |
+
+## What spends money
+
+Three functions change what is charged: `migros::checkout::place`, `migros::order::edit` and `migros::order::reslot` (a slot's fee can differ). Each takes a quote that its own preview offered (`migros::checkout::prepare`, `migros::order::preview-edit`, `migros::order::preview-reslot`) as its whole input: for a placing, the lines, the slot, the address, the kind of the saved payment method, the fees and the total. So the approval a person sees in iii's `approval-gate` shows exactly what will happen. Then it:
+
+1. refuses with `NotThroughApproval` unless the gate's record of this very call says a person allowed it. It asks `approval::list-pending` for the session the harness names on the call, and needs a record of this function, with this quote and this total, carrying `decision.outcome: "allow"`. The gate keeps that record until the call it released returns. A record still waiting for the person does not count, and neither does a call the gate never held: an allow rule, an "approve always" grant, a session in full mode, another worker calling directly;
+2. refuses with `QuoteGone` a quote it did not offer to this function and account, one already used, or one past `quoteMinutes`. A quote is used up with a compare-and-set before anything is sent, so two calls cannot both use it;
+3. refuses with `Changed` (saying which) a quote whose fields were edited after it was offered, and, after pricing again, any difference: for a placing in the lines, slot, address, payment method or total; for an edit in the total; for a move in the slot, its fee or the total;
+4. tells the shop the total too, where its route takes one, so the shop refuses if its own price moved in between;
+5. answers `NeedsPerson` (`payment_confirmation`) when the shop wants a payment confirmed in the bank's or TWINT's app, rather than waiting.
+
+**Placing an order waits on the gate.** Two things are true of stock `approval-gate` today, and this worker does not paper over either:
+
+- It records no decision on its pending record. So with the stock gate every call that spends is refused, and stays refused until the gate answers "a person allowed exactly this call". That change is offered upstream (`docs/upstream.md`, "`approval-gate`: say on the pending record that a person allowed it"). The check is not weakened to make the worker usable sooner.
+- Its pending records live in iii's stock `state` worker, which any worker on the engine can write to, and the session id on a call is metadata a worker can set. A worker on the engine could therefore forge a record, or a session, and have a spend accepted. An agent cannot do it unasked: the gate refuses `approval::*` to agents outright, and holds an agent's own `state` writes for a person like any call no rule allows. Keep the engine's port private, and treat every worker on it as trusted with this account's money.
+
+No function accepts or returns payment details. The shop's saved method is used, and only its kind (`card`, `twint`, `invoice`, `postfinance`, `other`) is read from the shop's answer. A placing's quote also keeps a fingerprint of the method (a hash of its kind and the shop's id for it), so a switch from one saved card to another refuses with `Changed` too; the fingerprint never leaves the worker.
+
+## How it reaches the shop
+
+Migros has no customer API, and its site answers 403 to every client that is not a browser, signed out too. So `src/route.ts` is one seam with one job: send a request the shop's web app makes, as the account or signed out, and hand back the answer. Today it either refuses (`NeedsAnotherRoute`) or, with `MIGROS_STAND_IN` set, talks to the stand-in shop. Moving it onto `web-sessions` changes only that file. The route goes at a person's pace: one request per account at a time, at least `paceMillis` apart. It never retries a `429`; it passes it on as `RateLimited`.
+
+### Routes to confirm
+
+`src/migros/routes.ts` lists every call the worker makes. The lists, basket and Cumulus routes were read from the shop's own JavaScript by open-source clients. The others are this worker's best guess, and the stand-in answers them the same way. Each is to be checked against what the shop's own pages call (`web-sessions` can record that) before the worker is used for real:
+
+| Area | Route | Known |
+| --- | --- | --- |
+| Catalogue | `POST /product-display/public/v2/products/search`, `POST …/v4/product-cards`, `GET …/v2/product-detail`, `POST …/web/v2/products/promotion/search` | paths yes, answer shapes partly |
+| Lists and cart | `GET /shopping-list/public/v1/lists/overview`, `GET …/v2/list/details`, `PUT …/v3/items` | yes; which list is the cart (`isActive`) and the substitution field are guesses |
+| Favourites | `GET /product-display/public/v1/my-products` | no |
+| Addresses, slots | `GET /customer/public/v1/addresses`, `GET /delivery/public/v1/timeslots` | no |
+| Checkout | `POST /checkout/public/v1/summary`, `POST /checkout/public/v1/orders` | no |
+| Orders | `GET /order/public/v1/orders[/{id}]`, `POST …/{id}/cancel`, `PUT …/{id}/timeslot`, `POST …/{id}/items/preview`, `PUT …/{id}/items` | no |
+| Cumulus | `GET /retentionapi/public/web/v1/cumulus-profile`, `cumulus-coupons`, `POST …/cumulus-coupons/{ean}/activate` and `deactivate`, `cumulus-bons`, `receipts` | yes |
+| A receipt's lines | `GET account.migros.ch/ma/api/user/receipt/{id}/product` | path yes, shape no |
+
+## What a person can do in the shop, and the function for it
+
+Migros has no customer API, so nothing goes through one. Of the worker's 41 functions, 38 reach the shop through another route, the shop's own web app signed in as the account (35 functions to call and 3 events), and 3 refuse because no route will do them for an agent; each says why and where the person does it. Every row below is built and proven against the stand-in.
+
+| What a person does in the shop | Function | Through an API | Another route | Not possible |
+| --- | --- | :-: | :-: | :-: |
+| Search products; read one with ingredients, allergens and origin | `migros::product::search`, `migros::product::view` |  | ✔ |  |
+| See what is on offer online | `migros::offer::list` |  | ✔ |  |
+| See favourites and products bought often | `migros::favourite::list` |  | ✔ |  |
+| See shopping lists; read one | `migros::list::list`, `migros::list::view` |  | ✔ |  |
+| Put a whole list in the cart | `migros::list::to-cart` |  | ✔ |  |
+| Put a past order in the cart | `migros::order::reorder` |  | ✔ |  |
+| See the cart and what cannot be delivered now | `migros::cart::view` |  | ✔ |  |
+| Add, set or remove a product in the cart | `migros::cart::add`, `migros::cart::set`, `migros::cart::remove` |  | ✔ |  |
+| Choose a substitute for a product missing on the day | `migros::cart::substitute` |  | ✔ |  |
+| See delivery addresses | `migros::address::list` |  | ✔ |  |
+| See delivery or pickup slots with fees | `migros::slot::list` |  | ✔ |  |
+| Check out and pay | `migros::checkout::prepare`, `migros::checkout::place` |  | ✔ |  |
+| See orders and their state; read one | `migros::order::list`, `migros::order::view` |  | ✔ |  |
+| Cancel an order | `migros::order::cancel` |  | ✔ |  |
+| Move an order to another slot | `migros::order::preview-reslot`, `migros::order::reslot` |  | ✔ |  |
+| Change an order's products | `migros::order::preview-edit`, `migros::order::edit` |  | ✔ |  |
+| See the Cumulus card and points | `migros::cumulus::view` |  | ✔ |  |
+| See coupons; load one onto the card or take it off | `migros::cumulus::coupons`, `migros::cumulus::activate`, `migros::cumulus::deactivate` |  | ✔ |  |
+| See vouchers | `migros::cumulus::vouchers` |  | ✔ |  |
+| See receipts; read one's lines | `migros::cumulus::receipts`, `migros::cumulus::receipt` |  | ✔ |  |
+| Be told when a slot opens | `migros::slot::watch`, `migros::slot::unwatch`, `migros::watch::list`, event `migros::on-slot-opened` |  | ✔ |  |
+| Be told when an order moves on | event `migros::on-order-changed` |  | ✔ |  |
+| Be told when a product in the cart runs out | event `migros::on-cart-unavailable` |  | ✔ |  |
+| Look for all of these now | `migros::watch::check` |  | ✔ |  |
+| Redeem a voucher | `migros::cumulus::redeem` |  |  | ✔ |
+| Add or change a payment method | `migros::account::payment` |  |  | ✔ |
+| Sign in, change the password or second factor | `migros::account::sign-in` |  |  | ✔ |
+
+## Prove it against the stand-in shop
+
+`stand-in/` is a small shop written for proofs. It answers every route above over invented goods and one invented account, and it can be told to change things (a price, stock, a slot filling up, an order moving on, a second factor, a payment to confirm). The tests run every function against it over HTTP. To run the worker against it on an engine:
+
+```sh
+node stand-in/serve.ts 4710 &
+MIGROS_STAND_IN=http://127.0.0.1:4710 pnpm dev
+pnpm call migros::product::search '{"query":"milk"}'
+curl -X POST localhost:4710/control -d '{"do":"setOrderStatus","args":["ord-1","IN_DELIVERY"]}'
+```
+
+`MIGROS_STAND_IN` is read once at start and is never a setting, so a running worker cannot be pointed at another shop.
+
+## Permissions
+
+`iii-permissions.yaml` lets an agent read and prepare a quote without asking, and leaves every write out, so it needs approval. It denies the settings hook and the three events to agents. The refusing functions are allowed: they change nothing.
+
+## Observability
+
+Each invocation is one wide event with what the function is about (`cart`, `order`, `checkout`, `catalogue`, `cumulus`, `watch`) and, for each request, the route's shape (ids as `:id`), whether it was signed in and the status. Bodies never go on it. The worker sets `III_DISABLE_TRACE_PAYLOADS`, so the engine's traces do not copy a person's orders, addresses or receipts.

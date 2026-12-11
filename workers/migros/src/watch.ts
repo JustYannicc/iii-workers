@@ -1,0 +1,294 @@
+/* oxlint-disable no-redeclare -- a schema and its type share a name. */
+// The watch: the shop pushes nothing, so a cron job looks every 15 minutes (or less often, by
+// the watchMinutes setting) at each watched account's orders, cart and slot watches, compares
+// with what the last look saw (kept in iii's state worker), and raises an event for each change.
+// A look that cannot reach the shop raises nothing and says why on its wide event; the next look
+// tries again, never sooner.
+import { DateTime, Duration, Effect, Layer, Schema } from "effect";
+import { call, EvlogLogger, implement } from "iii-effect";
+import type { IIIWorker } from "iii-effect";
+
+import { cartOf } from "./cart.ts";
+import type { Failure } from "./contracts.ts";
+import {
+  OPEN_STATES,
+  listWatches,
+  Looker,
+  onCartUnavailable,
+  onOrderChanged,
+  onSlotOpened,
+  OrderState,
+  SlotWatch,
+  unwatchSlots,
+  watchSlots,
+} from "./contracts.ts";
+import { ordersOf, slotsOf } from "./orders.ts";
+import { sweepQuotes } from "./quotes.ts";
+import type { Route } from "./route.ts";
+import { settings } from "./settings.ts";
+import { all, load, remove, save } from "./store.ts";
+
+const StoredWatch = Schema.Struct({
+  ...SlotWatch.fields,
+  type: Schema.Literal("watch"),
+});
+
+const Seen = Schema.Struct({
+  orders: Schema.Record(Schema.String, OrderState),
+  slots: Schema.Record(Schema.String, Schema.Array(Schema.String)),
+  unavailable: Schema.Array(Schema.String),
+});
+type Seen = typeof Seen.Type;
+
+const LastLook = Schema.Struct({ at: Schema.String });
+
+const seenKey = (account: string | undefined) => `seen:${account ?? ""}`;
+// At most this many slots raised per watch per look: a person needs one, not a page of them.
+const MOST_SLOTS = 5;
+
+export const watchSlotsLive = implement(watchSlots, (input) =>
+  Effect.gen(function* watching() {
+    const today = DateTime.formatIsoDateUtc(yield* DateTime.now);
+    const watch = {
+      ...(input.account === undefined ? {} : { account: input.account }),
+      ...(input.address === undefined ? {} : { address: input.address }),
+      days: input.days ?? 3,
+      from: input.from ?? today,
+      id: crypto.randomUUID(),
+      kind: input.kind,
+    };
+    yield* save(`watch:${watch.id}`, StoredWatch, { ...watch, type: "watch" });
+    const log = yield* EvlogLogger;
+    log.set({ watch: { id: watch.id, kind: watch.kind } });
+    return watch;
+  })
+);
+
+export const unwatchSlotsLive = implement(unwatchSlots, ({ watch }) =>
+  Effect.gen(function* unwatching() {
+    const found = yield* load(`watch:${watch}`, StoredWatch);
+    yield* remove(`watch:${watch}`);
+    return { ended: found !== undefined };
+  })
+);
+
+const watches = all(StoredWatch).pipe(
+  Effect.map((stored) => stored.map(({ type: _, ...watch }) => watch))
+);
+
+export const listWatchesLive = implement(listWatches, () =>
+  watches.pipe(Effect.map((found) => ({ watches: found })))
+);
+
+const notRaised = (failure: unknown) =>
+  Effect.logWarning(`an event was not raised: ${String(failure)}`);
+
+/** Raise an event; nobody observing is fine, and a failed raise never fails the look. */
+const raise = <I>(effect: Effect.Effect<unknown, unknown, I>) =>
+  effect.pipe(Effect.asVoid, Effect.catch(notRaised));
+
+const lastDay = (watch: SlotWatch) =>
+  DateTime.addDuration(
+    DateTime.makeUnsafe(`${watch.from}T23:59:59Z`),
+    Duration.days(watch.days - 1)
+  );
+
+/** Note which part of a look failed, by its failure's name, and go on without it. */
+const skip =
+  (skipped: Record<string, string>, name: string) => (failure: Failure) => {
+    skipped[name] = failure._tag;
+    return Effect.succeed(undefined);
+  };
+
+/**
+ * Run one part of a look; its failure is noted and the rest goes on. A part that fails keeps what
+ * the last look saw for it, so nothing is raised twice and nothing is lost.
+ */
+const part = <A, R>(
+  name: string,
+  skipped: Record<string, string>,
+  effect: Effect.Effect<A, Failure, R>
+) =>
+  effect.pipe(
+    Effect.map((value): A | undefined => value),
+    Effect.catch(skip(skipped, name))
+  );
+
+/** The cart: raise once for products that went out of stock since the last look. */
+const lookAtCart = (
+  account: string | undefined,
+  wasOut: readonly string[],
+  skipped: Record<string, string>,
+  counts: { cartUnavailable: number }
+) =>
+  Effect.gen(function* cartLook() {
+    const tag = account === undefined ? {} : { account };
+    const cart = yield* part("cart", skipped, cartOf(account));
+    const newlyOut = (cart?.lines ?? []).filter(
+      (line) => !line.product.available && !wasOut.includes(line.product.id)
+    );
+    if (newlyOut.length > 0) {
+      counts.cartUnavailable = newlyOut.length;
+      yield* raise(
+        call(onCartUnavailable, {
+          ...tag,
+          products: newlyOut.map((line) => ({
+            id: line.product.id,
+            name: line.product.name,
+          })),
+        })
+      );
+    }
+    return cart;
+  });
+
+/** One look at one account: what changed since the last, raised as events. */
+export const look = (
+  account: string | undefined,
+  watched: readonly SlotWatch[]
+) =>
+  Effect.gen(function* lookAt() {
+    const before = (yield* load(seenKey(account), Seen)) ?? {
+      orders: {},
+      slots: {},
+      unavailable: [],
+    };
+    const counts = { cartUnavailable: 0, ordersChanged: 0, slotsOpened: 0 };
+    const skipped: Record<string, string> = {};
+    const tag = account === undefined ? {} : { account };
+
+    const orders = yield* part("orders", skipped, ordersOf(account, 20));
+    const seenOrders: Record<string, OrderState> =
+      orders === undefined ? { ...before.orders } : {};
+    for (const order of orders ?? []) {
+      seenOrders[order.id] = order.state;
+      const from = before.orders[order.id];
+      const fresh = from === undefined && OPEN_STATES.has(order.state);
+      if (fresh || (from !== undefined && from !== order.state)) {
+        counts.ordersChanged += 1;
+        yield* raise(
+          call(onOrderChanged, {
+            ...tag,
+            ...(from === undefined ? {} : { from }),
+            order: order.id,
+            to: order.state,
+          })
+        );
+      }
+    }
+
+    const cart = yield* lookAtCart(
+      account,
+      before.unavailable,
+      skipped,
+      counts
+    );
+
+    const now = yield* DateTime.now;
+    const seenSlots: Record<string, readonly string[]> = {};
+    for (const watch of watched.filter((each) => each.account === account)) {
+      if (DateTime.isGreaterThan(now, lastDay(watch))) {
+        yield* remove(`watch:${watch.id}`);
+        continue;
+      }
+      const known = before.slots[watch.id] ?? [];
+      const found = yield* part(`watch ${watch.id}`, skipped, slotsOf(watch));
+      if (found === undefined) {
+        seenSlots[watch.id] = known;
+        continue;
+      }
+      const free = found.filter((slot) => slot.available);
+      seenSlots[watch.id] = free.map((slot) => slot.id);
+      for (const slot of free
+        .filter((each) => !known.includes(each.id))
+        .slice(0, MOST_SLOTS)) {
+        counts.slotsOpened += 1;
+        yield* raise(call(onSlotOpened, { ...tag, slot, watch: watch.id }));
+      }
+    }
+
+    yield* save(seenKey(account), Seen, {
+      orders: seenOrders,
+      slots: seenSlots,
+      unavailable: cart === undefined ? before.unavailable : cart.unavailable,
+    });
+    return {
+      ...counts,
+      ...(Object.keys(skipped).length === 0 ? {} : { skipped }),
+    };
+  });
+
+// The schedule ticks every 15 minutes and a tick can come a little early; a look this close to
+// due counts as due, so the default setting looks every 15 minutes rather than every 30.
+const EARLY = Duration.minutes(1);
+
+/** Every watched account, unless the watch is off or the last look was too recent. */
+export const checkAll = Effect.gen(function* checking() {
+  const log = yield* EvlogLogger;
+  const { watch, watchAccounts, watchMinutes } = yield* settings.get;
+  if (!watch) {
+    log.set({ watch: { skipped: "the watch setting is off" } });
+    return;
+  }
+  const now = yield* DateTime.now;
+  const last = yield* load("last-look", LastLook);
+  const due =
+    last === undefined
+      ? now
+      : DateTime.subtractDuration(
+          DateTime.addDuration(
+            DateTime.makeUnsafe(last.at),
+            Duration.minutes(watchMinutes)
+          ),
+          EARLY
+        );
+  if (DateTime.isLessThan(now, due)) {
+    log.set({ watch: { skipped: "looked less than watchMinutes ago" } });
+    return;
+  }
+  yield* save("last-look", LastLook, { at: DateTime.formatIso(now) });
+  yield* sweepQuotes;
+  const watched = yield* watches;
+  // The accounts the setting names (the default one when empty), and any with a slot watch.
+  const named: (string | undefined)[] =
+    watchAccounts.length === 0 ? [undefined] : [...watchAccounts];
+  for (const each of watched) {
+    if (!named.includes(each.account)) {
+      named.push(each.account);
+    }
+  }
+  // Each account has its own lane in the route, so their looks run side by side without any one
+  // going faster than a person.
+  yield* Effect.forEach(
+    named,
+    (account) =>
+      look(account, watched).pipe(
+        Effect.tap((result) =>
+          Effect.sync(() => {
+            log.set({ watch: { [account ?? "default"]: result } });
+          })
+        )
+      ),
+    { concurrency: "unbounded", discard: true }
+  );
+});
+
+export const onOrderChangedLive = implement(onOrderChanged, (event) =>
+  Effect.succeed({ order: event.order, to: event.to })
+);
+export const onSlotOpenedLive = implement(onSlotOpened, (event) =>
+  Effect.succeed({ slot: event.slot.id, watch: event.watch })
+);
+export const onCartUnavailableLive = implement(onCartUnavailable, (event) =>
+  Effect.succeed({ products: event.products.length })
+);
+
+export const lookerLive = Layer.effect(
+  Looker,
+  Effect.gen(function* looker() {
+    const context = yield* Effect.context<
+      Route | IIIWorker | Layer.Success<typeof settings.layer>
+    >();
+    return { check: checkAll.pipe(Effect.provide(context)) };
+  })
+);
