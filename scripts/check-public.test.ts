@@ -1,11 +1,15 @@
 // The rules check:public applies. Samples are assembled at run time, so this file holds none.
 import assert from "node:assert/strict";
+import { execFileSync, spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { test } from "node:test";
 
+import { denyRule } from "./public-deny.ts";
 import {
   allowedByMarker,
   attribution,
-  denyRule,
   flaggedLines,
   INLINE_ALLOW,
   problems,
@@ -221,4 +225,134 @@ await test("a marker allows a line of a file, never a line of a description or a
     flaggedLines({ lines, name: "description", text: true }).length,
     1
   );
+});
+
+const exempted = [denyRule("/\\bplover\\b/i !workers/birds/** !docs/birds.md")];
+const ploverLine = ["The Plover is here."];
+
+await test("a deny rule without exemptions applies everywhere, as before", () => {
+  const rule = [denyRule("plover"), denyRule("/\\bplover\\b/i")];
+  for (const name of ["workers/birds/a.ts", "README.md"]) {
+    assert.equal(
+      flaggedLines({ lines: ploverLine, name, text: false }, rule).length,
+      1,
+      name
+    );
+  }
+  // A line without " !" reads as it always did, even with a "!" in it.
+  assert.ok(problems("say !plover", [denyRule("!plover")]).length > 0);
+  assert.ok(problems("/x/i rest", [denyRule("/x/i rest")]).length > 0);
+});
+
+await test("a deny rule skips the files its exemptions name, in files only", () => {
+  for (const name of ["workers/birds/src/a.ts", "docs/birds.md"]) {
+    assert.deepEqual(
+      flaggedLines({ lines: ploverLine, name, text: false }, exempted),
+      [],
+      name
+    );
+  }
+  for (const name of [
+    "workers/birdsong/a.ts",
+    "docs/birds.md.bak",
+    "README.md",
+  ]) {
+    assert.equal(
+      flaggedLines({ lines: ploverLine, name, text: false }, exempted).length,
+      1,
+      name
+    );
+  }
+  // A literal ends at the first " !", too.
+  const literal = [denyRule("the plover !workers/birds/**")];
+  const lines = ["THE PLOVER"];
+  assert.equal(
+    flaggedLines({ lines, name: "README.md", text: false }, literal).length,
+    1
+  );
+  assert.deepEqual(
+    flaggedLines({ lines, name: "workers/birds/a.ts", text: false }, literal),
+    []
+  );
+});
+
+await test("a title, a description or a commit message ignores exemptions", () => {
+  assert.equal(
+    flaggedLines(
+      { lines: ploverLine, name: "workers/birds/a.ts", text: true },
+      exempted
+    ).length,
+    1
+  );
+});
+
+await test("a malformed exemption is an error, never a wider allow", () => {
+  for (const entry of [
+    "plover !",
+    "plover !workers/birds/** extra",
+    "plover !/abs/**",
+    "plover !C:/abs/**",
+    "plover !../up/**",
+    "plover !workers/../**",
+    "plover !./workers/**",
+    "plover !workers//birds",
+    "plover !**",
+    "plover !*",
+    "plover !**/?*",
+    "plover !{**,x}",
+    "plover !*.md",
+    "/plover/i !",
+    "/plover/i !**/ !workers/x",
+  ]) {
+    assert.throws(() => denyRule(entry), entry);
+  }
+});
+
+const checkPublic = (
+  rules: string,
+  args: readonly string[],
+  { cwd, input }: { readonly cwd?: string; readonly input?: string } = {}
+) => {
+  const deny = path.join(mkdtempSync(path.join(tmpdir(), "deny-")), "deny");
+  writeFileSync(deny, `${rules}\n`);
+  return spawnSync(
+    process.execPath,
+    [path.join(import.meta.dirname, "check-public.ts"), ...args],
+    {
+      cwd,
+      encoding: "utf-8",
+      env: { ...process.env, CHECK_PUBLIC_DENY: deny },
+      input,
+    }
+  );
+};
+
+const checkText = (rule: string, input: string) =>
+  checkPublic(rule, ["--text", "-"], { input });
+
+await test("the check stops on a malformed exemption, and --text applies an exempted rule", () => {
+  const malformed = checkText("plover !**", "nothing");
+  assert.equal(malformed.status, 2, malformed.stderr);
+  assert.match(malformed.stderr, /CHECK_PUBLIC_DENY:1: .*plain folder/u);
+  assert.equal(checkText("plover !workers/birds/**", "A plover.").status, 1);
+  assert.equal(checkText("plover !workers/birds/**", "A gull.").status, 0);
+});
+
+await test("in files, exemptions name paths from the checkout root, and letters beyond ASCII match", () => {
+  const root = mkdtempSync(path.join(tmpdir(), "check-public-"));
+  execFileSync("git", ["init", "-q"], { cwd: root });
+  const birds = path.join(root, "workers/birds");
+  mkdirSync(birds, { recursive: true });
+  writeFileSync(path.join(birds, "a.md"), "The Plöver.\n");
+  writeFileSync(path.join(birds, "b.md"), "The Plöver.\n");
+  const rules = "/\\bpl[oö]ver\\b/i !workers/birds/a.md";
+  assert.equal(
+    checkPublic(rules, ["workers/birds/a.md"], { cwd: root }).status,
+    0
+  );
+  // From a folder of the checkout, a.md is still workers/birds/a.md, and b.md is not exempt.
+  assert.equal(checkPublic(rules, ["a.md"], { cwd: birds }).status, 0);
+  const caught = checkPublic(rules, ["b.md"], { cwd: birds });
+  assert.equal(caught.status, 1);
+  assert.match(caught.stderr, /workers\/birds\/b\.md:1: .*"Plöver"/u);
 });

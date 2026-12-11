@@ -9,16 +9,22 @@
 // What is private to one person (their name, their machines' names) cannot be written here without
 // publishing it. It lives in a list outside the repository, one literal or /regex/ per line, read
 // from the first of: the file CHECK_PUBLIC_DENY names, `.public-deny` in this checkout (ignored by
-// git), and `~/.config/iii-workers/public-deny` for every checkout on the machine. CI runs the
+// git), and `~/.config/iii-workers/public-deny` for every checkout on the machine. A line may end
+// with globs of files it does not apply to, `/regex/i !workers/one/** !docs/one.md`, for a word
+// that is private in general but belongs in a few files; text (--text, --commits) is always
+// checked against the whole rule. public-deny.ts has the syntax. CI runs the
 // built-in rules on the files, the commit messages and the description; the private list exists
 // only on a maintainer's machine, so the full check runs there before a push.
+import { isUtf8 } from "node:buffer";
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 
-import { denyRule, flaggedLines } from "./public-patterns.ts";
+import { denyRule } from "./public-deny.ts";
+import { flaggedLines } from "./public-patterns.ts";
 import type { Source } from "./public-patterns.ts";
+import type { Rule } from "./public-rule.ts";
 
 // Lines that match on purpose: the exact line, and why it is harmless.
 const allowed = [
@@ -51,14 +57,29 @@ if (
   process.exit(2);
 }
 const denyList = DENY_LISTS.find(({ file }) => existsSync(file));
-const extra =
-  denyList === undefined
-    ? []
-    : readFileSync(denyList.file, "utf-8")
-        .split("\n")
-        .map((entry) => entry.trim())
-        .filter((entry) => entry !== "" && !entry.startsWith("#"))
-        .map(denyRule);
+const extra: Rule[] = [];
+const unreadable: string[] = [];
+for (const [index, line] of (denyList === undefined
+  ? []
+  : readFileSync(denyList.file, "utf-8").split("\n")
+).entries()) {
+  const entry = line.trim();
+  if (entry === "" || entry.startsWith("#")) {
+    continue;
+  }
+  try {
+    extra.push(denyRule(entry));
+  } catch (error) {
+    unreadable.push(
+      `check:public: ${denyList?.shown}:${index + 1}: ${error instanceof Error ? error.message : String(error)}`
+    );
+  }
+}
+// A rule that cannot be read must not pass as a wider allow, or as no rule at all.
+if (unreadable.length > 0) {
+  console.error(`${unreadable.join("\n")}\nFix: correct these lines.`);
+  process.exit(2);
+}
 // One line saying which private list was read, so a run without it is visible.
 console.log(
   denyList === undefined
@@ -66,15 +87,31 @@ console.log(
     : `check:public: private list from ${denyList.shown}, ${extra.length} rules`
 );
 
+// Files are named from the checkout root, wherever the check runs, as exemptions are written.
+const root = (() => {
+  try {
+    return execFileSync("git", ["rev-parse", "--show-toplevel"], {
+      encoding: "utf-8",
+      stdio: ["ignore", "pipe", "ignore"],
+    }).trim();
+  } catch {
+    return process.cwd();
+  }
+})();
+
 // The lockfile holds registry URLs and hashes only.
 const skipped = new Set(["pnpm-lock.yaml"]);
 
 const fileSource = (file: string): Source | undefined => {
   try {
-    // latin1 reads any bytes: a binary file is searched for text in it too.
+    // Text as UTF-8, so a rule with letters beyond ASCII matches; anything else as latin1, which
+    // reads any bytes, so a binary file is searched for text in it too.
+    const bytes = readFileSync(file);
     return {
-      lines: readFileSync(file, "latin1").split(/\n|\0/u),
-      name: file,
+      lines: bytes.toString(isUtf8(bytes) ? "utf-8" : "latin1").split(/\n|\0/u),
+      name: path
+        .relative(realpathSync(root), realpathSync(file))
+        .replaceAll("\\", "/"),
       text: false,
     };
   } catch {
