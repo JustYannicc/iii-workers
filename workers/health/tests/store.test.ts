@@ -664,3 +664,190 @@ await test("sleep stats: debt against the need, bed and wake across midnight, re
   );
   assert.equal(later.windows[0]?.debt_minutes, 30);
 });
+
+await test("two devices' days of one provider stay apart, and the day's value is one of them", async () => {
+  const { value } = setup();
+  await value(
+    call(ingest, {
+      provider: "withings",
+      records: [
+        {
+          date: "2025-12-10",
+          kind: "steps",
+          origin: { device: "ScanWatch 2" },
+          type: "daily",
+          value: 8000,
+        },
+        {
+          date: "2025-12-10",
+          kind: "steps",
+          origin: { device: "GoogleFit tracker" },
+          type: "daily",
+          value: 1209,
+        },
+      ],
+    })
+  );
+  const { days } = await value(
+    call(listDays, { from: "2025-12-10", kinds: ["steps"], to: "2025-12-10" })
+  );
+  assert.deepEqual(
+    days[0]?.sources.map((one) => one.value).toSorted((a, b) => a - b),
+    [1209, 8000]
+  );
+  assert.equal(days[0]?.value, 8000);
+});
+
+await test("within a batch the last record for a key wins, a deletion included", async () => {
+  const { value } = setup();
+  await value(
+    call(ingest, {
+      provider: "withings",
+      records: [weight("w1", "2026-12-01T06:30:00Z", 70)],
+    })
+  );
+  await value(
+    call(ingest, {
+      provider: "withings",
+      records: [
+        { key: "w1", of: "sample", type: "deleted" },
+        weight("w1", "2026-12-01T06:30:00Z", 71),
+        weight("w2", "2026-12-01T07:30:00Z", 72),
+        { key: "w2", of: "sample", type: "deleted" },
+      ],
+    })
+  );
+  const page = await value(
+    call(listSamples, { from: "2026-12-01", kind: "weight", to: "2026-12-01" })
+  );
+  assert.deepEqual(
+    page.samples.map((sample) => sample.value),
+    [71]
+  );
+});
+
+await test("a window deletes only its own provider's records of its kind; a refused record keeps its copy", async () => {
+  const { value } = setup();
+  await value(
+    call(ingest, {
+      provider: "google-health",
+      records: [
+        steps(
+          "a",
+          "2026-12-01T08:00:00Z",
+          "2026-12-01T09:00:00Z",
+          100,
+          "Fitbit Air"
+        ),
+        steps(
+          "b",
+          "2026-12-01T10:00:00Z",
+          "2026-12-01T11:00:00Z",
+          200,
+          "Fitbit Air"
+        ),
+        {
+          key: "hr",
+          kind: "heart_rate",
+          origin: { device: "Fitbit Air" },
+          start: "2026-12-01T10:00:00Z",
+          type: "sample",
+          value: 60,
+        },
+      ],
+    })
+  );
+  await value(
+    call(ingest, {
+      provider: "withings",
+      records: [
+        steps(
+          "c",
+          "2026-12-01T12:00:00Z",
+          "2026-12-01T13:00:00Z",
+          300,
+          "ScanWatch"
+        ),
+      ],
+    })
+  );
+  const again = await value(
+    call(ingest, {
+      complete: [
+        { from: "2026-12-01", kind: "steps", of: "sample", to: "2026-12-01" },
+      ],
+      provider: "google-health",
+      // b comes again in a unit steps does not take: refused, and its kept copy stays.
+      records: [
+        {
+          end: "2026-12-01T11:00:00Z",
+          key: "b",
+          kind: "steps",
+          origin: { device: "Fitbit Air" },
+          start: "2026-12-01T10:00:00Z",
+          type: "sample",
+          unit: "km",
+          value: 200,
+        },
+      ],
+    })
+  );
+  assert.equal(again.refused.length, 1);
+  const page = await value(
+    call(listSamples, { from: "2026-12-01", kind: "steps", to: "2026-12-01" })
+  );
+  assert.deepEqual(
+    page.samples.map((sample) => sample.value),
+    [200, 300]
+  );
+  const heart = await value(
+    call(listSamples, {
+      from: "2026-12-01",
+      kind: "heart_rate",
+      to: "2026-12-01",
+    })
+  );
+  assert.equal(heart.samples.length, 1);
+});
+
+await test("bed and wake come from the moments of the spans, whatever their offsets", async () => {
+  const { value } = setup();
+  await value(
+    call(ingest, {
+      provider: "health-connect",
+      records: [
+        {
+          end: "2026-10-25T07:00:00+01:00",
+          key: "dst",
+          stages: [
+            // 01:50 summer time is 00:50 UTC; 01:10 winter time is 00:10 UTC, earlier.
+            {
+              end: "2026-10-25T02:30:00+01:00",
+              stage: "light",
+              start: "2026-10-25T01:10:00+02:00",
+            },
+            {
+              end: "2026-10-25T01:10:00+02:00",
+              stage: "awake",
+              start: "2026-10-25T00:50:00+02:00",
+            },
+            {
+              end: "2026-10-25T06:30:00+01:00",
+              stage: "deep",
+              start: "2026-10-25T02:30:00+01:00",
+            },
+          ],
+          start: "2026-10-25T00:30:00+02:00",
+          time_zone: "Europe/Zurich",
+          type: "sleep",
+        },
+      ],
+    })
+  );
+  const { sessions } = await value(
+    call(listSleep, { from: "2026-10-25", to: "2026-10-25" })
+  );
+  assert.equal(sessions[0]?.asleep_at, "2026-10-25T01:10:00+02:00");
+  assert.equal(sessions[0]?.woke_at, "2026-10-25T06:30:00+01:00");
+  assert.equal(sessions[0]?.interruptions, 0);
+});

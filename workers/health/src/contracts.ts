@@ -208,7 +208,7 @@ export type WorkoutRecord = typeof WorkoutRecord.Type;
 export const Deletion = Schema.Struct({
   key: Key.annotate({
     description:
-      "The key it was handed in under; for a daily record, <kind>/<date>.",
+      "The key it was handed in under; for a daily record, <kind>/<date>/<device>/<app>, an origin part left empty when the record named none.",
   }),
   of: Schema.Literals(["sample", "daily", "sleep", "workout"]),
   type: Schema.Literal("deleted"),

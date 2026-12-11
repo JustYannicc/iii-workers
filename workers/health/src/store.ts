@@ -342,6 +342,10 @@ export const write = (batch: Batch, now: number) =>
         }
         for (const window of batch.complete ?? []) {
           const table = TABLE_OF[window.of];
+          // What the source still has but sent in a form not taken stays as it was.
+          const kept = rows.refusedKeys
+            .filter((refused) => refused.of === window.of)
+            .map((refused) => refused.key);
           next = yield* tombstone(
             table,
             sql.and([
@@ -349,6 +353,7 @@ export const write = (batch: Batch, now: number) =>
               sql`batch <> ${batchId}`,
               sql`date >= ${window.from}`,
               sql`date <= ${window.to}`,
+              ...(kept.length === 0 ? [] : [sql`key NOT IN ${sql.in(kept)}`]),
               ...(window.kind !== undefined &&
               (table === "samples" || table === "dailies")
                 ? [sql`kind = ${window.kind}`]

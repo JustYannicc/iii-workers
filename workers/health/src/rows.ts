@@ -131,6 +131,10 @@ export interface WorkoutRow {
 
 export interface Rows {
   readonly dailies: DailyRow[];
+  readonly refusedKeys: {
+    of: "sample" | "daily" | "sleep" | "workout";
+    key: string;
+  }[];
   readonly deletions: Deletion[];
   readonly refused: { index: number; reason: string }[];
   readonly samples: SampleRow[];
@@ -173,6 +177,10 @@ const sampleRow = (record: SampleRecord, zone: string): SampleRow | string => {
   };
 };
 
+/** A daily record's key: one per kind, day and device, so two devices' days stay apart. */
+export const dailyKey = (record: DailyRecord) =>
+  `${record.kind}/${record.date}/${record.origin?.device ?? ""}/${record.origin?.app ?? ""}`;
+
 const dailyRow = (record: DailyRecord): DailyRow | string => {
   const value = toCanonical(record.kind, record.value, record.unit);
   if (typeof value === "string") {
@@ -180,7 +188,7 @@ const dailyRow = (record: DailyRecord): DailyRow | string => {
   }
   return {
     date: record.date,
-    key: `${record.kind}/${record.date}`,
+    key: dailyKey(record),
     kind: record.kind,
     origin: originOf(record.origin),
     value,
@@ -259,13 +267,16 @@ const workoutRow = (
   };
 };
 
-const lastByKey = <R extends { readonly key: string }>(list: R[]) => [
-  ...new Map(list.map((row) => [row.key, row])).values(),
-];
+/** Where a record of a type lands, and the key it is matched by there. */
+const slotOf = (record: HealthRecord): string =>
+  record.type === "deleted"
+    ? `${record.of}\u0000${record.key}`
+    : `${record.type}\u0000${record.type === "daily" ? dailyKey(record) : record.key}`;
 
 /**
- * Sorts a batch into rows per table. Within a batch the last record with a key wins, as it would
- * have if handed in one by one.
+ * Sorts a batch into rows per table. Within a batch the last record for a key wins, deletions
+ * included, as it would have if handed in one by one. A refused record keeps its slot, so a
+ * complete window does not delete what the source still has but sent in a form not taken.
  */
 export const toRows = (
   records: readonly HealthRecord[],
@@ -275,33 +286,52 @@ export const toRows = (
     dailies: [],
     deletions: [],
     refused: [],
+    refusedKeys: [],
     samples: [],
     sleeps: [],
     workouts: [],
   };
-  const keep = <R>(index: number, row: R | string, into: R[]): void => {
+  const last = new Map<string, number>();
+  for (const [index, record] of records.entries()) {
+    last.set(slotOf(record), index);
+  }
+  const keep = <R>(
+    index: number,
+    record: HealthRecord,
+    row: R | string,
+    into: R[]
+  ): void => {
     if (typeof row === "string") {
       rows.refused.push({ index, reason: row });
+      if (record.type !== "deleted") {
+        rows.refusedKeys.push({
+          key: record.type === "daily" ? dailyKey(record) : record.key,
+          of: record.type,
+        });
+      }
     } else {
       into.push(row);
     }
   };
   for (const [index, record] of records.entries()) {
+    if (last.get(slotOf(record)) !== index) {
+      continue;
+    }
     switch (record.type) {
       case "sample": {
-        keep(index, sampleRow(record, zone), rows.samples);
+        keep(index, record, sampleRow(record, zone), rows.samples);
         break;
       }
       case "daily": {
-        keep(index, dailyRow(record), rows.dailies);
+        keep(index, record, dailyRow(record), rows.dailies);
         break;
       }
       case "sleep": {
-        keep(index, sleepRow(record, zone), rows.sleeps);
+        keep(index, record, sleepRow(record, zone), rows.sleeps);
         break;
       }
       case "workout": {
-        keep(index, workoutRow(record, zone), rows.workouts);
+        keep(index, record, workoutRow(record, zone), rows.workouts);
         break;
       }
       case "deleted": {
@@ -313,11 +343,5 @@ export const toRows = (
       }
     }
   }
-  return {
-    ...rows,
-    dailies: lastByKey(rows.dailies),
-    samples: lastByKey(rows.samples),
-    sleeps: lastByKey(rows.sleeps),
-    workouts: lastByKey(rows.workouts),
-  };
+  return rows;
 };

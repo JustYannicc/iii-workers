@@ -30,9 +30,12 @@ const SLEEPING = new Set(["light", "deep", "rem", "asleep"]);
 
 type Span = typeof StageSpan.Type;
 
+/** The moment an instant names: instants with different offsets do not sort as text. */
+const at = (instant: string) => Date.parse(instant);
+
 /** When sleep began and ended, and how often it broke, from the spans of stages. */
 const timingOf = (spans: readonly Span[]) => {
-  const ordered = spans.toSorted((a, b) => a.start.localeCompare(b.start));
+  const ordered = spans.toSorted((a, b) => at(a.start) - at(b.start));
   const asleep = ordered.filter((span) => SLEEPING.has(span.stage));
   const [first] = asleep;
   const last = asleep.at(-1);
@@ -40,7 +43,7 @@ const timingOf = (spans: readonly Span[]) => {
     return {};
   }
   const inside = ordered.filter(
-    (span) => span.start >= first.start && span.end <= last.end
+    (span) => at(span.start) >= at(first.start) && at(span.end) <= at(last.end)
   );
   let interruptions = 0;
   let previousAsleep = true;
