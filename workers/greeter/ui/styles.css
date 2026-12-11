@@ -12,7 +12,13 @@
   font-family: var(--font-sans);
 }
 
-[data-iii-ui="greeter"] .greeter-preview,
+/* Inside the form: aligned with the label and the field. */
+[data-iii-ui="greeter"] .greeter-preview {
+  margin: 0;
+  font-family: var(--font-sans);
+}
+
+/* Below the form: the form's own inset. */
 [data-iii-ui="greeter"] .greeter-welcome {
   margin: 0;
   padding: 0 16px;
