@@ -17,11 +17,11 @@ Every entry was checked on 8 December 2026 against iii `ba3b5fe` (0.28.0-rc.4), 
 | Status                    | Entries |
 | ------------------------- | ------: |
 | Filed                     |      13 |
-| To file as a pull request |      68 |
+| To file as a pull request |      69 |
 | To file as an issue       |      17 |
 | Ours, not upstream        |      19 |
 | Withdrawn                 |      11 |
-| **All**                   | **128** |
+| **All**                   | **129** |
 
 | Filing | Entry | State | Looked after by |
 | --- | --- | --- | --- |
@@ -513,6 +513,12 @@ A `policy` setting names a function the gate asks about a call none of its inlin
 Status: **pr** to iii-hq/workers (`approval-gate`): the sweep its own spec describes.
 
 The agentic spec's expiry sweep (`expires_at`, `approval::sweep`; `tech-specs/2026-06-agentic/approval-gate.md:242-274`) is not in the shipped worker: a held call never lapses.
+
+### `claude-code`: its approval gate asks a function that exists
+
+Status: **pr** to iii-hq/workers (`claude-code`); after checking it does not collide with #1944, which touches the same file.
+
+With `approval_gate: true`, the `claude-code` worker asks `policy::check_permissions` before every tool call and denies on any failure (`claude-code/src/run.ts:251-266`), but no worker registers that function (only an older spec names it), so every tool call is denied as "approval gate unreachable". `approval-gate` has `approval::evaluate`, which runs the gate's own decision ladder without writing a pending record. Asking it instead, with `allow` passing and anything else denied with the gate's reason, makes the option work; holding a call for a person through `harness::ask` is a later piece. Running Claude Code and Codex as harnesses needs nothing of ours: `acp-client` already offers them (`acp-claude`, `acp-codex`) to `harness::send`, with their permission prompts as `harness::ask` cards.
 
 ### `harness`: a ceiling on every session's list
 
