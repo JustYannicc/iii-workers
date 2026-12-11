@@ -5,10 +5,14 @@ import { Id } from "connect/service";
 import { Schema } from "effect";
 import { reads, writes } from "google-suite";
 import { defineFunction } from "iii-effect/contract";
+import {
+  describeContract,
+  describeId,
+  NeedsPersonApproval,
+} from "person-approval";
 
 import {
   Album,
-  AlbumId,
   libraryAccount as account,
   LibraryFailure as Failure,
   LibraryItem,
@@ -30,9 +34,30 @@ export class NotOffered extends Schema.TaggedError<NotOffered>()("NotOffered", {
   }
 }
 
-const refusing = (description: string) => ({
+const planned = (description: string) => ({
   description: `${description} Not built yet: fails with NotOffered, which names the planned route.`,
   error: Schema.Union([Failure, NotOffered]),
+});
+
+/** A write to the person's own library: it reaches nobody else. */
+const ownWrite = { ...writes, onBehalf: "nobody_else" as const };
+
+/** Why a write in the person's name refuses today (person-approval's `refusing` logs it). */
+const REFUSES =
+  "No route reaches it yet: Google's API does not offer it, so it fails with NotOffered naming the planned route (Google Photos' own pages, through web-sessions).";
+
+/**
+ * A write in the person's name that reaches other people (`sends`) or spends their money
+ * (`spends`): it runs only on the person's approval of exactly that call, once, and refuses
+ * before it would ask while no route reaches it.
+ */
+const inTheirName = (onBehalf: "sends" | "spends", id: string) => ({
+  ...writes,
+  approvalDescribe: describeId({ id }),
+  error: Schema.Union([Failure, NotOffered, NeedsPersonApproval]),
+  id,
+  onBehalf,
+  refuses: REFUSES,
 });
 
 const Limit = (most: number) =>
@@ -43,7 +68,7 @@ const Limit = (most: number) =>
 // Library API's ids reach only what this app made, so the two are kept apart.
 const OwnItemId = Id.annotate({
   description:
-    "An item of the person's library, as google-photos::library::list or ::search answers it.",
+    "An item of the person's library, by Google Photos' own id, as photos.google.com lists it in a signed-in web session, the planned route (not a photos::* id, which starts with the library's name).",
 });
 const OwnItemIds = Schema.Array(OwnItemId).check(
   Schema.isMinLength(1),
@@ -60,7 +85,6 @@ const someOf = (keys: readonly string[], expected: string) =>
     (input: object) => keys.some((key) => Object.hasOwn(input, key)),
     { expected }
   );
-const Day = Schema.String.check(Schema.isPattern(/^\d{4}-\d{2}-\d{2}$/u));
 const Email = Schema.String.check(Schema.isPattern(/^[^\s@]+@[^\s@]+$/u));
 const Count = Schema.Struct({ count: Schema.Int });
 
@@ -72,45 +96,9 @@ const StoredFile = Schema.Struct({
   key: Schema.String,
 });
 
-const ItemPage = Schema.Struct({
-  items: Schema.Array(LibraryItem),
-  next_page_token: NextPage,
-});
-
-export const listLibrary = defineFunction({
-  ...reads,
-  ...refusing(
-    "Lists everything in a person's library, newest first, optionally between two days."
-  ),
-  id: "google-photos::library::list",
-  input: Schema.Struct({
-    account,
-    from: Schema.optionalKey(Day),
-    limit: Limit(100),
-    page_token: PageToken,
-    to: Schema.optionalKey(Day),
-  }),
-  output: ItemPage,
-});
-
-export const searchLibrary = defineFunction({
-  ...reads,
-  ...refusing(
-    "Searches a person's library as Google Photos' search box does: people, places, things, text in photos."
-  ),
-  id: "google-photos::library::search",
-  input: Schema.Struct({
-    account,
-    limit: Limit(100),
-    page_token: PageToken,
-    query: Schema.String.check(Schema.isMinLength(1)),
-  }),
-  output: ItemPage,
-});
-
 export const trashLibrary = defineFunction({
-  ...writes,
-  ...refusing(
+  ...ownWrite,
+  ...planned(
     "Moves photos and videos of a person's library to the trash, or restores them from it."
   ),
   id: "google-photos::library::trash",
@@ -125,8 +113,8 @@ export const trashLibrary = defineFunction({
 });
 
 export const updateLibrary = defineFunction({
-  ...writes,
-  ...refusing(
+  ...ownWrite,
+  ...planned(
     "Favourites or archives items of a person's library, or changes when or where they were taken. Only what is given changes."
   ),
   id: "google-photos::library::update",
@@ -163,8 +151,8 @@ const Fraction = Schema.Finite.check(
 );
 
 export const editLibrary = defineFunction({
-  ...writes,
-  ...refusing(
+  ...ownWrite,
+  ...planned(
     "Edits one photo of a person's library: rotate, crop, a filter; Google keeps the original."
   ),
   id: "google-photos::library::edit",
@@ -191,7 +179,7 @@ export const editLibrary = defineFunction({
 
 export const listMyAlbums = defineFunction({
   ...reads,
-  ...refusing(
+  ...planned(
     "Lists a person's own albums, or the albums shared with them, not only those this app made."
   ),
   id: "google-photos::my-albums::list",
@@ -212,11 +200,10 @@ export const listMyAlbums = defineFunction({
 });
 
 export const updateMyAlbum = defineFunction({
-  ...writes,
-  ...refusing(
-    "Changes one of a person's own albums: renames it, adds or removes their photos. Only what is given changes."
-  ),
-  id: "google-photos::my-albums::update",
+  ...inTheirName("sends", "google-photos::my-albums::update"),
+  description: planned(
+    "Changes one of a person's own albums: renames it, adds or removes their photos. Only what is given changes. An album the person shares shows the change to its members: runs only on the person's approval of exactly this call."
+  ).description,
   input: Schema.Struct({
     account,
     add_item_ids: Schema.optionalKey(OwnItemIds),
@@ -230,19 +217,19 @@ export const updateMyAlbum = defineFunction({
 });
 
 export const deleteAlbum = defineFunction({
-  ...writes,
-  ...refusing(
-    "Deletes an album of the person's, one this app made among them; its photos stay in the library."
-  ),
-  id: "google-photos::albums::delete",
+  ...inTheirName("sends", "google-photos::albums::delete"),
+  description: planned(
+    "Deletes an album of the person's, one this app made among them; its photos stay in the library. An album the person shares is gone for its members too: runs only on the person's approval of exactly this call."
+  ).description,
   input: Schema.Struct({ account, id: OwnAlbumId }),
   output: Schema.Struct({ id: Schema.String }),
 });
 
 export const share = defineFunction({
-  ...writes,
-  ...refusing("Shares photos or an album: by link, or with people by email."),
-  id: "google-photos::sharing::share",
+  ...inTheirName("sends", "google-photos::sharing::share"),
+  description: planned(
+    "Shares photos or an album: by link, or with people by email. Reaches other people: runs only on the person's approval of exactly this call."
+  ).description,
   input: Schema.Struct({
     account,
     album_id: Schema.optionalKey(OwnAlbumId),
@@ -259,7 +246,12 @@ export const share = defineFunction({
       }) => (input.album_id === undefined) !== (input.item_ids === undefined),
       { expected: "an album_id or item_ids, not both" }
     ),
-    someOf(["link", "with"], "a link, people to share with, or both")
+    // Someone to share with: a link that is turned on, or at least one person.
+    Schema.makeFilter(
+      (input: { readonly link?: boolean; readonly with?: readonly string[] }) =>
+        input.link === true || (input.with?.length ?? 0) > 0,
+      { expected: "link: true, people to share with, or both" }
+    )
   ),
   output: Schema.Struct({
     link: Schema.NullOr(Schema.String),
@@ -268,9 +260,10 @@ export const share = defineFunction({
 });
 
 export const joinSharedAlbum = defineFunction({
-  ...writes,
-  ...refusing("Joins an album shared with the person, by its share link."),
-  id: "google-photos::shared-albums::join",
+  ...inTheirName("sends", "google-photos::shared-albums::join"),
+  description: planned(
+    "Joins an album shared with the person, by its share link. Its owner and members see the person join: runs only on the person's approval of exactly this call."
+  ).description,
   input: Schema.Struct({
     account,
     link: Schema.String.check(Schema.isPattern(/^https:\/\//u)),
@@ -279,16 +272,17 @@ export const joinSharedAlbum = defineFunction({
 });
 
 export const leaveSharedAlbum = defineFunction({
-  ...writes,
-  ...refusing("Leaves an album shared with the person."),
-  id: "google-photos::shared-albums::leave",
+  ...inTheirName("sends", "google-photos::shared-albums::leave"),
+  description: planned(
+    "Leaves an album shared with the person. Its owner and members see the person leave: runs only on the person's approval of exactly this call."
+  ).description,
   input: Schema.Struct({ account, id: OwnAlbumId }),
   output: Schema.Struct({ id: Schema.String }),
 });
 
 export const listPeople = defineFunction({
   ...reads,
-  ...refusing(
+  ...planned(
     "Lists the people and pets Google Photos recognises in a person's library, with the names they gave."
   ),
   id: "google-photos::people::list",
@@ -307,7 +301,7 @@ export const listPeople = defineFunction({
 
 export const listMemories = defineFunction({
   ...reads,
-  ...refusing("Lists a person's memories and highlights, with their items."),
+  ...planned("Lists a person's memories and highlights, with their items."),
   id: "google-photos::memories::list",
   input: Schema.Struct({ account, limit: Limit(50), page_token: PageToken }),
   output: Schema.Struct({
@@ -323,8 +317,8 @@ export const listMemories = defineFunction({
 });
 
 export const createCreation = defineFunction({
-  ...writes,
-  ...refusing(
+  ...ownWrite,
+  ...planned(
     "Makes a collage, an animation or a highlight video from items of a person's library."
   ),
   id: "google-photos::creations::create",
@@ -340,14 +334,24 @@ export const createCreation = defineFunction({
 });
 
 export const orderPrints = defineFunction({
-  ...writes,
-  ...refusing(
-    "Orders prints, a photo book or a canvas of items of a person's library, paid by their Google account."
-  ),
-  id: "google-photos::prints::order",
+  ...inTheirName("spends", "google-photos::prints::order"),
+  description: planned(
+    "Orders prints, a photo book or a canvas of items of a person's library, paid by their Google account. Spends money: runs only on the person's approval of exactly this call, at most max_total."
+  ).description,
   input: Schema.Struct({
     account,
     item_ids: OwnItemIds,
+    max_total: Schema.Struct({
+      amount: Schema.Int.check(Schema.isGreaterThan(0)).annotate({
+        description: "In the currency's smallest unit, such as cents.",
+      }),
+      currency: Schema.String.check(Schema.isPattern(/^[A-Z]{3}$/u)).annotate({
+        description: "ISO 4217, such as EUR.",
+      }),
+    }).annotate({
+      description:
+        "The most the person agrees to pay, shipping and tax included; an order that would cost more is refused.",
+    }),
     product: Schema.Literals(["prints", "photo_book", "canvas"]),
     size: Schema.optionalKey(
       Schema.String.annotate({
@@ -359,11 +363,10 @@ export const orderPrints = defineFunction({
 });
 
 export const updateSettings = defineFunction({
-  ...writes,
-  ...refusing(
-    "Changes a person's Google Photos settings: partner sharing, face groups, memories. Only what is given changes."
-  ),
-  id: "google-photos::settings::update",
+  ...inTheirName("sends", "google-photos::settings::update"),
+  description: planned(
+    "Changes a person's Google Photos settings: partner sharing, face groups, memories. Only what is given changes. As a call can invite a partner, who is another person, every call runs only on the person's approval of exactly that call."
+  ).description,
   input: Schema.Struct({
     account,
     face_groups: Schema.optionalKey(Schema.Boolean),
@@ -380,20 +383,25 @@ export const updateSettings = defineFunction({
 });
 
 export const downloadMedia = defineFunction({
-  ...reads,
-  ...refusing(
+  // Writes a copy of the person's own photo into iii's storage: it reaches nobody else.
+  ...ownWrite,
+  ...planned(
     "Puts the bytes of a picked photo or video into iii's storage worker, for media or any other worker to read."
   ),
   id: "google-photos::media::download",
   input: Schema.Struct({
     // The Picker's own account field: a picked item's bytes answer the Picker's token.
     account: service.account,
-    base_url: Schema.String.check(
-      Schema.isPattern(/^https:\/\/lh3\.googleusercontent\.com\//u)
-    ).annotate({
+    id: Schema.String.check(Schema.isMinLength(1)).annotate({
       description:
-        "As google-photos::media::list answers it, or google-photos::library-items::* for an item this app uploaded.",
+        "The item's id, as google-photos::media::list answers it, or google-photos::library-items::* for an item this app uploaded.",
     }),
+    session_id: Schema.optionalKey(
+      Schema.String.annotate({
+        description:
+          "The picking session a picked item came from; its bytes are reached through it.",
+      })
+    ),
     source: Schema.Literals(["picked", "library"]).annotate({
       description:
         "picked for an item from google-photos::media::list, library for one this app uploaded: each answers to its own service's token.",
@@ -407,20 +415,11 @@ export const downloadMedia = defineFunction({
   output: StoredFile,
 });
 
-export const uploadItems = defineFunction({
-  ...writes,
-  ...refusing(
-    "Uploads a file from iii's storage worker into a person's Google Photos, optionally into an album this app made."
-  ),
-  id: "google-photos::library-items::upload",
-  input: Schema.Struct({
-    account,
-    album_id: Schema.optionalKey(AlbumId),
-    description: Schema.optionalKey(
-      Schema.String.check(Schema.isMaxLength(999))
-    ),
-    file: Schema.Struct({ bucket: Schema.String, key: Schema.String }),
-    filename: Schema.String,
-  }),
-  output: LibraryItem,
-});
+/** What approval-gate shows the person for a held call of each write in their name. */
+export const describeShare = describeContract(share);
+export const describeOrderPrints = describeContract(orderPrints);
+export const describeUpdateSettings = describeContract(updateSettings);
+export const describeJoinSharedAlbum = describeContract(joinSharedAlbum);
+export const describeUpdateMyAlbum = describeContract(updateMyAlbum);
+export const describeDeleteAlbum = describeContract(deleteAlbum);
+export const describeLeaveSharedAlbum = describeContract(leaveSharedAlbum);

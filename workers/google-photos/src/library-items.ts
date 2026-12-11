@@ -99,7 +99,7 @@ const dateOf = (day: string) => {
 };
 
 // Google's search filters for what was given; none when nothing was.
-const filtersOf = (input: typeof searchLibraryItems.input.Type) => {
+export const filtersOf = (input: typeof searchLibraryItems.input.Type) => {
   const filters = {
     ...(input.categories === undefined &&
     input.excluded_categories === undefined
