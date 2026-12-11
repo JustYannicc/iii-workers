@@ -10,14 +10,17 @@ import { defineFunction } from "iii-effect/contract";
 import { consoleWorker, events } from "../src/index.ts";
 import { fakeConsole } from "../src/testing.ts";
 
+const AccountEvent = Schema.Struct({
+  account: Schema.String,
+  status: Schema.Literals(["connected", "removed"]),
+});
+
+// An event function returns its event: that is what its observers are handed.
 const changed = defineFunction({
   description: "Says an account changed.",
   id: "accounts::on-changed",
-  input: Schema.Struct({
-    account: Schema.String,
-    status: Schema.Literals(["connected", "removed"]),
-  }),
-  output: Schema.Struct({}),
+  input: AccountEvent,
+  output: AccountEvent,
 });
 
 /** Waits until the console holds `count` observers. */
@@ -28,7 +31,7 @@ const observed = (console: ReturnType<typeof fakeConsole>, count: number) =>
     }
   });
 
-await test("events hands over what each observed call was given, decoded, in order", async () => {
+await test("events hands over what each observed call returned, decoded, in order", async () => {
   const console = fakeConsole(() => ({}));
   const seen = await Effect.runPromise(
     Effect.gen(function* watch() {
