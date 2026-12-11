@@ -1,0 +1,25 @@
+# Agent permissions for the plex worker. First match wins.
+#
+# Reads are open to agents. Changing a list, progress or watched state acts in the person's name,
+# and plex::plays::check writes to the watch history: those are left out, so they need approval.
+# The settings hook, the event and the webhook are the worker's own. The functions behind the
+# watching layer are internal: agents reach them through watching::…, whose rules apply.
+#
+# No process loads this file at runtime: the live policy is the approval-gate configuration
+# entry of the deployment. This file records the posture the worker is written for.
+version: 1
+
+rules:
+  - "!plex::on-config-change"
+  - "!plex::on-play"
+  - "!plex::webhook"
+  - plex::sessions::list
+  - plex::libraries::list
+  - plex::library-items::list
+  - plex::items::get
+  - plex::items::search
+  - plex::collections::list
+  - plex::collection-items::list
+  - plex::players::list
+  - plex::recordings::list
+  - plex::live-tv::guide
