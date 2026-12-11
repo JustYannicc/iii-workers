@@ -17,11 +17,11 @@ Every entry was checked against iii `ba3b5fe` (0.28.0-rc.4), iii-hq/workers `50b
 | Status                    | Entries |
 | ------------------------- | ------: |
 | Filed                     |      19 |
-| To file as a pull request |      79 |
+| To file as a pull request |      80 |
 | To file as an issue       |      19 |
 | Ours, not upstream        |      19 |
 | Withdrawn                 |      12 |
-| **All**                   | **148** |
+| **All**                   | **149** |
 
 | Filing | Entry | State |
 | --- | --- | --- |
@@ -658,6 +658,12 @@ Status: **filed** [iii-hq/workers#2112](https://github.com/iii-hq/workers/pull/2
 Review (11 December): both maintainer comments taken: OAuth refused without STARTTLS (`1b3b0fa9e`), a refused token retried only with another token (`d411ffa89`).
 
 `email` accepts `{ type: "oauth", username, access_token }` from `auth::get_token` and logs in with XOAUTH2 for IMAP and SMTP, so Gmail and Microsoft 365 accounts work without app passwords.
+
+### `web`: fetch a large file to storage, streamed
+
+Status: **pr** to iii-hq/workers (`web`).
+
+`web::fetch` hands a body back in its answer and stops at `max_response_bytes`, at most 5 MiB, truncating larger bodies with `bytes_truncated` rather than failing (its README, "Request fields"). A file of hundreds of megabytes, such as an audiobook a person owns, cannot come through it, so `audible` fetches it itself with the same address guard (`packages/address-guard`) and streams it to disk. A `web::download` that streams the body into a `storage` object by signed PUT, with the same checks on every redirect, a size cap, and the object's key and size in the answer, would let a worker take a large file from the stock worker instead.
 
 ### `storage`: a bucket another worker serves
 

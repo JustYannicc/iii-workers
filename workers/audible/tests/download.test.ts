@@ -1,0 +1,249 @@
+// A copy end to end on a test worker: connect standing in for Audible's API, a download server and
+// iii's storage on loopback, connect's device facts. The book is a short chaptered M4B encrypted
+// the way Audible serves it, with a voucher sealed for the stand-in device.
+import assert from "node:assert/strict";
+import { copyFile, mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import nodePath from "node:path";
+import { test } from "node:test";
+
+import { Effect } from "effect";
+import { call } from "iii-effect";
+
+import { encryptInPlace } from "../src/aaxc.ts";
+import { DownloadFailed, downloadBook } from "../src/contracts.ts";
+import { sealVoucher } from "../src/voucher.ts";
+import type { Sent } from "./fixtures.ts";
+import { product, standIn } from "./fixtures.ts";
+import { loopback, storageAndDevice } from "./storage.ts";
+import type { Objects } from "./storage.ts";
+
+process.env.AUDIBLE_ALLOW_PRIVATE_CONTENT = "1";
+
+const ASIN = "B0EXAMPLE3";
+const KEY = Buffer.from("1f2e3d4c5b6a79881f2e3d4c5b6a7988", "hex");
+const IV = Buffer.from("a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "hex");
+const DEVICE = {
+  customer_id: "amzn1.account.STANDIN",
+  device_serial_number: "0123456789ABCDEF0123456789ABCDEF01234567",
+  device_type: "A2CZJZGLK2JJVM",
+};
+
+const plain = await readFile(new URL("fixtures/book.m4b", import.meta.url));
+const folder = await mkdtemp(nodePath.join(tmpdir(), "audible-download-"));
+await copyFile(
+  new URL("fixtures/book.m4b", import.meta.url),
+  nodePath.join(folder, "book.aaxc")
+);
+await encryptInPlace(nodePath.join(folder, "book.aaxc"), KEY, IV);
+const sealed = await readFile(nodePath.join(folder, "book.aaxc"));
+
+const objects: Objects = new Map();
+const server = await loopback(
+  { "/cdn/book.aaxc": sealed, "/cover.jpg": Buffer.from("not really a jpeg") },
+  objects
+);
+
+const licence = (extra: Record<string, unknown> = {}) => ({
+  content_license: {
+    content_metadata: {
+      chapter_info: {
+        chapters: [
+          { length_ms: 5000, start_offset_ms: 0, title: "Opening" },
+          {
+            length_ms: 7000,
+            start_offset_ms: 5000,
+            title: "A Longer Second Chapter Title",
+          },
+        ],
+        runtime_length_ms: 12_000,
+      },
+      content_url: { offline_url: `${server.url}/cdn/book.aaxc` },
+    },
+    drm_type: "Adrm",
+    license_response: sealVoucher(DEVICE, ASIN, KEY, IV),
+    status_code: "Granted",
+    ...extra,
+  },
+});
+
+const audible =
+  (grant: () => unknown = () => licence()) =>
+  (sent: Sent) => {
+    if (sent.path.endsWith("/licenserequest")) {
+      return { body: grant(), status: 200 };
+    }
+    return {
+      body: {
+        item: product(ASIN, {
+          product_images: { "500": `${server.url}/cover.jpg` },
+          title: "Lantern Keeper",
+        }),
+      },
+      status: 200,
+    };
+  };
+
+const worker = (
+  answer: ReturnType<typeof audible>,
+  device: typeof DEVICE | null = DEVICE
+) => standIn(answer, storageAndDevice(server.url, objects, device));
+
+await test("a book becomes a decrypted M4B in storage with its cover and chapters", async () => {
+  objects.clear();
+  const { run, sent } = worker(audible());
+  const result = await run(
+    call(downloadBook, { asin: ASIN, wait_seconds: 30 })
+  );
+  assert.ok(
+    result._tag === "Success",
+    String(result._tag === "Failure" && result.failure)
+  );
+  assert.equal(result.success.status, "done");
+  assert.ok(result.success.status === "done");
+  assert.deepEqual(result.success.file, {
+    bucket: "media",
+    key: `audible/${ASIN}/book.m4b`,
+  });
+  assert.deepEqual(result.success.cover, {
+    bucket: "media",
+    key: `audible/${ASIN}/cover.jpg`,
+  });
+  assert.equal(result.success.content_type, "audio/mp4");
+  assert.equal(result.success.title, "Lantern Keeper");
+  assert.equal(result.success.runtime_ms, 12_000);
+  assert.deepEqual(
+    result.success.chapters.map((chapter) => chapter.title),
+    ["Opening", "A Longer Second Chapter Title"]
+  );
+
+  const stored = objects.get(`media/audible/${ASIN}/book.m4b`);
+  assert.ok(stored);
+  assert.equal(result.success.bytes, stored.length);
+  assert.equal(stored.toString("latin1", 8, 12), "M4B ");
+  assert.deepEqual(
+    stored.subarray(12),
+    plain.subarray(12),
+    "the audio is the book's own, not encoded again"
+  );
+  assert.ok(objects.has(`media/audible/${ASIN}/copy.json`));
+
+  const asked = sent.find((each) => each.path.endsWith("/licenserequest"));
+  assert.equal(asked?.method, "POST");
+  const body = asked?.body;
+  assert.ok(
+    typeof body === "object" && body !== null && "consumption_type" in body
+  );
+  assert.equal(body.consumption_type, "Download");
+});
+
+await test("a copy already in storage comes back without asking Audible again", async () => {
+  const { run, sent } = worker(audible());
+  const result = await run(call(downloadBook, { asin: ASIN }));
+  assert.ok(result._tag === "Success" && result.success.status === "done");
+  assert.equal(sent.length, 0);
+});
+
+await test("a copy whose audio was deleted since is made again, not answered from its description", async () => {
+  objects.delete(`media/audible/${ASIN}/book.m4b`);
+  const { run, sent } = worker(audible());
+  const result = await run(
+    call(downloadBook, { asin: ASIN, wait_seconds: 30 })
+  );
+  assert.ok(result._tag === "Success" && result.success.status === "done");
+  assert.ok(sent.some((each) => each.path.endsWith("/licenserequest")));
+  assert.ok(objects.has(`media/audible/${ASIN}/book.m4b`));
+});
+
+await test("a licence Audible denies fails with not_licensed and its reason", async () => {
+  objects.clear();
+  const { run } = worker(
+    audible(() =>
+      licence({
+        license_denial_reasons: [
+          { message: "CustomerThrottled", rejectionReason: "Throttled" },
+        ],
+        status_code: "Denied",
+      })
+    )
+  );
+  const result = await run(call(downloadBook, { asin: ASIN, fresh: true }));
+  assert.ok(
+    result._tag === "Failure" && result.failure instanceof DownloadFailed
+  );
+  assert.equal(result.failure.reason, "not_licensed");
+  assert.match(result.failure.message, /CustomerThrottled/u);
+});
+
+await test("a failed copy is remembered: asking again answers the failure without asking Audible", async () => {
+  const { run, sent } = worker(audible());
+  const result = await run(call(downloadBook, { asin: ASIN }));
+  assert.ok(
+    result._tag === "Failure" && result.failure instanceof DownloadFailed
+  );
+  assert.equal(result.failure.reason, "not_licensed");
+  assert.equal(sent.length, 0);
+});
+
+await test("a Widevine-only title fails with not_licensed, saying why", async () => {
+  objects.clear();
+  const { run } = worker(audible(() => licence({ drm_type: "Widevine" })));
+  const result = await run(call(downloadBook, { asin: ASIN, fresh: true }));
+  assert.ok(
+    result._tag === "Failure" && result.failure instanceof DownloadFailed
+  );
+  assert.equal(result.failure.reason, "not_licensed");
+  assert.match(result.failure.message, /Widevine/u);
+});
+
+await test("without connect's device facts the copy fails with no_device and stores nothing", async () => {
+  objects.clear();
+  const { run } = worker(audible(), null);
+  const result = await run(call(downloadBook, { asin: ASIN, fresh: true }));
+  assert.ok(
+    result._tag === "Failure" && result.failure instanceof DownloadFailed
+  );
+  assert.equal(result.failure.reason, "no_device");
+  assert.equal(objects.size, 0);
+});
+
+await test("a book not in the library fails with not_owned", async () => {
+  objects.clear();
+  const { run } = worker((sent) =>
+    sent.path.startsWith("/1.0/library/")
+      ? { body: {}, status: 404 }
+      : audible()(sent)
+  );
+  const result = await run(call(downloadBook, { asin: ASIN, fresh: true }));
+  assert.ok(
+    result._tag === "Failure" && result.failure instanceof DownloadFailed
+  );
+  assert.equal(result.failure.reason, "not_owned");
+});
+
+await test("a copy that takes longer than the wait answers working, and the same call again joins it", async () => {
+  objects.clear();
+  const { run, sent } = worker(audible());
+  // Both calls on one worker, as on an engine: the copy outlives the first call, not the worker.
+  const both = await run(
+    Effect.all([
+      call(downloadBook, { asin: ASIN, fresh: true, wait_seconds: 0 }),
+      call(downloadBook, { asin: ASIN, wait_seconds: 30 }),
+    ])
+  );
+  assert.ok(
+    both._tag === "Success",
+    String(both._tag === "Failure" && both.failure)
+  );
+  const [first, second] = both.success;
+  assert.equal(first.status, "working");
+  assert.equal(second.status, "done");
+  assert.equal(
+    sent.filter((each) => each.path.endsWith("/licenserequest")).length,
+    1,
+    "one licence, one download"
+  );
+});
+
+await server.close();
+await rm(folder, { force: true, recursive: true });

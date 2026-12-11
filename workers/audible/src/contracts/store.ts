@@ -1,0 +1,149 @@
+/* oxlint-disable no-redeclare -- a schema and its type share a name. */
+// The store: searching the catalogue, one title in full with its price for this account, the
+// wishlist, and the account's credits and membership.
+import { Schema } from "effect";
+import { defineFunction } from "iii-effect/contract";
+
+import {
+  account,
+  Asin,
+  Book,
+  Failure,
+  Money,
+  optional,
+  paging,
+  Price,
+} from "./shapes.ts";
+
+export const Product = Schema.Struct({
+  ...Book.fields,
+  in_plus_catalog: Schema.Boolean.annotate({
+    description:
+      "Whether a Plus membership lets the person listen without buying it.",
+  }),
+  price: Schema.NullOr(Price).annotate({
+    description: "Null when Audible does not sell it to this account.",
+  }),
+});
+export type Product = typeof Product.Type;
+
+export const searchCatalog = defineFunction({
+  description:
+    "Searches Audible's catalogue in the account's marketplace by words, title, author or narrator, with each title's price and whether a credit buys it.",
+  error: Failure,
+  id: "audible::catalog::search",
+  input: Schema.Struct({
+    account,
+    author: optional(Schema.NonEmptyString, "Only titles by this author."),
+    keywords: optional(Schema.NonEmptyString, "Words to search for anywhere."),
+    narrator: optional(
+      Schema.NonEmptyString,
+      "Only titles read by this narrator."
+    ),
+    ...paging,
+    sort: optional(
+      Schema.Literals([
+        "relevance",
+        "newest",
+        "bestsellers",
+        "rating",
+        "price_low",
+        "price_high",
+        "length",
+      ]),
+      "Order; relevance unless given."
+    ),
+    title: optional(Schema.NonEmptyString, "Words in the title."),
+  }).check(
+    Schema.makeFilter(({ author, keywords, narrator, title }) =>
+      [author, keywords, narrator, title].some((value) => value !== undefined)
+        ? true
+        : "give keywords, title, author or narrator"
+    )
+  ),
+  output: Schema.Struct({
+    products: Schema.Array(Product),
+    total: Schema.Int,
+  }),
+  readOnly: true,
+});
+
+export const getBook = defineFunction({
+  description:
+    "Reads one Audible title in full: authors, narrators, length, series, summary, rating, its price for this account, whether a credit buys it, and whether the person owns it.",
+  error: Failure,
+  id: "audible::book::get",
+  input: Schema.Struct({ account, asin: Asin }),
+  output: Schema.Struct({
+    ...Product.fields,
+    owned: Schema.Boolean,
+  }),
+  readOnly: true,
+});
+
+export const WishlistItem = Schema.Struct({
+  ...Product.fields,
+  added_at: Schema.optionalKey(Schema.String),
+});
+
+export const listWishlist = defineFunction({
+  description:
+    "Lists the person's Audible wishlist, most recently added first, with each title's current price.",
+  error: Failure,
+  id: "audible::wishlist::list",
+  input: Schema.Struct({ account, ...paging }),
+  output: Schema.Struct({
+    items: Schema.Array(WishlistItem),
+    total: Schema.Int,
+  }),
+  readOnly: true,
+});
+
+export const addToWishlist = defineFunction({
+  description:
+    "Puts a title on the person's Audible wishlist. Adding one already there changes nothing.",
+  error: Failure,
+  id: "audible::wishlist::add",
+  input: Schema.Struct({ account, asin: Asin }),
+  output: Schema.Struct({ asin: Asin, wishlisted: Schema.Literal(true) }),
+});
+
+export const removeFromWishlist = defineFunction({
+  description:
+    "Takes a title off the person's Audible wishlist. Removing one not there changes nothing.",
+  error: Failure,
+  id: "audible::wishlist::remove",
+  input: Schema.Struct({ account, asin: Asin }),
+  output: Schema.Struct({ asin: Asin, wishlisted: Schema.Literal(false) }),
+});
+
+export const Membership = Schema.Struct({
+  next_bill_at: Schema.optionalKey(Schema.String),
+  next_credit_at: Schema.optionalKey(Schema.String),
+  plan: Schema.String.annotate({
+    description: "The plan's name as Audible gives it, such as Premium Plus.",
+  }),
+  price: Schema.optionalKey(Money),
+  status: Schema.String.annotate({
+    description: "Such as Active, Cancelled or Paused.",
+  }),
+});
+
+export const getAccount = defineFunction({
+  description:
+    "Reads the person's Audible membership: their plan, its status, when the next credit and bill come. The credit balance is null until its route lands: Audible's app API has no balance field.",
+  error: Failure,
+  id: "audible::account::get",
+  input: Schema.Struct({ account }),
+  output: Schema.Struct({
+    credits: Schema.NullOr(Schema.Finite).annotate({
+      description:
+        "Credits available to spend now. Null: Audible's app API does not say; its website's account page does, which is a signed-in web session's route, still to come.",
+    }),
+    marketplace: Schema.String.annotate({
+      description: "Where the account shops, such as us, de or uk.",
+    }),
+    membership: Schema.NullOr(Membership),
+  }),
+  readOnly: true,
+});

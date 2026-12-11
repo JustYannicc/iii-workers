@@ -1,0 +1,387 @@
+/* oxlint-disable no-redeclare -- a schema and its type share a name. */
+// The person's library: what they own, how far they are in each, where they stopped, and the
+// places they marked.
+import { Schema } from "effect";
+import { defineFunction } from "iii-effect/contract";
+
+import {
+  account,
+  Asin,
+  Book,
+  Failure,
+  optional,
+  paging,
+  Refusal,
+} from "./shapes.ts";
+import type { Plan } from "./shapes.ts";
+
+export const LibraryItem = Schema.Struct({
+  ...Book.fields,
+  finished: Schema.Boolean,
+  kind: Schema.Literals(["owned", "plus", "free"]).annotate({
+    description:
+      "owned: bought, with a credit or money. plus: borrowed from the Plus catalogue while the membership lasts. free: a free title or podcast.",
+  }),
+  percent_complete: Schema.optionalKey(Schema.Finite),
+  purchased_at: Schema.optionalKey(
+    Schema.String.annotate({ description: "ISO 8601." })
+  ),
+  returnable: Schema.optionalKey(
+    Schema.Boolean.annotate({
+      description:
+        "Whether Audible still takes it back for a credit or a refund.",
+    })
+  ),
+  seconds_left: Schema.optionalKey(Schema.Int),
+});
+export type LibraryItem = typeof LibraryItem.Type;
+
+export const listLibrary = defineFunction({
+  description:
+    "Lists the books in the person's Audible library, newest purchase first, with how far they are in each. Pre-orders are not in it until they are released: audible::orders::list has them.",
+  error: Failure,
+  id: "audible::library::list",
+  input: Schema.Struct({
+    account,
+    ...paging,
+    status: optional(
+      Schema.Literals(["all", "finished", "unfinished"]),
+      "Only these, reading on through the library until the page is full; all unless given."
+    ),
+  }),
+  output: Schema.Struct({
+    items: Schema.Array(LibraryItem),
+    total: Schema.optionalKey(
+      Schema.Int.annotate({
+        description: "How many the library holds, when Audible says.",
+      })
+    ),
+  }),
+  readOnly: true,
+});
+
+export const getLibraryItem = defineFunction({
+  description:
+    "Reads one book in the person's Audible library: whether it is theirs, how far they are, whether it can still be returned.",
+  error: Failure,
+  id: "audible::library::get",
+  input: Schema.Struct({ account, asin: Asin }),
+  output: LibraryItem,
+  readOnly: true,
+});
+
+export const Position = Schema.Struct({
+  asin: Asin,
+  position_ms: Schema.Int.annotate({
+    description: "Where listening stopped, from the start of the book.",
+  }),
+  updated_at: Schema.optionalKey(Schema.String),
+});
+
+export const getPositions = defineFunction({
+  description:
+    "Where the person stopped listening in each of up to 25 books, as their Audible app would resume.",
+  error: Failure,
+  id: "audible::progress::get",
+  input: Schema.Struct({
+    account,
+    asins: Schema.Array(Asin).check(
+      Schema.isMinLength(1),
+      Schema.isMaxLength(25)
+    ),
+  }),
+  output: Schema.Struct({ positions: Schema.Array(Position) }),
+  readOnly: true,
+});
+
+export const Mark = Schema.Struct({
+  created_at: Schema.optionalKey(Schema.String),
+  end_ms: Schema.optionalKey(
+    Schema.Int.annotate({ description: "Where a clip ends." })
+  ),
+  kind: Schema.Literals(["bookmark", "note", "clip"]),
+  note: Schema.optionalKey(Schema.String),
+  position_ms: Schema.Int,
+});
+
+/** Why bookmarks wait: they live on another Amazon address than the API. */
+export const BOOKMARKS_PLAN: Plan = {
+  capability: "Reading a book's bookmarks, notes and clips",
+  reason:
+    "Audible keeps them at cde-ta-g7g.amazon.com, a second address that takes the same sign-in, and connect sends an account's token to one address per service.",
+  route:
+    "connect sending the Audible sign-in to that second address too (Needs from Connect in this worker's pull request); the function's input and output stay as they are.",
+};
+
+export const listBookmarks = Object.assign(
+  defineFunction({
+    description: `Lists the bookmarks, notes and clips the person made in one book. Not possible yet: ${BOOKMARKS_PLAN.reason} It fails with NotOffered, naming the route.`,
+    error: Refusal,
+    id: "audible::bookmarks::list",
+    input: Schema.Struct({ account, asin: Asin }),
+    output: Schema.Struct({ marks: Schema.Array(Mark) }),
+    readOnly: true,
+  }),
+  { plan: BOOKMARKS_PLAN }
+);
+
+export const Order = Schema.Struct({
+  asins: Schema.Array(Asin),
+  ordered_at: Schema.String,
+  preorder: Schema.Boolean.annotate({
+    description: "Ordered before release and not released yet.",
+  }),
+  state: Schema.String.annotate({
+    description: "Audible's own state for the order, as given.",
+  }),
+});
+
+export const listOrders = defineFunction({
+  description:
+    "Lists the person's Audible orders of about the last six months, pre-orders among them: the only place a pre-order shows before it is released.",
+  error: Failure,
+  id: "audible::orders::list",
+  input: Schema.Struct({
+    account,
+    preorders: optional(Schema.Boolean, "Only pre-orders not released yet."),
+  }),
+  output: Schema.Struct({ orders: Schema.Array(Order) }),
+  readOnly: true,
+});
+
+/** Why setting the position waits: Audible wants the book's content reference with it. */
+export const POSITION_PLAN: Plan = {
+  capability: "Setting where listening stopped in a book",
+  reason:
+    "Audible's apps send the position with the book's content reference (acr), which only a download licence carries, and licence requests are rationed per account.",
+  route:
+    "the acr kept with each copy audible::book::download makes, sent with PUT /1.0/lastpositions/{asin}; for a book never copied, one licence request first.",
+};
+
+export const setPosition = Object.assign(
+  defineFunction({
+    description: `Sets where listening stopped in a book, as the person's Audible apps will resume. Not possible yet: ${POSITION_PLAN.reason} It fails with NotOffered, naming the route.`,
+    error: Refusal,
+    guard: {
+      facts: ({ account: named }) => ({
+        effect: "write",
+        ...(named === undefined ? {} : { account: named }),
+      }),
+    },
+    id: "audible::progress::set",
+    input: Schema.Struct({
+      account,
+      asin: Asin,
+      position_ms: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+    }),
+    output: Position,
+  }),
+  { plan: POSITION_PLAN }
+);
+
+/** Why collections wait: the API has them, and they are not built yet. */
+export const COLLECTIONS_PLAN: Plan = {
+  capability: "Reading and filling the person's collections",
+  reason:
+    "Audible's app API has collections (/1.0/collections), and this worker does not read or change them yet.",
+  route:
+    "GET /1.0/collections and /1.0/collections/{id}/items, POST to add a book, through connect like every other call.",
+};
+
+export const Collection = Schema.Struct({
+  asins: Schema.Array(Asin),
+  id: Schema.String,
+  name: Schema.String,
+});
+
+export const listCollections = Object.assign(
+  defineFunction({
+    description: `Lists the person's Audible collections with the books in each. Not possible yet: ${COLLECTIONS_PLAN.reason} It fails with NotOffered, naming the route.`,
+    error: Refusal,
+    id: "audible::collections::list",
+    input: Schema.Struct({ account }),
+    output: Schema.Struct({ collections: Schema.Array(Collection) }),
+    readOnly: true,
+  }),
+  { plan: COLLECTIONS_PLAN }
+);
+
+export const addToCollection = Object.assign(
+  defineFunction({
+    description: `Puts a book into one of the person's Audible collections. Not possible yet: ${COLLECTIONS_PLAN.reason} It fails with NotOffered, naming the route.`,
+    error: Refusal,
+    id: "audible::collections::add",
+    input: Schema.Struct({
+      account,
+      asin: Asin,
+      collection: Schema.NonEmptyString.annotate({
+        description: "The collection's id.",
+      }),
+    }),
+    output: Collection,
+  }),
+  { plan: COLLECTIONS_PLAN }
+);
+
+const writes = {
+  facts: ({ account: named }: { readonly account?: string | undefined }) => ({
+    effect: "write" as const,
+    ...(named === undefined ? {} : { account: named }),
+  }),
+};
+
+/** Why marking a book finished waits: which request the apps send for it is not known yet. */
+export const FINISHED_PLAN: Plan = {
+  capability: "Marking a book finished, or not finished",
+  reason:
+    "Audible's apps do it through their API, and which request they send for it is not documented by any client yet.",
+  route:
+    "the apps' request, once read from a capture of the app, through connect like every other call.",
+};
+
+export const markFinished = Object.assign(
+  defineFunction({
+    description: `Marks a book in the person's library finished, or not finished. Not possible yet: ${FINISHED_PLAN.reason} It fails with NotOffered, naming the route.`,
+    error: Refusal,
+    guard: writes,
+    id: "audible::library::mark-finished",
+    input: Schema.Struct({
+      account,
+      asin: Asin,
+      finished: Schema.Boolean,
+    }),
+    output: Schema.Struct({ asin: Asin, finished: Schema.Boolean }),
+  }),
+  { plan: FINISHED_PLAN }
+);
+
+/** Why rating waits: the API Audible's apps use for it is not known yet. */
+export const RATING_PLAN: Plan = {
+  capability: "Rating a book, and reviewing it",
+  reason:
+    "Audible's apps rate through their API, and which request they send for it is not documented by any client yet.",
+  route:
+    "the apps' request, once read from a capture of the app, through connect like every other call.",
+};
+
+export const rateBook = Object.assign(
+  defineFunction({
+    description: `Rates a book the person owns, overall, for the performance and for the story, with an optional review. Not possible yet: ${RATING_PLAN.reason} It fails with NotOffered, naming the route.`,
+    error: Refusal,
+    guard: writes,
+    id: "audible::book::rate",
+    input: Schema.Struct({
+      account,
+      asin: Asin,
+      overall: Schema.Int.check(Schema.isBetween({ maximum: 5, minimum: 1 })),
+      performance: Schema.optionalKey(
+        Schema.Int.check(Schema.isBetween({ maximum: 5, minimum: 1 }))
+      ),
+      review: Schema.optionalKey(Schema.NonEmptyString),
+      story: Schema.optionalKey(
+        Schema.Int.check(Schema.isBetween({ maximum: 5, minimum: 1 }))
+      ),
+    }),
+    output: Schema.Struct({ asin: Asin }),
+  }),
+  { plan: RATING_PLAN }
+);
+
+/** Why Plus titles wait: the API has them, and they are not built yet. */
+export const PLUS_PLAN: Plan = {
+  capability:
+    "Adding a title from the Plus catalogue to the library, and removing it",
+  reason:
+    "Audible's app API adds and removes them (PUT and DELETE /1.0/library/item), and this worker does not yet.",
+  route:
+    "PUT and DELETE /1.0/library/item through connect, as Libation's client sends them.",
+};
+
+export const addPlusTitle = Object.assign(
+  defineFunction({
+    description: `Adds a title the person's membership includes (audible::book::get says in_plus_catalog) to their library, while the membership lasts. Not possible yet: ${PLUS_PLAN.reason} It fails with NotOffered, naming the route.`,
+    error: Refusal,
+    guard: writes,
+    id: "audible::plus::add",
+    input: Schema.Struct({ account, asin: Asin }),
+    output: Schema.Struct({ asin: Asin, in_library: Schema.Literal(true) }),
+  }),
+  { plan: PLUS_PLAN }
+);
+
+export const removePlusTitle = Object.assign(
+  defineFunction({
+    description: `Takes a title of the Plus catalogue out of the person's library. Not possible yet: ${PLUS_PLAN.reason} It fails with NotOffered, naming the route.`,
+    error: Refusal,
+    guard: writes,
+    id: "audible::plus::remove",
+    input: Schema.Struct({ account, asin: Asin }),
+    output: Schema.Struct({ asin: Asin, in_library: Schema.Literal(false) }),
+  }),
+  { plan: PLUS_PLAN }
+);
+
+export const createCollection = Object.assign(
+  defineFunction({
+    description: `Creates a collection in the person's Audible library. Not possible yet: ${COLLECTIONS_PLAN.reason} It fails with NotOffered, naming the route.`,
+    error: Refusal,
+    guard: writes,
+    id: "audible::collections::create",
+    input: Schema.Struct({
+      account,
+      description: Schema.optionalKey(Schema.String),
+      name: Schema.NonEmptyString,
+    }),
+    output: Collection,
+  }),
+  { plan: COLLECTIONS_PLAN }
+);
+
+export const removeFromCollection = Object.assign(
+  defineFunction({
+    description: `Takes a book out of one of the person's Audible collections. Not possible yet: ${COLLECTIONS_PLAN.reason} It fails with NotOffered, naming the route.`,
+    error: Refusal,
+    guard: writes,
+    id: "audible::collections::remove",
+    input: Schema.Struct({
+      account,
+      asin: Asin,
+      collection: Schema.NonEmptyString.annotate({
+        description: "The collection's id.",
+      }),
+    }),
+    output: Collection,
+  }),
+  { plan: COLLECTIONS_PLAN }
+);
+
+/** Why listening statistics wait: the API has them, and they are not built yet. */
+export const STATS_PLAN: Plan = {
+  capability: "Reading the person's listening statistics",
+  reason:
+    "Audible's app API gives listening time by day and month (/1.0/stats/aggregates) and this worker does not read it yet.",
+  route: "GET /1.0/stats/aggregates through connect, like every other read.",
+};
+
+export const getStats = Object.assign(
+  defineFunction({
+    description: `Reads how long the person listened, by day or month, as the Audible app's statistics show. Not possible yet: ${STATS_PLAN.reason} It fails with NotOffered, naming the route.`,
+    error: Refusal,
+    id: "audible::stats::get",
+    input: Schema.Struct({
+      account,
+      by: Schema.optionalKey(
+        Schema.Literals(["day", "month"]).annotate({
+          description: "month unless given.",
+        })
+      ),
+    }),
+    output: Schema.Struct({
+      periods: Schema.Array(
+        Schema.Struct({ listened_ms: Schema.Int, period: Schema.String })
+      ),
+    }),
+    readOnly: true,
+  }),
+  { plan: STATS_PLAN }
+);
