@@ -26,7 +26,7 @@ iii call watching::history::list service=plex finished=true limit=10
 # { "events": [ { "id": "…", "item": { "title": "…", "url": "…" }, "at": "…", "finished": true, … } ], "next_cursor": "…" }
 ```
 
-A call that asks several services answers what each gave, and a `problems` entry for each that could not: no worker for it, a sign-in that ended (with the link a person opens), a refusal, too slow (`timed_out`), on an older contract version (`backend_outdated`) or a newer one (`layer_outdated`), or with more than one page (`cut_short`: pass `next_cursors` back as `cursors`, and the next call reads on from those sources only). No service's answer is dropped without a problem saying so; a `cursors` key that cannot name a service (`service` or `service/account`) is dropped, and a cursor whose source did not answer comes back in `next_cursors`.
+A call that asks several services answers what each gave, and a `problems` entry for each that could not: no worker for it, a sign-in that ended (with the link a person opens), a refusal, too slow (`timed_out`), on an older contract version (`backend_outdated`) or a newer one (`layer_outdated`), or with more than one page (`cut_short`: pass `next_cursors` back as `cursors`, and the next call reads on from those sources only); a releases answer that left out sources the service would not show has a `skipped` problem saying how many. No service's answer is dropped without a problem saying so; a `cursors` key that cannot name a service (`service` or `service/account`) is dropped, and a cursor whose source did not answer comes back in `next_cursors`.
 
 `accounts` asks several connected accounts of one service at once (`{"plex": ["home", "parents"]}`); what comes back carries its `account`, and `next_cursors` and problems are keyed `service/account`. An item is one thing by its `service`, `account` and `id` together: ids are unique only within a service and account (two Plex servers reuse them).
 
@@ -166,7 +166,8 @@ A signal of the moment is not such an event and carries no `event_id`. `watching
 
 - `_tag` is `ServiceFailed` (with `code`, `reason`, `service`, optional `sign_in_url`), `NotOffered` (`capability`, `reason`, `route`, `service`) or `NotPossible` (`capability`, `reason`, `service`).
 - `code` matches `^[a-z][a-z0-9_]*$`: one of the layer's (`sign_in_required`, `account_not_found`, `refused`, `unavailable`, `unexpected`, `not_found`) or one of the service's own, such as `quota_exceeded`, which reaches the caller as it is.
-- The layer's own problem codes (`not_offered`, `not_possible`, `timed_out`, `backend_outdated`, `layer_outdated`, `cut_short`) are reserved: a service sending one is passed on as `unexpected`.
+- The layer's own problem codes (`not_offered`, `not_possible`, `timed_out`, `backend_outdated`, `layer_outdated`, `cut_short`, `skipped`) are reserved: a service sending one is passed on as `unexpected`.
+- A releases answer may carry `skipped`, the number of sources (channels, feeds) the service would not show and left out; above 0, the layer adds a `skipped` problem for that service.
 - Any other failure, or a message that is not this JSON, reaches the caller as the service being `unavailable`.
 
 ## Permissions

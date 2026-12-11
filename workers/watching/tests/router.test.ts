@@ -344,6 +344,101 @@ await test("a service sending one of the layer's own codes is read as unexpected
   );
 });
 
+await test("a releases answer that left sources out gives one skipped problem; none or 0 gives none", async () => {
+  const many = providerContracts("many");
+  const none = providerContracts("none");
+  const zero = providerContracts("zero");
+  const { run } = withWatching([
+    versionLive("many"),
+    versionLive("none"),
+    versionLive("zero"),
+    implement(many.releases, () =>
+      Effect.succeed({
+        account: "default",
+        items: [video("many", "m1", "2026-12-03T10:00:00Z")],
+        next_cursor: null,
+        skipped: 2,
+      })
+    ),
+    implement(none.releases, () =>
+      Effect.succeed({ account: "default", items: [], next_cursor: null })
+    ),
+    implement(zero.releases, () =>
+      Effect.succeed({
+        account: "default",
+        items: [],
+        next_cursor: null,
+        skipped: 0,
+      })
+    ),
+  ]);
+  const result = await run(
+    call(listReleases, { since: "2026-12-01T00:00:00Z" })
+  );
+  assert.ok(result._tag === "Success");
+  assert.deepEqual(
+    result.success.items.map(({ id }) => id),
+    ["m1"]
+  );
+  assert.deepEqual(result.success.problems, [
+    {
+      code: "skipped",
+      message: "2 sources were not shown by the service",
+      service: "many",
+    },
+  ]);
+});
+
+await test("a skipped problem names the account it was read through, when the call names one", async () => {
+  const many = providerContracts("many");
+  const { run } = withWatching([
+    versionLive("many"),
+    implement(many.releases, ({ account }) =>
+      Effect.succeed({
+        account: account ?? "default",
+        items: [],
+        next_cursor: null,
+        skipped: account === "home" ? 3 : 0,
+      })
+    ),
+  ]);
+  const result = await run(
+    call(listReleases, {
+      accounts: { many: ["home", "work"] },
+      since: "2026-12-01T00:00:00Z",
+    })
+  );
+  assert.ok(result._tag === "Success");
+  assert.deepEqual(result.success.problems, [
+    {
+      account: "home",
+      code: "skipped",
+      message: "3 sources were not shown by the service",
+      service: "many",
+    },
+  ]);
+});
+
+await test("a service sending skipped as its own code is read as unexpected", async () => {
+  const odd = providerContracts("odd");
+  const { run } = withWatching([
+    versionLive("odd"),
+    implement(odd.releases, () =>
+      Effect.fail(
+        new ServiceFailed({ code: "skipped", reason: "?", service: "odd" })
+      )
+    ),
+  ]);
+  const result = await run(
+    call(listReleases, { since: "2026-12-01T00:00:00Z" })
+  );
+  assert.ok(result._tag === "Success");
+  assert.deepEqual(
+    result.success.problems.map(({ code }) => code),
+    ["unexpected"]
+  );
+});
+
 await test("a source that fails while reading on keeps its place for the next call", async () => {
   const flaky = providerContracts("flaky");
   let failing = false;

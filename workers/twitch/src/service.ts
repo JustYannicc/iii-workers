@@ -1,0 +1,53 @@
+// How Twitch signs people in and where its API lives: everything connect needs to offer
+// "Connect Twitch". Connect's README explains each field.
+import { defineService } from "connect/service";
+
+/** Twitch's description as connect keeps it. */
+export const twitch = {
+  // Helix lives under /helix on this origin; every path a function sends starts with it. Every
+  // Helix request also needs a Client-Id header equal to the OAuth app's client id, the app the
+  // operator gives connect (connect::clients::set): connect sends it.
+  api: { base_url: "https://api.twitch.tv", client_id_header: "Client-Id" },
+  auth: {
+    // The endpoints are given, so nothing is discovered. Twitch lets no app register itself:
+    // whoever runs the engine registers one in Twitch's developer console and gives it to
+    // connect once.
+    authorization_endpoint: "https://id.twitch.tv/oauth2/authorize",
+    client: { type: "operator" },
+    issuer: "https://id.twitch.tv",
+    // Enough for the functions here and nothing else. Adding one means every connected account
+    // signs in again.
+    scopes: [
+      // Followed channels (GET /helix/channels/followed) and who of them is live
+      // (GET /helix/streams/followed).
+      "user:read:follows",
+      // Whether the person pays for a channel (GET /helix/subscriptions/user).
+      "user:read:subscriptions",
+      // Writing in a channel's chat (POST /helix/chat/messages).
+      "user:write:chat",
+      // Clipping a live channel (POST /helix/clips).
+      "clips:edit",
+      // Who the person blocks, and blocking or unblocking (GET, PUT, DELETE /helix/users/blocks).
+      "user:manage:blocked_users",
+      // The colour of the person's name in chat (PUT /helix/chat/color).
+      "user:manage:chat_color",
+      // The emotes the person can use (GET /helix/chat/emotes/user).
+      "user:read:emotes",
+      // The bio on their profile (PUT /helix/users?description=).
+      "user:edit",
+    ],
+    token_endpoint: "https://id.twitch.tv/oauth2/token",
+    type: "oauth2",
+  },
+  id: "twitch",
+  // Twitch's token check needs no Client-Id, names the person, and is the check Twitch asks
+  // every app to make; user_id is the id every Helix call about the person takes.
+  identity: {
+    id: "user_id",
+    name: "login",
+    url: "https://id.twitch.tv/oauth2/validate",
+  },
+  name: "Twitch",
+} as const;
+
+export const service = defineService(twitch);

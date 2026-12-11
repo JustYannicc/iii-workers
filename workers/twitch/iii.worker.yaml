@@ -1,0 +1,18 @@
+iii: v1
+name: twitch
+language: javascript
+description: Followed channels, who is live, new broadcasts, clips and sending chat from a person's own Twitch account, behind the watching layer.
+deploy: bundle
+manifest: package.json
+license: Apache-2.0
+repo: https://github.com/JustYannicc/iii-workers
+tags:
+  - twitch
+  - streaming
+  - live
+  - watching
+  - chat
+  - clips
+scripts:
+  start: node dist/index.js
+iii_engine_version: ">=0.27.0 <0.28.0"

@@ -4,6 +4,7 @@
 // each gave, where each with more stopped (next_cursors), and a problem for each that did not, or
 // was cut short.
 import { Clock, Duration, Effect } from "effect";
+import type { Types } from "effect";
 import type { CallFailed, IIIWorker } from "iii-effect";
 import { call, EvlogLogger, implement } from "iii-effect";
 
@@ -23,7 +24,7 @@ import {
 import { fanOut, stamped } from "./fan-out.ts";
 import { providerContracts } from "./provider.ts";
 import { settings } from "./settings.ts";
-import type { NotOffered, NotPossible } from "./shapes.ts";
+import type { NotOffered, NotPossible, Problem } from "./shapes.ts";
 import { ServiceFailed } from "./shapes.ts";
 import {
   budgets,
@@ -171,6 +172,22 @@ export const listSubscriptionsLive = implement(
     })
 );
 
+/** A releases answer's sources left out, as a problem for its service (and account, when named). */
+const skippedProblem = (
+  source: { readonly account?: string; readonly service: string },
+  count: number | undefined
+) => {
+  const problem: Types.Mutable<Problem> = {
+    code: "skipped",
+    message: `${count} sources were not shown by the service`,
+    service: source.service,
+  };
+  if (source.account !== undefined) {
+    problem.account = source.account;
+  }
+  return problem;
+};
+
 /** When an item came out, as a number; one without a date sorts last. */
 const published = ({ published_at }: { published_at?: string }) =>
   Date.parse(published_at ?? "") || 0;
@@ -196,7 +213,11 @@ export const listReleasesLive = implement(
           stamped(source.account ?? value.account, value.items)
         )
         .toSorted((a, b) => published(b) - published(a));
-      return { items, next_cursors, problems };
+      // A service that left sources out says how many; the caller hears it as a problem.
+      const skipped = results.flatMap(({ source, value }) =>
+        (value.skipped ?? 0) > 0 ? [skippedProblem(source, value.skipped)] : []
+      );
+      return { items, next_cursors, problems: [...problems, ...skipped] };
     })
 );
 
