@@ -75,10 +75,10 @@ export const effectSuppressionProblems = (
     ...(groups.rules ?? "")
       .trim()
       .split(/\s+/u)
-      .filter((rule) => !rule.endsWith(":off"))
+      .filter((rule) => !/^\w+:off$/u.test(rule))
       .map(
         (rule) =>
-          `${file}:${number}: ${rule} is not :off (skip-file reaches the whole file, a severity hides as much). Fix: \`<rule>:off\` on the line before the site`
+          `${file}:${number}: ${rule} is not one named rule :off (* is every rule, skip-file the whole file, a severity hides as much). Fix: \`<rule>:off\` on the line before the site`
       ),
     ...(REASON.test(groups.rest ?? "")
       ? []

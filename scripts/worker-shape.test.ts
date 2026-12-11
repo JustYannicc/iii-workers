@@ -383,7 +383,17 @@ await test("@effect-diagnostics directives say why, and are counted exactly", ()
     1
   );
   assert.equal(skip.length, 1);
-  assert.match(skip[0] ?? "", /schemaNumber:skip-file is not :off/u);
+  assert.match(
+    skip[0] ?? "",
+    /schemaNumber:skip-file is not one named rule :off/u
+  );
+  const every = effectSuppressionProblems(
+    "a.ts",
+    `// ${directive}-next-line *:off -- why\n`,
+    1
+  );
+  assert.equal(every.length, 1);
+  assert.match(every[0] ?? "", /\*:off is not one named rule/u);
   // Words about directives are not directives.
   assert.deepEqual(
     effectSuppressionProblems(
