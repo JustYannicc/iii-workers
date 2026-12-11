@@ -47,6 +47,7 @@ export const Page = ({ onRequestClose }: PageRenderProps) => {
   return (
     <PageShell>
       <PageHeader
+        description="A greeting for a name, kept current as the greeting word changes"
         icon={<Hand size={16} />}
         onClose={onRequestClose}
         title="Greeter"
