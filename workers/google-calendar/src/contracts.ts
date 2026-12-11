@@ -89,6 +89,8 @@ export {
   importIcs,
 } from "./route-contracts.ts";
 export {
+  EventChange,
+  eventChanged,
   stopChannel,
   watchAcl,
   watchCalendarList,

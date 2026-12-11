@@ -15,5 +15,8 @@ version: 1
 rules:
   # Re-reads the worker's settings; only the configuration worker's event should run it.
   - "!google-calendar::on-config-change"
+  # The event: observed, never called. Its poll asks Calendar on the worker's own clock.
+  - "!google-calendar::on-event-changed"
+  - "!google-calendar::on-event-changed::poll"
   - google-calendar::free-busy
   - google-calendar::colors::get
