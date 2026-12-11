@@ -22,7 +22,8 @@ const EFFECT_DIRECTIVE = /^@effect-diagnostics(?<site>-next-line)?(?=\s)/u;
 
 /**
  * A `rule:setting` anywhere after the name, as tsrs reads them: before or after other words, after
- * the reason, after a comma, in any case. A directive with none is words about one.
+ * the reason, in any case. tsrs wants a space before each; this counts one after a comma too, which
+ * tsrs then reports as a directive with no effect. A directive with none is words about one.
  */
 const RULE =
   /(?:[a-z]\w*|\*):(?:off|error|warning|suggestion|message|skip-file)(?![\w-])/giu;

@@ -22,7 +22,7 @@ const NUMBER_FROM_STRING = new RegExp(
   String.raw`\bSchema\.NumberFromString(?!\w|${ACCEPTED})`,
   "gu"
 );
-const KEPT = /@effect-diagnostics-next-line\s+(?:\S+\s+)*schemaNumber:off/u;
+const KEPT = /@effect-diagnostics-next-line\s+(?:\S+\s+)*schemaNumber:off/iu;
 
 type State = "code" | "line" | "block" | "'" | '"' | "`";
 

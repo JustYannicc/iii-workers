@@ -46,7 +46,7 @@
           // iii-effect-adapters: an HttpApi served on iii's routes.
           "effect/http-api",
           // iii-effect-adapters: key-value store, rate limiter, queue and cache on iii's state;
-          // zoho-people's sign-in pages.
+          // zoho-people's sign-in pages; swiss-open-data's watches.
           "effect/persistence",
           // iii-effect-adapters: SqlClient needs it.
           "effect/reactivity",
