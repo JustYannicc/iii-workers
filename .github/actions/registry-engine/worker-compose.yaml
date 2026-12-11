@@ -1,0 +1,26 @@
+# The stock workers ours call while starting: connect observes secrets, http and cron, and keeps
+# its accounts in state. They join the engine config.yaml starts (`iii compose --engine`), in its
+# default namespace, where our workers look for them. worker-compose.lock pins their artifacts.
+namespace: default
+startup_timeout: 120s
+
+containers:
+  state:
+    worker: package://state
+    version: "0.23.5"
+    working_dir: .
+  secrets:
+    worker: package://secrets
+    version: "0.2.3"
+    working_dir: .
+  http:
+    worker: package://http
+    version: "0.23.7"
+    working_dir: .
+    config_override:
+      host: 127.0.0.1
+      port: 49135
+  cron:
+    worker: package://cron
+    version: "0.22.4"
+    working_dir: .

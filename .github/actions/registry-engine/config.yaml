@@ -1,0 +1,13 @@
+# A throwaway engine for registry dry runs and publishes: the worker being published connects
+# to it, and the registry CLI reads the worker's functions and their schemas from it.
+workers:
+  - name: iii-worker-manager
+    config:
+      host: 127.0.0.1
+      port: ${III_ENGINE_PORT:49134}
+  - name: configuration
+    config:
+      adapter:
+        name: fs
+        config:
+          directory: ./config

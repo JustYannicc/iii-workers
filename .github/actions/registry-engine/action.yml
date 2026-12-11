@@ -1,0 +1,32 @@
+name: iii engine for the registry
+description: >-
+  Installs iii and registry-cli at pinned versions, starts a throwaway engine on 127.0.0.1 with the stock workers ours call while starting, and sets III_URL for the steps after it.
+runs:
+  using: composite
+  steps:
+    # iii shares its minor version with iii-sdk in package.json. Each archive is checked against
+    # the SHA-256 iii's own installers pin for it.
+    - name: Install iii 0.27.1 and registry-cli 0.10.0
+      shell: bash
+      run: |
+        set -euo pipefail
+        bin="$RUNNER_TEMP/iii-bin"
+        mkdir -p "$bin"
+        fetch() {
+          curl -fsSL -o "$RUNNER_TEMP/$1.tar.gz" "$2"
+          echo "$3  $RUNNER_TEMP/$1.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/$1.tar.gz" -C "$bin" "$1"
+        }
+        fetch iii \
+          https://github.com/iii-hq/iii/releases/download/iii/v0.27.1/iii-x86_64-unknown-linux-gnu.tar.gz \
+          367b80be42f07d682e9ac247b6671de565e81969133ff23fc107f2512a4207ac
+        fetch registry \
+          https://cdn.iii.cloud/workers/registry-cli/0.10.0/registry-x86_64-unknown-linux-musl.tar.gz \
+          9b616ce89b4345af137da3515fe168669942d8acf2d2909fcb2fe96d674b5582
+        echo "$bin" >> "$GITHUB_PATH"
+    - name: Start the engine and the stock workers
+      shell: bash
+      run: |
+        set -euo pipefail
+        url=$(PATH="$RUNNER_TEMP/iii-bin:$PATH" "$GITHUB_ACTION_PATH/start.sh" "$RUNNER_TEMP/iii-engine")
+        echo "III_URL=$url" >> "$GITHUB_ENV"
