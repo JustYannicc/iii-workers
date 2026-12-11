@@ -1,0 +1,185 @@
+/* oxlint-disable no-redeclare -- a schema and its type share a name. */
+// What dropout offers. Two halves:
+//  - the watching layer's operations for Dropout (`dropout::watching::…`, internal, found by id):
+//    My List, Continue Watching, the membership, what is new, progress and history;
+//  - what only Dropout has: its series and their seasons, search, the viewer profiles of an
+//    account, and changing the membership.
+// Every function has its full contract and refuses with NotOffered, naming the web sessions route
+// (src/plans.ts); marking watched refuses with NotPossible, as Dropout itself has no control for it.
+import { Schema } from "effect";
+import { defineFunction } from "iii-effect/contract";
+import {
+  backendContracts,
+  Instant,
+  Item,
+  NotOffered,
+  NotPossible,
+  ServiceFailed,
+} from "watching/backend";
+
+export { NotOffered, NotPossible, ServiceFailed } from "watching/backend";
+
+/** What any dropout function may fail with: the watching layer's own failures. */
+export const ProviderFailure = Schema.Union([
+  NotOffered,
+  NotPossible,
+  ServiceFailed,
+]);
+export type ProviderFailure = typeof ProviderFailure.Type;
+
+const optional = <S extends Schema.Top>(schema: S, description: string) =>
+  Schema.optionalKey(schema.annotate({ description }));
+
+const NextCursor = Schema.NullOr(Schema.String).annotate({
+  description: "Pass back as cursor for the next page; null on the last page.",
+});
+
+// The contracts Dropout serves behind the watching layer (src/functions.ts implements them), each
+// exported by name so the registry and check:worker see them as dropout's own.
+const watching = backendContracts("dropout");
+export const watchingVersion = watching.version;
+export const watchingLists = watching.lists;
+export const watchingListItems = watching.listItems;
+export const watchingAddToList = watching.addToList;
+export const watchingRemoveFromList = watching.removeFromList;
+export const watchingSubscriptions = watching.subscriptions;
+export const watchingReleases = watching.releases;
+export const watchingProgress = watching.progress;
+export const watchingSetProgress = watching.setProgress;
+export const watchingSetWatched = watching.setWatched;
+export const watchingHistory = watching.history;
+
+const account = optional(
+  Schema.NonEmptyString,
+  "The connected Dropout account's name; the default account unless given."
+);
+const cursor = optional(Schema.String, "next_cursor from the previous page.");
+
+/** Said in every description below, so a caller reading only the function list knows. */
+const WAITS = " It refuses with NotOffered, naming the web sessions route.";
+
+const SeriesRef = Schema.String.check(
+  Schema.isPattern(/^[a-z0-9][a-z0-9-]*$/u)
+).annotate({
+  description:
+    "The series' slug, the last part of its page's address, such as game-changer.",
+});
+
+export const listSeries = defineFunction({
+  description: `Dropout's series, each as a show with a link to it. Dropout makes series of seasons; there are few films.${WAITS}`,
+  error: ProviderFailure,
+  id: "dropout::series::list",
+  input: Schema.Struct({ cursor }),
+  output: Schema.Struct({
+    next_cursor: NextCursor,
+    items: Schema.Array(Item),
+  }),
+  readOnly: true,
+});
+
+export const getSeries = defineFunction({
+  description: `One Dropout series with its seasons, newest season last.${WAITS}`,
+  error: ProviderFailure,
+  id: "dropout::series::get",
+  input: Schema.Struct({ series: SeriesRef }),
+  output: Schema.Struct({
+    description: optional(Schema.String, "What the series says about itself."),
+    seasons: Schema.Array(Item).annotate({
+      description:
+        "Each season as an item of kind season, with its number under show.",
+    }),
+    series: Item,
+  }),
+  readOnly: true,
+});
+
+export const listEpisodes = defineFunction({
+  description: `The episodes of one season of a Dropout series, in order.${WAITS}`,
+  error: ProviderFailure,
+  id: "dropout::episodes::list",
+  input: Schema.Struct({
+    cursor,
+    season: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)).annotate({
+      description: "The season's number, from 1.",
+    }),
+    series: SeriesRef,
+  }),
+  output: Schema.Struct({ items: Schema.Array(Item), next_cursor: NextCursor }),
+  readOnly: true,
+});
+
+export const listProfiles = defineFunction({
+  description: `The viewer profiles on a Dropout account. Each keeps its own My List, Continue Watching and history; the dropout setting profiles says which one is the person's, per account.${WAITS}`,
+  error: ProviderFailure,
+  id: "dropout::profiles::list",
+  input: Schema.Struct({ account }),
+  output: Schema.Struct({
+    profiles: Schema.Array(
+      Schema.Struct({
+        locked: optional(Schema.Boolean, "Whether a PIN guards it."),
+        main: optional(
+          Schema.Boolean,
+          "Whether it is the account's main profile."
+        ),
+        name: Schema.String,
+      })
+    ),
+  }),
+  readOnly: true,
+});
+
+export const searchVideos = defineFunction({
+  description: `Searches Dropout's series and videos, as its own search does.${WAITS}`,
+  error: ProviderFailure,
+  id: "dropout::videos::search",
+  input: Schema.Struct({
+    cursor,
+    query: Schema.NonEmptyString.annotate({
+      description:
+        "What to look for, as a person types it into Dropout's search.",
+    }),
+  }),
+  output: Schema.Struct({ items: Schema.Array(Item), next_cursor: NextCursor }),
+  readOnly: true,
+});
+
+/** The person's Dropout membership, as Dropout's own account page shows it. */
+export const Membership = Schema.Struct({
+  active: Schema.Boolean.annotate({
+    description: "Whether the membership is paid up now.",
+  }),
+  ends_at: optional(
+    Instant,
+    "When a cancelled membership stops; absent while it renews."
+  ),
+  plan: optional(Schema.String, "The plan's name, such as monthly or annual."),
+  renews_at: optional(Instant, "When it is charged next."),
+  url: Schema.String.annotate({
+    description: "Where the person manages it in Dropout's own app.",
+  }),
+});
+export type Membership = typeof Membership.Type;
+
+export const changeMembership = defineFunction({
+  description: `Changes the person's Dropout membership: another plan, cancel at the end of the period, or resume a cancelled one. It moves money: it is served behind the rules' guard, a call they hold never runs, and every other call refuses. watching::subscriptions::list reads the membership.${WAITS}`,
+  error: ProviderFailure,
+  guard: {
+    facts: ({ account: name }) => ({
+      ...(name === undefined ? {} : { account: name }),
+      effect: "write",
+    }),
+  },
+  id: "dropout::membership::change",
+  input: Schema.Struct({
+    account,
+    action: Schema.Literals(["change_plan", "cancel", "resume"]).annotate({
+      description:
+        "change_plan moves to plan; cancel stops it at the end of the period; resume undoes a cancel before then.",
+    }),
+    plan: optional(
+      Schema.NonEmptyString,
+      "The plan to move to, by the name Dropout shows; only with change_plan."
+    ),
+  }),
+  output: Membership,
+});
