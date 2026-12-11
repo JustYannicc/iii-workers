@@ -46,8 +46,8 @@ const [removing, removeOne] = useAtom(removeAccount);
 
 | Export | What it is |
 | --- | --- |
-| `query(contract, input, refreshOn?)` | An atom of the function's `AsyncResult`. It calls the function through the contract (input encoded, output decoded, the contract's failures typed) and calls it again whenever one of `refreshOn` runs: a contract, an id, or a full observer source with filters. While it reads again, the last output stays shown (`waiting`). Without `refreshOn`, or on a console that refuses to observe, it reads again when the person comes back to the tab, as iii's `useWorkerLive` does. |
-| `action(contract)` | An atom you set with the input to call the function; it holds the last `AsyncResult`. |
+| `query(contract, input, refreshOn?, options?)` | An atom of the function's `AsyncResult`. It calls the function through the contract (input encoded, output decoded, the contract's failures typed) and calls it again whenever one of `refreshOn` runs: a contract, an id, or a full observer source with filters. While it reads again, the last output stays shown (`waiting`). Without `refreshOn`, or on a console that refuses to observe, it reads again when the person comes back to the tab, as iii's `useWorkerLive` does. |
+| `action(contract, options?)` | An atom you set with the input to call the function; it holds the last `AsyncResult`. `options` for both are `call`'s, such as `timeout`; without one, the console's default applies. |
 | `consoleRuntime` | The atom runtime for anything else: `consoleRuntime.atom(effect)` and `consoleRuntime.fn(...)` run with `IIIWorker`, so `call` and `observe` from `iii-effect/client` work as they do in a worker. |
 | `changes(sources)` | The stream `query` uses: a count of the calls of `sources`. |
 | `events(contract)` | Each call of the contract's function, as the input it was given, decoded by the contract: for a page that reacts to the call itself, not only reads again. Fold it into an atom with `consoleRuntime.atom((get) => events(contract).pipe(Stream.runForEach(...)))`; a stream atom keeps only the last of a burst. On a console that refuses to observe it emits nothing. |

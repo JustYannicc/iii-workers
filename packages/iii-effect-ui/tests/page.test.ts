@@ -147,3 +147,12 @@ await test("a watched query works where crypto.randomUUID does not, as on a plai
     Reflect.set(crypto, "randomUUID", original);
   }
 });
+
+await test("a query's call options reach the console, its timeout in milliseconds", async () => {
+  const console = fakeConsole(() => ({ greetings: [] }));
+  const registry = console.registry();
+  const greetings = query(recent, {}, [], { timeout: "20 seconds" });
+  registry.mount(greetings);
+  await Effect.runPromise(AtomRegistry.getResult(registry, greetings));
+  assert.deepEqual(console.timeouts, [20_000]);
+});
