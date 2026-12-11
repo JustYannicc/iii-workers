@@ -90,6 +90,7 @@ const SCOPES = [
   "connect.defaults",
   "connect.clients",
   "connect.operator-clients",
+  "connect.service-owners",
 ];
 const keysIn = (scope: string) =>
   call(stateKeys, { scope }).pipe(

@@ -13,6 +13,7 @@ import type { IIIWorker } from "iii-effect";
 import manifest from "../package.json" with { type: "json" };
 import { Announce, PublicUrl } from "./accounts.ts";
 import { recover, recoverKeys } from "./check.ts";
+import { consoleUiLayer, uiContentLive } from "./console-ui.ts";
 import {
   accountChanged,
   callbackPage,
@@ -45,6 +46,7 @@ import {
   linkPageLive,
   startPageLive,
 } from "./routes.ts";
+import { removeServiceLive } from "./service-owners.ts";
 import {
   listClientsLive,
   listServicesLive,
@@ -125,6 +127,7 @@ const announce = Layer.effect(
 
 const functions = serve(
   registerServiceLive,
+  removeServiceLive,
   listServicesLive,
   listAccountsLive,
   signInLive,
@@ -145,7 +148,8 @@ const functions = serve(
   homePageLive,
   startPageLive,
   callbackPageLive,
-  linkPageLive
+  linkPageLive,
+  uiContentLive
 );
 
 const route = (path: string) => ({
@@ -196,7 +200,7 @@ const services = signInsLive.pipe(
 );
 
 runMain(
-  Layer.mergeAll(observers, recovery).pipe(
+  Layer.mergeAll(observers, recovery, consoleUiLayer).pipe(
     Layer.provide(functions),
     Layer.provide(services),
     Layer.provide(worker)

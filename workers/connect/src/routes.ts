@@ -27,6 +27,7 @@ import type { Service } from "./contracts.ts";
 import { link } from "./keys.ts";
 import { operatorSet } from "./oauth.ts";
 import * as pages from "./pages.ts";
+import { liveServices } from "./service-owners.ts";
 import { settings } from "./settings.ts";
 import { SignIns } from "./sign-in.ts";
 import { atSite, isSite } from "./sites.ts";
@@ -44,7 +45,7 @@ export const homePageLive = implement(homePage, ({ headers }) =>
       return pages.failedPage(base, 403, "Open this page directly.");
     }
     const { public_url: configured } = yield* settings.get;
-    const known = yield* services.list;
+    const known = yield* liveServices(yield* services.list);
     const records = yield* publicAccounts();
     const suites = yield* Effect.forEach(
       suitesOf(known),

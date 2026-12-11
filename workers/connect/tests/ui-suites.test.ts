@@ -1,0 +1,194 @@
+// What the console page shows and what each click does, from a made-up snapshot: suites by name,
+// accounts with their state, and which clicks connect builds a link for and which open the page.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import { sample } from "../ui/fixtures/sample.ts";
+import { suitesOf, tidyName } from "../ui/src/suites.ts";
+import type { SuiteRow } from "../ui/src/suites.ts";
+import type { Account, AccountEvent } from "../ui/src/types.ts";
+import {
+  accountOf,
+  nameWaiting,
+  noWaits,
+  settle,
+  startWaiting,
+  stopWaiting,
+  waits,
+} from "../ui/src/waiting.ts";
+
+const suites = suitesOf(sample.services, sample.accounts);
+const suite = (id: string): SuiteRow => {
+  const found = suites.find((each) => each.id === id);
+  assert.ok(found, `no suite ${id}`);
+  return found;
+};
+
+await test("only suites of listed services show, by name, an account of none left out", () => {
+  assert.deepEqual(
+    suites.map((each) => each.name),
+    ["Google", "Notes", "Todoist", "Zendesk"]
+  );
+  assert.equal(
+    suites.some((each) => each.id === "retired"),
+    false
+  );
+});
+
+await test("a suite's accounts: the default first, with their state and why one needs a person", () => {
+  const google = suite("google");
+  assert.deepEqual(
+    google.accounts.map((row) => [row.account, row.isDefault, row.needsPerson]),
+    [
+      ["main", true, false],
+      ["work", false, true],
+    ]
+  );
+  assert.equal(google.accounts[1]?.note, "Google asked for a new sign-in.");
+  assert.deepEqual(google.accounts[0]?.on, ["Gmail", "Google Drive"]);
+});
+
+await test("reconnecting an account opens its own sign-in link on the published page", () => {
+  assert.deepEqual(suite("todoist").accounts[0]?.again, {
+    account: "main",
+    kind: "page",
+    url: "https://engine.example.com:3111/connect/start?service=todoist&account=main",
+  });
+});
+
+await test("connecting a sign-in asks connect for the link; a key or a site goes to the page, which asks", () => {
+  assert.deepEqual(suite("todoist").connect, {
+    input: { service: "todoist" },
+    kind: "sign-in",
+  });
+  assert.equal(suite("todoist").canName, true);
+  assert.deepEqual(suite("notes").connect, {
+    kind: "page",
+    url: "https://engine.example.com:3111/connect#notes",
+  });
+  assert.equal(suite("notes").canName, false);
+  assert.deepEqual(suite("zendesk").connect, {
+    kind: "page",
+    url: "https://engine.example.com:3111/connect#zendesk",
+  });
+  assert.equal(suite("zendesk").canName, false);
+});
+
+await test("a service of the suite an account lacks is one click to turn on, for that account", () => {
+  const work = suite("google").accounts.find((row) => row.account === "work");
+  assert.deepEqual(work?.turnOn, [
+    {
+      action: {
+        input: { account: "work", service: "google-drive" },
+        kind: "sign-in",
+      },
+      name: "Google Drive",
+      service: "google-drive",
+    },
+  ]);
+});
+
+await test("a key's account picks its key again on the page", () => {
+  const keyed: Account = {
+    account: "main",
+    connected_at: "2026-02-01T00:00:00Z",
+    default: true,
+    identity: { id: "k", name: "Notes key" },
+    labels: [],
+    scopes: [],
+    secret: "secret://NOTES_KEY",
+    service: "notes",
+    services: ["notes"],
+    sign_in_url:
+      "https://engine.example.com:3111/connect/start?service=notes&account=main",
+    status: "connected",
+  };
+  const notes = suitesOf(sample.services, [keyed]).find(
+    (each) => each.id === "notes"
+  );
+  assert.deepEqual(notes?.accounts[0]?.again, {
+    kind: "page",
+    url: "https://engine.example.com:3111/connect#notes",
+  });
+});
+
+await test("a name is tidied the way connect tidies it", () => {
+  assert.equal(tidyName("  Work Mail! "), "work-mail");
+  assert.equal(tidyName("---"), "");
+});
+
+const event = (
+  service: string,
+  account: string,
+  status: AccountEvent["status"]
+): AccountEvent => ({
+  account,
+  at: "2026-03-14T12:00:00Z",
+  message: `${account} ${status}`,
+  service,
+  status,
+});
+
+await test("a wait for an account ends with connect's word on that account, and only then", () => {
+  const waiting = startWaiting([], {
+    account: "work",
+    name: "Google",
+    suite: "google",
+  });
+  // Another account, another suite, a removal: still waiting.
+  for (const other of [
+    event("google", "main", "connected"),
+    event("todoist", "work", "connected"),
+    event("google", "work", "removed"),
+  ]) {
+    assert.deepEqual(settle(waiting, other), { done: [], left: waiting });
+  }
+  assert.deepEqual(settle(waiting, event("google", "work", "connected")), {
+    done: ["Google: work is connected."],
+    left: [],
+  });
+  assert.deepEqual(
+    settle(waiting, event("google", "work", "needs_sign_in")).done,
+    ["Google: work still needs a sign-in. work needs_sign_in"]
+  );
+  assert.deepEqual(stopWaiting(waiting, "google"), []);
+});
+
+await test("a wait for an account not named yet ends with one connecting, not a check finding one broken", () => {
+  const waiting = startWaiting([], { name: "Notes", suite: "notes" });
+  assert.deepEqual(
+    settle(waiting, event("notes", "main", "needs_sign_in")).left,
+    waiting
+  );
+  // Two events back to back, each through the page's one reducer: neither is lost.
+  const started = waits(noWaits, {
+    entry: { name: "Notes", suite: "notes" },
+    type: "start",
+  });
+  let after = started;
+  for (const each of [
+    event("notes", "main", "needs_sign_in"),
+    event("notes", "main", "connected"),
+  ]) {
+    after = waits(after, { event: each, type: "event" });
+  }
+  assert.deepEqual(after, {
+    said: { seq: 1, text: "Notes: main is connected." },
+    waiting: [],
+  });
+  // Once connect has made the link, the wait is for that account.
+  assert.deepEqual(nameWaiting(waiting, "notes", "main"), [
+    { account: "main", name: "Notes", suite: "notes" },
+  ]);
+});
+
+await test("a click that names its account waits for that account", () => {
+  const google = suite("google");
+  const work = google.accounts.find((row) => row.account === "work");
+  assert.ok(work);
+  assert.deepEqual(accountOf(work.again), { account: "work" });
+  assert.deepEqual(accountOf(google.connect), {});
+  assert.deepEqual(accountOf(work.turnOn[0]?.action ?? google.connect), {
+    account: "work",
+  });
+});

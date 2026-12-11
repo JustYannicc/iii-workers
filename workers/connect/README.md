@@ -1,6 +1,6 @@
 # connect
 
-Connects accounts of outside services, keeps them working, and sends requests as them. A person clicks **Connect**, signs in at the service and comes back, or picks where an API key is kept in the secret store; no token or key is typed or pasted anywhere, and none ever leaves this worker. Each account has a name, so one service can have several (`personal`, `work`), and the service's functions take the name as their `account` argument.
+Connects accounts of outside services, keeps them working, and sends requests as them. A person opens **Accounts** in iii's console, clicks **Connect**, signs in at the service and comes back, or picks where an API key is kept in the secret store; no token or key is typed or pasted anywhere, and none ever leaves this worker. Each account has a name, so one service can have several (`personal`, `work`), and the service's functions take the name as their `account` argument.
 
 Services that share a sign-in form a **suite**: one Google account serves Gmail, Drive and every other Google service a person turns on for it. A service on its own is a suite of one.
 
@@ -43,9 +43,11 @@ They are changed in iii while the worker runs, for example `pnpm call configurat
 
 ## What a person does
 
-1. Opens `<public_url>/connect`. The page lists every suite with its services and the accounts connected so far.
-2. Types a name for the account, or keeps the suggested one, ticks the services of the suite to turn on, and presses **Connect Google**.
-3. Signs in at the service and agrees. The service sends the browser back, and the page says the account is connected and which services are on. A service whose access the person did not grant stays off, and the page says so.
+1. Opens **Accounts** in iii's console. Connect adds that page while it runs, the way the console's own workers add theirs. It lists every service a running worker offers, by the sign-in it shares, with each account, who it is at the service, and whether it is connected or needs a sign-in.
+2. Clicks **Connect Google**, **Reconnect** beside an account, **Turn on Drive**, or **Add another account** and a name. The sign-in opens in a new tab, on connect's own page at `<public_url>/connect`.
+3. Signs in at the service and agrees. The service sends the browser back, and the page says the account is connected and which services are on. A service whose access the person did not grant stays off, and the page says so. Closing that tab leaves the person on **Accounts**, which has already read the account again: connect raises `connect::accounts::on-changed`, and the page reads again on it.
+
+The console never sees a token: it reads the two lists and asks `connect::accounts::sign-in` for a link. A service that takes an API key, or asks for the account's own site, opens its part of the sign-in page, which asks for the key's reference or the site. `<public_url>/connect` is where every sign-in happens and comes back to; it lists the same services and works on its own, for a browser that has no console.
 
 An account that lacks a service of its suite shows **Turn on Drive**: one click, and the service asks only for what Drive adds. For a service that takes an API key, the person names where the key is kept (`secret://NOTES_KEY`) and presses **Link Notes key**; connect checks the key with the service before it keeps the account.
 
@@ -67,10 +69,15 @@ Two rules keep names honest, per suite. Signing in again under an existing name 
 | `connect::accounts::set-default`, `connect::accounts::rename`, `connect::accounts::remove`, `connect::accounts::label` | Choose the default account, give one another name, forget one, put labels on one |
 | `connect::accounts::on-changed` | Event: connected, needs a person, removed. Private: only connect calls it, others observe it |
 | `connect::request` | One HTTP request to a service's API as an account |
-| `connect::services::register` | A service worker declaring its service |
+| `connect::services::register` | A service worker declaring its service. The worker that registers an id owns it; another worker's registration is refused while the owner runs |
+| `connect::services::remove` | For whoever runs the engine: forget a service no worker serves, or free its id for another worker. Accounts stay |
 | `connect::clients::list`, `connect::clients::set` | For whoever runs the engine: which suites need an OAuth app, and giving one |
 
-`connect::pages::*` are the four pages under `/connect`, served through iii's `http` worker, and `connect::tokens::on-store-changed` is how the token store tells connect that a secret changed.
+`connect::pages::*` are the four pages under `/connect`, served through iii's `http` worker, `connect::tokens::on-store-changed` is how the token store tells connect that a secret changed, and an internal function hands the console the Accounts page's files.
+
+**Only what can be used is offered.** `connect::services::list`, the Accounts page and the sign-in page list a service while a worker serves it: its owner runs, or a running worker carries the service's id as its name (a service worker is named for its service). One with no owner yet, registered before connect kept owners, is also listed while it has accounts. A description no worker serves any more (a test run's, an old worker's) stays stored and is offered to nobody; whoever runs the engine removes it with `iii call connect::services::remove --json '{"service":"<id>"}'`, and its accounts stay. When the engine cannot say which workers run, every service is listed and connect logs why.
+
+**Who owns a service.** The owner is the worker that registered it, by the name the engine knows it by. While the owner runs, another worker's registration of the id is refused, and so is one that names no worker. Once the owner has stopped, the next worker to register the id takes it over: a worker started under another name (from `pnpm dev` to Compose, say) gets its service back by registering again. Owners keep workers from changing each other's services by mistake; they are no lock against a worker that sets out to, since any worker can call `connect::services::remove` (only agents are denied it). Owning an id does not stop a worker registering a new id in the same suite, so a person turning a service on for an account should know the worker it comes from.
 
 **Which account a call means.** Accounts belong to a suite: a call to `gmail::…` with `account: "work"` uses the Google account `work`. The account functions take the suite (`google`) or any of its services (`gmail`). Without a name a call uses the suite's default, which is the first account connected until `connect::accounts::set-default` chooses another. If the default is removed, nothing is promoted: a suite with one account left uses it, and one with several fails with `AccountNotFound`, which lists the names. A call for a service the account has not turned on fails with `SignInRequired`, whose link turns it on.
 
@@ -79,12 +86,13 @@ Two rules keep names honest, per suite. Signing in again under an existing name 
 ## Run
 
 ```sh
+pnpm --filter connect build:ui      # the console page, once and after changing ui/
 pnpm --filter connect dev
 pnpm --filter todoist dev          # a service to connect
 pnpm call connect::services::list
 ```
 
-It needs iii's `state`, `secrets`, `http` and `cron` workers on the engine.
+It needs iii's `state`, `secrets`, `http` and `cron` workers on the engine, and iii's console (`ade`) for the Accounts page; without the console the sign-in page still works.
 
 `public_url` must be the address **a person's browser** reaches the engine's http worker at, because the service sends the browser back to `<public_url>/connect/callback`. The service never calls that address itself, so it may be private: a hostname on a VPN works when it has HTTPS. Left empty, it is the http worker's own address (`http://127.0.0.1:3111`), which only works in a browser on the engine's machine, and the page says so. Most services accept a callback only over HTTPS, or on `localhost` and `127.0.0.1`.
 
@@ -295,6 +303,8 @@ Anything connected to the engine can call `connect::request`, and so act as any 
 | `src/token-store.ts` | The token store interface and its iii `secrets` implementation |
 | `src/records.ts`, `src/accounts.ts` | What is kept in `state`, suites, and which account a call means |
 | `src/services.ts` | Registering a service, and the OAuth apps an operator sets |
+| `src/service-owners.ts`, `src/callees.ts` | Which worker a service belongs to, which are offered now, and removing one |
+| `ui/`, `src/console-ui.ts` | The Accounts page in iii's console, built with `@iii-dev/console-ui` (`pnpm build:ui`; `pnpm pack-worker` builds it), and how connect serves its files |
 | `src/oauth.ts` | Discovery, client registration, the code exchange and renewal, on `oauth4webapi` |
 | `src/grant.ts`, `src/credentials.ts` | The sign-in as it is stored, keys, and the one place a credential is handed out and renewed |
 | `src/api.ts` | Requests as an account, pinned to the service's origin |

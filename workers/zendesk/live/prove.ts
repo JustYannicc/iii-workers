@@ -398,6 +398,9 @@ let free = false;
 try {
   free = await engineIsFree();
   if (free) {
+    // The running zendesk worker owns the id: the proof frees it before putting its stand-in
+    // in, and frees it again before putting the real description back below.
+    await call("connect::services::remove", { service: "zendesk" });
     await call("connect::services::register", standIn);
     await call("secrets::set", {
       consumers: ["connect"],
@@ -439,7 +442,10 @@ try {
       key: "zendesk",
       scope: "connect.operator-clients",
     });
-    // The running worker's own description goes back, so it keeps working after the proof.
+    // The running worker's own description goes back, so it keeps working after the proof. The
+    // proof owns it until the zendesk worker registers it again, which it may once the proof
+    // has stopped; connect offers it meanwhile because a worker named zendesk runs.
+    await attempt("connect::services::remove", { service: "zendesk" });
     await attempt("connect::services::register", service.service);
     say(
       failed === 0

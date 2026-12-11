@@ -1,0 +1,194 @@
+/*
+ * Connect's Accounts page (the style asset connect/styles.css), every rule scoped under
+ * [data-iii-ui="connect"]. Chrome comes from @iii-dev/console-ui; this is only the page's own
+ * layout, on the console's tokens, in the same rhythm as the gateway's Models page. Pane width is
+ * read with @container (every PageShell is one), never the viewport.
+ */
+
+[data-iii-ui="connect"] .connect-ui-shell {
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+}
+
+[data-iii-ui="connect"] .connect-ui-main {
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+}
+
+[data-iii-ui="connect"] .connect-ui-content {
+  display: flex;
+  flex-direction: column;
+  gap: 32px;
+  max-width: var(--spacing-content-max);
+  margin: 0 auto;
+  padding: 20px var(--spacing-gutter) 48px;
+  min-width: 0;
+}
+
+[data-iii-ui="connect"] .connect-ui-quiet {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--color-ink-faint);
+}
+
+[data-iii-ui="connect"] .connect-ui-suites {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  min-width: 0;
+}
+
+/* ── a suite ───────────────────────────────────────────────────────── */
+
+[data-iii-ui="connect"] .connect-ui-suite {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+[data-iii-ui="connect"] .connect-ui-suite-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+}
+[data-iii-ui="connect"] .connect-ui-suite-name {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+[data-iii-ui="connect"] .connect-ui-account-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+[data-iii-ui="connect"] .connect-ui-account {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 16px;
+}
+[data-iii-ui="connect"] .connect-ui-account + .connect-ui-account {
+  border-top: 1px solid var(--color-edge);
+}
+[data-iii-ui="connect"] .connect-ui-account-none {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+[data-iii-ui="connect"] .connect-ui-account-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+[data-iii-ui="connect"] .connect-ui-account-id {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+[data-iii-ui="connect"] .connect-ui-account-name {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+[data-iii-ui="connect"] .connect-ui-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+[data-iii-ui="connect"] .connect-ui-who {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--color-ink-faint);
+  overflow-wrap: anywhere;
+}
+[data-iii-ui="connect"] .connect-ui-note {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--color-warn);
+  overflow-wrap: anywhere;
+}
+[data-iii-ui="connect"] .connect-ui-error {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--color-alert);
+  overflow-wrap: anywhere;
+}
+[data-iii-ui="connect"] .connect-ui-inset {
+  padding: 0 16px 12px;
+}
+
+/* ── waiting for a sign-in, adding an account ──────────────────────── */
+
+[data-iii-ui="connect"] .connect-ui-waiting {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding: 10px 16px;
+  border-top: 1px solid var(--color-edge);
+  font-size: 13px;
+  color: var(--color-ink-faint);
+}
+[data-iii-ui="connect"] .connect-ui-add {
+  display: flex;
+  padding: 6px 10px;
+  border-top: 1px solid var(--color-edge);
+}
+[data-iii-ui="connect"] .connect-ui-add-open {
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 16px;
+}
+[data-iii-ui="connect"] .connect-ui-label {
+  font-size: 12px;
+  color: var(--color-ink-faint);
+}
+[data-iii-ui="connect"] .connect-ui-add-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+[data-iii-ui="connect"] .connect-ui-add-row > input {
+  width: min(100%, 240px);
+}
+
+/* ── loading ───────────────────────────────────────────────────────── */
+
+[data-iii-ui="connect"] .connect-ui-loading {
+  display: grid;
+  gap: 12px;
+}
+[data-iii-ui="connect"] .connect-ui-skeleton-line {
+  display: block;
+  width: 40%;
+  height: 16px;
+}
+[data-iii-ui="connect"] .connect-ui-skeleton-card {
+  display: block;
+  height: 96px;
+}
+
+/* ── narrow panes ──────────────────────────────────────────────────── */
+
+@container (max-width: 720px) {
+  [data-iii-ui="connect"] .connect-ui-content {
+    padding: 16px 16px 40px;
+  }
+}
