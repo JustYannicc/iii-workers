@@ -54,6 +54,8 @@ export interface Registration {
   readonly response_format: Record<string, unknown>;
   /** Only this worker may call the function; others observe it. */
   readonly private?: boolean;
+  /** `false`: nobody may observe the function. Sent only when `false`. */
+  readonly observable?: boolean;
   /** Free-form metadata the engine stores and lists with the function (`ui`, `internal`, …). */
   readonly metadata?: Record<string, unknown>;
 }

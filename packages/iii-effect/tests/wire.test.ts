@@ -95,6 +95,24 @@ await test("a private contract is registered private, and only then", () => {
   assert.equal("private" in registration(greet), false);
 });
 
+await test("a contract that is not observable is registered so, and only then", () => {
+  const reveal = defineFunction({
+    description: "Hands out a credential.",
+    id: "test::reveal",
+    input: Schema.Struct({ name: Schema.String }),
+    observable: false,
+    output: Schema.Struct({ value: Schema.String }),
+  });
+  assert.equal(reveal.observable, false);
+  assert.equal(registration(reveal).observable, false);
+  // A contract spread into a new one keeps it.
+  assert.equal(
+    registration({ ...reveal, id: "test::reveal2" }).observable,
+    false
+  );
+  assert.equal("observable" in registration(greet), false);
+});
+
 await test("a typed failure reaches the caller as the same typed failure, without a stack", () => {
   const thrown = wireError(greet, Cause.fail(new NameTooLong({ max: 40 })));
   assert.equal(thrown.stack, undefined);

@@ -387,7 +387,7 @@ The session lives in iii's state worker (scope `sessions.<worker>.<name>`, with 
 
 | Export | What it is |
 | --- | --- |
-| `defineFunction` | A function's contract. `request_format` and `response_format` are derived from its schemas. `private: true` lets only the hosting worker call it, for events others observe. `internal: true` keeps plumbing (an observer's or a route's target) out of the engine's default listings, as `<worker>::on-config-change` is. Options `view`, `visibility`, `readOnly`: see [Views](#views). `guard`: the facts it states for the rules, or `{ unguarded: "reason" }`: see [Guard](#guard). |
+| `defineFunction` | A function's contract. `request_format` and `response_format` are derived from its schemas. `private: true` lets only the hosting worker call it, for events others observe. `observable: false` makes the engine refuse every observer of it, for a function whose input or output carries a credential or a secret's value. `internal: true` keeps plumbing (an observer's or a route's target) out of the engine's default listings, as `<worker>::on-config-change` is. Options `view`, `visibility`, `readOnly`: see [Views](#views). `guard`: the facts it states for the rules, or `{ unguarded: "reason" }`: see [Guard](#guard). |
 | `implement` | Pairs a contract with an Effect handler; `.handler` is the typed handler. |
 | `serve` | A Layer that registers implementations for as long as it lives, and needs what their handlers need. |
 | `layer` | The worker connection, tracing and wide events, as one scoped Layer. Options: `name`, `version`, `description`, `url`, `shutdownGrace`, `telemetry`. |

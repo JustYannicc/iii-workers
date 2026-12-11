@@ -60,6 +60,8 @@ export interface FunctionSpec<I, O, E> {
   readonly error: WireSchema<E> | undefined;
   /** Only the worker that hosts it may call it; others observe it. For events a worker emits. */
   readonly private: boolean;
+  /** `false`: nobody may observe it, for a function whose input or output carries a credential. */
+  readonly observable?: false | undefined;
   /**
    * Facts for the rules, or why the function is not guarded: its `guard` declaration as kept.
    * Absent on a contract built without `defineFunction`: guarded, no facts.
@@ -175,6 +177,12 @@ export const defineFunction = <I, O, E = never>(spec: {
   readonly error?: WireSchema<E> | undefined;
   readonly private?: boolean;
   /**
+   * `false`: the engine refuses every observer of the function (`NOT_OBSERVABLE`), so no observer
+   * receives its input or output. For a function whose payload carries a credential or a secret's
+   * value. Needs an engine with `observe.v2`. Absent: observable.
+   */
+  readonly observable?: false | undefined;
+  /**
    * Show the result in a view: `views/<name>.html` in the worker's folder, served to MCP hosts as
    * an MCP App. A name, or a name with MCP Apps' resource fields (`csp`, `permissions`,
    * `prefersBorder`, `domain`).
@@ -221,6 +229,7 @@ export const defineFunction = <I, O, E = never>(spec: {
     },
     output: spec.output,
     private: spec.private ?? false,
+    ...(spec.observable === false ? { observable: false as const } : {}),
     ...(spec.view === undefined
       ? {}
       : { view: declaredView(spec.id, spec.view) }),
@@ -265,5 +274,6 @@ export const registration = (
   request_format: jsonFormat(spec.input),
   response_format: jsonFormat(spec.output),
   ...(spec.private ? { private: true } : {}),
+  ...(spec.observable === false ? { observable: false } : {}),
   ...(metadata === undefined ? {} : { metadata }),
 });
