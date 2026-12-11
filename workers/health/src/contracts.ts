@@ -206,7 +206,11 @@ export const WorkoutRecord = Schema.Struct({
 export type WorkoutRecord = typeof WorkoutRecord.Type;
 
 export const Deletion = Schema.Struct({
-  key: Key.annotate({
+  // A daily record's key holds its device and app labels too, so it may be longer than a key.
+  key: Schema.String.check(
+    Schema.isMinLength(1),
+    Schema.isMaxLength(620)
+  ).annotate({
     description:
       "The key it was handed in under; for a daily record, <kind>/<date>/<device>/<app>, an origin part left empty when the record named none.",
   }),

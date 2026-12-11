@@ -820,24 +820,20 @@ await test("bed and wake come from the moments of the spans, whatever their offs
           end: "2026-10-25T07:00:00+01:00",
           key: "dst",
           stages: [
-            // 01:50 summer time is 00:50 UTC; 01:10 winter time is 00:10 UTC, earlier.
+            // The night the clocks go back: 02:20 summer time (00:20 UTC) comes before 02:10
+            // winter time (01:10 UTC), though it sorts after it as text.
             {
-              end: "2026-10-25T02:30:00+01:00",
+              end: "2026-10-25T02:10:00+01:00",
               stage: "light",
-              start: "2026-10-25T01:10:00+02:00",
-            },
-            {
-              end: "2026-10-25T01:10:00+02:00",
-              stage: "awake",
-              start: "2026-10-25T00:50:00+02:00",
+              start: "2026-10-25T02:20:00+02:00",
             },
             {
               end: "2026-10-25T06:30:00+01:00",
               stage: "deep",
-              start: "2026-10-25T02:30:00+01:00",
+              start: "2026-10-25T02:10:00+01:00",
             },
           ],
-          start: "2026-10-25T00:30:00+02:00",
+          start: "2026-10-25T02:00:00+02:00",
           time_zone: "Europe/Zurich",
           type: "sleep",
         },
@@ -847,7 +843,7 @@ await test("bed and wake come from the moments of the spans, whatever their offs
   const { sessions } = await value(
     call(listSleep, { from: "2026-10-25", to: "2026-10-25" })
   );
-  assert.equal(sessions[0]?.asleep_at, "2026-10-25T01:10:00+02:00");
+  assert.equal(sessions[0]?.asleep_at, "2026-10-25T02:20:00+02:00");
   assert.equal(sessions[0]?.woke_at, "2026-10-25T06:30:00+01:00");
   assert.equal(sessions[0]?.interruptions, 0);
 });
