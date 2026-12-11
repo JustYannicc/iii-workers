@@ -174,6 +174,7 @@ A service with nothing stock to sit behind still uses the stock layers for what 
 | GitHub | planned | `github` | **Duplicates `github`.** It covers PRs, issues, runs, releases, search and any endpoint through `github::api`. | Build nothing. For a connected account, copy its token into `github`'s `token` setting for now, and propose per-call `auth::get_token` upstream. |
 | Atlassian, Grafana | planned | none; both vendors ship MCP servers (not checked) | **Nothing stock exists.** | Try the vendor's MCP server through `mcp-client` first. |
 | Spotify | planned | none | **Nothing stock exists.** | Fine as a connect service. |
+| `sbb` | `service/sbb` | `approval-gate` for buying; `swiss-open-data` for everything public | **Nothing stock exists.** SBB has no API for a customer's own account; every account function waits for the signed-in web route or the phone, and buying is held by `approval-gate`. | Swap each refusing handler for its route as it lands; the contracts stay. |
 
 ## Conventions
 
