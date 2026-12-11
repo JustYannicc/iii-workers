@@ -235,7 +235,13 @@ if (existsSync(path.join(dir, "ui/build.mjs"))) {
 // own Python library) ships that helper's source beside its code, where it reads it: python/.
 if (existsSync(path.join(dir, "python"))) {
   cpSync(path.join(dir, "python"), path.join(out, "python"), {
-    filter: (source) => !source.includes("__pycache__"),
+    // Its cache and the virtual environment a developer made are this machine's, not the bundle's.
+    filter: (source) => {
+      const inside = path.relative(path.join(dir, "python"), source);
+      return !inside
+        .split(path.sep)
+        .some((part) => ["__pycache__", ".venv"].includes(part));
+    },
     recursive: true,
   });
 }

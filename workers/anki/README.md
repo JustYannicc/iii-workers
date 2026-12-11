@@ -12,9 +12,9 @@ It calls iii's `secrets` (the sync account), `storage` (copies of backups), `cro
 
 **What the machine it runs on needs.** This worker runs another language's library: Anki's is Python and Rust, so the worker drives it through a small Python program it ships (`python/`), and the machine must be able to run it:
 
-- `uv` on the `PATH`, which fetches Python 3.12 and `anki` 26.11 on the first start (about 60 MB, cached after), or a Python of its own with `anki==26.11` installed, named in `ANKI_PYTHON`;
+- a Python 3.12 with the packages of `python/requirements.txt`: `anki` 26.11 and what it needs, each pinned to a version and its SHA-256. With [`uv`](https://docs.astral.sh/uv/), `pnpm --filter anki python` makes it in `python/.venv` (where the worker looks by default), installing with every hash required; installed from the registry (`compose::add`), the bundle has no virtual environment and no scripts, so make one beside it and name it: `uv venv --python 3.12.16 <dir> && uv pip sync --python <dir>/bin/python --require-hashes python/requirements.txt`, then `ANKI_PYTHON=<dir>/bin/python` in the worker's environment. Nothing is fetched when the worker starts;
 - a folder for the collection on a local disk (`ANKI_FOLDER`): Anki opens it as a SQLite file;
-- with `serve` on, the sync server's port free at the address the account names.
+- with `serve` on, the sync server's port free where it listens (`ANKI_SERVE_LISTEN`, else the account's address).
 
 ## Quickstart
 
@@ -41,9 +41,10 @@ Then point Anki on the phone and the computer at the same address (Preferences â
 | Variable | Default | What it is |
 | --- | --- | --- |
 | `ANKI_FOLDER` | none | The folder of the collection (`collection.anki2` and its media), `backups/`, and with `serve` on the sync server's data (`server/`). Unset: every function fails with `NotSetUp` |
-| `ANKI_PYTHON` | `uv run â€¦ --with anki==26.11 python` | A Python with `anki` installed: a path, or a JSON list of words |
+| `ANKI_PYTHON` | `python/.venv/bin/python` | A Python with the packages of `python/requirements.txt`: a path, or a JSON list of words |
 | `ANKI_ACCOUNT` | `secret://ANKI_SYNC_ACCOUNT` | The secret holding the sync account: the server's address with the username and password in it, as in the Quickstart (a password with `@`, `:` or `/` percent-encoded). The address and the password are one value, so the password only ever goes to the server it was stored with. Empty: the collection does not sync |
 | `ANKI_BACKUP_BUCKET` | `files` | The bucket of iii's storage worker each backup is copied to, under `anki/backups/`. Empty: backups stay in the folder only |
+| `ANKI_SERVE_LISTEN` | the account's address | Where the sync server listens, `HOST:PORT`, when a proxy in front serves the account's address: `127.0.0.1:27701` behind an HTTPS front such as `tailscale serve`, so the plain-HTTP server is reached on loopback only |
 
 The worker reads that secret only inside its sync client and its sync server; no function returns it, and `anki::sync::status` shows the address without the sign-in. When `connect` can hold an account for a protocol it does not carry itself, the account moves there.
 
@@ -51,7 +52,7 @@ The worker reads that secret only inside its sync client and its sync server; no
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| `serve` | `false` | Run Anki's sync server for the account, listening at the address the account names. It speaks plain HTTP: that address must be a private one (a VPN such as Tailscale), never public. A host name is resolved to the address it listens on |
+| `serve` | `false` | Run Anki's sync server for the account. It speaks plain HTTP, so it should listen on loopback (`ANKI_SERVE_LISTEN`) behind an HTTPS front that serves the account's address on a private network; never on a public address. A host name is resolved to the address it listens on |
 | `syncEveryMinutes` | `10` | How often the worker syncs on its own; `0` only on demand and after writes |
 | `syncAfterWrites` | `true` | Sync within a minute after a write |
 | `checkEveryMinutes` | `5` | How often what is due is compared, for the events; `0` never |
