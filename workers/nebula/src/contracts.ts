@@ -1,0 +1,296 @@
+/* oxlint-disable no-redeclare -- a schema and its type share a name. */
+// What nebula offers. Two halves:
+//  - the watching layer's operations for Nebula (`nebula::watching::…`, internal, found by id):
+//    the person's lists, who they follow, what is new, progress and history;
+//  - what only Nebula has: its creators' channels, following one, its catalogue of videos with
+//    Nebula Originals, Plus and First, search, and the person's membership.
+// Every function has its full contract and refuses with NotOffered, naming the signed-in web
+// sessions route (src/plans.ts).
+import { Schema } from "effect";
+import { defineFunction } from "iii-effect/contract";
+import {
+  backendContracts,
+  Instant,
+  Item,
+  NotOffered,
+  NotPossible,
+  ServiceFailed,
+} from "watching/backend";
+
+export { NotOffered, NotPossible, ServiceFailed } from "watching/backend";
+
+/** What any nebula function may fail with: the watching layer's own failures. */
+export const ProviderFailure = Schema.Union([
+  NotOffered,
+  NotPossible,
+  ServiceFailed,
+]);
+export type ProviderFailure = typeof ProviderFailure.Type;
+
+const optional = <S extends Schema.Top>(schema: S, description: string) =>
+  Schema.optionalKey(schema.annotate({ description }));
+
+const NextCursor = Schema.NullOr(Schema.String).annotate({
+  description: "Pass back as cursor for the next page; null on the last page.",
+});
+
+// The contracts Nebula serves behind the watching layer (src/functions.ts implements them), each
+// exported by name so the registry and check:worker see them as nebula's own.
+const watching = backendContracts("nebula");
+export const watchingVersion = watching.version;
+export const watchingLists = watching.lists;
+export const watchingListItems = watching.listItems;
+export const watchingAddToList = watching.addToList;
+export const watchingRemoveFromList = watching.removeFromList;
+export const watchingSubscriptions = watching.subscriptions;
+export const watchingReleases = watching.releases;
+export const watchingProgress = watching.progress;
+export const watchingSetProgress = watching.setProgress;
+export const watchingSetWatched = watching.setWatched;
+export const watchingHistory = watching.history;
+
+const account = optional(
+  Schema.NonEmptyString,
+  "The connected Nebula account's name; the default account unless given."
+);
+const cursor = optional(Schema.String, "next_cursor from the previous page.");
+const limit = optional(
+  Schema.Int.check(Schema.isBetween({ maximum: 100, minimum: 1 })),
+  "Most to return, 24 unless given."
+);
+
+export const ChannelKind = Schema.Literals([
+  "video",
+  "podcast",
+  "class",
+]).annotate({
+  description: "A creator's video channel, a podcast, or a class of lessons.",
+});
+
+export const Exclusivity = Schema.Literals([
+  "original",
+  "plus",
+  "first",
+]).annotate({
+  description:
+    "Nebula's own labels: original for a Nebula Original, plus for Nebula Plus, first for Nebula First.",
+});
+
+/** Said in every description below, so a caller reading only the function list knows. */
+const WAITS =
+  " It refuses with NotOffered, naming the signed-in web sessions route.";
+
+const ChannelRef = Schema.String.check(
+  Schema.isPattern(/^[A-Za-z0-9_-]+$/u)
+).annotate({
+  description:
+    "The channel's slug, the last part of its page's address; the channel.id of every item this worker returns.",
+});
+
+/** A creator's channel, podcast or class on Nebula, named by its slug. */
+export const Channel = Schema.Struct({
+  avatar: optional(Schema.String, "The channel's picture, as an address."),
+  description: optional(Schema.String, "What the channel says about itself."),
+  exclusivity: optional(
+    Schema.Array(Exclusivity),
+    "What of it is only on Nebula."
+  ),
+  following: optional(Schema.Boolean, "Whether the person follows it."),
+  genre: optional(Schema.String, "Nebula's category for it."),
+  kind: ChannelKind,
+  links: optional(
+    Schema.Array(Schema.Struct({ title: Schema.String, url: Schema.String })),
+    "The creator's links elsewhere: website, Patreon, merch, social."
+  ),
+  slug: Schema.NonEmptyString,
+  title: Schema.String,
+  url: Schema.String.annotate({ description: "The channel's page." }),
+});
+export type Channel = typeof Channel.Type;
+
+export const getChannel = defineFunction({
+  description: `A creator's channel, podcast or class on Nebula: about, category, what is only on Nebula, their links elsewhere.${WAITS}`,
+  error: ProviderFailure,
+  id: "nebula::channels::get",
+  input: Schema.Struct({ account, channel: ChannelRef }),
+  output: Channel,
+  readOnly: true,
+});
+
+export const listChannelVideos = defineFunction({
+  description: `A creator's videos on Nebula or a podcast's episodes, newest first, or a class's lessons in course order.${WAITS}`,
+  error: ProviderFailure,
+  id: "nebula::channel-videos::list",
+  input: Schema.Struct({
+    account,
+    channel: ChannelRef,
+    cursor,
+    exclusivity: optional(
+      Schema.Array(Exclusivity),
+      "Only videos that are one of these; all of them unless given. For video channels."
+    ),
+    limit,
+  }),
+  output: Schema.Struct({ items: Schema.Array(Item), next_cursor: NextCursor }),
+  readOnly: true,
+});
+
+export const setFollowing = defineFunction({
+  description: `Follows or unfollows a creator's channel or podcast on Nebula, as the person. Their new videos then show in what is new.${WAITS}`,
+  error: ProviderFailure,
+  guard: {
+    facts: ({ account: name }) => ({
+      ...(name === undefined ? {} : { account: name }),
+      effect: "write",
+    }),
+  },
+  id: "nebula::following::set",
+  input: Schema.Struct({
+    account,
+    channel: ChannelRef,
+    following: Schema.Boolean.annotate({
+      description: "true to follow, false to stop following.",
+    }),
+  }),
+  output: Schema.Struct({}),
+});
+
+export const listVideos = defineFunction({
+  description: `Nebula's catalogue of videos, newest first: everything, one category, or only Nebula Originals, Plus or First.${WAITS}`,
+  error: ProviderFailure,
+  id: "nebula::videos::list",
+  input: Schema.Struct({
+    account,
+    category: optional(
+      Schema.NonEmptyString,
+      "A category's slug, from nebula::categories::list."
+    ),
+    cursor,
+    exclusivity: optional(
+      Schema.Array(Exclusivity),
+      'Only videos that are one of these, such as ["original"] for Nebula Originals.'
+    ),
+    limit,
+    oldest_first: optional(Schema.Boolean, "Oldest first instead."),
+    unwatched: optional(
+      Schema.Boolean,
+      "Only what the person has not started."
+    ),
+  }),
+  output: Schema.Struct({ items: Schema.Array(Item), next_cursor: NextCursor }),
+  readOnly: true,
+});
+
+export const getVideo = defineFunction({
+  description: `One Nebula video, by its slug or id.${WAITS}`,
+  error: ProviderFailure,
+  id: "nebula::videos::get",
+  input: Schema.Struct({
+    account,
+    video: Schema.String.check(
+      Schema.isPattern(/^[A-Za-z0-9_:.-]+$/u)
+    ).annotate({
+      description:
+        "The video's slug, the last part of its page's address, or the id a function gave for it.",
+    }),
+  }),
+  output: Schema.Struct({
+    description: optional(Schema.String, "What the video says about itself."),
+    exclusivity: optional(
+      Schema.Array(Exclusivity),
+      "What makes it Nebula's own."
+    ),
+    item: Item,
+  }),
+  readOnly: true,
+});
+
+export const listCategories = defineFunction({
+  description: `Nebula's categories, each saying whether it holds video channels, podcasts or both; nebula::videos::list takes those that hold video channels.${WAITS}`,
+  error: ProviderFailure,
+  id: "nebula::categories::list",
+  input: Schema.Struct({ account }),
+  output: Schema.Struct({
+    categories: Schema.Array(
+      Schema.Struct({
+        kinds: Schema.Array(Schema.Literals(["video", "podcast"])).annotate({
+          description: "Whether it holds video channels, podcasts, or both.",
+        }),
+        slug: Schema.NonEmptyString,
+        title: Schema.String,
+      })
+    ),
+  }),
+  readOnly: true,
+});
+
+export const searchVideos = defineFunction({
+  description: `Searches Nebula: its videos, and the channels, podcasts and classes that match.${WAITS}`,
+  error: ProviderFailure,
+  id: "nebula::videos::search",
+  input: Schema.Struct({
+    account,
+    cursor,
+    limit,
+    query: Schema.NonEmptyString.annotate({
+      description:
+        "What to look for, as a person types it into Nebula's search.",
+    }),
+  }),
+  output: Schema.Struct({
+    channels: Schema.Array(Channel),
+    items: Schema.Array(Item),
+    next_cursor: NextCursor,
+  }),
+  readOnly: true,
+});
+
+/** The person's paid Nebula membership, as Nebula's own account page shows it. */
+export const Membership = Schema.Struct({
+  active: Schema.Boolean.annotate({
+    description: "Whether the membership is paid up now.",
+  }),
+  ends_at: optional(
+    Instant,
+    "When a cancelled membership stops; absent while it renews."
+  ),
+  plan: optional(Schema.String, "The plan's name, such as monthly or annual."),
+  renews_at: optional(Instant, "When it is charged next."),
+  url: Schema.String.annotate({
+    description: "Where the person manages it in Nebula's own app.",
+  }),
+});
+export type Membership = typeof Membership.Type;
+
+export const getMembership = defineFunction({
+  description: `The person's Nebula membership: whether it is active, its plan, when it renews or ends.${WAITS}`,
+  error: ProviderFailure,
+  id: "nebula::membership::get",
+  input: Schema.Struct({ account }),
+  output: Membership,
+  readOnly: true,
+});
+
+export const changeMembership = defineFunction({
+  description: `Changes the person's Nebula membership: another plan, cancel at the end of the period, or resume a cancelled one. It moves money: it is served behind the rules' guard, a call they hold never runs, and every other call refuses.${WAITS}`,
+  error: ProviderFailure,
+  guard: {
+    facts: ({ account: name }) => ({
+      ...(name === undefined ? {} : { account: name }),
+      effect: "write",
+    }),
+  },
+  id: "nebula::membership::change",
+  input: Schema.Struct({
+    account,
+    action: Schema.Literals(["change_plan", "cancel", "resume"]).annotate({
+      description:
+        "change_plan moves to plan; cancel stops it at the end of the period; resume undoes a cancel before then.",
+    }),
+    plan: optional(
+      Schema.NonEmptyString,
+      "The plan to move to, by the name Nebula shows; only with change_plan."
+    ),
+  }),
+  output: Membership,
+});
