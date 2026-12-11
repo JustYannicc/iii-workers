@@ -2,8 +2,8 @@
 // connect's published page; when it finishes (an account connected, a key linked, or one left
 // needing a person) connect raises connect::accounts::on-changed with the suite and the account.
 // That event, and nothing else (a renewal raises none), ends the wait.
+import type { AccountEvent } from "../../src/contracts.ts";
 import type { Action } from "./suites.ts";
-import type { AccountEvent } from "./types.ts";
 
 export interface Waiting {
   readonly suite: string;

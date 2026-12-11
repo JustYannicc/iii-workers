@@ -44,7 +44,7 @@ const sourceOf = (source: Source): ObserveSource => {
 };
 
 const REGISTRATION = {
-  description: "Tells a console page that something it shows has changed.",
+  description: "Tells a console page that a function it watches ran.",
   request_format: {},
   response_format: {},
 };
@@ -108,23 +108,29 @@ export const changes = (
         Queue.offerUnsafe(queue, count);
       };
       const observed =
-        sources.length > 0 && (yield* observeAll(sources, changed));
+        sources.length > 0 && (yield* observeCalls(sources, changed));
       if (!observed) {
         yield* onReturn(changed);
       }
     })
   );
 
-/** Observe `sources`, running `changed` on each call; whether the console agreed. */
-const observeAll = (sources: readonly Source[], changed: () => void) =>
+/**
+ * Observe `sources` while the scope lives, handing `onCall` what each call was given; whether the
+ * console agreed. `changes` and `events` are both this.
+ */
+export const observeCalls = (
+  sources: readonly Source[],
+  onCall: (payload: unknown) => void
+) =>
   Effect.gen(function* observeSources() {
     const worker = yield* IIIWorker;
     // Unique per tab: every page bundles its own copy of this module.
     const id = `iii-effect-ui::changed::${crypto.randomUUID()}`;
     yield* worker.register(
       id,
-      async () => {
-        changed();
+      async (payload) => {
+        onCall(payload);
         await Promise.resolve();
       },
       REGISTRATION
@@ -136,10 +142,7 @@ const observeAll = (sources: readonly Source[], changed: () => void) =>
       { discard: true }
     ).pipe(
       Effect.tapError((refused) =>
-        Effect.logWarning(
-          "the console refused to observe; re-reading when the tab is back instead",
-          refused
-        )
+        Effect.logWarning("the console refused to observe", refused)
       ),
       Effect.isSuccess
     );

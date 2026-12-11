@@ -2,7 +2,27 @@
 // share (a suite), each with its accounts, their state, and the one action each offers. Only a
 // service connect lists is shown, and connect lists only those whose worker is connected, so an
 // account of a suite no running worker serves is not here either.
-import type { Account, ServiceEntry, SignInInput } from "./types.ts";
+import type {
+  Account,
+  listAccounts,
+  listServices,
+  signIn,
+} from "../../src/contracts.ts";
+
+export type { Account } from "../../src/contracts.ts";
+
+/** One service connect offers: an entry of what connect::services::list returns. */
+export type ServiceEntry =
+  (typeof listServices.output.Type)["services"][number];
+
+/** What connect::accounts::sign-in takes. */
+export type SignInInput = typeof signIn.input.Type;
+
+/** What the page shows: the services a person can connect now, and every account. */
+export interface Snapshot {
+  readonly services: (typeof listServices.output.Type)["services"];
+  readonly accounts: (typeof listAccounts.output.Type)["accounts"];
+}
 
 /**
  * Where a click goes. `sign-in`: connect makes the link (connect::accounts::sign-in) and the tab
