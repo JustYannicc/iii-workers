@@ -1,7 +1,7 @@
 // The worker against Anki's own library and Anki's own sync server, no engine: the worker runs
 // the server (serve on), a second device (a person's computer) syncs with it too, and every
-// promise about the collection is checked on both sides. Needs uv, or ANKI_PYTHON pointing at a
-// Python with the anki package.
+// promise about the collection is checked on both sides. Needs python/.venv (pnpm --filter anki
+// python), or ANKI_PYTHON pointing at a Python with the packages of python/requirements.txt.
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -87,6 +87,8 @@ const computerFolder = path.join(root, "computer");
 process.env.ANKI_FOLDER = workerFolder;
 process.env.ANKI_ACCOUNT = "secret://ANKI_TEST";
 process.env.ANKI_BACKUP_BUCKET = "files";
+// The server listens on loopback, as behind an HTTPS front; the account names the machine.
+process.env.ANKI_SERVE_LISTEN = `127.0.0.1:${port}`;
 
 // iii's secrets worker, standing in: the account is one address with the sign-in in it.
 const resolve = defineFunction({

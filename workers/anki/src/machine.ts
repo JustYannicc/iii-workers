@@ -4,24 +4,21 @@
 // worker at another folder, make it run another program, send the account's password to another
 // address, or send copies of the collection to another bucket.
 import { createHash } from "node:crypto";
+import { fileURLToPath } from "node:url";
 
 import { Effect, Redacted, Schema } from "effect";
 import type { IIIWorker } from "iii-effect";
 import { resolveSecret } from "iii-effect-adapters/secrets";
 
-/** The Anki release the worker is built and tested against; the bridge and the server use it. */
+/** The Anki release the worker is built and tested against: python/requirements.txt pins it. */
 export const ANKI_VERSION = "26.11";
 
+/**
+ * The Python of python/.venv beside the worker's code, made by `pnpm --filter anki python` from
+ * python/requirements.txt with every package's hash required. Nothing is fetched at start.
+ */
 const DEFAULT_PYTHON = [
-  "uv",
-  "run",
-  "--no-project",
-  "--quiet",
-  "--python",
-  "3.12",
-  "--with",
-  `anki==${ANKI_VERSION}`,
-  "python",
+  fileURLToPath(new URL("../python/.venv/bin/python", import.meta.url)),
 ];
 
 const Words = Schema.Array(Schema.String).check(Schema.isMinLength(1));
@@ -45,12 +42,18 @@ export interface Machine {
   readonly account: string;
   /** The storage bucket backups are copied to; empty: they stay in the folder. */
   readonly backupBucket: string;
+  /**
+   * Where the sync server listens, `HOST:PORT`; empty: the account's own address. Set it when a
+   * proxy in front (an HTTPS one) serves the account's address and passes requests here.
+   */
+  readonly serveListen: string;
 }
 
 /**
- * ANKI_FOLDER (required), ANKI_PYTHON (a path or a JSON list of words; uv fetching anki by
- * default), ANKI_ACCOUNT (secret://ANKI_SYNC_ACCOUNT by default, empty for a collection that never
- * syncs) and ANKI_BACKUP_BUCKET (files by default, empty to keep backups in the folder only).
+ * ANKI_FOLDER (required), ANKI_PYTHON (a path or a JSON list of words; python/.venv by default),
+ * ANKI_ACCOUNT (secret://ANKI_SYNC_ACCOUNT by default, empty for a collection that never syncs),
+ * ANKI_BACKUP_BUCKET (files by default, empty to keep backups in the folder only) and
+ * ANKI_SERVE_LISTEN (the account's address by default).
  */
 export const machine = (): Machine => {
   const python = process.env.ANKI_PYTHON;
@@ -59,6 +62,7 @@ export const machine = (): Machine => {
     backupBucket: process.env.ANKI_BACKUP_BUCKET ?? "files",
     folder: process.env.ANKI_FOLDER ?? "",
     python: pythonOf(python),
+    serveListen: process.env.ANKI_SERVE_LISTEN ?? "",
   };
 };
 
