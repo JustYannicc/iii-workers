@@ -290,7 +290,7 @@ A ✔ means `pnpm check:worker` ([#43](https://github.com/JustYannicc/iii-worker
 
 | iii | Ours | Kind | Why, or what to do | Evidence |
 | --- | --- | --- | --- | --- |
-| Rust `tracing`; Node `console.*` with a prefix; the SDK's `execute <fn>` span per call. | One evlog wide event per invocation, sent as an OpenTelemetry log record in the call's trace. | on purpose | Decided (AGENTS.md). | source |
+| Rust `tracing`; Node `console.*` with a prefix; the SDK's `execute <fn>` span per call. | One evlog wide event per invocation, sent through the engine's `engine::log::*` functions in the call's trace. | on purpose | Decided (AGENTS.md). | source |
 | `@iii-dev/helpers/observability`: `Logger`, `safeStringify`, `redactAndTruncate`. | `iii-effect`'s wide event does its own JSON-safe copy, cap and path stripping. | rebuilt | Keep: the helpers write one record per call, not one per invocation, and do not strip host paths. Nothing to switch. | source |
 | `engine::logs::list`: 1000 records in memory, no attribute filter. | `events` stores wide events in SQLite and searches any field. | rebuilt | Keep until the engine filters by attribute (docs/upstream.md, "Logs: filter by attribute"). | docs, run |
 

@@ -31,6 +31,7 @@ export interface SdkClient {
     metadata?: unknown;
     namespace?: string;
     dispatch?: "auto" | "remote";
+    action?: { type: "void" };
   }) => Promise<unknown>;
   readonly observe: (
     source: {
@@ -253,3 +254,16 @@ export const stoppedOf = (client: SdkClient): WorkerStopped | undefined => {
         : `the engine refused the worker with ${code}, which this SDK does not know; upgrade iii-sdk to the engine's version (${message})`,
   });
 };
+
+/** Send a call without waiting for an answer, as the wide-event drain sends `engine::log::*`. */
+export type CallVoid = (functionId: string, payload: unknown) => Promise<void>;
+
+export const callVoid =
+  (client: SdkClient): CallVoid =>
+  async (functionId, payload) => {
+    await client.call({
+      action: { type: "void" },
+      function_id: functionId,
+      payload,
+    });
+  };
