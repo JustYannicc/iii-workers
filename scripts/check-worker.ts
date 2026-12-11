@@ -9,6 +9,8 @@ import { pathToFileURL } from "node:url";
 
 import { registration } from "../packages/iii-effect/src/contract.ts";
 import type { AnySpec } from "../packages/iii-effect/src/contract.ts";
+import { configChangeId, uiContentId } from "../packages/iii-effect/src/ids.ts";
+import { viewReaderId } from "../packages/iii-effect/src/view-spec.ts";
 import { tsFiles } from "./contract-imports.ts";
 import { lintDirectiveProblems } from "./lint-directives.ts";
 import { LAYER_NOUNS, STOCK } from "./templates.ts";
@@ -130,13 +132,15 @@ const checkWorker = async (folder: string): Promise<string[]> => {
     };
   });
   const reloadHook = existsSync(path.join(dir, "src/settings.ts"))
-    ? `${name}::on-config-change`
+    ? configChangeId(name)
     : undefined;
   const hooks = [
     ...(reloadHook === undefined ? [] : [reloadHook]),
     ...(specs.some((spec) => spec.view !== undefined)
-      ? [`${name}::ui-read`]
+      ? [viewReaderId(name)]
       : []),
+    // consolePage serves a ui/ page through it.
+    ...(existsSync(path.join(dir, "ui")) ? [uiContentId(name)] : []),
     ...builtIds(path.join(dir, "src"), name),
   ].filter((id) => !registered.some((fn) => fn.id === id));
   const known = [...registered, ...[...new Set(hooks)].map(hook)];

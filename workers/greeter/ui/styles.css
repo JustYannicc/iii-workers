@@ -1,0 +1,20 @@
+/* The greeter page's layout. Every rule sits under the console's scope for this worker, and
+   colours, type and spacing come from the console's tokens. */
+[data-iii-ui="greeter"] .greeter-form {
+  display: grid;
+  gap: 8px;
+  max-width: 360px;
+  padding: 16px;
+}
+
+[data-iii-ui="greeter"] .greeter-label {
+  color: var(--color-muted-foreground);
+  font-family: var(--font-sans);
+}
+
+[data-iii-ui="greeter"] .greeter-preview,
+[data-iii-ui="greeter"] .greeter-welcome {
+  margin: 0;
+  padding: 0 16px;
+  font-family: var(--font-sans);
+}

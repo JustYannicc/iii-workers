@@ -7,7 +7,8 @@ import { Cause, Effect, Exit, Schema } from "effect";
 
 import { defineFunction, registration } from "../src/contract.ts";
 import { CallFailed } from "../src/failures.ts";
-import { callFailure, InvalidInput, wireError } from "../src/wire.ts";
+import { callFailure } from "../src/wire-call.ts";
+import { InvalidInput, wireError } from "../src/wire.ts";
 
 class NameTooLong extends Schema.TaggedError<NameTooLong>()("NameTooLong", {
   max: Schema.Int,
