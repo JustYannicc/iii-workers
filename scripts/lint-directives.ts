@@ -72,6 +72,14 @@ export const effectSuppressionProblems = (
           `${file}:${number}: an @effect-diagnostics directive for the whole file. Fix: one @effect-diagnostics-next-line on the line before each site`,
         ]
       : []),
+    ...(groups.rules ?? "")
+      .trim()
+      .split(/\s+/u)
+      .filter((rule) => !rule.endsWith(":off"))
+      .map(
+        (rule) =>
+          `${file}:${number}: ${rule} is not :off (skip-file reaches the whole file, a severity hides as much). Fix: \`<rule>:off\` on the line before the site`
+      ),
     ...(REASON.test(groups.rest ?? "")
       ? []
       : [
@@ -95,13 +103,17 @@ export const effectSuppressionProblems = (
   ];
 };
 
-/** Every tracked TypeScript file in the repository. */
+/** Every tracked TypeScript file in the repository (`.ts`, `.tsx`, `.mts`, `.cts`). */
 export const lintDirectiveProblems = (root: string): string[] => {
   const texts = new Map<string, string>();
-  for (const file of execFileSync("git", ["ls-files", "*.ts"], {
-    cwd: root,
-    encoding: "utf-8",
-  }).split("\n")) {
+  for (const file of execFileSync(
+    "git",
+    ["ls-files", "*.ts", "*.tsx", "*.mts", "*.cts"],
+    {
+      cwd: root,
+      encoding: "utf-8",
+    }
+  ).split("\n")) {
     try {
       texts.set(file, readFileSync(path.join(root, file), "utf-8"));
     } catch {

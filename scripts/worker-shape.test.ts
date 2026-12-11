@@ -113,6 +113,9 @@ await test("a worker's tsconfig extends the base and keeps its plugins", () => {
     include: ["src", "tests"],
   };
   assert.deepEqual(tsconfigProblems(base), []);
+  assert.deepEqual(tsconfigProblems(undefined), [
+    "tsconfig.json is not plain JSON (a comment or a trailing comma)",
+  ]);
   assert.deepEqual(
     tsconfigProblems({
       ...base,
@@ -373,6 +376,14 @@ await test("@effect-diagnostics directives say why, and are counted exactly", ()
     `/* ${directive}-next-line a:off -- why */ /* ${directive}-next-line b:off c:off -- why */`,
   ].join("\n");
   assert.deepEqual(effectSuppressionProblems("a.ts", hidden, 5), []);
+  // Only :off, at one site: skip-file turns a rule off for the whole file.
+  const skip = effectSuppressionProblems(
+    "a.ts",
+    `// ${directive}-next-line schemaNumber:skip-file -- why\n`,
+    1
+  );
+  assert.equal(skip.length, 1);
+  assert.match(skip[0] ?? "", /schemaNumber:skip-file is not :off/u);
   // Words about directives are not directives.
   assert.deepEqual(
     effectSuppressionProblems(

@@ -35,6 +35,15 @@ const sdk = text(
     : undefined
 );
 
+/** The worker's tsconfig.json; a comment or trailing comma makes it unreadable here. */
+const tsconfigOf = (dir: string): Record<string, unknown> | undefined => {
+  try {
+    return readJson(path.join(dir, "tsconfig.json"));
+  } catch {
+    return undefined;
+  }
+};
+
 const REQUIRED = [
   "iii.worker.yaml",
   "README.md",
@@ -165,7 +174,7 @@ const checkWorker = async (folder: string): Promise<string[]> => {
   return [
     ...naming,
     ...manifestProblems(read("iii.worker.yaml"), pkg, engineRange(sdk)),
-    ...tsconfigProblems(readJson(path.join(dir, "tsconfig.json"))),
+    ...tsconfigProblems(tsconfigOf(dir)),
     ...functionProblems(registered, prefixes),
     ...permissionProblems(read("iii-permissions.yaml"), known, reloadHook),
     ...skillProblems(skill, name, registered),

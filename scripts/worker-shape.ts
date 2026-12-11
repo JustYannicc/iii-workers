@@ -177,20 +177,25 @@ const MANIFEST_RULES: readonly ManifestRule[] = [
  * `extends` the base, and no `plugins` of its own, which would replace the base's whole list.
  */
 export const tsconfigProblems = (
-  tsconfig: Record<string, unknown>
-): string[] => [
-  ...(tsconfig.extends === "../../tsconfig.base.json"
-    ? []
-    : [
-        'tsconfig.json does not extend the repository\'s, so the type check runs without its options and Effect\'s diagnostics. Fix: `"extends": "../../tsconfig.base.json"`',
-      ]),
-  ...(isRecord(tsconfig.compilerOptions) &&
-  "plugins" in tsconfig.compilerOptions
+  tsconfig: Record<string, unknown> | undefined
+): string[] =>
+  tsconfig === undefined
     ? [
-        "tsconfig.json sets compilerOptions.plugins, which replaces the base's and turns Effect's diagnostics off. Fix: remove it; keep a diagnostic on purpose with @effect-diagnostics-next-line (AGENTS.md)",
+        "tsconfig.json is not plain JSON (a comment or a trailing comma). Fix: keep it as workers/greeter/tsconfig.json has it",
       ]
-    : []),
-];
+    : [
+        ...(tsconfig.extends === "../../tsconfig.base.json"
+          ? []
+          : [
+              'tsconfig.json does not extend the repository\'s, so the type check runs without its options and Effect\'s diagnostics. Fix: `"extends": "../../tsconfig.base.json"`',
+            ]),
+        ...(isRecord(tsconfig.compilerOptions) &&
+        "plugins" in tsconfig.compilerOptions
+          ? [
+              "tsconfig.json sets compilerOptions.plugins, which replaces the base's and turns Effect's diagnostics off. Fix: remove it; keep a diagnostic on purpose with @effect-diagnostics-next-line (AGENTS.md)",
+            ]
+          : []),
+      ];
 
 /** `iii.worker.yaml` against `package.json` and the engine range of the pinned SDK. */
 export const manifestProblems = (
