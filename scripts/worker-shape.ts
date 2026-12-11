@@ -1,6 +1,8 @@
 // The shape every worker here keeps: iii's conventions (docs/iii-way.md) plus the ones we chose.
 // Each rule takes what it reads as plain values and returns the problems it finds, one sentence
 // each, so the rules can be tested without a worker on disk. check-worker.ts reads the workers.
+import { readFileSync } from "node:fs";
+
 import { parse } from "yaml";
 
 import { STOCK_NAMESPACES } from "./stock-workers.ts";
@@ -54,6 +56,12 @@ const TYPED = [
 
 export const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
+
+/** A JSON file's object, or {} when it holds something else. Throws when it is not JSON. */
+export const readJson = (file: string): Record<string, unknown> => {
+  const value: unknown = JSON.parse(readFileSync(file, "utf-8"));
+  return isRecord(value) ? value : {};
+};
 
 export const text = (value: unknown): string =>
   typeof value === "string" ? value.trim() : "";

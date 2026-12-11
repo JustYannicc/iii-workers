@@ -63,18 +63,24 @@ export const effectSuppressionProblems = (
   const directives = text.split("\n").flatMap((line, index) =>
     line.split(/(?=@effect-diagnostics)/u).flatMap((part) => {
       const groups = EFFECT_DIRECTIVE.exec(part)?.groups;
-      return groups === undefined ? [] : [{ groups, number: index + 1 }];
+      return groups === undefined
+        ? []
+        : [
+            {
+              groups,
+              number: index + 1,
+              rules: (groups.rules ?? "").trim().split(/\s+/u),
+            },
+          ];
     })
   );
-  const problems = directives.flatMap(({ groups, number }) => [
+  const problems = directives.flatMap(({ groups, number, rules }) => [
     ...(groups.site === undefined
       ? [
           `${file}:${number}: an @effect-diagnostics directive for the whole file. Fix: one @effect-diagnostics-next-line on the line before each site`,
         ]
       : []),
-    ...(groups.rules ?? "")
-      .trim()
-      .split(/\s+/u)
+    ...rules
       .filter((rule) => !/^\w+:off$/u.test(rule))
       .map(
         (rule) =>
@@ -86,10 +92,7 @@ export const effectSuppressionProblems = (
           `${file}:${number}: an @effect-diagnostics directive without a reason. Fix: say why after \` -- \`, or fix what it hides`,
         ]),
   ]);
-  const count = directives.reduce(
-    (sum, { groups }) => sum + (groups.rules ?? "").trim().split(/\s+/u).length,
-    0
-  );
+  const count = directives.reduce((sum, { rules }) => sum + rules.length, 0);
   if (count === allowed) {
     return problems;
   }
@@ -103,21 +106,27 @@ export const effectSuppressionProblems = (
   ];
 };
 
-/** Every tracked TypeScript file in the repository (`.ts`, `.tsx`, `.mts`, `.cts`). */
+/** The tracked TypeScript files (`.ts`, `.tsx`, `.mts`, `.cts`) under `paths`, or all of them. */
+export const trackedTypeScript = (
+  root: string,
+  paths: readonly string[] = []
+): string[] =>
+  execFileSync(
+    "git",
+    ["ls-files", "--", ...(paths.length > 0 ? paths : ["."])],
+    { cwd: root, encoding: "utf-8" }
+  )
+    .split("\n")
+    .filter((file) => /\.(?:ts|tsx|mts|cts)$/u.test(file));
+
+/** The directive problems in every tracked TypeScript file of the repository. */
 export const lintDirectiveProblems = (root: string): string[] => {
   const texts = new Map<string, string>();
-  for (const file of execFileSync(
-    "git",
-    ["ls-files", "*.ts", "*.tsx", "*.mts", "*.cts"],
-    {
-      cwd: root,
-      encoding: "utf-8",
-    }
-  ).split("\n")) {
+  for (const file of trackedTypeScript(root)) {
     try {
       texts.set(file, readFileSync(path.join(root, file), "utf-8"));
     } catch {
-      // The empty last line, or listed but deleted in the working tree.
+      // Listed but deleted in the working tree.
     }
   }
   return [

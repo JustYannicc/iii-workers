@@ -25,6 +25,7 @@ import {
   isRecord,
   manifestProblems,
   permissionProblems,
+  readJson,
   text,
   tsconfigProblems,
 } from "./worker-shape.ts";
@@ -32,10 +33,6 @@ import type { Registered } from "./worker-shape.ts";
 import { uiProblems } from "./worker-ui.ts";
 
 const root = path.resolve(import.meta.dirname, "..");
-const readJson = (file: string): Record<string, unknown> => {
-  const value: unknown = JSON.parse(readFileSync(file, "utf-8"));
-  return isRecord(value) ? value : {};
-};
 const rootPackage = readJson(path.join(root, "package.json"));
 const sdk = text(
   isRecord(rootPackage.devDependencies)

@@ -2,17 +2,19 @@
 // `Schema.Finite` and `Schema.NumberFromString` becomes `Schema.FiniteFromString`. Both refuse
 // NaN and ±Infinity, which this repository's contracts never carry (AGENTS.md: numbers are
 // `Schema.Finite` or `Schema.Int`). Left alone: a `Schema.Number` already checked with `isInt` or
-// `isFinite`, which the diagnostic accepts, and a line under a `schemaNumber:off` directive. Whether a number is an integer is a judgement,
-// so `Schema.Int` stays yours: read the diff. Rerunnable; a second run changes nothing.
+// `isFinite`, which the diagnostic accepts, and a line under a `schemaNumber:off` directive.
+// Whether a number is an integer is a judgement, so `Schema.Int` stays yours: read the diff.
+// Rerunnable; a second run changes nothing.
 //   pnpm schema-number                    every tracked TypeScript file
 //   pnpm schema-number workers/notes      the files under these paths
 //   pnpm schema-number --check            list what it would change, and fail if anything
-import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
+import { trackedTypeScript } from "./lint-directives.ts";
+
 /** A check after the schema that the diagnostic accepts: whole or finite numbers only. */
-const ACCEPTED = String.raw`\.check\(Schema\.is(?:Int|Finite)\(|\.pipe\(Schema\.check\(Schema\.is(?:Int|Finite)\(`;
+const ACCEPTED = String.raw`\s*\.\s*check\(\s*Schema\.is(?:Int|Finite)\(|\s*\.\s*pipe\(\s*Schema\.check\(\s*Schema\.is(?:Int|Finite)\(`;
 const NUMBER = new RegExp(String.raw`\bSchema\.Number(?!\w|${ACCEPTED})`, "gu");
 const NUMBER_FROM_STRING = new RegExp(
   String.raw`\bSchema\.NumberFromString(?!\w|${ACCEPTED})`,
@@ -108,14 +110,18 @@ export const codeMask = (text: string): boolean[] => {
 
 /** `text` with the mechanical part fixed, and how many uses changed. */
 export const rewrite = (text: string): { text: string; changed: number } => {
+  if (!text.includes("Schema.Number")) {
+    return { changed: 0, text };
+  }
   const code = codeMask(text);
-  const lines = text.split("\n");
-  const lineAt = (offset: number) =>
-    text.slice(0, offset).split("\n").length - 1;
-  const kept = (offset: number) => {
-    const line = lineAt(offset);
-    return line > 0 && KEPT.test(lines[line - 1] ?? "");
+  /** The line before the one `offset` is on. */
+  const lineBefore = (offset: number) => {
+    const start = text.lastIndexOf("\n", offset - 1);
+    return start === -1
+      ? ""
+      : text.slice(text.lastIndexOf("\n", start - 1) + 1, start);
   };
+  const kept = (offset: number) => KEPT.test(lineBefore(offset));
   let changed = 0;
   const replace =
     (to: string) =>
@@ -138,13 +144,7 @@ const main = () => {
   const args = process.argv.slice(2);
   const check = args.includes("--check");
   const paths = args.filter((arg) => arg !== "--check");
-  const files = execFileSync(
-    "git",
-    ["ls-files", "--", ...(paths.length > 0 ? paths : ["."])],
-    { cwd: root, encoding: "utf-8" }
-  )
-    .split("\n")
-    .filter((file) => /\.(?:ts|tsx|mts|cts)$/u.test(file));
+  const files = trackedTypeScript(root, paths);
   let total = 0;
   for (const file of files) {
     const before = readFileSync(path.join(root, file), "utf-8");

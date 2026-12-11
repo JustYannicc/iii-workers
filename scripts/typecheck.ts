@@ -9,25 +9,41 @@
 // fails, so a branch sees all of its findings at once.
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
+import { existsSync, readdirSync, realpathSync } from "node:fs";
 import { createRequire } from "node:module";
 import { availableParallelism } from "node:os";
 import path from "node:path";
 import { text } from "node:stream/consumers";
 
-import { isRecord, projectsOf, text as textOf } from "./worker-shape.ts";
+import {
+  isRecord,
+  projectsOf,
+  readJson,
+  text as textOf,
+  TYPECHECK,
+} from "./worker-shape.ts";
 
 const root = path.resolve(import.meta.dirname, "..");
 const TSC = path.join(root, "node_modules/typescript/bin/tsc");
-const EFFECT_TSGO = path.join(
-  root,
-  "node_modules/@effect/tsgo/dist/effect-tsgo.cjs"
-);
+/** effect-tsgo's entry, from its package.json: the 0.x package may move it. */
+const EFFECT_TSGO = (() => {
+  const manifest = createRequire(import.meta.filename).resolve(
+    "@effect/tsgo/package.json"
+  );
+  const { bin } = readJson(manifest);
+  return path.join(
+    path.dirname(manifest),
+    textOf(isRecord(bin) ? bin["effect-tsgo"] : bin)
+  );
+})();
 
 const DIAGNOSTIC =
   /^(?:(?<file>.+)\((?<line>\d+),(?<column>\d+)\): )?(?<category>error|warning|suggestion|message) TS(?<code>\d+): /u;
 
-/** A checker's report, split into plain TypeScript and Effect diagnostics, each with its lines. */
+/**
+ * A checker's report: TypeScript's own diagnostics, and Effect's that fail the check (errors and
+ * warnings), each with its lines.
+ */
 export const diagnosticsOf = (output: string) => {
   const plain = new Map<string, string[]>();
   const effect = new Map<string, string[]>();
@@ -46,21 +62,22 @@ export const diagnosticsOf = (output: string) => {
         ? ""
         : `${found.file}(${found.line},${found.column}): `;
     const key = `${where}${found.category} TS${found.code}`;
-    const into = found.code?.startsWith("377") === true ? effect : plain;
+    const isEffect = found.code?.startsWith("377") === true;
+    // Effect's suggestions and messages never fail the check, so they are not kept.
+    if (
+      isEffect &&
+      (found.category === "suggestion" || found.category === "message")
+    ) {
+      current = undefined;
+      continue;
+    }
+    const into = isEffect ? effect : plain;
     current = into.get(key) ?? [];
     current.push(line);
     into.set(key, current);
   }
   return { effect, plain };
 };
-
-/** Effect's diagnostics that fail the check: errors and warnings. */
-const failing = (effect: ReadonlyMap<string, string[]>) =>
-  [...effect]
-    .filter(
-      ([key]) => !key.includes(" suggestion ") && !key.includes(" message ")
-    )
-    .flatMap(([, lines]) => lines);
 
 /** Why tsrs cannot run here, or undefined when it can. */
 const tsrsMissing = (): string | undefined => {
@@ -127,7 +144,7 @@ export const projectProblems = (
     return problems;
   }
   const theirs = diagnosticsOf(tsrs.output);
-  const effect = failing(theirs.effect);
+  const effect = [...theirs.effect.values()].flat();
   if (effect.length > 0) {
     problems.push(
       `${name}: Effect's diagnostics (tsrs). Fix them, or keep one on purpose as AGENTS.md says.\n${effect.join("\n")}`
@@ -191,14 +208,13 @@ const main = async () => {
   const projects = [
     ...(given.length > 0 ? [] : [{ dir: ".", tsconfig: "tsconfig.json" }]),
     ...packagesOf(given).flatMap((dir) => {
-      const pkg: unknown = JSON.parse(
-        readFileSync(path.join(root, dir, "package.json"), "utf-8")
+      const { scripts } = readJson(path.join(root, dir, "package.json"));
+      const found = projectsOf(
+        textOf(isRecord(scripts) ? scripts.typecheck : undefined)
       );
-      const scripts = isRecord(pkg) && isRecord(pkg.scripts) ? pkg.scripts : {};
-      const found = projectsOf(textOf(scripts.typecheck));
       if (found === undefined) {
         unreadable.push(
-          `${dir}: its typecheck script is not \`tsc --noEmit -p <tsconfig>\` (\`&&\` for more), so no project of it is checked. Fix: "typecheck": "tsc --noEmit -p tsconfig.json"`
+          `${dir}: its typecheck script is not \`tsc --noEmit -p <tsconfig>\` (\`&&\` for more), so no project of it is checked. Fix: "typecheck": "${TYPECHECK}"`
         );
         return [];
       }

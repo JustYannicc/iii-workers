@@ -48,6 +48,7 @@ await test("what the diagnostic accepts and what is kept on purpose stay", () =>
     "/**\n * Schema.Number in a doc comment\n */",
     `const m = \`a ${open}'b'} Schema.Number\`;`,
     "const D = Schema.NumberFromString.check(Schema.isInt());",
+    "const E = Schema.Number.pipe(\n  Schema.check(Schema.isInt())\n);",
   ].join("\n");
   assert.deepEqual(rewrite(kept), { changed: 0, text: kept });
 });
