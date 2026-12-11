@@ -21,6 +21,7 @@ import {
   ok,
   refusal,
   summaries,
+  weighIn,
   withings,
 } from "./fixtures.ts";
 
@@ -36,6 +37,11 @@ const pulled = async (
 };
 
 const day = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+
+const keysOf = (out: PullOutput) =>
+  out.records.flatMap((record) =>
+    record.type === "sample" ? [record.key] : []
+  );
 
 const find = (records: readonly HealthRecord[], key: string) =>
   records.find((record) => "key" in record && record.key === key);
@@ -428,5 +434,48 @@ await test("a night Withings got from another app, with only time asleep, counts
     sleepOf({ ...night, data: { ...night.data, asleepduration: 18_660 } }, [])
       .stage_seconds?.asleep,
     undefined
+  );
+});
+
+await test("a page larger than one answer is handed in over two pulls, none twice, each answer within the layer's limit", async () => {
+  // 1800 weigh-ins of three layer kinds each: 5400 records on one Getmeas page.
+  const big = {
+    ...measures(),
+    measuregrps: Array.from({ length: 1800 }, (_, index) => ({
+      ...weighIn,
+      grpid: 10_000 + index,
+      measures: weighIn.measures.slice(0, 3),
+    })),
+  };
+  const pages = fake({
+    "/measure getmeas": (sent) =>
+      sent.query?.lastupdate === "0" ? ok(big) : undefined,
+  });
+  const first = await pulled(withings(pages, { recentDays: 0 }));
+  assert.ok(first.records.length <= 5000);
+  assert.equal(first.more, true);
+  const half = readCursor(first.cursor, "").cursor.sweeps.meas;
+  // The watermark and offset stay on the page until all of it is handed in.
+  assert.deepEqual(half, { since: 0, skip: 4900, started: 1_765_500_000 });
+
+  const again = withings(pages, { recentDays: 0 });
+  const second = await pulled(again, first.cursor);
+  assert.ok(second.records.length <= 5000);
+  const meas = again.sent.find((sent) => actionOf(sent) === "/measure getmeas");
+  assert.deepEqual(
+    [meas?.query?.lastupdate, meas?.query?.offset],
+    ["0", undefined]
+  );
+
+  const handed = [...keysOf(first), ...keysOf(second)];
+  assert.equal(handed.length, 5400);
+  assert.equal(new Set(handed).size, 5400);
+  assert.deepEqual(readCursor(second.cursor, "").cursor.sweeps.meas, {
+    since: 1_765_500_000 - 600,
+  });
+  // The rest of the pull went on as usual: both nights with their stages.
+  assert.equal(
+    second.records.filter((record) => record.type === "sleep").length,
+    2
   );
 });

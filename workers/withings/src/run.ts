@@ -76,16 +76,23 @@ export class Run {
     this.requests[name] = (this.requests[name] ?? 0) + 1;
   }
 
-  /**
-   * Whether a page's records still fit in this pull's answer. The first page always does, so a
-   * pull moves the cursor on even when one page alone is larger than the budget.
-   */
+  /** Whether a page's records still fit in this pull's answer. */
   fits(page: Page): boolean {
-    const held = this.records.size + this.memory.size;
     return (
-      held === 0 ||
-      held + page.records.length + page.nights.length <= MOST_RECORDS
+      this.records.size +
+        this.memory.size +
+        page.records.length +
+        page.nights.length <=
+      MOST_RECORDS
     );
+  }
+
+  /**
+   * How many more records this pull's answer can take. Nights are not records until their
+   * stages are read, and those few fit in what MOST_RECORDS leaves below the layer's limit.
+   */
+  room(): number {
+    return Math.max(0, MOST_RECORDS - this.records.size);
   }
 
   /** Keep a page's records, and its nights until their stages are read. */

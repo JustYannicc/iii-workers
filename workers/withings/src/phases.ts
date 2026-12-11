@@ -5,7 +5,7 @@ import { Effect } from "effect";
 import type { SleepSegment, SleepSummary } from "./answers.ts";
 import { GETSUMMARY, SLEEPGET } from "./api.ts";
 import { RATE_LIMITED } from "./contracts.ts";
-import { caughtUp, nextSweep, SWEEPS } from "./cursor.ts";
+import { caughtUp, nextSweep, partSweep, SWEEPS } from "./cursor.ts";
 import type { SweepKind } from "./cursor.ts";
 import { sleepOf } from "./mapping.ts";
 import { ENDPOINTS, piecesOfNight, readPage, readSegments } from "./reads.ts";
@@ -42,7 +42,12 @@ const rangeOf = (run: Run, kind: SweepKind): Range => {
       };
 };
 
-/** One page of one sweep. False when the page did not fit, so the pull stops sweeping. */
+/**
+ * One page of one sweep. A page with more records than this pull can still hand in is handed in
+ * as far as it fits: the sweep stays on that page (same offset, same watermark) with how many
+ * went in, the next pull starts with it and goes on from there, and this pull stops sweeping.
+ * False then. Nights are not records yet: they all wait for their stages, whatever fits.
+ */
 const sweepOnce = (run: Run, kind: SweepKind) =>
   Effect.gen(function* sweeping() {
     const sweep = run.sweeps[kind];
@@ -53,19 +58,24 @@ const sweepOnce = (run: Run, kind: SweepKind) =>
       rangeOf(run, kind),
       sweep.offset
     );
-    if (!run.fits(page)) {
-      return false;
-    }
-    run.keep(page);
+    const started = sweep.started ?? page.servertime ?? run.now;
     for (const night of page.nights) {
+      run.memory.set(night.id, night);
       run.queue.set(night.id, night.date);
     }
+    const skip = sweep.skip ?? 0;
+    const rest = page.records.slice(skip);
+    const room = run.room();
+    for (const record of rest.slice(0, room)) {
+      run.hand(record);
+    }
+    if (rest.length > room) {
+      run.sweeps[kind] = partSweep(sweep, skip + room, started);
+      run.turn = SWEEPS.indexOf(kind);
+      return false;
+    }
     run.turn = SWEEPS.indexOf(kind) + 1;
-    run.sweeps[kind] = nextSweep(
-      sweep,
-      page,
-      sweep.started ?? page.servertime ?? run.now
-    );
+    run.sweeps[kind] = nextSweep(sweep, page, started);
     if (caughtUp(run.sweeps[kind])) {
       run.swept.add(kind);
     }

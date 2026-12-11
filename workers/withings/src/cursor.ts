@@ -7,12 +7,14 @@ import { Schema } from "effect";
  * One endpoint's sweep through what changed. `since` is the `lastupdate` it asks from; `from`, in
  * its place, a first pull that starts at a day (the backfillFrom setting). `offset` is the next
  * page of a sweep under way, and `started` when that sweep began, by Withings' clock where it
- * says.
+ * says. `skip` is how many records of that page earlier pulls handed in already, for a page
+ * larger than one pull's answer: the next pull asks for the same page and goes on from there.
  */
 const Sweep = Schema.Struct({
   from: Schema.optionalKey(Schema.String),
   offset: Schema.optionalKey(Schema.Finite),
   since: Schema.optionalKey(Schema.Finite),
+  skip: Schema.optionalKey(Schema.Int),
   started: Schema.optionalKey(Schema.Finite),
 });
 export type Sweep = typeof Sweep.Type;
@@ -83,18 +85,36 @@ export const inTurn = (turn: number | undefined): SweepKind[] => {
 
 /** Whether a sweep has caught up: it asks only for what changed since a watermark. */
 export const caughtUp = (sweep: Sweep): boolean =>
-  sweep.from === undefined && sweep.offset === undefined;
+  sweep.from === undefined &&
+  sweep.offset === undefined &&
+  sweep.skip === undefined;
 
 // How far a new watermark reaches back before the sweep began: what changed while it paged is
 // read again rather than missed.
 const OVERLAP_SECONDS = 600;
 
-/** The sweep after a page: on to the next page, or caught up with a new watermark. */
+/** The sweep after a page handed in whole: on to the next page, or caught up with a new watermark. */
 export const nextSweep = (
   sweep: Sweep,
   page: { readonly more: boolean; readonly offset: number | undefined },
   started: number
 ): Sweep =>
   page.more && page.offset !== undefined
-    ? { ...sweep, offset: page.offset, started }
+    ? {
+        ...(sweep.from === undefined ? {} : { from: sweep.from }),
+        ...(sweep.since === undefined ? {} : { since: sweep.since }),
+        offset: page.offset,
+        started,
+      }
     : { since: Math.max(0, started - OVERLAP_SECONDS) };
+
+/** The same page again next time, its first `skip` records already handed in. */
+export const partSweep = (
+  sweep: Sweep,
+  skip: number,
+  started: number
+): Sweep => ({
+  ...sweep,
+  skip,
+  started,
+});
