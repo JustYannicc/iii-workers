@@ -1,0 +1,109 @@
+/* oxlint-disable no-redeclare -- a schema and its type share a name. */
+// A member's own, as that member: enrolments, memberships, course registrations, and
+// enrolling and withdrawing.
+import { Schema } from "effect";
+import { defineFunction } from "iii-effect/contract";
+
+import {
+  EnrolmentClosed,
+  EnrolmentRefused,
+  EnrolmentUnknown,
+  LessonCancelled,
+  NoSuchLesson,
+  NotEnrollable,
+  NotOpenYet,
+  SignedInFailure,
+  WithdrawalRefused,
+} from "../failures.ts";
+import {
+  account,
+  LessonId,
+  Membership,
+  MyEnrolment,
+  optional,
+  Registration,
+  writes,
+} from "../shapes.ts";
+
+export const listEnrolments = defineFunction({
+  description:
+    "The member's lesson enrolments, coming or past, with each one's state and place number.",
+  error: SignedInFailure,
+  id: "asvz::enrolments::list",
+  input: Schema.Struct({
+    account,
+    when: optional(
+      Schema.Literals(["coming", "past", "all"]),
+      "coming unless given."
+    ),
+  }),
+  output: Schema.Struct({ enrolments: Schema.Array(MyEnrolment) }),
+  readOnly: true,
+});
+
+export const getEnrolment = defineFunction({
+  description:
+    "Whether the member is enrolled in one lesson, with the state and place number.",
+  error: SignedInFailure,
+  id: "asvz::enrolments::get",
+  input: Schema.Struct({ account, lesson_id: LessonId }),
+  output: Schema.Struct({
+    enrolled: Schema.Boolean,
+    enrolment: Schema.NullOr(MyEnrolment),
+  }),
+  readOnly: true,
+});
+
+export const enrol = defineFunction({
+  description:
+    "Enrols the member in a lesson: one attempt, made now, as the lesson page's button does, then the place read back. Before enrolment opens it fails with NotOpenYet, saying when it opens; already enrolled, it returns that enrolment. The worker never enrols by itself, and never tries again on its own.",
+  error: Schema.Union([
+    SignedInFailure,
+    NoSuchLesson,
+    NotOpenYet,
+    EnrolmentClosed,
+    NotEnrollable,
+    LessonCancelled,
+    EnrolmentRefused,
+    EnrolmentUnknown,
+  ]),
+  ...writes,
+  id: "asvz::enrolments::create",
+  input: Schema.Struct({ account, lesson_id: LessonId }),
+  output: Schema.Struct({
+    already: Schema.Boolean.annotate({
+      description: "The member was enrolled before this call.",
+    }),
+    enrolment: MyEnrolment,
+  }),
+});
+
+export const withdraw = defineFunction({
+  description:
+    "Withdraws the member from a lesson they are enrolled in. ASVZ allows it until the lesson's cancel_until.",
+  error: Schema.Union([SignedInFailure, WithdrawalRefused]),
+  ...writes,
+  id: "asvz::enrolments::delete",
+  input: Schema.Struct({ account, lesson_id: LessonId }),
+  output: Schema.Struct({ withdrawn: Schema.Boolean }),
+});
+
+export const listMemberships = defineFunction({
+  description:
+    "The member's ASVZ memberships, with what each is and from when until when it is valid.",
+  error: SignedInFailure,
+  id: "asvz::memberships::list",
+  input: Schema.Struct({ account }),
+  output: Schema.Struct({ memberships: Schema.Array(Membership) }),
+  readOnly: true,
+});
+
+export const listRegistrations = defineFunction({
+  description:
+    "The member's course registrations (courses are registered and paid for, unlike lessons), with each one's state, waitlist included.",
+  error: SignedInFailure,
+  id: "asvz::registrations::list",
+  input: Schema.Struct({ account }),
+  output: Schema.Struct({ registrations: Schema.Array(Registration) }),
+  readOnly: true,
+});
