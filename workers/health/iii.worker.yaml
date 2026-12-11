@@ -1,0 +1,19 @@
+iii: v1
+name: health
+language: javascript
+description: Health and body data from every source as one set of primitives, kept in the engine and synced, with samples, daily summaries, sleep, workouts and what changed since.
+deploy: bundle
+manifest: package.json
+license: Apache-2.0
+repo: https://github.com/JustYannicc/iii-workers
+tags:
+  - layer
+  - health
+  - sleep
+  - fitness
+  - wearables
+  - quantified-self
+  - sync
+scripts:
+  start: node dist/index.js
+iii_engine_version: ">=0.27.0 <0.28.0"
