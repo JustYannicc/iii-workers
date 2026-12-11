@@ -81,3 +81,5 @@ The greeter's page is 64 KB gzipped: Effect's runtime, Schema and atoms, and a f
 ## Scope
 
 It covers pages in iii's console. The atoms, `query` and `action` need only an `IIIWorker`, which `consoleWorker` provides there.
+
+A page can call any function by id: `consoleWorker` passes every call to the console tab's client, as iii's own pages do, so a page keeps to its own worker's functions by convention. Scoping a page to its worker would be the console's change.
