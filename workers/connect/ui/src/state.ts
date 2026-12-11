@@ -101,6 +101,10 @@ export const shown = Atom.readable(
   }
 );
 
+// Kept alive, the three atoms below outlast the components that read them (a suite's row drawn
+// again keeps its problem and its sign-in in flight), but not the page: ConsolePage's registry is
+// made when the page opens and disposed when it closes, and every atom with it.
+
 /** What the page last said out loud, for its live region. */
 export const announcement = Atom.make<LiveAnnouncement | null>(null).pipe(
   Atom.keepAlive
