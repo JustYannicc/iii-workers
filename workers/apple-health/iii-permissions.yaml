@@ -1,0 +1,15 @@
+# Agent permissions for the apple-health worker. First match wins.
+#
+# Reading an import's progress changes nothing, so an agent may do it without approval.
+# apple-health::import is left out: it writes a person's whole Apple Health history into the
+# health layer, so an agent's call waits for a person's approval. apple-health::on-config-change
+# is the settings reload hook: the engine calls it, agents may not.
+#
+# No process loads this file at runtime: the live policy is the approval-gate configuration
+# entry of the deployment. This file records the posture the worker is written for.
+version: 1
+
+rules:
+  - "!apple-health::on-config-change"
+  - apple-health::imports::get
+  - apple-health::imports::list
