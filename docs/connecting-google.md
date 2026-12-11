@@ -1,6 +1,6 @@
 # Connecting the Google suite
 
-What an engine needs before its Google workers act for real accounts: `gmail`, `google-drive`, `google-docs`, `google-sheets`, `google-slides`, `google-forms`, `google-calendar`, `google-contacts`, `google-meet`, `google-photos` and `google-admin`. Every one of them was proven against a stand-in for connect and a fake of its Google API (see [`packages/google-suite`](https://github.com/JustYannicc/iii-workers/blob/main/packages/google-suite/README.md#proving-a-google-worker-without-a-google-account)); none has signed in to Google. It describes the workers as they stand once the Google pull requests open beside it have merged (the calendar follow-up, `google-docs`, and Forms and Slides calling `google-drive`). This page is for whoever runs the engine and for the people who connect their accounts.
+What an engine needs before its Google workers act for real accounts: `gmail`, `google-drive`, `google-docs`, `google-sheets`, `google-slides`, `google-forms`, `google-calendar`, `google-contacts`, `google-meet`, `google-photos` and `google-admin`. Every one of them was proven against a stand-in for connect and a fake of its Google API (see [`packages/google-suite`](https://github.com/JustYannicc/iii-workers/blob/main/packages/google-suite/README.md#proving-a-google-worker-without-a-google-account)); none has signed in to Google. This page is for whoever runs the engine and for the people who connect their accounts.
 
 ## One OAuth client for the whole suite
 

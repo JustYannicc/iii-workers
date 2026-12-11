@@ -43,7 +43,7 @@ export const TEMPLATES: readonly string[] = ["greeter", "sample-service"];
 
 /**
  * iii's own workers: every manifest in github.com/iii-hq/workers, and those iii publishes from
- * elsewhere, as of 8 December 2026. `isPublished` also asks the registry, which knows newer ones.
+ * elsewhere. `isPublished` also asks the registry, which knows newer ones.
  */
 export const STOCK: readonly string[] = [
   "a2ui",

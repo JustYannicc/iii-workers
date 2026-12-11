@@ -10,7 +10,7 @@ What we would change in other people's software so that ours works, and what we 
 
 An entry marked _security_ describes a way to read or change what one should not. It never goes into a public pull request or issue with a recipe: iii has no security policy and private reporting is off on both repositories, so those wait for a private channel (the only address iii publishes is its team address) or go out as a neutral change that does not describe the weakness.
 
-Every entry was checked on 8 December 2026 against iii `ba3b5fe` (0.28.0-rc.4), iii-hq/workers `50b5ade`, evlog `11890d1` (and `v3` `09e9bcd`) and Effect-TS/effect `e9c5f23` (effect 4.2.1; Effect 4 moved there from the archived effect-smol), and against each repository's open and closed issues and pull requests. Versions in an entry are the versions at those heads unless it says otherwise. Run `pnpm upstream` after changing a status line; CI runs `pnpm upstream --check`.
+Every entry was checked against iii `ba3b5fe` (0.28.0-rc.4), iii-hq/workers `50b5ade`, evlog `11890d1` (and `v3` `09e9bcd`) and Effect-TS/effect `e9c5f23` (effect 4.2.1; Effect 4 moved there from the archived effect-smol), and against each repository's open and closed issues and pull requests. Versions in an entry are the versions at those heads unless it says otherwise. Run `pnpm upstream` after changing a status line; CI runs `pnpm upstream --check`.
 
 <!-- pnpm upstream: from here -->
 

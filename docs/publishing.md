@@ -38,4 +38,4 @@ The worker has to be running and connected to the engine while publishing: the r
 
 ## Dependencies on other workers
 
-A worker that calls another worker's functions depends on it at run time, but `pack-worker` writes no `dependencies` into the bundle's manifest. iii's docs (checked 4 December 2026) say the manifest holds "semver dependencies" without saying their shape, or whether the registry installs them alongside the worker; declaring them would also require every callee to be published first. Until that is documented, a worker's README names the workers it calls, and its calls fail with `function_not_found` when they are absent.
+A worker that calls another worker's functions depends on it at run time, but `pack-worker` writes no `dependencies` into the bundle's manifest. iii's docs say the manifest holds "semver dependencies" without saying their shape, or whether the registry installs them alongside the worker; declaring them would also require every callee to be published first. Until that is documented, a worker's README names the workers it calls, and its calls fail with `function_not_found` when they are absent.

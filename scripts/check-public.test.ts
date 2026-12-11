@@ -4,7 +4,9 @@ import { test } from "node:test";
 
 import {
   allowedByMarker,
+  attribution,
   denyRule,
+  flaggedLines,
   INLINE_ALLOW,
   problems,
 } from "./public-patterns.ts";
@@ -108,4 +110,115 @@ await test("an inline allow needs a reason", () => {
     INLINE_ALLOW.test("x // check-public: allow an SSRF guard's range")
   );
   assert.ok(!INLINE_ALLOW.test("x // check-public: allow"));
+});
+
+await test("links to agent threads and notes on how the work was organised are flagged", () => {
+  for (const line of [
+    // check-public: allow-next-line a fixture of what the rule refuses
+    "See [the UI thread](t3-thread://v2/abc/mcp:def).",
+    j("A review ", "found two gaps; both fixed in round ", "2."),
+    j("The coord", "inator merges it; the next ", "PR adds the rest."),
+  ]) {
+    assert.ok(problems(line).length > 0, line);
+  }
+  for (const line of [
+    "The clock fires on the next process's first sweep.",
+    "Math.round(4.2) rounds; a round trip costs 20 ms.",
+  ]) {
+    assert.deepEqual(problems(line), [], line);
+  }
+});
+
+// Each is a line from a description or a commit message that told how the work went.
+const processLines = [
+  j("Two review ", "rounds ran: three reviewers."),
+  j("Checked by a fresh ", "Opus defect review."),
+  j("Five rounds of ", "independent review."),
+  j("Fix what the review ", "of the store found."),
+  j("From ", "review:"),
+  j("Waits on ", "#131."),
+  j("Stacked ", "on this one."),
+  j("Turned on in a follow", "-up pull request."),
+  j("## Connection ", "day"),
+  j("The worker ", "ran from a lap", "top against a real engine."),
+  j("Tested on ", "a Mac with demo devices."),
+  j("Proven from ", "a dev machine."),
+  j("The UI is be", "ing built."),
+  j("Collections: not built ", "yet."),
+  j("Checked ", "8 December 2026 against the docs."),
+  j("iii's docs (", "December 2026) say so."),
+  j("Fix what the review of the reader behind web ", "found."),
+  j("From the second ", "review:"),
+  j("The question was put to them by the web-sessions ", "thread."),
+  j("Back", "log A3 is done."),
+  j("The README opening (", "A8)."),
+  j("The kit will expose them in a follow", "-up."),
+  j("The follow", "-up here waits on it."),
+];
+
+await test("in a description or a commit message, review talk, plans, models, places and dates are flagged", () => {
+  for (const line of processLines) {
+    assert.ok(problems(line, [], { text: true }).length > 0, line);
+  }
+});
+
+await test("in files, a worker's own words pass: NotOffered routes, model ids, a service's reviews", () => {
+  for (const line of [
+    j("// The failure of a function whose route is not built ", "yet."),
+    j('model: "claude-', 'haiku-5-5",'),
+    "const reviews = (found.reviews ?? []).map((review) => review.text);",
+    "reviewers: found.reviewerResponses?.length ?? 0,",
+    "Two rounds of a chat: the tool call and its result.",
+    "From a laptop to an engine on another machine: 7.3 ms added.",
+    "node --test workers/home/tests/*.test.ts",
+    j(".claude/settings", ".local.json is a person's own."),
+    "A passkey check would close that; it is not built.",
+  ]) {
+    assert.deepEqual(problems(line), [], line);
+  }
+});
+
+await test("the attribution lines are allowed, and nothing else on their pattern", () => {
+  assert.ok(
+    attribution(
+      j("Co-Authored-By: Claude ", "Opus 5.5 <noreply", "@anthropic.com>")
+    )
+  );
+  assert.ok(
+    attribution(
+      j("🤖 Generated with [Claude Code](https://claude.com/claude", "-code)")
+    )
+  );
+  assert.ok(
+    !attribution(j("Co-Authored-By: Someone <some", "one@", "corp.co>"))
+  );
+  assert.ok(!attribution(j("Reviewed by Claude ", "Opus 5.5")));
+});
+
+await test("in a description or a commit message, a chat product's own threads and follow-up questions pass", () => {
+  for (const line of [
+    "Follow-up questions are asked in the same thread of the conversation.",
+    "It drafts the follow-up email and sends it.",
+    "A reply goes to the email thread it answers.",
+    "Stores objects in S3 (S3) and draws headings (H1).",
+  ]) {
+    assert.deepEqual(problems(line, [], { text: true }), [], line);
+  }
+});
+
+await test("a failure names the words that matched", () => {
+  const [why] = problems(j("Waits on ", "#131."), [], { text: true });
+  assert.ok((why ?? "").includes(j('"Waits on ', '#1"')), why);
+});
+
+await test("a marker allows a line of a file, never a line of a description or a commit message", () => {
+  const lines = [
+    "// check-public: allow-next-line a sample",
+    j("Two review ", "rounds ran."),
+  ];
+  assert.deepEqual(flaggedLines({ lines, name: "notes.ts", text: false }), []);
+  assert.equal(
+    flaggedLines({ lines, name: "description", text: true }).length,
+    1
+  );
 });
