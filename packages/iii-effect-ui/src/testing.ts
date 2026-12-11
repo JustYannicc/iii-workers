@@ -30,12 +30,16 @@ export const fakeConsole = (
   const observers: { readonly source: string; readonly target: string }[] = [];
   const calls: { readonly functionId: string; readonly payload: unknown }[] =
     [];
+  /** Each call's timeout in milliseconds, as the page asked for it; in the order of `calls`. */
+  const timeouts: (number | undefined)[] = [];
   let refuseObserve = false;
   const call = async <T>(
     functionId: string,
-    payload?: Record<string, unknown>
+    payload?: Record<string, unknown>,
+    options?: { readonly timeoutMs?: number }
   ): Promise<T> => {
     calls.push({ functionId, payload });
+    timeouts.push(options?.timeoutMs);
     // Answered a turn later, as the engine would.
     const value: unknown = await Promise.resolve(answer(functionId, payload));
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the fake answers for every T.
@@ -86,6 +90,7 @@ export const fakeConsole = (
     },
     iii,
     observers,
+    timeouts,
     /** A registry whose atoms reach the engine through this console. */
     registry: () =>
       AtomRegistry.make({ initialValues: [[consoleClient, iii]] }),

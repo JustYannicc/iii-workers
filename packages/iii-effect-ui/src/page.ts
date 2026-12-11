@@ -9,7 +9,7 @@ import type * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import * as Stream from "effect/Stream";
 import { call, IIIWorker } from "iii-effect/client";
-import type { ObserveSource } from "iii-effect/client";
+import type { CallOptions, ObserveSource } from "iii-effect/client";
 import type { CallFailed, FunctionSpec } from "iii-effect/contract";
 
 import { consoleWorker } from "./console.ts";
@@ -169,20 +169,27 @@ const isReader = <I>(input: I | Reader<I>): input is Reader<I> =>
  * again each time one of `refreshOn` runs (without `refreshOn`, when the person comes back to the
  * tab); while it does, the last output stays shown (`waiting`). `input` may read other atoms
  * (`(get) => ({ name: get(name) })`): it reads again when they change, with the same watcher.
- * Define queries once, at module level or in an `Atom.family`, not while rendering.
+ * `options` are `call`'s, such as `timeout` (the console's default without it). Define queries
+ * once, at module level or in an `Atom.family`, not while rendering.
  */
 export const query = <I, O, E>(
   contract: FunctionSpec<I, O, E>,
   input: I | Reader<I>,
-  refreshOn: readonly Source[] = []
+  refreshOn: readonly Source[] = [],
+  options: CallOptions = {}
 ): Atom.Atom<AsyncResult.AsyncResult<O, E | CallFailed>> => {
   const changed = consoleRuntime.atom(changes(refreshOn));
   return consoleRuntime.atom((get) => {
     get(changed);
-    return call(contract, isReader(input) ? input(get) : input);
+    return call(contract, isReader(input) ? input(get) : input, options);
   });
 };
 
-/** Calling a function as an atom: set it with the input, read its last `AsyncResult`. */
-export const action = <I, O, E>(contract: FunctionSpec<I, O, E>) =>
-  consoleRuntime.fn<I>()((input) => call(contract, input));
+/**
+ * Calling a function as an atom: set it with the input, read its last `AsyncResult`. `options`
+ * are `call`'s, such as `timeout`.
+ */
+export const action = <I, O, E>(
+  contract: FunctionSpec<I, O, E>,
+  options: CallOptions = {}
+) => consoleRuntime.fn<I>()((input) => call(contract, input, options));
