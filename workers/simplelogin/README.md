@@ -117,6 +117,7 @@ What a subscriber may rely on:
 
 - **At least once:** the cursor in `state` moves only after every change of a poll was sent. Act once per `event_id`.
 - **Oldest first** within one poll.
+- **Two copies of the worker** may both poll and write the cursor, an older one last. That repeats changes, never loses one: a cursor is written only after everything before it was sent, and a change's `event_id` does not depend on where a poll started.
 - **While nothing observes, nothing is lost:** the cursor waits, and the first subscriber back gets what changed. While others observe, one that is away misses what they got.
 - **Across restarts** of the worker, a subscriber or the engine, it resumes from the cursor. The very first poll only marks where now is; so does a change of `events_account`.
 
