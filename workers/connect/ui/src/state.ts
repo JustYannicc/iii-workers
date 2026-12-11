@@ -44,11 +44,19 @@ export const CHANGES = [
   removeService,
 ] as const;
 
+// The list reads ask the engine which workers run and read state; none waits on anything outside
+// the engine.
+const READ_TIMEOUT = "20 seconds";
+
 /** The services a running worker offers now. */
-export const services = query(listServices, {}, CHANGES);
+export const services = query(listServices, {}, CHANGES, {
+  timeout: READ_TIMEOUT,
+});
 
 /** Every account, with its state. */
-export const accounts = query(listAccounts, {}, CHANGES);
+export const accounts = query(listAccounts, {}, CHANGES, {
+  timeout: READ_TIMEOUT,
+});
 
 /** Why a read failed, in words. */
 const failureText = <A, E>(
