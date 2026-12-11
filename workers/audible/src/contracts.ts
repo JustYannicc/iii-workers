@@ -1,0 +1,82 @@
+// What the worker offers: ids, typed input and output, typed failures, for callers to import as
+// `audible/contracts`. Every function takes `account`, the name of a connected Audible account;
+// without it the default account is used.
+export {
+  onPreorderArrived,
+  onPurchase,
+  onWishlistSale,
+  Arrival,
+  Purchase,
+  Sale,
+} from "./contracts/events.ts";
+export {
+  Chapter,
+  Copy,
+  DownloadFailed,
+  DownloadReason,
+  Stored,
+  downloadBook,
+} from "./contracts/download.ts";
+export {
+  BOOKMARKS_PLAN,
+  LibraryItem,
+  Mark,
+  Order,
+  Position,
+  getLibraryItem,
+  getPositions,
+  listBookmarks,
+  listLibrary,
+  listOrders,
+  addToCollection,
+  Collection,
+  COLLECTIONS_PLAN,
+  listCollections,
+  POSITION_PLAN,
+  setPosition,
+  addPlusTitle,
+  FINISHED_PLAN,
+  markFinished,
+  PLUS_PLAN,
+  rateBook,
+  RATING_PLAN,
+  removePlusTitle,
+  createCollection,
+  getStats,
+  removeFromCollection,
+  STATS_PLAN,
+} from "./contracts/library.ts";
+export {
+  CannotBuy,
+  Payment,
+  PriceChanged,
+  NotApproved,
+  RETURN_PLAN,
+  buyBook,
+  returnBook,
+} from "./contracts/purchase.ts";
+export {
+  Asin,
+  Book,
+  Failure,
+  Money,
+  NotOffered,
+  Price,
+  Refusal,
+  Series,
+  ServiceRefused,
+  UnexpectedAnswer,
+  account,
+  type Plan,
+} from "./contracts/shapes.ts";
+export {
+  Membership,
+  Product,
+  WishlistItem,
+  addToWishlist,
+  getAccount,
+  getBook,
+  listWishlist,
+  removeFromWishlist,
+  searchCatalog,
+} from "./contracts/store.ts";

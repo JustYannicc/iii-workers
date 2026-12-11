@@ -1,0 +1,17 @@
+iii: v1
+name: audible
+language: javascript
+description: A person's Audible library, listening progress, catalogue, wishlist, membership and purchases, playable copies of their books in storage, and events for new books and wishlist sales.
+deploy: bundle
+manifest: package.json
+license: Apache-2.0
+repo: https://github.com/JustYannicc/iii-workers
+tags:
+  - audible
+  - audiobooks
+  - library
+  - wishlist
+  - books
+scripts:
+  start: node dist/index.js
+iii_engine_version: ">=0.27.0 <0.28.0"

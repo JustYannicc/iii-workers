@@ -1,0 +1,110 @@
+// Stand-ins for what a copy touches besides Audible's API: iii's storage worker (in memory, with
+// signed PUTs answered by a server on loopback), Audible's download server, and connect's device
+// facts. They are served on the test worker like any function.
+import { once } from "node:events";
+import { createServer } from "node:http";
+
+import { Effect, Layer } from "effect";
+import { implement, serve } from "iii-effect";
+
+import { accountDevice } from "../src/device.ts";
+import { webFetch } from "../src/download.ts";
+import { getObject, headObject, presignUrl, putObject } from "../src/files.ts";
+
+/** Objects by `bucket/key`. */
+export type Objects = Map<string, Buffer>;
+
+/** A server on loopback: `files` by path for GET, and PUTs into `objects` under /put/<bucket>/<key>. */
+export const loopback = async (
+  files: Record<string, Buffer>,
+  objects: Objects
+) => {
+  const server = createServer((request, response) => {
+    const path = decodeURIComponent((request.url ?? "/").split("?")[0] ?? "/");
+    if (request.method === "PUT" && path.startsWith("/put/")) {
+      const chunks: Buffer[] = [];
+      request.on("data", (chunk: Buffer) => {
+        chunks.push(chunk);
+      });
+      request.on("end", () => {
+        objects.set(path.slice("/put/".length), Buffer.concat(chunks));
+        response.writeHead(200).end();
+      });
+      return;
+    }
+    const file = files[path];
+    if (request.method === "GET" && file) {
+      response.writeHead(200, {
+        "content-length": String(file.length),
+        "content-type": "audio/vnd.audible.aaxc",
+      });
+      response.end(file);
+      return;
+    }
+    response.writeHead(404).end();
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const address = server.address();
+  if (address === null || typeof address === "string") {
+    throw new Error("the loopback server has no port");
+  }
+  const { port } = address;
+  return {
+    close: async () => {
+      server.close();
+      await once(server, "close");
+    },
+    url: `http://127.0.0.1:${port}`,
+  };
+};
+
+/** iii's storage worker in memory, and connect's device facts for the account. */
+export const storageAndDevice = (
+  base: string,
+  objects: Objects,
+  device: typeof accountDevice.output.Type | null
+) =>
+  Layer.mergeAll(
+    serve(
+      implement(presignUrl, ({ bucket, key }) =>
+        Effect.succeed({
+          expires_at: "2099-01-01T00:00:00Z",
+          url: `${base}/put/${bucket}/${key}`,
+        })
+      ),
+      implement(putObject, ({ body, bucket, key }) =>
+        Effect.sync(() => {
+          objects.set(`${bucket}/${key}`, Buffer.from(body, "base64"));
+          return {};
+        })
+      ),
+      implement(headObject, ({ bucket, key }) => {
+        const found = objects.get(`${bucket}/${key}`);
+        return found === undefined
+          ? Effect.die(new Error(`OBJECT_NOT_FOUND ${key}`))
+          : Effect.succeed({ content_type: "audio/mp4", size: found.length });
+      }),
+      // iii's web worker, fetching for real from the loopback server.
+      implement(webFetch, ({ url }) =>
+        Effect.promise(async () => {
+          const answer = await fetch(url);
+          return {
+            body: Buffer.from(await answer.arrayBuffer()).toString("base64"),
+            ok: true,
+            status: answer.status,
+          };
+        })
+      ),
+      // A missing object fails the call, as the storage worker's OBJECT_NOT_FOUND does.
+      implement(getObject, ({ bucket, key }) => {
+        const found = objects.get(`${bucket}/${key}`);
+        return found
+          ? Effect.succeed({ body: found.toString("base64") })
+          : Effect.die(new Error(`OBJECT_NOT_FOUND ${key}`));
+      })
+    ),
+    device === null
+      ? Layer.empty
+      : serve(implement(accountDevice, () => Effect.succeed(device)))
+  );
