@@ -1,7 +1,7 @@
 ---
 name: simplelogin
 description: >-
-  Email aliases in a person's SimpleLogin account: get the alias for a website in one call when signing them up somewhere, list, search, make, change, turn off or delete aliases, write to someone from an alias through its reverse alias, and manage mailboxes, domains and settings. Use it whenever an address is needed that should not be the person's real one, or they ask about their aliases.
+  Email aliases in a person's SimpleLogin account: get the alias for a website in one call when signing them up somewhere, list, search, make, change, turn off or delete aliases, write to someone from an alias through its reverse alias, and manage mailboxes, domains and settings; tells automations when mail reaches an alias, an alias is made, someone new writes, or SimpleLogin posts a notification. Use it whenever an address is needed that should not be the person's real one, they ask about their aliases, or an automation should start from one of those.
 ---
 
 # simplelogin
@@ -18,6 +18,7 @@ It holds no mail. Mail sent to an alias arrives in the person's mailbox, where `
 - Finding an alias by site, note or address: `simplelogin::aliases::list` with `query`.
 - Writing to someone from an alias: `simplelogin::contacts::create` with the alias and their address, then send from one of the alias's mailboxes (`alias.mailboxes`) to the returned `reverse_alias_address` with `email::send` or `gmail`. The recipient sees the alias.
 - Checking what reached an alias: `simplelogin::aliases::activity`.
+- An automation should start when mail reaches an alias, an alias is made, someone new writes to one, or SimpleLogin posts a notification: observe its event (below), never poll the lists.
 - Before making many aliases on a free plan: `simplelogin::account::get` says `can_create_alias` and the limit.
 - A function fails with `AccountNotFound` or `SignInRequired`: give the person the `sign_in_url` it carries; only they can link a key.
 
@@ -28,7 +29,7 @@ It holds no mail. Mail sent to an alias arrives in the person's mailbox, where `
 - `for-site` keys a site by its exact host name: `www.shop.example` and `shop.example` are two sites. Pass the address the sign-up page is on.
 - Every function that changes something needs the person's approval; the reads do not.
 - Lists come 20 at a time: pass `next_page` back as `page` until it is null.
-- There are no events yet: to learn what reached an alias, read `simplelogin::aliases::activity`.
+- No event says an alias was turned on or off or deleted: SimpleLogin's API cannot show it cheaply. Read the alias when it matters.
 - Adding a custom domain, directories, a mailbox's PGP key and importing aliases fail with `NotOffered` (SimpleLogin's API cannot; the route is named). Password, two-factor, API keys, deleting the account and paying fail with `NotPossible`: tell the person to do it in SimpleLogin.
 
 ## Functions
@@ -62,6 +63,30 @@ It holds no mail. Mail sent to an alias arrives in the person's mailbox, where `
 - `simplelogin::settings::update` — change those settings.
 - `simplelogin::notifications::list` — SimpleLogin's notifications.
 - `simplelogin::notifications::read` — mark one read.
-- `simplelogin::events::watch` — hear about alias activity, alias changes, new contacts and notifications as events; refuses with `NotOffered` until polling is built.
 - `simplelogin::account::get` — who the account is, its plan, limits and totals.
 - `simplelogin::account::password`, `simplelogin::account::two-factor`, `simplelogin::account::api-key`, `simplelogin::account::delete`, `simplelogin::account::upgrade` — only the person does these; they refuse with `NotPossible`.
+- `simplelogin::on-alias-activity` — the mail event: observe it, never call it (only simplelogin does).
+- `simplelogin::on-alias-created` — the new-alias event: observe it, never call it.
+- `simplelogin::on-contact-created` — someone new wrote to an alias: observe it, never call it.
+- `simplelogin::on-notification` — SimpleLogin posted a notification: observe it, never call it.
+
+## Observing events
+
+Each event is called once per change in the account named by the `events_account` setting (the default account unless set), with ids and what happened, never an address or a mail's words. `simplelogin::on-alias-activity` carries `kind` (`forwarded`, `replied`, `blocked`, `bounced`) and `alias_id`; `simplelogin::on-alias-created` an `alias_id`; `simplelogin::on-contact-created` an `alias_id` and `contact_id`; `simplelogin::on-notification` a `notification_id`. Read the rest with `simplelogin::aliases::get`, `simplelogin::aliases::activity`, `simplelogin::contacts::list` or `simplelogin::notifications::list`. Filter on `input.kind` to receive only what you act on.
+
+The worker asks SimpleLogin every `poll_seconds` (60) while something observes, so an event arrives up to a minute late. An event can come twice: act once per `event_id`. A subscriber that was away while others observed misses what they got; read the lists after a long absence.
+
+```ts
+worker.registerFunction("inbox::on-alias-blocked", async ({ input }) => {
+  await note(input.alias_id);
+  return null;
+});
+worker.observe(
+  {
+    function_id: "simplelogin::on-alias-activity",
+    filters: { "input.kind": { $eq: "blocked" } },
+    capture: ["input"],
+  },
+  "inbox::on-alias-blocked"
+);
+```

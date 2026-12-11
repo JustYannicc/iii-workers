@@ -344,7 +344,12 @@ await test("an alias's activity is paged with SimpleLogin's page_id", async () =
 });
 
 await test("SimpleLogin's refusals reach the caller, and the wide event, without the addresses in them", async () => {
-  const { run } = standIn();
+  const events: unknown[] = [];
+  const { run } = standIn({
+    onEvent: (event) => {
+      events.push(event);
+    },
+  });
   const input = { prefix: "shop", suffix: ".cat@example.net" };
   success(await run(call(createCustomAlias, input)));
   const again = await run(call(createCustomAlias, input));
@@ -355,6 +360,9 @@ await test("SimpleLogin's refusals reach the caller, and the wide event, without
     again.failure.message,
     "SimpleLogin answered HTTP 409: alias <address> already exists"
   );
+  const refusal = JSON.stringify(events.at(-1));
+  assert.match(refusal, /alias <address> already exists/u);
+  assert.doesNotMatch(refusal, /shop\.cat@example\.net/u);
 });
 
 await test("a malformed address SimpleLogin echoes back in its refusal is taken out too", async () => {

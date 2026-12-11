@@ -3,16 +3,20 @@
 import assert from "node:assert/strict";
 
 import { withConnect } from "connect/testing";
+import type { StandInOptions } from "connect/testing";
 import { Result } from "effect";
 
 import { functions } from "../src/functions.ts";
 import { service } from "../src/service.ts";
 import { fakeSimpleLogin } from "./fake.ts";
 
-export const standIn = () => {
+export const standIn = (options: Pick<StandInOptions, "onEvent"> = {}) => {
   const fake = fakeSimpleLogin();
   return {
-    ...withConnect(functions, fake.answer, { service: service.service }),
+    ...withConnect(functions, fake.answer, {
+      ...options,
+      service: service.service,
+    }),
     fake,
   };
 };

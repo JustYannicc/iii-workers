@@ -17,6 +17,7 @@ import {
   updateAlias,
 } from "./contracts.ts";
 import {
+  activitiesPage,
   aliasesPage,
   aliasPath as alias,
   mailboxes,
@@ -25,7 +26,7 @@ import {
 } from "./requests.ts";
 import type { Account } from "./requests.ts";
 import { note, service } from "./service.ts";
-import { Activity, Alias, hostOf, hostnameOf, nextPage } from "./shapes.ts";
+import { Alias, hostOf, hostnameOf, nextPage } from "./shapes.ts";
 import type { AliasGenerator } from "./shapes.ts";
 
 const randomAlias = (
@@ -86,20 +87,12 @@ export const aliasOptionsLive = implement(aliasOptions, ({ account, site }) =>
 export const aliasActivityLive = implement(
   aliasActivity,
   ({ account, id, page = 0 }) =>
-    service
-      .send({
-        account,
-        method: "GET",
-        path: `${alias(id)}/activities`,
-        query: { page_id: page },
-      })
-      .pipe(
-        service.as(Schema.Struct({ activities: Schema.Array(Activity) })),
-        Effect.map(({ activities }) => ({
-          activities,
-          next_page: nextPage(page, activities.length),
-        }))
-      )
+    activitiesPage(account, id, page).pipe(
+      Effect.map((activities) => ({
+        activities,
+        next_page: nextPage(page, activities.length),
+      }))
+    )
 );
 
 // SimpleLogin remembers which alias was made for which host name and names it in alias
