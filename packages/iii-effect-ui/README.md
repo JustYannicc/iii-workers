@@ -78,6 +78,6 @@ A worker's contracts must bundle for a browser for its page to import them: `pnp
 
 The greeter's page is 64 KB gzipped: Effect's runtime, Schema and atoms, and a few KB of its own. That holds only while everything the page reaches imports Effect's modules (`import * as Schema from "effect/Schema"`) and not a barrel (`import { Schema } from "effect"`): esbuild keeps every module a barrel re-exports whole ([evanw/esbuild#1420](https://github.com/evanw/esbuild/issues/1420)), which put the same page at 168 KB. `pnpm check:worker` names a file of a page that reaches a barrel; `node scripts/effect-imports.ts <file>…` moves its imports.
 
-## Not here yet
+## Scope
 
-Pages outside iii's console (a sign-in page, an app of one's own) and views an agent shows in a chat are built on [ui-sdk](https://ui-sdk.dev) with the same atoms; they come next.
+It covers pages in iii's console. The atoms, `query` and `action` need only an `IIIWorker`, which `consoleWorker` provides there.
