@@ -6,7 +6,8 @@
 #
 # Not listed, so each call needs approval: google-photos::sessions::create (it makes a session on
 # Google's side, which Google limits per person), google-photos::sessions::delete, and every album and
-# item change.
+# item change; google-photos::exports::list, which reads the person's Drive (approval, as Drive's
+# own reads); and google-photos::photos::*, which the photos layer calls under its own rules.
 #
 # No process loads this file at runtime: the live policy is the approval-gate configuration
 # entry of the deployment. This file records the posture the worker is written for.
@@ -23,3 +24,11 @@ rules:
   - google-photos::library-items::batch-get
   - google-photos::library-items::list
   - google-photos::library-items::search
+  # Change nothing: approval-gate calls them to write the line a person approves.
+  - google-photos::sharing::share::describe
+  - google-photos::prints::order::describe
+  - google-photos::settings::update::describe
+  - google-photos::shared-albums::join::describe
+  - google-photos::shared-albums::leave::describe
+  - google-photos::my-albums::update::describe
+  - google-photos::albums::delete::describe
