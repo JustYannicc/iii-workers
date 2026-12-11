@@ -17,11 +17,11 @@ Every entry was checked against iii `ba3b5fe` (0.28.0-rc.4), iii-hq/workers `50b
 | Status                    | Entries |
 | ------------------------- | ------: |
 | Filed                     |      20 |
-| To file as a pull request |      88 |
+| To file as a pull request |      89 |
 | To file as an issue       |      19 |
 | Ours, not upstream        |      19 |
 | Withdrawn                 |      12 |
-| **All**                   | **158** |
+| **All**                   | **159** |
 
 | Filing | Entry | State |
 | --- | --- | --- |
@@ -513,6 +513,12 @@ Both workers put their error as JSON inside a handler message (`database/src/err
 Status: **pr** to iii-hq/workers (`llm-router` and the providers).
 
 `ChatRequest` has no `tool_choice` (`llm-router/src/types/router.rs:45-80`), and `provider-gemini` notes it does not send one, so Effect's `toolChoice: "required"` or a named tool cannot be honoured. `auto | none | required | { function_id }`, passed to each provider.
+
+### `harness`: let a worker ask the pre-call chain
+
+Status: **pr** to iii-hq/workers (`harness`, with `approval-gate` for holds).
+
+`harness::hook::on-pre-call` runs the pre-call hooks (`approval-gate`, guards) only for the harness's own agents, and is private: a worker gets `FORBIDDEN` (engine 0.27.1). So `iii-effect-adapters/tool-gate` lists the hook's observers and asks their targets itself, re-implementing the harness's globs, order, projection and failure rules (`harness/src/hooks/runner.rs`), which can drift; and it refuses a hold, because `approval::resolve` settles one only by resuming a harness turn. A public `harness::check-call { session_id, call }` that runs the same chain, and returns a pending id that `approval::resolve` can settle outside a turn, would let every loop outside the harness ask one place and wait for a person. It stays advisory until the engine carries the agent mark through each hop or gates every call itself ([A gate before every call](#a-gate-before-every-call)).
 
 ### Say what `usage.input` counts
 

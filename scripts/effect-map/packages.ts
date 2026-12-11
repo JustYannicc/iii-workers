@@ -631,7 +631,7 @@ export const PACKAGES: Readonly<
   },
   "@effect/ai-openai-compat": {
     version: "4.2.1",
-    installed: false,
+    installed: true,
     modules: [
       "@effect/ai-openai-compat/OpenAiClient",
       "@effect/ai-openai-compat/OpenAiConfig",

@@ -40,11 +40,12 @@ Proposals to iii, evlog and Effect are in [upstream.md](upstream.md). Testing an
 | `Metric` | `iii-effect-adapters/metrics` | the engine's metric store |
 | `SqlClient`, and on it `SqlModel`, `Migrator`, `Reactivity`, SQL-backed `Persistence`, `PersistedQueue`, `DurableQueue` and cluster storage | `iii-effect-adapters/sql-client` | `database` |
 | `Config` and `ConfigProvider` reading a worker's settings; a secret as a `Redacted` | `iii-effect-adapters/config`, `/secrets` | `configuration`, `secrets` |
-| `effect/ai` tools from iii functions | `iii-effect-adapters/tools` | any function on the engine |
+| `effect/ai` `LanguageModel` on iii's model router, and `EmbeddingModel`, `TranscriptionModel` | `iii-effect-adapters/language-model`, `iii-effect-adapters/media-models` | `llm-router` |
+| `effect/ai` tools from iii functions, under the engine's pre-call hooks | `iii-effect-adapters/tools`, `iii-effect-adapters/tool-gate` | any function on the engine |
 | `HttpApi` and `HttpRouter` behind the engine's HTTP port | `iii-effect-adapters/http-api` | `http` |
 | A worker's page in iii's console: atoms (`effect/reactivity`) that call the worker's functions | `iii-effect-ui` | the console's page host |
 
-**Designed, not built, and no worker here needs one yet:** a model provider for `effect/ai`, an `HttpClient` through `web::fetch`, pub/sub across workers as a typed event, a one-shot timer outside a workflow, `PersistedQueue` and `CircuitBreaker` stores on `state`, adaptive rate limiting, `effect/rpc` as a second way to write functions, Postgres and MySQL through `database`, and an `ErrorReporter` in `serve`. Each row says what it would stand on.
+**Designed, not built, and no worker here needs one yet:** a `DecisionModel` over `judge::evaluate`, an `HttpClient` through `web::fetch`, pub/sub across workers as a typed event, a one-shot timer outside a workflow, `PersistedQueue` and `CircuitBreaker` stores on `state`, adaptive rate limiting, `effect/rpc` as a second way to write functions, Postgres and MySQL through `database`, and an `ErrorReporter` in `serve`. Each row says what it would stand on.
 
 **Does not fit:** `effect/cluster`'s sharding and runners (iii gives a function one host), anything that must survive a restart without a record (`Schedule`, `Effect.sleep`), websockets through the `http` worker, `FileSystem` over object storage, STM across workers, browser and edge runtimes.
 
@@ -67,14 +68,14 @@ Each table is one area. A row is an Effect API a worker author reaches for, what
 
 |                                            | Modules | Rows |
 | ------------------------------------------ | ------- | ---- |
-| **works as is**                            | 285     | 54   |
-| **adapter built**                          | 56      | 43   |
-| **designed**                               | 86      | 21   |
-| **does not fit**                           | 291     | 27   |
+| **works as is**                            | 281     | 53   |
+| **adapter built**                          | 114     | 51   |
+| **designed**                               | 27      | 17   |
+| **does not fit**                           | 296     | 29   |
 | in one process, on no row                  | 152     |      |
 | not placed                                 | 0       |      |
-| unverified: no `engine` or `test` evidence |         | 27   |
-| total                                      | 870     | 145  |
+| unverified: no `engine` or `test` evidence |         | 24   |
+| total                                      | 870     | 150  |
 
 <!-- pnpm effect-map: end -->
 
@@ -295,26 +296,32 @@ Automations are better written as flows (`iii-effect-flow`): records in declared
 
 | Effect capability | On iii it means | Backed by | Adapter | Status | Evidence |
 | --- | --- | --- | --- | --- | --- |
-| `Tool`, `Toolkit` from contracts | Each contract becomes a tool named by its id with `::` written as `__`, whose handler is a `call`. A failure goes back to the model as a tool result. | any function | `iii-effect-adapters/tools` `toolkitFromContracts(...contracts)` | **adapter built** | engine: `live/tools.ts`. test: `tests/tools.test.ts`. Driven by a scripted model: the tool calls were real, the model was not |
-| `Tool.dynamic` for functions with no contract | Tools built from what `engine::functions::info` says about each function. The callee checks the parameters. | `engine::functions::info` | `iii-effect-adapters/tools` `toolkitFromEngine(ids)` | **adapter built** | engine: `live/tools.ts`. test: `tests/tools.test.ts`. Driven by a scripted model: the tool calls were real, the model was not |
-| `LanguageModel.generateText`, `LanguageModel.generateObject` | One `router::complete` call per generation, with `response_format` for objects. The router picks the provider and holds the credential. | `router::complete` | `IiiLanguageModel.layer({ model })` | **designed** | unverified: Not checked from this repository: it ran on an engine against a stand-in for the router, by a script that is not in this repository, and no real model has answered |
-| `LanguageModel.streamText` | Today one completion replayed as stream parts. Real streaming needs `router::chat` writing into a stream that `iii-effect` cannot open yet. | `router::chat` | `IiiLanguageModel` | **designed** | unverified: Not checked from this repository: it ran on an engine against a stand-in for the router, by a script that is not in this repository, and no real model has answered |
-| `Chat` and `generateText` with a toolkit (the agent loop) | History and the loop live in the worker's memory. | nothing: in-process | none | **works as is** | engine: `live/tools.ts`. Driven by a scripted model: the tool calls were real, the model was not |
-| An agent loop that survives a restart | The loop is handed to iii's harness, which is queue-backed and resumes. | `harness::send`, `harness::status` | a contract for `harness::send` | **designed** | unverified: Not checked from this repository: it was read in source, and which files is not recorded here |
-| `Chat.Persistence` (`Chat.layerPersisted`) | Chat history kept in `state`: `layerPersisted` needs a `BackingPersistence`, which `Persistence.layerBackingKvs` gives over the `KeyValueStore` adapter. Not run. iii's session manager would be another store. | `state::*` | none beyond the `KeyValueStore` adapter | **works as is** | source: `effect/src/ai/Chat.ts`, `effect/src/persistence/Persistence.ts`. unverified: Not run |
-| `EmbeddingModel`, `TranscriptionModel` | `EmbeddingModel.make` over `router::embed` and `TranscriptionModel.make` over `router::transcribe`. | `router::embed`, `router::transcribe` | none | **designed** | unverified: Not checked from this repository: it was read in source, and which files is not recorded here |
-| `Tokenizer` | The router only counts tokens, and a `Tokenizer` must return token ids. | `router::count_tokens` | none | **does not fit** | unverified: Not checked from this repository: it was read in source, and which files is not recorded here |
-| GenAI spans (`Telemetry`) | `LanguageModel.generateText` and its tool calls are spans in the engine's trace. | `engine::traces::tree` | none | **works as is** | unverified: Not checked from this repository: it ran on an engine against a stand-in for the router, by a script that is not in this repository, and no real model has answered |
-| `McpServer`, `McpClient` | iii's `mcp-server` already offers every function as a tool, and `mcp-client` registers an outside server's tools as functions that `toolkitFromEngine` picks up. | `mcp-server`, `mcp-client` | none | **does not fit** | unverified: Not checked from this repository: it was read in source, and which files is not recorded here |
-| Provider packages used directly (`@effect/ai-openai`, `@effect/ai-anthropic`, `@effect/ai-openai-compat`), and `DecisionModel` | The worker speaks the vendor's format itself, with the key from `resolveSecret`, for what the router cannot carry. A `DecisionModel` comes only from such a package; the router has no function for it. | `secrets::resolve` | none | **designed** | unverified: Not checked from this repository: it was read in source, and which files is not recorded here |
+| `LanguageModel.generateText`, `LanguageModel.generateObject`, structured output, `Prompt`, `Response` | One `router::complete` call per generation; the router picks provider, account and key, and the worker holds none. An object goes as `response_format` where the catalog says the model supports structured output (OpenAI, xAI); elsewhere the schema is in the system prompt and the answer decoded with it (every Claude model on a stock `provider-anthropic`). The prompt maps to the router's messages and the answer to response parts; a call with no id (or an empty one) is named by its turn and its place. `IdGenerator` is not used. | `router::complete`, `router::models::get` | `iii-effect-adapters/language-model` `layer({ model })` | **adapter built** | engine: `live/language-model.ts`. test: `tests/language-model.test.ts`. Real models of two provider families (Anthropic, OpenAI) answered through the engine's llm-router |
+| `LanguageModel.streamText` | One `router::chat` call writing frames into an engine pipe the worker opens; text, reasoning and tool-call deltas arrive as the model writes them. A reader that stops early cancels the pipe and calls `router::abort`. | `router::chat`, `engine::channels::create`, `router::abort` | `iii-effect-adapters/language-model` | **adapter built** | engine: `live/language-model.ts`. test: `tests/language-model.test.ts`. Real models of two provider families (Anthropic, OpenAI) answered through the engine's llm-router. A stream cut short by its reader (the pipe cancelled, the turn aborted once) ran only in tests |
+| `toolChoice` | `auto` works; `none` leaves the tools out; `oneOf` narrows them. `required` and a named tool fail with `InvalidRequestError` on a stock router, which has no `tool_choice`; the choice is sent when the router's request schema has the field. | `router::complete` | `iii-effect-adapters/language-model` | **adapter built** | test: `tests/language-model.test.ts`. unverified: A forced tool call |
+| `Tool`, `Toolkit` from contracts | Each contract becomes a tool named by its id with `::` written as `__`, whose handler asks the `ToolGate`, then `call`s. A failure or a refusal goes back to the model as a tool result; a function outside the toolkit is refused before anything runs. | any function | `iii-effect-adapters/tools` `toolkitFromContracts(...contracts)` | **adapter built** | engine: `live/language-model.ts`, `live/tools.ts`. test: `tests/tools.test.ts`. Real models of two provider families (Anthropic, OpenAI) answered through the engine's llm-router. live/tools.ts drives a scripted model |
+| `Tool.dynamic` for functions with no contract | Tools built from what `engine::functions::info` says about each function. The callee checks the parameters. The router's providers send tools non-strict, so the engine's schemas pass as they are. | `engine::functions::info` | `iii-effect-adapters/tools` `toolkitFromEngine(ids)` | **adapter built** | engine: `live/tools.ts`. test: `tests/tools.test.ts`. Driven by a scripted model: the tool calls were real, the model was not |
+| A model's tool calls under the engine's rules for agents | Before each call, the pre-call hooks iii's harness runs for its agents (`approval-gate`, guards), run the way the harness runs them; a deny or a hold refuses the call, no hook observing lets it run, and hooks that cannot be read deny it. Advisory: the engine enforces nothing on a worker's calls. | `engine::observers::list`, the hooks' targets, `approval::evaluate` | `iii-effect-adapters/tool-gate` `preCallHooks({ sessionId })` | **adapter built** | engine: `live/tools.ts`, `live/language-model.ts`. test: `tests/tool-gate.test.ts`. On the engine a guard hook refused `state::get` to the model. `approval-gate` itself ran only against a stand-in |
+| `Chat` and `generateText` with a toolkit (the agent loop) | History and the loop live in the worker's memory; each `generateText` is one model call and the tool calls it asked for. A retry or a fallback around it runs those tool calls again. | nothing: in-process | none | **works as is** | engine: `live/language-model.ts`. test: `tests/language-model.test.ts`. Real models of two provider families (Anthropic, OpenAI) answered through the engine's llm-router |
+| `Chat.Persistence` (`Chat.layerPersisted`) | Chat history kept in `state`: `layerPersisted` needs a `BackingPersistence`, which `Persistence.layerBackingKvs` gives over the `KeyValueStore` adapter. A second transcript store beside `session-manager`'s: for history a person should see, use the harness. | `state::*` | none beyond the `KeyValueStore` adapter | **works as is** | source: `effect/src/ai/Chat.ts`, `effect/src/persistence/Persistence.ts`. unverified: Not run |
+| A durable agent loop (restart, steering, holds for a person, sub-agents, compaction) | Handed to iii's `harness`: `harness::send`, and `harness::on-turn-completed` for the answer. | `harness::send`, `session-manager` | none | **does not fit** | unverified: Read in iii's harness source, outside this repository; not run from here |
+| GenAI spans (`Telemetry`) | `LanguageModel.generateText` and its tool calls are Effect spans in the engine's trace; the adapter adds `gen_ai.response.model` and `gen_ai.provider.name`. | `engine::traces::tree` | `iii-effect-adapters/language-model` | **adapter built** | test: `tests/language-model.test.ts`. unverified: The spans in a real engine's trace tree were not read |
+| Model fallback and retry (`ExecutionPlan`, `Effect.retry`) | `Effect.withExecutionPlan` over `IiiLanguageModel.layer`s; failures are `AiError` reasons with `isRetryable`, and a missing `llm-router` is a configuration error, not retried. The router retries too (`retry_max`): pass `retryMax: 0` where Effect retries. | `router::complete` | `iii-effect-adapters/language-model` | **adapter built** | engine: `live/language-model.ts`. test: `tests/language-model.test.ts`. On the engine: a fallback from a model the router does not know |
+| `EmbeddingModel`, `TranscriptionModel` | `router::embed`, with concurrent requests as one call, and `router::transcribe`, audio as bytes. | `router::embed`, `router::transcribe` | `iii-effect-adapters/media-models` `embeddingLayer`, `transcriptionLayer` | **adapter built** | test: `tests/language-model.test.ts`. unverified: No embedding or speech-to-text model behind the engine's router to run them against |
+| `Tokenizer` | The router only counts tokens (`router::count_tokens`), and a `Tokenizer` must return token ids. To fit a prompt to a window, use `context::assemble`. | `router::count_tokens` | none | **does not fit** | source: `effect/src/ai/Tokenizer.ts` |
+| `DecisionModel`, `Decision` | `classify`, `rate` and `probability` map onto `judge::evaluate`'s `choice`, `score` and `noul`; `locate` has no counterpart. A `DecisionModel` over `judge::evaluate` keeps model and key in `judge`. | `judge::evaluate` | none | **designed** | source: `effect/src/ai/DecisionModel.ts`, `effect/src/ai/Decision.ts` |
+| `McpServer`, `McpClient`, `Skill`, `AgUi` | iii's `mcp-server` already serves every function and `mcp-client` registers an outside server's tools as functions that `toolkitFromEngine` picks up. `AgUi` has no iii counterpart. | `mcp-server`, `mcp-client` | none | **does not fit** | source: `effect/src/ai/McpServer.ts`, `effect/src/ai/McpClient.ts` |
+| `ResponseIdTracker`, `WorkloadIdentity` | Incremental provider calls and workload tokens: the router keeps neither, so they matter only to a provider package. | none | none | **does not fit** | source: `effect/src/ai/ResponseIdTracker.ts`, `effect/src/ai/WorkloadIdentity.ts` |
+| Provider packages (`@effect/ai-openai-compat`, `@effect/ai-anthropic`, `@effect/ai-openai`, …), against the engine's front door only | A worker never holds a vendor's key. A provider package may speak the vendor's format only to the engine's own model front door (the gateway), with that worker's own client key (issued per client, withdrawable), for what the router cannot carry (a forced tool call, a provider-only option); it skips the router's routing, retries and catalog. `front-door.ts` builds the client from the worker's environment (`III_FRONT_DOOR_URL`, `III_FRONT_DOOR_KEY` as `secret://NAME`), never from a setting or a caller, refuses an address that is not https or loopback http, and resolves the key as a `Redacted`. Advisory, as the tool gate is: a worker that builds its own client with a key of its own is not stopped, and iii 0.27.1 does not hold a secret's consumers list between workers. | `secrets::resolve`, the engine's front door | `iii-effect-adapters/front-door` `layer(make)` | **adapter built** | engine: `live/front-door.ts`. test: `tests/provider-package.test.ts`. Against stand-in front doors, the engine run on a scratch engine with OpenTelemetry on: the request is a span of the trace with its address and no header, and no span holds the key. Not run against the engine's real front door |
 
 <!-- pnpm effect-map: end -->
 
-- The engine has no model access today: `router::models::list` returns no models. No real model has called these tools.
-- The agent loop is not durable, and tool calls carry no idempotency key. A worker that dies mid-loop loses the turn, and calls already made stay made.
+- Every check with a real model ran on two provider families (Anthropic and OpenAI); xAI goes through the same router and was not run.
+- The agent loop is not durable, and tool calls carry no idempotency key. A worker that dies mid-loop loses the turn, and calls already made stay made; a retry or an `ExecutionPlan` fallback around a generation runs its tool calls again.
+- The engine's traces keep the prompts and answers: `llm-router` records its functions' input and output as every function does, and a worker's `III_DISABLE_TRACE_PAYLOADS` does not reach it; setting it on `llm-router`'s own process does.
+- **The `ToolGate` is advisory.** The engine enforces nothing on a worker's calls: a hand-built `Tool` or a direct `call` skips it, the session id is whatever the worker says, and the callee sees the worker as its caller. With no pre-call hook observing, every tool call runs. It refuses where the harness would hold, since nothing can wait for a person outside a harness turn; post-call hooks and session records do not run.
 - Engine tools are untyped: a typed failure reaches the model as `undecodable_failure` naming only its tag.
-- Effect's OpenAI and Anthropic providers send tools as strict by default. They rewrite the schema of a tool built from a contract, but send a tool built from the engine's JSON Schema as it is, which strict mode can refuse: pass `strictJsonSchema: false` for those. Read in the providers' source; not tested with a real provider.
-- The router has no `tool_choice`, so forcing a tool call needs a provider package.
+- Effect's OpenAI and Anthropic packages, pointed at the engine's front door, send tools as strict by default and rewrite only schemas they derive themselves: pass `strictJsonSchema: false` for engine tools there.
 
 ### HTTP
 
@@ -667,7 +674,7 @@ How the two relate:
 
 |  | `defineSettings` | `Config` through a provider over the same entry |
 | --- | --- | --- |
-| Who it is for | The worker's own code | Code the worker does not own: `AnthropicClient.layerConfig({ apiKey: Config.Redacted("apiKey") })`, an SQL client's `layerConfig`, any Effect library that takes a `Config` |
+| Who it is for | The worker's own code | Code the worker does not own: an SQL client's `layerConfig`, a provider package's client pointed at the engine's front door with the worker's own client key, any Effect library that takes a `Config` |
 | Declares the setting | Yes: one Schema (a JSON Schema the engine stores), defaults | No. It only reads keys the settings schema declares |
 | Validated when someone saves | Yes, by iii (`SCHEMA_INVALID`) and by the worker's decode | Inherits it: the view holds the last value the worker accepted |
 | Live changes | `settings.changes` | A `Config` read in a handler sees the new value on its next `yield*`. A layer that read `Config` once when it was built keeps the old value until it is rebuilt |
@@ -695,28 +702,44 @@ Start-up values (`III_URL`, `OTEL_SERVICE_NAME`, `III_CONFIG_NAME`) are read fro
 
 ### 5. AI
 
-**The engine has no model access today, so the model half is designed and the tool half is built.** On the engine the workers run on, `router::models::list` returns no models, every provider reports `configured: false`, and `router::route` fails with `router/no_provider_for_model`. No credential was asked for or used.
+**A worker uses `effect/ai` on iii's model router; iii keeps the agent.** Proven with real models on an engine whose stock `llm-router` serves Anthropic, OpenAI and xAI. `iii-effect-adapters/language-model` is a `LanguageModel` over `router::complete` and `router::chat`: text, objects, token-by-token streams through an engine pipe, tool calls and model fallback all ran with a small model of each of two provider families (Anthropic, OpenAI). The worker names a model; the router picks the provider, the account and the key.
 
-**Tools (built, run on the engine).** `iii-effect-adapters/tools` turns iii functions into `effect/ai` tools:
+**Two routes to a model, one default.**
 
-- `toolkitFromContracts(...contracts)`: one `Tool` per contract. The name is the function id with `::` written as `__` (`todoist::tasks::create` becomes `todoist__tasks__create`, the mapping iii's own provider workers use); parameters, success and failure are the contract's schemas; the handler is `call(contract, params)`. A typed failure or a failed call goes back to the model as a tool result, not as a failed generation.
-- `toolkitFromEngine(functionIds)`: tools for functions that have no Effect contract, built at runtime from `engine::functions::info`.
-- Proven by driving both with a scripted stand-in model through `generateText({ toolkit })`: tool call, call on the engine, result, final text. No real model has called these tools.
-
-**Model (designed).** Two routes exist, and they are not alternatives so much as layers:
-
-| Route | What it is | Use it for |
+| Route | Use it for | What it costs |
 | --- | --- | --- |
-| `LanguageModel` over `router::complete` | An `effect/ai` provider whose `generateText` calls iii's `llm-router`. A prototype ran against a stand-in that answers in the router's own request and response shape | Agents written in Effect inside a worker: one path, traced as a call on the engine, tools passed by their iii id |
-| `@effect/ai-openai-compat` or `@effect/ai-anthropic` pointed at a model gateway's address | Effect's own provider packages, speaking the vendor's wire format to a gateway worker on the engine that offers OpenAI- and Anthropic-shaped addresses, with the client key from `resolveSecret` | What the router cannot carry: forcing a tool call (the router has no `tool_choice`), provider-specific options, token-by-token streaming before the router's streaming is reachable |
+| `IiiLanguageModel.layer({ model })` over the router (default) | Every model call from a worker | Nothing the router lacks: no forced tool call, Claude objects instructed rather than constrained, until the router changes below land |
+| A provider package (`@effect/ai-openai-compat`, `@effect/ai-anthropic`, …) built by `iii-effect-adapters/front-door` for the engine's own model front door, with that worker's own client key (per client, withdrawable), never a vendor's key; the address and the key's reference come from the worker's environment, never a setting | Only what the router cannot carry: a forced tool call, a provider-only option | The worker holds its client key for the length of a call, and skips the router's routing, retries, catalog and its record of the turn |
 
-iii's stock providers take an address as a setting, so with such a gateway both routes end at the same place and are recorded the same way. Recommended default for a worker: the router route, because it needs no address and no key in the worker.
+**Which side owns what.**
 
-What blocks the model half, in order: (1) a model reachable from the engine (a gateway, or a credential on the router); (2) for real streaming through `router::chat`, a way to open an iii stream pair from `iii-effect` (the router writes frames into a stream the caller opens; `iii-effect`'s service has no such call); (3) a `tool_choice` field on `llm-router`.
+| Area | Owner | Why | The seam |
+| --- | --- | --- | --- |
+| One bounded generation in a function (extract, classify, summarise, a few tool rounds) | Effect `LanguageModel` | It finishes inside the invocation, so its wide event and trace hold all of it | `IiiLanguageModel.layer`, toolkits under `preCallHooks` |
+| The durable agent loop: restarts, steering, a person approving a call, sub-agents, compaction, the transcript | iii `harness`, `session-manager`, `context-manager` | Only they survive a restart, hold a call for a person and keep a transcript the engine and the console can read; `Chat` keeps history in memory and each `generateText` is one model call | `harness::send`, answer through `harness::on-turn-completed`; `Chat.layerPersisted` would be a second transcript store |
+| MCP | iii `mcp-server`, `mcp-client` | They already serve every function, sign in to outside servers and pass `approval-gate`; Effect's `McpClient` is experimental and has no sign-in | `toolkitFromEngine(["mcp::<server>::…"])` |
+| Memory | iii `memory`, `memory-consolidate` | `effect/ai` has none; `memory` already feeds every harness turn | `memory::recall`, `memory::save` |
+| Judging and evaluation | iii `judge` for the model and its key; Effect `Decision` as the typed way to ask it; iii `eval` for harness runs | `classify`, `rate` and `probability` map onto `judge::evaluate`'s `choice`, `score` and `noul` | A `DecisionModel` over `judge::evaluate`, designed, not built |
+| Token counting | iii `router::count_tokens`, `context::assemble` | `Tokenizer` needs token ids, which the router does not give | Call them by id |
 
-What not to build: an Effect `McpServer` or `McpClient` in a worker. iii's `mcp-server` already offers every function as an MCP tool and `mcp-client` registers an outside server's tools as functions, which `toolkitFromEngine` then picks up. And for an agent that must survive a restart, use iii's `harness` (`harness::send` is queue-backed and resumes), not an in-memory Effect loop; `effect/ai`'s loop lives in the worker's memory and its tool calls carry no idempotency key.
+When to hand the turn to the harness: when it must outlive the invocation, wait for a person, be continued later by a person, spawn sub-agents, or run long enough to need compaction. Otherwise `LanguageModel` in the function, with a cap on tool rounds and tools that are safe to repeat: a worker that dies mid-loop loses the turn, and calls already made stay made.
 
-**Decisions owed:** (1) which route is the default for workers: recommended the router. (2) Whether an Effect agent may run its own loop or always hands off to `harness::send`: recommended its own loop for short, single-invocation work and the harness for anything that outlives an invocation. (3) Whether a worker may spend through `router::complete` without a budget.
+**The same rules as an agent of the harness.** A harness session runs each tool call through its policy, then the observers of `harness::hook::on-pre-call` (`approval-gate`, guards such as one that denies `secrets::*` and `state::*` to agents), then the call with `__harness_session` in its metadata, then the post-call hooks, and records call and result in `session-manager`. A worker's own loop gets none of that by default, and the engine does not tell an agent's call from a worker's: `iii-permissions.yaml` and the gate are applied by the harness and `approval-gate`, not by the engine, and the agent mark stops at the first hop. So a toolkit that plainly `call`s would be a way around the rules. What this repository does about it:
+
+| What a harness session does | A worker's `effect/ai` loop with `preCallHooks` |
+| --- | --- |
+| Pre-call hooks, in priority order, deny, hold or rewrite | Yes: the same observers, read at each call, `functions` and `sessions` globs and order as the harness reads them, in the namespace the worker runs in; a deny or a rewrite as in the harness. Observer filters are not evaluated (a filtered observer is asked anyway). Proven: the engine's guard refused `state::get` to a worker's model |
+| A hold waits for a person | No: it refuses, since only a harness turn can wait. `approval::gate` is asked through `approval::evaluate`, so no approval is left that nothing could resume |
+| Policy globs, filesystem scope, post-call hooks | No |
+| The callee sees the harness as caller, with the session in its metadata | No: it sees the worker, with no agent mark |
+| Call and result in `session-manager`; the turn grouped in the trace | No transcript; the calls are spans in the worker's trace and the refusal is on its wide event |
+| Enforced | No: the gate is advisory. A worker that leaves it out, or calls a function itself, is not stopped |
+
+The toolkits require a gate in their type (`ToolGate`), so a worker chooses `preCallHooks` or the explicitly named `ungated`; nothing gets around the rules by default. What would make it more than a promise the worker keeps is in iii, and is in [upstream.md](upstream.md): the engine carrying the agent's mark through every hop, as the agentic spec requires; a gate before every call in the engine itself; and, for holds, a public pre-call check in `harness` whose hold `approval::resolve` can settle outside a turn.
+
+**What the router lacks, offered upstream** (state in [upstream.md](upstream.md)): `tool_choice` on `router::chat` and `router::complete`, mapped by the Anthropic, OpenAI and xAI providers; `provider-anthropic` honouring `response_format` with Anthropic's native structured outputs. The adapter works against the stock router meanwhile, and uses `tool_choice` as soon as the router's request schema has it. Streaming into a caller's stream needed nothing: `router::chat` already writes into a pipe the caller opens with `engine::channels::create`.
+
+**Decisions owed:** (1) whether a worker may use `ungated` for anything but its own functions, and whether `pnpm check:worker` should refuse it otherwise: recommended yes, refuse it. (2) Whether a worker may spend through the router without a budget: the router reports `cost_usd` per turn (on the finish part as `metadata.iii.costUsd`), and nothing caps it. Settled: a worker never holds a vendor's key; a provider package reaches only the engine's front door, with the worker's own client key, through `iii-effect-adapters/front-door`, which takes the address from the worker's environment and refuses one that is not https or loopback. Like the tool gate it is advisory: a worker that builds its own client is not stopped.
 
 ### 6. Cluster
 
@@ -769,7 +792,7 @@ Not made, proposed:
 
 ## What could not be verified
 
-- **A real model.** The engine has no model access. The tools ran with a scripted model.
+- **AI beyond two models.** Real models of two provider families (Anthropic, OpenAI) answered through the router; xAI, embeddings and transcription did not run (the engine has no embedding or speech-to-text model behind its router), nor a stream cut short by its reader on a real engine (`router::abort`), nor `approval-gate` under the `ToolGate` (not installed there). A provider package ran only against a stand-in front door, not a real one.
 - **Power loss or a machine crash.** Only processes were killed. Neither `state` nor `queue` calls fsync.
 - **The engine the workers run on, through a restart, or with `database`, `queue` definitions, configuration entries or a reachable `http` port.** Those ran on a scratch engine of the same version; the rows say which.
 - **The console.** "Visible" means returned by `engine::functions::info`, `engine::observers::list`, `engine::traces::tree`, `engine::logs::list`, `engine::metrics::list` or `state::get`.
