@@ -1,10 +1,16 @@
 // How SimpleLogin is reached and whose a key is: everything connect needs to offer "Link
 // SimpleLogin key". The functions in this worker only ever name the service and an account.
-import { defineService, given } from "connect/service";
-import { Effect } from "effect";
+import {
+  defineService,
+  given,
+  ServiceRefused,
+  UnexpectedAnswer,
+} from "connect/service";
+import type { ServiceCall } from "connect/service";
+import { Effect, Schema } from "effect";
 import { EvlogLogger } from "iii-effect";
 
-export const service = defineService({
+const kit = defineService({
   api: {
     // The only origin the account's key is ever sent to.
     base_url: "https://app.simplelogin.io",
@@ -23,6 +29,48 @@ export const service = defineService({
   identity: { id: "email", name: "email", path: "/api/user_info" },
   name: "SimpleLogin",
 });
+
+// Any run with an @ in it: SimpleLogin echoes malformed input back ("jane@example is not a valid
+// email address"), and connect may cut a long reason mid-address. An @ appears in its refusals
+// only as part of an address.
+const ADDRESS = /[^\s<>"'(),;:]*@[^\s<>"'(),;:]*/gu;
+
+/** Text with every email address in it replaced by <address>. */
+export const hideAddresses = (text: string) =>
+  text.replaceAll(ADDRESS, "<address>");
+
+// A failure's message lands on the invocation's wide event, and SimpleLogin's refusals name
+// addresses ("alias … already exists", "Incorrect mailbox, please recheck …"), as can a decoding
+// failure that quotes what it read. Both reach the caller and the event without them.
+export const service = {
+  ...kit,
+  /** Decode an answer with the function's schema; a mismatch is `UnexpectedAnswer`. */
+  as: <A>(schema: Schema.Codec<A, unknown>) =>
+    Effect.flatMap((body: unknown) =>
+      Schema.decodeUnknownEffect(schema)(body).pipe(
+        Effect.mapError(
+          (issue) =>
+            new UnexpectedAnswer({
+              reason: hideAddresses(issue.message),
+              service: kit.service.name,
+            })
+        )
+      )
+    ),
+  /** Send a request as an account; a non-2xx answer is `ServiceRefused`, its reason without addresses. */
+  send: (input: ServiceCall) =>
+    kit.send(input).pipe(
+      Effect.catchTag("ServiceRefused", (refused) =>
+        Effect.fail(
+          new ServiceRefused({
+            reason: hideAddresses(refused.reason),
+            service: refused.service,
+            status: refused.status,
+          })
+        )
+      )
+    ),
+};
 
 /** Puts what a function learned on its wide event, under simplelogin; undefined fields are left off. */
 export const note = (

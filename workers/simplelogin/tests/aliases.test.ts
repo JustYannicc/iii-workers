@@ -342,3 +342,34 @@ await test("an alias's activity is paged with SimpleLogin's page_id", async () =
   assert.equal(found.activities[0]?.action, "forward");
   assert.equal(found.next_page, null);
 });
+
+await test("SimpleLogin's refusals reach the caller, and the wide event, without the addresses in them", async () => {
+  const { run } = standIn();
+  const input = { prefix: "shop", suffix: ".cat@example.net" };
+  success(await run(call(createCustomAlias, input)));
+  const again = await run(call(createCustomAlias, input));
+  assert.ok(
+    again._tag === "Failure" && again.failure instanceof ServiceRefused
+  );
+  assert.equal(
+    again.failure.message,
+    "SimpleLogin answered HTTP 409: alias <address> already exists"
+  );
+});
+
+await test("a malformed address SimpleLogin echoes back in its refusal is taken out too", async () => {
+  const { run } = standIn();
+  const { alias } = success(
+    await run(call(aliasForSite, { site: "shop.example.com" }))
+  );
+  const result = await run(
+    call(createContact, { alias_id: alias.id, contact: "jane.doe@example" })
+  );
+  assert.ok(
+    result._tag === "Failure" && result.failure instanceof ServiceRefused
+  );
+  assert.equal(
+    result.failure.message,
+    "SimpleLogin answered HTTP 400: <address> is not a valid email address"
+  );
+});

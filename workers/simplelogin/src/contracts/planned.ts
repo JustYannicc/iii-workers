@@ -1,7 +1,8 @@
 /* oxlint-disable no-redeclare -- a schema and its type share a name. */
-// What a person does in SimpleLogin's own app that its API cannot do. Each has its function
-// already, under the name it will keep, so an agent that reaches for it learns why and the route
-// planned rather than finding nothing. It fails with NotOffered and sends nothing.
+// What a person does in SimpleLogin's own app that this worker cannot do yet: what its API has no
+// endpoint for, and hearing about changes, which waits on polling. Each has its function already,
+// under the name it will keep, so an agent that reaches for it learns why and the route planned
+// rather than finding nothing. It fails with NotOffered and sends nothing.
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect";
 
@@ -122,5 +123,37 @@ export const importAliases = planned(
         }),
       }),
       output: Done,
+    })
+);
+
+/** The events this worker will raise once it watches an account; README.md says what each carries. */
+export const EVENTS = [
+  "simplelogin::aliases::on-activity",
+  "simplelogin::aliases::on-changed",
+  "simplelogin::contacts::on-created",
+  "simplelogin::notifications::on-created",
+] as const;
+
+export const watchAccount = planned(
+  "Watches a SimpleLogin account and raises iii events another worker can observe: mail forwarded to, replied from, blocked or bounced at an alias; an alias made, turned on or off, or deleted; someone new writing to an alias; a SimpleLogin notification.",
+  {
+    capability: "Hearing about changes in SimpleLogin as they happen",
+    reason:
+      "SimpleLogin sends no webhooks, so changes are found by polling its API, and the shared polling helper the events would run on is not built yet.",
+    route:
+      "the shared polling helper polling the account's aliases (ordered by latest activity), stats and notifications at a set interval, kept as a setting, and raising the events from what changed.",
+  },
+  (parts) =>
+    defineFunction({
+      ...parts,
+      id: "simplelogin::events::watch",
+      input: Schema.Struct({
+        account,
+        events: optional(
+          Schema.Array(Schema.Literals(EVENTS)),
+          "Which events; all of them unless given."
+        ),
+      }),
+      output: Schema.Struct({ watching: Schema.Array(Schema.String) }),
     })
 );

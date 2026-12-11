@@ -239,6 +239,9 @@ export const fakeSimpleLogin = () => {
       });
     }
     const address = body.contact ?? "";
+    if (!/@[^@\s]+\.[^@\s]+>?$/u.test(address)) {
+      return refused(`${address} is not a valid email address`);
+    }
     const known = contacts.find(
       (one) => one.alias_id === alias.id && one.contact === address
     );
