@@ -10,9 +10,9 @@ import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import { AtomRegistry } from "effect/reactivity/AtomRegistry";
 import * as Stream from "effect/Stream";
-import { consoleRuntime, events, query } from "iii-effect-ui";
+import { changes, consoleRuntime, events } from "iii-effect-ui";
 import { call } from "iii-effect/client";
-import type { IIIWorker } from "iii-effect/client";
+import type { CallOptions, IIIWorker } from "iii-effect/client";
 
 import {
   accountChanged,
@@ -48,14 +48,26 @@ export const CHANGES = [
 // the engine.
 const READ_TIMEOUT = "20 seconds";
 
-/** The services a running worker offers now. */
-export const services = query(listServices, {}, CHANGES, {
-  timeout: READ_TIMEOUT,
-});
+const READ: CallOptions = { timeout: READ_TIMEOUT };
 
-/** Every account, with its state. */
-export const accounts = query(listAccounts, {}, CHANGES, {
-  timeout: READ_TIMEOUT,
+/**
+ * Both lists, read together whenever one of CHANGES runs: one set of observers for the page, and
+ * never a fresh list beside a stale one.
+ */
+export const snapshot = consoleRuntime.atom((get) => {
+  get(consoleRuntime.atom(changes(CHANGES)));
+  return Effect.all(
+    {
+      accounts: call(listAccounts, {}, READ),
+      services: call(listServices, {}, READ),
+    },
+    { concurrency: 2 }
+  ).pipe(
+    Effect.map(({ accounts, services }): Snapshot => ({
+      accounts: accounts.accounts,
+      services: services.services,
+    }))
+  );
 });
 
 /** Why a read failed, in words. */
@@ -72,39 +84,20 @@ export interface Shown {
   readonly error: string | null;
 }
 
-/** Both reads as the page shows them; refreshing it reads both again. */
+/** The snapshot as the page shows it; refreshing it reads both lists again. */
 export const shown = Atom.readable(
   (get): Shown => {
-    const listed = get(services);
-    const connected = get(accounts);
-    const servicesNow = AsyncResult.value(listed);
-    const accountsNow = AsyncResult.value(connected);
-    const error = failureText(listed) ?? failureText(connected);
+    const result = get(snapshot);
+    const data = Option.getOrNull(AsyncResult.value(result));
+    const error = failureText(result);
     // A read starting again changes nothing shown: keep the same value, so nothing redraws.
     const previous = Option.getOrUndefined(get.self<Shown>());
-    if (
-      previous !== undefined &&
-      previous.error === error &&
-      previous.data?.services ===
-        Option.getOrUndefined(servicesNow)?.services &&
-      previous.data?.accounts === Option.getOrUndefined(accountsNow)?.accounts
-    ) {
-      return previous;
-    }
-    return {
-      data:
-        Option.isSome(servicesNow) && Option.isSome(accountsNow)
-          ? {
-              accounts: accountsNow.value.accounts,
-              services: servicesNow.value.services,
-            }
-          : null,
-      error,
-    };
+    return previous?.data === data && previous.error === error
+      ? previous
+      : { data, error };
   },
   (refresh) => {
-    refresh(services);
-    refresh(accounts);
+    refresh(snapshot);
   }
 );
 
@@ -198,6 +191,9 @@ export const startSignIn = consoleRuntime.fn<SignInStart>()(
         entry: { name: suite.name, suite: suite.id, ...accountOf(clicked) },
         type: "start",
       });
+      // openSignIn (sign-in-tab.ts) is the page's pure, promise-shaped sign-in flow, tested on its
+      // own: it must open the tab before anything awaits, or the browser blocks it. Its one call
+      // to connect runs here, on this atom's engine; its failure comes back as words.
       const engine = yield* Effect.context<IIIWorker>();
       const links: SignInLinks = {
         signIn: async (input) =>

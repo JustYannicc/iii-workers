@@ -13,10 +13,9 @@ import type { AccountEvent } from "../src/contracts.ts";
 import { sample } from "../ui/fixtures/sample.ts";
 import type { Opener, SignInTab } from "../ui/src/sign-in-tab.ts";
 import {
-  accounts,
   announcement,
   problems,
-  services,
+  snapshot,
   shown,
   startSignIn,
   waitState,
@@ -117,8 +116,7 @@ await test("the page reads both lists through connect's contracts, watching what
   const console = fakeConsole(connect());
   const registry = console.registry();
   registry.mount(shown);
-  await Effect.runPromise(AtomRegistry.getResult(registry, services));
-  await Effect.runPromise(AtomRegistry.getResult(registry, accounts));
+  await Effect.runPromise(AtomRegistry.getResult(registry, snapshot));
   const { data, error } = registry.get(shown);
   assert.equal(error, null);
   assert.deepEqual(data, sample);
@@ -126,10 +124,10 @@ await test("the page reads both lists through connect's contracts, watching what
     "connect::accounts::list",
     "connect::services::list",
   ]);
-  // Each list watches every function whose calls change it.
+  // One observer per function whose calls change the lists, for both of them.
   assert.deepEqual(
     console.observers.map((each) => each.source).toSorted(),
-    [...CHANGES, ...CHANGES].toSorted()
+    [...CHANGES].toSorted()
   );
 });
 
@@ -142,14 +140,14 @@ await test("the page reads again when an account's default changes anywhere", as
   );
   const registry = console.registry();
   registry.mount(shown);
-  await Effect.runPromise(AtomRegistry.getResult(registry, accounts));
+  await Effect.runPromise(AtomRegistry.getResult(registry, snapshot));
   listed = sample.accounts.map((each) => ({
     ...each,
     default: each.account === "work",
   }));
   await console.fire("connect::accounts::set-default");
   const after = await Effect.runPromise(
-    AtomRegistry.getResult(registry, accounts, { suspendOnWaiting: true })
+    AtomRegistry.getResult(registry, snapshot, { suspendOnWaiting: true })
   );
   assert.deepEqual(after.accounts, listed);
   assert.deepEqual(registry.get(shown).data?.accounts, listed);
@@ -164,7 +162,7 @@ await test("a read that fails says why, and keeps nothing it never had", async (
   const registry = console.registry();
   registry.mount(shown);
   await Effect.runPromise(
-    Effect.flip(AtomRegistry.getResult(registry, services))
+    Effect.flip(AtomRegistry.getResult(registry, snapshot))
   );
   const { data, error } = registry.get(shown);
   assert.equal(data, null);
@@ -239,4 +237,58 @@ await test("a sign-in connect refuses with a typed failure shows its sentence an
   assert.deepEqual(registry.get(waitState).waiting, []);
   assert.equal(opener.tabs[0]?.closed, true);
   assert.equal(opener.tabs[0]?.at, null);
+});
+
+await test("a sign-in opens its tab before anything is awaited, and a second click on the suite is ignored", async () => {
+  const console = fakeConsole(connect());
+  const registry = console.registry();
+  registry.mount(waitState);
+  const opener = browser();
+  const todoist = suite("todoist");
+  const click = {
+    action: todoist.connect,
+    browser: opener,
+    suite: todoist,
+  };
+  registry.set(startSignIn, click);
+  registry.set(startSignIn, click);
+  // Synchronously, before any await: a popup blocker allows only a tab opened inside the click.
+  assert.equal(opener.tabs.length, 1);
+  await Effect.runPromise(
+    AtomRegistry.getResult(registry, startSignIn, { suspendOnWaiting: true })
+  );
+  assert.equal(opener.tabs.length, 1);
+});
+
+await test("a read again that fails keeps the lists it had and says why", async () => {
+  let fail = false;
+  const console = fakeConsole((functionId, payload) => {
+    if (fail) {
+      throw new Error("the engine did not answer");
+    }
+    return connect()(functionId, payload);
+  });
+  const registry = console.registry();
+  registry.mount(shown);
+  await Effect.runPromise(AtomRegistry.getResult(registry, snapshot));
+  fail = true;
+  await console.fire("connect::accounts::rename");
+  await Effect.runPromise(
+    Effect.flip(
+      AtomRegistry.getResult(registry, snapshot, { suspendOnWaiting: true })
+    )
+  );
+  const { data, error } = registry.get(shown);
+  assert.deepEqual(data, sample);
+  assert.equal(error, "the engine did not answer");
+});
+
+await test("a console that refuses to observe still shows the lists", async () => {
+  const console = fakeConsole(connect());
+  console.refuseObserve();
+  const registry = console.registry();
+  registry.mount(shown);
+  await Effect.runPromise(AtomRegistry.getResult(registry, snapshot));
+  assert.deepEqual(registry.get(shown).data, sample);
+  assert.equal(console.observers.length, 0);
 });
