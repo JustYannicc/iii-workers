@@ -1,0 +1,87 @@
+# onepassword
+
+Keeps the values of iii's [`secrets`](https://github.com/iii-hq/workers/tree/main/secrets) worker in 1Password. With `secrets` set to use it as its backend, each new vault secret's value becomes one item in a 1Password vault, read through a service account; `secrets` keeps the record (name, consumers, fingerprint) and this worker's reference to the item. Nothing else may call it: it answers only the worker named `secrets` in its own namespace.
+
+## Install
+
+```sh
+iii call compose::add worker=onepassword
+```
+
+It needs `secrets` with worker backends (`backend: {provider: worker, …}`), and a 1Password service account allowed to read and write one vault.
+
+## Quickstart
+
+1. In 1Password, create a vault for the secrets and a service account that may read, create, update and delete items in it. Give the worker the token in its environment, as `OP_SERVICE_ACCOUNT_TOKEN`: from the place your deployment keeps container secrets, never in a file in the project.
+2. Name the vault in the worker's settings (entry `onepassword`):
+
+   ```sh
+   iii call configuration::set --json '{"id":"onepassword","value":{"vault":"iii secrets"}}'
+   ```
+
+3. Check that the worker reaches it:
+
+   ```sh
+   iii call onepassword::status
+   # { "token": true, "vault": true, "reachable": true, "reason": "ok" }
+   ```
+
+4. Point `secrets` at it, in its settings entry (`secrets`, or `<namespace>-secrets` under Compose):
+
+   ```yaml
+   backend:
+     provider: worker
+     worker: onepassword
+   ```
+
+From then on `secrets::set` on a new name stores its value as a 1Password item, and `secrets::resolve` reads it from there. Secrets created before stay where they are.
+
+## Configuration
+
+Entry `onepassword` in iii's configuration worker. A change applies on the next call, without a restart.
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `vault` | empty | The vault new items go to, by name or id. Required. An item already stored stays in the vault it was created in |
+
+| Environment | What it is |
+| --- | --- |
+| `OP_SERVICE_ACCOUNT_TOKEN` | The 1Password service account token. Read once at startup; never a setting, and never a secret of `secrets`, whose values this worker keeps |
+
+The worker sets `III_DISABLE_TRACE_PAYLOADS=1` for its own process, whatever the environment says, so the SDK never copies a value into the engine's traces.
+
+## Functions
+
+| Function | Does | Answers |
+| --- | --- | --- |
+| `onepassword::secrets::put` | Stores `{name, value}` as a new item, or replaces the value of the item at `reference` | `{reference}` |
+| `onepassword::secrets::get` | Reads the value of the item at `reference` | `{value}` |
+| `onepassword::secrets::delete` | Deletes the item at `reference` | `{deleted}`, false when it was gone |
+| `onepassword::status` | Whether a token is set, a vault is configured, and that vault is reachable now | `{token, vault, reachable, reason}` |
+
+The first three are the `secrets` worker's backend contract (see its README, "Worker backends"). They are registered `observable: false` and hidden from the engine's default listing. A failure is the reply `{"error": {"code", "message"}}`, with a fixed message that never quotes a value or what 1Password said:
+
+| Code | Means |
+| --- | --- |
+| `SECRET_FORBIDDEN` | The caller is not the `secrets` worker of this namespace |
+| `CALLER_LOOKUP_FAILED` | `engine::workers::list` failed, so the caller is unknown |
+| `BACKEND_AUTH_FAILED` | `OP_SERVICE_ACCOUNT_TOKEN` is not set, or 1Password refused it |
+| `SECRET_NOT_FOUND` | No item at `reference`, or one this worker did not create |
+| `REFERENCE_INVALID` | `reference` is not one this worker gave out |
+| `VALUE_MISSING` | The item has no `password` field |
+| `VAULT_NOT_SET`, `VAULT_NOT_FOUND`, `VAULT_AMBIGUOUS` | The `vault` setting is empty, names no vault the service account sees, or names more than one (set its id) |
+| `PERMISSION_DENIED`, `RATE_LIMITED`, `ONEPASSWORD_UNAVAILABLE` | The service account may not do this, has hit 1Password's rate limit, or 1Password failed otherwise |
+
+`status` gives the same causes as `reason`: `ok`, `token_missing`, `vault_not_set`, `auth_failed`, `vault_not_found`, `vault_ambiguous`, `permission_denied`, `rate_limited` or `unreachable`. It names no item and no value, and anyone may call it.
+
+## Items
+
+Each secret is a Password item titled with the secret's name, its value in the item's concealed `password` field, tagged `iii-secret`, with a note saying `secrets` keeps it. The reference `secrets` stores is `<vault id>/<item id>`. The worker reads, replaces and deletes only items that carry the tag, so a reference cannot reach another item the service account sees. Editing the value in 1Password works (the next `secrets::resolve` returns it), but `secrets` fingerprints the value it stored, so change values through `secrets::set`.
+
+## Permissions
+
+Agents may call `onepassword::status`. The three backend functions are denied to agents, and refuse every caller but `secrets` anyway; `onepassword::on-config-change` only re-reads the settings.
+
+## Observability
+
+Each invocation is one wide event in the engine's logs: the secret's name, the operation (`put`, `get`, `delete`), whether an item was created or deleted, and the failure code, plus the SDK error's class name when it has one. Never a value, and never the SDK's message, which could quote one.

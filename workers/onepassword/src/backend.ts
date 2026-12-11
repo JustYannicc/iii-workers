@@ -1,0 +1,233 @@
+// The handlers. The three backend functions answer only the secrets worker, and answer every
+// failure as a reply `{ error: { code, message } }` with a fixed message: never a value, never
+// what the SDK said. The wide event gets the secret's name, the operation and the code.
+import { Effect, Option, Redacted } from "effect";
+import { EvlogLogger, implement } from "iii-effect";
+
+import { Callers } from "./callers.ts";
+import type { ErrorReply, StatusReason } from "./contracts.ts";
+import { get, put, remove, status } from "./contracts.ts";
+import { PROBLEMS, Refused, refusedBy } from "./refusals.ts";
+import type { Problem } from "./refusals.ts";
+import { settings } from "./settings.ts";
+import { OnePassword } from "./store.ts";
+import type { Vault } from "./store.ts";
+
+type Reason = typeof StatusReason.Type;
+
+/** The tag on every item this worker creates; it reads, replaces and deletes only those. */
+export const TAG = "iii-secret";
+
+/** The only worker these functions answer, in this worker's namespace. */
+export const SECRETS_WORKER = "secrets";
+
+/** `<vault id>/<item id>`: both are needed to reach the item; opaque to the secrets worker. */
+const referenceTo = (vaultId: string, itemId: string) => `${vaultId}/${itemId}`;
+
+const REFERENCE = /^(?<vault>[A-Za-z0-9]+)\/(?<item>[A-Za-z0-9]+)$/u;
+
+const parse = (reference: string) => {
+  const match = REFERENCE.exec(reference.trim());
+  const vault = match?.groups?.vault;
+  const item = match?.groups?.item;
+  return vault === undefined || item === undefined
+    ? Effect.fail(new Refused({ problem: "reference_invalid" }))
+    : Effect.succeed({ item, vault });
+};
+
+/** The vault the `vault` setting names: by id, else by its one exact name. */
+const vaultNamed = (wanted: string) =>
+  Effect.gen(function* resolveVault() {
+    const name = wanted.trim();
+    if (name === "") {
+      return yield* new Refused({ problem: "vault_not_set" });
+    }
+    const store = yield* OnePassword;
+    const vaults = yield* store.vaults.pipe(
+      Effect.mapError(refusedBy("vault_not_found"))
+    );
+    const byId = vaults.find((vault) => vault.id === name);
+    if (byId !== undefined) {
+      return byId;
+    }
+    const byTitle = vaults.filter((vault) => vault.title === name);
+    const [only] = byTitle;
+    if (only === undefined) {
+      return yield* new Refused({ problem: "vault_not_found" });
+    }
+    if (byTitle.length > 1) {
+      return yield* new Refused({ problem: "vault_ambiguous" });
+    }
+    return only satisfies Vault;
+  });
+
+/** The item at the reference, when it is one this worker created; anything else is not found. */
+const ownItem = (vault: string, item: string) =>
+  Effect.gen(function* own() {
+    const store = yield* OnePassword;
+    const found = yield* store
+      .read(vault, item)
+      .pipe(Effect.mapError(refusedBy("secret_not_found")));
+    if (!found.tags.includes(TAG)) {
+      return yield* new Refused({ problem: "secret_not_found" });
+    }
+    return found;
+  });
+
+/**
+ * One backend call: admit only the secrets worker, run `body`, and answer a refusal as the
+ * reply the secrets worker reads. The name, the operation and the code go on the wide event.
+ */
+const answer = <A, R>(
+  op: "put" | "get" | "delete",
+  name: string,
+  callerId: string | undefined,
+  body: Effect.Effect<A, Refused, R>
+) =>
+  Effect.gen(function* backendCall() {
+    const log = yield* EvlogLogger;
+    log.set({ secret: { name, op } });
+    const callers = yield* Callers;
+    const caller = yield* callers
+      .nameOf(callerId)
+      .pipe(Effect.mapError(() => new Refused({ problem: "caller_unknown" })));
+    if (Option.getOrUndefined(caller) !== SECRETS_WORKER) {
+      return yield* new Refused({ problem: "forbidden" });
+    }
+    return yield* body;
+  }).pipe(
+    Effect.catchTag("Refused", ({ cause, problem }) =>
+      Effect.gen(function* refuse() {
+        const [code, message] = PROBLEMS[problem];
+        const log = yield* EvlogLogger;
+        log.set({
+          secret: { code },
+          ...(cause === undefined ? {} : { onepassword: { cause } }),
+        });
+        return { error: { code, message } } satisfies typeof ErrorReply.Type;
+      })
+    )
+  );
+
+export const putLive = implement(put, (input) =>
+  answer(
+    "put",
+    input.name,
+    input._caller_worker_id,
+    Effect.gen(function* store() {
+      const log = yield* EvlogLogger;
+      const op = yield* OnePassword;
+      const value = Redacted.make(input.value);
+      const given = input.reference ?? undefined;
+      if (given !== undefined) {
+        const at = yield* parse(given);
+        yield* ownItem(at.vault, at.item);
+        yield* op
+          .write(at.vault, at.item, value)
+          .pipe(Effect.mapError(refusedBy("secret_not_found")));
+        log.set({ secret: { created: false } });
+        return { reference: referenceTo(at.vault, at.item) };
+      }
+      const { vault: wanted } = yield* settings.get;
+      const vault = yield* vaultNamed(wanted);
+      const item = yield* op
+        .create({ tags: [TAG], title: input.name, value, vaultId: vault.id })
+        .pipe(Effect.mapError(refusedBy("vault_not_found")));
+      log.set({ secret: { created: true } });
+      return { reference: referenceTo(vault.id, item) };
+    })
+  )
+);
+
+export const getLive = implement(get, (input) =>
+  answer(
+    "get",
+    input.name,
+    input._caller_worker_id,
+    Effect.gen(function* read() {
+      const at = yield* parse(input.reference);
+      const found = yield* ownItem(at.vault, at.item);
+      const value = yield* Option.match(found.value, {
+        onNone: () => Effect.fail(new Refused({ problem: "value_missing" })),
+        onSome: Effect.succeed,
+      });
+      return { value: Redacted.value(value) };
+    })
+  )
+);
+
+export const removeLive = implement(remove, (input) =>
+  answer(
+    "delete",
+    input.name,
+    input._caller_worker_id,
+    Effect.gen(function* drop() {
+      const log = yield* EvlogLogger;
+      const at = yield* parse(input.reference);
+      const op = yield* OnePassword;
+      // Gone already, or not this worker's: nothing is deleted.
+      const owned = yield* ownItem(at.vault, at.item).pipe(
+        Effect.as(true),
+        Effect.catchIf(
+          (refused) => refused.problem === "secret_not_found",
+          () => Effect.succeed(false)
+        )
+      );
+      const deleted = owned
+        ? yield* op.remove(at.vault, at.item).pipe(
+            Effect.as(true),
+            Effect.catchIf(
+              (failure) => failure.kind === "not_found",
+              () => Effect.succeed(false)
+            ),
+            Effect.mapError(refusedBy("secret_not_found"))
+          )
+        : false;
+      log.set({ secret: { deleted } });
+      return { deleted };
+    })
+  )
+);
+
+const STATUS_REASONS: ReadonlySet<string> = new Set<Reason>([
+  "auth_failed",
+  "permission_denied",
+  "rate_limited",
+  "token_missing",
+  "unreachable",
+  "vault_ambiguous",
+  "vault_not_found",
+  "vault_not_set",
+]);
+
+const isStatusReason = (problem: Problem): problem is Problem & Reason =>
+  STATUS_REASONS.has(problem);
+
+export const statusLive = implement(status, () =>
+  Effect.gen(function* check() {
+    const log = yield* EvlogLogger;
+    const store = yield* OnePassword;
+    const { vault: wanted } = yield* settings.get;
+    const vault = wanted.trim() !== "";
+    const reason: Reason = store.tokenPresent
+      ? yield* vaultNamed(wanted).pipe(
+          Effect.as("ok" as const),
+          Effect.catchTag("Refused", ({ cause, problem }) => {
+            if (cause !== undefined) {
+              log.set({ onepassword: { cause } });
+            }
+            return Effect.succeed(
+              isStatusReason(problem) ? problem : "unreachable"
+            );
+          })
+        )
+      : "token_missing";
+    log.set({ vault: { reason } });
+    return {
+      reachable: reason === "ok",
+      reason,
+      token: store.tokenPresent,
+      vault,
+    };
+  })
+);

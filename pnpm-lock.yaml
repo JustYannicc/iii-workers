@@ -1061,6 +1061,28 @@ importers:
         specifier: 7.0.2
         version: 7.0.2
 
+  workers/onepassword:
+    dependencies:
+      '@1password/sdk':
+        specifier: 0.5.0
+        version: 0.5.0
+      effect:
+        specifier: 4.2.0
+        version: 4.2.0
+      evlog:
+        specifier: 2.39.0
+        version: 2.39.0(effect@4.2.0)(react@19.3.1)
+      iii-effect:
+        specifier: workspace:*
+        version: link:../../packages/iii-effect
+    devDependencies:
+      '@types/node':
+        specifier: ^24.10.0
+        version: 24.19.4
+      typescript:
+        specifier: 7.0.2
+        version: 7.0.2
+
   workers/planetscale:
     dependencies:
       connect:
@@ -1294,6 +1316,12 @@ importers:
         version: 7.0.2
 
 packages:
+
+  '@1password/sdk-core@0.5.0':
+    resolution: {integrity: sha512-9g7LWOKRKdePZ85evVgE9xEom3DAg3hRIyQdOwLPvpL/F7KpDXmUHMi72rsqJxKaDbWApXmrYjDExMSPqUg7xw==}
+
+  '@1password/sdk@0.5.0':
+    resolution: {integrity: sha512-k6kov3pcA7PRg2tev9CgTfEf/3JSyAp11BPQNCEsqAD32QbqM032OXC1rfjyC8Ba0sfH+NHYZxcifUZToyGyYA==}
 
   '@babel/helper-string-parser@7.29.17':
     resolution: {integrity: sha512-iY5lvqFhfgMXp4o4zWads4NvQZXizBxzCoADPOgFMcMwk1XefAdBJbc9i1y94aflY57lokjOjRTa3AOOW9R7BQ==}
@@ -2637,6 +2665,12 @@ packages:
     resolution: {integrity: sha512-g8W2D2kU6a8untc053fX1uVBKzM7yqAxW/3zwk83+6RyF2+SKOuV+c0wBDhUwzV1PaGapmZH+rmcUzPf+3CGwg==}
 
 snapshots:
+
+  '@1password/sdk-core@0.5.0': {}
+
+  '@1password/sdk@0.5.0':
+    dependencies:
+      '@1password/sdk-core': 0.5.0
 
   '@babel/helper-string-parser@7.29.17': {}
 

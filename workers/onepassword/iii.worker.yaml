@@ -1,0 +1,15 @@
+iii: v1
+name: onepassword
+language: javascript
+description: Keeps the values of iii's secrets worker as 1Password items, as its vault backend.
+deploy: bundle
+manifest: package.json
+license: Apache-2.0
+repo: https://github.com/JustYannicc/iii-workers
+tags:
+  - onepassword
+  - secrets
+  - vault
+scripts:
+  start: node dist/index.js
+iii_engine_version: ">=0.27.0 <0.28.0"

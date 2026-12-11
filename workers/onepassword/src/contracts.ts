@@ -1,0 +1,128 @@
+// What the worker offers: the three functions iii's secrets worker calls when its vault backend
+// is this worker (`backend: {provider: worker, worker: onepassword}`), and a status.
+//
+// The three are the secrets worker's backend contract, as it calls `<worker>::secrets::<op>`: a
+// failure is a reply, `{ error: { code, message } }`, never a thrown error, and no message
+// quotes a value. Only `get`'s reply carries one.
+import { Schema } from "effect";
+import { defineFunction } from "iii-effect";
+
+/** A failure, as the secrets worker reads it from the reply. */
+export const ErrorReply = Schema.Struct({
+  error: Schema.Struct({
+    code: Schema.String.annotate({
+      description:
+        "SECRET_FORBIDDEN, SECRET_NOT_FOUND, BACKEND_AUTH_FAILED, or another code of this worker's.",
+    }),
+    message: Schema.String.annotate({
+      description: "What went wrong, in words. Never a value.",
+    }),
+  }),
+});
+
+// The engine writes the calling connection's id into every object payload, over whatever the
+// caller sent; the worker maps it to a worker name with engine::workers::list.
+const stamped = {
+  _caller_worker_id: Schema.optionalKey(
+    Schema.String.annotate({
+      description:
+        "Stamped by the engine: the calling connection's id. Whatever a caller sends here is overwritten.",
+    })
+  ),
+};
+
+const name = Schema.String.annotate({
+  description: "The secret's name in the secrets worker; the item's title.",
+});
+const reference = Schema.String.annotate({
+  description:
+    "Where the value is: this worker's own id for the item, as `put` returned it. Opaque to the secrets worker.",
+});
+
+const backend = {
+  // Not in the engine's default listings: only the secrets worker calls these.
+  internal: true,
+  // Nobody may observe them: an observer would receive the value.
+  observable: false,
+} as const;
+
+export const put = defineFunction({
+  ...backend,
+  description:
+    "The secrets worker's vault backend: stores a secret's value as a 1Password item, a new item without `reference`, else the item at `reference`. Answers only the secrets worker.",
+  id: "onepassword::secrets::put",
+  input: Schema.Struct({
+    name,
+    reference: Schema.optionalKey(Schema.NullOr(reference)),
+    value: Schema.String.annotate({ description: "The value to store." }),
+    ...stamped,
+  }),
+  output: Schema.Union([Schema.Struct({ reference }), ErrorReply]),
+});
+
+export const get = defineFunction({
+  ...backend,
+  description:
+    "The secrets worker's vault backend: reads a secret's value from the 1Password item at `reference`. Answers only the secrets worker.",
+  id: "onepassword::secrets::get",
+  input: Schema.Struct({ name, reference, ...stamped }),
+  output: Schema.Union([
+    Schema.Struct({
+      value: Schema.String.annotate({ description: "The stored value." }),
+    }),
+    ErrorReply,
+  ]),
+});
+
+export const remove = defineFunction({
+  ...backend,
+  description:
+    "The secrets worker's vault backend: deletes the 1Password item at `reference`. Answers only the secrets worker.",
+  id: "onepassword::secrets::delete",
+  input: Schema.Struct({ name, reference, ...stamped }),
+  output: Schema.Union([
+    Schema.Struct({
+      deleted: Schema.Boolean.annotate({
+        description: "Whether an item was deleted; false when it was gone.",
+      }),
+    }),
+    ErrorReply,
+  ]),
+});
+
+/** Why the worker can or cannot reach its vault, as a fixed code. */
+export const StatusReason = Schema.Literals([
+  "ok",
+  "token_missing",
+  "vault_not_set",
+  "auth_failed",
+  "vault_not_found",
+  "vault_ambiguous",
+  "permission_denied",
+  "rate_limited",
+  "unreachable",
+]);
+
+export const status = defineFunction({
+  description:
+    "Whether the worker can keep secrets in 1Password: a service account token is set, a vault is configured, and that vault is reachable with the token. Never a value or an item's title.",
+  id: "onepassword::status",
+  input: Schema.Struct({}),
+  output: Schema.Struct({
+    reachable: Schema.Boolean.annotate({
+      description: "The vault was found with the token, just now.",
+    }),
+    reason: StatusReason.annotate({
+      description:
+        "ok, or why not: token_missing, vault_not_set, auth_failed, vault_not_found, vault_ambiguous, permission_denied, rate_limited, unreachable.",
+    }),
+    token: Schema.Boolean.annotate({
+      description:
+        "OP_SERVICE_ACCOUNT_TOKEN is set in the worker's environment.",
+    }),
+    vault: Schema.Boolean.annotate({
+      description: "The `vault` setting is set.",
+    }),
+  }),
+  readOnly: true,
+});

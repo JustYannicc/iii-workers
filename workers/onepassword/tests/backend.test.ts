@@ -1,0 +1,474 @@
+// The functions on a test worker over a stand-in for 1Password (a map), with the engine's
+// workers::list standing in for who is calling. No engine, no 1Password account.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import { AuthExpiredError, RateLimitExceededError } from "@1password/sdk";
+import { Effect, Layer, Result } from "effect";
+import type { WideEvent } from "evlog";
+import { call, CallFailed, serve, testLayer } from "iii-effect";
+import type { IIIWorker } from "iii-effect";
+
+import manifest from "../package.json" with { type: "json" };
+import {
+  getLive,
+  putLive,
+  removeLive,
+  statusLive,
+  TAG,
+} from "../src/backend.ts";
+import { callersLayer } from "../src/callers.ts";
+import { get, put, remove, status } from "../src/contracts.ts";
+import { settings } from "../src/settings.ts";
+import { layerOver } from "../src/store.ts";
+import type { Port, Vault } from "../src/store.ts";
+
+const VALUE = "s3cr3t-value-never-logged";
+
+// The connections the engine lists: the secrets worker, another worker, and a worker named
+// secrets in another namespace.
+const SECRETS = "conn-secrets";
+const OTHER = "conn-router";
+const FOREIGN = "conn-foreign-secrets";
+const WORKERS = {
+  workers: [
+    { id: SECRETS, name: "secrets", namespace: "default" },
+    { id: OTHER, name: "llm-router", namespace: "default" },
+    { id: FOREIGN, name: "secrets", namespace: "other-project" },
+  ],
+};
+
+interface Stored {
+  vaultId: string;
+  title: string;
+  tags: readonly string[];
+  value: string | undefined;
+}
+
+/** 1Password in a map. `fail` makes every call throw that error instead. */
+const standIn = (
+  vaults: readonly Vault[] = [{ id: "v1", title: "Secrets" }]
+) => {
+  const items = new Map<string, Stored>();
+  const state: { fail: Error | undefined; calls: number } = {
+    calls: 0,
+    fail: undefined,
+  };
+  const at = (vaultId: string, itemId: string) => {
+    const item = items.get(itemId);
+    if (item?.vaultId !== vaultId) {
+      throw new Error("resource not found");
+    }
+    return item;
+  };
+  const guard = () => {
+    state.calls += 1;
+    if (state.fail !== undefined) {
+      throw state.fail;
+    }
+  };
+  const port: Port = {
+    create: async (item) => {
+      guard();
+      if (!vaults.some((vault) => vault.id === item.vaultId)) {
+        throw new Error("vault not found");
+      }
+      const id = `i${items.size + 1}`;
+      items.set(id, { ...item });
+      return await Promise.resolve(id);
+    },
+    read: async (vaultId, itemId) => {
+      guard();
+      const { tags, value } = at(vaultId, itemId);
+      return await Promise.resolve({ tags, value });
+    },
+    remove: async (vaultId, itemId) => {
+      guard();
+      at(vaultId, itemId);
+      items.delete(itemId);
+      await Promise.resolve();
+    },
+    vaults: async () => {
+      guard();
+      return await Promise.resolve(vaults);
+    },
+    write: async (vaultId, itemId, value) => {
+      guard();
+      items.set(itemId, { ...at(vaultId, itemId), value });
+      await Promise.resolve();
+    },
+  };
+  return { items, port, state };
+};
+
+const run = async <A, E>(
+  effect: Effect.Effect<A, E, IIIWorker>,
+  options: {
+    readonly port?: Port | undefined;
+    readonly vault?: string;
+    readonly listing?: Effect.Effect<unknown, CallFailed>;
+  } = {}
+) => {
+  const events: WideEvent[] = [];
+  const listed: string[] = [];
+  const { port } = options;
+  const worker = serve(putLive, getLive, removeLive, statusLive).pipe(
+    Layer.provide(
+      Layer.mergeAll(
+        settings.of({ vault: options.vault ?? "Secrets" }),
+        layerOver(
+          port === undefined
+            ? undefined
+            : async () => await Promise.resolve(port)
+        ),
+        callersLayer
+      )
+    ),
+    Layer.provideMerge(
+      testLayer({
+        intercept: ({ functionId }, proceed) => {
+          if (functionId === "engine::workers::list") {
+            listed.push(functionId);
+            return options.listing ?? Effect.succeed(WORKERS);
+          }
+          return proceed;
+        },
+        name: manifest.name,
+        onEvent: (event) => {
+          events.push(event);
+        },
+      })
+    )
+  );
+  const result = await Effect.runPromise(
+    Effect.result(effect).pipe(Effect.provide(worker))
+  );
+  return { events, listed, result };
+};
+
+const success = <A>(result: Result.Result<A, unknown>): A => {
+  if (Result.isFailure(result)) {
+    assert.fail(`expected a success, got ${JSON.stringify(result.failure)}`);
+  }
+  return result.success;
+};
+
+await test("the secrets worker stores, reads, rotates and deletes a value as one tagged item", async () => {
+  const { items, port } = standIn();
+  const { events, result } = await run(
+    Effect.gen(function* roundTrip() {
+      const created = yield* call(put, {
+        _caller_worker_id: SECRETS,
+        name: "OPENAI_API_KEY",
+        value: VALUE,
+      });
+      assert.ok("reference" in created);
+      const read = yield* call(get, {
+        _caller_worker_id: SECRETS,
+        name: "OPENAI_API_KEY",
+        reference: created.reference,
+      });
+      const rotated = yield* call(put, {
+        _caller_worker_id: SECRETS,
+        name: "OPENAI_API_KEY",
+        reference: created.reference,
+        value: "rotated",
+      });
+      const reread = yield* call(get, {
+        _caller_worker_id: SECRETS,
+        name: "OPENAI_API_KEY",
+        reference: created.reference,
+      });
+      const deleted = yield* call(remove, {
+        _caller_worker_id: SECRETS,
+        name: "OPENAI_API_KEY",
+        reference: created.reference,
+      });
+      const again = yield* call(remove, {
+        _caller_worker_id: SECRETS,
+        name: "OPENAI_API_KEY",
+        reference: created.reference,
+      });
+      return { again, created, deleted, read, reread, rotated };
+    }),
+    { port }
+  );
+  const answers = success(result);
+  assert.deepEqual(answers.created, { reference: "v1/i1" });
+  assert.deepEqual(answers.read, { value: VALUE });
+  assert.deepEqual(answers.rotated, { reference: "v1/i1" });
+  assert.deepEqual(answers.reread, { value: "rotated" });
+  assert.deepEqual(answers.deleted, { deleted: true });
+  assert.deepEqual(answers.again, { deleted: false });
+  assert.equal(items.size, 0);
+  // The name is the business key on each event; no value is on any of them.
+  assert.deepEqual(events[0]?.secret, {
+    created: true,
+    name: "OPENAI_API_KEY",
+    op: "put",
+  });
+  assert.equal(JSON.stringify(events).includes(VALUE), false);
+  assert.equal(JSON.stringify(events).includes("rotated"), false);
+});
+
+await test("a new item goes to the vault the setting names, by name or by id, titled and tagged", async () => {
+  const vaults = [
+    { id: "v1", title: "Private" },
+    { id: "v2", title: "Secrets" },
+  ];
+  for (const vault of ["Secrets", "v2"]) {
+    const { items, port } = standIn(vaults);
+    // oxlint-disable-next-line no-await-in-loop -- one run at a time: wide events go to the run that is current
+    const { result } = await run(
+      call(put, { _caller_worker_id: SECRETS, name: "A", value: VALUE }),
+      { port, vault }
+    );
+    assert.deepEqual(success(result), { reference: "v2/i1" });
+    assert.deepEqual(items.get("i1"), {
+      tags: [TAG],
+      title: "A",
+      value: VALUE,
+      vaultId: "v2",
+    });
+  }
+});
+
+await test("only the secrets worker of this namespace is answered", async () => {
+  const { items, port, state } = standIn();
+  items.set("i1", { tags: [TAG], title: "A", value: VALUE, vaultId: "v1" });
+  for (const caller of [OTHER, FOREIGN, "conn-gone", undefined]) {
+    // oxlint-disable-next-line no-await-in-loop -- one run at a time: wide events go to the run that is current
+    const { result } = await run(
+      call(get, {
+        name: "A",
+        reference: "v1/i1",
+        ...(caller === undefined ? {} : { _caller_worker_id: caller }),
+      }),
+      { port }
+    );
+    assert.deepEqual(success(result), {
+      error: {
+        code: "SECRET_FORBIDDEN",
+        message: "Only the secrets worker may call this function.",
+      },
+    });
+  }
+  assert.equal(state.calls, 0);
+});
+
+await test("a caller the engine cannot name is refused, and its listing is asked again next time", async () => {
+  const { port } = standIn();
+  const { listed, result } = await run(
+    Effect.gen(function* twice() {
+      const first = yield* call(put, {
+        _caller_worker_id: SECRETS,
+        name: "A",
+        value: VALUE,
+      });
+      const second = yield* call(put, {
+        _caller_worker_id: SECRETS,
+        name: "A",
+        value: VALUE,
+      });
+      return [first, second];
+    }),
+    {
+      listing: Effect.fail(
+        new CallFailed({
+          code: "TIMEOUT",
+          functionId: "engine::workers::list",
+          message: "timed out",
+        })
+      ),
+      port,
+    }
+  );
+  for (const answer of success(result)) {
+    assert.ok("error" in answer);
+    assert.equal(answer.error.code, "CALLER_LOOKUP_FAILED");
+  }
+  assert.equal(listed.length, 2);
+});
+
+await test("a known caller is looked up once", async () => {
+  const { port } = standIn();
+  const { listed, result } = await run(
+    Effect.gen(function* twice() {
+      yield* call(put, { _caller_worker_id: SECRETS, name: "A", value: VALUE });
+      return yield* call(put, {
+        _caller_worker_id: SECRETS,
+        name: "B",
+        value: VALUE,
+      });
+    }),
+    { port }
+  );
+  assert.deepEqual(success(result), { reference: "v1/i2" });
+  assert.equal(listed.length, 1);
+});
+
+await test("an item this worker did not create is not read, replaced or deleted", async () => {
+  const { items, port } = standIn();
+  items.set("i9", { tags: [], title: "Bank", value: VALUE, vaultId: "v1" });
+  const { result } = await run(
+    Effect.gen(function* foreign() {
+      const read = yield* call(get, {
+        _caller_worker_id: SECRETS,
+        name: "A",
+        reference: "v1/i9",
+      });
+      const replaced = yield* call(put, {
+        _caller_worker_id: SECRETS,
+        name: "A",
+        reference: "v1/i9",
+        value: "other",
+      });
+      const deleted = yield* call(remove, {
+        _caller_worker_id: SECRETS,
+        name: "A",
+        reference: "v1/i9",
+      });
+      return { deleted, read, replaced };
+    }),
+    { port }
+  );
+  const answers = success(result);
+  assert.ok("error" in answers.read && "error" in answers.replaced);
+  assert.equal(answers.read.error.code, "SECRET_NOT_FOUND");
+  assert.equal(answers.replaced.error.code, "SECRET_NOT_FOUND");
+  assert.deepEqual(answers.deleted, { deleted: false });
+  assert.deepEqual(items.get("i9")?.value, VALUE);
+});
+
+await test("a reference this worker did not give out is refused before 1Password is asked", async () => {
+  const { port, state } = standIn();
+  const { result } = await run(
+    call(get, {
+      _caller_worker_id: SECRETS,
+      name: "A",
+      reference: "../../etc",
+    }),
+    { port }
+  );
+  const answer = success(result);
+  assert.ok("error" in answer);
+  assert.equal(answer.error.code, "REFERENCE_INVALID");
+  assert.equal(state.calls, 0);
+});
+
+await test("1Password's failures become fixed codes, and its message goes nowhere", async () => {
+  const cases = [
+    [
+      new Error(`invalid service account token ${VALUE}`),
+      "BACKEND_AUTH_FAILED",
+    ],
+    [new AuthExpiredError(VALUE), "BACKEND_AUTH_FAILED"],
+    [new RateLimitExceededError(VALUE), "RATE_LIMITED"],
+    [
+      new Error(`you don't have the right permissions ${VALUE}`),
+      "PERMISSION_DENIED",
+    ],
+    [new Error(`resource not found ${VALUE}`), "SECRET_NOT_FOUND"],
+    [new Error(VALUE), "ONEPASSWORD_UNAVAILABLE"],
+  ] as const;
+  for (const [thrown, code] of cases) {
+    const { port, state } = standIn();
+    state.fail = thrown;
+    // oxlint-disable-next-line no-await-in-loop -- one run at a time: wide events go to the run that is current
+    const { events, result } = await run(
+      call(get, {
+        _caller_worker_id: SECRETS,
+        name: "A",
+        reference: "v1/i1",
+      }),
+      { port }
+    );
+    const answer = success(result);
+    assert.ok("error" in answer);
+    assert.equal(answer.error.code, code);
+    assert.equal(JSON.stringify(answer).includes(VALUE), false);
+    assert.equal(JSON.stringify(events).includes(VALUE), false);
+    assert.deepEqual(events[0]?.secret, { code, name: "A", op: "get" });
+  }
+});
+
+await test("without a token every call says so, and status names why", async () => {
+  const { result } = await run(
+    Effect.gen(function* noToken() {
+      const stored = yield* call(put, {
+        _caller_worker_id: SECRETS,
+        name: "A",
+        value: VALUE,
+      });
+      const seen = yield* call(status, {});
+      return { seen, stored };
+    })
+  );
+  const { seen, stored } = success(result);
+  assert.ok("error" in stored);
+  assert.equal(stored.error.code, "BACKEND_AUTH_FAILED");
+  assert.match(stored.error.message, /OP_SERVICE_ACCOUNT_TOKEN/u);
+  assert.deepEqual(seen, {
+    reachable: false,
+    reason: "token_missing",
+    token: false,
+    vault: true,
+  });
+});
+
+await test("status says whether the vault in the setting is reachable, never what it holds", async () => {
+  const vaults = [
+    { id: "v1", title: "Secrets" },
+    { id: "v2", title: "Shared" },
+    { id: "v3", title: "Shared" },
+  ];
+  const expected = [
+    ["Secrets", "ok"],
+    ["v3", "ok"],
+    ["", "vault_not_set"],
+    ["Missing", "vault_not_found"],
+    ["Shared", "vault_ambiguous"],
+  ] as const;
+  for (const [vault, reason] of expected) {
+    const { port, items } = standIn(vaults);
+    items.set("i1", { tags: [TAG], title: "A", value: VALUE, vaultId: "v1" });
+    // oxlint-disable-next-line no-await-in-loop -- one run at a time: wide events go to the run that is current
+    const { result } = await run(call(status, {}), { port, vault });
+    assert.deepEqual(success(result), {
+      reachable: reason === "ok",
+      reason,
+      token: true,
+      vault: vault !== "",
+    });
+  }
+  const { port, state } = standIn();
+  state.fail = new Error("invalid service account token");
+  const { result } = await run(call(status, {}), { port });
+  assert.deepEqual(success(result), {
+    reachable: false,
+    reason: "auth_failed",
+    token: true,
+    vault: true,
+  });
+});
+
+await test("put without a vault setting stores nothing and says which setting is missing", async () => {
+  const { items, port } = standIn();
+  const { result } = await run(
+    call(put, { _caller_worker_id: SECRETS, name: "A", value: VALUE }),
+    { port, vault: "" }
+  );
+  const answer = success(result);
+  assert.ok("error" in answer);
+  assert.equal(answer.error.code, "VAULT_NOT_SET");
+  assert.equal(items.size, 0);
+});
+
+await test("the backend functions are registered unobservable and unlisted; status is neither", () => {
+  for (const spec of [put, get, remove]) {
+    const { id, internal, observable } = spec;
+    assert.equal(observable, false, id);
+    assert.equal(internal, true, id);
+  }
+  assert.equal(status.observable, undefined);
+});
