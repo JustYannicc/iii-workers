@@ -1,0 +1,382 @@
+// The index: one SQLite file the worker owns. Conversations and their messages as imported,
+// SQLite's full-text index over titles and messages (kept by triggers, so it can never disagree
+// with the rows), and the passages that are embedded for search by meaning, with their vectors
+// once they have them. A conversation is replaced whole when an import brings a changed copy.
+import { createHash } from "node:crypto";
+import { mkdirSync } from "node:fs";
+import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
+
+import { asRole } from "./history.ts";
+import type { Conversation, Message, Source } from "./history.ts";
+import {
+  filterSql,
+  metaText,
+  num,
+  numOrNull,
+  text,
+  setMeta,
+  STORE_VERSION,
+  stored,
+  TABLES,
+  transaction,
+} from "./tables.ts";
+import type { Filter, Stored } from "./tables.ts";
+import { passagesOf, vectorsOf } from "./vectors.ts";
+import { searchText, snippetOf } from "./words.ts";
+import type { TextSearch } from "./words.ts";
+
+export interface Batch {
+  readonly added: readonly string[];
+  readonly changed: readonly string[];
+  readonly unchanged: number;
+  readonly messages: number;
+}
+
+export interface SourceStatus {
+  readonly source: Source;
+  readonly conversations: number;
+  readonly messages: number;
+  readonly newest: number | null;
+  readonly lastImport: { readonly at: number; readonly file: string } | null;
+}
+
+const digestOf = (conversation: Conversation) =>
+  createHash("sha256")
+    .update(
+      JSON.stringify([
+        conversation.title,
+        conversation.createdAt,
+        conversation.updatedAt,
+        conversation.url,
+        conversation.archived,
+        conversation.messages,
+      ])
+    )
+    .digest("base64url");
+
+export const openStore = (location: string) => {
+  if (location !== ":memory:") {
+    mkdirSync(path.dirname(location), { recursive: true });
+  }
+  const db = new DatabaseSync(location);
+  // A deleted row's bytes are overwritten, not left in free pages: forgetting a conversation
+  // must leave nothing of it on disk.
+  db.exec(
+    "PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA secure_delete = ON;"
+  );
+  db.exec(TABLES);
+  // The same for the full-text indexes: a deleted row's words leave the index at once, instead
+  // of lingering in older segments until a merge (FTS5's secure-delete, kept in its config).
+  db.exec(
+    "INSERT INTO message_text (message_text, rank) VALUES ('secure-delete', 1); INSERT INTO title_text (title_text, rank) VALUES ('secure-delete', 1);"
+  );
+  /** Writes the log back into the file and empties it, so no deleted page survives in the log. */
+  const flush = () => {
+    db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+  };
+  const version = metaText(db, "version");
+  if (version === null) {
+    setMeta(db, "version", String(STORE_VERSION));
+  } else if (Number(version) !== STORE_VERSION) {
+    db.close();
+    throw new Error(
+      `${location} was written by store version ${version}; this worker reads ${STORE_VERSION}`
+    );
+  }
+
+  const insertConversation = db.prepare(
+    `INSERT INTO conversations (source, id, title, created_at, updated_at, url, archived, messages, digest)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+  );
+  const insertMessage = db.prepare(
+    "INSERT INTO messages (conversation, seq, id, role, created_at, text) VALUES (?, ?, ?, ?, ?, ?)"
+  );
+  const insertPassage = db.prepare(
+    "INSERT INTO passages (conversation, first_seq, text) VALUES (?, ?, ?)"
+  );
+
+  const add = (
+    conversation: Conversation,
+    digest: string,
+    passageSize: number
+  ) => {
+    const { lastInsertRowid } = insertConversation.run(
+      conversation.source,
+      conversation.id,
+      conversation.title,
+      conversation.createdAt,
+      conversation.updatedAt,
+      conversation.url,
+      conversation.archived ? 1 : 0,
+      conversation.messages.length,
+      digest
+    );
+    const key = Number(lastInsertRowid);
+    for (const [seq, message] of conversation.messages.entries()) {
+      insertMessage.run(
+        key,
+        seq,
+        message.id,
+        message.role,
+        message.createdAt,
+        message.text
+      );
+    }
+    for (const passage of passagesOf(conversation, passageSize)) {
+      insertPassage.run(key, passage.firstSeq, passage.text);
+    }
+  };
+
+  return {
+    close: () => {
+      db.close();
+    },
+
+    /** One conversation's stored record, of `source` or of whichever holds the id; or null. */
+    conversation: (source: Source | null, id: string): Stored | null => {
+      const row =
+        source === null
+          ? db
+              .prepare(
+                "SELECT * FROM conversations WHERE id = ? ORDER BY updated_at DESC LIMIT 1"
+              )
+              .get(id)
+          : db
+              .prepare(
+                "SELECT * FROM conversations WHERE source = ? AND id = ?"
+              )
+              .get(source, id);
+      return row === undefined ? null : stored(row);
+    },
+
+    /** Records by key, in the order given; keys no longer stored are left out. */
+    conversations: (keys: readonly number[]): readonly Stored[] => {
+      if (keys.length === 0) {
+        return [];
+      }
+      const rows = db
+        .prepare(
+          `SELECT * FROM conversations WHERE key IN (${keys.map(() => "?").join(", ")})`
+        )
+        .all(...keys);
+      const byKey = new Map(rows.map((row) => [num(row, "key"), stored(row)]));
+      return keys.flatMap((key) => {
+        const found = byKey.get(key);
+        return found === undefined ? [] : [found];
+      });
+    },
+
+    /** Newest first by last activity. */
+    list: (filter: Filter, offset: number, limit: number) => {
+      const where = filterSql(filter, "c");
+      const total = db
+        .prepare(`SELECT count(*) AS n FROM conversations c WHERE ${where.sql}`)
+        .get(...where.values);
+      const rows = db
+        .prepare(
+          `SELECT * FROM conversations c WHERE ${where.sql}
+           ORDER BY c.updated_at DESC, c.key DESC LIMIT ? OFFSET ?`
+        )
+        .all(...where.values, limit, offset);
+      return { rows: rows.map(stored), total: num(total, "n") };
+    },
+
+    /** Messages of one conversation, oldest first. */
+    messages: (
+      key: number,
+      offset: number,
+      limit: number
+    ): readonly Message[] =>
+      db
+        .prepare(
+          "SELECT id, role, created_at, text FROM messages WHERE conversation = ? ORDER BY seq LIMIT ? OFFSET ?"
+        )
+        .all(key, limit, offset)
+        .map((row) => ({
+          createdAt: numOrNull(row, "created_at"),
+          id: text(row, "id"),
+          role: asRole(text(row, "role")),
+          text: text(row, "text"),
+        })),
+
+    /** Where a message sits in its conversation, or null. */
+    position: (key: number, messageId: string): number | null => {
+      const row = db
+        .prepare("SELECT seq FROM messages WHERE conversation = ? AND id = ?")
+        .get(key, messageId);
+      return row === undefined ? null : num(row, "seq");
+    },
+
+    /**
+     * Puts conversations in: new ones added, changed ones replaced whole, the same ones left
+     * alone. One batch is one transaction.
+     */
+    put: (conversations: readonly Conversation[], passageSize: number): Batch =>
+      transaction(db, () => {
+        const find = db.prepare(
+          "SELECT key, digest FROM conversations WHERE source = ? AND id = ?"
+        );
+        const remove = db.prepare("DELETE FROM conversations WHERE key = ?");
+        const added: string[] = [];
+        const changed: string[] = [];
+        let unchanged = 0;
+        let messages = 0;
+        for (const conversation of conversations) {
+          messages += conversation.messages.length;
+          const digest = digestOf(conversation);
+          const before = find.get(conversation.source, conversation.id);
+          if (before !== undefined && text(before, "digest") === digest) {
+            unchanged += 1;
+            continue;
+          }
+          if (before === undefined) {
+            added.push(conversation.id);
+          } else {
+            remove.run(num(before, "key"));
+            changed.push(conversation.id);
+          }
+          add(conversation, digest, passageSize);
+        }
+        return { added, changed, messages, unchanged };
+      }),
+
+    /** Removes a source's conversations whose ids are not in `keep`; how many it removed. */
+    removeExcept: (source: Source, keep: ReadonlySet<string>): number =>
+      transaction(db, () => {
+        const remove = db.prepare("DELETE FROM conversations WHERE key = ?");
+        let removed = 0;
+        for (const row of db
+          .prepare("SELECT key, id FROM conversations WHERE source = ?")
+          .all(source)) {
+          if (!keep.has(text(row, "id"))) {
+            remove.run(num(row, "key"));
+            removed += 1;
+          }
+        }
+        return removed;
+      }),
+
+    /** After the assistant renamed it. */
+    retitle: (key: number, title: string) => {
+      transaction(db, () => {
+        const before = db
+          .prepare("SELECT title FROM conversations WHERE key = ?")
+          .get(key);
+        const old = `${text(before, "title")}\n`;
+        db.prepare("UPDATE conversations SET title = ? WHERE key = ?").run(
+          title,
+          key
+        );
+        // Passages lead with the title (passagesOf): swap it, and drop their vectors.
+        // SQLite measures the old title itself: its characters, not JavaScript's UTF-16 units.
+        db.prepare(
+          `UPDATE passages SET text = ? || substr(text, length(?) + 1), model = NULL, vector = NULL
+           WHERE conversation = ? AND substr(text, 1, length(?)) = ?`
+        ).run(`${title}\n`, old, key, old, old);
+      });
+    },
+
+    /** After the assistant archived or unarchived it. */
+    setArchived: (key: number, archived: boolean) => {
+      db.prepare("UPDATE conversations SET archived = ? WHERE key = ?").run(
+        archived ? 1 : 0,
+        key
+      );
+    },
+
+    /** Removes one conversation and all it holds (messages, words, passages), off the disk. */
+    forget: (key: number) => {
+      db.prepare("DELETE FROM conversations WHERE key = ?").run(key);
+      flush();
+    },
+
+    /**
+     * Removes every conversation of `source` (every source when null) and its import records,
+     * off the disk; how many conversations it removed.
+     */
+    forgetAll: (source: Source | null): number => {
+      const removed = transaction(db, () => {
+        const count = num(
+          source === null
+            ? db.prepare("SELECT count(*) AS n FROM conversations").get()
+            : db
+                .prepare(
+                  "SELECT count(*) AS n FROM conversations WHERE source = ?"
+                )
+                .get(source),
+          "n"
+        );
+        if (source === null) {
+          db.exec("DELETE FROM conversations; DELETE FROM imports;");
+        } else {
+          db.prepare("DELETE FROM conversations WHERE source = ?").run(source);
+          db.prepare("DELETE FROM imports WHERE source = ?").run(source);
+        }
+        return count;
+      });
+      flush();
+      return removed;
+    },
+
+    /** The sources the index holds conversations or an import of. */
+    sources: (): readonly Source[] =>
+      db
+        .prepare(
+          "SELECT source FROM conversations UNION SELECT source FROM imports ORDER BY source"
+        )
+        .all()
+        .map((row) => text(row, "source")),
+
+    recordImport: (source: Source, file: string, at: number) => {
+      db.prepare(
+        "INSERT INTO imports (source, at, file) VALUES (?, ?, ?) ON CONFLICT (source) DO UPDATE SET at = excluded.at, file = excluded.file"
+      ).run(source, at, file);
+    },
+
+    status: (sources: readonly Source[]): readonly SourceStatus[] =>
+      sources.map((source) => {
+        const counts = db
+          .prepare(
+            "SELECT count(*) AS n, coalesce(sum(messages), 0) AS m, max(updated_at) AS newest FROM conversations WHERE source = ?"
+          )
+          .get(source);
+        const last = db
+          .prepare("SELECT at, file FROM imports WHERE source = ?")
+          .get(source);
+        return {
+          conversations: num(counts, "n"),
+          lastImport:
+            last === undefined
+              ? null
+              : { at: num(last, "at"), file: text(last, "file") },
+          messages: num(counts, "m"),
+          newest: numOrNull(counts, "newest"),
+          source,
+        };
+      }),
+
+    /** When the newest import of these sources ran (Unix milliseconds), or null before any. */
+    lastImportAt: (sources: readonly Source[] | null): number | null =>
+      numOrNull(
+        sources === null
+          ? db.prepare("SELECT max(at) AS at FROM imports").get()
+          : db
+              .prepare(
+                `SELECT max(at) AS at FROM imports WHERE source IN (${sources.map(() => "?").join(", ")})`
+              )
+              .get(...sources),
+        "at"
+      ),
+
+    searchText: (expression: string, options: TextSearch) =>
+      searchText(db, expression, options),
+
+    snippetOf: (expression: string, message: number, snippetWords: number) =>
+      snippetOf(db, expression, message, snippetWords),
+
+    ...vectorsOf(db),
+  };
+};
+
+export type Store = ReturnType<typeof openStore>;
