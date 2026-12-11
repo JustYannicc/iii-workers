@@ -77,3 +77,34 @@ await test("events emits nothing, and does not fail, when the console refuses to
   );
   assert.deepEqual([...seen], []);
 });
+
+await test("events keeps a burst of calls, fired without waiting, in the order they came", async () => {
+  const console = fakeConsole(() => ({}));
+  const accounts = ["a", "b", "c", "d", "e"];
+  const seen = await Effect.runPromise(
+    Effect.gen(function* watch() {
+      const fiber = yield* events(changed).pipe(
+        Stream.take(accounts.length),
+        Stream.runCollect,
+        Effect.forkChild
+      );
+      yield* observed(console, 1);
+      yield* Effect.promise(
+        async () =>
+          await Promise.all(
+            accounts.map(async (account) => {
+              await console.fire("accounts::on-changed", {
+                account,
+                status: "connected",
+              });
+            })
+          )
+      );
+      return yield* Fiber.join(fiber);
+    }).pipe(Effect.scoped, Effect.provide(consoleWorker(console.iii)))
+  );
+  assert.deepEqual(
+    [...seen].map((event) => event.account),
+    accounts
+  );
+});
