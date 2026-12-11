@@ -1,0 +1,21 @@
+# Agent permissions for the withings worker. First match wins.
+#
+# Every function only reads Withings and changes nothing, so an agent may call them without
+# approval. withings::health::pull is the health layer's: it reads too, and agents should call
+# health::sync rather than it. withings::on-config-change is the settings reload hook: the engine
+# calls it, agents may not.
+#
+# No process loads this file at runtime: the live policy is the approval-gate configuration
+# entry of the deployment. This file records the posture the worker is written for.
+version: 1
+
+rules:
+  - "!withings::on-config-change"
+  - withings::health::pull
+  - withings::devices::list
+  - withings::measures::list
+  - withings::activity::list
+  - withings::sleep::list
+  - withings::sleep::series
+  - withings::workouts::list
+  - withings::intraday::get

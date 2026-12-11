@@ -1,0 +1,19 @@
+iii: v1
+name: withings
+language: javascript
+description: Withings sleep mats, scales and watches as functions, and the Withings source of the health worker, for any Withings account connected through the connect worker.
+deploy: bundle
+manifest: package.json
+license: Apache-2.0
+repo: https://github.com/JustYannicc/iii-workers
+tags:
+  - withings
+  - health
+  - sleep
+  - weight
+  - activity
+  - workouts
+  - wearables
+scripts:
+  start: node dist/index.js
+iii_engine_version: ">=0.27.0 <0.28.0"
