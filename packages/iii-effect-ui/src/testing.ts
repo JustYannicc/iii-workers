@@ -79,12 +79,16 @@ export const fakeConsole = (
   return {
     calls,
     /** Runs what observes `functionId`, handing each observer `payload`: what the call was given. */
-    fire: async (functionId: string, payload?: unknown) => {
+    /**
+     * Runs what observes `functionId`, as the engine does after a call: each observer is handed
+     * what the call returned (`output`; an event function returns its event).
+     */
+    fire: async (functionId: string, output?: unknown) => {
       await Promise.all(
         observers
           .filter((observer) => observer.source === functionId)
           .map(
-            async (observer) => await handlers.get(observer.target)?.(payload)
+            async (observer) => await handlers.get(observer.target)?.(output)
           )
       );
     },
