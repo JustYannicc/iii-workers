@@ -1,3 +1,4 @@
+/* oxlint-disable max-classes-per-file -- the contracts' typed failures read best beside the contracts. */
 // What the worker offers: ids, typed input and output, typed failures. The engine shows the
 // JSON Schemas derived from these, and a worker that calls them imports this file
 // (`import { greet } from "greeter/contracts"`).
@@ -9,6 +10,25 @@ export class BlankName extends Schema.TaggedError<BlankName>()("BlankName", {
 }) {
   override get message() {
     return `Expected a name, got ${JSON.stringify(this.given)}`;
+  }
+}
+
+/** `greeter::compose` was called while no model is set: the setting `model` is empty. */
+export class NoModel extends Schema.TaggedError<NoModel>()("NoModel", {
+  setting: Schema.String,
+}) {
+  override get message() {
+    return `No model is set: put a model id from router::models::list in the setting ${this.setting}`;
+  }
+}
+
+/** The model did not answer: `reason` is the router's failure, as `effect/ai` names it. */
+export class ModelFailed extends Schema.TaggedError<ModelFailed>()(
+  "ModelFailed",
+  { reason: Schema.String }
+) {
+  override get message() {
+    return `The model did not answer: ${this.reason}`;
   }
 }
 
@@ -46,6 +66,16 @@ export const welcome = defineFunction({
   // Its own failure, and greeter::greet failing for any other reason (timed out, not running).
   error: Schema.Union([BlankName, CallFailed]),
   id: "greeter::welcome",
+  input: Name,
+  output: Message,
+});
+
+export const compose = defineFunction({
+  description:
+    "Asks a model, through the engine's model router, for a one-line greeting for the given name.",
+  error: Schema.Union([BlankName, NoModel, ModelFailed]),
+  id: "greeter::compose",
+  // Not readOnly although it changes nothing: every call spends tokens.
   input: Name,
   output: Message,
 });

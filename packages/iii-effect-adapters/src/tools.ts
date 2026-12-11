@@ -20,6 +20,9 @@ import { Tool, Toolkit } from "effect/ai";
 import { call, CallFailed, defineFunction } from "iii-effect";
 import type { FunctionSpec, IIIWorker, WireSchema } from "iii-effect";
 
+import { ToolGate } from "./tool-gate.ts";
+import type { GateVerdict } from "./tool-gate.ts";
+
 // What OpenAI accepts as a tool name (Anthropic allows up to 128), and what Effect's MCP client
 // enforces. Gemini also wants a letter or `_` first, which is not checked.
 const LEGAL_NAME = /^[\w-]+$/u;
@@ -75,11 +78,59 @@ export type IiiTool = Tool.Tool<
   }
 >;
 
-/** Tools for `generateText({ toolkit })`, and the Layer of their handlers, which call the engine. */
+/**
+ * Tools for `generateText({ toolkit })`, and the Layer of their handlers. A handler asks the
+ * `ToolGate` before it calls the engine, so the Layer needs one: `preCallHooks` for the rules
+ * the harness applies to its agents, `ungated` only for a worker's own tools.
+ */
 export interface IiiToolkit {
   readonly toolkit: Toolkit.Toolkit<Record<string, IiiTool>>;
-  readonly handlers: Layer.Layer<Tool.Handler<string>, never, IIIWorker>;
+  readonly handlers: Layer.Layer<
+    Tool.Handler<string>,
+    never,
+    IIIWorker | ToolGate
+  >;
 }
+
+/** A refusal as the model sees it: a failed call, `code` `denied` or `held`, and why. */
+const refused = (
+  functionId: string,
+  verdict: Exclude<GateVerdict, { decision: "allow" }>
+) =>
+  new CallFailed({
+    code: verdict.decision === "hold" ? "held" : "denied",
+    functionId,
+    message:
+      verdict.decision === "hold"
+        ? `${verdict.reason} (held by ${verdict.by}: a call that needs a person's approval cannot wait outside an agent session, so it did not run)`
+        : `${verdict.reason} (refused by ${verdict.by})`,
+    origin: verdict.by,
+  });
+
+// Asks the gate, then runs `run` with the arguments as the hooks left them.
+const gated = <A, E, R>(
+  gate: ToolGate["Service"],
+  functionId: string,
+  toolCallId: string | undefined,
+  args: unknown,
+  run: (args: unknown) => Effect.Effect<A, E | CallFailed, R>
+) =>
+  gate
+    .check({ arguments: args, functionId, id: toolCallId ?? functionId })
+    .pipe(
+      Effect.flatMap((verdict) =>
+        verdict.decision === "allow"
+          ? run(verdict.arguments)
+          : Effect.logInfo("tool call refused before it ran").pipe(
+              Effect.annotateLogs({
+                by: verdict.by,
+                decision: verdict.decision,
+                function: functionId,
+              }),
+              Effect.andThen(Effect.fail(refused(functionId, verdict)))
+            )
+      )
+    );
 
 /**
  * The tool for a contract: the name from its id, its description, its input as parameters, its
@@ -109,12 +160,41 @@ const contractEntry = Effect.fnUntraced(function* contractEntry<I, O, E>(
   contract: FunctionSpec<I, O, E>
 ) {
   const tool = yield* toolFromContract(contract);
+  const toJson = Schema.encodeEffect(Schema.toCodecJson(contract.input));
+  const fromJson = Schema.decodeUnknownEffect(
+    Schema.toCodecJson(contract.input)
+  );
+  // A hook that rewrote the arguments hands back JSON; it must still be the contract's input.
+  const rewritten = (args: unknown) =>
+    fromJson(args).pipe(
+      Effect.mapError(
+        (issue) =>
+          new CallFailed({
+            code: "invalid_input",
+            functionId: contract.id,
+            message: `a pre-call hook rewrote the arguments into something the contract refuses: ${issue.message}`,
+          })
+      )
+    );
   const handlers = Toolkit.make(tool).toHandlers(
     Effect.gen(function* contractHandlers() {
       const worker = yield* Effect.context<IIIWorker>();
+      const gate = yield* ToolGate;
       return {
-        [tool.name]: (params: I) =>
-          call(contract, params).pipe(Effect.provide(worker)),
+        [tool.name]: (
+          params: I,
+          context: { readonly toolCallId?: string | undefined }
+        ) =>
+          Effect.orDie(toJson(params)).pipe(
+            Effect.flatMap((json) =>
+              gated(gate, contract.id, context?.toolCallId, json, (args) =>
+                Effect.flatMap(rewritten(args), (input) =>
+                  call(contract, input)
+                )
+              )
+            ),
+            Effect.provide(worker)
+          ),
       };
     })
   );
@@ -126,7 +206,7 @@ interface Entry {
   readonly handlers: Effect.Effect<
     Context.Context<Tool.Handler<string>>,
     never,
-    IIIWorker
+    IIIWorker | ToolGate
   >;
 }
 
@@ -215,9 +295,15 @@ const engineEntry = Effect.fnUntraced(function* engineEntry(
   const handlers = Toolkit.make(tool).toHandlers(
     Effect.gen(function* engineHandlers() {
       const worker = yield* Effect.context<IIIWorker>();
+      const gate = yield* ToolGate;
       return {
-        [name]: (params: unknown) =>
-          call(untyped, params).pipe(Effect.provide(worker)),
+        [name]: (
+          params: unknown,
+          context: { readonly toolCallId?: string | undefined }
+        ) =>
+          gated(gate, id, context?.toolCallId, params, (args) =>
+            call(untyped, args)
+          ).pipe(Effect.provide(worker)),
       };
     })
   );

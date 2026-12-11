@@ -5,8 +5,11 @@ import { Effect, Layer, Schedule, Schema, Stream } from "effect";
 import { Chat, LanguageModel } from "effect/ai";
 import type { Prompt, Response } from "effect/ai";
 import { call, defineFunction, implement, layer, serve } from "iii-effect";
+import type { IIIWorker } from "iii-effect";
 import { stateGet, stateSet, stateTake } from "iii-effect/state";
 
+import { preCallHooks, ungated } from "../src/tool-gate.ts";
+import type { ToolGate } from "../src/tool-gate.ts";
 import { toolkitFromContracts, toolkitFromEngine } from "../src/tools.ts";
 import type { IiiToolkit } from "../src/tools.ts";
 
@@ -90,7 +93,11 @@ const check = (label: string, ok: boolean) => {
 };
 
 /** One tool call by the scripted model and its answer; returns the result the tool gave. */
-const ask = (kit: IiiToolkit, params: unknown) =>
+const ask = (
+  kit: IiiToolkit,
+  params: unknown,
+  gate: Layer.Layer<ToolGate, never, IIIWorker>
+) =>
   Effect.gen(function* oneToolCall() {
     const chat = yield* Chat.fromPrompt("Use the tool.");
     const first = yield* chat.generateText({
@@ -112,7 +119,14 @@ const ask = (kit: IiiToolkit, params: unknown) =>
     });
     console.log(`  ${second.text}`);
     return { encoded: result?.encodedResult, isFailure: result?.isFailure };
-  }).pipe(Effect.provide([kit.handlers, scripted(params)]));
+  }).pipe(
+    Effect.provide([Layer.provide(kit.handlers, gate), scripted(params)])
+  );
+
+// The rules the engine's harness applies to its agents' calls, asked as one agent run.
+const hooks = preCallHooks({
+  sessionId: `signalbox-live-tools/${process.pid}`,
+});
 
 const program = Effect.gen(function* program() {
   console.log(
@@ -125,13 +139,13 @@ const program = Effect.gen(function* program() {
 
   console.log(`\ncontract toolkit: ${forecast.id}`);
   const contracts = yield* toolkitFromContracts(forecast);
-  const chicago = yield* ask(contracts, { city: "Chicago" });
+  const chicago = yield* ask(contracts, { city: "Chicago" }, hooks);
   check(
     "contract tool returns the function's result",
     chicago.isFailure === false &&
       JSON.stringify(chicago.encoded) === '{"celsius":7,"city":"Chicago"}'
   );
-  const atlantis = yield* ask(contracts, { city: "Atlantis" });
+  const atlantis = yield* ask(contracts, { city: "Atlantis" }, hooks);
   check(
     "contract tool returns the typed failure to the model",
     atlantis.isFailure === true &&
@@ -144,16 +158,23 @@ const program = Effect.gen(function* program() {
   );
   yield* call(stateSet, { ...at, value: "hello from state" });
   const engine = yield* toolkitFromEngine(["state::get"]);
-  const read = yield* ask(engine, at);
+  const read = yield* ask(engine, at, ungated);
   check(
-    "engine tool reads the key the script set",
+    "engine tool reads the key the script set (ungated)",
     read.isFailure === false && read.encoded === "hello from state"
   );
-  const refused = yield* ask(engine, { scope: at.scope });
+  const refused = yield* ask(engine, { scope: at.scope }, ungated);
   check(
     "engine tool returns the callee's refusal of bad parameters",
     refused.isFailure === true &&
       JSON.stringify(refused.encoded).includes('"_tag":"CallFailed"')
+  );
+  const gated = yield* ask(engine, at, hooks);
+  check(
+    "the engine's pre-call hooks decide state::get for a model, as for a harness agent",
+    gated.isFailure === true
+      ? JSON.stringify(gated.encoded).includes('"code":"denied"')
+      : gated.encoded === "hello from state"
   );
 }).pipe(
   Effect.ensuring(

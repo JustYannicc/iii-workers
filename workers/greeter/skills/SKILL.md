@@ -1,12 +1,12 @@
 ---
 name: greeter
 description: >-
-  Greets a name. Call it to check that an engine routes calls to a worker, traces one call across functions, and that an MCP host draws a worker's view.
+  Greets a name. Call it to check that an engine routes calls to a worker, traces one call across functions, that an MCP host draws a worker's view, and that a worker reaches the engine's model router.
 ---
 
 # greeter
 
-The smallest complete worker: it connects to the engine, registers three functions with typed input and output (plus the settings and view hooks iii-effect adds), and answers; one calls another, and one is called only by the greeting's view. It exists to prove a setup end to end, from registration to a returned value, and as the starting point for new workers in the iii-workers repository.
+The smallest complete worker: it connects to the engine, registers four functions with typed input and output (plus the settings and view hooks iii-effect adds), and answers; one calls another, and one is called only by the greeting's view. It exists to prove a setup end to end, from registration to a returned value, and as the starting point for new workers in the iii-workers repository.
 
 ## When to Use
 
@@ -14,14 +14,16 @@ The smallest complete worker: it connects to the engine, registers three functio
 - Checking that a machine can reach an engine before debugging a real worker there.
 - Checking that a call chain shows up as one trace with one wide event per function (`greeter::welcome`).
 - Checking that an MCP host draws a worker's view: call `greeter::greet` through `mcp-apps`; the view's button calls `greeter::shout`.
+- Checking that a worker reaches the engine's model router: set `model` and call `greeter::compose`.
 
 ## Boundaries
 
-- It holds no state and calls nothing outside itself. For real greetings, write them yourself.
-- The greeting word is a setting a person changes in iii (entry `greeter`); do not call `greeter::on-config-change`.
+- It holds no state. Only `greeter::compose` calls out, to the engine's model router, and it spends tokens.
+- The greeting word and the model are settings a person changes in iii (entry `greeter`); do not call `greeter::on-config-change`.
 
 ## Functions
 
 - `greeter::greet` — return a greeting for the given name. A blank name fails with `BlankName`.
 - `greeter::welcome` — greet the given name through `greeter::greet` and welcome them. A blank name fails with `BlankName`.
 - `greeter::shout` — put a message in capitals. Only the greeting's view calls it; MCP hosts do not offer it to agents.
+- `greeter::compose` — ask a model, through the engine's model router, for a one-line greeting. Fails with `NoModel` until the setting `model` names one, and with `ModelFailed` when the model does not answer.

@@ -4,10 +4,10 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { Effect, Layer, Predicate, Schema, Stream } from "effect";
-import { Chat, LanguageModel, Tool } from "effect/ai";
-import type { Prompt, Response } from "effect/ai";
+import { LanguageModel, Tool } from "effect/ai";
 import { defineFunction, implement, serve } from "iii-effect";
 
+import { ungated } from "../src/tool-gate.ts";
 import {
   functionIdOf,
   toolFromContract,
@@ -15,7 +15,8 @@ import {
   toolkitFromEngine,
   toolName,
 } from "../src/tools.ts";
-import type { IiiToolkit } from "../src/tools.ts";
+import { converse } from "./support/scripted-model.ts";
+import type { Seen } from "./support/scripted-model.ts";
 import { testWorker } from "./support/test-worker.ts";
 
 class NoForecast extends Schema.TaggedError<NoForecast>()("NoForecast", {
@@ -81,97 +82,17 @@ const kvGet = defineFunction({
   output: Schema.Json,
 });
 
+let kvGetCalls = 0;
 const kvGetLive = implement(kvGet, ({ key, scope }) =>
-  Effect.succeed(`${scope}/${key}`)
+  Effect.sync(() => {
+    kvGetCalls += 1;
+    return `${scope}/${key}`;
+  })
 );
 
 const worker = serve(forecastLive, infoLive, kvGetLive).pipe(
   Layer.provideMerge(testWorker())
 );
-
-interface Seen {
-  description: string | undefined;
-  name: string;
-  parameters: unknown;
-}
-
-const finish = (reason: "stop" | "tool-calls"): Response.PartEncoded => ({
-  reason,
-  type: "finish",
-  usage: { inputTokens: { total: 1 }, outputTokens: { total: 1 } },
-});
-
-const toolResults = (prompt: Prompt.Prompt) =>
-  prompt.content.flatMap((message) =>
-    message.role === "tool"
-      ? message.content.filter((part) => part.type === "tool-result")
-      : []
-  );
-
-/**
- * A model that calls its first tool once with `params`, then answers with the JSON of the tool
- * result it got back. It records the tools it was shown.
- */
-const scripted = (params: unknown, shown: Seen[]) =>
-  Layer.effect(
-    LanguageModel.LanguageModel,
-    LanguageModel.make({
-      generateText: (options) =>
-        Effect.sync(() => {
-          for (const tool of options.tools) {
-            shown.push({
-              description: tool.description,
-              name: String(tool.name),
-              parameters: Tool.getJsonSchema(tool),
-            });
-          }
-          const [result] = toolResults(options.prompt);
-          const [tool] = options.tools;
-          if (result === undefined && tool !== undefined) {
-            return [
-              {
-                id: "call-1",
-                name: String(tool.name),
-                params,
-                type: "tool-call",
-              },
-              finish("tool-calls"),
-            ];
-          }
-          const answer = {
-            isFailure: result?.isFailure,
-            result: result?.result,
-          };
-          return [
-            { text: JSON.stringify(answer), type: "text" },
-            finish("stop"),
-          ];
-        }),
-      streamText: () => Stream.empty,
-    })
-  );
-
-/** Two rounds of a chat: the tool call and its result, then the model's answer. */
-const converse = (kit: IiiToolkit, params: unknown, shown: Seen[] = []) =>
-  Effect.gen(function* twoRounds() {
-    const chat = yield* Chat.fromPrompt("What does the tool say?");
-    const first = yield* chat.generateText({
-      prompt: [],
-      toolkit: kit.toolkit,
-    });
-    const second = yield* chat.generateText({
-      prompt: [],
-      toolkit: kit.toolkit,
-    });
-    return {
-      answer: JSON.parse(second.text) as unknown,
-      results: first.toolResults.map((part) => ({
-        isFailure: part.isFailure,
-        name: part.name,
-        result: part.encodedResult,
-      })),
-    };
-  }).pipe(Effect.provide([kit.handlers, scripted(params, shown)]));
 
 const run = async <A, E>(
   effect: Effect.Effect<A, E, Layer.Success<typeof worker>>
@@ -406,4 +327,40 @@ await test("a typed failure through an engine tool reaches the model as undecoda
     functionId: "weather::forecast",
   });
   assert.match(JSON.stringify(result?.result), /failed with NoForecast/u);
+});
+
+await test("a model that names a function outside its toolkit is refused, and the function does not run", async () => {
+  // The model asks for kv::get, which this worker serves but the toolkit does not hold.
+  const outside = Layer.effect(
+    LanguageModel.LanguageModel,
+    LanguageModel.make({
+      generateText: () =>
+        Effect.succeed([
+          {
+            id: "call-1",
+            name: "kv__get",
+            params: { key: "k", scope: "s" },
+            type: "tool-call",
+          },
+          {
+            reason: "tool-calls",
+            type: "finish",
+            usage: { inputTokens: { total: 1 }, outputTokens: { total: 1 } },
+          },
+        ]),
+      streamText: () => Stream.empty,
+    })
+  );
+  const before = kvGetCalls;
+  const failure = await run(
+    Effect.flatMap(toolkitFromContracts(forecast), (kit) =>
+      Effect.flip(
+        LanguageModel.generateText({ prompt: "Hi", toolkit: kit.toolkit })
+      ).pipe(Effect.provide([Layer.provide(kit.handlers, ungated), outside]))
+    )
+  );
+  // Effect refuses it while reading the model's answer against the toolkit's tool names, before
+  // any handler runs.
+  assert.equal(failure.reason._tag, "InvalidOutputError");
+  assert.equal(kvGetCalls, before);
 });

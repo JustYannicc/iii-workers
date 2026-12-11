@@ -6,9 +6,12 @@
   "type": "module",
   "exports": {
     "./config": "./src/config.ts",
+    "./front-door": "./src/front-door.ts",
     "./http-api": "./src/http-api.ts",
     "./key-value-store": "./src/key-value-store.ts",
+    "./language-model": "./src/language-model.ts",
     "./lock": "./src/lock.ts",
+    "./media-models": "./src/media-models.ts",
     "./metrics": "./src/metrics.ts",
     "./queue": "./src/queue.ts",
     "./rate-limiter-store": "./src/rate-limiter-store.ts",
@@ -16,6 +19,7 @@
     "./secrets": "./src/secrets.ts",
     "./sql-client": "./src/sql-client.ts",
     "./stream": "./src/stream.ts",
+    "./tool-gate": "./src/tool-gate.ts",
     "./tools": "./src/tools.ts",
     "./testing/database": "./tests/support/database.ts"
   },
@@ -33,6 +37,7 @@
     "iii-sdk": "0.27.1"
   },
   "devDependencies": {
+    "@effect/ai-openai-compat": "4.2.1",
     "@effect/platform-node": "4.2.1",
     "@effect/sql-sqlite-node": "4.2.1",
     "@types/node": "^24.10.0",

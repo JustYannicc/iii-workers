@@ -326,7 +326,7 @@ export const PLACEMENTS: readonly Placement[] = [
     ],
   },
   {
-    row: "languagemodel-streamtext",
+    row: "mcpserver-mcpclient",
     modules: ["effect/ai/AgUi", "effect/ai/AgUiSchema", "effect/ai/AgUiServer"],
   },
   {
@@ -340,19 +340,23 @@ export const PLACEMENTS: readonly Placement[] = [
       "effect/ai/OpenAiStructuredOutput",
       "effect/ai/Prompt",
       "effect/ai/Response",
-      "effect/ai/ResponseIdTracker",
     ],
+  },
+  {
+    row: "response-id-tracker",
+    modules: ["effect/ai/ResponseIdTracker", "effect/ai/WorkloadIdentity"],
   },
   {
     row: "chat-and-generatetext-with-a-toolkit",
     modules: ["effect/ai/Chat"],
   },
   {
-    row: "provider-packages-used-directly-and-decisionmodel",
+    row: "decision-model",
+    modules: ["effect/ai/Decision", "effect/ai/DecisionModel"],
+  },
+  {
+    row: "provider-packages-at-the-front-door",
     modules: [
-      "effect/ai/Decision",
-      "effect/ai/DecisionModel",
-      "effect/ai/WorkloadIdentity",
       "@effect/ai-amazon-bedrock/AmazonBedrockClient",
       "@effect/ai-amazon-bedrock/AmazonBedrockConfig",
       "@effect/ai-amazon-bedrock/AmazonBedrockLanguageModel",

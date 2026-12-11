@@ -8,6 +8,8 @@ Greets a name, directly or through a second function, and shows the greeting in 
 iii call compose::add worker=greeter
 ```
 
+`greeter::compose` also needs iii's `llm-router` with a provider behind it; the other functions need nothing else.
+
 ## Quickstart
 
 ```sh
@@ -24,9 +26,10 @@ iii call greeter::welcome name=Ada
 
 Entry `greeter` in iii's configuration worker. Change it with `configuration::set` (or by editing the engine's `config/greeter.yaml`); the next call uses the new value, without a restart. The configuration worker checks every change against the schema below.
 
-| Setting    | Default | What it does                                   |
-| ---------- | ------- | ---------------------------------------------- |
+| Setting | Default | What it does |
+| --- | --- | --- |
 | `greeting` | `Hello` | The word `greeter::greet` puts before the name |
+| `model` | empty | The model `greeter::compose` asks, an id from `router::models::list`; empty turns it off |
 
 ```json
 { "id": "greeter", "value": { "greeting": "Hi" } }
@@ -39,8 +42,9 @@ Entry `greeter` in iii's configuration worker. Change it with `configuration::se
 | `greeter::greet` | A greeting for a name | `BlankName` |
 | `greeter::welcome` | A greeting through `greeter::greet`, and a welcome | `BlankName`, `CallFailed` |
 | `greeter::shout` | A message in capitals |  |
+| `greeter::compose` | A one-line greeting written by the model in the setting `model` | `BlankName`, `NoModel`, `ModelFailed` |
 
-`greeter::shout` puts a message in capitals; only the greeting's view calls it. `BlankName` means the name was empty or only spaces; `CallFailed` means `greeter::greet` failed for another reason (timed out, not running).
+`greeter::shout` puts a message in capitals; only the greeting's view calls it. `BlankName` means the name was empty or only spaces; `CallFailed` means `greeter::greet` failed for another reason (timed out, not running). `greeter::compose` asks the engine's model router (`llm-router`), so the worker holds no key: `NoModel` means the setting `model` is empty, `ModelFailed` that the router or the model failed, named by its `effect/ai` reason.
 
 ## View
 
@@ -52,11 +56,13 @@ A **Greeter** page in iii's console: type a name, see the greeting `greeter::gre
 
 ## Permissions
 
-All three functions are pure, so agents may call them without approval; so may `greeter::ui-read`, which only hands out the view, and `greeter::ui-content`, which only hands out the console page. `greeter::on-config-change` re-reads the settings when the configuration worker reports a change; agents may not call it.
+`greeter::greet`, `greeter::welcome` and `greeter::shout` are pure, so agents may call them without approval; `greeter::compose` changes nothing but spends tokens, and is allowed too; so may `greeter::ui-read`, which only hands out the view, and `greeter::ui-content`, which only hands out the console page. Allowing `compose` suits a template; a real worker decides deliberately whether an agent may spend its model's tokens without approval. `greeter::on-config-change` re-reads the settings when the configuration worker reports a change; agents may not call it.
 
 ## Observability
 
 Each invocation is one wide event in the engine's logs (`engine::logs::list` with the call's trace id), with the name and the greeting word on it.
+
+What `greeter::compose` sends to the model (the prompt with the name in it) and what comes back are kept in the engine's traces by `llm-router`, as every function's input and output are; a worker's `III_DISABLE_TRACE_PAYLOADS` does not reach the router. A worker that sends a person's content to a model says so in its README.
 
 ## What this template shows
 
@@ -73,6 +79,7 @@ Each invocation is one wide event in the engine's logs (`engine::logs::list` wit
 | A page in iii's console: iii's components, `setup(host)`, built by iii's own driver (scope, tokens, strict lint), served by `consolePage` | `ui/page.tsx`, `ui/build.mjs`, `ui/styles.css`, `src/index.ts` |
 | A page's state, reads and calls as Effect atoms over the worker's contracts: a read kept current by observing a function (`query`), a call (`action`), a control driven by `useAtom` with no adapter | `ui/src/state.ts`, `ui/src/page.tsx` |
 | A page's state tested without a browser, on an in-memory console client | `tests/page.test.ts` |
+| A function that needs a model asks it through iii's model router with `effect/ai`, the model a setting and no key held. A toolkit for that model takes `preCallHooks` as its gate; the greeter gives its model no tools, so that half is shown in the [adapters README](https://github.com/JustYannicc/iii-workers/blob/main/packages/iii-effect-adapters/README.md#toolgate). The README says the router's traces keep what is sent | `src/compose.ts` (`composeLive`), `src/settings.ts` (`model`), `tests/compose.test.ts`, Observability above |
 | Tests on `testLayer`, reading the wide events; a test that waits with `waitFor` for what it asserts. A stand-in other workers test against is exported on purpose as a `testing` entry; nothing else under `tests/` is public | `tests/greet.test.ts` (the last test changes the setting and waits for the new greeting); `greeter` exports no stand-in |
 | Nothing in a person's name: a function that spends or sends would be marked `onBehalf` and use `person-approval` (`workers/sample-service` shows it); greeting acts for no one, so nothing here is marked | `src/contracts.ts` |
 | Permissions: pure functions allowed, the reload hook denied | `iii-permissions.yaml` |
