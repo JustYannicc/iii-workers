@@ -1,0 +1,78 @@
+---
+name: youtube
+description: >-
+  A person's own YouTube: search, a video's details and their rating of it, liking, making and changing playlists, subscribing and unsubscribing, and events for new uploads and channels going live, for any Google account connected through connect. Their lists, playlist items, subscriptions and what is new go through the watching layer (watching::…), which this worker serves for YouTube.
+---
+
+# youtube
+
+This worker is YouTube as a person uses it, through YouTube's Data API, as one of their Google accounts connected through `connect`. It holds no token. Every function takes `account`, the name of a connected Google account (`personal`), and uses the default account without it.
+
+It is one service behind the `watching` layer. For the person's lists (Liked videos, Watch later, their playlists), what is on them, adding and removing, their subscriptions and what came out since a moment, call `watching::…` with `service: "youtube"` or across every service; the layer reaches this worker's internal `youtube::watching::…` functions. This worker's own functions are what the layer has no place for.
+
+YouTube gives a project 10,000 quota units a day across every account, and 100 searches. A read costs 1 unit, a change 50. This engine counts what it spends against the `daily_units` and `daily_searches` settings and refuses past them with `QuotaBudgetSpent` (through the layer, `quota_budget_spent`) before anything is sent; both reset at midnight Pacific time. `watching::releases::list` costs about one unit per subscribed channel it reads, and reads each channel's newest 50 uploads: ask for a recent moment.
+
+## When to Use
+
+- The person wants to find a video: `youtube::videos::search`. Search when they ask, never in a loop.
+- You hold video ids and need their title, channel, length, whether live, or whether the person liked them: `youtube::videos::get`.
+- The person likes, dislikes or takes back a rating: `youtube::videos::rate`. A like puts the video on Liked videos.
+- The person makes, renames or deletes a playlist: `youtube::playlists::create`, `::update`, `::delete`. To add or remove videos, use `watching::list-items::add` or `::remove`; to reorder, `youtube::playlist-items::move`.
+- The person reports a video: `youtube::videos::report-reasons` for the reasons, then `youtube::videos::report`.
+- The person subscribes to or leaves a channel: `youtube::subscriptions::create`, `::delete`.
+- An automation should act when a subscribed channel uploads or goes live: observe `youtube::on-upload` or `youtube::on-live` (below).
+- A failure carries a `sign_in_url`: give it to the person; only they can sign in. `NoChannel` (`no_channel`) means the Google account has no YouTube channel: the person makes one on youtube.com. `QuotaExceeded` (`quota_exceeded`) and `QuotaBudgetSpent` (`quota_budget_spent`) mean today's quota is spent: try again after midnight Pacific time.
+
+## Boundaries
+
+- Watch later, the watch history, resume positions and removing from the history are not in YouTube's API since 2016. Their functions (`watching::list-items::*` on list `WL`, `watching::history::import`, `watching::progress::*`, `youtube::history::remove`) fail with `NotOffered`, naming the route that reaches them: YouTube's own pages in a signed-in web session.
+- Marking a video watched does not exist in YouTube itself: a video counts as watched once played. `watching::watched::set` fails with `NotPossible`, as does adding to the history (`HL`) without playing.
+- Memberships, the bell on a subscription, the home feed, "not interested", "don't recommend channel", notifications, pausing and clearing the history, saving someone else's playlist, comments, Super Chat and the person's own videos each have a function that fails with `NotOffered`, naming the route. Posting a comment, joining a membership and a Super Chat are served under the guard (a hold never runs them) and refuse before any approval is asked for.
+- Captions, transcripts and the video file belong to the `media` worker (`media::captions`, `media::transcript`, `media::download`) with the video's link.
+- It cannot connect an account: a person signs in on connect's page. Reading needs YouTube turned on for the account; changing needs YouTube (changes) as well.
+
+## Functions
+
+- `youtube::videos::search` — videos matching a query, newest or most relevant first; one of the day's searches.
+- `youtube::videos::get` — up to 50 videos by id, each with the person's rating (`like`, `dislike` or `none`).
+- `youtube::videos::rate` — like, dislike, or take the rating back (`none`).
+- `youtube::playlists::create` — a new playlist on the person's channel, private unless `privacy` says otherwise.
+- `youtube::playlists::update` — rename a playlist, or change its description or privacy.
+- `youtube::playlists::delete` — delete one of the person's playlists.
+- `youtube::subscriptions::create` — subscribe to a channel by its id.
+- `youtube::subscriptions::delete` — unsubscribe from a channel by its id; `ServiceRefused` 404 when not subscribed.
+- `youtube::history::remove` — remove a video from the watch history; fails with `NotOffered`, naming the web session route.
+- `youtube::memberships::list` — the channels the person is a paying member of; fails with `NotOffered`.
+- `youtube::memberships::join` — join a channel's membership; under the guard, fails with `NotOffered`.
+- `youtube::subscriptions::bell` — set a subscription's bell (all, personalized, none); fails with `NotOffered`.
+- `youtube::feed::home` — the home feed's recommendations; fails with `NotOffered`.
+- `youtube::videos::not-interested` — tell YouTube a recommendation is not wanted; fails with `NotOffered`.
+- `youtube::notifications::list` — the person's notifications; fails with `NotOffered`.
+- `youtube::comments::list` — a video's comments; fails with `NotOffered` (a scope this worker does not ask for).
+- `youtube::comments::create` — post a comment; under the guard, fails with `NotOffered`.
+- `youtube::live::super-chat` — a paid message in a live chat; under the guard, fails with `NotOffered`.
+- `youtube::playlist-items::move` — move a video to a position in one of the person's playlists.
+- `youtube::videos::report-reasons` — the reasons YouTube takes for reporting a video.
+- `youtube::videos::report` — report a video for one of those reasons.
+- `youtube::history::pause` — pause or resume the watch history; fails with `NotOffered`.
+- `youtube::history::clear` — clear the watch history; fails with `NotOffered`.
+- `youtube::channels::dont-recommend` — stop recommendations from a channel; fails with `NotOffered`.
+- `youtube::playlists::save` — save someone else's playlist to the library; fails with `NotOffered`.
+- `youtube::videos::upload`, `youtube::videos::update`, `youtube::videos::delete` — the person's own videos; fail with `NotOffered` (this worker does not publish).
+- `youtube::on-upload` — the event raised when a subscribed channel puts out a new video; observe it, never call it.
+- `youtube::on-live` — the event raised when a subscribed channel goes live; observe it, never call it.
+
+## Observing events
+
+`youtube::on-upload` is raised when a subscribed channel puts out a new video, and `youtube::on-live` when one goes live. Both carry `event_id`, `account` and `item` (the video, in the watching layer's shape: `id`, `title`, `url`, `channel`, `duration_seconds`, `live`). Each is raised at least once and may come again: every raise of one thing has the same `event_id` (`youtube:<account>:upload:<video id>`), so drop one you already had. The first look raises nothing. They come from a look at the subscribed channels every `check_every_minutes` (60 unless set; 0 never), so they arrive within that time; each look costs about one quota unit per channel read, from its own share of the day's units (`look_share_percent`). Observe them to act without polling: reading each new video, telling the person a stream started.
+
+```ts
+worker.registerFunction("myapp::on-new-video", async ({ input }) => {
+  await worker.call({
+    function_id: "media::transcript",
+    payload: { link: input.item.url },
+  });
+  return null;
+});
+worker.observe({ function_id: "youtube::on-upload" }, "myapp::on-new-video");
+```

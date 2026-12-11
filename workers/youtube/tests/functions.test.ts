@@ -1,0 +1,252 @@
+// The worker's own functions on connect's stand-in: search, videos and their rating, playlists,
+// subscribing, and the history it cannot reach yet.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import { call } from "iii-effect";
+
+import {
+  createPlaylist,
+  deletePlaylist,
+  getVideos,
+  NoChannel,
+  NotOffered,
+  rate,
+  removeFromHistory,
+  search,
+  ServiceRefused,
+  subscribe,
+  unsubscribe,
+  updatePlaylist,
+  watching,
+} from "../src/contracts.ts";
+import {
+  noContent,
+  ok,
+  page,
+  playlist,
+  resourceOf,
+  standIn,
+  subscription,
+  video,
+  success,
+  entry,
+} from "./fixtures.ts";
+
+await test("search asks for videos, the setting's number unless given, and fills in their length", async () => {
+  const { run, sent } = standIn((request) =>
+    resourceOf(request) === "search"
+      ? ok(
+          page([
+            {
+              id: { kind: "youtube#video", videoId: "v1" },
+              snippet: { title: "Video v1" },
+            },
+          ])
+        )
+      : ok(page([video("v1", { duration: "PT2M" })]))
+  );
+  const found = success(await run(call(search, { query: "lofi" })));
+  assert.deepEqual(sent[0], {
+    method: "GET",
+    path: "/youtube/v3/search",
+    query: { maxResults: "10", part: "snippet", q: "lofi", type: "video" },
+    service: "youtube",
+  });
+  assert.deepEqual(
+    found.items.map(({ duration_seconds, id }) => `${id}:${duration_seconds}`),
+    ["v1:120"]
+  );
+});
+
+await test("videos come with how the person rated each", async () => {
+  const { run } = standIn((request) =>
+    resourceOf(request) === "videos/getRating"
+      ? ok({
+          items: [
+            { rating: "like", videoId: "v1" },
+            { rating: "unspecified", videoId: "v2" },
+          ],
+        })
+      : ok(page([video("v1"), video("v2")]))
+  );
+  const { videos } = success(
+    await run(call(getVideos, { ids: ["v1", "v2", "gone"] }))
+  );
+  assert.deepEqual(
+    videos.map(({ item, rating }) => `${item.id}:${rating}`),
+    ["v1:like", "v2:none"]
+  );
+});
+
+await test("rating sends videos.rate as YouTube (changes)", async () => {
+  const { run, sent } = standIn(noContent);
+  success(
+    await run(call(rate, { account: "personal", id: "v1", rating: "dislike" }))
+  );
+  assert.deepEqual(sent, [
+    {
+      account: "personal",
+      method: "POST",
+      path: "/youtube/v3/videos/rate",
+      query: { id: "v1", rating: "dislike" },
+      service: "youtube-manage",
+    },
+  ]);
+});
+
+await test("a playlist is made private unless told otherwise", async () => {
+  const { checks, run, sent } = standIn(ok(playlist("PLnew", 0)));
+  const made = success(await run(call(createPlaylist, { title: "Later" })));
+  assert.equal(checks.length, 1, "the channel is checked first");
+  assert.deepEqual(sent[0]?.body, {
+    snippet: { title: "Later" },
+    status: { privacyStatus: "private" },
+  });
+  assert.equal(made.id, "PLnew");
+});
+
+await test("renaming a playlist keeps its description, tags, language and privacy", async () => {
+  const current = {
+    ...playlist("PL1"),
+    snippet: {
+      defaultLanguage: "en",
+      description: "Kept",
+      tags: ["focus"],
+      title: "Old",
+    },
+  };
+  const { run, sent } = standIn((request) =>
+    request.method === "GET"
+      ? ok(page([current]))
+      : ok({ ...current, snippet: { description: "Kept", title: "New" } })
+  );
+  const renamed = success(
+    await run(call(updatePlaylist, { id: "PL1", title: "New" }))
+  );
+  assert.deepEqual(sent[1]?.body, {
+    id: "PL1",
+    snippet: {
+      defaultLanguage: "en",
+      description: "Kept",
+      tags: ["focus"],
+      title: "New",
+    },
+    status: { privacyStatus: "private" },
+  });
+  assert.equal(sent[1]?.method, "PUT");
+  assert.equal(renamed.name, "New");
+});
+
+await test("renaming a playlist YouTube does not find is a 404, and nothing is sent", async () => {
+  const { run, sent } = standIn(ok(page([])));
+  const result = await run(call(updatePlaylist, { id: "PLx", title: "New" }));
+  assert.ok(
+    result._tag === "Failure" && result.failure instanceof ServiceRefused
+  );
+  assert.equal(result.failure.status, 404);
+  assert.equal(sent.length, 1);
+});
+
+await test("deleting a playlist sends one DELETE", async () => {
+  const { run, sent } = standIn(noContent);
+  success(await run(call(deletePlaylist, { id: "PL1" })));
+  assert.deepEqual(
+    sent.map(({ method, query }) => `${method} ${query?.id}`),
+    ["DELETE PL1"]
+  );
+});
+
+await test("subscribing and unsubscribing are by channel; unsubscribing finds the subscription first", async () => {
+  const { checks, run, sent } = standIn((request) =>
+    request.method === "DELETE"
+      ? noContent
+      : ok(
+          request.method === "GET"
+            ? page([{ id: "sub-UCa" }])
+            : subscription("UCa")
+        )
+  );
+  const made = success(await run(call(subscribe, { channel_id: "UCa" })));
+  assert.equal(made.id, "UCa");
+  assert.equal(checks.length, 1);
+  assert.deepEqual(sent[0]?.body, {
+    snippet: { resourceId: { channelId: "UCa", kind: "youtube#channel" } },
+  });
+  sent.length = 0;
+  success(await run(call(unsubscribe, { channel_id: "UCa" })));
+  assert.deepEqual(sent[0]?.query, {
+    forChannelId: "UCa",
+    mine: "true",
+    part: "id",
+  });
+  assert.deepEqual(sent[1]?.query, { id: "sub-UCa" });
+});
+
+await test("removing from the history refuses with the web session route", async () => {
+  const { run, sent } = standIn(ok({}));
+  const result = await run(call(removeFromHistory, { id: "v1" }));
+  assert.ok(result._tag === "Failure" && result.failure instanceof NotOffered);
+  assert.match(result.failure.route, /signed-in web sessions/u);
+  assert.deepEqual(sent, []);
+});
+
+await test("making a playlist or subscribing without a YouTube channel fails before any change is sent", async () => {
+  const { checks, run, sent } = standIn(ok(page([])), {}, { channel: false });
+  for (const result of [
+    await run(call(createPlaylist, { title: "Later" })),
+    await run(call(subscribe, { channel_id: "UCa" })),
+  ]) {
+    assert.ok(result._tag === "Failure" && result.failure instanceof NoChannel);
+    assert.match(result.failure.message, /no YouTube channel/u);
+  }
+  assert.equal(checks.length, 2);
+  assert.deepEqual(sent, []);
+});
+
+await test("without a YouTube channel no change of a playlist or subscription is sent", async () => {
+  // Every read answers as if the thing were there, so only the channel check stops the change.
+  const { checks, run, sent } = standIn(
+    (request) =>
+      request.method === "GET" ? ok(page([entry("e1", "v1")])) : noContent,
+    {},
+    { channel: false }
+  );
+  const refusals = [
+    await run(call(updatePlaylist, { id: "PL1", title: "New" })),
+    await run(call(deletePlaylist, { id: "PL1" })),
+    await run(call(unsubscribe, { channel_id: "UCa" })),
+    await run(call(watching.addToList, { item_id: "v1", list: "PL1" })),
+    await run(call(watching.removeFromList, { item_id: "v1", list: "PL1" })),
+  ];
+  for (const result of refusals) {
+    assert.ok(result._tag === "Failure", JSON.stringify(result));
+    assert.match(result.failure.message, /no YouTube channel/u);
+  }
+  assert.equal(checks.length, 5);
+  assert.deepEqual(
+    sent.filter(({ service }) => service === "youtube-manage"),
+    []
+  );
+});
+
+await test("renaming a playlist sends its translations back, so YouTube keeps them", async () => {
+  const localizations = { de: { description: "Später", title: "Später" } };
+  const current = {
+    ...playlist("PL1"),
+    localizations,
+    snippet: { defaultLanguage: "en", description: "", title: "Later" },
+  };
+  const { run, sent } = standIn((request) =>
+    request.method === "GET" ? ok(page([current])) : ok(current)
+  );
+  success(await run(call(updatePlaylist, { id: "PL1", title: "Later" })));
+  assert.equal(sent[0]?.query?.part, "snippet,status,localizations");
+  assert.equal(sent[1]?.query?.part, "snippet,status,localizations");
+  assert.deepEqual(sent[1]?.body, {
+    id: "PL1",
+    localizations,
+    snippet: { defaultLanguage: "en", description: "", title: "Later" },
+    status: { privacyStatus: "private" },
+  });
+});
