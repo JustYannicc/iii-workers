@@ -67,6 +67,18 @@ const folder = await mkdtemp(path.join(tmpdir(), "apple-health-"));
 await writeFile(path.join(folder, "export.zip"), zipped);
 await writeFile(path.join(folder, "export.xml"), exportXml);
 await writeFile(path.join(folder, "notes.txt"), "not an export");
+// Exports cut short, as an upload or a copy that stopped would leave them: the XML at half its
+// length, and a zip of the XML alone cut inside it.
+const xmlBytes = strToU8(exportXml);
+const zippedXml = zipSync({ "apple_health_export/export.xml": xmlBytes });
+await writeFile(
+  path.join(folder, "cut.xml"),
+  xmlBytes.slice(0, Math.floor(xmlBytes.byteLength / 2))
+);
+await writeFile(
+  path.join(folder, "cut.zip"),
+  zippedXml.slice(0, Math.floor(zippedXml.byteLength * 0.6))
+);
 server.listen(0, "127.0.0.1");
 await once(server, "listening");
 // The process ends when the tests do.
@@ -491,7 +503,7 @@ await test("a refused batch and refusals in an answer are counted; a timeout is 
   ]);
 });
 
-await test("one import at a time; a second waits for the first to end", async () => {
+await test("one import at a time; a second while the first runs is refused with ImportRunning", async () => {
   const { promise: held, resolve: release } =
     Promise.withResolvers<undefined>();
   const { result } = await run(
@@ -526,6 +538,54 @@ await test("one import at a time; a second waits for the first to end", async ()
     result.success.listed.imports[0]?.import,
     result.success.first.import
   );
+});
+
+await test("an export cut short fails, saying so, as XML and as a zip", async () => {
+  const { result } = await run(() =>
+    Effect.gen(function* cutShort() {
+      const xml = yield* importAndWait({ path: path.join(folder, "cut.xml") });
+      const zip = yield* importAndWait({ path: path.join(folder, "cut.zip") });
+      return { xml, zip };
+    })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  const { xml, zip } = result.success;
+  for (const progress of [xml, zip]) {
+    assert.equal(progress.status, "failed");
+    assert.match(progress.reason ?? "", /cut short/u);
+  }
+  // Read up to the cut, and never done.
+  assert.ok(xml.records_seen > 0 && xml.records_seen < TOP_LEVEL);
+});
+
+await test("an import whose source dies or is interrupted while it opens lets the next one in", async () => {
+  let opens = 0;
+  const { result } = await run(
+    () =>
+      Effect.gen(function* afterBrokenOpens() {
+        const object = { bucket: "imports", key: "exports/export.zip" };
+        const died = yield* Effect.exit(call(importExport, { object }));
+        const interrupted = yield* Effect.exit(call(importExport, { object }));
+        const next = yield* importAndWait({ object });
+        return { died, interrupted, next };
+      }),
+    {
+      intercept: ({ functionId }, proceed) => {
+        if (functionId !== presignUrl.id) {
+          return proceed;
+        }
+        opens += 1;
+        if (opens === 1) {
+          return Effect.die(new Error("the storage worker fell over"));
+        }
+        return opens === 2 ? Effect.interrupt : proceed;
+      },
+    }
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.equal(result.success.died._tag, "Failure");
+  assert.equal(result.success.interrupted._tag, "Failure");
+  assert.equal(result.success.next.status, "done", result.success.next.reason);
 });
 
 await test("refuses what is not an export, a relative path, and a missing object", async () => {

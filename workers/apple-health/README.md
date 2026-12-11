@@ -1,6 +1,6 @@
 # apple-health
 
-Imports an Apple Health export (`export.zip` from the iPhone Health app, or the `export.xml` inside it) into the [`health`](https://github.com/JustYannicc/iii-workers/tree/main/workers/health) layer, once, so a person's whole Apple Health history sits beside their other sources. Apple has no API a server can read, so this is an import, not a sync: the export is read from iii's `storage` worker or from a path on the worker's machine, streamed, and handed to `health::ingest` in batches. An import runs in the background; its progress says what came over, per kind, and for which days. Records keep stable keys, so importing a newer export later adds only what is new.
+Imports an Apple Health export (`export.zip` from the iPhone Health app, or the `export.xml` inside it) into the [`health`](https://github.com/JustYannicc/iii-workers/tree/main/workers/health) layer, once, so a person's whole Apple Health history sits beside their other sources. Apple has no API a server can read, so this is an import, not a sync: the export is read from iii's `storage` worker or from a path on the worker's machine, streamed, and handed to `health::ingest` in batches. An import runs in the background; its progress says what came over, per kind, and for which days. Records keep stable keys, so importing a newer export later adds what is new; it never deletes (see [Importing again](#importing-again)).
 
 ## Install
 
@@ -96,6 +96,21 @@ Apple writes every date in the export with one offset: the phone's at export tim
 
 The record carries the zone (`time_zone`) or the offset (`offset`) it was placed in, and `by_kind` counts days in it. A night belongs to the day it ends. Keys do not depend on the zone, so importing again with a different `time_zone` updates the same records.
 
+## Importing again
+
+Importing the same export twice changes nothing, and a newer export adds what it has that the last one did not. Importing never deletes, so a newer export does not make the layer match Apple Health:
+
+- A record deleted in Apple Health stays in the layer.
+- A record edited in Apple Health stays beside its edited copy: a sample's key holds its value, and a workout's its start and end.
+- A night's key holds the start of its first span, and which spans make one night depends on `sleep_gap_minutes`. After the gap changes, or a night gains an earlier span, the old night stays beside the new one.
+
+To start clean, forget everything this worker handed in, then import the newest export again:
+
+```sh
+iii call health::sources::forget provider=apple-health
+iii call apple-health::import path=/srv/imports/export.zip
+```
+
 ## Did my Apple Health ever reach Google?
 
 The Google Health iOS app copies Apple Health into Google, but only the last three months of history. To see what reached Google and what only this import has:
@@ -119,7 +134,7 @@ The Google Health iOS app copies Apple Health into Google, but only the last thr
 - `CallFailed`: `storage::presignUrl` or the state worker failed or is not running.
 - `NoSuchImport`: no import with that id; `apple-health::imports::list` names them.
 
-An import that started can still end as `status: "failed"` with a `reason`: the file is not an Apple Health export, the zip is unreadable, the file or object stopped arriving, the health worker did not take a batch after five attempts, or the worker stopped while it ran. Importing the same export again is always safe. Records the health layer refuses are counted in `refused`, with the first few reasons in `refusals`; they do not stop the import.
+An import that started can still end as `status: "failed"` with a `reason`: the file is not an Apple Health export, the export is cut short (its XML ends before its root closes, as after an upload or a copy that stopped), the zip is unreadable, the file or object stopped arriving, the health worker did not take a batch after five attempts, or the worker stopped while it ran. Importing the same export again is always safe. Records the health layer refuses are counted in `refused`, with the first few reasons in `refusals`; they do not stop the import.
 
 ## Permissions
 

@@ -6,7 +6,7 @@ description: >-
 
 # apple-health
 
-Apple Health has no API a server can read, so its history comes in as an export: the person makes `export.zip` on their iPhone, puts it into a `storage` bucket or onto the worker's machine, and this worker streams it into the `health` layer through `health::ingest`. An import runs in the background, one at a time, and can take a long while for years of data (an export of up to about 4 GB). Records keep stable keys, so importing a newer export later changes only what is new, and importing the same one twice is safe.
+Apple Health has no API a server can read, so its history comes in as an export: the person makes `export.zip` on their iPhone, puts it into a `storage` bucket or onto the worker's machine, and this worker streams it into the `health` layer through `health::ingest`. An import runs in the background, one at a time, and can take a long while for years of data (an export of up to about 4 GB). Records keep stable keys, so importing the same export twice is safe and a newer one adds what is new. Importing never deletes: a record deleted or edited in Apple Health, or a night grouped differently after `sleep_gap_minutes` changed, stays in the layer beside the newer data.
 
 ## When to Use
 
@@ -23,7 +23,8 @@ Apple Health has no API a server can read, so its history comes in as an export:
 - It cannot fetch the export from the phone or from iCloud: a person makes it and puts it where the worker can read it.
 - One import at a time: `ImportRunning` names the running one; wait for it with `apple-health::imports::get`.
 - `ImportRefused` says what to fix: give exactly one of `object` and `path`; a path must be absolute and on the worker's machine; a 404 from storage means the bucket or key is wrong; a bad `time_zone` setting is for a person to correct.
-- An import that ends `failed` says why in `reason`. Importing the same export again is safe and the usual remedy.
+- An import that ends `failed` says why in `reason`. Importing the same export again is safe and the usual remedy; a reason saying the export is cut short needs the person to make or copy it again.
+- To make the layer match a newer export, with deletions and edits: `health::sources::forget` with provider `apple-health`, then import the newest export again. Ask the person first; it deletes everything this worker handed in.
 - Routes, ECGs, clinical records, audiograms and Me characteristics (date of birth, sex, blood type) are not imported; the health layer has no shape for them.
 - It writes nothing back to Apple Health. To undo an import, `health::sources::forget` with provider `apple-health`.
 - To read the data, use the `health` worker's functions; this worker only reports what it handed in.

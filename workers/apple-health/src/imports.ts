@@ -201,16 +201,19 @@ export const importsLayer = (options: ImportsOptions = {}) =>
             });
           }
           const id = randomUUID();
-          // Held while the source opens, so a second call meanwhile is refused.
+          // Held while the source opens, so a second call meanwhile is refused; let go on any
+          // way the open ends but success (a failure, a defect, an interrupt), else the job owns it.
           busy = id;
           const source = yield* (
             request.object === undefined
               ? openPath(request.path ?? "")
               : openObject(request.object.bucket, request.object.key)
           ).pipe(
-            Effect.tapError(() =>
+            Effect.onExit((exit) =>
               Effect.sync(() => {
-                busy = undefined;
+                if (exit._tag === "Failure") {
+                  busy = undefined;
+                }
               })
             )
           );

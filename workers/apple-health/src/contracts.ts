@@ -106,7 +106,7 @@ const ImportId = Schema.String.annotate({
 
 export const importExport = defineFunction({
   description:
-    "Starts importing an Apple Health export (export.zip, or the export.xml inside it) into the health layer, from iii's storage worker or a path on the worker's machine. Returns at once; follow it with apple-health::imports::get. Records keep their keys, so importing a newer export again changes only what is new.",
+    "Starts importing an Apple Health export (export.zip, or the export.xml inside it) into the health layer, from iii's storage worker or a path on the worker's machine. Returns at once; follow it with apple-health::imports::get. Records keep their keys, so importing the same export again changes nothing; importing never deletes, so a record deleted or edited in Apple Health stays (health::sources::forget, then a new import, starts clean).",
   error: Schema.Union([ImportRunning, ImportRefused, CallFailed]),
   id: "apple-health::import",
   input: Schema.Struct({

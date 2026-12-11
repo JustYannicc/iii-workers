@@ -1,4 +1,4 @@
-/* oxlint-disable max-classes-per-file -- the reader, the document it parses, the zip decoder it hands fflate, and the one way it fails. */
+/* oxlint-disable max-classes-per-file -- the reader, the document it parses, the zip decoder it hands fflate, and the two ways it fails. */
 // The export's bytes in, its elements out, without ever holding the file: a zip is unpacked as it
 // streams (only the export's own XML is inflated), the XML is parsed as it streams, and each
 // top-level element goes to the translator when it closes.
@@ -14,6 +14,16 @@ import type { Attributes, TranslateOptions } from "./records.ts";
 /** The bytes held no Apple Health export: no XML with a `HealthData` root. */
 export class NotAnExportError extends Error {
   override readonly name = "NotAnExportError";
+}
+
+/** The export's XML ends before its root closes: the file was cut short. */
+export class ExportCutShortError extends Error {
+  override readonly name = "ExportCutShortError";
+  constructor() {
+    super(
+      "The export ends before its last record: the file was cut short, as by an upload or a copy that stopped. Batches handed in before the cut stay; make or copy the export again and import it whole, which is safe since records keep their keys."
+    );
+  }
 }
 
 const EMPTY = new Uint8Array(0);
@@ -45,6 +55,7 @@ class Document {
   });
   private readonly translator: Translator;
   private depth = 0;
+  private ended = false;
   private open: Open | undefined;
   /** undefined until the root is seen. */
   isExport: boolean | undefined;
@@ -52,7 +63,8 @@ class Document {
   constructor(translator: Translator) {
     this.translator = translator;
     this.parser.on("error", () => {
-      // Lenient: iOS 16 wrote a broken DTD and repeated attributes. Counted, never fatal.
+      // Lenient: iOS 16 wrote a broken DTD and repeated attributes. Counted, never fatal; an
+      // unclosed root is counted too, and `cutShort` tells it apart.
       translator.tally.xmlErrors += 1;
     });
     this.parser.on("opentag", (tag) => {
@@ -74,6 +86,15 @@ class Document {
       this.parser.write(this.decoder.decode());
       this.parser.close();
     }
+    this.ended = true;
+  }
+
+  /**
+   * An export whose bytes stopped, or ended with elements still open. saxes reports neither as
+   * more than an error, and emits no close for what was left open, so the depth says it.
+   */
+  get cutShort(): boolean {
+    return this.isExport === true && (!this.ended || this.depth !== 0);
   }
 
   private opened(tag: SaxesTagPlain): void {
@@ -154,6 +175,8 @@ export class ExportReader {
   readonly translator: Translator;
   private unzip: Unzip | undefined;
   private document: Document | undefined;
+  /** The zip's files that may be the export, as documents. */
+  private readonly documents: Document[] = [];
   private failure: Error | undefined;
   private started = false;
   /** Whether a document with a `HealthData` root was read. */
@@ -190,7 +213,20 @@ export class ExportReader {
       this.document?.close();
       this.found = this.document?.isExport === true;
     } else {
-      this.unzip.push(EMPTY, true);
+      try {
+        this.unzip.push(EMPTY, true);
+      } catch (error) {
+        // fflate throws on a zip that stops mid-file; it was cut short when that file was the export.
+        if (!this.documents.some((document) => document.cutShort)) {
+          throw error;
+        }
+      }
+    }
+    if (
+      this.document?.cutShort === true ||
+      this.documents.some((document) => document.cutShort)
+    ) {
+      throw new ExportCutShortError();
     }
     this.check();
     if (!this.found) {
@@ -236,6 +272,9 @@ export class ExportReader {
       const document = wanted(file.name)
         ? new Document(this.translator)
         : undefined;
+      if (document !== undefined) {
+        this.documents.push(document);
+      }
       file.ondata = (error, data, final) => {
         if (error !== null) {
           this.failure ??= new Error(
