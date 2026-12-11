@@ -32,6 +32,7 @@ Layers and tools beside iii's own workers.
 | [rules](workers/rules) | Rules a person can read, answering continue, deny or hold for a call about to run, as the policy of approval-gate for agents and of the guard for everyone else. |
 | [sbb](workers/sbb) | A person's own SBB account, from tickets and travelcards to buying a ticket and EasyRide, behind the routes that reach it. |
 | [swiss-open-data](workers/swiss-open-data) | Switzerland's public data as functions, from open-data catalogues and public transport in real time to weather warnings, addresses, holidays and waste collection. |
+| [watching](workers/watching) | One place for everything a person watches across services, with their lists, subscriptions, what is new, progress and a watch history of their own. |
 
 ### Services
 
@@ -74,6 +75,7 @@ One outside product each, reached as the accounts a person connected through `co
 | [luma](workers/luma) | Luma events from both sides, as a guest and as a host - events, registrations, tickets, guests, check-in, and changes raised as events - for any Luma account connected through Connect. |
 | [miro](workers/miro) | Miro boards and what is on them as functions, for any Miro account connected through the connect worker. |
 | [planetscale](workers/planetscale) | PlanetScale's organizations, databases, branches, metrics and Query Insights as functions, for any PlanetScale account connected through connect. |
+| [plex](workers/plex) | A person's own Plex Media Server and Plex account, with On Deck, the watchlist, history, progress and plays as they happen. |
 | [spotify](workers/spotify) | Spotify search, playlists and playback control as functions, for any Spotify account connected through connect. |
 | [todoist](workers/todoist) | Todoist's tasks, projects, sections, labels and comments as functions, for any Todoist account connected through the connect worker. |
 | [trello](workers/trello) | Trello boards, lists and cards as functions, for any Trello account connected through Connect. |
