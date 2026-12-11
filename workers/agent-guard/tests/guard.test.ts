@@ -254,7 +254,6 @@ const TAILSCALE_READS = new Set([
   "tailscale::users::list",
   "tailscale::users::get",
   "tailscale::tailnet::settings::get",
-  "tailscale::api::get",
   "tailscale::egress::status",
   "tailscale::egress::verify",
 ]);
