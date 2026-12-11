@@ -1,0 +1,19 @@
+# Agent permissions for the chat-history-chatgpt worker. First match wins.
+#
+# Agents reach ChatGPT's conversations through chat-history's functions, never these: describe
+# and import are what chat-history calls, and the upload hook is the storage worker's observer.
+#
+# No process loads this file at runtime: the live policy is the approval-gate configuration
+# entry of the deployment. This file records the posture the worker is written for.
+version: 1
+
+rules:
+  # Re-reads the worker's settings; only the configuration worker's event should run it.
+  - "!chat-history-chatgpt::on-config-change"
+  # Runs when storage::on-object-created reports an upload.
+  - "!chat-history-chatgpt::on-export-uploaded"
+  # chat-history calls these; agents call chat-history::import and chat-history::status.
+  - "!chat-history-chatgpt::import"
+  - "!chat-history-chatgpt::describe"
+  # chat-history::forget-all calls it; it deletes every export the bucket holds.
+  - "!chat-history-chatgpt::forget-exports"
