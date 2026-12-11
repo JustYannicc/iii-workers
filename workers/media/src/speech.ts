@@ -11,7 +11,7 @@ import type { Session } from "./tools.ts";
 import { Trouble } from "./trouble.ts";
 
 // The languages Whisper's models know, by code. Any other code, a site's `und` or `fil` or a
-// caller's `gsw`, is left to the model to find out: whisper-cli ends well on a code it does not
+// caller's `sco`, is left to the model to find out: whisper-cli ends well on a code it does not
 // know, having made nothing.
 const WHISPER_LANGUAGES = new Set(
   "en zh de es ru ko fr ja pt tr pl ca nl ar sv it id hi fi vi he uk el ms cs ro da hu ta no th ur hr bg lt la mi ml cy sk te fa lv bn sr az sl kn et mk br eu is hy ne mn bs kk sq sw gl mr pa si km sn yo so af oc ka be tg sd gu am yi lo uz fo ht ps tk nn mt sa lb my bo tl mg as tt haw ln ha ba jw su yue".split(

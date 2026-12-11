@@ -128,7 +128,7 @@ const create = (sent: Sent, account: string) => {
     ),
     locale: properties.locale ?? "en_US",
     named: {},
-    timeZone: properties.timeZone ?? "Europe/Zurich",
+    timeZone: properties.timeZone ?? "America/Chicago",
   };
   const id = `made-${Object.keys(accounts[account] ?? {}).length + 1}`;
   (accounts[account] ??= {})[id] = made;

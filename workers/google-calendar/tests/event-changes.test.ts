@@ -24,17 +24,17 @@ const series = {
     { email: "ada@example.com", responseStatus: "accepted", self: true },
     { email: "bo@example.com", responseStatus: "declined" },
   ],
-  end: { dateTime: "2026-12-09T18:00:00+01:00", timeZone: "Europe/Zurich" },
+  end: { dateTime: "2026-12-09T18:00:00-06:00", timeZone: "America/Chicago" },
   iCalUID: "yoga1@example.com",
   id: "yoga1",
   recurrence: ["RRULE:FREQ=WEEKLY;BYDAY=WE;COUNT=3"],
-  start: { dateTime: "2026-12-09T17:00:00+01:00", timeZone: "Europe/Zurich" },
+  start: { dateTime: "2026-12-09T17:00:00-06:00", timeZone: "America/Chicago" },
   status: "confirmed",
   summary: "Yoga",
 };
 const occurrence = {
   ...series,
-  id: "yoga1_20261216T160000Z",
+  id: "yoga1_20261216T230000Z",
   recurrence: undefined,
   recurringEventId: "yoga1",
 };
@@ -94,24 +94,24 @@ await test("a repeating event's occurrences come from its instances", async () =
     sent[0]?.path,
     "/calendar/v3/calendars/primary/events/yoga1/instances"
   );
-  assert.equal(result.success.events[0]?.id, "yoga1_20261216T160000Z");
+  assert.equal(result.success.events[0]?.id, "yoga1_20261216T230000Z");
 });
 
 await test("a repeating event with a moment and no time zone asks the calendar for its zone", async () => {
   const { run, sent } = withConnect(
     functions(),
     google((asked) =>
-      asked.method === "GET" ? { timeZone: "Europe/Zurich" } : series
+      asked.method === "GET" ? { timeZone: "America/Chicago" } : series
     )
   );
   const result = await run(
     call(createEvent, {
-      end: "2026-12-09T18:00:00+01:00",
+      end: "2026-12-09T18:00:00-06:00",
       recurrence: [
         "RRULE:FREQ=WEEKLY;BYDAY=WE;COUNT=3",
-        "EXDATE;TZID=Europe/Zurich:20261223T170000",
+        "EXDATE;TZID=America/Chicago:20261223T170000",
       ],
-      start: "2026-12-09T17:00:00+01:00",
+      start: "2026-12-09T17:00:00-06:00",
       summary: "Yoga",
     })
   );
@@ -119,11 +119,11 @@ await test("a repeating event with a moment and no time zone asks the calendar f
   assert.equal(sent[0]?.path, "/calendar/v3/users/me/calendarList/primary");
   assert.deepEqual(at(sent[1]?.body, "recurrence"), [
     "RRULE:FREQ=WEEKLY;BYDAY=WE;COUNT=3",
-    "EXDATE;TZID=Europe/Zurich:20261223T170000",
+    "EXDATE;TZID=America/Chicago:20261223T170000",
   ]);
   assert.deepEqual(at(sent[1]?.body, "start"), {
-    dateTime: "2026-12-09T17:00:00+01:00",
-    timeZone: "Europe/Zurich",
+    dateTime: "2026-12-09T17:00:00-06:00",
+    timeZone: "America/Chicago",
   });
   const refused = await run(
     call(createEvent, {

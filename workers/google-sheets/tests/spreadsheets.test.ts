@@ -26,7 +26,7 @@ const SPREADSHEET = {
       range: { endRowIndex: 3, sheetId: 7, startRowIndex: 1 },
     },
   ],
-  properties: { locale: "en_US", timeZone: "Europe/Zurich", title: "Budget" },
+  properties: { locale: "en_US", timeZone: "America/Chicago", title: "Budget" },
   sheets: [
     {
       // Google leaves out sheetId and index when they are 0.
@@ -87,7 +87,7 @@ await test("a spreadsheet is asked for without its cells and answered with its t
     named_ranges: [{ id: "nr1", name: "Totals", sheet_id: 7 }],
     spreadsheet_id: ID,
     tabs: TABS,
-    time_zone: "Europe/Zurich",
+    time_zone: "America/Chicago",
     title: "Budget",
     url: `https://docs.google.com/spreadsheets/d/${ID}/edit`,
   });

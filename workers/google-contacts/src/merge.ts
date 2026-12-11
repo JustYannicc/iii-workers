@@ -58,8 +58,8 @@ const entriesOf = (
 };
 
 /**
- * What makes two entries the same one: a phone by Google's canonical form, so +41 79 … and
- * 079 … are one number; anything else by its fields without what Google adds on reading.
+ * What makes two entries the same one: a phone by Google's canonical form, so +44 7700 … and
+ * 07700 … are one number; anything else by its fields without what Google adds on reading.
  */
 const sameness = (field: string, entry: Record<string, unknown>) =>
   field === "phoneNumbers" && typeof entry.canonicalForm === "string"

@@ -175,7 +175,7 @@ await test("a Cron converts to iii's expression, exactly when it can", () => {
     ["0 9 * * MON-FRI", undefined, "0 0 9 * * Mon,Tue,Wed,Thu,Fri", true],
     ["30 2 1 * *", "UTC", "0 30 2 1 * *", true],
     ["0 9 * * SUN", undefined, "0 0 9 * * Sun", true],
-    ["0 9 * * *", "Europe/Zurich", "0 0 7,8 * * *", false],
+    ["0 9 * * *", "America/Chicago", "0 0 14,15 * * *", false],
     ["0 9 * * *", "Asia/Kolkata", "0 30 3 * * *", false],
     ["0 9 * * *", "+02:00", "0 0 7 * * *", false],
     ["0 0 13 * FRI", undefined, "0 0 0 * * *", false],
@@ -190,10 +190,10 @@ await test("a Cron converts to iii's expression, exactly when it can", () => {
 
 await test("over a year the guarded UTC superset fires exactly when Effect does, across DST", () => {
   const cases: [string, string][] = [
-    ["0 9 * * *", "Europe/Zurich"],
+    ["0 9 * * *", "America/Chicago"],
     ["0 9 * * *", "Asia/Kolkata"],
     // 02:30 does not exist on the spring-forward day; Effect moves it to 03:30.
-    ["30 2 * * *", "Europe/Zurich"],
+    ["30 2 * * *", "America/Chicago"],
     // 01:30 happens twice on the fall-back day; Effect runs the earlier one.
     ["30 1 * * *", "America/New_York"],
     // Restricted day-of-month OR weekday.
@@ -339,7 +339,7 @@ await test("a zoned job skips the superset's ticks that are not its own", async 
   let runs = 0;
   const job = schedule(
     {
-      cron: Cron.parseUnsafe("0 9 * * *", "Europe/Zurich"),
+      cron: Cron.parseUnsafe("0 9 * * *", "America/Chicago"),
       description: "Test job.",
       id: "test::job",
     },
@@ -348,12 +348,12 @@ await test("a zoned job skips the superset's ticks that are not its own", async 
         runs += 1;
       })
   );
-  // 09:00 in Zurich in winter is 08:00 UTC; the superset also ticks at 07:00 UTC.
+  // 09:00 in Chicago in winter is 15:00 UTC; the superset also ticks at 14:00 UTC.
   const { result } = await withJob(
     job.layer,
     Effect.all([
-      call(job.spec, tick("2026-01-15T07:00:00+00:00")),
-      call(job.spec, tick("2026-01-15T08:00:00+00:00")),
+      call(job.spec, tick("2026-01-15T14:00:00+00:00")),
+      call(job.spec, tick("2026-01-15T15:00:00+00:00")),
     ])
   );
   assert.equal(result[0].skipped, "not a fire of the Cron");
@@ -735,17 +735,17 @@ await test("claim and missed in one state slot are refused", () => {
 
 await test("missed fires of a zoned Cron are Effect's own fires", async () => {
   const runs: Run[] = [];
-  const job = missedJob(runs, Cron.parseUnsafe("0 9 * * *", "Europe/Zurich"));
+  const job = missedJob(runs, Cron.parseUnsafe("0 9 * * *", "America/Chicago"));
   const { events } = await withMissedJob(
     job.layer,
     Effect.all([
-      call(job.spec, tick("2026-01-14T08:00:00+00:00")),
-      call(job.spec, tick("2026-01-16T08:00:00+00:00")),
+      call(job.spec, tick("2026-01-14T15:00:00+00:00")),
+      call(job.spec, tick("2026-01-16T15:00:00+00:00")),
     ])
   );
   assert.deepEqual(missedOf(events[1]), {
     count: 1,
-    first: "2026-01-15T08:00:00.000Z",
+    first: "2026-01-15T15:00:00.000Z",
   });
 });
 

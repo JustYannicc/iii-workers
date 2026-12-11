@@ -27,7 +27,7 @@ export const searchPeople = defineFunction({
     ),
     query: Schema.NonEmptyString.annotate({
       description:
-        "The start of a word in a name, email address, phone number or (saved contacts only) organization, such as ada or +4179.",
+        "The start of a word in a name, email address, phone number or (saved contacts only) organization, such as ada or +447700.",
     }),
   }),
   output: Schema.Struct({

@@ -69,7 +69,7 @@ export const insertDate = defineFunction({
     ),
     time_zone: Schema.optionalKey(
       Schema.String.annotate({
-        description: "A time zone such as Europe/Zurich; UTC unless given.",
+        description: "A time zone such as America/Chicago; UTC unless given.",
       })
     ),
     timestamp: Schema.String.check(

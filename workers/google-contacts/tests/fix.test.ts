@@ -37,7 +37,7 @@ await test("duplicates are contacts sharing an email, a phone number or a name, 
             connections: [
               person("1", "Ada Lovelace", {
                 emailAddresses: [{ value: "ada@example.com" }],
-                phoneNumbers: [{ value: "+41 79 123 45 67" }],
+                phoneNumbers: [{ value: "+44 7700 900123" }],
               }),
               person("2", "A. Lovelace", {
                 emailAddresses: [{ value: "ADA@example.com " }],
@@ -51,7 +51,7 @@ await test("duplicates are contacts sharing an email, a phone number or a name, 
           body: {
             connections: [
               person("3", "Countess", {
-                phoneNumbers: [{ value: "079 123 45 67" }],
+                phoneNumbers: [{ value: "07700 900123" }],
               }),
               person("4", "Alan Turing", {
                 phoneNumbers: [
@@ -241,12 +241,12 @@ await test("a merge counts one number written two ways once, and notes merged be
     "/v1/people/c1": person("1", "Ada", {
       biographies: [{ contentType: "TEXT_PLAIN", value: "First.\n\nSecond." }],
       phoneNumbers: [
-        { canonicalForm: "+41791234567", value: "+41 79 123 45 67" },
+        { canonicalForm: "+447700900123", value: "+44 7700 900123" },
       ],
     }),
     "/v1/people/c2": person("2", "Ada", {
       biographies: [{ contentType: "TEXT_PLAIN", value: "Second." }],
-      phoneNumbers: [{ canonicalForm: "+41791234567", value: "079 123 45 67" }],
+      phoneNumbers: [{ canonicalForm: "+447700900123", value: "07700 900123" }],
     }),
   };
   const { run, sent } = withConnect(functions(), (asked: Sent): Answer =>
@@ -266,7 +266,7 @@ await test("a merge counts one number written two ways once, and notes merged be
     { contentType: "TEXT_PLAIN", value: "First.\n\nSecond." },
   ]);
   assert.deepEqual(body.phoneNumbers, [
-    { canonicalForm: "+41791234567", value: "+41 79 123 45 67" },
+    { canonicalForm: "+447700900123", value: "+44 7700 900123" },
   ]);
   // Every field a change can write is read, so deleting the other contact loses none of them.
   const read = String(sent[0]?.query?.personFields).split(",");

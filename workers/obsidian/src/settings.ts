@@ -83,7 +83,7 @@ export const settings = defineSettings({
     )
       .annotate({
         description:
-          "The time zone that decides which day is today for the daily note, such as Europe/Zurich.",
+          "The time zone that decides which day is today for the daily note, such as America/Chicago.",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed("UTC"))),
   }),

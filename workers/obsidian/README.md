@@ -51,7 +51,7 @@ Entry `obsidian` in iii's configuration worker. Change it with `configuration::s
   "value": {
     "folder": "/srv/vault",
     "dailyFolder": "Daily",
-    "timeZone": "Europe/Zurich"
+    "timeZone": "America/Chicago"
   }
 }
 ```

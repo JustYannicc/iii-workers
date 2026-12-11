@@ -125,11 +125,11 @@ const program = Effect.gen(function* program() {
 
   console.log(`\ncontract toolkit: ${forecast.id}`);
   const contracts = yield* toolkitFromContracts(forecast);
-  const zurich = yield* ask(contracts, { city: "Zurich" });
+  const chicago = yield* ask(contracts, { city: "Chicago" });
   check(
     "contract tool returns the function's result",
-    zurich.isFailure === false &&
-      JSON.stringify(zurich.encoded) === '{"celsius":7,"city":"Zurich"}'
+    chicago.isFailure === false &&
+      JSON.stringify(chicago.encoded) === '{"celsius":7,"city":"Chicago"}'
   );
   const atlantis = yield* ask(contracts, { city: "Atlantis" });
   check(

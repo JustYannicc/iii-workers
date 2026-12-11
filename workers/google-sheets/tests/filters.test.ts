@@ -236,7 +236,11 @@ await test("a spreadsheet read by filter asks for formatted values only, and cap
 await test("making a spreadsheet sends its title, locale and tabs, and answers what it is", async () => {
   const { run, sent } = withConnect(functions(), {
     body: {
-      properties: { locale: "de_CH", timeZone: "Europe/Zurich", title: "Plan" },
+      properties: {
+        locale: "de_DE",
+        timeZone: "America/Chicago",
+        title: "Plan",
+      },
       sheets: [{ properties: { sheetId: 0, title: "Tasks" } }],
       spreadsheetId: "new-id",
       spreadsheetUrl: "https://docs.google.com/spreadsheets/d/new-id/edit",
@@ -244,10 +248,10 @@ await test("making a spreadsheet sends its title, locale and tabs, and answers w
     status: 200,
   });
   const result = await run(
-    call(createSpreadsheet, { locale: "de_CH", tabs: ["Tasks"], title: "Plan" })
+    call(createSpreadsheet, { locale: "de_DE", tabs: ["Tasks"], title: "Plan" })
   );
   assert.deepEqual(sent[0]?.body, {
-    properties: { locale: "de_CH", title: "Plan" },
+    properties: { locale: "de_DE", title: "Plan" },
     sheets: [{ properties: { title: "Tasks" } }],
   });
   assert.equal(sent[0]?.path, "/v4/spreadsheets");

@@ -148,14 +148,14 @@ await test("an answer sends the question with the model and instructions, and na
   const { run, sent } = exaWith(
     {
       body: {
-        answer: "Bern.",
+        answer: "Canberra.",
         citations: [
           {
             author: null,
             id: "x",
             publishedDate: "2025-05-05T00:00:00.000Z",
-            title: "Switzerland",
-            url: "https://example.org/ch",
+            title: "Australia",
+            url: "https://example.org/au",
           },
         ],
         costDollars: { total: 0.01 },
@@ -167,23 +167,23 @@ await test("an answer sends the question with the model and instructions, and na
   const result = await run(
     call(answer, {
       instructions: "One word.",
-      query: "What is the capital of Switzerland?",
+      query: "What is the capital of Australia?",
     })
   );
   assert.deepEqual(sent[0]?.body, {
     model: "exa-pro",
-    query: "What is the capital of Switzerland?",
+    query: "What is the capital of Australia?",
     systemPrompt: "One word.",
   });
   assert.equal(sent[0]?.path, "/answer");
   assert.ok(result._tag === "Success");
   assert.deepEqual(result.success, {
-    answer: "Bern.",
+    answer: "Canberra.",
     citations: [
       {
         published: "2025-05-05T00:00:00.000Z",
-        title: "Switzerland",
-        url: "https://example.org/ch",
+        title: "Australia",
+        url: "https://example.org/au",
       },
     ],
     cost_dollars: 0.01,
