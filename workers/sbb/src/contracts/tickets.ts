@@ -162,17 +162,54 @@ export const buyTicket = defineFunction({
   output: Schema.Struct({ ticket: Ticket }),
 });
 
+/** Everything a refund commits to. A person approves exactly this. */
+export const RefundQuote = Schema.Struct({
+  quote: Schema.String.annotate({
+    description: "From sbb::refunds::quote; good for one refund.",
+  }),
+  ticket: Schema.String.annotate({
+    description: "The ticket's id, as sbb::tickets::list gives it.",
+  }),
+  journey: Schema.NullOr(Journey),
+  refund: Money.annotate({ description: "What SBB pays back." }),
+  fee: Money.annotate({ description: "What SBB keeps." }),
+});
+export type RefundQuote = typeof RefundQuote.Type;
+
+export const quoteRefund = defineFunction({
+  ...needs({
+    capability: "quoting a refund",
+    does: "Says whether a ticket can be refunded and returns a quote: the ticket, what SBB pays back and what it keeps. Changes nothing at SBB; pass the quote to sbb::tickets::refund.",
+    id: "sbb::refunds::quote",
+    reads: true,
+    route: WEB,
+  }),
+  error: NeedsAnotherRoute,
+  input: Schema.Struct({ account, ticket: Schema.String }),
+  output: Schema.Struct({
+    ...RefundQuote.fields,
+    expires: Schema.String.annotate({
+      description: "ISO 8601; the quote cannot be used after.",
+    }),
+  }),
+});
+
 export const refundTicket = defineFunction({
   ...needs({
     capability: "refunding a ticket",
-    does: "Asks SBB to refund a ticket that allows it, less SBB's fee.",
+    does: "Refunds the ticket a quote describes. It returns the ticket for money: it refunds only after a person allowed this very call in approval-gate (NotThroughApproval otherwise), uses the quote once (QuoteGone after), and refuses with Changed when the ticket, refund or fee moved since the quote.",
     id: "sbb::tickets::refund",
     reads: false,
     route: WEB,
   }),
-  error: NeedsAnotherRoute,
-  input: Schema.Struct({ account, id: Schema.String }),
-  output: Schema.Struct({ refunded: Money, fee: Money }),
+  error: Schema.Union([
+    NeedsAnotherRoute,
+    Changed,
+    QuoteGone,
+    NotThroughApproval,
+  ]),
+  input: Schema.Struct({ account, ...RefundQuote.fields }),
+  output: Schema.Struct({ refund: Money, fee: Money }),
 });
 
 const presentReason =

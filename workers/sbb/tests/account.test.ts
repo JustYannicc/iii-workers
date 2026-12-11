@@ -9,6 +9,7 @@ import type { IIIWorker } from "iii-effect";
 import manifest from "../package.json" with { type: "json" };
 import {
   buyTicket,
+  refundTicket,
   Changed,
   NotThroughApproval,
   QuoteGone,
@@ -101,6 +102,15 @@ await test("buying takes a quote of exactly what will be bought, and waits for i
   assert.ok(isFailure(new NotThroughApproval({ quote: "quote-1" })));
   assert.ok(isFailure(new QuoteGone({ quote: "quote-1", why: "used" })));
   assert.ok(isFailure(new Changed({ detail: "price", what: ["total"] })));
+  // A refund binds to its quote the same way.
+  const refundError = refundTicket.error;
+  assert.ok(refundError !== undefined);
+  assert.ok(
+    Schema.is(refundError)(new NotThroughApproval({ quote: "quote-2" }))
+  );
+  assert.ok(
+    Schema.is(refundError)(new Changed({ detail: "fee", what: ["fee"] }))
+  );
 });
 
 await test("EasyRide check-in waits for the phone, not for a server", async () => {

@@ -25,9 +25,11 @@ export {
 export { IMPOSSIBLE, PHONE, ROUTES, WEB } from "./contracts/shared.ts";
 export {
   Offer,
+  RefundQuote,
   Ticket,
   TicketQuote,
   buyTicket,
+  quoteRefund,
   quoteTicket,
   listOffers,
   listTickets,

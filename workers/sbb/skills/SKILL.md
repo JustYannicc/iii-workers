@@ -19,7 +19,7 @@ The person's own SBB account. SBB has no API for a customer's account, so each f
 ## Boundaries
 
 - Timetables, departures, delays, public fares and disruptions are `swiss-open-data::transit::*`; use those for anything that needs no account.
-- `sbb::tickets::buy` takes a quote from `sbb::tickets::quote` and buys exactly it: `NotThroughApproval` when no person allowed this very call, `QuoteGone` when the quote was used or expired, `Changed` when anything moved since. Ask for a new quote rather than retrying.
+- `sbb::tickets::buy` takes a quote from `sbb::tickets::quote` and buys exactly it: `NotThroughApproval` when no person allowed this very call, `QuoteGone` when the quote was used or expired, `Changed` when anything moved since. Ask for a new quote rather than retrying. `sbb::tickets::refund` works the same way with a quote from `sbb::refunds::quote`.
 - EasyRide check-in and check-out are valid only from the traveller's phone; a server cannot do them.
 - Showing a ticket at inspection is the traveller's (`NotPossible`); a ticket's PDF is valid printed.
 
@@ -29,7 +29,8 @@ The person's own SBB account. SBB has no API for a customer's account, so each f
 - `sbb::tickets::document` — a ticket's PDF, or its receipt
 - `sbb::tickets::quote` — exactly what a purchase would buy, and its total, as a quote
 - `sbb::tickets::buy` — buy what a quote describes, once a person allowed this very call
-- `sbb::tickets::refund` — refund a ticket that allows it
+- `sbb::refunds::quote` — whether a ticket can be refunded, for how much, as a quote
+- `sbb::tickets::refund` — refund what a refund quote describes, once a person allowed it
 - `sbb::tickets::present` — show a ticket at inspection (not possible; says what to use)
 - `sbb::offers::list` — what SBB sells the person for a journey, with their travelcards
 - `sbb::travelcards::list` — travelcards on the SwissPass and their validity
