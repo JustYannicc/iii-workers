@@ -3,9 +3,18 @@
 //   pnpm check:worker            every folder in workers/
 //   pnpm check:worker hello      one
 import { execFileSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import {
+  existsSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  statSync,
+} from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+
+import { parse as parseJsonc } from "jsonc-parser";
+import type { ParseError } from "jsonc-parser";
 
 import {
   jsonFormat,
@@ -28,13 +37,15 @@ import {
   projectsOf,
   readJson,
   text,
+  tsconfigChain,
   tsconfigProblems,
   unnamedProjects,
 } from "./worker-shape.ts";
-import type { Registered } from "./worker-shape.ts";
+import type { LoadedTsconfig, Registered } from "./worker-shape.ts";
 import { uiProblems } from "./worker-ui.ts";
 
 const root = path.resolve(import.meta.dirname, "..");
+const realRoot = realpathSync(root);
 const rootPackage = readJson(path.join(root, "package.json"));
 const sdk = text(
   isRecord(rootPackage.devDependencies)
@@ -42,27 +53,90 @@ const sdk = text(
     : undefined
 );
 
-/** The `tsconfig.json` files in the worker's own folders (a page's `ui/`), as worker paths. */
+/** The `tsconfig.json` files in the worker's folders, at any depth (a page's `ui/`), as worker paths. */
 const nestedProjects = (dir: string): string[] =>
-  readdirSync(dir, { withFileTypes: true })
+  readdirSync(dir, { recursive: true, withFileTypes: true })
     .filter(
       (entry) =>
-        entry.isDirectory() &&
-        entry.name !== "node_modules" &&
-        existsSync(path.join(dir, entry.name, "tsconfig.json"))
+        entry.isFile() &&
+        entry.name === "tsconfig.json" &&
+        entry.parentPath !== dir &&
+        !/(?:^|[/\\])(?:node_modules|build|dist)(?:[/\\]|$)/u.test(
+          path.relative(dir, entry.parentPath)
+        )
     )
-    .map((entry) => `${entry.name}/tsconfig.json`);
+    .map((entry) =>
+      path
+        .relative(dir, path.join(entry.parentPath, entry.name))
+        .replaceAll(path.sep, "/")
+    );
 
-/** One of the worker's tsconfigs; missing, a comment or a trailing comma makes it unreadable here. */
-const tsconfigOf = (
-  dir: string,
-  project: string
-): Record<string, unknown> | undefined => {
-  try {
-    return readJson(path.join(dir, project));
-  } catch {
+/** The file a tsconfig path names: itself, with `.json`, or a folder's `tsconfig.json`. */
+const tsconfigAt = (candidate: string) =>
+  [candidate, `${candidate}.json`, path.join(candidate, "tsconfig.json")].find(
+    (file) => existsSync(file) && statSync(file).isFile()
+  );
+
+/** A file `entry` names from `dir`, as TypeScript finds an `extends`, at its real path. */
+const resolveExtends = (dir: string, entry: string): string | undefined => {
+  if (entry.startsWith(".")) {
+    const file = tsconfigAt(path.resolve(dir, entry));
+    return file === undefined ? undefined : realpathSync(file);
+  }
+  for (let at = dir; ; at = path.dirname(at)) {
+    const file = tsconfigAt(path.join(at, "node_modules", entry));
+    if (file !== undefined) {
+      return realpathSync(file);
+    }
+    if (at === path.dirname(at)) {
+      return undefined;
+    }
+  }
+};
+
+/** A tsconfig, read as TypeScript reads one: JSON with comments and trailing commas. */
+const loadTsconfig = (file: string): LoadedTsconfig | undefined => {
+  if (!existsSync(file)) {
     return undefined;
   }
+  const errors: ParseError[] = [];
+  const value: unknown = parseJsonc(readFileSync(file, "utf-8"), errors, {
+    allowTrailingComma: true,
+  });
+  if (errors.length > 0 || !isRecord(value)) {
+    return undefined;
+  }
+  const entries: unknown[] = Array.isArray(value.extends)
+    ? value.extends
+    : [value.extends];
+  return {
+    extends: entries.flatMap((entry) =>
+      typeof entry === "string"
+        ? (resolveExtends(path.dirname(file), entry) ?? [])
+        : []
+    ),
+    setsPlugins:
+      isRecord(value.compilerOptions) && "plugins" in value.compilerOptions,
+  };
+};
+
+const fromRoot = (file: string) => path.relative(realRoot, file);
+
+/** One of the worker's projects, its chain given as paths from the repository's root. */
+const chainOf = (dir: string, project: string) => {
+  const chain = tsconfigChain(
+    path.join(realpathSync(dir), project),
+    loadTsconfig
+  );
+  return chain === undefined
+    ? undefined
+    : {
+        pluginsFrom:
+          chain.pluginsFrom === undefined
+            ? undefined
+            : fromRoot(chain.pluginsFrom),
+        reaches: new Set([...chain.reaches].map(fromRoot)),
+      };
 };
 
 const REQUIRED = [
@@ -212,7 +286,10 @@ const checkWorker = async (folder: string): Promise<string[]> => {
     ...naming,
     ...manifestProblems(read("iii.worker.yaml"), pkg, engineRange(sdk)),
     ...projects.flatMap((project) =>
-      tsconfigProblems(project, tsconfigOf(dir, project))
+      tsconfigProblems(project, chainOf(dir, project), {
+        base: "tsconfig.base.json",
+        effect: "tsconfig.effect.json",
+      })
     ),
     ...unnamedProjects(nestedProjects(dir), projects),
     ...functionProblems(registered, prefixes),

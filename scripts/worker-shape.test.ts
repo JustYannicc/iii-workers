@@ -15,11 +15,12 @@ import {
   functionProblems as functionFixes,
   manifestProblems as manifestFixes,
   permissionProblems as permissionFixes,
+  tsconfigChain,
   tsconfigProblems as tsconfigFixes,
   unnamedProjects as unnamedProjectFixes,
   TYPECHECK,
 } from "./worker-shape.ts";
-import type { Registered } from "./worker-shape.ts";
+import type { LoadedTsconfig, Registered } from "./worker-shape.ts";
 
 /** Every problem says its fix; the tests compare what comes before it. */
 const problemsOf =
@@ -110,48 +111,66 @@ await test("the typecheck script is tsc on the worker's projects, as every branc
   }
 });
 
-await test("every project of a worker takes Effect's diagnostics and keeps their plugins", () => {
-  const own = {
-    extends: "../../tsconfig.base.json",
-    include: ["src", "tests"],
+await test("every project of a worker takes Effect's plugins, through any chain of extends", () => {
+  const files = { base: "tsconfig.base.json", effect: "tsconfig.effect.json" };
+  const configs: Record<string, LoadedTsconfig> = {
+    "tsconfig.effect.json": { extends: [], setsPlugins: true },
+    "tsconfig.base.json": {
+      extends: ["tsconfig.effect.json"],
+      setsPlugins: false,
+    },
+    "console.json": { extends: [], setsPlugins: false },
+    "plugged.json": { extends: [], setsPlugins: true },
+    // A package's page config that adds Effect's, as a branch's iii-effect-ui/tsconfig.page.json may.
+    "page.json": {
+      extends: ["console.json", "tsconfig.effect.json"],
+      setsPlugins: false,
+    },
+    "w/tsconfig.json": { extends: ["tsconfig.base.json"], setsPlugins: false },
+    "w/ui/tsconfig.json": {
+      extends: ["console.json", "tsconfig.effect.json"],
+      setsPlugins: false,
+    },
+    "w/ui/through-package.json": { extends: ["page.json"], setsPlugins: false },
+    "w/ui/console-only.json": { extends: ["console.json"], setsPlugins: false },
+    "w/ui/later-plugins.json": {
+      extends: ["console.json", "tsconfig.effect.json", "plugged.json"],
+      setsPlugins: false,
+    },
+    "w/own-plugins.json": {
+      extends: ["tsconfig.base.json"],
+      setsPlugins: true,
+    },
+    "w/effect-only.json": {
+      extends: ["tsconfig.effect.json"],
+      setsPlugins: false,
+    },
   };
-  assert.deepEqual(tsconfigProblems("tsconfig.json", own), []);
-  const page = {
-    extends: [
-      "@iii-dev/console-ui/tsconfig.worker-ui.json",
-      "../../../tsconfig.effect.json",
-    ],
-  };
-  assert.deepEqual(tsconfigProblems("ui/tsconfig.json", page), []);
-  assert.deepEqual(tsconfigProblems("tsconfig.json", undefined), [
-    "tsconfig.json cannot be read as plain JSON (missing, a comment or a trailing comma)",
+  const check = (project: string, file: string) =>
+    tsconfigProblems(
+      project,
+      tsconfigChain(file, (name) => configs[name]),
+      files
+    );
+  assert.deepEqual(check("tsconfig.json", "w/tsconfig.json"), []);
+  assert.deepEqual(check("ui/tsconfig.json", "w/ui/tsconfig.json"), []);
+  assert.deepEqual(check("ui/tsconfig.json", "w/ui/through-package.json"), []);
+  assert.deepEqual(check("ui/tsconfig.json", "w/ui/console-only.json"), [
+    "ui/tsconfig.json does not reach tsconfig.effect.json, so Effect's diagnostics do not run on it",
   ]);
-  assert.deepEqual(
-    tsconfigProblems("tsconfig.json", {
-      ...own,
-      compilerOptions: { plugins: [] },
-      extends: "x",
-    }),
-    [
-      "tsconfig.json does not extend the repository's, so Effect's diagnostics do not run on it",
-      "tsconfig.json sets compilerOptions.plugins, which replaces Effect's and turns its diagnostics off",
-    ]
-  );
-  // A page on iii's console config alone gets no Effect diagnostics; the worker's own may not
-  // swap the base for tsconfig.effect.json, which carries none of its options.
-  assert.deepEqual(
-    tsconfigProblems("ui/tsconfig.json", {
-      extends: "@iii-dev/console-ui/tsconfig.worker-ui.json",
-    }),
-    [
-      "ui/tsconfig.json does not extend tsconfig.effect.json, so Effect's diagnostics do not run on it",
-    ]
-  );
-  assert.equal(
-    tsconfigProblems("tsconfig.json", { extends: "../../tsconfig.effect.json" })
-      .length,
-    1
-  );
+  assert.deepEqual(check("ui/tsconfig.json", "w/ui/later-plugins.json"), [
+    "ui/tsconfig.json takes compilerOptions.plugins from plugged.json, which replace Effect's and turn its diagnostics off",
+  ]);
+  assert.deepEqual(check("tsconfig.json", "w/own-plugins.json"), [
+    "tsconfig.json takes compilerOptions.plugins from w/own-plugins.json, which replace Effect's and turn its diagnostics off",
+  ]);
+  // The worker's own needs the base's options, not only Effect's plugins.
+  assert.deepEqual(check("tsconfig.json", "w/effect-only.json"), [
+    "tsconfig.json does not extend the repository's, so the type check runs without its options and Effect's diagnostics",
+  ]);
+  assert.deepEqual(check("tsconfig.json", "missing.json"), [
+    "tsconfig.json cannot be read (missing, or not JSON with comments)",
+  ]);
 });
 
 await test("a page's project is named in the worker's typecheck", () => {

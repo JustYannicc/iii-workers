@@ -2,7 +2,6 @@
 // Each rule takes what it reads as plain values and returns the problems it finds, one sentence
 // each, so the rules can be tested without a worker on disk. check-worker.ts reads the workers.
 import { readFileSync } from "node:fs";
-import path from "node:path";
 
 import { parse } from "yaml";
 
@@ -184,21 +183,8 @@ const MANIFEST_RULES: readonly ManifestRule[] = [
       : `package.json typecheck is not \`tsc --noEmit -p <tsconfig>\`, so pnpm typecheck finds no project of it to check with tsc and tsrs. Fix: \`"typecheck": "${TYPECHECK}"\``,
 ];
 
-/** The repository's files a worker's `project` extends, as paths from the repository's root. */
-const extendedFiles = (project: string, extended: unknown): string[] =>
-  (Array.isArray(extended) ? extended : [extended])
-    .filter(
-      (entry): entry is string =>
-        typeof entry === "string" && entry.startsWith(".")
-    )
-    .map((entry) =>
-      path.posix.normalize(
-        path.posix.join("workers/w", path.posix.dirname(project), entry)
-      )
-    );
-
 /**
- * The worker's projects (`tsconfig.json` in a folder of the worker, such as `ui/`) that its
+ * The worker's projects (a `tsconfig.json` in a folder of the worker, such as `ui/`) that its
  * `typecheck` does not name, so neither tsc nor Effect's diagnostics look at them.
  */
 export const unnamedProjects = (
@@ -212,45 +198,76 @@ export const unnamedProjects = (
         `${project} is a project its typecheck script does not name, so pnpm typecheck never checks it. Fix: add \` && tsc --noEmit -p ${project}\` to "typecheck"`
     );
 
+/** A tsconfig as the type check reads it: the files it extends, resolved, and whether it sets plugins. */
+export interface LoadedTsconfig {
+  readonly extends: readonly string[];
+  readonly setsPlugins: boolean;
+}
+
+/** A project's `extends` chain: every file it reaches, and the one its `plugins` come from. */
+export interface TsconfigChain {
+  readonly reaches: ReadonlySet<string>;
+  readonly pluginsFrom: string | undefined;
+}
+
+/**
+ * Follow `file`'s `extends` as TypeScript does: a file's own `plugins` win, else the last entry of
+ * its `extends` whose chain has some. `load` gives a file's resolved `extends`, or undefined when it
+ * cannot be read; a cycle stops.
+ */
+export const tsconfigChain = (
+  file: string,
+  load: (file: string) => LoadedTsconfig | undefined,
+  seen: ReadonlySet<string> = new Set()
+): TsconfigChain | undefined => {
+  const loaded = load(file);
+  if (loaded === undefined || seen.has(file)) {
+    return undefined;
+  }
+  const inner = new Set([...seen, file]);
+  const chains = loaded.extends.flatMap(
+    (parent) => tsconfigChain(parent, load, inner) ?? []
+  );
+  return {
+    pluginsFrom: loaded.setsPlugins
+      ? file
+      : chains.findLast((chain) => chain.pluginsFrom !== undefined)
+          ?.pluginsFrom,
+    reaches: new Set([file, ...chains.flatMap((chain) => [...chain.reaches])]),
+  };
+};
+
 /**
  * One of a worker's projects (`tsconfig.json`, or another its `typecheck` names, such as a page's
- * `ui/tsconfig.json`) takes Effect's diagnostics, and sets no `plugins` of its own, which would
- * replace them. The worker's own extends the base; another may extend another config beside
- * `tsconfig.effect.json`, as a page does iii's console config.
+ * `ui/tsconfig.json`) takes Effect's plugins from `effect` (tsconfig.effect.json) and nowhere
+ * else; the worker's own also reaches `base` (tsconfig.base.json) for the repository's options.
  */
 export const tsconfigProblems = (
   project: string,
-  tsconfig: Record<string, unknown> | undefined
+  chain: TsconfigChain | undefined,
+  files: { readonly base: string; readonly effect: string }
 ): string[] => {
-  if (tsconfig === undefined) {
+  if (chain === undefined) {
     return [
-      `${project} cannot be read as plain JSON (missing, a comment or a trailing comma). Fix: keep it as workers/greeter has it`,
+      `${project} cannot be read (missing, or not JSON with comments). Fix: keep it as workers/greeter has it`,
     ];
   }
-  const extended = extendedFiles(project, tsconfig.extends);
   const own = project === "tsconfig.json";
-  const reaches = own
-    ? extended.includes("tsconfig.base.json")
-    : extended.some(
-        (file) =>
-          file === "tsconfig.base.json" || file === "tsconfig.effect.json"
-      );
-  const fix = own
-    ? '`"extends": "../../tsconfig.base.json"`'
-    : '`"extends": ["<its own base>", "../../../tsconfig.effect.json"]`, as workers/greeter/ui/tsconfig.json has it';
-  return [
-    ...(reaches
-      ? []
-      : [
-          `${project} does not extend ${own ? "the repository's" : "tsconfig.effect.json"}, so Effect's diagnostics do not run on it. Fix: ${fix}`,
-        ]),
-    ...(isRecord(tsconfig.compilerOptions) &&
-    "plugins" in tsconfig.compilerOptions
-      ? [
-          `${project} sets compilerOptions.plugins, which replaces Effect's and turns its diagnostics off. Fix: remove it; keep a diagnostic on purpose with @effect-diagnostics-next-line (AGENTS.md)`,
-        ]
-      : []),
-  ];
+  const problems: string[] = [];
+  if (own && !chain.reaches.has(files.base)) {
+    problems.push(
+      `${project} does not extend the repository's, so the type check runs without its options and Effect's diagnostics. Fix: \`"extends": "../../tsconfig.base.json"\``
+    );
+  } else if (chain.pluginsFrom === undefined) {
+    problems.push(
+      `${project} does not reach tsconfig.effect.json, so Effect's diagnostics do not run on it. Fix: add "../../../tsconfig.effect.json" to its "extends" beside its own base, as workers/greeter/ui/tsconfig.json has it, or to that base's`
+    );
+  } else if (chain.pluginsFrom !== files.effect) {
+    problems.push(
+      `${project} takes compilerOptions.plugins from ${chain.pluginsFrom}, which replace Effect's and turn its diagnostics off. Fix: remove them; keep a diagnostic on purpose with @effect-diagnostics-next-line (AGENTS.md)`
+    );
+  }
+  return problems;
 };
 
 /** `iii.worker.yaml` against `package.json` and the engine range of the pinned SDK. */

@@ -209,6 +209,9 @@ importers:
       iii-sdk:
         specifier: 0.27.1
         version: 0.27.1
+      jsonc-parser:
+        specifier: 3.3.1
+        version: 3.3.1
       oxfmt:
         specifier: ^0.80.0
         version: 0.80.0
