@@ -42,6 +42,33 @@ await test("a file comes back byte for byte, base64-encoded, with its type", asy
   assert.deepEqual(Buffer.from(exit.value.body, "base64"), FILE);
 });
 
+await test("an answer with no body, such as a delete's 204, is an empty answer, not a failure", async () => {
+  const { close, run } = open(makeWorld());
+  const exit = await run(
+    Effect.gen(function* remove() {
+      yield* connect(provider, "main");
+      const json = yield* requestLive.handler({
+        method: "DELETE",
+        path: "/api/gone",
+        service: "tasks",
+      });
+      const bytes = yield* requestLive.handler({
+        answer: "base64",
+        method: "DELETE",
+        path: "/api/gone",
+        service: "tasks",
+      });
+      return { bytes, json };
+    })
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit));
+  assert.equal(exit.value.json.status, 204);
+  assert.equal(exit.value.json.body, null);
+  assert.equal(exit.value.bytes.status, 204);
+  assert.equal(exit.value.bytes.body, "");
+});
+
 await test("bytes sent as base64 arrive as they are, with their type", async () => {
   const { close, run } = open(makeWorld());
   const exit = await run(

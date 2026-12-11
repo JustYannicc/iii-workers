@@ -353,6 +353,10 @@ export const startProvider = async (): Promise<Provider> => {
       response.writeHead(200, { "content-type": "image/png" });
       response.end(FILE);
     },
+    // What a delete answers that worked: no body at all.
+    "/api/gone": (_request, response) => {
+      response.writeHead(204).end();
+    },
     // A redirect within the API, and one to another origin (localhost against 127.0.0.1).
     "/api/hop": (_request, response) => {
       response.writeHead(302, { location: "/api/me" }).end();

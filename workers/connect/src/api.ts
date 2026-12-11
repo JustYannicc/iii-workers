@@ -538,12 +538,20 @@ export const send = Effect.fn("connect.send")(function* send(
     // a service that sends more than it announced, or announces nothing, is stopped all the same.
     const chunks: Uint8Array[] = [];
     let size = 0;
+    // An answer with no body at all (a delete's 204, a 304) is zero bytes: Effect refuses to
+    // make a stream of it, which is not the service failing.
     yield* response.stream.pipe(
       Stream.runForEach((chunk) => {
         size += chunk.byteLength;
         chunks.push(chunk);
         return size > most ? Effect.fail(tooLarge(size)) : Effect.void;
-      })
+      }),
+      Effect.catchIf(
+        (failure) =>
+          failure._tag === "HttpClientError" &&
+          failure.reason._tag === "EmptyBodyError",
+        () => Effect.void
+      )
     );
     const bytes = scrubBytes(Buffer.concat(chunks), token);
     const read = answerOf(
