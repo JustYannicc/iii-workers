@@ -62,7 +62,7 @@ export const setDocumentLanguage = notOffered({
   input: Schema.Struct({
     ...plain,
     language: Schema.String.annotate({
-      description: "A language tag such as de-CH.",
+      description: "A language tag such as pt-BR.",
     }),
   }),
   mark: writes,

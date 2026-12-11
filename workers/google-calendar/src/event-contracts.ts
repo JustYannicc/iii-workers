@@ -28,7 +28,7 @@ const eventId = Id.annotate({ description: "The event's id." });
 const recurrence = Schema.optionalKey(
   Schema.Array(RecurrenceLine).check(Schema.isMaxLength(50)).annotate({
     description:
-      'Make it repeat: RRULE, EXRULE, RDATE and EXDATE lines as RFC 5545 writes them, such as ["RRULE:FREQ=WEEKLY;BYDAY=MO,WE;UNTIL=20270331T000000Z", "EXDATE;TZID=Europe/Zurich:20261223T100000"]. start and end are the first occurrence.',
+      'Make it repeat: RRULE, EXRULE, RDATE and EXDATE lines as RFC 5545 writes them, such as ["RRULE:FREQ=WEEKLY;BYDAY=MO,WE;UNTIL=20270331T000000Z", "EXDATE;TZID=America/Chicago:20261223T100000"]. start and end are the first occurrence.',
   })
 );
 

@@ -27,7 +27,7 @@ const IANA = /^(?:UTC|GMT|[A-Za-z]+(?:\/[A-Za-z0-9_+-]+)+)$/u;
 
 /** The IANA name for a TZID, or undefined for one Google would not know. */
 export const ianaZone = (tzid: string): string | undefined => {
-  // Some writers put a path or a prefix before the name: /mozilla.org/…/Europe/Zurich.
+  // Some writers put a path or a prefix before the name: /mozilla.org/…/America/Chicago.
   const name = tzid.replace(/^\/.*?\/(?=[A-Z][a-z]+\/)/u, "");
   if (IANA.test(name)) {
     return name;

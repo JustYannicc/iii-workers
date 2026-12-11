@@ -133,7 +133,7 @@ await test("a time zone alone sets the event's zone, and a repeat added to a zon
     functions(),
     google((asked) =>
       asked.path.includes("calendarList")
-        ? { timeZone: "Europe/Zurich" }
+        ? { timeZone: "America/Chicago" }
         : zoneless
     )
   );
@@ -149,7 +149,7 @@ await test("a time zone alone sets the event's zone, and a repeat added to a zon
   );
   const patch = sent.at(-1);
   assert.equal(patch?.method, "PATCH");
-  assert.deepEqual(at(patch?.body, "start"), { timeZone: "Europe/Zurich" });
+  assert.deepEqual(at(patch?.body, "start"), { timeZone: "America/Chicago" });
   // It already has a Meet link: no new one, so the guests' link stays.
   assert.equal(at(patch?.body, "conferenceData"), undefined);
   assert.equal(patch?.query?.conferenceDataVersion, undefined);
@@ -188,7 +188,7 @@ await test("out of office, focus time and working location go on the primary cal
     run(
       call(setWorkingLocation, {
         end: "2026-12-10",
-        label: "Zurich",
+        label: "Chicago",
         start: "2026-12-09",
         where: "office",
       })
@@ -212,7 +212,7 @@ await test("out of office, focus time and working location go on the primary cal
   assert.deepEqual(
     at(kind("workingLocation")?.body, "workingLocationProperties"),
     {
-      officeLocation: { label: "Zurich" },
+      officeLocation: { label: "Chicago" },
       type: "officeLocation",
     }
   );
@@ -413,7 +413,7 @@ await test("a repeating all-day event made timed at moments gets the calendar's 
     functions(),
     google((asked) =>
       asked.path.includes("calendarList")
-        ? { timeZone: "Europe/Zurich" }
+        ? { timeZone: "America/Chicago" }
         : repeating
     )
   );
@@ -427,7 +427,7 @@ await test("a repeating all-day event made timed at moments gets the calendar's 
   assert.deepEqual(at(sent.at(-1)?.body, "start"), {
     date: null,
     dateTime: "2026-12-09T10:00:00Z",
-    timeZone: "Europe/Zurich",
+    timeZone: "America/Chicago",
   });
 });
 

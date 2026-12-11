@@ -136,7 +136,7 @@ export const state: Record<string, AccountState> = {
           primary: true,
           selected: true,
           summary: "ada@example.com",
-          timeZone: "Europe/Zurich",
+          timeZone: "America/Chicago",
         },
         [
           event(
@@ -155,8 +155,8 @@ export const state: Record<string, AccountState> = {
           event(
             "ada@example.com",
             "Yoga",
-            { dateTime: at(1, 17), timeZone: "Europe/Zurich" },
-            { dateTime: at(1, 18), timeZone: "Europe/Zurich" },
+            { dateTime: at(1, 17), timeZone: "America/Chicago" },
+            { dateTime: at(1, 18), timeZone: "America/Chicago" },
             { recurrence: ["RRULE:FREQ=WEEKLY;COUNT=3"] }
           ),
         ],
@@ -169,7 +169,7 @@ export const state: Record<string, AccountState> = {
           id: "hidden@example.org",
           selected: true,
           summary: "Hidden",
-          timeZone: "Europe/Zurich",
+          timeZone: "America/Chicago",
         },
         [
           event(
@@ -181,7 +181,7 @@ export const state: Record<string, AccountState> = {
         ]
       ),
     },
-    settings: settingsFor("Europe/Zurich"),
+    settings: settingsFor("America/Chicago"),
   },
   work: {
     calendars: {

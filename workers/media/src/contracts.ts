@@ -109,7 +109,7 @@ const fresh = Schema.optionalKey(
 const language = Schema.optionalKey(
   Schema.String.annotate({
     description:
-      "The language wanted, as a code such as en or de-CH. Without it, the language spoken.",
+      "The language wanted, as a code such as en or pt-BR. Without it, the language spoken.",
   })
 );
 

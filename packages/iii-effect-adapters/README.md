@@ -207,7 +207,7 @@ runMain(sweep.layer.pipe(Layer.provide(worker)));
 - The record is written before the run, so a crash during it does not run it again, and a catch-up still waiting for a run when the worker shuts down is lost; but the state worker saves every 5 seconds, so a hard kill of the state worker can roll the record back and run a fire twice.
 - `overlap: "queue"` lets lag grow without bound: a 3 s job every 2 s started 1, 2, 3 s late, until the observer's queue (1024) drops fires as `OVERFLOW`.
 - A new worker name within about 30 seconds of a crash fails to start. The duplicate-tick guard is per process and remembers 64 ticks.
-- A zoned or both-days job runs an invocation for every tick of its superset: a daily Europe/Zurich job gets 730 ticks a year for 365 runs. Zone offsets are sampled for 24 months at start, so new zone rules need a restart. Inside a daylight-saving gap that does not end on the hour (Lord Howe, Chatham) or a skipped calendar day (Apia, 2011), a job due in or just after the gap can differ from Effect's own `Cron` by a fire or two: five of 3,200 random crons in a year-long comparison.
+- A zoned or both-days job runs an invocation for every tick of its superset: a daily America/Chicago job gets 730 ticks a year for 365 runs. Zone offsets are sampled for 24 months at start, so new zone rules need a restart. Inside a daylight-saving gap that does not end on the hour (Lord Howe, Chatham) or a skipped calendar day (Apia, 2011), a job due in or just after the gap can differ from Effect's own `Cron` by a fire or two: five of 3,200 random crons in a year-long comparison.
 
 **What proves it**
 

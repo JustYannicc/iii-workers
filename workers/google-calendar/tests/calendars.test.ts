@@ -37,7 +37,7 @@ const team = {
   id: "team@example.org",
   kind: "calendar#calendar",
   summary: "Team",
-  timeZone: "Europe/Zurich",
+  timeZone: "America/Chicago",
 };
 // https://developers.google.com/workspace/calendar/api/v3/reference/calendarList#resource
 const entry = {
@@ -81,11 +81,13 @@ await test("a calendar is read, made, changed, deleted, cleared and given away",
     public_ical_url:
       "https://calendar.google.com/calendar/ical/team%40example.org/public/basic.ics",
     summary: "Team",
-    time_zone: "Europe/Zurich",
+    time_zone: "America/Chicago",
     working_hours: null,
   });
   const results = await Promise.all([
-    run(call(createCalendar, { summary: "Team", time_zone: "Europe/Zurich" })),
+    run(
+      call(createCalendar, { summary: "Team", time_zone: "America/Chicago" })
+    ),
     run(
       call(updateCalendar, {
         calendar_id: "team@example.org",
@@ -109,7 +111,7 @@ await test("a calendar is read, made, changed, deleted, cleared and given away",
     sent.find((each) => each.path === path && each.method !== "GET");
   assert.deepEqual(byPath("/calendar/v3/calendars")?.body, {
     summary: "Team",
-    timeZone: "Europe/Zurich",
+    timeZone: "America/Chicago",
   });
   assert.deepEqual(
     sent
@@ -282,7 +284,7 @@ await test("colours by id, and the account's settings", async () => {
                 {
                   id: "timezone",
                   kind: "calendar#setting",
-                  value: "Europe/Zurich",
+                  value: "America/Chicago",
                 },
               ],
               nextPageToken: "p2",
@@ -301,7 +303,7 @@ await test("colours by id, and the account's settings", async () => {
   const all = await run(call(listSettings, {}));
   assert.ok(all._tag === "Success");
   assert.deepEqual(all.success.settings, [
-    { id: "timezone", value: "Europe/Zurich" },
+    { id: "timezone", value: "America/Chicago" },
     { id: "weekStart", value: "1" },
   ]);
   const one = await run(call(getSetting, { id: "locale" }));

@@ -57,7 +57,7 @@ export const book = (
   tabs: tabs.map(([name, cells], index) =>
     tab(index === 0 ? 0 : 100 + index, name, cells)
   ),
-  timeZone: "Europe/Zurich",
+  timeZone: "America/Chicago",
   title,
 });
 

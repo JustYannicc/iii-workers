@@ -36,10 +36,10 @@ export const EventTime = Schema.String.check(
     "2026-12-09 for an all-day event; 2026-12-09T10:00 for a time in the calendar's time zone (or time_zone's); 2026-12-09T10:00:00+01:00 for a moment with its offset.",
 });
 
-/** An IANA time zone name, such as Europe/Zurich or UTC. */
+/** An IANA time zone name, such as America/Chicago or UTC. */
 export const TimeZone = Schema.String.check(
   Schema.isPattern(/^[A-Za-z][A-Za-z0-9_+-]*(?:\/[A-Za-z0-9_+-]+)*$/u)
-).annotate({ description: "An IANA time zone, such as Europe/Zurich." });
+).annotate({ description: "An IANA time zone, such as America/Chicago." });
 
 export const Email = Schema.String.check(
   Schema.isPattern(/^[^\s@]+@[^\s@]+$/u)
@@ -185,7 +185,7 @@ export const RecurrenceLine = Schema.String.check(
   Schema.isPattern(/^(?:RRULE|EXRULE|RDATE|EXDATE)[:;]\S+$/u)
 ).annotate({
   description:
-    "Such as RRULE:FREQ=WEEKLY;BYDAY=MO;COUNT=10 or EXDATE;TZID=Europe/Zurich:20261221T100000.",
+    "Such as RRULE:FREQ=WEEKLY;BYDAY=MO;COUNT=10 or EXDATE;TZID=America/Chicago:20261221T100000.",
 });
 
 /** Google Calendar's kinds of event. */

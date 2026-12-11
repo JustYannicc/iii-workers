@@ -20,12 +20,12 @@ const file = [
   "VERSION:2.0",
   "BEGIN:VEVENT",
   "UID:zoned-1@example.com",
-  "DTSTART;TZID=Europe/Zurich:20261209T100000",
-  "DTEND;TZID=Europe/Zurich:20261209T110000",
+  "DTSTART;TZID=America/Chicago:20261209T100000",
+  "DTEND;TZID=America/Chicago:20261209T110000",
   "SUMMARY:Plants\\, pots and soil",
   "DESCRIPTION:Bring gloves.\\nAnd a spade.",
   "RRULE:FREQ=WEEKLY;COUNT=3",
-  "EXDATE;TZID=Europe/Zurich:20261216T100000",
+  "EXDATE;TZID=America/Chicago:20261216T100000",
   "END:VEVENT",
   "BEGIN:VEVENT",
   "UID:day-1@example.com",
@@ -52,13 +52,13 @@ await test("an .ics file's events read as Google takes them, one it cannot read 
   const [zoned, day, floating] = events;
   assert.deepEqual(zoned?.start, {
     dateTime: "2026-12-09T10:00:00",
-    timeZone: "Europe/Zurich",
+    timeZone: "America/Chicago",
   });
   assert.equal(zoned?.summary, "Plants, pots and soil");
   assert.equal(zoned?.description, "Bring gloves.\nAnd a spade.");
   assert.deepEqual(zoned?.recurrence, [
     "RRULE:FREQ=WEEKLY;COUNT=3",
-    "EXDATE;TZID=Europe/Zurich:20261216T100000",
+    "EXDATE;TZID=America/Chicago:20261216T100000",
   ]);
   assert.deepEqual(day?.end, { date: "2026-12-25" });
   assert.equal(day?.summary, "A long title that goes on and on past one line");
@@ -109,15 +109,15 @@ await test("a calendar exports as an .ics file that reads back the same", async 
               {
                 description: "Bring gloves.\nAnd a spade.",
                 end: {
-                  dateTime: "2026-12-09T11:00:00+01:00",
-                  timeZone: "Europe/Zurich",
+                  dateTime: "2026-12-09T11:00:00-06:00",
+                  timeZone: "America/Chicago",
                 },
                 iCalUID: "yoga1@example.com",
                 id: "yoga1",
                 recurrence: ["RRULE:FREQ=WEEKLY;COUNT=3"],
                 start: {
-                  dateTime: "2026-12-09T10:00:00+01:00",
-                  timeZone: "Europe/Zurich",
+                  dateTime: "2026-12-09T10:00:00-06:00",
+                  timeZone: "America/Chicago",
                 },
                 summary: "Yoga, with mats",
               },
@@ -136,7 +136,7 @@ await test("a calendar exports as an .ics file that reads back the same", async 
   const result = await run(call(exportCalendar, {}));
   assert.ok(result._tag === "Success", JSON.stringify(result));
   assert.ok(
-    result.success.ics.includes("DTSTART;TZID=Europe/Zurich:20261209T100000")
+    result.success.ics.includes("DTSTART;TZID=America/Chicago:20261209T100000")
   );
   assert.ok(result.success.ics.includes("DTSTART;VALUE=DATE:20261224"));
   const back = readIcs(result.success.ics);
@@ -262,42 +262,42 @@ await test("an export keeps a series' wall clock, a cancelled occurrence as EXDA
     [
       {
         end: {
-          dateTime: "2026-12-09T10:00:00+01:00",
-          timeZone: "Europe/Zurich",
+          dateTime: "2026-12-09T10:00:00-06:00",
+          timeZone: "America/Chicago",
         },
         iCalUID: "s1@example.com",
         id: "s1",
         recurrence: ["RRULE:FREQ=WEEKLY;COUNT=30"],
         start: {
-          dateTime: "2026-12-09T09:00:00+01:00",
-          timeZone: "Europe/Zurich",
+          dateTime: "2026-12-09T09:00:00-06:00",
+          timeZone: "America/Chicago",
         },
         summary: "Weekly",
       },
       {
-        id: "s1_20261216T080000Z",
+        id: "s1_20261216T150000Z",
         originalStartTime: {
-          dateTime: "2026-12-16T09:00:00+01:00",
-          timeZone: "Europe/Zurich",
+          dateTime: "2026-12-16T09:00:00-06:00",
+          timeZone: "America/Chicago",
         },
         recurringEventId: "s1",
         status: "cancelled",
       },
       {
         end: {
-          dateTime: "2026-12-23T11:00:00+01:00",
-          timeZone: "Europe/Zurich",
+          dateTime: "2026-12-23T11:00:00-06:00",
+          timeZone: "America/Chicago",
         },
         iCalUID: "s1@example.com",
-        id: "s1_20261223T080000Z",
+        id: "s1_20261223T150000Z",
         originalStartTime: {
-          dateTime: "2026-12-23T09:00:00+01:00",
-          timeZone: "Europe/Zurich",
+          dateTime: "2026-12-23T09:00:00-06:00",
+          timeZone: "America/Chicago",
         },
         recurringEventId: "s1",
         start: {
-          dateTime: "2026-12-23T10:00:00+01:00",
-          timeZone: "Europe/Zurich",
+          dateTime: "2026-12-23T10:00:00-06:00",
+          timeZone: "America/Chicago",
         },
         summary: "Weekly, later",
       },
@@ -305,9 +305,11 @@ await test("an export keeps a series' wall clock, a cancelled occurrence as EXDA
     new Date(0)
   );
   const lines = text.split("\r\n");
-  assert.ok(lines.includes("DTSTART;TZID=Europe/Zurich:20261209T090000"));
-  assert.ok(lines.includes("EXDATE;TZID=Europe/Zurich:20261216T090000"));
-  assert.ok(lines.includes("RECURRENCE-ID;TZID=Europe/Zurich:20261223T090000"));
+  assert.ok(lines.includes("DTSTART;TZID=America/Chicago:20261209T090000"));
+  assert.ok(lines.includes("EXDATE;TZID=America/Chicago:20261216T090000"));
+  assert.ok(
+    lines.includes("RECURRENCE-ID;TZID=America/Chicago:20261223T090000")
+  );
   assert.equal(lines.filter((line) => line === "BEGIN:VEVENT").length, 2);
 });
 

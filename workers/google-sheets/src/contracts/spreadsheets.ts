@@ -142,7 +142,7 @@ export const createSpreadsheet = defineFunction({
   input: Schema.Struct({
     account,
     locale: Schema.optionalKey(
-      Schema.String.annotate({ description: "Such as en_US or de_CH." })
+      Schema.String.annotate({ description: "Such as en_US or de_DE." })
     ),
     tabs: Schema.optionalKey(
       Schema.Array(
@@ -150,7 +150,7 @@ export const createSpreadsheet = defineFunction({
       ).check(Schema.isMinLength(1), Schema.isMaxLength(200))
     ),
     time_zone: Schema.optionalKey(
-      Schema.String.annotate({ description: "Such as Europe/Zurich." })
+      Schema.String.annotate({ description: "Such as America/Chicago." })
     ),
     title: Schema.String.check(Schema.isMinLength(1)),
   }),

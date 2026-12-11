@@ -92,14 +92,14 @@ await test("a morning: gathered, picked, written, read aloud after a failure, de
     state,
   });
   try {
-    // 06:30 in Zurich on 8 December, as the cron worker sends it.
-    const fire = "2026-12-08T05:30:00Z";
+    // 06:30 in Chicago on 8 December, as the cron worker sends it.
+    const fire = "2026-12-08T12:30:00Z";
     await app.run(
       call(morning.job.spec, {
         input: { actual_time: fire, expression: "", scheduled_time: fire },
       })
     );
-    const key = "2026-12-08T05:30:00.000Z";
+    const key = "2026-12-08T12:30:00.000Z";
     await until(
       "the briefing delivered",
       () => stored(state, "flow.briefing.ended", key)?.stage === "delivered",
@@ -125,14 +125,14 @@ await test("a morning: gathered, picked, written, read aloud after a failure, de
 });
 
 await test("the catch-up starts a missed morning, but not one too late to be any use", () => {
-  const fire = Date.parse("2026-12-08T05:30:00Z");
+  const fire = Date.parse("2026-12-08T12:30:00Z");
   const hour = 60 * 60 * 1000;
-  assert.equal(morning.due(fire + hour), "2026-12-08T05:30:00.000Z");
+  assert.equal(morning.due(fire + hour), "2026-12-08T12:30:00.000Z");
   assert.equal(morning.due(fire + 4 * hour), undefined);
-  // In summer 06:30 in Zurich is 04:30 UTC.
+  // In summer 06:30 in Chicago is 11:30 UTC.
   assert.equal(
-    morning.due(Date.parse("2026-07-01T05:00:00Z")),
-    "2026-07-01T04:30:00.000Z"
+    morning.due(Date.parse("2026-07-01T12:00:00Z")),
+    "2026-07-01T11:30:00.000Z"
   );
 });
 

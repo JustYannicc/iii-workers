@@ -38,7 +38,7 @@ const ada = {
     },
   ],
   organizations: [{ name: "Analytical Engines", title: "Programmer" }],
-  phoneNumbers: [{ type: "mobile", value: "+41 79 000 00 00" }],
+  phoneNumbers: [{ type: "mobile", value: "+44 7700 900000" }],
   photos: [{ default: true, url: "https://lh3.googleusercontent.com/default" }],
   resourceName: "people/c111",
 };
@@ -138,7 +138,7 @@ await test("a search warms up each source once, then asks both with the fields e
             title: "Programmer",
           },
         ],
-        phones: [{ type: "mobile", value: "+41 79 000 00 00" }],
+        phones: [{ type: "mobile", value: "+44 7700 900000" }],
         photo_url: null,
         resource_name: "people/c111",
         source: "contacts",
@@ -456,7 +456,7 @@ await test("wide events carry counts and ids, never the search, names, email add
     '"ada"',
     "Lovelace",
     "@example.com",
-    "+41",
+    "+44",
     "Analytical",
   ]) {
     assert.ok(!written.includes(secret), `${secret} reached a wide event`);

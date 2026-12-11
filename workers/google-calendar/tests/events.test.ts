@@ -33,14 +33,14 @@ const meeting = {
       self: true,
     },
   ],
-  end: { dateTime: "2026-12-09T11:00:00+01:00", timeZone: "Europe/Zurich" },
+  end: { dateTime: "2026-12-09T11:00:00-06:00", timeZone: "America/Chicago" },
   etag: '"3"',
   hangoutLink: "https://meet.google.com/abc-defg-hij",
   htmlLink: "https://www.google.com/calendar/event?eid=e1",
   id: "e1",
   kind: "calendar#event",
   organizer: { email: "ada@example.com" },
-  start: { dateTime: "2026-12-09T10:00:00+01:00", timeZone: "Europe/Zurich" },
+  start: { dateTime: "2026-12-09T10:00:00-06:00", timeZone: "America/Chicago" },
   status: "confirmed",
   summary: "Plants",
 };
@@ -102,9 +102,9 @@ await test("reading an event shapes it, with the account's own answer and the vi
     visibility: "default",
     when: {
       all_day: false,
-      end: "2026-12-09T11:00:00+01:00",
-      start: "2026-12-09T10:00:00+01:00",
-      time_zone: "Europe/Zurich",
+      end: "2026-12-09T11:00:00-06:00",
+      start: "2026-12-09T10:00:00-06:00",
+      time_zone: "America/Chicago",
     },
   });
 });
@@ -150,7 +150,7 @@ await test("a local time is meant in the calendar's time zone, which is asked fo
     functions(),
     google((asked) =>
       asked.method === "GET"
-        ? { timeZone: "Europe/Zurich" }
+        ? { timeZone: "America/Chicago" }
         : { ...withoutGuests, id: "new1" }
     )
   );
@@ -184,11 +184,11 @@ await test("a local time is meant in the calendar's time zone, which is asked fo
   const body = create?.body;
   assert.deepEqual(at(body, "start"), {
     dateTime: "2026-12-09T10:00:00",
-    timeZone: "Europe/Zurich",
+    timeZone: "America/Chicago",
   });
   assert.deepEqual(at(body, "end"), {
     dateTime: "2026-12-09T11:00:00",
-    timeZone: "Europe/Zurich",
+    timeZone: "America/Chicago",
   });
   assert.deepEqual(at(body, "attendees"), [{ email: "ada@example.com" }]);
   assert.deepEqual(at(body, "reminders"), {

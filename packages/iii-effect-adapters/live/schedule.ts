@@ -77,11 +77,11 @@ const weekdays = schedule(
   },
   () => Effect.void
 );
-const zurich = schedule(
+const zoned = schedule(
   {
-    cron: Cron.parseUnsafe("0 9 * * *", "Europe/Zurich"),
+    cron: Cron.parseUnsafe("0 9 * * *", "America/Chicago"),
     description: "Live check: a zoned Cron.",
-    id: `${prefix}::zurich`,
+    id: `${prefix}::zoned`,
   },
   () => Effect.void
 );
@@ -104,7 +104,7 @@ const ours = new Set([
   job.spec.id,
   slow.spec.id,
   weekdays.spec.id,
-  zurich.spec.id,
+  zoned.spec.id,
 ]);
 
 const fromCron = () => runs.filter((run) => !run.manual && !run.missed);
@@ -124,9 +124,9 @@ const ourObservers = call(listObservers, { function_id: "cron::on-tick" }).pipe(
 
 const firstProcess = Effect.gen(function* firstProcess() {
   yield* Layer.build(
-    Layer.mergeAll(job.layer, slow.layer, weekdays.layer, zurich.layer)
+    Layer.mergeAll(job.layer, slow.layer, weekdays.layer, zoned.layer)
   );
-  for (const each of [job, slow, weekdays, zurich]) {
+  for (const each of [job, slow, weekdays, zoned]) {
     console.log(`observing ${each.conversion.expression} for ${each.spec.id}`);
   }
   yield* waitFor(() => fromCron().length >= 3);

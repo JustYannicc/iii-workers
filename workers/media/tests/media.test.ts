@@ -364,8 +364,8 @@ await test("the speech model is told a language only when it knows it", async (t
     done(await world.ask(call(transcript, { language, link: VIDEO })));
     return world.calls.programs.find((line) => line.startsWith("whisper-cli"));
   };
-  assert.match((await asked("de-CH")) ?? "", / -l de /u);
-  assert.match((await asked("gsw")) ?? "", / -l auto /u);
+  assert.match((await asked("pt-BR")) ?? "", / -l pt /u);
+  assert.match((await asked("sco")) ?? "", / -l auto /u);
   // The site's own tag is not passed on: the model finds the language out.
   const world = await makeWorld(t, {
     program: (program, args) =>

@@ -53,7 +53,7 @@ await test("a plain message: CRLF only, headers, and the text as UTF-8 base64", 
 });
 
 await test("a subject and a name beyond ASCII become encoded words that read back the same", () => {
-  const subject = "Grüße aus Zürich — 植物に水をやりましたか？".repeat(2);
+  const subject = "Grüße aus Köln — 植物に水をやりましたか？".repeat(2);
   const message = compose({
     attachments: [],
     bcc: [],

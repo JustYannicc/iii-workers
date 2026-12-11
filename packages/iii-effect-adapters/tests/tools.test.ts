@@ -27,7 +27,7 @@ const forecast = defineFunction({
   error: NoForecast,
   id: "weather::forecast",
   input: Schema.Struct({
-    city: Schema.String.annotate({ description: "City name, e.g. Zurich" }),
+    city: Schema.String.annotate({ description: "City name, e.g. Chicago" }),
   }),
   output: Schema.Struct({ celsius: Schema.Int, city: Schema.String }),
 });
@@ -225,7 +225,7 @@ await test("a contract's tool shows its description and input schema to the mode
   assert.deepEqual(Tool.getJsonSchema(tool), {
     additionalProperties: true,
     properties: {
-      city: { description: "City name, e.g. Zurich", type: "string" },
+      city: { description: "City name, e.g. Chicago", type: "string" },
     },
     required: ["city"],
     type: "object",
@@ -236,19 +236,19 @@ await test("a contract tool: call, result, answer", async () => {
   const shown: Seen[] = [];
   const outcome = await run(
     Effect.flatMap(toolkitFromContracts(forecast), (kit) =>
-      converse(kit, { city: "Zurich" }, shown)
+      converse(kit, { city: "Chicago" }, shown)
     )
   );
   assert.deepEqual(outcome.results, [
     {
       isFailure: false,
       name: "weather__forecast",
-      result: { celsius: 7, city: "Zurich" },
+      result: { celsius: 7, city: "Chicago" },
     },
   ]);
   assert.deepEqual(outcome.answer, {
     isFailure: false,
-    result: { celsius: 7, city: "Zurich" },
+    result: { celsius: 7, city: "Chicago" },
   });
   assert.equal(shown[0]?.name, "weather__forecast");
 });

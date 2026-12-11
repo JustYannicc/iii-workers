@@ -30,7 +30,7 @@ const lists: Record<string, unknown[]> = {
       primary: true,
       selected: true,
       summary: "ada@example.com",
-      timeZone: "Europe/Zurich",
+      timeZone: "America/Chicago",
     },
     {
       accessRole: "reader",
@@ -66,9 +66,9 @@ const lists: Record<string, unknown[]> = {
 const events: Record<string, unknown[]> = {
   "ada@example.com": [
     {
-      end: { dateTime: "2026-12-09T11:00:00+01:00" },
+      end: { dateTime: "2026-12-09T11:00:00-06:00" },
       id: "p-timed",
-      start: { dateTime: "2026-12-09T10:00:00+01:00" },
+      start: { dateTime: "2026-12-09T10:00:00-06:00" },
       summary: "Dentist",
     },
     {
@@ -206,7 +206,7 @@ await test("named calendars replace the shown ones, pages are followed, and the 
       account: "work",
       calendar_ids: ["primary"],
       query: "plants",
-      time_zone: "Europe/Zurich",
+      time_zone: "America/Chicago",
     })
   );
   assert.ok(result._tag === "Success", JSON.stringify(result));
@@ -226,7 +226,7 @@ await test("named calendars replace the shown ones, pages are followed, and the 
         "2",
         undefined,
         "plants",
-        "Europe/Zurich",
+        "America/Chicago",
       ],
       [
         "work",
@@ -234,7 +234,7 @@ await test("named calendars replace the shown ones, pages are followed, and the 
         "1",
         "p2",
         "plants",
-        "Europe/Zurich",
+        "America/Chicago",
       ],
     ]
   );
@@ -301,7 +301,7 @@ await test("the calendars of every account, hidden ones too, with what the accou
     primary: true,
     selected: true,
     summary: "ada@example.com",
-    time_zone: "Europe/Zurich",
+    time_zone: "America/Chicago",
   });
   assert.equal(
     calendars.find((each) => each.id.startsWith("team"))?.summary,
@@ -419,7 +419,7 @@ await test("the wide event counts what was read and names no title, guest or cal
 
 await test("calendars in different time zones interleave by the moment their events start", async () => {
   // Without time_zone Google writes each calendar's times in its own zone, and the day as written
-  // differs: 20:00 in New York on the 9th is after 00:30 in Zurich on the 10th.
+  // differs: 20:00 in New York on the 9th is after 00:30 in Tokyo on the 10th.
   const zoned: Record<string, unknown> = {
     "ny@example.net": {
       items: [
@@ -431,20 +431,20 @@ await test("calendars in different time zones interleave by the moment their eve
       ],
       timeZone: "America/New_York",
     },
-    "zh@example.com": {
+    "tk@example.com": {
       items: [
         {
           end: { date: "2026-12-11" },
-          id: "zh-day",
+          id: "tk-day",
           start: { date: "2026-12-10" },
         },
         {
-          end: { dateTime: "2026-12-10T01:00:00+01:00" },
-          id: "zh-night",
-          start: { dateTime: "2026-12-10T00:30:00+01:00" },
+          end: { dateTime: "2026-12-10T01:00:00+09:00" },
+          id: "tk-night",
+          start: { dateTime: "2026-12-10T00:30:00+09:00" },
         },
       ],
-      timeZone: "Europe/Zurich",
+      timeZone: "Asia/Tokyo",
     },
   };
   const { run } = withConnect(
@@ -458,13 +458,13 @@ await test("calendars in different time zones interleave by the moment their eve
     call(agenda, {
       ...range,
       account: "personal",
-      calendar_ids: ["ny@example.net", "zh@example.com"],
+      calendar_ids: ["ny@example.net", "tk@example.com"],
     })
   );
   assert.ok(result._tag === "Success", JSON.stringify(result));
-  // Midnight in Zurich (23:00Z on the 9th), then 23:30Z, then 01:00Z on the 10th.
+  // Midnight in Tokyo (15:00Z on the 9th), then 15:30Z, then 01:00Z on the 10th.
   assert.deepEqual(
     result.success.events.map((each) => each.id),
-    ["zh-day", "zh-night", "ny-evening"]
+    ["tk-day", "tk-night", "ny-evening"]
   );
 });

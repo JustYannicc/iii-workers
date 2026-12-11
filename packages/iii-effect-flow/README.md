@@ -234,8 +234,8 @@ export const deliver = defineFunction({
   output: Schema.Struct({ ok: Schema.Boolean }),
 });
 
-/** 06:30 in Zurich, daylight saving included. */
-export const morning = Cron.parseUnsafe("30 6 * * *", "Europe/Zurich");
+/** 06:30 in Chicago, daylight saving included. */
+export const morning = Cron.parseUnsafe("30 6 * * *", "America/Chicago");
 const DAY = 24 * 60 * 60 * 1000;
 /** A morning not started this long after its time is skipped: a briefing at noon is no use. */
 const LATE = 3 * 60 * 60 * 1000;

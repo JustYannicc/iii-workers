@@ -23,7 +23,7 @@ const keysOf = (person: GooglePerson): Map<string, Because> => {
       keys.set(`email:${each.value.trim().toLowerCase()}`, "email");
     }
   }
-  // The last nine digits, so +41 79 123 45 67 and 079 123 45 67 match.
+  // The last nine digits, so +44 7700 900123 and 07700 900123 match.
   for (const each of person.phoneNumbers ?? []) {
     const digits = (each.value ?? "").replaceAll(/\D/gu, "");
     if (digits.length >= 7) {
