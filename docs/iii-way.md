@@ -381,6 +381,42 @@ Our tests run on `node:test`. Checked with a fixture each way: **seen** under `n
 | `iii-sdk/state`: types of the state worker's payloads. | `iii-effect/state`: contracts with schemas. | rebuilt | Keep: the types carry no schema and no typed call. | source |
 | Contract of `engine::functions::list`: none exported. | Defined twice (`door`, `reader`) and used in `iii-effect`. | accident | Export one from `iii-effect`. | source |
 
+## `pnpm check:worker` against iii's own checks
+
+iii has no worker linter of its own. iii-hq/workers' CI runs `.github/scripts/validate_worker.py` on each worker a pull request changes, `deployment_compiler.py compile-index` on every manifest, and `collect_worker_interface.py --assert-typed-schemas` on the functions a worker registers; `iii build` checks a bundle's `deploy`, `scripts`, base image and size. Each rule of `pnpm check:worker` (the table in AGENTS.md) is one of three kinds:
+
+- **iii enforces it**: their CI fails a worker of theirs that breaks it.
+- **iii's convention**: written in iii's guidelines (`DOCUMENTATION_GUIDELINES.md`, `worker-readme.md`, the SOPs) but not failed by their CI. [iii-hq/workers#2178](https://github.com/iii-hq/workers/pull/2178) (open) has `validate_worker.py` warn on the skill-doc and README ones.
+- **ours only**: iii has no such rule.
+
+Their checks run only in their repository, so every rule stays in `pnpm check:worker`, the ones iii enforces included.
+
+| Rule of `pnpm check:worker` | Kind | In iii |
+| --- | --- | --- |
+| `iii.worker.yaml`, `README.md` and a non-empty `tests/` exist | iii enforces it | `validate_worker.py` |
+| `package.json` exists | iii enforces it | the file `manifest:` names must exist |
+| `skills/SKILL.md` and `iii-permissions.yaml` exist | ours only | both optional in iii (48 and 49 of 94) |
+| `src/contracts.ts`, `src/index.ts`; `package.json` exports `./contracts` | ours only |  |
+| Name: the folder | iii enforces it | `validate_worker.py` |
+| Name: not a stock worker's, not a bare noun left for layers | ours only |  |
+| Manifest: `name`, `language`, `deploy`, `manifest` set, with a known language and deploy | iii enforces it | `validate_worker.py` |
+| Manifest: `iii_engine_version` is a semver range | iii enforces it | `validate_worker.py`; ours also requires the SDK's minor |
+| Manifest: non-empty `tags` | iii enforces it | `validate_worker.py` |
+| Manifest: `scripts.start` set, no `scripts.setup` | iii enforces it | `validate_worker.py` and `iii build` |
+| Manifest: `license` and `description` set | iii enforces it | `deployment_compiler.py compile-index` fails a published worker without them; one line is ours |
+| Manifest: `repo` | iii's convention | the publishing page's example has it; the manifest page does not, and sandbox-libkrun refuses it when a worker starts from a local path, until [iii-hq/workers#2177](https://github.com/iii-hq/workers/pull/2177) |
+| Manifest: no keys iii does not know | iii enforces it | sandbox-libkrun refuses an unknown key when a worker starts from a local path, not in CI |
+| `package.json` version is `MAJOR.MINOR.PATCH` | ours only | iii's CI fails a version lower than the base branch's |
+| Every function: a description and typed request and response schemas | iii enforces it | `collect_worker_interface.py --assert-typed-schemas` |
+| Every function id under `<worker>::`, kebab-case, outside a stock worker's namespace | ours only | iii's ids follow it mostly; nothing checks |
+| `iii-permissions.yaml`: `version: 1`, rules naming only the worker's functions | iii's convention | not checked |
+| `iii-permissions.yaml` denies `on-config-change` and event functions | iii's convention | the configuration SOP; not checked |
+| `skills/SKILL.md`: front matter `name` and `description`, `# <worker>`, the sections in order, no JSON block, under 120 lines | iii's convention | `DOCUMENTATION_GUIDELINES.md`; warned by #2178 |
+| `skills/SKILL.md` lists every function | iii's convention | `DOCUMENTATION_GUIDELINES.md`; not checked (it needs the registered functions) |
+| README: `# <worker>`, `## Install` with `iii call compose::add worker=<worker>`, a quickstart, `## Configuration`; no link out of the worker folder | iii's convention | `worker-readme.md`; warned by #2178 |
+| README and skill name only functions the worker registers | iii's convention | "Before you ship" in `DOCUMENTATION_GUIDELINES.md`; not checked |
+| A file-level `oxlint-disable` is on line 1 | ours only | iii's Node workers use Biome |
+
 ## Keeping this true
 
 - `pnpm check:worker` runs in CI and fails a worker that departs from a ✔ row.
