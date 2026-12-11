@@ -16,8 +16,8 @@ Every entry was checked on 8 December 2026 against iii `ba3b5fe` (0.28.0-rc.4), 
 
 | Status                    | Entries |
 | ------------------------- | ------: |
-| Filed                     |      11 |
-| To file as a pull request |      69 |
+| Filed                     |      12 |
+| To file as a pull request |      68 |
 | To file as an issue       |      17 |
 | Ours, not upstream        |      19 |
 | Withdrawn                 |      11 |
@@ -26,6 +26,7 @@ Every entry was checked on 8 December 2026 against iii `ba3b5fe` (0.28.0-rc.4), 
 | Filing | Entry | State | Looked after by |
 | --- | --- | --- | --- |
 | [evloghq/evlog#1298](https://github.com/evloghq/evlog/pull/1298) | [Name a failure without a message in the pretty output](#name-a-failure-without-a-message-in-the-pretty-output) | merged as `e309a3c` | Upstream: evlog names a failure without a message |
+| [iii-hq/iii#2734](https://github.com/iii-hq/iii/pull/2734) | [Let a handler choose its error code](#let-a-handler-choose-its-error-code) | open | SDK error code (upstream/sdk-error-code) |
 | [iii-hq/iii#2697](https://github.com/iii-hq/iii/issues/2697) | [Find a log record by what it holds](#find-a-log-record-by-what-it-holds) | open | iii logs issue (upstream/iii-logs-issue) |
 | [iii-hq/workers#2117](https://github.com/iii-hq/workers/pull/2117) | [`secrets`: say when the master key is missing or wrong](#secrets-say-when-the-master-key-is-missing-or-wrong) | open | the secrets thread, title to confirm |
 | [iii-hq/workers#2116](https://github.com/iii-hq/workers/pull/2116) | [`approval-gate`: ask a policy function, and keep a floor no mode lifts](#approval-gate-ask-a-policy-function-and-keep-a-floor-no-mode-lifts) | open | Rules: the guard and rules::decide, first build |
@@ -80,7 +81,7 @@ The Effect page documents `traceparent` for `withLogger` but not that Effect's d
 
 ### Let a handler choose its error code
 
-Status: **pr** to iii-hq/iii (`sdk/packages/node/iii/src/observable.ts`, and the Python SDK for the same gap).
+Status: **filed** [iii-hq/iii#2734](https://github.com/iii-hq/iii/pull/2734), open; thread: SDK error code (upstream/sdk-error-code).
 
 The Node SDK builds a handler's failure body itself (`handlerErrorBody`, `observable.ts:95-102`): `{ code: "invocation_failed", message, stacktrace }`, whatever was thrown, so a typed failure's code is lost and its stack reaches the caller. `deliverErrorBody` (`:109-120`) already keeps the code of a thrown `InvocationError`; the Go (`client.go:1904-1915`) and Rust (`dispatch.rs:278-300`) SDKs keep a typed error's code, and Go's comment says Node does too. Keeping it in Node and Python brings them level. A structured `data` field needs the protocol's `ErrorBody` (`engine/src/protocol.rs:1463`) and belongs in an issue (#2634 adds a `details` field for another reason). Removes most of `iii-effect`'s `src/wire.ts`, the JSON-in-the-message convention.
 
