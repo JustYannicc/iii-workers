@@ -74,7 +74,8 @@ export const DEFAULT_DENY: readonly string[] = [
   // machine it runs on (taking it off the tailnet, signing it out, shields-up, publishing a port to
   // the internet with Funnel, removing the engine's own routes, restarting the client) and, through
   // the admin API, the whole tailnet (devices, keys, the access policy, DNS, users, settings). Its
-  // reads stay open: an agent sees what the person sees. `*::set` catches only writes.
+  // reads stay open (an agent sees what the person sees), except api::get, which reaches any
+  // endpoint of the admin API and withholds credentials by pattern. `*::set` catches only writes.
   "tailscale::*::set",
   "tailscale::connect",
   "tailscale::disconnect",
@@ -105,6 +106,7 @@ export const DEFAULT_DENY: readonly string[] = [
   "tailscale::users::restore",
   "tailscale::users::delete",
   "tailscale::api::call",
+  "tailscale::api::get",
   "tailscale::egress::use",
   "tailscale::on-config-change",
   "tailscale::ui-content",
