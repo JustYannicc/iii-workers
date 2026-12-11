@@ -26,7 +26,7 @@ const run = async <A, E>(
 ) => {
   const events: WideEvent[] = [];
   const worker = serve(greetLive, welcomeLive, shoutLive).pipe(
-    Layer.provide(settings.of({ greeting })),
+    Layer.provide(settings.of({ greeting, model: "" })),
     Layer.provide(viewFiles(new URL("../views/", import.meta.url))),
     Layer.provideMerge(
       testLayer({

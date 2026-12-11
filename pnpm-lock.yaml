@@ -328,6 +328,9 @@ importers:
         specifier: 0.27.1
         version: 0.27.1
     devDependencies:
+      '@effect/ai-openai-compat':
+        specifier: 4.2.1
+        version: 4.2.1(effect@4.2.1)
       '@effect/platform-node':
         specifier: 4.2.1
         version: 4.2.1(effect@4.2.1)(redis@6.4.0(@opentelemetry/api@1.10.0))
@@ -1198,6 +1201,9 @@ importers:
       iii-effect:
         specifier: workspace:*
         version: link:../../packages/iii-effect
+      iii-effect-adapters:
+        specifier: workspace:*
+        version: link:../../packages/iii-effect-adapters
     devDependencies:
       '@iii-dev/console-ui':
         specifier: 0.5.0
@@ -1900,6 +1906,11 @@ packages:
   '@clack/prompts@1.9.0':
     resolution: {integrity: sha512-tEj8X2No2A1c9NDnZECxiiJ8TP3vmFlN9tLlLeSaMqVW4tUmVG2R4qpv/eP4zymWxnymYLkLcIYVV0VcWj3RCQ==}
     engines: {node: '>= 20.12.0'}
+
+  '@effect/ai-openai-compat@4.2.1':
+    resolution: {integrity: sha512-wcLlc+Z2eiZBJ+JlaihPgSnv0orTCNf//hzNaXjwyHG0S5gUuS3UHerXXxfVGomRQf1EHPTMZPMcuMc9ocpxKw==}
+    peerDependencies:
+      effect: ^4.2.1
 
   '@effect/atom-react@4.2.1':
     resolution: {integrity: sha512-xM80ymZEG6ZfH3xyGnYZS+haJ2gL6ywkcF7o2bUhXb8/Buh5mGthNM8UDsH07R7L2RFixJu+rWDQtCt1QKGZjQ==}
@@ -3327,6 +3338,10 @@ snapshots:
       fast-string-width: 3.0.2
       fast-wrap-ansi: 0.2.2
       sisteransi: 2.0.1
+
+  '@effect/ai-openai-compat@4.2.1(effect@4.2.1)':
+    dependencies:
+      effect: 4.2.1
 
   '@effect/atom-react@4.2.1(effect@4.2.1)(react@19.3.1)(scheduler@0.27.0)':
     dependencies:

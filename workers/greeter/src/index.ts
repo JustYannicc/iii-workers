@@ -2,6 +2,7 @@ import { Layer } from "effect";
 import { consolePage, layer, runMain, serve } from "iii-effect";
 
 import manifest from "../package.json" with { type: "json" };
+import { composeLive } from "./compose.ts";
 import { greetLive, shoutLive, welcomeLive } from "./greet.ts";
 import { settings } from "./settings.ts";
 
@@ -17,8 +18,8 @@ const worker = layer({
 const page = consolePage(new URL("../ui/dist/", import.meta.url));
 
 runMain(
-  Layer.mergeAll(serve(greetLive, welcomeLive, shoutLive), page).pipe(
-    Layer.provide(settings.layer),
-    Layer.provide(worker)
-  )
+  Layer.mergeAll(
+    serve(greetLive, welcomeLive, shoutLive, composeLive),
+    page
+  ).pipe(Layer.provide(settings.layer), Layer.provide(worker))
 );
