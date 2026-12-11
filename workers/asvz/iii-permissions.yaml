@@ -1,0 +1,42 @@
+# Agent permissions for the asvz worker. First match wins.
+#
+# Reading changes nothing, so an agent may search the timetable, read a lesson, a live stream and
+# the member's enrolments, memberships, course registrations, waitlist and profile without
+# approval. Following a lesson changes only what this worker watches, and the check only looks.
+# asvz::card::show changes nothing.
+#
+# Enrolling, withdrawing, changing the profile, leaving a waitlist and asking for the insurer
+# confirmation act in the member's name at ASVZ, whose terms restrict automated booking and whose
+# house rules suspend members who enrol and do not come: they are left out, so they need approval.
+# asvz::profile::picture, asvz::registrations::create and asvz::memberships::renew refuse today
+# and will write or spend money when their route lands, so they need approval already.
+#
+# asvz::on-config-change is the settings reload hook, and the asvz::on-* events are raised only
+# by the worker: agents may call none of them.
+#
+# No process loads this file at runtime: the live policy is the approval-gate configuration
+# entry of the deployment. This file records the posture the worker is written for.
+version: 1
+
+rules:
+  - "!asvz::on-config-change"
+  - "!asvz::on-enrolment-opening"
+  - "!asvz::on-place-freed"
+  - "!asvz::on-lesson-cancelled"
+  - "!asvz::on-lesson-moved"
+  - asvz::lessons::search
+  - asvz::lessons::get
+  - asvz::lessons::next
+  - asvz::filters::list
+  - asvz::enrolments::list
+  - asvz::enrolments::get
+  - asvz::memberships::list
+  - asvz::registrations::list
+  - asvz::registrations::waitlist
+  - asvz::profile::get
+  - asvz::lessons::livestream
+  - asvz::card::show
+  - asvz::follows::add
+  - asvz::follows::list
+  - asvz::follows::remove
+  - asvz::follows::check

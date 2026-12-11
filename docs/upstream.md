@@ -17,11 +17,11 @@ Every entry was checked against iii `ba3b5fe` (0.28.0-rc.4), iii-hq/workers `50b
 | Status                    | Entries |
 | ------------------------- | ------: |
 | Filed                     |      20 |
-| To file as a pull request |      87 |
+| To file as a pull request |      88 |
 | To file as an issue       |      19 |
 | Ours, not upstream        |      19 |
 | Withdrawn                 |      12 |
-| **All**                   | **157** |
+| **All**                   | **158** |
 
 | Filing | Entry | State |
 | --- | --- | --- |
@@ -459,6 +459,12 @@ Status: **pr** to iii-hq/workers (`http`).
 Status: **pr** to iii-hq/workers (`http`).
 
 Routes match `:name` segments only, with equal segment counts (`routes.rs:89-110`), so an Effect `HttpRouter` with wildcard routes cannot be served through one function. A trailing `*rest` segment.
+
+### `web`: fetch through an egress route
+
+Status: **pr** to iii-hq/workers (`web`).
+
+`web::fetch` always connects from its own host: `fetch.rs:185-190` builds a `reqwest` client per request with no proxy, and pins the address it resolved itself (`.resolve(hostname, address)`, the SSRF guard). A caller whose traffic to a site must leave through a given exit node cannot use it. `asvz` reads ASVZ's public timetable that way, so it sends those requests itself through the `tailscale` worker's egress route (`tailscale::egress::status` gives the route's SOCKS5 proxy). The change: an optional `via: { route }` on the request, naming a `tailscale` egress route. `web::fetch` asks that route for its proxy and sends through it, failing when the route is not up and never connecting directly. It hands the host name to the proxy, so the name resolves at the exit; the SSRF guard keeps applying to the proxy's own address, which must be loopback. With that, `asvz` would read the timetable through stock `web::fetch`.
 
 ### Interrupt a SQLite statement at its timeout
 
