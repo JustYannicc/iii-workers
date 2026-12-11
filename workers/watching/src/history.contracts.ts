@@ -1,0 +1,219 @@
+/* oxlint-disable no-redeclare -- a schema and its type share a name. */
+// The watch history's functions: plays kept in the engine's database, written by every service,
+// read and corrected here, and raised as watching::on-watch.
+import { Schema } from "effect";
+import { defineFunction } from "iii-effect/contract";
+
+import { HistoryUnavailable, NoProvider, NoSuchPlay } from "./errors.ts";
+import {
+  Fraction,
+  Instant,
+  Item,
+  ItemId,
+  NextCursor,
+  NotOffered,
+  NotPossible,
+  optional,
+  Play,
+  Seconds,
+  ServiceFailed,
+  ServiceId,
+} from "./shapes.ts";
+
+const account = optional(
+  Schema.NonEmptyString,
+  "The connected account's name; the service's default account unless given."
+);
+const limit = optional(
+  Schema.Int.check(Schema.isBetween({ maximum: 200, minimum: 1 })),
+  "Most to return, 50 unless given."
+);
+
+export const Source = Schema.Literals(["live", "import", "manual"]);
+
+/** One play as the history keeps it. */
+export const WatchEvent = Schema.Struct({
+  account: Schema.optionalKey(Schema.String),
+  at: Instant.annotate({
+    description: "When it was last seen moving, or ended.",
+  }),
+  corrected: Schema.Boolean.annotate({
+    description:
+      "True once a person changed it with watching::history::correct.",
+  }),
+  device: Schema.optionalKey(Schema.String),
+  finished: Schema.Boolean,
+  fraction: Schema.optionalKey(Fraction),
+  id: Schema.String.annotate({ description: "The history's id for the play." }),
+  item: Item,
+  key: Schema.optionalKey(Schema.String),
+  note: Schema.optionalKey(Schema.String),
+  position_seconds: Schema.optionalKey(Seconds),
+  service: ServiceId,
+  source: Source,
+  started_at: Instant,
+  viewer: Schema.optionalKey(Schema.String),
+});
+export type WatchEvent = typeof WatchEvent.Type;
+
+export const Change = Schema.Literals([
+  "started",
+  "progress",
+  "finished",
+  "unchanged",
+  "corrected",
+  "forgotten",
+]);
+export type Change = typeof Change.Type;
+
+export const WatchChange = Schema.Struct({ change: Change, event: WatchEvent });
+export type WatchChange = typeof WatchChange.Type;
+
+export const record = defineFunction({
+  description:
+    "Keeps one play in the person's watch history, or moves on a play already kept: the same key, or the same item within the merge window, updates it. Services call it as plays happen.",
+  error: HistoryUnavailable,
+  id: "watching::history::record",
+  input: Schema.Struct({
+    ...Play.fields,
+    account: optional(Schema.String, "The account the play was on."),
+    source: optional(
+      Source,
+      "live unless given; import for plays read back from a service's own history."
+    ),
+  }),
+  output: WatchChange,
+});
+
+/** A next_cursor of watching::history::list: the last row's time and id. */
+const HistoryCursor = Schema.String.check(
+  Schema.makeFilter((value: string) => {
+    const [ms, id] = Buffer.from(value, "base64url")
+      .toString("utf-8")
+      .split("\n");
+    return (
+      (Number.isSafeInteger(Number(ms)) && id !== undefined && id !== "") ||
+      "a next_cursor from a previous page"
+    );
+  })
+);
+
+export const listHistory = defineFunction({
+  description:
+    "The person's watch history across every service, newest first, filtered by service, item, time and whether it was finished.",
+  error: HistoryUnavailable,
+  id: "watching::history::list",
+  input: Schema.Struct({
+    cursor: optional(HistoryCursor, "next_cursor from the previous page."),
+    finished: optional(
+      Schema.Boolean,
+      "Only finished plays, or only unfinished ones."
+    ),
+    account: optional(
+      Schema.NonEmptyString,
+      "Only plays on this connected account; with service and item_id, one thing exactly."
+    ),
+    item_id: optional(
+      ItemId,
+      "Only plays of this item; give service, and account where the service has several, too."
+    ),
+    limit,
+    service: optional(ServiceId, "Only this service."),
+    since: optional(Instant, "Only plays at or after this time."),
+    until: optional(Instant, "Only plays before this time."),
+    viewer: optional(
+      Schema.String,
+      "Only plays of this viewer, on a service several people share."
+    ),
+  }),
+  output: Schema.Struct({
+    events: Schema.Array(WatchEvent),
+    next_cursor: NextCursor,
+  }),
+  readOnly: true,
+});
+
+export const getPlay = defineFunction({
+  description: "One play from the watch history.",
+  error: Schema.Union([NoSuchPlay, HistoryUnavailable]),
+  id: "watching::history::get",
+  input: Schema.Struct({ id: Schema.String }),
+  output: WatchEvent,
+  readOnly: true,
+});
+
+export const correct = defineFunction({
+  description:
+    "Corrects a play in the watch history: its times, position, whether it was finished, what it was, or a note. The service itself is not changed.",
+  error: Schema.Union([NoSuchPlay, HistoryUnavailable]),
+  id: "watching::history::correct",
+  input: Schema.Struct({
+    at: optional(Instant, "When it ended or was last seen."),
+    finished: optional(Schema.Boolean, "Whether it was watched to the end."),
+    id: Schema.String,
+    item: optional(
+      Item,
+      "What it really was, when the service named the wrong thing."
+    ),
+    note: optional(
+      Schema.NullOr(Schema.String),
+      "A note of the person's own; null removes it."
+    ),
+    position_seconds: optional(Seconds, "Where it stopped."),
+    started_at: optional(Instant, "When it began."),
+  }),
+  output: WatchEvent,
+});
+
+export const forget = defineFunction({
+  description:
+    "Takes a play out of the watch history. It stays forgotten: an import of the service's history does not bring it back.",
+  error: Schema.Union([NoSuchPlay, HistoryUnavailable]),
+  id: "watching::history::forget",
+  input: Schema.Struct({ id: Schema.String }),
+  output: Schema.Struct({ id: Schema.String }),
+});
+
+export const importHistory = defineFunction({
+  description:
+    "Reads a service's own history of the person's plays and keeps each in the watch history, without doubling plays already kept or bringing back forgotten ones.",
+  error: Schema.Union([
+    NotOffered,
+    NotPossible,
+    ServiceFailed,
+    NoProvider,
+    HistoryUnavailable,
+  ]),
+  id: "watching::history::import",
+  input: Schema.Struct({
+    account,
+    most: optional(
+      Schema.Int.check(Schema.isBetween({ maximum: 100_000, minimum: 1 })),
+      "Stop after this many plays, 1000 unless given; call again with since for more."
+    ),
+    service: ServiceId,
+    since: optional(
+      Instant,
+      "Only plays at or after this time; everything the service keeps unless given."
+    ),
+  }),
+  output: Schema.Struct({
+    forgotten: Schema.Int.annotate({
+      description: "Plays left out because they were forgotten.",
+    }),
+    read: Schema.Int,
+    recorded: Schema.Int.annotate({
+      description: "Plays kept for the first time.",
+    }),
+    updated: Schema.Int,
+  }),
+});
+
+export const onWatch = defineFunction({
+  description:
+    "Raised each time the watch history changes: a play started, moved, finished, was corrected or forgotten. Observe it; never call it.",
+  id: "watching::on-watch",
+  input: WatchChange,
+  output: WatchChange,
+  private: true,
+});

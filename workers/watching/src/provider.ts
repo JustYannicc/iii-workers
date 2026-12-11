@@ -1,0 +1,241 @@
+// What a service serves to sit behind the watching layer: up to ten functions under
+// `<service>::watching::…`, marked internal, which the layer finds by id the way iii's `judge`
+// finds its providers, and `<service>::watching::version`, which says which version of this
+// contract it speaks. A service serves the operations it can; one it cannot do yet it still
+// serves, failing with NotOffered and the route planned (or NotPossible), so a caller learns why.
+//
+//   import { providerContracts, versionLive } from "watching/backend";
+//   const watching = providerContracts("example");
+//   export const listsLive = implement(watching.lists, ...);
+//   serve(listsLive, versionLive("example"), ...);
+//
+// Versions: an addition a backend may ignore (a new optional input field, a new optional output
+// field, a new operation) keeps CONTRACT_VERSION; anything else raises it. The layer calls only
+// services on its own version; one on an older version (or none) is reported as `backend_outdated`,
+// one on a newer version as `layer_outdated`, and neither is called.
+import { Effect, Schema } from "effect";
+import { defineFunction, implement } from "iii-effect";
+
+import {
+  Entry,
+  Instant,
+  ItemId,
+  List,
+  NextCursor,
+  optional,
+  Play,
+  Progress,
+  ProviderFailure,
+  Seconds,
+  Subscription,
+  Item,
+} from "./shapes.ts";
+
+const account = optional(
+  Schema.NonEmptyString,
+  "The connected account's name; the service's default account unless given."
+);
+const cursor = optional(Schema.String, "next_cursor from the previous page.");
+const limit = optional(
+  Schema.Int.check(Schema.isBetween({ maximum: 200, minimum: 1 })),
+  "Most to return, 50 unless given."
+);
+const listId = Schema.NonEmptyString.annotate({
+  description: "The list's id, from lists.",
+});
+const Done = Schema.Struct({});
+
+/** The account a backend actually read through: the one asked for, or the service's default. */
+const used = Schema.String.annotate({
+  description:
+    "The connected account the service read through: the one named, or the name of the service's default. With service and id, it says which thing each answer is.",
+});
+
+/** The version of this contract the layer speaks. */
+export const CONTRACT_VERSION = 1;
+
+/** The operations, by the last part of their id. */
+export const OPERATIONS = [
+  "lists::list",
+  "list-items::list",
+  "list-items::add",
+  "list-items::remove",
+  "subscriptions::list",
+  "releases::list",
+  "progress::get",
+  "progress::set",
+  "watched::set",
+  "history::list",
+] as const;
+export type Operation = (typeof OPERATIONS)[number];
+
+const make = (service: string) => {
+  const id = (operation: Operation) => `${service}::watching::${operation}`;
+  const shared = { error: ProviderFailure, internal: true } as const;
+  return {
+    addToList: defineFunction({
+      ...shared,
+      description: `Puts an item on one of the person's ${service} lists. The watching layer calls it.`,
+      id: id("list-items::add"),
+      input: Schema.Struct({ account, item_id: ItemId, list: listId }),
+      output: Done,
+    }),
+    history: defineFunction({
+      ...shared,
+      description: `The plays ${service} remembers for the person, newest first, for watching::history::import.`,
+      id: id("history::list"),
+      input: Schema.Struct({
+        account,
+        cursor,
+        limit,
+        since: optional(Instant, "Only plays at or after this time."),
+      }),
+      output: Schema.Struct({
+        account: used,
+        next_cursor: NextCursor,
+        plays: Schema.Array(Play),
+      }),
+      readOnly: true,
+    }),
+    listItems: defineFunction({
+      ...shared,
+      description: `The items on one of the person's ${service} lists, in the list's order.`,
+      id: id("list-items::list"),
+      input: Schema.Struct({ account, cursor, limit, list: listId }),
+      output: Schema.Struct({
+        account: used,
+        entries: Schema.Array(Entry),
+        next_cursor: NextCursor,
+      }),
+      readOnly: true,
+    }),
+    lists: defineFunction({
+      ...shared,
+      description: `The person's lists on ${service}: watch later, watchlist, playlists, what to continue.`,
+      id: id("lists::list"),
+      input: Schema.Struct({ account, cursor, limit }),
+      output: Schema.Struct({
+        account: used,
+        lists: Schema.Array(List),
+        next_cursor: NextCursor,
+      }),
+      readOnly: true,
+    }),
+    progress: defineFunction({
+      ...shared,
+      description: `How far the person got in each of these ${service} items.`,
+      id: id("progress::get"),
+      input: Schema.Struct({
+        account,
+        item_ids: Schema.Array(ItemId).check(
+          Schema.isMinLength(1),
+          Schema.isMaxLength(100)
+        ),
+      }),
+      output: Schema.Struct({
+        account: used,
+        progress: Schema.Array(Progress),
+      }),
+      readOnly: true,
+    }),
+    releases: defineFunction({
+      ...shared,
+      description: `What came out on ${service} since a moment, from what the person follows or subscribes to.`,
+      id: id("releases::list"),
+      input: Schema.Struct({ account, cursor, limit, since: Instant }),
+      output: Schema.Struct({
+        account: used,
+        items: Schema.Array(Item),
+        next_cursor: NextCursor,
+      }),
+      readOnly: true,
+    }),
+    removeFromList: defineFunction({
+      ...shared,
+      description: `Takes an item off one of the person's ${service} lists. The watching layer calls it.`,
+      id: id("list-items::remove"),
+      input: Schema.Struct({ account, item_id: ItemId, list: listId }),
+      output: Done,
+    }),
+    setProgress: defineFunction({
+      ...shared,
+      description: `Sets where the person stands in a ${service} item.`,
+      id: id("progress::set"),
+      input: Schema.Struct({
+        account,
+        item_id: ItemId,
+        position_seconds: Seconds,
+      }),
+      output: Done,
+    }),
+    setWatched: defineFunction({
+      ...shared,
+      description: `Marks a ${service} item watched or not watched in the service itself.`,
+      id: id("watched::set"),
+      input: Schema.Struct({
+        account,
+        item_id: ItemId,
+        watched: Schema.Boolean,
+      }),
+      output: Done,
+    }),
+    version: defineFunction({
+      description: `Which version of the watching layer's contract ${service} speaks.`,
+      id: `${service}::watching::version`,
+      input: Schema.Struct({}),
+      internal: true,
+      output: Schema.Struct({ version: Schema.Int }),
+      readOnly: true,
+    }),
+    subscriptions: defineFunction({
+      ...shared,
+      description: `What the person follows, subscribes to or pays for on ${service}.`,
+      id: id("subscriptions::list"),
+      input: Schema.Struct({ account, cursor, limit }),
+      output: Schema.Struct({
+        account: used,
+        next_cursor: NextCursor,
+        subscriptions: Schema.Array(Subscription),
+      }),
+      readOnly: true,
+    }),
+  };
+};
+
+export type ProviderContracts = ReturnType<typeof make>;
+
+const made = new Map<string, ProviderContracts>();
+
+/** The contracts a service serves behind the layer, and the layer calls. */
+export const providerContracts = (service: string): ProviderContracts => {
+  const known = made.get(service);
+  if (known !== undefined) {
+    return known;
+  }
+  const contracts = make(service);
+  made.set(service, contracts);
+  return contracts;
+};
+
+/** Which operation a function id is, and whose: `plex::watching::lists::list` → plex, lists::list. */
+export const parseProviderId = (
+  functionId: string
+): { service: string; operation: Operation } | undefined => {
+  const { operation, service } =
+    /^(?<service>[a-z][a-z0-9-]*)::watching::(?<operation>.+)$/u.exec(
+      functionId
+    )?.groups ?? {};
+  const known = OPERATIONS.find((each) => each === operation);
+  return service === undefined || known === undefined
+    ? undefined
+    : { operation: known, service };
+};
+
+/** `<service>::watching::version`, answering the version this package's contract is. */
+export const versionLive = (service: string) =>
+  implement(providerContracts(service).version, () =>
+    Effect.succeed({ version: CONTRACT_VERSION })
+  );
+
+/** The contracts a backend serves, by the name `check:worker` reads for every layer: the same as providerContracts. */
+export const backendContracts = providerContracts;

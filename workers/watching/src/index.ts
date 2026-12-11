@@ -1,0 +1,32 @@
+import { Layer } from "effect";
+import { layer, runMain, serve } from "iii-effect";
+import { layer as sqlClient } from "iii-effect-adapters/sql-client";
+
+import manifest from "../package.json" with { type: "json" };
+import { historyLive } from "./history.ts";
+import { routerLive } from "./router.ts";
+import { settings } from "./settings.ts";
+import { migrate } from "./store.ts";
+
+// The history holds what a person watched, so payloads stay out of the engine's traces.
+process.env.III_DISABLE_TRACE_PAYLOADS ??= "1";
+
+const worker = layer({
+  description:
+    "One place for everything a person watches across services, with their lists, subscriptions, what is new, progress and a watch history of their own.",
+  name: manifest.name,
+  version: manifest.version,
+});
+
+// The history's table is made, if it is not there, before any function is served.
+const history = Layer.effectDiscard(migrate).pipe(
+  Layer.provideMerge(sqlClient({ statementTimeout: "10 seconds" }))
+);
+
+runMain(
+  serve(...routerLive, ...historyLive).pipe(
+    Layer.provide(history),
+    Layer.provide(settings.layer),
+    Layer.provide(worker)
+  )
+);

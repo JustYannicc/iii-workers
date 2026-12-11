@@ -1,0 +1,290 @@
+// Recording what a service reports about a play. One play can be reported by several routes
+// (Plex's live session and later its history entry), so a report joins a play already kept:
+//  1. one that already holds the report's key for the same item, whatever its state;
+//  2. else the nearest play of the same item and viewer that is either
+//     - not forgotten, within the merge window, holding no other key of the same kind (two history
+//       entries are two plays, even an hour apart) unless the report continues it (a play resumed
+//       in a new session), and not finished before the report's play began (that is
+//       a rewatch; a play began no later than its time less its position); or
+//     - forgotten, and the report could still belong to it: from five minutes before it began to
+//       as long after it was last seen as it had left to run, and five minutes more. It absorbs
+//       the report and stays forgotten.
+// The account a service names is kept but not matched on: one person's plays reported through two
+// names of the same sign-in (a live follower and an import) are still one play.
+// Otherwise it is a new play. The look and the write are one transaction, so two reports of a new
+// play arriving together make one row.
+import { randomUUID } from "node:crypto";
+
+import { Effect } from "effect";
+import { SqlClient } from "effect/sql";
+
+import { HistoryUnavailable } from "./contracts.ts";
+import type { Change, Source } from "./contracts.ts";
+import type { Play } from "./shapes.ts";
+import { bit, rows, unavailable, written } from "./store.ts";
+import type { Row } from "./store.ts";
+
+export interface Recording {
+  readonly play: Play;
+  readonly account: string | undefined;
+  readonly source: typeof Source.Type;
+  readonly finishedFraction: number;
+  readonly mergeMinutes: number;
+}
+
+/** What recording did: the change to raise, and whether the play was new or forgotten. */
+export interface Recorded {
+  readonly change: Change;
+  readonly created: boolean;
+  readonly forgotten: boolean;
+  readonly row: Row;
+}
+
+/** A forgotten play absorbs reports this much beyond its own start and possible end. */
+const FORGOTTEN_MARGIN_MS = 5 * 60 * 1000;
+
+const reached = (
+  position: number | undefined,
+  duration: number | undefined,
+  fraction: number
+) =>
+  position !== undefined &&
+  duration !== undefined &&
+  duration > 0 &&
+  position / duration >= fraction;
+
+/** history:/x → history: the part of a key before its first colon. */
+const kindOf = (key: string) => key.slice(0, key.indexOf(":") + 1);
+
+const findSame = (
+  { finishedFraction, mergeMinutes, play }: Recording,
+  atMs: number
+) =>
+  Effect.gen(function* findSamePlay() {
+    const sql = yield* SqlClient.SqlClient;
+    const { item } = play;
+    // A play a person moved to another item still answers to the item its service named.
+    const same = sql`service = ${item.service} AND (item_id = ${item.id} OR reported_item_id = ${item.id})
+      AND COALESCE(viewer, '') = ${play.viewer ?? ""}`;
+    if (play.key !== undefined) {
+      const keyed = yield* rows(
+        sql`SELECT * FROM watching_plays WHERE ${same} AND instr(play_keys, ${`|${play.key}|`}) > 0 LIMIT 1`
+      );
+      if (keyed[0] !== undefined) {
+        return keyed[0];
+      }
+    }
+    const kind = play.key === undefined ? "" : kindOf(play.key);
+    // A report continues a play when it began no later than that play was last seen and stands no
+    // earlier in it: a film stopped and resumed in a new session is one play. It continues a
+    // finished play only from past the finish line, as a film resumed in its credits does.
+    const pastFinish = reached(
+      play.position_seconds,
+      item.duration_seconds,
+      finishedFraction
+    )
+      ? 1
+      : 0;
+    const position = play.position_seconds;
+    const continues =
+      position === undefined
+        ? sql`0 = 1`
+        : sql`((finished = 0 OR ${pastFinish} = 1) AND ${atMs - position * 1000} <= at_ms + ${FORGOTTEN_MARGIN_MS}
+              AND ${position} >= COALESCE(position_seconds, 0) - 60)`;
+    const otherKind = sql`(${kind} = '' OR instr(play_keys, ${`|${kind}`}) = 0 OR ${continues})`;
+    const windowMs = ((item.duration_seconds ?? 0) + mergeMinutes * 60) * 1000;
+    // A report that says when it began never joins a play finished before then: that is a
+    // rewatch. A play began no later than its time less its position, whatever a follower that
+    // first saw it late says.
+    const began =
+      play.started_at === undefined
+        ? -1
+        : Math.min(Date.parse(play.started_at), atMs - (position ?? 0) * 1000);
+    const near = yield* rows(
+      sql`SELECT * FROM watching_plays
+          WHERE ${same} AND forgotten = 0 AND ${otherKind}
+            AND at_ms >= ${atMs - windowMs} AND started_ms <= ${atMs + windowMs}
+            AND NOT (finished = 1 AND at_ms < ${began})
+          ORDER BY ABS(at_ms - ${atMs}) LIMIT 1`
+    );
+    const forgotten = yield* rows(
+      sql`SELECT * FROM watching_plays
+          WHERE ${same} AND forgotten = 1 AND ${otherKind}
+            AND started_ms - ${FORGOTTEN_MARGIN_MS} <= ${atMs}
+            AND at_ms + ${FORGOTTEN_MARGIN_MS}
+                + MAX(0, COALESCE(json_extract(item, '$.duration_seconds'), 0) - COALESCE(position_seconds, 0)) * 1000
+                >= ${atMs}
+          ORDER BY ABS(at_ms - ${atMs}) LIMIT 1`
+    );
+    // The nearer of the two wins: a forgotten play's own end is not credited to an older play.
+    const [kept] = near;
+    const [hidden] = forgotten;
+    if (kept === undefined || hidden === undefined) {
+      return kept ?? hidden;
+    }
+    return Math.abs(hidden.at_ms - atMs) < Math.abs(kept.at_ms - atMs)
+      ? hidden
+      : kept;
+  });
+
+/** The play's keys with the report's added, as |key|key|. */
+const withKey = (keys: string, key: string | undefined) =>
+  key === undefined || keys.includes(`|${key}|`) ? keys : `${keys}${key}|`;
+
+/** When the play began and was last seen, moved only where a person did not correct them. */
+const times = (
+  same: Row,
+  play: Play,
+  atMs: number,
+  free: (field: string) => boolean
+) => {
+  const later = atMs >= same.at_ms && free("at");
+  const startedMs = Date.parse(play.started_at ?? "");
+  const earlier = free("started_at") && startedMs < same.started_ms;
+  return {
+    at: later ? play.at : same.at,
+    at_ms: later ? atMs : same.at_ms,
+    earlier,
+    started_at: earlier
+      ? (play.started_at ?? same.started_at)
+      : same.started_at,
+    started_ms: earlier ? startedMs : same.started_ms,
+  };
+};
+
+const changeOf = (newlyFinished: boolean, moved: boolean): Change => {
+  if (newlyFinished) {
+    return "finished";
+  }
+  return moved ? "progress" : "unchanged";
+};
+
+/** What a report changes in a play already kept; fields a person corrected stay as they are. */
+const merged = (same: Row, play: Play, atMs: number, finishedNow: boolean) => {
+  const locked = new Set(same.locked.split(","));
+  const free = (field: string) => !locked.has(field);
+  const newer = atMs >= same.at_ms;
+  const moves = newer && free("position_seconds");
+  const position = moves
+    ? (play.position_seconds ?? same.position_seconds)
+    : same.position_seconds;
+  const finished = same.finished === 1 || (free("finished") && finishedNow);
+  const { earlier, ...when } = times(same, play, atMs, free);
+  // The newest description of the item a service gave, for a title that changed, keeping what an
+  // earlier report knew and this one leaves out (a history entry carries no length).
+  const item = JSON.stringify(
+    newer && free("item") ? { ...same.item, ...play.item } : same.item
+  );
+  const fields = {
+    ...when,
+    device: play.device ?? same.device,
+    finished: bit(finished),
+    item,
+    play_keys: withKey(same.play_keys, play.key),
+    position_seconds: position,
+  };
+  const moved = position !== same.position_seconds || fields.at !== same.at;
+  const change = changeOf(finished && same.finished !== 1, moved);
+  const described =
+    fields.device !== same.device || item !== JSON.stringify(same.item);
+  const touched =
+    change !== "unchanged" ||
+    earlier ||
+    described ||
+    fields.play_keys !== same.play_keys;
+  return { change, fields, touched };
+};
+
+const insertPlay = (
+  { account, play, source }: Recording,
+  atMs: number,
+  finished: boolean
+) =>
+  Effect.gen(function* inserting() {
+    const sql = yield* SqlClient.SqlClient;
+    const id = randomUUID();
+    const startedAt = play.started_at ?? play.at;
+    yield* sql`INSERT INTO watching_plays ${sql.insert({
+      account: account ?? null,
+      at: play.at,
+      at_ms: atMs,
+      device: play.device ?? null,
+      finished: bit(finished),
+      forgotten: 0,
+      id,
+      item: JSON.stringify(play.item),
+      item_id: play.item.id,
+      locked: "",
+      note: null,
+      play_keys: play.key === undefined ? "|" : `|${play.key}|`,
+      position_seconds: play.position_seconds ?? null,
+      reported_item_id: play.item.id,
+      service: play.item.service,
+      source,
+      started_at: startedAt,
+      started_ms: Date.parse(startedAt),
+      viewer: play.viewer ?? null,
+    })}`.pipe(Effect.mapError(unavailable));
+    return yield* written(id);
+  });
+
+const recordInside = (recording: Recording) =>
+  Effect.gen(function* recordOne() {
+    const sql = yield* SqlClient.SqlClient;
+    const { finishedFraction, play } = recording;
+    const atMs = Date.parse(play.at);
+    const finishedNow =
+      play.finished ??
+      reached(
+        play.position_seconds,
+        play.item.duration_seconds,
+        finishedFraction
+      );
+    const same = yield* findSame(recording, atMs);
+    if (same === undefined) {
+      const row = yield* insertPlay(recording, atMs, finishedNow);
+      const change: Change = finishedNow ? "finished" : "started";
+      return {
+        change,
+        created: true,
+        forgotten: false,
+        row,
+      } satisfies Recorded;
+    }
+    if (same.forgotten === 1) {
+      // It stays forgotten, and takes the report's key and time, so the same play reported later
+      // by another route (its history entry, after it ended) still finds it.
+      yield* sql`UPDATE watching_plays SET ${sql.update({
+        at: atMs > same.at_ms ? play.at : same.at,
+        at_ms: Math.max(atMs, same.at_ms),
+        play_keys: withKey(same.play_keys, play.key),
+      })} WHERE id = ${same.id}`.pipe(Effect.mapError(unavailable));
+      return {
+        change: "unchanged",
+        created: false,
+        forgotten: true,
+        row: same,
+      } satisfies Recorded;
+    }
+    const { change, fields, touched } = merged(same, play, atMs, finishedNow);
+    if (touched) {
+      yield* sql`UPDATE watching_plays SET ${sql.update(fields)} WHERE id = ${same.id}`.pipe(
+        Effect.mapError(unavailable)
+      );
+    }
+    const row = yield* written(same.id);
+    return { change, created: false, forgotten: false, row } satisfies Recorded;
+  });
+
+/** One look-and-write at a time, so two reports of one new play make one row. */
+export const recordPlay = (recording: Recording) =>
+  Effect.gen(function* recordInTransaction() {
+    const sql = yield* SqlClient.SqlClient;
+    return yield* sql
+      .withTransaction(recordInside(recording))
+      .pipe(
+        Effect.mapError((error) =>
+          error instanceof HistoryUnavailable ? error : unavailable(error)
+        )
+      );
+  });
