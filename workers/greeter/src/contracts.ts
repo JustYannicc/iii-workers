@@ -1,7 +1,7 @@
 // What the worker offers: ids, typed input and output, typed failures. The engine shows the
 // JSON Schemas derived from these, and a worker that calls them imports this file
 // (`import { greet } from "greeter/contracts"`).
-import { Schema } from "effect";
+import * as Schema from "effect/Schema";
 import { CallFailed, defineFunction } from "iii-effect/contract";
 
 export class BlankName extends Schema.TaggedError<BlankName>()("BlankName", {

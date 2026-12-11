@@ -1,6 +1,8 @@
 // Calls and observers as Effects, typed by the callee's contract.
-import { Duration, Effect, Stream } from "effect";
-import type { Scope } from "effect";
+import * as Duration from "effect/Duration";
+import * as Effect from "effect/Effect";
+import type * as Scope from "effect/Scope";
+import * as Stream from "effect/Stream";
 
 import type { AnySpec, FunctionSpec } from "./contract.ts";
 import type { CallFailed, ObserveFailed } from "./failures.ts";
