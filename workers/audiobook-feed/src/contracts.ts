@@ -1,0 +1,250 @@
+/* oxlint-disable max-classes-per-file, no-redeclare -- the worker's failures are tagged classes callers import from one place; a schema and its type share a name. */
+// What the worker offers: the books in the feeds, adding and removing one, bringing in files that
+// are already in storage, and the feeds' addresses. The feeds themselves are http routes
+// (src/routes.ts), read by podcast apps, not functions.
+
+import { Failure as AudibleFailure, Purchase } from "audible/contracts";
+import { Schema } from "effect";
+import { CallFailed, defineFunction } from "iii-effect/contract";
+
+export const Asin = Schema.String.check(
+  Schema.isPattern(/^[A-Z0-9]{10}$/u)
+).annotate({
+  description: "A book's ASIN, Audible's ten-character id, such as B0EXAMPLE1.",
+});
+
+/** An object in iii's storage worker. */
+export const StoredFile = Schema.Struct({
+  bucket: Schema.NonEmptyString,
+  key: Schema.NonEmptyString,
+});
+export type StoredFile = typeof StoredFile.Type;
+
+export const AudioFile = Schema.Struct({
+  ...StoredFile.fields,
+  bytes: Schema.Int,
+  content_type: Schema.String.annotate({
+    description: "Such as audio/mp4 or audio/mpeg.",
+  }),
+  duration_ms: Schema.optionalKey(Schema.Int),
+  title: Schema.optionalKey(
+    Schema.String.annotate({
+      description: "A part's title, such as a chapter's.",
+    })
+  ),
+});
+export type AudioFile = typeof AudioFile.Type;
+
+export const Chapter = Schema.Struct({
+  length_ms: Schema.Int,
+  start_ms: Schema.Int,
+  title: Schema.String,
+});
+
+export const Book = Schema.Struct({
+  added_at: Schema.String.annotate({
+    description: "When it joined the feeds, ISO 8601.",
+  }),
+  asin: Asin,
+  authors: Schema.Array(Schema.String),
+  chapters: Schema.Array(Chapter).annotate({
+    description: "Chapters inside a one-file book; empty for a book in parts.",
+  }),
+  cover: Schema.optionalKey(StoredFile),
+  files: Schema.Array(AudioFile).annotate({
+    description: "One episode each, in order: the whole book, or its parts.",
+  }),
+  narrators: Schema.Array(Schema.String),
+  summary: Schema.optionalKey(Schema.String),
+  title: Schema.String,
+});
+export type Book = typeof Book.Type;
+
+/** A book this worker knows of: in the feeds, being copied, or failed. */
+export const Entry = Schema.Struct({
+  asin: Asin,
+  book: Schema.optionalKey(Book),
+  feed: Schema.optionalKey(
+    Schema.String.annotate({
+      description: "The book's own feed address, once ready.",
+    })
+  ),
+  reason: Schema.optionalKey(
+    Schema.String.annotate({ description: "Why the last copy failed." })
+  ),
+  status: Schema.Literals(["copying", "ready", "failed", "skipped"]).annotate({
+    description:
+      "copying: a copy is under way. ready: in the feeds. failed: the last copy failed, tried again at the next sync. skipped: taken out by a person, never copied again by the sync.",
+  }),
+  title: Schema.String,
+  tried_at: Schema.optionalKey(Schema.String),
+});
+export type Entry = typeof Entry.Type;
+
+export class NotInFeed extends Schema.TaggedError<NotInFeed>()("NotInFeed", {
+  asin: Schema.String,
+}) {
+  override get message() {
+    return `${this.asin} is not in the feeds: add it with audiobook-feed::books::add`;
+  }
+}
+
+export class CopyFailed extends Schema.TaggedError<CopyFailed>()("CopyFailed", {
+  asin: Schema.String,
+  reason: Schema.String,
+}) {
+  override get message() {
+    return `${this.asin} could not be copied: ${this.reason}`;
+  }
+}
+
+/** A file named for import that storage does not hold, or not readable. */
+export class MissingFile extends Schema.TaggedError<MissingFile>()(
+  "MissingFile",
+  {
+    bucket: Schema.String,
+    key: Schema.String,
+  }
+) {
+  override get message() {
+    return `storage has no ${this.bucket}/${this.key}`;
+  }
+}
+
+export const listBooks = defineFunction({
+  description:
+    "Lists the books in the audiobook feeds and those being copied or failed, with each ready book's feed address.",
+  id: "audiobook-feed::books::list",
+  input: Schema.Struct({}),
+  output: Schema.Struct({
+    books: Schema.Array(Entry),
+    library_feed: Schema.String.annotate({
+      description:
+        "The feed with every ready book. A podcast app adds it with the library feed's token (audiobook-feed::feeds::mint).",
+    }),
+  }),
+  readOnly: true,
+});
+
+export const addBook = defineFunction({
+  description:
+    "Copies one book the person owns on Audible into storage and puts it in the feeds. Takes minutes for a long book: it answers status copying after wait_seconds, and the same call again joins the copy under way.",
+  error: Schema.Union([CopyFailed, CallFailed]),
+  id: "audiobook-feed::books::add",
+  input: Schema.Struct({
+    account: Schema.optionalKey(
+      Schema.String.annotate({
+        description: "The Audible account; the account setting unless given.",
+      })
+    ),
+    asin: Asin,
+    wait_seconds: Schema.optionalKey(
+      Schema.Int.check(Schema.isBetween({ maximum: 600, minimum: 0 }))
+    ),
+  }),
+  output: Entry,
+});
+
+export const removeBook = defineFunction({
+  description:
+    "Takes a book out of the feeds, and the sync does not copy it again. Its files stay in storage unless delete_files is true.",
+  error: Schema.Union([NotInFeed, CallFailed]),
+  id: "audiobook-feed::books::remove",
+  input: Schema.Struct({
+    asin: Asin,
+    delete_files: Schema.optionalKey(Schema.Boolean),
+  }),
+  output: Entry,
+});
+
+export const importBook = defineFunction({
+  description:
+    "Puts a book whose audio is already in storage into the feeds, without Audible: for files brought over from another server, one file per book or one per chapter.",
+  error: Schema.Union([MissingFile, CallFailed]),
+  id: "audiobook-feed::books::import",
+  input: Schema.Struct({
+    asin: Asin,
+    authors: Schema.optionalKey(Schema.Array(Schema.String)),
+    chapters: Schema.optionalKey(Schema.Array(Chapter)),
+    cover: Schema.optionalKey(StoredFile),
+    files: Schema.NonEmptyArray(
+      Schema.Struct({
+        ...StoredFile.fields,
+        duration_ms: Schema.optionalKey(Schema.Int),
+        title: Schema.optionalKey(Schema.String),
+      })
+    ),
+    narrators: Schema.optionalKey(Schema.Array(Schema.String)),
+    summary: Schema.optionalKey(Schema.String),
+    title: Schema.NonEmptyString,
+  }),
+  output: Entry,
+});
+
+export const sync = defineFunction({
+  description:
+    "Copies what is due now: books whose copy is under way, failed ones after an hour, and, when the copy setting is all, every book in the Audible library not in the feeds yet. What the schedule runs. Answers when every copy has started, not finished.",
+  error: Schema.Union([CallFailed, AudibleFailure]),
+  id: "audiobook-feed::sync",
+  input: Schema.Struct({}),
+  output: Schema.Struct({
+    started: Schema.Array(Asin),
+    already: Schema.Int.annotate({
+      description: "Books ready in the feeds.",
+    }),
+    skipped: Schema.Int,
+  }),
+});
+
+/** The observation `audible::on-purchase` hands this worker: the event as its `input`. */
+export const onNewBook = defineFunction({
+  description:
+    "Copies a book Audible says was just bought into the feeds, when the copy setting is new or all. Observes audible::on-purchase; agents do not call it.",
+  id: "audiobook-feed::on-new-book",
+  input: Schema.Struct({ input: Purchase }),
+  output: Schema.Struct({ started: Schema.Boolean }),
+  // Not private: the engine refuses to deliver an observation to a private function. Agents are
+  // denied it in iii-permissions.yaml.
+});
+
+const feedInput = Schema.Struct({
+  asin: Schema.optionalKey(
+    Asin.annotate({
+      description: "One book's feed; the library's unless given.",
+    })
+  ),
+});
+
+export const mintToken = defineFunction({
+  description:
+    "Mints a new token for one feed, the library's unless a book is named, replacing the one before, and returns it this once: the person adds the feed in their podcast app with it. Only its hash is kept, so it is never shown again; mint another to replace it. For a person to call: agents are denied it.",
+  id: "audiobook-feed::feeds::mint",
+  input: feedInput,
+  output: Schema.Struct({
+    address: Schema.String.annotate({
+      description:
+        "The feed's address, to add with the token as the password (any username).",
+    }),
+    feed: Schema.String.annotate({
+      description: "library, or the book's ASIN.",
+    }),
+    token: Schema.String,
+    with_token: Schema.String.annotate({
+      description:
+        "The address with the token in it, for an app that takes only an address.",
+    }),
+  }),
+});
+
+export const revokeToken = defineFunction({
+  description:
+    "Revokes one feed's token, the library's unless a book is named: that feed opens for nobody until a new token is minted. Other feeds keep theirs.",
+  id: "audiobook-feed::feeds::revoke",
+  input: feedInput,
+  output: Schema.Struct({
+    feed: Schema.String,
+    revoked: Schema.Boolean.annotate({
+      description: "Whether the feed had a token.",
+    }),
+  }),
+});

@@ -67,6 +67,9 @@ export const DEFAULT_DENY: readonly string[] = [
   // Bring in an exported sign-in, or set an OAuth app's secret: whoever runs the engine does.
   "connect::accounts::import*",
   "connect::clients::set",
+  // A feed token opens a person's books: it is minted for that person, shown to them once.
+  "audiobook-feed::feeds::mint",
+  "audiobook-feed::feeds::revoke",
   // iii's tailscale worker: every function that changes something. It drives the node of the
   // machine it runs on (taking it off the tailnet, signing it out, shields-up, publishing a port to
   // the internet with Funnel, removing the engine's own routes, restarting the client) and, through

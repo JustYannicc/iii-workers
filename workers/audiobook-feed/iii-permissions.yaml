@@ -1,0 +1,23 @@
+# Agent permissions for the audiobook-feed worker. First match wins.
+#
+# Listing the books changes nothing, so an agent may call it; its answer holds no token.
+# audiobook-feed::feeds::mint returns a feed's token: it is for the person, and denied to agents.
+# Revoking a token closes a feed: it needs approval.
+# Adding a book downloads it from Audible into storage, and a sync can start several such
+# downloads: both are allowed, since they only copy books the person already owns. Taking a book
+# out (and deleting its files) and importing files are left out, so they need approval.
+# audiobook-feed::on-config-change is the settings reload hook
+# and audiobook-feed::on-new-book the observer of audible::on-purchase: agents may call neither.
+# The http routes (audiobook-feed::http::*) are for podcast apps, and each asks for a token.
+#
+# No process loads this file at runtime: the live policy is the approval-gate configuration
+# entry of the deployment. This file records the posture the worker is written for.
+version: 1
+
+rules:
+  - "!audiobook-feed::on-config-change"
+  - "!audiobook-feed::on-new-book"
+  - "!audiobook-feed::feeds::mint"
+  - audiobook-feed::books::list
+  - audiobook-feed::books::add
+  - audiobook-feed::sync

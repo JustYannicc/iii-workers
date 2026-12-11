@@ -1,0 +1,37 @@
+---
+name: audiobook-feed
+description: >-
+  A person's audiobooks as private podcast feeds, one per book and one for the whole library, served from their own engine: copies of the books they own on Audible, kept in storage, new books added as they buy them. Use it when a person wants a book in their podcast app, asks for a feed address, or asks which books are in their feeds.
+---
+
+# audiobook-feed
+
+This worker turns books a person owns into podcast feeds their podcast app plays. Each book is copied once, through `audible::book::download`, into iii's `storage`; the feeds are routes of the engine's `http` worker, at `<privateAddress>/audiobooks/feed` for the library and `<privateAddress>/audiobooks/books/<asin>/feed` per book. Each answers only with its own token, which the person mints and keeps, on a private address; nothing is published, and the copies are for the person's own listening to books they own.
+
+A book copied from Audible is one episode with its chapters inside; a book brought in from elsewhere in parts is one episode per part.
+
+## When to Use
+
+- A person wants a book in their podcast app: `audiobook-feed::books::add` with its ASIN (from `audible::library::list`), then give them the `feed` address once `status` is `ready`, and tell them to mint its token themselves (`iii call audiobook-feed::feeds::mint asin=<asin>`): agents are denied minting, and a token is never asked for, repeated or guessed. A long book answers `copying` for minutes: call again with the same input.
+- A person asks for their feeds or what is in them: `audiobook-feed::books::list`; `library_feed` has every ready book.
+- A person wants a book gone from the feeds: `audiobook-feed::books::remove`; `delete_files: true` also deletes its copy.
+- Audio already in storage (brought over from another server): `audiobook-feed::books::import` with its files in order.
+- A book shows `failed`: its `reason` says why; the next sync tries again within the hour.
+- A person thinks a feed's token leaked: `audiobook-feed::feeds::revoke` (with its `asin`, or none for the library), then they mint a new one.
+
+## Boundaries
+
+- It plays nothing and publishes nothing: the feeds work only in a podcast app that fetches from the person's own device on the engine's network (AntennaPod, Podcast Addict, Apple Podcasts by URL); apps that fetch through their own servers (Overcast, Pocket Casts, Castro) cannot reach it.
+- It copies only books the person owns; Plus loans are not copied.
+- New books are copied when `audible::on-purchase` says so (setting `copy: new`), or every book (`copy: all`); the first copy of a whole library is tens of gigabytes.
+
+## Functions
+
+- `audiobook-feed::books::list` — the books in the feeds, their state and feed addresses
+- `audiobook-feed::books::add` — copy one owned book into the feeds
+- `audiobook-feed::books::remove` — take a book out of the feeds, optionally deleting its copy
+- `audiobook-feed::books::import` — put audio already in storage into the feeds
+- `audiobook-feed::sync` — copy what is due now: books under way, failed ones, and with copy all the rest
+- `audiobook-feed::on-new-book` — observes `audible::on-purchase` to copy a new book at once; not for agents
+- `audiobook-feed::feeds::mint` — a new token for one feed, shown once; for the person, denied to agents
+- `audiobook-feed::feeds::revoke` — close one feed until a new token is minted
