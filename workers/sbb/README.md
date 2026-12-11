@@ -42,7 +42,7 @@ No settings. The SBB login is an account in [`connect`](https://github.com/JustY
 | Disruptions and works | `swiss-open-data::transit::disruptions` |
 | Find a station | `swiss-open-data::transit::stations` |
 
-**Through another route (19 functions, 3 events):**
+**Through another route (20 functions, 3 events):**
 
 | Capability | Function | Route |
 | --- | --- | --- |
@@ -50,7 +50,7 @@ No settings. The SBB login is an account in [`connect`](https://github.com/JustY
 | A ticket's PDF, or its receipt | `sbb::tickets::document` | Web |
 | The person's own offers for a journey: Supersaver, day passes, upgrades, seat reservations, bike and dog day passes, priced with their travelcards | `sbb::offers::list` | Web |
 | Buy a ticket, a reservation or a day pass | `sbb::tickets::quote`, then `sbb::tickets::buy` | Web |
-| Refund a ticket | `sbb::tickets::refund` | Web |
+| Refund a ticket | `sbb::refunds::quote`, then `sbb::tickets::refund` | Web |
 | Travelcards on the SwissPass and their validity | `sbb::travelcards::list` | Web |
 | The person's profile and SwissPass number | `sbb::profile::get` | Web |
 | Travel companions, and buying for them | `sbb::travellers::list`, then `sbb::tickets::buy` | Web |
@@ -83,7 +83,7 @@ No settings. The SBB login is an account in [`connect`](https://github.com/JustY
 2. `sbb::tickets::quote` with the journey and the offer: a quote of exactly what will be bought (journey, product, class, travellers) and the total, with when it expires. It changes nothing at SBB.
 3. `sbb::tickets::buy` with that quote's fields. The call stops at `approval-gate`, which shows them to the person. It buys only when the gate's record says a person allowed this very call; an allow rule, an "approve always" grant or a direct call is refused with `NotThroughApproval`. The quote is used once (`QuoteGone` after, or once it expires), and anything that moved since the quote is refused with `Changed`, naming what.
 
-P+Rail parking works the same way, with `sbb::parking::quote` and `sbb::parking::buy`. Stock `approval-gate` does not yet record a person's decision on a held call, so both purchases refuse with `NotThroughApproval` even with a signed-in session, until it does.
+P+Rail parking works the same way, with `sbb::parking::quote` and `sbb::parking::buy`, and so does a refund, with `sbb::refunds::quote` (the ticket, what SBB pays back and its fee) and `sbb::tickets::refund`. Stock `approval-gate` does not yet record a person's decision on a held call, so purchases and refunds refuse with `NotThroughApproval` even with a signed-in session, until it does.
 
 ## Permissions
 
