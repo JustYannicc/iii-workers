@@ -93,3 +93,30 @@ await test("connect's own failures can be the answer", async () => {
     result._tag === "Failure" && result.failure instanceof SignInRequired
   );
 });
+
+await test("a download the service refuses says why in words, though the answer came as base64", async () => {
+  const file = defineFunction({
+    description: "Reads one file's bytes.",
+    error: notes.Failure,
+    id: "notes::files::read",
+    input: Schema.Struct({ path: Schema.String }),
+    output: Schema.Unknown,
+  });
+  const { run } = withConnect(
+    serve(
+      implement(file, ({ path }) => notes.download({ method: "GET", path }))
+    ),
+    {
+      body: Buffer.from(JSON.stringify({ error: "quota exceeded" })).toString(
+        "base64"
+      ),
+      status: 403,
+    },
+    { service: notes.service }
+  );
+  const result = await run(call(file, { path: "/files/1" }).pipe(Effect.flip));
+  assert.ok(
+    result._tag === "Success" && result.success instanceof ServiceRefused
+  );
+  assert.equal(result.success.reason, "quota exceeded");
+});

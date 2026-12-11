@@ -48,7 +48,7 @@ Entry `greeter` in iii's configuration worker. Change it with `configuration::se
 
 ## Console page
 
-A **Greeter** page in iii's console: type a name, see the greeting `greeter::greet` gives it (read again whenever the greeting word changes in iii's settings, wherever it was changed), and welcome the name through `greeter::welcome`. It is drawn with iii's own components (`@iii-dev/console-ui`), and its state, reads and calls are Effect atoms over the worker's own contracts ([`iii-effect-ui`](https://github.com/JustYannicc/iii-workers/tree/main/packages/iii-effect-ui)). `pnpm --filter greeter build:ui` builds it into `ui/dist`, which `greeter::ui-content` hands to the console.
+A **Greeter** page in iii's console: type a name, see the greeting `greeter::greet` gives it (read again whenever the greeting word changes in iii's settings, wherever it was changed), and welcome the name through `greeter::welcome`. It is drawn with iii's own components (`@iii-dev/console-ui`), and its state, reads and calls are Effect atoms over the worker's own contracts ([`iii-effect-ui`](https://github.com/JustYannicc/iii-workers/tree/main/packages/iii-effect-ui)). `pnpm --filter greeter build:ui` builds it into `ui/dist`, which `greeter::ui-content` hands to the console. Its id is `greeter-greeting`, the console's `<worker>-<name>`; a console tab that had it open under its earlier id, `greeter`, shows "Waiting for worker page" until the page is opened again from the list.
 
 ## Permissions
 

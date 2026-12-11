@@ -49,9 +49,15 @@ Every function takes `account`, the name of a connected Sample Service account, 
 | `ServiceRefused` | Sample Service answered with an error | Read its `reason` |
 | `UnexpectedAnswer` | Sample Service answered with something this worker cannot read | For a change, look before sending it again: it may have happened |
 
+## Console page
+
+A **Sample Service** page in iii's console lists the default account's items. When connect has no account for it, or the account must sign in again, the page says so and links to connect's sign-in. It is drawn with iii's own components (`@iii-dev/console-ui`); its data is an Effect atom over `sample-service::items::list`'s contract ([`iii-effect-ui`](https://github.com/JustYannicc/iii-workers/tree/main/packages/iii-effect-ui)). `pnpm --filter sample-service build:ui` builds it into `ui/dist`, which `sample-service::ui-content` hands to the console.
+
+The page calls `sample-service::items::list` and nothing else, and carries no other worker's contracts: its contracts take connect's failures and the account field from `connect/service-contract`, so the built page holds one function id, its own (190 KB, 65 KB gzipped). A service's page calls its own worker's functions only, never `connect::request` nor anything that hands out a credential. The sign-in link is checked with connect's `whyNotOpen` (`connect/sign-in-link`) before it is shown, as connect's Accounts page checks its own: https, or the machine itself.
+
 ## Permissions
 
-`sample-service::items::list` only reads, so agents may call it without approval.
+`sample-service::items::list` only reads, so agents may call it without approval; so may `sample-service::ui-content`, which only hands out the console page.
 
 ## Files
 
@@ -61,6 +67,7 @@ Every function takes `account`, the name of a connected Sample Service account, 
 | `src/contracts.ts` | The functions' contracts and the shape of an item |
 | `src/functions.ts` | The handlers                                      |
 | `tests/`           | The handlers against a stand-in for connect       |
+| `ui/`              | The console page                                  |
 
 ## What this template shows
 
@@ -72,11 +79,11 @@ Every function takes `account`, the name of a connected Sample Service account, 
 | A secret by reference: a person picks the key's `secret://` place on connect's page; no key is ever pasted or held here | `src/service.ts`, Configuration above |
 | One request through connect per function, decoded with the contract's schema | `src/functions.ts` |
 | Numbers as `Schema.Int` with bounds, an optional `account` that defaults | `src/contracts.ts` |
-| Typed failures shared with connect (`ServiceRefused`, …) | `src/contracts.ts` |
+| Typed failures shared with connect (`ServiceRefused`, …) and the `account` field, from `connect/service-contract`, so the contracts and the page carry nothing of connect that runs | `src/contracts.ts` (`named`, `serviceContract`) |
 | `defineFunction` from `iii-effect/contract`, which needs no Node | `src/contracts.ts` |
-| No console page: a service worker's contracts reach Node through `connect/service`, so a page cannot import them; `workers/greeter` shows a page | — |
 | What the function learned on the wide event, beside the account connect's kit records | `src/functions.ts` |
 | Trace payloads off: a person's data stays out of the engine's traces | `src/index.ts` |
 | Tests against `connect/testing`, the stand-in connect exports on purpose as its `testing` entry: what is sent, what comes back | `tests/functions.test.ts` |
+| A page in iii's console reading a function through its contract, a connect failure shown with its sign-in link | `ui/page.tsx`, `ui/src/state.ts`, `ui/src/page.tsx`, `tests/page.test.ts` |
 | Permissions: reads allowed, writes left to approval | `iii-permissions.yaml` |
 | A skill in iii's layout, and a README that is a registry page | `skills/SKILL.md`, this file |

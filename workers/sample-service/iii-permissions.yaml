@@ -9,3 +9,5 @@ version: 1
 
 rules:
   - sample-service::items::list
+  # Hands iii's console the worker's page; it holds nothing private.
+  - sample-service::ui-content

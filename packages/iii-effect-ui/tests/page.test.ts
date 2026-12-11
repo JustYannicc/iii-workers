@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { Effect, Schema } from "effect";
+import { Effect, Schema, Stream } from "effect";
 import { Atom, AtomRegistry } from "effect/reactivity";
+import * as TestClock from "effect/testing/TestClock";
 import { defineFunction } from "iii-effect/contract";
 
-import { action, query } from "../src/index.ts";
+import { action, changes, consoleWorker, query } from "../src/index.ts";
 import { fakeConsole, typedFailure } from "../src/testing.ts";
 
 class BlankName extends Schema.TaggedError<BlankName>()("BlankName", {
@@ -155,4 +156,78 @@ await test("a query's call options reach the console, its timeout in millisecond
   registry.mount(greetings);
   await Effect.runPromise(AtomRegistry.getResult(registry, greetings));
   assert.deepEqual(console.timeouts, [20_000]);
+});
+
+/** A stand-in for the browser's window or document: listeners by event, fired by `fire`. */
+const target = () => {
+  const listeners = new Map<string, Set<() => void>>();
+  return {
+    addEventListener: (type: string, listener: () => void) => {
+      const set = listeners.get(type) ?? new Set();
+      set.add(listener);
+      listeners.set(type, set);
+    },
+    fire: (type: string) => {
+      for (const listener of listeners.get(type) ?? []) {
+        listener();
+      }
+    },
+    hidden: false,
+    removeEventListener: (type: string, listener: () => void) => {
+      listeners.get(type)?.delete(listener);
+    },
+  };
+};
+
+await test("coming back to the tab reads once, though focus and visibilitychange both fire", async () => {
+  const win = target();
+  const doc = target();
+  Reflect.set(globalThis, "window", win);
+  Reflect.set(globalThis, "document", doc);
+  try {
+    const console = fakeConsole(() => ({}));
+    const reads = await Effect.runPromise(
+      Effect.gen(function* returns() {
+        let count = 0;
+        yield* changes([]).pipe(
+          Stream.runForEach((seen) =>
+            Effect.sync(() => {
+              count = seen;
+            })
+          ),
+          Effect.forkChild
+        );
+        // Let the listeners attach.
+        yield* Effect.yieldNow;
+        yield* Effect.yieldNow;
+        const after: number[] = [];
+        // The stream hands each count on a turn later.
+        const settled = Effect.gen(function* settle() {
+          yield* Effect.yieldNow;
+          yield* Effect.yieldNow;
+          after.push(count);
+        });
+        win.fire("focus");
+        doc.fire("visibilitychange");
+        yield* settled;
+        // Still within the second: the same return.
+        yield* TestClock.adjust("900 millis");
+        win.fire("focus");
+        yield* settled;
+        // A return of its own.
+        yield* TestClock.adjust("2 seconds");
+        doc.fire("visibilitychange");
+        yield* settled;
+        return after;
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(consoleWorker(console.iii)),
+        Effect.provide(TestClock.layer())
+      )
+    );
+    assert.deepEqual(reads, [1, 1, 2]);
+  } finally {
+    Reflect.deleteProperty(globalThis, "window");
+    Reflect.deleteProperty(globalThis, "document");
+  }
 });

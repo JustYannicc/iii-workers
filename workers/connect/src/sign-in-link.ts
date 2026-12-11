@@ -1,0 +1,38 @@
+// Whether a sign-in link connect gave can open in the person's browser: a page that links to a
+// sign-in checks it here first, connect's Accounts page and every service's page alike
+// (`connect/sign-in-link`). Pure, so a page and its tests use it as it is.
+
+const LOOPBACK = new Set(["127.0.0.1", "localhost", "[::1]"]);
+
+/**
+ * The address to open, or why it cannot be: not an address, not https (plain http only on the
+ * machine itself), or connect's own machine while this console runs on another (public_url not
+ * set), where the person's browser would find nothing.
+ */
+export const whyNotOpen = (
+  url: string,
+  consoleHost: string
+): { readonly href: string } | { readonly why: string } => {
+  if (!URL.canParse(url)) {
+    return {
+      why: `connect gave a sign-in link that is not an address (${url}). Check public_url in connect's settings.`,
+    };
+  }
+  const parsed = new URL(url);
+  const loopback = LOOPBACK.has(parsed.hostname);
+  // Services accept a sign-in's return only over https, or on the machine itself.
+  if (
+    parsed.protocol !== "https:" &&
+    !(parsed.protocol === "http:" && loopback)
+  ) {
+    return {
+      why: `connect gave a sign-in link that is not https (${url}). Set public_url in connect's settings to the https address a browser reaches the engine's http worker at.`,
+    };
+  }
+  if (loopback && !LOOPBACK.has(consoleHost)) {
+    return {
+      why: `connect's sign-in links point at ${parsed.host}, the engine's own machine, which this browser cannot reach. Set public_url in connect's settings to the address a browser reaches the engine's http worker at.`,
+    };
+  }
+  return { href: parsed.href };
+};

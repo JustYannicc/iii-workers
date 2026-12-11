@@ -7,7 +7,9 @@
   "exports": {
     "./contracts": "./src/contracts.ts",
     "./service": "./src/kit.ts",
-    "./testing": "./src/testing.ts"
+    "./testing": "./src/testing.ts",
+    "./sign-in-link": "./src/sign-in-link.ts",
+    "./service-contract": "./src/service-contract.ts"
   },
   "scripts": {
     "dev": "node --env-file-if-exists=../../.env --watch src/index.ts",
