@@ -406,6 +406,8 @@ The session lives in iii's state worker (scope `sessions.<worker>.<name>`, with 
 | `CallFailed`, `ObserveFailed` | The failures the package adds. `CallFailed` is a schema, so a contract can declare it. |
 | `viewReader`, `viewFiles`, `ViewResource`, `NoSuchView`, `viewUri`, `viewReaderId`, `VIEW_MIME` | A worker's `ui-read` contract and its answer; where views are read from in tests; the `ui://` address and reader id of a view. See [Views](#views). |
 | `iii-effect/contract` | What a contract needs and nothing that needs Node: `defineFunction`, `Facts`, `CallFailed`, `ObserveFailed` and the contract types. A worker's `src/contracts.ts` imports from here, so its console page, views and apps can import the worker's own contracts and call its functions with them. `pnpm check:worker` says when an import could move here; `node scripts/contract-imports.ts` moves it. |
+| `consolePage`, `uiContent`, `uiContentId`, `UiAssetMissing` | A worker's page in iii's console: `consolePage(new URL("../ui/dist/", import.meta.url))` serves what `ui/build.mjs` built through `<worker>::ui-content`, offered with one `ade::ui::asset` observer per file. The page itself is built with [`iii-effect-ui`](../iii-effect-ui/README.md). |
+| `iii-effect/client` | `call`, `observe`, `reconnects` and `IIIWorker`, with nothing that needs Node: a page provides its own `IIIWorker` (`iii-effect-ui` does, over iii's console) and calls functions exactly as a worker does. |
 | `iii-effect/state` | Contracts for the part of iii's `state` worker the package and its adapters use: `stateGet`, `stateSet`, `stateSwap` (compare-and-set), `stateTake` (delete), `stateList`, `stateKeys`. |
 
 ## What happens on each invocation
@@ -469,6 +471,8 @@ The wide event's lifetime is the invocation's lifetime, which this package owns:
 | File | For |
 | --- | --- |
 | `src/contract.ts` | Contracts, schema-to-format derivation, the non-finite number check |
+| `src/console-page.ts` | `consolePage`: a worker's page in iii's console |
+| `src/client-entry.ts`, `src/wire-call.ts` | `iii-effect/client`, and the caller's half of the failure wire format |
 | `src/contract-entry.ts`, `src/failures.ts`, `src/is-record.ts` | `iii-effect/contract`, and the parts of it kept apart from modules that need Node |
 | `src/wire.ts` | The failure wire format, the workaround [docs/upstream.md](../../docs/upstream.md) says should go |
 | `src/host-paths.ts` | Taking this host's paths out of text that leaves the process |

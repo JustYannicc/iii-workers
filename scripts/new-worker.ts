@@ -26,6 +26,8 @@ scaffold({
   // worker layer at once, and appears nowhere else.
   renames: [
     [/\bgreeter\b/gu, name],
+    // The console page's title.
+    [/\bGreeter\b/gu, `${name.charAt(0).toUpperCase()}${name.slice(1)}`],
     // What the template shows is about the template, not the copy.
     [/\n## What this template shows\n[\s\S]*$/gu, "\n"],
   ],
@@ -42,6 +44,9 @@ passes every check as it is. To make it yours, change:
   src/index.ts            the functions served, and the worker's description
   views/greet.html        what an MCP host shows with greet's result; keep a view, rename it, or
                           delete views/ and the view: line in src/contracts.ts
+  ui/                     its page in iii's console: ui/src/state.ts (atoms over the contracts),
+                          ui/src/page.tsx (iii's components); with no page, delete ui/, the
+                          consolePage line in src/index.ts and the ui-content permission
   tests/                  tests of the new handlers on testLayer
   iii.worker.yaml         description and tags (the description also in src/index.ts)
   README.md               the registry page, in iii's order: Install, Quickstart, Configuration,

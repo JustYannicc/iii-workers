@@ -1,0 +1,8 @@
+// The ids iii-effect builds from a worker's name, for the worker, its page and the checks alike.
+// No Node here: a page names them too.
+
+/** The function the configuration worker's change events reach: it re-reads the settings. */
+export const configChangeId = (worker: string) => `${worker}::on-config-change`;
+
+/** The function iii's console reads a worker's page through. */
+export const uiContentId = (worker: string) => `${worker}::ui-content`;

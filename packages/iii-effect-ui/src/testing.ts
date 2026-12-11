@@ -1,0 +1,90 @@
+// `iii-effect-ui/testing`: the console tab's engine client, in memory, for a page's tests. Calls
+// answer from `answer` (return the output, or throw the failure as the console would reject),
+// handlers and observers are kept, and `fire` runs what observes a function, as the engine does
+// after it was called.
+import type { ExtensionIii, ObserveSource } from "@iii-dev/console-ui";
+import { constVoid } from "effect/Function";
+import { AtomRegistry } from "effect/reactivity";
+import { ENVELOPE_KEY, FORMAT } from "iii-effect/client";
+
+import { consoleClient } from "./page.ts";
+
+export const BROWSER = "console-test";
+
+/**
+ * A typed failure as a worker sends it: the envelope iii-effect puts in the rejected call's
+ * message, `origin` being the function that failed. Throw it from `answer`.
+ */
+export const typedFailure = (origin: string, failure: unknown) =>
+  new Error(
+    `{${JSON.stringify(ENVELOPE_KEY)}:${FORMAT},"origin":${JSON.stringify(origin)},"failure":${JSON.stringify(failure)}}`
+  );
+
+export const fakeConsole = (
+  answer: (functionId: string, payload: unknown) => unknown
+) => {
+  const handlers = new Map<string, () => void | Promise<void>>();
+  const observers: { readonly source: string; readonly target: string }[] = [];
+  const calls: { readonly functionId: string; readonly payload: unknown }[] =
+    [];
+  let refuseObserve = false;
+  const call = async <T>(
+    functionId: string,
+    payload?: Record<string, unknown>
+  ): Promise<T> => {
+    calls.push({ functionId, payload });
+    // Answered a turn later, as the engine would.
+    const value: unknown = await Promise.resolve(answer(functionId, payload));
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the fake answers for every T.
+    return value as T;
+  };
+  const on: ExtensionIii["on"] = (functionId, handler) => {
+    const id = `${functionId}::${BROWSER}`;
+    handlers.set(id, async () => {
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- what observes a change that carries nothing is sent nothing.
+      await handler(undefined as never);
+    });
+    return () => {
+      handlers.delete(id);
+    };
+  };
+  const iii: ExtensionIii = {
+    addConnectionStateListener: () => constVoid,
+    browserId: BROWSER,
+    call,
+    observe: (source: string | ObserveSource, target: string) => {
+      if (refuseObserve) {
+        throw new Error("observe refused");
+      }
+      const entry = {
+        source: typeof source === "string" ? source : source.function_id,
+        target,
+      };
+      observers.push(entry);
+      return () => {
+        observers.splice(observers.indexOf(entry), 1);
+      };
+    },
+    on,
+    // oxlint-disable-next-line typescript/no-deprecated -- ExtensionIii still declares it.
+    trigger: call,
+  };
+  return {
+    calls,
+    fire: async (functionId: string) => {
+      await Promise.all(
+        observers
+          .filter((observer) => observer.source === functionId)
+          .map(async (observer) => await handlers.get(observer.target)?.())
+      );
+    },
+    iii,
+    observers,
+    /** A registry whose atoms reach the engine through this console. */
+    registry: () =>
+      AtomRegistry.make({ initialValues: [[consoleClient, iii]] }),
+    refuseObserve: () => {
+      refuseObserve = true;
+    },
+  };
+};

@@ -1,5 +1,5 @@
 import { Layer } from "effect";
-import { layer, runMain, serve } from "iii-effect";
+import { consolePage, layer, runMain, serve } from "iii-effect";
 
 import manifest from "../package.json" with { type: "json" };
 import { greetLive, shoutLive, welcomeLive } from "./greet.ts";
@@ -13,8 +13,11 @@ const worker = layer({
   version: manifest.version,
 });
 
+// Its page in iii's console: ui/build.mjs writes ui/dist, which pnpm pack-worker ships beside the code.
+const page = consolePage(new URL("../ui/dist/", import.meta.url));
+
 runMain(
-  serve(greetLive, welcomeLive, shoutLive).pipe(
+  Layer.mergeAll(serve(greetLive, welcomeLive, shoutLive), page).pipe(
     Layer.provide(settings.layer),
     Layer.provide(worker)
   )
