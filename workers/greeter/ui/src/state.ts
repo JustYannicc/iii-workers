@@ -1,7 +1,7 @@
 // The page's state, data and calls, as Effect atoms: no React here, so tests read them directly.
 // Each call goes through the worker's own contract (src/contracts.ts), typed failures included.
-import { Duration } from "effect";
-import { Atom } from "effect/reactivity";
+import * as Duration from "effect/Duration";
+import * as Atom from "effect/reactivity/Atom";
 import { action, query } from "iii-effect-ui";
 import { configChangeId } from "iii-effect/client";
 

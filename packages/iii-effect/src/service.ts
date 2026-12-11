@@ -1,8 +1,11 @@
 // The worker as Effect code sees it: offer functions, send calls, observe. `layer` implements it
 // over the iii SDK, `testLayer` in memory. Nothing here names an SDK type.
-import { Context } from "effect";
-import type { Duration, Effect, Scope, Stream } from "effect";
+import * as Context from "effect/Context";
+import type * as Duration from "effect/Duration";
+import type * as Effect from "effect/Effect";
 import { constUndefined, constVoid } from "effect/Function";
+import type * as Scope from "effect/Scope";
+import type * as Stream from "effect/Stream";
 
 import type { CallFailed, ObserveFailed, WorkerStopped } from "./failures.ts";
 

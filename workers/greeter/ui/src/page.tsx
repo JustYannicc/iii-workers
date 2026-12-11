@@ -10,8 +10,8 @@ import {
   StatusPanel,
 } from "@iii-dev/console-ui";
 import type { PageRenderProps } from "@iii-dev/console-ui";
-import { Option } from "effect";
-import { AsyncResult } from "effect/reactivity";
+import * as Option from "effect/Option";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useAtom, useAtomValue } from "iii-effect-ui/react";
 import { Hand } from "lucide-react";
 

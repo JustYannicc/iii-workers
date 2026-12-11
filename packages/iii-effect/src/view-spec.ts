@@ -1,6 +1,6 @@
 // What `view:` and `visibility:` on a contract say, checked when the contract is defined. The rest
 // of views (the metadata, the HTML, `<worker>::ui-read`) is in view.ts.
-import { Schema } from "effect";
+import * as Schema from "effect/Schema";
 
 /** Who may call a function in an app with views: the model, the app's views, or both. */
 export const VISIBILITIES = ["model", "app"] as const;
