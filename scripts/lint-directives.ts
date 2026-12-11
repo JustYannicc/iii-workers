@@ -8,8 +8,8 @@
 // An `@effect-diagnostics-next-line` directive turns Effect's diagnostics off for one line of the
 // type check. Each says why after ` -- `, and the rules they turn off are counted exactly per file
 // in EFFECT_SUPPRESSIONS: one more, or one fewer, fails until the list says so, so the list only
-// shrinks. A directive for the whole file is refused. tsrs itself reports one that suppresses
-// nothing.
+// shrinks. A directive for the whole file is refused. tsrs itself warns about a directive none of
+// whose rules takes effect (TS377000), which fails the check.
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -21,10 +21,14 @@ const FILE_LEVEL = /^\s*(?:\/\*|\/\/)\s*oxlint-disable(?![\w-])/u;
 const EFFECT_DIRECTIVE = /^@effect-diagnostics(?<site>-next-line)?(?=\s)/u;
 
 /**
- * A `rule:setting` anywhere after the name, as tsrs reads them: before or after other words, and
- * after a comma. A directive with none is words about one.
+ * A `rule:setting` anywhere after the name, as tsrs reads them: before or after other words, after
+ * the reason, after a comma, in any case. A directive with none is words about one.
  */
-const RULE = /(?:\w+|\*):\w+(?:-\w+)?/gu;
+const RULE =
+  /(?:[a-z]\w*|\*):(?:off|error|warning|suggestion|message|skip-file)(?![\w-])/giu;
+
+/** A rule turned off at one site, by name. */
+const NAMED_OFF = /^[a-z]\w*:off$/iu;
 
 /** Why it is there, after the last rule. */
 const REASON = /^\s+--\s+\S/u;
@@ -87,7 +91,7 @@ export const effectSuppressionProblems = (
         ]
       : []),
     ...rules
-      .filter((rule) => !/^\w+:off$/u.test(rule))
+      .filter((rule) => !NAMED_OFF.test(rule))
       .map(
         (rule) =>
           `${file}:${number}: ${rule} is not one named rule :off (* is every rule, skip-file the whole file, a severity hides as much). Fix: \`<rule>:off\` on the line before the site`

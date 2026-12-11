@@ -105,8 +105,11 @@ export const tsrsTarget = (
 /** Whether @effect/tsgo ships tsrs for `target`. */
 export const shipsTsrs = (target: string) => TSRS_TARGETS.has(target);
 
-/** Why tsrs cannot run here, or undefined when it can. */
-const tsrsMissing = (): string | undefined => {
+/**
+ * Where tsrs runs: `skip` names a platform @effect/tsgo ships no tsrs for; `broken` says its build
+ * for this platform is missing from node_modules, which fails the check rather than pass unchecked.
+ */
+const tsrsHere = (): { skip?: string; broken?: string } => {
   const report: unknown = process.report.getReport();
   const header =
     isRecord(report) && isRecord(report.header) ? report.header : {};
@@ -116,16 +119,21 @@ const tsrsMissing = (): string | undefined => {
     header.glibcVersionRuntime
   );
   if (!shipsTsrs(target)) {
-    return `${target}, for which @effect/tsgo ships no tsrs`;
+    return {
+      skip: `tsrs skipped on ${target}, for which @effect/tsgo ships no tsrs; tsc still checks.`,
+    };
   }
+  const platformPackage = `@effect/tsgo-${process.platform}-${process.arch}`;
   try {
     // From where pnpm keeps @effect/tsgo, beside its platform packages.
     createRequire(realpathSync(EFFECT_TSGO)).resolve(
-      `@effect/tsgo-${process.platform}-${process.arch}/package.json`
+      `${platformPackage}/package.json`
     );
-    return undefined;
+    return {};
   } catch {
-    return `${target}, whose @effect/tsgo package is not installed`;
+    return {
+      broken: `${platformPackage} is not installed, though @effect/tsgo ships tsrs for ${target}: an optional dependency that failed to install. Fix: pnpm install`,
+    };
   }
 };
 
@@ -249,10 +257,14 @@ const main = async () => {
       return found.map((tsconfig) => ({ dir, tsconfig }));
     }),
   ];
-  const missing = tsrsMissing();
-  if (missing !== undefined) {
-    console.log(`tsrs skipped on ${missing}; tsc still checks.`);
+  const { skip, broken } = tsrsHere();
+  if (skip !== undefined) {
+    console.log(skip);
   }
+  if (broken !== undefined) {
+    unreadable.push(broken);
+  }
+  const runTsrs = skip === undefined && broken === undefined;
   const started = performance.now();
   const problems = await pooled(
     projects.map(({ dir, tsconfig }) => async () => {
@@ -260,7 +272,7 @@ const main = async () => {
       const args = ["--noEmit", "--pretty", "false", "-p", tsconfig];
       const [tsc, tsrs] = await Promise.all([
         check([TSC, ...args], cwd),
-        missing === undefined
+        runTsrs
           ? check([EFFECT_TSGO, "tsrs", ...args], cwd)
           : Promise.resolve(undefined),
       ]);
@@ -282,7 +294,7 @@ const main = async () => {
     return;
   }
   console.log(
-    `${projects.length} projects: tsc passes${missing === undefined ? ", tsrs agrees, and Effect's diagnostics are clean" : ""} (${seconds} s).`
+    `${projects.length} projects: tsc passes${runTsrs ? ", tsrs agrees, and Effect's diagnostics are clean" : ""} (${seconds} s).`
   );
 };
 

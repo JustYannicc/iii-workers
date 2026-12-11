@@ -409,6 +409,26 @@ await test("@effect-diagnostics directives say why, and are counted exactly", ()
     sneaky[0] ?? "",
     /^a\.ts:1: .*without a reason after its last rule/u
   );
+  // A colon in the reason is not a rule; tsrs honours :OFF; a severity hides as :off does.
+  assert.deepEqual(
+    effectSuppressionProblems(
+      "a.ts",
+      [
+        `// ${directive}-next-line schemaNumber:off -- ratio 1:2, node:test`,
+        `// ${directive}-next-line floatingEffect:OFF -- why`,
+      ].join("\n"),
+      2
+    ),
+    []
+  );
+  assert.match(
+    effectSuppressionProblems(
+      "a.ts",
+      `// ${directive}-next-line schemaNumber:suggestion -- why\n`,
+      1
+    )[0] ?? "",
+    /schemaNumber:suggestion is not one named rule :off/u
+  );
   // Words about directives are not directives.
   assert.deepEqual(
     effectSuppressionProblems(

@@ -5,7 +5,8 @@
 // `isFinite`, which the diagnostic accepts, and a line under a `schemaNumber:off` directive. Only
 // `Schema.`-qualified uses change; an alias (`S.Number`) is yours. Whether a number is an integer
 // is a judgement, so `Schema.Int` stays yours too: read the diff.
-// Rerunnable; a second run changes nothing.
+// The scanner that keeps comments and strings out does not know regular expression literals: a
+// quote or backtick inside one can throw it off. Rerunnable; a second run changes nothing.
 //   pnpm schema-number                    every tracked TypeScript file
 //   pnpm schema-number workers/notes      the files under these paths
 //   pnpm schema-number --check            list what it would change, and fail if anything
