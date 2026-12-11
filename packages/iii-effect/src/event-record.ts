@@ -1,19 +1,21 @@
-// A prepared wide event sent to the engine as an OpenTelemetry log record in its own trace.
-import { SeverityNumber, getLogger } from "@iii-dev/helpers/observability";
-import { ROOT_CONTEXT, TraceFlags, trace } from "@opentelemetry/api";
-import type { DrainContext, WideEvent } from "evlog";
+// A prepared wide event sent to the engine's own log functions, in its own trace.
+import type { DrainContext, LogLevel, WideEvent } from "evlog";
 
 import { jsonSafe } from "./event-safe.ts";
 import { isRecord } from "./is-record.ts";
+import type { CallVoid } from "./sdk-client.ts";
 
-const SEVERITY: Record<string, SeverityNumber> = {
-  debug: SeverityNumber.DEBUG,
-  error: SeverityNumber.ERROR,
-  fatal: SeverityNumber.FATAL,
-  info: SeverityNumber.INFO,
-  trace: SeverityNumber.TRACE,
-  warn: SeverityNumber.WARN,
+// The engine has no `fatal`: such an event goes to `error`, and its own level stays in the data.
+const LOG_FUNCTION: Record<LogLevel, string> = {
+  debug: "engine::log::debug",
+  error: "engine::log::error",
+  fatal: "engine::log::error",
+  info: "engine::log::info",
+  trace: "engine::log::trace",
+  warn: "engine::log::warn",
 };
+
+const isLogLevel = (level: string): level is LogLevel => level in LOG_FUNCTION;
 
 type Attribute = string | number | boolean;
 
@@ -43,7 +45,7 @@ export const flatten = (
   return out;
 };
 
-// Only these become attributes, to group and filter by; the whole event is the body.
+// Only these become attributes, to group and filter by; the whole event is the message.
 const ATTRIBUTE_KEYS = ["action", "failure", "iii", "outcome", "session"];
 
 const isTraceId = (value: unknown): value is string =>
@@ -51,61 +53,82 @@ const isTraceId = (value: unknown): value is string =>
 const isSpanId = (value: unknown): value is string =>
   typeof value === "string" && /^[0-9a-f]{16}$/u.test(value);
 
+/** The call that stores one wide event: which `engine::log::*` function, and its input. */
+export interface EngineLog {
+  readonly functionId: string;
+  readonly payload: {
+    readonly message: string;
+    readonly data: Record<string, Attribute>;
+    readonly service_name?: string;
+    readonly trace_id?: string;
+    readonly span_id?: string;
+  };
+}
+
 /**
- * A prepared wide event (see `prepareEvent`) as an OpenTelemetry log record: the whole event in
- * the body, its key fields as attributes.
+ * A prepared wide event (see `prepareEvent`) as an `engine::log::*` call: the whole event as the
+ * message, its key fields as the record's attributes. The engine stamps the record with the time
+ * it receives the call and has no `fatal`, so the event's own `timestamp` and `level` are
+ * attributes too.
  */
-export const toLogRecord = (event: WideEvent) => {
+export const toEngineLog = (event: WideEvent): EngineLog => {
   const safe: Record<string, unknown> = event;
   const { traceId, spanId } = safe;
-  const context =
-    isTraceId(traceId) && isSpanId(spanId)
-      ? trace.setSpanContext(ROOT_CONTEXT, {
-          spanId,
-          traceFlags: TraceFlags.SAMPLED,
-          traceId,
-        })
-      : undefined;
   const keyFields = Object.fromEntries(
     ATTRIBUTE_KEYS.filter((key) => key in safe).map((key) => [key, safe[key]])
   );
   const level = typeof safe.level === "string" ? safe.level : "info";
-  const timestamp = new Date(String(safe.timestamp));
   return {
-    attributes: { ...flatten(keyFields), "evlog.wide_event": true },
-    body: JSON.stringify(safe),
-    severityNumber: SEVERITY[level] ?? SeverityNumber.INFO,
-    severityText: level.toUpperCase(),
-    timestamp: Number.isNaN(timestamp.getTime()) ? new Date() : timestamp,
-    ...(context === undefined ? {} : { context }),
+    functionId: isLogLevel(level) ? LOG_FUNCTION[level] : LOG_FUNCTION.info,
+    payload: {
+      data: {
+        ...flatten(keyFields),
+        "evlog.wide_event": true,
+        level,
+        timestamp: String(safe.timestamp),
+      },
+      message: JSON.stringify(safe),
+      ...(typeof safe.service === "string"
+        ? { service_name: safe.service }
+        : {}),
+      ...(isTraceId(traceId) && isSpanId(spanId)
+        ? { span_id: spanId, trace_id: traceId }
+        : {}),
+    },
   };
 };
 
-/**
- * evlog drain into the engine's observability: the SDK's OpenTelemetry log exporter carries the
- * record to the engine, which stores it (`engine::logs::list`) and shows it in the console.
- * With OpenTelemetry off there is no exporter, and evlog's own console output is the only copy.
- * An event that cannot be turned into a record still arrives, as its core fields and the reason.
- */
-export const engineDrain = ({ event }: DrainContext): void => {
-  const logger = getLogger();
-  if (!logger) {
-    return;
-  }
+/** What arrives when an event cannot be turned into a call: its core fields and the reason. */
+const drainErrorLog = (event: WideEvent, error: unknown): EngineLog => ({
+  functionId: LOG_FUNCTION.error,
+  payload: {
+    data: { "evlog.drain_error": true, "evlog.wide_event": true },
+    message: JSON.stringify({
+      action: String(event.action),
+      drainError: String(error),
+      level: "error",
+      traceId: String(event.traceId),
+    }),
+  },
+});
+
+const engineLogOf = (event: WideEvent): EngineLog => {
   try {
-    logger.emit(toLogRecord(event));
+    return toEngineLog(event);
   } catch (error) {
-    logger.emit({
-      attributes: { "evlog.drain_error": true, "evlog.wide_event": true },
-      body: JSON.stringify({
-        action: String(event.action),
-        drainError: String(error),
-        level: "error",
-        traceId: String(event.traceId),
-      }),
-      severityNumber: SeverityNumber.ERROR,
-      severityText: "ERROR",
-      timestamp: new Date(),
-    });
+    return drainErrorLog(event, error);
   }
 };
+
+/**
+ * evlog drain into the engine's logs: each event is one `engine::log::*` call through the worker's
+ * own client, sent without waiting for an answer, so it arrives whether or not the worker exports
+ * OpenTelemetry. The engine stores it (`engine::logs::list`) and hands it to `observability::on-log`
+ * observers.
+ */
+export const engineDrain =
+  (send: CallVoid) =>
+  async ({ event }: DrainContext): Promise<void> => {
+    const log = engineLogOf(event);
+    await send(log.functionId, log.payload);
+  };

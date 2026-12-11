@@ -1,10 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { trace } from "@opentelemetry/api";
 import type { WideEvent } from "evlog";
 
-import { toLogRecord } from "../src/event-record.ts";
+import { engineDrain, toEngineLog } from "../src/event-record.ts";
 import { MAX_EVENT_BYTES, prepareEvent } from "../src/event-safe.ts";
 import { at } from "./events.ts";
 
@@ -27,30 +26,55 @@ const event: WideEvent = {
 const record = (raw: WideEvent) => {
   const prepared: WideEvent = { ...raw };
   prepareEvent({ event: prepared });
-  return toLogRecord(prepared);
+  return toEngineLog(prepared);
 };
-const bodyOf = (raw: WideEvent): unknown => JSON.parse(record(raw).body);
+const bodyOf = (raw: WideEvent): unknown =>
+  JSON.parse(record(raw).payload.message);
 
-await test("a wide event becomes a log record in its own trace, its key fields as attributes", () => {
+await test("a wide event becomes an engine::log call in its own trace, its key fields as data", () => {
   const log = record(event);
-  assert.equal(log.body, JSON.stringify(event));
-  assert.equal(log.severityText, "INFO");
-  assert.ok(log.context !== undefined);
-  assert.equal(trace.getSpanContext(log.context)?.traceId, event.traceId);
-  assert.deepEqual(log.attributes, {
+  assert.equal(log.functionId, "engine::log::info");
+  assert.equal(log.payload.message, JSON.stringify(event));
+  assert.equal(log.payload.trace_id, event.traceId);
+  assert.equal(log.payload.span_id, event.spanId);
+  assert.equal(log.payload.service_name, "greeter");
+  assert.deepEqual(log.payload.data, {
     action: "greeter::greet",
     "evlog.wide_event": true,
     "iii.caller.worker": "caller",
     "iii.function": "greeter::greet",
+    level: "info",
     outcome: "success",
+    timestamp: "2026-12-04T12:00:00.000Z",
   });
 });
 
-await test("an event without a valid trace id is still recorded, outside any trace", () => {
-  assert.equal(record({ ...event, traceId: "nope" }).context, undefined);
+await test("an event without a valid trace id is still recorded, naming no trace", () => {
+  const log = record({ ...event, traceId: "nope" });
+  assert.equal(log.payload.trace_id, undefined);
+  assert.equal(log.payload.span_id, undefined);
 });
 
-await test("an event JSON cannot hold becomes a record anyway", () => {
+await test("a fatal event goes to engine::log::error and keeps fatal in its data", () => {
+  const log = record({ ...event, level: "fatal" });
+  assert.equal(log.functionId, "engine::log::error");
+  assert.equal(log.payload.data.level, "fatal");
+});
+
+await test("the drain sends each event as one engine::log call without waiting for an answer", async () => {
+  const calls: unknown[] = [];
+  const drain = engineDrain(async (functionId, payload) => {
+    calls.push({ functionId, payload });
+    await Promise.resolve();
+  });
+  const prepared: WideEvent = { ...event };
+  prepareEvent({ event: prepared });
+  await drain({ event: prepared });
+  assert.equal(calls.length, 1);
+  assert.deepEqual(calls[0], toEngineLog(prepared));
+});
+
+await test("an event JSON cannot hold becomes an engine::log call anyway", () => {
   const cycle: Record<string, unknown> = {};
   cycle.self = cycle;
   assert.deepEqual(
@@ -94,8 +118,8 @@ await test("a getter that throws is read as [Unreadable]", () => {
 
 await test("an oversized event keeps its core fields and names what it dropped", () => {
   const log = record({ ...event, blob: "x".repeat(MAX_EVENT_BYTES) });
-  assert.ok(log.body.length < MAX_EVENT_BYTES);
-  const body: unknown = JSON.parse(log.body);
+  assert.ok(log.payload.message.length < MAX_EVENT_BYTES);
+  const body: unknown = JSON.parse(log.payload.message);
   assert.equal(at(body, "traceId"), event.traceId);
   assert.deepEqual(at(body, "truncated.dropped"), ["greeting", "tags", "blob"]);
 });
@@ -103,8 +127,8 @@ await test("an oversized event keeps its core fields and names what it dropped",
 await test("a huge core field is capped too", () => {
   const huge = "y".repeat(2 * 1024 * 1024);
   const log = record({ ...event, error: { message: huge, name: "Error" } });
-  assert.ok(Buffer.byteLength(log.body) <= MAX_EVENT_BYTES);
-  const message = String(at(JSON.parse(log.body), "error.message"));
+  assert.ok(Buffer.byteLength(log.payload.message) <= MAX_EVENT_BYTES);
+  const message = String(at(JSON.parse(log.payload.message), "error.message"));
   assert.ok(message.length < 3000);
   assert.match(message, /more characters\]$/u);
   // A huge list in a core field: the event keeps what finds and counts it.
@@ -112,8 +136,8 @@ await test("a huge core field is capped too", () => {
     ...event,
     iii: { refused: Array.from({ length: 50_000 }, (_, i) => `f${i}`) },
   });
-  assert.ok(Buffer.byteLength(many.body) <= MAX_EVENT_BYTES);
-  assert.equal(at(JSON.parse(many.body), "traceId"), event.traceId);
+  assert.ok(Buffer.byteLength(many.payload.message) <= MAX_EVENT_BYTES);
+  assert.equal(at(JSON.parse(many.payload.message), "traceId"), event.traceId);
 });
 
 await test("an event's error loses this host's paths, message, stack and cause, and nothing else does", () => {
