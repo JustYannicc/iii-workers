@@ -23,7 +23,10 @@ export const isName = (name: string | undefined): name is string =>
  * registry by anyone. A worker is named for what it does, a service worker for its service; when
  * that word is taken, pick another plain word that still says it, never a product prefix.
  */
-export const requireFree = async (name: string): Promise<void> => {
+export const requireFree = async (
+  name: string,
+  options: { readonly layer?: boolean } = {}
+): Promise<void> => {
   if (name.startsWith("signalbox-")) {
     stop(
       `name the worker for what it does, without a product prefix: ${name.slice("signalbox-".length)}`,
@@ -39,9 +42,9 @@ export const requireFree = async (name: string): Promise<void> => {
   if (TEMPLATES.includes(name)) {
     stop(`${name} is a template's name`, 1);
   }
-  if (LAYER_NOUNS.includes(name)) {
+  if (LAYER_NOUNS.includes(name) && options.layer !== true) {
     stop(
-      `${name} is a bare noun kept for a layer over many vendors: name a vendor's product <vendor>-<product>, such as google-${name}`,
+      `${name} is a bare noun kept for a layer over many vendors: name a vendor's product <vendor>-<product>, such as google-${name}; a layer that other vendors' workers sit behind is started with --layer`,
       1
     );
   }
@@ -98,6 +101,8 @@ export const scaffold = (options: {
   readonly name: string;
   readonly description: string;
   readonly renames: readonly (readonly [RegExp | string, string])[];
+  /** A layer over many vendors: its manifest is tagged `layer`, which lets it take a bare noun. */
+  readonly layer?: boolean;
 }) => {
   const { name, template } = options;
   const source = path.join(root, "workers", template);
@@ -148,6 +153,16 @@ export const scaffold = (options: {
       '"version": "0.0.1"'
     )
   );
+  if (options.layer === true) {
+    const manifestFile = path.join(target, "iii.worker.yaml");
+    writeFileSync(
+      manifestFile,
+      readFileSync(manifestFile, "utf-8").replace(
+        /^tags:\n/mu,
+        "tags:\n  - layer\n"
+      )
+    );
+  }
   // Link the workspace packages for the new folder, and format it: renaming shifts table columns.
   // A new worker adds itself to the lockfile, which CI's default frozen install would refuse.
   execFileSync(

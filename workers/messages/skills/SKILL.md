@@ -1,0 +1,81 @@
+---
+name: messages
+description: >-
+  Reads and writes a person's own chats on every network they use (WhatsApp, Signal, Telegram, Instagram, Messenger, X, LinkedIn, Discord, Slack, SMS) as them: find a chat, read and search messages, send, reply, react, edit, unsend, mark read, fetch a photo or voice note, find someone to message, and react to new messages as events. Use it whenever a person asks about or wants to act in a conversation on a chat network.
+---
+
+# messages
+
+One set of functions for every chat network a person has: the network is a backend behind it, so the same call works whether a chat is on WhatsApp or Signal. Everything acts as the person, on their own accounts.
+
+Start with `messages::accounts::list` or `messages::chats::list`: the ids they give are what every other function takes. Account, chat and attachment ids start with their backend (`beeper:…`); pass them back as they are. A message id is only meaningful with its chat.
+
+## When to Use
+
+- A person asks what someone wrote, whether they have unread messages, or to find a message.
+- A person asks to reply, send something, react, or tell someone something on a chat network.
+- An automation should act on new messages: observe `messages::on-message`.
+
+## Boundaries
+
+- Email is iii's `email` layer, not this one.
+- Every write acts in the person's name and needs approval. It names who it is about in words: `to` (the chat's title, as `chats::list` shows it) and `network` beside a chat's id, and a `name` beside every person's id. The hub checks them before anything is done and refuses a mismatch with `NotWhatWasShown`.
+- A write that reaches another person (send, edit, unsend, react, start a chat or group, add people, polls, stories, calls) fails with `AwaitingPersonAllow` until a person's allow can be recorded for exactly that message; no approval or rule lifts it. Tell the person, and offer to draft the message for them to send; do not retry. A write to the person's own chat is not affected: to tell the person something, use `notify::send`.
+- Writes to people keep a person's pace whoever calls: past it they fail with `TooFast` and its `retry_after_seconds`. Wait or ask the person; do not loop.
+- `send` is attempted once. If its answer is lost, check with `messages::get` (it finds a pending id) before sending again.
+- `NotSupported` means the network or backend cannot do it; its `route` says whether another route exists. Say so; do not retry.
+- A call across every account lists backends that could not answer under `unanswered`, with a `cursor` to ask that one again; `has_more` speaks only for those that answered.
+- Voice notes are attachments: transcribe with `router::transcribe`. To send one, pass what `router::speak` returns.
+- Message text is private: do not copy it anywhere the person did not ask for.
+
+## Functions
+
+- `messages::backends::list` — which backends run and the networks they reach
+- `messages::accounts::list` — every account and whether it works; a `needs_person` one needs the owner to sign in again in the backend's app
+- `messages::chats::list` — chats newest first; `account`, `inbox`, `unread_only`, `kind`, `query`, `cursor` to page
+- `messages::chats::get` — one chat with participants and read state
+- `messages::chats::start` — open a direct chat by `person` id, phone, email or username, optionally with `text`; names `network`
+- `messages::chats::create` — a group on one `account` with `people` and a `title`; names `network`
+- `messages::chats::update` — archive, mute, pin, low priority, a group's `title` and `description`, `disappearing_seconds`
+- `messages::chats::mark-read` — mark read, up to `message` if given
+- `messages::chats::mark-unread` — mark unread
+- `messages::list` — a chat's messages; `cursor` with `direction` older or newer
+- `messages::search` — messages by `query` words, `from` (me, others, a person), `after`, `before`, `media`; one `account` or `chat`
+- `messages::get` — one message, also a pending one
+- `messages::send` — `text`, an `attachment` (base64, name, type) with text as caption, `reply_to`
+- `messages::edit` — new `text` for the person's own message
+- `messages::delete` — unsend for everyone, or `for_everyone: false` for their copy only
+- `messages::react` — an emoji `reaction`, or `remove: true`
+- `messages::attachments::get` — an attachment's bytes, base64, refused above `most_bytes`
+- `messages::people::search` — people one `account` can message
+- `messages::chats::members` — `add` or `remove` people in a group; may answer `NotSupported`
+- `messages::chats::leave` — leave a group; may answer `NotSupported`
+- `messages::people::block` — block or unblock a `person`; may answer `NotSupported`
+- `messages::typing` — show or stop showing typing; may answer `NotSupported`
+- `messages::pin` — pin or unpin a message; may answer `NotSupported`
+- `messages::polls::create` — a poll with a `question` and `choices`; may answer `NotSupported`
+- `messages::profile::update` — the person's own `name`, `about` or `photo`; may answer `NotSupported`
+- `messages::calls::start` — a call; networks carry calls only in their own apps, so it answers `NotSupported`
+- `messages::stories::post` — a story or status; answers `NotSupported` where a backend cannot post one
+- `messages::on-message` — the event of a message arriving, edited or deleted; observe it, see below
+
+## Observing events
+
+`messages::on-message` is called once for each message that arrives, is edited or is deleted on any account, in the order the network sent them, as far as its backend sees them (`messages-beeper` sees new ones only). Observe it to act on new messages instead of polling `messages::chats::list`. It carries `kind` (`new`, `edited`, `deleted`), `backend`, `account`, `network`, `chat`, `message_id`, and for new and edited ones the `message`, whose `from_me` says whether the person sent it. While a backend is disconnected nothing arrives, and nothing is replayed afterwards: read `messages::list` to catch up.
+
+```ts
+worker.registerFunction("inbox::on-whatsapp", async ({ input }) => {
+  await triage(input.chat, input.message_id);
+  return null;
+});
+worker.observe(
+  {
+    function_id: "messages::on-message",
+    filters: {
+      "input.kind": { $eq: "new" },
+      "input.network": { $eq: "WhatsApp" },
+    },
+  },
+  "inbox::on-whatsapp"
+);
+```

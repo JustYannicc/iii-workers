@@ -1,0 +1,536 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import { Effect, Layer } from "effect";
+import { RateLimiter } from "effect/persistence";
+import type { WideEvent } from "evlog";
+import {
+  call,
+  CallFailed,
+  decide,
+  guard,
+  implement,
+  serve,
+  testLayer,
+} from "iii-effect";
+import type { IIIWorker } from "iii-effect";
+
+import manifest from "../package.json" with { type: "json" };
+import { backendContracts } from "../src/backend.ts";
+import { listFunctions } from "../src/backends.ts";
+import {
+  accountsList,
+  chatsList,
+  deliver,
+  list,
+  react,
+  search,
+  send,
+  BadId,
+  NoSuchBackend,
+  NotSupported,
+  AwaitingPersonAllow,
+  NotWhatWasShown,
+  peopleBlock,
+  TooFast,
+} from "../src/contracts.ts";
+import { functions } from "../src/functions.ts";
+import type { Chat, Message } from "../src/model.ts";
+import { settings } from "../src/settings.ts";
+
+// Two stand-in backends, `alpha` and `beta`, served beside the hub, and the engine's function
+// list naming them. What each was asked is kept, so a test can see the prefix was taken off.
+const asked: { id: string; input: unknown }[] = [];
+const listing = listFunctions;
+
+const message = (id: string, sent_at: string): Message => ({
+  account: "acc",
+  attachments: [{ id: "mxc://file", kind: "image" }],
+  chat: "room",
+  from_me: false,
+  id,
+  kind: "text",
+  reactions: [],
+  sender: { id: "them", name: "Them" },
+  sent_at,
+  text: "a private message",
+});
+const chat = (id: string, last_activity: string): Chat => ({
+  account: "acc",
+  id,
+  kind: "direct",
+  last_activity,
+  network: "WhatsApp",
+  participant_count: 2,
+  participants: [],
+  title: id,
+  unread_count: 0,
+});
+
+const backend = (name: string, failing = false) => {
+  const b = backendContracts(name);
+  // A failing backend answers nothing: each of its functions dies, as an engine reports a crash.
+  const seen =
+    <I, O>(id: string, output: (input: I) => O) =>
+    (input: I) => {
+      asked.push({ id, input });
+      return failing ? Effect.die("down") : Effect.succeed(output(input));
+    };
+  return [
+    implement(b.accounts, () =>
+      failing
+        ? Effect.die("down")
+        : Effect.succeed({
+            accounts: [
+              {
+                backend: name,
+                id: "acc",
+                network: "WhatsApp",
+                status: "connected" as const,
+              },
+            ],
+          })
+    ),
+    implement(
+      b.chats,
+      seen(b.chats.id, (input: { cursor?: string }) => ({
+        chats: [
+          chat(`${name}-chat`, name === "alpha" ? "2026-12-01" : "2026-12-02"),
+        ],
+        has_more: input.cursor === undefined && name === "alpha",
+        ...(input.cursor === undefined && name === "alpha"
+          ? { older: "alpha-page-2" }
+          : {}),
+      }))
+    ),
+    implement(
+      b.chat,
+      seen(b.chat.id, (input: { chat: string }) => ({
+        // A chat whose id says self is the account's own: its only participant is itself.
+        chat: input.chat.includes("self")
+          ? {
+              ...chat(input.chat, "2026-12-01"),
+              participant_count: 1,
+              participants: [{ id: "me", is_self: true, name: "Me" }],
+              title: "Notes",
+            }
+          : { ...chat(input.chat, "2026-12-01"), title: "Ada" },
+      }))
+    ),
+    implement(
+      b.people,
+      seen(b.people.id, () => ({
+        people: [{ id: "ada", name: "Ada" }],
+      }))
+    ),
+    implement(
+      b.block,
+      seen(b.block.id, () => ({ done: true as const }))
+    ),
+    implement(
+      b.list,
+      seen(b.list.id, () => ({
+        has_more: false,
+        messages: [message("m1", "2026-12-01T10:00:00Z")],
+      }))
+    ),
+    implement(
+      b.send,
+      seen(b.send.id, (input: { chat: string }) => ({
+        chat: input.chat,
+        message: "pending-1",
+      }))
+    ),
+    implement(b.react, () =>
+      Effect.fail(
+        new NotSupported({
+          backend: name,
+          operation: "react",
+          reason: "no reactions here",
+          route: "not_possible",
+        })
+      )
+    ),
+    implement(
+      b.search,
+      seen(b.search.id, () => ({ has_more: false, messages: [] }))
+    ),
+  ] as const;
+};
+
+/** Rules that let every call through: a standing allow, as permissive as rules get. */
+/**
+ * The rules, standing in: by default a standing rule that lets every call through, as permissive
+ * as rules get; a test may have them hold the call instead.
+ */
+let rules: { decision: "continue" | "hold"; reason: string } = {
+  decision: "continue",
+  reason: "a standing rule allows every call",
+};
+const allowEverything = implement(decide, () =>
+  Effect.succeed({
+    decision: rules.decision,
+    evaluated: [`stand-in:${rules.decision}`],
+    reason: rules.reason,
+    rule: "stand-in",
+  })
+);
+
+const run = async <A, E>(
+  effect: Effect.Effect<A, E, IIIWorker>,
+  options: {
+    readonly guarded?: boolean;
+    readonly rules?: { decision: "continue" | "hold"; reason: string };
+  } = {}
+) => {
+  asked.length = 0;
+  rules = options.rules ?? {
+    decision: "continue",
+    reason: "a standing rule allows every call",
+  };
+  const events: WideEvent[] = [];
+  const served = serve(
+    ...functions,
+    ...backend("alpha"),
+    ...backend("beta"),
+    ...backend("gamma", true),
+    implement(listing, () =>
+      Effect.succeed({
+        functions: ["alpha", "beta", "gamma"].map((name) => ({
+          function_id: `messages-${name}::accounts::list`,
+        })),
+      })
+    ),
+    allowEverything
+  );
+  const worker = (
+    options.guarded === true ? served.pipe(Layer.provide(guard())) : served
+  ).pipe(
+    Layer.provide(
+      RateLimiter.layer.pipe(Layer.provide(RateLimiter.layerStoreMemory))
+    ),
+    Layer.provide(
+      settings.of({ backendSeconds: 5, sendsPerHour: 60, sendsPerMinute: 2 })
+    ),
+    Layer.provideMerge(
+      testLayer({
+        name: manifest.name,
+        onEvent: (event) => {
+          events.push(event);
+        },
+      })
+    )
+  );
+  const result = await Effect.runPromise(
+    Effect.result(effect).pipe(Effect.provide(worker))
+  );
+  return { events, result };
+};
+
+await test("lists every backend's accounts with the backend on each id, and says which could not answer", async () => {
+  const { result } = await run(call(accountsList, {}));
+  assert.ok(result._tag === "Success");
+  assert.deepEqual(
+    result.success.accounts.map((each) => each.id),
+    ["alpha:acc", "beta:acc"]
+  );
+  assert.deepEqual(
+    result.success.unanswered.map((each) => each.backend),
+    ["gamma"]
+  );
+});
+
+await test("merges chats newest first, and a joined cursor asks only the backend with more, with its own cursor", async () => {
+  const first = await run(call(chatsList, {}));
+  assert.ok(first.result._tag === "Success");
+  assert.deepEqual(
+    first.result.success.chats.map((each) => each.id),
+    ["beta:beta-chat", "alpha:alpha-chat"]
+  );
+  const { older } = first.result.success;
+  assert.ok(older !== undefined);
+  const second = await run(call(chatsList, { cursor: older }));
+  assert.ok(second.result._tag === "Success");
+  assert.deepEqual(
+    first.result.success.unanswered.map((each) => each.backend),
+    ["gamma"]
+  );
+  // beta had nothing more and gamma did not answer: only alpha is asked, with its own cursor.
+  assert.deepEqual(asked, [
+    { id: "messages-alpha::chats::list", input: { cursor: "alpha-page-2" } },
+  ]);
+  // alpha has nothing more before its second page, so paging back ends.
+  assert.equal(second.result.success.has_more, false);
+  assert.equal(second.result.success.older, undefined);
+});
+
+await test("a backend that did not answer is named with the cursor that asks it again; it does not keep has_more true", async () => {
+  const { result } = await run(call(chatsList, { account: "gamma:acc" }));
+  assert.ok(result._tag === "Success");
+  assert.equal(result.success.has_more, false);
+  assert.deepEqual(
+    result.success.unanswered.map((each) => each.backend),
+    ["gamma"]
+  );
+});
+
+await test("sends through the chat's backend with the network's id, and keeps the text off the wide event", async () => {
+  const { events, result } = await run(
+    call(send, {
+      chat: "beta:!self:beeper.com",
+      network: "whatsapp",
+      text: "a private message",
+      to: "notes",
+    })
+  );
+  assert.ok(result._tag === "Success");
+  assert.deepEqual(result.success, {
+    chat: "beta:!self:beeper.com",
+    message: "pending-1",
+  });
+  // The chat is looked up first to check what the call shows; what was only shown is not sent.
+  assert.deepEqual(asked, [
+    { id: "messages-beta::chats::get", input: { chat: "!self:beeper.com" } },
+    {
+      id: "messages-beta::send",
+      input: { chat: "!self:beeper.com", text: "a private message" },
+    },
+  ]);
+  assert.ok(!JSON.stringify(events).includes("a private message"));
+});
+
+await test("puts the backend on a message's chat, account and attachments", async () => {
+  const { result } = await run(call(list, { chat: "alpha:room" }));
+  assert.ok(result._tag === "Success");
+  const [first] = result.success.messages;
+  assert.equal(first?.chat, "alpha:room");
+  assert.equal(first?.account, "alpha:acc");
+  assert.equal(first?.attachments[0]?.id, "alpha:mxc://file");
+});
+
+await test("a backend's NotSupported reaches the caller typed", async () => {
+  const { result } = await run(
+    call(react, {
+      chat: "alpha:self",
+      message: "m1",
+      network: "WhatsApp",
+      reaction: "👍",
+      to: "Notes",
+    })
+  );
+  assert.ok(
+    result._tag === "Failure" && result.failure instanceof NotSupported
+  );
+  assert.equal(result.failure.route, "not_possible");
+});
+
+await test("an id without its backend is BadId; a backend that is not running is NoSuchBackend naming those that are", async () => {
+  const bad = await run(
+    call(send, {
+      chat: "!room:beeper.com",
+      network: "WhatsApp",
+      text: "x",
+      to: "Ada",
+    })
+  );
+  assert.ok(
+    bad.result._tag === "Failure" && bad.result.failure instanceof BadId
+  );
+  const missing = await run(
+    call(send, {
+      chat: "delta:room",
+      network: "WhatsApp",
+      text: "x",
+      to: "Ada",
+    })
+  );
+  assert.ok(
+    missing.result._tag === "Failure" &&
+      missing.result.failure instanceof NoSuchBackend
+  );
+  assert.deepEqual(missing.result.failure.running, ["alpha", "beta", "gamma"]);
+});
+
+await test("a chat and an account of different backends is BadId, before any backend is asked", async () => {
+  const { result } = await run(
+    call(search, { account: "alpha:acc", chat: "beta:room" })
+  );
+  assert.ok(result._tag === "Failure" && result.failure instanceof BadId);
+  assert.deepEqual(asked, []);
+});
+
+await test("a delivered event reaches messages::on-message with the backend on its ids", async () => {
+  const { events, result } = await run(
+    call(deliver, {
+      backend: "alpha",
+      events: [
+        {
+          account: "acc",
+          chat: "room",
+          kind: "new",
+          message: message("m9", "2026-12-01T11:00:00Z"),
+          message_id: "m9",
+          network: "WhatsApp",
+        },
+      ],
+    })
+  );
+  assert.ok(result._tag === "Success");
+  assert.equal(result.success.delivered, 1);
+  const fired = events.find((event) => event.action === "messages::on-message");
+  assert.deepEqual(fired?.messages, {
+    backend: "alpha",
+    kind: "new",
+    network: "WhatsApp",
+  });
+  assert.ok(!JSON.stringify(events).includes("a private message"));
+});
+
+await test("a cursor given out for another call is BadId, never passed to a backend as its own", async () => {
+  const first = await run(call(chatsList, {}));
+  assert.ok(
+    first.result._tag === "Success" && first.result.success.older !== undefined
+  );
+  const { result } = await run(
+    call(chatsList, { account: "beta:acc", cursor: first.result.success.older })
+  );
+  assert.ok(result._tag === "Failure" && result.failure instanceof BadId);
+  assert.deepEqual(asked, []);
+});
+
+await test("a write that shows another recipient or network than the chat's is refused, and nothing is sent", async () => {
+  const wrongPerson = await run(
+    call(send, {
+      chat: "alpha:room",
+      network: "WhatsApp",
+      text: "x",
+      to: "Grace",
+    })
+  );
+  assert.ok(
+    wrongPerson.result._tag === "Failure" &&
+      wrongPerson.result.failure instanceof NotWhatWasShown
+  );
+  assert.equal(wrongPerson.result.failure.field, "to");
+  const wrongNetwork = await run(
+    call(send, { chat: "alpha:room", network: "Signal", text: "x", to: "Ada" })
+  );
+  assert.ok(
+    wrongNetwork.result._tag === "Failure" &&
+      wrongNetwork.result.failure instanceof NotWhatWasShown
+  );
+  assert.ok(!asked.some((each) => each.id.endsWith("::send")));
+});
+
+await test("writes to people keep a person's pace, whoever calls: the third in a minute is TooFast", async () => {
+  const one = call(send, {
+    chat: "alpha:self",
+    network: "WhatsApp",
+    text: "x",
+    to: "Notes",
+  });
+  const { result } = await run(
+    Effect.gen(function* three() {
+      yield* one;
+      yield* one;
+      return yield* one;
+    })
+  );
+  assert.ok(result._tag === "Failure" && result.failure instanceof TooFast);
+  assert.equal(result.failure.network, "WhatsApp");
+  assert.equal(asked.filter((each) => each.id.endsWith("::send")).length, 2);
+});
+
+const toAda = {
+  chat: "alpha:room",
+  network: "WhatsApp",
+  text: "hello",
+  to: "Ada",
+};
+
+await test("a send to another person is refused until a person's allow is recorded, and nothing is sent", async () => {
+  const { result } = await run(call(send, toAda));
+  assert.ok(
+    result._tag === "Failure" && result.failure instanceof AwaitingPersonAllow
+  );
+  assert.equal(result.failure.to, "Ada");
+  assert.ok(!asked.some((each) => each.id.endsWith("::send")));
+});
+
+await test("a standing rule that allows everything does not let a send to another person through", async () => {
+  const { result } = await run(call(send, toAda), { guarded: true });
+  assert.ok(
+    result._tag === "Failure" && result.failure instanceof AwaitingPersonAllow
+  );
+  assert.ok(!asked.some((each) => each.id.endsWith("::send")));
+});
+
+await test("a call the rules hold for a person is refused, and nothing is sent", async () => {
+  const { result } = await run(call(send, toAda), {
+    guarded: true,
+    rules: { decision: "hold", reason: "a person has to decide" },
+  });
+  assert.ok(result._tag === "Failure" && result.failure instanceof CallFailed);
+  assert.equal(result.failure.code, "held");
+  assert.ok(!asked.some((each) => each.id.endsWith("::send")));
+});
+
+await test("a call the gate held and a person then let through, with nothing recorded, is refused all the same", async () => {
+  const { result } = await run(
+    call(send, toAda, { metadata: { __harness_session: "s1" } }),
+    {
+      guarded: true,
+      rules: {
+        decision: "continue",
+        reason: "approval-gate held it and a person let it through",
+      },
+    }
+  );
+  assert.ok(
+    result._tag === "Failure" && result.failure instanceof AwaitingPersonAllow
+  );
+  assert.ok(!asked.some((each) => each.id.endsWith("::send")));
+});
+
+await test("a call that says it was approved, or comes from a permissive mode, is refused all the same", async () => {
+  const { result } = await run(
+    call(send, toAda, {
+      metadata: {
+        __harness_session: "s1",
+        approved: true,
+        mode: "full-access",
+      },
+    }),
+    { guarded: true }
+  );
+  assert.ok(
+    result._tag === "Failure" && result.failure instanceof AwaitingPersonAllow
+  );
+  assert.ok(!asked.some((each) => each.id.endsWith("::send")));
+});
+
+await test("a person a write names must still be found under that id with that name", async () => {
+  const blocked = await run(
+    call(peopleBlock, {
+      account: "alpha:acc",
+      blocked: true,
+      network: "WhatsApp",
+      person: { id: "ada", name: "Ada" },
+    })
+  );
+  assert.ok(blocked.result._tag === "Success");
+  const wrong = await run(
+    call(peopleBlock, {
+      account: "alpha:acc",
+      blocked: true,
+      network: "WhatsApp",
+      person: { id: "ada", name: "Grace" },
+    })
+  );
+  assert.ok(
+    wrong.result._tag === "Failure" &&
+      wrong.result.failure instanceof NotWhatWasShown
+  );
+  assert.equal(wrong.result.failure.field, "person");
+  assert.ok(!asked.some((each) => each.id.endsWith("::people::block")));
+});

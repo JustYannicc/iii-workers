@@ -1,0 +1,41 @@
+# Agent permissions for the messages-beeper worker. First match wins.
+#
+# The backend functions are reached through messages, which asks the rules; agents call those.
+# Reminders change the person's inbox, so they need approval.
+#
+# No process loads this file at runtime: the live policy is the approval-gate configuration
+# entry of the deployment. This file records the posture the worker is written for.
+version: 1
+
+rules:
+  # Re-reads the worker's settings; only the configuration worker's event should run it.
+  - "!messages-beeper::on-config-change"
+  - "!messages-beeper::accounts::list"
+  - "!messages-beeper::chats::list"
+  - "!messages-beeper::chats::get"
+  - "!messages-beeper::chats::start"
+  - "!messages-beeper::chats::update"
+  - "!messages-beeper::chats::mark-read"
+  - "!messages-beeper::chats::mark-unread"
+  - "!messages-beeper::list"
+  - "!messages-beeper::search"
+  - "!messages-beeper::get"
+  - "!messages-beeper::send"
+  - "!messages-beeper::edit"
+  - "!messages-beeper::delete"
+  - "!messages-beeper::react"
+  - "!messages-beeper::attachments::get"
+  - "!messages-beeper::people::search"
+  - "!messages-beeper::chats::create"
+  - "!messages-beeper::chats::members"
+  - "!messages-beeper::chats::leave"
+  - "!messages-beeper::people::block"
+  - "!messages-beeper::pin"
+  - "!messages-beeper::typing"
+  - "!messages-beeper::polls::create"
+  - "!messages-beeper::profile::update"
+  - "!messages-beeper::calls::start"
+  - "!messages-beeper::stories::post"
+  - "!messages-beeper::events::look"
+  # Not listed, so each needs approval: messages-beeper::reminders::set,
+  # messages-beeper::reminders::clear.

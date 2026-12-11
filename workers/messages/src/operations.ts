@@ -1,0 +1,301 @@
+// The input and output of every operation, shared by the hub's functions and every backend's. The
+// hub's take and give ids with their backend in front (`beeper:…`); a backend's take and give the
+// network's ids as they are.
+import { Schema } from "effect";
+
+import {
+  Account,
+  Attachment,
+  Chat,
+  Direction,
+  HistoryCursors,
+  Message,
+  optional,
+  PageCursors,
+  Person,
+  said,
+} from "./model.ts";
+
+const limit = (most: number, usual: number) =>
+  optional(
+    Schema.Int.check(Schema.isBetween({ maximum: most, minimum: 1 })).annotate({
+      description: `At most this many from each backend asked, ${usual} unless given.`,
+    })
+  );
+
+const chat = said("The chat, as chats::list gave it.");
+const message = said(
+  "The message, as messages::list gave it, within the chat."
+);
+const account = said("The account, as accounts::list gave it.");
+const name = said(
+  "Who they are, in words, as people::search or the chat shows them. Checked before anything is done."
+);
+/** A person a write names: their id, and their name in words, which the hub checks. */
+export const Named = Schema.Struct({
+  id: said("Their id, from people::search or a message's sender."),
+  name,
+});
+const cursor = optional(
+  said("Where the last page ended: its older or newer cursor.")
+);
+
+export const AccountsListInput = Schema.Struct({});
+export const AccountsListOutput = Schema.Struct({
+  accounts: Schema.Array(Account),
+});
+
+export const Inbox = Schema.Literals(["primary", "archive", "low_priority"]);
+
+export const ChatsListInput = Schema.Struct({
+  account: optional(account),
+  cursor,
+  inbox: optional(
+    Inbox.annotate({ description: "Which inbox; all of them unless given." })
+  ),
+  kind: optional(Schema.Literals(["direct", "group"])),
+  limit: limit(100, 25),
+  query: optional(
+    said("Words in the chat's title or its participants' names.")
+  ),
+  unread_only: optional(Schema.Boolean),
+});
+export const ChatsListOutput = Schema.Struct({
+  chats: Schema.Array(Chat),
+  ...PageCursors,
+});
+
+export const ChatInput = Schema.Struct({ chat });
+
+export const ChatsStartInput = Schema.Struct({
+  account,
+  person: Schema.Struct({
+    email: optional(Schema.String),
+    id: optional(said("Their id, from people::search or a message's sender.")),
+    name,
+    phone: optional(said("A phone number with its country code.")),
+    username: optional(Schema.String),
+  }).annotate({
+    description:
+      "Who to talk to: their name, and one of id, phone, email or username.",
+  }),
+  text: optional(said("A first message to send.")),
+});
+export const ChatsStartOutput = Schema.Struct({
+  chat,
+  created: Schema.Boolean.annotate({
+    description: "false when a chat with them existed already.",
+  }),
+});
+
+export const ChatsUpdateInput = Schema.Struct({
+  archived: optional(Schema.Boolean),
+  chat,
+  description: optional(said("A group's description.")),
+  disappearing_seconds: optional(
+    Schema.NullOr(
+      Schema.Int.check(Schema.isBetween({ maximum: 31_536_000, minimum: 1 }))
+    ).annotate({
+      description:
+        "Messages disappear this many seconds after they are sent; null turns it off.",
+    })
+  ),
+  low_priority: optional(Schema.Boolean),
+  muted: optional(Schema.Boolean),
+  pinned: optional(Schema.Boolean),
+  title: optional(said("A group's name.")),
+});
+
+export const ChatsCreateInput = Schema.Struct({
+  account,
+  people: Schema.Array(Named).annotate({
+    description: "Who is in the group besides the account's owner.",
+  }),
+  text: optional(said("A first message to send.")),
+  title: said("The group's name."),
+});
+export const ChatsCreateOutput = Schema.Struct({ chat });
+
+export const MembersInput = Schema.Struct({
+  add: optional(Schema.Array(Named)),
+  chat,
+  remove: optional(Schema.Array(Named)),
+});
+
+export const BlockInput = Schema.Struct({
+  account,
+  blocked: Schema.Boolean.annotate({
+    description: "true blocks them, false unblocks.",
+  }),
+  person: Named,
+});
+
+export const TypingInput = Schema.Struct({
+  chat,
+  typing: Schema.Boolean.annotate({
+    description: "Whether the others see the owner typing.",
+  }),
+});
+
+export const PinInput = Schema.Struct({
+  chat,
+  message,
+  pinned: Schema.Boolean,
+});
+
+export const PollInput = Schema.Struct({
+  chat,
+  choices: Schema.Array(Schema.String).annotate({
+    description: "The answers to pick from.",
+  }),
+  question: Schema.String,
+});
+
+export const ProfileInput = Schema.Struct({
+  about: optional(said("The line under the owner's name.")),
+  account,
+  name: optional(said("The owner's name on the network.")),
+  photo: optional(
+    Schema.Struct({ base64: Schema.String, mime_type: Schema.String }).annotate(
+      {
+        description: "A new profile photo.",
+      }
+    )
+  ),
+});
+
+export const CallInput = Schema.Struct({
+  chat,
+  video: optional(Schema.Boolean),
+});
+
+export const StoryInput = Schema.Struct({
+  account,
+  attachment: Schema.Struct({
+    base64: said("The file's bytes, base64."),
+    file_name: Schema.String,
+    mime_type: Schema.String,
+  }),
+  text: optional(Schema.String),
+});
+
+export const MarkReadInput = Schema.Struct({
+  chat,
+  message: optional(said("Read up to this message; the newest unless given.")),
+});
+
+export const Done = Schema.Struct({ done: Schema.Literal(true) });
+
+export const ListInput = Schema.Struct({
+  chat,
+  cursor,
+  direction: optional(Direction),
+});
+/** A page of a chat's history: as many as the backend pages by, newest first. */
+export const MessagesPage = Schema.Struct({
+  messages: Schema.Array(Message),
+  ...HistoryCursors,
+});
+/** A page of search results, newest first. */
+export const SearchPage = Schema.Struct({
+  messages: Schema.Array(Message),
+  ...PageCursors,
+});
+
+export const SearchInput = Schema.Struct({
+  account: optional(account),
+  after: optional(said("Only messages after this time, ISO 8601.")),
+  before: optional(said("Only messages before this time, ISO 8601.")),
+  chat: optional(chat),
+  cursor,
+  from: optional(
+    said("me, others, or a person's id: only messages they sent.")
+  ),
+  limit: limit(100, 20),
+  media: optional(
+    Schema.Literals(["any", "image", "video", "link", "file"]).annotate({
+      description: "Only messages with media of this kind.",
+    })
+  ),
+  query: optional(
+    said(
+      "Words the message contains, as a person would type them; leave out to filter only."
+    )
+  ),
+});
+
+export const MessageInput = Schema.Struct({ chat, message });
+
+export const SendInput = Schema.Struct({
+  attachment: optional(
+    Schema.Struct({
+      base64: said("The file's bytes, base64."),
+      file_name: Schema.String,
+      mime_type: Schema.String,
+    }).annotate({ description: "One file to send, with text as its caption." })
+  ),
+  chat,
+  reply_to: optional(said("The message this answers, within the chat.")),
+  text: optional(Schema.String),
+});
+export const SendOutput = Schema.Struct({
+  chat: said("The chat it went to."),
+  message: said(
+    "Its id. Until the network confirms it, a pending id that messages::get still finds."
+  ),
+});
+
+export const EditInput = Schema.Struct({
+  chat,
+  message,
+  text: said("The new text; messages with attachments cannot be edited."),
+});
+
+export const DeleteInput = Schema.Struct({
+  chat,
+  for_everyone: optional(
+    Schema.Boolean.annotate({
+      description:
+        "true (the default) unsends it for everyone; false deletes only the owner's copy.",
+    })
+  ),
+  message,
+});
+
+export const ReactInput = Schema.Struct({
+  chat,
+  message,
+  reaction: said("An emoji, or a key from the network's own reactions."),
+  remove: optional(
+    Schema.Boolean.annotate({
+      description: "true takes the owner's reaction away.",
+    })
+  ),
+});
+
+export const AttachmentInput = Schema.Struct({
+  attachment: said("The attachment, as a message's attachments gave it."),
+  most_bytes: optional(
+    Schema.Int.check(
+      Schema.isBetween({ maximum: 50_000_000, minimum: 1 })
+    ).annotate({
+      description:
+        "Refuse files larger than this; the backend's own limit unless given.",
+    })
+  ),
+});
+export const AttachmentOutput = Schema.Struct({
+  attachment: Attachment.fields.id,
+  base64: Schema.String,
+  file_name: optional(Schema.String),
+  mime_type: optional(Schema.String),
+  size_bytes: Schema.Int,
+});
+
+export const PeopleSearchInput = Schema.Struct({
+  account,
+  query: said("A name, handle, phone number or email address."),
+});
+export const PeopleSearchOutput = Schema.Struct({
+  people: Schema.Array(Person),
+});

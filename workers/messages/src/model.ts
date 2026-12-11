@@ -1,0 +1,284 @@
+/* oxlint-disable max-classes-per-file, no-redeclare -- the failures are one-line tagged classes every backend and caller imports from one place; a schema and its type share a name. */
+// What a chat network holds, the same for every backend: accounts, chats, messages, people,
+// attachments, and the failures every operation shares. The hub's functions speak it with ids that
+// name their backend (`beeper:!room:beeper.com`); a backend's own functions speak it with the
+// network's ids as they are, and the hub adds and strips the prefix.
+import { Schema } from "effect";
+
+export const said = (description: string) =>
+  Schema.String.annotate({ description });
+export const optional = <S extends Schema.Top>(schema: S) =>
+  Schema.optionalKey(schema);
+
+/** A backend's name: what its worker is called after `messages-`, and what its ids start with. */
+export const BACKEND_NAME = "[a-z][a-z0-9-]{0,30}";
+
+/** A backend's name: the part of its worker's name after `messages-`. */
+export const BackendName = Schema.String.check(
+  Schema.isPattern(new RegExp(`^${BACKEND_NAME}$`, "u"))
+).annotate({ description: "A backend, such as beeper." });
+
+export const Person = Schema.Struct({
+  email: optional(said("Their email address, where the network shows one.")),
+  id: said(
+    "Who they are on the network, within the account: what chats::start and the sender filter take."
+  ),
+  is_self: optional(
+    Schema.Boolean.annotate({
+      description: "Whether this is the account itself.",
+    })
+  ),
+  name: optional(said("Their name as the network shows it.")),
+  phone: optional(said("Their phone number, where the network shows one.")),
+  username: optional(said("Their handle on the network.")),
+});
+export type Person = typeof Person.Type;
+
+export const AccountStatus = Schema.Literals([
+  "connected",
+  "connecting",
+  "needs_person",
+  "disconnected",
+]).annotate({
+  description:
+    "connected: works. connecting: catching up, history may be incomplete. needs_person: the network wants its owner to sign in again or confirm something in the backend's app. disconnected: switched off.",
+});
+
+export const Account = Schema.Struct({
+  backend: BackendName,
+  id: said(
+    "The account: <backend>:<the backend's id>. What every function's account argument takes."
+  ),
+  network: said("The network, such as WhatsApp, Instagram or Signal."),
+  note: optional(said("What the backend says about its state.")),
+  self: optional(Person),
+  status: AccountStatus,
+});
+export type Account = typeof Account.Type;
+
+export const AttachmentKind = Schema.Literals([
+  "image",
+  "video",
+  "audio",
+  "voice",
+  "sticker",
+  "file",
+]);
+
+export const Attachment = Schema.Struct({
+  duration_seconds: optional(Schema.Finite),
+  file_name: optional(Schema.String),
+  height: optional(Schema.Int),
+  id: said("What attachments::get takes to fetch its bytes."),
+  kind: AttachmentKind,
+  mime_type: optional(Schema.String),
+  size_bytes: optional(Schema.Int),
+  width: optional(Schema.Int),
+});
+export type Attachment = typeof Attachment.Type;
+
+export const Reaction = Schema.Struct({
+  person: said("Who reacted, by their id."),
+  reaction: said("The emoji, or the network's key for a custom one."),
+});
+
+export const MessageKind = Schema.Literals([
+  "text",
+  "notice",
+  "image",
+  "video",
+  "voice",
+  "audio",
+  "file",
+  "sticker",
+  "location",
+  "other",
+]);
+
+export const Message = Schema.Struct({
+  account: said("The account that holds the chat."),
+  attachments: Schema.Array(Attachment),
+  chat: said("The chat it is in."),
+  deleted: optional(Schema.Boolean),
+  edited_at: optional(said("When it was last edited, ISO 8601.")),
+  from_me: Schema.Boolean.annotate({
+    description: "Whether the account's owner sent it.",
+  }),
+  id: said("The message, within its chat."),
+  kind: MessageKind,
+  reactions: Schema.Array(Reaction),
+  reply_to: optional(said("The message it answers, within the same chat.")),
+  sender: Person,
+  sent_at: said("When it was sent, ISO 8601."),
+  status: optional(
+    Schema.Literals(["sent", "pending", "failed"]).annotate({
+      description: "For a message of the owner's: whether the network has it.",
+    })
+  ),
+  text: optional(Schema.String),
+  unread: optional(Schema.Boolean),
+});
+export type Message = typeof Message.Type;
+
+export const Chat = Schema.Struct({
+  account: said("The account that holds it."),
+  archived: optional(Schema.Boolean),
+  id: said("The chat: <backend>:<the network's id>."),
+  kind: Schema.Literals(["direct", "group"]),
+  last_activity: optional(
+    said("When something last happened in it, ISO 8601.")
+  ),
+  last_message: optional(Message),
+  low_priority: optional(Schema.Boolean),
+  muted: optional(Schema.Boolean),
+  network: Schema.String,
+  participant_count: Schema.Int,
+  participants: Schema.Array(Person).annotate({
+    description:
+      "The first participants; participant_count says how many in all.",
+  }),
+  pinned: optional(Schema.Boolean),
+  read_only: optional(Schema.Boolean),
+  title: Schema.String,
+  unread_count: Schema.Int,
+});
+export type Chat = typeof Chat.Type;
+
+export const Direction = Schema.Literals(["older", "newer"]).annotate({
+  description:
+    "older (the default) pages back in time from cursor; newer pages forward.",
+});
+
+/** One page of a backend's answer, with the cursors to page further either way. */
+export const PageCursors = {
+  has_more: Schema.Boolean.annotate({
+    description: "Whether there is more before this page.",
+  }),
+  older: optional(said("Pass as cursor for what came before.")),
+};
+
+/** A chat's history also pages forward, to what arrived after a page. */
+export const HistoryCursors = {
+  has_more: Schema.Boolean.annotate({
+    description: "Whether there is more in the direction paged.",
+  }),
+  older: PageCursors.older,
+  newer: optional(
+    said("Pass as cursor with direction newer for what came after.")
+  ),
+};
+
+/** The event: a message arrived, changed or went away. */
+export const MessageEvent = Schema.Struct({
+  account: Schema.String,
+  backend: BackendName,
+  chat: Schema.String,
+  kind: Schema.Literals(["new", "edited", "deleted"]),
+  message: optional(Message),
+  message_id: Schema.String,
+  network: optional(Schema.String),
+});
+export type MessageEvent = typeof MessageEvent.Type;
+
+export class NotSupported extends Schema.TaggedError<NotSupported>()(
+  "NotSupported",
+  {
+    backend: Schema.String,
+    network: optional(Schema.String),
+    operation: Schema.String,
+    reason: Schema.String,
+    route: Schema.Literals(["another_route", "not_possible"]).annotate({
+      description:
+        "another_route: the network allows it, this backend cannot do it yet. not_possible: the network does not allow it.",
+    }),
+  }
+) {
+  override get message() {
+    return `${this.operation} is not possible through ${this.backend}${this.network === undefined ? "" : ` for ${this.network}`}: ${this.reason}`;
+  }
+}
+
+export class BackendUnavailable extends Schema.TaggedError<BackendUnavailable>()(
+  "BackendUnavailable",
+  { backend: Schema.String, reason: Schema.String }
+) {
+  override get message() {
+    return `${this.backend} cannot be reached: ${this.reason}`;
+  }
+}
+
+export class Refused extends Schema.TaggedError<Refused>()("Refused", {
+  backend: Schema.String,
+  reason: Schema.String,
+  status: optional(Schema.Int),
+}) {
+  override get message() {
+    return `${this.backend} refused${this.status === undefined ? "" : ` (${this.status})`}: ${this.reason}`;
+  }
+}
+
+export class NoSuchBackend extends Schema.TaggedError<NoSuchBackend>()(
+  "NoSuchBackend",
+  { backend: Schema.String, running: Schema.Array(Schema.String) }
+) {
+  override get message() {
+    return this.running.length === 0
+      ? `no messages backend is running, so ${this.backend} is not either: start one, such as messages-beeper`
+      : `no backend ${this.backend} is running; running: ${this.running.join(", ")}`;
+  }
+}
+
+/**
+ * A write's input named a chat or network other than the one its id points to. What a person
+ * approved is what the input shows, so a write whose shown recipient is not the real one is
+ * refused before it reaches the network.
+ */
+export class NotWhatWasShown extends Schema.TaggedError<NotWhatWasShown>()(
+  "NotWhatWasShown",
+  { actual: Schema.String, field: Schema.String, shown: Schema.String }
+) {
+  override get message() {
+    return `the call shows ${this.field} ${JSON.stringify(this.shown)}, but the chat's is ${JSON.stringify(this.actual)}: nothing was sent`;
+  }
+}
+
+/**
+ * A write that reaches another person needs a person's allow, recorded for exactly this
+ * recipient, network and content and used once, the way a payment does. Nothing records one yet:
+ * an approval that is not recorded, a standing rule and a permissive mode do not count. Until one
+ * does, such a write is refused. A write to the person's own chat needs none.
+ */
+export class AwaitingPersonAllow extends Schema.TaggedError<AwaitingPersonAllow>()(
+  "AwaitingPersonAllow",
+  { network: Schema.String, to: Schema.String, waits_on: Schema.String }
+) {
+  override get message() {
+    return `nothing was sent to ${this.to} on ${this.network}: ${this.waits_on}`;
+  }
+}
+
+/** More writes to people than a person's pace allows; nothing was sent. */
+export class TooFast extends Schema.TaggedError<TooFast>()("TooFast", {
+  network: Schema.String,
+  retry_after_seconds: Schema.Int,
+}) {
+  override get message() {
+    return `that is faster than a person writes on ${this.network}: try again in ${this.retry_after_seconds} seconds, or raise the pace in the messages settings`;
+  }
+}
+
+export class BadId extends Schema.TaggedError<BadId>()("BadId", {
+  id: Schema.String,
+  reason: Schema.String,
+}) {
+  override get message() {
+    return `${JSON.stringify(this.id)} is not an id messages gave out: ${this.reason}`;
+  }
+}
+
+/** What a backend's functions fail with. */
+export const BackendFailure = Schema.Union([
+  NotSupported,
+  BackendUnavailable,
+  Refused,
+]);

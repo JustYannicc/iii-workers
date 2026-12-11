@@ -1401,6 +1401,53 @@ importers:
         specifier: 7.0.2
         version: 7.0.2
 
+  workers/messages:
+    dependencies:
+      effect:
+        specifier: 4.2.0
+        version: 4.2.0
+      evlog:
+        specifier: 2.39.0
+        version: 2.39.0(effect@4.2.0)(react@19.3.1)
+      iii-effect:
+        specifier: workspace:*
+        version: link:../../packages/iii-effect
+      iii-effect-adapters:
+        specifier: workspace:*
+        version: link:../../packages/iii-effect-adapters
+    devDependencies:
+      '@types/node':
+        specifier: ^24.10.0
+        version: 24.19.4
+      typescript:
+        specifier: 7.0.2
+        version: 7.0.2
+
+  workers/messages-beeper:
+    dependencies:
+      connect:
+        specifier: workspace:*
+        version: link:../connect
+      effect:
+        specifier: 4.2.0
+        version: 4.2.0
+      evlog:
+        specifier: 2.39.0
+        version: 2.39.0(effect@4.2.0)(react@19.3.1)
+      iii-effect:
+        specifier: workspace:*
+        version: link:../../packages/iii-effect
+      messages:
+        specifier: workspace:*
+        version: link:../messages
+    devDependencies:
+      '@types/node':
+        specifier: ^24.10.0
+        version: 24.19.4
+      typescript:
+        specifier: 7.0.2
+        version: 7.0.2
+
   workers/migros:
     dependencies:
       effect:
@@ -1465,6 +1512,28 @@ importers:
       watching:
         specifier: workspace:*
         version: link:../watching
+    devDependencies:
+      '@types/node':
+        specifier: ^24.10.0
+        version: 24.19.4
+      typescript:
+        specifier: 7.0.2
+        version: 7.0.2
+
+  workers/notify:
+    dependencies:
+      effect:
+        specifier: 4.2.0
+        version: 4.2.0
+      evlog:
+        specifier: 2.39.0
+        version: 2.39.0(effect@4.2.0)(react@19.3.1)
+      iii-effect:
+        specifier: workspace:*
+        version: link:../../packages/iii-effect
+      messages:
+        specifier: workspace:*
+        version: link:../messages
     devDependencies:
       '@types/node':
         specifier: ^24.10.0
@@ -3017,6 +3086,9 @@ packages:
     resolution: {integrity: sha512-oSgrKh9KaGyxAsJSThQksmgAExC1H+pns6jiR63KYshmOIO96L5mt77RwcjsVT9SyRH/AyjLOVqORK49HQ+XAg==}
     engines: {node: '>=20.19.0'}
 
+  effect@4.2.0:
+    resolution: {integrity: sha512-F5lnrhVrAME4UWzeguo4Wi7PEKzWB9hLWa23FU1ZN5j3mY0EgJkLw0Oi+7Xu06IS+ek6Lyhop1lT3mN0+f6yvQ==}
+
   effect@4.2.1:
     resolution: {integrity: sha512-8iAVVp7ERkoZ/UnvdLryTMv84qJZTdcBHDJgKuPWsfZNrIvcE+otuWtFeEXvobvCmJqoJ++V18Va7ZjNbF2+xw==}
 
@@ -4275,6 +4347,8 @@ snapshots:
       domelementtype: 3.0.0
       domhandler: 6.0.1
 
+  effect@4.2.0: {}
+
   effect@4.2.1: {}
 
   empathic@2.1.0: {}
@@ -4317,6 +4391,11 @@ snapshots:
       '@esbuild/win32-arm64': 0.27.7
       '@esbuild/win32-ia32': 0.27.7
       '@esbuild/win32-x64': 0.27.7
+
+  evlog@2.39.0(effect@4.2.0)(react@19.3.1):
+    optionalDependencies:
+      effect: 4.2.0
+      react: 19.3.1
 
   evlog@2.39.0(effect@4.2.1)(react@19.3.1):
     optionalDependencies:

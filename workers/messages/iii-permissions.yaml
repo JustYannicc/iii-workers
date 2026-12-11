@@ -1,0 +1,28 @@
+# Agent permissions for the messages worker. First match wins.
+#
+# Reads are open. Anything that acts in the person's name on a chat network needs approval.
+#
+# No process loads this file at runtime: the live policy is the approval-gate configuration
+# entry of the deployment. This file records the posture the worker is written for.
+version: 1
+
+rules:
+  # Re-reads the worker's settings; only the configuration worker's event should run it.
+  - "!messages::on-config-change"
+  # The event: only messages calls it; others observe it.
+  - "!messages::on-message"
+  # Backends hand over their events here.
+  - "!messages::backends::deliver"
+  - messages::backends::list
+  - messages::accounts::list
+  - messages::chats::list
+  - messages::chats::get
+  - messages::list
+  - messages::search
+  - messages::get
+  - messages::attachments::get
+  - messages::people::search
+  # Not listed, so each needs approval: every write (send, edit, delete, react, typing, pin,
+  # chats::start, chats::create, chats::update, chats::mark-read, chats::mark-unread,
+  # chats::members, chats::leave, people::block, polls::create, profile::update, calls::start,
+  # stories::post).

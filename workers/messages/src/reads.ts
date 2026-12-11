@@ -1,0 +1,190 @@
+// The hub's reads, and the event: each takes the backend from an id, asks it with the network's
+// id, and puts the backend back on what comes back. A call that names no account asks every
+// backend at once and says which could not answer.
+import { Effect } from "effect";
+import { call, implement } from "iii-effect";
+
+import { ask, gather } from "./backends.ts";
+import * as c from "./contracts.ts";
+import { cursorOf, tag } from "./ids.ts";
+import { BadId } from "./model.ts";
+import type { Chat, Message } from "./model.ts";
+import { newestFirst, note, pageAcross, plan, via, viaChat } from "./route.ts";
+
+export const backendsListLive = implement(c.backendsList, () =>
+  Effect.gen(function* listing() {
+    const gathered = yield* gather((backend) =>
+      ask(backend, (b) => b.accounts, {})
+    );
+    yield* note({ backends: gathered.answers.length });
+    return {
+      backends: gathered.answers.map(({ answer, backend }) => ({
+        backend,
+        networks: [
+          ...new Set(answer.accounts.map((each) => each.network)),
+        ].toSorted(),
+      })),
+      unanswered: gathered.unanswered,
+    };
+  })
+);
+
+export const accountsListLive = implement(c.accountsList, () =>
+  Effect.gen(function* listing() {
+    const gathered = yield* gather((backend) =>
+      ask(backend, (b) => b.accounts, {})
+    );
+    const accounts = gathered.answers.flatMap(({ answer, backend }) =>
+      answer.accounts.map(tag(backend).account)
+    );
+    yield* note({
+      accounts: accounts.length,
+      unanswered: gathered.unanswered.length,
+    });
+    return { accounts, unanswered: gathered.unanswered };
+  })
+);
+
+export const chatsListLive = implement(c.chatsList, (input) =>
+  Effect.gen(function* listing() {
+    const { backends, natives, own, rest } = yield* plan(input, [
+      input.account,
+    ]);
+    const [account] = natives;
+    const gathered = yield* gather(
+      (backend) =>
+        ask(backend, (b) => b.chats, {
+          ...rest,
+          ...own(backend),
+          ...(account === undefined ? {} : { account }),
+        }),
+      backends
+    );
+    const chats: Chat[] = gathered.answers
+      .flatMap(({ answer, backend }) => answer.chats.map(tag(backend).chat))
+      .toSorted((a, b) => newestFirst(a.last_activity, b.last_activity));
+    yield* note({ backends: backends.length, chats: chats.length });
+    return { chats, ...pageAcross(gathered, own) };
+  })
+);
+
+export const searchLive = implement(c.search, (input) =>
+  Effect.gen(function* searching() {
+    const { backends, natives, own, rest } = yield* plan(input, [
+      input.chat,
+      input.account,
+    ]);
+    // The chat's id first when both are named; an account alone otherwise.
+    const [chat, account] =
+      input.chat === undefined ? [undefined, natives[0]] : natives;
+    const gathered = yield* gather(
+      (backend) =>
+        ask(backend, (b) => b.search, {
+          ...rest,
+          ...own(backend),
+          ...(account === undefined ? {} : { account }),
+          ...(chat === undefined ? {} : { chat }),
+        }),
+      backends
+    );
+    const messages: Message[] = gathered.answers
+      .flatMap(({ answer, backend }) =>
+        answer.messages.map(tag(backend).message)
+      )
+      .toSorted((a, b) => newestFirst(a.sent_at, b.sent_at));
+    yield* note({
+      backends: backends.length,
+      found: messages.length,
+      words: input.query !== undefined,
+    });
+    return { messages, ...pageAcross(gathered, own) };
+  })
+);
+
+export const chatsGetLive = implement(c.chatsGet, (input) =>
+  viaChat(input, (b) => b.chat).pipe(
+    Effect.map(({ answer, backend }) => ({
+      chat: tag(backend).chat(answer.chat),
+    }))
+  )
+);
+
+export const listLive = implement(c.list, (input) =>
+  Effect.gen(function* listing() {
+    const { backends, natives, own, rest } = yield* plan(input, [input.chat]);
+    const [backend] = backends;
+    const [chat] = natives;
+    if (backend === undefined || chat === undefined) {
+      return yield* new BadId({ id: input.chat, reason: "it names no chat" });
+    }
+    const answer = yield* ask(backend, (b) => b.list, {
+      ...rest,
+      ...own(backend),
+      chat,
+    });
+    yield* note({ backend, listed: answer.messages.length });
+    return {
+      messages: answer.messages.map(tag(backend).message),
+      // A chat's history pages both ways: its backend's cursors as they are, each in a joined
+      // cursor, and has_more for the direction paged.
+      has_more: answer.has_more,
+      ...(answer.older === undefined
+        ? {}
+        : { older: cursorOf(backend, answer.older) }),
+      ...(answer.newer === undefined
+        ? {}
+        : { newer: cursorOf(backend, answer.newer) }),
+    };
+  })
+);
+
+export const getLive = implement(c.get, (input) =>
+  viaChat(input, (b) => b.get).pipe(
+    Effect.map(({ answer, backend }) => ({
+      message: tag(backend).message(answer.message),
+    }))
+  )
+);
+
+export const attachmentsGetLive = implement(c.attachmentsGet, (input) =>
+  Effect.gen(function* fetching() {
+    const { answer } = yield* via("attachment", input, (b) => b.attachment);
+    yield* note({ bytes: answer.size_bytes, mime_type: answer.mime_type });
+    return { ...answer, attachment: input.attachment };
+  })
+);
+
+export const peopleSearchLive = implement(c.peopleSearch, (input) =>
+  Effect.gen(function* searching() {
+    const { answer } = yield* via("account", input, (b) => b.people);
+    yield* note({ found: answer.people.length });
+    return answer;
+  })
+);
+
+export const onMessageLive = implement(c.onMessage, (event) =>
+  note({
+    backend: event.backend,
+    kind: event.kind,
+    network: event.network,
+  }).pipe(Effect.as(event))
+);
+
+export const deliverLive = implement(c.deliver, ({ backend, events }) =>
+  Effect.gen(function* delivering() {
+    const tagged = events.map(tag(backend).event);
+    // One call per event, in order: an observer sees them as the network sent them. One that
+    // fails does not hold up the rest; the count says how many went out.
+    const sent = yield* Effect.all(
+      tagged.map((event) =>
+        call(c.onMessage, event).pipe(
+          Effect.as(1),
+          Effect.catch(() => Effect.succeed(0))
+        )
+      )
+    );
+    const delivered = sent.reduce((sum, each) => sum + each, 0);
+    yield* note({ backend, delivered, failed: tagged.length - delivered });
+    return { delivered };
+  })
+);

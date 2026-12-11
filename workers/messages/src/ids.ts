@@ -1,0 +1,134 @@
+// Ids the hub gives out carry their backend: `<backend>:<the network's id>`. Accounts, chats and
+// attachments stand alone and carry it; a message is always named with its chat, and a person
+// with an account, so theirs are the network's as they are.
+import { Effect, Option, Schema } from "effect";
+
+import { BACKEND_NAME, BackendName, BadId } from "./model.ts";
+import type {
+  Account,
+  Attachment,
+  Chat,
+  Message,
+  MessageEvent,
+} from "./model.ts";
+
+const SHAPE = new RegExp(`^(?<backend>${BACKEND_NAME}):(?<native>.+)$`, "su");
+
+/** The backend an id belongs to and the network's own id, or `BadId`. */
+export const split = (
+  id: string
+): Effect.Effect<
+  { readonly backend: string; readonly native: string },
+  BadId
+> => {
+  const found = SHAPE.exec(id)?.groups;
+  return found?.backend === undefined || found.native === undefined
+    ? Effect.fail(
+        new BadId({
+          id,
+          reason: "it should start with its backend, as in beeper:…",
+        })
+      )
+    : Effect.succeed({ backend: found.backend, native: found.native });
+};
+
+/** Splits several ids that must share one backend, such as a chat and its account. */
+export const splitSame = (
+  ids: readonly string[]
+): Effect.Effect<
+  { readonly backend: string | undefined; readonly natives: readonly string[] },
+  BadId
+> =>
+  Effect.all(ids.map((id) => split(id))).pipe(
+    Effect.flatMap((parts) => {
+      const backend = parts[0]?.backend;
+      const other = parts.find((part) => part.backend !== backend);
+      return other === undefined || backend === undefined
+        ? Effect.succeed({ backend, natives: parts.map((part) => part.native) })
+        : Effect.fail(
+            new BadId({
+              id: ids.join(", "),
+              reason: `they belong to different backends (${backend}, ${other.backend})`,
+            })
+          );
+    })
+  );
+
+export const join = (backend: string, native: string) => `${backend}:${native}`;
+
+/** Puts the backend in front of every id that stands alone. */
+export const tag = (backend: string) => {
+  const id = (native: string) => join(backend, native);
+  const attachment = (each: Attachment): Attachment => ({
+    ...each,
+    id: id(each.id),
+  });
+  const message = (each: Message): Message => ({
+    ...each,
+    account: id(each.account),
+    attachments: each.attachments.map(attachment),
+    chat: id(each.chat),
+  });
+  return {
+    account: (each: Account): Account => ({
+      ...each,
+      backend,
+      id: id(each.id),
+    }),
+    attachment,
+    chat: (each: Chat): Chat => ({
+      ...each,
+      account: id(each.account),
+      id: id(each.id),
+      ...(each.last_message === undefined
+        ? {}
+        : { last_message: message(each.last_message) }),
+    }),
+    event: (each: Omit<MessageEvent, "backend">): MessageEvent => ({
+      ...each,
+      account: id(each.account),
+      backend,
+      chat: id(each.chat),
+      ...(each.message === undefined ? {} : { message: message(each.message) }),
+    }),
+    id,
+    message,
+  };
+};
+
+/** One backend's cursor in the joined form, for a call that asked only that backend. */
+export const cursorOf = (backend: string, cursor: string) =>
+  Buffer.from(JSON.stringify({ [backend]: cursor })).toString("base64url");
+
+/**
+ * One cursor for a call that asked several backends: each backend's own cursor, by name, in
+ * base64url JSON. A backend that has no more is left out; none left means no cursor.
+ */
+export const joinCursors = (
+  cursors: Readonly<Record<string, string | undefined>>
+) => {
+  const kept = Object.fromEntries(
+    Object.entries(cursors).filter(
+      (entry): entry is [string, string] => entry[1] !== undefined
+    )
+  );
+  return Object.keys(kept).length === 0
+    ? undefined
+    : Buffer.from(JSON.stringify(kept)).toString("base64url");
+};
+
+const cursorsOf = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.Record(BackendName, Schema.String))
+);
+
+/** Each backend's cursor from a joined one; a cursor that is not one is `BadId`. */
+export const splitCursors = (
+  cursor: string
+): Effect.Effect<Readonly<Record<string, string>>, BadId> =>
+  Option.match(cursorsOf(Buffer.from(cursor, "base64url").toString("utf-8")), {
+    onNone: () =>
+      Effect.fail(
+        new BadId({ id: cursor, reason: "not a cursor this function gave out" })
+      ),
+    onSome: Effect.succeed,
+  });

@@ -1,0 +1,43 @@
+// The backend contract as one JSON document, for a backend that is not written in TypeScript
+// (a phone app serving SMS): every function's id, description and JSON Schemas as the engine
+// registers them, the failures it may answer with, and how the hub is handed events.
+// `pnpm --filter messages contract` writes it to backend-contract.json; a test keeps the two equal.
+import { jsonFormat } from "../../../packages/iii-effect/src/contract.ts";
+import { backendContracts } from "./backend.ts";
+import { deliver } from "./contracts.ts";
+import { BackendFailure } from "./model.ts";
+
+const PLACEHOLDER = "{backend}";
+
+export const contractDocument = () => {
+  const functions = Object.values(backendContracts(PLACEHOLDER))
+    .map((spec) => ({
+      description: spec.description,
+      id: spec.id,
+      metadata: { internal: true },
+      read_only: spec.readOnly === true,
+      request_format: jsonFormat(spec.input),
+      response_format: jsonFormat(spec.output),
+    }))
+    .toSorted((a, b) => a.id.localeCompare(b.id));
+  return {
+    about: [
+      `A backend of messages is a worker named messages-${PLACEHOLDER}, ${PLACEHOLDER} being lowercase letters, digits and dashes, that registers every function below with ${PLACEHOLDER} replaced, with metadata {"internal": true}. The hub finds it by messages-${PLACEHOLDER}::accounts::list and calls nothing else of it.`,
+      "Inputs and outputs carry the network's own ids. The hub puts the backend in front of account, chat and attachment ids and takes it off again; message and person ids stay as the backend gave them, always alongside their chat or account.",
+      `An operation the network cannot do still answers, with the NotSupported failure. A failure is returned as the error message, a JSON envelope: {"iii-effect": 1, "origin": "<the function's id>", "failure": <one of failure_format>}. Any other error message reaches the caller as a plain failure.`,
+      `New, edited and deleted messages are handed to the hub by calling ${deliver.id} with {"backend": "${PLACEHOLDER}", "events": [...]} in the order they happened.`,
+      "Other people's messages are private: a backend keeps message text and names out of its logs and traces.",
+    ],
+    deliver: {
+      description: deliver.description,
+      id: deliver.id,
+      request_format: jsonFormat(deliver.input),
+      response_format: jsonFormat(deliver.output),
+    },
+    failure_format: jsonFormat(BackendFailure),
+    functions,
+  };
+};
+
+export const contractText = () =>
+  `${JSON.stringify(contractDocument(), null, 2)}\n`;

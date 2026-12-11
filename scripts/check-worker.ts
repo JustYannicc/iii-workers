@@ -22,7 +22,10 @@ import { readmeProblems, skillProblems, unknownIds } from "./worker-docs.ts";
 import {
   engineRange,
   functionProblems,
+  isLayer,
   isRecord,
+  backendProblems,
+  layerProblems,
   manifestProblems,
   permissionProblems,
   text,
@@ -103,6 +106,75 @@ const missingFiles = (dir: string): string[] => {
   );
 };
 
+/** The workers of the repository whose package depends on `name`. */
+/** Whether a worker's own source imports `<layer>/backend`: it serves that layer as a backend. */
+const servesLayer = (dir: string, layer: string): boolean =>
+  existsSync(path.join(dir, "src")) &&
+  readdirSync(path.join(dir, "src"), { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile() && entry.name.endsWith(".ts"))
+    .some((entry) =>
+      readFileSync(path.join(entry.parentPath, entry.name), "utf-8").includes(
+        `from "${layer}/backend"`
+      )
+    );
+
+/**
+ * The workers of the repository that sit behind `name` as backends: they import its backend
+ * contracts (`<name>/backend`). A worker that only calls the layer imports `<name>/contracts`.
+ */
+const backendsOf = (name: string): string[] =>
+  readdirSync(path.join(root, "workers"), { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => path.join(root, "workers", entry.name))
+    .filter(
+      (dir) =>
+        existsSync(path.join(dir, "package.json")) && servesLayer(dir, name)
+    )
+    .map((dir) => text(readJson(path.join(dir, "package.json")).name));
+
+/**
+ * The layers a worker sits behind: workspace dependencies tagged `layer` whose backend contracts
+ * it imports, with the ids the layer's backendContracts names for it. The backend's name is the
+ * worker's without `<layer>-` (`messages-beeper` is `beeper`; a service worker keeps its own name).
+ */
+const layersBehind = async (name: string, pkg: Record<string, unknown>) => {
+  const deps = isRecord(pkg.dependencies) ? Object.keys(pkg.dependencies) : [];
+  const found: { layer: string; required: string[] | undefined }[] = [];
+  for (const layer of deps) {
+    const dir = path.join(root, "workers", layer);
+    if (
+      servesLayer(path.join(root, "workers", name), layer) &&
+      existsSync(path.join(dir, "iii.worker.yaml")) &&
+      isLayer(readFileSync(path.join(dir, "iii.worker.yaml"), "utf-8"))
+    ) {
+      const backend: unknown = existsSync(path.join(dir, "src/backend.ts"))
+        ? // oxlint-disable-next-line no-await-in-loop -- a worker sits behind one or two layers.
+          await import(pathToFileURL(path.join(dir, "src/backend.ts")).href)
+        : undefined;
+      const make: unknown = isRecord(backend)
+        ? backend.backendContracts
+        : undefined;
+      const made: unknown =
+        typeof make === "function"
+          ? Reflect.apply(make, undefined, [
+              name.startsWith(`${layer}-`)
+                ? name.slice(layer.length + 1)
+                : name,
+            ])
+          : undefined;
+      found.push({
+        layer,
+        required: isRecord(made)
+          ? Object.values(made)
+              .filter(isSpec)
+              .map((spec) => spec.id)
+          : undefined,
+      });
+    }
+  }
+  return found;
+};
+
 const checkWorker = async (folder: string): Promise<string[]> => {
   const dir = path.join(root, "workers", folder);
   const missing = missingFiles(dir);
@@ -168,9 +240,9 @@ const checkWorker = async (folder: string): Promise<string[]> => {
       : [
           `its package is named ${name}, its folder ${folder}. Fix: name the package after its folder; an old signalbox-<name> is renamed by node scripts/rename-plain.ts`,
         ]),
-    ...(LAYER_NOUNS.includes(name)
+    ...(LAYER_NOUNS.includes(name) && !isLayer(read("iii.worker.yaml"))
       ? [
-          `${name} is a bare noun kept for a layer over many vendors. Fix: name a vendor's product <vendor>-<product> (google-${name}); a brand of its own (gmail, jira) stays`,
+          `${name} is a bare noun kept for a layer over many vendors. Fix: name a vendor's product <vendor>-<product> (google-${name}); a brand of its own (gmail, jira) stays; a layer other vendors' workers sit behind is tagged layer in iii.worker.yaml`,
         ]
       : []),
     ...(STOCK.includes(name)
@@ -181,8 +253,18 @@ const checkWorker = async (folder: string): Promise<string[]> => {
   ];
   const readme = read("README.md");
   const skill = read("skills/SKILL.md");
+  const behind = await layersBehind(name, pkg);
   return [
     ...naming,
+    ...layerProblems(read("iii.worker.yaml"), pkg, backendsOf(name)),
+    ...behind.flatMap(({ layer, required }) =>
+      backendProblems(
+        name,
+        layer,
+        required,
+        registered.map((fn) => fn.id)
+      )
+    ),
     ...manifestProblems(read("iii.worker.yaml"), pkg, engineRange(sdk)),
     ...functionProblems(registered, prefixes),
     ...onBehalfProblems(actsFor, source),
