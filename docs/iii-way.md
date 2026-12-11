@@ -175,6 +175,7 @@ A service with nothing stock to sit behind still uses the stock layers for what 
 | Atlassian, Grafana | planned | none; both vendors ship MCP servers (not checked) | **Nothing stock exists.** | Try the vendor's MCP server through `mcp-client` first. |
 | Spotify | planned | none | **Nothing stock exists.** | Fine as a connect service. |
 | `swiss-open-data` | `service/swiss` | `web` (every request goes through `web::fetch`); `cron` and `state` for its events; none for transit, weather, geodata, holidays or open-data catalogues; transport.opendata.ch's own MCP server through `mcp-client` | **Nothing stock exists for what it reads; plugs into `web` for how.** The transport MCP server answers in prose without ids, numbers, trips, fares or disruptions, so the typed functions use its JSON API. | Weather now has two doors, `google-maps::weather::current` and `swiss-open-data::weather::*`: one weather layer in the router shape is a decision for the maintainer. |
+| `sbb` | `service/sbb` | `approval-gate` for buying; `swiss-open-data` for everything public | **Nothing stock exists.** SBB has no API for a customer's own account; every account function waits for the signed-in web route or the phone, and buying is held by `approval-gate`. | Swap each refusing handler for its route as it lands; the contracts stay. |
 
 ## Conventions
 
