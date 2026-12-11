@@ -1,0 +1,40 @@
+# examples/shadcn-atoms installs on its own, outside the workspace, so the repository's install
+# does not fetch shadcn's CLI, jsdom or Tailwind; the repository's lint leaves it out, so it lints,
+# typechecks and tests here, and only when the example, this file or the tsconfig.base.json it
+# extends changes. Its tests need no network.
+name: shadcn-atoms
+on:
+  push:
+    branches: [main]
+    paths:
+      - "examples/shadcn-atoms/**"
+      - ".github/workflows/shadcn-atoms.yml"
+      - "tsconfig.base.json"
+  pull_request:
+    paths:
+      - "examples/shadcn-atoms/**"
+      - ".github/workflows/shadcn-atoms.yml"
+      - "tsconfig.base.json"
+permissions:
+  contents: read
+jobs:
+  shadcn-atoms:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: examples/shadcn-atoms
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: examples/shadcn-atoms/pnpm-lock.yaml
+      # Its own pnpm-workspace.yaml makes this folder a workspace of its own.
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - run: pnpm test

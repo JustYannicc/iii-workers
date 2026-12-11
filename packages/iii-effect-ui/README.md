@@ -59,7 +59,9 @@ const [removing, removeOne] = useAtom(removeAccount);
 
 ## Any component, no adapter
 
-A component that takes a value and a change callback (iii's `Input` and `Select` take `value` and `onChange(next)`; shadcn's take `value` and `onValueChange`, `open` and `onOpenChange`) is driven by `useAtom` as it is: `const [value, set] = useAtom(atom)` hands over exactly that pair. A component that reports a DOM event (`Switch`, `Checkbox`) takes `onChange={(event) => set(event.target.checked)}`. Nothing here wraps a component, so a new component, ours or iii's or shadcn's, costs nothing to use.
+`const [value, set] = useAtom(atom)` hands over a value and its change, which a component takes under whatever names it uses: iii's `Input` and `Select` take `value={value} onChange={set}`. A component that reports a DOM event instead of a value reads it in the handler: `onChange={(event) => set(event.target.checked)}`. Nothing here wraps a component, so a new one costs nothing to use.
+
+A page in iii's console draws with iii's console kit (`@iii-dev/console-ui`, no Tailwind) and reads and calls its worker with `query` and `action`, as above. shadcn's components are for pages outside the console and for apps of one's own, where the same atoms drive them. [`examples/shadcn-atoms`](https://github.com/JustYannicc/iii-workers/tree/main/examples/shadcn-atoms) proves that on shadcn's Select, Switch, Dialog, Input and Calendar as the shadcn CLI writes them (`base-nova`, on Base UI): `value`/`onValueChange`, `checked`/`onCheckedChange`, `open`/`onOpenChange` and `selected`/`onSelect` take the pair as it is, and Input's `onChange` reads `event.target.value`. A form there validates with the same Schema a contract uses: `Schema.toStandardSchemaV1(schema)` goes into react-hook-form's `standardSchemaResolver`, or any library that takes a Standard Schema. It also holds an example of a shadcn registry item, `async-result` (a `query` atom's `AsyncResult` through shadcn's Skeleton and Alert), which is not published.
 
 ## Testing
 
