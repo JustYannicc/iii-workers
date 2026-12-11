@@ -2,7 +2,7 @@
 // the settings) is a generated function: jira::api::get-attachment, jira::api::add-attachment,
 // jira::api::remove-attachment.
 import { Schema } from "effect";
-import { defineFunction } from "iii-effect";
+import { defineFunction } from "iii-effect/contract";
 
 import { account, Failure, NumericId, site } from "./shared.ts";
 

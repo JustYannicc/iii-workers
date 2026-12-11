@@ -6,7 +6,7 @@ import { randomBytes } from "node:crypto";
 import { ServiceUnavailable } from "connect/contracts";
 import { Effect, Schedule, Schema } from "effect";
 import { call } from "iii-effect";
-import type { CallFailed } from "iii-effect";
+import type { CallFailed } from "iii-effect/contract";
 import { stateGet, stateList, stateSet, stateSwap } from "iii-effect/state";
 
 import { InvalidTime } from "./scheduled-contracts.ts";

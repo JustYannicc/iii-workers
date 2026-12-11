@@ -1,7 +1,7 @@
 // Not built yet, about security: alerts, Vault, security and app settings, SSO, third-party app
 // access and context-aware access levels.
 import { Schema } from "effect";
-import { defineFunction } from "iii-effect";
+import { defineFunction } from "iii-effect/contract";
 
 import {
   account,

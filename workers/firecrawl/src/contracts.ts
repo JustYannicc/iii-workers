@@ -4,7 +4,7 @@
 // one page as text is the reader's (reader::read), not this worker's.
 import { Id } from "connect/service";
 import { Schema } from "effect";
-import { defineFunction } from "iii-effect";
+import { defineFunction } from "iii-effect/contract";
 
 import { service } from "./service.ts";
 

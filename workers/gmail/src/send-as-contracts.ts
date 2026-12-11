@@ -5,7 +5,7 @@
 // https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.settings.sendAs
 import { Schema } from "effect";
 import { reads, writes } from "google-suite";
-import { defineFunction } from "iii-effect";
+import { defineFunction } from "iii-effect/contract";
 
 import { NotOffered } from "./not-offered.ts";
 import { service } from "./service.ts";

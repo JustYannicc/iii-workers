@@ -2,7 +2,7 @@
 // What the worker offers: ids, typed input and output, typed failures. Every function takes
 // `account`, the name of a connected Sample Service account; without it the default account is used.
 import { Schema } from "effect";
-import { defineFunction } from "iii-effect";
+import { defineFunction } from "iii-effect/contract";
 
 import { service } from "./service.ts";
 

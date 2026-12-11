@@ -2,7 +2,7 @@
 // `account`, the name of a connected Zendesk account; without it the default account is used.
 // Functions marked readOnly change nothing in Zendesk; every other one acts in the person's name.
 import { Schema } from "effect";
-import { defineFunction } from "iii-effect";
+import { defineFunction } from "iii-effect/contract";
 
 import { NotOffered } from "./not-offered.ts";
 import { service } from "./service.ts";

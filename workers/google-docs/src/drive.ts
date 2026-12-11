@@ -6,7 +6,7 @@ import { ServiceRefused } from "connect/service";
 import { Effect } from "effect";
 import { getFile } from "google-drive/contracts";
 import { call, CallFailed, EvlogLogger } from "iii-effect";
-import type { FunctionSpec } from "iii-effect";
+import type { FunctionSpec } from "iii-effect/contract";
 
 export const GOOGLE_DOC = "application/vnd.google-apps.document";
 

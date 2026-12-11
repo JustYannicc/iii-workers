@@ -4,7 +4,7 @@ import { Cause, Context, Effect, Exit, Fiber, Option } from "effect";
 import type { Deferred, Duration } from "effect";
 import { constUndefined } from "effect/Function";
 import { DurableClock, Workflow, WorkflowEngine } from "effect/workflow";
-import type { CallFailed } from "iii-effect";
+import type { CallFailed } from "iii-effect/contract";
 
 import { counted, makeFailures } from "./failures.ts";
 import { applyInterrupt } from "./inflight.ts";

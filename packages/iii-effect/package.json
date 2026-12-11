@@ -6,6 +6,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./contract": "./src/contract-entry.ts",
     "./state": "./src/state.ts"
   },
   "scripts": {

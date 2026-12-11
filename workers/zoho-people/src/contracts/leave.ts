@@ -1,7 +1,7 @@
 /* oxlint-disable no-redeclare -- a schema and its type share a name. */
 // Leave and holidays, and finding an employee's record.
 import { Schema } from "effect";
-import { defineFunction } from "iii-effect";
+import { defineFunction } from "iii-effect/contract";
 
 import {
   Clock,

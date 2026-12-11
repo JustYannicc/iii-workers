@@ -2,7 +2,7 @@
 // each can be undone with obsidian::restore; none is `readOnly`, so MCP hosts ask first and the
 // rules can hold them.
 import { Schema } from "effect";
-import { defineFunction } from "iii-effect";
+import { defineFunction } from "iii-effect/contract";
 
 import {
   BadPath,

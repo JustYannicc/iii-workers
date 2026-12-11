@@ -1,7 +1,7 @@
 // Not built yet, about people and the account: licences, group access settings, domain
 // verification, billing, recovery, support, and moving data out or in.
 import { Schema } from "effect";
-import { defineFunction } from "iii-effect";
+import { defineFunction } from "iii-effect/contract";
 
 import { account, Done, Key, optional, reads, writes } from "../shared.ts";
 import { NextPage, paging, refusing } from "./refusal.ts";

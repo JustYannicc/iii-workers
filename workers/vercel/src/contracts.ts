@@ -3,7 +3,7 @@
 // `account`, the name of a linked Vercel key, and most take `team`: one key may reach several
 // teams, so which team a question is about belongs to the call, not to the account.
 import { Schema } from "effect";
-import { defineFunction } from "iii-effect";
+import { defineFunction } from "iii-effect/contract";
 
 import { vercel } from "./service.ts";
 

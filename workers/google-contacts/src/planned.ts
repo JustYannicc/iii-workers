@@ -2,8 +2,8 @@
 // offer. Each fails with NotOffered, naming the capability and the planned route, so the gap is
 // visible to every caller; when the route is built, the handler changes and the contract stays.
 import { Effect } from "effect";
-import type { FunctionSpec } from "iii-effect";
 import { EvlogLogger, implement } from "iii-effect";
+import type { FunctionSpec } from "iii-effect/contract";
 
 import {
   addDelegate,

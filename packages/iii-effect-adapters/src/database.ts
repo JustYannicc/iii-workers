@@ -3,8 +3,8 @@
 import { Option, Result, Schema } from "effect";
 import { Base64 } from "effect/encoding";
 import { SqlError } from "effect/sql";
-import { defineFunction } from "iii-effect";
-import type { CallFailed } from "iii-effect";
+import { defineFunction } from "iii-effect/contract";
+import type { CallFailed } from "iii-effect/contract";
 
 /** The worker's connection name; omitted, the worker takes its sole connection, or `primary`. */
 const Db = { db: Schema.optionalKey(Schema.String) };

@@ -5,7 +5,7 @@ import { Id } from "connect/service";
 // NeedsAnotherRoute, naming the route planned for it.
 import { Schema } from "effect";
 import { reads, writes } from "google-suite";
-import { defineFunction } from "iii-effect";
+import { defineFunction } from "iii-effect/contract";
 
 import {
   account,

@@ -4,7 +4,7 @@
 // route is built, so a caller's code does not change that day; until then it fails with
 // NeedsAnotherRoute, naming the route planned for it.
 import { Schema } from "effect";
-import { defineFunction } from "iii-effect";
+import { defineFunction } from "iii-effect/contract";
 
 import {
   Clock,

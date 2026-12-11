@@ -2,7 +2,7 @@
 // person works (each on the account's primary calendar), and birthdays.
 import { Schema } from "effect";
 import { writes } from "google-suite";
-import { defineFunction } from "iii-effect";
+import { defineFunction } from "iii-effect/contract";
 
 import { Reminder } from "./calendar-shapes.ts";
 import { account, BadTimes, calendarId, Failure } from "./common.ts";

@@ -6,13 +6,8 @@ import { context as otelContext, trace } from "@opentelemetry/api";
 import { Duration, Effect } from "effect";
 import type { Stream } from "effect";
 
-import {
-  CallFailed,
-  codeOf,
-  messageOf,
-  ObserveFailed,
-  WorkerStopped,
-} from "./errors.ts";
+import { codeOf, messageOf } from "./errors.ts";
+import { CallFailed, ObserveFailed, WorkerStopped } from "./failures.ts";
 import { CurrentInvocation } from "./service.ts";
 import type {
   IIIWorker,

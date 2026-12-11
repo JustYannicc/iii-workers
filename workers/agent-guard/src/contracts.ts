@@ -1,7 +1,7 @@
 // What the guard offers: the hook the agent harness calls before every function an agent asks
 // for, and its status.
 import { Schema } from "effect";
-import { defineFunction } from "iii-effect";
+import { defineFunction } from "iii-effect/contract";
 
 /** The part of the harness's pre-call hook input the guard reads. Never a call's arguments. */
 export const PreCallInput = Schema.Struct({

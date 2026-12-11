@@ -3,7 +3,7 @@ import { Duration, Effect, Stream } from "effect";
 import type { Scope } from "effect";
 
 import type { AnySpec, FunctionSpec } from "./contract.ts";
-import type { CallFailed, ObserveFailed } from "./errors.ts";
+import type { CallFailed, ObserveFailed } from "./failures.ts";
 import { IIIWorker } from "./service.ts";
 import type { ObserveOptions, ObserveSource } from "./service.ts";
 import { callFailure, decodeOutput, encodeInput } from "./wire.ts";

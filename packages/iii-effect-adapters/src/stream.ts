@@ -2,7 +2,7 @@
 // encoded with their Schema, one JSON value per line (NDJSON), over the stream's bytes.
 import { Effect, Schema, Stream } from "effect";
 import { constUndefined } from "effect/Function";
-import type { WireSchema } from "iii-effect";
+import type { WireSchema } from "iii-effect/contract";
 import { InputStream } from "iii-sdk";
 
 /**

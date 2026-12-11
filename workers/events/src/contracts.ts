@@ -3,7 +3,7 @@
 // Schemas derived from these, so an agent writes a search from them alone; a worker that calls
 // them imports this file (`import { search } from "events/contracts"`).
 import { Schema } from "effect";
-import { defineFunction } from "iii-effect";
+import { defineFunction } from "iii-effect/contract";
 
 /** The search asked for something it cannot answer; `reason` says what to change. */
 export class InvalidSearch extends Schema.TaggedError<InvalidSearch>()(

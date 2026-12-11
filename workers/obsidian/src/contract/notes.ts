@@ -1,7 +1,7 @@
 // The reads: what a person sees in Obsidian's file list, search, note, backlinks, graph, tags pane and
 // daily note. All `readOnly`.
 import { Schema } from "effect";
-import { defineFunction } from "iii-effect";
+import { defineFunction } from "iii-effect/contract";
 
 import {
   BadPath,

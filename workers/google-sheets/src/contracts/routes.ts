@@ -4,7 +4,7 @@
 // When a route is built, the function's contract stays and only its handler changes.
 import { Schema } from "effect";
 import { reads, writes } from "google-suite";
-import { defineFunction } from "iii-effect";
+import { defineFunction } from "iii-effect/contract";
 
 import { account, Failure, Range, sheet_id, spreadsheet_id } from "./shared.ts";
 

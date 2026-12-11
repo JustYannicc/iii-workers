@@ -1,7 +1,7 @@
 /* oxlint-disable no-redeclare -- a schema and its type share a name. */
 // Getting somewhere: Routes, and Maps links that need no key.
 import { Schema } from "effect";
-import { defineFunction } from "iii-effect";
+import { defineFunction } from "iii-effect/contract";
 
 import { CannotCombine, NeedsAnotherRoute, TooManyTrips } from "./errors.ts";
 import { account, Failure, language, Location, PlaceId } from "./shared.ts";

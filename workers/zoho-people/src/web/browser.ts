@@ -1,7 +1,7 @@
 // The functions of iii's browser worker this worker calls, as contracts. Only the fields used here
 // are declared; the browser worker's own page has the rest.
 import { Schema } from "effect";
-import { defineFunction } from "iii-effect";
+import { defineFunction } from "iii-effect/contract";
 
 const Id = Schema.Struct({ session_id: Schema.String });
 

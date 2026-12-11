@@ -3,7 +3,7 @@
 // every command needs Spotify Premium, and Spotify does not promise to apply two commands in the
 // order they were sent, so read the playback after a change that matters.
 import { Schema } from "effect";
-import { defineFunction } from "iii-effect";
+import { defineFunction } from "iii-effect/contract";
 
 import { service } from "./service.ts";
 import {

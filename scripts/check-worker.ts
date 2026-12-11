@@ -9,6 +9,7 @@ import { pathToFileURL } from "node:url";
 
 import { registration } from "../packages/iii-effect/src/contract.ts";
 import type { AnySpec } from "../packages/iii-effect/src/contract.ts";
+import { tsFiles } from "./contract-imports.ts";
 import { lintDirectiveProblems } from "./lint-directives.ts";
 import { LAYER_NOUNS, STOCK } from "./templates.ts";
 import { readmeProblems, skillProblems, unknownIds } from "./worker-docs.ts";
@@ -21,6 +22,7 @@ import {
   text,
 } from "./worker-shape.ts";
 import type { Registered } from "./worker-shape.ts";
+import { uiProblems } from "./worker-ui.ts";
 
 const root = path.resolve(import.meta.dirname, "..");
 const readJson = (file: string): Record<string, unknown> => {
@@ -71,16 +73,13 @@ const hook = (id: string): Registered => ({
 
 /** Ids built from the worker's name in its source (`${options.name}::on-log`), served by hand. */
 const builtIds = (folder: string, name: string): string[] =>
-  readdirSync(folder, { recursive: true, withFileTypes: true })
-    .filter((entry) => entry.isFile() && entry.name.endsWith(".ts"))
-    .flatMap((entry) =>
-      [
-        ...readFileSync(
-          path.join(entry.parentPath, entry.name),
-          "utf-8"
-        ).matchAll(/`\$\{[\w.]*name\}::(?<rest>[a-z0-9:-]+)`/gu),
-      ].map((match) => `${name}::${match.groups?.rest ?? ""}`)
-    );
+  tsFiles(folder).flatMap((file) =>
+    [
+      ...readFileSync(file, "utf-8").matchAll(
+        /`\$\{[\w.]*name\}::(?<rest>[a-z0-9:-]+)`/gu
+      ),
+    ].map((match) => `${name}::${match.groups?.rest ?? ""}`)
+  );
 
 const missingFiles = (dir: string): string[] => {
   const missing = REQUIRED.filter((file) => !existsSync(path.join(dir, file)));
@@ -169,6 +168,7 @@ const checkWorker = async (folder: string): Promise<string[]> => {
     ...readmeProblems(readme, name),
     ...unknownIds("README.md", readme, prefixes, known),
     ...unknownIds("skills/SKILL.md", skill, prefixes, known),
+    ...(await uiProblems(dir)),
   ];
 };
 

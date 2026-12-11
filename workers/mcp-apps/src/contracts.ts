@@ -1,8 +1,8 @@
+import { HttpReply, HttpRequest } from "iii-effect-adapters/http-api";
 // What the door offers on the engine: one function, the MCP endpoint, reached through iii's http
 // worker at POST /mcp/:app. A worker that calls it imports this file
 // (`import { mcp } from "mcp-apps/contracts"`); a person points an MCP host at the address.
-import { defineFunction } from "iii-effect";
-import { HttpReply, HttpRequest } from "iii-effect-adapters/http-api";
+import { defineFunction } from "iii-effect/contract";
 
 /** The path iii's http worker routes to the door; `:app` is the app's worker name. */
 export const MCP_PATH = "/mcp/:app";

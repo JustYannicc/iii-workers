@@ -1,7 +1,7 @@
 // The functions that refuse: each fails with NotOffered, naming why and the route planned.
 import { Effect } from "effect";
 import { implement } from "iii-effect";
-import type { FunctionSpec } from "iii-effect";
+import type { FunctionSpec } from "iii-effect/contract";
 
 import {
   blockUser,

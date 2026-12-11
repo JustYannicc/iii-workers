@@ -4,7 +4,7 @@
 // or an API token account). When a route is built, the contract stays and
 // only the handler changes.
 import { Schema } from "effect";
-import { defineFunction } from "iii-effect";
+import { defineFunction } from "iii-effect/contract";
 
 import {
   account,

@@ -3,7 +3,7 @@
 // route that will serve it, so the gap is visible to a caller instead of missing.
 import { Schema } from "effect";
 import { reads, writes } from "google-suite";
-import { defineFunction } from "iii-effect";
+import { defineFunction } from "iii-effect/contract";
 
 import { Person } from "./person.ts";
 import { account, ContactName, Failure, OtherContactName } from "./shared.ts";

@@ -6,7 +6,7 @@
 // https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.settings.cse.keypairs
 import { Schema } from "effect";
 import { reads, writes } from "google-suite";
-import { defineFunction } from "iii-effect";
+import { defineFunction } from "iii-effect/contract";
 
 import { service } from "./service.ts";
 import { AddressInPath, KeyInPath } from "./thin.ts";
