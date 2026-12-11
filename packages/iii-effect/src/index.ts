@@ -26,7 +26,13 @@ export { waitFor } from "./wait-for.ts";
 export type { WaitForOptions } from "./wait-for.ts";
 export type { MemoryState, TestLayerOptions } from "./test-layer.ts";
 export { memoryState } from "./state.ts";
-export type { IIIWorker, ObserveOptions, ObserveSource } from "./service.ts";
+export { CurrentInvocation } from "./service.ts";
+export type {
+  IIIWorker,
+  Invocation,
+  ObserveOptions,
+  ObserveSource,
+} from "./service.ts";
 export { CallFailed, ObserveFailed } from "./errors.ts";
 export { EvlogLogger } from "evlog/effect";
 export { defineSession } from "./session.ts";

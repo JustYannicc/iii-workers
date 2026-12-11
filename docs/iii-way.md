@@ -174,6 +174,7 @@ A service with nothing stock to sit behind still uses the stock layers for what 
 | GitHub | planned | `github` | **Duplicates `github`.** It covers PRs, issues, runs, releases, search and any endpoint through `github::api`. | Build nothing. For a connected account, copy its token into `github`'s `token` setting for now, and propose per-call `auth::get_token` upstream. |
 | Atlassian, Grafana | planned | none; both vendors ship MCP servers (not checked) | **Nothing stock exists.** | Try the vendor's MCP server through `mcp-client` first. |
 | Spotify | planned | none | **Nothing stock exists.** | Fine as a connect service. |
+| `migros` | `service/migros` | none for shops; `approval-gate` for spending, `state`, `cron` | **Nothing stock exists.** Migros has no customer API and refuses non-browser clients, so it is reached only through the `web-sessions` worker. What spends money runs only when `approval-gate`'s record says a person allowed that very call. | Move the one `Route` seam onto `web-sessions`; confirm the guessed routes against the shop's own pages. The gate's record needs the decision ([upstream.md](upstream.md)). |
 
 ## Conventions
 

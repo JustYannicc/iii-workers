@@ -1,0 +1,204 @@
+// Cumulus through the routes the shop's own account pages call (retentionapi), and a receipt's
+// lines from account.migros.ch. Redeeming a voucher spends it, so there is no function for it.
+import { DateTime, Duration, Effect, Schema } from "effect";
+import { implement } from "iii-effect";
+
+import {
+  activateCoupon,
+  deactivateCoupon,
+  listCoupons,
+  listReceipts,
+  listVouchers,
+  NotFound,
+  viewCumulus,
+  viewReceipt,
+} from "./contracts.ts";
+import type { Coupon } from "./contracts.ts";
+import { ask, send, noteOn } from "./migros/client.ts";
+import { routes } from "./migros/routes.ts";
+
+const note = noteOn("cumulus");
+
+const Profile = Schema.Struct({
+  cumulusCardOwner: Schema.String,
+  cumulusNumber: Schema.String,
+  periodToDatePointsBalance: Schema.Int,
+});
+
+export const viewCumulusLive = implement(viewCumulus, ({ account }) =>
+  ask(routes.cumulus(account), Profile).pipe(
+    Effect.map((profile) => ({
+      holder: profile.cumulusCardOwner,
+      number: profile.cumulusNumber,
+      points: profile.periodToDatePointsBalance,
+    }))
+  )
+);
+
+const WireCoupon = Schema.Struct({
+  activationDisabled: Schema.optionalKey(Schema.Boolean),
+  description: Schema.optionalKey(Schema.String),
+  discountAmount: Schema.Finite,
+  discountType: Schema.String,
+  ean: Schema.String,
+  expiryDate: Schema.optionalKey(Schema.String),
+  minimumPurchase: Schema.optionalKey(Schema.Finite),
+  name: Schema.String,
+  status: Schema.String,
+});
+
+const COUPON_STATES = new Map<string, Coupon["state"]>([
+  ["ACTIVE", "active"],
+  ["USED", "used"],
+]);
+
+const toCoupon = (wire: typeof WireCoupon.Type): Coupon => ({
+  canActivate: wire.status === "AVAILABLE" && wire.activationDisabled !== true,
+  ...(wire.description === undefined ? {} : { description: wire.description }),
+  discount:
+    wire.discountType === "PERCENT"
+      ? `${wire.discountAmount}%`
+      : `CHF ${wire.discountAmount.toFixed(2)}`,
+  ...(wire.expiryDate === undefined ? {} : { expires: wire.expiryDate }),
+  id: wire.ean,
+  ...(wire.minimumPurchase === undefined
+    ? {}
+    : { minimumPurchase: Math.round(wire.minimumPurchase * 100) }),
+  name: wire.name,
+  state: COUPON_STATES.get(wire.status) ?? "available",
+});
+
+const couponsOf = (account: string | undefined) =>
+  ask(routes.coupons(account), Schema.Array(WireCoupon)).pipe(
+    Effect.map((coupons) => coupons.map(toCoupon))
+  );
+
+export const listCouponsLive = implement(listCoupons, ({ account }) =>
+  couponsOf(account).pipe(
+    Effect.tap((coupons) => note({ coupons: coupons.length })),
+    Effect.map((coupons) => ({ coupons }))
+  )
+);
+
+const switchCoupon =
+  (verb: "activate" | "deactivate") =>
+  (input: { readonly account?: string | undefined; readonly coupon: string }) =>
+    Effect.gen(function* switching() {
+      yield* note({ coupon: input.coupon, verb });
+      yield* send(routes.coupon(input.account, input.coupon, verb), {
+        id: input.coupon,
+        what: "coupon",
+      });
+      const coupons = yield* couponsOf(input.account);
+      const coupon = coupons.find((each) => each.id === input.coupon);
+      if (coupon === undefined) {
+        return yield* new NotFound({ id: input.coupon, what: "coupon" });
+      }
+      return coupon;
+    });
+
+export const activateCouponLive = implement(
+  activateCoupon,
+  switchCoupon("activate")
+);
+export const deactivateCouponLive = implement(
+  deactivateCoupon,
+  switchCoupon("deactivate")
+);
+
+const WireVoucher = Schema.Struct({
+  amount: Schema.Finite,
+  expiryDate: Schema.optionalKey(Schema.String),
+  id: Schema.String,
+});
+
+export const listVouchersLive = implement(listVouchers, ({ account }) =>
+  ask(routes.vouchers(account), Schema.Array(WireVoucher)).pipe(
+    Effect.map((vouchers) => ({
+      vouchers: vouchers.map((voucher) => ({
+        ...(voucher.expiryDate === undefined
+          ? {}
+          : { expires: voucher.expiryDate }),
+        id: voucher.id,
+        value: Math.round(voucher.amount * 100),
+      })),
+    }))
+  )
+);
+
+const WireReceipt = Schema.Struct({
+  amount: Schema.Finite,
+  date: Schema.String,
+  points: Schema.Int,
+  storeName: Schema.String,
+  transactionId: Schema.String,
+});
+
+const toReceipt = (wire: typeof WireReceipt.Type) => ({
+  date: wire.date,
+  id: wire.transactionId,
+  points: wire.points,
+  store: wire.storeName,
+  total: Math.round(wire.amount * 100),
+});
+
+const receiptsOf = (
+  account: string | undefined,
+  from: string | undefined,
+  limit: number
+) =>
+  Effect.gen(function* receipts() {
+    const start =
+      from ??
+      DateTime.formatIsoDateUtc(
+        DateTime.subtractDuration(yield* DateTime.now, Duration.days(30))
+      );
+    return yield* ask(
+      routes.receipts(account, {
+        limit,
+        startDate: start,
+        supermarketOnly: false,
+      }),
+      Schema.Array(WireReceipt)
+    );
+  });
+
+export const listReceiptsLive = implement(
+  listReceipts,
+  ({ account, from, limit }) =>
+    receiptsOf(account, from, limit ?? 20).pipe(
+      Effect.tap((receipts) => note({ receipts: receipts.length })),
+      Effect.map((receipts) => ({ receipts: receipts.map(toReceipt) }))
+    )
+);
+
+const WireReceiptLine = Schema.Struct({
+  amount: Schema.Finite,
+  name: Schema.String,
+  quantity: Schema.Finite,
+});
+
+export const viewReceiptLive = implement(viewReceipt, ({ account, receipt }) =>
+  Effect.gen(function* readReceipt() {
+    // The receipt's own fields come from the list; its lines from the account pages' route.
+    const recent = yield* receiptsOf(account, "2000-01-01", 100);
+    const found = recent.find((each) => each.transactionId === receipt);
+    if (found === undefined) {
+      return yield* new NotFound({ id: receipt, what: "receipt" });
+    }
+    const lines = yield* ask(
+      routes.receiptLines(account, receipt),
+      Schema.Array(WireReceiptLine),
+      { id: receipt, what: "receipt" }
+    );
+    yield* note({ lines: lines.length, receipt });
+    return {
+      ...toReceipt(found),
+      lines: lines.map((line) => ({
+        name: line.name,
+        quantity: line.quantity,
+        total: Math.round(line.amount * 100),
+      })),
+    };
+  })
+);

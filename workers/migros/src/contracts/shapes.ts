@@ -1,0 +1,190 @@
+/* oxlint-disable no-redeclare, max-classes-per-file -- a schema and its type share a name; the failures live beside the contracts that raise them. */
+// The shapes every area shares: the account, money, a product, a slot, an address, and what any
+// function can fail with. Money is always whole centimes (CHF 2.95 is 295), so a total compares
+// exactly. Fields Migros sends that are not named here are dropped, payment details among them.
+import { Schema } from "effect";
+
+export const optional = <S extends Schema.Top>(
+  schema: S,
+  description: string
+) => Schema.optionalKey(schema.annotate({ description }));
+
+export const account = optional(
+  Schema.NonEmptyString,
+  "The connected Migros account's name; the default account without it."
+);
+
+/** An id Migros hands out. Only letters, digits, - and _, so none can change the path it is put in. */
+export const Id = Schema.String.check(
+  Schema.isPattern(/^[A-Za-z0-9_-]{1,64}$/u)
+);
+
+/** Swiss francs in centimes: CHF 2.95 is 295. */
+export const Money = Schema.Int.annotate({
+  description: "Swiss francs in centimes: CHF 2.95 is 295.",
+});
+
+export const Quantity = Schema.Int.check(
+  Schema.isBetween({ maximum: 99, minimum: 1 })
+).annotate({ description: "How many, 1 to 99." });
+
+export const Offer = Schema.Struct({
+  label: Schema.String.annotate({
+    description: "The offer as the shop words it, such as 20% or 3 for 2.",
+  }),
+  price: Schema.optionalKey(Money),
+  until: Schema.optionalKey(
+    Schema.String.annotate({ description: "Last day, YYYY-MM-DD." })
+  ),
+});
+export type Offer = typeof Offer.Type;
+
+export const Product = Schema.Struct({
+  available: Schema.Boolean.annotate({
+    description: "Whether the online shop can deliver it now.",
+  }),
+  brand: Schema.optionalKey(Schema.String),
+  id: Id,
+  name: Schema.String,
+  offer: Schema.optionalKey(Offer),
+  onlineOnly: Schema.Boolean.annotate({
+    description: "Sold only online (partner products), never in a store.",
+  }),
+  price: Money,
+  size: Schema.optionalKey(
+    Schema.String.annotate({ description: "Such as 500 g or 6 x 1.5 l." })
+  ),
+  unitPrice: Schema.optionalKey(
+    Schema.String.annotate({ description: "Such as 1.18/100g." })
+  ),
+});
+export type Product = typeof Product.Type;
+
+export const Address = Schema.Struct({
+  default: Schema.Boolean,
+  id: Id,
+  label: Schema.String.annotate({ description: "Street, postcode and town." }),
+});
+export type Address = typeof Address.Type;
+
+export const SlotKind = Schema.Literals(["delivery", "pickup"]);
+export type SlotKind = typeof SlotKind.Type;
+
+export const Slot = Schema.Struct({
+  available: Schema.Boolean,
+  end: Schema.String.annotate({ description: "ISO 8601 date and time." }),
+  fee: Money,
+  id: Id,
+  kind: SlotKind,
+  place: Schema.optionalKey(
+    Schema.String.annotate({ description: "The pickup point, for pickup." })
+  ),
+  start: Schema.String.annotate({ description: "ISO 8601 date and time." }),
+});
+export type Slot = typeof Slot.Type;
+
+export const Line = Schema.Struct({
+  name: Schema.String,
+  product: Id,
+  quantity: Quantity,
+  total: Money,
+});
+export type Line = typeof Line.Type;
+
+// What any function that reaches the shop can fail with.
+
+/** The account is reached through a route that is not running here yet. */
+export class NeedsAnotherRoute extends Schema.TaggedError<NeedsAnotherRoute>()(
+  "NeedsAnotherRoute",
+  { capability: Schema.String, route: Schema.String }
+) {
+  override get message() {
+    return `${this.capability} needs another route, not running here yet: ${this.route}`;
+  }
+}
+
+/** Only the person can get past this: a second factor, a captcha, a payment to confirm. */
+export class NeedsPerson extends Schema.TaggedError<NeedsPerson>()(
+  "NeedsPerson",
+  {
+    fix: Schema.String,
+    // The reasons web-sessions gives, spelled as it spells them.
+    why: Schema.Literals([
+      "second_factor",
+      "captcha",
+      "confirm_identity",
+      "signed_out",
+      "never_signed_in",
+      "sign_in_failed",
+      "payment_confirmation",
+    ]),
+  }
+) {
+  override get message() {
+    return `Migros needs the person (${this.why}): ${this.fix}`;
+  }
+}
+
+/** The shop asked us to slow down. Nothing was retried. */
+export class RateLimited extends Schema.TaggedError<RateLimited>()(
+  "RateLimited",
+  { retryAfterSeconds: Schema.Int }
+) {
+  override get message() {
+    return `Migros asked to slow down; try again in ${this.retryAfterSeconds} s.`;
+  }
+}
+
+/** The shop said no, with its reason. A write that failed this way changed nothing. */
+export class ShopRefused extends Schema.TaggedError<ShopRefused>()(
+  "ShopRefused",
+  { reason: Schema.String, status: Schema.Int }
+) {
+  override get message() {
+    return `Migros refused (${this.status}): ${this.reason}`;
+  }
+}
+
+/**
+ * The shop answered in a shape this worker does not know: its pages have changed. For a write
+ * the change may have happened: look before sending it again.
+ */
+export class UnexpectedAnswer extends Schema.TaggedError<UnexpectedAnswer>()(
+  "UnexpectedAnswer",
+  { reason: Schema.String, route: Schema.String }
+) {
+  override get message() {
+    return `Migros answered ${this.route} in a shape this worker does not know: ${this.reason}`;
+  }
+}
+
+export class NotFound extends Schema.TaggedError<NotFound>()("NotFound", {
+  id: Schema.String,
+  what: Schema.String,
+}) {
+  override get message() {
+    return `No ${this.what} ${this.id} on this account.`;
+  }
+}
+
+export const Failure = Schema.Union([
+  NeedsAnotherRoute,
+  NeedsPerson,
+  RateLimited,
+  ShopRefused,
+  UnexpectedAnswer,
+  NotFound,
+]);
+export type Failure = typeof Failure.Type;
+
+export const readOnly = { readOnly: true } as const;
+
+/** The guard's facts for a function that changes something in the shop. */
+export const writes = {
+  guard: {
+    facts: ({ account: name }: { readonly account?: string }) => ({
+      ...(name === undefined ? {} : { account: name }),
+      effect: "write" as const,
+    }),
+  },
+};

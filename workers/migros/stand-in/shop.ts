@@ -1,0 +1,449 @@
+// A stand-in for Migros's online shop, for tests and for a proof on an engine: the routes the
+// worker calls (src/migros/routes.ts), answered in the shapes src/migros/wire.ts reads, over
+// invented goods and one invented account. Nothing here talks to Migros. `control` changes the
+// world between calls: a price, stock, a slot filling up, an order moving on, a second factor or a
+// payment the shop wants confirmed.
+import type { StandInOrder } from "./data.ts";
+import {
+  card,
+  chf,
+  makeWorld,
+  must,
+  num,
+  rec,
+  recs,
+  strings,
+  sumOf,
+  text,
+  unit,
+} from "./world.ts";
+import type { Rec, World } from "./world.ts";
+
+export interface Request {
+  readonly host: string;
+  readonly method: string;
+  readonly path: string;
+  readonly query: URLSearchParams;
+  readonly body: unknown;
+  /** The account the session acts as; absent when signed out. */
+  readonly account?: string | undefined;
+}
+
+export interface Answer {
+  readonly status: number;
+  readonly body: unknown;
+  readonly headers?: Readonly<Record<string, string>>;
+}
+
+interface Asked {
+  readonly world: World;
+  readonly body: Rec;
+  readonly query: URLSearchParams;
+  readonly limit: number;
+}
+
+type Handler = (asked: Asked) => Answer;
+
+const ok = (body: unknown): Answer => ({ body, status: 200 });
+const refuse = (status: number, code: string, message: string): Answer => ({
+  body: { code, message },
+  status,
+});
+
+const words = (value: unknown) =>
+  text(value).toLowerCase().split(/\s+/u).filter(Boolean);
+
+/** Routes anyone may call: the catalogue. */
+const open: Record<string, Handler> = {
+  "GET /product-display/public/v2/product-detail": ({ world, query }) => {
+    const item = world.product(query.get("migrosIds") ?? "");
+    if (item === undefined) {
+      return ok([]);
+    }
+    const { allergens, ingredients, origin } = item;
+    return ok([
+      {
+        ...card(item),
+        allergens,
+        ...(ingredients === undefined ? {} : { ingredients }),
+        ...(origin === undefined ? {} : { origin }),
+      },
+    ]);
+  },
+  "POST /product-display/public/v2/products/search": ({
+    world,
+    body,
+    limit,
+  }) => {
+    const wanted = words(body.query);
+    const hits = world.goods.filter((item) =>
+      wanted.every((word) =>
+        `${item.name} ${item.brand ?? ""}`.toLowerCase().includes(word)
+      )
+    );
+    return ok({ productIds: hits.slice(0, limit).map((item) => item.id) });
+  },
+  "POST /product-display/public/v4/product-cards": ({ world, body }) =>
+    ok(
+      strings(rec(body.productFilter).uids).flatMap((id) => {
+        const item = world.product(id);
+        return item === undefined ? [] : [card(item)];
+      })
+    ),
+  "POST /product-display/public/web/v2/products/promotion/search": ({
+    world,
+    body,
+    limit,
+  }) => {
+    const word = text(body.query).toLowerCase();
+    const offers = world.goods.filter(
+      (item) =>
+        item.promotion !== undefined && item.name.toLowerCase().includes(word)
+    );
+    return ok({ items: offers.slice(0, limit).map(card) });
+  },
+};
+
+const setItems: Handler = ({ world, body }) => {
+  const list = world.person.lists.find(
+    (each) => each.id === body.shoppingListId
+  );
+  if (list === undefined) {
+    return refuse(404, "list.not_found", "no such list");
+  }
+  const items = recs(body.items);
+  if (items.some((item) => world.product(text(item.id)) === undefined)) {
+    return refuse(400, "items.invalid_id", "unknown product");
+  }
+  for (const item of items) {
+    const id = text(item.id);
+    const quantity = num(item.quantity);
+    const kept = list.items.get(id);
+    if (quantity === 0) {
+      list.items.delete(id);
+      continue;
+    }
+    const note = typeof item.note === "string" ? item.note : kept?.note;
+    const given = rec(item.replacement);
+    const replacement =
+      typeof given.mode === "string"
+        ? {
+            mode: given.mode,
+            ...(typeof given.productId === "string"
+              ? { productId: given.productId }
+              : {}),
+          }
+        : kept?.replacement;
+    list.items.set(id, {
+      quantity,
+      ...(note === undefined ? {} : { note }),
+      ...(replacement === undefined ? {} : { replacement }),
+    });
+  }
+  return ok(world.listDetails(list));
+};
+
+const place: Handler = ({ world, body }) => {
+  const found = world.summary(body);
+  if (found === null) {
+    return refuse(404, "checkout.not_found", "no such list or slot");
+  }
+  if (!found.slot.available) {
+    return refuse(409, "SLOT_UNAVAILABLE", "the slot is no longer free");
+  }
+  if (
+    Math.round(found.total.value * 100) !==
+    Math.round(num(body.expectedTotal) * 100)
+  ) {
+    return refuse(
+      409,
+      "TOTAL_CHANGED",
+      `the total is now ${found.total.value}`
+    );
+  }
+  if (world.state.paymentConfirmation) {
+    return refuse(
+      402,
+      "PAYMENT_CONFIRMATION_REQUIRED",
+      "confirm the payment in your app"
+    );
+  }
+  const cart = must(
+    world.person.lists.find((each) => each.id === body.shoppingListId),
+    "cart"
+  );
+  world.state.orders += 1;
+  const order: StandInOrder = {
+    createdAt: new Date().toISOString(),
+    id: `ord-${world.state.orders}`,
+    lines: new Map([...cart.items].map(([id, item]) => [id, item.quantity])),
+    prices: new Map([...cart.items].map(([id]) => [id, unit(world.good(id))])),
+    slotId: found.slot.slotId,
+    status: "CREATED",
+    ...(found.address === undefined
+      ? {}
+      : { addressId: found.address.addressId }),
+  };
+  world.person.orders.unshift(order);
+  world.taken.add(found.slot.slotId);
+  cart.items.clear();
+  return ok({ orderId: order.id, status: order.status, total: found.total });
+};
+
+const CUMULUS = "/retentionapi/public/web/v1";
+
+/** Routes that act as the account. */
+const signedIn: Record<string, Handler> = {
+  [`GET ${CUMULUS}/cumulus-bons`]: ({ world }) => ok(world.person.vouchers),
+  [`GET ${CUMULUS}/cumulus-coupons`]: ({ world }) =>
+    ok(
+      world.person.coupons.map((coupon) => ({
+        ...coupon,
+        activationDisabled: false,
+        uniqueId: coupon.ean,
+      }))
+    ),
+  [`GET ${CUMULUS}/cumulus-profile`]: () =>
+    ok({
+      cumulusCardOwner: "Sample Person",
+      cumulusNumber: "0000000000000",
+      members: [],
+      memberships: [],
+      periodToDatePointsBalance: 1234,
+    }),
+  [`GET ${CUMULUS}/receipts`]: ({ world }) =>
+    ok(world.person.receipts.map(({ lines: _, ...receipt }) => receipt)),
+  "GET /customer/public/v1/addresses": ({ world }) =>
+    ok(world.person.addresses),
+  "GET /delivery/public/v1/timeslots": ({ world, query }) =>
+    ok(
+      world.slots(
+        query.get("serviceType") ?? "DELIVERY",
+        query.get("from") ?? world.today,
+        num(query.get("days"), 7)
+      )
+    ),
+  "GET /order/public/v1/orders": ({ world, limit }) =>
+    ok(world.person.orders.slice(0, limit).map(world.wireOrder)),
+  "GET /product-display/public/v1/my-products": ({ world, limit }) =>
+    ok({
+      products: world.person.favourites
+        .slice(0, limit)
+        .map((id) => card(world.good(id))),
+    }),
+  "GET /shopping-list/public/v1/lists/overview": ({ world }) =>
+    ok(
+      world.person.lists.map((each) => ({
+        collaborators: each.collaborators,
+        isActive: each.active,
+        isOwner: true,
+        itemsCount: each.items.size,
+        shoppingListId: each.id,
+        shoppingListName: each.name,
+      }))
+    ),
+  "GET /shopping-list/public/v2/list/details": ({ world, query }) => {
+    const list = world.person.lists.find(
+      (each) => each.id === query.get("shoppingListId")
+    );
+    return list === undefined
+      ? refuse(404, "list.not_found", "no such list")
+      : ok(world.listDetails(list));
+  },
+  "POST /checkout/public/v1/orders": place,
+  "POST /checkout/public/v1/summary": ({ world, body }) => {
+    const found = world.summary(body);
+    return found === null
+      ? refuse(404, "checkout.not_found", "no such list or slot")
+      : ok(found);
+  },
+  "PUT /shopping-list/public/v3/items": setItems,
+};
+
+type OrderChange = (
+  world: World,
+  order: StandInOrder,
+  body: Rec,
+  detail: () => unknown
+) => Answer;
+
+const changedLines = (order: StandInOrder, body: Rec) => {
+  const lines = new Map(order.lines);
+  for (const change of recs(body.items)) {
+    const quantity = num(change.quantity);
+    if (quantity === 0) {
+      lines.delete(text(change.id));
+    } else {
+      lines.set(text(change.id), quantity);
+    }
+  }
+  return lines;
+};
+
+const priced = (
+  world: World,
+  order: StandInOrder,
+  lines: ReadonlyMap<string, number>
+) =>
+  world.linesOf(
+    lines,
+    new Map(
+      [...lines.keys()].map((id) => [
+        id,
+        order.prices.get(id) ?? unit(world.good(id)),
+      ])
+    )
+  );
+
+const orderChanges: Record<string, OrderChange> = {
+  "POST /cancel": (world, order) => {
+    order.status = "CANCELLED";
+    world.taken.delete(order.slotId);
+    return ok(world.wireOrder(order));
+  },
+  "POST /items/preview": (world, order, body) => {
+    const lines = priced(world, order, changedLines(order, body));
+    return ok({
+      lines,
+      previousTotal: chf(sumOf(world.linesOf(order.lines, order.prices))),
+      total: chf(sumOf(lines)),
+    });
+  },
+  "PUT /items": (world, order, body, detail) => {
+    const next = changedLines(order, body);
+    if (
+      sumOf(priced(world, order, next)) !==
+      Math.round(num(body.expectedTotal) * 100)
+    ) {
+      return refuse(409, "TOTAL_CHANGED", "the total moved");
+    }
+    order.lines.clear();
+    for (const [id, quantity] of next) {
+      order.lines.set(id, quantity);
+      order.prices.set(id, order.prices.get(id) ?? unit(world.good(id)));
+    }
+    return ok(detail());
+  },
+  "PUT /timeslot": (world, order, body) => {
+    const slot = world.slotOf(text(body.slotId));
+    if (slot === null || !slot.available) {
+      return refuse(409, "SLOT_UNAVAILABLE", "the slot is not free");
+    }
+    world.taken.delete(order.slotId);
+    order.slotId = slot.slotId;
+    world.taken.add(slot.slotId);
+    return ok(world.wireOrder(order));
+  },
+};
+
+const orderRoute = (
+  method: string,
+  rest: string,
+  id: string,
+  { world, body }: Asked
+): Answer => {
+  const order = world.person.orders.find((each) => each.id === id);
+  if (order === undefined) {
+    return refuse(404, "order.not_found", "no such order");
+  }
+  const detail = () => {
+    const address = world.person.addresses.find(
+      (each) => each.addressId === order.addressId
+    );
+    return {
+      ...world.wireOrder(order),
+      ...(address === undefined ? {} : { address }),
+      lines: world.linesOf(order.lines, order.prices),
+    };
+  };
+  if (method === "GET" && rest === "") {
+    return ok(detail());
+  }
+  if (order.status !== "CREATED") {
+    return refuse(409, "ORDER_LOCKED", "the order can no longer be changed");
+  }
+  const change = orderChanges[`${method} ${rest}`];
+  return change === undefined
+    ? refuse(404, "not_found", "no such order route")
+    : change(world, order, body, detail);
+};
+
+const COUPON =
+  /^\/retentionapi\/public\/web\/v1\/cumulus-coupons\/(?<ean>[^/]+)\/(?<verb>activate|deactivate)$/u;
+const RECEIPT = /^\/ma\/api\/user\/receipt\/(?<id>[^/]+)\/product$/u;
+const ORDER = /^\/order\/public\/v1\/orders\/(?<id>[^/]+)(?<rest>\/.*)?$/u;
+
+/** Routes with an id in the path. */
+const patterned = (request: Request, asked: Asked): Answer => {
+  const { world } = asked;
+  const coupon = COUPON.exec(request.path)?.groups;
+  if (request.method === "POST" && coupon !== undefined) {
+    const found = world.person.coupons.find((each) => each.ean === coupon.ean);
+    if (found === undefined) {
+      return refuse(404, "coupon.not_found", "no such coupon");
+    }
+    found.status = coupon.verb === "activate" ? "ACTIVE" : "AVAILABLE";
+    return ok(null);
+  }
+  const receipt = RECEIPT.exec(request.path)?.groups;
+  if (request.host === "account" && receipt !== undefined) {
+    const found = world.person.receipts.find(
+      (each) => each.transactionId === receipt.id
+    );
+    return found === undefined
+      ? refuse(404, "receipt.not_found", "no such receipt")
+      : ok(found.lines);
+  }
+  const order = ORDER.exec(request.path)?.groups;
+  if (order !== undefined) {
+    return orderRoute(request.method, order.rest ?? "", text(order.id), asked);
+  }
+  return refuse(404, "not_found", `no route ${request.method} ${request.path}`);
+};
+
+/** Who the session acts as, or the 401 the shop answers instead. */
+const refusedSession = (world: World, account: string | undefined) => {
+  if (account === undefined) {
+    return { body: { why: "signed_out" }, status: 401 };
+  }
+  if (world.state.needs !== undefined) {
+    return { body: { why: world.state.needs }, status: 401 };
+  }
+  return account === "default"
+    ? undefined
+    : { body: { why: "never_signed_in" }, status: 401 };
+};
+
+export const makeShop = (options: { readonly today?: string } = {}) => {
+  const world = makeWorld(options);
+
+  const handle = (request: Request): Answer => {
+    world.state.requests.push(`${request.method} ${request.path}`);
+    if (world.state.limitNext > 0) {
+      world.state.limitNext -= 1;
+      return { body: null, headers: { "retry-after": "30" }, status: 429 };
+    }
+    const body = rec(request.body);
+    const asked = {
+      body,
+      limit: num(body.limit ?? request.query.get("limit"), 20),
+      query: request.query,
+      world,
+    };
+    const key = `${request.method} ${request.path}`;
+    const free = open[key];
+    if (free !== undefined) {
+      return free(asked);
+    }
+    const refused = refusedSession(world, request.account);
+    if (refused !== undefined) {
+      return refused;
+    }
+    const handler = signedIn[key];
+    return handler === undefined ? patterned(request, asked) : handler(asked);
+  };
+
+  return { control: world.control, handle, state: world.state };
+};
+
+export type Shop = ReturnType<typeof makeShop>;
