@@ -4,7 +4,7 @@
 // after it was called.
 import type { ExtensionIii, ObserveSource } from "@iii-dev/console-ui";
 import { constVoid } from "effect/Function";
-import { AtomRegistry } from "effect/reactivity";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { ENVELOPE_KEY, FORMAT } from "iii-effect/client";
 
 import { consoleClient } from "./page.ts";
