@@ -16,18 +16,20 @@ Every entry was checked on 8 December 2026 against iii `ba3b5fe` (0.28.0-rc.4), 
 
 | Status                    | Entries |
 | ------------------------- | ------: |
-| Filed                     |      16 |
-| To file as a pull request |      71 |
+| Filed                     |      18 |
+| To file as a pull request |      73 |
 | To file as an issue       |      18 |
 | Ours, not upstream        |      19 |
 | Withdrawn                 |      12 |
-| **All**                   | **136** |
+| **All**                   | **140** |
 
 | Filing | Entry | State |
 | --- | --- | --- |
 | [evloghq/evlog#1298](https://github.com/evloghq/evlog/pull/1298) | [Name a failure without a message in the pretty output](#name-a-failure-without-a-message-in-the-pretty-output) | merged as `e309a3c` |
 | [iii-hq/iii#2734](https://github.com/iii-hq/iii/pull/2734) | [Let a handler choose its error code](#let-a-handler-choose-its-error-code) | open |
 | [iii-hq/iii#2697](https://github.com/iii-hq/iii/issues/2697) | [Find a log record by what it holds](#find-a-log-record-by-what-it-holds) | open |
+| [iii-hq/iii#2736](https://github.com/iii-hq/iii/pull/2736) | [Filter `engine::logs::list` by attribute and service name](#filter-enginelogslist-by-attribute-and-service-name) | open |
+| [iii-hq/iii#2737](https://github.com/iii-hq/iii/pull/2737) | [Allow `null` in the `observability::on-log` schema](#allow-null-in-the-observabilityon-log-schema) | open |
 | [iii-hq/workers#2117](https://github.com/iii-hq/workers/pull/2117) | [`secrets`: check an unchecked vault's key against a stored value](#secrets-check-an-unchecked-vaults-key-against-a-stored-value) | open |
 | [iii-hq/workers#2180](https://github.com/iii-hq/workers/pull/2180) | [`secrets`: a store behind the vault](#secrets-a-store-behind-the-vault) | open |
 | [iii-hq/workers#2116](https://github.com/iii-hq/workers/pull/2116) | [`approval-gate`: ask a policy function, and keep a floor no mode lifts](#approval-gate-ask-a-policy-function-and-keep-a-floor-no-mode-lifts) | open |
@@ -165,6 +167,30 @@ iii ships four SDKs at one version and no framework layer for any of them. The c
 Status: **filed** [iii-hq/iii#2697](https://github.com/iii-hq/iii/issues/2697), open.
 
 The write-up is [below](#logs-filter-by-attribute-keep-more-than-1000); it is also where every engine change wide events need is grouped.
+
+### Filter `engine::logs::list` by attribute and service name
+
+Status: **filed** [iii-hq/iii#2736](https://github.com/iii-hq/iii/pull/2736), open.
+
+Part of #2697. `engine::logs::list` takes `attributes` (`[key, value]` pairs, all must match), `exclude_attributes` and `service_name`, as `engine::traces::list` does. A dotted key reaches into an object attribute, so `log.data.order_id` finds what an SDK `Logger` logged. Lets a worker find a wide event by its business key without a store of its own.
+
+### Allow `null` in the `observability::on-log` schema
+
+Status: **filed** [iii-hq/iii#2737](https://github.com/iii-hq/iii/pull/2737), open.
+
+Part of #2697. The schema declared `trace_id`, `span_id` and the instrumentation scope's name and version as required strings; the engine sends `null` for them on records without a trace or scope.
+
+### Say what `engine::logs::list` no longer holds
+
+Status: **pr** to iii-hq/iii (`engine/src/workers/observability/otel.rs`, `mod.rs`).
+
+Part of #2697. The response gives the timestamp of the oldest record still held, or a count of evicted records, so a full window can be told apart from a complete answer.
+
+### A cursor on `engine::logs::list`
+
+Status: **pr** to iii-hq/iii (`engine/src/workers/observability/otel.rs`, `mod.rs`).
+
+Part of #2697. A sequence number on each record and `after: <sequence>`, so a reader can ask for everything since it last looked without paging over a store that shifts.
 
 ### Keep SDK metrics beyond the engine's memory
 
