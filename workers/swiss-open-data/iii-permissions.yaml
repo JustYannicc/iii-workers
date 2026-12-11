@@ -1,0 +1,32 @@
+# Agent permissions for the swiss-open-data worker. First match wins.
+#
+# Every function reads public open data and changes nothing, so an agent may call all of them
+# without approval. swiss-open-data::on-config-change is the settings reload hook: the engine calls it,
+# agents may not. The two events are raised by the worker alone. The watch job the engine's cron
+# runs is registered by iii-effect-adapters' schedule, not by a contract here, so this file cannot
+# name it: the README says how to deny it with agent-guard.
+#
+# No process loads this file at runtime: the live policy is the approval-gate configuration
+# entry of the deployment. This file records the posture the worker is written for.
+version: 1
+
+rules:
+  - "!swiss-open-data::on-config-change"
+  - "!swiss-open-data::on-warning"
+  - "!swiss-open-data::on-disruption"
+  - swiss-open-data::datasets::search
+  - swiss-open-data::datasets::get
+  - swiss-open-data::datasets::fetch
+  - swiss-open-data::transit::stations
+  - swiss-open-data::transit::departures
+  - swiss-open-data::transit::journeys
+  - swiss-open-data::transit::trip
+  - swiss-open-data::transit::fare
+  - swiss-open-data::transit::disruptions
+  - swiss-open-data::weather::forecast
+  - swiss-open-data::weather::warnings
+  - swiss-open-data::addresses::search
+  - swiss-open-data::geo::layers
+  - swiss-open-data::geo::identify
+  - swiss-open-data::holidays::list
+  - swiss-open-data::waste::collections

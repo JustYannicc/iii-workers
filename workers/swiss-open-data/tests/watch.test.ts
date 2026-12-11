@@ -1,0 +1,152 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import { Schema } from "effect";
+import { memoryState } from "iii-effect";
+
+import { Disruption, WarningEvent } from "../src/contracts.ts";
+import { linesOf } from "../src/disruptions.ts";
+import { watchDisruptions, watchOnce, watchWarnings } from "../src/watch.ts";
+import { run, success } from "./stand-in.ts";
+import type { Sent } from "./stand-in.ts";
+
+const notice = (id: string, lines: string) => ({
+  author: "SBB",
+  description: `Interrupted train service. ${lines} affected.`,
+  enddatetime: "2099-12-11T17:17:00+00:00",
+  link: `https://www.sbb.ch/en/notice/${id}`,
+  published: "2099-12-11T13:25:33+00:00",
+  startdatetime: "2099-12-11T14:17:00+00:00",
+  title: `Interrupted service ${id}`,
+});
+
+await test("a new notice is raised once, with its lines; the first check only remembers", async () => {
+  const state = memoryState();
+  let notices = [notice("1", "Line S9 is")];
+  const answers = () => ({
+    json: { results: notices, total_count: notices.length },
+  });
+
+  const first = await run(watchDisruptions, answers, {}, { state });
+  assert.equal(success(first.result), 0);
+  assert.equal(first.raised.length, 0);
+
+  notices = [notice("2", "Lines S12, S24 and S33 are"), ...notices];
+  const second = await run(watchDisruptions, answers, {}, { state });
+  assert.equal(success(second.result), 1);
+  assert.equal(second.raised[0]?.id, "swiss-open-data::on-disruption");
+  const disruption = Schema.decodeUnknownSync(Disruption)(
+    second.raised[0]?.payload
+  );
+  assert.deepEqual(disruption.lines, ["S12", "S24", "S33"]);
+
+  const third = await run(watchDisruptions, answers, {}, { state });
+  assert.equal(third.raised.length, 0);
+});
+
+const POINTS = [
+  "point_id;point_type_id;station_abbr;postal_code;point_name;point_type_de;point_type_fr;point_type_it;point_type_en;point_height_masl;point_coordinates_lv95_east;point_coordinates_lv95_north;point_coordinates_wgs84_lat;point_coordinates_wgs84_lon",
+  "725000;2;;7250;Klosters;PLZ;NPA;NPA;Postal code;1191.0;0;0;46.87;9.88",
+  "300300;2;;3003;Bern;PLZ;NPA;NPA;Postal code;540.0;0;0;46.9467;7.4442",
+].join("\n");
+
+const alert = (identifier: string) => ({
+  alert: {
+    identifier,
+    info: [
+      {
+        area: [
+          {
+            areaDesc: "Prättigau",
+            polygon: ["46.8,9.8 46.9,9.8 46.9,9.95 46.8,9.95 46.8,9.8"],
+          },
+        ],
+        event: "Heavy snowfall",
+        expires: "2099-12-31T23:00:00+00:00",
+        language: "en",
+        parameter: [
+          { value: "3; orange; Severe", valueName: "awareness_level" },
+        ],
+      },
+    ],
+    msgType: "Alert",
+  },
+});
+
+await test("a new warning is raised with the postcodes whose centre lies in its area", async () => {
+  const state = memoryState();
+  let feed = [alert("a")];
+  const answers = (sent: Sent) =>
+    sent.url.pathname.endsWith("meta_point.csv")
+      ? { latin1: true, text: POINTS }
+      : { json: { warnings: feed } };
+
+  const first = await run(watchWarnings, answers, {}, { state });
+  assert.equal(first.raised.length, 0);
+
+  feed = [alert("b"), ...feed];
+  const second = await run(watchWarnings, answers, {}, { state });
+  assert.equal(second.raised.length, 1);
+  const event = Schema.decodeUnknownSync(WarningEvent)(
+    second.raised[0]?.payload
+  );
+  assert.equal(event.id, "b");
+  assert.equal(event.level, 3);
+  assert.deepEqual(event.postcodes, ["7250"]);
+});
+
+await test("lines are read the way SBB writes them", () => {
+  assert.deepEqual(
+    linesOf("x. Lines TGV, IC1, IC5, R1 and S41 are affected. Allow"),
+    ["TGV", "IC1", "IC5", "R1", "S41"]
+  );
+  assert.deepEqual(linesOf("Line S9 is affected."), ["S9"]);
+  assert.deepEqual(linesOf("Betroffen ist niemand."), []);
+});
+
+await test("a notice whose event could not be raised is raised at the next check", async () => {
+  const state = memoryState();
+  let notices = [notice("1", "Line S9 is")];
+  const answers = () => ({
+    json: { results: notices, total_count: notices.length },
+  });
+  await run(watchDisruptions, answers, {}, { state });
+  notices = [notice("2", "Line S5 is"), ...notices];
+
+  const failed = await run(
+    watchDisruptions,
+    answers,
+    {},
+    { failRaises: true, state }
+  );
+  assert.equal(success(failed.result), 0);
+
+  const retried = await run(watchDisruptions, answers, {}, { state });
+  assert.equal(success(retried.result), 1);
+  assert.equal(retried.raised.length, 1);
+});
+
+await test("a watch turned off forgets, so turning it on again only remembers", async () => {
+  const state = memoryState();
+  let notices = [notice("1", "Line S9 is")];
+  const answers = () => ({
+    json: { results: notices, total_count: notices.length },
+  });
+  await run(watchDisruptions, answers, {}, { state });
+
+  await run(
+    watchOnce(true),
+    answers,
+    { watch_disruptions_minutes: 0 },
+    { state }
+  );
+  notices = [notice("2", "Line S5 is"), ...notices];
+  const again = await run(
+    watchOnce(true),
+    answers,
+    { watch_disruptions_minutes: 5 },
+    { state }
+  );
+  success(again.result);
+  assert.equal(again.raised.length, 0);
+});
