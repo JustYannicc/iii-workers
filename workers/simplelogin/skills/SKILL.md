@@ -28,6 +28,7 @@ It holds no mail. Mail sent to an alias arrives in the person's mailbox, where `
 - `for-site` keys a site by its exact host name: `www.shop.example` and `shop.example` are two sites. Pass the address the sign-up page is on.
 - Every function that changes something needs the person's approval; the reads do not.
 - Lists come 20 at a time: pass `next_page` back as `page` until it is null.
+- There are no events yet: to learn what reached an alias, read `simplelogin::aliases::activity`.
 - Adding a custom domain, directories, a mailbox's PGP key and importing aliases fail with `NotOffered` (SimpleLogin's API cannot; the route is named). Password, two-factor, API keys, deleting the account and paying fail with `NotPossible`: tell the person to do it in SimpleLogin.
 
 ## Functions
@@ -61,5 +62,6 @@ It holds no mail. Mail sent to an alias arrives in the person's mailbox, where `
 - `simplelogin::settings::update` — change those settings.
 - `simplelogin::notifications::list` — SimpleLogin's notifications.
 - `simplelogin::notifications::read` — mark one read.
+- `simplelogin::events::watch` — hear about alias activity, alias changes, new contacts and notifications as events; refuses with `NotOffered` until polling is built.
 - `simplelogin::account::get` — who the account is, its plan, limits and totals.
 - `simplelogin::account::password`, `simplelogin::account::two-factor`, `simplelogin::account::api-key`, `simplelogin::account::delete`, `simplelogin::account::upgrade` — only the person does these; they refuse with `NotPossible`.

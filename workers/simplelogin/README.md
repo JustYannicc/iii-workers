@@ -42,9 +42,9 @@ SimpleLogin holds no mail, so nothing here sits behind iii's `email` worker. Mai
 
 Every function takes `account`, the name of a connected SimpleLogin account, and uses the default account without it. Ids are SimpleLogin's numbers; lists come 20 at a time, with `next_page` to pass back as `page`.
 
-What SimpleLogin's own app does, and where it is here:
+What SimpleLogin's own app does, and where it is here: 36 functions, 26 through its API, 5 that need another route, 5 not possible for an agent.
 
-| In SimpleLogin's app | Through its API | Needs another route | Not possible for an agent |
+| In SimpleLogin's app | Through its API (26) | Needs another route (5) | Not possible for an agent (5) |
 | --- | --- | --- | --- |
 | An alias for the site you are on (the extension's button) | `simplelogin::aliases::for-site` |  |  |
 | List, search, filter aliases | `simplelogin::aliases::list`, `simplelogin::aliases::get` |  |  |
@@ -61,18 +61,32 @@ What SimpleLogin's own app does, and where it is here:
 | Import aliases from CSV |  | `simplelogin::aliases::import` |  |
 | Settings: random alias style and domain, sender format, newsletters | `simplelogin::settings::get`, `simplelogin::settings::update` |  |  |
 | Notifications | `simplelogin::notifications::list`, `simplelogin::notifications::read` |  |  |
+| Hear about changes as they happen (see [Events](#events)) |  | `simplelogin::events::watch` |  |
 | Plan, trial, limits, totals | `simplelogin::account::get` |  |  |
 | Password; two-factor; API keys; delete the account; pay for a plan |  |  | `simplelogin::account::password`, `simplelogin::account::two-factor`, `simplelogin::account::api-key`, `simplelogin::account::delete`, `simplelogin::account::upgrade` |
 
 Exporting aliases and data is covered by `simplelogin::aliases::list`, page by page.
 
-**Needs another route.** SimpleLogin does these only on its web pages. Each function fails with `NotOffered`, naming the route: iii's `browser` worker on SimpleLogin's pages, signed in through connect's signed-in web sessions once those exist. Nothing is sent.
+**Needs another route.** Each of these fails with `NotOffered`, naming the route, and sends nothing. `simplelogin::events::watch` waits on polling ([Events](#events)). The other four SimpleLogin does only on its web pages; their route is iii's `browser` worker on SimpleLogin's pages, signed in through connect's signed-in web sessions once those exist.
 
 **Not possible.** These hand over, change or end the account, or spend money: only the person does them, in SimpleLogin. They fail with `NotPossible`. A key is linked to the engine once, on connect's page.
 
 **Turning on and off is said, not flipped.** SimpleLogin's API only flips an alias or a contact. `set-enabled` reads the alias first and flips only if needed. A contact cannot be read alone, so `set-blocked` flips it and, if it was already as asked, flips it back; for that moment the contact is the other way round.
 
 **`for-site`.** SimpleLogin remembers which alias was made for which host name and names it in its alias options; that is what the browser extension uses. `for-site` asks for it, finds the alias by its address, and otherwise makes a random alias with the host name, so the next call finds it. An alias the person turned off is handed back as it is, with `enabled: false`: turning it on again is theirs to say. When the account names one-click aliases after the site (a SimpleLogin setting), SimpleLogin may hand back an alias it already had; `created` is then false. Two calls for a new site at the same moment can make two aliases.
+
+## Events
+
+What a person would start an automation from. SimpleLogin sends no webhooks, so these are found by polling its API at a set pace, a setting, behind iii events other workers observe. **None is raised yet**: the shared polling helper they will run on is being built, and until then `simplelogin::events::watch` fails with `NotOffered`. The names below are the ones they will have; none is registered yet.
+
+| Event (planned, each under `simplelogin::`) | Raised when | Found by polling |
+| --- | --- | --- |
+| `aliases::on-activity` | Mail is forwarded to, replied from, blocked or bounced at an alias | The first page of aliases, which SimpleLogin orders by latest activity, then that alias's activity |
+| `aliases::on-changed` | An alias is made, turned on or off, or deleted | The account's totals, then the aliases |
+| `contacts::on-created` | Someone writes to an alias for the first time | The contact on a new activity |
+| `notifications::on-created` | SimpleLogin posts a notification to the account | The first page of notifications |
+
+Each will carry ids and the action, never the mail's content; an observer reads the rest with the functions above.
 
 ## Failures
 
@@ -92,7 +106,7 @@ Reads may be called by agents without approval. Everything that changes SimpleLo
 
 ## Observability
 
-Each invocation is one wide event in the engine's logs with the account, SimpleLogin's status and ids (alias, contact, mailbox), never an address, note, site or search. A failure's message is on the event too, and SimpleLogin's own refusals can name an address (`alias … already exists`); this worker's own refusals do not. The worker also turns off the SDK's copying of every function's input and output into the engine's traces (`III_DISABLE_TRACE_PAYLOADS`): those are the person's addresses and who they write to.
+Each invocation is one wide event in the engine's logs with the account, SimpleLogin's status and ids (alias, contact, mailbox), never an address, note, site or search. A failure's message is on the event too: the worker takes every email address out of SimpleLogin's refusals and of a decoding failure (`alias <address> already exists`) before they reach the caller or the event. The worker also turns off the SDK's copying of every function's input and output into the engine's traces (`III_DISABLE_TRACE_PAYLOADS`): those are the person's addresses and who they write to.
 
 ## Files
 

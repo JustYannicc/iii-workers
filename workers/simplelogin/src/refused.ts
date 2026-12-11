@@ -16,6 +16,7 @@ import {
   setMailboxPgp,
   twoFactor,
   upgradePlan,
+  watchAccount,
 } from "./contracts.ts";
 import type { Impossible, Plan } from "./contracts.ts";
 import { note } from "./service.ts";
@@ -44,6 +45,7 @@ export const createDomainLive = refuse(createDomain);
 export const createDirectoryLive = refuse(createDirectory);
 export const setMailboxPgpLive = refuse(setMailboxPgp);
 export const importAliasesLive = refuse(importAliases);
+export const watchAccountLive = refuse(watchAccount);
 
 export const changePasswordLive = notPossible(changePassword);
 export const twoFactorLive = notPossible(twoFactor);
