@@ -1,0 +1,33 @@
+---
+name: dropout
+description: >-
+  Dropout for one viewer: its series, their seasons and episodes, search, the viewer profiles on an account, and changing the membership. Every function refuses today with NotOffered and names the route it needs, so call it to learn that, then point the person to Dropout's own app. For My List, Continue Watching, the membership, what is new, progress and history use the watching layer, which calls this worker.
+---
+
+# dropout
+
+Dropout is a Vimeo OTT storefront, and Vimeo OTT's API serves the store's owner, not its viewers: there is no API for a viewer's account. Every function refuses with `NotOffered`, which names the capability, why, and the signed-in web sessions route it needs. Tell the person that, and point them to Dropout's own app to do it there.
+
+## When to Use
+
+- Dropout's series, a series' seasons, a season's episodes, or a search of them.
+- Which viewer profiles an account has (each has its own My List, Continue Watching and history).
+- Changing or cancelling the person's Dropout membership.
+- Not for the person's My List, Continue Watching, membership, what is new, progress or history: call `watching::…` (`watching::list-items::list`, `watching::subscriptions::list`), which asks Dropout and every other service at once.
+
+## Boundaries
+
+- Every function refuses with `NotOffered`; retrying does not help.
+- Marking a video watched refuses with `NotPossible`: Dropout's own app has no control for it.
+- `dropout::membership::change` moves money and is served behind the rules' guard: a call they hold never runs, and every other call refuses.
+- Series are named by slug, the last part of a series page's address; seasons by number. Item ids are opaque: pass back what a function gave.
+- Which profile is the person's, per account, is the `profiles` setting; do not call `dropout::on-config-change`.
+
+## Functions
+
+- `dropout::series::list` — Dropout's series, each as a show with its link.
+- `dropout::series::get` — one series and its seasons.
+- `dropout::episodes::list` — the episodes of one season of a series, in order.
+- `dropout::videos::search` — series and videos matching `query`.
+- `dropout::profiles::list` — the viewer profiles on the account.
+- `dropout::membership::change` — `action` change_plan (with `plan`), cancel or resume; moves money.
