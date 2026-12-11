@@ -16,27 +16,28 @@ Every entry was checked on 8 December 2026 against iii `ba3b5fe` (0.28.0-rc.4), 
 
 | Status                    | Entries |
 | ------------------------- | ------: |
-| Filed                     |      12 |
+| Filed                     |      13 |
 | To file as a pull request |      68 |
 | To file as an issue       |      17 |
 | Ours, not upstream        |      19 |
 | Withdrawn                 |      11 |
-| **All**                   | **127** |
+| **All**                   | **128** |
 
 | Filing | Entry | State | Looked after by |
 | --- | --- | --- | --- |
 | [evloghq/evlog#1298](https://github.com/evloghq/evlog/pull/1298) | [Name a failure without a message in the pretty output](#name-a-failure-without-a-message-in-the-pretty-output) | merged as `e309a3c` | Upstream: evlog names a failure without a message |
-| [iii-hq/iii#2734](https://github.com/iii-hq/iii/pull/2734) | [Let a handler choose its error code](#let-a-handler-choose-its-error-code) | open | SDK error code (upstream/sdk-error-code) |
-| [iii-hq/iii#2697](https://github.com/iii-hq/iii/issues/2697) | [Find a log record by what it holds](#find-a-log-record-by-what-it-holds) | open | iii logs issue (upstream/iii-logs-issue) |
-| [iii-hq/workers#2117](https://github.com/iii-hq/workers/pull/2117) | [`secrets`: say when the master key is missing or wrong](#secrets-say-when-the-master-key-is-missing-or-wrong) | open | the secrets thread, title to confirm |
+| [iii-hq/iii#2734](https://github.com/iii-hq/iii/pull/2734) | [Let a handler choose its error code](#let-a-handler-choose-its-error-code) | open | Upstream: Node SDK keeps a handler's error code |
+| [iii-hq/iii#2697](https://github.com/iii-hq/iii/issues/2697) | [Find a log record by what it holds](#find-a-log-record-by-what-it-holds) | open | Upstream: iii logs and wide events issue |
+| [iii-hq/workers#2117](https://github.com/iii-hq/workers/pull/2117) | [`secrets`: say when the master key is missing or wrong](#secrets-say-when-the-master-key-is-missing-or-wrong) | open | Plan secrets on 1Password for iii |
 | [iii-hq/workers#2116](https://github.com/iii-hq/workers/pull/2116) | [`approval-gate`: ask a policy function, and keep a floor no mode lifts](#approval-gate-ask-a-policy-function-and-keep-a-floor-no-mode-lifts) | open | Rules: the guard and rules::decide, first build |
 | [iii-hq/workers#2110](https://github.com/iii-hq/workers/pull/2110) | [`github`: take the token by reference](#github-take-the-token-by-reference) | merged as `865b5aa` | Move GitHub to iii |
-| [iii-hq/workers#2111](https://github.com/iii-hq/workers/pull/2111) | [`slack`: a person, several workspaces, tokens by reference](#slack-a-person-several-workspaces-tokens-by-reference) | open, one check failing | Move Slack to iii |
+| [iii-hq/workers#2111](https://github.com/iii-hq/workers/pull/2111) | [`slack`: a person, several workspaces, tokens by reference](#slack-a-person-several-workspaces-tokens-by-reference) | open, conflicting | Move Slack to iii |
 | [iii-hq/workers#2112](https://github.com/iii-hq/workers/pull/2112) | [`email`: log in with OAuth](#email-log-in-with-oauth) | open | Move Google to iii: the whole suite |
 | [iii-hq/workers#2114](https://github.com/iii-hq/workers/pull/2114) | [`storage`: a bucket another worker serves](#storage-a-bucket-another-worker-serves) | open | Move Google to iii: the whole suite |
 | [iii-hq/workers#2108](https://github.com/iii-hq/workers/pull/2108) | [`mcp-client`: keep MCP Apps views and typed results](#mcp-client-keep-mcp-apps-views-and-typed-results) | merged | MCP importer: an MCP server becomes a worker, views kept |
 | [iii-hq/workers#2113](https://github.com/iii-hq/workers/pull/2113) | [`mcp-client`: sign in without pasting the callback](#mcp-client-sign-in-without-pasting-the-callback) | open | MCP importer: an MCP server becomes a worker, views kept |
 | [iii-hq/workers#2109](https://github.com/iii-hq/workers/pull/2109) | [`provider-anthropic`: list only Anthropic's models from a multi-vendor gateway](#provider-anthropic-list-only-anthropics-models-from-a-multi-vendor-gateway) | merged | Models: the gateway, first build |
+| [iii-hq/workers#2120](https://github.com/iii-hq/workers/pull/2120) | [`provider-anthropic`: honour `response_format` with structured outputs](#provider-anthropic-honour-responseformat-with-structured-outputs) | open | Effect's AI modules on iii's model stack |
 
 <!-- pnpm upstream: to here -->
 
@@ -81,7 +82,7 @@ The Effect page documents `traceparent` for `withLogger` but not that Effect's d
 
 ### Let a handler choose its error code
 
-Status: **filed** [iii-hq/iii#2734](https://github.com/iii-hq/iii/pull/2734), open; thread: SDK error code (upstream/sdk-error-code).
+Status: **filed** [iii-hq/iii#2734](https://github.com/iii-hq/iii/pull/2734), open; thread: Upstream: Node SDK keeps a handler's error code.
 
 The Node SDK builds a handler's failure body itself (`handlerErrorBody`, `observable.ts:95-102`): `{ code: "invocation_failed", message, stacktrace }`, whatever was thrown, so a typed failure's code is lost and its stack reaches the caller. `deliverErrorBody` (`:109-120`) already keeps the code of a thrown `InvocationError`; the Go (`client.go:1904-1915`) and Rust (`dispatch.rs:278-300`) SDKs keep a typed error's code, and Go's comment says Node does too. Keeping it in Node and Python brings them level. A structured `data` field needs the protocol's `ErrorBody` (`engine/src/protocol.rs:1463`) and belongs in an issue (#2634 adds a `details` field for another reason). Removes most of `iii-effect`'s `src/wire.ts`, the JSON-in-the-message convention.
 
@@ -173,7 +174,7 @@ iii ships four SDKs at one version and no framework layer for any of them. The c
 
 ### Find a log record by what it holds
 
-Status: **filed** [iii-hq/iii#2697](https://github.com/iii-hq/iii/issues/2697), open; thread: iii logs issue (upstream/iii-logs-issue).
+Status: **filed** [iii-hq/iii#2697](https://github.com/iii-hq/iii/issues/2697), open; thread: Upstream: iii logs and wide events issue.
 
 The write-up is [below](#logs-filter-by-attribute-keep-more-than-1000); it is also where every engine change wide events need is grouped.
 
@@ -481,25 +482,29 @@ Status: **pr** to iii-hq/workers (`browser`).
 
 ### `secrets`: check the caller on `access`, `set`, `delete` and `import`
 
-Status: **pr** to iii-hq/workers (`secrets`), held for a private report first; looked after by the thread that owns the `secrets` filings. _Security._
+Status: **pr** to iii-hq/workers (`secrets`), held for a private report first; looked after by Plan secrets on 1Password for iii. _Security._
 
 `secrets::access`, `set`, `delete` and `import` do not read the caller (`functions.rs:181,234,247,315`); only `compare-and-set` and `resolve` do. A check works only if the console's calls can be told from a worker's, and on 0.27.1 they cannot: the console page calls as an anonymous browser connection and the CLI as `<host>:<pid>`, and nothing marks either as the person's in a way a program on the worker port could not copy. So the change needs, first, a mark on a console call that the engine or the console vouches for. The fork's branch `secrets/caller-checks` carries a check on worker names meanwhile. That a worker's name is a claim while the real worker is offline (the README's Limits) is the engine's question: related iii#2050.
 
 ### `secrets`: say when the master key is missing or wrong
 
-Status: **filed** [iii-hq/workers#2117](https://github.com/iii-hq/workers/pull/2117), open; thread: the secrets thread, title to confirm.
+Status: **filed** [iii-hq/workers#2117](https://github.com/iii-hq/workers/pull/2117), open; thread: Plan secrets on 1Password for iii.
+
+Review (11 December): the maintainer comment taken: rebuilt on `main`'s read-only `key_health` from #2134, so `status` writes nothing (`2282719`).
 
 `secrets::status` reported a healthy count while every resolve failed for want of the right master key; the pull request reports `key_error`.
 
 ### `secrets`: a store behind the vault
 
-Status: **pr** to iii-hq/workers (`secrets`), as working code with tests, by the thread that owns the `secrets` filings. The design-only [#2118](https://github.com/iii-hq/workers/pull/2118) was closed.
+Status: **pr** to iii-hq/workers (`secrets`), as working code with tests, by Plan secrets on 1Password for iii. The design-only [#2118](https://github.com/iii-hq/workers/pull/2118) was closed.
 
 The vault keeps values in its own encrypted file and `Store` is concrete (`store.rs:70`), so people who keep secrets in a password manager or a cloud secret manager copy them in and keep two copies current. The spec proposes backends behind the vault, registered as `llm-router`'s providers are, holding the values while names, references, consumer lists, caller checks and events stay in `secrets`. Same pattern as `storage`'s `provider: worker` (#2114).
 
 ### `approval-gate`: ask a policy function, and keep a floor no mode lifts
 
 Status: **filed** [iii-hq/workers#2116](https://github.com/iii-hq/workers/pull/2116), open; thread: Rules: the guard and rules::decide, first build.
+
+Review (11 December): both maintainer comments taken (`f966892a3`): an unreadable `--config` is told from an omitted one, and a malformed policy answer is reported without its value.
 
 A `policy` setting names a function the gate asks about a call none of its inline rules match; `never` and `always_ask` are checked before modes, grants and rules. Its spec described the consult; 1.1.13 had only inline patterns. Until it is merged the fork runs under the stock name.
 
@@ -553,7 +558,9 @@ One worker acts with one token; a second account needs a second process with its
 
 ### `slack`: a person, several workspaces, tokens by reference
 
-Status: **filed** [iii-hq/workers#2111](https://github.com/iii-hq/workers/pull/2111), open, one check failing; thread: Move Slack to iii.
+Status: **filed** [iii-hq/workers#2111](https://github.com/iii-hq/workers/pull/2111), open, conflicting; thread: Move Slack to iii.
+
+Review (11 December): one maintainer comment (reconnect Socket Mode when a reload changes the default workspace's app token) and four CodeRabbit comments, none answered since 8 December; the branch conflicts with `main`.
 
 `as_user` on every typed function and `user_token` on its own, token fields that take `secret://`, named workspaces, `users::conversations` and `files::download`.
 
@@ -561,11 +568,15 @@ Status: **filed** [iii-hq/workers#2111](https://github.com/iii-hq/workers/pull/2
 
 Status: **filed** [iii-hq/workers#2112](https://github.com/iii-hq/workers/pull/2112), open; thread: Move Google to iii: the whole suite.
 
+Review (11 December): both maintainer comments taken: OAuth refused without STARTTLS (`1b3b0fa9e`), a refused token retried only with another token (`d411ffa89`).
+
 `email` accepts `{ type: "oauth", username, access_token }` from `auth::get_token` and logs in with XOAUTH2 for IMAP and SMTP, so Gmail and Microsoft 365 accounts work without app passwords.
 
 ### `storage`: a bucket another worker serves
 
 Status: **filed** [iii-hq/workers#2114](https://github.com/iii-hq/workers/pull/2114), open; thread: Move Google to iii: the whole suite.
+
+Review (11 December): both maintainer comments taken: a put whose reported size disagrees is refused (`93b239bd1`), an oversized body refused before decoding (`6629eb07b`).
 
 A `provider: worker` bucket forwards `getObject` and the rest to `<worker>::storage::*`, so Google Drive, Dropbox or OneDrive can be a bucket every worker reads and writes by key. `google-drive` implementing it is the next step on our side.
 
@@ -579,6 +590,8 @@ Merged on 8 December 2026 (`0399dc8`); comes with the first `mcp-client` release
 
 Status: **filed** [iii-hq/workers#2113](https://github.com/iii-hq/workers/pull/2113), open; thread: MCP importer: an MCP server becomes a worker, views kept.
 
+Review (11 December): the maintainer comment taken: the README says the callback needs a private network, not an exposed port (`0c46c6a53`).
+
 `III_MCP_CLIENT_PUBLIC_URL` puts the redirect URI where browsers reach the http worker, so a sign-in from another machine comes back to the engine. Until it is released, a build of `main` with it runs under the stock name.
 
 ### `provider-anthropic`: list only Anthropic's models from a multi-vendor gateway
@@ -586,6 +599,14 @@ Status: **filed** [iii-hq/workers#2113](https://github.com/iii-hq/workers/pull/2
 Status: **filed** [iii-hq/workers#2109](https://github.com/iii-hq/workers/pull/2109), merged; thread: Models: the gateway, first build.
 
 Merged on 8 December 2026 as `12cf669`. `provider-anthropic` is still 1.3.8; until a release carries it, the stock worker lists other vendors' rows under `anthropic`.
+
+### `provider-anthropic`: honour `response_format` with structured outputs
+
+Status: **filed** [iii-hq/workers#2120](https://github.com/iii-hq/workers/pull/2120), open; thread: Effect's AI modules on iii's model stack.
+
+Review (11 December): one maintainer comment, not yet answered: keep the `submit_result` fallback for schema-less harness turns, refuse schema-less JSON only on direct provider calls, and a regression test at the harness/provider boundary.
+
+`provider-anthropic` ignored `response_format` and declared no structured output for any model, so the router refused it for every Claude model. The Messages API's `output_config.format` constrains the reply to a JSON schema; the pull request sends it, counts it in `count_tokens`, and reads the capability from `/v1/models`. Lets Effect's structured generation run through the router on Claude.
 
 ### Let a provider's upstream request carry its trace
 
