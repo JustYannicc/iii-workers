@@ -229,16 +229,6 @@ export const attribution = (line: string): boolean =>
     line.trim()
   );
 
-/** A literal or `/regex/flags` from the maintainer's local deny file, as a rule. */
-export const denyRule = (entry: string): Rule => {
-  const regex = /^\/(?<source>.+)\/(?<flags>[a-z]*)$/u.exec(entry);
-  const pattern =
-    regex?.groups === undefined
-      ? new RegExp(entry.replaceAll(/[.*+?^${}()|[\]\\]/gu, "\\$&"), "iu")
-      : new RegExp(regex.groups.source ?? "", regex.groups.flags ?? "");
-  return { test: matches(pattern), why: "on the local deny list" };
-};
-
 const decoded = (line: string): string => {
   try {
     return decodeURIComponent(line);
@@ -292,14 +282,18 @@ export interface Source {
 /**
  * The lines of `source` that look private, as `name:line: (reasons) text`. A marker allows a line
  * of a file only; a title, a description or a commit message is reworded instead. The
- * attribution lines and the lines `isAllowed` names pass.
+ * attribution lines and the lines `isAllowed` names pass. A deny rule's exemptions leave a file
+ * (named from the checkout root) alone, never a text.
  */
 export const flaggedLines = (
   { name, lines, text }: Source,
   extra: readonly Rule[] = [],
   isAllowed: (name: string, line: string) => boolean = () => false
-): string[] =>
-  lines.flatMap((line, index) => {
+): string[] => {
+  const rules = text
+    ? extra
+    : extra.filter((rule) => rule.exempts?.(name) !== true);
+  return lines.flatMap((line, index) => {
     if (
       (!text && allowedByMarker(lines, index)) ||
       attribution(line) ||
@@ -307,8 +301,9 @@ export const flaggedLines = (
     ) {
       return [];
     }
-    const why = problems(line, extra, { text });
+    const why = problems(line, rules, { text });
     return why.length === 0
       ? []
       : [`${name}:${index + 1}: (${why.join(", ")}) ${line.trim()}`];
   });
+};

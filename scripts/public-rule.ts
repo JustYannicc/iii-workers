@@ -7,6 +7,8 @@ export interface Rule {
   readonly test: (line: string) => string | undefined;
   /** Only in text (a commit message, a pull request's description), not in files. */
   readonly textOnly?: boolean;
+  /** Whether the rule leaves this file (a path from the checkout root, with /) alone. Files only. */
+  readonly exempts?: (file: string) => boolean;
 }
 
 export const matches =
