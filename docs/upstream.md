@@ -16,8 +16,8 @@ Every entry was checked against iii `ba3b5fe` (0.28.0-rc.4), iii-hq/workers `50b
 
 | Status                    | Entries |
 | ------------------------- | ------: |
-| Filed                     |      19 |
-| To file as a pull request |      80 |
+| Filed                     |      20 |
+| To file as a pull request |      79 |
 | To file as an issue       |      19 |
 | Ours, not upstream        |      19 |
 | Withdrawn                 |      12 |
@@ -42,7 +42,8 @@ Every entry was checked against iii `ba3b5fe` (0.28.0-rc.4), iii-hq/workers `50b
 | [iii-hq/workers#2113](https://github.com/iii-hq/workers/pull/2113) | [`mcp-client`: sign in without pasting the callback](#mcp-client-sign-in-without-pasting-the-callback) | open |
 | [iii-hq/workers#2109](https://github.com/iii-hq/workers/pull/2109) | [`provider-anthropic`: list only Anthropic's models from a multi-vendor gateway](#provider-anthropic-list-only-anthropics-models-from-a-multi-vendor-gateway) | merged |
 | [iii-hq/workers#2120](https://github.com/iii-hq/workers/pull/2120) | [`provider-anthropic`: honour `response_format` with structured outputs](#provider-anthropic-honour-responseformat-with-structured-outputs) | open |
-| [Effect-TS/tsgo#1195](https://github.com/Effect-TS/tsgo/pull/1195) | [`processEnv`: a write is not a read](#processenv-a-write-is-not-a-read) | open |
+| [Effect-TS/tsgo#1195](https://github.com/Effect-TS/tsgo/pull/1195) | [`processEnv`: a write is not a read](#processenv-a-write-is-not-a-read) | merged as `99d3616` |
+| [Effect-TS/tsgo#1197](https://github.com/Effect-TS/tsgo/pull/1197) | [Say which tsrs build `effect-tsgo tsrs` runs](#say-which-tsrs-build-effect-tsgo-tsrs-runs) | open |
 | [haydenbleasel/ultracite#903](https://github.com/haydenbleasel/ultracite/pull/903) | [Ultracite: Effect's diagnostics without patching Oxlint](#ultracite-effects-diagnostics-without-patching-oxlint) | open |
 
 <!-- pnpm upstream: to here -->
@@ -788,15 +789,15 @@ Status: **pr** to Effect-TS/effect: the documentation and type say it re-raises;
 
 ### `processEnv`: a write is not a read
 
-Status: **filed** [Effect-TS/tsgo#1195](https://github.com/Effect-TS/tsgo/pull/1195), open.
+Status: **filed** [Effect-TS/tsgo#1195](https://github.com/Effect-TS/tsgo/pull/1195), merged as `99d3616`.
 
 `processEnv` and `processEnvInEffect` in `@effect/tsgo` report every `process.env.X` access, writes included, although the message says "reads". A worker that keeps its payloads out of traces sets `process.env.III_DISABLE_TRACE_PAYLOADS ??= "1"` before its layer (`workers/sample-service/src/index.ts`), so it gets reported. The fix skips write targets and `delete` operands, in the Go rule and its Rust port. Once it ships, the rule can be turned on without a suppression on that line.
 
 ### Say which tsrs build `effect-tsgo tsrs` runs
 
-Status: **pr** to Effect-TS/tsgo (`_packages/tsgo/src/cli/proxy/resolve.ts`).
+Status: **filed** [Effect-TS/tsgo#1197](https://github.com/Effect-TS/tsgo/pull/1197), open.
 
-When the installed `tsrs` (or `typescript`) has no packaged build, `selectVersion` quietly runs the latest supported one: `tsrs` 7.1.0-rc.3 installed, `effect-tsgo tsrs` 0.76.2 runs rc.2. The README documents this, but nothing says so at run time. Print one line to stderr naming the version that runs and why, with a test next to the existing `selectVersion` cases in `test/proxy.test.ts`.
+When the installed `tsrs` (or `typescript` 7) has no packaged build, `effect-tsgo tsrs` and `tsc` quietly run the latest supported one: with `tsrs` 7.1.0-rc.3 installed, `@effect/tsgo` 0.76.2 runs rc.2. The README documents this, but nothing says so at run time. The change prints one line on stderr naming the version that runs and the supported ones, written straight to file descriptor 2 so piped output stays blocking for the tool.
 
 ### Effect diagnostics under `// @ts-expect-error`
 
