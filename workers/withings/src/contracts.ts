@@ -4,7 +4,7 @@
 // account; without it the default account is used. Nothing here writes to Withings.
 import { Schema } from "effect";
 import { Instant, LocalDate, pullContract } from "health/contracts";
-import { defineFunction } from "iii-effect";
+import { defineFunction } from "iii-effect/contract";
 
 import { service } from "./service.ts";
 

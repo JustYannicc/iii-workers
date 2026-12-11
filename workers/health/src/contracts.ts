@@ -4,7 +4,7 @@
 // `<provider>::health::pull` with `pullContract(provider)` and hands records in these shapes, or a
 // client pushes them with `health::ingest`. Callers import this file (`health/contracts`).
 import { Schema } from "effect";
-import { CallFailed, defineFunction } from "iii-effect";
+import { CallFailed, defineFunction } from "iii-effect/contract";
 
 import { KIND_IDS } from "./kinds.ts";
 

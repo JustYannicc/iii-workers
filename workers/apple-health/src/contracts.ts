@@ -2,7 +2,7 @@
 // What the worker offers: an import of an Apple Health export into the health layer, run in the
 // background, and its progress. Callers import this file (`apple-health/contracts`).
 import { Schema } from "effect";
-import { CallFailed, defineFunction } from "iii-effect";
+import { CallFailed, defineFunction } from "iii-effect/contract";
 
 export class ImportRunning extends Schema.TaggedError<ImportRunning>()(
   "ImportRunning",

@@ -5,7 +5,7 @@
 import { Schema } from "effect";
 import { reads } from "google-suite";
 import { LocalDate, pullContract } from "health/contracts";
-import { defineFunction } from "iii-effect";
+import { defineFunction } from "iii-effect/contract";
 
 import { HealthNotSetUp, RateLimited } from "./failures.ts";
 import { service } from "./service.ts";

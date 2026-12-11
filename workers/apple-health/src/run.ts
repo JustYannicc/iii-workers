@@ -13,7 +13,7 @@ import type {
   StoreUnavailable,
 } from "health/contracts";
 import { call } from "iii-effect";
-import type { CallFailed } from "iii-effect";
+import type { CallFailed } from "iii-effect/contract";
 
 import type { Progress } from "./contracts.ts";
 import { ExportReader } from "./reader.ts";
