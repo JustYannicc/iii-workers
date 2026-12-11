@@ -1,0 +1,181 @@
+/* oxlint-disable no-redeclare -- a schema and its type share a name. */
+// Changes as iii events. The worker looks at what it watches on a schedule (checkEveryMinutes),
+// compares it with what it saw last time, and raises luma::on-change for each difference:
+//
+// - watched calendars, through their public iCal feeds: events added, moved, cancelled;
+// - watched events, through Luma's API with a connected key: registration opening, a place
+//   freeing, a new time or place, cancelled;
+// - the hosted calendars (hostAccounts): their events' changes, and each guest registering or
+//   changing status or checking in;
+// - the person's own feed, when connected: a new registration, a new time or place, and an event
+//   leaving it (event.left: cancelled, or the person cancelled or was declined).
+//
+// A watched event's watch ends once the event has ended or is gone.
+//
+// Webhooks would tell sooner, but Luma sends them only to a public address; the engine has none.
+import { Schema } from "effect";
+import { defineFunction } from "iii-effect/contract";
+
+import { ApprovalStatus, CalendarId, EventId } from "./shapes.ts";
+
+export const ChangeKind = Schema.Literals([
+  "event.added",
+  "event.changed",
+  "event.canceled",
+  "event.left",
+  "registration.opened",
+  "registration.closed",
+  "spot.freed",
+  "guest.registered",
+  "guest.updated",
+]);
+export type ChangeKind = typeof ChangeKind.Type;
+
+export const SourceKind = Schema.Literals([
+  "calendar",
+  "event",
+  "hosted",
+  "mine",
+]);
+export type SourceKind = typeof SourceKind.Type;
+
+/** What a look keeps of one event, and what a change shows before and after. */
+export const Seen = Schema.Struct({
+  end_at: Schema.NullOr(Schema.String),
+  id: Schema.String,
+  name: Schema.String,
+  place: Schema.NullOr(Schema.String),
+  registration_open: Schema.NullOr(Schema.Boolean),
+  spots_remaining: Schema.NullOr(Schema.Finite),
+  start_at: Schema.String,
+  url: Schema.NullOr(Schema.String),
+  waitlist: Schema.NullOr(Schema.Boolean),
+});
+export type Seen = typeof Seen.Type;
+
+export const SeenGuest = Schema.Struct({
+  checked_in: Schema.Boolean,
+  email: Schema.String,
+  id: Schema.String,
+  name: Schema.NullOr(Schema.String),
+  status: ApprovalStatus,
+});
+export type SeenGuest = typeof SeenGuest.Type;
+
+export const Change = Schema.Struct({
+  account: Schema.NullOr(Schema.String).annotate({
+    description:
+      "The connect account the change was seen through; null for a public feed.",
+  }),
+  before: Schema.NullOr(Seen).annotate({
+    description:
+      "The event as last seen, for event.changed and the registration kinds.",
+  }),
+  event: Seen,
+  fields: Schema.Array(Schema.Literals(["name", "time", "place"])).annotate({
+    description: "For event.changed: what changed.",
+  }),
+  guest: Schema.NullOr(SeenGuest).annotate({
+    description: "For guest.registered and guest.updated: the guest now.",
+  }),
+  guest_before: Schema.NullOr(SeenGuest),
+  kind: ChangeKind,
+  seen_at: Schema.String,
+  source: Schema.Struct({ id: Schema.String, kind: SourceKind }),
+});
+export type Change = typeof Change.Type;
+
+export const onChange = defineFunction({
+  description:
+    "Raised for each change luma sees on what it watches: an event added to a watched calendar, a new time or place, a cancellation, an event leaving the person's own list, registration opening, a place freeing on a full event, a guest registering or changing status on a hosted event. Observe it to start an automation.",
+  id: "luma::on-change",
+  input: Change,
+  output: Change,
+  private: true,
+});
+
+export const Watch = Schema.Struct({
+  added_at: Schema.String,
+  id: Schema.String,
+  kind: Schema.Literals(["calendar", "event"]),
+  note: Schema.NullOr(Schema.String),
+});
+export type Watch = typeof Watch.Type;
+
+/** iii's state worker, which keeps the watch list and what was seen, could not be reached, or another look held it too long. */
+export class LookUnavailable extends Schema.TaggedError<LookUnavailable>()(
+  "LookUnavailable",
+  { reason: Schema.String }
+) {
+  override get message() {
+    return `luma could not reach what it keeps in iii's state worker: ${this.reason}`;
+  }
+}
+
+export const addWatch = defineFunction({
+  description:
+    "Watches a Luma calendar (cal-…) or event (evt-…) for changes, raised as luma::on-change from the next look. Following a calendar on Luma is not needed; watching an event needs a connected Luma key, and ends when the event has.",
+  error: LookUnavailable,
+  id: "luma::watch::add",
+  input: Schema.Struct({
+    id: Schema.Union([CalendarId, EventId]),
+    note: Schema.optionalKey(
+      Schema.String.annotate({
+        description: "Why it is watched, kept with it.",
+      })
+    ),
+  }),
+  output: Schema.Struct({ watch: Watch }),
+});
+
+export const removeWatch = defineFunction({
+  description: "Stops watching a calendar or event.",
+  error: LookUnavailable,
+  id: "luma::watch::remove",
+  input: Schema.Struct({ id: Schema.Union([CalendarId, EventId]) }),
+  output: Schema.Struct({ removed: Schema.Boolean }),
+});
+
+export const listWatches = defineFunction({
+  description:
+    "What luma watches for changes: calendars and events added with luma::watch::add, and which hosted calendars and feeds a look reads.",
+  error: LookUnavailable,
+  id: "luma::watch::list",
+  input: Schema.Struct({}),
+  output: Schema.Struct({
+    hosted: Schema.Array(Schema.String),
+    last_check: Schema.NullOr(Schema.String),
+    watches: Schema.Array(Watch),
+  }),
+  readOnly: true,
+});
+
+export const CheckReport = Schema.Struct({
+  changes: Schema.Array(
+    Schema.Struct({
+      event_id: Schema.String,
+      kind: ChangeKind,
+      source: Schema.String,
+    })
+  ),
+  checked: Schema.Array(Schema.String).annotate({
+    description:
+      "Each source read, such as calendar:cal-…, event:evt-…, hosted:work, mine:default.",
+  }),
+  first_look: Schema.Array(Schema.String).annotate({
+    description: "Sources seen for the first time: remembered, nothing raised.",
+  }),
+  skipped: Schema.Array(
+    Schema.Struct({ reason: Schema.String, source: Schema.String })
+  ),
+});
+export type CheckReport = typeof CheckReport.Type;
+
+export const check = defineFunction({
+  description:
+    "Looks at everything watched now, instead of waiting for the next scheduled look, raises luma::on-change for what changed, and says what it read and skipped.",
+  error: LookUnavailable,
+  id: "luma::watch::check",
+  input: Schema.Struct({}),
+  output: CheckReport,
+});

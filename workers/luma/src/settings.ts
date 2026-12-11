@@ -1,0 +1,37 @@
+// What a person can change in iii while the worker runs: how often changes are looked for, and how
+// much is looked at.
+import { Effect, Schema } from "effect";
+import { defineSettings } from "iii-effect";
+
+const withDefault = <S extends Schema.Top>(schema: S, value: S["Encoded"]) =>
+  schema.pipe(Schema.withDecodingDefaultKey(Effect.succeed(value)));
+
+export const settings = defineSettings({
+  description:
+    "How often luma looks for changes to raise as luma::on-change and how many hosted events it looks at.",
+  schema: Schema.Struct({
+    checkEveryMinutes: withDefault(
+      Schema.Int.check(
+        Schema.isBetween({ maximum: 1440, minimum: 0 })
+      ).annotate({
+        description:
+          "Minutes between two looks for changes; 0 stops looking (luma::watch::check still runs when called). Luma allows 200 API requests a minute per calendar.",
+      }),
+      10
+    ),
+    hostAccounts: withDefault(
+      Schema.Array(Schema.NonEmptyString).annotate({
+        description:
+          "Which connected Luma calendars (connect account names) to watch for guests and changes to their events. Empty: the default account, when one is connected.",
+      }),
+      []
+    ),
+    mostHostedEvents: withDefault(
+      Schema.Int.check(Schema.isBetween({ maximum: 50, minimum: 0 })).annotate({
+        description:
+          "How many events of each hosted calendar, running or to come, a look reads the guests of, soonest first.",
+      }),
+      20
+    ),
+  }),
+});
