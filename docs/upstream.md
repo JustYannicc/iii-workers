@@ -17,11 +17,11 @@ Every entry was checked against iii `ba3b5fe` (0.28.0-rc.4), iii-hq/workers `50b
 | Status                    | Entries |
 | ------------------------- | ------: |
 | Filed                     |      19 |
-| To file as a pull request |      78 |
-| To file as an issue       |      18 |
+| To file as a pull request |      79 |
+| To file as an issue       |      19 |
 | Ours, not upstream        |      19 |
 | Withdrawn                 |      12 |
-| **All**                   | **146** |
+| **All**                   | **148** |
 
 | Filing | Entry | State |
 | --- | --- | --- |
@@ -618,6 +618,18 @@ Status: **pr** to iii-hq/workers (`tailscale`), on the fork's `tailscale/whois-c
 Status: **pr** to iii-hq/workers (`mesh`), on the fork's `mesh/tailnet-join`; it uses the `whois` change above.
 
 Mesh admits by code or token only. With `tailnet_join`, a client set to `join: tailnet` asks the hub, which asks its own Tailscale node who is at the other end of the connection (`tailscale::whois`) and admits a machine the policy grants `iii.dev/cap/mesh` `{"join": true}` (or an untagged machine of a listed owner), handing it a single-use token.
+
+### `console-ui`: serve a Node worker's page in one call
+
+Status: **pr** to iii-hq/workers (`packages/console-ui`).
+
+A Rust worker serves its console page with one call to the shared crate (`ConsoleUi::new(..).script(..).style(..).register(&iii)`, `crates/console-ui/src/lib.rs`); a Node worker writes the `<worker>::ui-content` function and one `ade::ui::asset` observer per file by hand (`control-plane/src/worker.ts:557-590`), and so did our gateway. `consolePage` in `iii-effect` does it for ours (`packages/iii-effect/src/console-page.ts`). The Node equivalent belongs beside the Rust crate, as a helper in `@iii-dev/console-ui`'s Node half, so every Node worker serves its page the same way.
+
+### `ade`: scope a page's calls to its own worker
+
+Status: **issue** to iii-hq/workers (`ade`).
+
+A page's engine client, `host.iii`, calls any function by id: a page keeps to its own worker's functions by convention only, iii's own pages included, and so does `iii-effect-ui`'s `consoleWorker`. A client scoped to the page's worker (its functions, plus the ones it names when it registers) would make a page unable to reach what it was not written for. Whether a page should be scoped, and how it names what else it calls, is the console's design: an issue first.
 
 ### `github`: take the token by reference
 
