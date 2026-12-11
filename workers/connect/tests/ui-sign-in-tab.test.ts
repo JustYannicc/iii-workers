@@ -4,10 +4,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import type { ConnectApi } from "../ui/src/api.ts";
 import { openSignIn, whyNotOpen } from "../ui/src/sign-in-tab.ts";
-import type { Opener, SignInTab } from "../ui/src/sign-in-tab.ts";
-import type { SignInInput } from "../ui/src/types.ts";
+import type { Opener, SignInLinks, SignInTab } from "../ui/src/sign-in-tab.ts";
+import type { SignInInput } from "../ui/src/suites.ts";
 
 const BASE = "https://engine.example.com:3111";
 
@@ -42,8 +41,7 @@ const browser = (
   };
 };
 
-const api = (url: string, seen: SignInInput[] = []): ConnectApi => ({
-  read: async () => await Promise.reject(new Error("not read here")),
+const api = (url: string, seen: SignInInput[] = []): SignInLinks => ({
   signIn: async (input) => {
     seen.push(input);
     return await Promise.resolve({
@@ -51,9 +49,6 @@ const api = (url: string, seen: SignInInput[] = []): ConnectApi => ({
       service: input.service,
       url,
     });
-  },
-  watch: () => () => {
-    // Nothing to stop: no events are watched here.
   },
 });
 
@@ -119,7 +114,7 @@ await test("a blocked tab, a link nobody can open, or a tab closed early says wh
     assert.equal(at.tabs[0]?.at, null);
   }
   const early = browser();
-  const closing: ConnectApi = {
+  const closing: SignInLinks = {
     ...api(`${BASE}/connect/start`),
     signIn: async (input) => {
       early.tabs[0]?.close();

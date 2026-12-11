@@ -565,6 +565,9 @@ importers:
       iii-effect-adapters:
         specifier: workspace:*
         version: link:../../packages/iii-effect-adapters
+      iii-effect-ui:
+        specifier: workspace:*
+        version: link:../../packages/iii-effect-ui
       oauth4webapi:
         specifier: 3.8.9
         version: 3.8.9

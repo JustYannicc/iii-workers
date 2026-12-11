@@ -1,6 +1,6 @@
 // A made-up snapshot in the shapes connect::services::list and connect::accounts::list return, for
 // the page's tests and for looking at the page outside the console. Every name is invented.
-import type { Snapshot } from "../src/types.ts";
+import type { Snapshot } from "../src/suites.ts";
 
 const BASE = "https://engine.example.com:3111";
 

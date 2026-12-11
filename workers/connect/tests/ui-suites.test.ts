@@ -3,10 +3,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import type { AccountEvent } from "../src/contracts.ts";
 import { sample } from "../ui/fixtures/sample.ts";
 import { suitesOf, tidyName } from "../ui/src/suites.ts";
-import type { SuiteRow } from "../ui/src/suites.ts";
-import type { Account, AccountEvent } from "../ui/src/types.ts";
+import type { Account, SuiteRow } from "../ui/src/suites.ts";
 import {
   accountOf,
   nameWaiting,
