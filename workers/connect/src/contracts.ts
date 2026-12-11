@@ -473,9 +473,18 @@ export const registerService = defineFunction({
   output: Schema.Struct({ service: ServiceId, sign_in_url: Schema.String }),
 });
 
+export const removeService = defineFunction({
+  description:
+    "Forgets a registered service: its description, and which worker it belongs to. For whoever runs the engine, to clear a service no worker serves any more, or to let another worker register its id; not for agents. Accounts stay.",
+  error: UnknownService,
+  id: "connect::services::remove",
+  input: Schema.Struct({ service: ServiceId }),
+  output: Schema.Struct({ service: ServiceId }),
+});
+
 export const listServices = defineFunction({
   description:
-    "Lists the services an account can be connected for, each with the link a person opens to connect one.",
+    "Lists the services an account can be connected for, each with the link a person opens to connect one: those whose worker is connected now.",
   id: "connect::services::list",
   input: Schema.Struct({}),
   output: Schema.Struct({
@@ -487,9 +496,19 @@ export const listServices = defineFunction({
         id: ServiceId,
         name: Schema.String,
         sign_in_url: Schema.String,
+        site: Schema.optionalKey(
+          Schema.String.annotate({
+            description:
+              "For a service whose address is each account's own: what the page asks a person for when connecting one, such as Your Zendesk subdomain.",
+          })
+        ),
         suite: ServiceId.annotate({
           description:
             "The sign-in it shares; accounts belong to the suite. The service's own id when it shares none.",
+        }),
+        suite_name: Schema.String.annotate({
+          description:
+            "What people call that sign-in, such as Google. The service's own name when it shares none.",
         }),
         takes: Schema.Literals(["sign_in", "key"]).annotate({
           description:

@@ -58,6 +58,7 @@ export const DEFAULT_DENY: readonly string[] = [
   // Act as any connected account, or change where its tokens go.
   "connect::request",
   "connect::services::register",
+  "connect::services::remove",
   "connect::accounts::remove",
   "connect::accounts::set-default",
   "connect::tokens::*",

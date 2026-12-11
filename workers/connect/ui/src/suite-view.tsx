@@ -1,0 +1,281 @@
+// One suite: its name and services, a card with each account, its state and what can be done
+// with it, and connecting the first account or another one. Every click hands an Action to the
+// page, which opens the sign-in in a tab of its own; nothing here calls the engine.
+import { Badge, Button, Card, Input } from "@iii-dev/console-ui";
+import { ExternalLink, Plus } from "lucide-react";
+import { useEffect, useId, useRef, useState } from "react";
+import type { SubmitEvent } from "react";
+
+import { tidyName } from "./suites.ts";
+import type { AccountRow, Action, SuiteRow } from "./suites.ts";
+
+export type Start = (suite: SuiteRow, action: Action) => void;
+
+const NewTab = () => <ExternalLink aria-hidden="true" size={16} />;
+
+const AccountItem = ({
+  row,
+  suite,
+  onStart,
+}: {
+  row: AccountRow;
+  suite: SuiteRow;
+  onStart: Start;
+}) => (
+  <li className="connect-ui-account">
+    <div className="connect-ui-account-head">
+      <div className="connect-ui-account-id">
+        <span className="connect-ui-account-name">{row.account}</span>
+        {row.isDefault && <Badge>Default</Badge>}
+        <Badge variant={row.needsPerson ? "warn" : "ok"}>
+          {row.needsPerson ? "Needs sign-in" : "Connected"}
+        </Badge>
+      </div>
+      <div className="connect-ui-actions">
+        {row.turnOn.map((service) => (
+          <Button
+            aria-label={`Turn on ${service.name} for the ${suite.name} account ${row.account}`}
+            key={service.service}
+            onClick={() => {
+              onStart(suite, service.action);
+            }}
+            size="sm"
+            variant="secondary"
+          >
+            <NewTab />
+            Turn on {service.name}
+          </Button>
+        ))}
+        <Button
+          aria-label={`Reconnect the ${suite.name} account ${row.account}`}
+          onClick={() => {
+            onStart(suite, row.again);
+          }}
+          size="sm"
+          variant={row.needsPerson ? "primary" : "secondary"}
+        >
+          <NewTab />
+          Reconnect
+        </Button>
+      </div>
+    </div>
+    <p className="connect-ui-who">
+      {row.who}
+      {suite.services.length > 1 && row.on.length > 0
+        ? ` · ${row.on.join(", ")}`
+        : ""}
+    </p>
+    {row.note !== undefined && <p className="connect-ui-note">{row.note}</p>}
+  </li>
+);
+
+/** Why a name typed for another account cannot be used, if it cannot. */
+const whyNotName = (suite: SuiteRow, account: string) => {
+  if (account === "") {
+    return "Give it a name, such as work or personal.";
+  }
+  return suite.accounts.some((row) => row.account === account)
+    ? `${account} is here already. Use Reconnect beside it.`
+    : null;
+};
+
+/** Another account of a suite the console can sign in by itself: the person names it first. */
+const NameAnother = ({
+  suite,
+  onStart,
+}: {
+  suite: SuiteRow;
+  onStart: Start;
+}) => {
+  const [open, setOpen] = useState(false);
+  const [name, setName] = useState("");
+  const [problem, setProblem] = useState<string | null>(null);
+  const field = useId();
+  const opener = useRef<HTMLButtonElement | null>(null);
+  const wasOpen = useRef(false);
+  // Closing the form gives focus back to the button that opened it.
+  useEffect(() => {
+    if (wasOpen.current && !open) {
+      opener.current?.focus();
+    }
+    wasOpen.current = open;
+  }, [open]);
+  const [first] = suite.services;
+  if (!open || first === undefined) {
+    return (
+      <div className="connect-ui-add">
+        <Button
+          aria-label={`Add another ${suite.name} account`}
+          onClick={() => {
+            setOpen(true);
+          }}
+          ref={opener}
+          size="sm"
+          variant="secondary"
+        >
+          <Plus aria-hidden="true" size={16} />
+          Add another account
+        </Button>
+      </div>
+    );
+  }
+  const submit = (event: SubmitEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const account = tidyName(name);
+    const why = whyNotName(suite, account);
+    setProblem(why);
+    if (why !== null) {
+      return;
+    }
+    setOpen(false);
+    setName("");
+    onStart(suite, {
+      input: { account, service: first.id },
+      kind: "sign-in",
+    });
+  };
+  return (
+    <form className="connect-ui-add connect-ui-add-open" onSubmit={submit}>
+      <label className="connect-ui-label" htmlFor={field}>
+        Name for the new {suite.name} account
+      </label>
+      <div className="connect-ui-add-row">
+        <Input
+          aria-describedby={problem === null ? undefined : `${field}-problem`}
+          aria-invalid={problem !== null}
+          autoFocus
+          id={field}
+          onChange={setName}
+          placeholder="work"
+          value={name}
+        />
+        <Button
+          aria-label={`Connect the new ${suite.name} account`}
+          size="sm"
+          type="submit"
+          variant="primary"
+        >
+          <NewTab />
+          Connect
+        </Button>
+        <Button
+          onClick={() => {
+            setOpen(false);
+            setProblem(null);
+          }}
+          size="sm"
+          variant="secondary"
+        >
+          Cancel
+        </Button>
+      </div>
+      {problem !== null && (
+        <p className="connect-ui-error" id={`${field}-problem`} role="alert">
+          {problem}
+        </p>
+      )}
+    </form>
+  );
+};
+
+export const SuiteView = ({
+  suite,
+  waiting,
+  problem,
+  onStart,
+  onStopWaiting,
+}: {
+  suite: SuiteRow;
+  waiting: boolean;
+  problem: string | null;
+  onStart: Start;
+  onStopWaiting: (suite: SuiteRow) => void;
+}) => {
+  const heading = useId();
+  const servicesText = suite.services.map((service) => service.name).join(", ");
+  return (
+    <section aria-labelledby={heading} className="connect-ui-suite">
+      <div className="connect-ui-suite-head">
+        <h3 className="connect-ui-suite-name" id={heading}>
+          {suite.name}
+        </h3>
+        {servicesText !== suite.name && (
+          <span className="connect-ui-quiet">{servicesText}</span>
+        )}
+      </div>
+      <Card>
+        {suite.accounts.length === 0 ? (
+          <div className="connect-ui-account connect-ui-account-none">
+            <span className="connect-ui-quiet">
+              {suite.takes === "key"
+                ? "No key linked yet."
+                : "No account connected yet."}
+            </span>
+            <Button
+              onClick={() => {
+                onStart(suite, suite.connect);
+              }}
+              size="sm"
+              variant="primary"
+            >
+              <NewTab />
+              Connect {suite.name}
+            </Button>
+          </div>
+        ) : (
+          <ul className="connect-ui-account-list">
+            {suite.accounts.map((row) => (
+              <AccountItem
+                key={row.account}
+                onStart={onStart}
+                row={row}
+                suite={suite}
+              />
+            ))}
+          </ul>
+        )}
+        {waiting && (
+          <div className="connect-ui-waiting">
+            <span>
+              Finish in the tab that opened. This page updates when you are
+              done.
+            </span>
+            <Button
+              aria-label={`Stop waiting for the ${suite.name} sign-in`}
+              onClick={() => {
+                onStopWaiting(suite);
+              }}
+              size="sm"
+              variant="secondary"
+            >
+              Stop waiting
+            </Button>
+          </div>
+        )}
+        {problem !== null && (
+          <p className="connect-ui-error connect-ui-inset" role="alert">
+            {problem}
+          </p>
+        )}
+        {suite.accounts.length > 0 &&
+          (suite.canName ? (
+            <NameAnother onStart={onStart} suite={suite} />
+          ) : (
+            <div className="connect-ui-add">
+              <Button
+                aria-label={`Add another ${suite.name} account`}
+                onClick={() => {
+                  onStart(suite, suite.connect);
+                }}
+                size="sm"
+                variant="secondary"
+              >
+                <NewTab />
+                Add another account
+              </Button>
+            </div>
+          ))}
+      </Card>
+    </section>
+  );
+};
