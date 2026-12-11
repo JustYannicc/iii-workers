@@ -1,7 +1,7 @@
 // The layer's functions: reading what the store keeps, and handing records in. Wide events carry
 // kinds, counts and providers, never a value.
-import { Effect, Option, Schema } from "effect";
-import { EvlogLogger, implement } from "iii-effect";
+import { Effect, Schema } from "effect";
+import { implement } from "iii-effect";
 
 import {
   coverage,
@@ -11,79 +11,37 @@ import {
   listDays,
   listKinds,
   listSamples,
-  listSleep,
   listSources,
   listWorkouts,
   RecordsRefused,
-  StageSeconds,
-  StageSpan,
 } from "./contracts.ts";
-import type { Day, Kind, Sleep } from "./contracts.ts";
+import type { Day, Kind } from "./contracts.ts";
 import { aggregateOf, describe, isKind, KIND_IDS, unitOf } from "./kinds.ts";
-import { asleepSeconds, toInstant } from "./rows.ts";
+import {
+  inOrder,
+  note,
+  Numbers,
+  parseJson,
+  providerOf,
+  rankOf,
+} from "./read.ts";
+import { toInstant } from "./rows.ts";
 import { settings } from "./settings.ts";
-import type { Settings } from "./settings.ts";
 import {
   changeRows,
   coverageRows,
   dayRows,
   forget,
   samplePage,
-  sleepRows,
   sources,
   workoutRows,
 } from "./store.ts";
 import { announce, keep, noteBatch, unavailable } from "./write.ts";
 
-const note = (fields: Record<string, string | number | boolean>) =>
-  Effect.gen(function* noteRun() {
-    const log = yield* EvlogLogger;
-    log.set({ health: fields });
-  });
-
-const inOrder = (from: string, to: string) =>
-  from <= to
-    ? Effect.void
-    : Effect.fail(
-        new RecordsRefused({ reason: `from (${from}) is after to (${to})` })
-      );
-
-/** A JSON column read back with its schema; what does not decode is the fallback. */
-const parseJson = <
-  S extends Schema.Top & { readonly DecodingServices: never },
-  F,
->(
-  schema: S,
-  text: string | null,
-  fallback: F
-): S["Type"] | F =>
-  text === null
-    ? fallback
-    : Option.getOrElse(
-        Schema.decodeUnknownOption(Schema.fromJsonString(schema))(text),
-        () => fallback
-      );
-
-const Numbers = Schema.Record(Schema.String, Schema.Finite);
 const PageToken = Schema.Tuple([Schema.Finite, Schema.Int, Schema.String]);
 const CHANGE_TYPES = ["sample", "daily", "sleep", "workout"] as const;
 const isChangeType = (word: string): word is (typeof CHANGE_TYPES)[number] =>
   CHANGE_TYPES.some((type) => type === word);
-
-/** How a provider ranks for a kind or group in the priority setting: lower wins. */
-const rankOf = (priority: Settings["priority"], group: string) => {
-  const order = priority[group] ?? priority.default ?? [];
-  return (provider: string) => {
-    const at = order.indexOf(provider);
-    return at === -1 ? order.length : at;
-  };
-};
-
-const providerOf = Effect.gen(function* providerOf() {
-  const rows = yield* sources().pipe(Effect.mapError(unavailable));
-  const byId = new Map(rows.map((row) => [row.id, row.provider]));
-  return (source: number) => byId.get(source) ?? "";
-});
 
 export const listKindsLive = implement(listKinds, () =>
   Effect.succeed({
@@ -258,66 +216,6 @@ export const listDaysLive = implement(
     })
 );
 
-export const listSleepLive = implement(
-  listSleep,
-  ({ from, sources: only, stages, to }) =>
-    Effect.gen(function* listing() {
-      yield* inOrder(from, to);
-      const { priority } = yield* settings.get;
-      const provider = yield* providerOf;
-      const rank = rankOf(priority, "sleep");
-      const rows = yield* sleepRows(from, to, only).pipe(
-        Effect.mapError(unavailable)
-      );
-      const sessions = rows.map((row) => {
-        const stageSeconds = parseJson(StageSeconds, row.stage_seconds, {});
-        return {
-          asleep_seconds: asleepSeconds(stageSeconds),
-          chosen: false,
-          date: row.date,
-          details: parseJson(Numbers, row.details, {}),
-          end: toInstant(row.end_ms),
-          in_bed_seconds: (row.end_ms - row.start_ms) / 1000,
-          key: row.key,
-          offset: row.offset_min,
-          ...(row.score === null ? {} : { score: row.score }),
-          source: row.source,
-          stage_seconds: stageSeconds,
-          ...(stages === true
-            ? { stages: parseJson(Schema.Array(StageSpan), row.stages, []) }
-            : {}),
-          start: toInstant(row.start_ms),
-        } satisfies Sleep;
-      });
-      // Per day, every session of the source that ranks first (its naps too) is the day's sleep.
-      const best = new Map<
-        string,
-        { source: number; rank: number; asleep: number }
-      >();
-      for (const session of sessions) {
-        const mine = {
-          asleep: session.asleep_seconds,
-          rank: rank(provider(session.source)),
-          source: session.source,
-        };
-        const held = best.get(session.date);
-        if (
-          held === undefined ||
-          mine.rank < held.rank ||
-          (mine.rank === held.rank && mine.asleep > held.asleep)
-        ) {
-          best.set(session.date, mine);
-        }
-      }
-      const marked = sessions.map((session) => ({
-        ...session,
-        chosen: best.get(session.date)?.source === session.source,
-      }));
-      yield* note({ sessions: marked.length });
-      return { sessions: marked };
-    })
-);
-
 export const listWorkoutsLive = implement(
   listWorkouts,
   ({ activity, from, sources: only, to }) =>
@@ -426,7 +324,6 @@ export const reads = [
   listSourcesLive,
   listSamplesLive,
   listDaysLive,
-  listSleepLive,
   listWorkoutsLive,
   coverageLive,
   listChangesLive,

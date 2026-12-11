@@ -239,6 +239,13 @@ export const KINDS = {
     description: "Average heart rate while walking (Apple).",
     unit: "bpm",
   },
+  wear_time: {
+    accepts: minutes,
+    aggregate: "sum",
+    description:
+      "Minutes a device was worn. A day with steps of 0 and wear time is a still day; a day with neither has no data.",
+    unit: "min",
+  },
   weight: {
     accepts: mass,
     aggregate: "latest",

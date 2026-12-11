@@ -21,6 +21,7 @@ import {
   listDays,
   listSamples,
   listSleep,
+  sleepStats,
   listSources,
   listWorkouts,
   PullRefused,
@@ -31,6 +32,7 @@ import type { Changed, HealthRecord, PullOutput } from "../src/contracts.ts";
 import { forgetSourceLive, ingestLive, reads } from "../src/functions.ts";
 import { DEFAULT_PRIORITY, settings } from "../src/settings.ts";
 import type { Settings } from "../src/settings.ts";
+import { listSleepLive, sleepStatsLive } from "../src/sleep.ts";
 import { migrate } from "../src/store.ts";
 import { syncLive } from "../src/sync.ts";
 
@@ -39,6 +41,9 @@ const defaults: Settings = {
   pages_per_sync: 5,
   priority: DEFAULT_PRIORITY,
   providers: [{ provider: "withings" }, { provider: "google-health" }],
+  sleep_need_minutes: 480,
+  sleep_repay_cap_minutes: 60,
+  sleep_repay_ratio: 0.7,
   sync_every_minutes: 60,
   time_zone: "Europe/Zurich",
 };
@@ -60,6 +65,8 @@ const setup = (options: Setup = {}) => {
   );
   const functions = serve(
     ...reads,
+    listSleepLive,
+    sleepStatsLive,
     ingestLive,
     forgetSourceLive,
     syncLive,
@@ -594,4 +601,66 @@ await test("coverage says which source has what for which days; forgetting a sou
   assert.deepEqual(announced.at(-1)?.kinds, ["steps", "workout"]);
   const after = await value(call(coverage, { provider: "apple-health" }));
   assert.deepEqual(after.covered, []);
+});
+
+/** A night of light sleep at the mat, in Zurich, ending on a December day. */
+const night = (
+  day: number,
+  bed: string,
+  wake: string,
+  asleepHours: number
+) => ({
+  end: `2026-12-${String(day).padStart(2, "0")}T${wake}:00Z`,
+  key: `n${day}`,
+  origin: { device: "Sleep Analyzer" },
+  stage_seconds: { light: asleepHours * 3600 },
+  stages: [],
+  start: `2026-12-${String(day - 1).padStart(2, "0")}T${bed}:00Z`,
+  time_zone: "Europe/Zurich",
+  type: "sleep" as const,
+});
+
+await test("sleep stats: debt against the need, bed and wake across midnight, regularity, per window", async () => {
+  const { value } = setup();
+  await value(
+    call(ingest, {
+      provider: "withings",
+      records: [
+        // Bed at 23:30 and 00:30 Zurich time; 7 and 7.5 hours asleep against a need of 8.
+        night(10, "22:30", "06:30", 7),
+        { ...night(11, "23:30", "06:30", 7.5), start: "2026-12-10T23:30:00Z" },
+      ],
+    })
+  );
+  const { windows } = await value(
+    call(sleepStats, { date: "2026-12-11", windows: [1, 14] })
+  );
+  assert.deepEqual(windows[0], {
+    asleep_minutes: 450,
+    bedtime: "00:30",
+    days: 1,
+    debt_minutes: 30,
+    from: "2026-12-11",
+    in_bed_minutes: 420,
+    need_minutes: 480,
+    nights: 1,
+    wake: "07:30",
+  });
+  assert.equal(windows[1]?.nights, 2);
+  assert.equal(windows[1]?.debt_minutes, 90);
+  assert.equal(windows[1]?.bedtime, "00:00");
+  assert.equal(windows[1]?.bedtime_deviation_minutes, 30);
+  assert.equal(windows[1]?.wake_deviation_minutes, 0);
+  assert.equal(windows[1]?.regularity, 90);
+  // 90 minutes extra repays 70% of it, capped at 60: the debt of 90 falls to 30.
+  await value(
+    call(ingest, {
+      provider: "withings",
+      records: [night(12, "21:00", "06:30", 9.5)],
+    })
+  );
+  const later = await value(
+    call(sleepStats, { date: "2026-12-12", windows: [14] })
+  );
+  assert.equal(later.windows[0]?.debt_minutes, 30);
 });

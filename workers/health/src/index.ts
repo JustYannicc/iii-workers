@@ -8,6 +8,7 @@ import manifest from "../package.json" with { type: "json" };
 import { changedLive } from "./events.ts";
 import { forgetSourceLive, ingestLive, reads } from "./functions.ts";
 import { settings } from "./settings.ts";
+import { listSleepLive, sleepStatsLive } from "./sleep.ts";
 import { DATABASE, migrate } from "./store.ts";
 import { syncLive, syncSchedule } from "./sync.ts";
 
@@ -28,7 +29,15 @@ const ready = Layer.effectDiscard(migrate).pipe(Layer.provide(store));
 
 runMain(
   Layer.mergeAll(
-    serve(...reads, ingestLive, forgetSourceLive, syncLive, changedLive),
+    serve(
+      ...reads,
+      listSleepLive,
+      sleepStatsLive,
+      ingestLive,
+      forgetSourceLive,
+      syncLive,
+      changedLive
+    ),
     syncSchedule.layer
   ).pipe(
     Layer.provide(ready),

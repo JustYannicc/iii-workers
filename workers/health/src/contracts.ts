@@ -484,9 +484,17 @@ export const listDays = defineFunction({
 });
 
 export const Sleep = Schema.Struct({
+  asleep_at: optional(
+    Instant,
+    "When sleep began: the first span of any sleep stage. Only where the source gives spans."
+  ),
   asleep_seconds: Schema.Finite.annotate({
     description: "Seconds asleep in any stage.",
   }),
+  awake_seconds: optional(
+    Schema.Finite,
+    "Seconds awake between falling asleep and waking, where the source counts them."
+  ),
   chosen: Schema.Boolean.annotate({
     description: "Whether it is the night's sleep from the preferred source.",
   }),
@@ -494,15 +502,28 @@ export const Sleep = Schema.Struct({
     description: "The day it ended on, in the person's own time zone.",
   }),
   details: Details,
-  end: Instant,
+  end: Instant.annotate({
+    description:
+      "When the session ended: out of bed, where the source knows it.",
+  }),
   in_bed_seconds: Schema.Finite,
+  interruptions: optional(
+    Schema.Int,
+    "Times awake between falling asleep and waking. Only where the source gives spans; Withings counts its own in details.wakeupcount."
+  ),
   key: Schema.String,
   offset: Offset,
   score: Schema.optionalKey(Schema.Finite),
   source: SourceId,
   stage_seconds: StageSeconds,
   stages: Schema.optionalKey(Schema.Array(StageSpan)),
-  start: Instant,
+  start: Instant.annotate({
+    description: "When the session began: in bed, where the source knows it.",
+  }),
+  woke_at: optional(
+    Instant,
+    "When sleep ended: the end of the last span of any sleep stage. Only where the source gives spans."
+  ),
 });
 export type Sleep = typeof Sleep.Type;
 
@@ -520,6 +541,77 @@ export const listSleep = defineFunction({
     ),
   }),
   output: Schema.Struct({ sessions: Schema.Array(Sleep) }),
+  readOnly: true,
+});
+
+const Clock = Schema.String.check(
+  Schema.isPattern(/^(?:[01]\d|2[0-3]):[0-5]\d$/u)
+).annotate({
+  description: "A time of day in the person's own time zone, HH:MM.",
+});
+
+export const SleepWindow = Schema.Struct({
+  asleep_minutes: optional(
+    Schema.Finite,
+    "Average minutes asleep per night with a record, naps included."
+  ),
+  bedtime: optional(Clock, "Average start of the night's main sleep."),
+  bedtime_deviation_minutes: optional(
+    Schema.Finite,
+    "Median absolute deviation of bedtime from its median, in minutes."
+  ),
+  days: Schema.Int.annotate({
+    description: "Days in the window, up to and including date.",
+  }),
+  debt_minutes: Schema.Finite.annotate({
+    description:
+      "Sleep debt at the window's last night: night by night, a shortfall against the need adds to it and a surplus repays it at sleep_repay_ratio, at most sleep_repay_cap_minutes a night; never below 0. A night without a record neither adds nor repays.",
+  }),
+  from: LocalDate,
+  in_bed_minutes: optional(
+    Schema.Finite,
+    "Average minutes in bed per night with a record."
+  ),
+  need_minutes: Schema.Int.annotate({
+    description: "The sleep_need_minutes setting it was measured against.",
+  }),
+  nights: Schema.Int.annotate({
+    description:
+      "Days in the window with a night recorded; the rest have no data, which is not zero.",
+  }),
+  regularity: optional(
+    Schema.Finite,
+    "0 to 100 from the bed and wake deviations: 100 minus two thirds of their average, so 30 minutes is 80 and 120 is 20. Needs two nights."
+  ),
+  score: optional(
+    Schema.Finite,
+    "Average of the sources' own sleep scores, where they give one."
+  ),
+  wake: optional(Clock, "Average end of the night's main sleep."),
+  wake_deviation_minutes: optional(
+    Schema.Finite,
+    "Median absolute deviation of wake time from its median, in minutes."
+  ),
+});
+export type SleepWindow = typeof SleepWindow.Type;
+
+export const sleepStats = defineFunction({
+  description:
+    "Readings derived from the nights before a day, over windows of days (14 and 90 unless given): sleep debt against the sleep_need_minutes setting, average time asleep and in bed, bed and wake times with their regularity, and score. Uses each day's chosen nights.",
+  error: Schema.Union([StoreUnavailable, RecordsRefused]),
+  id: "health::sleep::stats",
+  input: Schema.Struct({
+    date: LocalDate.annotate({
+      description: "The last day of every window, included.",
+    }),
+    windows: optional(
+      Schema.Array(
+        Schema.Int.check(Schema.isBetween({ maximum: 400, minimum: 1 }))
+      ).check(Schema.isMinLength(1), Schema.isMaxLength(10)),
+      "Window lengths in days; 14 and 90 unless given."
+    ),
+  }),
+  output: Schema.Struct({ windows: Schema.Array(SleepWindow) }),
   readOnly: true,
 });
 

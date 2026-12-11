@@ -61,17 +61,34 @@ Entry `health` in iii's configuration worker. Change it with `configuration::set
 | `pages_per_sync` | `20` | Most pulls of one source in one sync. A source with years of history goes on at the next sync. |
 | `priority` | mat and scale first for sleep and body, the band first for activity and heart | Per kind, or `sleep`, `workout`, `default`: the providers a day's value is taken from, first wins. |
 | `time_zone` | `UTC` | The IANA zone a record is placed in when it names no offset and no zone. Set it to where the person lives. |
+| `sleep_need_minutes` | `480` | How much sleep the person needs a night. `health::sleep::stats` counts debt against it; one place for every consumer (a score, briefings, an evening routine). |
+| `sleep_repay_ratio` | `0.7` | How much of a night's extra sleep repays debt. |
+| `sleep_repay_cap_minutes` | `60` | The most one night can repay. |
 | `page_size` | `1000` | How many samples or changes one page holds unless the caller says. |
 
 ## The shape of the data
 
-- **Kinds.** `health::kinds::list` names them: steps, distance, floors, active and basal and total energy, active minutes, heart rate, resting and walking heart rate, HRV as RMSSD and as SDNN (Apple's) kept apart, SpO₂, respiratory rate, body and skin temperature and its nightly deviation, weight, height, body fat, fat, lean, muscle, bone and water mass, blood pressure, blood glucose, VO₂ max, mindful minutes, tooth brushing. Each has one unit; a source may hand a value in any unit its kind lists (lb, km, mi, kJ, °F, a ratio for a percentage), and it is converted once, here.
+- **Kinds.** `health::kinds::list` names them: steps, distance, floors, active and basal and total energy, active minutes, heart rate, resting and walking heart rate, HRV as RMSSD and as SDNN (Apple's) kept apart, SpO₂, respiratory rate, body and skin temperature and its nightly deviation, weight, height, body fat, fat, lean, muscle, bone and water mass, blood pressure, blood glucose, VO₂ max, mindful minutes, tooth brushing, wear time. Each has one unit; a source may hand a value in any unit its kind lists (lb, km, mi, kJ, °F, a ratio for a percentage), and it is converted once, here.
 - **Samples** are a value over an interval or at a moment. **Daily records** are a source's own count of a day (Withings' daily steps, Apple's activity rings); for that source and day they win over adding up its samples.
 - **Sleep** is a session with spans of stages (awake, light, deep, REM, asleep where the source does not tell stages apart, in bed, out of bed) or the source's own seconds per stage, its score, and its own numbers in `details`.
 - **Workouts** carry an activity in lowercase words, distance in metres, energy in kcal, steps and heart rate.
 - **Sources** are a provider, an account there, and a device or app inside it. The iPhone and the Watch, or the band and the phone, are different sources, so a day never adds two devices' steps together.
 - **Days.** Each record keeps the instant in UTC and the offset where it was made, from the source's offset or IANA zone, else the `time_zone` setting. Its day follows from both. Sleep belongs to the day it ended on.
 - **Changes.** Every write gives the rows it changed a number from one counter; a deletion keeps the row as a tombstone with a new number. `health::changes::list` with the last cursor lists exactly what changed since, and handing the same records in again changes nothing.
+
+## Derived sleep readings
+
+`health::sleep::stats` gives, for windows of days ending on a date (14 and 90 unless asked), readings derived from each day's chosen nights, so every consumer reads the same numbers against the same sleep need:
+
+- **Debt**, night by night, oldest first: a shortfall against `sleep_need_minutes` adds; a surplus repays at `sleep_repay_ratio`, at most `sleep_repay_cap_minutes` a night; it never goes below zero.
+- **Regularity**, 0 to 100: the median absolute deviation of bedtime and of wake time, averaged; 100 minus two thirds of it, so 30 minutes of spread is 80 and 120 is 20.
+- **Averages**: minutes asleep and in bed, bedtime and wake time (averaged across midnight), and the sources' own score.
+
+Bed and wake are when sleep began and ended where the source gives spans of stages, else when the session began and ended. A day without a night recorded is counted in `days` but not in `nights`, and adds nothing to the debt.
+
+## No data is not zero
+
+Nothing is filled in. A day no source covered has no entry in `health::daily::list`; a night without a record is absent from `health::sleep::list`. `wear_time` tells a still day (steps 0, worn) from a day the device was not worn, where a source reports it.
 
 ## A source
 
@@ -116,5 +133,7 @@ Each invocation is one wide event with what it did: counts, kinds, providers, st
 | `src/rows.ts` | Records to rows: units, offsets, days, refusals |
 | `src/store.ts` | The SQLite schema, writes with change numbers, the reads |
 | `src/write.ts` | One batch kept and announced |
-| `src/functions.ts`, `src/sync.ts`, `src/events.ts` | The functions, the pull schedule, the change event |
+| `src/functions.ts`, `src/read.ts` | The reads, ingest and forget, and what the reads share |
+| `src/sleep.ts` | Nights, each day's chosen by priority, and the derived sleep readings |
+| `src/sync.ts`, `src/events.ts` | The pull schedule, the change event |
 | `tests/` | The layer on a test worker with the database worker played by `node:sqlite` |

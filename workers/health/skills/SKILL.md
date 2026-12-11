@@ -33,6 +33,7 @@ Every record has a day: the date where and when the person lived it, from the of
 - `health::samples::list` — one kind's samples between two days, oldest first; page on with `next`.
 - `health::daily::list` — values per day for some kinds: the preferred source's, and every source's.
 - `health::sleep::list` — nights that ended between two days: stage seconds, score, details, and spans with `stages: true`; `chosen` marks the preferred source's night.
+- `health::sleep::stats` — derived sleep readings over windows of days (14 and 90 unless given): debt against the sleep_need_minutes setting, bed and wake times, regularity 0–100, averages. Nights without a record count as no data, never as zero sleep.
 - `health::workouts::list` — workouts that started between two days, optionally one activity.
 - `health::coverage` — per source and kind, the first and last day, days covered and count.
 - `health::changes::list` — what changed since a cursor, with each record's day and kind; keep the returned cursor.

@@ -81,6 +81,33 @@ export const settings = defineSettings({
       }),
       [{ provider: "withings" }, { provider: "google-health" }]
     ),
+    sleep_need_minutes: withDefault(
+      Schema.Int.check(
+        Schema.isBetween({ maximum: 900, minimum: 180 })
+      ).annotate({
+        description:
+          "How much sleep the person needs a night, in minutes; health::sleep::stats counts debt against it.",
+      }),
+      480
+    ),
+    sleep_repay_cap_minutes: withDefault(
+      Schema.Int.check(Schema.isBetween({ maximum: 600, minimum: 0 })).annotate(
+        {
+          description:
+            "The most sleep debt one night of extra sleep can repay, in minutes.",
+        }
+      ),
+      60
+    ),
+    sleep_repay_ratio: withDefault(
+      Schema.Finite.check(
+        Schema.isBetween({ maximum: 1, minimum: 0 })
+      ).annotate({
+        description:
+          "How much of a night's extra sleep repays debt: 0.7 repays 42 of 60 extra minutes.",
+      }),
+      0.7
+    ),
     sync_every_minutes: withDefault(
       Schema.Int.check(
         Schema.isBetween({ maximum: 10_080, minimum: 0 })
