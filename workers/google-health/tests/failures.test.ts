@@ -1,0 +1,151 @@
+// What a person or the health layer learns when Google Health cannot answer, and what the wide
+// events keep: counts and types, never a value, a time, a device or a user id.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import { SignInRequired } from "connect/contracts";
+import { Effect } from "effect";
+import { PullRefused } from "health/contracts";
+import { call, waitFor } from "iii-effect";
+
+import { APPLE_HEALTH, heartRate, sleep, weight } from "../live/shapes.ts";
+import {
+  HealthNotSetUp,
+  identity,
+  pull,
+  RateLimited,
+} from "../src/contracts.ts";
+import { objectAt } from "../src/points.ts";
+import { at, standIn, watched } from "./harness.ts";
+
+const data = {
+  identity: {
+    healthUserId: "2515055256096816351",
+    legacyUserId: "ABC123",
+    name: "users/me/identity",
+  },
+  points: {
+    "heart-rate": [heartRate(at(1, "08:00:00"), 72)],
+    sleep: [sleep("2724123844716220216", at(2, "20:57:30"))],
+    weight: [weight(at(1, "06:30:00"), 72_500, APPLE_HEALTH)],
+  },
+};
+
+await test("an account without Google Health is refused with the link to set it up", async () => {
+  const { run } = standIn({ notLinked: true });
+  const pulled = await run(call(pull, {}));
+  assert.ok(pulled._tag === "Failure" && pulled.failure instanceof PullRefused);
+  assert.equal(
+    pulled.failure.sign_in_url,
+    "https://fitbit.google.com/auth/signup"
+  );
+  assert.match(pulled.failure.reason, /has not set up Google Health/u);
+
+  const asked = await run(call(identity, {}));
+  assert.ok(
+    asked._tag === "Failure" && asked.failure instanceof HealthNotSetUp
+  );
+  assert.equal(
+    asked.failure.set_up_url,
+    "https://fitbit.google.com/auth/signup"
+  );
+});
+
+await test("a sign-in that needs a person reaches the layer with connect's link", async () => {
+  const { run } = standIn(
+    data,
+    {},
+    () =>
+      new SignInRequired({
+        account: "personal",
+        reason: "Google ended the sign-in.",
+        service: "google-health",
+        sign_in_url:
+          "https://engine.example.com/connect/start?service=google-health&account=personal",
+      })
+  );
+  const result = await run(call(pull, { account: "personal" }));
+  assert.ok(result._tag === "Failure" && result.failure instanceof PullRefused);
+  assert.equal(
+    result.failure.sign_in_url,
+    "https://engine.example.com/connect/start?service=google-health&account=personal"
+  );
+});
+
+const limited = {
+  body: {
+    error: {
+      code: 429,
+      message: "Quota exceeded.",
+      status: "RESOURCE_EXHAUSTED",
+    },
+  },
+  headers: { "retry-after": "30" },
+  status: 429,
+};
+
+await test("Google's rate limit before anything was read refuses the pull and says how long to wait", async () => {
+  const { run } = standIn(data, {}, () => limited);
+  const result = await run(call(pull, {}));
+  assert.ok(result._tag === "Failure" && result.failure instanceof PullRefused);
+  assert.match(result.failure.reason, /try again in 30 seconds/u);
+
+  const asked = await run(call(identity, {}));
+  assert.ok(asked._tag === "Failure" && asked.failure instanceof RateLimited);
+  assert.equal(asked.failure.retry_after_seconds, 30);
+});
+
+await test("Google's rate limit after some pages keeps them, and the next pull goes on from there", async () => {
+  const { run, sent } = standIn(data, {}, (_sent, index) =>
+    index >= 7 ? limited : undefined
+  );
+  const result = await run(call(pull, {}));
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.equal(result.success.more, true);
+  assert.equal(sent.length, 8);
+  const heart = result.success.records.filter(
+    (each) => "kind" in each && each.kind === "heart_rate"
+  );
+  assert.equal(heart.length, 1);
+
+  const next = standIn(data);
+  const after = await next.run(call(pull, { cursor: result.success.cursor }));
+  assert.ok(after._tag === "Success");
+  // It starts where the limit stopped it, at heart-rate variability.
+  assert.equal(
+    next.sent[0]?.path,
+    "/v4/users/me/dataTypes/heart-rate-variability/dataPoints"
+  );
+  assert.ok(after.success.records.some((each) => each.type === "sleep"));
+});
+
+await test("no wide event carries a value, a time, a device or a user id", async () => {
+  const { events, run } = watched(data);
+  const pulled = await run(call(pull, {}));
+  assert.ok(pulled._tag === "Success");
+  await run(call(identity, {}));
+  await Effect.runPromise(
+    waitFor("the pull's wide event", () =>
+      events.some((each) => typeof each.pull === "object")
+    )
+  );
+  const text = JSON.stringify(events);
+  for (const secret of [
+    "72.5",
+    "72500",
+    "Fitbit Air",
+    "iPhone",
+    "com.apple.Health",
+    "2515055256096816351",
+    "ABC123",
+    "2724123844716220216",
+    at(1, "08:00:00"),
+    at(1, "06:30:00"),
+  ]) {
+    assert.ok(!text.includes(secret), `${secret} reached a wide event`);
+  }
+  const event = events.find((each) => typeof each.pull === "object");
+  const counted = objectAt(event, "pull");
+  assert.equal(counted?.records, pulled.success.records.length);
+  assert.deepEqual(counted?.types, { "heart-rate": 1, sleep: 1, weight: 1 });
+});
