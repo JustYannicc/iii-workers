@@ -1,0 +1,277 @@
+/* oxlint-disable max-classes-per-file, no-redeclare -- the layer's failures are one-line tagged classes callers import from one place; a schema and its type share a name. */
+// What the watching layer offers. Two halves:
+//  - the router: the person's lists, subscriptions, what is new and progress, across every
+//    service that serves `<service>::watching::…` (provider.ts), in one shape;
+//  - the history: plays kept in the engine's database, written by every service, read and
+//    corrected here, and raised as watching::on-watch.
+// A service worker imports `providerContracts` from here to sit behind it.
+import { Schema } from "effect";
+import { defineFunction } from "iii-effect/contract";
+
+import { NoProvider } from "./errors.ts";
+import { OPERATIONS } from "./provider.ts";
+import {
+  Entry,
+  Instant,
+  Item,
+  ItemId,
+  List,
+  NextCursor,
+  NotOffered,
+  NotPossible,
+  optional,
+  Problem,
+  Progress,
+  Seconds,
+  ServiceFailed,
+  ServiceId,
+  Subscription,
+} from "./shapes.ts";
+
+export {
+  Entry,
+  Fraction,
+  Instant,
+  Item,
+  ItemId,
+  ItemKind,
+  List,
+  ListKind,
+  NextCursor,
+  NotOffered,
+  NotPossible,
+  Play,
+  Problem,
+  ProblemCode,
+  Progress,
+  ProviderFailure,
+  Seconds,
+  ServiceFailed,
+  ServiceId,
+  Subscription,
+  SubscriptionKind,
+  optional,
+} from "./shapes.ts";
+
+export { HistoryUnavailable, NoProvider, NoSuchPlay } from "./errors.ts";
+export { asServiceFailed, providerFailures } from "./failures.ts";
+export {
+  Change,
+  correct,
+  forget,
+  getPlay,
+  importHistory,
+  listHistory,
+  onWatch,
+  record,
+  Source,
+  WatchChange,
+  WatchEvent,
+} from "./history.contracts.ts";
+export type { ConnectLike } from "./failures.ts";
+export {
+  CONTRACT_VERSION,
+  OPERATIONS,
+  parseProviderId,
+  providerContracts,
+  versionLive,
+} from "./provider.ts";
+export type { Operation, ProviderContracts } from "./provider.ts";
+
+const One = Schema.Union([NotOffered, NotPossible, ServiceFailed, NoProvider]);
+
+const account = optional(
+  Schema.NonEmptyString,
+  "The connected account's name; the service's default account unless given."
+);
+const accounts = optional(
+  Schema.Record(
+    Schema.String,
+    Schema.Array(Schema.NonEmptyString).check(Schema.isMinLength(1))
+  ),
+  'Which connected accounts to ask per service, such as {"plex": ["home", "parents"]}; each service\'s default account otherwise.'
+);
+/** Where a page of a call to several services came from: the service, or service/account. */
+const cursors = optional(
+  Schema.Record(
+    Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]*(?:\/.+)?$/u)),
+    Schema.String
+  ),
+  "next_cursors from the previous answer, to read on where each service stopped. With cursors, only the sources they name are asked, whatever services and accounts say; a key that cannot name a service (service or service/account) is dropped."
+);
+const nextCursors = Schema.Record(Schema.String, Schema.String).annotate({
+  description:
+    'Where each source stopped, keyed by service or service/account, such as {"plex/parents": "…"}; pass it back as cursors to read on. A source with more has a cut_short problem; an entry without one is a cursor given that its source did not answer this time (see problems): read on from it later, or drop it.',
+});
+const services = optional(
+  Schema.Array(ServiceId),
+  "Only these services; every service on the engine that offers it unless given."
+);
+const cursor = optional(Schema.String, "next_cursor from the previous page.");
+const limit = optional(
+  Schema.Int.check(Schema.isBetween({ maximum: 200, minimum: 1 })),
+  "Most to return, 50 unless given."
+);
+const problems = Schema.Array(Problem).annotate({
+  description:
+    "Services that could not answer, and why; the rest of the answer is still good.",
+});
+
+export const listServices = defineFunction({
+  description:
+    "The watching services on this engine and what each can do through this layer.",
+  id: "watching::services::list",
+  input: Schema.Struct({}),
+  output: Schema.Struct({
+    services: Schema.Array(
+      Schema.Struct({
+        operations: Schema.Array(Schema.Literals(OPERATIONS)),
+        version: Schema.NullOr(Schema.Int).annotate({
+          description:
+            "The contract version the service speaks; null when it does not say. Only those on the layer's own version are called.",
+        }),
+        service: ServiceId,
+      })
+    ),
+  }),
+  readOnly: true,
+});
+
+export const listLists = defineFunction({
+  description:
+    "The person's lists on every watching service: Watch Later, watchlists, playlists, On Deck and continue watching.",
+  id: "watching::lists::list",
+  input: Schema.Struct({ accounts, cursors, limit, services }),
+  output: Schema.Struct({
+    lists: Schema.Array(List),
+    next_cursors: nextCursors,
+    problems,
+  }),
+  readOnly: true,
+});
+
+export const listListItems = defineFunction({
+  description: "The items on one of the person's lists, in the list's order.",
+  error: One,
+  id: "watching::list-items::list",
+  input: Schema.Struct({
+    account,
+    cursor,
+    limit,
+    list: Schema.NonEmptyString.annotate({
+      description: "The list's id from watching::lists::list.",
+    }),
+    service: ServiceId,
+  }),
+  output: Schema.Struct({
+    account: Schema.String.annotate({
+      description: "The connected account read through.",
+    }),
+    entries: Schema.Array(Entry),
+    next_cursor: NextCursor,
+  }),
+  readOnly: true,
+});
+
+const listChange = {
+  account,
+  item_id: ItemId,
+  list: Schema.NonEmptyString.annotate({
+    description: "The list's id from watching::lists::list.",
+  }),
+  service: ServiceId,
+};
+
+export const addToList = defineFunction({
+  description:
+    "Puts an item on one of the person's lists in the service itself.",
+  error: One,
+  id: "watching::list-items::add",
+  input: Schema.Struct(listChange),
+  output: Schema.Struct({}),
+});
+
+export const removeFromList = defineFunction({
+  description:
+    "Takes an item off one of the person's lists in the service itself.",
+  error: One,
+  id: "watching::list-items::remove",
+  input: Schema.Struct(listChange),
+  output: Schema.Struct({}),
+});
+
+export const listSubscriptions = defineFunction({
+  description:
+    "What the person follows, subscribes to or pays for, on every watching service: channels, streamers, creators, memberships.",
+  id: "watching::subscriptions::list",
+  input: Schema.Struct({ accounts, cursors, limit, services }),
+  output: Schema.Struct({
+    next_cursors: nextCursors,
+    problems,
+    subscriptions: Schema.Array(Subscription),
+  }),
+  readOnly: true,
+});
+
+export const listReleases = defineFunction({
+  description:
+    "What came out since a moment from everything the person follows, newest first, across every watching service.",
+  id: "watching::releases::list",
+  input: Schema.Struct({ accounts, cursors, limit, services, since: Instant }),
+  output: Schema.Struct({
+    items: Schema.Array(Item),
+    next_cursors: nextCursors,
+    problems,
+  }),
+  readOnly: true,
+});
+
+export const getProgress = defineFunction({
+  description:
+    "How far the person got in these items, as the service keeps it.",
+  error: One,
+  id: "watching::progress::get",
+  input: Schema.Struct({
+    account,
+    item_ids: Schema.Array(ItemId).check(
+      Schema.isMinLength(1),
+      Schema.isMaxLength(100)
+    ),
+    service: ServiceId,
+  }),
+  output: Schema.Struct({
+    account: Schema.String.annotate({
+      description: "The connected account read through.",
+    }),
+    progress: Schema.Array(Progress),
+  }),
+  readOnly: true,
+});
+
+export const setProgress = defineFunction({
+  description:
+    "Sets where the person stands in an item, in the service itself.",
+  error: One,
+  id: "watching::progress::set",
+  input: Schema.Struct({
+    account,
+    item_id: ItemId,
+    position_seconds: Seconds,
+    service: ServiceId,
+  }),
+  output: Schema.Struct({}),
+});
+
+export const setWatched = defineFunction({
+  description:
+    "Marks an item watched or not watched in the service itself. The history here is changed with watching::history::record or correct.",
+  error: One,
+  id: "watching::watched::set",
+  input: Schema.Struct({
+    account,
+    item_id: ItemId,
+    service: ServiceId,
+    watched: Schema.Boolean,
+  }),
+  output: Schema.Struct({}),
+});

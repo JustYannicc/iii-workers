@@ -628,7 +628,7 @@ await Promise.all([
 ]);
 ```
 
-- Stand-ins for other workers are ordinary `implement`s served on the test layer; `tests/support/database.ts` is the `database` worker on `node:sqlite`. `testLayer({ state: () => {} })` is an engine without a state worker: every state call fails with `function_not_found`.
+- Stand-ins for other workers are ordinary `implement`s served on the test layer; `tests/support/database.ts` is the `database` worker on `node:sqlite` (a fresh SQLite file in a temporary folder per call), exported as `iii-effect-adapters/testing/database` for other workers' tests. `testLayer({ state: () => {} })` is an engine without a state worker: every state call fails with `function_not_found`.
 - `testLayer({ intercept })` runs around every call: `tests/support/lost-answer.ts` lets a call do its work and then fails it with `TIMEOUT`, which is how every lost answer above is tested; other tests delay calls to interleave fibers between a read and its compare-and-set, or fail them with an iii code.
 - Without `intercept`, a state call in memory answers at once, so fibers never interleave between a read and its compare-and-set. A stand-in cannot fail with a code of its own choosing such as `SECRET_FORBIDDEN`: the engine passes the callee worker's own, which only the live scripts show.
 

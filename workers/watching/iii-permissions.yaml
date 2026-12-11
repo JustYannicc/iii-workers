@@ -1,0 +1,21 @@
+# Agent permissions for the watching worker. First match wins.
+#
+# Reads are open. Changing a list, progress or watched state acts in the person's name in a
+# service, and changing the history changes the person's own record: those are left out, so they
+# need approval. The settings hook and the event are raised by the worker alone.
+#
+# No process loads this file at runtime: the live policy is the approval-gate configuration
+# entry of the deployment. This file records the posture the worker is written for.
+version: 1
+
+rules:
+  - "!watching::on-config-change"
+  - "!watching::on-watch"
+  - watching::services::list
+  - watching::lists::list
+  - watching::list-items::list
+  - watching::subscriptions::list
+  - watching::releases::list
+  - watching::progress::get
+  - watching::history::list
+  - watching::history::get

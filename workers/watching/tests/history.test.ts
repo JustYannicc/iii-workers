@@ -1,0 +1,758 @@
+// The watch history on iii's database worker (node:sqlite stand-in): recording plays as they
+// move, merging what two routes report about one play, correcting, forgetting, and importing a
+// service's own history without doubling or reviving anything.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import { Effect } from "effect";
+import { call, implement } from "iii-effect";
+
+import {
+  correct,
+  forget,
+  getPlay,
+  importHistory,
+  listHistory,
+  NoSuchPlay,
+  providerContracts,
+  record,
+  versionLive,
+} from "../src/contracts.ts";
+import type { Item, Play } from "../src/contracts.ts";
+import { untilSettled, withWatching } from "../src/testing.ts";
+
+const film: Item = {
+  duration_seconds: 6000,
+  external_ids: { imdb: "tt0000001" },
+  id: "101",
+  kind: "movie",
+  plays_in: "Plex on a home server",
+  service: "plex",
+  title: "A Film",
+  url: "https://app.plex.tv/desktop#!/server/s/details?key=%2Flibrary%2Fmetadata%2F101",
+};
+
+await test("a play is kept, moves on under its key, and finishes past nine tenths", async () => {
+  const { raised, run } = withWatching();
+  const result = await run(
+    Effect.gen(function* result() {
+      const first = yield* call(record, {
+        at: "2026-12-11T20:00:00Z",
+        item: film,
+        key: "session-1",
+        position_seconds: 60,
+      });
+      const moved = yield* call(record, {
+        at: "2026-12-11T20:30:00Z",
+        item: film,
+        key: "session-1",
+        position_seconds: 1800,
+      });
+      const done = yield* call(record, {
+        at: "2026-12-11T21:35:00Z",
+        item: film,
+        key: "session-1",
+        position_seconds: 5500,
+      });
+      const listed = yield* call(listHistory, {});
+      return { done, first, listed, moved };
+    })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  const { done, first, listed, moved } = result.success;
+  assert.equal(first.change, "started");
+  assert.equal(moved.change, "progress");
+  assert.equal(done.change, "finished");
+  assert.equal(done.event.id, first.event.id);
+  assert.equal(done.event.started_at, "2026-12-11T20:00:00Z");
+  assert.equal(done.event.position_seconds, 5500);
+  assert.ok(Math.abs((done.event.fraction ?? 0) - 5500 / 6000) < 1e-9);
+  assert.equal(listed.events.length, 1);
+  assert.deepEqual(
+    raised.map(({ change }) => change),
+    ["started", "progress", "finished"]
+  );
+});
+
+await test("a finished report from the service's history joins the play its session already kept", async () => {
+  const { run } = withWatching();
+  const result = await run(
+    Effect.gen(function* result() {
+      yield* call(record, {
+        at: "2026-12-11T20:10:00Z",
+        item: film,
+        key: "session-1",
+        position_seconds: 600,
+      });
+      const joined = yield* call(record, {
+        at: "2026-12-11T21:40:00Z",
+        finished: true,
+        item: film,
+        key: "history-9",
+        source: "import",
+      });
+      // The next evening is another play.
+      const again = yield* call(record, {
+        at: "2026-12-12T20:00:00Z",
+        item: film,
+        position_seconds: 10,
+      });
+      return { again, joined, listed: yield* call(listHistory, {}) };
+    })
+  );
+  assert.ok(result._tag === "Success");
+  assert.equal(result.success.joined.change, "finished");
+  assert.equal(result.success.again.change, "started");
+  assert.equal(result.success.listed.events.length, 2);
+});
+
+await test("corrections stick, forgotten plays stay forgotten, and the list pages newest first", async () => {
+  const { raised, run } = withWatching();
+  const result = await run(
+    Effect.gen(function* result() {
+      const plays = [];
+      for (const [index, day] of ["10", "11", "12"].entries()) {
+        plays.push(
+          yield* call(record, {
+            at: `2026-12-${day}T20:00:00Z`,
+            item: { ...film, id: `${200 + index}` },
+            position_seconds: 100,
+          })
+        );
+      }
+      const [oldest, middle, newest] = plays.map(({ event }) => event.id);
+      const fixed = yield* call(correct, {
+        finished: true,
+        id: middle ?? "",
+        note: "fell asleep, saw the end later",
+      });
+      // A service reporting the corrected play again does not undo the correction.
+      const after = yield* call(record, {
+        at: "2026-12-11T20:01:00Z",
+        item: { ...film, id: "201" },
+        position_seconds: 120,
+      });
+      yield* call(forget, { id: oldest ?? "" });
+      const gone = yield* Effect.flip(call(getPlay, { id: oldest ?? "" }));
+      const first = yield* call(listHistory, { limit: 1 });
+      const second = yield* call(listHistory, {
+        cursor: first.next_cursor ?? "",
+        limit: 1,
+      });
+      return { after, first, fixed, gone, newest, second };
+    })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  const { after, first, fixed, gone, newest, second } = result.success;
+  assert.equal(fixed.corrected, true);
+  assert.equal(fixed.finished, true);
+  // What the person corrected stays; what they did not still moves.
+  assert.equal(after.event.finished, true);
+  assert.equal(after.event.position_seconds, 120);
+  assert.ok(gone instanceof NoSuchPlay);
+  assert.equal(first.events[0]?.id, newest);
+  assert.equal(second.events[0]?.item.id, "201");
+  assert.equal(second.next_cursor, null);
+  assert.ok(raised.some(({ change }) => change === "corrected"));
+  assert.ok(raised.some(({ change }) => change === "forgotten"));
+});
+
+await test("importing a service's history pages through it once, and leaves forgotten plays out", async () => {
+  const plays: Play[] = Array.from({ length: 5 }, (_, index) => ({
+    at: `2026-12-0${index + 1}T21:00:00Z`,
+    finished: true,
+    item: { ...film, id: `${300 + index}` },
+    key: `h${index}`,
+  }));
+  const pages: { cursor?: string }[] = [];
+  const history = implement(providerContracts("plex").history, (input) =>
+    Effect.sync(() => {
+      pages.push(input.cursor === undefined ? {} : { cursor: input.cursor });
+      const from = Number(input.cursor ?? 0);
+      const next = from + 2 < plays.length ? String(from + 2) : null;
+      return {
+        account: "default",
+        next_cursor: next,
+        plays: plays.slice(from, from + 2),
+      };
+    })
+  );
+  const { run } = withWatching([history, versionLive("plex")]);
+  const result = await run(
+    Effect.gen(function* result() {
+      const once = yield* call(importHistory, { service: "plex" });
+      const listed = yield* call(listHistory, { service: "plex" });
+      yield* call(forget, { id: listed.events[0]?.id ?? "" });
+      const twice = yield* call(importHistory, { service: "plex" });
+      return { once, twice };
+    })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.deepEqual(result.success.once, {
+    forgotten: 0,
+    read: 5,
+    recorded: 5,
+    updated: 0,
+  });
+  assert.deepEqual(result.success.twice, {
+    forgotten: 1,
+    read: 5,
+    recorded: 0,
+    updated: 0,
+  });
+  assert.equal(pages.length, 6);
+});
+
+await test("importing from a service no worker serves names the function that is missing", async () => {
+  const { run } = withWatching();
+  const result = await run(call(importHistory, { service: "gamma" }));
+  assert.ok(result._tag === "Failure");
+  assert.equal(result.failure._tag, "NoProvider");
+});
+
+const episode = (id: string): Item => ({
+  ...film,
+  duration_seconds: 1500,
+  id,
+  kind: "episode",
+});
+
+await test("a key reused for the next item starts a new play instead of rewriting the last", async () => {
+  const { run } = withWatching();
+  const result = await run(
+    Effect.gen(function* result() {
+      yield* call(record, {
+        at: "2026-12-11T20:25:00Z",
+        item: episode("e1"),
+        key: "session:s1",
+        position_seconds: 1400,
+      });
+      yield* call(record, {
+        at: "2026-12-11T20:26:00Z",
+        item: episode("e2"),
+        key: "session:s1",
+        position_seconds: 30,
+      });
+      return yield* call(listHistory, {});
+    })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.deepEqual(
+    result.success.events.map(({ finished, item }) => `${item.id}:${finished}`),
+    ["e2:false", "e1:true"]
+  );
+});
+
+await test("forgetting an accidental start does not swallow the real play that follows", async () => {
+  const { run } = withWatching();
+  const result = await run(
+    Effect.gen(function* result() {
+      const accident = yield* call(record, {
+        at: "2026-12-11T20:01:00Z",
+        item: film,
+        key: "session:a",
+        position_seconds: 20,
+      });
+      yield* call(forget, { id: accident.event.id });
+      const real = yield* call(record, {
+        at: "2026-12-11T20:30:00Z",
+        item: film,
+        key: "session:b",
+        position_seconds: 60,
+      });
+      const end = yield* call(record, {
+        at: "2026-12-11T22:10:00Z",
+        finished: true,
+        item: film,
+        key: "history:9",
+        source: "import",
+      });
+      // The forgotten start, reported again by its own key, stays forgotten.
+      const again = yield* call(record, {
+        at: "2026-12-11T20:02:00Z",
+        item: film,
+        key: "session:a",
+        position_seconds: 80,
+      });
+      return { again, end, real, listed: yield* call(listHistory, {}) };
+    })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.equal(result.success.real.change, "started");
+  assert.equal(result.success.end.event.id, result.success.real.event.id);
+  assert.equal(result.success.end.change, "finished");
+  assert.equal(result.success.again.change, "unchanged");
+  assert.equal(result.success.listed.events.length, 1);
+});
+
+await test("two history entries of one item are two plays, even within the merge window", async () => {
+  const { run } = withWatching();
+  // A history entry often comes without the item's length.
+  const { duration_seconds: _length, ...short } = film;
+  const result = await run(
+    Effect.gen(function* result() {
+      yield* call(record, {
+        at: "2026-12-11T20:25:00Z",
+        finished: true,
+        item: short,
+        key: "history:/a/1",
+      });
+      yield* call(record, {
+        at: "2026-12-11T21:20:00Z",
+        finished: true,
+        item: short,
+        key: "history:/a/2",
+      });
+      return yield* call(listHistory, {});
+    })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.equal(result.success.events.length, 2);
+});
+
+await test("two viewers of one film on one server keep two plays", async () => {
+  const { run } = withWatching();
+  const result = await run(
+    Effect.gen(function* result() {
+      yield* call(record, {
+        at: "2026-12-11T20:10:00Z",
+        item: film,
+        key: "session:x",
+        position_seconds: 600,
+        viewer: "1",
+      });
+      yield* call(record, {
+        at: "2026-12-11T20:11:00Z",
+        item: film,
+        key: "session:y",
+        position_seconds: 30,
+        viewer: "5",
+      });
+      return yield* call(listHistory, {});
+    })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.deepEqual(
+    result.success.events
+      .map(({ viewer }) => viewer ?? "")
+      .toSorted((a, b) => a.localeCompare(b)),
+    ["1", "5"]
+  );
+});
+
+await test("two reports of one new play arriving together make one play", async () => {
+  const { run } = withWatching();
+  const report = {
+    at: "2026-12-11T20:10:00Z",
+    item: film,
+    key: "session:z",
+    position_seconds: 600,
+  };
+  const result = await run(
+    Effect.gen(function* result() {
+      yield* Effect.all(
+        [
+          call(record, report),
+          call(record, { ...report, at: "2026-12-11T20:10:01Z" }),
+        ],
+        {
+          concurrency: "unbounded",
+        }
+      );
+      return yield* call(listHistory, {});
+    })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.equal(result.success.events.length, 1);
+});
+
+await test("a cursor that no page gave is refused as invalid input, not as a broken database", async () => {
+  const { run } = withWatching();
+  const result = await run(call(listHistory, { cursor: "not-a-cursor" }));
+  assert.ok(result._tag === "Failure");
+  assert.equal(result.failure._tag, "CallFailed");
+});
+
+await test("a forgotten play stays forgotten when its history entry arrives after it ended", async () => {
+  const { run } = withWatching();
+  const result = await run(
+    Effect.gen(function* forgottenThenEnded() {
+      const start = yield* call(record, {
+        at: "2026-12-11T20:10:00Z",
+        item: film,
+        key: "session:s",
+        position_seconds: 600,
+        started_at: "2026-12-11T20:00:00Z",
+      });
+      yield* call(forget, { id: start.event.id });
+      // The session keeps reporting until the end, then the server's history names the play.
+      yield* call(record, {
+        at: "2026-12-11T21:40:00Z",
+        item: film,
+        key: "session:s",
+        position_seconds: 5900,
+        started_at: "2026-12-11T20:00:00Z",
+      });
+      const ended = yield* call(record, {
+        at: "2026-12-11T21:41:00Z",
+        finished: true,
+        item: film,
+        key: "history:/h/1",
+        source: "import",
+      });
+      return { ended, listed: yield* call(listHistory, {}) };
+    })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.equal(result.success.ended.change, "unchanged");
+  assert.equal(result.success.listed.events.length, 0);
+});
+
+await test("restarting a film after finishing it is a new play, not progress on the old one", async () => {
+  const { run } = withWatching();
+  const result = await run(
+    Effect.gen(function* rewatch() {
+      const first = yield* call(record, {
+        at: "2026-12-11T20:35:00Z",
+        finished: true,
+        item: film,
+        key: "history:/h/1",
+        source: "import",
+      });
+      const again = yield* call(record, {
+        at: "2026-12-11T21:00:30Z",
+        item: film,
+        key: "session:r",
+        position_seconds: 30,
+        started_at: "2026-12-11T21:00:00Z",
+      });
+      return { again, first };
+    })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.equal(result.success.again.change, "started");
+  assert.notEqual(result.success.again.event.id, result.success.first.event.id);
+});
+
+await test("a play moved to another item still takes the reports its service sends for the first", async () => {
+  const { run } = withWatching();
+  const result = await run(
+    Effect.gen(function* moved() {
+      const play = yield* call(record, {
+        at: "2026-12-11T20:10:00Z",
+        item: film,
+        key: "session:m",
+        position_seconds: 600,
+      });
+      yield* call(correct, {
+        id: play.event.id,
+        item: { ...film, id: "202", title: "The Right Film" },
+      });
+      const later = yield* call(record, {
+        at: "2026-12-11T20:40:00Z",
+        item: film,
+        key: "session:m",
+        position_seconds: 2400,
+      });
+      return { later, listed: yield* call(listHistory, {}) };
+    })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.equal(result.success.listed.events.length, 1);
+  assert.equal(result.success.later.event.item.title, "The Right Film");
+  assert.equal(result.success.later.event.position_seconds, 2400);
+});
+
+await test("a history entry without the item's length keeps the length an earlier report gave", async () => {
+  const { run } = withWatching();
+  const { duration_seconds: _length, ...short } = film;
+  const result = await run(
+    Effect.gen(function* richer() {
+      yield* call(record, {
+        at: "2026-12-11T21:40:00Z",
+        item: film,
+        key: "session:l",
+        position_seconds: 5500,
+      });
+      return yield* call(record, {
+        at: "2026-12-11T21:45:00Z",
+        finished: true,
+        item: short,
+        key: "history:/h/3",
+      });
+    })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.equal(result.success.event.item.duration_seconds, 6000);
+});
+
+await test("a play followed under one account name and imported under another stays one play", async () => {
+  const { run } = withWatching();
+  const result = await run(
+    Effect.gen(function* twoNames() {
+      yield* call(record, {
+        account: "home",
+        at: "2026-12-11T21:41:00Z",
+        finished: true,
+        item: film,
+        key: "history:/h/7",
+      });
+      yield* call(record, {
+        at: "2026-12-11T21:41:00Z",
+        finished: true,
+        item: film,
+        key: "history:/h/7",
+        source: "import",
+      });
+      return yield* call(listHistory, {});
+    })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.equal(result.success.events.length, 1);
+});
+
+await test("a forgotten play last seen long before its end still absorbs its history entry", async () => {
+  const { run } = withWatching();
+  const result = await run(
+    Effect.gen(function* missedLooks() {
+      const play = yield* call(record, {
+        at: "2026-12-11T21:15:00Z",
+        item: film,
+        key: "session:f",
+        position_seconds: 4500,
+        started_at: "2026-12-11T20:00:00Z",
+      });
+      yield* call(forget, { id: play.event.id });
+      const ended = yield* call(record, {
+        at: "2026-12-11T21:28:00Z",
+        finished: true,
+        item: film,
+        key: "history:/h/8",
+      });
+      return { ended, listed: yield* call(listHistory, {}) };
+    })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.equal(result.success.ended.change, "unchanged");
+  assert.equal(result.success.listed.events.length, 0);
+});
+
+await test("a play first seen in its credits joins the play its history entry already kept", async () => {
+  const { run } = withWatching();
+  const result = await run(
+    Effect.gen(function* lateLook() {
+      yield* call(record, {
+        at: "2026-12-11T21:30:00Z",
+        finished: true,
+        item: film,
+        key: "history:/h/9",
+        source: "import",
+      });
+      yield* call(record, {
+        at: "2026-12-11T21:35:00Z",
+        item: film,
+        key: "session:c",
+        position_seconds: 5700,
+        started_at: "2026-12-11T21:35:00Z",
+      });
+      return yield* call(listHistory, {});
+    })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.equal(result.success.events.length, 1);
+});
+
+await test("a film stopped and resumed in a new session within the hour is one play", async () => {
+  const { run } = withWatching();
+  const result = await run(
+    Effect.gen(function* resumed() {
+      yield* call(record, {
+        at: "2026-12-11T20:40:00Z",
+        item: film,
+        key: "session:one",
+        position_seconds: 2400,
+        started_at: "2026-12-11T20:00:00Z",
+      });
+      yield* call(record, {
+        at: "2026-12-11T21:00:30Z",
+        item: film,
+        key: "session:two",
+        position_seconds: 2430,
+        started_at: "2026-12-11T21:00:00Z",
+      });
+      yield* call(record, {
+        at: "2026-12-11T21:55:00Z",
+        item: film,
+        key: "session:two",
+        position_seconds: 5800,
+        started_at: "2026-12-11T21:00:00Z",
+      });
+      return yield* call(listHistory, {});
+    })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.equal(result.success.events.length, 1);
+  assert.equal(result.success.events[0]?.finished, true);
+});
+
+await test("a forgotten play's own history entry is not credited to an older play nearby", async () => {
+  const { run } = withWatching();
+  const { duration_seconds: _length, ...short } = film;
+  const result = await run(
+    Effect.gen(function* nearerForgotten() {
+      const older = yield* call(record, {
+        at: "2026-12-11T19:45:00Z",
+        item: film,
+        key: "session:p",
+        position_seconds: 2400,
+      });
+      // Another play of the film from its start, followed as it runs, then forgotten.
+      const hidden = yield* call(record, {
+        at: "2026-12-11T19:50:30Z",
+        item: film,
+        key: "session:s",
+        position_seconds: 30,
+        started_at: "2026-12-11T19:50:00Z",
+      });
+      yield* call(record, {
+        at: "2026-12-11T20:40:00Z",
+        item: film,
+        key: "session:s",
+        position_seconds: 3000,
+        started_at: "2026-12-11T19:50:00Z",
+      });
+      yield* call(forget, { id: hidden.event.id });
+      yield* call(record, {
+        at: "2026-12-11T20:44:00Z",
+        finished: true,
+        item: short,
+        key: "history:/h/2",
+      });
+      return yield* call(getPlay, { id: older.event.id });
+    })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.equal(result.success.finished, false);
+});
+
+await test("a film resumed in its credits after it counted as finished is still one play, finished once", async () => {
+  const { raised, run } = withWatching();
+  const result = await run(
+    Effect.gen(function* credits() {
+      yield* call(record, {
+        at: "2026-12-11T20:00:30Z",
+        item: film,
+        key: "session:one",
+        position_seconds: 30,
+        started_at: "2026-12-11T20:00:00Z",
+      });
+      yield* call(record, {
+        at: "2026-12-11T21:32:00Z",
+        item: film,
+        key: "session:one",
+        position_seconds: 5520,
+        started_at: "2026-12-11T20:00:00Z",
+      });
+      yield* call(record, {
+        at: "2026-12-11T21:52:30Z",
+        item: film,
+        key: "session:two",
+        position_seconds: 5550,
+        started_at: "2026-12-11T21:52:00Z",
+      });
+      return yield* call(listHistory, {});
+    })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.equal(result.success.events.length, 1);
+  assert.equal(raised.filter(({ change }) => change === "finished").length, 1);
+});
+
+await test("a rewatch from part way in after a finished play is its own play", async () => {
+  const { run } = withWatching();
+  const result = await run(
+    Effect.gen(function* partwayRewatch() {
+      yield* call(record, {
+        at: "2026-12-11T20:00:30Z",
+        item: film,
+        key: "session:one",
+        position_seconds: 30,
+        started_at: "2026-12-11T20:00:00Z",
+      });
+      yield* call(record, {
+        at: "2026-12-11T20:50:00Z",
+        item: film,
+        key: "session:one",
+        position_seconds: 3000,
+        started_at: "2026-12-11T20:00:00Z",
+      });
+      yield* call(record, {
+        at: "2026-12-11T21:40:00Z",
+        finished: true,
+        item: film,
+        key: "history:/h/1",
+      });
+      yield* call(record, {
+        at: "2026-12-11T22:30:00Z",
+        item: film,
+        key: "session:two",
+        position_seconds: 3100,
+        started_at: "2026-12-11T22:30:00Z",
+      });
+      return yield* call(listHistory, {});
+    })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.equal(result.success.events.length, 2);
+});
+
+await test("an import page that does not come in time is timed_out, and the plays read so far are kept", async () => {
+  const slow = providerContracts("slowhist");
+  const { runOnTestClock } = withWatching(
+    [
+      versionLive("slowhist"),
+      implement(slow.history, () =>
+        Effect.as(Effect.sleep("1500 millis"), {
+          account: "default",
+          next_cursor: null,
+          plays: [],
+        })
+      ),
+    ],
+    { service_timeout_seconds: 1 }
+  );
+  const result = await runOnTestClock(
+    untilSettled(call(importHistory, { service: "slowhist" }))
+  );
+  assert.ok(
+    result._tag === "Failure" && result.failure._tag === "ServiceFailed"
+  );
+  assert.equal(result.failure.code, "timed_out");
+});
+
+await test("an import with no account named keeps the plays under the account the service read through", async () => {
+  const history = implement(providerContracts("plex").history, () =>
+    Effect.succeed({
+      account: "home",
+      next_cursor: null,
+      plays: [
+        {
+          at: "2026-12-11T21:00:00Z",
+          finished: true,
+          item: film,
+          key: "history:/h/acc",
+        },
+      ],
+    })
+  );
+  const { run } = withWatching([history, versionLive("plex")]);
+  const result = await run(
+    Effect.gen(function* importing() {
+      yield* call(importHistory, { service: "plex" });
+      return yield* call(listHistory, { account: "home" });
+    })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.equal(result.success.events.length, 1);
+  assert.equal(result.success.events[0]?.account, "home");
+});

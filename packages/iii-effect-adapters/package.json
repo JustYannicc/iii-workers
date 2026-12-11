@@ -16,7 +16,8 @@
     "./secrets": "./src/secrets.ts",
     "./sql-client": "./src/sql-client.ts",
     "./stream": "./src/stream.ts",
-    "./tools": "./src/tools.ts"
+    "./tools": "./src/tools.ts",
+    "./testing/database": "./tests/support/database.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json",

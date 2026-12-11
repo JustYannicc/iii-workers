@@ -73,7 +73,7 @@ Each invocation is one wide event in the engine's logs (`engine::logs::list` wit
 | A page in iii's console: iii's components, `setup(host)`, built by iii's own driver (scope, tokens, strict lint), served by `consolePage` | `ui/page.tsx`, `ui/build.mjs`, `ui/styles.css`, `src/index.ts` |
 | A page's state, reads and calls as Effect atoms over the worker's contracts: a read kept current by observing a function (`query`), a call (`action`), a control driven by `useAtom` with no adapter | `ui/src/state.ts`, `ui/src/page.tsx` |
 | A page's state tested without a browser, on an in-memory console client | `tests/page.test.ts` |
-| Tests on `testLayer`, reading the wide events; a test that waits with `waitFor` for what it asserts | `tests/greet.test.ts` (the last test changes the setting and waits for the new greeting) |
+| Tests on `testLayer`, reading the wide events; a test that waits with `waitFor` for what it asserts. A stand-in other workers test against is exported on purpose as a `testing` entry; nothing else under `tests/` is public | `tests/greet.test.ts` (the last test changes the setting and waits for the new greeting); `greeter` exports no stand-in |
 | Permissions: pure functions allowed, the reload hook denied | `iii-permissions.yaml` |
 | A skill in iii's layout | `skills/SKILL.md` |
 | A README that is a registry page: Install, Quickstart, Configuration first | this file |
