@@ -1,0 +1,61 @@
+// What the worker offers: ids, typed input and output, typed failures, for callers to import as
+// `simplelogin/contracts`. Every function takes `account`, the name of a connected SimpleLogin
+// account; without it the default account is used.
+export {
+  createMailbox,
+  deleteMailbox,
+  domainTrash,
+  getAccount,
+  getSettings,
+  listDomains,
+  listMailboxes,
+  listNotifications,
+  readNotification,
+  updateDomain,
+  updateMailbox,
+  updateSettings,
+} from "./contracts/account.ts";
+export {
+  aliasActivity,
+  aliasForSite,
+  aliasOptions,
+  createContact,
+  createCustomAlias,
+  createRandomAlias,
+  deleteAlias,
+  deleteContact,
+  getAlias,
+  listAliases,
+  listContacts,
+  setAliasEnabled,
+  setContactBlocked,
+  updateAlias,
+} from "./contracts/aliases.ts";
+export {
+  NotPossible,
+  changePassword,
+  createApiKey,
+  deleteAccount,
+  twoFactor,
+  upgradePlan,
+  type Impossible,
+} from "./contracts/impossible.ts";
+export {
+  NotOffered,
+  createDirectory,
+  createDomain,
+  importAliases,
+  setMailboxPgp,
+  type Plan,
+} from "./contracts/planned.ts";
+export {
+  Activity,
+  Alias,
+  Contact,
+  Domain,
+  Failure,
+  Mailbox,
+  Notification,
+  Settings,
+} from "./shapes.ts";
+export { ServiceRefused, UnexpectedAnswer } from "connect/service";
