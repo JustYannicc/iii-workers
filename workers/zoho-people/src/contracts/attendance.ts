@@ -1,7 +1,7 @@
 /* oxlint-disable no-redeclare -- a schema and its type share a name. */
 // Attendance: what a day looks like, the punches behind it, and adding or correcting them.
 import { Schema } from "effect";
-import { defineFunction } from "iii-effect";
+import { defineFunction } from "iii-effect/contract";
 
 import {
   Clock,

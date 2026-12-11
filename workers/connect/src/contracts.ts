@@ -2,7 +2,7 @@
 // What the worker offers: ids, typed input and output, typed failures. The engine shows the JSON
 // Schemas derived from these, and a service worker imports this file to call `connect::request`.
 import { Schema } from "effect";
-import { defineFunction } from "iii-effect";
+import { defineFunction } from "iii-effect/contract";
 
 const slug = (description: string) =>
   Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9-]{0,31}$/u)).annotate({

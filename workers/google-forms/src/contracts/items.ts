@@ -4,7 +4,7 @@ import { Id } from "connect/service";
 // requests for anything else.
 import { Schema } from "effect";
 import { writes } from "google-suite";
-import { defineFunction } from "iii-effect";
+import { defineFunction } from "iii-effect/contract";
 
 import { account, Changed, Failure, formId, ItemNotFound } from "./shared.ts";
 

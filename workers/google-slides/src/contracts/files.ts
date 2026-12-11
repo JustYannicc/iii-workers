@@ -3,7 +3,7 @@
 // function after checking the file is a Google Slides presentation.
 import { Schema } from "effect";
 import { reads, writes } from "google-suite";
-import { defineFunction } from "iii-effect";
+import { defineFunction } from "iii-effect/contract";
 
 import {
   account,

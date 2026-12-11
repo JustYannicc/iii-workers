@@ -1,7 +1,7 @@
 /* oxlint-disable no-redeclare -- a schema and its type share a name. */
 // Pipelines and their jobs: what ran, why it failed, its log, and running it again.
 import { Schema } from "effect";
-import { defineFunction } from "iii-effect";
+import { defineFunction } from "iii-effect/contract";
 
 import { Refusal } from "./planned.ts";
 import {

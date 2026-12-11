@@ -1,7 +1,7 @@
 // Making, changing and removing files, without their bytes, and the labels on them.
 import { Schema } from "effect";
 import { reads, writes } from "google-suite";
-import { defineFunction } from "iii-effect";
+import { defineFunction } from "iii-effect/contract";
 
 import {
   account,

@@ -9,7 +9,7 @@ import { Cause, Effect, Exit, Fiber, Layer, PubSub, Stream } from "effect";
 import { TestClock } from "effect/testing";
 
 import { watchConnection } from "../src/connection.ts";
-import { WorkerStopped } from "../src/errors.ts";
+import { WorkerStopped } from "../src/failures.ts";
 import { launch } from "../src/main.ts";
 import { fakeSdk } from "./fake-sdk.ts";
 

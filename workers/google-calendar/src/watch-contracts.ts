@@ -6,7 +6,7 @@
 // updated_since, sharing, the calendar list and settings by listing them whole.
 import { Schema } from "effect";
 import { writes } from "google-suite";
-import { defineFunction } from "iii-effect";
+import { defineFunction } from "iii-effect/contract";
 
 import { account, calendarId, refusing } from "./common.ts";
 import { EventType, Instant } from "./shapes.ts";

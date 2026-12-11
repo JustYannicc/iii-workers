@@ -3,7 +3,7 @@ import { Id } from "connect/service";
 // `account`, the name of a connected Grafana; without it the default account is used. Functions
 // that change nothing say readOnly; the four writes do not.
 import { Schema } from "effect";
-import { defineFunction } from "iii-effect";
+import { defineFunction } from "iii-effect/contract";
 
 import { grafana } from "./service.ts";
 import { between } from "./settings.ts";

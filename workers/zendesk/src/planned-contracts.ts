@@ -2,7 +2,7 @@
 // connect to do more than it does. Each is a function with the input and output it will have;
 // until its route is built it fails with NotOffered, which names that route.
 import { Schema } from "effect";
-import { defineFunction } from "iii-effect";
+import { defineFunction } from "iii-effect/contract";
 
 import { refusing } from "./not-offered.ts";
 import { service } from "./service.ts";

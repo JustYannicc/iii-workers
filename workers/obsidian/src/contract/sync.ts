@@ -3,7 +3,7 @@
 // edited. After every landed change the worker calls `obsidian-device::<device>::on-head` on each
 // device it knows: a hint to pull, since a sleeping device misses it.
 import { Schema } from "effect";
-import { defineFunction } from "iii-effect";
+import { defineFunction } from "iii-effect/contract";
 
 import {
   BadPath,

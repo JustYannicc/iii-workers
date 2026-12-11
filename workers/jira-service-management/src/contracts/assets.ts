@@ -4,7 +4,7 @@
 // /jsm/assets/workspace/<workspace id>/v1) and takes the workspace id; this one finds the site's
 // workspace itself and answers the fields a person reads.
 import { Schema } from "effect";
-import { defineFunction } from "iii-effect";
+import { defineFunction } from "iii-effect/contract";
 
 import { account, Failure, limit, NextStart, site, start } from "./shared.ts";
 

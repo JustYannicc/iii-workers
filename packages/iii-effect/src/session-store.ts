@@ -14,7 +14,7 @@
 import { Duration, Effect } from "effect";
 
 import { call } from "./call.ts";
-import { CallFailed } from "./errors.ts";
+import { CallFailed } from "./failures.ts";
 import { IIIWorker } from "./service.ts";
 import { stateGet, stateKeys, stateSwap, stateTake } from "./state.ts";
 

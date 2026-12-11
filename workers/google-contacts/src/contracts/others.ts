@@ -1,7 +1,7 @@
 // Other contacts: people a person exchanged mail with but never saved.
 import { Schema } from "effect";
 import { reads, writes } from "google-suite";
-import { defineFunction } from "iii-effect";
+import { defineFunction } from "iii-effect/contract";
 
 import { Person, PersonDetails } from "./person.ts";
 import {

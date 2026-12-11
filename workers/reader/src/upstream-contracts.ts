@@ -1,7 +1,7 @@
 // The functions of other iii workers the reader calls, as contracts. Only the fields the reader
 // uses are declared; the workers' own pages have the rest.
 import { Schema } from "effect";
-import { defineFunction } from "iii-effect";
+import { defineFunction } from "iii-effect/contract";
 
 const Headers = Schema.Record(Schema.String, Schema.Unknown);
 

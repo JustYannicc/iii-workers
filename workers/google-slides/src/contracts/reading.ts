@@ -1,7 +1,7 @@
 // The functions that read a presentation and change nothing.
 import { Schema } from "effect";
 import { reads } from "google-suite";
-import { defineFunction } from "iii-effect";
+import { defineFunction } from "iii-effect/contract";
 
 import {
   account,

@@ -2,7 +2,7 @@
 // each of them was in the call. All read; nothing here changes anything in Meet.
 import { Schema } from "effect";
 import { Missed, reads } from "google-suite";
-import { defineFunction } from "iii-effect";
+import { defineFunction } from "iii-effect/contract";
 
 import {
   account,

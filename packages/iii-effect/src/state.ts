@@ -3,7 +3,7 @@
 import { Schema } from "effect";
 
 import { defineFunction } from "./contract.ts";
-import { isRecord } from "./event-safe.ts";
+import { isRecord } from "./is-record.ts";
 
 const Slot = Schema.Struct({ key: Schema.String, scope: Schema.String });
 const Stored = Schema.Unknown.annotate({

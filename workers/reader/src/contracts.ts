@@ -2,7 +2,7 @@
 // What the worker offers. The engine shows the JSON Schemas derived from these, and a worker
 // that calls reader::read imports this file.
 import { Schema } from "effect";
-import { defineFunction } from "iii-effect";
+import { defineFunction } from "iii-effect/contract";
 
 /** What the link turned out to be. */
 export const Kind = Schema.Literals([

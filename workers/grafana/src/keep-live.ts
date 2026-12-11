@@ -3,7 +3,7 @@ import { ServiceRefused } from "connect/service";
 // revoking, which would put it in a path connect logs, waits for connect.
 import { Effect, Predicate, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
-import type { FunctionSpec } from "iii-effect";
+import type { FunctionSpec } from "iii-effect/contract";
 
 import { text } from "./fields.ts";
 import {

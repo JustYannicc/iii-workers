@@ -5,7 +5,7 @@
 // readOnly; every other one creates, edits, transitions, comments or deletes in a person's name.
 import { Site } from "atlassian";
 import { Schema } from "effect";
-import { defineFunction } from "iii-effect";
+import { defineFunction } from "iii-effect/contract";
 
 import {
   account,

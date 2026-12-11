@@ -3,7 +3,7 @@
 // `account`, the name of a connected Exa key; without it the default one is used. None of them
 // changes anything at Exa, but each one spends the team's credits.
 import { Schema } from "effect";
-import { defineFunction } from "iii-effect";
+import { defineFunction } from "iii-effect/contract";
 
 import { exa } from "./service.ts";
 import {

@@ -4,7 +4,7 @@
 // reaches for it learns why and where the person does it, rather than finding nothing; it always
 // fails with NotPossible.
 import { Schema } from "effect";
-import { defineFunction } from "iii-effect";
+import { defineFunction } from "iii-effect/contract";
 
 import { account, Failure, optional } from "./shapes.ts";
 

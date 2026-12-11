@@ -7,7 +7,8 @@
 import { Cause, Data, Effect, Option, Predicate, Schema } from "effect";
 
 import type { AnySpec, FunctionSpec } from "./contract.ts";
-import { CallFailed, messageOf, nameOf, stackOf } from "./errors.ts";
+import { messageOf, nameOf, stackOf } from "./errors.ts";
+import { CallFailed } from "./failures.ts";
 import { cleanPaths } from "./host-paths.ts";
 
 /** The payload did not decode with the function's input schema. Becomes `CallFailed{code: "invalid_input"}` for the caller. */

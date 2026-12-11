@@ -2,7 +2,7 @@
 // the run rows being deleted. Each decision a wake must not interleave with is one synchronous step.
 import { Context, Deferred, Effect, Exit, Fiber, Scope } from "effect";
 import { Workflow, WorkflowEngine } from "effect/workflow";
-import type { CallFailed } from "iii-effect";
+import type { CallFailed } from "iii-effect/contract";
 
 import type { Execution, Step, WakeMode } from "./records.ts";
 import { makeServing } from "./serving.ts";

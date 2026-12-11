@@ -2,7 +2,7 @@
 // engine shows for it. Workers that call the function import the same contract.
 import { Schema } from "effect";
 
-import { isRecord } from "./event-safe.ts";
+import { isRecord } from "./is-record.ts";
 import { declaredView, declaredVisibility } from "./view-spec.ts";
 import type { ViewDeclaration, ViewOptions, Visibility } from "./view-spec.ts";
 

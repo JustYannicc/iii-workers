@@ -1,7 +1,7 @@
 // Reading people: search across accounts, one person, many, and the saved contacts page by page.
 import { Schema } from "effect";
 import { Missed, reads } from "google-suite";
-import { defineFunction } from "iii-effect";
+import { defineFunction } from "iii-effect/contract";
 
 import { Person, PersonDetails } from "./person.ts";
 import { account, Failure, NextPage, PersonName, Total } from "./shared.ts";

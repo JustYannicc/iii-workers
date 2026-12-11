@@ -16,8 +16,8 @@ import type { WideEvent } from "evlog";
 import { initLoggerLayer, loggerLayer } from "evlog/effect";
 import { InvocationError } from "iii-sdk";
 
-import { isRecord } from "../src/event-safe.ts";
 import { defineSettings, SecretRef, waitFor } from "../src/index.ts";
+import { isRecord } from "../src/is-record.ts";
 import { fromClient } from "../src/sdk-client.ts";
 import { IIIWorker } from "../src/service.ts";
 import { decodeSettings, settingsFormat } from "../src/settings-entry.ts";

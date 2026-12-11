@@ -5,7 +5,7 @@ import { Id } from "connect/service";
 // worker, which must run on the same engine with Drive turned on for the account.
 import { Schema } from "effect";
 import { reads, writes } from "google-suite";
-import { defineFunction } from "iii-effect";
+import { defineFunction } from "iii-effect/contract";
 
 import { account, documentId, Failure, NotOffered } from "./fields.ts";
 

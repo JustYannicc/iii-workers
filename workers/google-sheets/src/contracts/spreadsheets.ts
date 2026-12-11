@@ -2,7 +2,7 @@
 // one, and changing its structure with Google's batchUpdate requests.
 import { Schema } from "effect";
 import { Missed, reads, writes } from "google-suite";
-import { defineFunction } from "iii-effect";
+import { defineFunction } from "iii-effect/contract";
 
 import {
   About,

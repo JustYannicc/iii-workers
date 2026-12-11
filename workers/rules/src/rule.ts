@@ -2,8 +2,8 @@
 // parameters as settings, examples that run as its tests, and one answer per call: continue,
 // deny, hold, or skip when the call is not its business.
 import { Effect, Schema } from "effect";
-import { defineFunction, Facts } from "iii-effect";
-import type { GuardFacts } from "iii-effect";
+import { defineFunction, Facts } from "iii-effect/contract";
+import type { GuardFacts } from "iii-effect/contract";
 
 /** The kinds of caller a rule can tell apart. Worked out from the caller's name by a setting. */
 export const CallerKindSchema = Schema.Literals([

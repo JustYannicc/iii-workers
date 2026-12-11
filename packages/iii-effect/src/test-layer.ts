@@ -4,7 +4,8 @@ import { Duration, Effect, Layer, Option, Stream } from "effect";
 import type { WideEvent } from "evlog";
 import { initLoggerLayer, loggerLayer } from "evlog/effect";
 
-import { CallFailed, messageOf } from "./errors.ts";
+import { messageOf } from "./errors.ts";
+import { CallFailed } from "./failures.ts";
 import { CurrentInvocation, IIIWorker } from "./service.ts";
 import type {
   Handler,

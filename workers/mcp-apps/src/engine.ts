@@ -1,7 +1,7 @@
 // The engine's function listing as the door reads it, and calls to functions it has no contract
 // for. Only the fields the door uses are decoded; the rest of each entry is ignored.
 import { Schema } from "effect";
-import { defineFunction } from "iii-effect";
+import { defineFunction } from "iii-effect/contract";
 
 const Listed = Schema.Struct({
   description: Schema.optionalKey(Schema.NullOr(Schema.String)),

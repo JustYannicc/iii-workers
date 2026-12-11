@@ -3,7 +3,7 @@
 // `account`, the name of a connected Todoist account; without it the default account is used.
 import { Id } from "connect/service";
 import { Schema } from "effect";
-import { defineFunction } from "iii-effect";
+import { defineFunction } from "iii-effect/contract";
 
 import { todoist } from "./service.ts";
 import {

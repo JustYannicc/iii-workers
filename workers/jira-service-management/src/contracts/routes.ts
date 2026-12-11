@@ -4,7 +4,7 @@
 // Atlassian API, an API token account through connect, or iii's browser worker on Atlassian's own
 // page). When a route is built, the contract stays and only its handler changes.
 import { Schema } from "effect";
-import { defineFunction } from "iii-effect";
+import { defineFunction } from "iii-effect/contract";
 
 import {
   account,

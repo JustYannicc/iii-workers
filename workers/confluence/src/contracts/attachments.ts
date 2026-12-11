@@ -3,7 +3,7 @@
 // attachments, confluence::api-v1::update-attachment-properties, confluence::api::delete-attachment
 // and the rest.
 import { Schema } from "effect";
-import { defineFunction } from "iii-effect";
+import { defineFunction } from "iii-effect/contract";
 
 import { account, ContentId, Failure, site, Url } from "./shared.ts";
 

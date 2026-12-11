@@ -1,7 +1,7 @@
 // The process around a worker: run its layer until a signal, or until the connection is gone.
 import { Cause, Deferred, Effect, Exit, Layer, Option, Runtime } from "effect";
 
-import type { WorkerStopped } from "./errors.ts";
+import type { WorkerStopped } from "./failures.ts";
 import { OnWorkerStopped } from "./service.ts";
 
 /** Run `main` until interrupted, or fail with `WorkerStopped` once the SDK has given up the connection. */

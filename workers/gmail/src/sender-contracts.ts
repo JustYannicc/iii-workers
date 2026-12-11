@@ -5,7 +5,7 @@ import { Id } from "connect/service";
 // message's own List-Unsubscribe header.
 import { Schema } from "effect";
 import { reads, writes } from "google-suite";
-import { defineFunction } from "iii-effect";
+import { defineFunction } from "iii-effect/contract";
 
 import { InvalidMessage, TooLarge } from "./compose-contracts.ts";
 import { service } from "./service.ts";

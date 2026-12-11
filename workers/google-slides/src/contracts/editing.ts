@@ -2,7 +2,7 @@
 // presentations.batchUpdate, which Google applies whole or not at all.
 import { Schema } from "effect";
 import { writes } from "google-suite";
-import { defineFunction } from "iii-effect";
+import { defineFunction } from "iii-effect/contract";
 
 import {
   account,

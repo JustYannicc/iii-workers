@@ -2,7 +2,7 @@
 // The functions on a form itself: read it, make one, change it, publish it, link to it.
 import { Schema } from "effect";
 import { reads, writes } from "google-suite";
-import { defineFunction } from "iii-effect";
+import { defineFunction } from "iii-effect/contract";
 
 import {
   account,

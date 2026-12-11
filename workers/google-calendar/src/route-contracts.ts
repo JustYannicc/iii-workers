@@ -3,7 +3,7 @@ import { Id } from "connect/service";
 // copying an event, importing an .ics file, exporting a calendar as one.
 import { Schema } from "effect";
 import { reads, writes } from "google-suite";
-import { defineFunction } from "iii-effect";
+import { defineFunction } from "iii-effect/contract";
 
 import {
   account,

@@ -2,7 +2,7 @@
 // recorded is a failed run: its row stays, a sweep replays it, and the stuck rule bounds that.
 import { Effect, Exit, Option } from "effect";
 import { Workflow } from "effect/workflow";
-import { CallFailed } from "iii-effect";
+import { CallFailed } from "iii-effect/contract";
 
 import type { Journal } from "./journal.ts";
 import { encodeResult, isComplete, tables } from "./records.ts";

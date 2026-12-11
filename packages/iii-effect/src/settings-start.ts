@@ -6,7 +6,7 @@
 import { Effect, Exit, Scope } from "effect";
 import type { Scope as ScopeType } from "effect";
 
-import type { ObserveFailed } from "./errors.ts";
+import type { ObserveFailed } from "./failures.ts";
 import type { IIIWorker } from "./service.ts";
 import { classify, isUnavailable, RETRY } from "./settings-entry.ts";
 import type {

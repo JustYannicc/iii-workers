@@ -3,7 +3,7 @@
 // the call, the way a person would download or pick it.
 import { Schema } from "effect";
 import { reads, writes } from "google-suite";
-import { defineFunction } from "iii-effect";
+import { defineFunction } from "iii-effect/contract";
 
 import { account, ContactName, Failure, GroupName } from "./shared.ts";
 

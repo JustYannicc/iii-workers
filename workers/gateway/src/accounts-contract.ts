@@ -2,7 +2,7 @@
 // What the accounts page changes on a proxy: an account enabled, disabled or removed, and a new
 // sign-in. Each is a write on the proxy's management API.
 import { Schema } from "effect";
-import { defineFunction } from "iii-effect";
+import { defineFunction } from "iii-effect/contract";
 
 import { ReadFailure } from "./failures.ts";
 

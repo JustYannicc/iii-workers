@@ -2,7 +2,7 @@
 // Zoho People's own pages, for what its API does not show: the route is iii's browser worker on
 // the web app, signed in once by the person in the browser worker's profile.
 import { Schema } from "effect";
-import { defineFunction } from "iii-effect";
+import { defineFunction } from "iii-effect/contract";
 
 import { Failure, account, optional, reads } from "../shapes.ts";
 

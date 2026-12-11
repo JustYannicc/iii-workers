@@ -2,7 +2,7 @@
 // JSON Schemas derived from these, and a worker that calls them imports this file
 // (`import { greet } from "greeter/contracts"`).
 import { Schema } from "effect";
-import { CallFailed, defineFunction } from "iii-effect";
+import { CallFailed, defineFunction } from "iii-effect/contract";
 
 export class BlankName extends Schema.TaggedError<BlankName>()("BlankName", {
   given: Schema.String,
