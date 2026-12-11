@@ -5,8 +5,8 @@
 // step that comes late (a second copy, a crash's leftovers, an old answer) changes nothing.
 import { Cause, Clock, Duration, Effect, Option, Schema } from "effect";
 import type { Semaphore } from "effect";
-import { CallFailed } from "iii-effect";
 import type { FunctionSpec, IIIWorker } from "iii-effect";
+import { CallFailed } from "iii-effect/contract";
 
 import { mayMove } from "./declare.ts";
 import type { Asked, Context, Next, Stage, WorkStage } from "./declare.ts";
