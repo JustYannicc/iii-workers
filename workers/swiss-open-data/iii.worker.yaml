@@ -1,0 +1,18 @@
+iii: v1
+name: swiss-open-data
+language: javascript
+description: Switzerland's public data as functions, from open-data catalogues and public transport in real time to weather warnings, addresses, holidays and waste collection.
+deploy: bundle
+manifest: package.json
+license: Apache-2.0
+repo: https://github.com/JustYannicc/iii-workers
+tags:
+  - switzerland
+  - opendata
+  - transit
+  - weather
+  - geodata
+  - holidays
+scripts:
+  start: node dist/index.js
+iii_engine_version: ">=0.27.0 <0.28.0"

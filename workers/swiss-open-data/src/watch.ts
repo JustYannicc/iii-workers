@@ -1,0 +1,199 @@
+// Watching: every five minutes the engine's cron runs the watch job, which checks SBB's
+// disruptions and MeteoSwiss's warnings as often as the settings ask, and raises an event for each
+// notice or warning it has not seen. What it has seen is kept in iii's state, so a restart does not
+// raise everything again; the first check only remembers, so turning watching on does not flood
+// observers with what was already there. Turning a watch off forgets, so turning it on again
+// starts the same way.
+import { Effect, Option, Result, Schema } from "effect";
+import { KeyValueStore } from "effect/persistence";
+import { call, EvlogLogger } from "iii-effect";
+import type { IIIWorker } from "iii-effect";
+import { cronForInterval, schedule } from "iii-effect-adapters/schedule";
+
+import { onDisruption, onWarning } from "./contracts.ts";
+import { latestDisruptions } from "./disruptions.ts";
+import { settings } from "./settings.ts";
+import { covers, warningsInForce } from "./warnings.ts";
+import { forecastPoints } from "./weather.ts";
+
+const Seen = Schema.fromJsonString(Schema.Array(Schema.String));
+// Enough for every notice and warning a check can see, and no more.
+const REMEMBERED = 500;
+
+const lastChecked = { disruptions: 0, warnings: 0 };
+
+type Kind = "disruptions" | "warnings";
+const keyFor = (kind: Kind) => `seen/${kind}`;
+
+const seenStore = Effect.gen(function* openSeen() {
+  return KeyValueStore.toSchemaStore(yield* KeyValueStore.KeyValueStore, Seen);
+});
+
+/** What was raised before; none the first time, when nothing counts as new. */
+const seenBefore = (kind: Kind) =>
+  Effect.gen(function* readSeen() {
+    const store = yield* seenStore;
+    const stored = yield* store.get(keyFor(kind));
+    return Option.isSome(stored)
+      ? Option.some(new Set(stored.value))
+      : Option.none();
+  });
+
+/** Remembers what is current and was raised (or was there at the first check). */
+const remember = (kind: Kind, ids: readonly string[]) =>
+  Effect.gen(function* writeSeen() {
+    const store = yield* seenStore;
+    yield* store.set(keyFor(kind), [...new Set(ids)].slice(0, REMEMBERED));
+  });
+
+/** Forgets what was raised, so a watch turned on again starts by only remembering. */
+const forget = (kind: Kind) =>
+  Effect.gen(function* forgetSeen() {
+    const store = yield* seenStore;
+    yield* store.remove(keyFor(kind));
+  });
+
+/** Raises an event; whether it was raised, logged when it was not. */
+const raise = <A, R>(
+  event: Effect.Effect<A, { readonly message: string }, R>,
+  what: string
+) =>
+  event.pipe(
+    Effect.matchEffect({
+      onFailure: (failure) =>
+        Effect.as(
+          Effect.logWarning(`${what} was not raised: ${failure.message}`),
+          false
+        ),
+      onSuccess: () => Effect.succeed(true),
+    })
+  );
+
+/**
+ * One check: what is current, what of it is new, raised, and then remembered. An item is
+ * remembered only once raised, so one whose event could not be raised is tried at the next check:
+ * at least once, never lost.
+ */
+const check = <T>(
+  kind: Kind,
+  current: readonly T[],
+  idOf: (item: T) => string,
+  raiseOne: (item: T) => Effect.Effect<boolean, never, IIIWorker>
+) =>
+  Effect.gen(function* checkOnce() {
+    const before = yield* seenBefore(kind);
+    if (Option.isNone(before)) {
+      yield* remember(kind, current.map(idOf));
+      return 0;
+    }
+    const fresh = current.filter((item) => !before.value.has(idOf(item)));
+    // oxlint-disable-next-line unicorn/no-array-method-this-argument -- Effect.forEach, not Array: its second argument is the function.
+    const raised = yield* Effect.forEach(fresh, (item) =>
+      raiseOne(item).pipe(Effect.map((ok) => (ok ? idOf(item) : undefined)))
+    );
+    const done = new Set(raised.filter((id) => id !== undefined));
+    yield* remember(
+      kind,
+      current.map(idOf).filter((id) => before.value.has(id) || done.has(id))
+    );
+    return done.size;
+  });
+
+/** One check of SBB's disruptions; the number of events raised. */
+export const watchDisruptions = Effect.gen(function* watchDisruptions() {
+  const found = yield* latestDisruptions({ current: true, limit: 50 });
+  return yield* check(
+    "disruptions",
+    found,
+    (each) => each.id,
+    (each) => raise(call(onDisruption, each), onDisruption.id)
+  );
+});
+
+/** One check of MeteoSwiss's warnings; the number of events raised. */
+export const watchWarnings = Effect.gen(function* watchWarnings() {
+  const { language } = yield* settings.get;
+  const regions = yield* warningsInForce(language, 1);
+  // Read before anything counts as raised: if the postcodes cannot be read, nothing is remembered.
+  const postcodes = (yield* forecastPoints).filter(
+    (point) => point.kind === "2" && point.postcode !== null
+  );
+  return yield* check(
+    "warnings",
+    regions,
+    (region) => `${region.warning.id} ${region.warning.area}`,
+    (region) =>
+      raise(
+        call(onWarning, {
+          ...region.warning,
+          postcodes: postcodes
+            .filter((point) => covers(region, point.location))
+            .map((point) => point.postcode ?? ""),
+        }),
+        onWarning.id
+      )
+  );
+});
+
+const due = (kind: Kind, minutes: number, now: number, manual: boolean) =>
+  minutes > 0 &&
+  (manual || now - lastChecked[kind] >= minutes * 60_000 - 30_000);
+
+/** One kind: forgotten while off; checked when due, and again at the next tick if it failed. */
+const watchKind = <E extends { readonly message: string }, R>(
+  kind: Kind,
+  minutes: number,
+  manual: boolean,
+  run: Effect.Effect<number, E, R>
+) =>
+  Effect.gen(function* watchKindOnce() {
+    if (minutes === 0) {
+      yield* forget(kind).pipe(Effect.ignore);
+      return null;
+    }
+    const now = Date.now();
+    if (!due(kind, minutes, now, manual)) {
+      return null;
+    }
+    const raised = yield* run.pipe(
+      Effect.tap(() => Effect.sync(() => (lastChecked[kind] = now))),
+      Effect.catch((error) => Effect.as(Effect.logWarning(error.message), -1))
+    );
+    return raised;
+  });
+
+/**
+ * What one run of the watch does: each check that is due (every one when run by hand). Each
+ * count is the events raised, -1 when the check failed, null when it did not run.
+ */
+export const watchOnce = (manual: boolean) =>
+  Effect.gen(function* watchAllOnce() {
+    const current = yield* settings.get;
+    const disruptions = yield* watchKind(
+      "disruptions",
+      current.watch_disruptions_minutes,
+      manual,
+      watchDisruptions
+    );
+    const warnings = yield* watchKind(
+      "warnings",
+      current.watch_warnings_minutes,
+      manual,
+      watchWarnings
+    );
+    return { disruptions, manual, warnings };
+  });
+
+export const watch = schedule(
+  {
+    cron: Result.getOrThrow(cronForInterval("5 minutes")),
+    description:
+      "Checks SBB's disruptions and MeteoSwiss's warnings as often as the settings ask, and raises swiss-open-data::on-disruption and on-warning for what is new. Run by the engine's cron; run by hand it checks every watch that is on.",
+    id: "swiss-open-data::watch",
+  },
+  ({ manual }) =>
+    Effect.gen(function* watchRun() {
+      const log = yield* EvlogLogger;
+      log.set({ watch: yield* watchOnce(manual) });
+    })
+);
