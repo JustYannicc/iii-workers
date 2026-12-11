@@ -1,0 +1,36 @@
+# Agent permissions for the youtube worker. First match wins.
+#
+# Open: searching and reading videos change nothing (a search is still one of the day's
+# searches, counted against the daily_searches setting). An agent reads the person's lists,
+# subscriptions and what is new through the watching layer (watching::…), which calls this
+# worker's youtube::watching::… functions; those are internal and not for agents. The reads that
+# refuse (memberships, the home feed, notifications, comments) are open too: they send nothing.
+#
+# Not listed, so each call needs approval: rating a video, making, changing, reordering and
+# deleting playlists, subscribing and unsubscribing, reporting a video, and the refusing writes
+# (the bell, "not interested", "don't recommend channel", the history, saving a playlist, the
+# person's own videos); each acts in the person's name. Posting a comment speaks to everyone, and
+# joining a membership and a Super Chat spend money: those are also served under the guard, so a
+# call the rules hold is refused, and once a route reaches them they run only on the person's own
+# recorded approval of exactly that call (src/approval.ts).
+#
+# youtube::on-config-change is the settings reload hook and the events are raised by this worker
+# alone: agents may call none of them. youtube::watch, the schedule's function, is not listed, so
+# an agent's call to look now (spending quota) needs approval.
+#
+# No process loads this file at runtime: the live policy is the approval-gate configuration
+# entry of the deployment. This file records the posture the worker is written for.
+version: 1
+
+rules:
+  # Re-reads the worker's settings; only the configuration worker's event should run it.
+  - "!youtube::on-config-change"
+  - "!youtube::on-upload"
+  - "!youtube::on-live"
+  - youtube::videos::search
+  - youtube::videos::get
+  - youtube::videos::report-reasons
+  - youtube::memberships::list
+  - youtube::feed::home
+  - youtube::notifications::list
+  - youtube::comments::list

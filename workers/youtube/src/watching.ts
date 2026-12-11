@@ -1,0 +1,324 @@
+// YouTube behind the watching layer: the ten operations of `backendContracts("youtube")`. Each
+// is one or a few Data API requests through connect; what the API cannot reach fails with
+// NotOffered and the route that reaches it. Liked videos is a list whose adding and removing is liking
+// and taking the like back, as in YouTube's own app.
+import { Effect } from "effect";
+import { EvlogLogger, implement } from "iii-effect";
+import { versionLive } from "watching/backend";
+import type { Entry, List, NotOffered, NotPossible } from "watching/backend";
+
+import {
+  accountUsed,
+  DEFAULT_LIMIT,
+  MOST_PAGE,
+  playlistItems,
+  read,
+  upTo,
+  videosById,
+  rate,
+  requireChannel,
+  write,
+} from "./api.ts";
+import { watching } from "./contracts.ts";
+import {
+  forLayer,
+  impossible,
+  IMPOSSIBLE,
+  notFound,
+  PLANS,
+  refuse,
+} from "./failures.ts";
+import { releasesLive, subscriptionsLive } from "./releases.ts";
+import { settings } from "./settings.ts";
+import {
+  itemOfEntry,
+  itemOfVideo,
+  listOfPlaylist,
+  Playlists,
+  RatingAnswer,
+  playlistUrl,
+  Videos,
+  videoIdOf,
+  withDetails,
+} from "./shapes.ts";
+
+/** YouTube's own ids for the lists every account has. */
+export const LIKED = "LL";
+export const WATCH_LATER = "WL";
+export const HISTORY = "HL";
+
+const fixedLists: readonly List[] = [
+  {
+    editable: true,
+    id: LIKED,
+    kind: "liked",
+    name: "Liked videos",
+    service: "youtube",
+    url: playlistUrl(LIKED),
+  },
+  // Listed so a person sees it is there; its items and changes wait on the web session route.
+  {
+    editable: false,
+    id: WATCH_LATER,
+    kind: "watch_later",
+    name: "Watch later",
+    service: "youtube",
+    url: playlistUrl(WATCH_LATER),
+  },
+];
+
+type Change = "read" | "add" | "remove";
+
+/** The refusal for a list no route reaches, by what was asked of it; undefined for one the API serves. */
+const UNREACHABLE: Readonly<
+  Record<
+    string,
+    Readonly<
+      Record<
+        Change,
+        Effect.Effect<never, NotOffered | NotPossible, EvlogLogger>
+      >
+    >
+  >
+> = {
+  [HISTORY]: {
+    add: impossible(IMPOSSIBLE.addToHistory),
+    read: refuse(PLANS.history),
+    remove: refuse(PLANS.removeFromHistory),
+  },
+  [WATCH_LATER]: {
+    add: refuse(PLANS.watchLater),
+    read: refuse(PLANS.watchLater),
+    remove: refuse(PLANS.watchLater),
+  },
+};
+const unreachable = (list: string, change: Change) =>
+  Object.hasOwn(UNREACHABLE, list) ? UNREACHABLE[list]?.[change] : undefined;
+
+export const listsLive = implement(
+  watching.lists,
+  ({ account, cursor, limit }) =>
+    Effect.gen(function* lists() {
+      const log = yield* EvlogLogger;
+      // Reads of the account's own lists need a channel too (see requireChannel).
+      yield* requireChannel(account);
+      // Liked videos and Watch later come first, on the first page; the playlists page on.
+      const fixed = cursor === undefined ? fixedLists : [];
+      const own = yield* upTo(
+        Math.max((limit ?? DEFAULT_LIMIT) - fixed.length, 1),
+        cursor,
+        (pageToken, maxResults) =>
+          read(
+            account,
+            "playlists",
+            {
+              maxResults,
+              mine: true,
+              pageToken,
+              part: "snippet,contentDetails",
+            },
+            Playlists
+          )
+      );
+      log.set({
+        youtube: { playlists: own.items.length, units: 1 + own.pages },
+      });
+      return {
+        account: yield* accountUsed(account),
+        lists: [...fixed, ...own.items.map(listOfPlaylist)],
+        next_cursor: own.next ?? null,
+      };
+    }).pipe(forLayer(account))
+);
+
+export const listItemsLive = implement(
+  watching.listItems,
+  ({ account, cursor, limit, list }) =>
+    Effect.gen(function* listItems() {
+      const log = yield* EvlogLogger;
+      const refusal = unreachable(list, "read");
+      if (refusal !== undefined) {
+        return yield* refusal;
+      }
+      const maxResults = Math.min(limit ?? DEFAULT_LIMIT, MOST_PAGE);
+      if (list === LIKED) {
+        yield* requireChannel(account);
+        const liked = yield* read(
+          account,
+          "videos",
+          {
+            maxResults,
+            myRating: "like",
+            pageToken: cursor,
+            part: "snippet,contentDetails",
+          },
+          Videos
+        );
+        log.set({
+          youtube: { entries: liked.items.length, list: "liked", units: 2 },
+        });
+        return {
+          account: yield* accountUsed(account),
+          entries: liked.items.map((video): Entry => ({
+            item: itemOfVideo(video),
+          })),
+          next_cursor: liked.nextPageToken ?? null,
+        };
+      }
+      const { concurrency } = yield* settings.get;
+      const page = yield* playlistItems(account, list, {
+        maxResults,
+        pageToken: cursor,
+      });
+      const ids = page.items.flatMap((entry) => videoIdOf(entry) ?? []);
+      // Length and live state are not on a playlist's entries: one more unit per 50.
+      const details = yield* videosById(account, ids, concurrency);
+      log.set({
+        youtube: {
+          entries: page.items.length,
+          list: "playlist",
+          units: 1 + Math.ceil(ids.length / 50),
+        },
+      });
+      return {
+        account: yield* accountUsed(account),
+        entries: page.items.flatMap((entry): Entry[] => {
+          const id = videoIdOf(entry);
+          if (id === undefined) {
+            return [];
+          }
+          const item = withDetails(itemOfEntry(entry, id), details.get(id));
+          return [
+            entry.snippet.publishedAt === undefined
+              ? { item }
+              : { added_at: entry.snippet.publishedAt, item },
+          ];
+        }),
+        next_cursor: page.nextPageToken ?? null,
+      };
+    }).pipe(forLayer(account))
+);
+
+export const addToListLive = implement(
+  watching.addToList,
+  ({ account, item_id, list }) =>
+    Effect.gen(function* addToList() {
+      const log = yield* EvlogLogger;
+      const refusal = unreachable(list, "add");
+      if (refusal !== undefined) {
+        return yield* refusal;
+      }
+      if (list === LIKED) {
+        yield* rate(account, item_id, "like");
+        log.set({ youtube: { added: "like", units: 50 } });
+        return {};
+      }
+      // As in YouTube's own "Save to playlist", a video already on the playlist stays there
+      // once: a call repeated after a timeout does not add it twice. Adding needs a channel.
+      yield* requireChannel(account);
+      const found = yield* playlistItems(account, list, {
+        maxResults: 1,
+        videoId: item_id,
+      });
+      if (found.items.length > 0) {
+        log.set({ youtube: { added: "already", units: 2 } });
+        return {};
+      }
+      yield* write(
+        account,
+        "POST",
+        "playlistItems",
+        { part: "snippet" },
+        {
+          snippet: {
+            playlistId: list,
+            resourceId: { kind: "youtube#video", videoId: item_id },
+          },
+        }
+      );
+      log.set({ youtube: { added: "playlist", units: 52 } });
+      return {};
+    }).pipe(forLayer(account))
+);
+
+export const removeFromListLive = implement(
+  watching.removeFromList,
+  ({ account, item_id, list }) =>
+    Effect.gen(function* removeFromList() {
+      const log = yield* EvlogLogger;
+      const refusal = unreachable(list, "remove");
+      if (refusal !== undefined) {
+        return yield* refusal;
+      }
+      if (list === LIKED) {
+        // Only a like is taken back: a dislike, or no rating, is not on Liked videos.
+        const { items } = yield* read(
+          account,
+          "videos/getRating",
+          { id: item_id },
+          RatingAnswer
+        );
+        if (items[0]?.rating !== "like") {
+          return yield* Effect.fail(
+            notFound(`the video ${item_id} is not on Liked videos.`)
+          );
+        }
+        yield* rate(account, item_id, "none");
+        log.set({ youtube: { removed: 1, units: 51 } });
+        return {};
+      }
+      // YouTube removes an entry by the entry's id: find every entry of the video, then remove
+      // each, as a video can be on one playlist more than once.
+      const found = yield* playlistItems(account, list, {
+        maxResults: MOST_PAGE,
+        videoId: item_id,
+      });
+      if (found.items.length === 0) {
+        return yield* Effect.fail(
+          notFound(`the video ${item_id} is not on the playlist ${list}.`)
+        );
+      }
+      yield* requireChannel(account);
+      yield* Effect.all(
+        found.items.map((entry) =>
+          write(account, "DELETE", "playlistItems", { id: entry.id })
+        ),
+        { discard: true }
+      );
+      log.set({
+        youtube: {
+          removed: found.items.length,
+          units: 2 + 50 * found.items.length,
+        },
+      });
+      return {};
+    }).pipe(forLayer(account))
+);
+
+export const progressLive = implement(watching.progress, () =>
+  refuse(PLANS.progress)
+);
+export const setProgressLive = implement(watching.setProgress, () =>
+  refuse(PLANS.setProgress)
+);
+export const setWatchedLive = implement(watching.setWatched, () =>
+  impossible(IMPOSSIBLE.watched)
+);
+export const historyLive = implement(watching.history, () =>
+  refuse(PLANS.history)
+);
+
+/** Every operation the layer finds by id, and the version of the contract they speak. */
+export const providers = [
+  versionLive("youtube"),
+  listsLive,
+  listItemsLive,
+  addToListLive,
+  removeFromListLive,
+  subscriptionsLive,
+  releasesLive,
+  progressLive,
+  setProgressLive,
+  setWatchedLive,
+  historyLive,
+] as const;
