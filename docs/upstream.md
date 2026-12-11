@@ -16,12 +16,12 @@ Every entry was checked on 8 December 2026 against iii `ba3b5fe` (0.28.0-rc.4), 
 
 | Status                    | Entries |
 | ------------------------- | ------: |
-| Filed                     |      13 |
-| To file as a pull request |      70 |
+| Filed                     |      14 |
+| To file as a pull request |      74 |
 | To file as an issue       |      17 |
 | Ours, not upstream        |      19 |
 | Withdrawn                 |      11 |
-| **All**                   | **130** |
+| **All**                   | **135** |
 
 | Filing | Entry | State |
 | --- | --- | --- |
@@ -30,6 +30,7 @@ Every entry was checked on 8 December 2026 against iii `ba3b5fe` (0.28.0-rc.4), 
 | [iii-hq/iii#2697](https://github.com/iii-hq/iii/issues/2697) | [Find a log record by what it holds](#find-a-log-record-by-what-it-holds) | open |
 | [iii-hq/workers#2117](https://github.com/iii-hq/workers/pull/2117) | [`secrets`: check an unchecked vault's key against a stored value](#secrets-check-an-unchecked-vaults-key-against-a-stored-value) | open |
 | [iii-hq/workers#2116](https://github.com/iii-hq/workers/pull/2116) | [`approval-gate`: ask a policy function, and keep a floor no mode lifts](#approval-gate-ask-a-policy-function-and-keep-a-floor-no-mode-lifts) | open |
+| [iii-hq/workers#2176](https://github.com/iii-hq/workers/pull/2176) | [`tailscale`: administer the tailnet through the admin API](#tailscale-administer-the-tailnet-through-the-admin-api) | open |
 | [iii-hq/workers#2110](https://github.com/iii-hq/workers/pull/2110) | [`github`: take the token by reference](#github-take-the-token-by-reference) | merged as `865b5aa` |
 | [iii-hq/workers#2111](https://github.com/iii-hq/workers/pull/2111) | [`slack`: a person, several workspaces, tokens by reference](#slack-a-person-several-workspaces-tokens-by-reference) | open, conflicting |
 | [iii-hq/workers#2112](https://github.com/iii-hq/workers/pull/2112) | [`email`: log in with OAuth](#email-log-in-with-oauth) | open |
@@ -309,6 +310,12 @@ Status: **pr** to iii-hq/workers (`state`); low.
 
 `state::delete` reads and deletes in two store calls (`functions.rs:560-590`), so a write between them is erased unreturned. Compare-and-set to `null` already works as a conditional delete (a stored null counts as absent, `store.rs:595-598`), but leaves the key in `list` and emits `updated`. An `expected` on `state::delete` would make it a real delete. Our side does not wait for it: see [Sessions delete by compare-and-set](#sessions-delete-by-compare-and-set).
 
+### `state`: a caller check on a claimed scope's accessors
+
+Status: **pr** to iii-hq/workers (`state`). _Security._
+
+`state::claim-namespace` takes a worker's scopes out of the public `state::*` functions and checks that the claimant is the worker it names, but the accessors it registers (`<worker>::state::get`, `list`, `compare-and-set`) check only the scope (`functions.rs` at `50b5ade`), so the scope is private from the public functions and not from other callers. `tailscale` keeps the policy it may roll back to there and validates whatever it restores; `agent-guard` denies agents `*::state::*`. The same caller check `claim-namespace` does, on each accessor, would make the scope private.
+
 ### `state`: reserved scopes before their owner claims them
 
 Status: **issue** to iii-hq/workers (`state`). _Security._
@@ -540,6 +547,30 @@ Status: **issue** to iii-hq/workers (`memory`).
 Status: **issue** to iii-hq/workers (`ade`).
 
 The console (now the `ade` worker) requires a registered form for every entry and generates none from the schema (`WorkerEditor.tsx:44-49`, #1126, on purpose), so a worker with a schema and no form of its own cannot be edited where people look. A design question: a generic form as the fallback. Related: #271.
+
+### `tailscale`: administer the tailnet through the admin API
+
+Status: **filed** [iii-hq/workers#2176](https://github.com/iii-hq/workers/pull/2176), open. It carries devices, with the API client and credentials; auth keys, the access policy, DNS/users/settings and `api::get`/`api::call` are on the fork's `tailscale/admin-api`.
+
+Stock `tailscale` drives one node's CLI and does not edit the tailnet policy file; nothing reached the admin API (every device, auth keys, the access policy, DNS, users, settings). The change adds `tailscale::devices::*`, `keys::*`, `policy::*`, `dns::config::*`, `users::*`, `tailnet::settings::*` and `api::get`/`api::call`, with the credential from `auth::get_token` or an OAuth client by `secret://` reference; no function returns a key (`keys::create` stores it and returns `secret://NAME`), and `policy::set` validates first, refuses a stale etag and keeps the replaced version for `policy::rollback`.
+
+### `tailscale`: egress routes through an exit node
+
+Status: **pr** to iii-hq/workers (`tailscale`), on the fork's `tailscale/egress`.
+
+A program's traffic out through a chosen exit node, without the host's: a userspace `tailscaled` per route with the exit node fixed, behind a loopback gate that forwards only while that exit node is in use and online, so it fails closed, including just after the daemon starts. `tailscale::egress::status`, `verify`, `use` and `on-changed`; `on_down: fail-closed` or `fail-over` with switch-back; probes for an exit node that looks online and passes no traffic; a SOCKS5 and an optional HTTP proxy per route. Nothing in iii sends one program's traffic through a given exit node.
+
+### `tailscale`: whois reports what the policy grants a caller
+
+Status: **pr** to iii-hq/workers (`tailscale`), on the fork's `tailscale/whois-capability`.
+
+`tailscale::whois` takes an app capability name and returns the policy's grants of it to the calling machine, which the stock worker drops with the rest of the capability map. A service on the node can then decide what a caller may do from the tailnet policy alone.
+
+### `mesh`: a machine on the hub's tailnet joins without a code
+
+Status: **pr** to iii-hq/workers (`mesh`), on the fork's `mesh/tailnet-join`; it uses the `whois` change above.
+
+Mesh admits by code or token only. With `tailnet_join`, a client set to `join: tailnet` asks the hub, which asks its own Tailscale node who is at the other end of the connection (`tailscale::whois`) and admits a machine the policy grants `iii.dev/cap/mesh` `{"join": true}` (or an untagged machine of a listed owner), handing it a single-use token.
 
 ### `github`: take the token by reference
 

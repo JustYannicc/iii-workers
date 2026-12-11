@@ -45,10 +45,14 @@ Every function by which an agent reaches a secret, a shell or the files on the h
 | `directory::agents::*`, `directory::system-prompts::*`, `session::append*`, `session::store::*`, `session::update-message` | Plant instructions that later sessions read |
 | `engine::traces::*`, `engine::logs::*` | Call payloads as recorded |
 | `configuration::*`, `state::*`, `compose::*` | Any worker's settings (this one's included), raw state, adding workers |
+| `*::state::*` | A worker's private state scopes (`state::claim-namespace`): their accessors check no caller |
+| Every function of iii's `tailscale` worker that changes something: `tailscale::*::set`, `connect`, `disconnect`, `login`, `logout`, `update`, `bugreport`, `accounts::switch`, `share`, `share::stop`, `serve::add`, `serve::remove`, `serve::reset`, `file::send`, `file::receive`, `cert`, `drive::share`, `drive::unshare`, and the admin API's writes (`devices::authorize`, `delete`, `expire`, `rename`, `keys::create`, `delete`, `policy::rollback`, the `users::` writes, `api::call`, `egress::use`) | It drives the node of the machine it runs on (off the tailnet, signed out, shields-up, a port published to the internet, the engine's own routes removed, the client restarted) and, through the admin API, the whole tailnet. Its reads stay open, so an agent sees what the person sees; a test checks every function the worker registers against this list and the reads |
 | `connect::request`, `connect::services::register`, `connect::accounts::remove`, `connect::accounts::set-default`, `connect::tokens::*` | Act as any connected account, or change where its tokens go; agents use a service's own functions |
 | `connect::accounts::import*`, `connect::clients::set` | Bring in a sign-in exported from another product, or set an OAuth app's client secret: whoever runs the engine does that |
 
 `harness::spawn` stays open: a child session's list is narrowed from its parent's.
+
+Denying is the floor this worker can give. Where iii's `approval-gate` holds calls for a person, the writes above belong there instead: held for the person's approval rather than refused.
 
 ## Functions
 

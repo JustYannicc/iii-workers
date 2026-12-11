@@ -55,6 +55,8 @@ export const DEFAULT_DENY: readonly string[] = [
   "configuration::*",
   "state::*",
   "compose::*",
+  // A worker's private state scopes (state::claim-namespace): the accessors check no caller.
+  "*::state::*",
   // Act as any connected account, or change where its tokens go.
   "connect::request",
   "connect::services::register",
@@ -64,6 +66,45 @@ export const DEFAULT_DENY: readonly string[] = [
   // Bring in an exported sign-in, or set an OAuth app's secret: whoever runs the engine does.
   "connect::accounts::import*",
   "connect::clients::set",
+  // iii's tailscale worker: every function that changes something. It drives the node of the
+  // machine it runs on (taking it off the tailnet, signing it out, shields-up, publishing a port to
+  // the internet with Funnel, removing the engine's own routes, restarting the client) and, through
+  // the admin API, the whole tailnet (devices, keys, the access policy, DNS, users, settings). Its
+  // reads stay open: an agent sees what the person sees. `*::set` catches only writes.
+  "tailscale::*::set",
+  "tailscale::connect",
+  "tailscale::disconnect",
+  "tailscale::login",
+  "tailscale::logout",
+  "tailscale::update",
+  "tailscale::bugreport",
+  "tailscale::accounts::switch",
+  "tailscale::share",
+  "tailscale::share::stop",
+  "tailscale::serve::add",
+  "tailscale::serve::remove",
+  "tailscale::serve::reset",
+  "tailscale::file::send",
+  "tailscale::file::receive",
+  "tailscale::cert",
+  "tailscale::drive::share",
+  "tailscale::drive::unshare",
+  "tailscale::devices::authorize",
+  "tailscale::devices::delete",
+  "tailscale::devices::expire",
+  "tailscale::devices::rename",
+  "tailscale::keys::create",
+  "tailscale::keys::delete",
+  "tailscale::policy::rollback",
+  "tailscale::users::approve",
+  "tailscale::users::suspend",
+  "tailscale::users::restore",
+  "tailscale::users::delete",
+  "tailscale::api::call",
+  "tailscale::egress::use",
+  "tailscale::on-config-change",
+  "tailscale::ui-content",
+  "tailscale::egress::on-changed",
 ];
 
 export const settings = defineSettings({
