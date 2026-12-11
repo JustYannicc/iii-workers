@@ -1,6 +1,7 @@
 packages:
   - packages/*
   - workers/*
+  - examples/*
 
 # Packages allowed to run install scripts.
 allowBuilds:

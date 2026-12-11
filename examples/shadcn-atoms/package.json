@@ -1,0 +1,36 @@
+{
+  "name": "shadcn-atoms",
+  "version": "0.0.1",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "node --import tsx --import ./tests/setup.ts --test \"tests/*.test.ts\" \"tests/*.test.tsx\"",
+    "registry": "shadcn build registry/registry.json --cwd ../.. --output registry/r && cd ../.. && oxfmt registry"
+  },
+  "dependencies": {
+    "@base-ui/react": "1.9.0",
+    "@effect/atom-react": "4.2.0",
+    "class-variance-authority": "0.7.1",
+    "cn": "^0.5.2",
+    "effect": "4.2.0",
+    "iii-effect-ui": "workspace:*",
+    "lucide-react": "^1.88.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "scheduler": "0.27.0"
+  },
+  "devDependencies": {
+    "@hookform/resolvers": "7.0.13",
+    "@types/jsdom": "30.0.0",
+    "@types/node": "^24.10.0",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "jsdom": "31.0.1",
+    "react-hook-form": "7.93.0",
+    "shadcn": "4.23.1",
+    "tsx": "4.23.15",
+    "typescript": "7.0.2"
+  }
+}
