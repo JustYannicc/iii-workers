@@ -208,6 +208,7 @@ A ✔ means `pnpm check:worker` ([#43](https://github.com/JustYannicc/iii-worker
 | Biome for Node workers; no typecheck in CI. | Ultracite (oxlint, oxfmt), strict `tsc` in CI. | on purpose | Decided (AGENTS.md). | source |
 | Tests: `node --test` on pure helpers (templates), vitest with an in-memory fake client (iii's TS workers). | `node --test` on `testLayer`, iii-effect's in-memory engine. | same ✔ | Same idea: tests run without an engine. iii's SDK ships no fake; ours lives in `iii-effect`. | source |
 | Bundle: esbuild into one file (`dist/bundle/index.mjs`), `scripts.start` runs it. | `pnpm pack-worker`: esbuild into `dist/index.js`, `scripts.start: node dist/index.js`. | same |  | source |
+| A Node worker is its bundle alone; none ships a program in another language beside it. | A worker that needs another language's library ships a small program in that language (`python/`), which `pack-worker` bundles, and takes what starts it (interpreter, data folder) from its environment. The README's Install says what the machine needs. | ours only | Only for a library no worker can replace (Anki's own, which keeps a collection safe to sync). Settings never name a program to run: any caller of `configuration::set` could change it. `workers/anki`. | source |
 
 ### Manifest (`iii.worker.yaml`)
 
