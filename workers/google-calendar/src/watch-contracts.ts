@@ -1,3 +1,4 @@
+/* oxlint-disable no-redeclare -- a schema and its type share a name. */
 // Watching for changes: Google pushes a notice to a public HTTPS address each time a calendar's
 // events, its sharing, the account's calendar list or its settings change, until the channel
 // expires or is stopped. Each function has its contract already, with the input and output it
@@ -122,4 +123,49 @@ export const stopChannel = defineFunction({
     }),
   }),
   output: Schema.Struct({ channel_id: Schema.String }),
+});
+
+/** `google-calendar::on-event-changed`: one event created, changed or cancelled. Ids only. */
+export const EventChange = Schema.Struct({
+  account: Schema.String.annotate({
+    description: "The connected Google account the calendar belongs to.",
+  }),
+  at: Schema.String.annotate({
+    description: "When Google last changed the event (RFC 3339).",
+  }),
+  calendar: Schema.String.annotate({
+    description:
+      "The person's label for the calendar, from the watchCalendars setting: never the calendar's id, which for a shared calendar is often an email address.",
+  }),
+  calendar_event_id: Schema.String.annotate({
+    description:
+      "The event's id in its calendar; read it with google-calendar::events::get.",
+  }),
+  event_id: Schema.String.annotate({
+    description:
+      "The same for the same change: one can come twice, so act once per event_id. The account, calendar and event, and Google's time of the change (`cancelled` for a cancellation).",
+  }),
+  recurring_event_id: Schema.optionalKey(
+    Schema.String.annotate({
+      description:
+        "Set when the event is one occurrence of a repeating event: the repeating event's id, so an occurrence can be told from its series.",
+    })
+  ),
+  kind: Schema.Literals(["created", "changed", "cancelled"]).annotate({
+    description:
+      "created and cancelled say what happened; changed is anything else (moved, renamed, a guest answered).",
+  }),
+});
+export type EventChange = typeof EventChange.Type;
+
+// An event of iii's kind: only this worker calls it, others observe it. Google cannot push to an
+// engine kept off the internet, so the worker asks Calendar what changed (its sync token), while
+// something observes.
+export const eventChanged = defineFunction({
+  description:
+    "Called by google-calendar once per event created, changed or cancelled in the calendar its settings name. Observe it and filter on input.kind; read the event with google-calendar::events::get. Only google-calendar calls it.",
+  id: "google-calendar::on-event-changed",
+  input: EventChange,
+  output: EventChange,
+  private: true,
 });
