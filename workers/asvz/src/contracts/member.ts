@@ -3,6 +3,7 @@
 // enrolling and withdrawing.
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
+import { describeId } from "person-approval/contract";
 
 import {
   EnrolmentClosed,
@@ -68,6 +69,7 @@ export const enrol = defineFunction({
     EnrolmentUnknown,
   ]),
   ...writes,
+  approvalDescribe: describeId({ id: "asvz::enrolments::create" }),
   id: "asvz::enrolments::create",
   input: Schema.Struct({ account, lesson_id: LessonId }),
   output: Schema.Struct({
@@ -83,6 +85,7 @@ export const withdraw = defineFunction({
     "Withdraws the member from a lesson they are enrolled in. ASVZ allows it until the lesson's cancel_until.",
   error: Schema.Union([SignedInFailure, WithdrawalRefused]),
   ...writes,
+  approvalDescribe: describeId({ id: "asvz::enrolments::delete" }),
   id: "asvz::enrolments::delete",
   input: Schema.Struct({ account, lesson_id: LessonId }),
   output: Schema.Struct({ withdrawn: Schema.Boolean }),

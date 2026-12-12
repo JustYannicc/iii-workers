@@ -59,7 +59,8 @@ const howOf = (raw: RawLesson): Lesson["enrolment"]["how"] => {
     return "elsewhere";
   }
   if (raw.webRegistrationType === 6) {
-    return "enrolment";
+    // The lesson page shows its enrolment button only while enrollmentEnabled is true.
+    return raw.enrollmentEnabled === false ? "none" : "enrolment";
   }
   if (raw.webRegistrationType === 1) {
     return "registration";

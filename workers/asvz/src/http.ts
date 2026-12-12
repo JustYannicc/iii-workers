@@ -3,16 +3,16 @@
 // timetable search on www.asvz.ch, a lesson on schalter.asvz.ch), `Session` for what is read or
 // done as a signed-in member. Both are taken in turn through `Pace`, and only the paths the
 // site's own pages call are ever built (see the README's table).
-import { Clock, Context, Effect, Layer, Predicate, Schema } from "effect";
+import { Context, Effect, Layer, Predicate, Schema } from "effect";
 import { EvlogLogger } from "iii-effect";
 import { fetch, ProxyAgent, Socks5ProxyAgent } from "undici";
 
 import { routeNamed, routeProxy } from "./egress.ts";
+import type { SessionRefused, SignInRequired } from "./failures.ts";
 import {
   AsvzRefused,
   AsvzUnavailable,
   ExitNodeRequired,
-  SignInRequired,
   UnexpectedAnswer,
 } from "./failures.ts";
 import { Pace } from "./pace.ts";
@@ -40,11 +40,17 @@ export interface Request {
   readonly path: string;
   readonly query?: Readonly<Record<string, string>>;
   /** Sent as JSON. The site sends `{}` with its enrolment calls. */
-  readonly body?: unknown;
+  readonly body?: Schema.Json;
 }
 
 /** How long one request may take before it counts as lost. */
 export const TIMEOUT_MS = 10_000;
+
+/**
+ * How long a signed-in request may take before it counts as lost: web-sessions waits up to its
+ * `most_wait_ms` (30 seconds by default) for the account's turn, then sends.
+ */
+export const SESSION_TIMEOUT_MS = 45_000;
 
 export interface Answer {
   readonly status: number;
@@ -68,28 +74,19 @@ export class Public extends Context.Service<Public, PublicShape>()(
 ) {}
 
 export interface SessionShape {
-  /**
-   * `proxy` is the exit node the request must leave through; it is never empty here. `sendBy`
-   * is the moment (epoch milliseconds) after which the session must not send it at all: the
-   * worker has stopped waiting for it by then and counts it as lost.
-   */
   readonly send: (
     account: string | undefined,
-    request: Request,
-    proxy: string,
-    sendBy: number
+    request: Request
   ) => Effect.Effect<
     Answer,
-    ExitNodeRequired | AsvzUnavailable | SignInRequired
+    ExitNodeRequired | AsvzUnavailable | SignInRequired | SessionRefused
   >;
 }
 
 /**
  * What is read or done as a signed-in member. The session, and the token ASVZ's app holds after
- * signing in, are to live with Connect's signed-in web sessions: this worker never sees either. It
- * hands over the request and gets the answer back. This interface is the worker's own: it says
- * what the worker needs (the route's proxy, a deadline after which nothing is sent), and is fitted
- * to web sessions' own calls once their contract is settled.
+ * signing in, live with web-sessions (`src/session.ts`): this worker never sees either. It hands
+ * over the request and gets the answer back.
  */
 export class Session extends Context.Service<Session, SessionShape>()(
   "asvz/Session"
@@ -135,7 +132,9 @@ export const publicLayer = (origins: Origins = ORIGINS) =>
         send: (request, proxy) =>
           Effect.gen(function* sending() {
             if (proxy === "") {
-              return yield* new ExitNodeRequired({ setting: "egressRoute" });
+              return yield* new ExitNodeRequired({
+                variable: "ASVZ_EGRESS_ROUTE",
+              });
             }
             const url = urlOf(origins, request);
             const answer = yield* Effect.tryPromise({
@@ -187,21 +186,6 @@ const parse = (text: string): unknown => {
     return text;
   }
 };
-
-/**
- * The signed-in door until Connect's signed-in web sessions are on the engine: it sends nothing
- * and says why. The functions, their pace and their failures are the same either way.
- */
-const notYet = (account: string | undefined) =>
-  Effect.fail(
-    new SignInRequired({
-      account: account ?? "default",
-      reason:
-        "ASVZ signs in through SWITCH edu-ID on its own pages, which reaches this engine through Connect's signed-in web sessions; they are not on this engine yet.",
-    })
-  );
-
-export const sessionPending = Layer.succeed(Session, { send: notYet });
 
 /** ASVZ's reason for a refusal, from the shapes its app reads. */
 export const reasonOf = (body: unknown): string => {
@@ -292,7 +276,7 @@ export const publicly = (request: Request) =>
   Effect.gen(function* publicRequest() {
     const door = yield* Public;
     const pace = yield* Pace;
-    // The route is asked when the turn comes: down meanwhile, nothing is sent.
+    // The route is asked when the turn comes: down by then, nothing is sent.
     return yield* pace
       .turn(
         routeProxy.pipe(Effect.flatMap((proxy) => door.send(request, proxy)))
@@ -309,24 +293,21 @@ export const signedIn = (account: string | undefined, request: Request) =>
     yield* routeNamed;
     return yield* pace.turn(
       Effect.gen(function* inTurn() {
-        // Asked again now: a route unset or down while this waited for its turn stops it.
-        const current = yield* routeProxy;
-        const at = yield* Clock.currentTimeMillis;
-        const answer = yield* door
-          .send(account, request, current, at + TIMEOUT_MS)
-          .pipe(
-            // However the session sends it, a request that takes longer counts as lost: it may
-            // still have reached ASVZ.
-            Effect.timeoutOrElse({
-              duration: TIMEOUT_MS,
-              orElse: () =>
-                Effect.fail(
-                  new AsvzUnavailable({
-                    reason: `no answer within ${TIMEOUT_MS / 1000} seconds${request.method === "GET" ? "" : "; the change may still have reached ASVZ, so check before trying again"}`,
-                  })
-                ),
-            })
-          );
+        // Asked again now: a route unset, down or unproved while this waited stops it.
+        yield* routeProxy;
+        const answer = yield* door.send(account, request).pipe(
+          // However the session sends it, a request that takes longer counts as lost: it may
+          // still have reached ASVZ.
+          Effect.timeoutOrElse({
+            duration: SESSION_TIMEOUT_MS,
+            orElse: () =>
+              Effect.fail(
+                new AsvzUnavailable({
+                  reason: `no answer within ${SESSION_TIMEOUT_MS / 1000} seconds${request.method === "GET" ? "" : "; the change may still have reached ASVZ, so check before trying again"}`,
+                })
+              ),
+          })
+        );
         return yield* noted(request)(answer);
       })
     );

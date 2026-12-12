@@ -7,6 +7,8 @@ import { test } from "node:test";
 import { call } from "iii-effect";
 
 import {
+  describeEnrol,
+  describeProfileUpdate,
   enrol,
   getLesson,
   leaveWaitlist,
@@ -76,5 +78,38 @@ await test("nothing that would spend money is sent: paid courses, membership ren
   assert.deepEqual(
     sent.map(({ method, path }) => `${method} ${path}`),
     ["GET /Lessons/800001"]
+  );
+});
+
+await test("each free write names the one line the approval card shows, and that line says what it does", async () => {
+  for (const contract of [
+    enrol,
+    withdraw,
+    updateProfile,
+    leaveWaitlist,
+    requestInsuranceConfirmation,
+  ]) {
+    assert.equal(contract.approvalDescribe, `${contract.id}::describe`);
+  }
+  const { run } = standIn(() => ok(lesson()));
+  const enrolling = await run(
+    call(describeEnrol, {
+      arguments: { account: "personal", lesson_id: 800_001 },
+    })
+  );
+  assert.ok(enrolling._tag === "Success");
+  assert.match(
+    enrolling.success.summary,
+    /^Enrol ASVZ account personal in lesson 800001 .*suspension$/u
+  );
+  const changing = await run(
+    call(describeProfileUpdate, {
+      arguments: { changes: { phone: "000", street: "x" } },
+    })
+  );
+  assert.ok(changing._tag === "Success");
+  assert.equal(
+    changing.success.summary,
+    "Change phone, street in the profile of ASVZ account default"
   );
 });

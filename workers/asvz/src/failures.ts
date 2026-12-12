@@ -6,10 +6,10 @@ import { Schema } from "effect";
 /** No exit node is set, so nothing is sent to ASVZ. */
 export class ExitNodeRequired extends Schema.TaggedError<ExitNodeRequired>()(
   "ExitNodeRequired",
-  { setting: Schema.Literal("egressRoute") }
+  { variable: Schema.Literal("ASVZ_EGRESS_ROUTE") }
 ) {
   override get message() {
-    return `ASVZ is reached only through an exit node, and none is named: whoever runs the engine sets the asvz worker's ${this.setting} setting. Nothing was sent.`;
+    return `ASVZ is reached only through an exit node, and none is named: whoever runs the machine sets ${this.variable} in the asvz worker's environment. Nothing was sent.`;
   }
 }
 
@@ -23,13 +23,16 @@ export class ExitNodeDown extends Schema.TaggedError<ExitNodeDown>()(
   }
 }
 
-/** ASVZ, or the exit node in front of it, could not be reached. Nothing went out directly. */
+/**
+ * No usable answer from ASVZ: it, or the exit node in front of it, could not be reached, answered
+ * with a gateway's error or 429, or did not answer in time. Nothing went out directly.
+ */
 export class AsvzUnavailable extends Schema.TaggedError<AsvzUnavailable>()(
   "AsvzUnavailable",
   { reason: Schema.String }
 ) {
   override get message() {
-    return `ASVZ could not be reached through the exit node: ${this.reason}`;
+    return `no usable answer from ASVZ through the exit node: ${this.reason}`;
   }
 }
 
@@ -60,6 +63,19 @@ export class SignInRequired extends Schema.TaggedError<SignInRequired>()(
 ) {
   override get message() {
     return `the ASVZ account ${this.account} needs its person to sign in: ${this.reason}`;
+  }
+}
+
+/**
+ * The signed-in session sent nothing: it would not have left through the exit node, it is being
+ * used faster than a person would, or it does not know the account. Nothing reached ASVZ.
+ */
+export class SessionRefused extends Schema.TaggedError<SessionRefused>()(
+  "SessionRefused",
+  { account: Schema.String, reason: Schema.String }
+) {
+  override get message() {
+    return `nothing was sent to ASVZ for account ${this.account}: ${this.reason}`;
   }
 }
 
@@ -174,18 +190,18 @@ export class ConfirmationRefused extends Schema.TaggedError<ConfirmationRefused>
   }
 }
 
-/** Something a person does in ASVZ that this worker does not do yet, with the route it needs. */
+/** Something a person does in ASVZ that this worker does not do, with the route it needs. */
 export class NotOffered extends Schema.TaggedError<NotOffered>()("NotOffered", {
   capability: Schema.String,
   reason: Schema.String,
   route: Schema.String,
 }) {
   override get message() {
-    return `${this.capability} is not offered yet: ${this.reason} It needs ${this.route}.`;
+    return `${this.capability} is not offered: ${this.reason} It needs ${this.route}.`;
   }
 }
 
-/** Something a person does in ASVZ that no route will do for an agent. */
+/** Something a person does in ASVZ that no route does for an agent. */
 export class NotPossible extends Schema.TaggedError<NotPossible>()(
   "NotPossible",
   { capability: Schema.String, reason: Schema.String }
@@ -213,5 +229,6 @@ export const SignedInFailure = Schema.Union([
   AsvzRefused,
   UnexpectedAnswer,
   SignInRequired,
+  SessionRefused,
 ]);
 export type SignedInFailure = typeof SignedInFailure.Type;

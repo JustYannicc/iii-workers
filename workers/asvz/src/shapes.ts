@@ -57,7 +57,7 @@ export const Enrolment = Schema.Struct({
     "elsewhere",
   ]).annotate({
     description:
-      "enrolment: enrol here with asvz::enrolments::create. registration: a course, registered and paid for on ASVZ's site. none: come without enrolling. elsewhere: booked on another site.",
+      "enrolment: enrol here with asvz::enrolments::create. registration: a course, registered and paid for on ASVZ's site. none: its page offers no enrolment (open to all, or enrolment switched off). elsewhere: booked on another site.",
   }),
   opens: Schema.NullOr(Moment).annotate({
     description: "When enrolment opens.",

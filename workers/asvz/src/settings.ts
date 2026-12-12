@@ -13,7 +13,7 @@ const between = (minimum: number, maximum: number, description: string) =>
 
 export const settings = defineSettings({
   description:
-    "Where ASVZ traffic leaves (an exit-node route of the tailscale worker), and how followed lessons are watched.",
+    "How followed lessons are watched. Where ASVZ traffic leaves is the machine's ASVZ_EGRESS_ROUTE, not a setting.",
   schema: Schema.Struct({
     checkEveryMinutes: withDefault(
       between(
@@ -38,15 +38,6 @@ export const settings = defineSettings({
         "How far ahead a followed class's coming lessons are looked for."
       ),
       14
-    ),
-    egressRoute: withDefault(
-      Schema.String.check(
-        Schema.isPattern(/^(?:|[a-z0-9][a-z0-9-]{0,62})$/u)
-      ).annotate({
-        description:
-          "The tailscale worker's egress route every request to ASVZ leaves through, such as home: a route whose exit node is fixed, so its traffic leaves there or not at all. Empty: the worker sends nothing to ASVZ and every call says so.",
-      }),
-      ""
     ),
   }),
 });
