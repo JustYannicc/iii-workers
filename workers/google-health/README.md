@@ -254,7 +254,6 @@ Function payloads stay out of the engine's traces (`III_DISABLE_TRACE_PAYLOADS`)
 | `src/logs.contracts.ts`, `src/logs.ts` | The logs of food, water, periods, ovulation tests, moods, symptoms and mindfulness, the requests they would send, and every log's refusal |
 | `src/extras.contracts.ts`, `src/extras.ts`, `src/storage.ts` | ECG, rhythm notifications, a workout's route into iii's storage, settings and profile |
 | `src/refusals.contracts.ts`, `src/refusals.ts` | What the API does not offer, and deleting or editing a point and changing settings, which this worker has not run against a real account, each with its reason, its route and the effect it would have |
-| `src/private.ts` | Keeps every function's input and output out of the engine's traces, whatever the environment says |
 | `discovery/` | Google's discovery documents of v4 and v4beta, revision 20261210, which `tests/discovery.test.ts` holds the worker to |
 | `src/google.ts` | One request through connect, with Google's errors read; listing points and daily roll-ups |
 | `src/types.ts`, `src/points.ts` | Google Health's data types and their day filters; reading one point |
