@@ -4,16 +4,16 @@
 # luma::watch::tick the scheduled look the engine's cron calls: the engine calls them, agents may
 # not. luma::watch::check looks now.
 #
-# Reading changes nothing, so an agent may read a public calendar's events, the watch list, and,
-# once their route lands, a registration form, the person's own ticket (never its QR code) and
-# invitations, without approval. Watching a calendar or event and looking now change only this
+# Reading changes nothing, so an agent may read a public calendar's events, the watch list, a
+# registration form, the person's own ticket (never its QR code) and invitations without approval. Watching a calendar or event and looking now change only this
 # worker's own records. Everything that writes to Luma acts in the person's name where guests and
 # hosts see it (cancelling an event, adding guests), so it is left out and needs approval. So are
 # the guest's own actions (registering, buying a ticket, which spends money, cancelling,
-# following) and check-in, which refuse today and will act as the person when their route lands.
-# luma::registration::quote only prices a ticket; luma::registration::buy takes that whole quote,
-# so its approval shows the event, the ticket, the price and the total, and only an approval,
-# never a call held for one, lets it buy. luma::account::change always refuses.
+# following) and check-in, which act on luma.com as the person. luma::prepare only gets an action
+# ready and stops before it changes anything; each action takes its quote whole, so its approval
+# shows what the page showed, and only the person's own allow of that very call, never a hold, a
+# grant or mode full, lets it act (person-approval). Put the six actions in approval-gate's
+# always_ask. luma::account::change always refuses.
 #
 # What Luma's own MCP server does (reading and changing events and guests, invitations, messages,
 # ticket types, contacts) is approved by the rules for its mcp::<server>::<tool> functions.
@@ -28,7 +28,7 @@ rules:
   - "!luma::watch::tick"
   - luma::calendars::events
   - luma::registration::form
-  - luma::registration::quote
+  - luma::prepare
   - luma::tickets::mine
   - luma::invitations::list
   - luma::watch::add

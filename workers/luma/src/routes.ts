@@ -1,116 +1,226 @@
-// The handlers of what neither Luma's API nor its MCP server offers: each fails with
-// NeedsAnotherRoute, saying why and naming the route planned, and sends nothing. The wide event
-// names the capability.
-import { Effect } from "effect";
+// The guest's actions and check-in, on luma.com's own pages through web-sessions. An action runs
+// twice: luma::prepare goes as far as what the person is to approve and keeps a quote; the action's own
+// function spends that quote only on the person's recorded allow of that very call, then runs
+// the same steps again, which web-sessions lets act only while the page still shows what was
+// approved. Nothing here sees the session, a cookie or a card.
+import { Effect, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
-import type { FunctionSpec } from "iii-effect/contract";
+import { quotes } from "person-approval";
 
-import { approvedByPerson } from "./approval.ts";
 import {
   accountSettings,
   buy,
   cancelRegistration,
   checkIn,
   follow,
-  invitations,
-  myTicket,
-  NeedsAnotherRoute,
   NotPossible,
-  quote,
+  OutcomeUnknown,
+  prepare,
   register,
-  registrationForm,
   unfollow,
+  UnexpectedPage,
 } from "./contracts.ts";
+import type { Action } from "./contracts.ts";
+import {
+  ACTIONS,
+  actionSteps,
+  AFTER,
+  centsOf,
+  PlanSchema,
+  PREVIEW,
+  totalText,
+} from "./pages.ts";
+import type { Plan, ASKED } from "./pages.ts";
+import { actOn, parse, runOn, Said, said, who } from "./run.ts";
+import { settings } from "./settings.ts";
 
-/** Luma's own pages, driven as the person through the shared web-sessions route. */
-const PAGES =
-  "Luma's own pages at luma.com, signed in as the person, through the shared web-sessions route that connect holds the sign-in for; the function's contract stays as it is";
+/** Quotes for actions, in a state scope of their own, good for the quoteMinutes setting. */
+export const store = quotes({
+  minutes: settings.get.pipe(Effect.map(({ quoteMinutes }) => quoteMinutes)),
+  scope: "luma-quotes",
+});
 
-const GUEST =
-  "Luma's API belongs to a calendar's hosts and acts for the calendar; nothing in it acts as a guest of someone else's event, and Luma's MCP server does not either.";
+/** Which function spends a quote for which action. */
+const SPEND: Readonly<Record<Action, { readonly id: string }>> = {
+  buy,
+  cancel: cancelRegistration,
+  "check-in": checkIn,
+  follow,
+  register,
+  unfollow,
+};
 
-const refuse = <I, O, E>(
-  contract: FunctionSpec<I, O, E | NeedsAnotherRoute>,
-  capability: string,
-  reason: string,
-  route = PAGES
-) =>
-  implement(contract, () =>
-    Effect.gen(function* refused() {
-      (yield* EvlogLogger).set({ not_offered: capability });
-      return yield* new NeedsAnotherRoute({ capability, reason, route });
-    })
+/** What a quote keeps for its action: the steps' plan and the preview's digest, signed with it. */
+const Kept = Schema.fromJsonString(
+  Schema.Struct({
+    plan: PlanSchema,
+    previews: Schema.Record(Schema.String, Schema.String),
+  })
+);
+const decodeKept = Schema.decodeUnknownEffect(Kept);
+const encodeKept = Schema.encodeSync(Kept);
+
+/** What a preview read: each field's text, or nothing. */
+const PreviewRead = Schema.Struct({
+  [PREVIEW]: Schema.optionalKey(
+    Schema.Record(Schema.String, Schema.NullOr(Schema.String))
+  ),
+});
+/** What the page says after acting. */
+const AfterRead = Schema.Struct({
+  [AFTER]: Schema.optionalKey(Schema.Struct({ text: Said })),
+});
+
+/** What the person approves: the page's words, and from the call what the page cannot show. */
+const showsOf = (seen: Readonly<Record<string, string | null>>, plan: Plan) => {
+  const asked: Readonly<Record<(typeof ASKED)[number], string | undefined>> = {
+    answers:
+      plan.answers === undefined || plan.answers.length === 0
+        ? undefined
+        : plan.answers.map((a) => `${a.label}: ${a.value}`).join("; "),
+    // Which event or calendar, so a lookalike with the same title cannot pass.
+    calendar_id: plan.calendar_id,
+    event_id: plan.event_id,
+    guest: plan.guest,
+    quantity: plan.quantity === undefined ? undefined : String(plan.quantity),
+    total: undefined,
+  };
+  const pairs = [...Object.entries(seen), ...Object.entries(asked)].flatMap(
+    ([key, value]) => {
+      const text = said(value);
+      return text === null ? [] : [[key, text] as const];
+    }
   );
+  return Object.fromEntries(pairs);
+};
 
-export const registrationFormLive = refuse(
-  registrationForm,
-  "Reading an event's registration form",
-  `${GUEST} Luma's API shows the questions only to the event's own calendar.`,
-  `${PAGES}. For an event the person manages, Luma's MCP server already shows its questions and ticket types`
-);
-
-export const registerLive = refuse(register, "Registering for an event", GUEST);
-
-export const quoteLive = refuse(
-  quote,
-  "Pricing a ticket",
-  `${GUEST} Only Luma's own checkout shows what a ticket costs the person.`
-);
-
-// Buying first asks whether a person allowed this very purchase (approval.ts): a call the gate
-// only holds, one it never held, and one outside an agent's turn are refused with
-// NotThroughApproval, and so is every call today, since stock approval-gate records no decision.
-// A purchase that passes would still need Luma's checkout page, so it then refuses with
-// NeedsAnotherRoute. Nothing is sent either way.
-export const buyLive = implement(buy, (input) =>
-  Effect.gen(function* buying() {
-    const log = yield* EvlogLogger;
-    log.set({ luma: { event: input.event_id, quote: input.quote } });
-    yield* approvedByPerson(buy.id, input);
-    log.set({ not_offered: "Buying a ticket" });
-    return yield* new NeedsAnotherRoute({
-      capability: "Buying a ticket",
-      reason: `${GUEST} Paying happens only in Luma's own checkout; the API can only refund.`,
-      route: `${PAGES}, buying a quote from luma::registration::quote once a person allowed that very call`,
+export const prepareLive = implement(prepare, ({ account, ...plan }) =>
+  Effect.gen(function* preparing() {
+    (yield* EvlogLogger).set({ luma: { action: plan.action } });
+    const ran = yield* runOn({
+      ...who(account),
+      intent: {
+        write: `${plan.action} on ${plan.event_id ?? plan.calendar_id ?? ""}`,
+      },
+      steps: actionSteps(plan),
     });
+    const digests = ran.previews;
+    if (ran.stopped !== "preview" || digests?.[PREVIEW] === undefined) {
+      return yield* new UnexpectedPage({ what: "what the person approves" });
+    }
+    const read = yield* parse(
+      PreviewRead,
+      "what the person approves"
+    )(ran.results);
+    const shows = showsOf(read[PREVIEW] ?? {}, plan);
+    const refusal = ACTIONS[plan.action].refuses?.(shows);
+    if (refusal !== undefined) {
+      return yield* new UnexpectedPage({ what: refusal });
+    }
+    let total = 0;
+    let kept: Plan = plan;
+    if (plan.action === "buy") {
+      // The total, and how checkout must show it before the click that pays.
+      total = (centsOf(shows.price ?? "") ?? 0) * (plan.quantity ?? 1);
+      shows.total = totalText(shows.price ?? "", total);
+      kept = { ...plan, charge: shows.total };
+    }
+    const { expires, quote } = yield* store.offer({
+      account,
+      kept: { run: encodeKept({ plan: kept, previews: digests }) },
+      shown: { shows },
+      spec: SPEND[plan.action],
+      total,
+    });
+    return { action: plan.action, expires, quote, shows, total };
   })
 );
 
-export const cancelRegistrationLive = refuse(
-  cancelRegistration,
-  "Cancelling a registration",
-  GUEST
+/**
+ * Once the quote is spent (the person allowed this very call; see store.spend), run its steps
+ * again, acting only while the page still shows what was approved.
+ */
+const act = (
+  input: {
+    readonly account?: string | undefined;
+    readonly shows: Readonly<Record<string, string>>;
+  },
+  kept: Readonly<Record<string, string>>
+) =>
+  Effect.gen(function* acting() {
+    const { plan, previews } = yield* decodeKept(kept.run ?? "").pipe(
+      Effect.orDie
+    );
+    (yield* EvlogLogger).set({ luma: { action: plan.action } });
+    const { results } = yield* actOn({
+      ...who(input.account),
+      intent: {
+        approved: previews,
+        write: ACTIONS[plan.action].sentence(input.shows),
+      },
+      steps: actionSteps(plan),
+    }).pipe(
+      // Sent, and no answer: it may have happened. Never "unavailable", which says it did not.
+      Effect.catchTag("CallFailed", ({ message }) =>
+        Effect.fail(
+          new OutcomeUnknown({ action: plan.action, reason: message })
+        )
+      )
+    );
+    const after = yield* parse(
+      AfterRead,
+      "what the page says afterwards"
+    )(results);
+    const says = said(after[AFTER]?.text);
+    return {
+      done: says !== null && ACTIONS[plan.action].took(input.shows, says),
+      page_says: says,
+    };
+  });
+
+// Each spends its quote first, before anything else: store.spend checks the person's allow of this
+// very call, and that the quote and the words given are the ones prepared for this function and
+// sign-in.
+export const registerLive = implement(register, (input) =>
+  Effect.gen(function* registering() {
+    const { kept } = yield* store.spend(register, input, input);
+    return yield* act(input, kept);
+  })
 );
 
-export const myTicketLive = refuse(
-  myTicket,
-  "Reading one's own ticket",
-  `${GUEST} A host of the event sees the guest through Luma's MCP server.`
+export const buyLive = implement(buy, (input) =>
+  Effect.gen(function* buying() {
+    const { kept } = yield* store.spend(buy, input, input);
+    return yield* act(input, kept);
+  })
 );
 
-export const followLive = refuse(
-  follow,
-  "Subscribing to a calendar",
-  `${GUEST} luma::watch::add tells of a calendar's new events without subscribing.`
+export const cancelRegistrationLive = implement(cancelRegistration, (input) =>
+  Effect.gen(function* cancelling() {
+    const { kept } = yield* store.spend(cancelRegistration, input, input);
+    return yield* act(input, kept);
+  })
 );
 
-export const unfollowLive = refuse(
-  unfollow,
-  "Unsubscribing from a calendar",
-  GUEST
+export const followLive = implement(follow, (input) =>
+  Effect.gen(function* following() {
+    const { kept } = yield* store.spend(follow, input, input);
+    return yield* act(input, kept);
+  })
 );
 
-export const invitationsLive = refuse(
-  invitations,
-  "Listing invitations",
-  `${GUEST} The person's own calendar feed leaves out invitations not answered.`
+export const unfollowLive = implement(unfollow, (input) =>
+  Effect.gen(function* unfollowing() {
+    const { kept } = yield* store.spend(unfollow, input, input);
+    return yield* act(input, kept);
+  })
 );
 
-export const checkInLive = refuse(
-  checkIn,
-  "Checking a guest in",
-  "Luma's API and MCP server read check-ins but have no way to make one; its check-in page is the only way.",
-  `${PAGES}: the event's check-in page, as a host with check-in access`
+export const checkInLive = implement(checkIn, (input) =>
+  Effect.gen(function* checkingIn() {
+    const { kept } = yield* store.spend(checkIn, input, input);
+    return yield* act(input, kept);
+  })
 );
 
 export const accountSettingsLive = implement(accountSettings, ({ what }) =>

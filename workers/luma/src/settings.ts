@@ -26,6 +26,15 @@ export const settings = defineSettings({
       }),
       []
     ),
+    quoteMinutes: withDefault(
+      Schema.Int.check(Schema.isBetween({ maximum: 120, minimum: 1 })).annotate(
+        {
+          description:
+            "How long a quote from luma::prepare holds before the action must be prepared again.",
+        }
+      ),
+      15
+    ),
     mostHostedEvents: withDefault(
       Schema.Int.check(Schema.isBetween({ maximum: 50, minimum: 0 })).annotate({
         description:

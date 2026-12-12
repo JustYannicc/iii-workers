@@ -1,28 +1,55 @@
 /* oxlint-disable no-redeclare, max-classes-per-file -- a schema and its type share a name; the failures live beside the contracts that raise them. */
 // What a person does in Luma's own app that neither Luma's API nor its MCP server offers: the
 // guest's own actions (registering, paying, cancelling, their ticket, following a calendar,
-// invitations) and the host's check-in. Each has its contract now, so an agent that reaches for one
-// learns why and what route is planned; until that route lands each fails with NeedsAnotherRoute
-// and sends nothing. Then come the few things only the person does: NotPossible.
+// invitations) and the host's check-in. They run on luma.com's own pages, signed in as the person,
+// through the web-sessions worker: this worker describes the site and the steps, web-sessions
+// drives the pages and never hands over the session.
+//
+// Every action that changes something is two calls. luma::prepare runs its steps up to what the
+// person is to approve (the event, the ticket, the price, as the page shows them) and returns a
+// quote. The action takes that quote and those words as its whole input, so approval-gate shows
+// the person exactly them, and acts only on that person's recorded allow of that very call, once
+// (person-approval); then the page must still show the same words, or nothing is done.
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
-
 import {
-  CalendarId,
-  EventId,
-  Failure,
-  GuestRef,
-  Money,
-  optional,
-} from "./shapes.ts";
+  describeContract,
+  describeId,
+  NeedsPersonApproval,
+  QuoteRefused,
+} from "person-approval/contract";
+import { Failure as SiteFailure } from "web-sessions/contracts";
 
-/** Not offered yet: the reason, and the route planned for it. */
-export class NeedsAnotherRoute extends Schema.TaggedError<NeedsAnotherRoute>()(
-  "NeedsAnotherRoute",
-  { capability: Schema.String, reason: Schema.String, route: Schema.String }
+import { CalendarId, EventId, Failure, optional } from "./shapes.ts";
+
+export { NeedsPersonApproval, QuoteRefused } from "person-approval/contract";
+export {
+  NeedsPerson,
+  NotAsAgreed,
+  PageChanged,
+  TooFast,
+} from "web-sessions/contracts";
+
+/** A page did not hold what this worker reads off it: the steps need looking at. */
+export class UnexpectedPage extends Schema.TaggedError<UnexpectedPage>()(
+  "UnexpectedPage",
+  { what: Schema.String }
 ) {
   override get message() {
-    return `${this.capability}: ${this.reason} Planned route: ${this.route}`;
+    return `luma.com: ${this.what} was not where this worker reads it; its steps (src/pages.ts) need looking at.`;
+  }
+}
+
+/**
+ * An action was sent to luma.com but no answer came back in time: it may have happened. Look with
+ * luma::tickets::mine (or the calendar's page) before preparing it again.
+ */
+export class OutcomeUnknown extends Schema.TaggedError<OutcomeUnknown>()(
+  "OutcomeUnknown",
+  { action: Schema.String, reason: Schema.String }
+) {
+  override get message() {
+    return `It is not known whether ${this.action} happened (${this.reason}): look before preparing it again.`;
   }
 }
 
@@ -36,257 +63,191 @@ export class NotPossible extends Schema.TaggedError<NotPossible>()(
   }
 }
 
-const refusing = (description: string) => ({
-  description: `${description} Not offered yet: fails with NeedsAnotherRoute, which names the planned route.`,
-  error: Schema.Union([Failure, NeedsAnotherRoute]),
+/** What a page run can fail with: web-sessions' own failures, and a page not as expected. */
+export const PageFailure = Schema.Union([SiteFailure, UnexpectedPage]);
+
+/** The person's Luma sign-in on luma.com, which web-sessions keeps. */
+export const web = optional(
+  Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9-]{0,31}$/u)),
+  "Which Luma sign-in to act as, such as personal. Leave out for the default."
+);
+
+export const Action = Schema.Literals([
+  "register",
+  "buy",
+  "cancel",
+  "follow",
+  "unfollow",
+  "check-in",
+]).annotate({
+  description:
+    "register: a free ticket, or asking to join; buy: a paid ticket; cancel: not going any more; follow and unfollow: a calendar; check-in: a guest at the person's own event.",
+});
+export type Action = typeof Action.Type;
+
+const Answer = Schema.Struct({
+  label: Schema.NonEmptyString.annotate({
+    description: "The question as the registration form labels it.",
+  }),
+  value: Schema.String,
 });
 
-/** The person's Luma sign-in on luma.com, which the web-sessions route will hold through connect. */
-const web = Schema.optionalKey(
-  Schema.String.annotate({
-    description:
-      "Which Luma sign-in to act as, such as personal. Leave out for the default.",
+const PrepareInput = Schema.Struct({
+  account: web,
+  action: Action,
+  answers: optional(
+    Schema.Array(Answer).check(Schema.isMaxLength(20)),
+    "Answers to the host's questions, by their label."
+  ),
+  calendar_id: optional(CalendarId, "For follow and unfollow."),
+  event_id: optional(EventId, "For register, buy, cancel and check-in."),
+  guest: optional(
+    Schema.String.check(Schema.isPattern(/^[^\s@]+@[^\s@]+\.[^\s@]+$/u)),
+    "For check-in: the guest's email, which the check-in page finds exactly."
+  ),
+  quantity: optional(
+    Schema.Int.check(Schema.isBetween({ maximum: 10, minimum: 1 })),
+    "How many tickets, for register and buy; 1 unless given."
+  ),
+  ticket: optional(
+    Schema.NonEmptyString,
+    "For register and buy: the ticket type's name, from luma::registration::form. register takes only a ticket whose price reads as free."
+  ),
+}).check(
+  Schema.makeFilter((input) => {
+    const wants = (
+      name: string,
+      value: string | undefined,
+      actions: readonly Action[]
+    ) => (actions.includes(input.action) && value === undefined ? [name] : []);
+    const missing = [
+      ...wants("event_id", input.event_id, [
+        "register",
+        "buy",
+        "cancel",
+        "check-in",
+      ]),
+      ...wants("ticket", input.ticket, ["register", "buy"]),
+      ...wants("calendar_id", input.calendar_id, ["follow", "unfollow"]),
+      ...wants("guest", input.guest, ["check-in"]),
+    ];
+    return (
+      missing.length === 0 || `${input.action} needs ${missing.join(" and ")}`
+    );
   })
 );
 
-const Answers = Schema.Array(
-  Schema.Struct({
-    question_id: Schema.String,
-    value: Schema.Union([
-      Schema.String,
-      Schema.Boolean,
-      Schema.Array(Schema.String),
-    ]),
-  })
-).annotate({
-  description:
-    "Answers to the host's questions, from luma::registration::form.",
-});
-
-const RegistrationState = Schema.Struct({
-  event_id: Schema.String,
-  status: Schema.Literals([
-    "approved",
-    "pending_approval",
-    "waitlist",
-    "declined",
-    "invited",
-  ]),
-});
-
-export const registrationForm = defineFunction({
-  ...refusing(
-    "What registering for an event asks: its ticket types with prices, and the host's questions with their options."
-  ),
-  id: "luma::registration::form",
-  input: Schema.Struct({ account: web, event_id: EventId }),
-  output: Schema.Struct({
-    questions: Schema.Array(
-      Schema.Struct({
-        id: Schema.String,
-        label: Schema.String,
-        options: Schema.Array(Schema.String),
-        question_type: Schema.String,
-        required: Schema.Boolean,
-      })
-    ),
-    ticket_types: Schema.Array(
-      Schema.Struct({
-        id: Schema.String,
-        name: Schema.String,
-        price: Schema.NullOr(Money),
-      })
-    ),
-  }),
-  readOnly: true,
-});
-
-export const register = defineFunction({
-  ...refusing(
-    "Registers the person for a free event, answering the host's questions. The host sees the registration; the answer says going, pending approval or waitlist."
-  ),
-  id: "luma::registration::register",
-  input: Schema.Struct({
-    account: web,
-    answers: Schema.optionalKey(Answers),
-    event_id: EventId,
-    ticket_type_id: optional(
-      Schema.String,
-      "Which free ticket; the only one unless given."
-    ),
-  }),
-  output: RegistrationState,
-});
-
-/** Everything a purchase commits to. A person approves exactly this. */
-export const Quote = Schema.Struct({
-  answers: Schema.optionalKey(Answers),
-  event_id: EventId,
-  event_name: Schema.String.annotate({
-    description: "The event, as Luma names it.",
-  }),
-  quantity: Schema.Int.check(Schema.isBetween({ maximum: 10, minimum: 1 })),
+/** What the person approves: the words the page shows, and what it costs (0 unless buying). */
+const Approved = {
   quote: Schema.String.annotate({
-    description: "From luma::registration::quote; good for one purchase.",
+    description: "From luma::prepare; good for one call.",
   }),
-  start_at: Schema.String,
-  ticket_type: Schema.Struct({ id: Schema.String, name: Schema.String }),
-  total: Money.annotate({
-    description: "What will be charged, fees included.",
+  shows: Schema.Record(Schema.String, Schema.String).annotate({
+    description:
+      "What the page showed when the quote was made, as luma::prepare gave it.",
   }),
-  unit_price: Money.annotate({ description: "One ticket's price." }),
-});
-export type Quote = typeof Quote.Type;
-
-export class Changed extends Schema.TaggedError<Changed>()("Changed", {
-  detail: Schema.String,
-  what: Schema.Array(
-    Schema.Literals(["event", "ticket", "price", "total", "answers"])
-  ),
-}) {
-  override get message() {
-    return `Not bought: ${this.what.join(", ")} changed since the quote (${this.detail}). Ask for a new quote.`;
-  }
-}
-
-export class QuoteGone extends Schema.TaggedError<QuoteGone>()("QuoteGone", {
-  quote: Schema.String,
-  why: Schema.Literals(["unknown", "used", "expired"]),
-}) {
-  override get message() {
-    return `Quote ${this.quote} is ${this.why}: ask for a new one.`;
-  }
-}
-
-export class NotThroughApproval extends Schema.TaggedError<NotThroughApproval>()(
-  "NotThroughApproval",
-  { quote: Schema.String }
-) {
-  override get message() {
-    return `No person allowed buying quote ${this.quote}. A ticket is bought only on a person's recorded "allow" for that very call and quote in iii's approval-gate; a call the gate only holds, an allow rule, an "approve always" grant, a session in full mode or a direct call does not count. Stock approval-gate records no decision yet, so every purchase is refused for now.`;
-  }
-}
-
-export const quote = defineFunction({
-  ...refusing(
-    "Prices a ticket to a paid event, as Luma's checkout shows it, and returns a quote: the event, the ticket type, how many, each one's price and the total. Changes nothing; pass the quote to luma::registration::buy."
-  ),
-  id: "luma::registration::quote",
-  input: Schema.Struct({
-    account: web,
-    answers: Schema.optionalKey(Answers),
-    event_id: EventId,
-    quantity: optional(
-      Schema.Int.check(Schema.isBetween({ maximum: 10, minimum: 1 })),
-      "How many tickets; 1 unless given."
-    ),
-    ticket_type_id: Schema.String.annotate({
-      description: "Which ticket, from luma::registration::form.",
-    }),
+  total: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)).annotate({
+    description:
+      "What will be charged, in the currency's smallest unit; 0 unless buying.",
   }),
-  output: Schema.Struct({
-    ...Quote.fields,
-    expires: Schema.String.annotate({
-      description: "ISO 8601; the quote cannot be bought after.",
-    }),
-  }),
-  readOnly: true,
-});
+};
 
-export const buy = defineFunction({
+export const prepare = defineFunction({
   description:
-    "Buys what a quote describes and registers the person: spends their money in Luma's checkout. Takes the quote as its whole input, so the approval a person sees shows the event, the ticket, the price and the total; buys only on a person's recorded allow of this very call in approval-gate, never on a hold, an allow rule, an approve-always grant or full mode (NotThroughApproval otherwise), and refuses with Changed when the price or anything else moved since the quote. Stock approval-gate records no decision yet, so every call is refused with NotThroughApproval; one that passes still fails with NeedsAnotherRoute until Luma's checkout page is reachable.",
+    "Gets an action on Luma's own pages ready and stops before it changes anything: returns a quote with what the page shows the person is to approve (the event, the ticket, the price; the calendar; the guest) and, for buy, the total. Pass the quote, the shows and the total, unchanged, to the action's own function. Changes nothing on Luma, but runs the action's own steps up to that point, so it is not read-only.",
+  error: Schema.Union([PageFailure, Failure]),
+  id: "luma::prepare",
+  // It changes nothing on Luma; it keeps a quote in this worker's own state.
+  onBehalf: "nobody_else",
+  input: PrepareInput,
+  output: Schema.Struct({
+    action: Action,
+    expires: Schema.String,
+    ...Approved,
+  }),
+});
+
+const Done = Schema.Struct({
+  done: Schema.Boolean,
+  page_says: Schema.NullOr(Schema.String).annotate({
+    description:
+      "What the page said afterwards, such as You're In or Pending Approval.",
+  }),
+});
+
+const acting = (
+  id: string,
+  description: string,
+  onBehalf: "spends" | "sends"
+) => ({
+  approvalDescribe: describeId({ id }),
+  description: `${description} Takes the quote luma::prepare gave for it, so the person approves exactly what the page showed; acts only on the person's recorded allow of this very call (NeedsPersonApproval otherwise), and refuses with NotAsAgreed when the page no longer shows the same.`,
   error: Schema.Union([
-    Failure,
-    NeedsAnotherRoute,
-    Changed,
-    QuoteGone,
-    NotThroughApproval,
+    PageFailure,
+    NeedsPersonApproval,
+    QuoteRefused,
+    OutcomeUnknown,
   ]),
-  id: "luma::registration::buy",
-  input: Schema.Struct({ account: web, ...Quote.fields }),
-  output: Schema.Struct({
-    ...RegistrationState.fields,
-    paid: Money,
-  }),
+  id,
+  input: Schema.Struct({ account: web, ...Approved }),
+  onBehalf,
+  output: Done,
 });
 
-export const cancelRegistration = defineFunction({
-  ...refusing(
-    "Cancels the person's registration for an event (Not going). Refunds are the host's to give."
-  ),
-  id: "luma::registration::cancel",
-  input: Schema.Struct({ account: web, event_id: EventId }),
-  output: Schema.Struct({ canceled: Schema.Boolean, event_id: Schema.String }),
-});
+export const register = defineFunction(
+  acting(
+    "luma::registration::register",
+    "Registers the person for an event with a free ticket, or asks to join, answering the host's questions: the host sees it.",
+    "sends"
+  )
+);
 
-export const myTicket = defineFunction({
-  ...refusing(
-    "The person's ticket to an event they registered for: its status, its name, whether they are checked in, and where they show it. The QR code and ticket key are an entry pass, so they never come back: the person shows them from Luma's own app or the page named."
-  ),
-  id: "luma::tickets::mine",
-  input: Schema.Struct({ account: web, event_id: EventId }),
-  output: Schema.Struct({
-    ...RegistrationState.fields,
-    checked_in: Schema.Boolean,
-    shown_at: Schema.String.annotate({
-      description:
-        "The event's page on luma.com, where the person, signed in, shows the ticket.",
-    }),
-    ticket_name: Schema.NullOr(Schema.String),
-  }),
-  readOnly: true,
-});
+export const buy = defineFunction(
+  acting(
+    "luma::registration::buy",
+    "Buys a ticket in Luma's checkout and registers the person: spends their money with the card or Link saved on Luma. A payment that waits for the person (3-D Secure, an app) stops with NeedsPerson payment_confirmation.",
+    "spends"
+  )
+);
 
-export const follow = defineFunction({
-  ...refusing(
-    "Subscribes the person to a Luma calendar, so Luma emails them its new events. To be told through iii instead, luma::watch::add needs no subscription."
-  ),
-  id: "luma::calendars::follow",
-  input: Schema.Struct({ account: web, calendar_id: CalendarId }),
-  output: Schema.Struct({
-    calendar_id: Schema.String,
-    following: Schema.Boolean,
-  }),
-});
+export const cancelRegistration = defineFunction(
+  acting(
+    "luma::registration::cancel",
+    "Cancels the person's registration for an event (Not going); refunds are the host's to give.",
+    "sends"
+  )
+);
 
-export const unfollow = defineFunction({
-  ...refusing("Unsubscribes the person from a Luma calendar."),
-  id: "luma::calendars::unfollow",
-  input: Schema.Struct({ account: web, calendar_id: CalendarId }),
-  output: Schema.Struct({
-    calendar_id: Schema.String,
-    following: Schema.Boolean,
-  }),
-});
+export const follow = defineFunction(
+  acting(
+    "luma::calendars::follow",
+    "Subscribes the person to a Luma calendar, so Luma emails them its new events. luma::watch::add tells of them through iii without subscribing.",
+    "sends"
+  )
+);
 
-export const invitations = defineFunction({
-  ...refusing(
-    "Events the person is invited to and has not answered; register or ignore each."
-  ),
-  id: "luma::invitations::list",
-  input: Schema.Struct({ account: web }),
-  output: Schema.Struct({
-    invitations: Schema.Array(
-      Schema.Struct({
-        event_id: Schema.String,
-        invited_at: Schema.NullOr(Schema.String),
-        name: Schema.String,
-        start_at: Schema.String,
-      })
-    ),
-  }),
-  readOnly: true,
-});
+export const unfollow = defineFunction(
+  acting(
+    "luma::calendars::unfollow",
+    "Unsubscribes the person from a Luma calendar.",
+    "sends"
+  )
+);
 
-export const checkIn = defineFunction({
-  ...refusing(
-    "Checks a guest in at a hosted event, as Luma's check-in page does when their QR code is scanned. Luma's MCP server shows the guest first, and whether they are already checked in."
-  ),
-  id: "luma::guests::check-in",
-  input: Schema.Struct({ account: web, event_id: EventId, guest: GuestRef }),
-  output: Schema.Struct({ checked_in_at: Schema.String, guest: Schema.String }),
-});
+export const checkIn = defineFunction(
+  acting(
+    "luma::guests::check-in",
+    "Checks a guest in at the person's own event, on its check-in page.",
+    "sends"
+  )
+);
+
+export const describeRegister = describeContract(register);
+export const describeBuy = describeContract(buy);
+export const describeCancel = describeContract(cancelRegistration);
+export const describeFollow = describeContract(follow);
+export const describeUnfollow = describeContract(unfollow);
+export const describeCheckIn = describeContract(checkIn);
 
 export const accountSettings = defineFunction({
   description:
