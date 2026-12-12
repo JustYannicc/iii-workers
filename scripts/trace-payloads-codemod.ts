@@ -8,11 +8,13 @@
 // - A top-level line `process.env.III_DISABLE_TRACE_PAYLOADS ??= "1";` goes, with the comment
 //   above it; the comment moves to the top of src/index.ts, above `import "iii-effect/private";`.
 // - A module that did nothing else (a `src/private.ts`, perhaps with `payloadsOffTraces`) is
-//   deleted, and every import of it in the worker, tests included, imports `iii-effect/private`.
+//   deleted, and every import of it in the worker, tests included, imports `iii-effect/private`;
+//   a test's text naming it (`"must import ./private.ts"`) and the README's file-table row go.
 // - The helper's import goes before every other import of src/index.ts.
 // - Anything else that touches the switch (an indented or conditional line, a read) is listed for
 //   a person to convert, and the script exits 1: `pnpm check:worker` names the same lines. Read
-//   the moved comments afterwards: one written for the line may not fit the import.
+//   the moved comments afterwards: one written for the line may not fit the import. A lint
+//   directive above the line goes with it, since the line it covered is gone.
 import { execFileSync } from "node:child_process";
 import {
   existsSync,
@@ -29,7 +31,14 @@ import { HELPER, HELPER_IMPORT, switchLines } from "./trace-payloads.ts";
 const root = path.resolve(import.meta.dirname, "..");
 const args = process.argv.slice(2);
 const check = args.includes("--check");
-const named = args.filter((arg) => !arg.startsWith("--"));
+const named = args.filter((arg) => !arg.startsWith("-"));
+const unknown = args.filter((arg) => arg.startsWith("-") && arg !== "--check");
+if (unknown.length > 0) {
+  console.error(
+    `Unknown option ${unknown.join(", ")}; the one option is --check`
+  );
+  process.exit(1);
+}
 
 const SET =
   /^process\.env(?:\.III_DISABLE_TRACE_PAYLOADS|\[\s*["']III_DISABLE_TRACE_PAYLOADS["']\s*\])\s*(?:\?\?=|\|\|=|=)\s*["'](?:1|true)["'];?\s*$/u;
@@ -37,6 +46,11 @@ const SET =
 const READER =
   /^(?:\/\*\*[^]*?\*\/\s*)?export const payloadsOffTraces = \(\) =>\s*process\.env\.III_DISABLE_TRACE_PAYLOADS === "1";\s*$/u;
 const isComment = (line: string) => /^\s*(?:\/\/|\/\*|\*)/u.test(line);
+const DIRECTIVE = /\b(?:oxlint|eslint)-disable/u;
+const HELPER_LINE =
+  /^\s*import\s*["']iii-effect\/private["'];?\s*(?:\/\/.*)?$/u;
+const escape = (text: string) =>
+  text.replaceAll(/[$()*+.?[\\\]^{|}]/gu, "\\$&");
 const DEFAULT_COMMENT =
   "// Keeps every function's input and output out of the engine's traces, whatever the environment says.";
 
@@ -88,9 +102,11 @@ const rewriteImportsOf = (
   if (existsSync(path.resolve(path.dirname(file), fromEntry))) {
     return imports;
   }
-  return imports
-    .replaceAll(`import "${fromEntry}"`, HELPER_IMPORT.replace(/;$/u, ""))
-    .replaceAll(`import '${fromEntry}'`, `import '${HELPER}'`);
+  // The entry's `import "./private.ts"` a test looks for, and its messages that name the module.
+  return imports.replaceAll(
+    new RegExp(`(?<![\\w./])${escape(fromEntry)}(?![\\w/])`, "gu"),
+    HELPER
+  );
 };
 
 /**
@@ -99,7 +115,7 @@ const rewriteImportsOf = (
  */
 const withHelperImport = (text: string, comment: readonly string[]) => {
   const lines = text.split("\n");
-  const existing = lines.findIndex((line) => line.trim() === HELPER_IMPORT);
+  const existing = lines.findIndex((line) => HELPER_LINE.test(line));
   let block = [...comment];
   if (existing !== -1) {
     const start = commentAbove(lines, existing);
@@ -107,8 +123,10 @@ const withHelperImport = (text: string, comment: readonly string[]) => {
     lines.splice(start, existing - start + 1);
   }
   const at = lines.findIndex((line) => /^import[\s{"']/u.test(line));
+  // With no import at all, below a shebang.
+  const top = lines[0]?.startsWith("#!") === true ? 1 : 0;
   lines.splice(
-    at === -1 ? 0 : at,
+    at === -1 ? top : at,
     0,
     ...(block.length > 0 ? block : [DEFAULT_COMMENT]),
     HELPER_IMPORT
@@ -146,7 +164,9 @@ const convert = (dir: string): Result => {
       continue;
     }
     const start = commentAbove(lines, at);
-    moved.push(...lines.slice(start, at));
+    moved.push(
+      ...lines.slice(start, at).filter((line) => !DIRECTIVE.test(line))
+    );
     lines.splice(start, at - start + 1);
     removed += 1;
     // The blank line the statement stood between.
@@ -170,6 +190,24 @@ const convert = (dir: string): Result => {
       text = rewriteImportsOf(file, text, gone, src);
     }
     next.set(file, text);
+  }
+  // The README's row for a deleted module (`| \`src/private.ts\` | … |`).
+  const readme = path.join(dir, "README.md");
+  if (deleted.length > 0 && existsSync(readme)) {
+    const rows = deleted.map(
+      (gone) =>
+        new RegExp(
+          `^\\|\\s*\`${escape(path.relative(dir, gone).split(path.sep).join("/"))}\`\\s*\\|.*\\n`,
+          "gmu"
+        )
+    );
+    next.set(
+      readme,
+      rows.reduce(
+        (text, row) => text.replaceAll(row, ""),
+        readFileSync(readme, "utf-8")
+      )
+    );
   }
   if (deleted.length > 0 || removed > 0) {
     next.set(entry, withHelperImport(next.get(entry) ?? "", moved));
@@ -229,7 +267,7 @@ for (const line of byHand) {
 if (!check && changed.length > 0) {
   execFileSync(
     "pnpm",
-    ["exec", "oxfmt", ...changed.filter((file) => !file.endsWith("(deleted)"))],
+    ["exec", "oxfmt", ...changed.filter((file) => file.endsWith(".ts"))],
     {
       cwd: root,
       stdio: "inherit",
