@@ -1,3 +1,7 @@
+// The SDK copies every function's input and output into its traces unless this import says not to,
+// whatever the environment says. For this worker that would be customers' tickets, conversations
+// and files.
+import "iii-effect/private";
 import { Layer } from "effect";
 import { layer, runMain, serve } from "iii-effect";
 
@@ -5,10 +9,6 @@ import manifest from "../package.json" with { type: "json" };
 import { functions } from "./functions.ts";
 import { service } from "./service.ts";
 import { settings } from "./settings.ts";
-
-// The SDK copies every function's input and output into its traces, and reads this each time it
-// does. For this worker that would be customers' tickets, conversations and files.
-process.env.III_DISABLE_TRACE_PAYLOADS ??= "1";
 
 const worker = layer({
   description:

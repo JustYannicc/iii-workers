@@ -1,12 +1,11 @@
+// Its answers hold the person's tickets, travels and payments, so none of it goes into the
+// engine's traces.
+import "iii-effect/private";
 import { Layer } from "effect";
 import { layer, runMain, serve } from "iii-effect";
 
 import manifest from "../package.json" with { type: "json" };
 import { functions } from "./functions.ts";
-
-// Its answers hold the person's tickets, travels and payments, so none of it goes into the
-// engine's traces.
-process.env.III_DISABLE_TRACE_PAYLOADS ??= "1";
 
 const worker = layer({
   description:

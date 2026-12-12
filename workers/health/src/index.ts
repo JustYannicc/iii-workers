@@ -1,5 +1,5 @@
 // Keeps every function's input and output out of the engine's traces, before anything is served.
-import "./private.ts";
+import "iii-effect/private";
 import { Effect, Layer } from "effect";
 import { layer, runMain, serve } from "iii-effect";
 import { layer as sqlClient } from "iii-effect-adapters/sql-client";

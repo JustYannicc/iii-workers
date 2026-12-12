@@ -1,8 +1,8 @@
+// Keeps a person's cards out of the engine's traces before anything is served.
+import "iii-effect/private";
 import { Effect, Layer } from "effect";
 import { layer, observe, runMain, serve } from "iii-effect";
 
-// First: keeps a person's cards out of the engine's traces before anything is served.
-import "./private.ts";
 import manifest from "../package.json" with { type: "json" };
 import { activityLive } from "./activity.ts";
 import { bridgeLive } from "./bridge.ts";

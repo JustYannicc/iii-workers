@@ -1,3 +1,6 @@
+// The SDK copies every function's input and output into the engine's traces. Titles of the books
+// a person owns are theirs, so they stay out.
+import "iii-effect/private";
 import { onPurchase } from "audible/contracts";
 import { Effect, Layer, Result } from "effect";
 import { call, layer, observe, runMain, serve } from "iii-effect";
@@ -19,10 +22,6 @@ import { onNewBook, sync } from "./contracts.ts";
 import { routes } from "./routes.ts";
 import { settings } from "./settings.ts";
 import { entries, SCOPE } from "./store.ts";
-
-// The SDK copies every function's input and output into the engine's traces. Titles of the books
-// a person owns are theirs, so they stay out.
-process.env.III_DISABLE_TRACE_PAYLOADS ??= "1";
 
 const worker = layer({
   description:
