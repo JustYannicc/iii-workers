@@ -10,6 +10,7 @@ import {
 import {
   engineRange,
   functionProblems as functionFixes,
+  guardedDev,
   manifestProblems as manifestFixes,
   permissionProblems as permissionFixes,
 } from "./worker-shape.ts";
@@ -60,6 +61,30 @@ scripts:
   start: node dist/index.js
 iii_engine_version: ">=0.27.0 <0.28.0"
 `;
+
+await test("a dev script loads the scratch-engine check before the worker", () => {
+  const dev = "node --env-file-if-exists=../../.env --watch src/index.ts";
+  const engine = engineRange("0.27.1");
+  assert.deepEqual(
+    manifestProblems(manifest, { ...pkg, scripts: { dev } }, engine),
+    [
+      "package.json scripts.dev starts the worker without checking that III_URL is this worktree's scratch engine",
+    ]
+  );
+  assert.equal(
+    guardedDev(dev),
+    "node --import ../../scripts/engine-check.ts --env-file-if-exists=../../.env --watch src/index.ts"
+  );
+  assert.deepEqual(
+    manifestProblems(
+      manifest,
+      { ...pkg, scripts: { dev: guardedDev(dev) } },
+      engine
+    ),
+    []
+  );
+  assert.equal(guardedDev(guardedDev(dev)), guardedDev(dev));
+});
 
 await test("the engine range is the pinned SDK's minor", () => {
   assert.equal(engineRange("0.27.1"), ">=0.27.0 <0.28.0");

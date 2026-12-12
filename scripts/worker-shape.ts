@@ -97,6 +97,17 @@ const isDependencyMap = (dependencies: unknown) =>
 const scriptsOf = (manifest: Record<string, unknown>) =>
   isRecord(manifest.scripts) ? manifest.scripts : {};
 
+/**
+ * How a worker's `dev` starts: III_URL checked against this worktree's scratch engine first, by a
+ * module node loads before the worker on every start, watch restarts included.
+ */
+export const DEV_GUARD = "--import ../../scripts/engine-check.ts";
+/** Whether node loads the check before anything else it runs. */
+export const isGuardedDev = (dev: string): boolean =>
+  dev.startsWith(`node ${DEV_GUARD} `);
+export const guardedDev = (dev: string): string =>
+  isGuardedDev(dev) ? dev : dev.replace(/^node /u, `node ${DEV_GUARD} `);
+
 const MANIFEST_RULES: readonly ManifestRule[] = [
   fixed("iii", "v1"),
   fixed("language", "javascript"),
@@ -144,6 +155,12 @@ const MANIFEST_RULES: readonly ManifestRule[] = [
     /^\d+\.\d+\.\d+$/u.test(text(pkg.version))
       ? undefined
       : "package.json version is not MAJOR.MINOR.PATCH. Fix: such as 0.0.1",
+  (_manifest, pkg) => {
+    const dev = text(isRecord(pkg.scripts) ? pkg.scripts.dev : undefined);
+    return dev !== "" && !isGuardedDev(dev)
+      ? "package.json scripts.dev starts the worker without checking that III_URL is this worktree's scratch engine. Fix: `node scripts/guard-dev.ts` adds `--import ../../scripts/engine-check.ts` to it"
+      : undefined;
+  },
   (_manifest, pkg) =>
     isRecord(pkg.exports) && "./contracts" in pkg.exports
       ? undefined

@@ -1,0 +1,237 @@
+// A scratch iii engine for this worktree, the one proofs run on: the pinned iii, in .iii/engine,
+// on a free loopback port, with state, storage (one local bucket), configuration and http.
+//   pnpm engine                      # start it, or say it runs; writes III_URL into .env
+//   pnpm engine --with cron          # also add a stock worker (compose::add), until the next stop
+//   pnpm engine status
+//   pnpm engine stop                 # stops the engine and its workers, frees the port
+import { spawn } from "node:child_process";
+import { closeSync, openSync, rmSync, writeFileSync } from "node:fs";
+import path from "node:path";
+
+import { SCRATCH_BUCKET, composeFile } from "./engine-files.ts";
+import {
+  addWorkers,
+  bin,
+  cleanEnv,
+  composePath,
+  composeStatus,
+  dir,
+  iiiVersion,
+  minorOf,
+  ours,
+  pinnedIii,
+  stopProject,
+} from "./engine-iii.ts";
+import { freePort, poll, portFree } from "./engine-process.ts";
+import {
+  releaseLock,
+  storeLoopback,
+  takeLock,
+  writeEnv,
+} from "./engine-worktree.ts";
+import {
+  RESERVED_PORT,
+  listenersOn,
+  markerPath,
+  readMarker,
+  readText,
+  refusal,
+  repoRoot,
+  systemProbes,
+} from "./scratch-engine.ts";
+import type { Marker } from "./scratch-engine.ts";
+
+const root = repoRoot;
+const logFile = path.join(dir, "compose.log");
+
+const say = (line: string) => {
+  process.stdout.write(`${line}\n`);
+};
+
+const logTail = () =>
+  (readText(logFile) ?? "").split("\n").slice(-25).join("\n");
+
+const report = (marker: Marker, already: boolean) => {
+  say(
+    [
+      `${already ? "Already running" : "Started"}: scratch engine iii ${marker.iii} in ${path.relative(root, dir)} (engine pid ${marker.pid}).`,
+      `III_URL=${marker.url}`,
+      `http on http://127.0.0.1:${marker.httpPort}; storage bucket "${SCRATCH_BUCKET}" on local disk.`,
+      "Stop it with `pnpm engine stop`.",
+    ].join("\n")
+  );
+};
+
+/** The engine's pid once it listens and every container is ready; 0 once compose died or one failed. */
+const waitUntilUp = async (composePid: number, url: string, port: number) =>
+  await poll(
+    () => {
+      if (!systemProbes.alive(composePid)) {
+        return 0;
+      }
+      const engine = ours().find((each) => each.kind === "engine")?.pid;
+      const listening =
+        engine !== undefined && listenersOn(port, engine).includes(engine);
+      const state = listening ? composeStatus(url) : "waiting";
+      if (state === "failed") {
+        return 0;
+      }
+      return state === "ready" ? engine : undefined;
+    },
+    500,
+    Date.now() + 240_000
+  );
+
+const launch = async (
+  version: string,
+  previousPort: number | undefined
+): Promise<Marker> => {
+  const port =
+    previousPort !== undefined && (await portFree(previousPort))
+      ? previousPort
+      : await freePort([]);
+  const httpPort = await freePort([port]);
+  const url = `ws://127.0.0.1:${port}`;
+  writeFileSync(composePath, composeFile(port, httpPort));
+  storeLoopback(dir, httpPort);
+  const log = openSync(logFile, "w");
+  const child = spawn(bin, ["--no-update-check", "compose", "--up"], {
+    cwd: dir,
+    detached: true,
+    env: cleanEnv,
+    stdio: ["ignore", log, log],
+  });
+  closeSync(log);
+  child.unref();
+  const pid =
+    child.pid === undefined ? 0 : await waitUntilUp(child.pid, url, port);
+  if (child.pid === undefined || pid === undefined || pid === 0) {
+    await stopProject();
+    throw new Error(
+      `The scratch engine did not come up. ${path.relative(root, logFile)} ends:\n${logTail()}`
+    );
+  }
+  storeLoopback(dir, httpPort);
+  const marker: Marker = {
+    composePid: child.pid,
+    httpPort,
+    iii: version,
+    pid,
+    port,
+    startedAt: new Date().toISOString(),
+    url,
+  };
+  writeFileSync(markerPath(root), `${JSON.stringify(marker, null, 2)}\n`);
+  return marker;
+};
+
+const start = async (workers: readonly string[]) => {
+  const version = pinnedIii();
+  // Throws, saying so, when lsof is missing: neither readiness nor the check works without it.
+  listenersOn(RESERVED_PORT);
+  const previous = readMarker(root);
+  // An engine of another minor than the pinned iii is replaced, not reused.
+  const running =
+    previous !== undefined &&
+    minorOf(previous.iii) === minorOf(version) &&
+    refusal(previous.url, root, {}) === undefined;
+  if (!running) {
+    // Whatever a dead, interrupted or half-started engine left here goes before a new one starts.
+    rmSync(markerPath(root), { force: true });
+    if (!(await stopProject())) {
+      throw new Error(
+        "Processes of an earlier scratch engine here would not stop; see `iii ps`."
+      );
+    }
+  }
+  const marker =
+    running && previous !== undefined
+      ? previous
+      : await launch(version, previous?.port);
+  say(writeEnv(root, marker.url));
+  if (workers.length > 0) {
+    say(await addWorkers(marker.url, workers));
+  }
+  report(marker, running);
+};
+
+const stop = async () => {
+  // Any iii stops it: a pin that moved since it started must not keep it running.
+  iiiVersion();
+  const marker = readMarker(root);
+  if (marker === undefined && ours().length === 0) {
+    say("No scratch engine in this worktree.");
+    return;
+  }
+  if (
+    !(await stopProject()) ||
+    (marker !== undefined &&
+      systemProbes.alive(marker.pid) &&
+      systemProbes.engineOf(marker.pid, root))
+  ) {
+    throw new Error("The scratch engine did not stop; see `iii ps`.");
+  }
+  rmSync(markerPath(root), { force: true });
+  const port =
+    marker !== undefined && (await portFree(marker.port))
+      ? `, and port ${marker.port} is free`
+      : "";
+  say(`Stopped: iii ps lists none of its processes${port}.`);
+};
+
+const status = () => {
+  const marker = readMarker(root);
+  if (marker === undefined) {
+    say(
+      ours().length > 0
+        ? "An interrupted start left processes running here; `pnpm engine` or `pnpm engine stop` clears them."
+        : "No scratch engine in this worktree. Start one with `pnpm engine`."
+    );
+    return;
+  }
+  const reason = refusal(marker.url, root, {});
+  if (reason === undefined) {
+    report(marker, true);
+  } else {
+    say(`Not running: ${reason}. \`pnpm engine\` starts it again.`);
+  }
+};
+
+const run = async (args: readonly string[]) => {
+  const command =
+    args[0] === undefined || args[0] === "--with" ? "start" : args[0];
+  if (command === "status") {
+    status();
+    return;
+  }
+  if (command !== "start" && command !== "stop") {
+    throw new Error(
+      "usage: pnpm engine [start] [--with <stock-worker>]... | status | stop"
+    );
+  }
+  const workers = args.flatMap((arg, index) => {
+    if (arg !== "--with") {
+      return [];
+    }
+    const worker = args[index + 1];
+    if (worker === undefined) {
+      throw new Error("--with needs a stock worker's name");
+    }
+    return [worker];
+  });
+  takeLock(dir);
+  try {
+    await (command === "stop" ? stop() : start(workers));
+  } finally {
+    releaseLock(dir);
+  }
+};
+
+try {
+  await run(process.argv.slice(2));
+} catch (error) {
+  process.stderr.write(
+    `${error instanceof Error ? error.message : String(error)}\n`
+  );
+  process.exitCode = 1;
+}
