@@ -27,7 +27,7 @@ iii call watching::history::import service=plex
 
 ## Configuration
 
-**Linking.** Connect has no flow for Plex's own sign-in (a PIN at plex.tv/link) yet, so the person's token is linked like a key: put the token in the engine's secret store once (say `secret://PLEX_TOKEN`), readable by `connect`, and link it twice under the same account name, once per place it works:
+**Linking.** Connect has no flow for Plex's own sign-in (a PIN at plex.tv/link), so the person's token is linked like a key: put the token in the engine's secret store once (say `secret://PLEX_TOKEN`), readable by `connect`, and link it twice under the same account name, once per place it works:
 
 ```sh
 iii call connect::accounts::link service=plex secret=secret://PLEX_TOKEN site=plex.example.com
@@ -66,11 +66,11 @@ Every function takes `account`, the name of a linked Plex account, and uses the 
 | `plex::collection-items::add`, `plex::collection-items::remove` | Put an item into a collection, or take it out |
 | `plex::players::list` | The players the server can reach and control now |
 | `plex::playback::control`, `plex::playback::seek` | Pause, resume, stop or skip what a player plays; move it to a position |
-| `plex::playback::cast` | Start an item from the server on a player; refuses with `NotOffered` until connect can hand a player the token it fetches with |
+| `plex::playback::cast` | Start an item from the server on a player; refuses with `NotOffered`: a player fetches with a token this worker never holds |
 | `plex::recordings::list` | What the server's DVR is set to record |
-| `plex::recordings::schedule`, `plex::live-tv::guide` | The live TV guide and scheduling a recording; refuse with `NotOffered` until built |
-| `plex::items::download` | Download an item's file; refuses with `NotOffered` until connect can stream a download into storage |
-| `plex::libraries::share` | Share libraries with another Plex user; refuses with `NotOffered` until connect reaches plex.tv's sharing API |
+| `plex::recordings::schedule`, `plex::live-tv::guide` | The live TV guide and scheduling a recording; refuse with `NotOffered` |
+| `plex::items::download` | Download an item's file; refuses with `NotOffered`: connect does not stream a download into storage |
+| `plex::libraries::share` | Share libraries with another Plex user; refuses with `NotOffered`: connect does not reach plex.tv's sharing API |
 
 Behind `watching` (internal, called through the layer as `plex::watching::…`): `lists::list` (On Deck, Watchlist, video playlists), `list-items::list`, `list-items::add` (watchlist, playlists), `list-items::remove` (watchlist, playlists, On Deck), `releases::list` (recently added since), `progress::get`, `progress::set`, `watched::set`, `history::list` (the server's finished plays). `subscriptions::list` fails with `NotPossible`: Plex follows nothing.
 
@@ -93,16 +93,16 @@ Behind `watching` (internal, called through the layer as `plex::watching::…`):
 | Browse libraries, open an item, a show's seasons and episodes | `plex::libraries::list`, `plex::library-items::list`, `plex::items::get` |  |  |
 | Search the server | `plex::items::search` |  |  |
 | See what the DVR will record | `plex::recordings::list` |  |  |
-| Live TV guide; schedule a recording | `plex::live-tv::guide`, `plex::recordings::schedule`: the server's live TV endpoints, not built yet (they refuse with `NotOffered` until they are) |  |  |
+| Live TV guide; schedule a recording | `plex::live-tv::guide`, `plex::recordings::schedule`: the server's live TV endpoints, which this worker does not call (both refuse with `NotOffered`) |  |  |
 | Play an item on a player (cast) |  | `plex::playback::cast`: connect filling in the token a player fetches with |  |
 | Download for offline viewing |  | `plex::items::download`: connect streaming a file into storage |  |
 | Share libraries with someone |  | `plex::libraries::share`: plex.tv's sharing API through connect |  |
 | Put something On Deck by hand |  |  | Plex fills it itself (`NotPossible`) |
 | Follow a channel or creator |  |  | Plex has no subscriptions (`NotPossible`) |
 
-Through the API: 16, one of them not built yet. Needs another route: 3. Not possible: 2.
+Through the API: 16, of which the live TV row refuses with `NotOffered`. Needs another route: 3. Not possible: 2.
 
-Two events: `plex::on-play` here, and `watching::on-watch` for every change the followed plays make to the watch history.
+Two events: `plex::on-play` here, and `watching::on-watch`, raised at most once for each change the followed plays make to the watch history. Both are signals of the moment, not content events (see what [`watching`](https://github.com/JustYannicc/iii-workers/tree/main/workers/watching#adding-a-service) says of events): `plex::on-play` is raised when a look at the server (every `poll_seconds`, or the webhook) sees a followed play start, change state or end, even when recording it in the history failed; a change between two looks is not seen, and a raise that fails is logged, not repeated. What it has seen is kept in memory, so after a restart plays still running are raised again and plays that ended meanwhile raise no `stopped`. The plays, not their pauses, are kept in the watch history.
 
 ## Failures
 

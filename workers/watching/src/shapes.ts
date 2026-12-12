@@ -202,15 +202,30 @@ export const NextCursor = Schema.NullOr(Schema.String).annotate({
   description: "Pass back as cursor for the next page; null on the last page.",
 });
 
-/** Something a person can do in the service that this route cannot do yet, and the route planned. */
+/** Text with something in it besides spaces. */
+const Written = Schema.String.check(Schema.isPattern(/\S/u));
+
+/** A sentence as written, trimmed, ending in a period when it ends in no stop of its own. */
+const asSentence = (text: string) => {
+  const trimmed = text.trim();
+  return /[.!?]$/u.test(trimmed) ? trimmed : `${trimmed}.`;
+};
+
+/** Something a person can do in the service that the backend does not do, why, and the route it needs. */
 export class NotOffered extends Schema.TaggedError<NotOffered>()("NotOffered", {
-  capability: Schema.String,
-  reason: Schema.String,
-  route: Schema.String,
+  capability: Written.annotate({
+    description:
+      "What the person can do, written lower-case as it reads mid-sentence: `resume positions`.",
+  }),
+  reason: Written.annotate({ description: "Why the backend does not do it." }),
+  route: Written.annotate({
+    description: "The route that would do it, as it reads after `It needs`.",
+  }),
   service: ServiceId,
 }) {
   override get message() {
-    return `${this.service}: ${this.capability} is not possible yet: ${this.reason} Planned route: ${this.route}`;
+    const route = this.route.trim().replace(/[.\s]+$/u, "");
+    return `The ${this.service} backend does not offer ${this.capability.trim()}: ${asSentence(this.reason)} It needs ${route}.`;
   }
 }
 

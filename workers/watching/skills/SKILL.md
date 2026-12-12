@@ -8,7 +8,7 @@ description: >-
 
 The watching layer gathers the person's own account on each watching service: not the catalogue, but their lists, subscriptions, progress and plays. Each service is a backend that serves `<service>::watching::…` functions; this layer finds them by id and asks them side by side. A call to several services answers what each gave and a `problems` entry for each that could not, so one service needing a sign-in never hides the rest.
 
-It also keeps the person's watch history in the engine. Services record plays into it as they happen, `watching::history::import` reads a service's own history into it, and a person corrects or forgets plays here. Every change is raised as `watching::on-watch`.
+It also keeps the person's watch history in the engine. Services record plays into it as they happen, `watching::history::import` reads a service's own history into it, and a person corrects or forgets plays here. Each change is raised at most once as `watching::on-watch`.
 
 ## When to Use
 
@@ -27,9 +27,9 @@ It also keeps the person's watch history in the engine. Services record plays in
 
 - Search of a catalogue is each service's own function (`plex::items::search`, …), not this layer.
 - Video files, captions and transcripts are the `media` worker's; reading a link is `reader`'s.
-- `NotOffered` means the person can do this in the service's own app but no route here reaches it yet; its `route` says which is planned. `NotPossible` means the service itself does not do it. Retry neither.
+- `NotOffered` means the person can do this in the service's own app but the service's backend does not; its `route` says what it needs. `NotPossible` means the service itself does not do it. Retry neither.
 - `NoProvider` means no worker for that service runs on this engine; `watching::services::list` says which do.
-- `watching::watched::set` changes the service; the history here changes only through `record`, `correct` and `forget`. A corrected or forgotten play is never changed back by a service.
+- `watching::watched::set` changes the service; the history here changes only through `record`, `import`, `correct` and `forget`. A corrected or forgotten play is never changed back by a service.
 - Item ids are each service's own and unique only within a service and account: pass them back as given, with their `service` and `account`.
 - `backend_outdated` means that service's worker speaks an older version of this layer's contract and needs updating; `layer_outdated` means it speaks a newer one and the watching worker needs updating. Neither is worth retrying.
 
@@ -51,11 +51,11 @@ It also keeps the person's watch history in the engine. Services record plays in
 - `watching::history::correct` — change a play's times, position, finished state, item or note.
 - `watching::history::forget` — take a play out of the history for good.
 - `watching::history::import` — read a service's own history into the watch history without doubling plays.
-- `watching::on-watch` — the event raised for each change to the history; observe it, never call it.
+- `watching::on-watch` — the event raised at most once for each change to the history; observe it, never call it.
 
 ## Observing events
 
-`watching::on-watch` is raised each time the history changes: `change` is `started`, `progress`, `finished`, `corrected` or `forgotten`, and `event` is the play as kept. Observe it to build on plays as they happen: a scrobbler to another site, a "continue watching" row, a note in a diary when something is finished. Filter on `input.change` to see only what matters.
+`watching::on-watch` is raised at most once for each change to the history (read `watching::history::list` for the full record): `change` is `started`, `progress`, `finished`, `corrected` or `forgotten`, and `event` is the play as kept. Observe it to build on plays as they happen: a scrobbler to another site, a "continue watching" row, a note in a diary when something is finished. Filter on `input.change` to see only what matters.
 
 ```ts
 import { Effect } from "effect";

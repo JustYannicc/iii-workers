@@ -1,8 +1,8 @@
 // What a service serves to sit behind the watching layer: up to ten functions under
 // `<service>::watching::…`, marked internal, which the layer finds by id the way iii's `judge`
 // finds its providers, and `<service>::watching::version`, which says which version of this
-// contract it speaks. A service serves the operations it can; one it cannot do yet it still
-// serves, failing with NotOffered and the route planned (or NotPossible), so a caller learns why.
+// contract it speaks. A service serves the operations it does, and may serve one it does not,
+// failing with NotOffered and the route that operation needs (or NotPossible), so a caller learns why.
 //
 //   import { providerContracts, versionLive } from "watching/backend";
 //   const watching = providerContracts("example");

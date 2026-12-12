@@ -44,15 +44,15 @@ It is a backend of the `watching` layer, so On Deck, the watchlist, playlists, w
 - `plex::players::list` — the players the server can reach now, for playback.
 - `plex::playback::control` — pause, play, stop or skip on a player.
 - `plex::playback::seek` — move what a player plays to a position.
-- `plex::playback::cast` — start an item on a player; refuses with `NotOffered` for now.
+- `plex::playback::cast` — start an item on a player; refuses with `NotOffered`.
 - `plex::recordings::list` — what the server's DVR is set to record.
-- `plex::live-tv::guide` / `plex::recordings::schedule` — live TV and recording; refuse with `NotOffered` for now.
-- `plex::items::download` — an item's file for offline viewing; refuses with `NotOffered` for now.
-- `plex::libraries::share` — share libraries with another Plex user; refuses with `NotOffered` for now.
+- `plex::live-tv::guide` / `plex::recordings::schedule` — live TV and recording; refuse with `NotOffered`.
+- `plex::items::download` — an item's file for offline viewing; refuses with `NotOffered`.
+- `plex::libraries::share` — share libraries with another Plex user; refuses with `NotOffered`.
 
 ## Observing events
 
-`plex::on-play` carries `state` (`playing`, `paused`, `buffering`, `stopped`), the `item`, `device`, `user`, `position_seconds` and the server's `session` id. Observe it to react to watching as it happens: dim the lights when a film starts, note where a show was left. For what was watched, observe `watching::on-watch` instead: it is raised once per change to the history, from every service.
+`plex::on-play` carries `state` (`playing`, `paused`, `buffering`, `stopped`), the `item`, `device`, `user`, `position_seconds` and the server's `session` id. Observe it to react to watching as it happens: dim the lights when a film starts, note where a show was left. For what was watched, observe `watching::on-watch` instead: it is raised at most once per change to the history, from every service, and the history itself is what `watching::history::list` reads back.
 
 ```ts
 import { Effect } from "effect";

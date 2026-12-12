@@ -56,9 +56,9 @@ Entry `watching` in iii's configuration worker, changed with `configuration::set
 | `watching::history::list`, `watching::history::get` | The history, newest first, filtered; one play | `NoSuchPlay`, `HistoryUnavailable` |
 | `watching::history::correct`, `watching::history::forget` | Change a play; take it out for good | `NoSuchPlay`, `HistoryUnavailable` |
 | `watching::history::import` | Read a service's own history into this one, 1000 plays a call unless `most` says otherwise | `NotOffered`, `NotPossible`, `ServiceFailed`, `NoProvider`, `HistoryUnavailable` |
-| `watching::on-watch` | The event raised for every change to the history |  |
+| `watching::on-watch` | The event raised at most once for each change to the history |  |
 
-`NotOffered` names something the person can do in the service's own app that this route cannot do yet, why, and the route planned. `NotPossible` names something the service itself does not do, and why. `ServiceFailed` carries a `code` and, when only the person can fix it, a `sign_in_url`; the layer knows `sign_in_required`, `account_not_found`, `refused`, `unavailable`, `unexpected` and `not_found`, and a service may send a snake_case code of its own (such as `quota_exceeded`), which a caller that does not know it treats as `unexpected`. `NoProvider` means no worker on the engine serves that service's function.
+`NotOffered` names something the person can do in the service's own app that the backend does not do, why, and the route it needs. `NotPossible` names something the service itself does not do, and why. `ServiceFailed` carries a `code` and, when only the person can fix it, a `sign_in_url`; the layer knows `sign_in_required`, `account_not_found`, `refused`, `unavailable`, `unexpected` and `not_found`, and a service may send a snake_case code of its own (such as `quota_exceeded`), which a caller that does not know it treats as `unexpected`. `NoProvider` means no worker on the engine serves that service's function.
 
 ## The shapes
 
@@ -111,7 +111,7 @@ export const listsLive = implement(
       /* one request through connect, mapped to the List shape */
     )
 );
-// Something the service's own app does that no route reaches yet: say why, and the route planned.
+// Something the service's own app does that this worker does not: say why, and the route it needs.
 export const progressLive = implement(watching.progress, () =>
   Effect.fail(
     new NotOffered({
@@ -137,6 +137,16 @@ serve(
 **Versions.** `CONTRACT_VERSION` is 1, the contract as first published (every read naming its `account` included). An addition a backend may ignore (a new optional input or output field, a new operation) keeps it; anything else raises it. The layer asks only backends that answer `<service>::watching::version` with its own version, on every call: one on an older version (or none) is reported as `backend_outdated`, one on a newer version as `layer_outdated` (a problem, or a `ServiceFailed` with that code for a call to one service), and neither is called, so a mismatch degrades to a named problem rather than a wrong answer or a change it misreads. A version is read once a minute at most, so for up to a minute after a backend is updated to another version the layer still calls it as before.
 
 **Deadlines.** Each service gets `service_timeout_seconds` for its part of a call, asking its version included: asking the version may take at most a quarter of it, and the service's calls get whatever is left (all of it when its version was already known). In a call to several services each runs on its own deadline, so a slow one never shortens another's. An import gives each page the remainder left after the version, so an import of many pages takes longer than the setting in all. A version that does not come in time is `timed_out`, not outdated.
+
+**Events.** A backend that raises events about content in the service (a new release, a change to a list) follows these rules:
+
+- **At least once, never promised exactly once.** It raises an event first and then records that it did by compare-and-set, so a crash or a lost record between the two raises it again rather than losing it.
+- **An `event_id` that depends only on the change itself,** the same in every copy and different for every change, which a subscriber that must act once deduplicates on. For a release it is the service, account and item. For a change of state it is the record and something that only grows: the service's own change time or version for that record where it has one, otherwise a counter kept with the record and advanced by the same compare-and-set that records the change. It is never built from the states themselves, which repeat when a state goes back and forth, nor from anything a single look may fail to fetch.
+- **A starting point, then only what was raised.** A backend's first look records what already exists as its starting point and raises nothing for it. After that, only what was raised is recorded as seen; something that does not yet qualify (a broadcast still live) is not recorded.
+- **Nothing lost silently.** A look that could not record what it raised, or that skipped something it could not read, says so on its wide event with a code.
+- **Bounded raising again.** When recording keeps failing, the backend stops raising the same events after a number of looks its README names, and reports the failure with a code.
+
+A signal of the moment is not such an event and carries no `event_id`. `watching::on-watch` is raised at most once for each change to the history, right after it is written. A raise that fails is logged with a warning and dropped, and a crash between the write and the raise loses it; the history itself is what `watching::history::list` reads back. A backend's play signal, such as Plex's `plex::on-play`, is also a signal of the moment with no `event_id`; the backend's README says when it is raised.
 
 **A backend in another language.** Any iii worker can be one: register the functions above with the request and response formats of the contract, answer `{"version": 1}` from `version`, answer each read with the `account` it read through (the default's name when none was named), and answer successes as plain JSON. To fail with one of the contract's failures, fail the invocation (with whatever error code the SDK uses; iii passes it on as `invocation_failed`) and make its message exactly this JSON, compact on one line, beginning with `{"iii-effect":1,`, `origin` being the id of the function that was called:
 
