@@ -39,6 +39,7 @@ Layers and tools beside iii's own workers.
 | [dropout](workers/dropout) | Dropout behind the watching layer, where every function that reads or changes something in Dropout refuses with NotOffered and names the web sessions route it needs, or with NotPossible where Dropout has no control for it. |
 | [events](workers/events) | Makes the engine's wide events searchable by any field. |
 | [gateway](workers/gateway) | The model front door in front of CLIProxyAPI. Relays model traffic and records each turn, and reads accounts with their limits, models and usage. |
+| [health](workers/health) | Health and body data from every source as one set of primitives, kept in the engine and synced, with samples, daily summaries, sleep, workouts and what changed since. |
 | [mcp-apps](workers/mcp-apps) | Offers each app's functions that have a view to MCP hosts, one MCP address per app. |
 | [media](workers/media) | Gets video and audio from a link - its details, the file, its captions and its speech put into words. |
 | [migros](workers/migros) | Migros's online shop as functions, from catalogue and the usual items through cart, slots and checkout behind approval to orders and Cumulus. |
