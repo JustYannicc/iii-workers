@@ -16,12 +16,38 @@ export const HELPER_IMPORT = `import "${HELPER}";`;
 const ENTRY = "src/index.ts";
 
 const isComment = (line: string) => /^\s*(?:\/\/|\/\*|\*)/u.test(line);
+/** The line without a trailing `// …` comment. */
+const code = (line: string) => line.replace(/(?:^|\s)\/\/.*$/u, "");
 
-/** Whether a line touches the switch through the environment rather than the helper. */
+const TOUCHES = [
+  // `process.env.X`, `env.X` (from node:process), `env?.X`, `process.env["X"]`, `delete …`.
+  new RegExp(
+    `\\.${SWITCH}\\b|(?:[\\w$)\\]]|\\?\\.)\\s*\\[\\s*["'\`]${SWITCH}["'\`]\\s*\\]`,
+    "u"
+  ),
+  // `const { X } = process.env`.
+  new RegExp(`\\b${SWITCH}\\b[^=]*\\}\\s*=\\s*(?:process\\.)?env\\b`, "u"),
+  // Effect's `Config.string("X")`.
+  new RegExp(`\\bConfig\\.\\w+\\(\\s*["'\`]${SWITCH}`, "u"),
+  // `Object.assign(process.env, { X: … })`, `Reflect.set(process.env, "X", …)` on one line.
+  new RegExp(
+    `\\b(?:Object|Reflect)\\.\\w+\\(\\s*(?:process\\.)?env\\b.*\\b${SWITCH}\\b`,
+    "u"
+  ),
+];
+
+/**
+ * Whether a line sets or reads the switch through the environment rather than the helper. Prose,
+ * a list of names and a child process's `{ ...process.env, X: "1" }` do not count.
+ */
 export const touchesSwitch = (line: string): boolean =>
-  !isComment(line) &&
-  line.includes(SWITCH) &&
-  /\bprocess\.env\b|\bConfig\.\w+\(/u.test(line);
+  !isComment(line) && TOUCHES.some((touch) => touch.test(code(line)));
+
+/** Whether `text` imports the helper, for its effect or for `payloadsOffTraces`. */
+const importsHelper = (text: string) =>
+  /\bfrom\s*["']iii-effect\/private["']|^\s*import\s*["']iii-effect\/private["']/mu.test(
+    text
+  );
 
 const FIX = `Fix: remove it and put \`${HELPER_IMPORT}\` at the top of ${ENTRY} (node scripts/trace-payloads-codemod.ts does both); to read the switch, \`payloadsOffTraces\` from ${HELPER}`;
 
@@ -40,14 +66,11 @@ export const tracePayloadProblems = (
           : []
       )
   );
-  const usesHelper = files.some((file) => file.text.includes(`"${HELPER}"`));
+  const usesHelper = files.some((file) => importsHelper(file.text));
   const entry = files.find((file) => file.path === ENTRY);
-  const entryImports = entry?.text
-    .split("\n")
-    .some((line) => line.trim() === HELPER_IMPORT);
   return [
     ...byHand,
-    ...(usesHelper && entryImports !== true
+    ...(usesHelper && (entry === undefined || !importsHelper(entry.text))
       ? [
           `${HELPER} is imported, but not by ${ENTRY}, where it says this worker keeps payloads out of traces. Fix: \`${HELPER_IMPORT}\` at the top of ${ENTRY}`,
         ]
