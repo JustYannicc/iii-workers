@@ -88,3 +88,5 @@ The greeter's page is 64 KB gzipped: Effect's runtime, Schema and atoms, and a f
 It covers pages in iii's console. The atoms, `query` and `action` need only an `IIIWorker`, which `consoleWorker` provides there.
 
 A page can call any function by id: `consoleWorker` passes every call to the console tab's client, as iii's own pages do, so a page keeps to its own worker's functions by convention. Scoping a page to its worker would be the console's change.
+
+The other way round, any worker can call the functions a page calls: the engine names a console tab's calls `browser:<random>`, and nothing marks which worker's page made them. A function only the page (or the worker's views) calls says `callers: "app"` on its contract, and its worker refuses other workers, agents' sessions and `iii call`, though not another worker's page, which calls under the same tab's `browser:` name; `private: true` would refuse the page too. [`iii-effect`'s README](../iii-effect/README.md#who-may-call-it) has the measured table.

@@ -96,6 +96,24 @@ await test("a function needs the worker's prefix, a description and typed schema
   ]);
 });
 
+await test("a function marked for views says who may call it", () => {
+  assert.deepEqual(
+    functionProblems(
+      [
+        fn("notes::shout", { appOnly: true }),
+        fn("notes::confirm", { appOnly: true, callers: "app" }),
+        fn("notes::peek", { appOnly: true, callers: "any" }),
+        fn("notes::on-shout", { appOnly: true, private: true }),
+        fn("notes::list"),
+      ],
+      ["notes"]
+    ),
+    [
+      'notes::shout is marked visibility: ["app"], which hides it from the model and refuses nobody: any worker, an agent\'s session and iii call still reach it',
+    ]
+  );
+});
+
 await test("a function may not take a namespace a stock worker owns", () => {
   assert.deepEqual(functionProblems([fn("email::send")], ["email"]), [
     "email::send is in email::, which a stock iii worker owns",

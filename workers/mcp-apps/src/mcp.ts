@@ -1,8 +1,14 @@
 // One app's MCP endpoint: stateless Streamable HTTP (a POST in, one JSON answer out). The app's
 // functions are read from the engine on every request, so a worker that comes or goes shows
 // without a restart; rpc.ts answers each JSON-RPC message.
-import { Duration, Effect, Exit } from "effect";
-import { call, EvlogLogger, implement } from "iii-effect";
+import { Config, Duration, Effect, Exit } from "effect";
+import {
+  call,
+  callerIs,
+  CurrentInvocation,
+  EvlogLogger,
+  implement,
+} from "iii-effect";
 
 import { mcp } from "./contracts.ts";
 import { functionsList } from "./engine.ts";
@@ -10,6 +16,17 @@ import { offerOfServer, serverOf } from "./mcp-client.ts";
 import { isRecord, offerOf } from "./offer.ts";
 import { handle } from "./rpc.ts";
 import { settings } from "./settings.ts";
+
+/**
+ * The worker the door answers, by the engine's name for it: iii's http worker, which runs the
+ * route. Set by whoever runs the engine (`MCP_APPS_HTTP_WORKER`), never by a setting, since any
+ * worker can write a setting.
+ */
+const httpWorker = Config.String("MCP_APPS_HTTP_WORKER").pipe(
+  Config.withDefault(""),
+  Effect.map((named) => (named.trim() === "" ? "http" : named.trim())),
+  Effect.orElseSucceed(() => "http")
+);
 
 const reply = (status: number, body?: unknown) => ({
   body: body === undefined ? "" : JSON.stringify(body),
@@ -39,8 +56,19 @@ export const mcpLive = implement(mcp, (request) =>
   Effect.gen(function* door() {
     const log = yield* EvlogLogger;
     const app = request.path_params.app ?? "";
-    const current = yield* settings.get;
     log.set({ door: { app } });
+    // An app's functions see the door as their caller, and a function its app alone may call
+    // (callers: "app") lets the door in. So the door answers the http worker only: another worker
+    // or `iii call` handing it a request would otherwise pass as a view.
+    const http = yield* httpWorker;
+    const invoked = (yield* CurrentInvocation) !== undefined;
+    if (!invoked || !(yield* callerIs((worker) => worker === http))) {
+      log.set({ door: { refused: "caller" } });
+      return reply(403, {
+        error: `the door answers iii's ${http} worker only: reach it over HTTP`,
+      });
+    }
+    const current = yield* settings.get;
     if (!originAllowed(request.headers, current.origins)) {
       log.set({ door: { refused: "origin" } });
       return reply(403, { error: "this page may not use the door" });

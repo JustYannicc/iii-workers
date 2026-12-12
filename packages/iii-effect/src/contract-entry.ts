@@ -4,6 +4,7 @@
 export { defineFunction, Facts } from "./contract.ts";
 export type {
   AnySpec,
+  Callers,
   FunctionSpec,
   GuardDeclaration,
   GuardFacts,

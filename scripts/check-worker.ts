@@ -127,6 +127,9 @@ const checkWorker = async (folder: string): Promise<string[]> => {
       description: text(form.description),
       hidden: isInternal(spec) || isInternal(form.metadata),
       id: spec.id,
+      appOnly:
+        spec.visibility !== undefined && !spec.visibility.includes("model"),
+      callers: spec.callers,
       private: spec.private,
       requestFormat: form.request_format,
       responseFormat: form.response_format,

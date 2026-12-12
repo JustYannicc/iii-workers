@@ -25,5 +25,5 @@ The smallest complete worker: it connects to the engine, registers four function
 
 - `greeter::greet` — return a greeting for the given name. A blank name fails with `BlankName`.
 - `greeter::welcome` — greet the given name through `greeter::greet` and welcome them. A blank name fails with `BlankName`.
-- `greeter::shout` — put a message in capitals. Only the greeting's view calls it; MCP hosts do not offer it to agents.
+- `greeter::shout` — put a message in capitals. Only the greeting's view calls it; MCP hosts do not offer it to agents, and the worker refuses another worker or an agent's session with `denied`.
 - `greeter::compose` — ask a model, through the engine's model router, for a one-line greeting. Fails with `NoModel` until the setting `model` names one, and with `ModelFailed` when the model does not answer.

@@ -14,6 +14,10 @@ export interface Registered {
   readonly private: boolean;
   /** Plumbing kept out of default listings (`metadata: { internal: true }`): a hook, a route's target. */
   readonly hidden: boolean;
+  /** Its `visibility` leaves out the model (`["app"]`): MCP hosts list it for the app's views only. */
+  readonly appOnly?: boolean;
+  /** Who may call it, as its contract says (`callers`); absent when it says nothing. */
+  readonly callers?: string | undefined;
 }
 
 /** The keys iii's manifest reference, the registry and iii's own workers use. */
@@ -203,6 +207,14 @@ export const functionProblems = (
     if (!prefixes.some((prefix) => fn.id.startsWith(`${prefix}::`))) {
       problems.push(
         `${fn.id} does not start with ${prefixes.join(":: or ")}::. Fix: rename it under the worker's own prefix`
+      );
+    }
+    // visibility only hides a function from the model; any worker, an agent's session and iii
+    // call still reach it. A function marked for views says whether that matters.
+    // A private function already refuses every caller but its worker.
+    if (fn.appOnly === true && !fn.private && fn.callers === undefined) {
+      problems.push(
+        `${fn.id} is marked visibility: ["app"], which hides it from the model and refuses nobody: any worker, an agent's session and iii call still reach it. Fix: callers: "app" on its contract, so serve refuses every caller but the worker, its page and its views; or callers: "any" when another worker calling it is fine`
       );
     }
     if (fn.description.trim() === "") {

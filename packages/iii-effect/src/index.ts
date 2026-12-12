@@ -1,6 +1,7 @@
 // Write iii workers in Effect, with one evlog wide event per function invocation.
 export { defineFunction, Facts } from "./contract.ts";
 export type {
+  Callers,
   FunctionSpec,
   GuardDeclaration,
   GuardFacts,
@@ -35,6 +36,7 @@ export type {
 } from "./service.ts";
 // The invocation a handler runs in, with the worker that called it (as the engine names it).
 export { CurrentInvocation } from "./service.ts";
+export { appCaller, callerIs, CONSOLE_PREFIX, VIEW_DOOR } from "./caller.ts";
 export { CallFailed, ObserveFailed } from "./failures.ts";
 export { EvlogLogger } from "evlog/effect";
 export { defineSession } from "./session.ts";

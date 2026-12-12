@@ -35,6 +35,8 @@ Entry `mcp-apps` in iii's configuration worker. Change it with `configuration::s
 | `origins` | `[]` | Browser pages that may use the door, by origin, such as a browser MCP host's own page. MCP hosts that call from their own process (T3 Code, Claude Code, VS Code) send no origin and need none |
 | `callTimeoutSeconds` | `30` | How long a tool call or a view read may take |
 
+One choice is not a setting, because any worker can write a settings entry: the worker the door answers, by the engine's name for it, is `MCP_APPS_HTTP_WORKER` in the door's environment, `http` when unset.
+
 ## What an address offers
 
 Read from the engine on every request, so a worker that connects or leaves shows at once:
@@ -62,7 +64,7 @@ MCP hosts let a view call only the server that showed it, and each app has its o
 - a read-only function runs;
 - any other function open to both is offered with `visibility: ["model"]`, and MCP hosts that follow the standard refuse it to a view.
 
-The door cannot tell a view's call from the model's: MCP hosts forward both alike. The third rule holds only in MCP hosts that enforce visibility (T3 Code does; the reference host forwards every call). A view-only function must therefore do nothing an agent of the same app could not be allowed to do.
+The door cannot tell a view's call from the model's: MCP hosts forward both alike. The third rule holds only in MCP hosts that enforce visibility (T3 Code does; the reference host forwards every call). A view-only function must therefore do nothing an agent of the same app could not be allowed to do. `visibility` refuses nobody outside the door either: another worker or an agent's session calls the function directly. A function only its app calls says `callers: "app"` on its contract, and its worker then refuses every caller but itself, its page and this door; a `private` function is never offered here. Since that lets the door in, the door answers only iii's http worker, the one that runs its route: another worker or `iii call` calling `mcp-apps::mcp` is refused with 403, and so cannot relay through it that way; over HTTP any client, a worker included, passes as a view. Whoever runs the engine names that worker in the door's environment, `MCP_APPS_HTTP_WORKER` (`http` when unset), never in a setting, which any worker can write. Both checks are by name, not identity: a worker that connects as `http` while the stock http worker is down passes the door's, and one that connects as `mcp-apps` while the door is down passes an app's.
 
 ## Functions
 
@@ -78,7 +80,7 @@ Wherever iii's `http` worker can be reached, and nowhere else. On an engine whos
 
 ## Permissions
 
-Agents call the door through an MCP host, never `mcp-apps::mcp` directly; only the `http` worker should run it. `mcp-apps::on-config-change` re-reads the settings; agents may not call it.
+Agents call the door through an MCP host, never `mcp-apps::mcp` directly; it answers only the `http` worker (`MCP_APPS_HTTP_WORKER`), and refuses anyone else with 403. `mcp-apps::on-config-change` re-reads the settings; agents may not call it.
 
 ## Observability
 

@@ -48,7 +48,7 @@ Entry `greeter` in iii's configuration worker. Change it with `configuration::se
 
 ## View
 
-`greeter::greet` has a view, `views/greet.html`: MCP hosts that call it through [`mcp-apps`](https://github.com/JustYannicc/iii-workers/tree/main/workers/mcp-apps) at `/mcp/greeter` draw the greeting with a "Shout it" button, which calls `greeter::shout`. `greeter::shout` is marked for views only (`visibility: ["app"]`), so MCP hosts do not offer it to the model. `greeter::ui-read` hands out the view's HTML.
+`greeter::greet` has a view, `views/greet.html`: MCP hosts that call it through [`mcp-apps`](https://github.com/JustYannicc/iii-workers/tree/main/workers/mcp-apps) at `/mcp/greeter` draw the greeting with a "Shout it" button, which calls `greeter::shout`. `greeter::shout` is marked for views only (`visibility: ["app"]`), so MCP hosts do not offer it to the model, and for the app only (`callers: "app"`), so the worker refuses another worker, an agent's session and `iii call` with `denied`. Anyone who reaches greeter's `mcp-apps` address calls it as the view does, which is fine for putting a message in capitals. `greeter::ui-read` hands out the view's HTML.
 
 ## Console page
 
@@ -56,7 +56,7 @@ A **Greeter** page in iii's console: type a name, see the greeting `greeter::gre
 
 ## Permissions
 
-`greeter::greet`, `greeter::welcome` and `greeter::shout` are pure, so agents may call them without approval; `greeter::compose` changes nothing but spends tokens, and is allowed too; so may `greeter::ui-read`, which only hands out the view, and `greeter::ui-content`, which only hands out the console page. Allowing `compose` suits a template; a real worker decides deliberately whether an agent may spend its model's tokens without approval. `greeter::on-config-change` re-reads the settings when the configuration worker reports a change; agents may not call it.
+`greeter::greet` and `greeter::welcome` are pure, so agents may call them without approval; `greeter::shout` is denied, since only the app calls it and the worker refuses an agent's session anyway; `greeter::compose` changes nothing but spends tokens, and is allowed too; so may `greeter::ui-read`, which only hands out the view, and `greeter::ui-content`, which only hands out the console page. Allowing `compose` suits a template; a real worker decides deliberately whether an agent may spend its model's tokens without approval. `greeter::on-config-change` re-reads the settings when the configuration worker reports a change; agents may not call it.
 
 ## Observability
 
@@ -74,7 +74,7 @@ What `greeter::compose` sends to the model (the prompt with the name in it) and 
 | A handler in Effect, with its business key on the wide event | `src/greet.ts` (`greetLive`) |
 | A call to another function through its contract, its failures passed on typed | `src/greet.ts` (`welcomeLive` calls `greet`) |
 | A setting a person changes while the worker runs, read on each call | `src/settings.ts`, read in `src/greet.ts` |
-| A view: one HTML file, `view:` on the contract, a function only the view calls (`visibility: ["app"]`), a function that changes nothing (`readOnly`) | `views/greet.html`, `src/contracts.ts` (`greet`, `shout`) |
+| A view: one HTML file, `view:` on the contract, a function only the view calls (`visibility: ["app"]` hides it from the model, `callers: "app"` refuses every other caller), a function that changes nothing (`readOnly`) | `views/greet.html`, `src/contracts.ts` (`greet`, `shout`) |
 | Contracts other workers and the worker's own pages import, from `iii-effect/contract`, which needs no Node | `package.json` (`exports: ./contracts`), `src/contracts.ts` |
 | A page in iii's console: iii's components, `setup(host)`, built by iii's own driver (scope, tokens, strict lint), served by `consolePage` | `ui/page.tsx`, `ui/build.mjs`, `ui/styles.css`, `src/index.ts` |
 | A page's state, reads and calls as Effect atoms over the worker's contracts: a read kept current by observing a function (`query`), a call (`action`), a control driven by `useAtom` with no adapter | `ui/src/state.ts`, `ui/src/page.tsx` |

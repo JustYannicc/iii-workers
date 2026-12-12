@@ -55,8 +55,10 @@ export const shout = defineFunction({
   id: "greeter::shout",
   input: Message,
   output: Message,
+  // Only the app calls it: the worker, its page and its views. serve refuses every other caller.
+  callers: "app",
   readOnly: true,
-  // Only the app's views call it; MCP hosts hide it from the model.
+  // MCP hosts hide it from the model. A listing hint only: callers is what refuses.
   visibility: ["app"],
 });
 

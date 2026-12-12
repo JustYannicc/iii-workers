@@ -22,19 +22,22 @@ import { settings } from "../src/settings.ts";
 // the wide events they leave.
 const run = async <A, E>(
   effect: Effect.Effect<A, E, IIIWorker>,
-  greeting = "Hello"
+  greeting = "Hello",
+  caller?: { readonly worker: string }
 ) => {
   const events: WideEvent[] = [];
+  const onEvent = (event: WideEvent) => {
+    events.push(event);
+  };
   const worker = serve(greetLive, welcomeLive, shoutLive).pipe(
     Layer.provide(settings.of({ greeting, model: "" })),
     Layer.provide(viewFiles(new URL("../views/", import.meta.url))),
     Layer.provideMerge(
-      testLayer({
-        name: manifest.name,
-        onEvent: (event) => {
-          events.push(event);
-        },
-      })
+      testLayer(
+        caller === undefined
+          ? { name: manifest.name, onEvent }
+          : { caller, name: manifest.name, onEvent }
+      )
     )
   );
   const result = await Effect.runPromise(
@@ -82,10 +85,45 @@ await test("welcome passes BlankName on, typed, with no stack in either event", 
   }
 });
 
-await test("shout puts the message in capitals", async () => {
-  const { result } = await run(call(shout, { message: "Hello, Ada" }));
+await test("shout puts the message in capitals for the view, through mcp-apps", async () => {
+  const { result } = await run(
+    call(shout, { message: "Hello, Ada" }),
+    "Hello",
+    { worker: "mcp-apps" }
+  );
   assert.ok(result._tag === "Success");
   assert.deepEqual(result.success, { message: "HELLO, ADA" });
+});
+
+await test("shout answers the worker's page in iii's console, which connects as browser:", async () => {
+  const { result } = await run(call(shout, { message: "hi" }), "Hello", {
+    worker: "browser:4d58c11a",
+  });
+  assert.ok(result._tag === "Success");
+});
+
+/** shout called by `caller`, or with no caller named: refused as `denied`, the refusal on its event. */
+const refusedShout = async (caller?: { readonly worker: string }) => {
+  const { events, result } = await run(
+    call(shout, { message: "hi" }),
+    "Hello",
+    caller
+  );
+  assert.ok(result._tag === "Failure");
+  assert.equal(result.failure._tag, "CallFailed");
+  assert.equal(result.failure.code, "denied");
+  assert.match(result.failure.message, /callers: "app"/u);
+  assert.deepEqual(events[0]?.callers, {
+    refused: caller?.worker ?? "unnamed",
+  });
+};
+
+await test("shout refuses another worker, such as an agent's harness", async () => {
+  await refusedShout({ worker: "harness" });
+});
+
+await test("shout refuses a call the engine names no caller for", async () => {
+  await refusedShout();
 });
 
 await test("the worker hands out greet's view, which calls greeter::shout", async () => {

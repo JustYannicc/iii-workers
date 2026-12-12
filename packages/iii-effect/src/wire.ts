@@ -22,7 +22,7 @@ export class InvalidInput extends Data.TaggedError("InvalidInput")<{
   readonly message: string;
 }> {}
 
-/** The rules denied the call. Becomes `CallFailed{code: "denied"}` for the caller. */
+/** The rules, or a contract's `callers`, denied the call. Becomes `CallFailed{code: "denied"}` for the caller. */
 export class Denied extends Data.TaggedError("Denied")<{
   readonly message: string;
 }> {}
