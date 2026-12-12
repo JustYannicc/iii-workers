@@ -1,0 +1,67 @@
+# Agent permissions for the twitch worker. First match wins.
+#
+# The settings hook is the worker's own: no agent calls it. Reading changes nothing, so an agent
+# may read without approval: followed channels, videos, clips, search, subscriptions, a channel's
+# schedule, the top categories, blocks, the chat colour, emotes, chat, whispers, predictions,
+# channel points, Bits, drops, Prime Gaming loot and a hype train; these functions are also
+# marked readOnly in their contracts, as is playing a video, which refuses. Everything that acts
+# in the person's name is left out and needs approval: writing in chat, clipping, blocking, the
+# chat colour, the bio, following a channel or a category, the notification bell, whispering,
+# predicting, redeeming, voting, claiming a drop or loot, reporting, moderating, the person's own channel,
+# extensions and account settings; and cheering, subscribing, Prime subs, Bits, Turbo and charity,
+# which spend what is theirs.
+# Those that send something to someone else in the person's name or spend what is theirs
+# (chat::send, clips::create, chat-color::set, profile::set, whispers::send, follows::set, reports::send,
+# moderation::act, polls::vote, channel::update, account-settings::change, channel-points::redeem,
+# predictions::predict, bits::cheer, bits::buy, subscriptions::buy, subscriptions::prime,
+# turbo::buy, charity::donate, extensions::use) also refuse unless the person approved exactly
+# that call (package person-approval): the deployment puts them in approval-gate's always_ask.
+# What the person reads about such a call (<function>::describe) changes nothing.
+# The twitch::watching::… functions are internal: agents reach them through watching::, whose own
+# permissions decide.
+#
+# No process loads this file at runtime: the live policy is the approval-gate configuration
+# entry of the deployment. This file records the posture the worker is written for.
+version: 1
+
+rules:
+  - "!twitch::on-config-change"
+  - twitch::streams::followed
+  - twitch::videos::list
+  - twitch::channels::search
+  - twitch::subscriptions::check
+  - twitch::clips::list
+  - twitch::blocks::list
+  - twitch::chat-color::get
+  - twitch::emotes::list
+  - twitch::chat::read
+  - twitch::whispers::list
+  - twitch::predictions::get
+  - twitch::channel-points::get
+  - twitch::schedule::get
+  - twitch::categories::top
+  - twitch::bits::get
+  - twitch::drops::list
+  - twitch::prime-loot::list
+  - twitch::hype-train::get
+  - twitch::videos::play
+  - twitch::chat::send::describe
+  - twitch::clips::create::describe
+  - twitch::whispers::send::describe
+  - twitch::channel-points::redeem::describe
+  - twitch::bits::cheer::describe
+  - twitch::subscriptions::buy::describe
+  - twitch::follows::set::describe
+  - twitch::predictions::predict::describe
+  - twitch::bits::buy::describe
+  - twitch::turbo::buy::describe
+  - twitch::subscriptions::prime::describe
+  - twitch::charity::donate::describe
+  - twitch::reports::send::describe
+  - twitch::moderation::act::describe
+  - twitch::profile::set::describe
+  - twitch::polls::vote::describe
+  - twitch::channel::update::describe
+  - twitch::account-settings::change::describe
+  - twitch::extensions::use::describe
+  - twitch::chat-color::set::describe

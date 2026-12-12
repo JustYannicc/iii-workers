@@ -14,6 +14,7 @@ import type { Schema } from "effect";
 import { contractTexts, isContract, schemaTexts } from "./contract-text.ts";
 import type { Contract } from "./contract-text.ts";
 import * as layer from "./contracts.ts";
+import { providerContracts } from "./provider.ts";
 import {
   fileText,
   filesUnder,
@@ -156,7 +157,12 @@ export const identifiersIn = (texts: readonly Text[]): Set<string> =>
  * identifiers its descriptions write.
  */
 export const layerNames = (): Set<string> => {
-  const own = contractTexts(Object.values(layer).filter(isContract));
+  // The layer's own functions, and the releases a service behind it answers: `skipped`, which a
+  // backend answers because the contract asks for it, is the layer's name.
+  const own = contractTexts([
+    ...Object.values(layer).filter(isContract),
+    providerContracts("layer").releases,
+  ]);
   return new Set([
     ...own.names,
     ...own.definitions,

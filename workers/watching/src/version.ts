@@ -153,6 +153,7 @@ const RESERVED = new Set([
   "backend_outdated",
   "layer_outdated",
   "cut_short",
+  "skipped",
 ]);
 
 /** A service's own failure code as the layer passes it on: its own, or `unexpected` for a reserved one. */

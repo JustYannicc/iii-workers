@@ -147,6 +147,10 @@ const make = (service: string) => {
         account: used,
         items: Schema.Array(Item),
         next_cursor: NextCursor,
+        skipped: optional(
+          Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+          "Sources the service would not show, left out of this answer."
+        ),
       }),
       readOnly: true,
     }),
