@@ -1,7 +1,8 @@
-// Changing the membership spends the person's money, and nothing serves its route: it refuses with
-// NotOffered at once, before anything is asked of approval-gate. However the gate decided (a hold,
-// a standing rule, its permissive mode, no guard, or the person's exact allow), the call refuses
-// with NotOffered, no allow is spent, and nothing is sent. A call the rules hold never runs.
+// Changing the membership spends the person's money, and following a creator acts as the person
+// where the creator may see it; nothing serves either route, so each refuses with NotOffered at
+// once, before anything is asked of approval-gate. However the gate decided (a hold, a standing
+// rule, its permissive mode, no guard, or the person's exact allow), the call refuses with
+// NotOffered, no allow is spent, and nothing is sent. A call the rules hold never runs.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
@@ -23,10 +24,13 @@ import {
   changeMembership,
   describeMembershipChange,
   NotOffered,
+  setFollowing,
 } from "../src/contracts.ts";
 import {
   describeMembershipChangeLive,
   moneyLive,
+  sending,
+  sendingLive,
   spending,
 } from "../src/functions.ts";
 import { reasonFor, refusals, ROUTE } from "../src/refusals.ts";
@@ -65,21 +69,67 @@ const ranFunction = Schema.decodeUnknownOption(
 );
 const FROM_SESSION = { metadata: { __harness_session: SESSION } };
 
+/** The follow a person would approve. */
+const FOLLOW = {
+  account: "personal",
+  channel: "some-creator",
+  following: true,
+} as const;
+
 /**
- * The membership change on the worker as it is served (behind the guard, the rules answering
- * `decision`) or with no guard at all, with approval-gate's receipts standing in as the gate
- * decided (`mode`). The call is made as the agent harness makes it. What it failed with, what the
- * rules were told, what was asked of the gate and how many allows it still holds, and the
- * functions that ran.
+ * A function that acts in the person's name and refuses, as the worker serves it: how the gate
+ * stand-in holds the person's exact allow for the call or decides on it, the call the harness
+ * makes, the refusal it answers, and the worker behind the rules' guard and with none.
  */
-const attempt = async (decision: Decision | "no guard", mode: Mode) => {
+const SUBJECTS = {
+  "the follow": {
+    allow: (gate: GateStandIn) => {
+      gate.allow(setFollowing, FOLLOW, SESSION);
+    },
+    attempt: () => Effect.flip(call(setFollowing, FOLLOW, FROM_SESSION)),
+    decideFor: (gate: GateStandIn, mode: Mode) => {
+      gate.decide(mode, SESSION, setFollowing.id, FOLLOW);
+    },
+    guarded: sending,
+    id: setFollowing.id,
+    refusal: refusals.follow,
+    unguarded: serve(...sendingLive),
+  },
+  "the membership change": {
+    allow: (gate: GateStandIn) => {
+      gate.allow(changeMembership, CHANGE, SESSION);
+    },
+    attempt: () => Effect.flip(call(changeMembership, CHANGE, FROM_SESSION)),
+    decideFor: (gate: GateStandIn, mode: Mode) => {
+      gate.decide(mode, SESSION, changeMembership.id, CHANGE);
+    },
+    guarded: spending,
+    id: changeMembership.id,
+    refusal: refusals.membershipChange,
+    unguarded: serve(...moneyLive),
+  },
+} as const;
+type Subject = keyof typeof SUBJECTS;
+
+/**
+ * `subject` on the worker as it is served (behind the guard, the rules answering `decision`) or
+ * with no guard at all, with approval-gate's receipts standing in as the gate decided (`mode`).
+ * The call is made as the agent harness makes it. What it failed with, what the rules were told,
+ * what was asked of the gate and how many allows it still holds, and the functions that ran.
+ */
+const attempt = async (
+  subject: Subject,
+  decision: Decision | "no guard",
+  mode: Mode
+) => {
+  const served = SUBJECTS[subject];
   const asked: (string | undefined)[] = [];
   const events: WideEvent[] = [];
   const gate = new GateStandIn();
   if (mode === "person_allows") {
-    gate.allow(changeMembership, CHANGE, SESSION);
+    served.allow(gate);
   } else {
-    gate.decide(mode, SESSION, changeMembership.id, CHANGE);
+    served.decideFor(gate, mode);
   }
   const rules = serve(
     implement(decide, (question) =>
@@ -89,8 +139,8 @@ const attempt = async (decision: Decision | "no guard", mode: Mode) => {
       })
     )
   );
-  const money = decision === "no guard" ? serve(...moneyLive) : spending;
-  const worker = Layer.mergeAll(money, rules, serve(gate.consume)).pipe(
+  const acting = decision === "no guard" ? served.unguarded : served.guarded;
+  const worker = Layer.mergeAll(acting, rules, serve(gate.consume)).pipe(
     Layer.provide(settings.of({ include_podcasts: true })),
     Layer.provideMerge(
       testLayer({
@@ -103,9 +153,7 @@ const attempt = async (decision: Decision | "no guard", mode: Mode) => {
     )
   );
   const failure = await Effect.runPromise(
-    Effect.flip(call(changeMembership, CHANGE, FROM_SESSION)).pipe(
-      Effect.provide(worker)
-    )
+    served.attempt().pipe(Effect.provide(worker))
   );
   const ran = events.map((event) =>
     Option.getOrUndefined(
@@ -115,27 +163,35 @@ const attempt = async (decision: Decision | "no guard", mode: Mode) => {
   return { asked, events, failure, gate, ran };
 };
 
-await test("a call the rules hold never runs", async () => {
-  const { asked, events, failure, gate, ran } = await attempt(HOLD, "hold");
-  assert.ok(failure instanceof CallFailed);
-  assert.equal(failure.code, "held");
-  assert.deepEqual(asked, ["write"]);
-  assert.ok(events.every(({ nebula }) => nebula === undefined));
-  assert.deepEqual(gate.asked, []);
-  // The guard refuses inside the invocation, before its handler: the rules' question, then the call.
-  assert.deepEqual(ran, ["rules::decide", changeMembership.id]);
-});
+/** A call the rules hold never runs: the guard refuses it before its handler. */
+const heldNeverRuns = async (subject: Subject) => {
+  await test(`${subject}: a call the rules hold never runs`, async () => {
+    const { asked, events, failure, gate, ran } = await attempt(
+      subject,
+      HOLD,
+      "hold"
+    );
+    assert.ok(failure instanceof CallFailed);
+    assert.equal(failure.code, "held");
+    assert.deepEqual(asked, ["write"]);
+    assert.ok(events.every(({ nebula }) => nebula === undefined));
+    assert.deepEqual(gate.asked, []);
+    // The guard refuses inside the invocation, before its handler: the rules' question, then the call.
+    assert.deepEqual(ran, ["rules::decide", SUBJECTS[subject].id]);
+  });
+};
 
 /** However approval-gate decided, the call refuses with NotOffered and spends no allow. */
 const refusesWhatever = async (
+  subject: Subject,
   name: string,
   decision: Decision | "no guard",
   mode: Mode
 ) => {
-  await test(`a call after ${name} refuses with NotOffered, spends no allow and sends nothing`, async () => {
-    const { failure, gate, ran } = await attempt(decision, mode);
+  await test(`${subject}: a call after ${name} refuses with NotOffered, spends no allow and sends nothing`, async () => {
+    const { failure, gate, ran } = await attempt(subject, decision, mode);
+    const { id, refusal } = SUBJECTS[subject];
     assert.ok(failure instanceof NotOffered);
-    const { membershipChange } = refusals;
     assert.deepEqual(
       {
         capability: failure.capability,
@@ -143,8 +199,8 @@ const refusesWhatever = async (
         route: failure.route,
       },
       {
-        capability: membershipChange.capability,
-        reason: reasonFor(membershipChange),
+        capability: refusal.capability,
+        reason: reasonFor(refusal),
         route: ROUTE,
       }
     );
@@ -155,18 +211,33 @@ const refusesWhatever = async (
     // Nothing else ran: the rules' question, where there is a guard, and the refusal.
     assert.deepEqual(
       ran,
-      decision === "no guard"
-        ? [changeMembership.id]
-        : ["rules::decide", changeMembership.id]
+      decision === "no guard" ? [id] : ["rules::decide", id]
     );
   });
 };
 
-await refusesWhatever("a hold the gate kept", CONTINUE, "hold");
-await refusesWhatever("a standing rule", CONTINUE, "allow_rule");
-await refusesWhatever("the rules' permissive mode", CONTINUE, "full");
-await refusesWhatever("no guard at all", "no guard", "grant");
-await refusesWhatever("the person's exact allow", CONTINUE, "person_allows");
+/** Every case, for one subject: held by the rules, then each way the gate could have decided. */
+const everyCase = async (subject: Subject) => {
+  await heldNeverRuns(subject);
+  await refusesWhatever(subject, "a hold the gate kept", CONTINUE, "hold");
+  await refusesWhatever(subject, "a standing rule", CONTINUE, "allow_rule");
+  await refusesWhatever(
+    subject,
+    "the rules' permissive mode",
+    CONTINUE,
+    "full"
+  );
+  await refusesWhatever(subject, "no guard at all", "no guard", "grant");
+  await refusesWhatever(
+    subject,
+    "the person's exact allow",
+    CONTINUE,
+    "person_allows"
+  );
+};
+
+await everyCase("the membership change");
+await everyCase("the follow");
 
 await test("the change tells the rules it writes, for the account it names, and is marked as spending", () => {
   const { guarding } = changeMembership;
