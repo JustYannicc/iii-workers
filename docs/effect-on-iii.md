@@ -674,7 +674,7 @@ How the two relate:
 
 |  | `defineSettings` | `Config` through a provider over the same entry |
 | --- | --- | --- |
-| Who it is for | The worker's own code | Code the worker does not own: an SQL client's `layerConfig`, a provider package's client pointed at the engine's front door with the worker's own client key, any Effect library that takes a `Config` |
+| Who it is for | The worker's own code | Code the worker does not own: an SQL client's `layerConfig`, any Effect library that takes a `Config`. Never where a credential goes: a provider package's client takes the engine's front door from the worker's environment, through `iii-effect-adapters/front-door` |
 | Declares the setting | Yes: one Schema (a JSON Schema the engine stores), defaults | No. It only reads keys the settings schema declares |
 | Validated when someone saves | Yes, by iii (`SCHEMA_INVALID`) and by the worker's decode | Inherits it: the view holds the last value the worker accepted |
 | Live changes | `settings.changes` | A `Config` read in a handler sees the new value on its next `yield*`. A layer that read `Config` once when it was built keeps the old value until it is rebuilt |
