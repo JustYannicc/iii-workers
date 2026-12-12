@@ -57,6 +57,8 @@ const READER =
   /^(?:\/\*\*[^]*?\*\/\s*)?export const payloadsOffTraces = \(\) =>\s*process\.env\.III_DISABLE_TRACE_PAYLOADS === "1";\s*$/u;
 const isComment = (line: string) => /^\s*(?:\/\/|\/\*|\*)/u.test(line);
 const DIRECTIVE = /\b(?:oxlint|eslint)-disable/u;
+// One that covers only the line after it; a file-level one stays where it is, on line 1.
+const NEXT_LINE_DIRECTIVE = /\b(?:oxlint|eslint)-disable-next-line\b/u;
 const HELPER_LINE =
   /^\s*import\s*["']iii-effect\/private["'];?\s*(?:\/\/.*)?$/u;
 const escape = (text: string) =>
@@ -124,8 +126,11 @@ const rewriteImportsOf = (
 const withHelperImport = (text: string, comment: readonly string[]) => {
   const lines = text.split("\n");
   const existing = lines.findIndex((line) => HELPER_LINE.test(line));
-  // `import { payloadsOffTraces } from "iii-effect/private"` already runs it.
-  if (existing === -1 && /\bfrom\s*["']iii-effect\/private["']/u.test(text)) {
+  // `import { payloadsOffTraces } from "iii-effect/private"` already runs it; a type-only one does not.
+  if (
+    existing === -1 &&
+    /^import\s+(?!type\b)[^;]*\bfrom\s*["']iii-effect\/private["']/mu.test(text)
+  ) {
     return text;
   }
   let block = [...comment];
@@ -137,7 +142,7 @@ const withHelperImport = (text: string, comment: readonly string[]) => {
   const first = lines.findIndex((line) => /^import[\s{"']/u.test(line));
   // Above the lint directives that cover the first import, so they still cover it.
   let at = first;
-  while (at > 0 && DIRECTIVE.test(lines[at - 1] ?? "")) {
+  while (at > 0 && NEXT_LINE_DIRECTIVE.test(lines[at - 1] ?? "")) {
     at -= 1;
   }
   // With no import at all, below a shebang.
