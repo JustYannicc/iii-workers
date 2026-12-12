@@ -1,6 +1,6 @@
 # audible
 
-A person's Audible account as functions: their library with listening progress, pre-orders, the catalogue with prices and credit eligibility, their wishlist, their membership, buying a title with a credit or the card on file, and a playable copy of a book they own put into iii's [`storage`](https://github.com/iii-hq/workers/tree/main/storage). Changes arrive as events: a new book, a released pre-order, a wishlist title on sale.
+A person's Audible account as functions: their library with listening progress, pre-orders, the catalogue with prices and credit eligibility, their wishlist, their membership and credit balance, buying a title with a credit or the card on file, returning one, and a playable copy of a book they own put into iii's [`storage`](https://github.com/iii-hq/workers/tree/main/storage). Changes arrive as events: a new book, a released pre-order, a wishlist title on sale.
 
 Audible has no public API. This worker speaks the one Audible's own apps use, which community clients ([mkb79/Audible](https://github.com/mkb79/Audible), [Libation](https://github.com/rmcrackan/Libation), [audible-rs](https://github.com/mkb79/audible-rs)) have followed for years. Each function acts as an account connected through [`connect`](https://github.com/JustYannicc/iii-workers/tree/main/workers/connect); the worker never holds a token.
 
@@ -13,7 +13,7 @@ iii call compose::add worker=audible
 iii call compose::add worker=connect
 ```
 
-It needs iii's `storage` worker for copies, and `state` and `cron` for the events.
+It needs iii's `storage` worker for copies, and `state` and `cron` for the events. The credit balance and returns go through Audible's website, as the account, with [`web-sessions`](https://github.com/JustYannicc/iii-workers/tree/main/workers/web-sessions) and iii's `browser` (`iii call compose::add worker=web-sessions`). Buying and returning need iii's `approval-gate` with receipts ([`person-approval`](https://github.com/JustYannicc/iii-workers/tree/main/packages/person-approval)), with both functions in its `always_ask`.
 
 ## Quickstart
 
@@ -42,6 +42,19 @@ Every setting changes while the worker runs, with `configuration::set` on the en
 | `checkEveryMinutes` | 60 | How often the library, orders and wishlist are checked for events; 0 never |
 | `watchAccounts` | `[]` | The accounts checked, by name; empty checks the default account |
 
+### Audible's website
+
+What the worker does on Audible's website (the credit balance, returns), it does through `web-sessions`, which keeps the signed-in session; the worker never holds it. A person signs each store's account in once, on Connect's page, under the same name as its account in connect. Which stores the worker serves there is the machine's choice, from its environment, never a setting:
+
+| Environment | Default | For |
+| --- | --- | --- |
+| `AUDIBLE_WEB_STORES` | `us` | The stores served on the web, such as `de,uk`. The first is site `audible`; each other is `audible-<store>`, which whoever runs the engine pins to this worker in web-sessions' `WEB_SESSIONS_SITE_OWNERS` (`{"audible-uk":"audible"}`), or web-sessions refuses it. Reordering the list moves site `audible` to another store, which web-sessions refuses while that site has signed-in accounts. A site web-sessions refused fails every call for its store with `NotAllowed` and the reason |
+
+The pages and selectors in `src/web.ts` follow Audible's help pages (Account details: Credits summary, Purchase history, "Return this title") and have not been checked against a signed-in page. A page that looks otherwise fails with `PageChanged` at the step that did not find what it looked for, and the fix is in `src/web.ts`. For a return, which steps stop before anything is returned matters:
+
+- **Nothing is returned:** the purchase's row, title and amount (read for the preview, then checked against what the person approved), the Return button, the reason's list and the confirm button. A `PageChanged` from any of these comes before the confirm click.
+- **It may have gone through:** the confirmation, looked for after the confirm click. Its absence is `UnexpectedAnswer`, saying so; check the library.
+
 ### Accounts
 
 Each Audible store is its own address and its own account in connect: `api.audible.com` (us), `api.audible.co.uk` (uk), `api.audible.de` (de), and `.fr`, `.ca`, `.com.au`, `.in`, `.it`, `.es`, `.co.jp`, `.com.br`. One Amazon sign-in serves every store, so a person with books in two stores connects two accounts named for them.
@@ -60,13 +73,18 @@ Each Audible store is its own address and its own account in connect: `api.audib
 | `audible::book::get` | `{ account?, asin }` | The title in full: authors, narrators, length, series, summary, rating, `price` (`credits`, `list`, `lowest`, `on_sale`), `in_plus_catalog`, `owned` |
 | `audible::wishlist::list` | `{ account?, limit?, page? }` | `items` with prices, `total` |
 | `audible::wishlist::add`, `audible::wishlist::remove` | `{ account?, asin }` | `{ asin, wishlisted }`; repeating either changes nothing |
-| `audible::account::get` | `{ account? }` | `marketplace`, `membership` (plan, status, next bill and credit), `credits: null` |
+| `audible::account::get` | `{ account? }` | `marketplace`, `membership` (plan, status, next bill and credit) |
+| `audible::credits::get` | `{ account? }` | `{ credits, marketplace }`, read off Audible's website |
 | `audible::book::buy` | `{ account?, asin, title, pay: { with: "credit", credits } \| { with: "card", price } }` | `{ asin, title, paid, order_id? }` |
+| `audible::returns::preview` | `{ account?, asin, reason }` | `{ asin, title, paid, reason, preview }`: the purchase as Audible's purchase history shows it; clicks nothing |
+| `audible::book::return` | `{ account?, asin, title, paid, preview, reason }`, from the preview | `{ asin, title, returned, confirmation, amount_confirmed }`: `amount_confirmed` false when Audible's confirmation names another amount than the approved one |
 | `audible::book::download` | `{ account?, asin, wait_seconds?, fresh? }` | `status: done` with `file`, `cover`, `chapters`, `runtime_ms`; or `status: working` with `stage` |
 | `audible::progress::set`, `audible::collections::list`, `audible::collections::add`, `audible::collections::create`, `audible::collections::remove`, `audible::stats::get`, `audible::plus::add`, `audible::plus::remove`, `audible::library::mark-finished`, `audible::book::rate` |  | Refuse with `NotOffered`: in the API, not built yet |
-| `audible::bookmarks::list`, `audible::book::return` |  | Refuse with `NotOffered`, naming the other route that will serve them |
+| `audible::bookmarks::list` |  | Refuses with `NotOffered`, naming the other route that will serve it |
 
-**Buying.** Audible places an order the moment it is asked; there is no quote to confirm. So `audible::book::buy` takes the exact title and the cost (`price.credits` or `price.lowest` from `audible::book::get`), reads the title from Audible again, and spends nothing when the title, the credit or the price differs (`PriceChanged`), the title is owned, a credit cannot buy it or Audible does not sell it here (`CannotBuy`). Then it buys only on the person's own decision about exactly this purchase: recorded for these arguments, shown to them in words (the title, its author, the cost), used once (`src/approval.ts`). The rules answering `continue`, through a standing allow or a permissive mode, is not that decision, and a call the rules would only hold is refused before anything is sent (it is served under `guard()`). One shared helper is to record such decisions for every worker on iii's `approval-gate`; until it is on the engine, nothing is approved and **`audible::book::buy` buys nothing**, failing with `NotApproved` and the words it would have shown. The same holds for every function here that changes the account in a way a person must decide: returning, setting a position, marking finished, rating and Plus titles are served under the guard too.
+**Buying.** Audible places an order the moment it is asked; there is no quote to confirm. So `audible::book::buy` takes the exact title and the cost (`price.credits` or `price.lowest` from `audible::book::get`), and the person approves exactly that in approval-gate: the function is in its `always_ask`, so an agent's call waits for the person in every mode, and `audible::book::buy::describe` gives them one line (the title, the account, the cost). The handler first spends the receipt the gate keeps for that person's allow of exactly these arguments, once ([`person-approval`](https://github.com/JustYannicc/iii-workers/tree/main/packages/person-approval)); a standing allow, a grant or mode `full` leaves none, so nothing is bought (`NeedsPersonApproval`). Then it reads the title from Audible again and spends nothing when the title, the credit or the price differs (`PriceChanged`), the title is owned, a credit cannot buy it or Audible does not sell it here (`CannotBuy`); the approval is used up then, and the person approves again. Stock `approval-gate` keeps no receipts yet, so until it does every purchase is refused with `NeedsPersonApproval` (`gate_without_receipts`).
+
+**Returns.** Audible takes a book back only on its website. `audible::returns::preview` opens the purchase history as the account and reads the purchase's row (its title and what was paid). Then it runs the return's steps, with the words a person would approve built from that row and the reason, up to the preview, where web-sessions stops it before anything is clicked and gives the preview's digest. web-sessions binds that digest to the page, every step of the run and those words. `audible::book::return` takes exactly what the preview answered, so the person approves the title, what comes back and why; `audible::book::return::describe` says it in one line: the title and ASIN, the account, that it leaves the library, and what comes back. A return gives a credit or money back rather than spending one; it is marked `onBehalf: "spends"` all the same, as that is the mark that requires the person's approval of exactly the call. It spends the person's approval first, as buying does, then rebuilds the words from its arguments and runs the same steps with the preview's digest. web-sessions goes on only while the page shows what was previewed, under the same steps and the same words, so a title or an amount the person did not see makes other words and is refused before anything is clicked (`NotAsAgreed`: preview again and ask again). Then it clicks Return, gives the reason and confirms. web-sessions cannot know that a person approved anything; the approval is this worker's to check, and it is.
 
 **Copies.** `audible::book::download` asks Audible for a download licence as the account, streams the file it names to disk, opens its voucher with the account's device registration (from connect), decrypts the audio in place without encoding it again, and puts it into storage as an M4B with its chapters, beside `cover.jpg` and `copy.json`. A copy already there comes back at once. A long book takes minutes: the call answers `working` after `wait_seconds`, and the same call again joins the copy under way. Copies under way live in the worker's memory; a restart cuts them and the next call starts over. A copy that failed is answered from memory for ten minutes, so a caller that only asks with a short wait still learns why; `fresh: true` tries again at once. A description whose audio has since been deleted from storage does not count: the copy is made again. A file Audible serves without DRM is stored as it comes.
 
@@ -78,7 +96,7 @@ Each Audible store is its own address and its own account in connect: `api.audib
 
 ## What Audible's app does, and where it is here
 
-| In Audible's app | Through the API: 12 built, 10 refusing until built | Needs another route: 2 functions, 1 field | Not possible: 1 |
+| In Audible's app | Through the API: 12 built, 10 refusing until built | Needs another route: 3 built through the website, 1 refusing | Not possible: 1 |
 | --- | --- | --- | --- |
 | Library, progress, finished | `audible::library::list`, `library::get`, `progress::get` |  |  |
 | Pre-orders | `audible::orders::list` |  |  |
@@ -93,12 +111,12 @@ Each Audible store is its own address and its own account in connect: `api.audib
 | Plus titles, add and remove | `audible::plus::add`, `plus::remove`, not built: `PUT`/`DELETE /1.0/library/item` |  |  |
 | Mark a book finished | `audible::library::mark-finished`, not built: the apps' request is not documented yet |  |  |
 | Rate and review a book | `audible::book::rate`, not built: the apps' request is not documented yet |  |  |
-| Credit balance |  | `audible::account::get` `credits`: Audible's website account page, through a signed-in web session (the app API has no balance) |  |
-| Return a book |  | `audible::book::return`: Audible's Return page through a signed-in web session (Audible returns only on its website) |  |
+| Credit balance |  | `audible::credits::get`, built: Audible's credits page, through web-sessions (the app API has no balance) |  |
+| Return a book |  | `audible::returns::preview`, `audible::book::return`, built: Audible's purchase history, through web-sessions (Audible returns only on its website) |  |
 | Bookmarks, notes, clips |  | `audible::bookmarks::list`: connect signing requests to `cde-ta-g7g.amazon.com` |  |
 | Download a title offered only with Widevine |  |  | `audible::book::download` fails with `not_licensed`: Widevine licences go only to an Android device registration |
 
-Every function marked not built, and every function in the middle column, refuses with `NotOffered`, naming its route.
+Every function marked not built, and bookmarks, refuse with `NotOffered`, naming their route.
 
 **Events, 3:** `audible::on-purchase`, `audible::on-preorder-arrived`, `audible::on-wishlist-sale`.
 
@@ -115,11 +133,11 @@ Playing audio is a player's job: a copy in storage plays anywhere, and [`audiobo
 
 ## Failures
 
-Every function can fail with connect's `AccountNotFound`, `SignInRequired` (both carry `sign_in_url`), `ServiceUnavailable`, `AnswerTooLarge`, or `ServiceRefused` (Audible's status and reason) and `UnexpectedAnswer`. `audible::book::buy` adds `PriceChanged`, `CannotBuy` and `NotApproved`, in all of which nothing was bought. `audible::book::download` adds `DownloadFailed` with a `reason`: `not_owned`, `not_licensed` (Audible refused, with its reason, or offers only Widevine), `no_device`, `unreadable`, `unavailable` (storage), `too_large` or `failed`.
+Every function can fail with connect's `AccountNotFound`, `SignInRequired` (both carry `sign_in_url`), `ServiceUnavailable`, `AnswerTooLarge`, or `ServiceRefused` (Audible's status and reason) and `UnexpectedAnswer`. `audible::book::buy` adds `PriceChanged`, `CannotBuy` and `NeedsPersonApproval`, in all of which nothing was bought. What goes through Audible's website (`audible::credits::get`, `audible::returns::preview`, `audible::book::return`) adds web-sessions' failures: `NeedsPerson` (the account's web session needs its person; show its `fix`, never retry), `PageChanged`, `NotAsAgreed`, `TooFast`, `NotAllowed`, `SiteUnavailable`, `RouteUnavailable`, and `UnknownSite` for a store not served on the web. `audible::book::return` adds `NeedsPersonApproval`; a failure past its confirm click is `UnexpectedAnswer`, after which the return may have gone through. `audible::book::download` adds `DownloadFailed` with a `reason`: `not_owned`, `not_licensed` (Audible refused, with its reason, or offers only Widevine), `no_device`, `unreadable`, `unavailable` (storage), `too_large` or `failed`.
 
 ## Permissions
 
-Reads and copies are open to agents; buying, returning, setting a position, marking finished, rating, Plus titles, collections and changing the wishlist need approval, and buying needs the person's own approval of exactly that purchase on top ([iii-permissions.yaml](https://github.com/JustYannicc/iii-workers/blob/main/workers/audible/iii-permissions.yaml)). The worker keeps every function's input and output out of the engine's traces: they are a person's library and purchases.
+Reads, the credit balance, a return's preview and copies are open to agents; buying, returning, setting a position, marking finished, rating, Plus titles, collections and changing the wishlist need approval, and buying and returning run only on the person's approval of exactly that call, once ([iii-permissions.yaml](https://github.com/JustYannicc/iii-workers/blob/main/workers/audible/iii-permissions.yaml)). The worker keeps every function's input and output out of the engine's traces: they are a person's library and purchases.
 
 ## Observability
 
@@ -133,10 +151,11 @@ Each invocation is one wide event with the account, Audible's status, and what t
 | `src/service.ts` | Where the API lives, the stores, how connect sends a request |
 | `src/answers.ts` | Audible's answers and how they become this worker's shapes |
 | `src/library.ts`, `src/store.ts`, `src/purchase.ts` | The library, positions and orders; the catalogue, wishlist and membership; buying |
-| `src/approval.ts` | A person's decision about exactly one call, and that nothing is approved until the shared helper is on the engine |
+| `src/web.ts`, `src/returns.ts` | Audible's website as web-sessions sites, and the steps on it; the credit balance and returns |
 | `src/download.ts`, `src/copies.ts`, `src/files.ts` | A copy: licence, download, decryption, storage; the copy outliving its call |
 | `src/aaxc.ts`, `src/voucher.ts` | AAXC decryption in place, and opening a licence's voucher |
 | `src/device.ts` | The device facts asked of connect |
 | `src/watch.ts` | The check behind the events |
 | `live/stand-in.ts` | A stand-in Audible on loopback and `connect::accounts::device`, for a proof on a throwaway engine: run the worker with `AUDIBLE_API_URL` pointing at it and `AUDIBLE_ALLOW_PRIVATE_CONTENT=1`, and link an account with the token it expects. Both variables are the host's, never a caller's |
+| `live/website.ts`, `live/prove-web.ts` | A stand-in of Audible's website on loopback, and the proof of the credits and returns through web-sessions and iii's `browser` on a throwaway engine: run the worker with `AUDIBLE_WEB_URL` pointing at it, and web-sessions with `WEB_SESSIONS_ALLOW_LOOPBACK=1` |
 | `tests/` | Every function against connect's stand-in; a copy end to end with a stand-in download server and storage, on a chaptered M4B encrypted as Audible serves it |

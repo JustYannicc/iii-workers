@@ -1,22 +1,16 @@
-// Buying a title, and returning one. Audible's order endpoint places the order at once, with no
-// quote to confirm first, so the input names the title and the cost. Before ordering, the handler
-// reads the title from the catalogue and the library again and refuses on any difference, then
-// asks for the person's own approval of exactly this purchase (src/approval.ts): a price that
+// Buying a title. Audible's order endpoint places the order at once, with no quote to confirm
+// first, so the input names the title and the cost, and the person approves exactly that in
+// approval-gate. The handler spends that approval first (person-approval), then reads the title
+// from the catalogue and the library again and orders nothing on any difference: a price that
 // moved, or a call no person approved, spends nothing.
 import { Effect, Schema } from "effect";
 import { implement } from "iii-effect";
+import { implementDescription, requirePersonApproval } from "person-approval";
 
 import { toPrice } from "./answers.ts";
-import { approved } from "./approval.ts";
-import {
-  buyBook,
-  CannotBuy,
-  NotOffered,
-  PriceChanged,
-  returnBook,
-} from "./contracts.ts";
+import { buyBook, CannotBuy, describeBuy, PriceChanged } from "./contracts.ts";
 import type { Payment, Price } from "./contracts.ts";
-import { note, service } from "./service.ts";
+import { accountWords, note, service } from "./service.ts";
 import { owns, productOf } from "./store.ts";
 
 const same = (a: string, b: string) =>
@@ -81,6 +75,7 @@ const checkCost = (
 
 export const buyBookLive = implement(buyBook, ({ account, asin, pay, title }) =>
   Effect.gen(function* buying() {
+    yield* requirePersonApproval(buyBook);
     yield* note({ asin, pay: pay.with });
     const [product, owned] = yield* Effect.all(
       [productOf(account, asin), owns(account, asin)],
@@ -107,15 +102,6 @@ export const buyBookLive = implement(buyBook, ({ account, asin, pay, title }) =>
       });
     }
     yield* checkCost(asin, product.title, toPrice(product), pay);
-    const cost =
-      pay.with === "credit"
-        ? `${pay.credits} ${pay.credits === 1 ? "credit" : "credits"}`
-        : `${pay.price.amount} ${pay.price.currency} on the card on the account`;
-    yield* approved({
-      arguments: { account: account ?? null, asin, pay, title: product.title },
-      function: buyBook.id,
-      words: `Buy "${product.title}" by ${product.authors?.map((author) => author.name).join(", ") ?? "unknown"} on Audible${account === undefined ? "" : ` (account ${account})`}, for ${cost}.`,
-    });
     // The body's flag is text, as Audible's apps send it: "true" spends a credit, "false" charges
     // the card on the account.
     const placed = yield* service
@@ -153,8 +139,13 @@ export const buyBookLive = implement(buyBook, ({ account, asin, pay, title }) =>
   })
 );
 
-export const returnBookLive = implement(returnBook, () =>
-  note({ refused: returnBook.plan.capability }).pipe(
-    Effect.andThen(Effect.fail(new NotOffered(returnBook.plan)))
-  )
+const costOf = (pay: typeof Payment.Type) =>
+  pay.with === "credit"
+    ? `${pay.credits} ${pay.credits === 1 ? "credit" : "credits"}`
+    : `${pay.price.amount.toFixed(2)} ${pay.price.currency} on the card on the account`;
+
+export const describeBuyLive = implementDescription(
+  describeBuy,
+  ({ account, pay, title }: typeof buyBook.input.Type) =>
+    `Buy "${title}" on Audible, ${accountWords(account)}, for ${costOf(pay)}`
 );

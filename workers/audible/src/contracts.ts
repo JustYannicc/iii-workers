@@ -48,11 +48,20 @@ export {
 } from "./contracts/library.ts";
 export {
   CannotBuy,
+  NeedsPerson,
+  NeedsPersonApproval,
+  NotAsAgreed,
+  PageChanged,
   Payment,
   PriceChanged,
-  NotApproved,
-  RETURN_PLAN,
+  REASONS,
+  type Reason,
+  UnknownSite,
   buyBook,
+  describeBuy,
+  describeReturn,
+  getCredits,
+  previewReturn,
   returnBook,
 } from "./contracts/purchase.ts";
 export {

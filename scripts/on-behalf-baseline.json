@@ -7,9 +7,7 @@
       "asvz::registrations::create": "registers for a paid course, ending in a payment (refuses until its route is built)"
     },
     "audible": {
-      "audible::book::buy": "buys a book with the person's money or credits",
-      "audible::book::rate": "posts a rating and optional review others read (refuses until its route is built)",
-      "audible::book::return": "returns a bought book for a refund or a credit (refuses until its route is built)"
+      "audible::book::rate": "posts a rating and optional review others read (refuses until its route is built)"
     },
     "chat-history": {
       "chat-history::continue": "Unsure: sends the person's next message as them, in the assistant's own account",

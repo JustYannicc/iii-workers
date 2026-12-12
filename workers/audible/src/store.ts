@@ -291,7 +291,6 @@ export const getAccountLive = implement(getAccount, ({ account }) =>
     const membership = membershipOf(answer);
     yield* note({ member: membership !== null });
     return {
-      credits: null,
       marketplace: storeOf(found.site),
       membership,
     };

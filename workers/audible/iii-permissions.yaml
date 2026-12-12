@@ -1,17 +1,19 @@
 # Agent permissions for the audible worker. First match wins.
 #
 # Reading changes nothing, so an agent may read the library, positions, orders, collections,
-# listening statistics, the catalogue, a title, the wishlist and the membership without approval. audible::book::download only puts a
-# copy of a book the person owns into storage and changes nothing at Audible, so it is allowed.
-# audible::book::buy spends a credit or money and audible::book::return gives a book back: both
-# need approval, and buy's input names the exact title and cost. Buying also needs the person's
-# own recorded approval of exactly that purchase, used once, which the rules allowing it never
-# gives (src/approval.ts). Setting a position, marking finished, rating and Plus titles change
-# the account: they need approval, and with buying and returning are served under the guard, so a
-# call the rules would only hold is refused, never run. Adding to or
-# removing from the wishlist, setting a position, and creating, adding to or emptying a
-# collection change the person's account: approval too. The bookmarks and
-# return functions refuse today; return keeps needing approval when its route lands.
+# listening statistics, the catalogue, a title, the wishlist, the membership and the credit
+# balance without approval. audible::returns::preview reads a purchase off Audible's page and
+# clicks nothing. audible::book::download only puts a copy of a book the person owns into storage
+# and changes nothing at Audible, so it is allowed.
+#
+# audible::book::buy spends a credit or money and audible::book::return gives a book back for
+# one: both are left out, so they need approval, and the deployment puts both in approval-gate's
+# always_ask so no mode or grant lifts that. Their handlers also refuse unless the person approved
+# exactly that call, once (package person-approval). Their describe functions tell the person what
+# the call would do and change nothing. Setting a position, marking finished, rating and Plus
+# titles change the account: they need approval, and are served under the guard, so a call the
+# rules would only hold is refused, never run. Adding to or removing from the wishlist, and
+# creating, adding to or emptying a collection change the person's account: approval too.
 # audible::on-config-change is the settings reload hook and the events are raised by this worker
 # alone: agents may call none of them. audible::watch, the schedule's function, is not listed, so
 # an agent's call to run a check now needs approval.
@@ -36,4 +38,8 @@ rules:
   - audible::book::get
   - audible::wishlist::list
   - audible::account::get
+  - audible::credits::get
+  - audible::returns::preview
   - audible::book::download
+  - audible::book::buy::describe
+  - audible::book::return::describe
