@@ -188,8 +188,9 @@ export const exportData = defineFunction({
   error: NotPossible,
   id: "withings::data-export::create",
   input: Schema.Struct({ account }),
+  // Making an archive of the person's own account writes it, for nobody else. It refuses (NotPossible or NotOffered) today.
+  onBehalf: "nobody_else",
   output: Schema.Struct({ ready: Schema.Boolean }),
-  readOnly: true,
 });
 
 export const setReminders = defineFunction({
