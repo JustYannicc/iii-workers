@@ -345,6 +345,8 @@ const following = (
     readonly recordFails?: (payload: unknown) => boolean;
     /** While true, iii's state records a write that clears events, then loses its answer. */
     readonly clearingAnswerLost?: () => boolean;
+    /** While true, a write waits for `release`, as a copy that read the record and stalled. */
+    readonly writesStall?: () => boolean;
     /** While true, iii's state answers a write that takes claims back as a conflict, unwritten. */
     readonly settleConflicts?: () => boolean;
     /** While true, iii's state records a write that takes claims back, then loses its answer. */
@@ -430,6 +432,17 @@ const following = (
   ): Effect.Effect<unknown, CallFailed> => {
     if (options.recordFails?.(sent.payload) === true) {
       return failed("TIMEOUT", "state is away");
+    }
+    if (options.writesStall?.() === true) {
+      return Effect.andThen(
+        Effect.sync(() => {
+          hung.resolve(undefined);
+        }),
+        Effect.andThen(
+          Effect.promise(async () => await released.promise),
+          proceed
+        )
+      );
     }
     const lost = Effect.andThen(proceed, failed("TIMEOUT", "answer lost"));
     if (options.clearingAnswerLost?.() === true && clearing(sent.payload)) {
@@ -1053,6 +1066,50 @@ await test("two copies overlapping on one event's raise never pass raise_attempt
       .length,
     1
   );
+});
+
+await test("a copy that read before an event was given up cannot write it back", async () => {
+  let answer = identity();
+  const state = memoryState();
+  const raised: MembershipEvent[] = [];
+  const given = { raise_attempts: 1 };
+  const other = following(() => answer, { given, raised, state });
+  await other.check();
+  // The stalled copy sees the change and reads the record before anyone reserves it.
+  const stalledAnswer = paying(300);
+  const stalled = following(() => stalledAnswer, {
+    given,
+    raised,
+    state,
+    writesStall: () => true,
+  });
+  const stalledLook = stalled.check();
+  await stalled.hung;
+  // Meanwhile the other copy reserves that change, gives it up, sees the membership change back,
+  // and gives that up too: the record's fingerprints are back where the stalled copy read them.
+  other.raiseFailsWith("TIMEOUT");
+  answer = paying(300);
+  await other.check();
+  const first = await other.check();
+  assert.equal(first.given_up?.length, 1);
+  answer = identity();
+  await other.check();
+  const second = await other.check();
+  assert.equal(second.given_up?.length, 1);
+  const read = await other.run(
+    call(stateGet, { key: "followed/personal", scope: "patreon" })
+  );
+  assert.ok(read._tag === "Success");
+  assert.deepEqual(
+    Schema.decodeUnknownSync(Followed)(read.success).pending,
+    []
+  );
+  const raisedBefore = raised.length;
+  // The stalled write expected the record before the change: it conflicts and raises nothing.
+  stalled.release();
+  const ended = await stalledLook;
+  assert.equal(ended.code, "record_conflict");
+  assert.equal(raised.length, raisedBefore);
 });
 
 await test("a give-back that meets another copy's claim is not written, so that claim still counts", async () => {

@@ -1,1 +1,12 @@
-[]
+[
+  {
+    "id": "patreon::memberships::check",
+    "to": "nobody_else",
+    "why": "It writes the worker's own record in state and raises the worker's own event; it reaches nobody else and costs nothing."
+  },
+  {
+    "id": "patreon::notification-settings::update",
+    "to": "nobody_else",
+    "why": "It changes only the person's own notification settings; it reaches nobody else and costs nothing."
+  }
+]

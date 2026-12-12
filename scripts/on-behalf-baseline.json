@@ -1643,8 +1643,6 @@
       "obsidian::sync::hello"
     ],
     "patreon": [
-      "patreon::memberships::check",
-      "patreon::notification-settings::update",
       "patreon::watching::list-items::add",
       "patreon::watching::list-items::remove",
       "patreon::watching::progress::set",
