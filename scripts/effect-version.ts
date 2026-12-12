@@ -1,7 +1,9 @@
 // One Effect version across the repository. `packages/iii-effect` names it (its `effect`
-// dependency); every package pins `effect` and the `@effect/*` packages of that line to it. A
-// branch that started on an older Effect runs this after rebasing: it rewrites the pins and
-// regenerates the lockfile, which a textual merge of two lockfiles leaves broken.
+// dependency); every package pins `effect` and the `@effect/*` packages of that line to it: the
+// workspace's (`packages/*`, `workers/*`) and each example's (`examples/*`), which installs on its
+// own with a lockfile of its own. A branch that started on an older Effect runs this after
+// rebasing: it rewrites the pins and regenerates every lockfile, which a textual merge of two
+// lockfiles leaves broken.
 // On such a lockfile `pnpm effect-version` first prints pnpm's own `ERR_PNPM_LOCKFILE_MISSING_DEPENDENCY`
 // from the install pnpm runs before any script; the script still runs and repairs it.
 //   pnpm effect-version            set every pin to the repository's version, then pnpm install
@@ -9,7 +11,7 @@
 // It uses Node's own modules only, so on a checkout with nothing installed yet it runs as
 // `node scripts/effect-version.ts`, and installs what it needs itself.
 import { execFileSync } from "node:child_process";
-import { readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 const root = path.resolve(import.meta.dirname, "..");
@@ -74,22 +76,27 @@ export const repositoryVersion = (at = root): string => {
   return version;
 };
 
-/** Every package.json of the workspace, relative to `at`. */
+/** `<parent>/<folder>/<file>` for every folder of `parent` that has `file`, relative to `at`. */
+const inFolders = (at: string, parent: string, file: string) =>
+  existsSync(path.join(at, parent))
+    ? readdirSync(path.join(at, parent), { withFileTypes: true })
+        .filter((entry) => entry.isDirectory())
+        .map((entry) => path.join(parent, entry.name, file))
+        .filter((found) => existsSync(path.join(at, found)))
+    : [];
+
+/** Every package.json of the workspace and of the examples, relative to `at`. */
 export const manifests = (at = root): string[] => [
   "package.json",
-  ...["packages", "workers"].flatMap((parent) =>
-    readdirSync(path.join(at, parent), { withFileTypes: true })
-      .filter((entry) => entry.isDirectory())
-      .map((entry) => path.join(parent, entry.name, "package.json"))
-      .filter((file) => {
-        try {
-          readFileSync(path.join(at, file));
-          return true;
-        } catch {
-          return false;
-        }
-      })
+  ...["packages", "workers", "examples"].flatMap((parent) =>
+    inFolders(at, parent, "package.json")
   ),
+];
+
+/** Every lockfile, relative to `at`: the workspace's, then each example's. */
+export const lockfiles = (at = root): string[] => [
+  "pnpm-lock.yaml",
+  ...inFolders(at, "examples", "pnpm-lock.yaml"),
 ];
 
 /**
@@ -172,15 +179,14 @@ export const lockfileStrays = (
   return [...found.values()].toSorted((a, b) => a.line - b.line);
 };
 
-/** The lockfile's strays as check lines, each naming the fix. */
+/** Every lockfile's strays as check lines, each naming the fix. */
 export const lockfileProblems = (at = root): string[] => {
   const version = repositoryVersion(at);
-  return lockfileStrays(
-    readFileSync(path.join(at, "pnpm-lock.yaml"), "utf-8"),
-    version
-  ).map(
-    (stray) =>
-      `pnpm-lock.yaml:${stray.line} names ${stray.name}@${stray.version}; the repository is on ${version}. Fix: ${FIX}`
+  return lockfiles(at).flatMap((lockfile) =>
+    lockfileStrays(readFileSync(path.join(at, lockfile), "utf-8"), version).map(
+      (stray) =>
+        `${lockfile}:${stray.line} names ${stray.name}@${stray.version}; the repository is on ${version}. Fix: ${FIX}`
+    )
   );
 };
 
@@ -232,17 +238,21 @@ if (import.meta.main) {
       console.log(`${file}: Effect ${version}`);
     }
     // --fix-lockfile repairs a lockfile a textual merge left without an entry it names; the
-    // frozen install after it proves CI will accept the result.
-    execFileSync("pnpm", ["install", "--fix-lockfile"], {
-      cwd: root,
-      stdio: "inherit",
-    });
-    execFileSync("pnpm", ["install", "--frozen-lockfile"], {
-      cwd: root,
-      stdio: "inherit",
-    });
+    // frozen install after it proves CI will accept the result. Each example installs in its own
+    // folder, against its own lockfile.
+    for (const lockfile of lockfiles()) {
+      const cwd = path.join(root, path.dirname(lockfile));
+      execFileSync("pnpm", ["install", "--fix-lockfile"], {
+        cwd,
+        stdio: "inherit",
+      });
+      execFileSync("pnpm", ["install", "--frozen-lockfile"], {
+        cwd,
+        stdio: "inherit",
+      });
+    }
     console.log(
-      `Every package is on Effect ${version}, and the lockfile installs as CI installs it.`
+      `Every package is on Effect ${version}, and every lockfile installs as CI installs it.`
     );
   }
 }
