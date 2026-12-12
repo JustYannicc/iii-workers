@@ -6,7 +6,7 @@ import { test } from "node:test";
 // the SDK's payload capture off itself, before it serves anything, whatever the environment says.
 // The environment asks for payloads in traces before the module loads, as a deployment could.
 process.env.III_DISABLE_TRACE_PAYLOADS = "0";
-const { payloadsOffTraces } = await import("../src/private.ts");
+const { payloadsOffTraces } = await import("iii-effect/private");
 
 await test("the worker keeps function payloads out of traces, whatever the environment says", async () => {
   assert.equal(payloadsOffTraces(), true);
@@ -15,12 +15,12 @@ await test("the worker keeps function payloads out of traces, whatever the envir
     new URL("../src/index.ts", import.meta.url),
     "utf-8"
   );
-  const firstImport = entry.indexOf('import "./private.ts";');
-  assert.ok(firstImport !== -1, "src/index.ts must import ./private.ts");
+  const firstImport = entry.indexOf('import "iii-effect/private";');
+  assert.ok(firstImport !== -1, "src/index.ts must import iii-effect/private");
   assert.equal(
     firstImport,
     entry.indexOf("import "),
-    "src/index.ts must import ./private.ts before anything else"
+    "src/index.ts must import iii-effect/private before anything else"
   );
   assert.ok(
     firstImport < entry.indexOf("runMain("),
