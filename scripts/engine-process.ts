@@ -117,18 +117,21 @@ export const offLoopback = (pids: readonly number[]): string[] => {
   if (pids.length === 0) {
     return [];
   }
-  let out = "";
   try {
-    out = execFileSync(
-      "lsof",
-      ["-nP", "-a", "-p", pids.join(","), "-iTCP", "-sTCP:LISTEN", "-Fpn"],
-      { encoding: "utf-8", stdio: ["ignore", "pipe", "ignore"] }
+    return listenersOffLoopback(
+      execFileSync(
+        "lsof",
+        ["-nP", "-a", "-p", pids.join(","), "-iTCP", "-sTCP:LISTEN", "-Fpn"],
+        { encoding: "utf-8", stdio: ["ignore", "pipe", "ignore"] }
+      )
     );
-  } catch {
-    // lsof exits 1 when none of them listens.
-    return [];
+  } catch (error) {
+    // lsof exits 1 when one of the pids is gone or none listens, and still prints what the
+    // others listen on: that output is read all the same.
+    return error instanceof Error && "stdout" in error
+      ? listenersOffLoopback(String(error.stdout))
+      : [];
   }
-  return listenersOffLoopback(out);
 };
 
 /** `lsof -Fpn` output's listeners bound anywhere but 127.0.0.1, as `pid address`. */

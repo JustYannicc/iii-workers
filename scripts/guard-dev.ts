@@ -39,20 +39,28 @@ for (const name of readdirSync(workers).toSorted()) {
     process.exitCode = 1;
     continue;
   }
+  // A string replacement keeps the file's own formatting: the `"dev":` entry alone, with a
+  // function so `$` in a command is kept as written.
+  const next = source.replace(
+    new RegExp(
+      `"dev"\\s*:\\s*${JSON.stringify(dev).replaceAll(/[.*+?^${}()|[\]\\]/gu, "\\$&")}`,
+      "u"
+    ),
+    () => `"dev": ${JSON.stringify(guardedDev(dev))}`
+  );
+  if (next === source) {
+    process.stdout.write(
+      `cannot guard workers/${name}: its "dev" entry is not where it was looked for; add ${DEV_GUARD} by hand\n`
+    );
+    process.exitCode = 1;
+    continue;
+  }
   changed += 1;
   process.stdout.write(
     `${check ? "would guard" : "guarded"} workers/${name}\n`
   );
   if (!check) {
-    // A string replacement keeps the file's own formatting.
-    writeFileSync(
-      file,
-      // The `"dev":` entry alone, with a function so `$` in a command is kept as written.
-      source.replace(
-        `"dev": ${JSON.stringify(dev)}`,
-        () => `"dev": ${JSON.stringify(guardedDev(dev))}`
-      )
-    );
+    writeFileSync(file, next);
   }
 }
 process.stdout.write(
