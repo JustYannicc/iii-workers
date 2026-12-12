@@ -11,6 +11,7 @@ import {
 import path from "node:path";
 
 import { isPublished, LAYER_NOUNS, STOCK, TEMPLATES } from "./templates.ts";
+import { withoutOptOut } from "./trace-payloads.ts";
 
 export const root = path.resolve(import.meta.dirname, "..");
 
@@ -139,6 +140,10 @@ export const scaffold = (options: {
     }
   };
   rename(".");
+  // A template may leave trace payloads on (the greeter holds nothing of a person's); a copy is a
+  // new worker, so its payloads start off.
+  const entry = path.join(target, "src", "index.ts");
+  writeFileSync(entry, withoutOptOut(readFileSync(entry, "utf-8")));
   // A new worker starts at its first version.
   const packageFile = path.join(target, "package.json");
   writeFileSync(
