@@ -34,7 +34,9 @@ def due_of(col: Collection, card: Card) -> dict[str, Any]:
     if card.type == 0:
         return {"kind": "position", "position": int(due), "at": None, "in_days": None}
     if due > 1_000_000_000:
-        # A learning step: a time, whatever queue the card is in now (buried, suspended, filtered).
+        # A learning step due later today: a time, whatever queue the card is in now (buried,
+        # suspended, filtered). A step that crosses the collection's day rollover Anki keeps as a
+        # day number instead (a day-learning card), which falls through to the day below.
         return {"kind": "time", "position": None, "at": iso(due), "in_days": 0}
     offset = int(due) - col.sched.today
     return {"kind": "day", "position": None, "at": day_start(col, offset), "in_days": offset}
