@@ -32,6 +32,7 @@ export const sync = defineFunction({
       })
     ),
   }),
+  onBehalf: "nobody_else",
   output: Synced,
 });
 
@@ -65,6 +66,7 @@ export const fullDownload = defineFunction({
   error: AnkiFailure,
   id: "anki::sync::full-download",
   input: Schema.Struct({ dry_run: DryRun }),
+  onBehalf: "nobody_else",
   output: Schema.Struct({
     discarded: Schema.optionalKey(Pending),
     dry_run: Schema.Boolean,
@@ -80,6 +82,7 @@ export const fullUpload = defineFunction({
   error: AnkiFailure,
   id: "anki::sync::full-upload",
   input: Schema.Struct({ dry_run: DryRun }),
+  onBehalf: "nobody_else",
   output: Schema.Struct({
     cards: Schema.Int,
     dry_run: Schema.Boolean,
@@ -124,6 +127,7 @@ export const backupsCreate = defineFunction({
   error: AnkiFailure,
   id: "anki::backups::create",
   input: Schema.Struct({}),
+  onBehalf: "nobody_else",
   output: Schema.Struct({
     ...Backups,
     created: Schema.Boolean.annotate({
@@ -138,6 +142,7 @@ export const backupsRestore = defineFunction({
   error: AnkiFailure,
   id: "anki::backups::restore",
   input: Schema.Struct({ name: Schema.String }),
+  onBehalf: "nobody_else",
   output: Schema.Struct({}),
 });
 
@@ -157,15 +162,37 @@ export const onSynced = defineFunction({
   private: true,
 });
 
+/** Why the sync server is not running, for a caller to branch on; the text says it to a person. */
+export const ServerCode = Schema.Literals([
+  "no_account",
+  "account_unreadable",
+  "listen_unreadable",
+  "privileged_port",
+  "beyond_loopback",
+  "host_unresolved",
+  "port_held",
+  "server_unstartable",
+  "server_exited",
+]);
+
 export const tick = defineFunction({
   description:
     "Runs every minute from the engine's cron: keeps the sync server running, syncs when due, checks what is due. Calling it runs one round now.",
   id: "anki::tick",
   input: Schema.Struct({}),
   internal: true,
+  onBehalf: "nobody_else",
   output: Schema.Struct({
     checked: Schema.Boolean,
-    server: Schema.NullOr(Schema.String),
+    listening: Schema.NullOr(Schema.String).annotate({
+      description:
+        "Where the running sync server says it listens (HOST:PORT), from its own startup line; null until it says so",
+    }),
+    server: Schema.NullOr(Schema.String).annotate({
+      description:
+        "Why the sync server is not running, in words; null when nothing is wrong",
+    }),
+    server_code: Schema.NullOr(ServerCode),
     synced: Schema.NullOr(Schema.String),
   }),
 });

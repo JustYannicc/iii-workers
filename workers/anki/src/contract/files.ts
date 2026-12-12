@@ -18,6 +18,7 @@ export const mediaAdd = defineFunction({
   error: AnkiFailure,
   id: "anki::media::add",
   input: Schema.Struct({ data: Base64, filename: Filename }),
+  onBehalf: "nobody_else",
   output: Schema.Struct({
     bytes: Schema.Int,
     filename: Schema.String,
@@ -65,6 +66,7 @@ export const mediaDelete = defineFunction({
     dry_run: DryRun,
     filenames: Schema.Array(Filename).check(Schema.isMinLength(1)),
   }),
+  onBehalf: "nobody_else",
   output: Schema.Struct({
     dry_run: Schema.Boolean,
     files: Schema.Array(Schema.String),
@@ -78,6 +80,7 @@ export const mediaCheck = defineFunction({
   error: AnkiFailure,
   id: "anki::media::check",
   input: Schema.Struct({}),
+  onBehalf: "nobody_else",
   output: Schema.Struct({
     missing: Schema.Array(Schema.String),
     missing_count: Schema.Int,
@@ -142,6 +145,7 @@ export const importDeck = defineFunction({
       })
     ),
   }),
+  onBehalf: "nobody_else",
   output: Schema.Struct({
     conflicting: Schema.Int,
     dry_run: Schema.Boolean,

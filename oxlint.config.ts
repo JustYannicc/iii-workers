@@ -59,7 +59,6 @@ const landmines = {
     {
       allow: {
         "packages/iii-effect-workflow/tests/faults.test.ts": 1,
-        "workers/anki/tests/anki.test.ts": 1,
       },
     },
   ],
