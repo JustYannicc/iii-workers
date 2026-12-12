@@ -1,0 +1,266 @@
+// The Browser service on iii's stock browser worker: every tab operation is one `browser::*` call.
+import { Effect, Layer, Option } from "effect";
+import type { Schema } from "effect";
+import { call } from "iii-effect";
+import type { IIIWorker } from "iii-effect";
+
+import {
+  act,
+  cookiesList,
+  cookiesSet,
+  execute,
+  handoff,
+  navigate,
+  networkRead,
+  start,
+  stop,
+} from "./browser-contracts.ts";
+import { Browser, BrowserFailed } from "./browser.ts";
+import type { Answer, Requested, Tab } from "./browser.ts";
+import * as script from "./page-scripts.ts";
+
+/** The string values of a record-like value; anything else is left out. */
+const stringRecord = (v: unknown): Record<string, string> =>
+  v !== null && typeof v === "object" && !Array.isArray(v)
+    ? Object.fromEntries(
+        Object.entries(v).filter(
+          (e): e is [string, string] => typeof e[1] === "string"
+        )
+      )
+    : {};
+
+const STEP_MS = 20_000;
+
+const failed =
+  (what: string) =>
+  (failure: { readonly message: string }): BrowserFailed =>
+    new BrowserFailed({ reason: `${what}: ${failure.message}` });
+
+const isObject = (value: Schema.Json): value is Schema.JsonObject =>
+  value !== null && typeof value === "object" && !Array.isArray(value);
+
+/** One key of what a page script returned, when it returned an object. */
+const keyOf = (value: Schema.Json, key: string): Schema.Json | undefined =>
+  isObject(value) ? value[key] : undefined;
+
+/** iii's stock browser worker, through its functions. */
+export const stockBrowser: Layer.Layer<Browser, never, IIIWorker> =
+  Layer.effect(
+    Browser,
+    Effect.gen(function* stock() {
+      const provide = Effect.provideContext(yield* Effect.context<IIIWorker>());
+      const exec = (session_id: string, code: string, timeout_ms = STEP_MS) =>
+        call(
+          execute,
+          { code, session_id, timeout_ms },
+          { timeout: timeout_ms + 10_000 }
+        ).pipe(
+          Effect.mapError(failed("running in the page")),
+          Effect.flatMap((out) =>
+            out.ok
+              ? Effect.succeed(out.result ?? null)
+              : Effect.fail(
+                  new BrowserFailed({
+                    reason: out.error ?? "the page script failed",
+                  })
+                )
+          ),
+          provide
+        );
+
+      const tab = (session_id: string): Tab => ({
+        choose: (target, option) =>
+          exec(session_id, script.choose(target, option)).pipe(
+            Effect.map((v) => v === true)
+          ),
+        click: (at) =>
+          call(act, { action: "click", session_id, x: at.x, y: at.y }).pipe(
+            Effect.mapError(failed("clicking")),
+            Effect.asVoid,
+            provide
+          ),
+        cookies: call(cookiesList, { session_id }).pipe(
+          Effect.map((out) => out.cookies),
+          Effect.mapError(failed("reading cookies")),
+          provide
+        ),
+        fetch: (method, url, body, options = {}) =>
+          exec(session_id, script.fetchJson(method, url, body, options)).pipe(
+            Effect.map((v): Answer => {
+              const status = keyOf(v, "status");
+              const retryAfter = keyOf(v, "retry_after");
+              const contentType = keyOf(v, "content_type");
+              const finalUrl = keyOf(v, "final_url");
+              return {
+                body: keyOf(v, "body") ?? null,
+                challenged: keyOf(v, "challenged") === true,
+                tooLarge: keyOf(v, "too_large") === true,
+                notJson: keyOf(v, "not_json") === true,
+                redirected: keyOf(v, "redirected") === true,
+                opaque: keyOf(v, "opaque") === true,
+                ...(typeof finalUrl === "string" &&
+                keyOf(v, "redirected") === true
+                  ? { location: finalUrl }
+                  : {}),
+                headers: stringRecord(keyOf(v, "headers")),
+                status: typeof status === "number" ? status : 0,
+                ...(typeof retryAfter === "string" ? { retryAfter } : {}),
+                ...(typeof contentType === "string" ? { contentType } : {}),
+              };
+            })
+          ),
+        go: (url) =>
+          call(
+            navigate,
+            { session_id, timeout_ms: STEP_MS, url },
+            { timeout: STEP_MS + 10_000 }
+          ).pipe(
+            Effect.mapError(failed("loading the page")),
+            Effect.flatMap((out) =>
+              out.ok
+                ? Effect.succeed(out.url)
+                : Effect.fail(
+                    new BrowserFailed({
+                      reason: out.error ?? "the page did not load",
+                    })
+                  )
+            ),
+            provide
+          ),
+        handoff: (instructions, timeoutMs) =>
+          call(
+            handoff,
+            { instructions, session_id, timeout_ms: timeoutMs },
+            {
+              timeout: timeoutMs + 10_000,
+            }
+          ).pipe(
+            Effect.map((out) => out.confirmed),
+            Effect.mapError(failed("waiting for a person")),
+            provide
+          ),
+        id: session_id,
+        locate: (target, select) =>
+          exec(session_id, script.locate(target, select)).pipe(
+            Effect.map((v) => {
+              const x = keyOf(v, "x");
+              const y = keyOf(v, "y");
+              return typeof x === "number" && typeof y === "number"
+                ? Option.some({ x, y })
+                : Option.none();
+            })
+          ),
+        press: (key) =>
+          call(act, { action: "press", key, session_id }).pipe(
+            Effect.mapError(failed("pressing a key")),
+            Effect.asVoid,
+            provide
+          ),
+        field: (css) =>
+          exec(session_id, script.field(css)).pipe(
+            Effect.map((v) => {
+              const tag = keyOf(v, "tag");
+              const type = keyOf(v, "type");
+              const to = keyOf(v, "submits_to");
+              return typeof tag === "string"
+                ? Option.some({
+                    tag,
+                    type: typeof type === "string" ? type : "",
+                    ...(typeof to === "string" ? { submitsTo: to } : {}),
+                  })
+                : Option.none();
+            })
+          ),
+        probe: (checks) =>
+          exec(session_id, script.probe(checks)).pipe(
+            Effect.map((v) => {
+              const matched = keyOf(v, "matched");
+              const origin = keyOf(v, "origin");
+              const path = keyOf(v, "path");
+              return {
+                matched: Array.isArray(matched)
+                  ? matched.filter((m): m is string => typeof m === "string")
+                  : [],
+                origin: typeof origin === "string" ? origin : "",
+                path: typeof path === "string" ? path : "",
+              };
+            })
+          ),
+        requests: call(networkRead, { limit: 500, session_id }).pipe(
+          Effect.map((out) => ({
+            dropped: out.dropped,
+            entries: out.entries.map((e): Requested => ({
+              method: e.method,
+              url: e.url,
+              ...(typeof e.status === "number" ? { status: e.status } : {}),
+              ...(typeof e.mime_type === "string"
+                ? { mimeType: e.mime_type }
+                : {}),
+            })),
+          })),
+          Effect.mapError(failed("reading the tab's requests")),
+          provide
+        ),
+        read: (each, fields) => exec(session_id, script.read(each, fields)),
+        setCookies: (cookies) =>
+          cookies.length === 0
+            ? Effect.void
+            : call(cookiesSet, { cookies, session_id }).pipe(
+                Effect.mapError(failed("restoring cookies")),
+                Effect.asVoid,
+                provide
+              ),
+        setStorage: (area, entries) =>
+          Object.keys(entries).length === 0
+            ? Effect.void
+            : exec(session_id, script.storageWrite(area, entries)).pipe(
+                Effect.asVoid
+              ),
+        storage: (area) =>
+          exec(session_id, script.storageRead(area)).pipe(
+            Effect.map((v) =>
+              v !== null && typeof v === "object" && !Array.isArray(v)
+                ? Object.fromEntries(
+                    Object.entries(v).filter(
+                      (e): e is [string, string] => typeof e[1] === "string"
+                    )
+                  )
+                : {}
+            )
+          ),
+        type: (text) =>
+          call(act, { action: "type", session_id, text }).pipe(
+            Effect.mapError(failed("typing")),
+            Effect.asVoid,
+            provide
+          ),
+      });
+
+      return Browser.of({
+        open: ({ visible, ttlMs }) =>
+          Effect.acquireRelease(
+            call(
+              start,
+              {
+                incognito: true,
+                preview: visible,
+                // No address: the tab opens blank, so nothing is sent before the session is in it.
+                ttl_ms: ttlMs,
+                // The first tab launches Chromium, which takes longer than a call usually waits.
+              },
+              { timeout: 90_000 }
+            ).pipe(
+              Effect.mapError(failed("opening a private tab")),
+              Effect.flatMap((out) =>
+                out.error === undefined || out.error === null
+                  ? Effect.succeed(tab(out.session_id))
+                  : Effect.fail(new BrowserFailed({ reason: out.error }))
+              ),
+              provide
+            ),
+            (opened) =>
+              call(stop, { session_id: opened.id }).pipe(Effect.ignore, provide)
+          ),
+      });
+    })
+  );

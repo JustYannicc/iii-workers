@@ -1,0 +1,256 @@
+// The functions service workers call to run steps on a site's pages and to register a site.
+// Calls to a site's own endpoints are in calls.ts.
+import { Effect, Option, Schema } from "effect";
+import { EvlogLogger, implement } from "iii-effect";
+
+import {
+  asUnavailable,
+  callerOf,
+  markConnected,
+  markNeeds,
+  routeOf,
+  sessionOf,
+  siteFor,
+  turnOf,
+} from "./account-of.ts";
+import { asAccount } from "./accounts.ts";
+import { LoopbackAllowed, routeFor } from "./addresses.ts";
+import {
+  acts,
+  CONTRACT,
+  NotAllowed,
+  register,
+  RequestHeader,
+  run,
+} from "./contracts.ts";
+import { registerAs } from "./owners.ts";
+import { withRenewal } from "./renewal.ts";
+import { hostsOf, pathMatches, plainPath } from "./rules.ts";
+import { settings } from "./settings.ts";
+import { runSteps } from "./steps.ts";
+import { Sessions } from "./store.ts";
+import { withhold } from "./withhold.ts";
+
+export const runLive = implement(run, (input) =>
+  Effect.gen(function* handle() {
+    const log = yield* EvlogLogger;
+    log.set({
+      web: {
+        intent: input.intent === "read" ? "read" : "write",
+        site: input.site,
+        steps: input.steps.length,
+      },
+    });
+    // What a run does is read from its steps: a read never acts, and a write shows the person
+    // what it will do (a preview) before its first acting step.
+    const first = input.steps.findIndex(acts);
+    if (first !== -1 && input.intent === "read") {
+      return yield* new NotAllowed({
+        reason: `step ${first + 1} (${input.steps[first]?.do}) acts on the site; a read run only goes to pages, reads, previews, expects, waits and calls GET endpoints`,
+        site: input.site,
+      });
+    }
+    if (
+      first !== -1 &&
+      !input.steps.slice(0, first).some((step) => step.do === "preview")
+    ) {
+      return yield* new NotAllowed({
+        reason: `a write run shows the person a preview before its first acting step (step ${first + 1})`,
+        site: input.site,
+      });
+    }
+    const s = yield* settings.get;
+    if (input.steps.length > s.max_steps) {
+      return yield* new NotAllowed({
+        reason: `${input.steps.length} steps is more than max_steps (${s.max_steps})`,
+        site: input.site,
+      });
+    }
+    const site = yield* siteFor(input.site, "site");
+    const rec = yield* callerOf(site, input.account, input.guest);
+    log.set({ web: { account: rec.account } });
+    yield* routeOf(site, rec.account, s);
+    const turn = turnOf(site, s);
+    const saved = yield* sessionOf(site, rec);
+    // The tokens the run's json steps sent: withheld from what it returns, as they are.
+    const used: string[] = [];
+    const { previews, results, stopped } = yield* withRenewal(
+      site,
+      rec,
+      saved,
+      turn,
+      (current) =>
+        asAccount(site, rec, current, (tab) =>
+          runSteps(
+            tab,
+            site,
+            rec.account,
+            input.steps,
+            turn,
+            current,
+            used,
+            input.intent
+          )
+        )
+    ).pipe(Effect.catchTag("NeedsPerson", markNeeds(site, rec)));
+    if (rec.state !== "connected") {
+      yield* markConnected(rec);
+    }
+    const sessions = yield* Sessions;
+    const after = Option.toArray(yield* sessions.read(site.id, rec.account));
+    log.set({ web: { results: Object.keys(results).length, stopped } });
+    return {
+      account: rec.account,
+      ...(Object.keys(previews).length === 0 ? {} : { previews }),
+      ...(stopped ? { stopped: "preview" as const } : {}),
+      results: Object.fromEntries(
+        Object.entries(results).map(([as, value]) => [
+          as,
+          withhold([saved, ...after], value, used),
+        ])
+      ),
+    };
+  }).pipe(
+    Effect.catchTags({
+      BrowserFailed: (e) => Effect.fail(asUnavailable(input.site)(e)),
+      StoreFailed: (e) => Effect.fail(asUnavailable(input.site)(e)),
+    })
+  )
+);
+
+export const registerLive = implement(register, (site) =>
+  Effect.gen(function* handle() {
+    const log = yield* EvlogLogger;
+    log.set({ web: { site: site.id } });
+    if (site.contract !== undefined && site.contract !== CONTRACT) {
+      return yield* new NotAllowed({
+        reason: `the description is written for web-sessions contract ${site.contract}; this one speaks ${CONTRACT}`,
+        site: site.id,
+      });
+    }
+    // Every path the description names, its own sign-in and probe pages included, is a plain
+    // path on the site: nothing it names may resolve to another host.
+    const named = [
+      ...site.pages,
+      ...site.endpoints.map((e) => e.path),
+      ...(site.sign_in === undefined ? [] : [site.sign_in.path]),
+      "css" in site.signed_in ? site.signed_in.path : site.signed_in.endpoint,
+      ...(site.apis ?? []).flatMap((api) =>
+        (api.auth ?? []).flatMap((auth) =>
+          "token" in auth ? [auth.token.path] : []
+        )
+      ),
+    ];
+    for (const path of named) {
+      if (path.includes("**") && !path.endsWith("/**")) {
+        return yield* new NotAllowed({
+          reason: `${path}: ** only at the end`,
+          site: site.id,
+        });
+      }
+      if (!plainPath(path)) {
+        return yield* new NotAllowed({
+          reason: `${path}: not a plain path (no //, backslash, dot segments or encoded slashes)`,
+          site: site.id,
+        });
+      }
+    }
+    // Headers by name, refused here rather than dropped while decoding: a caller's (declared on
+    // an endpoint) and the fixed ones the pages send. Plain lower-case names, never a credential
+    // or a method override, and never one the description also derives.
+    const derived = new Set(
+      (site.apis ?? []).flatMap((api) =>
+        (api.auth ?? []).flatMap((a) => ("header" in a ? [a.header] : []))
+      )
+    );
+    const headerNames = [
+      ...site.endpoints.flatMap((e) =>
+        (e.headers ?? []).map((h) => ({ h, of: `${e.method} ${e.path}` }))
+      ),
+      ...(site.apis ?? []).flatMap((api) =>
+        Object.keys(api.headers ?? {}).map((h) => ({ h, of: api.origin }))
+      ),
+    ];
+    for (const { h, of } of headerNames) {
+      if (!Schema.is(RequestHeader)(h) || derived.has(h)) {
+        return yield* new NotAllowed({
+          reason: `${h} on ${of}: not a header the description may name (lower case; never cookie, authorization, a method override, or a header it derives)`,
+          site: site.id,
+        });
+      }
+    }
+    const hosts = hostsOf(site);
+    // No host on a private or local address, and this machine only for an allowed stand-in.
+    const loopback = yield* LoopbackAllowed;
+    for (const host of hosts) {
+      const route = routeFor(new URL(host), loopback);
+      if ("refused" in route) {
+        return yield* new NotAllowed({
+          reason: `${host} is ${route.refused}`,
+          site: site.id,
+        });
+      }
+    }
+    const strays = [
+      ...site.endpoints.flatMap((e) =>
+        e.origin === undefined || hosts.includes(e.origin)
+          ? []
+          : [`endpoint host ${e.origin}`]
+      ),
+      ...(site.apis ?? []).flatMap((api) =>
+        (api.auth ?? []).flatMap((auth) => {
+          if ("storage" in auth && !site.origins.includes(auth.origin)) {
+            return [`storage of ${auth.origin}`];
+          }
+          if (!("token" in auth)) {
+            return [];
+          }
+          // A token endpoint is one the pages call: it must be declared like any other.
+          const from = auth.token;
+          const host = from.origin ?? api.origin;
+          const declared = site.endpoints.some(
+            (e) =>
+              e.method === from.method &&
+              (e.origin ?? site.origins[0]) === host &&
+              pathMatches(e.path, from.path)
+          );
+          return declared
+            ? []
+            : [
+                `token endpoint ${from.method} ${host}${from.path}, not declared in endpoints,`,
+              ];
+        })
+      ),
+    ];
+    if (strays.length > 0) {
+      return yield* new NotAllowed({
+        reason: `${strays.join(", ")}: not one of the site's origins`,
+        site: site.id,
+      });
+    }
+    // The site is the calling worker's own: its name, or the operator's pin. Where a session is
+    // sent and where a login is typed stay as they were while accounts depend on them, so a
+    // description that moves the site to other hosts is refused. A store that cannot be read is
+    // no proof that nothing depends on the site: refuse. One that will not take the entry is
+    // SiteUnavailable, which the kit's `registered` retries.
+    yield* registerAs(site, (before) => {
+      const moved = Option.exists(
+        before,
+        (old) =>
+          JSON.stringify([...hostsOf(old.site)].toSorted()) !==
+          JSON.stringify([...hostsOf(site)].toSorted())
+      );
+      // The accounts are read from the same entry as the description, never from `state`.
+      const accounts = Option.getOrUndefined(before)?.accounts ?? [];
+      return moved && accounts.length > 0
+        ? Effect.fail(
+            new NotAllowed({
+              reason: `the description moves ${site.id} to other hosts while ${accounts.length} account(s) are signed in there; forget them first (web-sessions::accounts::forget)`,
+              site: site.id,
+            })
+          )
+        : Effect.void;
+    });
+    return { contract: CONTRACT, site: site.id };
+  })
+);

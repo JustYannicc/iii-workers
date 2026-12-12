@@ -1,0 +1,235 @@
+/* oxlint-disable no-redeclare -- a schema and its type share a name. */
+// How a service worker describes its website. The description is the boundary: a run may visit
+// only the pages and call only the JSON endpoints listed here, on the origins listed here.
+import { Schema } from "effect";
+
+export const SiteId = Schema.String.check(
+  Schema.isPattern(/^[a-z0-9][a-z0-9-]{0,62}$/u)
+).annotate({ description: "The site's id, usually the service worker's name" });
+
+const Origin = Schema.String.check(
+  Schema.isPattern(
+    /^(?:https:\/\/[a-z0-9.-]+(?::\d+)?|http:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?)$/u
+  )
+).annotate({
+  description:
+    "An https origin with no path, or http on localhost for a stand-in",
+});
+
+const Glob = Schema.String.check(Schema.isPattern(/^\/[^\s#?]*$/u)).annotate({
+  description:
+    "A path pattern: * is one segment, ** at the end is anything below. Query strings are allowed on any matching path",
+});
+
+const Css = Schema.NonEmptyString;
+
+export const Endpoint = Schema.Struct({
+  method: Schema.Literals(["GET", "POST", "PUT", "PATCH", "DELETE"]),
+  origin: Schema.optionalKey(
+    Origin.annotate({
+      description:
+        "Where the endpoint lives when it is not the site's first origin, such as an API host the pages call; must be listed in origins or apis",
+    })
+  ),
+  path: Glob,
+  headers: Schema.optionalKey(
+    Schema.Array(Schema.String).annotate({
+      description:
+        "The headers a caller may set on this endpoint, in lower case, such as a visitor's token its pages send; none when left out. Never cookie, authorization, a method override, or a header the description derives",
+    })
+  ),
+});
+
+const HeaderName = Schema.String.check(
+  Schema.isPattern(/^(?!cookie$)[a-z][a-z0-9-]{0,63}$/u)
+).annotate({ description: "A header name in lower case; never cookie" });
+
+/**
+ * A credential the site's own pages derive from the session and send to its API. web-sessions
+ * derives it at each call and adds it; nobody who calls sees it.
+ */
+export const Auth = Schema.Union([
+  Schema.Struct({
+    cookie: Schema.NonEmptyString.annotate({
+      description: "The cookie whose value is sent",
+    }),
+    header: HeaderName,
+    prefix: Schema.optionalKey(Schema.String),
+  }).annotate({
+    description:
+      "A header from a cookie, such as Twitch's Authorization: OAuth <auth-token>",
+  }),
+  Schema.Struct({
+    area: Schema.optionalKey(
+      Schema.Literals(["local", "session"]).annotate({
+        description:
+          "localStorage (default) or sessionStorage, where an app such as an OIDC client keeps its token",
+      })
+    ),
+    field: Schema.optionalKey(
+      Schema.NonEmptyString.annotate({
+        description: "A dotted path into the stored value when it holds JSON",
+      })
+    ),
+    header: HeaderName,
+    origin: Origin.annotate({ description: "Whose storage holds it" }),
+    prefix: Schema.optionalKey(Schema.String),
+    storage: Schema.NonEmptyString.annotate({
+      description: "The key in that storage",
+    }),
+  }).annotate({
+    description:
+      "A header from the page's storage, such as a bearer token a web app keeps",
+  }),
+  Schema.Struct({
+    header: HeaderName,
+    prefix: Schema.optionalKey(Schema.String),
+    token: Schema.Struct({
+      body: Schema.optionalKey(Schema.Json),
+      field: Schema.optionalKey(
+        Schema.NonEmptyString.annotate({
+          description:
+            "Where the token is in the JSON answer, dotted; access_token when left out",
+        })
+      ),
+      from_header: Schema.optionalKey(
+        HeaderName.annotate({
+          description:
+            "Take the token from this response header instead of the body",
+        })
+      ),
+      method: Schema.Literals(["GET", "POST"]),
+      origin: Schema.optionalKey(Origin),
+      path: Schema.String.check(Schema.isPattern(/^\/[^\s#]*$/u)),
+      ttl_s: Schema.optionalKey(
+        Schema.Int.check(
+          Schema.isBetween({ maximum: 86_400, minimum: 10 })
+        ).annotate({
+          description:
+            "How long the token lasts when it does not say itself (a JWT says); 300 when left out",
+        })
+      ),
+    }).annotate({
+      description:
+        "The endpoint the site's pages call for the token; it must be one of the site's endpoints",
+    }),
+  }).annotate({
+    description:
+      "A header from a token the pages fetch and keep in memory, such as an access token from an OAuth refresh or a visitor token from a response header; web-sessions fetches it the same way and keeps it only in memory",
+  }),
+  Schema.Struct({
+    scheme: Schema.Literal("sapisidhash"),
+  }).annotate({
+    description:
+      "Google's SAPISIDHASH, from the SAPISID cookie and the site's first origin, as YouTube's pages send it",
+  }),
+]);
+export type Auth = typeof Auth.Type;
+
+export const Api = Schema.Struct({
+  auth: Schema.optionalKey(Schema.Array(Auth)),
+  headers: Schema.optionalKey(
+    // Any name decodes, so registration refuses a wrong one rather than dropping it unseen.
+    Schema.Record(Schema.String, Schema.String).annotate({
+      description:
+        "Fixed headers the pages send, such as a client name and version, in lower case. Never cookie, authorization or a method override: credentials are auth",
+    })
+  ),
+  origin: Origin,
+});
+export type Api = typeof Api.Type;
+
+/**
+ * The version of the site description and of the calls on it. Raised with every change a service
+ * worker must follow; web-sessions refuses a description written for another one.
+ */
+export const CONTRACT = 1;
+
+export const Site = Schema.Struct({
+  apis: Schema.optionalKey(
+    Schema.Array(Api).annotate({
+      description:
+        "Where the site's JSON API lives and what its pages send with each call: credentials derived from the session, fixed headers. An origin listed here takes JSON calls, never page loads",
+    })
+  ),
+  contract: Schema.optionalKey(
+    Schema.Int.annotate({
+      description:
+        "The web-sessions contract the description is written for; the kit's defineSite fills it in",
+    })
+  ),
+  endpoints: Schema.Array(Endpoint).annotate({
+    description:
+      "The JSON endpoints the site's own pages call, and nothing else: a run may call only these",
+  }),
+  id: SiteId,
+  name: Schema.NonEmptyString,
+  origins: Schema.Array(Origin).check(Schema.isMinLength(1)).annotate({
+    description:
+      "Where the site lives. The first is where paths go; cookies and storage are saved for each",
+  }),
+  pace_ms: Schema.optionalKey(
+    Schema.Int.check(
+      Schema.isBetween({ maximum: 60_000, minimum: 250 })
+    ).annotate({
+      description:
+        "The least time between two page loads or JSON calls for one account; the worker's pace setting when left out. Never below the setting",
+    })
+  ),
+  pages: Schema.Array(Glob).annotate({
+    description: "The paths a run may go to",
+  }),
+  sign_in: Schema.optionalKey(
+    Schema.Struct({
+      code: Schema.optionalKey(
+        Schema.Struct({ css: Css, submit: Schema.optionalKey(Css) }).annotate({
+          description: "Where a one-time code goes, when the site asks for one",
+        })
+      ),
+      next: Schema.optionalKey(
+        Css.annotate({
+          description:
+            "For a form that asks for the user first and the password on the next screen: what continues after the user",
+        })
+      ),
+      password: Css,
+      path: Glob,
+      submit: Css,
+      username: Css,
+    }).annotate({
+      description:
+        "The site's sign-in form, for signing in from the vault where the person allowed it; also the page a person finishes signing in on",
+    })
+  ),
+  signed_in: Schema.Union([
+    Schema.Struct({ css: Css, path: Glob }).annotate({
+      description: "Signed in when this element appears on this page",
+    }),
+    Schema.Struct({ endpoint: Glob }).annotate({
+      description: "Signed in when a GET of this endpoint answers 2xx",
+    }),
+  ]),
+  transport: Schema.optionalKey(
+    Schema.Literals(["http", "page"]).annotate({
+      description:
+        "How web-sessions::json calls the site: http (default) sends the session's cookies without a page; page calls fetch inside a signed-in tab, for a site that checks the client",
+    })
+  ),
+  trouble: Schema.optionalKey(
+    Schema.Struct({
+      captcha: Schema.optionalKey(Schema.Array(Css)),
+      confirm_identity: Schema.optionalKey(Schema.Array(Css)),
+      payment_confirmation: Schema.optionalKey(
+        Schema.Array(Css).annotate({
+          description:
+            "Elements that mean a payment waits for the person (3-D Secure, an app confirmation): the run stops with NeedsPerson payment_confirmation and the account stays connected",
+        })
+      ),
+      second_factor: Schema.optionalKey(Schema.Array(Css)),
+    }).annotate({
+      description:
+        "Elements that mean the person is needed, beyond the common ones web-sessions knows (reCAPTCHA, hCaptcha, Turnstile, one-time-code fields)",
+    })
+  ),
+});
+export type Site = typeof Site.Type;

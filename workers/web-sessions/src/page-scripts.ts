@@ -1,0 +1,218 @@
+// The JavaScript web-sessions runs in a page through browser::execute. Every script is a fixed
+// body with its arguments passed as one JSON literal, so nothing a caller gives becomes code.
+import type { Field, Target } from "./contracts.ts";
+
+const withArgs = (args: unknown, body: string): string =>
+  `const args = ${JSON.stringify(args)};\n${body}`;
+
+// Finds the first visible element for a target: a CSS selector, or a control whose text,
+// value or label is the given text (exact first, then contained), case and spacing aside.
+const FIND = `
+const visible = (el) => {
+  const r = el.getBoundingClientRect();
+  const s = getComputedStyle(el);
+  return r.width > 0 && r.height > 0 && s.visibility !== "hidden" && s.display !== "none";
+};
+const norm = (s) => (s ?? "").replace(/\\s+/g, " ").trim().toLowerCase();
+const find = (target) => {
+  if (target.css !== undefined) {
+    return [...document.querySelectorAll(target.css)].find(visible) ?? null;
+  }
+  const want = norm(target.text);
+  const all = [...document.querySelectorAll(
+    'a,button,[role=button],[role=link],[role=tab],[role=menuitem],[role=option],input[type=submit],input[type=button],label,summary'
+  )].filter(visible);
+  const text = (el) => norm(el.innerText || el.value || el.getAttribute("aria-label"));
+  const hit = all.find((el) => text(el) === want) ?? all.find((el) => text(el).includes(want));
+  if (hit === undefined) return null;
+  return hit.tagName === "LABEL" && hit.control ? hit.control : hit;
+};
+`;
+
+/** The centre of the target in viewport pixels, scrolled into view, or null. */
+export const locate = (target: Target, select: boolean): string =>
+  withArgs(
+    { select, target },
+    `${FIND}
+const el = find(args.target);
+if (el === null) return null;
+el.scrollIntoView({ block: "center", inline: "center" });
+if (args.select) { el.focus(); if (typeof el.select === "function") el.select(); }
+const r = el.getBoundingClientRect();
+return { x: r.left + r.width / 2, y: r.top + r.height / 2 };`
+  );
+
+/** Selects the option given by value or label in a native select; true when it did. */
+export const choose = (target: Target, option: string): string =>
+  withArgs(
+    { option, target },
+    `${FIND}
+const el = find(args.target);
+if (el === null || el.tagName !== "SELECT") return false;
+const want = norm(args.option);
+const opt = [...el.options].find((o) => o.value === args.option || norm(o.label) === want);
+if (opt === undefined) return false;
+el.value = opt.value;
+el.dispatchEvent(new Event("input", { bubbles: true }));
+el.dispatchEvent(new Event("change", { bubbles: true }));
+return true;`
+  );
+
+/** Text or attributes of the fields, once or for every item matching `each`. */
+export const read = (
+  each: string | undefined,
+  fields: Readonly<Record<string, Field>>
+): string =>
+  withArgs(
+    { each: each ?? null, fields },
+    `// An element's text, read from a copy without what a page keeps from the person: an element
+// that is not rendered (head, display:none) gives its whole content, inline scripts included.
+const HIDDEN = "script, style, template, noscript, iframe, object, embed, meta, link, input[type=hidden], input[type=password]";
+const textOf = (el) => {
+  const copy = el.cloneNode(true);
+  for (const inner of copy.querySelectorAll(HIDDEN)) inner.remove();
+  // Neighbouring elements read as separate words, as they show on the page.
+  for (const inner of copy.querySelectorAll("*")) inner.append(" ");
+  return (copy.textContent ?? "").replace(/\\s+/g, " ").trim();
+};
+const pick = (root) => {
+  const out = {};
+  for (const [name, f] of Object.entries(args.fields)) {
+    const el = root.querySelector(f.css);
+    // A hidden or password input holds what the page keeps from the person (a CSRF token, a
+    // password): never read, whatever attribute is asked for.
+    // So do a script (its text is its source, a page's state with its tokens), a meta tag (a CSRF
+    // token), a template, a frame, and any attribute named like a credential (data-csrf, data-token).
+    const kept = el !== null && (
+      (el.tagName.toUpperCase() === "INPUT" && ["hidden", "password"].includes((el.getAttribute("type") ?? "").toLowerCase()))
+      // An SVG element reports its tag name in lower case.
+      || ["SCRIPT", "META", "NOSCRIPT", "TEMPLATE", "STYLE", "LINK", "IFRAME", "OBJECT", "EMBED"].includes(el.tagName.toUpperCase())
+      || (f.attr !== undefined && /(token|secret|password|passwd|csrf|xsrf|nonce|auth|session|key|sig)/i.test(f.attr)));
+    out[name] = el === null ? null
+      : kept ? "[withheld]"
+      : f.attr !== undefined ? el.getAttribute(f.attr)
+      : textOf(el);
+  }
+  return out;
+};
+return args.each === null ? pick(document) : [...document.querySelectorAll(args.each)].map(pick);`
+  );
+
+/** A JSON call from inside the page, with the page's cookies, to its own origin only. */
+export const fetchJson = (
+  method: string,
+  url: string,
+  body: unknown,
+  options: {
+    readonly headers?: Readonly<Record<string, string>>;
+    readonly kind?: "json" | "bytes";
+    readonly limit?: number;
+    readonly allowed?: readonly string[];
+    readonly want?: readonly string[];
+  } = {}
+): string =>
+  withArgs(
+    {
+      allowed: options.allowed ?? [],
+      body: body === undefined ? null : body,
+      headers: options.headers ?? {},
+      kind: options.kind ?? "json",
+      limit: options.limit ?? 10_485_760,
+      method,
+      url,
+      want: options.want ?? [],
+    },
+    `const target = new URL(args.url, location.href).origin;
+if (target !== location.origin && !args.allowed.includes(target)) return { status: 0, body: "cross-origin" };
+// Redirects are not followed: a header the site's description derives must never reach a host a
+// redirect names, and a redirect from a credentialed call is the site sending it to sign in.
+const init = { method: args.method, redirect: "manual", credentials: target === location.origin ? "same-origin" : "include", headers: { ...args.headers, accept: "application/json" } };
+if (args.body !== null) { init.body = JSON.stringify(args.body); init.headers["content-type"] = "application/json"; }
+let r;
+try { r = await fetch(args.url, init); } catch { return { status: 0, body: "the call did not go through" }; }
+if (r.type === "opaqueredirect") return { status: 302, body: null, redirected: true, opaque: true };
+let parsed = null;
+let too_large = false;
+let not_json = false;
+if (args.kind === "bytes") {
+  const reader = r.body.getReader();
+  const parts = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > args.limit) { too_large = true; await reader.cancel(); break; }
+    parts.push(value);
+  }
+  const buf = new Uint8Array(size > args.limit ? 0 : size);
+  if (!too_large) { let at = 0; for (const p of parts) { buf.set(p, at); at += p.byteLength; } }
+  if (too_large) { parsed = null; } else {
+    let bin = "";
+    for (let i = 0; i < buf.length; i += 32768) bin += String.fromCharCode(...buf.subarray(i, i + 32768));
+    parsed = btoa(bin);
+  }
+} else {
+  // Google's and others' guard against JSON hijacking: a first line that is not JSON.
+  const text = (await r.text()).replace(/^\\)\\]\\}'[^\\n]*\\n?/, "");
+  if (text.trim() !== "") {
+    try { parsed = JSON.parse(text); } catch { not_json = true; }
+  }
+}
+return { status: r.status, body: parsed, retry_after: r.headers.get("retry-after"), content_type: r.headers.get("content-type"), challenged: r.headers.get("cf-mitigated") === "challenge", too_large, not_json, redirected: r.redirected, final_url: r.url, headers: Object.fromEntries(args.want.map((h) => [h, r.headers.get(h)]).filter(([, v]) => v !== null)) };`
+  );
+
+/**
+ * Where the page is and which named groups of selectors match something visible: how
+ * web-sessions tells signed in, a second factor, a captcha or a sign-in form apart.
+ */
+export const probe = (
+  checks: Readonly<Record<string, readonly string[]>>
+): string =>
+  withArgs(
+    { checks },
+    `${FIND}
+const matched = Object.entries(args.checks)
+  .filter(([, list]) => list.some((css) => { try { return find({ css }) !== null; } catch { return false; } }))
+  .map(([name]) => name);
+return { path: location.pathname, origin: location.origin, matched };`
+  );
+
+/** What the first element matching `css` is as a form field, and where its form submits. */
+export const field = (css: string): string =>
+  withArgs(
+    { css },
+    `const el = document.querySelector(args.css);
+if (el === null) return null;
+const form = el.form ?? el.closest("form");
+return {
+  tag: el.tagName,
+  type: (el.getAttribute("type") ?? "").toLowerCase(),
+  submits_to: form === null ? null : new URL(form.getAttribute("action") ?? "", location.href).href,
+};`
+  );
+
+/** Which of the page's stores: localStorage, or the tab's sessionStorage. */
+export type Area = "local" | "session";
+
+/** This origin's localStorage or sessionStorage, as it is. */
+export const storageRead = (area: Area): string =>
+  withArgs(
+    { area },
+    `const store = args.area === "session" ? sessionStorage : localStorage;
+const out = {};
+for (let i = 0; i < store.length; i++) { const k = store.key(i); out[k] = store.getItem(k); }
+return out;`
+  );
+
+/** Put entries into this origin's localStorage or sessionStorage. */
+export const storageWrite = (
+  area: Area,
+  entries: Readonly<Record<string, string>>
+): string =>
+  withArgs(
+    { area, entries },
+    `const store = args.area === "session" ? sessionStorage : localStorage;
+for (const [k, v] of Object.entries(args.entries)) store.setItem(k, v);
+return true;`
+  );
