@@ -11,6 +11,7 @@ import { Effect } from "effect";
 import { Sensitive } from "./contracts/errors.ts";
 import type { Reached } from "./contracts/provider.ts";
 import type { Everyday } from "./everyday.ts";
+import { withFloor } from "./floor.ts";
 import { folded, matches, matchesAny, names } from "./model.ts";
 import type { Settings } from "./settings.ts";
 
@@ -19,7 +20,7 @@ type Rules = Settings["sensitive"];
 const kindOf = (action: string) => action.slice(0, action.indexOf("."));
 
 export const sensitiveAction = (rules: Rules, action: string) =>
-  matchesAny(rules.actions, action);
+  matchesAny(withFloor(rules).actions, action);
 
 /** Whether an entry of the `everyday` setting names the action, on some entity. */
 export const everyday = (rules: Rules, action: string) =>
@@ -98,9 +99,12 @@ const asOwn = (kind: string, verb: string) => {
     : [`${kind}.${verb}`];
 };
 
-// What a relay may stand behind, and what it may be the relay of.
 // Kinds whose action runs whatever its author wrote: opaque whatever a backend reports.
 const OPAQUE_KINDS = new Set(["script", "automation"]);
+
+// The verbs that run, stop or toggle what the target names. Any other verb is a name:
+// script.unlock_front_door runs the script unlock_front_door, whatever the target says.
+const OPAQUE_VERBS = new Set(["turn_on", "turn_off", "toggle", "trigger"]);
 
 const opaque = (entity: Reached) =>
   entity.opaque || OPAQUE_KINDS.has(entity.kind);
@@ -154,11 +158,12 @@ const relay = (rules: Rules, entity: Reached) =>
  * reached entity comes with its layer id, which the name rules read.
  */
 export const whatIsSensitive = (
-  rules: Rules,
+  setting: Rules,
   action: string,
   reached: readonly Judged[],
   nobodyHome: boolean
 ): string[] => {
+  const rules = withFloor(setting);
   const away = (name: string) => matchesAny(rules.away, name) && nobodyHome;
   const kind = kindOf(action);
   const verb = action.slice(kind.length + 1);
@@ -178,8 +183,11 @@ export const whatIsSensitive = (
       matched.push(action);
     }
   }
+  if (OPAQUE_KINDS.has(kind) && !OPAQUE_VERBS.has(verb)) {
+    matched.push(...namedRuns(rules, action, reached));
+  }
   if (
-    !["script", "automation"].includes(kind) &&
+    !OPAQUE_KINDS.has(kind) &&
     entriesFor(rules, action, reached).length === 0
   ) {
     matched.push(action);
@@ -209,6 +217,29 @@ export const whatIsSensitive = (
     }
   }
   return [...new Set(matched)];
+};
+
+/**
+ * What a script or automation action that names what it runs (script.<name>) runs, by layer id
+ * on each backend the call reaches, where trust does not reach it: trusted under that name, and
+ * nothing the floor guards.
+ */
+const namedRuns = (
+  rules: Rules,
+  action: string,
+  reached: readonly Judged[]
+) => {
+  const backends = [
+    ...new Set(reached.map(({ id }) => id.slice(0, id.indexOf(":")))),
+  ];
+  return backends.length === 0
+    ? [action]
+    : backends.flatMap((backend) => {
+        const id = `${backend}:${action}`;
+        return names(rules.trusted, id) && !names(rules.entities, id)
+          ? []
+          : [id];
+      });
 };
 
 export const refuseSensitive = (matched: readonly string[]) =>

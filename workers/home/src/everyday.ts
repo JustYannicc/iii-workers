@@ -139,8 +139,9 @@ const entry = (
 
 // A cover opens without a person only when its device class says it is one of these: a cover
 // with no class, or a garage door, a gate or a door, needs one.
+// A cover of class window is a motorised window, not a covering: opening it needs a person.
 const WINDOW_COVERING: Only = {
-  deviceClasses: ["blind", "shade", "curtain", "awning", "shutter", "window"],
+  deviceClasses: ["blind", "shade", "curtain", "awning", "shutter"],
 };
 
 // A switch or a remote can be anything (a gate's relay, a space heater, a water main): it runs

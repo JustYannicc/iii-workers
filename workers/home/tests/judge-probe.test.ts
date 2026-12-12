@@ -352,6 +352,19 @@ const PROBES: readonly Probe[] = [
     "everyday"
   ),
   probe(
+    "a motorised window opened",
+    "cover.open_cover",
+    ["fake:cover.velux"],
+    "person"
+  ),
+  probe(
+    "a motorised window set to half open",
+    "cover.set_cover_position",
+    ["fake:cover.velux"],
+    "person",
+    { position: 50 }
+  ),
+  probe(
     "a garage cover toggled",
     "cover.toggle",
     ["fake:cover.garage"],

@@ -7,6 +7,7 @@ import { NotFound, Refused } from "../contracts/errors.ts";
 import type { LocalTarget } from "../contracts/provider.ts";
 import type { Target } from "../contracts/shapes.ts";
 import { whatDataAsks } from "../data-rules.ts";
+import { withFloor } from "../floor.ts";
 import { setWhenPresent } from "../model.ts";
 import {
   allPages,
@@ -190,6 +191,10 @@ export const reachOf = (
       ([name, part]) =>
         ask(name, (home) => call(home.reach, reachInput(action, part))).pipe(
           Effect.map(({ entities, nobodyHome }) => ({
+            backend: name,
+            // An area or a device asked about: it reaches whatever is in it.
+            broad:
+              (part?.areas?.length ?? 0) + (part?.devices?.length ?? 0) > 0,
             entities: entities.map((entity) => ({
               ...entity,
               // Its area in layer ids, as the trusted setting names it.
@@ -228,7 +233,8 @@ export const judge = (
   data?: ActionData
 ) =>
   Effect.gen(function* judging() {
-    const { sensitive } = yield* settings.get;
+    const { sensitive: setting } = yield* settings.get;
+    const sensitive = withFloor(setting);
     const answers = yield* reachOf(action, target, backend);
     const reportedIds = new Set(
       answers.flatMap(({ entities }) => entities.map((entity) => entity.id))
@@ -238,6 +244,14 @@ export const judge = (
     const unreported = (target?.entities ?? [])
       .filter((id) => !reportedIds.has(id))
       .map((id) => `${id} (not reported by its backend)`);
+    // An area or a device its backend reports nothing in may still hold a garage door: what a
+    // call reaches there cannot be judged, so a person decides.
+    const silent = answers
+      .filter(({ broad, entities }) => broad && entities.length === 0)
+      .map(
+        ({ backend: name }) =>
+          `${name}: an area or device its backend reported nothing in`
+      );
     return {
       matched: [
         ...new Set([
@@ -245,6 +259,7 @@ export const judge = (
             whatIsSensitive(sensitive, action, entities, nobodyHome)
           ),
           ...unreported,
+          ...silent,
           ...whatDataAsks(sensitive, action, data, {
             entries: entriesFor(
               sensitive,

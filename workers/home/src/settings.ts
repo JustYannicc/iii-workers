@@ -21,54 +21,15 @@ export const Sensitive = Schema.Struct({
   ),
   trusted: withDefault(
     Patterns(
-      "What runs actions of its author's choosing (scripts, automations, template entities, scenes a backend cannot see into) that an agent may run without asking, by entity id with * for any run of characters. Others need a person."
+      "What runs actions of its author's choosing (scripts, automations, template entities, scenes a backend cannot see into), and the switches and remotes, that an agent may run without asking, by entity id (or, for switches and remotes, area id) with * for any run of characters. Others need a person. Trust never reaches what the floor in code guards."
     ),
     []
   ),
   actions: withDefault(
     Patterns(
-      "Actions that could do harm even when everyday names them, as kind.verb with * for any run of characters."
+      "Actions that could do harm even when everyday names them, as kind.verb with * for any run of characters. Added to the floor in code (src/floor.ts), which no setting lowers."
     ),
-    [
-      "lock.*",
-      "alarm_control_panel.*",
-      // A mower's blades: always a person's call.
-      "lawn_mower.*",
-      // Switched off, a heater or a boiler can let pipes freeze or a home go cold.
-      "climate.turn_off",
-      "water_heater.turn_off",
-      "valve.*",
-      "scene.apply",
-      "homeassistant.restart",
-      "homeassistant.stop",
-      "hassio.host_*",
-      "hassio.backup_*",
-      "hassio.restore_*",
-      "hassio.addon_*",
-      "hassio.app_*",
-      "update.install",
-      "shell_command.*",
-      "python_script.*",
-      "rest_command.*",
-      "mqtt.publish",
-      "zha.issue_zigbee_cluster_command",
-      "zha.set_zigbee_cluster_attribute",
-      "zha.issue_zigbee_group_command",
-      "zha.permit",
-      "zwave_js.set_value",
-      "zwave_js.multicast_set_value",
-      "zwave_js.set_config_parameter",
-      "zwave_js.invoke_cc_api",
-      "knx.send",
-      "modbus.write_*",
-      "deconz.configure",
-      "homematic.set_*",
-      "esphome.*",
-      "cloud.remote_connect",
-      "recorder.purge*",
-      "recorder.disable",
-      "conversation.process",
-    ]
+    []
   ),
   away: withDefault(
     Patterns(
@@ -84,46 +45,9 @@ export const Sensitive = Schema.Struct({
   ),
   entities: withDefault(
     Patterns(
-      "Entities any action on which could do harm, with * for any run of characters."
+      "Entities any action on which could do harm, with * for any run of characters. Added to the floor in code (src/floor.ts), which no setting lowers."
     ),
-    [
-      "*oven*",
-      "*steamer*",
-      "*steam_oven*",
-      "*_hob",
-      "*_hob_*",
-      "*.hob",
-      "*.hob_*",
-      "*cooktop*",
-      "*stove*",
-      "*garage_door*",
-      "switch.*garage*",
-      "switch.*gate*",
-      "button.*garage*",
-      "button.*gate*",
-      "remote.*garage*",
-      "remote.*gate*",
-      "cover.*garage*",
-      "cover.*gate*",
-      "switch.*valve*",
-      "switch.*shutoff*",
-      "switch.*siren*",
-      "switch.*alarm*",
-      // What does harm when switched off: food spoils, pipes freeze.
-      "*freezer*",
-      "*fridge*",
-      "*boiler*",
-      "*gefrier*",
-      "*tiefkühl*",
-      "*kühl*",
-      "*kuehl*",
-      "*refrigerator*",
-      "*pump*",
-      "*aquarium*",
-      "*router*",
-      "*server*",
-      "*garagentor*",
-    ]
+    []
   ),
   setpoint: withDefault(
     Schema.Struct({
@@ -137,18 +61,9 @@ export const Sensitive = Schema.Struct({
   ),
   deviceClasses: withDefault(
     Patterns(
-      "Kinds of entity any action on which could do harm, as kind.device_class, such as cover.garage."
+      "Kinds of entity any action on which could do harm, as kind.device_class, such as cover.garage. Added to the floor in code (src/floor.ts), which no setting lowers."
     ),
-    [
-      "cover.garage",
-      "cover.gate",
-      "cover.door",
-      "valve.water",
-      "valve.gas",
-      // A relay beside a sensor that says a door or a garage door: the relay opens it.
-      "binary_sensor.door",
-      "binary_sensor.garage_door",
-    ]
+    []
   ),
 });
 

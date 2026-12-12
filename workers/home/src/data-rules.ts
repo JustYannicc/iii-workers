@@ -199,9 +199,9 @@ const againstEntry = (
   });
 
 /**
- * What in an action's data needs a person, for an action the `everyday` setting names: data
- * that no entry for it lets through whole, a template anywhere, or an entity id anywhere that the
- * target does not name. Empty for an action no entry names: the action itself needs a person.
+ * What in an action's data needs a person: a template anywhere, or an entity id anywhere that the
+ * target does not name, whatever the action (a trusted script's variables included); and, for an
+ * action the `everyday` setting names, data that no entry for it lets through whole.
  */
 export const whatDataAsks = (
   rules: Rules,
@@ -214,7 +214,7 @@ export const whatDataAsks = (
   }
 ): string[] => {
   const { entries } = context;
-  if (entries.length === 0 || data === undefined) {
+  if (data === undefined) {
     return [];
   }
   const targeted = new Set(
@@ -236,6 +236,9 @@ export const whatDataAsks = (
       )
       .map((part) => `${part.trim()} in data (only a target is judged)`),
   ];
+  if (entries.length === 0) {
+    return always;
+  }
   const tried = entries.map((entry) =>
     againstEntry(rules, entry, data, {
       reached: context.reached,

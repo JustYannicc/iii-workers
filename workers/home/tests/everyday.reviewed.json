@@ -234,14 +234,7 @@
     "action": "cover.open_cover",
     "data": {},
     "only": {
-      "deviceClasses": [
-        "blind",
-        "shade",
-        "curtain",
-        "awning",
-        "shutter",
-        "window"
-      ]
+      "deviceClasses": ["blind", "shade", "curtain", "awning", "shutter"]
     }
   },
   {
@@ -256,14 +249,7 @@
     "action": "cover.toggle",
     "data": {},
     "only": {
-      "deviceClasses": [
-        "blind",
-        "shade",
-        "curtain",
-        "awning",
-        "shutter",
-        "window"
-      ]
+      "deviceClasses": ["blind", "shade", "curtain", "awning", "shutter"]
     }
   },
   {
@@ -276,28 +262,14 @@
       }
     },
     "only": {
-      "deviceClasses": [
-        "blind",
-        "shade",
-        "curtain",
-        "awning",
-        "shutter",
-        "window"
-      ]
+      "deviceClasses": ["blind", "shade", "curtain", "awning", "shutter"]
     }
   },
   {
     "action": "cover.open_cover_tilt",
     "data": {},
     "only": {
-      "deviceClasses": [
-        "blind",
-        "shade",
-        "curtain",
-        "awning",
-        "shutter",
-        "window"
-      ]
+      "deviceClasses": ["blind", "shade", "curtain", "awning", "shutter"]
     }
   },
   {
@@ -318,14 +290,7 @@
       }
     },
     "only": {
-      "deviceClasses": [
-        "blind",
-        "shade",
-        "curtain",
-        "awning",
-        "shutter",
-        "window"
-      ]
+      "deviceClasses": ["blind", "shade", "curtain", "awning", "shutter"]
     }
   },
   {
