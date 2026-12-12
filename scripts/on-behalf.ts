@@ -8,6 +8,7 @@ import type { Node } from "@babel/types";
 // in on-behalf-ratchet.ts. Pure, so the rules are tested without a worker on disk; check-worker.ts
 // reads the workers.
 import type { OnBehalf } from "../packages/iii-effect/src/contract.ts";
+import { approvedByProblems } from "./approved-by.ts";
 import {
   ACTING,
   beforeApproval,
@@ -18,6 +19,7 @@ import {
 } from "./handler-source.ts";
 import { handlersOf as treeHandlersOf } from "./source-tree-defs.ts";
 import { callsIn, importsOf, nameOf, stringOf, within } from "./source-tree.ts";
+import { toThePerson } from "./to-the-person.ts";
 
 /** A function as this rule reads it: its export name in `src/contracts.ts` and its contract. */
 export interface ActsFor {
@@ -39,12 +41,39 @@ export interface ActsFor {
   readonly describes: boolean;
   /** Its failures' JSON Schema, as text: where a failure's tag shows. */
   readonly errors: string;
+  /** The hub function that asks the person for it, for a backend only its hub calls (`approvedBy`). */
+  readonly approvedBy: string | undefined;
 }
+
+/**
+ * What the rules read beyond one worker's source: the hub a backend names (`approvedBy`), as
+ * check-worker.ts finds it in the repository; whether the worker's iii-permissions.yaml offers a
+ * function to agents; and the marks of the contracts its source imports, by the name it calls them
+ * under (`notesSend`, or `notes.send` for a namespace import).
+ */
+export interface Context {
+  readonly hub: (
+    id: string
+  ) => { readonly fn: ActsFor; readonly source: string } | undefined;
+  readonly exposed: (id: string) => boolean;
+  readonly callees: ReadonlyMap<string, OnBehalf | undefined>;
+}
+
+/** Nothing known beyond the source: no hub is found and every function is offered to agents. */
+const NO_HUBS = new Map<string, { fn: ActsFor; source: string }>();
+const UNKNOWN: Context = {
+  callees: new Map(),
+  exposed: () => true,
+  hub: (id) => NO_HUBS.get(id),
+};
+
+/** A contract read off an import or a factory's result: `c.send` for `send`. */
+const QUALIFIED = "(?:[\\w$]+\\.)?";
 
 /** Whether `source` calls `fn(name…` or `fn(name.id…`, across line breaks. */
 const calls = (source: string, fns: readonly string[], name: string) =>
   new RegExp(
-    `\\b(?:${fns.join("|")})\\(\\s*${escape(name)}(?:\\.id)?\\b`,
+    `\\b(?:${fns.join("|")})\\(\\s*${QUALIFIED}${escape(name)}(?:\\.id)?\\b`,
     "u"
   ).test(source);
 
@@ -77,7 +106,7 @@ const approvalProblems = (fn: ActsFor, source: string): string[] => {
   const handlers = handlersOf(source, fn.name);
   // The approval call itself: `requirePersonApproval(<name>` or `<store>.spend(<name>`.
   const asks = new RegExp(
-    `^(?:[\\w$]+\\.)*(?:${APPROVAL.join("|")})\\(\\s*${escape(fn.name)}(?:\\.id)?\\b`,
+    `^(?:[\\w$]+\\.)*(?:${APPROVAL.join("|")})\\(\\s*${QUALIFIED}${escape(fn.name)}(?:\\.id)?\\b`,
     "u"
   );
   if (handlers.length === 0) {
@@ -124,12 +153,14 @@ const refusingProblems = (
   }
   const name = escape(fn.name);
   const served = [
-    ...source.matchAll(new RegExp(`\\bimplement\\(\\s*${name}\\b`, "gu")),
+    ...source.matchAll(
+      new RegExp(`\\bimplement\\(\\s*${QUALIFIED}${name}\\b`, "gu")
+    ),
   ].length;
   const byRefusing = [
     ...source.matchAll(
       new RegExp(
-        `\\bimplement\\(\\s*${name}\\s*,\\s*refusing\\(\\s*${name}\\b`,
+        `\\bimplement\\(\\s*${QUALIFIED}${name}\\s*,\\s*refusing\\(\\s*${QUALIFIED}${name}\\b`,
         "gu"
       )
     ),
@@ -156,13 +187,49 @@ const refusingProblems = (
   ];
 };
 
-/** The problems of the functions of one worker, given all of its source but the contracts. */
+/** A backend write only its hub calls, judged with the hub `approvedBy` names. */
+const backendProblems = (
+  fn: ActsFor & { readonly approvedBy: string },
+  source: string,
+  context: Context
+) => {
+  const hub = context.hub(fn.approvedBy);
+  return approvedByProblems(
+    fn,
+    source,
+    hub === undefined
+      ? undefined
+      : {
+          ...hub.fn,
+          // The hub is held to its own rules; one approvedBy in turn is reported for that instead.
+          problems:
+            hub.fn.approvedBy === undefined
+              ? onBehalfProblems([hub.fn], hub.source)
+              : [],
+        },
+    context.exposed(fn.id)
+  );
+};
+
+/**
+ * The problems of the functions of one worker, given all of its source but the contracts, and
+ * what `context` knows beyond it.
+ */
 export const onBehalfProblems = (
   functions: readonly ActsFor[],
-  source: string
+  source: string,
+  context: Context = UNKNOWN
 ): string[] =>
-  functions.flatMap((fn) => {
+  functions.flatMap((fn): string[] => {
     const approves = calls(codeOnly(source), APPROVAL, fn.name);
+    const { approvedBy } = fn;
+    if (approvedBy !== undefined) {
+      return ASKS.has(fn.onBehalf)
+        ? backendProblems({ ...fn, approvedBy }, source, context)
+        : [
+            `${fn.id} is approvedBy ${approvedBy}, but is marked ${JSON.stringify(fn.onBehalf)}; only a send, spend or physical act is approved at a hub. Fix: drop approvedBy`,
+          ];
+    }
     if (ASKS.has(fn.onBehalf)) {
       return [
         ...approvalProblems(fn, source),
@@ -193,10 +260,10 @@ export const onBehalfProblems = (
     if (fn.onBehalf === "sends_to_person") {
       const handlers = handlersOf(source, fn.name);
       return handlers.length > 0 &&
-        handlers.every((handler) => /\bthePerson\(/u.test(handler))
+        handlers.every((handler) => toThePerson(handler, context.callees))
         ? []
         : [
-            `${fn.id} is marked onBehalf: "sends_to_person", but a handler (implement(${fn.name}, …)) does not call thePerson. Fix: send to \`(yield* thePerson({ service })).id\`, never to a recipient from its arguments (person-approval)`,
+            `${fn.id} is marked onBehalf: "sends_to_person", but a handler (implement(${fn.name}, …)) takes its recipient from none of thePerson, theOwnChat or a call of a function marked "sends_to_person". Fix: send to \`(yield* thePerson({ service })).id\` or \`yield* theOwnChat(…)\`, or call notify::send's contract (\`call(<imported contract>, …)\`), never to a recipient from its arguments (person-approval)`,
           ];
     }
     return approves

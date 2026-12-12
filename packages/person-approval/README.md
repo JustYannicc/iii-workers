@@ -133,9 +133,20 @@ Re-price right before acting and refuse on any change, as `workers/migros` does:
 
 ## To the person themselves
 
-A message to the person whose account the function acts for (a reminder to their own inbox, a note in their own chat) reaches nobody else, so it needs no approval, as long as the recipient is the owner of the account the call itself acts for, never someone an argument names. `thePerson({ service })` reads that account from the call (its `account` argument, else the service's default account) and its owner from Connect's record of it: send to the returned `id`. It fails with `NoPerson` when the record names nobody. Mark the function `onBehalf: "sends_to_person"` and give it no recipient argument; `pnpm check:worker` checks that its handler calls `thePerson`.
+A message to the person whose account the function acts for (a reminder to their own inbox, a note in their own chat) reaches nobody else, so it needs no approval, as long as the recipient is the owner of the account the call itself acts for, never someone an argument names. `thePerson({ service })` reads that account from the call (its `account` argument, else the service's default account) and its owner from Connect's record of it: send to the returned `id`. It fails with `NoPerson` when the record names nobody. Mark the function `onBehalf: "sends_to_person"` and give it no recipient argument. `pnpm check:worker` checks that every handler of it takes its recipient from one of three places: `thePerson`; `theOwnChat(…)` from `messages/own-chat`, the person's own chat; or a call of a function that is itself `"sends_to_person"`, through the contract it imports (`yield* call(notesSend, { text })`), judged by that contract's mark and never by an id written as a string. A worker that wants to tell the person something calls `notify::send`, which is one.
 
 Connect's record is as trustworthy as the state worker: any worker on the engine can rewrite it (Connect's README, Trust). Against an agent it holds.
+
+## Approved at the hub
+
+Some sends, spends and physical acts reach a service through a hub: the hub function asks the person, and a backend worker does the act. The person's approval is spent at the hub, so the backend cannot ask again (it would refuse with `not_through_harness`). Mark the backend's contract the same as the hub's, plus `approvedBy: "<hub function's full id>"`; `defineFunction` throws when `approvedBy` is blank or sits on any other mark. What keeps the backend safe is that nobody but the hub reaches it, so `pnpm check:worker` holds all of this:
+
+- every handler of it starts with `yield* fromHub(…)` (`messages/hub-only`), which refuses every caller but the hub's worker, with only what reaches nobody before it and nothing but taps after it, as before an approval;
+- it calls no `requirePersonApproval` itself;
+- its worker's `iii-permissions.yaml` does not offer it to agents: a `!<id>` deny, or no rule that allows it;
+- the hub function is defined in this repository, carries the same mark, has no `approvedBy` of its own and passes this check itself.
+
+It needs no `NeedsPersonApproval` failure or describe line of its own: the person reads the hub's. The caller is the engine's name for the calling worker, compared exactly: workers on the engine are trusted to be who they say. iii-effect's `callerIs` answers whether a caller is allowed without refusing, so `yield* callerIs(…)` alone does not count. A contract a layer's factory builds and the backend re-exports (`export const { send, edit } = backendContracts("beeper")`) is read like any other, and so is a handler of it served as `implement(contracts.send, …)`.
 
 ## Tests
 

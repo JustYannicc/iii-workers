@@ -1,11 +1,14 @@
 // A worker's contracts as the checks read them: every `defineFunction` its src/contracts.ts
 // exports, by the name it is exported under.
+import { createRequire } from "node:module";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
 import { jsonFormat } from "../packages/iii-effect/src/contract.ts";
-import type { AnySpec } from "../packages/iii-effect/src/contract.ts";
+import type { AnySpec, OnBehalf } from "../packages/iii-effect/src/contract.ts";
+import { codeOnly, escape } from "./handler-source.ts";
 import type { ActsFor } from "./on-behalf.ts";
+import { importsOf } from "./to-the-person.ts";
 import { isRecord } from "./worker-shape.ts";
 
 /** A contract as `defineFunction` returns it. */
@@ -43,6 +46,7 @@ export const namedContracts = async (dir: string): Promise<Named[]> => {
 
 /** A contract as the on-behalf rules read it. */
 export const actsFor = ({ exported, spec }: Named): ActsFor => ({
+  approvedBy: spec.approvedBy,
   describes: spec.approvalDescribe !== undefined,
   errors:
     spec.error === undefined ? "" : JSON.stringify(jsonFormat(spec.error)),
@@ -102,3 +106,64 @@ export const definedOutside = (
         : []
     )
   );
+
+/**
+ * The contracts the module `from` exports, by export name, imported as `file` would import it;
+ * none when it does not load.
+ */
+const contractsOf = async (
+  file: string,
+  from: string
+): Promise<[string, AnySpec][]> => {
+  let module: unknown;
+  try {
+    module = await import(
+      pathToFileURL(createRequire(file).resolve(from)).href
+    );
+  } catch {
+    return [];
+  }
+  return Object.entries(isRecord(module) ? module : {}).flatMap(
+    ([name, value]): [string, AnySpec][] =>
+      isSpec(value) ? [[name, value]] : []
+  );
+};
+
+/**
+ * The marks of the contracts `files` pass to `call(`, by the name each file calls them under:
+ * `notesSend` for `import { send as notesSend } from "messages/contracts"`, `notes.send` for
+ * `import * as notes from …`. Read from the imported module itself, never from an id in the source.
+ * A name two files bind to contracts of different marks has none.
+ */
+export const calleeMarks = async (
+  files: readonly { readonly file: string; readonly source: string }[]
+): Promise<Map<string, OnBehalf | undefined>> => {
+  const found = await Promise.all(
+    files.flatMap(({ file, source }) => {
+      const code = codeOnly(source);
+      return importsOf(source)
+        .filter(({ local }) =>
+          new RegExp(`\\bcall\\(\\s*${escape(local)}\\b`, "u").test(code)
+        )
+        .map(async ({ from, imported, local }) => {
+          const contracts = await contractsOf(file, from);
+          return contracts.flatMap(
+            ([name, spec]): [string, OnBehalf | undefined][] => {
+              if (imported === "*") {
+                return [[`${local}.${name}`, spec.onBehalf]];
+              }
+              return name === imported ? [[local, spec.onBehalf]] : [];
+            }
+          );
+        });
+    })
+  );
+  const marks = new Map<string, OnBehalf | undefined>();
+  for (const [name, mark] of found.flat()) {
+    marks.set(
+      name,
+      marks.has(name) && marks.get(name) !== mark ? undefined : mark
+    );
+  }
+  return marks;
+};

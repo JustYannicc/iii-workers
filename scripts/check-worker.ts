@@ -10,6 +10,7 @@ import { pollId } from "../packages/iii-effect-adapters/src/changes.ts";
 import { registration } from "../packages/iii-effect/src/contract.ts";
 import { configChangeId, uiContentId } from "../packages/iii-effect/src/ids.ts";
 import { viewReaderId } from "../packages/iii-effect/src/view-spec.ts";
+import { offeredToAgents } from "./approved-by.ts";
 import { tsFiles } from "./contract-imports.ts";
 import {
   backendContractsOf,
@@ -39,11 +40,13 @@ import {
 } from "./on-behalf.ts";
 import { RAISE_PENDING } from "./raise-pending.ts";
 import { importsOf as importsIn } from "./source-tree.ts";
+import type { ActsFor } from "./on-behalf.ts";
 import { LAYER_NOUNS, STOCK } from "./templates.ts";
 import { tracePayloadProblems } from "./trace-payloads.ts";
 import { legacyProblems } from "./web-sessions-legacy.ts";
 import {
   actsFor,
+  calleeMarks,
   definedOutside,
   isInternal,
   namedContracts,
@@ -232,6 +235,35 @@ const standInImports = (dir: string): string[] =>
         )
     );
 
+/** The source files of the worker in `dir`, its contracts left out. */
+const sourceFiles = (dir: string) =>
+  tsFiles(path.join(dir, "src"))
+    .filter((file) => !file.endsWith(`${path.sep}contracts.ts`))
+    .map((file) => ({ file, source: readFileSync(file, "utf-8") }));
+
+/**
+ * The function `id` names, with its worker's source, from the worker its prefix names: what a
+ * backend's `approvedBy` points at. Undefined when no worker of this repository defines it.
+ */
+const functionNamed = async (
+  id: string
+): Promise<{ readonly fn: ActsFor; readonly source: string } | undefined> => {
+  const dir = path.join(root, "workers", id.split("::")[0] ?? "");
+  if (!existsSync(path.join(dir, "src/contracts.ts"))) {
+    return undefined;
+  }
+  const contracts = await namedContracts(dir);
+  const named = contracts.find(({ spec }) => spec.id === id);
+  return named === undefined
+    ? undefined
+    : {
+        fn: actsFor(named),
+        source: sourceFiles(dir)
+          .map(({ source }) => source)
+          .join("\n"),
+      };
+};
+
 const checkWorker = async (folder: string): Promise<string[]> => {
   const dir = path.join(root, "workers", folder);
   const missing = missingFiles(dir);
@@ -257,6 +289,21 @@ const checkWorker = async (folder: string): Promise<string[]> => {
     .filter((file) => path.basename(file.path) !== "contracts.ts")
     .map((file) => file.text)
     .join("\n");
+  const files = sourceFiles(dir);
+  // What the on-behalf rules read beyond this worker: the hubs its backends name, whether agents
+  // are offered a function, and the marks of the contracts it calls.
+  const hubs = new Map(
+    await Promise.all(
+      [...new Set(acts.flatMap((fn) => fn.approvedBy ?? []))].map(
+        async (id) => [id, await functionNamed(id)] as const
+      )
+    )
+  );
+  const context = {
+    callees: await calleeMarks(files),
+    exposed: offeredToAgents(read("iii-permissions.yaml")),
+    hub: (id: string) => hubs.get(id),
+  };
   const registered = specs.map((spec): Registered => {
     // The same registration iii-effect sends, so the formats are the ones the engine sees.
     const form = registration(spec);
@@ -351,7 +398,7 @@ const checkWorker = async (folder: string): Promise<string[]> => {
     ),
     ...manifestProblems(read("iii.worker.yaml"), pkg, engineRange(sdk)),
     ...functionProblems(registered, prefixes),
-    ...onBehalfProblems(acts, source),
+    ...onBehalfProblems(acts, source, context),
     // A contract defined elsewhere and served would escape every on-behalf rule.
     ...definedOutside(
       tsFiles(path.join(dir, "src")).map((file) => ({
