@@ -111,7 +111,7 @@ const rewriteImportsOf = (
 
 /**
  * Puts the helper's import before the first import of `text`, with the comment it already had and
- * `comment` above it. An import of it already there moves up with its comment.
+ * `comment` above it. An import of it already there moves up with its comment, or none.
  */
 const withHelperImport = (text: string, comment: readonly string[]) => {
   const lines = text.split("\n");
@@ -128,7 +128,8 @@ const withHelperImport = (text: string, comment: readonly string[]) => {
   lines.splice(
     at === -1 ? top : at,
     0,
-    ...(block.length > 0 ? block : [DEFAULT_COMMENT]),
+    // A new import says why it is there; one the worker had keeps what it had.
+    ...(block.length > 0 || existing !== -1 ? block : [DEFAULT_COMMENT]),
     HELPER_IMPORT
   );
   return lines.join("\n");
