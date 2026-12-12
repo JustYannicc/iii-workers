@@ -17,16 +17,16 @@ Every entry was checked against iii `ba3b5fe` (0.28.0-rc.4), iii-hq/workers `50b
 | Status                    | Entries |
 | ------------------------- | ------: |
 | Filed                     |      23 |
-| To file as a pull request |      99 |
+| To file as a pull request |      98 |
 | To file as an issue       |      20 |
 | Ours, not upstream        |      20 |
-| Withdrawn                 |      13 |
+| Withdrawn                 |      14 |
 | **All**                   | **175** |
 
 | Filing | Entry | State |
 | --- | --- | --- |
 | [evloghq/evlog#1346](https://github.com/evloghq/evlog/pull/1346) | [An `evlog/iii` integration](#an-evlogiii-integration) | open |
-| [evloghq/evlog#1298](https://github.com/evloghq/evlog/pull/1298) | [Name a failure without a message in the pretty output](#name-a-failure-without-a-message-in-the-pretty-output) | merged as `e309a3c` |
+| [evloghq/evlog#1298](https://github.com/evloghq/evlog/pull/1298) | [Name a failure without a message in the pretty output](#name-a-failure-without-a-message-in-the-pretty-output) | merged as `e309a3c`, released in evlog 2 |
 | [iii-hq/iii#2734](https://github.com/iii-hq/iii/pull/2734) | [Let a handler choose its error code](#let-a-handler-choose-its-error-code) | open |
 | [iii-hq/iii#2744](https://github.com/iii-hq/iii/pull/2744) | [Keep a function's payloads out of traces](#keep-a-functions-payloads-out-of-traces) | open |
 | [iii-hq/iii#2697](https://github.com/iii-hq/iii/issues/2697) | [Find a log record by what it holds](#find-a-log-record-by-what-it-holds) | open |
@@ -61,7 +61,7 @@ Next to `evlog/effect`, `evlog/hono` and the other framework integrations, for p
 
 ### Name a failure without a message in the pretty output
 
-Status: **filed** [evloghq/evlog#1298](https://github.com/evloghq/evlog/pull/1298), merged as `e309a3c`.
+Status: **filed** [evloghq/evlog#1298](https://github.com/evloghq/evlog/pull/1298), merged as `e309a3c`, released in evlog 2.40.1.
 
 A tagged error with no `message` is recorded correctly on the event, but the pretty renderer prints "Unknown error": `pickString` rejects an empty string (`pretty-error.ts:104-108`) and the entry prints only the message, never the name (`:428-431`). Falling back to the name, or printing `name: message`, makes it readable. Same code on `v3`.
 
@@ -600,7 +600,7 @@ A hosted service that fetches and crawls pages itself (Firecrawl, Tabstack) ship
 
 ### Type a secret by reference
 
-Status: **pr** to iii-hq/workers (`browser`).
+Status: **withdrawn**. Duplicate of "`browser`: type a secret by reference", which carries this ask.
 
 `browser::act` types the text its caller sends (`functions/act.rs:31-34`), so a login typed for an agent passes the password through the agent. A `secret_ref: "secret://NAME"` in place of `text`, resolved by the browser worker as a consumer of that secret and typed only into a page whose origin the secret allows. Snapshots already mask password fields; `browser::evaluate`, `dom::read` and screenshots can still read the value back, and blanking those is the browser worker's to do.
 
@@ -630,7 +630,7 @@ Status: **filed** [iii-hq/workers#2116](https://github.com/iii-hq/workers/pull/2
 
 Review (11 December): both maintainer comments taken (`f966892a3`): an unreadable `--config` is told from an omitted one, and a malformed policy answer is reported without its value.
 
-A `policy` setting names a function the gate asks about a call none of its inline rules match; `never` and `always_ask` are checked before modes, grants and rules. Its spec described the consult; 1.1.13 had only inline patterns. Until it is merged the fork runs under the stock name.
+A `policy` setting names a function the gate asks about a call none of its inline rules match; `never` and `always_ask` are checked before modes, grants and rules. Its spec described the consult; 1.1.13 had only inline patterns.
 
 ### `approval-gate`: a receipt for a person's allow, spent once
 
@@ -808,7 +808,7 @@ Status: **pr** to iii-hq/workers (`web`). Not filed: the change is ready on the 
 
 Status: **filed** [iii-hq/workers#2108](https://github.com/iii-hq/workers/pull/2108), merged.
 
-Merged on 8 December 2026 (`0399dc8`); comes with the first `mcp-client` release after 0.2.2. What it does is [below](#mcp-client-keep-mcp-apps-views-and-typed-results-1).
+Merged on 8 December 2026 (`0399dc8`); released in `mcp-client` 0.2.3. What it does is [below](#mcp-client-keep-mcp-apps-views-and-typed-results-1).
 
 ### `mcp-client`: sign in without pasting the callback
 
@@ -816,7 +816,7 @@ Status: **filed** [iii-hq/workers#2113](https://github.com/iii-hq/workers/pull/2
 
 Review (11 December): the maintainer comment taken: the README says the callback needs a private network, not an exposed port (`0c46c6a53`).
 
-`III_MCP_CLIENT_PUBLIC_URL` puts the redirect URI where browsers reach the http worker, so a sign-in from another machine comes back to the engine. Until it is released, a build of `main` with it runs under the stock name.
+`III_MCP_CLIENT_PUBLIC_URL` puts the redirect URI where browsers reach the http worker, so a sign-in from another machine comes back to the engine.
 
 ### `mcp-client`: sign requests per call through a credential provider
 
@@ -828,7 +828,7 @@ AWS's managed MCP server takes requests signed with SigV4, as a role chosen per 
 
 Status: **filed** [iii-hq/workers#2109](https://github.com/iii-hq/workers/pull/2109), merged.
 
-Merged on 8 December 2026 as `12cf669`. `provider-anthropic` is still 1.3.8; until a release carries it, the stock worker lists other vendors' rows under `anthropic`.
+Merged on 8 December 2026 as `12cf669`; released in `provider-anthropic` 1.4.0.
 
 ### `provider-anthropic`: honour `response_format` with structured outputs
 
