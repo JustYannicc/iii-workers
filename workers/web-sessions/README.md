@@ -133,7 +133,7 @@ A target is `{ css }` or `{ text }`, where text is what a button, link or label 
 | `web-sessions::discoveries::get` | What the last discovery saw: method, host, path pattern (ids as `*`), statuses. Never a body, header or query | `UnknownSite`, `NotAllowed` |
 | `web-sessions::accounts::on-changed` | Event: an account turned connected or needs_person. Observe it |  |
 
-An hourly job opens each connected account whose last check is older than `keep_alive_hours`, saves its renewed session, signs it in again from the vault where it may, and marks the rest `needs_person`.
+An hourly job opens each connected account whose last check is older than `keep_alive_hours`, saves its renewed session, signs it in again from the vault where it may, and marks the rest `needs_person`. An account set to a route that is not available (another device, a hosted browser, an egress route) is never opened by it, so the site never sees that account from the engine's own network.
 
 **Failures say what happens next, and nothing is retried in a loop.**
 
