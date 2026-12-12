@@ -11,6 +11,7 @@ import { REFUSALS } from "./refusals.ts";
 import { service } from "./service.ts";
 import {
   campaignId,
+  inTheirName,
   optional,
   PatreonId,
   Refusal,
@@ -94,13 +95,11 @@ export const listPaymentMethods = defineFunction({
 });
 
 export const choosePaymentMethod = defineFunction({
-  ...write,
+  ...inTheirName("spends", "patreon::payment-methods::update"),
   description: refusing(
     "Makes a saved payment method the one that pays, for every membership or for one. Moves money.",
     REFUSALS.paymentMethod
   ),
-  error: Refusal,
-  id: "patreon::payment-methods::update",
   input: Schema.Struct({
     account,
     campaign_id: optional(

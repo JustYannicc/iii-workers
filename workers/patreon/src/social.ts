@@ -1,9 +1,9 @@
 /* oxlint-disable no-redeclare -- a schema and its type share a name. */
 // What a patron does on patreon.com that reaches other people: comment, edit or delete their own
 // comment, like a post or a comment, message a creator, post in a community chat, block someone.
-// Each is a write in the person's name of the one class writes.ts describes: it goes ahead only on
-// a person's recorded allow for exactly its arguments, so it refuses whatever the rules answer.
-// Patreon's API offers none of them: each fails with NotOffered, naming the route.
+// Each is a write in the person's name of the one class writes.ts describes, marked onBehalf.
+// Patreon's API offers none of them: each refuses with NotOffered, naming the route, before its
+// handler asks for approval.
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
 
@@ -18,8 +18,8 @@ import {
   optional,
   PatreonId,
   Refusal,
+  inTheirName,
   refusing,
-  write,
 } from "./shapes.ts";
 
 const { account } = service;
@@ -32,13 +32,11 @@ const commentId = PatreonId.annotate({
 });
 
 export const createComment = defineFunction({
-  ...write,
+  ...inTheirName("sends", "patreon::comments::create"),
   description: refusing(
     "Comments under a post, or answers a comment, in the person's name.",
     REFUSALS.comment
   ),
-  error: Refusal,
-  id: "patreon::comments::create",
   input: Schema.Struct({
     account,
     body: Schema.NonEmptyString,
@@ -52,13 +50,11 @@ export const createComment = defineFunction({
 });
 
 export const updateComment = defineFunction({
-  ...write,
+  ...inTheirName("sends", "patreon::comments::update"),
   description: refusing(
     "Changes the words of one of the person's own comments.",
     REFUSALS.commentChange
   ),
-  error: Refusal,
-  id: "patreon::comments::update",
   input: Schema.Struct({
     account,
     body: Schema.NonEmptyString,
@@ -68,25 +64,21 @@ export const updateComment = defineFunction({
 });
 
 export const deleteComment = defineFunction({
-  ...write,
+  ...inTheirName("sends", "patreon::comments::delete"),
   description: refusing(
     "Deletes one of the person's own comments.",
     REFUSALS.commentChange
   ),
-  error: Refusal,
-  id: "patreon::comments::delete",
   input: Schema.Struct({ account, comment_id: commentId }),
   output: Schema.Struct({ comment_id: PatreonId }),
 });
 
 export const setLike = defineFunction({
-  ...write,
+  ...inTheirName("sends", "patreon::likes::set"),
   description: refusing(
     "Likes a post or a comment in the person's name, or takes the like back. The creator sees it.",
     REFUSALS.like
   ),
-  error: Refusal,
-  id: "patreon::likes::set",
   input: Schema.Struct({
     account,
     comment_id: optional(PatreonId, "The comment; give this or post_id."),
@@ -99,13 +91,11 @@ export const setLike = defineFunction({
 });
 
 export const sendMessage = defineFunction({
-  ...write,
+  ...inTheirName("sends", "patreon::messages::send"),
   description: refusing(
     "Sends a creator a direct message in the person's name.",
     REFUSALS.message
   ),
-  error: Refusal,
-  id: "patreon::messages::send",
   input: Schema.Struct({
     account,
     body: Schema.NonEmptyString,
@@ -115,13 +105,11 @@ export const sendMessage = defineFunction({
 });
 
 export const sendChat = defineFunction({
-  ...write,
+  ...inTheirName("sends", "patreon::chats::send"),
   description: refusing(
     "Posts in a creator's community chat in the person's name.",
     REFUSALS.chat
   ),
-  error: Refusal,
-  id: "patreon::chats::send",
   input: Schema.Struct({
     account,
     body: Schema.NonEmptyString,
@@ -157,22 +145,18 @@ const userId = PatreonId.annotate({
 });
 
 export const block = defineFunction({
-  ...write,
+  ...inTheirName("sends", "patreon::blocks::create"),
   description: refusing(
     "Blocks someone, so they can no longer message or reach the person.",
     REFUSALS.block
   ),
-  error: Refusal,
-  id: "patreon::blocks::create",
   input: Schema.Struct({ account, user_id: userId }),
   output: Blocked,
 });
 
 export const unblock = defineFunction({
-  ...write,
+  ...inTheirName("sends", "patreon::blocks::delete"),
   description: refusing("Unblocks someone the person blocked.", REFUSALS.block),
-  error: Refusal,
-  id: "patreon::blocks::delete",
   input: Schema.Struct({ account, user_id: userId }),
   output: Schema.Struct({ user_id: PatreonId }),
 });

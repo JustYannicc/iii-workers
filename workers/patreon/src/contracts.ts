@@ -39,7 +39,6 @@ export {
 } from "./shapes.ts";
 export {
   ChatMessage,
-  checkPosts,
   Comment,
   listChats,
   listComments,
@@ -81,13 +80,29 @@ export {
   updateNotificationSettings,
 } from "./account.ts";
 export {
+  describeBlock,
+  describeBuy,
+  describeCancelMembership,
+  describeChangeTier,
+  describeChoosePaymentMethod,
+  describeCreateComment,
+  describeDeleteComment,
+  describeGiftMembership,
+  describeJoinMembership,
+  describePay,
+  describeSendChat,
+  describeSendMessage,
+  describeSetLike,
+  describeUnblock,
+  describeUpdateComment,
+} from "./describe.ts";
+export { NeedsPersonApproval } from "person-approval/contract";
+export {
   Changed,
   checkMemberships,
   MembershipChange,
   MembershipEvent,
   onMembership,
-  onPost,
-  PostEvent,
 } from "./events.ts";
 
 const { account } = service;

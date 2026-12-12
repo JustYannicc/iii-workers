@@ -149,6 +149,8 @@ export interface Identity {
   /** Every campaign the person is or was a member of, in full. */
   readonly campaigns: readonly Campaign[];
   readonly memberships: readonly Membership[];
+  /** Whether the answer had the memberships relationship at all; without it, they were not read. */
+  readonly listed: boolean;
   /** The ids of memberships Patreon listed but this reading left out: no campaign to name them by, or missing from the answer. */
   readonly skipped: readonly string[];
 }
@@ -269,6 +271,8 @@ export const readIdentity = (
     });
     return {
       campaigns: [...campaigns.values()],
+      // A list, even an empty one: a relationship without data (links only, or null) is unread.
+      listed: Array.isArray(document.data.relationships?.memberships?.data),
       memberships,
       skipped,
     } satisfies Identity;

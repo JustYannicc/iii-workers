@@ -1509,6 +1509,9 @@ importers:
       iii-effect:
         specifier: workspace:*
         version: link:../../packages/iii-effect
+      person-approval:
+        specifier: workspace:*
+        version: link:../../packages/person-approval
       watching:
         specifier: workspace:*
         version: link:../watching

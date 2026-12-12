@@ -214,17 +214,3 @@ export const searchCreators = defineFunction({
   }),
   readOnly: true,
 });
-
-export const checkPosts = defineFunction({
-  description: refusing(
-    "Looks for new posts from the creators the person supports and raises patreon::on-post for each.",
-    REFUSALS.postsCheck
-  ),
-  error: Refusal,
-  id: "patreon::posts::check",
-  input: Schema.Struct({ account }),
-  output: Schema.Struct({
-    posts: Schema.Int.annotate({ description: "New posts found." }),
-    raised: Schema.Int.annotate({ description: "Events raised." }),
-  }),
-});

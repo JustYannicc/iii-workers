@@ -1,17 +1,22 @@
 // A pending approval is not an approval. Joining, changing tier, ending a membership, paying,
 // buying, giving a membership, choosing a payment method, commenting, editing or deleting a comment,
 // liking, messaging, posting in a chat and blocking spend the person's money, end what they paid
-// for, or reach another person: one class, which goes ahead only on a person's recorded allow
-// for exactly its arguments, used once. Nothing here is such an allow, and none of them reaches
-// Patreon: a held call never runs; one let through by a standing rule, by the rules' permissive
-// mode, or served with no guard at all fails with NotOffered, sending nothing.
+// for, or reach another person: one class, marked onBehalf (person-approval, its gate standing in).
+// Patreon's API offers none of them, so each refuses with NotOffered before anything is asked of
+// the gate: a call held by approval-gate, let through by a standing rule, by the rules' permissive
+// mode, with no guard at all, or with a person's exact allow refuses, spends no allow and sends
+// nothing. A call the worker's own rules hold never runs.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { withConnect } from "connect/testing";
-import { Effect, Layer } from "effect";
+import { Effect, Layer, Schema } from "effect";
 import { CallFailed, call, decide, guard, implement, serve } from "iii-effect";
 import type { FunctionSpec } from "iii-effect";
+import { requirePersonApproval } from "person-approval";
+import { describeContract } from "person-approval/contract";
+import { GateStandIn } from "person-approval/testing";
+import type { Mode } from "person-approval/testing";
 
 import {
   APPROVAL_WRITES,
@@ -26,8 +31,10 @@ import {
   cancelMembership,
   changeTier,
   createComment,
+  describeJoinMembership,
   giftMembership,
   joinMembership,
+  NeedsPersonApproval,
   NotOffered,
   pay,
   sendChat,
@@ -65,9 +72,16 @@ const PERMISSIVE: Decision = {
   sentence: "Every call continues.",
 };
 
+// approval-gate with receipts, standing in: a person's allow leaves one for exactly the arguments
+// of one call, as the gate keeps it.
+const gate = new GateStandIn();
+
+/** A call made from the test stands for the agent harness releasing a held call of this session. */
+const fromSession = { metadata: { __harness_session: "s_1" } };
+
 /**
- * The worker with the rules answering `decision` under the guard, or with no guard at all, and
- * connect answering every request; `sent` is what reached connect.
+ * The worker with the rules answering `decision` under the guard, or with no guard at all, the
+ * gate standing in, and connect answering every request; `sent` is what reached connect.
  */
 const serving = (decision: Decision | "no guard") => {
   const asked: (string | undefined)[] = [];
@@ -83,9 +97,11 @@ const serving = (decision: Decision | "no guard") => {
       : served().pipe(Layer.provide(guard({ timeout: "1 second" })));
   return {
     asked,
-    ...withConnect(Layer.mergeAll(worker, serve(rules)), identity(), {
-      service: description,
-    }),
+    ...withConnect(
+      Layer.mergeAll(worker, serve(rules, gate.consume)),
+      identity(),
+      { caller: { worker: "harness" }, service: description }
+    ),
   };
 };
 
@@ -93,10 +109,27 @@ const serving = (decision: Decision | "no guard") => {
 type Run = ReturnType<typeof serving>["run"];
 
 const write = <I, O, E>(contract: FunctionSpec<I, O, E>, input: I) => ({
+  /** approval-gate decides this call, in the test's session; only a person's allow leaves a receipt. */
+  decide: (mode: Mode) => {
+    gate.decide(
+      mode,
+      "s_1",
+      contract.id,
+      Schema.encodeSync(contract.json.input)(input)
+    );
+  },
   /** Calls it; what it failed with, or "ran" when it did not fail. */
   attempt: async (run: Run): Promise<unknown> => {
-    const result = await run(call(contract, input));
+    const result = await run(call(contract, input, fromSession));
     return result._tag === "Failure" ? result.failure : "ran";
+  },
+  /** What the person approving it reads. */
+  describe: async (run: Run) => {
+    const result = await run(
+      call(describeContract(contract), { arguments: input })
+    );
+    assert.ok(result._tag === "Success");
+    return result.success.summary;
   },
   facts: () => contract.guarding?.facts({ ...input, account: "personal" }),
   id: contract.id,
@@ -135,7 +168,6 @@ const OUTSIDE = new Map([
     "patreon::memberships::check",
     "reads Patreon and raises the worker's own event",
   ],
-  ["patreon::posts::check", "reads Patreon and raises the worker's own event"],
 ]);
 
 await test("every write the worker registers is of the class, or named outside it with a reason", () => {
@@ -157,6 +189,25 @@ await test("every write the worker registers is of the class, or named outside i
   }
 });
 
+await test("exactly the class is marked onBehalf, each with its describe function served", () => {
+  const all = [...functionsLive, ...watchingLive, makeFollower()].map(
+    ({ spec }) => spec
+  );
+  const marked = all.filter(({ onBehalf }) => onBehalf !== undefined);
+  assert.deepEqual(
+    marked.map(({ id }) => id).toSorted(),
+    APPROVAL_WRITES.map(({ id }) => id).toSorted()
+  );
+  for (const { approvalDescribe, id, onBehalf } of marked) {
+    assert.ok(onBehalf === "spends" || onBehalf === "sends", id);
+    assert.equal(approvalDescribe, `${id}::describe`);
+    assert.ok(
+      all.some((spec) => spec.id === approvalDescribe),
+      `${approvalDescribe} is not served`
+    );
+  }
+});
+
 await test("the test calls every write of the class", () => {
   assert.deepEqual(
     WRITES.map(({ id }) => id).toSorted(),
@@ -164,7 +215,8 @@ await test("the test calls every write of the class", () => {
   );
 });
 
-await test("a held call never runs: a hold alone is no approval", async () => {
+await test("a call the worker's rules hold never runs", async () => {
+  gate.clear();
   const { asked, run, sent } = serving(HOLD);
   const results = await everyWrite(run);
   for (const failed of results) {
@@ -175,24 +227,43 @@ await test("a held call never runs: a hold alone is no approval", async () => {
     asked,
     Array.from({ length: WRITES.length }, () => "write")
   );
+  assert.deepEqual(gate.asked, []);
   assert.equal(sent.length, 0);
 });
 
-/** A call the rules let through, for whatever reason, is no approval: nothing is reached. */
-const letThrough = async (name: string, decision: Decision | "no guard") => {
-  await test(`a call let through by ${name} reaches nothing: it is no approval`, async () => {
+/**
+ * However the call got through, each write refuses with NotOffered before approval-gate is asked:
+ * the gate never sees it, no allow is spent, and nothing reaches connect.
+ */
+const refusesFirst = async (
+  name: string,
+  decision: Decision | "no guard",
+  mode?: Mode
+) => {
+  await test(`a call through ${name} refuses with NotOffered, asking the gate nothing`, async () => {
+    gate.clear();
+    if (mode !== undefined) {
+      for (const each of WRITES) {
+        each.decide(mode);
+      }
+    }
+    const kept = gate.size;
     const { run, sent } = serving(decision);
     const results = await everyWrite(run);
     for (const failed of results) {
       assert.ok(failed instanceof NotOffered);
     }
+    assert.deepEqual(gate.asked, []);
+    assert.equal(gate.size, kept);
     assert.equal(sent.length, 0);
   });
 };
 
-await letThrough("a standing rule", STANDING);
-await letThrough("the rules' permissive mode", PERMISSIVE);
-await letThrough("no guard at all", "no guard");
+await refusesFirst("approval-gate's hold", "no guard", "hold");
+await refusesFirst("a standing rule", STANDING);
+await refusesFirst("the rules' permissive mode", PERMISSIVE);
+await refusesFirst("no guard at all", "no guard");
+await refusesFirst("a person's exact allow", "no guard", "person_allows");
 
 await test("every write tells the rules it writes, for the account it names", () => {
   for (const { facts, readOnly } of WRITES) {
@@ -217,5 +288,59 @@ await test("changing notification settings is a write the rules hold, outside th
     call(updateNotificationSettings, { email: false, topic: "new posts" })
   );
   assert.ok(result._tag === "Failure" && result.failure instanceof NotOffered);
+  assert.equal(sent.length, 0);
+});
+
+await test("the person deciding reads what each write would do, and for which account", async () => {
+  const { run } = serving("no guard");
+  const lines = await Promise.all(
+    WRITES.map(async (each) => await each.describe(run))
+  );
+  for (const [index, line] of lines.entries()) {
+    assert.match(line, /the default Patreon account$/u, WRITES[index]?.id);
+  }
+  const joining = await run(
+    call(describeJoinMembership, {
+      arguments: {
+        account: "personal",
+        amount_cents: 500,
+        campaign_id: "101",
+        tier_id: "t1",
+      },
+    })
+  );
+  assert.ok(joining._tag === "Success");
+  assert.equal(
+    joining.success.summary,
+    "Join creator campaign 101 at tier t1, paying 5.00 in the campaign's currency each period, from Patreon account personal"
+  );
+});
+
+await test("a write's contract goes through requirePersonApproval: an exact allow is spent once", async () => {
+  // The handlers refuse before this line runs, so the test runs it on patreon::payments::create's
+  // own contract with the refusal out of the way.
+  gate.clear();
+  const input = { campaign_id: "101" };
+  gate.allow(pay, input, "s_1");
+  const approved = implement(pay, () =>
+    Effect.as(requirePersonApproval(pay), {
+      amount_cents: 0,
+      campaign_id: input.campaign_id,
+      status: "approved",
+    })
+  );
+  const { run, sent } = withConnect(serve(approved, gate.consume), identity(), {
+    caller: { worker: "harness" },
+    service: description,
+  });
+  const first = await run(call(pay, input, fromSession));
+  assert.ok(first._tag === "Success");
+  assert.equal(gate.size, 0);
+  const second = await run(call(pay, input, fromSession));
+  assert.ok(
+    second._tag === "Failure" &&
+      second.failure instanceof NeedsPersonApproval &&
+      second.failure.reason === "allow_used"
+  );
   assert.equal(sent.length, 0);
 });

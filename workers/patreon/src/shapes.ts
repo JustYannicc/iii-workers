@@ -4,6 +4,7 @@
 import { Id } from "connect/service";
 import { Schema, Struct } from "effect";
 import type { GuardFacts } from "iii-effect/contract";
+import { describeId, NeedsPersonApproval } from "person-approval/contract";
 import { NotOffered, NotPossible } from "watching/backend";
 
 import { service } from "./service.ts";
@@ -185,6 +186,20 @@ export const write = {
         : { account: name, effect: "write" },
   },
 };
+
+/**
+ * A write in the person's name that spends their money (`spends`) or reaches someone else as them
+ * (`sends`), marked for person-approval: it declares NeedsPersonApproval, and approval-gate reads
+ * what it would do from `<id>::describe`. Keep each in the deployment's approval-gate
+ * `always_ask`.
+ */
+export const inTheirName = (onBehalf: "spends" | "sends", id: string) => ({
+  ...write,
+  approvalDescribe: describeId({ id }),
+  error: Schema.Union([Failure, NotOffered, NotPossible, NeedsPersonApproval]),
+  id,
+  onBehalf,
+});
 
 /** The creator's campaign, as functions that act on one take it. */
 export const campaignId = PatreonId.annotate({

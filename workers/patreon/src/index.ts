@@ -2,13 +2,9 @@ import { Layer } from "effect";
 import { layer, runMain, serve } from "iii-effect";
 
 import manifest from "../package.json" with { type: "json" };
-import {
-  makeFollower,
-  onMembershipLive,
-  onPostLive,
-  polling,
-} from "./follow.ts";
+import { makeFollower, onMembershipLive } from "./follow.ts";
 import { functionsLive } from "./functions.ts";
+import { polling } from "./poll.ts";
 import { service } from "./service.ts";
 import { settings } from "./settings.ts";
 import { watchingLive } from "./watching.ts";
@@ -30,13 +26,7 @@ const worker = layer({
 runMain(
   Layer.mergeAll(polling, service.registered).pipe(
     Layer.provideMerge(
-      serve(
-        ...functionsLive,
-        ...watchingLive,
-        makeFollower(),
-        onMembershipLive,
-        onPostLive
-      )
+      serve(...functionsLive, ...watchingLive, makeFollower(), onMembershipLive)
     ),
     Layer.provide(settings.layer),
     Layer.provide(worker)
