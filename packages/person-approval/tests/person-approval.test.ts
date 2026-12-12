@@ -255,6 +255,25 @@ await test("another worker that copies the harness's session stamp is refused wi
   assert.equal(gate.size, 1);
 });
 
+await test("a call with the harness's session stamp but no caller name is refused as unnamed", async () => {
+  fresh();
+  gate.decide("person_allows", "s_1", order.id, milk);
+  const result = await Effect.runPromise(
+    Effect.result(call(order, milk, fromSession)).pipe(
+      Effect.provide(
+        serve(
+          orderLive,
+          describeOrderLive,
+          gate.consume,
+          engineInfo(true)
+        ).pipe(Layer.provideMerge(testLayer()))
+      )
+    )
+  );
+  assert.equal(reasonOf(result), "caller_unnamed");
+  assert.deepEqual(gate.asked, []);
+});
+
 await test("a call from outside the agent harness is refused without asking the gate", async () => {
   fresh();
   gate.decide("person_allows", "s_1", order.id, milk);

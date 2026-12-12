@@ -10,6 +10,9 @@ import type { FunctionSpec } from "iii-effect/contract";
  * every reason as refused and never branches on which one.
  *
  * - `not_through_harness`: not an agent's call through the harness, so nothing held it.
+ * - `caller_unnamed`: it carries a harness session stamp but arrived without the name of the
+ *   worker that made it, so it cannot be told from another worker's call; calling again usually
+ *   carries the name.
  * - `arguments_unreadable`: its arguments as they arrived cannot be compared.
  * - `not_shown_in_full`: approval-gate's card cannot have shown the person all of it (a string
  *   past its clip, nesting past its depth, a value under a key it masks), so an allow would cover
@@ -25,6 +28,7 @@ import type { FunctionSpec } from "iii-effect/contract";
  */
 export const Reason = Schema.Literals([
   "not_through_harness",
+  "caller_unnamed",
   "arguments_unreadable",
   "not_shown_in_full",
   "no_gate",

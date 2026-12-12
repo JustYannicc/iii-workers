@@ -35,6 +35,8 @@ const WORDS: Record<Reason, string> = {
     "No person has allowed this call: it is still waiting, or a rule, a grant or mode full let it through, none of which is a person's approval.",
   not_through_harness:
     "This call did not come through the agent harness, so no person has approved it.",
+  caller_unnamed:
+    "This call arrived without the name of the worker that made it, so it cannot be told apart from another worker's call and nothing is approved; calling again usually carries the name.",
 };
 
 const refusal = (id: string, reason: Reason) =>
@@ -158,7 +160,15 @@ export const requirePersonApproval = (spec: { readonly id: string }) =>
     const session = sessionOf(invocation?.metadata);
     // Only the harness holds a call for a person: the session stamp alone could come from any
     // worker, the caller's name comes from the engine.
-    if (session === undefined || invocation?.caller?.worker !== HARNESS) {
+    if (session === undefined) {
+      return yield* refuse("not_through_harness");
+    }
+    // The engine can deliver a connection's first call without its name; that is not proof of
+    // another worker, but it is no proof of the harness either.
+    if (invocation?.caller?.worker === undefined) {
+      return yield* refuse("caller_unnamed");
+    }
+    if (invocation.caller.worker !== HARNESS) {
       return yield* refuse("not_through_harness");
     }
     // The receipt is for the function the gate held: this one, not a contract passed by mistake.
