@@ -39,6 +39,8 @@ jobs:
       - run: pnpm upstream --check
       # Every module of every Effect package is on the map in scripts/effect-map/.
       - run: pnpm check:effect
+      # No worker or package imports from iii-effect what iii-effect/contract has.
+      - run: pnpm check:imports
       - run: pnpm typecheck
       - run: pnpm exec tsc --noEmit -p tsconfig.json
       # The anki worker's tests run Anki's own library and sync server, which uv fetches.

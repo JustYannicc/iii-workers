@@ -1,5 +1,5 @@
 // Contracts and settings refuse schemas whose JSON form admits NaN and ±Infinity, and a contract
-// refuses a `refuses` that is not on a spending or sending function.
+// refuses a `refuses` that is not on a write marked onBehalf.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
@@ -82,33 +82,39 @@ const marked = (fields: {
     ...fields,
   });
 
-await test("refuses is kept on a spending or sending contract, and stays off the registration", () => {
-  for (const onBehalf of ["spends", "sends", "acts_physically"] as const) {
+await test("refuses is kept beside every onBehalf mark, and stays off the registration", () => {
+  for (const onBehalf of [
+    "spends",
+    "sends",
+    "acts_physically",
+    "sends_to_person",
+    "nobody_else",
+  ] as const) {
     const spec = marked({ onBehalf, refuses: "Ordering is not built yet" });
     assert.equal(spec.refuses, "Ordering is not built yet");
     // The engine sees what the function does in a person's name, not that its route is missing.
     assert.deepEqual(viewMetadata(spec, "test"), { on_behalf: onBehalf });
   }
   assert.equal(marked({ onBehalf: "nobody_else" }).onBehalf, "nobody_else");
-  assert.deepEqual(viewMetadata(marked({ onBehalf: "nobody_else" }), "test"), {
-    on_behalf: "nobody_else",
-  });
 });
 
-await test("refuses without a spend or send, or without a reason, is refused", () => {
-  for (const onBehalf of [
-    undefined,
-    "sends_to_person",
-    "nobody_else",
-  ] as const) {
-    assert.throws(
-      () =>
-        onBehalf === undefined
-          ? marked({ refuses: "Not built" })
-          : marked({ onBehalf, refuses: "Not built" }),
-      /test::order: refuses is only for a function marked onBehalf: "spends", "sends" or "acts_physically"/u
-    );
-  }
+await test("refuses on a readOnly function, without a mark, or without a reason, is refused", () => {
+  const refused =
+    /test::order: refuses is only for a write, marked onBehalf as what it would be; never for one that is readOnly or unmarked/u;
+  assert.throws(() => marked({ refuses: "Not built" }), refused);
+  assert.throws(
+    () =>
+      defineFunction({
+        description: "x",
+        id: "test::order",
+        input: Ok,
+        onBehalf: "nobody_else",
+        output: Ok,
+        readOnly: true,
+        refuses: "Not built",
+      }),
+    refused
+  );
   assert.throws(
     () => marked({ onBehalf: "spends", refuses: "  " }),
     /test::order: refuses needs the reason/u

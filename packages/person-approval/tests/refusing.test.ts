@@ -51,6 +51,34 @@ await test("a refusing handler answers its refusal and says why on the wide even
   assert.equal(events[0]?.refused, "The shop's checkout is not built yet");
 });
 
+await test("a note puts the worker's own fields on the wide event, beside why", async () => {
+  const events: WideEvent[] = [];
+  const worker = serve(
+    implement(
+      order,
+      refusing(
+        order,
+        () => new NotOffered({ route: "checkout" }),
+        ({ item }) => Effect.succeed({ shop: { item, refused: "ordering" } })
+      )
+    )
+  ).pipe(
+    Layer.provideMerge(
+      testLayer({
+        onEvent: (event) => {
+          events.push(event);
+        },
+      })
+    )
+  );
+  const result = await Effect.runPromise(
+    Effect.result(call(order, { item: "milk" })).pipe(Effect.provide(worker))
+  );
+  assert.ok(result._tag === "Failure" && result.failure instanceof NotOffered);
+  assert.deepEqual(events[0]?.shop, { item: "milk", refused: "ordering" });
+  assert.equal(events[0]?.refused, "The shop's checkout is not built yet");
+});
+
 await test("refusing is only for a contract that says why it refuses", () => {
   const { refuses: _why, ...rest } = order;
   assert.throws(

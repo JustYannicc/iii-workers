@@ -26,6 +26,21 @@ import type { Refusal } from "./refusals.ts";
 import { refusals, reasonFor, ROUTE } from "./refusals.ts";
 import { settings } from "./settings.ts";
 
+/** What a refused call puts on the wide event: what it refused, the account, the podcasts setting. */
+const refusedFields = (
+  input: { readonly account?: string | undefined },
+  refusal: Refusal
+) =>
+  settings.get.pipe(
+    Effect.map(({ include_podcasts }) => ({
+      nebula: {
+        ...(input.account === undefined ? {} : { account: input.account }),
+        include_podcasts,
+        refused: refusal.capability,
+      },
+    }))
+  );
+
 /** A refusal, with what it refused on the wide event. */
 const refused = (
   input: { readonly account?: string | undefined },
@@ -33,14 +48,7 @@ const refused = (
 ) =>
   Effect.gen(function* refusedCall() {
     const log = yield* EvlogLogger;
-    const { include_podcasts } = yield* settings.get;
-    log.set({
-      nebula: {
-        ...(input.account === undefined ? {} : { account: input.account }),
-        include_podcasts,
-        refused: refusal.capability,
-      },
-    });
+    log.set(yield* refusedFields(input, refusal));
     return yield* new NotOffered({
       capability: refusal.capability,
       reason: reasonFor(refusal),
@@ -96,7 +104,8 @@ export const changeMembershipLive = implement(
         reason: reasonFor(refusals.membershipChange),
         route: ROUTE,
         service: "nebula",
-      })
+      }),
+    (input) => refusedFields(input, refusals.membershipChange)
   )
 );
 

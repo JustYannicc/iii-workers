@@ -246,3 +246,19 @@ await test("the exits file only grows: a removed or changed line fails, an added
     [{ id: "shop::x", to: "deleted", why: "y" }]
   );
 });
+
+await test("an edited exits line is reported once, as changed, not also as a line gained", () => {
+  const was: Exit = { id: "shop::tidy", to: "nobody_else", why: "own list" };
+  const edited: Exit = { ...was, why: "reworded" };
+  const since = exitsSince(base, base, marks, { base: [was], head: [edited] });
+  assert.deepEqual(
+    since.problems.filter((problem) => problem.includes("shop::tidy")),
+    []
+  );
+  assert.deepEqual(
+    removedExits([was], [edited]).map((problem) =>
+      problem.slice(0, problem.indexOf(" (to"))
+    ),
+    ["scripts/on-behalf-exits.json changed the line for shop::tidy"]
+  );
+});

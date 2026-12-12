@@ -125,7 +125,7 @@ await test("an approval whose refusal is recovered fails; tap… may note it", (
         `    yield* requirePersonApproval(placeOrder)${after};\n    return yield* service.send({});`
       )
     );
-    assert.match(problem ?? "", /it recovers the refusal with `/u, after);
+    assert.match(problem ?? "", /it follows the approval with `/u, after);
   }
   // Noting a refused approval recovers nothing.
   assert.deepEqual(
@@ -143,8 +143,73 @@ await test("an approval whose refusal is recovered fails; tap… may note it", (
       [fn()],
       "export const placeOrderLive = implement(placeOrder, (input) =>\n  requirePersonApproval(placeOrder).pipe(Effect.ignore, Effect.andThen(service.send(input)))\n);"
     )[0] ?? "",
-    /it recovers the refusal/u
+    /it follows the approval with/u
   );
+});
+
+await test("only taps may follow the approval call: what passes today without recovering fails too", () => {
+  for (const after of [
+    ".pipe(Effect.flip)",
+    ".pipe(Effect.forkChild)",
+    ".pipe(Effect.when(() => false))",
+    ".pipe(Effect.timeoutOption(0))",
+    ".pipe(Effect.raceFirst(Effect.void))",
+    ".pipe(Effect.tapError(note), Effect.flip)",
+    ".pipe(Effect.tap(note)).pipe(Effect.forkChild)",
+    ", submitOrder(input)",
+  ]) {
+    for (const ask of [
+      "requirePersonApproval(placeOrder)",
+      "store.spend(placeOrder, input, shown)",
+    ]) {
+      const [problem] = onBehalfProblems(
+        [fn()],
+        handler(
+          `    yield* ${ask}${after};\n    return yield* service.send({});`
+        )
+      );
+      assert.match(
+        problem ?? "",
+        /it follows the approval with `.+`, which can let a refused call go on/u,
+        `${ask}${after}`
+      );
+    }
+  }
+  // A wrapper around the approval is something done before it.
+  assert.match(
+    onBehalfProblems(
+      [fn()],
+      handler(
+        "    yield* Effect.forkChild(requirePersonApproval(placeOrder));\n    return yield* service.send({});"
+      )
+    )[0] ?? "",
+    notFirst
+  );
+  // Without a generator, only taps and what runs on success follow it.
+  assert.match(
+    onBehalfProblems(
+      [fn()],
+      "export const placeOrderLive = implement(placeOrder, (input) =>\n  requirePersonApproval(placeOrder).pipe(Effect.flip, Effect.andThen(service.send(input)))\n);"
+    )[0] ?? "",
+    /it follows the approval with/u
+  );
+  // A plain call, a tap and a tapError pass; so does a quote store's spend bound to a const.
+  for (const statement of [
+    "yield* requirePersonApproval(placeOrder)",
+    "const proof = yield* requirePersonApproval(placeOrder)",
+    "yield* requirePersonApproval(placeOrder).pipe(Effect.tapError((refused) => note(refused)))",
+    "yield* requirePersonApproval(placeOrder).pipe(Effect.tap(() => note(input)), Effect.tapError(note))",
+    "const offer = yield* store.spend(placeOrder, input, shown).pipe(Effect.tapError(note))",
+  ]) {
+    assert.deepEqual(
+      onBehalfProblems(
+        [fn()],
+        handler(`    ${statement};\n    return yield* service.send({});`)
+      ),
+      [],
+      statement
+    );
+  }
 });
 
 await test("a plain call before the approval fails, yielded or not, and so does code before Effect.gen", () => {
@@ -193,6 +258,37 @@ await test("a check of the input that only answers Effect.void or Effect.fail ma
       onBehalfProblems([fn()], check(body))[0] ?? "",
       /it (?:does|reaches out)/u,
       body
+    );
+  }
+  // Every return and every branch is exactly Effect.void or Effect.fail(new …): one that merely
+  // mentions Effect.void is no check.
+  for (const body of [
+    "return args === undefined ? Effect.void : submitOrder(args);",
+    "return Effect.zip(Effect.void, submitOrder(args));",
+    "if (args === undefined) { return submitOrder(args); }\n  return Effect.void;",
+    "if (args === undefined) return Effect.void;\n  return Effect.fail(build(args));",
+    "submitOrder(args);\n  return Effect.void;",
+    "const field = credentialAt(args);",
+  ]) {
+    assert.match(
+      onBehalfProblems([fn()], check(body))[0] ?? "",
+      /it does `yield\* noCredential\(input\.arguments\)` first/u,
+      body
+    );
+  }
+  // An arrow with an expression body, nested ternaries and an early return pass.
+  for (const definition of [
+    'const noCredential = (args) =>\n  args.secret === undefined ? Effect.void : Effect.fail(new CredentialInArguments({ field: "secret" }));',
+    "const noCredential = (args: JsonObject): Effect.Effect<void, Hidden> =>\n  args.a ? Effect.fail(new Hidden({ at: 1 })) : (args.b ? Effect.fail(new Hidden({ at: 2 })) : Effect.void);",
+    "const noCredential = (args) => {\n  if (args.secret !== undefined) {\n    return Effect.fail(new CredentialInArguments({ field: args.secret }));\n  }\n  return Effect.void;\n};",
+  ]) {
+    assert.deepEqual(
+      onBehalfProblems(
+        [fn()],
+        `${definition}\n${handler("    yield* noCredential(input.arguments);\n    yield* requirePersonApproval(placeOrder);")}`
+      ),
+      [],
+      definition
     );
   }
   // A check given something other than the input is no check of the input.
@@ -501,4 +597,28 @@ await test("a write without a mark is unmarked; reads and events are not, intern
     ]),
     ["shop::a", "shop::b"]
   );
+});
+
+await test("a nobody_else or sends_to_person write may refuse while its route is not built, as a spend does", () => {
+  for (const onBehalf of ["nobody_else", "sends_to_person"] as const) {
+    const write = fn({
+      describes: false,
+      errors: "{}",
+      onBehalf,
+      refuses: "Not built yet",
+    });
+    // Served by refusing() alone, it needs no approval, no thePerson and no describe line.
+    assert.deepEqual(onBehalfProblems([write], refuser()), [], onBehalf);
+    // A handler that is not refusing() or that reaches out fails, as for a spend.
+    const problems = onBehalfProblems(
+      [write],
+      handler("    return yield* call(connectRequest, { method: 'POST' });")
+    );
+    assert.match(
+      problems[0] ?? "",
+      /a handler of it is not refusing\(placeOrder, …\)/u,
+      onBehalf
+    );
+    assert.match(problems[1] ?? "", /reaches out: call\(/u, onBehalf);
+  }
 });
