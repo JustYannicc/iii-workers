@@ -61,7 +61,13 @@ export const argumentsDigest = (args: unknown): string => {
 };
 
 /** What the gate did with an agent's call of a function. */
-export type Mode = "hold" | "person_allows" | "allow_rule" | "grant" | "full";
+export type Mode =
+  | "hold"
+  | "person_allows"
+  | "person_denies"
+  | "allow_rule"
+  | "grant"
+  | "full";
 
 export class GateStandIn {
   readonly asked: unknown[] = [];
@@ -81,6 +87,21 @@ export class GateStandIn {
   allow<I>(spec: FunctionSpec<I, unknown, unknown>, input: I, session: string) {
     this.decide(
       "person_allows",
+      session,
+      spec.id,
+      Schema.encodeSync(spec.json.input)(input)
+    );
+  }
+
+  /**
+   * The person refuses an agent's call of `spec` with `input`. The gate issues no receipt for it
+   * (and the harness hands the agent a denial instead of running it), so a call of the function
+   * with these arguments is refused with `NeedsPersonApproval`, `reason: "not_allowed"`, as the
+   * gate's `no_allow` answer reads.
+   */
+  deny<I>(spec: FunctionSpec<I, unknown, unknown>, input: I, session: string) {
+    this.decide(
+      "person_denies",
       session,
       spec.id,
       Schema.encodeSync(spec.json.input)(input)

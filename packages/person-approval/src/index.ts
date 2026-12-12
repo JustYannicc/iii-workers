@@ -22,6 +22,13 @@ export {
   requirePersonApproval,
   shownInFull,
 } from "./approval.ts";
+export { approvalOf } from "./proofs/person-approved.ts";
+export type {
+  Approval,
+  ApprovalSpec,
+  ApprovedArguments,
+  PersonApproved,
+} from "./proofs/person-approved.ts";
 export { Offer, quotes } from "./quotes.ts";
 export type { QuoteStore } from "./quotes.ts";
 export { NoPerson, thePerson } from "./person.ts";

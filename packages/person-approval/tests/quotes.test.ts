@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { Effect, Layer, Schema } from "effect";
+import { Effect, Layer, Option, Schema } from "effect";
 import {
   call,
   defineFunction,
@@ -13,7 +13,13 @@ import {
 import type { IIIWorker } from "iii-effect";
 import { stateGet, stateSet } from "iii-effect/state";
 
-import { NeedsPersonApproval, QuoteRefused, quotes } from "../src/index.ts";
+import {
+  approvalOf,
+  NeedsPersonApproval,
+  QuoteRefused,
+  quotes,
+} from "../src/index.ts";
+import type { Approval } from "../src/index.ts";
 import { GateStandIn } from "../src/testing.ts";
 
 // A shop that quotes a basket, then places it on the person's approval of exactly that quote.
@@ -57,10 +63,12 @@ const quoteLive = implement(quote, ({ items }) =>
   })
 );
 const placed: string[] = [];
+const approvals: Approval[] = [];
 const placeLive = implement(place, (input) =>
   Effect.gen(function* placing() {
     const offer = yield* store.spend(place, input, { items: input.items });
     const cart = offer.kept.cart ?? "";
+    approvals.push(offer.approval);
     placed.push(cart);
     return { cart };
   })
@@ -104,6 +112,7 @@ const quoteReason = (result: { _tag: string; failure?: unknown }) =>
 const fresh = () => {
   gate.clear();
   placed.length = 0;
+  approvals.length = 0;
   minutes = 20;
 };
 
@@ -113,6 +122,17 @@ await test("an approved quote is spent once, with what only the worker kept", as
   const first = await run(call(place, args, asAgent));
   assert.ok(first._tag === "Success", JSON.stringify(first));
   assert.deepEqual(placed, ["cart-1"]);
+  // The spend hands back the person's approval of the call, the same proof requirePersonApproval
+  // gives.
+  const [proof] = approvals;
+  assert.ok(proof !== undefined);
+  const approval = approvalOf(proof);
+  assert.ok(Option.isSome(approval));
+  assert.deepEqual(approval.value.contract, {
+    id: place.id,
+    onBehalf: "spends",
+  });
+  assert.deepEqual(approval.value.arguments, args);
   // A second allow of the same call finds the quote used.
   gate.decide("person_allows", "s_1", place.id, args);
   assert.deepEqual(quoteReason(await run(call(place, args, asAgent))), {

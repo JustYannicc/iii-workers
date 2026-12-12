@@ -82,8 +82,9 @@ await test("an answer the service refuses reaches the caller as a typed failure 
 const fromSession = { metadata: { __harness_session: "s_1" } };
 const order = { account: "work", item: "i1", quantity: 2, total: 2500 };
 
-await test("an order no person has approved sends nothing", async () => {
+await test("an order the person said no to sends nothing", async () => {
   gate.clear();
+  gate.deny(placeOrder, order, "s_1");
   const { run, sent } = standIn({ body: { id: "o1" }, status: 201 });
   const result = await run(call(placeOrder, order, fromSession));
   assert.ok(
