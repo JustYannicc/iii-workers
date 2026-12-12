@@ -48,10 +48,12 @@ export const flatten = (
 // Only these become attributes, to group and filter by; the whole event is the message.
 const ATTRIBUTE_KEYS = ["action", "failure", "iii", "outcome", "session"];
 
+// W3C ids: lowercase hex, never all zeros. Effect's tracer gives all-zero ids when the SDK runs
+// without OpenTelemetry, and the engine would file every such event under that one trace.
 const isTraceId = (value: unknown): value is string =>
-  typeof value === "string" && /^[0-9a-f]{32}$/u.test(value);
+  typeof value === "string" && /^(?!0+$)[0-9a-f]{32}$/u.test(value);
 const isSpanId = (value: unknown): value is string =>
-  typeof value === "string" && /^[0-9a-f]{16}$/u.test(value);
+  typeof value === "string" && /^(?!0+$)[0-9a-f]{16}$/u.test(value);
 
 /** The call that stores one wide event: which `engine::log::*` function, and its input. */
 export interface EngineLog {
@@ -120,15 +122,59 @@ const engineLogOf = (event: WideEvent): EngineLog => {
   }
 };
 
+/** What the drain needs of the worker's client: a call sent without an answer, and the link. */
+export interface EngineLogs {
+  readonly send: CallVoid;
+  readonly connected: () => boolean;
+}
+
+/**
+ * How many events the drain hands the SDK while the connection is down. The SDK keeps them and
+ * sends them when it is back, with no limit of its own; past this the newest are dropped and
+ * counted. 1000 is what the engine keeps by default (`logs_max_count`).
+ */
+export const OUTAGE_LIMIT = 1000;
+
 /**
  * evlog drain into the engine's logs: each event is one `engine::log::*` call through the worker's
- * own client, sent without waiting for an answer, so it arrives whether or not the worker exports
- * OpenTelemetry. The engine stores it (`engine::logs::list`) and hands it to `observability::on-log`
- * observers.
+ * own client, so it arrives whether or not the worker exports OpenTelemetry. The call is handed
+ * over and not awaited (evlog waits for a drain before the invocation answers); one that fails is
+ * reported on stderr. The engine stores it (`engine::logs::list`) and hands it to `observability::on-log`
+ * observers. While the connection is down at most `limit` events wait in the SDK; the first event
+ * sent once it is back says how many were dropped (`evlog.dropped`).
  */
-export const engineDrain =
-  (send: CallVoid) =>
-  async ({ event }: DrainContext): Promise<void> => {
-    const log = engineLogOf(event);
-    await send(log.functionId, log.payload);
+export const engineDrain = (
+  { connected, send }: EngineLogs,
+  limit = OUTAGE_LIMIT
+) => {
+  let waiting = 0;
+  let dropped = 0;
+  const hand = async (functionId: string, payload: unknown) => {
+    try {
+      await send(functionId, payload);
+    } catch (error) {
+      console.error(`[iii-effect] ${functionId} failed:`, error);
+    }
   };
+  return ({ event }: DrainContext): void => {
+    const { functionId, payload } = engineLogOf(event);
+    if (connected()) {
+      waiting = 0;
+      const lost = dropped;
+      dropped = 0;
+      void hand(
+        functionId,
+        lost === 0
+          ? payload
+          : { ...payload, data: { ...payload.data, "evlog.dropped": lost } }
+      );
+      return;
+    }
+    if (waiting >= limit) {
+      dropped += 1;
+      return;
+    }
+    waiting += 1;
+    void hand(functionId, payload);
+  };
+};

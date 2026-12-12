@@ -447,7 +447,11 @@ pnpm call engine::logs::list '{"trace_id":"<trace id>"}'   # the wide events of 
 pnpm call engine::traces::tree '{"trace_id":"<trace id>"}' # the spans of the same chain
 ```
 
-evlog also prints each event in the worker's own output (pretty in development, JSON lines in production). With `OTEL_ENABLED=false` there is no exporter, and that output is the only copy. Records carry `service.name` (the worker name) and `service.version` (the `version` given to `layer`).
+evlog also prints each event in the worker's own output (pretty in development, JSON lines in production). A record's service is the event's own `service`, the name given to `layer`: `OTEL_SERVICE_NAME` renames the worker's spans, not its wide events. The `version` given to `layer` is in the message. With the SDK's OpenTelemetry off (`OTEL_ENABLED=false`) the events still arrive, in no trace: Effect's tracer then gives all-zero ids, which the record leaves out.
+
+While the connection is down the SDK keeps every call until it is back, with no limit of its own. The drain hands it at most 1000 events per outage, what the engine keeps by default; past that it drops the newest (the SDK holds the queue, so the drain can only stop adding to it), and the first event sent once the connection is back counts them in `evlog.dropped`. A call that fails is printed on stderr and never reaches the invocation.
+
+This package has one route to the engine. The upstream `evlog/iii` proposal also offers the SDK's OpenTelemetry logger, for a record stamped with the event's own time and a `fatal` severity. Here the event's `timestamp` and `level` are in the data, which is what `events` and `engine::logs::list` read, and the OpenTelemetry route sends nothing when the SDK's OpenTelemetry is off.
 
 ### A connection without telemetry
 
@@ -492,4 +496,4 @@ The wide event's lifetime is the invocation's lifetime, which this package owns:
 | `src/settings.ts`, `src/settings-start.ts`, `src/settings-entry.ts` | Settings: the layer and its reloads; the start (ensure, observe, first read); the configuration entry and the decode-and-default rule |
 | `src/view-spec.ts`, `src/view.ts`, `src/view-client.ts` | Views: the declaration; the metadata, files and `ui-read`; the `iiiView()` script, sent to views as its own source |
 | `src/errors.ts` | `CallFailed`, `ObserveFailed`, `WorkerStopped`, and reading anything thrown without throwing |
-| `tests/` | Everything above against the test layer or a stand-in SDK client, no engine needed |
+| `tests/` | Everything above against the test layer, a stand-in SDK client, or the real SDK on a stand-in engine (`tests/engine-stand-in.ts`); no engine needed |

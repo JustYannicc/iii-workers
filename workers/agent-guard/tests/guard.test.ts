@@ -141,6 +141,8 @@ await test("the default list covers every known way around step A", () => {
     "directory::agents::create",
     "session::append",
     "engine::traces::list",
+    "engine::log::info",
+    "engine::log::error",
     "configuration::set",
     "compose::add",
     "connect::request",

@@ -17,11 +17,11 @@ Every entry was checked against iii `ba3b5fe` (0.28.0-rc.4), iii-hq/workers `50b
 | Status                    | Entries |
 | ------------------------- | ------: |
 | Filed                     |      20 |
-| To file as a pull request |      89 |
+| To file as a pull request |      90 |
 | To file as an issue       |      19 |
 | Ours, not upstream        |      19 |
 | Withdrawn                 |      12 |
-| **All**                   | **159** |
+| **All**                   | **160** |
 
 | Filing | Entry | State |
 | --- | --- | --- |
@@ -54,7 +54,7 @@ Every entry was checked against iii `ba3b5fe` (0.28.0-rc.4), iii-hq/workers `50b
 
 Status: **pr** to evloghq/evlog (`packages/evlog/src/iii`). Ask in the pull request whether a new integration targets `main` (2.x) or `v3`.
 
-Next to `evlog/effect`, `evlog/hono` and the other framework integrations, for people who write plain `iii-sdk` handlers with no Effect: a wrapper over `registerFunction` that opens a logger per invocation, adds the function id, invocation and caller from `iii.currentInvocation()`, and emits on return or throw (evlog's custom-mode lifecycle through `createMiddlewareLogger`, as `evlog/eve` uses), with `useLogger()` backed by `AsyncLocalStorage`; and a drain that emits each wide event as an OpenTelemetry log record through `getLogger()` of `@iii-dev/helpers/observability`, in the event's own trace, so events show in iii's console beside the trace. `asWideEvent` and `engineDrain` in `packages/iii-effect/src/wide-event.ts` are the working version for Effect. Two things differ from what we do: the drain builds its own record (evlog's OTLP adapter writes wire JSON, while this emits through the OpenTelemetry API), and the SDK keeps the worker name private, so the integration takes it as an option. evlog's checklist for a framework integration (`.agents/skills/create-framework-integration/SKILL.md`) has fifteen places to touch, an example app and a docs page among them. Once it is released, `iii-effect` uses it and our copies of both go.
+Next to `evlog/effect`, `evlog/hono` and the other framework integrations, for people who write plain `iii-sdk` handlers with no Effect: a wrapper over `registerFunction` that opens a logger per invocation, adds the function id, invocation and caller from `iii.currentInvocation()`, and emits on return or throw (evlog's custom-mode lifecycle through `createMiddlewareLogger`, as `evlog/eve` uses), with `useLogger()` backed by `AsyncLocalStorage`; and a drain (`createIIIDrain`) that sends each wide event to the engine's own `engine::log::*` function for its level through the worker's client, in the event's own trace, so events show in iii's console beside the trace whether or not the worker runs OpenTelemetry. The engine stamps the time it receives a record and has no `fatal`, so the event's own `timestamp` and `level` go in the record's data. An option (`mode: 'opentelemetry'`) emits through the SDK's OpenTelemetry logger instead (`getLogger()` of `@iii-dev/helpers/observability`). `asWideEvent` in `packages/iii-effect/src/wide-event.ts` and `engineDrain` in `packages/iii-effect/src/event-record.ts` are the working version for Effect, on the `engine::log::*` route only. The SDK keeps the worker name private, so the integration takes it as an option. evlog's checklist for a framework integration (`.agents/skills/create-framework-integration/SKILL.md`) has fifteen places to touch, an example app and a docs page among them. Once it is released, `iii-effect` uses it and our copies of both go.
 
 ### Name a failure without a message in the pretty output
 
@@ -101,6 +101,12 @@ A `FUNCTION_NAMESPACE_CONFLICT` refusal is only logged with `logWarn` (`iii.ts:2
 Status: **pr** to iii-hq/iii (`sdk/packages/node/iii`): export a way to capture an invocation's context and run code in it; the description names the shape and offers theirs.
 
 The SDK takes a call's caller from a private `AsyncLocalStorage` (`invocation-context.ts:23-31`; `runInContext` is not exported), so code launched from a callback another invocation runs is attributed to the wrong invocation while its trace is right. `iii-effect` snapshots the context when an invocation starts and runs each call inside it (`src/sdk-client.ts`). A public way to capture and re-enter an invocation's context is easier to accept than a free `caller` option, which would let code claim any caller.
+
+### Bound what waits while the connection is down
+
+Status: **pr** to iii-hq/iii (`sdk/packages/node/iii/src/iii.ts`).
+
+While the socket is closed, `sendMessage` pushes every message onto `messagesToSend` (`iii.ts:2459`), with no limit, and sends them all when the connection is back (`:2329`). A worker that keeps working through a long outage, sending a void call per event or per log line, grows it until the process runs out of memory. A limit (an option, with a default) that drops the oldest void calls and counts what it dropped bounds it; calls that wait for an answer are unaffected. `iii-effect`'s drain caps what it hands over per outage (`OUTAGE_LIMIT` in `packages/iii-effect/src/event-record.ts`) until then.
 
 ### Fail calls in flight when the connection drops
 
