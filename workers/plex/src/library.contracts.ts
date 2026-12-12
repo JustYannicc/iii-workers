@@ -19,23 +19,42 @@ const PlexId = Schema.String.check(Schema.isPattern(/^[0-9]{1,20}$/u)).annotate(
 
 const Done = Schema.Struct({});
 
-/** The item's id names another item than the title the person approved. */
+/** The item's id names another item than the one the person approved. */
 export class NotThatItem extends Schema.TaggedError<NotThatItem>()(
   "NotThatItem",
-  { id: Schema.String, title: Schema.String }
+  { approved: Schema.String, id: Schema.String }
 ) {
   override get message() {
-    return `Plex item ${this.id} is not "${this.title}": nothing was rated.`;
+    return `Plex item ${this.id} is not ${this.approved}: nothing was rated.`;
   }
 }
+
+/** How a rating names its item to the person approving: an episode by show, season and number. */
+export const naming = ({
+  episode,
+  season,
+  show,
+  title,
+  year,
+}: {
+  readonly episode?: number | undefined;
+  readonly season?: number | undefined;
+  readonly show?: string | undefined;
+  readonly title: string;
+  readonly year?: number | undefined;
+}) =>
+  show !== undefined && season !== undefined && episode !== undefined
+    ? `"${title}", ${show} season ${season} episode ${episode}`
+    : `"${title}" (${year})`;
 
 const RATE = "plex::items::rate";
 
 /**
  * A rating is an opinion in the person's name that others are shown (`onBehalf: "sends"`), so it
  * runs only after the person approves exactly this call in approval-gate (`person-approval`):
- * keep it in the deployment's `always_ask`. The title is an argument, so the person approves it
- * by name; the handler checks it is the item's before rating.
+ * keep it in the deployment's `always_ask`. The item is named in its arguments (title and year, or
+ * show, season and episode), so the person approves it by name, told apart from remakes and
+ * other "Pilot"s; the handler checks every part against the item before rating.
  */
 export const rateItem = defineFunction({
   approvalDescribe: describeId({ id: RATE }),
@@ -49,11 +68,36 @@ export const rateItem = defineFunction({
     rating: Schema.NullOr(
       Schema.Int.check(Schema.isBetween({ maximum: 10, minimum: 0 }))
     ).annotate({ description: "0 to 10 (a half star each); null clears it." }),
+    episode: Schema.optionalKey(
+      Schema.Int.annotate({
+        description: "For an episode: its number in the season.",
+      })
+    ),
+    season: Schema.optionalKey(
+      Schema.Int.annotate({ description: "For an episode: its season number." })
+    ),
+    show: Schema.optionalKey(
+      Schema.NonEmptyString.annotate({
+        description: "For an episode: its show's title.",
+      })
+    ),
     title: Schema.NonEmptyString.annotate({
       description:
-        "The item's title as Plex shows it (plex::items::get), shown to the person approving; a title that is not the item's is refused with NotThatItem.",
+        "The item's title as Plex shows it (plex::items::get), shown to the person approving.",
     }),
-  }),
+    year: Schema.optionalKey(
+      Schema.Int.annotate({
+        description: "For a film, show or season: its year, as Plex shows it.",
+      })
+    ),
+  }).check(
+    Schema.makeFilter(
+      ({ episode, season, show, year }) =>
+        year !== undefined ||
+        (show !== undefined && season !== undefined && episode !== undefined) ||
+        "name the item so the person can tell it apart: year for a film, show or season; show, season and episode for an episode"
+    )
+  ),
   onBehalf: "sends",
   output: Done,
 });

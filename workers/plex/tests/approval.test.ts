@@ -26,24 +26,53 @@ import { server } from "../src/service.ts";
 
 const SESSION = "s_1";
 const FROM_SESSION = { metadata: { __harness_session: SESSION } };
-const RATING = { account: "home", id: "101", rating: 8, title: "A Film" };
+const RATING = {
+  account: "home",
+  id: "101",
+  rating: 8,
+  title: "A Film",
+  year: 1999,
+};
+const EPISODE = {
+  account: "home",
+  episode: 1,
+  id: "202",
+  rating: 6,
+  season: 1,
+  show: "A Show",
+  title: "Pilot",
+};
 const SHARE = {
   account: "home",
   libraries: ["Films"],
   with: "a.friend@example.com",
 };
 
-const answers = (sent: Sent) =>
-  sent.path === "/library/metadata/101"
-    ? {
-        body: {
-          MediaContainer: {
-            Metadata: [{ ratingKey: "101", title: "A Film", type: "movie" }],
-          },
-        },
-        status: 200,
-      }
-    : { body: {}, status: 200 };
+/** What the server knows of items 101 (a film) and 202 (an episode). */
+const items = new Map([
+  [
+    "/library/metadata/101",
+    { ratingKey: "101", title: "A Film", type: "movie", year: 1999 },
+  ],
+  [
+    "/library/metadata/202",
+    {
+      grandparentTitle: "A Show",
+      index: 1,
+      parentIndex: 1,
+      ratingKey: "202",
+      title: "Pilot",
+      type: "episode",
+    },
+  ],
+]);
+
+const answers = (sent: Sent) => {
+  const item = items.get(sent.path);
+  return item === undefined
+    ? { body: {}, status: 200 }
+    : { body: { MediaContainer: { Metadata: [item] } }, status: 200 };
+};
 
 /** The library and playback functions with approval-gate's receipts as `gate` holds them. */
 const standIn = (gate: GateStandIn) =>
@@ -106,17 +135,48 @@ await test("a rating other than the one approved sends nothing", async () => {
   assert.deepEqual(sent, []);
 });
 
-await test("an approved rating whose id is another item than its title rates nothing", async () => {
+/** An approved rating naming another item than its id's rates nothing. */
+const notThatItem = async (
+  name: string,
+  wrong: typeof RATING | typeof EPISODE
+) => {
+  await test(`an approved rating with ${name} rates nothing`, async () => {
+    const gate = new GateStandIn();
+    gate.allow(rateItem, wrong, SESSION);
+    const { run, sent } = standIn(gate);
+    const result = await run(call(rateItem, wrong, FROM_SESSION));
+    assert.ok(
+      result._tag === "Failure" && result.failure instanceof NotThatItem
+    );
+    assert.deepEqual(
+      sent.map(({ method }) => method),
+      ["GET"]
+    );
+  });
+};
+
+await notThatItem("another title", { ...RATING, title: "Another Film" });
+await notThatItem("another year (a remake)", { ...RATING, year: 2021 });
+await notThatItem("another episode of the show", { ...EPISODE, episode: 2 });
+await notThatItem("another show's pilot", { ...EPISODE, show: "Other Show" });
+
+await test("an approved episode named by show, season and number is rated", async () => {
   const gate = new GateStandIn();
-  const wrong = { ...RATING, title: "Another Film" };
-  gate.allow(rateItem, wrong, SESSION);
+  gate.allow(rateItem, EPISODE, SESSION);
   const { run, sent } = standIn(gate);
-  const result = await run(call(rateItem, wrong, FROM_SESSION));
-  assert.ok(result._tag === "Failure" && result.failure instanceof NotThatItem);
-  assert.deepEqual(
-    sent.map(({ method }) => method),
-    ["GET"]
-  );
+  const result = await run(call(rateItem, EPISODE, FROM_SESSION));
+  assert.ok(result._tag === "Success");
+  assert.equal(sent[1]?.query?.rating, "6");
+});
+
+await test("a rating that names neither a year nor an episode is refused before anything", async () => {
+  const gate = new GateStandIn();
+  const { run, sent } = standIn(gate);
+  const { year: _year, ...bare } = RATING;
+  const result = await run(call(rateItem, bare, FROM_SESSION));
+  assert.ok(result._tag === "Failure");
+  assert.deepEqual(gate.asked, []);
+  assert.deepEqual(sent, []);
 });
 
 await test("clearing an approved rating sends -1", async () => {
@@ -162,14 +222,20 @@ await test("the person deciding reads the item by title, the stars and the accou
   assert.ok(rated._tag === "Success");
   assert.deepEqual(rated.success, {
     summary:
-      'Rate "A Film" 4 of 5 stars on Plex, shown to others in your name, from the home account',
+      'Rate "A Film" (1999) with 4 of 5 stars on Plex, shown to others in your name, from the home account',
   });
   const cleared = await run(
     call(describeRating, { arguments: { ...RATING, rating: null } })
   );
   assert.ok(cleared._tag === "Success");
   assert.deepEqual(cleared.success, {
-    summary: 'Clear your Plex rating of "A Film", from the home account',
+    summary: 'Clear your Plex rating of "A Film" (1999), from the home account',
+  });
+  const episode = await run(call(describeRating, { arguments: EPISODE }));
+  assert.ok(episode._tag === "Success");
+  assert.deepEqual(episode.success, {
+    summary:
+      'Rate "Pilot", A Show season 1 episode 1 with 3 of 5 stars on Plex, shown to others in your name, from the home account',
   });
   const shared = await run(call(describeShare, { arguments: SHARE }));
   assert.ok(shared._tag === "Success");

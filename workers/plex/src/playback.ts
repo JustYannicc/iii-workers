@@ -109,6 +109,10 @@ export const seekPlaybackLive = implement(
     })
 );
 
+/** A refusal naming what this worker does not do, why, and the route it needs. */
+const notOffered = (capability: string, reason: string, route: string) =>
+  new NotOffered({ capability, reason, route, service: "plex" });
+
 const refuse = (capability: string, reason: string, route: string) =>
   Effect.gen(function* refusingHere() {
     yield* note({ refused: capability });
@@ -120,11 +124,17 @@ const refuse = (capability: string, reason: string, route: string) =>
     });
   });
 
-export const castItemLive = implement(castItem, () =>
-  refuse(
-    "playing an item on a player",
-    "a player fetches what it is told to play from the server with a token handed to it in the command, and this worker never holds the token.",
-    "connect sending the command with the account's token filled in where the command names it, or a play queue on a player signed in to the same account"
+export const castItemLive = implement(
+  castItem,
+  refusing(
+    castItem,
+    () =>
+      notOffered(
+        "playing an item on a player",
+        "a player fetches what it is told to play from the server with a token handed to it in the command, and this worker never holds the token.",
+        "connect sending the command with the account's token filled in where the command names it, or a play queue on a player signed in to the same account"
+      ),
+    () => Effect.succeed({ plex: { refused: "playing an item on a player" } })
   )
 );
 
@@ -159,11 +169,17 @@ export const listRecordingsLive = implement(listRecordings, ({ account }) =>
   })
 );
 
-export const downloadLive = implement(download, () =>
-  refuse(
-    "downloading an item's file",
-    "a film is gigabytes, and connect hands on at most most_answer_megabytes per answer.",
-    "the item's part streamed by connect into iii's storage worker, which connect does not do"
+export const downloadLive = implement(
+  download,
+  refusing(
+    download,
+    () =>
+      notOffered(
+        "downloading an item's file",
+        "a film is gigabytes, and connect hands on at most most_answer_megabytes per answer.",
+        "the item's part streamed by connect into iii's storage worker, which connect does not do"
+      ),
+    () => Effect.succeed({ plex: { refused: "downloading an item's file" } })
   )
 );
 
@@ -175,11 +191,17 @@ export const liveTvGuideLive = implement(liveTvGuide, () =>
   )
 );
 
-export const scheduleRecordingLive = implement(scheduleRecording, () =>
-  refuse(
-    "scheduling a recording",
-    "the server's DVR schedule takes a recording template, which this worker does not write.",
-    "the server's /media/subscriptions endpoints with a recording template, through connect"
+export const scheduleRecordingLive = implement(
+  scheduleRecording,
+  refusing(
+    scheduleRecording,
+    () =>
+      notOffered(
+        "scheduling a recording",
+        "the server's DVR schedule takes a recording template, which this worker does not write.",
+        "the server's /media/subscriptions endpoints with a recording template, through connect"
+      ),
+    () => Effect.succeed({ plex: { refused: "scheduling a recording" } })
   )
 );
 
@@ -197,6 +219,10 @@ export const shareLibraryLive = implement(
         route:
           "connect letting the plex-tv account reach plex.tv's shared servers API as well as its watchlist host",
         service: "plex",
+      }),
+    () =>
+      Effect.succeed({
+        plex: { refused: "sharing libraries with another person" },
       })
   )
 );
