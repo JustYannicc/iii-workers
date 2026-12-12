@@ -10,5 +10,10 @@
   {"id": "youtube::playlists::update", "to": "nobody_else", "why": "Renames or changes one of the person's own playlists; nobody is told."},
   {"id": "youtube::subscriptions::bell", "to": "nobody_else", "why": "Changes which notifications the person gets from a channel; nobody else is told. It refuses, as no route reaches it."},
   {"id": "youtube::subscriptions::delete", "to": "nobody_else", "why": "Unsubscribes the person; the channel is not told. It costs nothing."},
-  {"id": "youtube::videos::not-interested", "to": "nobody_else", "why": "Changes only what YouTube recommends to the person; it refuses, as no route reaches it."}
+  {"id": "youtube::videos::not-interested", "to": "nobody_else", "why": "Changes only what YouTube recommends to the person; it refuses, as no route reaches it."},
+  {"id": "google-photos::library::trash", "to": "nobody_else", "why": "moves the person's own photos to their own trash or back; refuses until a route reaches it"},
+  {"id": "google-photos::library::update", "to": "nobody_else", "why": "changes the date, place, favourite or archive of the person's own photos; refuses until a route reaches it"},
+  {"id": "google-photos::library::edit", "to": "nobody_else", "why": "rotates, crops or filters the person's own photo; refuses until a route reaches it"},
+  {"id": "google-photos::creations::create", "to": "nobody_else", "why": "makes a collage, animation or video in the person's own library; refuses until a route reaches it"},
+  {"id": "google-photos::library-items::upload", "to": "renamed:google-photos::photos::add", "why": "a photo is added to the person's own library through photos::add, the photos layer's backend function, which refuses until uploads carry the headers they need"}
 ]

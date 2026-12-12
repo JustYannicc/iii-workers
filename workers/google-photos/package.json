@@ -1,6 +1,6 @@
 {
   "name": "google-photos",
-  "version": "0.0.1",
+  "version": "0.1.0",
   "private": true,
   "license": "Apache-2.0",
   "type": "module",
@@ -16,8 +16,11 @@
     "connect": "workspace:*",
     "effect": "4.2.1",
     "evlog": "2.39.0",
+    "google-drive": "workspace:*",
     "google-suite": "workspace:*",
-    "iii-effect": "workspace:*"
+    "iii-effect": "workspace:*",
+    "person-approval": "workspace:*",
+    "photos": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "^24.10.0",
