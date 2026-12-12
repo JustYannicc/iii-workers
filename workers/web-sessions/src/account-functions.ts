@@ -25,7 +25,12 @@ import {
   signIn,
   signOut,
 } from "./contracts.ts";
-import type { AccountState, Site } from "./contracts.ts";
+import type {
+  AccountState,
+  Login,
+  RouteUnavailable,
+  Site,
+} from "./contracts.ts";
 import { openTab } from "./gate.ts";
 import { loginAllowed, releaseLogin } from "./logins.ts";
 import { callerName, isManager, visibleTo } from "./owners.ts";
@@ -170,11 +175,39 @@ export const checkLive = implement(check, ({ account, site: id }) =>
   )
 );
 
+/**
+ * Undoes what a sign-in wrote before the gate refused it (its route was changed during the call,
+ * so the site was never reached): the account record as it was, for an account that was not there
+ * its place among the site's accounts, and a login only this sign-in bound.
+ */
+const putBack = (
+  site: string,
+  account: string,
+  before: Option.Option<Account>,
+  login: Login | undefined
+) =>
+  Effect.gen(function* undo() {
+    yield* Option.match(before, {
+      onNone: () =>
+        removeAccount(site, account).pipe(
+          Effect.andThen(noteAccount(site, account, false))
+        ),
+      onSome: saveAccount,
+    }).pipe(Effect.ignore);
+    const same = before.pipe(
+      Option.flatMap((b) => Option.fromUndefinedOr(b.login)),
+      Option.exists((h) => JSON.stringify(h) === JSON.stringify(login))
+    );
+    if (login !== undefined && !same) {
+      yield* releaseLogin(site, account, login);
+    }
+  });
+
 /** The person signs in in a visible tab; the call that started it has returned long before. */
 const byPerson = (
   site: Site,
   rec: Account,
-  opened: Deferred.Deferred<string, string>
+  opened: Deferred.Deferred<string, RouteUnavailable | "closed">
 ) =>
   Effect.scoped(
     Effect.gen(function* person() {
@@ -212,6 +245,15 @@ const byPerson = (
       return yield* markConnected(rec);
     })
   ).pipe(
+    // Refused by the gate before the tab opened: the caller hears why and puts the record back.
+    // After the tab opened the sign-in has started, and fails as any other would.
+    Effect.catchTag("RouteUnavailable", (refused) =>
+      Deferred.fail(opened, refused).pipe(
+        Effect.flatMap((first) =>
+          first ? Effect.void : needs(rec, "sign_in_failed")
+        )
+      )
+    ),
     Effect.catchTag("NeedsPerson", (failure) => needs(rec, failure.why)),
     Effect.catch(() => needs(rec, "sign_in_failed")),
     Effect.ensuring(Deferred.fail(opened, "closed").pipe(Effect.ignore))
@@ -248,13 +290,18 @@ export const signInLive = implement(signIn, ({ account, login, site: id }) =>
       state: "signing_in",
     };
     yield* saveAccount(rec);
+    const undo = (refused: RouteUnavailable) =>
+      putBack(id, account, before, login).pipe(
+        Effect.andThen(Effect.fail(refused))
+      );
     if (rec.login !== undefined) {
       const fromVault = yield* renew(site, rec, turnOf(site, s)).pipe(
         Effect.as(true),
         Effect.catchTag("NeedsPerson", (f) => {
           log.set({ web: { vault_failed: f.why } });
           return Effect.succeed(false);
-        })
+        }),
+        Effect.catchTag("RouteUnavailable", undo)
       );
       if (fromVault) {
         return {
@@ -263,14 +310,17 @@ export const signInLive = implement(signIn, ({ account, login, site: id }) =>
         };
       }
     }
-    const opened = yield* Deferred.make<string, string>();
+    const opened = yield* Deferred.make<string, RouteUnavailable | "closed">();
     yield* Effect.forkDetach(byPerson(site, rec, opened));
     const tab = yield* Deferred.await(opened).pipe(
-      Effect.mapError(() =>
-        asUnavailable(id)(
-          new BrowserFailed({ reason: "the sign-in tab did not open" })
-        )
-      )
+      Effect.mapError((why) =>
+        why === "closed"
+          ? asUnavailable(id)(
+              new BrowserFailed({ reason: "the sign-in tab did not open" })
+            )
+          : why
+      ),
+      Effect.catchTag("RouteUnavailable", undo)
     );
     return {
       how: `Open iii's Browser app: a private tab on ${site.name} waits for the person to sign in and press Continue on its banner, for up to ${s.sign_in_minutes} minutes.`,
@@ -308,7 +358,6 @@ export const forgetLive = implement(signOut, ({ account, site }) =>
   })
 );
 
-/** Every hour: each connected account whose last check is older than keep_alive_hours. */
 /**
  * Each connected account whose last check is older than keep_alive_hours, opened and checked.
  * An account set to a route that is not available is never opened: it is skipped, as every call
@@ -339,9 +388,16 @@ export const sweepDue = Effect.gen(function* sweep() {
       unroutable += 1;
       continue;
     }
+    // Refused by the gate: the route was changed after the check above, before a tab or after one.
     const state = yield* checkOne(site.value, rec).pipe(
+      Effect.catchTag("RouteUnavailable", () =>
+        Effect.succeed("unroutable" as const)
+      ),
       Effect.catch(() => Effect.succeed("unavailable" as const))
     );
+    if (state === "unroutable") {
+      unroutable += 1;
+    }
     if (state === "needs_person") {
       lapsed += 1;
     }
@@ -352,12 +408,15 @@ export const sweepDue = Effect.gen(function* sweep() {
   return { checked: due.length - unroutable, unroutable };
 });
 
+/** The hourly job's id: a schedule, not a contract. */
+export const KEEP_ALIVE = "web-sessions::keep-alive";
+
 export const keepAlive = schedule(
   {
     cron: "17 * * * *",
     description:
       "Checks every connected web account whose last check is older than keep_alive_hours, renewing its session or marking it needs_person; an account whose route is not available is never opened.",
-    id: "web-sessions::keep-alive",
+    id: KEEP_ALIVE,
   },
   () => sweepDue.pipe(Effect.asVoid, Effect.orDie)
 );

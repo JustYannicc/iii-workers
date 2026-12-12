@@ -72,7 +72,7 @@ const fetchToken = <E, R>(
   account: string,
   auth: TokenAuth,
   url: URL,
-  fetch: Fetch<E, R>,
+  send: Fetch<E, R>,
   visitor: boolean
 ): Effect.Effect<
   string | undefined,
@@ -82,7 +82,7 @@ const fetchToken = <E, R>(
   Effect.gen(function* one() {
     const from = auth.token;
     const where = new URL(from.path, from.origin ?? url.origin);
-    const answer = yield* fetch(
+    const answer = yield* send(
       from.method,
       where,
       from.body,
@@ -127,7 +127,7 @@ export const tokenHeaders = <E, R>(
   site: Site,
   account: string,
   url: URL,
-  fetch: Fetch<E, R>,
+  send: Fetch<E, R>,
   nowMs: number,
   visitor = false
 ): Effect.Effect<
@@ -148,7 +148,7 @@ export const tokenHeaders = <E, R>(
       const fresh = held !== undefined && held.until > nowMs + 30_000;
       const value = fresh
         ? held.value
-        : yield* fetchToken(site, account, auth, url, fetch, visitor);
+        : yield* fetchToken(site, account, auth, url, send, visitor);
       if (value === undefined) {
         continue;
       }

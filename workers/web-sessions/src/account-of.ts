@@ -73,7 +73,6 @@ export const usable = (site: Site, rec: Account) =>
     ? Effect.fail(needsPerson(site, rec.account, rec.why ?? "signed_out"))
     : Effect.void;
 
-/** Fails when the account is set to run somewhere that is not available yet. */
 /** Where an account is set to run, in words. */
 const setTo = (route: Settings["routes"][string] | undefined): string => {
   if (route === undefined) {
@@ -84,6 +83,11 @@ const setTo = (route: Settings["routes"][string] | undefined): string => {
     : `egress route ${route.egress}`;
 };
 
+/**
+ * Fails when the account is set to run somewhere that is not available yet, or, with `required`,
+ * anywhere but that egress route. Asked at a function's entry and again by gate.ts before every
+ * tab and request, so a setting changed during a call still holds.
+ */
 export const routeOf = (
   site: Site,
   account: string,

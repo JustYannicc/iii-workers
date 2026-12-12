@@ -30,7 +30,16 @@ export interface StandIn {
   /** Lets every app token run out; the sessions behind them stay. */
   readonly expireTokens: () => void;
   readonly requests: string[];
+  /** Where `/api/tickets/away.pdf` sends a caller: a file on another host. */
+  readonly away: Away;
+  /** Told of each request as it arrives, before it is answered; undefined to stop. */
+  readonly onRequest: (hook: ((request: string) => void) | undefined) => void;
   readonly close: () => Promise<void>;
+}
+
+/** Where the stand-in sends a caller for a file it does not hold. */
+export interface Away {
+  to: string | undefined;
 }
 
 /** A ticket's bytes: a PDF header and a byte no text decoding keeps. */
@@ -108,6 +117,8 @@ export const startStandIn = async (
     return jwt;
   };
   const requests: string[] = [];
+  const away: Away = { to: undefined };
+  let heard: ((request: string) => void) | undefined;
   const cart = [
     { name: "Milk", price: "1.60" },
     { name: "Bread", price: "3.20" },
@@ -282,6 +293,17 @@ export const startStandIn = async (
         }
         res.writeHead(200, { "content-type": "application/pdf" });
         res.end(TICKET);
+      },
+    ],
+    [
+      // A ticket served from another host, as sites hand files to a storage service.
+      "GET /api/tickets/away.pdf",
+      (_req, res) => {
+        if (away.to === undefined) {
+          send(res, 404, "text/plain", "not here");
+          return;
+        }
+        redirect(res, away.to);
       },
     ],
     [
@@ -542,6 +564,7 @@ export const startStandIn = async (
   const handle = async (req: IncomingMessage, res: ServerResponse) => {
     const url = new URL(req.url ?? "/", "http://127.0.0.1");
     requests.push(`${req.method} ${url.pathname}`);
+    heard?.(`${req.method} ${url.pathname}`);
     if (control && req.method === "POST" && url.pathname === "/__mode") {
       switchMode(url, res);
       return;
@@ -573,7 +596,11 @@ export const startStandIn = async (
       server.close();
       await closed;
     },
+    away,
     mode,
+    onRequest: (hook) => {
+      heard = hook;
+    },
     origin: `http://127.0.0.1:${actual}`,
     requests,
     expireTokens: () => {

@@ -1,6 +1,6 @@
 // The worker on a test engine: every function served, the test browser driving the stand-in
 // site, sessions in memory, a stand-in for iii's secrets worker, and the events it raised.
-import { Effect, Layer, Option, Schema } from "effect";
+import { Effect, Layer, Option, Schema, SubscriptionRef } from "effect";
 import type { WideEvent } from "evlog";
 import {
   CurrentInvocation,
@@ -54,16 +54,49 @@ export const defaults: Settings = {
   sign_in_minutes: 1,
 };
 
+/** A call the worker makes to another worker, as the test layer's `intercept` sees it. */
+export type Intercepted = Parameters<ReturnType<typeof fakeSecrets>>[0];
+
+/**
+ * The settings as a test holds them: the worker reads them as it would iii's, and `change` alters
+ * them while a call is running, as a person changing them in iii would.
+ */
+const heldSettings = (value: Settings) => {
+  const built = Effect.runSync(Effect.scoped(Layer.build(settings.of(value))));
+  // The one service the layer provides holds the value in a SubscriptionRef; this reads how
+  // iii-effect builds `settings.of`, and fails loudly when that changes.
+  const ref = Option.getOrUndefined(
+    Schema.decodeUnknownOption(Schema.Struct({ ref: Schema.Unknown }))(
+      [...built.mapUnsafe.values()][0]
+    )
+  )?.ref;
+  if (!SubscriptionRef.isSubscriptionRef(ref)) {
+    throw new Error("settings.of provides no SubscriptionRef");
+  }
+  let current = value;
+  return {
+    change: (patch: Partial<Settings>) => {
+      current = { ...current, ...patch };
+      Effect.runSync(SubscriptionRef.set(ref, current));
+    },
+    layer: Layer.succeedContext(built),
+  };
+};
+
 export const harness = (
   options: {
     readonly vault?: Readonly<Record<string, string>>;
     readonly settings?: Partial<Settings>;
+    /** Told of every call the worker makes to another worker, before it is answered. */
+    readonly onCall?: (request: Intercepted) => void;
   } = {}
 ) => {
   const browser = fakeBrowser();
   const sessions = memorySessions();
   const events: WideEvent[] = [];
   const vault = new Map(Object.entries(options.vault ?? {}));
+  const held = heldSettings({ ...defaults, ...options.settings });
+  const secrets = fakeSecrets(vault);
   const worker = serve(
     runLive,
     jsonLive,
@@ -90,12 +123,15 @@ export const harness = (
           managers: [manifest.name, "connect"],
           owners: { "stand-in": manifest.name },
         }),
-        settings.of({ ...defaults, ...options.settings })
+        held.layer
       )
     ),
     Layer.provideMerge(
       testLayer({
-        intercept: fakeSecrets(vault),
+        intercept: (request, proceed) => {
+          options.onCall?.(request);
+          return secrets(request, proceed);
+        },
         name: manifest.name,
         onEvent: (event) => {
           events.push(event);
@@ -109,7 +145,15 @@ export const harness = (
     await Effect.runPromise(
       Effect.result(asWorker(effect)).pipe(Effect.provide(worker))
     );
-  return { browser, events, kept: sessions.kept, run, worker };
+  return {
+    browser,
+    change: held.change,
+    events,
+    kept: sessions.kept,
+    vault,
+    run,
+    worker,
+  };
 };
 
 /** Runs an effect as a call from inside an invocation of a worker named `worker`. */
