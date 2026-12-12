@@ -19,6 +19,7 @@ import type { Failure } from "./contract/failures.ts";
 import { onSynced, sync, tick } from "./contract/sync.ts";
 import { machine } from "./machine.ts";
 import { SyncServer } from "./server.ts";
+import type { ServerState } from "./server.ts";
 import { settings } from "./settings.ts";
 
 const Watched = Schema.Struct({
@@ -149,15 +150,31 @@ const describe = (failure: Failure) => `${failure._tag}: ${failure.message}`;
 // long sync) is skipped, instead of the engine queueing fires behind it.
 const rounds = Semaphore.makeUnsafe(1);
 
+// Codes and the listening address are fields, so a beyond-loopback server or a held port can be
+// found among the wide events without reading their text.
+const serverFields = (server: ServerState) => ({
+  server: server.running,
+  server_code: server.problem?.code ?? null,
+  server_leftover_stopped: server.leftover,
+  server_listen: server.listen,
+  server_listening: server.listening,
+  server_problem: server.problem?.text ?? null,
+});
+
+const serverReport = (server: ServerState) => ({
+  listening: server.listening,
+  server: server.problem?.text ?? null,
+  server_code: server.problem?.code ?? null,
+});
+
 const round = Effect.gen(function* tickRound() {
   const wide = yield* EvlogLogger;
   const current = yield* settings.get;
   const server = yield* (yield* SyncServer).ensure;
-  wide.set({
-    anki: { server: server.running, server_problem: server.problem },
-  });
+  wide.set({ anki: serverFields(server) });
+  const reported = serverReport(server);
   if (machine().folder === "") {
-    return { checked: false, server: server.problem, synced: null };
+    return { checked: false, ...reported, synced: null };
   }
   const activity = yield* Activity;
   const times = yield* activity.times;
@@ -212,7 +229,7 @@ const round = Effect.gen(function* tickRound() {
     Effect.catch((error) => Effect.succeed(describe(error)))
   );
   wide.set({ anki: { backups } });
-  return { checked, server: server.problem, synced };
+  return { checked, ...reported, synced };
 });
 
 export const tickLive = implement(tick, () =>
@@ -224,7 +241,9 @@ export const tickLive = implement(tick, () =>
           ? ran.value
           : {
               checked: false,
+              listening: null,
               server: null,
+              server_code: null,
               synced: "skipped: the last round is still running",
             }
       )

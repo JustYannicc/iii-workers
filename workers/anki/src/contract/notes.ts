@@ -65,6 +65,7 @@ export const notesAdd = defineFunction({
   error: AnkiFailure,
   id: "anki::notes::add",
   input: Schema.Struct({ ...NewNote.fields, allow_duplicate: AllowDuplicate }),
+  onBehalf: "nobody_else",
   output: Note,
 });
 
@@ -78,6 +79,7 @@ export const notesAddMany = defineFunction({
     dry_run: DryRun,
     notes: Schema.Array(NewNote).check(Schema.isMinLength(1)),
   }),
+  onBehalf: "nobody_else",
   output: Schema.Struct({
     added: Schema.Array(Schema.Int),
     dry_run: Schema.Boolean,
@@ -111,6 +113,7 @@ export const notesUpdate = defineFunction({
       Tags.annotate({ description: "The note's tags, replacing all" })
     ),
   }),
+  onBehalf: "nobody_else",
   output: Note,
 });
 
@@ -120,6 +123,7 @@ export const notesDelete = defineFunction({
   error: AnkiFailure,
   id: "anki::notes::delete",
   input: Schema.Struct({ ...selection("notes"), dry_run: DryRun }),
+  onBehalf: "nobody_else",
   output: Schema.Struct({ ...Bulk.fields, cards: Schema.Int }),
 });
 
@@ -133,6 +137,7 @@ export const notesChangeType = defineFunction({
     dry_run: DryRun,
     note_type: NoteTypeName,
   }),
+  onBehalf: "nobody_else",
   output: Bulk,
 });
 
@@ -156,6 +161,7 @@ export const notesFindReplace = defineFunction({
     replacement: Schema.String,
     search: Schema.NonEmptyString,
   }),
+  onBehalf: "nobody_else",
   output: Bulk,
 });
 
@@ -175,6 +181,7 @@ export const tagsAdd = defineFunction({
   error: AnkiFailure,
   id: "anki::tags::add",
   input: Schema.Struct({ ...selection("notes"), dry_run: DryRun, tags: Tags }),
+  onBehalf: "nobody_else",
   output: Bulk,
 });
 
@@ -184,6 +191,7 @@ export const tagsRemove = defineFunction({
   error: AnkiFailure,
   id: "anki::tags::remove",
   input: Schema.Struct({ ...selection("notes"), dry_run: DryRun, tags: Tags }),
+  onBehalf: "nobody_else",
   output: Bulk,
 });
 
@@ -197,5 +205,6 @@ export const tagsRename = defineFunction({
     from: Schema.NonEmptyString,
     to: Schema.NonEmptyString,
   }),
+  onBehalf: "nobody_else",
   output: Bulk,
 });

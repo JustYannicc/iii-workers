@@ -42,7 +42,7 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm exec tsc --noEmit -p tsconfig.json
       # The anki worker's tests run Anki's own library and sync server, which uv fetches.
-      - uses: astral-sh/setup-uv@v10.4.0
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
       - run: pnpm --filter anki python
       - run: pnpm test
       # Every worker has to build into a bundle the registry accepts.
