@@ -10,7 +10,7 @@ iii call compose::add worker=migros worker=web-sessions
 
 Spending money (placing, editing or moving an order) also needs iii's [`approval-gate`](https://github.com/iii-hq/workers/tree/main/approval-gate) on the engine, in a version that keeps a receipt for a person's allow (`approval::receipt::consume`, [below](#what-spends-money)), with each spending function in its `always_ask`. Without it every spending call is refused.
 
-**Not usable against the real shop yet.** The worker reaches Migros only through `web-sessions`, and does not call it yet: every function that reaches the shop fails with `NeedsAnotherRoute` and names that route. Everything is proven against a stand-in shop ([below](#prove-it-against-the-stand-in-shop)).
+The worker registers its site with `web-sessions` when it starts, and makes every call through it. The person connects the Migros account on Connect's page, or with `web-sessions::accounts::sign-in {site: "migros", account}`, and finishes signing in in iii's Browser app. **Not checked against the real shop yet:** several of the shop's calls are guesses, and so is how its pages send their sign-in token ([Routes to confirm](#routes-to-confirm)). Everything is proven against a stand-in shop ([below](#prove-it-against-the-stand-in-shop)).
 
 ## Quickstart
 
@@ -56,11 +56,11 @@ No function accepts or returns payment details. The shop's saved method is used,
 
 ## How it reaches the shop
 
-Migros has no customer API, and its site answers 403 to every client that is not a browser, signed out too. So `src/route.ts` is one seam with one job: send a request the shop's web app makes, as the account or signed out, and hand back the answer. Today it either refuses (`NeedsAnotherRoute`) or, with `MIGROS_STAND_IN` set, talks to the stand-in shop. Moving it onto `web-sessions` changes only that file. The route goes at a person's pace: one request per account at a time, at least `paceMillis` apart. It never retries a `429`; it passes it on as `RateLimited`.
+Migros has no customer API, and its site answers 403 to every client that is not a browser, signed out too. So `src/route.ts` is one seam with one job: send a request the shop's web app makes, as the account or signed out, and hand back the answer. It goes through `web-sessions`' `json` call (`src/migros/web-sessions.ts`), from a tab signed in as the account, or a visitor's for the catalogue; with `MIGROS_STAND_IN` set, it talks to the stand-in shop instead. `src/migros/site.ts` describes the site to `web-sessions`: its hosts, every call the worker makes and nothing else, the visitor's `leshopch` token (fetched as the pages fetch it) and how to tell an account is signed in. `web-sessions`' failures become this worker's own: `NeedsPerson` (same reasons), `TooFast` as `RateLimited`, a call or page the description does not cover as `UnexpectedAnswer`, the site down as `ShopRefused`, and `web-sessions` not running as `NeedsAnotherRoute`. The route goes at a person's pace: one request per account at a time, at least `paceMillis` apart. It never retries a `429`; it passes it on as `RateLimited`.
 
 ### Routes to confirm
 
-`src/migros/routes.ts` lists every call the worker makes. The lists, basket and Cumulus routes were read from the shop's own JavaScript by open-source clients. The others are this worker's best guess, and the stand-in answers them the same way. Each is to be checked against what the shop's own pages call (`web-sessions` can record that) before the worker is used for real:
+`src/migros/routes.ts` lists every call the worker makes. The lists, basket and Cumulus routes were read from the shop's own JavaScript by open-source clients. The others are this worker's best guess, and the stand-in answers them the same way. Each is to be checked against what the shop's own pages call before the worker is used for real: `web-sessions::discover {site: "migros", account}` records them while the person uses the shop. The same goes for the bearer token the pages send with calls made as the account: until `src/migros/site.ts` declares where they get it (`apis[].auth`), those calls come back as signed out (`NeedsPerson` `signed_out`).
 
 | Area | Route | Known |
 | --- | --- | --- |

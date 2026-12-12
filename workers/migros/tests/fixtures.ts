@@ -2,7 +2,7 @@
 // wide events they leave. `today` pins the stand-in's calendar so slots are the same every run.
 import { Effect, Layer } from "effect";
 import type { WideEvent } from "evlog";
-import { call, serve, testLayer, memoryState } from "iii-effect";
+import { call, implement, serve, testLayer, memoryState } from "iii-effect";
 import type {
   FunctionSpec,
   IIIWorker,
@@ -10,13 +10,16 @@ import type {
   TestLayerOptions,
 } from "iii-effect";
 import { GateStandIn } from "person-approval/testing";
+import { json } from "web-sessions/contracts";
+import type { Failure } from "web-sessions/site";
 
 import manifest from "../package.json" with { type: "json" };
 import { placeOrder, watchJob } from "../src/contracts.ts";
 import type { Quote } from "../src/contracts.ts";
 import { functions } from "../src/functions.ts";
+import { webSessions } from "../src/migros/web-sessions.ts";
 import type { Route } from "../src/route.ts";
-import { standIn, waiting } from "../src/route.ts";
+import { standIn } from "../src/route.ts";
 import { settings } from "../src/settings.ts";
 import { remove } from "../src/store.ts";
 import { lookerLive } from "../src/watch.ts";
@@ -48,9 +51,15 @@ export const withShop = async <A, E>(
   options: {
     readonly shop?: Shop;
     readonly settings?: Partial<typeof defaults>;
-    readonly route?: "stand-in" | "waiting";
     /** Runs around every call the worker sends, as `testLayer`'s `intercept`. */
     readonly intercept?: TestLayerOptions["intercept"];
+    /**
+     * The route: the stand-in shop over HTTP (default), or the real route through web-sessions,
+     * with `web-sessions::json` answered by this function.
+     */
+    readonly webSessions?: (
+      input: typeof json.input.Type
+    ) => Effect.Effect<typeof json.output.Type, typeof Failure.Type>;
   } = {}
 ) => {
   const shop = options.shop ?? makeShop({ today: TODAY });
@@ -58,9 +67,13 @@ export const withShop = async <A, E>(
   gate.clear();
   const world: World = { events: [], shop, state: memoryState() };
   try {
-    const route = options.route === "waiting" ? waiting : standIn(server.url);
+    const route =
+      options.webSessions === undefined ? standIn(server.url) : webSessions;
     const served = Layer.mergeAll(
       functions,
+      options.webSessions === undefined
+        ? Layer.empty
+        : serve(implement(json, options.webSessions)),
       serve(gate.consume),
       watchJob.layer.pipe(Layer.provide(lookerLive))
     ).pipe(
