@@ -35,11 +35,12 @@ const on = (page: string) => `${WEB}, on ${page}`;
 
 /**
  * What a write in the person's name takes, beyond its route: it spends their money, ends what they
- * paid for, or reaches another person, so it goes ahead only on that person's recorded allow for
- * exactly its arguments. A hold, a standing rule or a permissive mode is not one.
+ * paid for, or reaches another person, so it goes ahead only on that person's allow of exactly its
+ * arguments in approval-gate (person-approval). A hold, a standing rule or a permissive mode is
+ * not one.
  */
 export const APPROVED =
-  "a person's recorded allow for exactly these arguments, shown in words (what, to whom, how much), used once and refused if anything changed since (a held call, a standing rule or a permissive mode is not one)";
+  "a person's allow of exactly these arguments in approval-gate, shown in words (what, which account, and how much where its arguments say), used once and refused if anything changed since (a held call, a standing rule or a permissive mode is not one)";
 
 const approved = (page: string) => `${on(page)}, and ${APPROVED}`;
 
@@ -55,7 +56,7 @@ const LIBRARY =
 const RESUME =
   "Patreon's app picks up where the person stopped in a video or audio post; its API has no endpoint for that position.";
 const MONEY =
-  "Patreon's API lets an app read a patron's memberships, not buy or change anything; that happens in Patreon's checkout, with the person's saved payment method and, for some cards, a bank's confirmation only the person can give.";
+  "Patreon's API lets an app read a patron's memberships, not buy, pay or change anything; that happens on patreon.com's own checkout and payment pages, with the person's saved payment method and, for some cards, a bank's confirmation only the person can give.";
 const TALK =
   "Patreon's API has no endpoint for a patron's comments, messages or community chats.";
 const ACCOUNT =
@@ -77,7 +78,7 @@ export const REFUSALS = {
   block: {
     capability: "blocking or unblocking someone",
     reason: ACCOUNT,
-    route: approved("the person's profile page"),
+    route: approved("the other person's profile page"),
   },
   blocks: {
     capability: "reading whom the person blocked",
@@ -190,11 +191,6 @@ export const REFUSALS = {
     reason: ACCOUNT,
     route: on("the payment methods page"),
   },
-  postsCheck: {
-    capability: "hearing about new posts as they come out",
-    reason: POSTS.reason,
-    route: POSTS.route,
-  },
   progress: {
     capability: "where the person stopped in a post",
     reason: RESUME,
@@ -224,18 +220,19 @@ export const WATCHED: Impossible = {
     "Patreon has no watched mark for a post, in its app or on its site: it keeps only where playback stopped.",
 };
 
+/** The failure a refusing handler ends with: NotOffered, naming the route that does it. */
+export const refused = (contract: { readonly id: string }, why: Elsewhere) =>
+  Effect.gen(function* refusing() {
+    const log = yield* EvlogLogger;
+    log.set({ refused: { function: contract.id, why: "another route" } });
+    return yield* new NotOffered({ ...why, service: service.id });
+  });
+
 /** A handler that fails with NotOffered for why it is done elsewhere, saying so on the wide event. */
 export const refuse = <I, O, E>(
   contract: FunctionSpec<I, O, E | NotOffered>,
   why: Elsewhere
-) =>
-  implement(contract, () =>
-    Effect.gen(function* refusing() {
-      const log = yield* EvlogLogger;
-      log.set({ refused: { function: contract.id, why: "another route" } });
-      return yield* new NotOffered({ ...why, service: service.id });
-    })
-  );
+) => implement(contract, () => refused(contract, why));
 
 /** A handler that fails with NotPossible: Patreon itself has no way. */
 export const impossible = <I, O, E>(

@@ -18,6 +18,7 @@ import { createHash } from "node:crypto";
 import { Schema, Struct } from "effect";
 
 import type { MembershipEvent } from "./events.ts";
+import { PatronStatus } from "./shapes.ts";
 import type { Membership } from "./shapes.ts";
 
 const DAY = 86_400_000;
@@ -29,6 +30,10 @@ type Facet = typeof Facet.Type;
 /** An event reserved and not yet known raised: what is needed to raise it again, no values. */
 export const Pending = Schema.Struct({
   at: Schema.String,
+  /** Raises of it that may have landed, by any copy: claimed before each raise, a refused one taken back. */
+  attempts: Schema.optionalKey(
+    Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
+  ),
   change: Schema.Literals(["started", "ended", "changed", "lapsing"]),
   changed: Schema.optionalKey(Schema.Array(Facet)),
   event_id: Schema.String,
@@ -313,11 +318,32 @@ export const reserve = (
   };
 };
 
-/** A pending event as raised: with the membership as this look sees it, when Patreon lists it. */
+/** A status Patreon gave, as an event carries it: one of the three it documents, or null. */
+export const statusOf = (
+  status: string | null
+): typeof PatronStatus.Type | null =>
+  Schema.is(PatronStatus)(status) ? status : null;
+
+/**
+ * A pending event as raised: what identifies the membership and its change, with its status as
+ * this look sees it when Patreon lists it. Named field by field, so neither the record's
+ * bookkeeping nor what the membership is with, or costs, rides along.
+ */
 export const eventOf = (
   pending: Pending,
   now: readonly Membership[]
 ): MembershipEvent => {
   const membership = now.find(({ id }) => id === pending.membership_id);
-  return { ...pending, ...(membership === undefined ? {} : { membership }) };
+  return {
+    ...Struct.pick(pending, [
+      "at",
+      "change",
+      "changed",
+      "event_id",
+      "membership_id",
+    ]),
+    ...(membership === undefined
+      ? {}
+      : { patron_status: statusOf(membership.patron_status) }),
+  };
 };

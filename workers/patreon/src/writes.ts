@@ -2,11 +2,10 @@
 // What a patron does on patreon.com with their money or memberships: join a creator, change tier,
 // end a membership, pay, buy from a shop, give a membership. With choosing a payment method
 // (account.ts) and what reaches other people (social.ts), they are one class: each spends the
-// person's money, ends what they paid for, or reaches another person. Each is a write for the rules
-// (guard facts), which goes ahead only on a person's recorded allow for exactly its arguments, used
-// once; a held call, a standing rule or a permissive mode is not one. Patreon's API offers none of
-// them, so each fails with NotOffered naming the route, whatever the rules answer
-// (tests/approval.test.ts).
+// person's money, ends what they paid for, or reaches another person. Each is marked onBehalf
+// (person-approval) and declares NeedsPersonApproval and a describe line. Patreon's API offers
+// none of them, so each refuses with NotOffered naming the route before its handler asks for
+// approval (approval.ts, tests/approval.test.ts).
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
 
@@ -19,9 +18,8 @@ import {
   Membership,
   optional,
   PatreonId,
-  Refusal,
+  inTheirName,
   refusing,
-  write,
 } from "./shapes.ts";
 import {
   block,
@@ -42,13 +40,11 @@ const amount = optional(
 );
 
 export const joinMembership = defineFunction({
-  ...write,
+  ...inTheirName("spends", "patreon::memberships::create"),
   description: refusing(
     "Joins a creator on Patreon at a tier, paying with the person's saved payment method. Spends money.",
     REFUSALS.join
   ),
-  error: Refusal,
-  id: "patreon::memberships::create",
   input: Schema.Struct({
     account,
     amount_cents: amount,
@@ -62,13 +58,11 @@ export const joinMembership = defineFunction({
 });
 
 export const changeTier = defineFunction({
-  ...write,
+  ...inTheirName("spends", "patreon::memberships::update"),
   description: refusing(
     "Moves a membership to another tier or amount. An upgrade charges the difference at once. Spends money.",
     REFUSALS.changeTier
   ),
-  error: Refusal,
-  id: "patreon::memberships::update",
   input: Schema.Struct({
     account,
     amount_cents: amount,
@@ -82,13 +76,11 @@ export const changeTier = defineFunction({
 });
 
 export const cancelMembership = defineFunction({
-  ...write,
+  ...inTheirName("spends", "patreon::memberships::delete"),
   description: refusing(
     "Ends a membership: a paid one stops charging and keeps access until the paid period ends; a free one ends at once.",
     REFUSALS.cancel
   ),
-  error: Refusal,
-  id: "patreon::memberships::delete",
   input: Schema.Struct({ account, campaign_id: campaignId }),
   output: Schema.Struct({
     access_until: optional(
@@ -100,13 +92,11 @@ export const cancelMembership = defineFunction({
 });
 
 export const pay = defineFunction({
-  ...write,
+  ...inTheirName("spends", "patreon::payments::create"),
   description: refusing(
     "Pays what a membership owes now, such as a declined charge Patreon is retrying, with the person's saved payment method. Spends money.",
     REFUSALS.pay
   ),
-  error: Refusal,
-  id: "patreon::payments::create",
   input: Schema.Struct({ account, campaign_id: campaignId }),
   output: Schema.Struct({
     amount_cents: Schema.Int,
@@ -118,13 +108,11 @@ export const pay = defineFunction({
 });
 
 export const buy = defineFunction({
-  ...write,
+  ...inTheirName("spends", "patreon::purchases::create"),
   description: refusing(
     "Buys a product from a creator's shop, paying with the person's saved payment method. Spends money.",
     REFUSALS.buy
   ),
-  error: Refusal,
-  id: "patreon::purchases::create",
   input: Schema.Struct({
     account,
     campaign_id: campaignId,
@@ -136,13 +124,11 @@ export const buy = defineFunction({
 });
 
 export const giftMembership = defineFunction({
-  ...write,
+  ...inTheirName("spends", "patreon::gifts::create"),
   description: refusing(
     "Buys a membership of a creator for someone else, for some months, and answers the link that gives it. Spends money.",
     REFUSALS.gift
   ),
-  error: Refusal,
-  id: "patreon::gifts::create",
   input: Schema.Struct({
     account,
     campaign_id: campaignId,

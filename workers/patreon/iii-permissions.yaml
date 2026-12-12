@@ -4,10 +4,15 @@
 # each: joining, changing tier, ending a membership, paying, buying, giving a membership, choosing
 # a payment method, commenting, editing or deleting a comment, liking, messaging, posting in a
 # chat, blocking, unblocking, and changing notification settings.
-# patreon::memberships::check and patreon::posts::check raise events others act on, so they are
-# left out too. The settings hook and the events are the worker's own. The `patreon::watching::…`
+# patreon::memberships::check raises the event others act on, so it is left out too. The settings
+# hook and the event are the worker's own. The `patreon::watching::…`
 # operations are internal: the watching layer calls them, and an agent reaches them only through
 # watching::…, whose rules apply there.
+#
+# The fifteen writes of that class, all but notification settings, are marked onBehalf (package
+# person-approval) and go in approval-gate's always_ask. Patreon's API offers none of them, so each
+# refuses with NotOffered before its handler asks for approval. Their describe functions change
+# nothing.
 #
 # No process loads this file at runtime: the live policy is the approval-gate configuration
 # entry of the deployment. This file records the posture the worker is written for.
@@ -16,7 +21,6 @@ version: 1
 rules:
   - "!patreon::on-config-change"
   - "!patreon::on-membership"
-  - "!patreon::on-post"
   - patreon::memberships::list
   - patreon::campaigns::list
   - patreon::posts::list
@@ -29,3 +33,18 @@ rules:
   - patreon::blocks::list
   - patreon::notification-settings::get
   - patreon::payment-methods::list
+  - patreon::memberships::create::describe
+  - patreon::memberships::update::describe
+  - patreon::memberships::delete::describe
+  - patreon::payments::create::describe
+  - patreon::purchases::create::describe
+  - patreon::gifts::create::describe
+  - patreon::payment-methods::update::describe
+  - patreon::comments::create::describe
+  - patreon::comments::update::describe
+  - patreon::comments::delete::describe
+  - patreon::likes::set::describe
+  - patreon::messages::send::describe
+  - patreon::chats::send::describe
+  - patreon::blocks::create::describe
+  - patreon::blocks::delete::describe

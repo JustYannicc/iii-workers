@@ -7,7 +7,6 @@ import { withConnect } from "connect/testing";
 import { call } from "iii-effect";
 
 import {
-  checkPosts,
   getNotificationSettings,
   listBlocks,
   listPaymentMethods,
@@ -28,7 +27,6 @@ await test("every read Patreon's API does not give refuses with NotOffered, and 
   });
   const results = await Promise.all([
     run(call(listPosts, { campaign_id: "101" })),
-    run(call(checkPosts, {})),
     run(call(listComments, { post_id: "9" })),
     run(call(listMessages, {})),
     run(call(listChats, { campaign_id: "101" })),
@@ -49,7 +47,7 @@ await test("every read Patreon's API does not give refuses with NotOffered, and 
   assert.equal(sent.length, 0);
 });
 
-await test("the reads say they change nothing; the posts check, which raises events, does not", () => {
+await test("the reads say they change nothing", () => {
   for (const contract of [
     listPosts,
     listComments,
@@ -64,5 +62,4 @@ await test("the reads say they change nothing; the posts check, which raises eve
   ]) {
     assert.equal(contract.readOnly, true);
   }
-  assert.notEqual(checkPosts.readOnly, true);
 });

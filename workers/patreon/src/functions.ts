@@ -1,18 +1,18 @@
 // The worker's own functions: memberships and campaigns read from the person's identity; and
-// posts, the other reads and every write in the person's name, which refuse with NotOffered.
+// posts and the other reads, which refuse with NotOffered; and the writes in the person's name,
+// which refuse with NotOffered before asking approval-gate for anything (approval.ts).
 import { Effect } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 
 import {
-  choosePaymentMethod,
   getNotificationSettings,
   listPaymentMethods,
   updateNotificationSettings,
 } from "./account.ts";
+import { describesLive, writesLive } from "./approval.ts";
 import { listCampaigns, listMemberships, listPosts } from "./contracts.ts";
 import { readIdentity } from "./identity.ts";
 import {
-  checkPosts,
   listChats,
   listComments,
   listMessages,
@@ -21,25 +21,7 @@ import {
   searchCreators,
 } from "./reads.ts";
 import { REFUSALS, POSTS, refuse } from "./refusals.ts";
-import {
-  block,
-  createComment,
-  deleteComment,
-  listBlocks,
-  sendChat,
-  sendMessage,
-  setLike,
-  unblock,
-  updateComment,
-} from "./social.ts";
-import {
-  buy,
-  cancelMembership,
-  changeTier,
-  giftMembership,
-  joinMembership,
-  pay,
-} from "./writes.ts";
+import { listBlocks } from "./social.ts";
 
 export const listMembershipsLive = implement(
   listMemberships,
@@ -73,31 +55,16 @@ export const readsLive = [
   refuse(listPurchases, REFUSALS.purchases),
   refuse(listNotifications, REFUSALS.notifications),
   refuse(searchCreators, REFUSALS.creators),
-  refuse(checkPosts, REFUSALS.postsCheck),
   refuse(listBlocks, REFUSALS.blocks),
   refuse(getNotificationSettings, REFUSALS.notificationSettings),
   refuse(listPaymentMethods, REFUSALS.paymentMethods),
 ] as const;
 
-// Each refuses whatever the rules answered: none can be done through Patreon's API.
-export const writesLive = [
-  refuse(joinMembership, REFUSALS.join),
-  refuse(changeTier, REFUSALS.changeTier),
-  refuse(cancelMembership, REFUSALS.cancel),
-  refuse(pay, REFUSALS.pay),
-  refuse(buy, REFUSALS.buy),
-  refuse(giftMembership, REFUSALS.gift),
-  refuse(choosePaymentMethod, REFUSALS.paymentMethod),
-  refuse(createComment, REFUSALS.comment),
-  refuse(updateComment, REFUSALS.commentChange),
-  refuse(deleteComment, REFUSALS.commentChange),
-  refuse(setLike, REFUSALS.like),
-  refuse(sendMessage, REFUSALS.message),
-  refuse(sendChat, REFUSALS.chat),
-  refuse(block, REFUSALS.block),
-  refuse(unblock, REFUSALS.block),
-  refuse(updateNotificationSettings, REFUSALS.notificationSettings),
-] as const;
+// Changing notification settings is a write outside the approval class: it reaches no one else.
+export const notificationSettingsLive = refuse(
+  updateNotificationSettings,
+  REFUSALS.notificationSettings
+);
 
 export const functionsLive = [
   listMembershipsLive,
@@ -105,4 +72,6 @@ export const functionsLive = [
   listPostsLive,
   ...readsLive,
   ...writesLive,
+  notificationSettingsLive,
+  ...describesLive,
 ] as const;

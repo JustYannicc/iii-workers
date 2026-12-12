@@ -163,6 +163,8 @@ export const settled = (given: Partial<Settings> = {}) =>
     account: "",
     former_are_subscriptions: false,
     lapse_days: 3,
+    max_due: 1000,
+    raises_per_look: 25,
     poll_minutes: 0,
     raise_attempts: 5,
     tiers: true,
