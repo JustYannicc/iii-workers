@@ -1,6 +1,6 @@
 // home::on-change: every state change a backend reports, raised as an iii event in layer ids.
 import { Effect } from "effect";
-import { call, CurrentInvocation, EvlogLogger, implement } from "iii-effect";
+import { CurrentInvocation, EvlogLogger, implement, raise } from "iii-effect";
 
 import { Refused } from "../contracts/errors.ts";
 import { onChange } from "../contracts/events.ts";
@@ -37,7 +37,7 @@ export const reportChangesLive = implement(reportChanges, ({ changes }) =>
     const raised = yield* Effect.forEach(
       raising,
       (change) =>
-        call(onChange, change, { dispatch: "remote" }).pipe(
+        raise(onChange, change).pipe(
           Effect.as({ code: null }),
           // The engine's message may quote the change: the code alone.
           Effect.catch(({ code }) =>

@@ -11,6 +11,11 @@
 version: 1
 
 rules:
+  # Re-reads the worker's settings; only the configuration worker's event should run it.
+  - "!todoist::on-config-change"
+  # The task event: observed, never called. Its poll asks Todoist on the worker's own clock.
+  - "!todoist::on-task-changed"
+  - "!todoist::on-task-changed::poll"
   - todoist::tasks::list
   - todoist::tasks::get
   - todoist::tasks::list-completed

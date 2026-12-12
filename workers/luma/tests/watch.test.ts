@@ -4,11 +4,24 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { AccountNotFound, getAccount } from "connect/contracts";
 import type { Sent } from "connect/testing";
-import { Effect } from "effect";
-import { call } from "iii-effect";
+import { Effect, Layer, Schema } from "effect";
+import { CallFailed, call, implement, serve, testLayer } from "iii-effect";
+import { layer as keyValueStore } from "iii-effect-adapters/key-value-store";
 
-import { addWatch, check, listWatches, removeWatch } from "../src/contracts.ts";
+import {
+  addWatch,
+  check,
+  listWatches,
+  onChange,
+  removeWatch,
+} from "../src/contracts.ts";
+import type { Change } from "../src/contracts.ts";
+import { webFetch } from "../src/feeds.ts";
+import { handlers } from "../src/functions.ts";
+import { SCOPE } from "../src/record.ts";
+import { settings } from "../src/settings.ts";
 import { event, guest, ics, inDays, luma, ok, text } from "./fixtures.ts";
 
 /** Everything Luma would answer, changed between looks by the test. */
@@ -243,5 +256,123 @@ await test("a look reads the worker's clock: past the hosted event's end, its gu
   assert.equal(
     sentNow.some((s) => s.path === "/v1/events/guests/list"),
     true
+  );
+});
+
+/**
+ * The worker watching one public calendar on a test worker whose raises of luma::on-change fail
+ * with the code `failing()` names, as the engine answers it, or go through when it names none. No
+ * account is connected, so only the watched calendar is looked at.
+ */
+const watchingWhile = (
+  feed: () => string,
+  failing: () => string | undefined,
+  dispatched: (string | undefined)[]
+) => {
+  const raised: Change[] = [];
+  const standIns = serve(
+    implement(onChange, (change) =>
+      Effect.sync(() => {
+        raised.push(change);
+        return change;
+      })
+    ),
+    implement(webFetch, () =>
+      Effect.sync(() => ({ body: feed(), ok: true, status: 200 }))
+    ),
+    implement(getAccount, (input) =>
+      Effect.fail(
+        new AccountNotFound({
+          available: [],
+          service: input.service,
+          sign_in_url: "http://127.0.0.1:3111/connect",
+        })
+      )
+    )
+  );
+  const worker = Layer.mergeAll(serve(...handlers), standIns).pipe(
+    Layer.provide([
+      settings.of(Schema.decodeUnknownSync(settings.schema)({})),
+      keyValueStore({ scope: SCOPE }),
+    ]),
+    Layer.provideMerge(
+      testLayer({
+        intercept: (made, proceed) => {
+          if (made.functionId !== onChange.id) {
+            return proceed;
+          }
+          dispatched.push(made.dispatch);
+          assert.equal(made.dispatch, "remote");
+          const code = failing();
+          return code === undefined
+            ? proceed
+            : Effect.fail(
+                new CallFailed({
+                  code,
+                  functionId: made.functionId,
+                  message: `${code}: the engine did not take the event`,
+                })
+              );
+        },
+        name: "luma",
+      })
+    )
+  );
+  return { raised, worker };
+};
+
+await test("a raise that times out or is refused fails no look; the change is raised on a later one", async () => {
+  const talk = {
+    end: "20990110T200000Z",
+    id: "evt-Talk9",
+    location: "Room 1",
+    name: "Talk",
+    start: "20990110T180000Z",
+  };
+  let events = [talk];
+  const failures: (string | undefined)[] = [];
+  const dispatched: (string | undefined)[] = [];
+  const { raised, worker } = watchingWhile(
+    () => ics(events),
+    () => failures.shift(),
+    dispatched
+  );
+  const result = await Effect.runPromise(
+    Effect.result(
+      Effect.gen(function* looks() {
+        yield* call(addWatch, { id: "cal-Club2" });
+        yield* call(check, {});
+        events = [{ ...talk, location: "Room 9" }];
+        failures.push("TIMEOUT", "FORBIDDEN");
+        const timedOut = yield* call(check, {});
+        const refused = yield* call(check, {});
+        const again = yield* call(check, {});
+        return { again, refused, timedOut };
+      })
+    ).pipe(Effect.provide(worker))
+  );
+  assert.ok(
+    result._tag === "Success",
+    String(result._tag === "Failure" && result.failure)
+  );
+  const { again, refused, timedOut } = result.success;
+  assert.deepEqual(dispatched, ["remote", "remote", "remote"]);
+  assert.equal(timedOut.changes.length, 0);
+  assert.match(
+    timedOut.skipped[0]?.reason ?? "",
+    /not raised.*TIMEOUT: the engine did not take the event/u
+  );
+  assert.equal(refused.changes.length, 0);
+  assert.match(
+    refused.skipped[0]?.reason ?? "",
+    /not raised.*FORBIDDEN: the engine did not take the event/u
+  );
+  assert.deepEqual(
+    again.changes.map((change) => `${change.kind}:${change.event_id}`),
+    ["event.changed:evt-Talk9"]
+  );
+  assert.deepEqual(
+    raised.map((change) => `${change.kind}:${change.event.id}`),
+    ["event.changed:evt-Talk9"]
   );
 });

@@ -1,7 +1,7 @@
 ---
 name: todoist
 description: >-
-  Reads and changes a person's Todoist: tasks, projects, sections, labels and comments, for any of their connected Todoist accounts. Use it when a person asks what is on their list, wants something added, changed or finished, or when an automation needs their tasks.
+  Reads and changes a person's Todoist: tasks, projects, sections, labels and comments, for any of their connected Todoist accounts, and tells automations when a task is created, changed, completed or deleted. Use it when a person asks what is on their list, wants something added, changed or finished, or when an automation needs their tasks or should start from a change to one.
 ---
 
 # todoist
@@ -20,6 +20,7 @@ Use it for Todoist and nothing else: it knows Todoist's own vocabulary (projects
 - A person has more than one Todoist account and names which one: pass it as `account`.
 - A function fails with `AccountNotFound` or `SignInRequired`: both carry a `sign_in_url`. Give that link to the person; nothing else fixes it.
 - A change fails with `UnexpectedAnswer` or times out: read the task back before sending the change again, because it may have gone through.
+- An automation should start when a task is added, finished or changed: observe `todoist::on-task-changed`, never poll `todoist::tasks::list`.
 
 ## Boundaries
 
@@ -44,3 +45,25 @@ Use it for Todoist and nothing else: it knows Todoist's own vocabulary (projects
 - `todoist::sections::list` — the sections of one project, or of all of them.
 - `todoist::labels::list` — the account's personal labels, the names `@label` filters use.
 - `todoist::comments::list` and `todoist::comments::create` — the comments on a task or a project, and adding one.
+- `todoist::on-task-changed` — the task event: observe it, never call it (only todoist does).
+
+## Observing events
+
+`todoist::on-task-changed` is called once per task created, changed, completed or deleted in the account the worker's `events_account` setting names (the default account unless set). It carries `kind`, `task_id`, `project_id`, `account`, `at` and `event_id`, never the task's words: read the task with `todoist::tasks::get` when you need them. Filter on `input.kind` (`created`, `changed`, `completed`, `deleted`) and `input.project_id` to receive only what you act on.
+
+Todoist cannot push to the engine, so the worker asks Todoist what changed every `poll_seconds` (60) while something observes: an event arrives up to a minute after the change. An event can come twice: act once per `event_id`. While nothing observes, changes wait and arrive when a subscriber is back; while others observe, one that was away misses what they got, so read the current state with `todoist::tasks::list` after a long absence.
+
+```ts
+worker.registerFunction("inbox::on-task-done", async ({ input }) => {
+  await note(input.task_id);
+  return null;
+});
+worker.observe(
+  {
+    function_id: "todoist::on-task-changed",
+    filters: { "input.kind": { $eq: "completed" } },
+    capture: ["input"],
+  },
+  "inbox::on-task-done"
+);
+```

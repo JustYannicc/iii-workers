@@ -36,6 +36,11 @@ export interface TestLayerOptions {
     readonly target: string;
     readonly options: ObserveOptions;
   }) => void;
+  /**
+   * Whether a function this worker hosts has an observer, as `isObserved` answers it. Nobody
+   * observes anything unless this says so.
+   */
+  readonly observed?: (functionId: string) => boolean;
   /** How long running invocations may finish when the layer closes. Default 0. */
   readonly shutdownGrace?: Duration.Input;
   /**
@@ -50,7 +55,12 @@ export interface TestLayerOptions {
    * answer lost after the work was done).
    */
   readonly intercept?: (
-    call: { readonly functionId: string; readonly payload: unknown },
+    call: {
+      readonly functionId: string;
+      readonly payload: unknown;
+      /** How the caller asked for it to run: `remote` means through the engine. */
+      readonly dispatch: "auto" | "remote" | undefined;
+    },
     proceed: Effect.Effect<unknown, CallFailed>
   ) => Effect.Effect<unknown, CallFailed>;
   /** Emits each time the test says the connection to the engine came back. Never, by default. */
@@ -148,9 +158,14 @@ const inMemory = (options: TestLayerOptions) =>
     return {
       invoke: (request) =>
         intercept(
-          { functionId: request.functionId, payload: request.payload },
+          {
+            dispatch: request.dispatch,
+            functionId: request.functionId,
+            payload: request.payload,
+          },
           invoke(request)
         ),
+      isObserved: options.observed ?? (() => false),
       name,
       observe: (source, target, observeOptions) =>
         Effect.sync(() => {

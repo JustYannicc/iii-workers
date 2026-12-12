@@ -14,6 +14,7 @@ import { settings } from "../src/settings.ts";
 export const defaults = {
   bucket: "media",
   checkEveryMinutes: 60,
+  eventAttempts: 5,
   maxDownloadMb: 64,
   pageSize: 20,
   prefix: "audible/",

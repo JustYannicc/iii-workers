@@ -2,10 +2,13 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { Effect } from "effect";
-import { call } from "iii-effect";
+import { call, CallFailed } from "iii-effect";
 
 import {
   listWatches,
+  onCartUnavailable,
+  onOrderChanged,
+  onSlotOpened,
   prepareCheckout,
   unwatchSlots,
   watchCheck,
@@ -105,4 +108,52 @@ await test("the scheduled look skips while the last one is recent, and when the 
   );
   assert.ok(off._tag === "Success");
   assert.equal(off.success, 0);
+});
+
+const EVENTS = new Set([
+  onCartUnavailable.id,
+  onOrderChanged.id,
+  onSlotOpened.id,
+]);
+
+/** A look whose every event fails on the way to the engine still succeeds. */
+const lookWithRaisesFailing = async (code: "TIMEOUT" | "FORBIDDEN") => {
+  const tried: string[] = [];
+  const result = await withShop(
+    (world) =>
+      Effect.gen(function* failing() {
+        yield* lookNow;
+        world.shop.control.setAvailable("100000001", false);
+        yield* lookNow;
+        return raised(world, "cart-unavailable");
+      }),
+    {
+      intercept: (made, proceed) => {
+        if (!EVENTS.has(made.functionId)) {
+          return proceed;
+        }
+        // A raise always goes through the engine, even to a function this worker hosts.
+        assert.equal(made.dispatch, "remote");
+        tried.push(made.functionId);
+        return Effect.fail(
+          new CallFailed({
+            code,
+            functionId: made.functionId,
+            message: `the engine answered ${code}`,
+          })
+        );
+      },
+    }
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.deepEqual(tried, [onCartUnavailable.id]);
+  assert.equal(result.success, 0);
+};
+
+await test("a look whose event times out on the way to the engine still succeeds", async () => {
+  await lookWithRaisesFailing("TIMEOUT");
+});
+
+await test("a look whose event the engine refuses still succeeds", async () => {
+  await lookWithRaisesFailing("FORBIDDEN");
 });

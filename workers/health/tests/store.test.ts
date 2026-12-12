@@ -8,6 +8,7 @@ import { test } from "node:test";
 import { Effect, Layer, Schema } from "effect";
 import type { WideEvent } from "evlog";
 import {
+  CallFailed,
   call,
   CurrentInvocation,
   defineFunction,
@@ -107,11 +108,15 @@ interface Setup {
     (input: { cursor?: string }) => Effect.Effect<PullOutput, PullRefused>
   >;
   readonly settings?: Partial<Settings>;
+  /** The code a raise of health::on-changed fails with, as the engine answers it; none unless given. */
+  readonly raiseFails?: string;
 }
 
 const setup = (options: Setup = {}) => {
   const events: WideEvent[] = [];
   const announced: Changed[] = [];
+  /** How each raise of health::on-changed asked to run. */
+  const dispatched: (string | undefined)[] = [];
   const database = databaseInMemory();
   const pulls = Object.entries(options.pulls ?? {}).map(([provider, answer]) =>
     implement(pullContract(provider), (input) => answer(input))
@@ -151,6 +156,23 @@ const setup = (options: Setup = {}) => {
     Layer.provideMerge(settings.of({ ...defaults, ...options.settings })),
     Layer.provideMerge(
       testLayer({
+        intercept: (made, proceed) => {
+          if (made.functionId !== changed.id) {
+            return proceed;
+          }
+          dispatched.push(made.dispatch);
+          assert.equal(made.dispatch, "remote");
+          const { raiseFails } = options;
+          return raiseFails === undefined
+            ? proceed
+            : Effect.fail(
+                new CallFailed({
+                  code: raiseFails,
+                  functionId: made.functionId,
+                  message: "the engine did not take the event",
+                })
+              );
+        },
         name: "health",
         onEvent: (event) => {
           events.push(event);
@@ -172,7 +194,7 @@ const setup = (options: Setup = {}) => {
     }
     return result.success;
   };
-  return { announced, database, events, run, value };
+  return { announced, database, dispatched, events, run, value };
 };
 
 const weight = (
@@ -533,12 +555,13 @@ await test("days handed in whole delete what the source no longer has for them, 
 });
 
 await test("a change is announced on health::on-changed with kinds and days, never a value", async () => {
-  const { announced, events, value } = setup();
+  const { announced, dispatched, events, value } = setup();
   await value(
     ingestAs("withings", {
       records: [weight("w1", "2026-12-01T06:30:00Z", 70.4)],
     })
   );
+  assert.deepEqual(dispatched, ["remote"]);
   assert.equal(announced.length, 1);
   assert.deepEqual(
     { ...announced[0], after: undefined, cursor: undefined },
@@ -555,6 +578,38 @@ await test("a change is announced on health::on-changed with kinds and days, nev
   const text = JSON.stringify(events);
   assert.ok(!text.includes("70.4"), "a value reached a wide event");
   assert.ok(!text.includes("Body+"), "a device reached a wide event");
+});
+
+/** One ingest while every raise of health::on-changed fails with `code`. */
+const ingestWhileRaiseFails = async (code: string) => {
+  const { announced, dispatched, events, value } = setup({ raiseFails: code });
+  const kept = await value(
+    ingestAs("withings", {
+      records: [weight("w1", "2026-12-01T06:30:00Z", 70.4)],
+    })
+  );
+  assert.equal(kept.changed, 1);
+  assert.deepEqual(dispatched, ["remote"]);
+  assert.equal(announced.length, 0);
+  const { changes } = await value(call(listChanges, {}));
+  assert.deepEqual(
+    changes.map((change) => change.key),
+    ["w1"]
+  );
+  const failed = events.find(
+    (event) => event.action === "test::push" && "health" in event
+  );
+  assert.partialDeepStrictEqual(failed, {
+    health: { on_changed: { code, raised: false } },
+  });
+};
+
+await test("a raise that times out keeps the write, and says so on the wide event", async () => {
+  await ingestWhileRaiseFails("TIMEOUT");
+});
+
+await test("a raise the engine refuses keeps the write, and says so on the wide event", async () => {
+  await ingestWhileRaiseFails("FORBIDDEN");
 });
 
 await test("sync pulls each source from its kept cursor until it has no more, and says why one failed", async () => {

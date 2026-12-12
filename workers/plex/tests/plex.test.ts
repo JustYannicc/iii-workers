@@ -4,11 +4,16 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { SignInRequired } from "connect/contracts";
+import {
+  getAccount,
+  request as connectRequest,
+  SignInRequired,
+} from "connect/contracts";
 import { withConnect } from "connect/testing";
 import type { Sent } from "connect/testing";
 import { Effect, Layer } from "effect";
-import { call, implement, serve } from "iii-effect";
+import { call, CallFailed, implement, serve, testLayer } from "iii-effect";
+import type { IIIWorker, TestLayerOptions } from "iii-effect";
 import {
   HistoryUnavailable,
   providerContracts,
@@ -529,4 +534,104 @@ await test("a play keeps its key across a restart of the worker", async () => {
   assert.equal(recorded.length, 2);
   assert.equal(recorded[0]?.key, "session:abcSESSION:101");
   assert.equal(recorded[1]?.key, recorded[0]?.key);
+});
+
+/**
+ * The worker on a test engine with `intercept` around every call it sends, and connect standing
+ * in as far as a look needs it: the account, and the server's answers.
+ */
+const intercepted = (
+  answer: (sent: Sent) => { readonly status: number; readonly body: unknown },
+  intercept: NonNullable<TestLayerOptions["intercept"]>
+) => {
+  const connect = serve(
+    implement(connectRequest, (input) =>
+      Effect.sync(() => {
+        const reply = answer(input);
+        return {
+          account: input.account ?? "work",
+          body: reply.body,
+          content_type: null,
+          headers: {},
+          labels: [],
+          status: reply.status,
+        };
+      })
+    ),
+    implement(getAccount, (input) =>
+      Effect.succeed({
+        account: input.account ?? "work",
+        connected_at: "2026-01-01T00:00:00.000Z",
+        default: input.account === undefined,
+        identity: { id: "1", name: "someone@example.com" },
+        labels: [],
+        scopes: [],
+        service: input.service,
+        services: [input.service],
+        sign_in_url: "http://127.0.0.1:3111/connect",
+        status: "connected" as const,
+      })
+    )
+  );
+  const layer = Layer.mergeAll(worker(), connect).pipe(
+    Layer.provideMerge(testLayer({ intercept }))
+  );
+  return async <A, E>(effect: Effect.Effect<A, E, IIIWorker>) =>
+    await Effect.runPromise(Effect.result(effect).pipe(Effect.provide(layer)));
+};
+
+/** A look whose plex::on-play fails on the way to the engine still succeeds, and keeps the play. */
+const lookWithRaiseFailing = async (code: "TIMEOUT" | "FORBIDDEN") => {
+  recorded.length = 0;
+  raised.length = 0;
+  const tried: string[] = [];
+  const run = intercepted(
+    (sent) =>
+      sent.path === "/status/sessions"
+        ? {
+            body: {
+              MediaContainer: {
+                Metadata: [
+                  {
+                    ...film,
+                    Player: { state: "playing", title: "TV" },
+                    Session: { id: "s1" },
+                    User: { id: "1", title: "owner" },
+                  },
+                ],
+              },
+            },
+            status: 200,
+          }
+        : plexAnswers(historyOf([]))(sent),
+    (made, proceed) => {
+      if (made.functionId !== onPlay.id) {
+        return proceed;
+      }
+      // A raise always goes through the engine, even to a function this worker hosts.
+      assert.equal(made.dispatch, "remote");
+      tried.push(made.functionId);
+      return Effect.fail(
+        new CallFailed({
+          code,
+          functionId: made.functionId,
+          message: `the engine answered ${code}`,
+        })
+      );
+    }
+  );
+  const result = await run(call(checkPlays, {}));
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.equal(result.success.playing, 1);
+  assert.equal(recorded.length, 1);
+  assert.deepEqual(tried, [onPlay.id]);
+  assert.deepEqual(raised, []);
+};
+
+await test("a look whose plex::on-play times out on the way to the engine still succeeds", async () => {
+  await lookWithRaiseFailing("TIMEOUT");
+});
+
+await test("a look whose plex::on-play the engine refuses still succeeds", async () => {
+  await lookWithRaiseFailing("FORBIDDEN");
 });

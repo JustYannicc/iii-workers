@@ -8,7 +8,7 @@ import path from "node:path";
 import { Effect, Layer } from "effect";
 import type { Result } from "effect";
 import type { WideEvent } from "evlog";
-import { call, implement, serve, testLayer } from "iii-effect";
+import { CallFailed, call, implement, serve, testLayer } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 
 import manifest from "../package.json" with { type: "json" };
@@ -330,6 +330,8 @@ export interface RunOptions {
   readonly meaning?: boolean;
   readonly embeddingModel?: string;
   readonly withoutSource?: boolean;
+  /** The code every raise of on-conversations-changed fails with, as the engine answers it. */
+  readonly raiseFails?: string;
 }
 
 /** The payloads of chat-history::on-conversations-changed, as raised. */
@@ -341,6 +343,8 @@ export const run = async <A, E>(
   options: RunOptions = {}
 ) => {
   const events: WideEvent[] = [];
+  /** How each raise of on-conversations-changed in this run asked to run. */
+  const dispatched: (string | undefined)[] = [];
   const folder = options.folder ?? dataDir();
   const worker = serve(
     searchLive,
@@ -382,11 +386,22 @@ export const run = async <A, E>(
     Layer.provideMerge(
       testLayer({
         // Every event the worker raises, with its payload (wide events never carry it).
-        intercept: ({ functionId, payload }, proceed) => {
-          if (functionId === "chat-history::on-conversations-changed") {
-            raised.push(payload);
+        intercept: ({ dispatch, functionId, payload }, proceed) => {
+          if (functionId !== "chat-history::on-conversations-changed") {
+            return proceed;
           }
-          return proceed;
+          raised.push(payload);
+          dispatched.push(dispatch);
+          assert.equal(dispatch, "remote");
+          return options.raiseFails === undefined
+            ? proceed
+            : Effect.fail(
+                new CallFailed({
+                  code: options.raiseFails,
+                  functionId,
+                  message: "the engine did not take the event",
+                })
+              );
         },
         name: manifest.name,
         onEvent: (event) => {
@@ -398,7 +413,7 @@ export const run = async <A, E>(
   const result = await Effect.runPromise(
     Effect.result(effect).pipe(Effect.provide(worker))
   );
-  return { events, folder, result };
+  return { dispatched, events, folder, result };
 };
 
 /** The success of a run, failing the test with the failure otherwise. */

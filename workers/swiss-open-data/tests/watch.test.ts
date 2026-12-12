@@ -104,7 +104,8 @@ await test("lines are read the way SBB writes them", () => {
   assert.deepEqual(linesOf("Betroffen ist niemand."), []);
 });
 
-await test("a notice whose event could not be raised is raised at the next check", async () => {
+/** A check whose raise fails succeeds, remembers nothing it could not raise, and raises it next time. */
+const raisedAfterFailing = async (code: "TIMEOUT" | "FORBIDDEN") => {
   const state = memoryState();
   let notices = [notice("1", "Line S9 is")];
   const answers = () => ({
@@ -117,13 +118,22 @@ await test("a notice whose event could not be raised is raised at the next check
     watchDisruptions,
     answers,
     {},
-    { failRaises: true, state }
+    { failRaises: code, state }
   );
   assert.equal(success(failed.result), 0);
+  assert.deepEqual(failed.tried, ["swiss-open-data::on-disruption"]);
 
   const retried = await run(watchDisruptions, answers, {}, { state });
   assert.equal(success(retried.result), 1);
   assert.equal(retried.raised.length, 1);
+};
+
+await test("a notice whose event timed out is raised at the next check", async () => {
+  await raisedAfterFailing("TIMEOUT");
+});
+
+await test("a notice whose event the engine refused is raised at the next check", async () => {
+  await raisedAfterFailing("FORBIDDEN");
 });
 
 await test("a watch turned off forgets, so turning it on again only remembers", async () => {

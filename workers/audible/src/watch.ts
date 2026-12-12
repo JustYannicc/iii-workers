@@ -1,22 +1,21 @@
 // The check behind the events: every `checkEveryMinutes`, read each watched account's library,
 // pending pre-orders and wishlist, compare with what the last check saw (kept in iii's state),
 // and raise an event per change. The first check of an account only records what is there, so
-// turning the worker on raises nothing for books bought long ago.
+// turning the worker on raises nothing for books bought long ago. A raise that fails stays due in
+// that record and is raised again at the next check (src/raises.ts says how far).
 import { Effect, Result, Schema } from "effect";
 import { KeyValueStore } from "effect/persistence";
-import { call, EvlogLogger, implement } from "iii-effect";
+import { EvlogLogger, implement, raise } from "iii-effect";
 import { layer as keyValueStore } from "iii-effect-adapters/key-value-store";
 import { cronForInterval, schedule } from "iii-effect-adapters/schedule";
 
-import {
-  PRODUCT_GROUPS,
-  RawProduct,
-  toLibraryItem,
-  toProduct,
-} from "./answers.ts";
+import { toLibraryItem, toProduct } from "./answers.ts";
+import type { RawProduct } from "./answers.ts";
 import { onPreorderArrived, onPurchase, onWishlistSale } from "./contracts.ts";
 import type { Money } from "./contracts.ts";
-import { ordersOf } from "./library.ts";
+import { look } from "./look.ts";
+import { raiseEach } from "./raises.ts";
+import type { Due, Raising } from "./raises.ts";
 import { note, service } from "./service.ts";
 import { settings } from "./settings.ts";
 
@@ -30,65 +29,11 @@ const Seen = Schema.Struct({
   preorders: Schema.Array(Schema.String),
   /** Each wishlist title's lowest price, as `amount currency`. */
   wishlist: Schema.Record(Schema.String, Schema.NullOr(Schema.String)),
+  /** Events a raise could not get out, by `purchase/<asin>`, `arrived/<asin>` or `sale/<asin>`, with their tries. */
+  due: Schema.optionalKey(Schema.Record(Schema.String, Schema.Int)),
 });
 type Seen = typeof Seen.Type;
 const SeenJson = Schema.fromJsonString(Seen);
-
-const PAGE = 1000;
-const LIBRARY_PAGES = 20;
-const WISHLIST_PAGES = 20;
-
-const library = (account: string | undefined) =>
-  Effect.gen(function* readLibrary() {
-    const items: (typeof RawProduct.Type)[] = [];
-    for (let page = 1; page <= LIBRARY_PAGES; page += 1) {
-      const answer = yield* service
-        .send({
-          account,
-          method: "GET",
-          path: "/1.0/library",
-          query: {
-            num_results: PAGE,
-            page,
-            response_groups: "contributors,product_attrs,origin_asin",
-            sort_by: "-PurchaseDate",
-          },
-        })
-        .pipe(service.as(Schema.Struct({ items: Schema.Array(RawProduct) })));
-      items.push(...answer.items);
-      if (answer.items.length < PAGE) {
-        break;
-      }
-    }
-    return items;
-  });
-
-const wishlist = (account: string | undefined) =>
-  Effect.gen(function* readWishlist() {
-    const items: (typeof RawProduct.Type)[] = [];
-    for (let page = 0; page < WISHLIST_PAGES; page += 1) {
-      const answer = yield* service
-        .send({
-          account,
-          method: "GET",
-          path: "/1.0/wishlist",
-          query: {
-            num_results: 50,
-            page,
-            response_groups: PRODUCT_GROUPS,
-            sort_by: "-DateAdded",
-          },
-        })
-        .pipe(
-          service.as(Schema.Struct({ products: Schema.Array(RawProduct) }))
-        );
-      items.push(...answer.products);
-      if (answer.products.length < 50) {
-        break;
-      }
-    }
-    return items;
-  });
 
 const priceText = (money: Money | null) =>
   money ? `${money.amount} ${money.currency}` : null;
@@ -102,7 +47,98 @@ const priceOf = (text: string | null | undefined): Money | null => {
     : null;
 };
 
-/** Check one account; raise what changed since the last check. */
+type Raw = typeof RawProduct.Type;
+
+/** Each new book's purchase, and its arrival when it was a pre-order; and those still due. */
+const booksToRaise = (
+  label: string,
+  items: readonly Raw[],
+  before: Seen,
+  due: Due
+): Raising[] => {
+  const had = new Set(before.library);
+  const waiting = new Set(before.preorders);
+  return items.flatMap((item) => {
+    const book = toLibraryItem(item);
+    const isNew = !had.has(book.asin);
+    const about = {
+      account: label,
+      asin: book.asin,
+      authors: book.authors,
+      title: book.title,
+    };
+    const purchase: Raising = {
+      counts: "purchases",
+      key: `purchase/${book.asin}`,
+      send: raise(onPurchase, {
+        ...about,
+        kind: book.kind,
+        ...(book.purchased_at !== undefined && book.purchased_at !== ""
+          ? { purchased_at: book.purchased_at }
+          : {}),
+      }).pipe(Effect.asVoid),
+    };
+    const arrival: Raising = {
+      counts: "arrived",
+      key: `arrived/${book.asin}`,
+      send: raise(onPreorderArrived, {
+        ...about,
+        ...(book.release_date !== undefined && book.release_date !== ""
+          ? { release_date: book.release_date }
+          : {}),
+      }).pipe(Effect.asVoid),
+    };
+    return [
+      ...(isNew || purchase.key in due ? [purchase] : []),
+      ...((isNew && waiting.has(book.asin)) || arrival.key in due
+        ? [arrival]
+        : []),
+    ];
+  });
+};
+
+/**
+ * Each wishlist title on sale and cheaper than at the last check. A sale still due was not
+ * recorded at its new price, so it is found again here while it still applies.
+ */
+const salesToRaise = (
+  label: string,
+  wished: readonly Raw[],
+  before: Seen
+): Raising[] =>
+  wished.flatMap((item) => {
+    const book = toProduct(item);
+    const { price } = book;
+    const was = priceOf(before.wishlist[item.asin]);
+    const lowest = price?.lowest ?? null;
+    const cheaper =
+      lowest !== null &&
+      price?.on_sale === true &&
+      (was === null ||
+        (was.currency === lowest.currency && lowest.amount < was.amount));
+    return cheaper
+      ? [
+          {
+            counts: "sales" as const,
+            key: `sale/${book.asin}`,
+            send: raise(onWishlistSale, {
+              account: label,
+              asin: book.asin,
+              authors: book.authors,
+              list: price.list,
+              price: lowest,
+              title: book.title,
+              was,
+            }).pipe(Effect.asVoid),
+          },
+        ]
+      : [];
+  });
+
+/**
+ * Check one account; raise what changed since the last check, and what an earlier check could not
+ * raise. What it saw is recorded whatever the raises answer; a raise that failed stays in `due`.
+ */
 export const checkAccount = (name: string) =>
   Effect.gen(function* check() {
     const account = name === "" ? undefined : name;
@@ -119,15 +155,7 @@ export const checkAccount = (name: string) =>
             : Schema.decodeUnknownSync(SeenJson)(value)
         )
       );
-    const [items, orders, wished] = yield* Effect.all(
-      [library(account), ordersOf(account), wishlist(account)],
-      { concurrency: 3 }
-    );
-    const preorders = [
-      ...new Set(
-        orders.filter((order) => order.preorder).flatMap((order) => order.asins)
-      ),
-    ];
+    const { items, preorders, wished } = yield* look(account);
     const now: Seen = {
       checked_at: new Date().toISOString(),
       library: items.map((item) => item.asin),
@@ -139,64 +167,47 @@ export const checkAccount = (name: string) =>
         ])
       ),
     };
-    const raised = { arrived: 0, purchases: 0, sales: 0 };
-    if (before) {
-      const had = new Set(before.library);
-      const waiting = new Set(before.preorders);
-      for (const item of items.filter((each) => !had.has(each.asin))) {
-        const book = toLibraryItem(item);
-        const about = {
-          account: label,
-          asin: book.asin,
-          authors: book.authors,
-          title: book.title,
-        };
-        yield* call(onPurchase, {
-          ...about,
-          kind: book.kind,
-          ...(book.purchased_at !== undefined && book.purchased_at !== ""
-            ? { purchased_at: book.purchased_at }
-            : {}),
-        });
-        raised.purchases += 1;
-        if (waiting.has(book.asin)) {
-          yield* call(onPreorderArrived, {
-            ...about,
-            ...(book.release_date !== undefined && book.release_date !== ""
-              ? { release_date: book.release_date }
-              : {}),
-          });
-          raised.arrived += 1;
-        }
-      }
-      for (const item of wished) {
-        const { price } = toProduct(item);
-        const was = priceOf(before.wishlist[item.asin]);
-        const lowest = price?.lowest ?? null;
-        if (
-          lowest &&
-          price?.on_sale === true &&
-          (was === null ||
-            (was.currency === lowest.currency && lowest.amount < was.amount))
-        ) {
-          const book = toProduct(item);
-          yield* call(onWishlistSale, {
-            account: label,
-            asin: book.asin,
-            authors: book.authors,
-            list: price.list,
-            price: lowest,
-            title: book.title,
-            was,
-          });
-          raised.sales += 1;
-        }
-      }
+    if (before === undefined) {
+      yield* store.set(key, Schema.encodeSync(SeenJson)(now));
+      yield* note({ account: label, first: true });
+      return { arrived: 0, purchases: 0, sales: 0 };
     }
-    yield* store.set(key, Schema.encodeSync(SeenJson)(now));
-    yield* note({ account: label, first: before === undefined, ...raised });
-    return raised;
+    const { eventAttempts } = yield* settings.get;
+    const outcome = yield* raiseEach(
+      [
+        ...booksToRaise(label, items, before, before.due ?? {}),
+        ...salesToRaise(label, wished, before),
+      ],
+      before.due ?? {},
+      eventAttempts
+    );
+    yield* store.set(
+      key,
+      Schema.encodeSync(SeenJson)(withDue(now, before, outcome.due))
+    );
+    yield* note({
+      account: label,
+      due: Object.keys(outcome.due).length,
+      first: false,
+      ...outcome.raised,
+    });
+    return outcome.raised;
   });
+
+/**
+ * What a check records: what it saw, and what is still due. A sale still due keeps the price it
+ * is measured from, so the next check finds it cheaper again while it is.
+ */
+const withDue = (now: Seen, before: Seen, due: Due): Seen => ({
+  ...now,
+  due,
+  wishlist: Object.fromEntries(
+    Object.entries(now.wishlist).map(([asin, price]) => [
+      asin,
+      `sale/${asin}` in due ? (before.wishlist[asin] ?? null) : price,
+    ])
+  ),
+});
 
 const Checked = Schema.Struct({ checked_at: Schema.String });
 const CheckedJson = Schema.fromJsonString(Checked);

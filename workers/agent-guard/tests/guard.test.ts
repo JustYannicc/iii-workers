@@ -167,6 +167,11 @@ await test("the default list covers every known way around step A", () => {
     "home-assistant::home::act",
     "home-assistant::home::reach",
     "example::home::states::list",
+    "todoist::on-task-changed",
+    "todoist::on-task-changed::poll",
+    "google-calendar::on-event-changed::poll",
+    "todoist::on-task-changed::poll::reset",
+    "luma::on-change",
   ]) {
     assert.ok(firstMatch(DEFAULT_DENY, id, "default") !== undefined, id);
   }
