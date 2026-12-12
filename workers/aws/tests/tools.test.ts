@@ -1,6 +1,7 @@
 // Reads through AWS's managed MCP server: the target each runs as and what it sends; and what the
 // worker refuses for an agent, sending nothing.
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 
 import { call } from "iii-effect";
@@ -143,6 +144,15 @@ await test("signing in asks connect for the link; a connect that does not know A
   );
 });
 
-await test("the worker keeps function payloads out of traces", () => {
+await test("the worker keeps function payloads out of traces", async () => {
   assert.equal(payloadsOffTraces(), true);
+  const entry = await readFile(
+    new URL("../src/index.ts", import.meta.url),
+    "utf-8"
+  );
+  assert.equal(
+    entry.indexOf('import "iii-effect/private";'),
+    entry.indexOf("import "),
+    "src/index.ts imports iii-effect/private before anything else"
+  );
 });

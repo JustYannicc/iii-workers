@@ -9,7 +9,8 @@
 //   above it; the comment moves to the top of src/index.ts, above `import "iii-effect/private";`.
 // - A module that did nothing else (a `src/private.ts`, perhaps with `payloadsOffTraces`) is
 //   deleted, and every import of it in the worker, tests included, imports `iii-effect/private`;
-//   a test's text naming it (`"must import ./private.ts"`) and the README's file-table row go.
+//   a test's text naming it (`"must import ./private.ts"`) and a README file-table row
+//   naming only that file go; a row or prose naming it with others is left for a person.
 // - The helper's import goes before every other import of src/index.ts.
 // - Anything else that touches the switch (an indented or conditional line, a read) is listed for
 //   a person to convert, and the script exits 1: `pnpm check:worker` names the same lines. Read
