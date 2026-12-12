@@ -606,10 +606,15 @@ await test("an approval of other words does not let a changed send through", asy
 await test("a send not made by the harness is refused, even with its session stamp and an approval", async () => {
   gate.clear();
   gate.allow(send, toAda, "s_1");
-  for (const options of [{ caller: "some-worker" }, {}]) {
+  // Another worker by name, and a call the engine names no caller for.
+  const callers = [
+    { options: { caller: "some-worker" }, reason: "not_through_harness" },
+    { options: {}, reason: "caller_unnamed" },
+  ] as const;
+  for (const { options, reason } of callers) {
     // oxlint-disable-next-line no-await-in-loop -- the runs share the stand-ins, so they run one at a time.
     const { result } = await run(call(send, toAda, fromSession), options);
-    assert.equal(reasonOf(result), "not_through_harness");
+    assert.equal(reasonOf(result), reason);
     assert.ok(wroteNothing());
   }
 });
