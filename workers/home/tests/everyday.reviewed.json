@@ -1,0 +1,753 @@
+[
+  {
+    "action": "light.turn_on",
+    "data": {
+      "brightness": {
+        "kind": "range",
+        "max": 255,
+        "min": 0
+      },
+      "brightness_pct": {
+        "kind": "range",
+        "max": 100,
+        "min": 0
+      },
+      "brightness_step": {
+        "kind": "range",
+        "max": 255,
+        "min": -255
+      },
+      "brightness_step_pct": {
+        "kind": "range",
+        "max": 100,
+        "min": -100
+      },
+      "color_temp_kelvin": {
+        "kind": "range",
+        "max": 12000,
+        "min": 1000
+      },
+      "effect": {
+        "kind": "text"
+      },
+      "flash": {
+        "kind": "oneOf",
+        "values": ["short", "long"]
+      },
+      "hs_color": {
+        "kind": "numbers",
+        "max": 360,
+        "min": 0,
+        "most": 4
+      },
+      "rgb_color": {
+        "kind": "numbers",
+        "max": 360,
+        "min": 0,
+        "most": 4
+      },
+      "transition": {
+        "kind": "range",
+        "max": 300,
+        "min": 0
+      },
+      "xy_color": {
+        "kind": "numbers",
+        "max": 360,
+        "min": 0,
+        "most": 4
+      }
+    }
+  },
+  {
+    "action": "light.toggle",
+    "data": {
+      "brightness": {
+        "kind": "range",
+        "max": 255,
+        "min": 0
+      },
+      "brightness_pct": {
+        "kind": "range",
+        "max": 100,
+        "min": 0
+      },
+      "brightness_step": {
+        "kind": "range",
+        "max": 255,
+        "min": -255
+      },
+      "brightness_step_pct": {
+        "kind": "range",
+        "max": 100,
+        "min": -100
+      },
+      "color_temp_kelvin": {
+        "kind": "range",
+        "max": 12000,
+        "min": 1000
+      },
+      "effect": {
+        "kind": "text"
+      },
+      "flash": {
+        "kind": "oneOf",
+        "values": ["short", "long"]
+      },
+      "hs_color": {
+        "kind": "numbers",
+        "max": 360,
+        "min": 0,
+        "most": 4
+      },
+      "rgb_color": {
+        "kind": "numbers",
+        "max": 360,
+        "min": 0,
+        "most": 4
+      },
+      "transition": {
+        "kind": "range",
+        "max": 300,
+        "min": 0
+      },
+      "xy_color": {
+        "kind": "numbers",
+        "max": 360,
+        "min": 0,
+        "most": 4
+      }
+    }
+  },
+  {
+    "action": "light.turn_off",
+    "data": {
+      "flash": {
+        "kind": "oneOf",
+        "values": ["short", "long"]
+      },
+      "transition": {
+        "kind": "range",
+        "max": 300,
+        "min": 0
+      }
+    }
+  },
+  {
+    "action": "switch.turn_on",
+    "data": {},
+    "only": {
+      "trusted": true
+    }
+  },
+  {
+    "action": "switch.turn_off",
+    "data": {},
+    "only": {
+      "trusted": true
+    }
+  },
+  {
+    "action": "switch.toggle",
+    "data": {},
+    "only": {
+      "trusted": true
+    }
+  },
+  {
+    "action": "fan.turn_on",
+    "data": {
+      "percentage": {
+        "kind": "range",
+        "max": 100,
+        "min": 0
+      },
+      "preset_mode": {
+        "kind": "text"
+      }
+    }
+  },
+  {
+    "action": "fan.turn_off",
+    "data": {}
+  },
+  {
+    "action": "fan.toggle",
+    "data": {}
+  },
+  {
+    "action": "fan.set_percentage",
+    "data": {
+      "percentage": {
+        "kind": "range",
+        "max": 100,
+        "min": 0
+      }
+    }
+  },
+  {
+    "action": "fan.increase_speed",
+    "data": {
+      "percentage_step": {
+        "kind": "range",
+        "max": 100,
+        "min": 0
+      }
+    }
+  },
+  {
+    "action": "fan.decrease_speed",
+    "data": {
+      "percentage_step": {
+        "kind": "range",
+        "max": 100,
+        "min": 0
+      }
+    }
+  },
+  {
+    "action": "fan.oscillate",
+    "data": {
+      "oscillating": {
+        "kind": "flag"
+      }
+    }
+  },
+  {
+    "action": "fan.set_direction",
+    "data": {
+      "direction": {
+        "kind": "oneOf",
+        "values": ["forward", "reverse"]
+      }
+    }
+  },
+  {
+    "action": "fan.set_preset_mode",
+    "data": {
+      "preset_mode": {
+        "kind": "text"
+      }
+    }
+  },
+  {
+    "action": "cover.open_cover",
+    "data": {},
+    "only": {
+      "deviceClasses": [
+        "blind",
+        "shade",
+        "curtain",
+        "awning",
+        "shutter",
+        "window"
+      ]
+    }
+  },
+  {
+    "action": "cover.close_cover",
+    "data": {}
+  },
+  {
+    "action": "cover.stop_cover",
+    "data": {}
+  },
+  {
+    "action": "cover.toggle",
+    "data": {},
+    "only": {
+      "deviceClasses": [
+        "blind",
+        "shade",
+        "curtain",
+        "awning",
+        "shutter",
+        "window"
+      ]
+    }
+  },
+  {
+    "action": "cover.set_cover_position",
+    "data": {
+      "position": {
+        "kind": "range",
+        "max": 100,
+        "min": 0
+      }
+    },
+    "only": {
+      "deviceClasses": [
+        "blind",
+        "shade",
+        "curtain",
+        "awning",
+        "shutter",
+        "window"
+      ]
+    }
+  },
+  {
+    "action": "cover.open_cover_tilt",
+    "data": {},
+    "only": {
+      "deviceClasses": [
+        "blind",
+        "shade",
+        "curtain",
+        "awning",
+        "shutter",
+        "window"
+      ]
+    }
+  },
+  {
+    "action": "cover.close_cover_tilt",
+    "data": {}
+  },
+  {
+    "action": "cover.stop_cover_tilt",
+    "data": {}
+  },
+  {
+    "action": "cover.set_cover_tilt_position",
+    "data": {
+      "tilt_position": {
+        "kind": "range",
+        "max": 100,
+        "min": 0
+      }
+    },
+    "only": {
+      "deviceClasses": [
+        "blind",
+        "shade",
+        "curtain",
+        "awning",
+        "shutter",
+        "window"
+      ]
+    }
+  },
+  {
+    "action": "climate.turn_on",
+    "data": {}
+  },
+  {
+    "action": "climate.set_temperature",
+    "data": {
+      "target_temp_high": {
+        "kind": "setpoint",
+        "of": "heating"
+      },
+      "target_temp_low": {
+        "kind": "setpoint",
+        "of": "heating"
+      },
+      "temperature": {
+        "kind": "setpoint",
+        "of": "heating"
+      }
+    }
+  },
+  {
+    "action": "climate.set_hvac_mode",
+    "data": {
+      "hvac_mode": {
+        "kind": "oneOf",
+        "values": ["heat", "heat_cool", "auto"]
+      }
+    }
+  },
+  {
+    "action": "climate.set_preset_mode",
+    "data": {
+      "preset_mode": {
+        "kind": "text"
+      }
+    }
+  },
+  {
+    "action": "climate.set_fan_mode",
+    "data": {
+      "fan_mode": {
+        "kind": "text"
+      }
+    }
+  },
+  {
+    "action": "climate.set_swing_mode",
+    "data": {
+      "swing_mode": {
+        "kind": "text"
+      }
+    }
+  },
+  {
+    "action": "climate.set_humidity",
+    "data": {
+      "humidity": {
+        "kind": "range",
+        "max": 60,
+        "min": 30
+      }
+    }
+  },
+  {
+    "action": "humidifier.turn_on",
+    "data": {}
+  },
+  {
+    "action": "humidifier.turn_off",
+    "data": {}
+  },
+  {
+    "action": "humidifier.set_humidity",
+    "data": {
+      "humidity": {
+        "kind": "range",
+        "max": 60,
+        "min": 30
+      }
+    }
+  },
+  {
+    "action": "humidifier.set_mode",
+    "data": {
+      "mode": {
+        "kind": "text"
+      }
+    }
+  },
+  {
+    "action": "water_heater.turn_on",
+    "data": {}
+  },
+  {
+    "action": "water_heater.set_temperature",
+    "data": {
+      "temperature": {
+        "kind": "setpoint",
+        "of": "hotWater"
+      }
+    }
+  },
+  {
+    "action": "water_heater.set_operation_mode",
+    "data": {
+      "operation_mode": {
+        "kind": "oneOf",
+        "values": [
+          "eco",
+          "electric",
+          "gas",
+          "heat_pump",
+          "high_demand",
+          "performance"
+        ]
+      }
+    }
+  },
+  {
+    "action": "media_player.turn_on",
+    "data": {}
+  },
+  {
+    "action": "media_player.turn_off",
+    "data": {}
+  },
+  {
+    "action": "media_player.toggle",
+    "data": {}
+  },
+  {
+    "action": "media_player.media_play",
+    "data": {}
+  },
+  {
+    "action": "media_player.media_pause",
+    "data": {}
+  },
+  {
+    "action": "media_player.media_play_pause",
+    "data": {}
+  },
+  {
+    "action": "media_player.media_stop",
+    "data": {}
+  },
+  {
+    "action": "media_player.media_next_track",
+    "data": {}
+  },
+  {
+    "action": "media_player.media_previous_track",
+    "data": {}
+  },
+  {
+    "action": "media_player.volume_up",
+    "data": {}
+  },
+  {
+    "action": "media_player.volume_down",
+    "data": {}
+  },
+  {
+    "action": "media_player.volume_set",
+    "data": {
+      "volume_level": {
+        "kind": "range",
+        "max": 1,
+        "min": 0
+      }
+    }
+  },
+  {
+    "action": "media_player.volume_mute",
+    "data": {
+      "is_volume_muted": {
+        "kind": "flag"
+      }
+    }
+  },
+  {
+    "action": "media_player.media_seek",
+    "data": {
+      "seek_position": {
+        "kind": "range",
+        "max": 86400,
+        "min": 0
+      }
+    }
+  },
+  {
+    "action": "media_player.shuffle_set",
+    "data": {
+      "shuffle": {
+        "kind": "flag"
+      }
+    }
+  },
+  {
+    "action": "media_player.repeat_set",
+    "data": {
+      "repeat": {
+        "kind": "oneOf",
+        "values": ["off", "all", "one"]
+      }
+    }
+  },
+  {
+    "action": "media_player.select_source",
+    "data": {
+      "source": {
+        "kind": "text"
+      }
+    }
+  },
+  {
+    "action": "media_player.join",
+    "data": {
+      "group_members": {
+        "kind": "targets"
+      }
+    }
+  },
+  {
+    "action": "media_player.unjoin",
+    "data": {}
+  },
+  {
+    "action": "media_player.play_media",
+    "data": {
+      "enqueue": {
+        "kind": "oneOf",
+        "values": ["play", "next", "add", "replace"]
+      },
+      "media_content_id": {
+        "kind": "media",
+        "patterns": [
+          "library://*",
+          "spotify:*",
+          "apple_music:*",
+          "tidal:*",
+          "deezer:*",
+          "qobuz:*",
+          "ytmusic:*",
+          "tunein:*",
+          "radiobrowser:*",
+          "media-source://radio_browser/*",
+          "media-source://media_source/local/*"
+        ]
+      },
+      "media_content_type": {
+        "kind": "oneOf",
+        "values": [
+          "music",
+          "track",
+          "album",
+          "artist",
+          "playlist",
+          "radio",
+          "channel",
+          "podcast",
+          "episode",
+          "audiobook"
+        ]
+      }
+    }
+  },
+  {
+    "action": "music_assistant.play_media",
+    "data": {
+      "enqueue": {
+        "kind": "oneOf",
+        "values": ["play", "next", "add", "replace", "replace_next"]
+      },
+      "media_id": {
+        "kind": "media",
+        "patterns": [
+          "library://*",
+          "spotify:*",
+          "apple_music:*",
+          "tidal:*",
+          "deezer:*",
+          "qobuz:*",
+          "ytmusic:*",
+          "tunein:*",
+          "radiobrowser:*",
+          "media-source://radio_browser/*",
+          "media-source://media_source/local/*"
+        ]
+      },
+      "media_type": {
+        "kind": "oneOf",
+        "values": [
+          "music",
+          "track",
+          "album",
+          "artist",
+          "playlist",
+          "radio",
+          "channel",
+          "podcast",
+          "episode",
+          "audiobook"
+        ]
+      },
+      "radio_mode": {
+        "kind": "flag"
+      }
+    }
+  },
+  {
+    "action": "vacuum.start",
+    "data": {}
+  },
+  {
+    "action": "vacuum.pause",
+    "data": {}
+  },
+  {
+    "action": "vacuum.stop",
+    "data": {}
+  },
+  {
+    "action": "vacuum.start_pause",
+    "data": {}
+  },
+  {
+    "action": "vacuum.return_to_base",
+    "data": {}
+  },
+  {
+    "action": "vacuum.locate",
+    "data": {}
+  },
+  {
+    "action": "vacuum.clean_spot",
+    "data": {}
+  },
+  {
+    "action": "vacuum.set_fan_speed",
+    "data": {
+      "fan_speed": {
+        "kind": "text"
+      }
+    }
+  },
+  {
+    "action": "vacuum.clean_area",
+    "data": {
+      "cleaning_area_id": {
+        "kind": "texts"
+      }
+    }
+  },
+  {
+    "action": "scene.turn_on",
+    "data": {
+      "transition": {
+        "kind": "range",
+        "max": 300,
+        "min": 0
+      }
+    }
+  },
+  {
+    "action": "homeassistant.turn_on",
+    "data": {}
+  },
+  {
+    "action": "homeassistant.turn_off",
+    "data": {}
+  },
+  {
+    "action": "homeassistant.update_entity",
+    "data": {}
+  },
+  {
+    "action": "remote.turn_on",
+    "data": {
+      "activity": {
+        "kind": "text"
+      }
+    },
+    "only": {
+      "trusted": true
+    }
+  },
+  {
+    "action": "remote.turn_off",
+    "data": {},
+    "only": {
+      "trusted": true
+    }
+  },
+  {
+    "action": "weather.get_forecasts",
+    "data": {
+      "type": {
+        "kind": "oneOf",
+        "values": ["daily", "hourly", "twice_daily"]
+      }
+    }
+  },
+  {
+    "action": "calendar.get_events",
+    "data": {
+      "duration": {
+        "kind": "text"
+      },
+      "end_date_time": {
+        "kind": "text"
+      },
+      "start_date_time": {
+        "kind": "text"
+      }
+    }
+  },
+  {
+    "action": "script.turn_off",
+    "data": {}
+  }
+]

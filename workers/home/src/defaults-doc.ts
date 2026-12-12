@@ -1,0 +1,68 @@
+// The README's list of what needs a person by default, written from the settings' own defaults,
+// so the two cannot differ: `node scripts/defaults.ts` writes it, and a test fails when the README
+// holds anything else.
+import { Schema } from "effect";
+
+import type { Allowed } from "./everyday.ts";
+import { settings } from "./settings.ts";
+
+export const START = "<!-- defaults: written by node scripts/defaults.ts -->";
+export const END = "<!-- /defaults -->";
+
+const code = (text: string) => `\`${text}\``;
+
+const list = (patterns: readonly string[]) => patterns.map(code).join(", ");
+
+const allowedText = (allowed: Allowed): string => {
+  switch (allowed.kind) {
+    case "range": {
+      return `${allowed.min}–${allowed.max}`;
+    }
+    case "oneOf": {
+      return allowed.values.map(String).join(" | ");
+    }
+    case "numbers": {
+      return `up to ${allowed.most} numbers ${allowed.min}–${allowed.max}`;
+    }
+    case "setpoint": {
+      return `a ${allowed.of === "heating" ? "heating" : "hot-water"} setpoint`;
+    }
+    case "media": {
+      return allowed.patterns.join(" | ");
+    }
+    case "flag":
+    case "targets":
+    case "text":
+    case "texts": {
+      return allowed.kind;
+    }
+    default: {
+      return "";
+    }
+  }
+};
+
+/** The defaults section, as the README holds it between START and END. */
+export const defaultsMarkdown = () => {
+  const { sensitive } = Schema.decodeUnknownSync(settings.schema)({});
+  const everyday = sensitive.everyday.map(({ action, data }) => {
+    const keys = Object.entries(data).map(
+      ([key, allowed]) => `${key} (${allowedText(allowed)})`
+    );
+    return `  - ${code(action)}${keys.length === 0 ? ", no data" : `: ${keys.join(", ")}`}`;
+  });
+  return [
+    START,
+    "",
+    "- **Everyday, without a person** (`sensitive.everyday`), each with the only data it may carry; anything else needs a person:",
+    ...everyday,
+    `- **Actions that always need a person** (\`sensitive.actions\`): ${list(sensitive.actions)}.`,
+    `- **Entities any action on which needs a person** (\`sensitive.entities\`), by entity id, friendly name or device name, case and accents aside: ${list(sensitive.entities)}.`,
+    `- **Device classes** (\`sensitive.deviceClasses\`): ${list(sensitive.deviceClasses)}.`,
+    `- **While nobody is home** (\`sensitive.away\`): ${list(sensitive.away)}.`,
+    `- **Setpoints** (\`sensitive.setpoint\`, °C, read in each entity's unit): heating ${sensitive.setpoint.heating.min}–${sensitive.setpoint.heating.max}, hot water ${sensitive.setpoint.hotWater.min}–${sensitive.setpoint.hotWater.max}.`,
+    `- **Trusted scripts and automations** (\`sensitive.trusted\`): ${sensitive.trusted.length === 0 ? "none" : list(sensitive.trusted)}.`,
+    "",
+    END,
+  ].join("\n");
+};

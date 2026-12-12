@@ -1,0 +1,288 @@
+// What every handler asks of the backends: states, areas, devices, judging and running an action.
+import { Effect } from "effect";
+import type { Schema } from "effect";
+import { call } from "iii-effect";
+
+import { NotFound, Refused } from "../contracts/errors.ts";
+import type { LocalTarget } from "../contracts/provider.ts";
+import type { Target } from "../contracts/shapes.ts";
+import { whatDataAsks } from "../data-rules.ts";
+import { setWhenPresent } from "../model.ts";
+import {
+  allPages,
+  ask,
+  backendOf,
+  deviceIn,
+  fanOut,
+  join,
+  splitTarget,
+  stateIn,
+  usable,
+} from "../router.ts";
+import type { InputOf } from "../router.ts";
+import { entriesFor, refuseSensitive, whatIsSensitive } from "../sensitive.ts";
+import { settings } from "../settings.ts";
+
+// A home's states in one or two pages; the layer reads them all before it filters.
+const PAGE = 5000;
+
+/** An action's data, as a call sends it. */
+type ActionData = Readonly<Record<string, Schema.Json>>;
+
+const statesPage = (
+  cursor: string | undefined,
+  entities: readonly string[] | undefined
+) => {
+  const input: InputOf<"states"> = { limit: PAGE };
+  setWhenPresent(input, "cursor", cursor);
+  setWhenPresent(input, "entities", entities);
+  return input;
+};
+
+const devicePage = (cursor: string | undefined) => {
+  const input: InputOf<"devices"> = { limit: PAGE };
+  setWhenPresent(input, "cursor", cursor);
+  return input;
+};
+
+const reachInput = (action: string, target: LocalTarget | undefined) => {
+  const input: InputOf<"reach"> = { action };
+  setWhenPresent(input, "target", target);
+  return input;
+};
+
+const actInput = (
+  asked: {
+    readonly action: string;
+    readonly data?: Readonly<Record<string, Schema.Json>> | undefined;
+    readonly response?: boolean | undefined;
+  },
+  target: LocalTarget | undefined
+) => {
+  const input: InputOf<"act"> = { action: asked.action };
+  setWhenPresent(input, "data", asked.data);
+  setWhenPresent(input, "response", asked.response);
+  setWhenPresent(input, "target", target);
+  return input;
+};
+
+const noTarget: LocalTarget | undefined = undefined;
+
+/** Every state of one backend, in layer ids. */
+export const statesOf = (backend: string, entities?: readonly string[]) =>
+  allPages(backend, (cursor) =>
+    ask(backend, (home) =>
+      call(home.states, statesPage(cursor, entities))
+    ).pipe(
+      Effect.map(({ next_cursor, states }) => ({
+        items: states,
+        next: next_cursor,
+      }))
+    )
+  ).pipe(
+    Effect.map((states) => states.map((state) => stateIn(backend, state)))
+  );
+
+/** Every state of every usable backend, and a problem for each that could not answer. */
+export const everyState = fanOut((backend) => statesOf(backend)).pipe(
+  Effect.map(({ problems, results }) => ({
+    problems,
+    states: results.flatMap(({ value }) => value),
+  }))
+);
+
+/** The states of the given layer ids, grouped by backend. */
+export const statesById = (ids: readonly string[]) =>
+  Effect.gen(function* byId() {
+    const byBackend = new Map<string, string[]>();
+    const known = yield* usable;
+    for (const id of ids) {
+      const { backend, local } = yield* backendOf(id, "entity", known);
+      byBackend.set(backend, [...(byBackend.get(backend) ?? []), local]);
+    }
+    const found = yield* Effect.forEach(
+      [...byBackend],
+      ([backend, locals]) => statesOf(backend, locals),
+      { concurrency: "unbounded" }
+    );
+    return found.flat();
+  });
+
+export const stateById = (id: string) =>
+  statesById([id]).pipe(
+    Effect.flatMap(([state]) =>
+      state === undefined
+        ? Effect.fail(new NotFound({ id, kind: "entity" }))
+        : Effect.succeed(state)
+    )
+  );
+
+/** Every device of one backend, in layer ids. */
+export const devicesOf = (backend: string) =>
+  allPages(backend, (cursor) =>
+    ask(backend, (home) => call(home.devices, devicePage(cursor))).pipe(
+      Effect.map(({ devices, next_cursor }) => ({
+        items: devices,
+        next: next_cursor,
+      }))
+    )
+  ).pipe(
+    Effect.map((devices) => devices.map((device) => deviceIn(backend, device)))
+  );
+
+export const everyDevice = fanOut(devicesOf).pipe(
+  Effect.map(({ problems, results }) => ({
+    devices: results.flatMap(({ value }) => value),
+    problems,
+  }))
+);
+
+/** Which backend an action with no target runs on: the one asked for, or the only one. */
+const backendFor = (asked: string | undefined) =>
+  Effect.gen(function* which() {
+    const known = yield* usable;
+    if (asked !== undefined) {
+      return known.includes(asked)
+        ? asked
+        : yield* new NotFound({ id: asked, kind: "backend" });
+    }
+    const [only, ...more] = known;
+    if (only === undefined) {
+      return yield* new Refused({ reason: "no backend is connected" });
+    }
+    if (more.length > 0) {
+      return yield* new Refused({
+        reason: `an action with no target needs backend: one of ${known.join(", ")}`,
+      });
+    }
+    return only;
+  });
+
+/** The backends a call runs on, each with its part of the target in its own ids. */
+export const partsOf = (
+  target: Target | undefined,
+  backend: string | undefined
+) =>
+  Effect.gen(function* parts() {
+    const byBackend = splitTarget(target);
+    if (byBackend.size === 0) {
+      return new Map([[yield* backendFor(backend), noTarget]]);
+    }
+    const known = yield* usable;
+    for (const name of byBackend.keys()) {
+      if (!known.includes(name)) {
+        return yield* new NotFound({ id: name, kind: "backend" });
+      }
+    }
+    return new Map<string, Target | undefined>(byBackend);
+  });
+
+/** Everything a call reaches, by layer id, with the facts its backend reports. */
+export const reachOf = (
+  action: string,
+  target: Target | undefined,
+  backend?: string
+) =>
+  Effect.gen(function* reach() {
+    const parts = yield* partsOf(target, backend);
+    const answers = yield* Effect.forEach(
+      [...parts],
+      ([name, part]) =>
+        ask(name, (home) => call(home.reach, reachInput(action, part))).pipe(
+          Effect.map(({ entities, nobodyHome }) => ({
+            entities: entities.map((entity) => ({
+              ...entity,
+              // Its area in layer ids, as the trusted setting names it.
+              area: entity.area === null ? null : join(name, entity.area),
+              id: join(name, entity.entity),
+            })),
+            nobodyHome,
+          }))
+        ),
+      { concurrency: "unbounded" }
+    );
+    return answers;
+  });
+
+/**
+ * Refuses the call when the sensitive setting says anything it reaches could do harm, and
+ * answers what it reaches.
+ */
+export const guardSensitive = (
+  action: string,
+  target: Target | undefined,
+  backend?: string,
+  data?: ActionData
+) =>
+  Effect.gen(function* guard() {
+    const { matched, reached } = yield* judge(action, target, backend, data);
+    yield* refuseSensitive(matched);
+    return reached;
+  });
+
+/** What a call reaches and sends, and what of it the sensitive setting matches. */
+export const judge = (
+  action: string,
+  target: Target | undefined,
+  backend?: string,
+  data?: ActionData
+) =>
+  Effect.gen(function* judging() {
+    const { sensitive } = yield* settings.get;
+    const answers = yield* reachOf(action, target, backend);
+    const reportedIds = new Set(
+      answers.flatMap(({ entities }) => entities.map((entity) => entity.id))
+    );
+    // A backend reports every entity a call reaches, each one named included; one it left out
+    // cannot be judged, so a person decides.
+    const unreported = (target?.entities ?? [])
+      .filter((id) => !reportedIds.has(id))
+      .map((id) => `${id} (not reported by its backend)`);
+    return {
+      matched: [
+        ...new Set([
+          ...answers.flatMap(({ entities, nobodyHome }) =>
+            whatIsSensitive(sensitive, action, entities, nobodyHome)
+          ),
+          ...unreported,
+          ...whatDataAsks(sensitive, action, data, {
+            entries: entriesFor(
+              sensitive,
+              action,
+              answers.flatMap(({ entities }) => entities)
+            ),
+            reached: answers.flatMap(({ entities }) => entities),
+            targetIds: [
+              ...(target?.entities ?? []),
+              ...(target?.devices ?? []),
+              ...(target?.areas ?? []),
+            ],
+          }),
+        ]),
+      ],
+      reached: answers.flatMap(({ entities }) => entities),
+    };
+  });
+
+/** Runs an action on each backend its target names; the answer of the last that gave one. */
+export const runAction = (input: {
+  readonly action: string;
+  readonly backend?: string | undefined;
+  readonly data?: Readonly<Record<string, Schema.Json>> | undefined;
+  readonly response?: boolean | undefined;
+  readonly target?: Target | undefined;
+}) =>
+  Effect.gen(function* run() {
+    const parts = yield* partsOf(input.target, input.backend);
+    const answers = yield* Effect.forEach(
+      [...parts],
+      ([name, part]) =>
+        ask(name, (home) => call(home.act, actInput(input, part))),
+      { concurrency: "unbounded" }
+    );
+    return (
+      answers
+        .map(({ response }) => response)
+        .findLast((each) => each !== null) ?? null
+    );
+  });
