@@ -59,15 +59,22 @@ Start with `messages::accounts::list` or `messages::chats::list`: the ids they g
 - `messages::profile::update` — the person's own `name`, `about` or `photo`; may answer `NotSupported`
 - `messages::calls::start` — a call; networks carry calls only in their own apps, so it answers `NotSupported`
 - `messages::stories::post` — a story or status; answers `NotSupported` where a backend cannot post one
-- `messages::on-message` — the event of a message arriving, edited or deleted; observe it, see below
+- `messages::on-message` — the event of a message arriving, edited or deleted, ids only and at least once; observe it, see below
 
 ## Observing events
 
-`messages::on-message` is called once for each message that arrives, is edited or is deleted on any account, in the order the network sent them, as far as its backend sees them (`messages-beeper` sees new ones only). Observe it to act on new messages instead of polling `messages::chats::list`. It carries `kind` (`new`, `edited`, `deleted`), `backend`, `account`, `network`, `chat`, `message_id`, and for new and edited ones the `message`, whose `from_me` says whether the person sent it. While a backend is disconnected nothing arrives, and nothing is replayed afterwards: read `messages::list` to catch up.
+`messages::on-message` is raised for each message that arrives, is edited or is deleted on any account, in the order the network sent them, as far as its backend sees them (`messages-beeper` sees new ones only). Observe it to act on new messages instead of polling `messages::chats::list`. It carries ids only: `event_id`, `kind` (`new`, `edited`, `deleted`), `backend`, `account`, `network`, `chat`, `message_id`, `sent_at` and `from_me`; never the text, the sender or attachments. Read the message with `messages::get` (`chat`, `message`). Events are recorded once and delivered at least once: a backend raises one again when it cannot tell whether it landed, so deduplicate on `event_id`, which is the same in every copy. A backend that is disconnected raises nothing meanwhile and catches up from where it got to when it is back.
 
 ```ts
+const handled = new Set<string>(); // keep it in iii's state to survive a restart
 worker.registerFunction("inbox::on-whatsapp", async ({ input }) => {
-  await triage(input.chat, input.message_id);
+  if (handled.has(input.event_id)) return null;
+  handled.add(input.event_id);
+  const { message } = await worker.call({
+    function_id: "messages::get",
+    payload: { chat: input.chat, message: input.message_id },
+  });
+  await triage(message);
   return null;
 });
 worker.observe(
@@ -76,6 +83,7 @@ worker.observe(
     filters: {
       "input.kind": { $eq: "new" },
       "input.network": { $eq: "WhatsApp" },
+      "input.from_me": { $eq: false },
     },
   },
   "inbox::on-whatsapp"

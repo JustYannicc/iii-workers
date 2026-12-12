@@ -70,18 +70,49 @@ export const unremind = defineFunction({
   output: Schema.Struct({ done: Schema.Literal(true) }),
 });
 
+/** How a look ended when it did not take, raise and record everything. */
+export const LookCode = Schema.Literals([
+  "state_unavailable",
+  "record_unreadable",
+  "record_failed",
+  "record_conflict",
+  "not_raised",
+  "gave_up",
+  "full",
+  "cut_short",
+]).annotate({
+  description:
+    "state_unavailable: iii's state could not be read, so nothing was taken or raised; record_unreadable: the record is not one this worker wrote, so it was left as it is (deleting it starts again from now); record_failed: the record could not be written (before raising: nothing was raised; after: what was raised is raised again); record_conflict: another copy wrote the record first, and this look's work is left to the next; not_raised: an event did not reach the engine and is raised again at the next look; gave_up: events raised raiseAttempts times without an answer are raised no more (given_up); full: mostWaiting messages already wait, so newer ones stay in Beeper until there is room; cut_short: a stretch of messages all sent at the same moment was larger than one look reads, and what it did not read was skipped.",
+});
+
 /** One look for new messages; the worker calls it itself every few seconds. */
 export const look = defineFunction({
   description:
-    "Looks once for messages that arrived since the last look and hands them to messages::on-message. The worker calls it itself on a timer.",
+    "Looks once for messages that arrived since the last look, records them in iii's state and hands each to the messages hub, which raises messages::on-message. The worker calls it itself on a timer. Each event is raised at least once.",
   error: BackendFailure,
   guard: {
     unguarded:
-      "Called only by this worker's own timer; it reads and hands on what arrived.",
+      "Called only by this worker's own timer; it reads, records and hands on what arrived.",
   },
   id: "messages-beeper::events::look",
   input: Schema.Struct({}),
   internal: true,
-  output: Schema.Struct({ new: Schema.Int }),
-  readOnly: true,
+  output: Schema.Struct({
+    codes: Schema.Array(LookCode).annotate({
+      description:
+        "Why the look did not end with everything done; empty when it did.",
+    }),
+    first: Schema.Boolean.annotate({
+      description:
+        "True for the first look: what was there is the starting point, and nothing was raised.",
+    }),
+    given_up: Schema.Array(Schema.String).annotate({
+      description: "The event_id of each event this look gave up.",
+    }),
+    new: Schema.Int.annotate({ description: "Messages this look took." }),
+    raised: Schema.Int.annotate({ description: "Events the engine took." }),
+    waiting: Schema.Int.annotate({
+      description: "Events still waiting to be raised.",
+    }),
+  }),
 });

@@ -5,36 +5,29 @@ import { SignInRequired } from "connect/contracts";
 import { withConnect } from "connect/testing";
 import type { Sent } from "connect/testing";
 import { Effect, Layer } from "effect";
-import { call, CurrentInvocation, implement, serve } from "iii-effect";
+import { call, CurrentInvocation, serve } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
-import {
-  BackendUnavailable,
-  deliver,
-  NotSupported,
-  Refused,
-} from "messages/backend";
-import type { BackendEvent } from "messages/backend";
+import { BackendUnavailable, NotSupported, Refused } from "messages/backend";
 
 import { attachmentId } from "../src/beeper.ts";
 import * as c from "../src/contracts.ts";
 import { functions } from "../src/functions.ts";
 import { service } from "../src/service.ts";
 import { settings } from "../src/settings.ts";
-import { message, ROOM, route, SMS } from "./stand-in.ts";
+import { ROOM, route, SMS } from "./stand-in.ts";
 
 // The backend with connect standing in: what it asks connect to send, and what it makes of the
 // answers. The answers come from the stand-in Beeper Desktop's routes. No engine, no connect, no
 // Beeper, no token.
-const delivered: (typeof BackendEvent.Type)[] = [];
-const served = serve(
-  ...functions,
-  implement(deliver, ({ events }) => {
-    delivered.push(...events);
-    return Effect.succeed({ delivered: events.length });
-  })
-).pipe(
+const served = serve(...functions).pipe(
   Layer.provide(
-    settings.of({ events: false, mostAttachmentMegabytes: 1, pollSeconds: 15 })
+    settings.of({
+      events: false,
+      mostAttachmentMegabytes: 1,
+      mostWaiting: 100,
+      pollSeconds: 15,
+      raiseAttempts: 5,
+    })
   )
 );
 
@@ -295,40 +288,6 @@ await test("a reminder takes the chat id as messages gave it, and refuses anothe
   );
   assert.ok(refused._tag === "Failure" && refused.failure instanceof Refused);
   assert.deepEqual(foreign.sent, []);
-});
-
-await test("a look hands each new message to the hub once, with its network", async () => {
-  delivered.length = 0;
-  const fresh = message("n1", "a private hello", new Date().toISOString());
-  const answer = (sent: Sent) =>
-    sent.path === "/v1/messages/search"
-      ? {
-          body: {
-            hasMore: false,
-            items: [fresh],
-            newestCursor: null,
-            oldestCursor: null,
-          },
-          status: 200,
-        }
-      : beeper(sent);
-  const { run, sent } = standIn(answer);
-  const result = await run(
-    Effect.gen(function* twice() {
-      const first = yield* call(c.look, {});
-      const second = yield* call(c.look, {});
-      return [first.new, second.new];
-    })
-  );
-  assert.ok(result._tag === "Success");
-  assert.deepEqual(result.success, [1, 0]);
-  assert.deepEqual(
-    delivered.map((each) => [each.kind, each.message_id, each.network]),
-    [["new", "n1", "WhatsApp"]]
-  );
-  const search = sent.find((each) => each.path === "/v1/messages/search");
-  assert.equal(search?.query?.excludeLowPriority, "false");
-  assert.ok(search?.query?.dateAfter !== undefined);
 });
 
 await test("what a chat's network does not allow is refused before Beeper is asked to do it", async () => {

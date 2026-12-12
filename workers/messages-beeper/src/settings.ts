@@ -19,6 +19,22 @@ export const settings = defineSettings({
           "The largest attachment messages::attachments::get hands over; connect's own limit applies too.",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(10))),
+    mostWaiting: Schema.Int.check(
+      Schema.isBetween({ maximum: 1000, minimum: 1 })
+    )
+      .annotate({
+        description:
+          "How many new messages may wait to be passed on at once; past it a look leaves the rest in Beeper and comes back for them once some went out.",
+      })
+      .pipe(Schema.withDecodingDefaultKey(Effect.succeed(100))),
+    raiseAttempts: Schema.Int.check(
+      Schema.isBetween({ maximum: 50, minimum: 1 })
+    )
+      .annotate({
+        description:
+          "How many looks may pass on the same message without knowing it arrived (a timeout, a lost answer) before it is given up and reported as gave_up. A message the engine refused is not counted.",
+      })
+      .pipe(Schema.withDecodingDefaultKey(Effect.succeed(5))),
     pollSeconds: Schema.Int.check(
       Schema.isBetween({ maximum: 600, minimum: 5 })
     )

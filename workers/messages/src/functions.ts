@@ -1,5 +1,6 @@
 // Every function the hub serves.
 import { descriptions } from "./describe.ts";
+import { deliverLive, onMessageLive } from "./events.ts";
 import {
   accountsListLive,
   attachmentsGetLive,
@@ -8,10 +9,8 @@ import {
   chatsListLive,
   chatsOwnCandidatesLive,
   chatsOwnLive,
-  deliverLive,
   getLive,
   listLive,
-  onMessageLive,
   peopleSearchLive,
   searchLive,
 } from "./reads.ts";

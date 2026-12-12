@@ -85,17 +85,13 @@ export const tag = (backend: string) => {
         ? chat
         : { ...chat, last_message: message(each.last_message) };
     },
-    event: (each: Omit<MessageEvent, "backend">): MessageEvent => {
-      const event = {
-        ...each,
-        account: id(each.account),
-        backend,
-        chat: id(each.chat),
-      };
-      return each.message === undefined
-        ? event
-        : { ...event, message: message(each.message) };
-    },
+    event: (each: Omit<MessageEvent, "backend">): MessageEvent => ({
+      ...each,
+      account: id(each.account),
+      backend,
+      chat: id(each.chat),
+      event_id: id(each.event_id),
+    }),
     id,
     message,
   };

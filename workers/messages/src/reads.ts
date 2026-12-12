@@ -1,8 +1,8 @@
-// The hub's reads, and the event: each takes the backend from an id, asks it with the network's
+// The hub's reads: each takes the backend from an id, asks it with the network's
 // id, and puts the backend back on what comes back. A call that names no account asks every
 // backend at once and says which could not answer.
 import { Effect } from "effect";
-import { call, implement } from "iii-effect";
+import { implement } from "iii-effect";
 
 import { ask, gather } from "./backends.ts";
 import * as c from "./contracts.ts";
@@ -204,32 +204,5 @@ export const chatsOwnCandidatesLive = implement(c.chatsOwnCandidates, () =>
     );
     yield* note({ candidates: chats.length });
     return { chats, unanswered: gathered.unanswered };
-  })
-);
-
-export const onMessageLive = implement(c.onMessage, (event) =>
-  note({
-    backend: event.backend,
-    kind: event.kind,
-    network: event.network,
-  }).pipe(Effect.as(event))
-);
-
-export const deliverLive = implement(c.deliver, ({ backend, events }) =>
-  Effect.gen(function* delivering() {
-    const tagged = events.map(tag(backend).event);
-    // One call per event, in order: an observer sees them as the network sent them. One that
-    // fails does not hold up the rest; the count says how many went out.
-    const sent = yield* Effect.all(
-      tagged.map((event) =>
-        call(c.onMessage, event).pipe(
-          Effect.as(1),
-          Effect.catch(() => Effect.succeed(0))
-        )
-      )
-    );
-    const delivered = sent.reduce((sum, each) => sum + each, 0);
-    yield* note({ backend, delivered, failed: tagged.length - delivered });
-    return { delivered };
   })
 );

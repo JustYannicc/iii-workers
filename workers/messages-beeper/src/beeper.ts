@@ -120,7 +120,9 @@ export const pageOf = <S extends Schema.Top>(item: S) =>
  * The model's `schema` read from `fields`: keys whose value is undefined are left out, as its
  * optional keys want, and what is left is decoded, so the result is what the schema says.
  */
-const given = <S extends Schema.Top & { readonly DecodingServices: never }>(
+export const given = <
+  S extends Schema.Top & { readonly DecodingServices: never },
+>(
   schema: S,
   fields: { readonly [K in keyof S["Type"]]?: S["Type"][K] | undefined }
 ): S["Type"] =>

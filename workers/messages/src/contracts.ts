@@ -18,6 +18,7 @@ import {
   Message,
   MessageEvent,
   NoSuchBackend,
+  NotRaised,
   NotSupported,
   NotWhatWasShown,
   Refused,
@@ -30,6 +31,7 @@ export {
   BackendUnavailable,
   BadId,
   NoSuchBackend,
+  NotRaised,
   NotSupported,
   NotWhatWasShown,
   Refused,
@@ -381,12 +383,12 @@ export const storiesPost = defineFunction({
 });
 
 /**
- * The event: a message arrived, changed or went away, on any account. Observe it and filter on
- * `input.kind`, `input.backend`, `input.account` or `input.message.from_me`.
+ * The event: a message arrived, changed or went away, on any account. Ids only: an observer reads
+ * the message with messages::get. Raised at least once; `event_id` says which copies are one.
  */
 export const onMessage = defineFunction({
   description:
-    "Called by messages when a message arrives, is edited or deleted on any account. Observe it, filtering on input.kind or input.account. Only messages calls it.",
+    "Raised by messages when a message arrives, is edited or deleted on any account: ids only, read the message with messages::get. At least once: deduplicate on input.event_id. Observe it, filtering on input.kind or input.account. Only messages calls it.",
   id: "messages::on-message",
   input: MessageEvent,
   output: MessageEvent,
@@ -394,26 +396,35 @@ export const onMessage = defineFunction({
 });
 
 const { backend: _backend, ...eventFields } = MessageEvent.fields;
-/** An event as a backend hands it over: the network's ids, no backend. */
+/**
+ * An event as a backend hands it over: the network's ids, no backend, and an `event_id` the
+ * backend makes from the change alone (for a new message, its chat and id), which the hub puts the
+ * backend in front of.
+ */
 export const BackendEvent = Schema.Struct(eventFields);
 
 /**
- * How a backend hands the hub what happened: the hub puts the backend in front of every id and
- * calls `messages::on-message` once per event.
+ * How a backend hands the hub one event: the hub takes the backend from the engine's name for
+ * the calling worker (`messages-<backend>`), puts it in front of every id and raises
+ * `messages::on-message` through the engine. An answer means the engine took the event; a
+ * failure says whether it surely did not (`landed: "no"`) or may have.
  */
 export const deliver = defineFunction({
   description:
-    "A backend hands the hub new, edited or deleted messages, with its own ids; the hub calls messages::on-message for each. Only backends call it.",
+    "A backend hands the hub one new, edited or deleted message, with its own ids; the hub raises messages::on-message for it through the engine and answers once the engine took it. The backend is the calling worker, as the engine names it (messages-<backend>). Only backends call it.",
+  error: Schema.Union([NotRaised, Refused]),
   guard: {
-    unguarded: "Called only by backends, to pass on what their network sent.",
+    unguarded:
+      "Called only by backends, to pass on what their network sent; the hub refuses any other caller.",
   },
   id: "messages::backends::deliver",
-  input: Schema.Struct({
-    backend: BackendName,
-    events: Schema.Array(BackendEvent),
-  }),
+  input: Schema.Struct({ event: BackendEvent }),
   internal: true,
-  output: Schema.Struct({ delivered: Schema.Int }),
+  output: Schema.Struct({
+    event_id: Schema.String.annotate({
+      description: "The event's id as observers see it, the backend in front.",
+    }),
+  }),
 });
 
 // What approval-gate calls to describe a held write in one line, for the person deciding it

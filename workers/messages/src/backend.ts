@@ -24,6 +24,7 @@ export {
   MessageEvent,
   MessageKind,
   NoSuchBackend,
+  NotRaised,
   NotSupported,
   PageCursors,
   Person,

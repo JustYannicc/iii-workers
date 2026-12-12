@@ -28,7 +28,18 @@ Entry `messages-beeper` in iii's configuration worker. Change it with `configura
 | --- | --- | --- |
 | `events` | `true` | Pass new messages on to `messages::on-message` |
 | `pollSeconds` | `15` | How often Beeper Desktop is asked for new messages |
+| `mostWaiting` | `100` | How many new messages may wait to be passed on at once; past it the rest stay in Beeper until there is room |
+| `raiseAttempts` | `5` | How many looks may pass on a message without knowing it arrived before it is given up as `gave_up` |
 | `mostAttachmentMegabytes` | `10` | The largest attachment handed over, at most 25; connect's own limit applies too |
+
+## Why REST, not Beeper's MCP server
+
+Beeper Desktop has an MCP server of its own (`/v0/mcp`, Streamable HTTP, a Bearer token or OAuth). Its tools, as documented for Beeper Desktop 4.3.326: `search`, `search_chats`, `get_chat`, `search_messages`, `list_messages`, `download_attachment`, `get_accounts`, `search_contacts`, `send_message`, `upload_file`, `start_chat`, `edit_message`, `delete_message`, `react`, `archive_chat`, `set_chat_reminder`, `clear_chat_reminder`, `focus_app`, `search_docs`. A vendor's server comes in through iii's `mcp-client` where it covers what is needed ([docs/mcp-servers.md](https://github.com/JustYannicc/iii-workers/blob/main/docs/mcp-servers.md)); this one does not:
+
+- **Missing operations:** getting one message, marking a chat read or unread, muting, pinning, low priority, renaming, a disappearing timer, creating a group, an attachment's bytes for a caller on another machine (`download_attachment` saves the file on the Desktop machine and answers its path), and any feed of new messages.
+- **Answers shaped for a model:** markdown, message text cut at 1000 characters, `send_message` answering a deeplink rather than the message's id, and no structured output.
+
+So this worker stays on the REST API, and is looked at again when Beeper adds those tools or structured output. An agent may still use Beeper's own MCP server through `mcp-client` beside it.
 
 ## Functions
 
@@ -45,7 +56,14 @@ What only Beeper does, called directly with a chat id as `messages` gave it:
 
 ## Events
 
-Every `pollSeconds` the worker asks Beeper Desktop, through connect, for messages since its last look, and hands each new one to `messages::on-message`, once. Each look is one call of `messages-beeper::events::look`, with its own wide event saying how many were new. Connect carries requests, not sockets, so edits and deletions are not passed on as they happen: `messages::list` shows them.
+Every `pollSeconds` the worker asks Beeper Desktop, through connect, for the messages sent since where it got to, and hands each new one to `messages::backends::deliver`, which raises `messages::on-message` with ids only. Each look is one call of `messages-beeper::events::look`, whose wide event carries counts and codes, never what a message said. Connect carries requests, not sockets, so edits and deletions are not passed on as they happen: `messages::list` shows them.
+
+It follows the events rule of [`watching`](https://github.com/JustYannicc/iii-workers/tree/main/workers/watching#adding-a-service). What it took, where it got to and how often it raised each event live in iii's state (scope `messages-beeper`, key `events`), so a restart neither raises again what was recorded nor loses its place. The first look is the starting point and raises nothing. A look takes what is new into the record by compare-and-set, counting one more attempt for every event waiting, then hands each over through the engine (`{ dispatch: "remote" }`), oldest first, and records by a second compare-and-set which the engine took. Each event carries an `event_id` made of its chat and message id, the same in every copy. Events are **recorded once and delivered at least once**: an observer that must act once deduplicates on `event_id`.
+
+- An event the engine refused (the hub or `messages::on-message` not there, `FORBIDDEN`) never landed: its attempt is given back, and it is raised again at the next look, without bound.
+- One that may have landed (a timeout, a lost answer, a record not written after the raise) keeps its attempt. After `raiseAttempts` it is raised no more: the look reports `gave_up` with its `event_id`, logs a warning, and keeps the id in the record's `given_up`.
+- At most `mostWaiting` events wait at once (`full`): newer messages stay in Beeper, and the cursor moves only past what was taken.
+- Beeper's search pages newest first, and a look reads at most 5 pages. When a stretch is longer, the look takes nothing and the next reads its older half first, so none of it is skipped; a stretch of more messages than a look reads, all sent at the same moment, is the one thing it cannot split (`cut_short`).
 
 ## Attachments
 
@@ -57,7 +75,7 @@ Beeper reaches several networks through bridges those networks did not make. Ins
 
 ## Privacy
 
-Every answer holds other people's messages: the worker keeps them out of traces (`III_DISABLE_TRACE_PAYLOADS=1`) and out of wide events, which carry counts, networks and media types only.
+Every answer holds other people's messages: the worker keeps them out of traces (`III_DISABLE_TRACE_PAYLOADS=1`, set by the worker itself whatever its environment says) and out of wide events, which carry counts, networks and media types only.
 
 ## Answering only the hub
 

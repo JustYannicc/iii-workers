@@ -29,6 +29,7 @@ import {
   send,
   BadId,
   NoSuchBackend,
+  NotRaised,
   NotSupported,
   NeedsPersonApproval,
   callsStart,
@@ -268,6 +269,8 @@ const run = async <A, E>(
     /** The worker the engine names as the caller of the test's calls; none unless given. */
     readonly caller?: string;
     readonly guarded?: boolean;
+    /** What the engine answers instead of running a function, by its id. */
+    readonly engineFails?: Readonly<Record<string, string>>;
     readonly rules?: Rules;
   } = {}
 ) => {
@@ -277,7 +280,24 @@ const run = async <A, E>(
     reason: "a standing rule allows every call",
   };
   const events: WideEvent[] = [];
+  const failing = options.engineFails ?? {};
   const engine = {
+    // The engine refusing a call, or losing its answer, as it reports either to the caller.
+    intercept: (
+      sent: { readonly functionId: string },
+      proceed: Effect.Effect<unknown, CallFailed>
+    ) => {
+      const code = failing[sent.functionId];
+      return code === undefined
+        ? proceed
+        : Effect.fail(
+            new CallFailed({
+              code,
+              functionId: sent.functionId,
+              message: `the engine answered ${code}`,
+            })
+          );
+    },
     name: manifest.name,
     onEvent: (event: WideEvent) => {
       events.push(event);
@@ -461,31 +481,74 @@ await test("a chat and an account of different backends is BadId, before any bac
   assert.deepEqual(asked, []);
 });
 
-await test("a delivered event reaches messages::on-message with the backend on its ids", async () => {
-  const { events, result } = await run(
-    call(deliver, {
-      backend: "alpha",
-      events: [
-        {
-          account: "acc",
-          chat: "room",
-          kind: "new",
-          message: message("m9", "2026-12-01T11:00:00Z"),
-          message_id: "m9",
-          network: "WhatsApp",
-        },
-      ],
-    })
-  );
+const handed = {
+  account: "acc",
+  chat: "room",
+  event_id: "new/room/m9",
+  from_me: false,
+  kind: "new",
+  message_id: "m9",
+  network: "WhatsApp",
+  sent_at: "2026-12-01T11:00:00Z",
+} as const;
+const raisedEvents = (events: readonly WideEvent[]) =>
+  events.filter((event) => event.action === "messages::on-message");
+
+await test("a backend's event is raised as messages::on-message, the backend taken from the engine's name for the caller", async () => {
+  const { events, result } = await run(call(deliver, { event: handed }), {
+    caller: "messages-alpha",
+  });
   assert.ok(result._tag === "Success");
-  assert.equal(result.success.delivered, 1);
-  const fired = events.find((event) => event.action === "messages::on-message");
-  assert.deepEqual(fired?.messages, {
+  assert.equal(result.success.event_id, "alpha:new/room/m9");
+  const fired = raisedEvents(events);
+  assert.equal(fired.length, 1);
+  assert.deepEqual(fired[0]?.messages, {
     backend: "alpha",
     kind: "new",
     network: "WhatsApp",
   });
   assert.ok(!JSON.stringify(events).includes("a private message"));
+});
+
+await test("a backend cannot hand over an event as another: the engine's name for the caller decides", async () => {
+  const { result } = await run(call(deliver, { event: handed }), {
+    caller: "messages-beta",
+  });
+  assert.ok(result._tag === "Success");
+  assert.equal(result.success.event_id, "beta:new/room/m9");
+});
+
+/** A delivery from `options`' caller that must be refused with nothing raised. */
+const refusedFrom = async (options: { readonly caller?: string }) => {
+  const { events, result } = await run(
+    call(deliver, { event: handed }),
+    options
+  );
+  assert.ok(result._tag === "Failure" && result.failure instanceof Refused);
+  assert.deepEqual(raisedEvents(events), []);
+};
+
+await test("an event from a caller the engine does not name, or that is no backend, is refused and nothing is raised", async () => {
+  await refusedFrom({});
+  await refusedFrom({ caller: "some-worker" });
+  await refusedFrom({ caller: "messages" });
+});
+
+/** A delivery whose messages::on-message the engine answers with `code`. */
+const notTaken = async (code: string, landed: "no" | "unknown") => {
+  const { result } = await run(call(deliver, { event: handed }), {
+    caller: "messages-alpha",
+    engineFails: { "messages::on-message": code },
+  });
+  assert.ok(result._tag === "Failure" && result.failure instanceof NotRaised);
+  assert.equal(result.failure.landed, landed);
+  assert.equal(result.failure.event_id, "alpha:new/room/m9");
+};
+
+await test("an event the engine does not take fails the delivery, saying whether it may have landed", async () => {
+  await notTaken("function_not_found", "no");
+  await notTaken("FORBIDDEN", "no");
+  await notTaken("TIMEOUT", "unknown");
 });
 
 await test("a cursor given out for another call is BadId, never passed to a backend as its own", async () => {

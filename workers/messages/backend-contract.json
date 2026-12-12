@@ -3,258 +3,155 @@
     "A backend of messages is a worker named messages-{backend}, {backend} being lowercase letters, digits and dashes, that registers every function below with {backend} replaced, with metadata {\"internal\": true}. The hub finds it by messages-{backend}::accounts::list and calls nothing else of it.",
     "Inputs and outputs carry the network's own ids. The hub puts the backend in front of account, chat and attachment ids and takes it off again; message and person ids stay as the backend gave them, always alongside their chat or account.",
     "An operation the network cannot do still answers, with the NotSupported failure. A failure is returned as the error message, a JSON envelope: {\"iii-effect\": 1, \"origin\": \"<the function's id>\", \"failure\": <one of failure_format>}. Any other error message reaches the caller as a plain failure.",
-    "New, edited and deleted messages are handed to the hub by calling messages::backends::deliver with {\"backend\": \"{backend}\", \"events\": [...]} in the order they happened.",
+    "New, edited and deleted messages are handed to the hub one at a time, in the order they happened, by calling messages::backends::deliver through the engine with {\"event\": {...}}: ids only, never the text, and an event_id made from the change alone (for a new message its chat and id, for an edit something that only grows, such as the edit's time). The hub takes the backend from the engine's name for the calling worker, messages-{backend}, and refuses any other caller.",
+    "An answer means the engine took messages::on-message. A failure with landed \"no\" never reached anyone: hand it over again at the next look without counting the attempt. Any other failure may have landed: count it, and after a number of attempts the backend's README names, give the event up and report it as gave_up. Keep what was handed over, and each event's attempts, in iii's state, so a restart neither loses nor repeats it; events are delivered at least once, never exactly once.",
     "Other people's messages are private: a backend keeps message text and names out of its logs and traces.",
     "A backend answers only the messages hub: it refuses a call whose calling worker, as the engine names it, is not the hub, since every rule a write passes is the hub's."
   ],
   "deliver": {
-    "description": "A backend hands the hub new, edited or deleted messages, with its own ids; the hub calls messages::on-message for each. Only backends call it.",
+    "description": "A backend hands the hub one new, edited or deleted message, with its own ids; the hub raises messages::on-message for it through the engine and answers once the engine took it. The backend is the calling worker, as the engine names it (messages-<backend>). Only backends call it.",
+    "failure_format": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/NotRaisedEncoded"
+        },
+        {
+          "$ref": "#/$defs/RefusedEncoded"
+        }
+      ],
+      "$defs": {
+        "NotRaisedEncoded": {
+          "type": "object",
+          "properties": {
+            "_tag": {
+              "type": "string",
+              "enum": [
+                "NotRaised"
+              ]
+            },
+            "code": {
+              "type": "string"
+            },
+            "event_id": {
+              "type": "string"
+            },
+            "landed": {
+              "type": "string",
+              "enum": [
+                "no",
+                "unknown"
+              ]
+            },
+            "reason": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "_tag",
+            "code",
+            "event_id",
+            "landed",
+            "reason"
+          ],
+          "additionalProperties": true
+        },
+        "RefusedEncoded": {
+          "type": "object",
+          "properties": {
+            "_tag": {
+              "type": "string",
+              "enum": [
+                "Refused"
+              ]
+            },
+            "backend": {
+              "type": "string"
+            },
+            "reason": {
+              "type": "string"
+            },
+            "status": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            }
+          },
+          "required": [
+            "_tag",
+            "backend",
+            "reason"
+          ],
+          "additionalProperties": true
+        }
+      }
+    },
     "id": "messages::backends::deliver",
     "request_format": {
       "type": "object",
       "properties": {
-        "backend": {
-          "type": "string",
-          "pattern": "^[a-z][a-z0-9-]{0,30}$",
-          "description": "A backend, such as beeper."
-        },
-        "events": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "properties": {
-              "account": {
-                "type": "string"
-              },
-              "chat": {
-                "type": "string"
-              },
-              "kind": {
-                "type": "string",
-                "enum": [
-                  "new",
-                  "edited",
-                  "deleted"
-                ]
-              },
-              "message": {
-                "type": "object",
-                "properties": {
-                  "account": {
-                    "type": "string",
-                    "description": "The account that holds the chat."
-                  },
-                  "attachments": {
-                    "type": "array",
-                    "items": {
-                      "type": "object",
-                      "properties": {
-                        "duration_seconds": {
-                          "type": "number"
-                        },
-                        "file_name": {
-                          "type": "string"
-                        },
-                        "height": {
-                          "type": "integer",
-                          "minimum": -9007199254740991,
-                          "maximum": 9007199254740991
-                        },
-                        "id": {
-                          "type": "string",
-                          "description": "What attachments::get takes to fetch its bytes."
-                        },
-                        "kind": {
-                          "type": "string",
-                          "enum": [
-                            "image",
-                            "video",
-                            "audio",
-                            "voice",
-                            "sticker",
-                            "file"
-                          ]
-                        },
-                        "mime_type": {
-                          "type": "string"
-                        },
-                        "size_bytes": {
-                          "type": "integer",
-                          "minimum": -9007199254740991,
-                          "maximum": 9007199254740991
-                        },
-                        "width": {
-                          "type": "integer",
-                          "minimum": -9007199254740991,
-                          "maximum": 9007199254740991
-                        }
-                      },
-                      "required": [
-                        "id",
-                        "kind"
-                      ],
-                      "additionalProperties": true
-                    }
-                  },
-                  "chat": {
-                    "type": "string",
-                    "description": "The chat it is in."
-                  },
-                  "deleted": {
-                    "type": "boolean"
-                  },
-                  "edited_at": {
-                    "type": "string",
-                    "description": "When it was last edited, ISO 8601."
-                  },
-                  "from_me": {
-                    "type": "boolean",
-                    "description": "Whether the account's owner sent it."
-                  },
-                  "id": {
-                    "type": "string",
-                    "description": "The message, within its chat."
-                  },
-                  "kind": {
-                    "type": "string",
-                    "enum": [
-                      "text",
-                      "notice",
-                      "image",
-                      "video",
-                      "voice",
-                      "audio",
-                      "file",
-                      "sticker",
-                      "location",
-                      "other"
-                    ]
-                  },
-                  "reactions": {
-                    "type": "array",
-                    "items": {
-                      "type": "object",
-                      "properties": {
-                        "person": {
-                          "type": "string",
-                          "description": "Who reacted, by their id."
-                        },
-                        "reaction": {
-                          "type": "string",
-                          "description": "The emoji, or the network's key for a custom one."
-                        }
-                      },
-                      "required": [
-                        "person",
-                        "reaction"
-                      ],
-                      "additionalProperties": true
-                    }
-                  },
-                  "reply_to": {
-                    "type": "string",
-                    "description": "The message it answers, within the same chat."
-                  },
-                  "sender": {
-                    "type": "object",
-                    "properties": {
-                      "email": {
-                        "type": "string",
-                        "description": "Their email address, where the network shows one."
-                      },
-                      "id": {
-                        "type": "string",
-                        "description": "Who they are on the network, within the account: what chats::start and the sender filter take."
-                      },
-                      "is_self": {
-                        "type": "boolean",
-                        "description": "Whether this is the account itself."
-                      },
-                      "name": {
-                        "type": "string",
-                        "description": "Their name as the network shows it."
-                      },
-                      "phone": {
-                        "type": "string",
-                        "description": "Their phone number, where the network shows one."
-                      },
-                      "username": {
-                        "type": "string",
-                        "description": "Their handle on the network."
-                      }
-                    },
-                    "required": [
-                      "id"
-                    ],
-                    "additionalProperties": true
-                  },
-                  "sent_at": {
-                    "type": "string",
-                    "description": "When it was sent, ISO 8601."
-                  },
-                  "status": {
-                    "type": "string",
-                    "enum": [
-                      "sent",
-                      "pending",
-                      "failed"
-                    ],
-                    "description": "For a message of the owner's: whether the network has it."
-                  },
-                  "text": {
-                    "type": "string"
-                  },
-                  "unread": {
-                    "type": "boolean"
-                  }
-                },
-                "required": [
-                  "account",
-                  "attachments",
-                  "chat",
-                  "from_me",
-                  "id",
-                  "kind",
-                  "reactions",
-                  "sender",
-                  "sent_at"
-                ],
-                "additionalProperties": true
-              },
-              "message_id": {
-                "type": "string"
-              },
-              "network": {
-                "type": "string"
-              }
+        "event": {
+          "type": "object",
+          "properties": {
+            "account": {
+              "type": "string"
             },
-            "required": [
-              "account",
-              "chat",
-              "kind",
-              "message_id"
-            ],
-            "additionalProperties": true
-          }
+            "chat": {
+              "type": "string"
+            },
+            "event_id": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Stable for this change of this message: the same in every copy of the event, different for every change. Events are raised at least once: an observer that must act once deduplicates on it."
+            },
+            "from_me": {
+              "type": "boolean",
+              "description": "Whether the person sent it, where the backend knows."
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "new",
+                "edited",
+                "deleted"
+              ]
+            },
+            "message_id": {
+              "type": "string"
+            },
+            "network": {
+              "type": "string"
+            },
+            "sent_at": {
+              "type": "string",
+              "description": "When the message was sent, ISO 8601."
+            }
+          },
+          "required": [
+            "account",
+            "chat",
+            "event_id",
+            "kind",
+            "message_id",
+            "sent_at"
+          ],
+          "additionalProperties": true
         }
       },
       "required": [
-        "backend",
-        "events"
+        "event"
       ],
       "additionalProperties": true
     },
     "response_format": {
       "type": "object",
       "properties": {
-        "delivered": {
-          "type": "integer",
-          "minimum": -9007199254740991,
-          "maximum": 9007199254740991
+        "event_id": {
+          "type": "string",
+          "description": "The event's id as observers see it, the backend in front."
         }
       },
       "required": [
-        "delivered"
+        "event_id"
       ],
       "additionalProperties": true
     }

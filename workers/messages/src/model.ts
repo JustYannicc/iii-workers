@@ -168,17 +168,45 @@ export const HistoryCursors = {
   ),
 };
 
-/** The event: a message arrived, changed or went away. */
+/**
+ * The event: a message arrived, changed or went away. Ids only, never what it says or who sent
+ * it: an observer that needs the message reads it with messages::get.
+ */
 export const MessageEvent = Schema.Struct({
   account: Schema.String,
   backend: BackendName,
   chat: Schema.String,
+  event_id: Schema.NonEmptyString.annotate({
+    description:
+      "Stable for this change of this message: the same in every copy of the event, different for every change. Events are raised at least once: an observer that must act once deduplicates on it.",
+  }),
+  from_me: optional(
+    Schema.Boolean.annotate({
+      description: "Whether the person sent it, where the backend knows.",
+    })
+  ),
   kind: Schema.Literals(["new", "edited", "deleted"]),
-  message: optional(Message),
   message_id: Schema.String,
   network: optional(Schema.String),
+  sent_at: said("When the message was sent, ISO 8601."),
 });
 export type MessageEvent = typeof MessageEvent.Type;
+
+/**
+ * The hub did not raise an event a backend handed it. `landed: "no"` when it surely did not
+ * reach observers (the engine refused it, or the hub refused the caller), so the backend hands it
+ * over again without counting the attempt; `"unknown"` when it may have (a timeout, a lost answer).
+ */
+export class NotRaised extends Schema.TaggedError<NotRaised>()("NotRaised", {
+  code: Schema.String,
+  event_id: Schema.String,
+  landed: Schema.Literals(["no", "unknown"]),
+  reason: Schema.String,
+}) {
+  override get message() {
+    return `${this.event_id} was not raised (${this.code}): ${this.reason}`;
+  }
+}
 
 export class NotSupported extends Schema.TaggedError<NotSupported>()(
   "NotSupported",
