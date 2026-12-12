@@ -1,0 +1,283 @@
+// The rules every run keeps, whatever the service worker asks: a person's pace and the site's own
+// paths and origins. What comes back is withheld in withhold.ts.
+import { Effect } from "effect";
+
+import { NotAllowed, SiteUnavailable, TooFast } from "./contracts.ts";
+import type { Site } from "./contracts.ts";
+
+// ── Paths ────────────────────────────────────────────────────────────────────────────────────
+
+/** Whether a path (query aside) matches a pattern: `*` is one segment, a final `**` anything below. */
+export const pathMatches = (pattern: string, path: string): boolean => {
+  const want = pattern.split("/");
+  const have = (path.split("?")[0] ?? "").split("/");
+  for (const [i, part] of want.entries()) {
+    if (part === "**" && i === want.length - 1) {
+      return true;
+    }
+    const got = have[i];
+    if (got === undefined) {
+      return false;
+    }
+    if (part !== "*" && part !== got) {
+      return false;
+    }
+    if (part === "*" && got === "") {
+      return false;
+    }
+  }
+  return want.length === have.length;
+};
+
+/**
+ * A path that means exactly what it says: no dot segments (plain or percent-encoded), no
+ * backslash, no encoded slash, not protocol-relative. Anything else could be checked as one
+ * path and requested as another.
+ */
+export const plainPath = (path: string): boolean => {
+  const bare = path.split("?")[0] ?? "";
+  if (!bare.startsWith("/") || bare.startsWith("//") || path.includes("\\")) {
+    return false;
+  }
+  return bare.split("/").every((segment) => {
+    let decoded: string;
+    try {
+      decoded = decodeURIComponent(segment);
+    } catch {
+      return false;
+    }
+    // `..;` is `..` to servers that strip path parameters (Tomcat, Spring).
+    return (
+      decoded !== "." &&
+      decoded !== ".." &&
+      !/^\.{1,2};/u.test(decoded) &&
+      !/[/\\]/u.test(decoded)
+    );
+  });
+};
+
+/**
+ * The address of `path` on `origin`, checked after the URL is built: it must stay on that
+ * origin with the path that was matched, or nothing is sent.
+ */
+const resolved = (
+  site: Site,
+  origin: string,
+  path: string,
+  what: string
+): Effect.Effect<string, NotAllowed> => {
+  const refuse = (reason: string) =>
+    Effect.fail(new NotAllowed({ reason, site: site.id }));
+  if (!plainPath(path)) {
+    return refuse(`${what} is not a plain path`);
+  }
+  const url = new URL(path, origin);
+  return url.origin === origin && url.pathname === (path.split("?")[0] ?? "")
+    ? Effect.succeed(url.href)
+    : refuse(`${what} does not stay on ${origin}`);
+};
+
+/**
+ * A page of the site from its own description (its sign-in page, the page that shows it is
+ * signed in): on the first origin, or nothing.
+ */
+export const ownPage = (site: Site, pattern: string): string | undefined => {
+  const path = pattern.replace(/\/\*\*$/u, "/").replaceAll("*", "");
+  const home = site.origins[0] ?? "";
+  if (!plainPath(path)) {
+    return undefined;
+  }
+  const url = new URL(path, home);
+  return url.origin === home ? url.href : undefined;
+};
+
+/** The address of a path on the site, or NotAllowed when the site does not list it. */
+export const pageUrl = (site: Site, path: string) =>
+  site.pages.some((p) => pathMatches(p, path))
+    ? resolved(site, site.origins[0] ?? "", path, path.split("?")[0] ?? "")
+    : Effect.fail(
+        new NotAllowed({
+          reason: `${path.split("?")[0]} is not one of the site's pages`,
+          site: site.id,
+        })
+      );
+
+/** A path as a server routes it: no query, no `;parameters`, no trailing slash. */
+const routed = (path: string): string =>
+  (path.split("?")[0] ?? "").split(";")[0]?.replace(/(?<=.)\/+$/u, "") ?? "";
+
+/** Whether two paths reach the same handler, the way most servers route them. */
+const samePath = (pattern: string, path: string): boolean =>
+  pathMatches(routed(pattern), routed(path));
+
+/**
+ * Whether an address is one of the site's token endpoints. web-sessions calls those itself and
+ * keeps what they answer; a caller never does, or it would hold the token.
+ */
+export const isTokenEndpoint = (
+  site: Site,
+  method: string,
+  url: URL
+): boolean =>
+  (site.apis ?? []).some((api) =>
+    (api.auth ?? []).some(
+      (auth) =>
+        "token" in auth &&
+        auth.token.method === method &&
+        (auth.token.origin ?? api.origin) === url.origin &&
+        samePath(auth.token.path, url.pathname)
+    )
+  );
+
+/**
+ * The address of a JSON endpoint, on the host the site declares for it, or NotAllowed when the
+ * site's pages never call it or it is a token endpoint. `origin` picks the host when two declare
+ * the same path.
+ */
+/** The endpoint a call means: the one declared for this method and path (on `origin`). */
+export const endpointOf = (
+  site: Site,
+  method: string,
+  path: string,
+  origin?: string
+) =>
+  site.endpoints.find(
+    (e) =>
+      e.method === method &&
+      pathMatches(e.path, path) &&
+      (origin === undefined || (e.origin ?? site.origins[0]) === origin)
+  );
+
+export const endpointUrl = (
+  site: Site,
+  method: string,
+  path: string,
+  origin?: string
+) => {
+  const found = endpointOf(site, method, path, origin);
+  return found === undefined
+    ? Effect.fail(
+        new NotAllowed({
+          reason: `${method} ${path.split("?")[0]} is not one of the site's endpoints`,
+          site: site.id,
+        })
+      )
+    : resolved(
+        site,
+        found.origin ?? site.origins[0] ?? "",
+        path,
+        `${method} ${path.split("?")[0]}`
+      ).pipe(
+        Effect.flatMap((href) =>
+          isTokenEndpoint(site, method, new URL(href))
+            ? Effect.fail(
+                new NotAllowed({
+                  reason: `${method} ${path.split("?")[0]} is a token endpoint: web-sessions calls it itself, and its answer is never handed on`,
+                  site: site.id,
+                })
+              )
+            : Effect.succeed(href)
+        )
+      );
+};
+
+/** Retry-After as milliseconds: seconds or an HTTP date; the fallback when it is neither. */
+const retryAfterMs = (
+  header: string | undefined,
+  fallbackMs: number
+): number => {
+  if (header === undefined || header.trim() === "") {
+    return fallbackMs;
+  }
+  const seconds = Number(header);
+  if (Number.isFinite(seconds)) {
+    return seconds * 1000;
+  }
+  const at = Date.parse(header);
+  return Number.isNaN(at) ? fallbackMs : Math.max(0, at - Date.now());
+};
+
+/**
+ * A JSON call that got something else (a page, a login form): refused, and none of it returned,
+ * since a page can carry what the JSON never would (a hidden token, the person's details).
+ */
+export const onlyJson = (
+  site: Site,
+  answer: { readonly notJson?: boolean; readonly contentType?: string }
+) =>
+  answer.notJson === true
+    ? Effect.fail(
+        new SiteUnavailable({
+          reason: `the endpoint answered ${answer.contentType ?? "something"} that is not JSON; nothing of it is returned`,
+          site: site.id,
+        })
+      )
+    : Effect.void;
+
+/** A site that says it is being called too often: TooFast, with its Retry-After when it gives one. */
+export const limited = (
+  site: Site,
+  answer: { readonly status: number; readonly retryAfter?: string },
+  fallbackMs: number
+) => {
+  if (answer.status !== 429) {
+    return Effect.void;
+  }
+  const ms = retryAfterMs(answer.retryAfter, fallbackMs);
+  return Effect.fail(
+    new TooFast({ retry_after_ms: Math.round(ms), site: site.id })
+  );
+};
+
+/**
+ * Whether an answer means the session no longer works: refused (401), or sent to sign in. A
+ * redirect (or, from a page, a followed redirect) counts when it goes to the sign-in path, or to
+ * one of the site's origins that serves no endpoint and is not the first: its sign-in provider.
+ * Any other redirect (a trailing slash, a file on a storage host) is an answer. From a page,
+ * which follows no redirect and cannot see where one points, a redirect counts as signed out:
+ * a page endpoint is described at its final address.
+ */
+export const signedOut = (
+  site: Site,
+  answer: {
+    readonly status: number;
+    readonly location?: string;
+    readonly redirected?: boolean;
+    readonly opaque?: boolean;
+  }
+): boolean => {
+  if (answer.status === 401) {
+    return true;
+  }
+  const redirect =
+    (answer.status >= 300 && answer.status < 400) || answer.redirected === true;
+  if (redirect && answer.opaque === true) {
+    return true;
+  }
+  if (!redirect || answer.location === undefined) {
+    return false;
+  }
+  const to = new URL(answer.location);
+  const signIn = site.sign_in?.path;
+  if (signIn !== undefined && pathMatches(signIn, to.pathname)) {
+    return true;
+  }
+  const serves = new Set(
+    site.endpoints.map((e) => e.origin ?? site.origins[0])
+  );
+  return (
+    to.origin !== site.origins[0] &&
+    site.origins.includes(to.origin) &&
+    !serves.has(to.origin)
+  );
+};
+
+/** Every host a site's description names, for checking it is whole. */
+export const hostsOf = (site: Site): readonly string[] => [
+  ...site.origins,
+  ...(site.apis ?? []).map((a) => a.origin),
+];
+
+/** Whether a page the browser ended up on is still the site. */
+export const onSite = (site: Site, origin: string): boolean =>
+  site.origins.includes(origin);

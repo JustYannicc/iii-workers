@@ -1,0 +1,428 @@
+// A call to one of the site's own endpoints as an account (or as a visitor): over HTTP with the
+// session's cookies and the credentials its pages derive, or from inside a signed-in tab. JSON
+// comes back parsed; a download comes back as base64.
+import { Clock, Effect, Option } from "effect";
+import type { Schema } from "effect";
+import { EvlogLogger, implement } from "iii-effect";
+
+import {
+  asUnavailable,
+  callerOf,
+  GUEST,
+  markConnected,
+  markNeeds,
+  routeOf,
+  sessionOf,
+  siteFor,
+  turnOf,
+} from "./account-of.ts";
+import { asAccount, saveChanges } from "./accounts.ts";
+import { headersFor } from "./auth.ts";
+import { BrowserFailed } from "./browser.ts";
+import type { Answer, Browser } from "./browser.ts";
+import { download, json, NotAllowed } from "./contracts.ts";
+import type { NeedsPerson, SiteUnavailable, TooFast } from "./contracts.ts";
+import { callAsSession, plainDownload } from "./http.ts";
+import type { Kind } from "./http.ts";
+import { Pace } from "./pace.ts";
+import { withRenewal } from "./renewal.ts";
+import {
+  endpointOf,
+  endpointUrl,
+  hostsOf,
+  limited,
+  onlyJson,
+  signedOut,
+} from "./rules.ts";
+import { boundTo } from "./saved.ts";
+import { inspect, needsPerson } from "./session.ts";
+import { settings } from "./settings.ts";
+import { Sessions } from "./store.ts";
+import type { Saved, StoreFailed } from "./store.ts";
+import { forgetTokens, tokenHeaders } from "./tokens.ts";
+import { withhold } from "./withhold.ts";
+
+interface Request {
+  readonly site: string;
+  readonly account?: string;
+  readonly guest?: boolean;
+  readonly method: string;
+  readonly path: string;
+  readonly origin?: string;
+  readonly query?: Readonly<Record<string, string>>;
+  readonly body?: unknown;
+  readonly headers?: Readonly<Record<string, string>>;
+}
+
+const callSite = (input: Request, kind: Kind) =>
+  Effect.gen(function* handle() {
+    const log = yield* EvlogLogger;
+    const s = yield* settings.get;
+    const site = yield* siteFor(input.site, "site");
+    // A caller sets only the headers the description lets it set on this endpoint (none by
+    // default), compared in lower case; registration refuses a reserved one there.
+    const declared = new Set(
+      endpointOf(site, input.method, input.path, input.origin)?.headers
+    );
+    const refused = Object.keys(input.headers ?? {}).filter(
+      (name) => !declared.has(name.toLowerCase())
+    );
+    if (refused.length > 0) {
+      return yield* new NotAllowed({
+        reason: `${refused.join(", ")}: not a header the site's description lets a caller set on ${input.method} ${input.path.split("?")[0]}`,
+        site: site.id,
+      });
+    }
+    const callerHeaders = Object.fromEntries(
+      Object.entries(input.headers ?? {}).map(([k, v]) => [k.toLowerCase(), v])
+    );
+    // A GET reads: one with a body is a write in disguise on some servers.
+    if (input.method === "GET" && "body" in input && input.body !== undefined) {
+      return yield* new NotAllowed({
+        reason:
+          "a GET carries no body; a call that changes something uses its own method",
+        site: site.id,
+      });
+    }
+    const rec = yield* callerOf(site, input.account, input.guest);
+    const guest = rec.account === GUEST;
+    log.set({
+      web: {
+        account: rec.account,
+        kind,
+        method: input.method,
+        site: site.id,
+        transport: site.transport ?? "http",
+      },
+    });
+    yield* routeOf(site, rec.account, s);
+    const query = new URLSearchParams(input.query ?? {}).toString();
+    const path = query === "" ? input.path : `${input.path}?${query}`;
+    const url = new URL(
+      yield* endpointUrl(site, input.method, path, input.origin)
+    );
+    const turn = turnOf(site, s);
+    const pace = yield* Pace;
+    const sessions = yield* Sessions;
+    const saved = yield* sessionOf(site, rec);
+    if (site.transport === "page" && !site.origins.includes(url.origin)) {
+      return yield* new NotAllowed({
+        reason: `a page calls only its own origin; ${url.origin} needs transport http`,
+        site: site.id,
+      });
+    }
+    const turnTaken = pace.turn(
+      site.id,
+      rec.account,
+      turn.gapMs,
+      turn.mostWaitMs
+    );
+    const limit = s.most_download_megabytes * 1024 * 1024;
+
+    // A bot wall is a captcha for the person; signed out means nothing for a visitor.
+    const judge = (
+      answer: Answer
+    ): Effect.Effect<
+      void,
+      NeedsPerson | TooFast | NotAllowed | SiteUnavailable
+    > => {
+      // A page follows no redirect, and a file's redirect (a signed storage link) is no sign-out.
+      if (kind === "bytes" && answer.opaque === true) {
+        return Effect.fail(
+          new NotAllowed({
+            reason:
+              "the download redirects, which a page call does not follow: use transport http for this site's files",
+            site: site.id,
+          })
+        );
+      }
+      if (answer.challenged === true) {
+        return Effect.fail(needsPerson(site, rec.account, "captcha"));
+      }
+      if (!guest && signedOut(site, answer)) {
+        forgetTokens(site.id, rec.account);
+      }
+      return !guest && signedOut(site, answer)
+        ? Effect.fail(needsPerson(site, rec.account, "signed_out"))
+        : limited(site, answer, turn.gapMs).pipe(
+            Effect.andThen(onlyJson(site, answer))
+          );
+    };
+
+    // The tokens this call sent: credentials by definition, withheld without guessing.
+    const used: string[] = [];
+    const once = (
+      current: Saved
+    ): Effect.Effect<
+      Answer,
+      | NeedsPerson
+      | NotAllowed
+      | TooFast
+      | SiteUnavailable
+      | BrowserFailed
+      | StoreFailed,
+      Browser | Sessions | Pace | Effect.Services<typeof settings.get>
+    > =>
+      Effect.gen(function* attempt() {
+        yield* boundTo(site, rec.account, current);
+        const nowMs = yield* Clock.currentTimeMillis;
+        const clashes = (derived: Readonly<Record<string, string>>) => {
+          const ours = new Set(
+            Object.keys(derived).map((k) => k.toLowerCase())
+          );
+          return Object.keys(callerHeaders).filter((name) => ours.has(name));
+        };
+        const refuseClash = (names: readonly string[]) =>
+          new NotAllowed({
+            reason: `${names.join(", ")}: set by the site's description, not by the caller`,
+            site: site.id,
+          });
+        const hosts = hostsOf(site);
+        if (site.transport === "page") {
+          return yield* asAccount(site, rec, current, (tab) =>
+            Effect.gen(function* page() {
+              yield* turnTaken;
+              yield* tab.go(`${url.origin}/`);
+              // Where the page landed: a signed-out tab ends on the sign-in page or provider.
+              yield* inspect(tab, site, rec.account, guest);
+              // The tokens the page would fetch, fetched from the page, with its cookies.
+              const tokens = yield* tokenHeaders(
+                site,
+                rec.account,
+                url,
+                (method, at, body, want) =>
+                  turnTaken.pipe(
+                    Effect.andThen(
+                      tab.fetch(method, at.href, body, {
+                        allowed: hosts,
+                        headers: headersFor(site, current, at, nowMs),
+                        want,
+                      })
+                    )
+                  ),
+                nowMs,
+                guest
+              );
+              used.push(...Object.values(tokens));
+              const derived = {
+                ...headersFor(site, current, url, nowMs),
+                ...tokens,
+              };
+              const clash = clashes(derived);
+              if (clash.length > 0) {
+                return yield* refuseClash(clash);
+              }
+              yield* turnTaken;
+              const answer = yield* tab.fetch(
+                input.method,
+                url.href,
+                input.body,
+                {
+                  allowed: hosts,
+                  headers: { ...callerHeaders, ...derived },
+                  kind,
+                  limit,
+                }
+              );
+              if (answer.status === 0) {
+                return yield* new BrowserFailed({
+                  reason:
+                    "the page could not make the call (another origin, or the network)",
+                });
+              }
+              return answer;
+            })
+          );
+        }
+        // Over HTTP: the token endpoints first, then the call, each a turn; cookies the site
+        // sets on the way are kept.
+        let latest = current;
+        const overHttp = (
+          method: string,
+          at: URL,
+          body: unknown,
+          options: Parameters<typeof callAsSession>[5]
+        ) =>
+          turnTaken.pipe(
+            Effect.andThen(
+              callAsSession(site.id, latest, method, at, body, options)
+            ),
+            Effect.map((answer) => {
+              latest = answer.saved;
+              return answer;
+            })
+          );
+        // What the token endpoints rotated (a refresh cookie) is saved at once, whatever happens to
+        // the call after: the old one is already spent.
+        const saveFrom = (base: Saved) =>
+          Effect.suspend(() =>
+            JSON.stringify(latest.cookies) === JSON.stringify(base.cookies)
+              ? Effect.void
+              : saveChanges(site, rec.account, base, latest).pipe(Effect.ignore)
+          );
+        const tokens = yield* tokenHeaders(
+          site,
+          rec.account,
+          url,
+          (method, at, body, want) =>
+            overHttp(method, at, body, {
+              headers: headersFor(site, latest, at, nowMs),
+              want,
+            }),
+          nowMs,
+          guest
+        ).pipe(Effect.ensuring(saveFrom(current)));
+        used.push(...Object.values(tokens));
+        const afterTokens = latest;
+        const derived = { ...headersFor(site, latest, url, nowMs), ...tokens };
+        const clash = clashes(derived);
+        if (clash.length > 0) {
+          return yield* refuseClash(clash);
+        }
+        const answer = yield* overHttp(input.method, url, input.body, {
+          headers: { ...callerHeaders, ...derived },
+          kind,
+          limit,
+        });
+        if (guest || !signedOut(site, answer)) {
+          yield* saveFrom(afterTokens);
+        }
+        return answer;
+      }).pipe(Effect.tap((answer) => judge(answer)));
+
+    const answer = yield* withRenewal(
+      site,
+      rec,
+      saved,
+      turn,
+      once,
+      !guest
+    ).pipe(Effect.catchTag("NeedsPerson", markNeeds(site, rec)));
+    if (rec.state !== "connected") {
+      yield* markConnected(rec);
+    }
+    log.set({ web: { status: answer.status } });
+    // The session as the call left it too: a renewal or a rotated cookie is withheld as well.
+    const after = yield* sessions.read(site.id, rec.account);
+    return {
+      account: rec.account,
+      answer,
+      seen: [saved, ...Option.toArray(after)],
+      used,
+    };
+  }).pipe(
+    Effect.catchTags({
+      BrowserFailed: (e) => Effect.fail(asUnavailable(input.site)(e)),
+      StoreFailed: (e) => Effect.fail(asUnavailable(input.site)(e)),
+    })
+  );
+
+const contentType = (answer: Answer) =>
+  answer.contentType === undefined ? {} : { content_type: answer.contentType };
+
+export const jsonLive = implement(json, (input) =>
+  callSite(input, "json").pipe(
+    Effect.map(({ account, answer, seen, used }) => ({
+      account,
+      body: withhold(seen, answer.body, used),
+      status: answer.status,
+      ...contentType(answer),
+    }))
+  )
+);
+
+const tooLarge = (site: string) =>
+  new NotAllowed({
+    reason: "the file is larger than most_download_megabytes",
+    site,
+  });
+
+const TEXT_TYPES =
+  /^(?:text\/|multipart\/form-data\b|application\/(?:[\w.+-]*[+-])?(?:json|xml|javascript|ecmascript|x-www-form-urlencoded)\b)/iu;
+
+/** Types that say nothing about what the bytes are: the bytes themselves are looked at. */
+const UNSAID = /^(?:application|binary)\/octet-stream\b/iu;
+
+/**
+ * What a download's answer is when it is text rather than a file (JSON, HTML, XML, script):
+ * by its type, or by its first bytes when its type says nothing (none, or octet-stream).
+ */
+const textual = (
+  type: string | undefined,
+  base64: Schema.Json
+): string | undefined => {
+  if (type !== undefined && type !== "" && !UNSAID.test(type)) {
+    return TEXT_TYPES.test(type) ? type.split(";")[0] : undefined;
+  }
+  const head =
+    typeof base64 === "string"
+      ? Buffer.from(base64.slice(0, 88), "base64").toString("utf-8").trimStart()
+      : "";
+  return /^[<{[]/u.test(head)
+    ? `text served as ${type === undefined || type === "" ? "nothing" : (type.split(";")[0] ?? type)}`
+    : undefined;
+};
+
+export const downloadLive = implement(download, (input) =>
+  Effect.gen(function* handle() {
+    const { account, answer } = yield* callSite(
+      { ...input, method: "GET" },
+      "bytes"
+    );
+    if (answer.tooLarge === true) {
+      return yield* tooLarge(input.site);
+    }
+    const site = yield* siteFor(input.site, "site");
+    // A file, never a page or an answer: those carry what withholding would blank.
+    const text = textual(answer.contentType, answer.body);
+    if (text !== undefined) {
+      return yield* new NotAllowed({
+        reason: `the answer is ${text}, not a file; call it with web-sessions::json`,
+        site: input.site,
+      });
+    }
+    const to =
+      answer.location === undefined ? undefined : new URL(answer.location);
+    // A file served from another host by redirect: followed once, carrying nothing of the site.
+    if (
+      answer.status >= 300 &&
+      answer.status < 400 &&
+      to !== undefined &&
+      !hostsOf(site).includes(to.origin)
+    ) {
+      const s = yield* settings.get;
+      const file = yield* plainDownload(
+        input.site,
+        to,
+        s.most_download_megabytes * 1024 * 1024
+      );
+      if (file.bytes === undefined) {
+        return yield* tooLarge(input.site);
+      }
+      const followed = textual(
+        file.contentType,
+        file.bytes.subarray(0, 64).toString("base64")
+      );
+      if (followed !== undefined) {
+        return yield* new NotAllowed({
+          reason: `the file it leads to is ${followed}, not a file`,
+          site: input.site,
+        });
+      }
+      return {
+        account,
+        base64: file.bytes.toString("base64"),
+        status: file.status,
+        ...(file.contentType === undefined
+          ? {}
+          : { content_type: file.contentType }),
+      };
+    }
+    return {
+      account,
+      base64: typeof answer.body === "string" ? answer.body : "",
+      status: answer.status,
+      ...contentType(answer),
+    };
+  })
+);

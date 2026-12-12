@@ -1,0 +1,176 @@
+/* oxlint-disable no-redeclare -- a schema and its type share a name. */
+// The account-facing contracts: listing, signing in, checking and forgetting accounts, and
+// recording what a site's own pages call.
+import { Schema } from "effect";
+import { CallFailed, defineFunction, SecretRef } from "iii-effect";
+
+import {
+  Failure,
+  NeedsPerson,
+  NotAllowed,
+  RouteUnavailable,
+  SiteUnavailable,
+  TooFast,
+  UnknownSite,
+  Why,
+} from "./failures.ts";
+import { AccountName, Guest } from "./fields.ts";
+import { SiteId } from "./site-shape.ts";
+
+export const AccountState = Schema.Struct({
+  account: Schema.String,
+  checked_at: Schema.optionalKey(Schema.String),
+  site: Schema.String,
+  state: Schema.Literals(["connected", "needs_person", "signing_in"]),
+  why: Schema.optionalKey(Why),
+});
+export type AccountState = typeof AccountState.Type;
+
+export const listAccounts = defineFunction({
+  description:
+    "Signed-in web accounts of the sites the calling worker registered (every site for an account manager such as connect), with their state (connected, needs_person and why, signing_in), never their sessions.",
+  guard: { facts: () => ({ effect: "read" }) },
+  id: "web-sessions::accounts::list",
+  input: Schema.Struct({ site: Schema.optionalKey(SiteId) }),
+  output: Schema.Struct({ accounts: Schema.Array(AccountState) }),
+  readOnly: true,
+});
+
+/**
+ * Where a password manager keeps the account's login, by reference; given only when the
+ * person allowed signing in without them. The values are read only to fill the sign-in form.
+ */
+export const Login = Schema.Struct({
+  one_time_code: Schema.optionalKey(
+    SecretRef.annotate({
+      description:
+        "The one-time-code seed (base32 TOTP secret), when the site asks for a code",
+    })
+  ),
+  password: SecretRef,
+  username: SecretRef,
+});
+export type Login = typeof Login.Type;
+
+export const signIn = defineFunction({
+  description:
+    "Starts signing an account in to a site: from the vault when a login is given, else in a browser tab the person finishes in iii's Browser app. Returns at once; the account turns connected or needs_person.",
+  error: Schema.Union([
+    UnknownSite,
+    SiteUnavailable,
+    RouteUnavailable,
+    TooFast,
+    NotAllowed,
+    CallFailed,
+  ]),
+  guard: {
+    facts: ({ account }) => ({ account, effect: "write" }),
+  },
+  id: "web-sessions::accounts::sign-in",
+  input: Schema.Struct({
+    account: AccountName,
+    login: Schema.optionalKey(Login),
+    site: SiteId,
+  }),
+  output: Schema.Struct({
+    how: Schema.String.annotate({
+      description: "What the person does next, if anything",
+    }),
+    state: Schema.Literals(["connected", "signing_in"]),
+    tab: Schema.optionalKey(
+      Schema.String.annotate({
+        description: "The browser tab the person finishes in",
+      })
+    ),
+  }),
+});
+
+export const check = defineFunction({
+  description:
+    "Opens a site as an account to see whether it is still signed in, letting its pages renew the session and saving it; call it shortly before a call that must not wait for a renewal.",
+  error: Failure,
+  guard: { facts: ({ account }) => ({ account, effect: "read" }) },
+  id: "web-sessions::accounts::check",
+  input: Schema.Struct({ account: AccountName, site: SiteId }),
+  output: Schema.Struct({
+    ...AccountState.fields,
+    fresh_until: Schema.optionalKey(
+      Schema.String.annotate({
+        description:
+          "When the first credential the site's API takes runs out, where it says so itself (a token with an expiry); absent when it does not say",
+      })
+    ),
+  }),
+});
+
+export const signOut = defineFunction({
+  description:
+    "Forgets an account's saved session. The site itself is not told.",
+  error: Schema.Union([UnknownSite, SiteUnavailable, NotAllowed, CallFailed]),
+  guard: { facts: ({ account }) => ({ account, effect: "write" }) },
+  id: "web-sessions::accounts::forget",
+  input: Schema.Struct({ account: AccountName, site: SiteId }),
+  output: Schema.Struct({ forgotten: Schema.Boolean }),
+});
+
+export const changed = defineFunction({
+  description:
+    "Event: a web account turned connected or needs_person, or its reason changed. Only web-sessions calls it, and a call from any other worker is refused: observe its successful calls, from the worker web-sessions.",
+  error: NotAllowed,
+  id: "web-sessions::accounts::on-changed",
+  input: AccountState,
+  output: Schema.Struct({}),
+  private: true,
+});
+
+export const Seen = Schema.Struct({
+  count: Schema.Int,
+  method: Schema.String,
+  origin: Schema.String,
+  path: Schema.String.annotate({
+    description:
+      "The path with ids, numbers and tokens replaced by *, query left out",
+  }),
+  statuses: Schema.Array(Schema.Int),
+});
+
+export const discover = defineFunction({
+  description:
+    "Opens a site in a private tab in iii's Browser app, signed in as an account (or as a visitor), and records which JSON endpoints its own pages call while the person uses it; read the list with web-sessions::discoveries::get. For writing a site's description.",
+  error: Schema.Union([
+    UnknownSite,
+    SiteUnavailable,
+    RouteUnavailable,
+    TooFast,
+    NeedsPerson,
+    NotAllowed,
+    CallFailed,
+  ]),
+  guard: { facts: () => ({ effect: "read" }) },
+  id: "web-sessions::discover",
+  input: Schema.Struct({
+    account: Schema.optionalKey(AccountName),
+    guest: Schema.optionalKey(Guest),
+    site: SiteId,
+  }),
+  output: Schema.Struct({ how: Schema.String, tab: Schema.String }),
+});
+
+export const discoveries = defineFunction({
+  description:
+    "What the site's own pages called during the last web-sessions::discover for an account: method, host, path pattern, statuses. Never a body, a header or a query.",
+  error: Schema.Union([UnknownSite, SiteUnavailable, NotAllowed, CallFailed]),
+  guard: { facts: () => ({ effect: "read" }) },
+  id: "web-sessions::discoveries::get",
+  input: Schema.Struct({
+    account: Schema.optionalKey(AccountName),
+    guest: Schema.optionalKey(Guest),
+    site: SiteId,
+  }),
+  output: Schema.Struct({
+    at: Schema.optionalKey(Schema.String),
+    dropped: Schema.Int,
+    seen: Schema.Array(Seen),
+  }),
+  readOnly: true,
+});

@@ -1,0 +1,138 @@
+/* oxlint-disable max-classes-per-file -- the browser, its tab and the way they fail. */
+// One private tab of iii's stock browser, as web-sessions needs it. The interface exists so
+// tests can stand in for the browser; the only implementation (browser-stock.ts) drives `browser::*`.
+import { Context, Schema } from "effect";
+import type { Effect, Option, Scope } from "effect";
+
+import type { Cookie } from "./browser-contracts.ts";
+import type { Field, Target } from "./contracts.ts";
+import type { Area } from "./page-scripts.ts";
+
+export type { Cookie } from "./browser-contracts.ts";
+
+export class BrowserFailed extends Schema.TaggedError<BrowserFailed>()(
+  "BrowserFailed",
+  { reason: Schema.String }
+) {}
+
+export interface Point {
+  readonly x: number;
+  readonly y: number;
+}
+
+/** How a JSON call is made from the page. */
+export interface FetchOptions {
+  readonly headers?: Readonly<Record<string, string>>;
+  readonly kind?: "json" | "bytes";
+  readonly limit?: number;
+  /** Other origins the page may call, with its cookies (the site's own hosts). */
+  readonly allowed?: readonly string[];
+  /** Response headers to hand back, such as a token a site sends in one. */
+  readonly want?: readonly string[];
+}
+
+/** A JSON call's answer, with the Retry-After a site sends when it limits the caller. */
+export interface Answer {
+  readonly status: number;
+  readonly body: Schema.Json;
+  readonly retryAfter?: string;
+  readonly contentType?: string;
+  /** The site's bot wall answered instead of the site (Cloudflare's `cf-mitigated: challenge`). */
+  readonly challenged?: boolean;
+  /** Where a redirect points, absolute; from a page, where the followed redirect ended. */
+  readonly location?: string;
+  /** A page's fetch followed a redirect to `location`. */
+  readonly redirected?: boolean;
+  /** A page's fetch met a redirect it did not follow and cannot see. */
+  readonly opaque?: boolean;
+  /** A JSON call answered with something that is not JSON (a page); its body is not kept. */
+  readonly notJson?: boolean;
+  /** A download larger than the limit: its bytes were not read. */
+  readonly tooLarge?: boolean;
+  /** The response headers that were asked for, where present. */
+  readonly headers?: Readonly<Record<string, string>>;
+}
+
+/** A form field as the page has it: what it is, and where its form sends what is typed. */
+export interface FieldInfo {
+  readonly tag: string;
+  readonly type: string;
+  /** Where the field's form submits, absolute; undefined when it is in no form. */
+  readonly submitsTo?: string;
+}
+
+export interface Requested {
+  readonly method: string;
+  readonly url: string;
+  readonly status?: number;
+  readonly mimeType?: string;
+}
+
+export interface Probe {
+  readonly origin: string;
+  readonly path: string;
+  /** The names of the checks that matched something visible. */
+  readonly matched: readonly string[];
+}
+
+type Run<A> = Effect.Effect<A, BrowserFailed>;
+
+export interface Tab {
+  /** The tab's id at the browser worker. Never leaves web-sessions but for a person's sign-in. */
+  readonly id: string;
+  readonly go: (url: string) => Run<string>;
+  readonly locate: (
+    target: Target,
+    select: boolean
+  ) => Run<Option.Option<Point>>;
+  readonly click: (at: Point) => Run<void>;
+  readonly type: (text: string) => Run<void>;
+  readonly press: (key: string) => Run<void>;
+  readonly choose: (target: Target, option: string) => Run<boolean>;
+  readonly read: (
+    each: string | undefined,
+    fields: Readonly<Record<string, Field>>
+  ) => Run<Schema.Json>;
+  readonly fetch: (
+    method: string,
+    url: string,
+    body: unknown,
+    options?: FetchOptions
+  ) => Run<Answer>;
+  readonly probe: (
+    checks: Readonly<Record<string, readonly string[]>>
+  ) => Run<Probe>;
+  /**
+   * What the first element matching `css` is as a form field: its tag, its type, and where its
+   * form submits (absolute; the page itself for a form with no action), or none.
+   */
+  readonly field: (css: string) => Run<Option.Option<FieldInfo>>;
+  /** The current origin's localStorage or sessionStorage. */
+  readonly storage: (area: Area) => Run<Readonly<Record<string, string>>>;
+  readonly setStorage: (
+    area: Area,
+    entries: Readonly<Record<string, string>>
+  ) => Run<void>;
+  /** The cookies the current page can see. */
+  readonly cookies: Run<readonly Cookie[]>;
+  readonly setCookies: (cookies: readonly Cookie[]) => Run<void>;
+  /** What the tab's pages requested: method, address, status and type, never a body. */
+  readonly requests: Run<{
+    readonly dropped: number;
+    readonly entries: readonly Requested[];
+  }>;
+  /** Waits for a person to press continue in the page; true when they did. */
+  readonly handoff: (instructions: string, timeoutMs: number) => Run<boolean>;
+}
+
+export interface BrowserShape {
+  /** A private tab with its own cookie jar, closed when the scope ends. */
+  readonly open: (options: {
+    readonly visible: boolean;
+    readonly ttlMs: number;
+  }) => Effect.Effect<Tab, BrowserFailed, Scope.Scope>;
+}
+
+export class Browser extends Context.Service<Browser, BrowserShape>()(
+  "web-sessions/Browser"
+) {}

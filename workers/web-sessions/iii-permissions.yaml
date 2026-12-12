@@ -1,0 +1,28 @@
+# Agent permissions for the web-sessions worker. First match wins; no match needs approval.
+#
+# Agents act on a website through its service worker's functions, never through these: every
+# function here acts on a site as a person's account, signs one in or forgets it, or reads what a
+# person's browsing called. A person connects and forgets accounts on Connect's page.
+#
+# No process loads this file at runtime. What holds is agent-guard, whose default deny list has
+# `web-sessions::*`, and web-sessions' own check that a call comes from the worker that
+# registered the site (or Connect, for the account functions). This file records the posture.
+version: 1
+
+rules:
+  # Re-reads the worker's settings; only the configuration worker's event should run it.
+  - "!web-sessions::on-config-change"
+  # An event: only this worker raises it.
+  - "!web-sessions::accounts::on-changed"
+  # For service workers only.
+  - "!web-sessions::run"
+  - "!web-sessions::json"
+  - "!web-sessions::download"
+  - "!web-sessions::sites::register"
+  # For Connect and service workers: a person's accounts.
+  - "!web-sessions::accounts::list"
+  - "!web-sessions::accounts::sign-in"
+  - "!web-sessions::accounts::check"
+  - "!web-sessions::accounts::forget"
+  - "!web-sessions::discover"
+  - "!web-sessions::discoveries::get"
