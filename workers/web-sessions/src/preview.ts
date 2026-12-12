@@ -14,16 +14,17 @@ import { NotAsAgreed } from "./contracts.ts";
 import type { Intent, Step } from "./contracts.ts";
 
 /** JSON with every object's keys in order, so equal values always hash alike. */
-const canonical = (value: unknown): string => {
+export const canonical = (value: unknown): string => {
   if (value === null || typeof value !== "object") {
     return JSON.stringify(value);
   }
   if (Array.isArray(value)) {
     return `[${value.map(canonical).join(",")}]`;
   }
-  const entries = Object.entries(value).toSorted(([a], [b]) =>
-    a < b ? -1 : 1
-  );
+  // A key without a value is no key, as it is once the value has been through JSON.
+  const entries = Object.entries(value)
+    .filter(([, v]) => v !== undefined)
+    .toSorted(([a], [b]) => (a < b ? -1 : 1));
   return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${canonical(v)}`).join(",")}}`;
 };
 

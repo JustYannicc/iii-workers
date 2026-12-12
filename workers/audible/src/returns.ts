@@ -99,7 +99,11 @@ export const previewReturnLive = implement(
       );
       const answer = yield* site.run({
         ...accountOf(account),
-        intent: { write: wordsOf({ account, asin, reason, ...shown }) },
+        // Still on web-sessions' old path (its list in check:worker): see its README's Writes.
+        intent: {
+          legacy: true,
+          write: wordsOf({ account, asin, reason, ...shown }),
+        },
         steps: returnSteps(asin, reason),
       });
       const preview = answer.previews?.[PREVIEW];
@@ -125,7 +129,7 @@ const Confirmation = Schema.Struct({ message: Schema.String });
 
 export const returnBookLive = implement(returnBook, (input) =>
   Effect.gen(function* returning() {
-    yield* requirePersonApproval(returnBook);
+    const proof = yield* requirePersonApproval(returnBook);
     const { account, asin, paid, preview, reason, title } = input;
     yield* note({ asin, reason });
     const { site } = yield* websiteFor(account);
@@ -133,7 +137,12 @@ export const returnBookLive = implement(returnBook, (input) =>
     const answer = yield* site
       .run({
         ...accountOf(account),
-        intent: { approved: { [PREVIEW]: preview }, write: wordsOf(input) },
+        intent: {
+          approved: { [PREVIEW]: preview },
+          legacy: true,
+          proof,
+          write: wordsOf(input),
+        },
         steps,
       })
       .pipe(

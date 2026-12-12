@@ -51,8 +51,8 @@ export const previewAddExperienceByFormLive = implement(
 
 export const addExperienceByFormLive = implement(addExperienceByForm, (input) =>
   Effect.gen(function* saveRole() {
-    yield* requirePersonApproval(addExperienceByForm);
-    return yield* roleByForm(input);
+    const proof = yield* requirePersonApproval(addExperienceByForm);
+    return yield* roleByForm({ ...input, proof });
   })
 );
 
@@ -80,7 +80,7 @@ export const previewAddEducationByFormLive = implement(
 
 export const addEducationByFormLive = implement(addEducationByForm, (input) =>
   Effect.gen(function* saveSchool() {
-    yield* requirePersonApproval(addEducationByForm);
-    return yield* schoolByForm(input);
+    const proof = yield* requirePersonApproval(addEducationByForm);
+    return yield* schoolByForm({ ...input, proof });
   })
 );

@@ -72,5 +72,11 @@
 {"id": "migros::list::to-cart", "to": "nobody_else", "why": "Copies one of the person's own shopping lists into their cart; nothing is bought and nobody is told."},
 {"id": "migros::order::reorder", "to": "nobody_else", "why": "Copies a past order's products into the person's own cart; nothing is bought and nobody is told."},
 {"id": "migros::slot::unwatch", "to": "nobody_else", "why": "Ends a slot watch, the worker's own state; it reaches nobody."},
-{"id": "migros::slot::watch", "to": "nobody_else", "why": "Starts a slot watch, the worker's own state; it reaches nobody."}
+{"id": "migros::slot::watch", "to": "nobody_else", "why": "Starts a slot watch, the worker's own state; it reaches nobody."},
+{"id": "web-sessions::accounts::check", "to": "nobody_else", "why": "Opens the person's own account to see whether it is still signed in and saves the session it renewed; nobody else is told."},
+{"id": "web-sessions::accounts::forget", "to": "nobody_else", "why": "Forgets the person's own saved session; the site is not told."},
+{"id": "web-sessions::accounts::sign-in", "to": "nobody_else", "why": "Signs the person's own account in, from the vault or by the person in a tab; nothing is sent to anyone."},
+{"id": "web-sessions::discover", "to": "nobody_else", "why": "Opens the person's own account for them in a tab and keeps which endpoints its pages call; nothing is sent."},
+{"id": "web-sessions::download", "to": "readOnly", "why": "Fetches with GET a file the account's pages offer; nothing changes."},
+{"id": "web-sessions::sites::register", "to": "nobody_else", "why": "Writes web-sessions' own record of a site's description; no account is touched."}
 ]

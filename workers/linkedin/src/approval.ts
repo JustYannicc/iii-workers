@@ -13,6 +13,7 @@ import { createHash } from "node:crypto";
 
 import { Effect, Schema } from "effect";
 import { EvlogLogger } from "iii-effect";
+import type { ApprovalSpec, PersonApproved } from "person-approval";
 import { NotAsAgreed } from "web-sessions/site";
 import type { Step } from "web-sessions/site";
 
@@ -50,6 +51,8 @@ export const previewName = (change: Change): string =>
 export interface Asked {
   readonly account?: string;
   readonly approved?: Readonly<Record<string, string>>;
+  /** The person's approval the save's handler asked for; web-sessions refuses a save without it. */
+  readonly proof?: PersonApproved<ApprovalSpec>;
 }
 
 const Shown = Schema.Record(Schema.String, Schema.NullOr(Schema.String));
@@ -80,10 +83,16 @@ export const send = <E, R>(
     });
     const done = yield* runOnLinkedIn({
       ...asAccount(input.account),
+      // web-sessions' old path (legacy), until this worker moves to its approvedWrite.
       intent:
         approved === undefined
-          ? { write: change.change }
-          : { approved, write: change.change },
+          ? { legacy: true, write: change.change }
+          : {
+              approved,
+              legacy: true,
+              proof: input.proof,
+              write: change.change,
+            },
       steps,
     });
     if (done.stopped !== "preview") {

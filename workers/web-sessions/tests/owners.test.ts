@@ -9,8 +9,8 @@ import { testLayer } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 
 import { authorise, Operator, parseOwners, registerAs } from "../src/owners.ts";
+import { fakeSecrets } from "../src/testing/secrets.ts";
 import { asWorker } from "./harness.ts";
-import { fakeSecrets } from "./secrets.ts";
 import { describeStandIn } from "./stand-in/site.ts";
 
 const operator = { managers: ["connect"], owners: {} };

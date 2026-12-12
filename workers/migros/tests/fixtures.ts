@@ -11,7 +11,7 @@ import type {
 } from "iii-effect";
 import { GateStandIn } from "person-approval/testing";
 import { json } from "web-sessions/contracts";
-import type { Failure } from "web-sessions/site";
+import type { CallFailure } from "web-sessions/contracts";
 
 import manifest from "../package.json" with { type: "json" };
 import { placeOrder, watchJob } from "../src/contracts.ts";
@@ -59,7 +59,7 @@ export const withShop = async <A, E>(
      */
     readonly webSessions?: (
       input: typeof json.input.Type
-    ) => Effect.Effect<typeof json.output.Type, typeof Failure.Type>;
+    ) => Effect.Effect<typeof json.output.Type, typeof CallFailure.Type>;
   } = {}
 ) => {
   const shop = options.shop ?? makeShop({ today: TODAY });

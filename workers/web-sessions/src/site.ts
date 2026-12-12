@@ -1,16 +1,22 @@
 // What a service worker imports (`web-sessions/site`) to act on its website as an account:
 // describe the site once, register it when the worker starts, run steps, call endpoints.
 // The service worker is never given a session, a cookie or a password.
-import { Effect, Layer, Schedule, Schema } from "effect";
+import { Effect, Layer, Ref, Schedule, Schema } from "effect";
 import { call } from "iii-effect";
+import type { CallOptions } from "iii-effect";
+import type { ApprovalSpec, PersonApproved } from "person-approval";
 
+import { approvedWriteOf, wireIntent } from "./approval.ts";
+import type { ApprovedWrite, KitIntent } from "./approval.ts";
 import { CONTRACT, download, json, register, run } from "./contracts.ts";
 import type { Site } from "./contracts.ts";
 
 export {
   Failure,
+  MaybeDone,
   NeedsPerson,
   NotAllowed,
+  NotAllowedCode,
   NotAsAgreed,
   PageChanged,
   RouteUnavailable,
@@ -19,6 +25,12 @@ export {
   UnknownSite,
 } from "./contracts.ts";
 export type { Field, Intent, Site, Step, Target } from "./contracts.ts";
+export type {
+  ApprovedIntent,
+  ApprovedWrite,
+  KitIntent,
+  LegacyIntent,
+} from "./approval.ts";
 
 /** A result that is not what the service worker expected: its schema or the site changed. */
 export class UnexpectedPage extends Schema.TaggedError<UnexpectedPage>()(
@@ -39,8 +51,19 @@ export const defineSite = (site: Site) => ({
    * its read and json steps under their names. `intent` says whether it changes anything; a
    * write says exactly what, and the service worker's own function must be a write too.
    */
-  run: (input: Omit<typeof run.input.Type, "site">) =>
-    call(run, { ...input, site: site.id }),
+  run: (
+    input: Omit<typeof run.input.Type, "site" | "intent"> & {
+      /** A read, a write to show the person, one `approvedWrite` built, or a write on the old path. */
+      readonly intent: KitIntent;
+    },
+    /** How long to wait for web-sessions' answer, when a run's worst case is longer than the engine's default. */
+    options?: CallOptions
+  ) =>
+    wireIntent(site.id, input.intent).pipe(
+      Effect.flatMap((intent) =>
+        call(run, { ...input, intent, site: site.id }, options)
+      )
+    ),
 
   /** One of the site's own JSON endpoints, as the account (or a visitor), with no page. */
   json: (input: Omit<typeof json.input.Type, "site">) =>
@@ -49,6 +72,17 @@ export const defineSite = (site: Site) => ({
   /** A file the site's pages offer (a ticket's PDF, a receipt), as base64. */
   download: (input: Omit<typeof download.input.Type, "site">) =>
     call(download, { ...input, site: site.id }),
+
+  /**
+   * The intent of a write that goes ahead only if the page shows exactly the facts the person
+   * approved: `shows`, by preview, rebuilt from the spend or send function's own arguments, with
+   * the same steps and words as the preview run. A spend needs one preview that names the total
+   * the person pays, carried in `shows`. web-sessions proves only that the page showed these
+   * facts in this run: the handler calls `requirePersonApproval` first (person-approval), or the
+   * write is not protected.
+   */
+  approvedWrite: (proof: PersonApproved<ApprovalSpec>, input: ApprovedWrite) =>
+    approvedWriteOf(site.id, proof, input),
 
   /** Decode one result with the service worker's own schema; a mismatch is UnexpectedPage. */
   as:
@@ -60,22 +94,33 @@ export const defineSite = (site: Site) => ({
         Effect.mapError(() => new UnexpectedPage({ site: site.id, what }))
       ),
 
-  /** Registers the site when the worker starts; repeated until web-sessions answers. */
+  /**
+   * Registers the site when the worker starts; repeated every 5 seconds until web-sessions
+   * answers. Why it is not answering is logged once, and again only when the reason changes.
+   */
   registered: Layer.effectDiscard(
-    call(register, { ...site, contract: CONTRACT }).pipe(
-      Effect.tapError((failure) =>
-        Effect.logWarning(
-          `web-sessions is not answering yet: ${failure.message}`
-        )
-      ),
-      Effect.retry({
-        schedule: Schedule.spaced("5 seconds"),
-        while: (failure) =>
-          failure._tag === "CallFailed" || failure._tag === "SiteUnavailable",
-      }),
-      Effect.catchTag("NotAllowed", ({ message }) => Effect.logError(message)),
-      Effect.forkScoped
-    )
+    Effect.gen(function* registering() {
+      const said = yield* Ref.make("");
+      return yield* call(register, { ...site, contract: CONTRACT }).pipe(
+        Effect.tapError((failure) =>
+          Ref.getAndSet(said, failure.message).pipe(
+            Effect.flatMap((before) =>
+              before === failure.message
+                ? Effect.void
+                : Effect.logWarning(
+                    `web-sessions is not answering yet: ${failure.message}`
+                  )
+            )
+          )
+        ),
+        Effect.retry({
+          schedule: Schedule.spaced("5 seconds"),
+          while: (failure) =>
+            failure._tag === "CallFailed" || failure._tag === "SiteUnavailable",
+        }),
+        Effect.catchTag("NotAllowed", ({ message }) => Effect.logError(message))
+      );
+    }).pipe(Effect.forkScoped)
   ),
 
   site,

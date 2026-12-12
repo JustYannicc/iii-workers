@@ -6,7 +6,6 @@
 // named, every call fails with ExitNodeRequired and nothing is sent, unless the operator allows
 // the engine's own address outright (`LINKEDIN_ALLOW_ENGINE_ADDRESS=1`).
 import { Config, Context, Effect, Layer } from "effect";
-import type { run } from "web-sessions/contracts";
 
 import { ExitNodeRequired } from "./exit-node.ts";
 import { linkedin } from "./site.ts";
@@ -56,12 +55,11 @@ export const requiredRoute = Effect.gen(function* routeOf() {
   return yield* new ExitNodeRequired({ variable: "LINKEDIN_EGRESS_ROUTE" });
 });
 
-/** A run as this worker asks for it: web-sessions' run without the site, built field by field. */
+/** A run as this worker asks for it: the kit's run, built field by field. */
 type Run = {
-  -readonly [K in keyof Omit<typeof run.input.Type, "site">]: Omit<
-    typeof run.input.Type,
-    "site"
-  >[K];
+  -readonly [K in keyof Parameters<typeof linkedin.run>[0]]: Parameters<
+    typeof linkedin.run
+  >[0][K];
 };
 
 /** One run on LinkedIn, held to the machine's egress route, or refused when it names none. */

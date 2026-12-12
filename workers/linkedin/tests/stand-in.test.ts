@@ -32,10 +32,10 @@ import { paceWith } from "../../web-sessions/src/pace.ts";
 import { settings as kitSettings } from "../../web-sessions/src/settings.ts";
 // oxlint-disable-next-line import/no-relative-packages -- as above
 import { memorySessions } from "../../web-sessions/src/store.ts";
+// oxlint-disable-next-line import/no-relative-packages -- iii's secrets worker in memory, as the kit tests on
+import { fakeSecrets } from "../../web-sessions/src/testing/secrets.ts";
 // oxlint-disable-next-line import/no-relative-packages -- the kit's own test settings
 import { defaults as kitDefaults } from "../../web-sessions/tests/harness.ts";
-// oxlint-disable-next-line import/no-relative-packages -- iii's secrets worker in memory, as the kit tests on
-import { fakeSecrets } from "../../web-sessions/tests/secrets.ts";
 import manifest from "../package.json" with { type: "json" };
 import {
   addEducationByForm,
@@ -169,7 +169,7 @@ const engine = (
         )
       )
     );
-    assert.deepEqual(registered, { contract: 1, site: "linkedin" });
+    assert.deepEqual(registered, { contract: 2, site: "linkedin" });
     const out = ok(
       await asConnect(
         asWorker(

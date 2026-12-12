@@ -1,7 +1,7 @@
 // One run on luma.com through web-sessions, and reading what it returns: text, records, lists.
 import { Effect, Schema } from "effect";
-import { call } from "iii-effect";
-import { run, SiteUnavailable } from "web-sessions/contracts";
+import type { run } from "web-sessions/contracts";
+import { SiteUnavailable } from "web-sessions/contracts";
 
 import { UnexpectedPage } from "./contracts.ts";
 import { luma } from "./site.ts";
@@ -13,14 +13,14 @@ type RunInput = Parameters<typeof luma.run>[0];
  * checkout and Luma taking it. Its own failure to answer is the caller's to read.
  */
 export const actOn = (input: RunInput) =>
-  call(run, { ...input, site: luma.site.id }, { timeout: "3 minutes" });
+  luma.run(input, { timeout: "3 minutes" });
 
 /**
  * One run that changes nothing, with time for web-sessions' own wait for the account's turn (30 s)
  * and a page load; web-sessions not answering is the site being unavailable.
  */
 export const runOn = (input: RunInput) =>
-  call(run, { ...input, site: luma.site.id }, { timeout: "90 seconds" }).pipe(
+  luma.run(input, { timeout: "90 seconds" }).pipe(
     Effect.catchTag("CallFailed", ({ message }) =>
       Effect.fail(
         new SiteUnavailable({

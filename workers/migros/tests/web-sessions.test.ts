@@ -4,8 +4,7 @@ import { test } from "node:test";
 import { Effect, Schema } from "effect";
 import { call } from "iii-effect";
 import type { CallFailed } from "iii-effect";
-import type { json } from "web-sessions/contracts";
-import type { Failure } from "web-sessions/site";
+import type { CallFailure, json } from "web-sessions/contracts";
 import {
   NeedsPerson as SessionNeedsPerson,
   NotAllowed,
@@ -75,7 +74,7 @@ await test("the catalogue goes through web-sessions as a visitor, the cart as th
   assert.equal(lists?.guest, undefined);
 });
 
-const failing = (failure: typeof Failure.Type) => (_input: Asked) =>
+const failing = (failure: typeof CallFailure.Type) => (_input: Asked) =>
   Effect.fail(failure);
 
 await test("web-sessions' failures become this worker's own", async () => {
