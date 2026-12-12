@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { Effect, Exit } from "effect";
+import { Effect, Exit, Option } from "effect";
 
 import { findAccount, onOf, services, signsInAt } from "../src/accounts.ts";
 import { sendAs } from "../src/api.ts";
@@ -43,6 +43,13 @@ const member = (id: string, name: string, scope: string): OAuthService => ({
 });
 const mail = member("mail", "Mail", "mail.read");
 const files = member("files", "Files", "files.read");
+// A service that signs in only with an app the operator sets.
+const operated: OAuthService = {
+  ...provider.service,
+  auth: { ...provider.service.auth, client: { type: "operator" } },
+  id: "desk",
+  name: "Desk",
+};
 
 const register = (...all: readonly Service[]) =>
   Effect.forEach(all, (service) => services.set(service.id, service), {
@@ -146,12 +153,6 @@ await test("a service whose scopes the person did not grant stays off, and the p
 
 await test("a service that needs an operator's app cannot be signed in to until one is set", async () => {
   provider.person = ADA;
-  const operated: OAuthService = {
-    ...provider.service,
-    auth: { ...provider.service.auth, client: { type: "operator" } },
-    id: "desk",
-    name: "Desk",
-  };
   const world = makeWorld();
   const { close, run } = open(world);
   const before = await run(
@@ -472,12 +473,6 @@ await test("a key sent as basic auth goes with the user the person gave", async 
 
 await test("an operator's app is used only at the issuer it was registered with", async () => {
   provider.person = ADA;
-  const operated: OAuthService = {
-    ...provider.service,
-    auth: { ...provider.service.auth, client: { type: "operator" } },
-    id: "desk",
-    name: "Desk",
-  };
   // The same service re-registered to sign in somewhere else.
   const moved: OAuthService = {
     ...operated,
@@ -637,14 +632,39 @@ await test("a client of the person's own gets its token by itself, and a fresh o
   );
 });
 
+await test("listing the apps writes nothing; one set before it was bound is bound at its first sign-in", async () => {
+  const world = makeWorld();
+  world.secrets.set("DESK_CLIENT_SECRET", "s3cret");
+  const { close, run } = open(world);
+  const exit = await run(
+    Effect.gen(function* unbound() {
+      yield* register(operated);
+      yield* operatorClients.set("desk", {
+        client_id: "operator-client",
+        client_secret: "secret://DESK_CLIENT_SECRET",
+      });
+      const listed = yield* listClientsLive.handler({});
+      const afterList = yield* operatorClients.get("desk");
+      yield* (yield* SignIns).begin(operated, "main");
+      const afterSignIn = yield* operatorClients.get("desk");
+      return { afterList, afterSignIn, listed };
+    })
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit));
+  const { afterList, afterSignIn, listed } = exit.value;
+  assert.equal(
+    listed.clients.find(({ suite }) => suite === "desk")?.state,
+    "set"
+  );
+  assert.ok(Option.isSome(afterList));
+  assert.equal(afterList.value.signs_in_at, undefined);
+  assert.ok(Option.isSome(afterSignIn));
+  assert.equal(afterSignIn.value.signs_in_at, signsInAt(operated.auth));
+});
+
 await test("an operator's app is not used where the token endpoint moved, though the issuer did not", async () => {
   provider.person = ADA;
-  const operated: OAuthService = {
-    ...provider.service,
-    auth: { ...provider.service.auth, client: { type: "operator" } },
-    id: "desk",
-    name: "Desk",
-  };
   const origin = provider.service.auth.issuer;
   const moved: OAuthService = {
     ...operated,

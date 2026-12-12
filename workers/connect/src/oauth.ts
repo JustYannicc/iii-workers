@@ -114,32 +114,43 @@ export const operatorSet = Effect.fnUntraced(function* operatorSet(
   if (service.site !== undefined) {
     return Option.isSome(yield* operatorClients.get(suiteOf(service)));
   }
-  return Option.isSome(yield* operatorFor(service));
+  return Option.isSome(yield* operatorAt(service));
 });
 
-/** The operator's app for a service, if one is set for the issuer the service signs in at. */
+/**
+ * The operator's app for where a service signs in, or an older one with no `signs_in_at`. Reads
+ * only, so a list or a page that shows it binds nothing; `operatorFor` binds it.
+ */
+const operatorAt = Effect.fnUntraced(function* operatorAt(service: Service) {
+  const at = signedInAt(service);
+  return (yield* operatorClients.get(suiteOf(service))).pipe(
+    Option.filter(
+      ({ signs_in_at: bound }) =>
+        at !== undefined && (bound === undefined || bound === at)
+    )
+  );
+});
+
+/**
+ * The operator's app for a service, to sign in or renew with. An app set before where it signs in
+ * was kept is bound here, as an account is at its first renewal.
+ */
 export const operatorFor = Effect.fnUntraced(function* operatorFor(
   service: Service
 ) {
-  const operator = yield* operatorClients.get(suiteOf(service));
-  if (Option.isNone(operator)) {
-    return operator;
-  }
+  const operator = yield* operatorAt(service);
   const at = signedInAt(service);
-  // An app set before this was kept is bound where it is first used, as an account is at its
-  // first renewal.
-  if (operator.value.signs_in_at === undefined && at !== undefined) {
+  if (
+    Option.isSome(operator) &&
+    operator.value.signs_in_at === undefined &&
+    at !== undefined
+  ) {
     yield* operatorClients.set(suiteOf(service), {
       ...operator.value,
       signs_in_at: at,
     });
-    return operator;
   }
-  return operator.pipe(
-    Option.filter(
-      ({ signs_in_at: bound }) => bound !== undefined && bound === at
-    )
-  );
+  return operator;
 });
 export const operatorClients = collection(
   "connect.operator-clients",
