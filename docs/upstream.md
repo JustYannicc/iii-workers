@@ -17,11 +17,11 @@ Every entry was checked against iii `ba3b5fe` (0.28.0-rc.4), iii-hq/workers `50b
 | Status                    | Entries |
 | ------------------------- | ------: |
 | Filed                     |      23 |
-| To file as a pull request |      97 |
+| To file as a pull request |      98 |
 | To file as an issue       |      19 |
 | Ours, not upstream        |      20 |
 | Withdrawn                 |      13 |
-| **All**                   | **172** |
+| **All**                   | **173** |
 
 | Filing | Entry | State |
 | --- | --- | --- |
@@ -805,6 +805,12 @@ Status: **filed** [iii-hq/workers#2113](https://github.com/iii-hq/workers/pull/2
 Review (11 December): the maintainer comment taken: the README says the callback needs a private network, not an exposed port (`0c46c6a53`).
 
 `III_MCP_CLIENT_PUBLIC_URL` puts the redirect URI where browsers reach the http worker, so a sign-in from another machine comes back to the engine. Until it is released, a build of `main` with it runs under the stock name.
+
+### `mcp-client`: sign requests per call through a credential provider
+
+Status: **pr** to iii-hq/workers (`mcp-client`).
+
+AWS's managed MCP server takes requests signed with SigV4, as a role chosen per call, with credentials that last hours. `mcp-client`'s `auth` is one fixed credential per server entry (`bearer`, `client_credentials`, `oauth`), so it cannot carry such a server. The change: an `auth` kind `provider` that names a function (`{"type": "provider", "function": "<id>", "args": {…}}`) which `mcp-client` calls for every outgoing request with the request's method, URL, headers and a body digest, and whose answer (headers to add) it sends as they are; the provider keeps the credential and signs, so `mcp-client` never holds it. The provider also gets the call's `_meta`, so one entry can sign as the account and role a call names rather than one entry per role. The transport seam is rmcp's `StreamableHttpClient` (a signing wrapper around the `reqwest` client, chosen in `open_http`). With it, and SigV4 signing in `connect`, stock `mcp-client` could carry AWS's server as the role a call names; without it, the `aws` worker has a small MCP client of its own (`workers/aws/src/mcp.ts`).
 
 ### `provider-anthropic`: list only Anthropic's models from a multi-vendor gateway
 

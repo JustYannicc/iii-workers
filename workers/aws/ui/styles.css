@@ -1,0 +1,105 @@
+/*
+ * The aws worker's console page (the style asset aws/styles.css), every rule scoped under
+ * [data-iii-ui="aws"]. Chrome comes from @iii-dev/console-ui; this is the account list's layout
+ * on the console's tokens. Pane width is read with @container, never the viewport.
+ */
+
+[data-iii-ui="aws"] .aws-ui-shell {
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+}
+
+[data-iii-ui="aws"] .aws-ui-main {
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+}
+
+[data-iii-ui="aws"] .aws-ui-content {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  max-width: var(--spacing-content-max);
+  margin: 0 auto;
+  padding: 20px var(--spacing-gutter) 48px;
+  min-width: 0;
+}
+
+[data-iii-ui="aws"] .aws-ui-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+
+[data-iii-ui="aws"] .aws-ui-bar > span {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+[data-iii-ui="aws"] .aws-ui-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+[data-iii-ui="aws"] .aws-ui-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  padding: 12px;
+  border: 1px solid var(--color-edge);
+  border-radius: 6px;
+}
+
+[data-iii-ui="aws"] .aws-ui-name {
+  display: flex;
+  flex: 1 1 200px;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  min-width: 0;
+}
+
+[data-iii-ui="aws"] .aws-ui-name small,
+[data-iii-ui="aws"] .aws-ui-quiet,
+[data-iii-ui="aws"] .aws-ui-role {
+  color: var(--color-ink-faint);
+  font-size: 12px;
+}
+
+[data-iii-ui="aws"] .aws-ui-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+[data-iii-ui="aws"] .aws-ui-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+}
+
+[data-iii-ui="aws"] .aws-ui-check {
+  display: block;
+  flex-basis: 100%;
+  margin: 0;
+  font-size: 12px;
+}
+
+[data-iii-ui="aws"] .aws-ui-loading {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+[data-iii-ui="aws"] .aws-ui-skeleton {
+  height: 56px;
+}
