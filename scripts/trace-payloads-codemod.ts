@@ -116,6 +116,10 @@ const rewriteImportsOf = (
 const withHelperImport = (text: string, comment: readonly string[]) => {
   const lines = text.split("\n");
   const existing = lines.findIndex((line) => HELPER_LINE.test(line));
+  // `import { payloadsOffTraces } from "iii-effect/private"` already runs it.
+  if (existing === -1 && /\bfrom\s*["']iii-effect\/private["']/u.test(text)) {
+    return text;
+  }
   let block = [...comment];
   if (existing !== -1) {
     const start = commentAbove(lines, existing);
@@ -142,15 +146,8 @@ interface Result {
   readonly byHand: readonly string[];
 }
 
-const convert = (dir: string): Result => {
-  const src = path.join(dir, "src");
-  const entry = path.join(src, "index.ts");
-  if (!existsSync(entry)) {
-    return { byHand: [], changed: [] };
-  }
-  const files = new Map(
-    tsFiles(src).map((file) => [file, readFileSync(file, "utf-8")])
-  );
+/** The worker's `src/` files with the switch's lines taken out, and what was taken. */
+const takeSetLines = (files: Map<string, string>, entry: string) => {
   const deleted: string[] = [];
   const moved: string[] = [];
   let removed = 0;
@@ -179,6 +176,32 @@ const convert = (dir: string): Result => {
   for (const file of deleted) {
     files.delete(file);
   }
+  return { deleted, moved, removed };
+};
+
+/** The README without its file-table rows for the deleted modules (`| \`src/private.ts\` | … |`). */
+const readmeWithout = (dir: string, deleted: readonly string[]) => {
+  let text = readFileSync(path.join(dir, "README.md"), "utf-8");
+  for (const gone of deleted) {
+    const name = escape(path.relative(dir, gone).split(path.sep).join("/"));
+    text = text.replaceAll(
+      new RegExp(`^\\|\\s*\`${name}\`\\s*\\|.*\\n`, "gmu"),
+      ""
+    );
+  }
+  return text;
+};
+
+const convert = (dir: string): Result => {
+  const src = path.join(dir, "src");
+  const entry = path.join(src, "index.ts");
+  if (!existsSync(entry)) {
+    return { byHand: [], changed: [] };
+  }
+  const files = new Map(
+    tsFiles(src).map((file) => [file, readFileSync(file, "utf-8")])
+  );
+  const { deleted, moved, removed } = takeSetLines(files, entry);
   const everyFile = [
     ...files.keys(),
     ...tsFiles(path.join(dir, "tests")),
@@ -192,23 +215,9 @@ const convert = (dir: string): Result => {
     }
     next.set(file, text);
   }
-  // The README's row for a deleted module (`| \`src/private.ts\` | … |`).
   const readme = path.join(dir, "README.md");
   if (deleted.length > 0 && existsSync(readme)) {
-    const rows = deleted.map(
-      (gone) =>
-        new RegExp(
-          `^\\|\\s*\`${escape(path.relative(dir, gone).split(path.sep).join("/"))}\`\\s*\\|.*\\n`,
-          "gmu"
-        )
-    );
-    next.set(
-      readme,
-      rows.reduce(
-        (text, row) => text.replaceAll(row, ""),
-        readFileSync(readme, "utf-8")
-      )
-    );
+    next.set(readme, readmeWithout(dir, deleted));
   }
   if (deleted.length > 0 || removed > 0) {
     next.set(entry, withHelperImport(next.get(entry) ?? "", moved));
