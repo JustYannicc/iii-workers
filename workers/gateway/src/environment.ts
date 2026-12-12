@@ -42,3 +42,8 @@ export const HistoryIdKey = Context.Reference<
       : undefined;
   },
 });
+
+export const HistoryPricesUrl = Context.Reference("gateway/HistoryPricesUrl", {
+  defaultValue: () =>
+    process.env.GATEWAY_PRICES_URL ?? "https://models.dev/api.json",
+});

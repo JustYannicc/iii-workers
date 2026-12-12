@@ -3,8 +3,8 @@ import type { DatabaseSync } from "node:sqlite";
 import { Effect, Option, Schema } from "effect";
 import { HttpClient, HttpClientResponse } from "effect/http";
 
-import { claimPriceRefresh, localHistory, savePrices } from "./history-db.ts";
 import { digest } from "./history-ids.ts";
+import type { HistoryStore } from "./history-store.ts";
 import { privateHttp } from "./manager-history.ts";
 
 const price = Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0));
@@ -64,21 +64,19 @@ const loadPrices = (url: string, timeout: number) =>
   );
 
 export const refreshPrices = (
-  db: DatabaseSync,
+  store: typeof HistoryStore.Service,
   url: string,
   timeout: number,
   now: number
 ) =>
   Effect.gen(function* refresh() {
     const key = catalog(url);
-    if (!(yield* localHistory(() => claimPriceRefresh(db, key, now)))) {
+    if (!(yield* store("claimPriceRefresh", key, now))) {
       return;
     }
     const prices = yield* loadPrices(url, timeout);
     if (prices._tag === "Some") {
-      yield* localHistory(() => {
-        savePrices(db, key, JSON.stringify(prices.value));
-      });
+      yield* store("savePrices", key, JSON.stringify(prices.value));
     }
   });
 

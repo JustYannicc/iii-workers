@@ -39,7 +39,8 @@ export const HistorySource = Schema.Struct({
 });
 
 export const historyDefaults = {
-  historyPricesUrl: "https://models.dev/api.json",
+  historyPagePauseMs: 250,
+  historyRetentionDays: 400,
   historyStaleMinutes: 10,
   historyReconcileDays: 35,
   historyReconcileRequests: 40,
@@ -51,7 +52,7 @@ export const historySettings = {
   )
     .annotate({
       description:
-        "Complete calendar days checked for backdated usage during a stale read, at most once a day. Zero disables the check.",
+        "Complete calendar days checked for backdated usage during a history sync, at most once a day. Zero disables the check.",
     })
     .pipe(
       Schema.withDecodingDefaultKey(
@@ -74,17 +75,32 @@ export const historySettings = {
     description:
       "IANA time zone for usage days, forecasts and the Models page. Defaults to the host's time zone.",
   }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(hostTimeZone))),
-  historyPricesUrl: HttpUrl.annotate({
-    description: "The models.dev JSON catalogue used for estimated API cost.",
-  }).pipe(
-    Schema.withDecodingDefaultKey(
-      Effect.succeed(historyDefaults.historyPricesUrl)
-    )
-  ),
+  historyPagePauseMs: Schema.Int.check(
+    Schema.isBetween({ minimum: 0, maximum: 60_000 })
+  )
+    .annotate({
+      description: "Milliseconds to pause between Manager Plus history pages.",
+    })
+    .pipe(
+      Schema.withDecodingDefaultKey(
+        Effect.succeed(historyDefaults.historyPagePauseMs)
+      )
+    ),
+  historyRetentionDays: Schema.Int.check(
+    Schema.isBetween({ minimum: 1, maximum: 3650 })
+  )
+    .annotate({
+      description: "Days of request history to retain in the gateway's file.",
+    })
+    .pipe(
+      Schema.withDecodingDefaultKey(
+        Effect.succeed(historyDefaults.historyRetentionDays)
+      )
+    ),
   historyStaleMinutes: Schema.Int.check(Schema.isGreaterThan(0))
     .annotate({
       description:
-        "How old a history sync can be before a usage read starts another.",
+        "Minutes after a history sync completes before the gateway starts another.",
     })
     .pipe(
       Schema.withDecodingDefaultKey(

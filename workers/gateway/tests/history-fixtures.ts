@@ -98,6 +98,9 @@ export const historyHarness = (
     rows: Row[];
     pageSize?: number;
     reconcileDays?: number;
+    retentionDays?: number;
+    pagePauseMs?: number;
+    staleMinutes?: number;
     start?: boolean;
     path?: string;
     now?: number;
@@ -138,13 +141,16 @@ export const historyHarness = (
   }
   const history = {
     timeZone: options.timeZone ?? "UTC",
-    historyPricesUrl: pricesUrl,
+    historyPagePauseMs: options.pagePauseMs ?? 0,
+    historyRetentionDays: options.retentionDays ?? 400,
+    historyStaleMinutes: options.staleMinutes ?? 10,
   };
   const stub = harness(
     { "auth-files": { body: accountList } },
     {
       ...optional,
       historyFile: path,
+      pricesUrl,
       history:
         options.reconcileDays === undefined
           ? history
