@@ -60,7 +60,8 @@
               "packages/iii-effect-adapters/live/map-*.ts",
               "packages/iii-effect-adapters/tests/in-process-*.ts",
               "packages/iii-effect-adapters/tests/map-*.ts",
-              "packages/iii-effect-adapters/tests/support/**/*.ts",
+              "packages/iii-effect-adapters/tests/support/in-process-*.ts",
+              "packages/iii-effect-adapters/tests/support/map-*.ts",
               "packages/iii-effect/tests/across-call-*.ts"
             ],
             "options": {

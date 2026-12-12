@@ -54,23 +54,31 @@ const sdk = text(
     : undefined
 );
 
-/** The `tsconfig.json` files in the worker's folders, at any depth (a page's `ui/`), as worker paths. */
-const nestedProjects = (dir: string): string[] =>
-  readdirSync(dir, { recursive: true, withFileTypes: true })
-    .filter(
-      (entry) =>
-        entry.isFile() &&
-        entry.name === "tsconfig.json" &&
-        entry.parentPath !== dir &&
-        !/(?:^|[/\\])(?:node_modules|build|dist)(?:[/\\]|$)/u.test(
-          path.relative(dir, entry.parentPath)
-        )
-    )
-    .map((entry) =>
-      path
-        .relative(dir, path.join(entry.parentPath, entry.name))
-        .replaceAll(path.sep, "/")
-    );
+/** Folders a worker's projects never live in; `node_modules` holds links into other packages. */
+const SKIPPED = new Set(["node_modules", "build", "dist"]);
+
+/**
+ * The `tsconfig.json` files in the worker's folders, at any depth (a page's `ui/`), as worker
+ * paths. A link is not followed, so another package's files never count.
+ */
+const nestedProjects = (dir: string, at = dir): string[] =>
+  readdirSync(at, { withFileTypes: true }).flatMap((entry) => {
+    if (
+      !entry.isDirectory() ||
+      SKIPPED.has(entry.name) ||
+      entry.name.startsWith(".")
+    ) {
+      return [];
+    }
+    const folder = path.join(at, entry.name);
+    const project = path.join(folder, "tsconfig.json");
+    return [
+      ...(existsSync(project)
+        ? [path.relative(dir, project).replaceAll(path.sep, "/")]
+        : []),
+      ...nestedProjects(dir, folder),
+    ];
+  });
 
 /** The file a tsconfig path names: itself, or with `.json`. */
 const tsconfigAt = (candidate: string) =>
