@@ -17,11 +17,11 @@ Every entry was checked against iii `ba3b5fe` (0.28.0-rc.4), iii-hq/workers `50b
 | Status                    | Entries |
 | ------------------------- | ------: |
 | Filed                     |      23 |
-| To file as a pull request |      96 |
+| To file as a pull request |      97 |
 | To file as an issue       |      19 |
 | Ours, not upstream        |      20 |
 | Withdrawn                 |      13 |
-| **All**                   | **171** |
+| **All**                   | **172** |
 
 | Filing | Entry | State |
 | --- | --- | --- |
@@ -543,6 +543,12 @@ The pool already refuses seven dangerous pragmas (`pool/sqlite.rs:18-47`), but a
 Status: **pr** to iii-hq/workers (`database`, `storage`).
 
 Both workers put their error as JSON inside a handler message (`database/src/error.rs:58-63`, `storage/src/error.rs:101`), so a caller gets `invocation_failed` with `handler error: {"code":"OBJECT_NOT_FOUND",…}` and a backtrace. The Rust SDK's `Error::Remote { code }`, which many of iii's workers use, carries the code itself. Removes the text parsing in our adapters.
+
+### A database connection only its owners can use
+
+Status: **pr** to iii-hq/workers (`database`). _Security._
+
+A named connection of `database` can be used by any worker on the engine, so a worker that keeps a person's records has to keep them in a file of its own instead of in the stock layer. A connection setting naming the workers that may use it (`owners`), with every other caller refused as `FORBIDDEN` (as a `private: true` function already refuses other workers), would let such records live in `database`.
 
 ### Keep a database's rows out of traces
 
