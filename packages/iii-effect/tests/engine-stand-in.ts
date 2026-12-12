@@ -35,7 +35,7 @@ const send = (socket: WebSocket | undefined, message: unknown) => {
 };
 
 export const engineStandIn = async () => {
-  const server = new WebSocketServer({ port: 0 });
+  const server = new WebSocketServer({ host: "127.0.0.1", port: 0 });
   await once(server, "listening");
   const logs: LogCall[] = [];
   const registered = new Set<string>();
