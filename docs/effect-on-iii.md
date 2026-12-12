@@ -21,7 +21,7 @@ Proposals to iii, evlog and Effect are in [upstream.md](upstream.md). Testing an
 - `Date`, `DateTime`, `BigInt`, `Option`, unions, classes (as instances), brands, `Duration`, `Uint8Array`, `HashMap`, `Exit` and `Cause` round-trip. `Schema.Number` is refused at start-up: use `Schema.Finite` or `Schema.Int`.
 - The trace crosses; log and span annotations, References and services do not. Put what the callee needs in the payload.
 - **Interrupting a caller does not stop the callee**: iii has no cancel message, so the callee runs to its end and its wide event says success.
-- **A `Schema.Redacted` field travels as plaintext, and the SDK records payloads on its trace span, hiding keys by name only.** Name such a field as a secret (`password`, `secret`, `token`, `api_key`) or set `III_DISABLE_TRACE_PAYLOADS=1`.
+- **A `Schema.Redacted` field travels as plaintext, and the SDK records payloads on its trace span, hiding keys by name only.** Name such a field as a secret (`password`, `secret`, `token`, `api_key`) or turn payloads off for the worker with `import "iii-effect/private";`.
 - A worker stopped mid-call answers within its grace; past it, the handler's finalizers run and the caller gets `CallFailed{interrupted}`.
 - A `Stream` crosses with real backpressure: the writer holds a few MiB, with 9 to 38 MiB in flight between the two.
 
@@ -106,7 +106,7 @@ Each table is one area. A row is an Effect API a worker author reaches for, what
 
 - Interrupting a caller does not stop the callee: iii has no cancel message for a call. The caller gets its exit at once (an interruption, a `TimeoutError`, or `CallFailed{TIMEOUT}`); the callee runs to its end, its finalizers see success, and its wide event says `success`. Work that must stop when its caller gives up has to check something the caller writes.
 - A call carries the trace and nothing else of the caller's context. Put what the callee needs in the payload.
-- A `Schema.Redacted` field travels as plaintext, and the SDK records each payload and failure message on its `execute` span in the engine's trace store, hiding only keys named like a secret. Name such fields `password`, `secret`, `token` or `api_key`, or set `III_DISABLE_TRACE_PAYLOADS=1`.
+- A `Schema.Redacted` field travels as plaintext, and the SDK records each payload and failure message on its `execute` span in the engine's trace store, hiding only keys named like a secret. Name such fields `password`, `secret`, `token` or `api_key`, or turn payloads off for the worker with `iii-effect/private`, which sets `III_DISABLE_TRACE_PAYLOADS=1`.
 - Annotate a field's description with `annotateKey` on a `Date`, `DateTime`, `BigInt` or `Redacted`: `annotate` loses it in `request_format`.
 - A call in flight when the engine dies hangs until the caller's timeout. See [What iii guarantees underneath](#what-iii-guarantees-underneath).
 - `effect/rpc` is marked unstable in Effect 4.2.1, as is every module of the other subpaths in this matrix (`effect/workflow`, `effect/persistence`, `effect/sql`, `effect/http`, `effect/ai`, `effect/cluster`).

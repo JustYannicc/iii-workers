@@ -24,7 +24,7 @@ import {
 import path from "node:path";
 
 import { tsFiles } from "./contract-imports.ts";
-import { HELPER, HELPER_IMPORT, touchesSwitch } from "./trace-payloads.ts";
+import { HELPER, HELPER_IMPORT, switchLines } from "./trace-payloads.ts";
 
 const root = path.resolve(import.meta.dirname, "..");
 const args = process.argv.slice(2);
@@ -35,8 +35,8 @@ const SET =
   /^process\.env(?:\.III_DISABLE_TRACE_PAYLOADS|\[\s*["']III_DISABLE_TRACE_PAYLOADS["']\s*\])\s*(?:\?\?=|\|\|=|=)\s*["'](?:1|true)["'];?\s*$/u;
 // What gitlab's and obsidian's private modules exported besides the line; the helper has it too.
 const READER =
-  /^\/\*\*[^]*?\*\/\s*export const payloadsOffTraces = \(\) =>\s*process\.env\.III_DISABLE_TRACE_PAYLOADS === "1";\s*$/u;
-const isComment = (line: string) => /^\s*\/\//u.test(line);
+  /^(?:\/\*\*[^]*?\*\/\s*)?export const payloadsOffTraces = \(\) =>\s*process\.env\.III_DISABLE_TRACE_PAYLOADS === "1";\s*$/u;
+const isComment = (line: string) => /^\s*(?:\/\/|\/\*|\*)/u.test(line);
 const DEFAULT_COMMENT =
   "// Keeps every function's input and output out of the engine's traces, whatever the environment says.";
 
@@ -84,6 +84,10 @@ const rewriteImportsOf = (
     return imports;
   }
   const fromEntry = `./${path.relative(src, target).split(path.sep).join("/")}`;
+  // A module of the test's own by that name is what it imports.
+  if (existsSync(path.resolve(path.dirname(file), fromEntry))) {
+    return imports;
+  }
   return imports
     .replaceAll(`import "${fromEntry}"`, HELPER_IMPORT.replace(/;$/u, ""))
     .replaceAll(`import '${fromEntry}'`, `import '${HELPER}'`);
@@ -175,15 +179,12 @@ const convert = (dir: string): Result => {
   );
   const byHand = [...next]
     .filter(([file]) => file.startsWith(`${src}${path.sep}`))
-    .flatMap(([file, text]) =>
-      text
-        .split("\n")
-        .flatMap((line, index) =>
-          touchesSwitch(line)
-            ? [`${rel(file)}:${index + 1}: ${line.trim()}`]
-            : []
-        )
-    );
+    .flatMap(([file, text]) => {
+      const lines = text.split("\n");
+      return switchLines(text).map(
+        (line) => `${rel(file)}:${line}: ${lines[line - 1]?.trim() ?? ""}`
+      );
+    });
   if (!check) {
     for (const [file, text] of changed) {
       writeFileSync(file, text);

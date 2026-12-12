@@ -550,7 +550,7 @@ export const describe = Effect.gen(function* () {
 - Capabilities (structured output, `tool_choice`) are read once per layer and kept: a catalog change reaches the next layer.
 - No request priority: the router has no field to carry one.
 - **A retry or a fallback can run tool calls again.** An `ExecutionPlan` or `Effect.retry` around a generation reruns the whole generation, its tool calls included, and a toolkit's calls carry no idempotency key. Put retries only around generations whose tools are safe to repeat, or retry inside the tool.
-- **The engine's traces keep the prompts.** `llm-router` records `router::complete`'s and `router::chat`'s input and output in the trace, as every function's: on the engine the workers run on, a marker sent in a prompt was in the `execute router::complete` span. `III_DISABLE_TRACE_PAYLOADS` in a worker stops only its own functions' payloads; the router's stop only where it is set on `llm-router`'s process. A worker that sends a person's content to a model sets it for itself and says in its README that the router's traces hold what it sends.
+- **The engine's traces keep the prompts.** `llm-router` records `router::complete`'s and `router::chat`'s input and output in the trace, as every function's: on the engine the workers run on, a marker sent in a prompt was in the `execute router::complete` span. `III_DISABLE_TRACE_PAYLOADS` in a worker stops only its own functions' payloads; the router's stop only where it is set on `llm-router`'s process. A worker that sends a person's content to a model turns its own off with `iii-effect/private` and says in its README that the router's traces hold what it sends.
 
 **What proves it**
 

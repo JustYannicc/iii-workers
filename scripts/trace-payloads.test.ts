@@ -46,6 +46,8 @@ await test("every way of setting or reading the switch by hand is named, with it
     "delete process.env.III_DISABLE_TRACE_PAYLOADS;",
     'Object.assign(process.env, { III_DISABLE_TRACE_PAYLOADS: "1" });',
     'Reflect.set(process.env, "III_DISABLE_TRACE_PAYLOADS", "1");',
+    'const { III_DISABLE_TRACE_PAYLOADS = "1" } = process.env;',
+    'const KEY = "III_DISABLE_TRACE_PAYLOADS";',
   ];
   for (const form of forms) {
     const [problem, ...rest] = tracePayloadProblems([
@@ -54,6 +56,20 @@ await test("every way of setting or reading the switch by hand is named, with it
     assert.deepEqual(rest, [], form);
     assert.match(problem ?? "", /^src\/index\.ts:2 sets or reads/u, form);
     assert.match(problem ?? "", /import "iii-effect\/private";/u, form);
+  }
+});
+
+await test("a form a formatter wraps over lines is named at its first line", () => {
+  const wrapped = [
+    "const {\n  III_DISABLE_TRACE_PAYLOADS,\n  III_URL,\n} = process.env;",
+    'const off = yield* Config.boolean(\n  "III_DISABLE_TRACE_PAYLOADS"\n);',
+  ];
+  for (const form of wrapped) {
+    const problems = tracePayloadProblems([
+      entry(`import { Layer } from "effect";\n${form}`),
+    ]);
+    assert.equal(problems.length, 1, form);
+    assert.match(problems[0] ?? "", /^src\/index\.ts:2 sets or reads/u, form);
   }
 });
 
