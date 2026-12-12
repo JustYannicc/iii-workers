@@ -58,19 +58,6 @@ const setSecret = defineFunction({
   output: Schema.Struct({}),
 });
 
-// The engine names a connection's caller only once the worker has registered: the first call on a
-// fresh connection can arrive with no caller at all. One harmless call first, so the calls that
-// matter carry the name.
-const functionInfo = defineFunction({
-  description: "Describe functions.",
-  id: "engine::functions::info",
-  input: Schema.Struct({ function_ids: Schema.Array(Schema.String) }),
-  output: Schema.Struct({}),
-});
-const named = call(functionInfo, { function_ids: [returnBook.id] }).pipe(
-  Effect.ignore
-);
-
 const State = Schema.Struct({
   returned: Schema.Array(
     Schema.Struct({ asin: Schema.String, reason: Schema.String })
@@ -237,7 +224,6 @@ const refused = (
 /** Without an approval, from a worker: refused before the gate is asked. */
 const unapproved = (shown: typeof previewReturn.output.Type) =>
   Effect.gen(function* plain() {
-    yield* named;
     refused(
       "audible::book::return from a worker, no approval",
       yield* outcome(call(returnBook, returnInput(shown), long))
@@ -251,11 +237,11 @@ const unapproved = (shown: typeof previewReturn.output.Type) =>
 /**
  * As the agent harness releasing a held call of a session, which is what a person's approval
  * would come through: the engine names the caller, so this proof connects as `harness`. With no
- * gate keeping receipts on this engine, nothing is approved.
+ * gate keeping receipts on this engine, nothing is approved. The first call on a fresh connection
+ * can arrive without the caller's name; person-approval refuses it too (`caller_unnamed`).
  */
 const viaHarness = (shown: typeof previewReturn.output.Type) =>
   Effect.gen(function* harness() {
-    yield* named;
     const session: CallOptions = {
       ...long,
       metadata: { __harness_session: "proof-session" },
