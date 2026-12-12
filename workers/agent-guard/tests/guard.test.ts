@@ -162,6 +162,9 @@ await test("the default list covers every known way around step A", () => {
     "approval::approve-always",
     "approval::set-mode",
     "approval::receipt::consume",
+    "home-assistant::home::act",
+    "home-assistant::home::reach",
+    "example::home::states::list",
   ]) {
     assert.ok(firstMatch(DEFAULT_DENY, id, "default") !== undefined, id);
   }
@@ -171,6 +174,8 @@ await test("the default list covers every known way around step A", () => {
     "harness::spawn",
     "connect::accounts::list",
     "audiobook-feed::books::list",
+    "home::actions::call",
+    "home::states::list",
   ]) {
     assert.equal(firstMatch(DEFAULT_DENY, id, "default"), undefined, id);
   }

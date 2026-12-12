@@ -1,0 +1,60 @@
+# Agent permissions for the home worker. First match wins.
+#
+# Reading the home, and everyday actions (lights, heating, music, a vacuum while someone is
+# home), are allowed: the agent can do in the home what a person can from a wall switch.
+# home::actions::call and the other acting functions refuse, by themselves, every call the
+# sensitive setting does not let through (anything but everyday actions, locks, the oven, a
+# vacuum while nobody is home, untrusted scripts and automations) with Sensitive.
+#
+# home::actions::call-sensitive is not listed, so the gate holds it for a person; keep it in
+# approval-gate's always_ask. It is the one way to unlock a door, start the oven or send a
+# message, and it runs only on the gate's receipt for a person's allow of exactly that quote
+# (person-approval); a hold, a rule, a grant, full mode or a call not made through the harness
+# leaves none and is refused.
+#
+# home::on-change is an event: only the worker raises it.
+#
+# No process loads this file at runtime: the live policy is the approval-gate configuration
+# entry of the deployment. This file records the posture the worker is written for.
+version: 1
+
+rules:
+  # Re-reads the worker's settings; only the configuration worker's event should run it.
+  - "!home::on-config-change"
+  - "!home::on-change"
+  # Backends report changes here; only they call it.
+  - "!home::changes::report"
+  - home::backends::list
+  - home::areas::list
+  - home::devices::list
+  - home::devices::get
+  - home::states::list
+  - home::states::get
+  - home::actions::list
+  - home::history
+  - home::image
+  - home::image::link
+  - home::actions::call
+  # Keeps a quote and runs nothing.
+  - home::actions::ask
+  # Says in one line what a held call-sensitive would do, for the person deciding; changes nothing.
+  - home::actions::call-sensitive::describe
+  - home::scenes::list
+  - home::scenes::activate
+  - home::automations::list
+  - home::automations::run
+  - home::automations::enable
+  - home::media::players
+  - home::media::play
+  - home::media::control
+  - home::media::search
+  - home::media::browse
+  - home::vacuums::list
+  - home::vacuums::clean
+  - home::vacuums::command
+  - home::appliances::list
+  # Each refuses with NotPossible, saying why and where a person does it instead. They read,
+  # so they are offered; the writes that refuse the same way (pairing, editing an automation or
+  # a dashboard, starting an appliance, add-ons, restoring a backup, managing users) are not.
+  - home::cameras::stream
+  - home::media::confirm

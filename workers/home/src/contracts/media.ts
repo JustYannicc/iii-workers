@@ -1,0 +1,218 @@
+/* oxlint-disable no-redeclare -- a schema and its type share a name. */
+// Media: what is playing where, and playing something there. Sonos, Music Assistant, TVs and any
+// other player the backend knows are the same kind of thing here.
+import { Schema } from "effect";
+import { defineFunction } from "iii-effect/contract";
+
+import {
+  BackendFailed,
+  Failure,
+  NotFound,
+  Refused,
+  Sensitive,
+  Unavailable,
+} from "./errors.ts";
+import { Found, HomeId, NextCursor, optional, paging } from "./shapes.ts";
+
+const write = { facts: () => ({ effect: "write" as const }) };
+
+export const Player = Schema.Struct({
+  album: Schema.NullOr(Schema.String),
+  app: Schema.NullOr(Schema.String),
+  area: Schema.NullOr(Schema.String),
+  artist: Schema.NullOr(Schema.String),
+  canAnnounce: Schema.Boolean.annotate({
+    description:
+      "Whether it can play a clip over what is playing and go back to it.",
+  }),
+  canSearch: Schema.Boolean,
+  contentId: Schema.NullOr(Schema.String),
+  entity: HomeId,
+  group: Schema.Array(HomeId).annotate({
+    description: "The players grouped with it, itself first when it leads.",
+  }),
+  muted: Schema.NullOr(Schema.Boolean),
+  name: Schema.String,
+  platform: Schema.NullOr(Schema.String).annotate({
+    description: "What drives it: sonos, music_assistant, cast, …",
+  }),
+  position: Schema.NullOr(Schema.Finite).annotate({
+    description: "Seconds in.",
+  }),
+  duration: Schema.NullOr(Schema.Finite).annotate({
+    description: "Seconds long.",
+  }),
+  source: Schema.NullOr(Schema.String),
+  state: Schema.String.annotate({
+    description: "playing, paused, idle, off, buffering, unavailable.",
+  }),
+  title: Schema.NullOr(Schema.String),
+  volume: Schema.NullOr(Schema.Finite).annotate({ description: "0 to 1." }),
+});
+export type Player = typeof Player.Type;
+
+export const players = defineFunction({
+  description:
+    "Lists every media player (speakers, TVs, music servers' players) with what it is playing, its volume and its group.",
+  error: Failure,
+  id: "home::media::players",
+  input: Schema.Struct({
+    area: optional(HomeId, "Only this area."),
+    ...paging,
+  }),
+  output: Schema.Struct({
+    next_cursor: NextCursor,
+    players: Schema.Array(Player),
+  }),
+  readOnly: true,
+});
+
+const Players = Schema.Array(HomeId)
+  .check(Schema.isMinLength(1))
+  .annotate({ description: "Where: media_player entities." });
+
+export const play = defineFunction({
+  description:
+    'Plays something on players: a name to look up ("Daft Punk", through Music Assistant where it drives the player), a URI (spotify:…, a library id), or an http(s) address of a file or stream. announce plays a clip over what is playing and goes back to it.',
+  error: Schema.Union([
+    Unavailable,
+    NotFound,
+    Refused,
+    BackendFailed,
+    Sensitive,
+  ]),
+  guard: write,
+  id: "home::media::play",
+  input: Schema.Struct({
+    announce: optional(
+      Schema.Boolean,
+      "Play it as an announcement over what is playing, then resume."
+    ),
+    enqueue: optional(
+      Schema.Literals(["play", "next", "add", "replace"]),
+      "What to do with the queue; replace unless given."
+    ),
+    media: Schema.NonEmptyString.annotate({
+      description: "What to play: a name, a URI or an address.",
+    }),
+    players: Players,
+    radio: optional(
+      Schema.Boolean,
+      "Keep playing similar music after it (Music Assistant)."
+    ),
+    type: optional(
+      Schema.String,
+      "What kind it is: music, track, album, artist, playlist, radio, podcast, url. Guessed unless given."
+    ),
+    volume: optional(
+      Schema.Finite.check(Schema.isBetween({ maximum: 1, minimum: 0 })),
+      "Set this volume first, 0 to 1."
+    ),
+  }),
+  // Only what the sensitive setting lets through runs here: the person's own everyday things
+  // at home. Anything else fails Sensitive and goes through home::actions::call-sensitive.
+  onBehalf: "nobody_else",
+  output: Schema.Struct({
+    players: Schema.Array(Player).annotate({
+      description: "The players afterwards.",
+    }),
+    via: Schema.Literals(["music_assistant", "media_player"]),
+  }),
+});
+
+export const control = defineFunction({
+  description:
+    "Controls players: play, pause, stop, next, previous, volume, mute, seek, shuffle, repeat, group with others or leave a group.",
+  error: Schema.Union([
+    Unavailable,
+    NotFound,
+    Refused,
+    BackendFailed,
+    Sensitive,
+  ]),
+  guard: write,
+  id: "home::media::control",
+  input: Schema.Struct({
+    command: Schema.Literals([
+      "play",
+      "pause",
+      "toggle",
+      "stop",
+      "next",
+      "previous",
+      "volume",
+      "mute",
+      "unmute",
+      "seek",
+      "shuffle",
+      "repeat",
+      "join",
+      "unjoin",
+    ]),
+    players: Players,
+    value: optional(
+      Schema.Union([
+        Schema.Finite,
+        Schema.Boolean,
+        Schema.String,
+        Schema.Array(HomeId),
+      ]),
+      "volume: 0 to 1. seek: seconds. shuffle: true or false. repeat: off, one or all. join: the players to add to the first one's group."
+    ),
+  }),
+  // Only what the sensitive setting lets through runs here: the person's own everyday things
+  // at home. Anything else fails Sensitive and goes through home::actions::call-sensitive.
+  onBehalf: "nobody_else",
+  output: Schema.Struct({ players: Schema.Array(Player) }),
+});
+
+export const search = defineFunction({
+  description:
+    "Searches music and media the home's players can play, through the player's backend (a music server's providers when it has one, else the player's own search), a page at a time.",
+  error: Failure,
+  id: "home::media::search",
+  input: Schema.Struct({
+    ...paging,
+    player: optional(
+      HomeId,
+      "Search what this player can play; any that can search unless given."
+    ),
+    query: Schema.NonEmptyString,
+    type: optional(
+      Schema.Literals([
+        "track",
+        "album",
+        "artist",
+        "playlist",
+        "radio",
+        "podcast",
+        "audiobook",
+      ]),
+      "Only this kind."
+    ),
+  }),
+  output: Schema.Struct({
+    next_cursor: NextCursor,
+    results: Schema.Array(Found),
+  }),
+  readOnly: true,
+});
+
+export const browse = defineFunction({
+  description:
+    "Browses what a player can play, a level at a time: favourites, playlists, radio, a library. Without id, the top level.",
+  error: Failure,
+  id: "home::media::browse",
+  input: Schema.Struct({
+    id: optional(Schema.String, "A child's id from an earlier browse."),
+    player: HomeId,
+    type: optional(Schema.String, "The child's type from an earlier browse."),
+    ...paging,
+  }),
+  output: Schema.Struct({
+    children: Schema.Array(Found),
+    next_cursor: NextCursor,
+    title: Schema.String,
+  }),
+  readOnly: true,
+});

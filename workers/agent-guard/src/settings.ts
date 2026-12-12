@@ -81,6 +81,9 @@ export const DEFAULT_DENY: readonly string[] = [
   // Act on a website as any signed-in account, sign accounts in or forget them: agents use a
   // service worker's own functions, never the session behind them.
   "web-sessions::*",
+  // A home backend's own operations: `act` runs any action, a lock's included, and only the home
+  // layer judges a call before it. Agents call `home::…`.
+  "*::home::*",
   // iii's tailscale worker: every function that changes something. It drives the node of the
   // machine it runs on (taking it off the tailnet, signing it out, shields-up, publishing a port to
   // the internet with Funnel, removing the engine's own routes, restarting the client) and, through
