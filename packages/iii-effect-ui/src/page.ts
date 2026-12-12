@@ -27,13 +27,16 @@ class NoConsoleClientError extends Error {
     "the page's atoms ran outside ConsolePage, so there is no engine client to call through";
 }
 
-/** Runs a page's Effects with `IIIWorker` over the console tab's client. */
-export const consoleRuntime = Atom.runtime((get) => {
-  const iii = get(consoleClient);
-  return iii === undefined
+/** `IIIWorker` over the console tab's client, or a defect when there is none. */
+const workerOf = (iii: ExtensionIii | undefined) =>
+  iii === undefined
     ? Layer.effect(IIIWorker, Effect.die(new NoConsoleClientError()))
     : consoleWorker(iii);
-});
+
+/** Runs a page's Effects with `IIIWorker` over the console tab's client. */
+export const consoleRuntime = Atom.runtime((get) =>
+  workerOf(get(consoleClient))
+);
 
 /** What a query re-reads on: a function, by its contract or id, or a full observer source. */
 export type Source = { readonly id: string } | string | ObserveSource;
@@ -193,6 +196,22 @@ export const query = <I, O, E>(
     return call(contract, isReader(input) ? input(get) : input, options);
   });
 };
+
+/**
+ * One call, now, through the console tab's client `client` (an atom reads it with
+ * `get(consoleClient)`): for code that runs outside an atom's read, such as a flow driven by
+ * timers and clicks. It resolves with the output, and rejects with the contract's typed failure
+ * or `CallFailed`, as `call` fails. An atom whose value is a call's result is `query` or `action`.
+ */
+export const callNow = async <I, O, E>(
+  client: ExtensionIii | undefined,
+  contract: FunctionSpec<I, O, E>,
+  input: I,
+  options: CallOptions = {}
+): Promise<O> =>
+  await Effect.runPromise(
+    call(contract, input, options).pipe(Effect.provide(workerOf(client)))
+  );
 
 /**
  * Calling a function as an atom: set it with the input, read its last `AsyncResult`. `options`

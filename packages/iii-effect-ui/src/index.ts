@@ -4,6 +4,7 @@ export { consoleWorker } from "./console.ts";
 export { events } from "./events.ts";
 export {
   action,
+  callNow,
   changes,
   consoleClient,
   consoleRuntime,

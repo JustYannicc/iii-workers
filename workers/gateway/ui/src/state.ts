@@ -3,8 +3,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
-import * as AtomRegistry from "effect/reactivity/AtomRegistry";
-import { action, consoleClient, query } from "iii-effect-ui";
+import { action, callNow, consoleClient, query } from "iii-effect-ui";
 
 import {
   removeAccount,
@@ -216,33 +215,8 @@ export const accountWrite = Atom.family((index: string) => {
   );
 });
 
-// Each sign-in request has its own registry so it can settle after the panel closes. The driver
-// can then cancel even a sign-in whose start answered after the person left.
-const startCall = action(signInStart, writeOptions);
-const finishCall = action(signInFinish, writeOptions);
-const cancelCall = action(signInCancel, writeOptions);
-const statusCall = Atom.family((state: string) =>
-  query(signInStatus, { state }, [], readOptions)
-);
-
-const runSignInCall = async <A, E>(
-  client: Atom.Type<typeof consoleClient>,
-  atom: Atom.Atom<AsyncResult.AsyncResult<A, E>>,
-  start?: (registry: AtomRegistry.AtomRegistry) => void
-) => {
-  const registry = AtomRegistry.make({
-    initialValues: [[consoleClient, client]],
-  });
-  try {
-    start?.(registry);
-    return await Effect.runPromise(
-      AtomRegistry.getResult(registry, atom, { suspendOnWaiting: true })
-    );
-  } finally {
-    registry.dispose();
-  }
-};
-
+// Each sign-in call is a plain call, not an atom, so it settles after the panel closes. The
+// driver can then cancel even a sign-in whose start answered after the person left.
 const started = async (work: Promise<void>) => {
   try {
     await work;
@@ -269,19 +243,18 @@ export const signIn = Atom.make((get): SignIn => {
   const driver = signInDriver({
     calls: () => ({
       signInStart: async (provider) =>
-        await runSignInCall(client, startCall, (registry) => {
-          registry.set(startCall, { provider });
-        }),
+        await callNow(client, signInStart, { provider }, writeOptions),
       signInFinish: async (provider, state, redirectUrl) =>
-        await runSignInCall(client, finishCall, (registry) => {
-          registry.set(finishCall, { provider, state, redirectUrl });
-        }),
+        await callNow(
+          client,
+          signInFinish,
+          { provider, redirectUrl, state },
+          writeOptions
+        ),
       signInCancel: async (state) =>
-        await runSignInCall(client, cancelCall, (registry) => {
-          registry.set(cancelCall, { state });
-        }),
+        await callNow(client, signInCancel, { state }, writeOptions),
       signInStatus: async (state) =>
-        await runSignInCall(client, statusCall(state)),
+        await callNow(client, signInStatus, { state }, readOptions),
     }),
     dispatch,
     read: () => flow,
