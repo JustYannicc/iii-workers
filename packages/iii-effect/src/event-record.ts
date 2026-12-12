@@ -143,8 +143,8 @@ export const OUTAGE_LIMIT = 1000;
  * over and not awaited (evlog waits for a drain before the invocation answers); one that fails is
  * reported on stderr. The engine stores it (`engine::logs::list`) and hands it to `observability::on-log`
  * observers. While the connection is down at most `limit` events per outage wait in the SDK; the
- * first event sent once it is back says how many were dropped, in the event (`droppedEvents`) and
- * on the record (`evlog.dropped`).
+ * first event sent once it is back says how many were dropped (`iii.dropped`, in the event and on
+ * the record), adding up back-to-back outages.
  */
 export const engineDrain = (
   { connected, reconnects, send }: EngineLogs,
@@ -170,14 +170,12 @@ export const engineDrain = (
         void hand(functionId, payload);
         return;
       }
+      const own = isRecord(event.iii) ? event.iii : undefined;
       const { functionId, payload } = engineLogOf({
         ...event,
-        droppedEvents: lost,
+        iii: { ...own, dropped: lost },
       });
-      void hand(functionId, {
-        ...payload,
-        data: { ...payload.data, "evlog.dropped": lost },
-      });
+      void hand(functionId, payload);
       return;
     }
     // The link can drop and come back with no event in between: a new reconnect count is a new outage.
