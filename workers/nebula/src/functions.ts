@@ -157,7 +157,8 @@ export const setFollowingLive = implement(
         reason: reasonFor(refusals.follow),
         route: ROUTE,
         service: "nebula",
-      })
+      }),
+    (input) => refusedFields(input, refusals.follow)
   )
 );
 

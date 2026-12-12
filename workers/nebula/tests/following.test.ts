@@ -91,7 +91,13 @@ const attempt = async (decision: Decision) => {
       Option.map(ranFunction(event), ({ iii }) => iii.function)
     )
   );
-  return { failure, gate, ran };
+  const event = events.find(
+    (each) =>
+      Option.getOrUndefined(
+        Option.map(ranFunction(each), ({ iii }) => iii.function)
+      ) === setFollowing.id
+  );
+  return { event, failure, gate, ran };
 };
 
 await test("following is marked as acting where others see it, and says why it refuses", () => {
@@ -125,6 +131,17 @@ await test("a follow the rules let through refuses with NotOffered, and the pers
   assert.deepEqual(gate.asked, []);
   assert.equal(gate.size, 1);
   assert.deepEqual(ran, ["rules::decide", setFollowing.id]);
+});
+
+await test("a refused follow says on its wide event what it refused, for which account, with the podcasts setting", async () => {
+  const { event, failure } = await attempt(CONTINUE);
+  assert.ok(failure instanceof NotOffered);
+  assert.deepEqual(event?.nebula, {
+    account: FOLLOW.account,
+    include_podcasts: true,
+    refused: refusals.follow.capability,
+  });
+  assert.equal(event?.refused, setFollowing.refuses);
 });
 
 await test("the person approving reads what, which channel and which account", async () => {
