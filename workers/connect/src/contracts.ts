@@ -162,6 +162,50 @@ export const Withheld = Schema.Union([
 ]);
 export type Withheld = typeof Withheld.Type;
 
+/**
+ * An MCP server that iii's stock mcp-client worker connects to and signs in to with its own
+ * session. Connect's page starts that sign-in; stock mcp-client finishes it on its own callback,
+ * and connect holds no credential for it.
+ */
+const McpServer = Schema.Struct({
+  sign_in_origins: Schema.optionalKey(
+    Schema.Array(Schema.String).annotate({
+      description:
+        "Where the server's sign-in may send a person besides the server's own origin (api.base_url), such as https://auth.example.com when it signs in elsewhere. https origins only.",
+    })
+  ),
+  // mcp-client's own rule for an entry's name (valid_name in its config.rs): 1 to 24 lowercase
+  // letters, digits and dashes, not starting with a dash. An entry is one account of an MCP
+  // service, named <service>-<account>.
+  server: Schema.String.check(
+    Schema.isPattern(/^[a-z0-9][a-z0-9-]{0,23}$/u)
+  ).annotate({
+    description:
+      "The entry's name in mcp-client, <service>-<account> such as linear-me: 1 to 24 lowercase letters, digits and dashes.",
+  }),
+  type: Schema.Literal("mcp"),
+});
+
+/** A stock worker that takes this service's credential by reference in its own settings. */
+const Delivery = Schema.Struct({
+  account: Schema.optionalKey(
+    AccountLabel.annotate({
+      description:
+        "Whose credential it gets: this account of the suite, else the default. Not with {ACCOUNT} in secret.",
+    })
+  ),
+  secret: Schema.String.check(
+    Schema.isPattern(/^[A-Za-z_](?:[A-Za-z0-9_.-]|\{ACCOUNT\}){0,127}$/u)
+  ).annotate({
+    description:
+      "The secret's name, such as SLACK_USER_TOKEN: the stock worker's setting holds secret://SLACK_USER_TOKEN, and connect keeps that secret holding the account's current token or key. {ACCOUNT} in it makes one secret per account of the suite, the account's name in capitals with - as _: SLACK_{ACCOUNT}_USER_TOKEN is SLACK_WORK_USER_TOKEN for the account work.",
+  }),
+  worker: Schema.String.annotate({
+    description:
+      "The stock worker that may read it, by the name it runs under, such as slack.",
+  }),
+});
+
 /** How a service signs people in and where its API lives. A service worker registers one. */
 export const Service = Schema.Struct({
   api: Schema.Struct({
@@ -206,7 +250,13 @@ export const Service = Schema.Struct({
       })
     ),
   }),
-  auth: Schema.Union([OAuth2, ApiKey, ClientCredentials]),
+  auth: Schema.Union([OAuth2, ApiKey, ClientCredentials, McpServer]),
+  deliver: Schema.optionalKey(
+    Delivery.annotate({
+      description:
+        "For a service a stock worker carries, such as iii's slack or github: connect signs the person in or links the key here, and hands the credential to that worker by reference.",
+    })
+  ),
   id: ServiceId,
   identity: Schema.optionalKey(
     Schema.Struct({
@@ -447,7 +497,7 @@ export class ServiceKept extends Schema.TaggedError<ServiceKept>()(
 
 export const removeService = defineFunction({
   description:
-    "Forgets a registered service's description, to clear one no worker serves any more. The id stays with the worker it belongs to, which may register it again; accounts stay. An id with no stored owner whose suite has accounts is kept (ServiceKept) until its worker has registered it; a pin does not count. For whoever runs the engine; not for agents.",
+    "Forgets a registered service's description, to clear one no worker serves any more. The id stays with the worker it belongs to, which may register it again; accounts stay, and what it delivered is taken back. An id with no stored owner whose suite has accounts is kept (ServiceKept) until its worker has registered it; a pin does not count. For whoever runs the engine; not for agents.",
   error: Schema.Union([UnknownService, ServiceKept]),
   id: "connect::services::remove",
   input: Schema.Struct({ service: ServiceId }),
@@ -482,10 +532,23 @@ export const listServices = defineFunction({
           description:
             "What people call that sign-in, such as Google. The service's own name when it shares none.",
         }),
-        takes: Schema.Literals(["sign_in", "key"]).annotate({
+        takes: Schema.Literals(["sign_in", "key", "mcp"]).annotate({
           description:
-            "sign_in: a person signs in through the link. key: a person picks an API key from the secret store on the page, or connect::accounts::link names one.",
+            "sign_in: a person signs in through the link. key: a person picks an API key from the secret store on the page, or connect::accounts::link names one. mcp: an MCP server iii's mcp-client signs in to; the link starts that sign-in.",
         }),
+      })
+    ),
+    warning: Schema.optionalKey(
+      Schema.Struct({
+        code: Schema.Literals([
+          "http_exposed",
+          "self_fetch",
+          "self_fetch_unknown",
+        ]),
+        reason: Schema.String,
+      }).annotate({
+        description:
+          "Why connect's pages cannot trust who is asking now, when they cannot: http_exposed, the http worker answers at this machine's own addresses as well as on loopback; self_fetch, iii's web worker can fetch this engine's own address while deliveries are on; self_fetch_unknown, connect could not tell. Nothing is handed to another worker while any of them holds.",
       })
     ),
   }),
@@ -864,6 +927,26 @@ export const startPage = page(
 export const linkPage = page(
   "connect::pages::link",
   "Links the key a person picked on the accounts page (GET /connect/link)."
+);
+export const mcpCallbackPage = page(
+  "connect::pages::mcp-callback",
+  "Where mcp-client's sign-in sends the browser back; mcp-client finishes it (GET /connect/mcp/callback)."
+);
+export const deliverPage = page(
+  "connect::pages::deliver",
+  "Where a person allows a stock worker to read a service's sign-in (GET /connect/deliver)."
+);
+export const deliverAllowPage = page(
+  "connect::pages::deliver-allow",
+  "A person's allow, from the deliver page's own form with its one-time token (POST /connect/deliver)."
+);
+export const pickPage = page(
+  "connect::pages::pick",
+  "Sends the person to their vault's pick page for a service (GET /connect/pick)."
+);
+export const markerPage = page(
+  "connect::pages::marker",
+  "This process's random marker, by which connect tells the http worker serving it from anything else at an address (GET /connect/marker)."
 );
 export const callbackPage = page(
   "connect::pages::callback",

@@ -13,6 +13,10 @@ export const service = defineService({
   // page, and connect puts it on each request. In a header as here, or in the query:
   // `{ in: "query", name: "api_key", type: "api_key" }` (`prefix` is optional). For a service
   // people sign in to, use `type: "oauth2"`, or a suite from `suites` in connect/service.
+  // An API whose clients get their own tokens (Tailscale) is `type: "client_credentials"`; a
+  // service at each account's own address (Zendesk, self-hosted GitLab) writes `{site}` in its
+  // addresses and adds `site`. Connect's README, "A service at each account's own address, or
+  // with clients of its own", has both worked through.
   auth: {
     in: "header",
     name: "Authorization",

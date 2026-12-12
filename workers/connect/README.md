@@ -1,6 +1,6 @@
 # connect
 
-Connects accounts of outside services, keeps them working, and sends requests as them. A person opens **Accounts** in iii's console, clicks **Connect**, signs in at the service and comes back, or picks where an API key is kept in the secret store; no token or key is typed or pasted anywhere, and none ever leaves this worker. Each account has a name, so one service can have several (`personal`, `work`), and the service's functions take the name as their `account` argument.
+Connects accounts of outside services, keeps them working, and sends requests as them. A person opens **Accounts** in iii's console, clicks **Connect**, signs in at the service and comes back, or picks where an API key is kept in the secret store; no token or key is typed or pasted anywhere, and none leaves this worker unless whoever runs the engine lets a stock worker read one (see `CONNECT_DELIVER_TO`). Each account has a name, so one service can have several (`personal`, `work`), and the service's functions take the name as their `account` argument.
 
 Services that share a sign-in form a **suite**: one Google account serves Gmail, Drive and every other Google service a person turns on for it. A service on its own is a suite of one.
 
@@ -41,11 +41,15 @@ A person opens the `url`; `connect::accounts::list` then shows the account as `c
 
 They are changed in iii while the worker runs, for example `pnpm call configuration::set '{"id":"connect","value":{"public_url":"https://engine.example.com"}}'`. A change is picked up without a restart. At start the worker serves nothing until it has read its stored settings once, or for ten seconds if the engine does not answer: a sign-in link built from the default `public_url` would point at the wrong machine.
 
-One choice is not a setting, because any worker on the engine can write a settings entry: only whoever runs the engine makes it, in the environment the server definition gives the worker.
+Five choices are not settings, because any worker on the engine can write a settings entry: only whoever runs the engine makes them, in the environment the server definition gives the worker (the compose file's `environment`).
 
 | Variable | Unset | What it decides |
 | --- | --- | --- |
 | `CONNECT_SERVICE_OWNERS` | every service id stays with the first worker that registered it | JSON: for each service id, the worker it belongs to instead, such as `{"todoist": "todoist-2"}` for a worker renamed |
+| `CONNECT_DELIVER_TO` | nothing is handed to anyone | JSON: for each service id, the stock workers its credential may be handed to by reference, such as `{"slack": ["slack"]}` |
+| `CONNECT_ALLOW_LOGINS` | nobody can allow a delivery | The Tailscale logins that may allow one, separated by spaces or commas |
+| `CONNECT_HTTP_WORKER` | `http` | The worker connect's pages answer through, by the engine's name for it; a page called by any other worker answers nothing |
+| `CONNECT_HTTP_ADDRESS` | `http://127.0.0.1:3111` | Where that worker listens on the engine's own machine: loopback, which iii's web worker must not be able to fetch while deliveries are on; a value that is not an address, or not loopback, keeps deliveries off |
 
 ## What a person does
 
@@ -76,10 +80,10 @@ Two rules keep names honest, per suite. Signing in again under an existing name 
 | `connect::accounts::on-changed` | Event: connected, needs a person, removed. Private: only connect calls it, others observe it |
 | `connect::request` | One HTTP request to a service's API as an account |
 | `connect::services::register` | A service worker declaring its service. Its id belongs to one worker for good (see Who owns a service); another worker's registration is refused |
-| `connect::services::remove` | For whoever runs the engine: forget the description of a service no worker serves. Its owner and accounts stay |
+| `connect::services::remove` | For whoever runs the engine: forget the description of a service no worker serves. Its owner and accounts stay; what it delivered is taken back |
 | `connect::clients::list`, `connect::clients::set` | For whoever runs the engine: which suites need an OAuth app, and giving one |
 
-`connect::pages::*` are the four pages under `/connect`, served through iii's `http` worker, `connect::tokens::on-store-changed` is how the token store tells connect that a secret changed, and an internal function hands the console the Accounts page's files.
+`connect::pages::*` are the pages under `/connect`, served through iii's `http` worker (`/connect/marker` answers a random value made at start, by which connect recognises the http worker serving it), `connect::tokens::on-store-changed` is how the token store tells connect that a secret changed, and an internal function hands the console the Accounts page's files.
 
 **Only what can be used is offered.** `connect::services::list`, the Accounts page and the sign-in page list a service while a worker serves it: its owner runs, or, while nobody owns it yet, a worker named for it runs (see Who owns a service) or it has accounts. A description no worker serves any more (a test run's, an old worker's) stays stored and is offered to nobody; whoever runs the engine removes it with `iii call connect::services::remove --json '{"service":"<id>"}'`, and its accounts stay. When the engine cannot say which workers run, every service is listed and connect logs why.
 
@@ -103,6 +107,42 @@ pnpm call connect::services::list
 It needs iii's `state`, `secrets`, `http` and `cron` workers on the engine, and iii's console (`ade`) for the Accounts page; without the console the sign-in page still works.
 
 `public_url` must be the address **a person's browser** reaches the engine's http worker at, because the service sends the browser back to `<public_url>/connect/callback`. The service never calls that address itself, so it may be private: a hostname on a VPN works when it has HTTPS. Left empty, it is the http worker's own address (`http://127.0.0.1:3111`), which only works in a browser on the engine's machine, and the page says so. Most services accept a callback only over HTTPS, or on `localhost` and `127.0.0.1`.
+
+## Every route goes through this page
+
+A person connects everything on `/connect`, whatever carries the service underneath:
+
+- **A worker of ours** builds its functions on `connect::request`, as above.
+- **A stock iii worker** (`slack`, `github`, `email`, `database`, forked where it must take a reference) keeps its own functions and reads its credential from its settings by reference. The service's description proposes `deliver: { worker: "slack", secret: "SLACK_USER_TOKEN" }`, or `"SLACK_{ACCOUNT}_USER_TOKEN"` for one secret per account of the suite (the account's name in capitals, `-` as `_`: `SLACK_WORK_USER_TOKEN`). The person signs in or links the key here as for any service. A description only proposes; nothing is handed over until the person allows it:
+  - **Asked on this page.** **Review** shows whose sign-in goes where: the suite, the account and who it is, the worker, the secret's name, and which settings entries already read that name. **Allow** is a POST carrying a one-time token bound to exactly that question. A link or a reload asks again; a used, expired or forged answer, or one for a question the service no longer matches, allows nothing.
+  - **Only by a person the operator named.** The page, its question and its answer need a Tailscale login listed in `CONNECT_ALLOW_LOGINS`: `tailscale serve` sets `Tailscale-User-Login` for the published page from the calling device and strips one a caller sent, so nothing that comes in over the tailnet through it can forge it (see below for what reaches the http worker otherwise). Each question is bound to the login it was shown to; three at most are kept per delivery and fifty in all.
+  - **Only to a reader allowed for that service.** `CONNECT_DELIVER_TO` lists, per service, the workers it may hand its credential to.
+  - **Only into a name nobody else uses.** A name connect keeps for itself, a linked key, an OAuth app's secret, an import, a secret someone else made, or a name another worker's settings already read (where a service could plant a value) is refused. A name the reader's own settings read (its entry, `<worker>` or `default-<worker>`) is shown and allowed with it. Connect writes only over what it wrote last.
+  - **Taken back when anything changes.** When the proposal, the suite or the readers allowed no longer match, or the account is removed (at once, as part of removing it), or another worker's settings start reading the name, connect deletes the secret it made and forgets the delivery.
+
+  From then on connect keeps the secret holding the account's current token or key, readable by that worker and by connect, renewed ahead of time (fifteen minutes, or half the token's life when shorter) because the stock worker reads it without asking connect.
+
+  This holds a description to what a person allowed, and the allow to a person the operator named on their own device, as far as the engine lets it. The pages are functions the http worker runs for a browser; called by anything else, the caller would set every header itself, so every `connect::pages::*` answers only when the engine says the http worker (`CONNECT_HTTP_WORKER`, `http` when unset) called it, and refuses a call the engine names no caller for, and agents are denied them in connect's permissions and agent-guard's defaults. That is a name, not an identity: a worker that connects under the name `http` while the stock http worker is down passes the check.
+
+  **Connect's pages need the http worker on loopback, behind a front that sets the login.** `tailscale serve` vouches for `Tailscale-User-Login` only for requests that come through it. Stock `http` listens on every address unless told otherwise, so on such a machine any device that reaches it can call connect's pages on the http worker's own port, with a login of its choosing. Connect checks by asking itself, at start, every ten minutes and on every delivery page that someone allowed on it opens: it asks each of this machine's own addresses on the http worker's port for `/connect/marker`, and counts an address as the http worker only when its own marker comes back, so a TLS front on the same port (as `tailscale serve` is), another service, or a redirect does not count; an address that gives no answer in time is not believed closed, and deliveries stay off (`self_fetch_unknown`). When the http worker answers at one of those addresses besides loopback (or `CONNECT_HTTP_ADDRESS` names one), both delivery pages refuse with `http_exposed`, and the Accounts page says so, deliveries or not. Bind the http worker to `127.0.0.1`. Loopback is enough only where tailnet traffic reaches the machine's own addresses: with Tailscale's userspace networking (common in containers), tailscaled hands a tailnet connection to the machine's Tailscale address to `127.0.0.1` on the same port, so any device the tailnet lets through reaches the http worker around `tailscale serve`, and connect cannot see it. There, keep the http worker's port out of the tailnet's reach with its access rules, or run Tailscale with kernel networking.
+
+  **A request the engine itself sends to its own http worker carries whatever headers its sender chose,** the login included. So any worker on the engine, and any agent that can make the engine fetch the engine's own address, can show the delivery page and answer it as a person. Stock `web` allows loopback unless told otherwise, so connect does not rest on that setting: while deliveries are allowed, it asks `web::fetch` for the http worker's own address (`CONNECT_HTTP_ADDRESS`) and for `public_url` when connect's marker comes back through it (under its path, as connect's links are), not following redirects. Unless web's address guard refuses each, both delivery pages refuse: with `self_fetch` when one was answered, and with `self_fetch_unknown` when connect cannot tell (`CONNECT_HTTP_ADDRESS` is not an address or its marker does not come back from there, a fetch failed some other way, the check itself failed); the Accounts page says why. Requests that arrive while a check runs share it. Set web's `allow_loopback` to `false`. That closes the stock `web` fetcher and nothing else: `browser` fetches pages too, with its own `allow_loopback` (off unless set) that any worker can change through `configuration::set`; an `mcp-client` server entry is a request to an address of its choosing with headers of its choosing; connect checks neither. A worker that can change web's setting can open the gap between two checks, and a worker on the engine's machine can still send the request itself, or make itself a reader of a secret, and stays as trusted as the user running the engine. What would close it is a check only a person's own device can pass on **Allow**, such as a passkey with user verification; connect has none yet.
+
+  **What leaves connect.** With `CONNECT_DELIVER_TO` unset, nothing does. With it set, and a person's Allow, a copy of the account's token, with all the scopes the account was granted, sits in the named worker's secret. What that worker's functions then do with it is outside connect, and agents can call those functions unless the guard denies them. Connect checks the copy every ten minutes and renews it before it runs out, with no person involved, for as long as the delivery stands.
+
+  The stock worker's setting holds the reference once and never changes. The account delivered is `deliver.account`, else the suite's default; with `{ACCOUNT}`, each account the person allows.
+
+- **An MCP server** that iii's `mcp-client` worker connects to says `auth: { type: "mcp", server: "linear-me" }`. The server is the `mcp-client` entry, named `<service>-<account>` within `mcp-client`'s own limit: 1 to 24 lowercase letters, digits and dashes. Its **Connect** button starts `mcp-client::login::start` and sends the browser to the server's sign-in: only when `mcp-client` itself serves that function (listed once, served by a connected worker of that name), and only to an https address at the server's own origin (`api.base_url`) or one its description names in `auth.sign_in_origins` (bare origins such as `https://auth.example.com`). mcp-client keeps the session; the page shows its state from `mcp-client::servers::list`. Stock mcp-client sends the browser back to `http://127.0.0.1:<port>/mcp-client/oauth/callback` and finishes the sign-in there itself. `<public_url>/connect/mcp/callback`, which hands the address to `mcp-client::login::complete`, is for an mcp-client that takes its redirect as a setting; none does yet. `connect::request` refuses an MCP service: its tools are mcp-client's.
+- **No click at all.** A key already in the person's vault needs no form: **Pick it from your vault** sends them to the secrets layer's pick page (`vault::pick::offer`), shown only while something on the engine serves that function, and only to a page on the engine's own address, and once they allow an item for this service, the secrets layer calls `connect::accounts::link` with its reference and the account is connected. Where the secrets layer is not there yet, the page says so and the form remains.
+
+What works today, and what waits:
+
+| Route | Today | Waits on |
+| --- | --- | --- |
+| A worker of ours | Works, proven on an engine. | Nothing. |
+| A stock worker (`deliver`) | Once a person allows it on the page, connect keeps `secret://NAME` current and readable by the worker. Tested on stand-ins, not yet with a stock worker running. An Allow can be forged from the engine's own machine (see above). | A stock worker whose setting takes `secret://NAME` and re-reads it when it changes; forks where it does not. A check on **Allow** that only a person's own device can pass, such as a passkey with user verification. |
+| An MCP server | The page starts `mcp-client::login::start` and shows each entry's state. Tested on stand-ins, not against a running `mcp-client`. The entry has to exist in mcp-client's settings and be approved (`mcp-client::servers::approve`) first, by hand today; the sign-in then ends on mcp-client's own page, in a browser on the engine's own machine. | An `mcp-client` that takes its redirect as a setting, so the sign-in comes back to this page from any device; and adding and removing an account's entry from this page. |
+| From the vault | The page offers it and falls back to the form. | The secrets layer's `vault::pick::offer`, which does not exist yet. |
 
 ## Setting up a suite that needs an OAuth app
 
@@ -176,7 +216,7 @@ Connect keeps everything secret in iii's own `secrets` worker, through four of i
 | Delete a name | `secrets::delete` |
 | Be told when a name changed, without the value | `secrets::on-changed` |
 
-Connect is the only consumer of each sign-in. Where the values finally live (the worker's own vault, or 1Password behind it) is the `secrets` worker's business, not Connect's: Connect names a credential by `secret://NAME` and never learns where it is kept.
+Connect is the only consumer of each sign-in it keeps. A delivery is a separate secret, a copy readable by the worker it was delivered to (see Every route goes through this page). Where the values finally live (the worker's own vault, or 1Password behind it) is the `secrets` worker's business, not Connect's: Connect names a credential by `secret://NAME` and never learns where it is kept.
 
 **No service worker can obtain a token or a key any other way.** A service worker holds no credential and no reference to one: it calls `connect::request`, connect reads the store, adds the credential to that one request, and returns only the answer. Nothing in connect's functions or events returns a token, a key or a client secret; a credential a service echoes in a text answer is blanked to `[withheld]`, and `api.withhold` removes credentials a service puts in its own answers by field name. Connect follows redirects itself: within the service's origin with the credential, to anywhere else with nothing of it, never to plain HTTP, and the store is written with connect as the only reader. What the store itself lets other workers do is the store's guarantee, not connect's: see [Trust](#trust).
 
@@ -279,6 +319,51 @@ defineService(
 );
 ```
 
+### A service at each account's own address, or with clients of its own
+
+Two shapes need more than a description of one place.
+
+**Each account has its own site**, such as a Zendesk subdomain or a self-hosted GitLab. Write `{site}` wherever the account's value goes, and say what kind of value it is:
+
+```ts
+// A key sent as basic auth, at the account's own subdomain, shaped like Zendesk
+defineService({
+  api: { base_url: "https://{site}.zendesk.com" },
+  auth: { in: "basic", type: "api_key" },
+  id: "zendesk",
+  identity: { id: "user.id", name: "user.email", path: "/api/v2/users/me" },
+  name: "Zendesk",
+  site: { example: "acme", kind: "label", name: "Your Zendesk subdomain" },
+});
+```
+
+- **`kind`.** Use `label` for one part of a host name (`acme` in `acme.zendesk.com`) and `host` for a whole one (`gitlab.example.com`). The page asks for it under `name`, with `example` as the hint. An agent passes it as `site` to `connect::accounts::sign-in` or `link`.
+- **Where `{site}` goes.** Every address that differs per account holds it. For a sign-in that means `issuer` as well as the endpoints. A filled-in address must be HTTPS and a public host name, or the account is refused.
+- **One account, one site.** The account keeps its site, so a function never names one: `service.send` goes to the account's site, and `service.find` returns it as `site`. The same person at two sites is two accounts.
+- **OAuth apps per site.** A provider that has no app shared by every site (self-hosted GitLab, Zendesk without a global client) needs an operator app registered at that site, set with `connect::clients::set` and its `site`. Connect holds one app per service, so only accounts at that site can sign in; setting another site's app replaces it. Where accounts are at several sites, use a key; Zendesk's API tokens and GitLab's personal access tokens both work.
+- **Testing.** In a test, `withConnect(functions, answer, { service: service.service, account: { site: "acme" } })` sends to that site, and without it to `site.example`.
+
+**The API's clients get their own tokens**, and no one signs in, as with Tailscale's OAuth clients:
+
+```ts
+// A client that gets its own tokens, shaped like Tailscale
+defineService({
+  api: { base_url: "https://api.tailscale.com" },
+  auth: {
+    scopes: ["devices:core:read"],
+    token_endpoint: "https://api.tailscale.com/api/v2/oauth/token",
+    type: "client_credentials",
+  },
+  id: "tailscale",
+  name: "Tailscale",
+});
+```
+
+- **What the person does.** They link the client as they would a key: the client id as `user`, the secret in the secret store, named by reference. There is no sign-in and no click past that.
+- **Checked at linking.** Connect gets a token while linking, so a client the token endpoint refuses is not linked. Without `identity`, two clients are told apart by where their secrets are kept.
+- **Tokens.** Connect gets a token when one is needed, keeps it in memory only, reuses it until shortly before it runs out, and gets a new one when the API refuses it. The worker sees neither the token nor the secret. A client the token endpoint refuses with a 401 or 403, or `invalid_client`, needs the person to link it again.
+- **Options.** `scopes` are sent only when given. `auth_method` is `basic` (the default, as RFC 6749 prefers) or `post` for a token endpoint that wants the secret in the form. Only `basic` is covered by a test so far. Which of the two Tailscale's endpoint takes, and its scope names, are not proven here; its documentation sends the form, so check before copying the example.
+
 - `api.base_url` is the only origin the service's credential is sent to. `api.headers` are sent with every request, for an API that wants its version named; they may not carry a credential. `api.client_id_header` names a header that carries the client id of the OAuth app the account signed in with on every request, the who-am-I request included, as Twitch wants with `Client-Id`; it is only for a service signed in to with an OAuth app, and is refused where `api.headers` would refuse the name. `api.withhold` names fields removed from every answer that reads as JSON, whatever its content type, for an API that hands out a credential of its own. An entry `{ "path": "/api/v4/projects/*/variables", "fields": ["value"] }` removes them only from the answers of the endpoints the path names (every path that starts with its segments, `*` for any one segment), for a field that is a secret in one answer and harmless elsewhere, as GitLab's `value` is; it cannot reach into XML, CSV or JSONP, so a service that can answer those should not. `api.token_refused` is for an API that answers a refused token with 200 and says so in the body, as Slack does with `{"ok": false, "error": "invalid_auth"}`: `{ "field": "error", "values": ["invalid_auth", "token_revoked"] }` makes connect treat such an answer as a 401, so it renews the token or asks the person. `api.failed` is for an API that answers a failure with 200 and says so in the body, as Slack does with `{"ok": false, "error": "channel_not_found"}`: `{ "field": "ok", "equals": false }` makes connect answer such a reply with status 400, so the kit raises `ServiceRefused` with the service's reason. Connect asks for JSON unless `api.headers` names an `Accept`, or a call passes `accept` (such as GitHub's `application/vnd.github.raw`). It passes back the answer's `link`, `location`, `retry-after` and rate-limit headers as `headers`; page by cursor or by the next page's path, since a full next-page address is not a path.
 - `identity` says whose the credential is: `path`, a `GET` under `base_url`, or `url`, a full address for a suite whose services have no who-am-I of their own (Google's userinfo, which `suites.google` fills in). `id` and `name` name fields of its answer, dotted for nested ones (`user.emailAddress`). It names the account on the page, keeps two people apart, and is the health check. It is required for a sign-in. For a key it is optional; without it a key is linked untested and two accounts are told apart by where their keys are kept. In a suite every service's `id` must give the same value for one person. A `url` is bound to the account like `base_url`: if it moves, the account asks to be signed in again.
 - `auth.type: "api_key"`: `in` is `header` or `query`, `name` the header or parameter, `prefix` what goes before the key, such as `Bearer ` with its space. `in: "basic"` sends HTTP basic auth with the account's `user` and the key as the password, as Atlassian wants: the person gives the user (usually their email) when linking, and it is kept on the account. Zendesk's API tokens are basic auth too, with `email/token` as the user.
@@ -300,7 +385,7 @@ Not supported yet, and worth a line under "Needs from Connect" in a service's pu
 
 ## Trust
 
-Anything connected to the engine can call `connect::request`, and so act as any connected account, and can register a new service in an existing suite. A service id stays with the worker that first registered it, but that holds against registration only: connect keeps its records in iii's `state`, which any worker can write directly, descriptions and owners included. That is the engine's boundary, not this worker's: run it on an engine only trusted workers can reach, and let agents use the service workers' functions, not `connect::request`. Within that, this worker keeps tokens and keys inside itself, stores sign-ins with itself as the only reader, sends each credential to the origin its account was connected for and nowhere else, never reads a sign-in as a key or a client secret, refuses a service that would join a suite with a different sign-in, and lets nobody but itself raise `connect::accounts::on-changed`. "The only reader" is as strong as iii's `secrets` worker makes it. In `secrets` 0.2 the function that grants access does not check who calls it, so any worker on the engine can make itself a reader of a sign-in and take it. Until that changes, treat every connected account as available to everything that can reach the engine, and connect only accounts for which that is acceptable.
+Anything connected to the engine can call `connect::request`, and so act as any connected account, and can register a new service in an existing suite. A service id stays with the worker that first registered it, but that holds against registration only: connect keeps its records in iii's `state`, which any worker can write directly, descriptions and owners included. That is the engine's boundary, not this worker's: run it on an engine only trusted workers can reach, and let agents use the service workers' functions, not `connect::request`. Within that, this worker keeps tokens and keys inside itself, stores sign-ins with itself as the only reader (a delivery is a copy, readable by the worker a person allowed), sends each credential to the origin its account was connected for and nowhere else, never reads a sign-in as a key or a client secret, refuses a service that would join a suite with a different sign-in, and lets nobody but itself raise `connect::accounts::on-changed`. "The only reader" is as strong as iii's `secrets` worker makes it. In `secrets` 0.2 the function that grants access does not check who calls it, so any worker on the engine can make itself a reader of a sign-in and take it. Until that changes, treat every connected account as available to everything that can reach the engine, and connect only accounts for which that is acceptable.
 
 **More than one person.** Every account on an engine is available to every caller on it: the engine does not yet say who is calling. Names, labels and one person per account keep two people's accounts apart on the page and in calls (`ada-work`, `bo-work`), but do not stop one person's agent from naming the other's account. Separating them needs the engine to carry who is calling on each invocation; until then, give each person their own engine.
 

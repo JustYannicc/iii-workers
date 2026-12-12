@@ -28,6 +28,7 @@ import {
 } from "./contracts.ts";
 import type { Service } from "./contracts.ts";
 import { operatorClients, operatorSet } from "./oauth.ts";
+import { SelfFetch } from "./self-fetch.ts";
 import { claim, liveServices } from "./service-owners.ts";
 import { atSite, isSite, whyNotSite } from "./sites.ts";
 import { keyName } from "./token-store.ts";
@@ -117,16 +118,25 @@ const whyNotHeaders = ({ api, auth }: Service): string | undefined => {
     : "api.client_id_header is for a service people sign in to with an OAuth app";
 };
 
-/** Why a service's description cannot be taken, if it cannot. */
-export const whyNot = (given: Service): string | undefined => {
-  const badSite = whyNotSite(given);
-  if (badSite !== undefined) {
-    return badSite;
+/** Why a credential cannot be delivered to a stock worker as described, if it cannot. */
+const whyNotDelivery = ({ auth, deliver }: Service): string | undefined => {
+  if (deliver === undefined) {
+    return undefined;
   }
-  // Addresses are checked as an account would have them.
-  const service = atSite(given, given.site?.example);
-  const { api, auth, identity } = service;
-  const addresses = [
+  if (keyName(`secret://${deliver.secret}`) === undefined) {
+    return `deliver.secret ${deliver.secret} is where connect keeps a sign-in`;
+  }
+  if (deliver.secret.includes("{ACCOUNT}") && deliver.account !== undefined) {
+    return "deliver.secret with {ACCOUNT} delivers every account; it takes no deliver.account";
+  }
+  return auth.type === "mcp"
+    ? "an MCP server keeps its own session in mcp-client; nothing is delivered"
+    : undefined;
+};
+
+/** Every address a description names, each of which must be https. */
+const addressesOf = ({ api, auth }: Service): readonly string[] =>
+  [
     api.base_url,
     ...(auth.type === "oauth2"
       ? [
@@ -137,14 +147,46 @@ export const whyNot = (given: Service): string | undefined => {
         ]
       : []),
     ...(auth.type === "client_credentials" ? [auth.token_endpoint] : []),
+    ...(auth.type === "mcp" ? (auth.sign_in_origins ?? []) : []),
   ].filter((address) => address !== undefined);
-  const unsafe = addresses.find((address) => !safeAddress(address));
+
+/** Why an MCP server's declared sign-in origins cannot be taken: each must be a bare origin. */
+const whyNotSignInOrigins = (auth: Service["auth"]): string | undefined => {
+  if (auth.type !== "mcp") {
+    return undefined;
+  }
+  const notOrigin = (auth.sign_in_origins ?? []).find(
+    (origin) => !URL.canParse(origin) || new URL(origin).origin !== origin
+  );
+  return notOrigin === undefined
+    ? undefined
+    : `sign_in_origins takes origins only (scheme and host), not ${notOrigin}`;
+};
+
+/** Why a service's description cannot be taken, if it cannot. */
+export const whyNot = (given: Service): string | undefined => {
+  const badSite = whyNotSite(given);
+  if (badSite !== undefined) {
+    return badSite;
+  }
+  // Addresses are checked as an account would have them.
+  const service = atSite(given, given.site?.example);
+  const { auth, identity } = service;
+  const unsafe = addressesOf(service).find((address) => !safeAddress(address));
+  const badOrigin = whyNotSignInOrigins(auth);
+  if (badOrigin !== undefined) {
+    return badOrigin;
+  }
   if (unsafe !== undefined) {
     return `${unsafe} is not an HTTPS address`;
   }
   const badHeaders = whyNotHeaders(service);
   if (badHeaders !== undefined) {
     return badHeaders;
+  }
+  const badDelivery = whyNotDelivery(given);
+  if (badDelivery !== undefined) {
+    return badDelivery;
   }
   const badIdentity = whyNotIdentity(service);
   if (badIdentity !== undefined) {
@@ -155,6 +197,10 @@ export const whyNot = (given: Service): string | undefined => {
   }
   // A client's own tokens say nothing of a person; identity is optional, as for a key.
   if (auth.type === "client_credentials") {
+    return undefined;
+  }
+  // mcp-client signs in to an MCP server itself and asks it who that is.
+  if (auth.type === "mcp") {
     return undefined;
   }
   if (identity === undefined) {
@@ -238,7 +284,9 @@ export const listServicesLive = implement(listServices, () =>
     const records = yield* accountsOf();
     // Only what a person can use now: a service whose worker has gone is not offered.
     const known = yield* liveServices(yield* services.list);
+    const off = yield* SelfFetch.use((self) => self.last);
     return {
+      ...(Option.isSome(off) ? { warning: off.value } : {}),
       services: known
         .toSorted((a, b) => a.id.localeCompare(b.id))
         .map((service) => ({

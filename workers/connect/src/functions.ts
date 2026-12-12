@@ -35,6 +35,7 @@ import {
   labelAccount,
   listAccounts,
   NameTaken,
+  RequestRefused,
   removeAccount,
   renameAccount,
   request,
@@ -42,6 +43,7 @@ import {
   signIn,
 } from "./contracts.ts";
 import { Credentials } from "./credentials.ts";
+import { deliverAll } from "./deliver.ts";
 import { atSite } from "./sites.ts";
 
 /** The service a call is for and the account of its suite it means, named on the wide event. */
@@ -115,6 +117,8 @@ export const checkAccountsLive = implement(checkAccounts, (input) =>
   Effect.gen(function* checkAccountsHandler() {
     const log = yield* EvlogLogger;
     const result = yield* checkAll(input.force === true);
+    // Stock workers read their credential themselves: keep each delivered one current.
+    yield* deliverAll();
     log.set({ connect: result });
     return result;
   })
@@ -167,6 +171,15 @@ export const removeAccountLive = implement(removeAccount, (input) =>
           Effect.logWarning(`its saved sign-in was not deleted: ${reason}`)
         )
       );
+    // What it delivered to another worker is taken back now, not at the next scheduled check.
+    yield* deliverAll().pipe(
+      Effect.catchCause((cause) =>
+        Effect.logWarning(
+          "its deliveries were not taken back yet; the next check does",
+          cause
+        )
+      )
+    );
     yield* removed(name, suite, record.account);
     return { account: record.account, service: suite };
   })
@@ -236,6 +249,12 @@ export const requestLive = implement(request, (input) =>
   Effect.gen(function* requestHandler() {
     const log = yield* EvlogLogger;
     log.set({ connect: { method: input.method, path: input.path } });
+    const carried = yield* findService(input.service);
+    if (carried.auth.type === "mcp") {
+      return yield* new RequestRefused({
+        reason: `${carried.name} is an MCP server: call its tools through mcp-client`,
+      });
+    }
     const { record, service } = yield* resolve(input);
     const response = yield* sendAs(service, record, input);
     log.set({ connect: { status: response.status } });

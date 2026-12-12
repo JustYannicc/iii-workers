@@ -66,6 +66,7 @@ export const snapshot = consoleRuntime.atom((get) => {
     Effect.map(({ accounts, services }): Snapshot => ({
       accounts: accounts.accounts,
       services: services.services,
+      ...(services.warning === undefined ? {} : { warning: services.warning }),
     }))
   );
 });

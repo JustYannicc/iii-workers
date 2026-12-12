@@ -22,6 +22,8 @@ export type SignInInput = typeof signIn.input.Type;
 export interface Snapshot {
   readonly services: (typeof listServices.output.Type)["services"];
   readonly accounts: (typeof listAccounts.output.Type)["accounts"];
+  /** Why connect's pages cannot trust who is asking now, when they cannot (connect::services::list). */
+  readonly warning?: (typeof listServices.output.Type)["warning"];
 }
 
 /**
@@ -96,9 +98,10 @@ const accountRow = (
   const note = account.reason ?? account.last_error;
   return {
     account: account.account,
-    // A key's account signs in again by picking its key again, on the sign-in page.
+    // A key's account picks its key again on the sign-in page, and an MCP server's account starts
+    // mcp-client's sign-in there.
     again:
-      first !== undefined && first.takes === "key"
+      first !== undefined && first.takes !== "sign_in"
         ? { kind: "page", url: first.sign_in_url }
         : { account: account.account, kind: "page", url: account.sign_in_url },
     isDefault: account.default,

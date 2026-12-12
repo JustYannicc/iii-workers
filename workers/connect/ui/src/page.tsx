@@ -101,6 +101,17 @@ const Body = ({
   }
   return (
     <div className="connect-ui-suites">
+      {data.warning !== undefined && (
+        <StatusPanel
+          detail={`${data.warning.reason} (${data.warning.code})`}
+          headline={
+            data.warning.code === "http_exposed"
+              ? "Connect's pages can be reached around the address that checks who you are."
+              : "Handing sign-ins to other workers is off."
+          }
+          variant={data.warning.code === "http_exposed" ? "alert" : "warn"}
+        />
+      )}
       {error !== null && (
         <StatusPanel
           action={

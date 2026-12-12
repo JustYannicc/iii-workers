@@ -547,35 +547,36 @@ const scopeOf = (payload: unknown) =>
 
 await test("of two workers taking a new id at once, one owns it and the other is refused", async () => {
   // A busy engine: every call lets the other registration run first, and no owner is written
-  // until both registrations have read that there is none.
+  // until both registrations have reached the owners (read, or tried to write), or one has
+  // finished, so whatever claim does, neither waits forever.
   const OWNERS = "connect.service-owners";
   const seen: string[] = [];
-  const bothRead = Effect.runSync(Deferred.make<true>());
-  let ownerReads = 0;
+  const bothThere = Effect.runSync(Deferred.make<true>());
+  const oneDone = Effect.runSync(Deferred.make<true>());
+  let ownerCalls = 0;
   const intercept: Intercept = ({ functionId, payload }, proceed) =>
     Effect.gen(function* busy() {
       yield* Effect.yieldNow;
       if (scopeOf(payload) !== OWNERS) {
         return yield* proceed;
       }
+      ownerCalls += 1;
+      if (ownerCalls === 2) {
+        yield* Deferred.succeed(bothThere, true);
+      }
       if (functionId !== "state::get") {
-        yield* Deferred.await(bothRead).pipe(Effect.timeoutOption("2 seconds"));
+        yield* Effect.race(Deferred.await(bothThere), Deferred.await(oneDone));
       }
       seen.push(functionId);
-      const answer = yield* proceed;
-      if (functionId === "state::get") {
-        ownerReads += 1;
-        if (ownerReads === 2) {
-          yield* Deferred.succeed(bothRead, true);
-        }
-      }
-      return answer;
+      return yield* proceed;
     });
   const { close, run } = open(makeWorld({}, intercept));
   const exit = await run(
     Effect.all(
       ["chat-a", "chat-b"].map((worker) =>
-        Effect.exit(registerServiceLive.handler(chat).pipe(asWorker(worker)))
+        Effect.exit(
+          registerServiceLive.handler(chat).pipe(asWorker(worker))
+        ).pipe(Effect.ensuring(Deferred.succeed(oneDone, true)))
       ),
       { concurrency: "unbounded" }
     )

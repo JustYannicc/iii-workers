@@ -1,0 +1,75 @@
+// What only whoever runs the engine decides, kept out of settings: any worker on the engine can
+// write a settings entry, but only the server definition sets a worker's environment.
+//
+// CONNECT_DELIVER_TO   JSON, for each service id the stock workers its credential may be handed
+//                      to: {"slack": ["slack"]}. Unset: nothing is handed to anyone.
+// CONNECT_ALLOW_LOGINS The Tailscale logins (Tailscale-User-Login, as `tailscale serve` sets it
+//                      for the published page) that may allow a delivery, separated by spaces or
+//                      commas. Unset: nobody can allow one.
+// CONNECT_HTTP_WORKER  The worker connect's pages answer through, by the engine's name for it: a
+//                      page called by any other worker answers nothing. Unset: http.
+// CONNECT_HTTP_ADDRESS Where the http worker listens on the engine's own machine, which connect
+//                      makes sure iii's web worker cannot fetch while deliveries are on. Unset:
+//                      http://127.0.0.1:3111, the http worker's default.
+import { Context, Layer, Schema } from "effect";
+
+export interface OperatorShape {
+  readonly deliverTo: Readonly<Record<string, readonly string[]>>;
+  readonly allowLogins: readonly string[];
+  readonly httpWorker: string;
+  /** null when CONNECT_HTTP_ADDRESS is set to something that is not an address. */
+  readonly httpAddress: string | null;
+}
+
+const HTTP_ADDRESS = "http://127.0.0.1:3111";
+
+/** The http worker's own address, as an origin: the default when unset, null when not one. */
+const httpAddressOf = (given: string | undefined) => {
+  const value = (given ?? "").trim();
+  if (value === "") {
+    return HTTP_ADDRESS;
+  }
+  try {
+    const url = new URL(value);
+    return url.protocol === "http:" || url.protocol === "https:"
+      ? url.origin
+      : null;
+  } catch {
+    return null;
+  }
+};
+
+export class Operator extends Context.Service<Operator, OperatorShape>()(
+  "connect/Operator"
+) {}
+
+const DeliverTo = Schema.Record(Schema.String, Schema.Array(Schema.String));
+
+/** The operator's choices as the environment gives them; anything unreadable counts as none. */
+export const operatorFromEnv = (
+  env: Readonly<Record<string, string | undefined>>
+): OperatorShape => {
+  let deliverTo: Readonly<Record<string, readonly string[]>> = {};
+  try {
+    deliverTo = Schema.decodeUnknownSync(DeliverTo)(
+      JSON.parse(env.CONNECT_DELIVER_TO ?? "{}")
+    );
+  } catch {
+    deliverTo = {};
+  }
+  const allowLogins = (env.CONNECT_ALLOW_LOGINS ?? "")
+    .split(/[\s,]+/u)
+    .map((login) => login.trim().toLowerCase())
+    .filter((login) => login !== "");
+  const httpWorker = (env.CONNECT_HTTP_WORKER ?? "").trim();
+  return {
+    allowLogins,
+    deliverTo,
+    httpAddress: httpAddressOf(env.CONNECT_HTTP_ADDRESS),
+    httpWorker: httpWorker === "" ? "http" : httpWorker,
+  };
+};
+
+export const operatorLayer = (
+  env: Readonly<Record<string, string | undefined>> = process.env
+) => Layer.succeed(Operator, operatorFromEnv(env));
