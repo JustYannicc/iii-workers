@@ -38,6 +38,13 @@ export const settings = defineSettings({
       }),
       30
     ),
+    keepMostMb: withDefault(
+      positive.annotate({
+        description:
+          "The most the kept reads may take on disk, in MB. Past it, the oldest go first.",
+      }),
+      1024
+    ),
     keepMediaHours: withDefault(
       count.annotate({
         description:

@@ -5,6 +5,8 @@ import { call, defineFunction, EvlogLogger, implement } from "iii-effect";
 import { status as mediaStatus } from "media/contracts";
 
 import { status } from "./contracts.ts";
+import { Host } from "./host.ts";
+import { webFetch } from "./upstream-contracts.ts";
 
 export const listFunctions = defineFunction({
   description: "The functions on the engine.",
@@ -20,6 +22,9 @@ const chromiumStatus = defineFunction({
   input: Schema.Struct({}),
   output: Schema.Struct({ found: Schema.Boolean }),
 });
+
+/** What web does with a link to this host's own addresses, as far as it could be asked. */
+type Loopback = "refused" | "fetched" | "unknown";
 
 export const statusLive = implement(status, () =>
   Effect.gen(function* statusHandler() {
@@ -48,7 +53,35 @@ export const statusLive = implement(status, () =>
         reads,
       };
     };
-    const web = worker("web pages and text files", "web", "web::fetch");
+    const listedWeb = worker("web pages and text files", "web", "web::fetch");
+    // web must refuse this host's own addresses, or a link an agent gives reaches the engine's
+    // own ports through it. Port 0 is asked: web refuses it before it dials, or nothing answers.
+    const loopback = listedWeb.ready
+      ? yield* call(webFetch, {
+          follow_redirects: false,
+          max_bytes: 1,
+          response_format: "base64",
+          timeout_ms: 2000,
+          url: "http://127.0.0.1:0/",
+        }).pipe(
+          Effect.map((answer): Loopback =>
+            !answer.ok && answer.error === "blocked_host"
+              ? "refused"
+              : "fetched"
+          ),
+          Effect.orElseSucceed((): Loopback => "unknown")
+        )
+      : "unknown";
+    const loopbackNote: Record<Loopback, string | null> = {
+      fetched:
+        "web fetches this host's own addresses (stock web's allow_loopback is on, its default): set it to false in web's settings, or a link reaches the engine's own ports through the reader",
+      refused: null,
+      unknown:
+        "web::fetch could not be asked whether it refuses this host's own addresses (allow_loopback)",
+    };
+    const note = listedWeb.ready ? loopbackNote[loopback] : null;
+    const web =
+      note === null ? listedWeb : { ...listedWeb, note, ready: false };
     const browser = worker(
       "pages that need a browser",
       "browser",
@@ -67,14 +100,23 @@ export const statusLive = implement(status, () =>
       "media",
       "media::transcript"
     );
+    // A reader that refuses private addresses asks the media worker for strict transcripts.
+    const strict = !(yield* Host).allowPrivateAddresses;
     const media = mediaWorker.ready
       ? yield* call(mediaStatus, {}).pipe(
           Effect.map(({ abilities }) => {
             const site = abilities.find((each) => each.ability === "site");
             const speech = abilities.find((each) => each.ability === "speech");
+            const held = abilities.find((each) => each.ability === "strict");
             if (site?.ready !== true) {
               return {
                 note: `the media worker cannot reach sites: ${site?.note ?? "it does not say"}`,
+                ready: false,
+              };
+            }
+            if (strict && held?.ready === false) {
+              return {
+                note: `the media worker starts no strict transcript: its container is ${held.note}`,
                 ready: false,
               };
             }
@@ -100,30 +142,31 @@ export const statusLive = implement(status, () =>
             : "the media worker is not on this engine: add it (iii call compose::add worker=media)",
           ready: false,
         };
+    // A file is fetched by the web worker before it is converted: when web is not ready, that is why.
+    const throughWeb = (entry: {
+      readonly note: string;
+      readonly ready: boolean;
+      readonly reads: string;
+    }) => (web.ready ? entry : { ...entry, note: web.note, ready: false });
     const abilities = [
       web,
-      browser.ready && !chromium
-        ? {
-            note: "the browser worker has no Chromium yet: call browser::chromium::install",
-            ready: false,
-            reads: browser.reads,
-          }
-        : browser,
+      throughWeb(
+        browser.ready && !chromium
+          ? {
+              note: "the browser worker has no Chromium yet: call browser::chromium::install",
+              ready: false,
+              reads: browser.reads,
+            }
+          : browser
+      ),
+      throughWeb(worker("PDFs", "pdf", "pdf::to-markdown")),
+      throughWeb(
+        worker("office files and e-books", "document", "document::to-markdown")
+      ),
       {
-        ...worker("PDFs", "pdf", "pdf::to-markdown"),
-        ready: web.ready && listed.has("pdf::to-markdown"),
-      },
-      {
-        ...worker(
-          "office files and e-books",
-          "document",
-          "document::to-markdown"
-        ),
-        ready: web.ready && listed.has("document::to-markdown"),
-      },
-      {
-        note: media.note,
-        ready: media.ready,
+        // The media worker asks every link's redirects through web::fetch.
+        note: media.ready && !web.ready ? web.note : media.note,
+        ready: media.ready && web.ready,
         reads: "video and audio (captions, or speech put into words)",
       },
       {

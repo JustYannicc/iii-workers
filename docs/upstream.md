@@ -17,11 +17,11 @@ Every entry was checked against iii `ba3b5fe` (0.28.0-rc.4), iii-hq/workers `50b
 | Status                    | Entries |
 | ------------------------- | ------: |
 | Filed                     |      23 |
-| To file as a pull request |      98 |
+| To file as a pull request |      99 |
 | To file as an issue       |      20 |
 | Ours, not upstream        |      20 |
 | Withdrawn                 |      13 |
-| **All**                   | **174** |
+| **All**                   | **175** |
 
 | Filing | Entry | State |
 | --- | --- | --- |
@@ -797,6 +797,12 @@ Status: **filed** [iii-hq/workers#2114](https://github.com/iii-hq/workers/pull/2
 Review (11 December): both maintainer comments taken: a put whose reported size disagrees is refused (`93b239bd1`), an oversized body refused before decoding (`6629eb07b`).
 
 A `provider: worker` bucket forwards `getObject` and the rest to `<worker>::storage::*`, so Google Drive, Dropbox or OneDrive can be a bucket every worker reads and writes by key. `google-drive` implementing it is the next step on our side.
+
+### `web`: a worker that reads pages for `web::fetch`
+
+Status: **pr** to iii-hq/workers (`web`). Not filed: the change is ready on the `web/page-reader` branch of our fork.
+
+`web::fetch` is the one way an agent or a registry worker reads a link, and it reads HTML only: a PDF or an office file comes back as bytes, a page drawn in script as an empty shell, a video as its player page. An optional `page_reader` setting names a worker; for a plain page-reading request (`format` `markdown` or `text`, a GET with no body that follows redirects, without the DOM options or credentials) `web` checks the link against its guard and asks `<worker>::web::fetch` with the link, the format, the method, the caller's content-negotiation headers, `offset` when the caller pages, the resolved `max_bytes` and its share of `timeout_ms`, and nothing else. The reader answers with a `web::fetch` envelope, a `timeout` while it is still reading, or `{ "pass": true }`; a pass, a reader that is not running, a failed or late call and a reply of another shape fall back to the plain fetch in the time left, and a request whose caller is the reader is never forwarded. Unset, `web` is unchanged. The same change adds an optional `offset` to page reads, so a long text is read in `max_bytes` windows with `next_offset`, counted in bytes of UTF-8 and cut on character boundaries; it goes to the reader too, whose answers are marked `page_reader: true`, since its offsets count in its own text. Past `offset` 0, a reader that fails, runs late or answers with no envelope leaves an error rather than the plain fetch, whose window would come from another text; a pass still leaves the plain fetch. Same shape as `storage`'s `provider: worker` (#2114). Our `reader` is the backend, behind a `web` built from the fork's branch.
 
 ### `mcp-client`: keep MCP Apps views and typed results
 

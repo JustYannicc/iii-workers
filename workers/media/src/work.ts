@@ -4,7 +4,6 @@
 import { lstat, mkdir, rm } from "node:fs/promises";
 import path from "node:path";
 
-import { checkAddress } from "address-guard";
 import { Effect } from "effect";
 
 import { chooseTrack, clock, tracksOf } from "./captions.ts";
@@ -14,6 +13,7 @@ import { Host } from "./host.ts";
 import { orNull } from "./json.ts";
 import { captions, details, fetchFile } from "./programs.ts";
 import { stage, step } from "./progress.ts";
+import { follow } from "./redirects.ts";
 import { settings } from "./settings.ts";
 import { INPUT, speech } from "./speech.ts";
 import { DOWNLOADS, Storage } from "./storage.ts";
@@ -162,15 +162,19 @@ const sayingWhat =
       reason: trouble.reason,
     });
 
-/** A container, the link checked, and what the site says about it. */
-const opened = (url: URL) =>
+/**
+ * A container, the link checked, and what the site says about it. The link's redirects are
+ * followed and every address on the way checked first; the tools then get the link as given, since
+ * a site may answer a HEAD with a consent or sign-in page its tools get past. `strict` refuses
+ * private addresses even on a host that allows them: a caller can only tighten the guard.
+ */
+const opened = (given: URL, strict = false) =>
   Effect.gen(function* openLink() {
     const host = yield* Host;
     const tools = yield* Tools;
     yield* stage("checking the address", 2);
-    yield* checkAddress(url, host.allowPrivateAddresses).pipe(
-      Effect.mapError(({ message, reason }) => new Trouble({ message, reason }))
-    );
+    yield* follow(given, host.allowPrivateAddresses && !strict);
+    const url = given;
     yield* stage("starting the media tools");
     const session = yield* step(
       "media tools",
@@ -181,7 +185,8 @@ const opened = (url: URL) =>
     const found = yield* step(
       "yt-dlp details",
       details(session, url.href, youtubeId(url) !== undefined),
-      (got) => text(got.title) ?? "untitled"
+      // Steps go on wide events: what the site said stays out, title included.
+      () => "found"
     );
     return { found: detailsOf(found, url), raw: found, session };
   });
@@ -281,9 +286,13 @@ const fromSpeech = (
     } satisfies Words;
   });
 
-export const transcriptWork = (url: URL, language: string | null) =>
+export const transcriptWork = (
+  url: URL,
+  language: string | null,
+  strict = false
+) =>
   Effect.gen(function* transcriptOfLink() {
-    const { found, raw, session } = yield* opened(url);
+    const { found, raw, session } = yield* opened(url, strict);
     yield* notLive(found);
     const tracks = tracksOf(raw);
     const track = chooseTrack(tracks, language);

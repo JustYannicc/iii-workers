@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import type { TestContext } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 
-import { Deferred, Effect, Result } from "effect";
-import { call } from "iii-effect";
+import { Deferred, Effect, Layer, Result } from "effect";
+import { call, implement, serve, testLayer } from "iii-effect";
 
 import {
   captions,
@@ -13,9 +14,12 @@ import {
   status,
   transcript,
 } from "../src/contracts.ts";
+import { defaultRouteOf, notHeld } from "../src/network.ts";
+import { follow, redirectsLive, webHead } from "../src/redirects.ts";
 import {
   asksDetails,
   DETAILS,
+  HELD,
   makeWorld,
   ran,
   WHISPER,
@@ -307,6 +311,7 @@ await test("status says what is missing: the image, or the storage worker", asyn
     [
       ["site", false],
       ["speech", false],
+      ["strict", false],
       ["files", false],
     ]
   );
@@ -402,6 +407,37 @@ await test("a transcript takes a link or a file in an allowed bucket, one of the
   assert.equal(world.calls.sessions, 0);
 });
 
+// check-public: allow-next-line a documentation address (TEST-NET-3), standing for any public site
+const SOMEWHERE = "http://203.0.113.7";
+// check-public: allow-next-line a loopback address, every machine's own
+const LOOPBACK_VIDEO = "http://127.0.0.1/video.mp4";
+
+await test("a link that redirects to this host or a private network is refused before any container starts", async (t) => {
+  const world = await makeWorld(t, {
+    allowPrivateAddresses: false,
+    program: withCaptions,
+    redirects: { [`${SOMEWHERE}/v`]: LOOPBACK_VIDEO },
+  });
+  const blocked = failure(
+    await world.ask(call(details, { link: `${SOMEWHERE}/v` }))
+  );
+  assert.equal(blocked.reason, "blocked_address");
+  assert.equal(world.calls.sessions, 0);
+});
+
+await test("strict refuses a redirect to this host even where the host allows private addresses", async (t) => {
+  const world = await makeWorld(t, {
+    allowPrivateAddresses: true,
+    program: withCaptions,
+    redirects: { [`${SOMEWHERE}/v`]: LOOPBACK_VIDEO },
+  });
+  const blocked = failure(
+    await world.ask(call(transcript, { link: `${SOMEWHERE}/v`, strict: true }))
+  );
+  assert.equal(blocked.reason, "blocked_address");
+  assert.equal(world.calls.sessions, 0);
+});
+
 await test("a link to this host or a private network is refused before any container starts", async (t) => {
   const world = await makeWorld(t, {
     allowPrivateAddresses: false,
@@ -413,4 +449,180 @@ await test("a link to this host or a private network is refused before any conta
   );
   assert.equal(blocked.reason, "blocked_address");
   assert.equal(world.calls.sessions, 0);
+});
+
+await test("strict starts no job on a container network not held to the internet, though HEAD finds no redirect", async (t) => {
+  // HEAD answers 200 where GET, which yt-dlp sends from the container, would redirect to this
+  // host: the worker's check cannot see that, so only the container's network can stop it.
+  const loose = await makeWorld(t, {
+    containerArgs: [],
+    program: withCaptions,
+  });
+  const refused = failure(
+    await loose.ask(call(transcript, { link: `${SOMEWHERE}/v`, strict: true }))
+  );
+  assert.equal(refused.reason, "unavailable");
+  assert.match(refused.message, /MEDIA_CONTAINER_ARGS/u);
+  const file = failure(
+    await loose.ask(
+      call(transcript, {
+        file: { bucket: "media", key: "a.m4a" },
+        strict: true,
+      })
+    )
+  );
+  assert.equal(file.reason, "unavailable");
+  assert.equal(loose.calls.sessions, 0);
+  const held = await makeWorld(t, { program: withCaptions });
+  await held.ask(call(transcript, { link: `${SOMEWHERE}/v`, strict: true }));
+  assert.equal(held.calls.sessions, 1);
+});
+
+const pasta = (options: string) => [`--network=pasta:${options}`];
+
+const ETH0 = { known: true, name: "eth0" } as const;
+
+await test("a container network is held to the internet only when it says so", () => {
+  const held = [
+    ["--network=none"],
+    HELD,
+    [...HELD, "--no-hosts", "--dns=1.1.1.1", "--http-proxy=false"],
+    pasta(
+      "--outbound-if4,eth0,--outbound-if6,eth0,--map-guest-addr,none,-T,none"
+    ),
+    pasta(
+      "-4,--no-map-gw,--map-guest-addr,none,--map-host-loopback,none,--outbound-if4,eth0"
+    ),
+  ];
+  for (const args of held) {
+    assert.equal(notHeld(args, ETH0), null, args.join(" "));
+  }
+  const ok = "--ipv4-only,--map-guest-addr,none,--outbound-if4,eth0";
+  const loose = [
+    [],
+    ["--network=host"],
+    ["--network=bridge"],
+    ["--network=none", "--network=host"],
+    ["--network=host", "--label", "--network=none"],
+    ["--label", "--network=none"],
+    ["-e", "--network=none"],
+    ["--annotation", "--network", "none"],
+    ["--network", "none"],
+    [...HELD, "--add-host=engine:host-gateway"],
+    pasta("--ipv4-only,--map-guest-addr,none"),
+    pasta("--outbound-if4,eth0,--map-guest-addr,none"),
+    pasta("--ipv4-only,--outbound-if4,eth0"),
+    pasta(`${ok},--map-gw`),
+    pasta(`${ok},--map-host-loopback,gateway`),
+    pasta(`${ok},--map-host-loopback=gateway`),
+    pasta(`${ok},--map-host-l,gateway`),
+    pasta(`${ok},-T,auto`),
+    pasta(`${ok},--tcp-ns=8080`),
+    pasta(`${ok},-a,somewhere`),
+    pasta("--ipv4-only,--map-guest-addr,none,--outbound-if4,tailscale0"),
+    pasta("--ipv4-only,--map-guest-addr,none,--outbound-if4,lo"),
+    pasta("--ipv4-only,--map-guest-addr,none,--outbound-if4,eth1"),
+  ];
+  for (const args of loose) {
+    assert.notEqual(notHeld(args, ETH0), null, args.join(" "));
+  }
+  // A host with a route table but no default route, and a proxy podman would hand over.
+  assert.notEqual(notHeld(HELD, { known: true, name: null }), null);
+  // Without a route table (not Linux, or podman elsewhere) only no network at all is held.
+  assert.notEqual(notHeld(HELD), null);
+  assert.equal(notHeld(["--network=none"]), null);
+  assert.notEqual(notHeld(HELD, ETH0, true), null);
+  assert.equal(notHeld([...HELD, "--http-proxy=false"], ETH0, true), null);
+  assert.equal(notHeld(["--network=none"], ETH0, true), null);
+});
+
+await test("the default route's interface is read from Linux's route table", () => {
+  const table = [
+    "Iface\tDestination\tGateway\tFlags\tRefCnt\tUse\tMetric\tMask\tMTU\tWindow\tIRTT",
+    "tailscale0\t0000FE64\t00000000\t0001\t0\t0\t0\t00FFFFFF\t0\t0\t0",
+    "eth0\t00000000\t0101A8C0\t0003\t0\t0\t100\t00000000\t0\t0\t0",
+  ].join("\n");
+  assert.equal(defaultRouteOf(table), "eth0");
+  assert.equal(defaultRouteOf(""), null);
+});
+
+await test("every hop is a HEAD request through web::fetch: the worker opens no connection to a link itself", async () => {
+  const asked: (typeof webHead.input.Type)[] = [];
+  const web = serve(
+    implement(webHead, (input) =>
+      Effect.sync(() => {
+        asked.push(input);
+        return input.url.endsWith("/v")
+          ? { headers: { location: "/watch" }, ok: true, status: 302 }
+          : { headers: {}, ok: true, status: 200 };
+      })
+    )
+  ).pipe(Layer.provideMerge(testLayer()));
+  const at = await Effect.runPromise(
+    follow(new URL(`${SOMEWHERE}/v`), false).pipe(
+      Effect.provide(redirectsLive.pipe(Layer.provideMerge(web)))
+    )
+  );
+  assert.equal(at.href, `${SOMEWHERE}/watch`);
+  assert.deepEqual(
+    asked.map(({ follow_redirects, method, url }) => [
+      method,
+      follow_redirects,
+      url,
+    ]),
+    [
+      ["HEAD", false, `${SOMEWHERE}/v`],
+      ["HEAD", false, `${SOMEWHERE}/watch`],
+    ]
+  );
+});
+
+await test("a hop web refuses is refused, not handed to the tools", async () => {
+  const web = serve(
+    implement(webHead, () =>
+      Effect.succeed({ error: "blocked_host", ok: false })
+    )
+  ).pipe(Layer.provideMerge(testLayer()));
+  const refused = await Effect.runPromise(
+    Effect.result(
+      follow(new URL(`${SOMEWHERE}/v`), false).pipe(
+        Effect.provide(redirectsLive.pipe(Layer.provideMerge(web)))
+      )
+    )
+  );
+  assert.ok(Result.isFailure(refused));
+  assert.equal(refused.failure.reason, "blocked_address");
+});
+
+/** The site ability of media::status, on an engine whose web does this with loopback. */
+const siteWith = async (t: TestContext, web: "fetches" | "absent") => {
+  const world = await makeWorld(t, { web });
+  const answer = await world.ask(call(status, {}));
+  assert.ok(answer._tag === "Success");
+  return answer.success.abilities.find((each) => each.ability === "site");
+};
+
+await test("status says the media tools cannot reach sites when web is missing or fetches this host", async (t) => {
+  const open = await siteWith(t, "fetches");
+  assert.equal(open?.ready, false);
+  assert.match(open?.note ?? "", /allow_loopback/u);
+  const missing = await siteWith(t, "absent");
+  assert.equal(missing?.ready, false);
+  assert.match(missing?.note ?? "", /web::fetch/u);
+});
+
+await test("the tools get the link as given once its redirects are checked, not where a HEAD led", async (t) => {
+  const world = await makeWorld(t, {
+    program: withCaptions,
+    redirects: { [`${SOMEWHERE}/v`]: `${SOMEWHERE}/consent` },
+  });
+  await world.ask(call(details, { link: `${SOMEWHERE}/v` }));
+  assert.ok(
+    world.calls.programs.some((each) => each.includes(`${SOMEWHERE}/v`)),
+    world.calls.programs.join("\n")
+  );
+  assert.ok(
+    !world.calls.programs.some((each) => each.includes("/consent")),
+    world.calls.programs.join("\n")
+  );
 });

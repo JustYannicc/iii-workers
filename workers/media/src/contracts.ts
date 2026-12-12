@@ -153,6 +153,7 @@ export const details = defineFunction({
   description: `What a video or audio link is: title, author, length, kind, whether it is live, and which caption languages it has. Nothing is downloaded. ${polling} ${failures}`,
   error: MediaFailed,
   id: "media::details",
+  readOnly: true,
   input: Schema.Struct({ fresh, link, wait_seconds: waitSeconds }),
   output: Schema.Union([DetailsDone, Working]),
 });
@@ -174,6 +175,7 @@ export const captions = defineFunction({
   description: `The captions a video's site has, as timed segments: the written ones in the language asked or spoken, else the site's automatic ones in the language spoken. Nothing is transcribed; a video without captions fails with reason no_captions (use media::transcript). ${polling} ${failures}`,
   error: MediaFailed,
   id: "media::captions",
+  readOnly: true,
   input: Schema.Struct({ fresh, language, link, wait_seconds: waitSeconds }),
   output: Schema.Union([CaptionsDone, Working]),
 });
@@ -202,6 +204,7 @@ export const transcript = defineFunction({
   description: `What is said in a video or audio, as timed segments: its captions where the site has them, else its audio put into words by a local Whisper model (minutes for an hour). Give a link, or a file in iii's storage worker. Check source and warnings before trusting the words. ${polling} A video without speech fails with reason no_text. ${failures}`,
   error: MediaFailed,
   id: "media::transcript",
+  readOnly: true,
   // One object with either field, not a union: tool APIs want an object at the top. Giving
   // both, or neither, fails with not_a_link.
   input: Schema.Struct({
@@ -216,6 +219,12 @@ export const transcript = defineFunction({
     link: Schema.optionalKey(
       link.annotate({
         description: "The http(s) link of a video or audio. Give this or file.",
+      })
+    ),
+    strict: Schema.optionalKey(
+      Schema.Boolean.annotate({
+        description:
+          "Refuse a link, or a redirect on its way, to this host or a private network even where this worker's host allows them, and start no job unless the container's network is held to the internet (MEDIA_CONTAINER_ARGS), since the media tools follow redirects of their own. It can only tighten the guard; a caller passing a link on for someone else sets it.",
       })
     ),
     wait_seconds: waitSeconds,
@@ -260,9 +269,9 @@ export const download = defineFunction({
 });
 
 const Ability = Schema.Struct({
-  ability: Schema.Literals(["site", "speech", "files"]).annotate({
+  ability: Schema.Literals(["site", "speech", "files", "strict"]).annotate({
     description:
-      "site: details and captions. speech: speech put into words. files: downloads and stored files, through iii's storage worker.",
+      "site: details and captions. speech: speech put into words. files: downloads and stored files, through iii's storage worker. strict: transcripts with strict: true, which start only where the container's network is held to the internet (MEDIA_CONTAINER_ARGS).",
   }),
   does: Schema.String,
   note: Schema.String,

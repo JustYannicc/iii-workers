@@ -199,6 +199,7 @@ await test("the default list covers every known way around step A", () => {
     "home-assistant::home::act",
     "home-assistant::home::reach",
     "example::home::states::list",
+    "reader::web::fetch",
   ]) {
     assert.ok(firstMatch(DEFAULT_DENY, id, "default") !== undefined, id);
   }

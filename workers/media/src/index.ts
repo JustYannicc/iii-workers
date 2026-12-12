@@ -1,3 +1,4 @@
+import "./private.ts";
 import { Effect, Layer } from "effect";
 import { call, layer, runMain, serve } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
@@ -13,6 +14,7 @@ import {
 import { hostLive } from "./host.ts";
 import { Announce, jobsLive } from "./jobs.ts";
 import { storeLive } from "./kept.ts";
+import { redirectsLive } from "./redirects.ts";
 import { settings } from "./settings.ts";
 import { onJobLive, statusLive } from "./status.ts";
 import { storageLive } from "./storage.ts";
@@ -53,7 +55,7 @@ runMain(
     statusLive,
     onJobLive
   ).pipe(
-    Layer.provide([jobsLive, storeLive, toolsLive, storageLive]),
+    Layer.provide([jobsLive, storeLive, toolsLive, storageLive, redirectsLive]),
     Layer.provide([announce, settings.layer, hostLive]),
     Layer.provide(worker)
   )

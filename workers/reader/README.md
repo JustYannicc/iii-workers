@@ -1,6 +1,8 @@
 # reader
 
-Give it a link, get back what the link says: readable Markdown with its title, its source and what kind of thing it was. One function, `reader::read`, for any agent, workflow or app on the engine, so nothing else has to know whether a link is an article, a PDF, a video or a post.
+Give it a link, get back what the link says: readable Markdown with its title, its source and what kind of thing it was, whether the link is an article, a PDF, a video or a post.
+
+**With a released `web` worker,** `web::fetch` reads HTML pages only, and `reader::read` is how an agent or a worker reads any other link. **With a `web` that has the `page_reader` setting** (in iii's `web` worker on the [`web/page-reader`](https://github.com/JustYannicc/workers/tree/web/page-reader/web) branch; no release has it) set to `reader`, `web::fetch` in page-reading mode reads the same links through the reader's `reader::web::fetch`, and a caller needs to know nothing of the reader ([Behind web::fetch](#behind-webfetch)). `reader::read` is deprecated: on such an engine, `web::fetch` is the way to read a link.
 
 ## Install
 
@@ -8,7 +10,7 @@ Give it a link, get back what the link says: readable Markdown with its title, i
 iii call compose::add worker=reader worker=media
 ```
 
-`media` reads video and audio; without it, pages, files and posts still read. It needs an image built on its host first: see [its README](https://github.com/JustYannicc/iii-workers/tree/main/workers/media#what-it-needs). The stock workers the reader calls (`web`, `browser`, `pdf`, `document`) are added as [What it needs](#what-it-needs) shows.
+`media` reads video and audio; without it, pages, files and posts still read. It needs an image built on its host first, and its container held to the internet (`MEDIA_CONTAINER_ARGS`), without which a reader that refuses private addresses (its default) reads no video or audio: see [its README](https://github.com/JustYannicc/iii-workers/tree/main/workers/media#what-it-needs). The stock workers the reader calls (`web`, `browser`, `pdf`, `document`) are added as [What it needs](#what-it-needs) shows.
 
 ## Quickstart
 
@@ -34,6 +36,7 @@ Every setting can be changed while the worker runs, with `configuration::set` on
 | `waitSeconds` | 20 | How long `reader::read` waits before answering `working` |
 | `maxChars` | 60000 | Characters one answer returns |
 | `keepPageHours`, `keepMediaHours`, `keepPostHours` | 24, 8760, 1 | How long a read is kept, by kind; 0 keeps nothing. The media worker keeps its transcripts too, by its own `keepTextHours` |
+| `keepMostMb` | 1024 | The most the kept reads may take on disk; past it the oldest go first, whenever a read is kept and in the hourly sweep |
 | `useBrowser` | true | Open pages a plain request cannot read in the browser |
 | `stealth` | false | Also try the browser worker's stealthy tier on a bot check |
 | `minWords` | 120 | Fewer words than this from a plain request sends the page to the browser; fewer still after that, and the answer warns |
@@ -122,10 +125,29 @@ A read that fails does so with `ReadFailed`: a `reason` to branch on, a `message
 | `no_text` | It was opened and holds nothing to read: a scan, a video without speech, a live stream. |
 | `too_large` | Larger than `maxDownloadMb`, or audio longer than the media worker's `maxAudioMinutes`. |
 | `timeout` | It did not answer in time. |
-| `unavailable` | A worker the link needs is missing, the media worker among them; `reader::status` says which. |
+| `unavailable` | A worker the link needs is missing, the media worker among them, or the media worker's container is not held to the internet, which every video and audio read needs where the reader refuses private addresses, its default (`MEDIA_CONTAINER_ARGS`); `reader::status` says which. |
 | `failed` | Anything else, the site's own errors (HTTP 5xx) among them. |
 
 A failure is remembered, so callers that ask again get it at once: for a minute when it may pass (`timeout`, `failed`, `unavailable`), for ten when it will not. `fresh: true` tries again at once. For a video or audio that could be opened and not read, the message names it: its title, who made it, how long it is.
+
+## Behind web::fetch
+
+`reader::web::fetch` is the reader as a backend of `web`. When `web`'s `page_reader` setting names this worker, `web::fetch` asks it about a plain page-reading request (`format` `markdown` or `text`) after checking the link against its own address guard, and the reader:
+
+- **reads it**, and answers with `web::fetch`'s success envelope: `content_type: "text/markdown"`, `transformed: "markdown"`, the text in `body` under a heading (its title; what it is, its site, author, date and length; the address it came from; and, as quoted lines, what limits trust in it). `body` holds at most `max_bytes`; a transcript gives the time of each paragraph. A link that led elsewhere has `final_url` and, in `redirect_chain`, the link and the redirects of the page's own fetch (not the hops of a chain of short links, nor those of a page that turned out to be a video). The caller's content-negotiation headers (`accept-language` among them) are ignored: a link is read the same way whatever they say.
+- **is still reading** when the caller's time is nearly spent, and answers `{ ok: false, error: "timeout" }` with a message that says to call again with the same url, format and offset; the read goes on and the next call joins it.
+- **passes** (`{ "pass": true }`) when it could not read the link (the site's error or refusal, no text, a worker missing), and for `format: "text"`, since it answers in Markdown only; `web` then fetches as it would without a reader.
+- **says what a video or audio link is** when the media worker cannot read it here (`unavailable`): a short Markdown text naming the link, `media::transcript` as what reads it, and the media worker's own reason, which names `MEDIA_CONTAINER_ARGS` when the container's network is what is missing. A plain fetch would give only the player page.
+
+It is for `web` alone, and never looser than `web`'s own address guard:
+
+- A caller the engine names as anything but `web` gets a pass; agents are denied it in `iii-permissions.yaml` and in `agent-guard`'s defaults.
+- A reader whose host may open private addresses (`READER_ALLOW_PRIVATE_ADDRESSES`) answers every request with a pass, so `web` reads it with its own guard.
+- Every redirect on the way is checked as the link is, and video and audio go to the media worker with `strict`, which refuses private addresses, redirects included, whatever its own host allows, and starts no job unless its container's network is held to the internet (`MEDIA_CONTAINER_ARGS`). Where it is not, a video or audio link, and any link on a site the reader takes for one (a media site, a file ending such as `.mp3`), is answered as above; a page that turns out to have a video on it comes back as its own text, with a warning when that text is short, and a page with none of its own whose video the media worker cannot read is answered as above.
+
+With `offset` (a `web` with `page_reader` forwards it), the answer is a window of the body one answer gives, the heading and the reader's text: it starts `offset` bytes of UTF-8 in and holds at most `max_bytes` bytes, both ends on character boundaries, as `web` cuts its own windows (a `max_bytes` smaller than one character gets the character whole, which `web` keeps, so the paging moves on), and has `next_offset` while the text goes on, or null at its end. Its offsets count in the reader's text, not the plain fetch's; `web` marks its answers `page_reader: true`. Later windows are kept to the text of the first as far as the reader can tell: it remembers what it gave `web` for each link (the read, or its note about a video), the last 10,000 links, until it restarts, and forgets a link when it passes its first window. Past the first window, a link it gave nothing for was `web`'s own from the first window and is passed; one whose read is gone, is being read again, was read again since, or fails is answered `{ ok: false, error: "failed" }`, and `web` returns an error instead of another text; a note goes on being the note. It cannot tell everything: after a restart later windows are passed, and `web`'s answers stop being marked; and since the memory is per link and `web` says neither who is calling nor whether it used an answer, another caller's first window of the same link can change what a caller already paging gets (windows of a new read, `web`'s plain fetch, or the reader's text after `web`'s), as can a reader answer that reached `web` too late to be used, and a later window asked with too little time for `web` to ask a reader at all (`timeout_ms` under about 4.3 s), which `web` fetches plainly. A caller that sees `page_reader: true` come or go reads again from 0. Without `offset`, a text longer than `max_bytes` is cut and says so.
+
+`web` must refuse this host's own addresses: stock `web` fetches loopback unless its `allow_loopback` setting is false, and through it a link would reach the engine's own ports. Set it to false. `reader::status` asks `web::fetch` for `http://127.0.0.1:0/` and reports web pages, and everything read through `web`, not ready when `web` does not refuse it, or cannot be asked.
 
 ## What it needs
 
@@ -163,7 +185,7 @@ What belongs to the machine and not to how the reader reads comes from the worke
 `reader::read` opens whatever address it is given, from the reader's host. Three things keep a caller from using it to reach what only that host can reach:
 
 1. **The reader checks every address before it is opened** (the `address-guard` package). The host of the link is resolved, and an address that is not public fails with `blocked_address`: the host itself, a private network, the carrier-grade range tailnets use (100.64.0.0/10), and every IPv6 form of those. The reader follows redirects itself, one request at a time, and checks each target the same way; a shortened link is followed by asking only the shortener. The address a browser ends up at is checked before its page is used. <!-- check-public: allow the carrier-grade NAT range as a whole, which names no machine -->
-2. **Set `allow_loopback: false` in the `web` worker's configuration.** The reader looks a name up, and the `web` worker looks it up again when it connects. A name that changes its answer in between passes the reader's check; the `web` worker then pins the address it validated against its own list, which refuses private networks, and loopback only with that setting. It does not refuse the tailnet range: on a tailnet host, do not give `reader::read` to callers you would not let onto the tailnet.
+2. **Set `allow_loopback: false` in the `web` worker's configuration.** The reader looks a name up, and the `web` worker looks it up again when it connects. A name that changes its answer in between passes the reader's check; the `web` worker then pins the address it validated against its own list, which refuses private networks, and loopback only with that setting. It refuses the carrier-grade range tailnets use as well. `reader::status` reports web pages not ready while `web` fetches this host's own addresses. <!-- check-public: allow the carrier-grade NAT range as a whole, which names no machine -->
 3. **Video and audio go to the media worker**, which checks the address the same way (the `address-guard` package) and keeps its container on a network that reaches the internet only: see [its README](https://github.com/JustYannicc/iii-workers/tree/main/workers/media#network).
 
 **Testing the guard.** The tests in `tests/` use documentation addresses (`203.0.113.0/24`, `2001:db8::/32`) and the first numbers of the reserved ranges, against stand-ins in the test process: nothing leaves the machine. To try it on a running engine, give `reader::read` a reserved address as the link: `http://127.0.0.1/`, `http://192.168.0.0/`. Do not use the host's own name or address with a public redirect or echo service to see a redirect refused: that service is handed the address. The redirect path is the same code the tests cover. <!-- check-public: allow reserved and documentation addresses, nobody's machine -->

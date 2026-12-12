@@ -2,9 +2,12 @@
 // Everything that touches a site needs the container and its image; downloads and stored files
 // also need iii's storage worker and the bucket.
 import { Effect } from "effect";
-import { EvlogLogger, implement } from "iii-effect";
+import { call, EvlogLogger, implement } from "iii-effect";
 
 import { onJob, status } from "./contracts.ts";
+import { Host } from "./host.ts";
+import { notHeld } from "./network.ts";
+import { webHead } from "./redirects.ts";
 import { settings } from "./settings.ts";
 import { Storage } from "./storage.ts";
 import { Tools } from "./tools.ts";
@@ -15,7 +18,33 @@ export const statusLive = implement(status, () =>
     const tools = yield* Tools;
     const storage = yield* Storage;
     const current = yield* settings.get;
-    const container = yield* tools.check;
+    const checked = yield* tools.check;
+    // Every redirect is asked through web::fetch, which must refuse this host's own addresses.
+    // Port 0 is asked: web refuses it before it dials, or nothing answers.
+    const web = yield* call(webHead, {
+      follow_redirects: false,
+      max_bytes: 1,
+      method: "HEAD",
+      timeout_ms: 2000,
+      url: "http://127.0.0.1:0/",
+    }).pipe(
+      Effect.map((answer) =>
+        !answer.ok && answer.error === "blocked_host"
+          ? null
+          : "web fetches this host's own addresses (stock web's allow_loopback is on, its default): set it to false in web's settings"
+      ),
+      Effect.orElseSucceed(
+        () =>
+          "web::fetch, which every link's redirects are asked through, did not answer: add iii's web worker"
+      )
+    );
+    const container =
+      web === null || !checked.ready
+        ? checked
+        : { ...checked, note: web, ready: false };
+    // A strict transcript, the one the reader asks for, starts only on a held network.
+    const host = yield* Host;
+    const loose = notHeld(host.containerArgs, yield* host.route, host.proxied);
     const stored = yield* storage.check(current.bucket);
     // Files need both: say each one that is missing.
     const missing = [container, stored].filter((each) => !each.ready);
@@ -40,6 +69,16 @@ export const statusLive = implement(status, () =>
         ability: "speech" as const,
         does: "speech put into words when there are no captions (media::transcript)",
         ready: container.ready && current.speech,
+      },
+      {
+        ...container,
+        note:
+          loose === null
+            ? container.note
+            : `not held to the internet: ${loose} (MEDIA_CONTAINER_ARGS, README "Network")`,
+        ability: "strict" as const,
+        does: "transcripts with strict: true, which the reader asks for (media::transcript)",
+        ready: container.ready && loose === null,
       },
       {
         ...both,

@@ -6,6 +6,7 @@ import { call } from "iii-effect";
 import { transcript } from "media/contracts";
 import type { MediaFailed, Step, TranscriptDone } from "media/contracts";
 
+import { Host } from "./host.ts";
 import { Progress, setKind, stage, step } from "./progress.ts";
 import { plainReading } from "./reading.ts";
 import type { Reading } from "./reading.ts";
@@ -90,10 +91,23 @@ const record = (asking: Asking, job: string | null, steps: readonly Step[]) =>
   });
 
 /** One ask of the media worker, as the reader's own failures; `again` when it may pass. */
-const ask = (link: string, youtube: boolean, fresh: boolean, asking: Asking) =>
+const ask = (
+  link: string,
+  youtube: boolean,
+  fresh: boolean,
+  strict: boolean,
+  asking: Asking
+) =>
   call(
     transcript,
-    { link, wait_seconds: ASK_SECONDS, ...(fresh ? { fresh } : {}) },
+    {
+      link,
+      wait_seconds: ASK_SECONDS,
+      ...(fresh ? { fresh } : {}),
+      // The media worker is never looser than the reader: where the reader refuses private
+      // addresses, it does too, whatever its own host allows.
+      strict,
+    },
     { timeout: CALL_TIMEOUT }
   ).pipe(
     Effect.tap(() =>
@@ -144,6 +158,7 @@ const ask = (link: string, youtube: boolean, fresh: boolean, asking: Asking) =>
 export const readMedia = (url: string, youtube: boolean, fresh = false) =>
   Effect.gen(function* readMediaLink() {
     yield* stage("asking the media worker");
+    const strict = !(yield* Host).allowPrivateAddresses;
     const asking: Asking = {
       job: null,
       passing: 0,
@@ -157,7 +172,7 @@ export const readMedia = (url: string, youtube: boolean, fresh = false) =>
         let first = fresh;
         for (;;) {
           const [took, answer] = yield* Effect.timed(
-            ask(url, youtube, first, asking)
+            ask(url, youtube, first, strict, asking)
           );
           first = false;
           if (answer !== "again") {

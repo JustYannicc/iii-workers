@@ -90,7 +90,11 @@ const render = (url: string, stealth: boolean) =>
       url,
     });
     if (URL.canParse(rendered.url)) {
-      yield* checkAddress(new URL(rendered.url), host.allowPrivateAddresses);
+      yield* checkAddress(
+        new URL(rendered.url),
+        host.allowPrivateAddresses,
+        host.lookUpNames
+      );
     }
     const found = yield* extract(rendered.html, rendered.url);
     return {
@@ -196,7 +200,7 @@ export type WebResult =
       readonly pageTrouble: Trouble | null;
     };
 
-const done = (reading: Reading): WebResult => ({ _tag: "Reading", reading });
+const read = (reading: Reading): WebResult => ({ _tag: "Reading", reading });
 
 export const readWeb = (url: URL) =>
   Effect.gen(function* readWebLink() {
@@ -213,6 +217,17 @@ export const readWeb = (url: URL) =>
       (got) =>
         `HTTP ${got.status}, ${got.contentType || "no content type"}, ${megabytes(got.bytes.length)}${got.truncated ? ", cut off" : ""}${got.url === url.href ? "" : `, from ${got.url}`}`
     );
+    // A reading says which addresses the link led through before the one that answered.
+    const done = (reading: Reading): WebResult => {
+      // The address that answered the fetch is on the way too when the browser moved on from it.
+      const chain =
+        reading.url === fetched.url
+          ? fetched.hops
+          : [...fetched.hops, fetched.url];
+      return read(
+        chain.length === 0 ? reading : { ...reading, redirects: chain }
+      );
+    };
     const site = new URL(fetched.url).hostname;
     const what = sniff(fetched);
     if (what === "media") {

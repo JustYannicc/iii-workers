@@ -64,7 +64,7 @@ Every function takes `account`, the name of a connected Exa key, and uses the de
 | --- | --- |
 | `exa::web::search` | Finds pages by meaning (`POST /search`), with filters for sites, dates, category and country. Each result carries its most relevant passages, its text, or neither. A `deep-lite` or `deep` search also returns a `synthesis`. The `company` and `people` categories take no dates, and `people` no `exclude_domains`: Exa refuses them, so the worker refuses them first, before any credits are spent. A day alone (`2026-01-31`) is sent as its first moment in UTC |
 | `exa::web::answer` | Answers a question from a web search (`POST /answer`), with the pages it drew on |
-| `exa::pages::read` | The text of up to 100 pages by address from Exa's stored copy of the web (`POST /contents` with `maxAgeHours: -1`), without fetching the sites, and which pages Exa has no copy of, with its reason |
+| `exa::pages::read` | Deprecated: a second way to read a link. The text of up to 100 pages by address from Exa's stored copy of the web (`POST /contents` with `maxAgeHours: -1`), without fetching the sites, and which pages Exa has no copy of, with its reason |
 
 ```sh
 pnpm --filter connect dev
@@ -76,7 +76,9 @@ pnpm call exa::pages::read '{"urls":["https://exa.ai"]}'
 
 ### Search and the reader
 
-Turning one link into text is [`reader::read`](https://github.com/JustYannicc/iii-workers/tree/main/workers/reader)'s job: it reads any page itself, with no credits spent, and handles posts, PDFs, video and audio. `web::fetch` and the reader fetch the page from its site, as it is now. `exa::pages::read` does what they cannot: it reads up to 100 pages in one call from Exa's stored copy of the web, and never contacts the sites. A site that blocks automated visitors or the engine's address can still be read, at the age Exa last saw it. It never fetches pages fresh; that stays the reader's job. The reader may later use it as a fallback for a page a plain request and a browser cannot read; that is the reader's change.
+`exa::pages::read` is deprecated: it is a second way to read a link, and reading belongs to `web::fetch`, which reads every kind of link where `web`'s `page_reader` names the [reader](https://github.com/JustYannicc/iii-workers/tree/main/workers/reader); for the text of what a search found, ask the search for it (`contents: "text"`).
+
+Turning one link into text is `web::fetch`'s job where the [reader](https://github.com/JustYannicc/iii-workers/tree/main/workers/reader) stands behind it, and `reader::read`'s on an engine whose `web` has no `page_reader`: they read any page themselves, with no credits spent, and handle posts, PDFs, and video and audio where the media worker can read them, fetching the page from its site as it is now. `exa::pages::read` does what they cannot: it reads up to 100 pages in one call from Exa's stored copy of the web, and never contacts the sites. A site that blocks automated visitors or the engine's address can still be read, at the age Exa last saw it. It never fetches pages fresh.
 
 ## Failures
 

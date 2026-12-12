@@ -8,6 +8,8 @@ import type { WideEvent } from "evlog";
 import { CallFailed } from "iii-effect";
 
 import { ReadFailed } from "../src/contracts.ts";
+import { onLogs } from "../src/redact.ts";
+import { overSize } from "../src/store.ts";
 import { Trouble } from "../src/trouble.ts";
 import {
   html,
@@ -559,7 +561,11 @@ await test("a read that takes longer than the caller waits answers working, and 
   // ended. Its coming out is also how the test knows the read has ended.
   const event = await sessionEvent(world.calls);
   assert.partialDeepStrictEqual(event, {
-    reader: { calls: 3, link: "https://example.org/slow", outcome: "success" },
+    reader: {
+      calls: 3,
+      link: onLogs("https://example.org/slow"),
+      outcome: "success",
+    },
     session: { end: "closed" },
   });
   const text = done(
@@ -568,6 +574,16 @@ await test("a read that takes longer than the caller waits answers working, and 
   assert.match(text.text, /word0/u);
   // Four calls, one read.
   assert.equal(world.calls.fetched.length, 1);
+});
+
+await test("a link goes on wide events as its host and a hash, never its path or query", async (t) => {
+  const world = await makeWorld(t, { fetch: article });
+  done(
+    await world.ask({ link: "https://example.org/private/doc?token=secret" })
+  );
+  const events = JSON.stringify(world.calls.events);
+  assert.doesNotMatch(events, /secret|private\/doc/u);
+  assert.match(events, /example\.org #[0-9a-f]{12}/u);
 });
 
 await test("a read cut by the worker stopping ends its session as stopped", async (t) => {
@@ -646,4 +662,52 @@ await test("a media worker that times out or restarts is asked again, not given 
   const answer = done(await world.ask({ link: VIDEO }));
   assert.equal(answer.text, "here we are");
   assert.equal(failed, 2);
+});
+
+/** The media worker on a container network not held to the internet. */
+const cannot = () =>
+  Effect.fail(
+    mediaFailed(
+      "unavailable",
+      "A strict transcript starts no job here: its network is Podman's default"
+    )
+  );
+
+await test("a video or audio the media worker cannot read here fails unavailable, also when found by its content", async (t) => {
+  const audio = await makeWorld(t, {
+    fetch: () => Effect.succeed(page("ID3", { contentType: "audio/mpeg" })),
+    media: cannot,
+  });
+  assert.equal(
+    failure(await audio.ask({ link: "https://example.org/episode?id=5" }))
+      .reason,
+    "unavailable"
+  );
+  const empty = html("", `<meta property="og:type" content="video.other">`, "");
+  const clip = await makeWorld(t, {
+    fetch: () => Effect.succeed(page(empty)),
+    media: cannot,
+    render: (url) => Effect.succeed({ html: empty, status: 200, url }),
+  });
+  assert.equal(
+    failure(await clip.ask({ link: "https://example.org/clip" })).reason,
+    "unavailable"
+  );
+});
+
+/** A kept read's file as the store knows it, for the size bound. */
+const filed = (readAt: string, bytes: number) => ({
+  aged: { kind: "page" as const, readAt },
+  bytes,
+});
+
+await test("past keepMostMb the oldest kept reads go first", () => {
+  const files = new Map([
+    ["new.json", filed("2026-12-03T00:00:00Z", 40)],
+    ["old.json", filed("2026-12-01T00:00:00Z", 40)],
+    ["mid.json", filed("2026-12-02T00:00:00Z", 40)],
+  ]);
+  assert.deepEqual(overSize(files, 120), []);
+  assert.deepEqual(overSize(files, 100), ["old.json"]);
+  assert.deepEqual(overSize(files, 40), ["old.json", "mid.json"]);
 });
