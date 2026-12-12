@@ -47,7 +47,11 @@ for (const name of readdirSync(workers).toSorted()) {
     // A string replacement keeps the file's own formatting.
     writeFileSync(
       file,
-      source.replace(JSON.stringify(dev), JSON.stringify(guardedDev(dev)))
+      // The `"dev":` entry alone, with a function so `$` in a command is kept as written.
+      source.replace(
+        `"dev": ${JSON.stringify(dev)}`,
+        () => `"dev": ${JSON.stringify(guardedDev(dev))}`
+      )
     );
   }
 }
