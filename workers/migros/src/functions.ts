@@ -2,6 +2,7 @@
 // in are the person's alone (contracts/impossible.ts says why).
 import { Effect } from "effect";
 import { implement, serve } from "iii-effect";
+import { refusing } from "person-approval";
 
 import {
   addToCartLive,
@@ -39,8 +40,10 @@ import {
   viewReceiptLive,
 } from "./cumulus.ts";
 import {
+  describeCancelOrderLive,
   describeEditOrderLive,
   describePlaceOrderLive,
+  describeRedeemVoucherLive,
   describeReslotOrderLive,
 } from "./describe.ts";
 import {
@@ -67,8 +70,9 @@ import {
 export const paymentMethodsLive = implement(paymentMethods, () =>
   Effect.fail(new NotPossible(PAYMENT))
 );
-export const redeemVoucherLive = implement(redeemVoucher, () =>
-  Effect.fail(new NotPossible(VOUCHER))
+export const redeemVoucherLive = implement(
+  redeemVoucher,
+  refusing(redeemVoucher, () => new NotPossible(VOUCHER))
 );
 export const signInLive = implement(signIn, () =>
   Effect.fail(new NotPossible(SIGN_IN))
@@ -94,6 +98,8 @@ export const functions = serve(
   describePlaceOrderLive,
   describeReslotOrderLive,
   describeEditOrderLive,
+  describeCancelOrderLive,
+  describeRedeemVoucherLive,
   listOrdersLive,
   viewOrderLive,
   reorderLive,

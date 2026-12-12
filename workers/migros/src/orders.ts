@@ -2,6 +2,7 @@
 // it; each change reads the order first and refuses with OrderLocked once it is past that.
 import { DateTime, Duration, Effect, Schema } from "effect";
 import { implement } from "iii-effect";
+import { requirePersonApproval } from "person-approval";
 
 import { addAll } from "./cart.ts";
 import {
@@ -178,13 +179,22 @@ const conflicts = <A, E, R>(
     )
   );
 
-export const cancelOrderLive = implement(cancelOrder, ({ account, order }) =>
-  Effect.gen(function* cancelling() {
-    yield* changeable(account, order);
-    yield* note({ cancel: order });
-    const answer = yield* ask(routes.cancel(account, order), WireOrder);
-    return toOrder(answer);
-  })
+export const cancelOrderLive = implement(
+  cancelOrder,
+  ({ account, order, total }) =>
+    Effect.gen(function* cancelling() {
+      yield* requirePersonApproval(cancelOrder);
+      const current = yield* changeable(account, order);
+      yield* note({ cancel: order });
+      if (current.total !== total) {
+        return yield* new Changed({
+          detail: `the order's total is now ${current.total} centimes, not ${total}`,
+          what: ["total"],
+        });
+      }
+      const answer = yield* ask(routes.cancel(account, order), WireOrder);
+      return toOrder(answer);
+    })
 );
 
 /**

@@ -4,11 +4,12 @@
 # Reading changes nothing, so an agent may search, read the cart, lists, orders, slots and Cumulus,
 # and prepare a checkout quote (it only prices the cart) without asking. Everything that changes the
 # account needs approval: the cart, lists, coupons, slot watches, and above all
-# migros::checkout::place, migros::order::edit and migros::order::reslot, which spend money, and
-# migros::order::cancel, which changes a booked delivery. They are left out on purpose: never add
-# an allow rule for them. The three that spend also refuse unless approval-gate records that a
-# person allowed that very call, so an allow rule or an "approve always" grant for them only makes
-# them refuse.
+# migros::checkout::place, migros::order::edit, migros::order::reslot and migros::order::cancel,
+# which spend money or give up a booked delivery, and migros::cumulus::redeem, which would spend a
+# voucher and always refuses. They are left out on purpose and belong in approval-gate's
+# always_ask: never add an allow rule for them. They also refuse unless the person allowed that
+# very call (person-approval), so an allow rule or an "approve always" grant only makes them
+# refuse.
 #
 # The settings reload hook and the three events are the engine's and the worker's to call;
 # agents may not. migros::watch::check is the schedule's; an agent calling it by hand only looks once.
@@ -45,4 +46,3 @@ rules:
   - migros::watch::check
   - migros::account::payment
   - migros::account::sign-in
-  - migros::cumulus::redeem
