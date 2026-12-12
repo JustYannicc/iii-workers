@@ -3,14 +3,15 @@
 // run stops right there and returns the preview with its digest. The service worker shows the
 // preview, records the person's allow for exactly those words, and runs the same steps again
 // with `intent.approved`; the run goes on past the preview only if the page shows exactly what
-// was previewed, and anything else is NotAsAgreed with nothing after it run. web-sessions cannot
+// was previewed, under the same steps and the same words, and anything else is NotAsAgreed with
+// nothing after it run. web-sessions cannot
 // know a person approved: the digest proves only that the page did not change.
 import { createHash } from "node:crypto";
 
 import type { Schema } from "effect";
 
 import { NotAsAgreed } from "./contracts.ts";
-import type { Intent } from "./contracts.ts";
+import type { Intent, Step } from "./contracts.ts";
 
 /** JSON with every object's keys in order, so equal values always hash alike. */
 const canonical = (value: unknown): string => {
@@ -27,18 +28,19 @@ const canonical = (value: unknown): string => {
 };
 
 /**
- * A preview's digest: bound to the site, the account and the preview's name, so an approval
- * given for one account or one preview never passes for another.
+ * A preview's digest: what the page showed, bound to the site, the account, the preview's name,
+ * every step of the run (those after the preview included) and the words of `intent.write`. An
+ * approval given for one account, one preview, other steps or other words never passes for
+ * another.
  */
-export const digestOf = (
-  site: string,
-  account: string,
-  as: string,
-  value: Schema.Json
-): string =>
-  createHash("sha256")
-    .update(canonical({ account, as, site, value }))
-    .digest("hex");
+export const digestOf = (bound: {
+  readonly site: string;
+  readonly account: string;
+  readonly as: string;
+  readonly value: Schema.Json;
+  readonly steps: readonly Step[];
+  readonly write: string;
+}): string => createHash("sha256").update(canonical(bound)).digest("hex");
 
 /**
  * What a run does at a preview: goes on (a read run, or an approved preview the page still
