@@ -17,11 +17,11 @@ Every entry was checked against iii `ba3b5fe` (0.28.0-rc.4), iii-hq/workers `50b
 | Status                    | Entries |
 | ------------------------- | ------: |
 | Filed                     |      22 |
-| To file as a pull request |      93 |
+| To file as a pull request |      96 |
 | To file as an issue       |      19 |
 | Ours, not upstream        |      20 |
 | Withdrawn                 |      13 |
-| **All**                   | **167** |
+| **All**                   | **170** |
 
 | Filing | Entry | State |
 | --- | --- | --- |
@@ -617,6 +617,22 @@ A function that spends a person's money or sends in their name needs to know tha
 Status: **withdrawn**. A duplicate of “a receipt for a person's allow, spent once” above, which builds the same guarantee with a receipt for exactly the arguments, spent once, instead of a flag on the record.
 
 A function that spends money (`migros::checkout::place`) wants to run only when a person allowed that very call, not merely because the gate let it through. Today nothing tells it: the harness puts only the session on the released call, and `approval::resolve` calls `harness::function::resolve` first, then deletes the record, then emits `approval::on-pending-resolved` (`approval-gate/src/functions/resolve.rs`), so the event comes after the call has run. The pending record does still exist while the released call runs, but it looks the same whether the person has decided or not. The change: before releasing an allowed call, `resolve` stores `decision: { outcome: "allow", decided_at }` on the record (and compares the stored record, not the read one, when it checks for a follow-up hold), so `approval::list-pending` and `approval::get-pending` show the decision while the call runs. `migros` refuses every spending call until a record carries it.
+
+### `approval-gate`: bind a decision to a person's device
+
+Status: **pr** to iii-hq/workers (`approval-gate`, and the console's approval card), after the receipts change. _Security._
+
+`approval::resolve` records a person's decision. The receipts change lets it accept only the callers the gate's configuration names, such as the console's and the CLI's, recognised by the name the engine gives the call. A name is not an identity, so what makes a decision a person's is a check on the device they decide on: the console session, and a passkey (WebAuthn) assertion over the call's digest, which the gate verifies before it issues a receipt. Until then, "a person approved" means "someone at a console the engine trusts approved".
+
+### A stock worker: reported privately
+
+Status: **pr** to iii-hq. _Security_: held for a private report; nothing about it is written here.
+
+### `iii-browser-sdk`: a page connects under a name its host chooses
+
+Status: **pr** to iii-hq/iii (`sdk/packages/browser`, engine registration).
+
+A call from a console page arrives with a worker name of `browser:` and random characters, new on every connection, so no worker can name the console among the callers it trusts (approval-gate's list of who may record a person's decision cannot name it without naming every browser connection). A `workerName` option on the browser SDK's `registerWorker`, which the console sets, and an engine that keeps names reserved for a running worker's own pages, would let a worker trust the console by name.
 
 ### `approval-gate`: let a hold lapse
 
