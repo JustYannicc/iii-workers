@@ -1,5 +1,6 @@
 // Effect's language-service diagnostics, and nothing else, so any project can take them: the base
-// extends this, and a worker's page (ui/tsconfig.json) extends it beside iii's console config.
+// extends this, and so does iii-effect-ui/tsconfig.page.json, the page config a worker's
+// ui/tsconfig.json extends, beside iii's console config.
 // tsc ignores it; `effect-tsgo tsrs`, which pnpm typecheck runs beside tsc, and the editor read it.
 // AGENTS.md says how to keep a diagnostic on purpose.
 {
