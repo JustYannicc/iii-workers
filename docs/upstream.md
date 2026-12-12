@@ -154,7 +154,7 @@ The Node SDK records every handler's input and output on its `execute` span unle
 
 Status: **pr** to iii-hq/iii (`sdk/packages/node/helpers/src/observability/telemetry-system/fetch-instrumentation.ts`).
 
-`@iii-dev/helpers` wraps `globalThis.fetch` and records `url.full` and `url.query` as sent (`fetch-instrumentation.ts:85,94`). The URL redactor from #2627 (`payload.ts:152`) exists and is not applied there, nor does the engine apply its URL rule to those attributes (`redaction.rs:361-373`). Applying it matches OpenTelemetry's semantic conventions for `url.full`. A value that is not a credential (an email address in a query) still needs a per-worker switch; `gateway` meanwhile hands its client the `fetch` from before the wrap.
+`@iii-dev/helpers` wraps `globalThis.fetch` and records `url.full` and `url.query` as sent (`fetch-instrumentation.ts:85,94`). The URL redactor from #2627 (`payload.ts:152`) exists and is not applied there, nor does the engine apply its URL rule to those attributes (`redaction.rs:361-373`). Applying it matches OpenTelemetry's semantic conventions for `url.full`. A value that is not a credential (an email address in a query) still needs a per-worker switch: `layer()` here passes `fetchInstrumentationEnabled: false` in a worker with payloads off (`iii-effect/private`), so no worker of this repository has the wrap.
 
 ### Default the OpenTelemetry service name to the worker name
 

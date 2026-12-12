@@ -48,6 +48,7 @@ await test("a worker that leaves the helper out is named: payloads are off by de
 await test("the helper imported after another import, or only elsewhere, is named", () => {
   for (const files of [
     [entry('import { Layer } from "effect";\nimport "iii-effect/private";')],
+    [entry('import type { X } from "iii-effect/private";\nrunMain(worker);')],
     [
       entry('import { Layer } from "effect";'),
       { path: "src/private.ts", text: 'import "iii-effect/private";' },
