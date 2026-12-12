@@ -1,0 +1,149 @@
+// What a saved session is between runs: how a call's changes are merged onto the one stored by
+// then, whether two differ, and the hosts it was signed in for, which it is never sent beyond.
+import { Effect, Option } from "effect";
+
+import type { Cookie } from "./browser.ts";
+import { NeedsPerson } from "./contracts.ts";
+import type { Site } from "./contracts.ts";
+import { hostsOf } from "./rules.ts";
+import type { Saved } from "./store.ts";
+
+const bare = (domain: string | undefined) => (domain ?? "").replace(/^\./u, "");
+
+/** A cookie's identity in a browser's jar: name, domain and path. */
+export const cookieKey = (c: Cookie) =>
+  `${c.name}\u0000${bare(c.domain)}\u0000${c.path ?? "/"}`;
+
+/** One store's entries with what a call changed applied: set where it set, gone where it removed. */
+const applyChanges = <V>(
+  stored: ReadonlyMap<string, V>,
+  before: ReadonlyMap<string, V>,
+  after: ReadonlyMap<string, V>,
+  same: (a: V, b: V) => boolean
+): Map<string, V> => {
+  const out = new Map(stored);
+  // A key is changed only where the store still holds what this call started from: a newer
+  // value someone else stored meanwhile (a renewal) wins over this call's older view.
+  const untouched = (key: string) => {
+    const was = before.get(key);
+    const now = stored.get(key);
+    return was === undefined
+      ? now === undefined
+      : now !== undefined && same(was, now);
+  };
+  for (const [key, value] of after) {
+    const was = before.get(key);
+    if ((was === undefined || !same(was, value)) && untouched(key)) {
+      out.set(key, value);
+    }
+  }
+  for (const key of before.keys()) {
+    if (!after.has(key) && untouched(key)) {
+      out.delete(key);
+    }
+  }
+  return out;
+};
+
+const byOriginKey = (stores: Saved["storage"] | undefined) =>
+  new Map(
+    Object.entries(stores ?? {}).flatMap(([origin, entries]) =>
+      Object.entries(entries).map(([key, value]): [string, string] => [
+        `${origin}\u0000${key}`,
+        value,
+      ])
+    )
+  );
+
+const toStores = (entries: ReadonlyMap<string, string>): Saved["storage"] => {
+  const out: Record<string, Record<string, string>> = {};
+  for (const [joined, value] of entries) {
+    const [origin = "", key = ""] = joined.split("\u0000");
+    out[origin] = { ...out[origin], [key]: value };
+  }
+  return out;
+};
+
+const cookiesOf = (s: Saved) =>
+  new Map(s.cookies.map((c) => [cookieKey(c), c]));
+
+/**
+ * The session to save after a call: what is stored now, with only what this call changed (from
+ * `before` to `after`) applied. A call that overlapped a renewal keeps the renewal's session and
+ * adds its own rotated cookie, instead of writing its old snapshot over it.
+ */
+export const rebased = (stored: Saved, before: Saved, after: Saved): Saved => ({
+  cookies: [
+    ...applyChanges(
+      cookiesOf(stored),
+      cookiesOf(before),
+      cookiesOf(after),
+      (a, b) => a.value === b.value
+    ).values(),
+  ],
+  // The hosts the stored session was signed in for: a call never widens them.
+  ...((stored.hosts ?? after.hosts) === undefined
+    ? {}
+    : { hosts: stored.hosts ?? after.hosts }),
+  // The newer of the two: a call never makes the store look older than it is.
+  saved_at: after.saved_at > stored.saved_at ? after.saved_at : stored.saved_at,
+  session_storage: toStores(
+    applyChanges(
+      byOriginKey(stored.session_storage),
+      byOriginKey(before.session_storage),
+      byOriginKey(after.session_storage),
+      (a, b) => a === b
+    )
+  ),
+  storage: toStores(
+    applyChanges(
+      byOriginKey(stored.storage),
+      byOriginKey(before.storage),
+      byOriginKey(after.storage),
+      (a, b) => a === b
+    )
+  ),
+});
+
+/** Whether two saved sessions differ in what the site would see. */
+export const differs = (a: Saved, b: Saved): boolean =>
+  JSON.stringify({ c: a.cookies, s: a.storage, t: a.session_storage }) !==
+  JSON.stringify({ c: b.cookies, s: b.storage, t: b.session_storage });
+
+export const empty: Saved = { cookies: [], saved_at: "", storage: {} };
+
+/** Whether a session holds anything a site would recognise. */
+const holdsAnything = (saved: Saved): boolean =>
+  saved.cookies.length > 0 ||
+  Object.values(saved.storage).some((s) => Object.keys(s).length > 0) ||
+  Object.values(saved.session_storage ?? {}).some(
+    (s) => Object.keys(s).length > 0
+  );
+
+/** The hosts the site names now that the session was not signed in for. */
+export const strayHosts = (site: Site, saved: Saved): string[] =>
+  holdsAnything(saved)
+    ? hostsOf(site).filter((h) => !(saved.hosts ?? []).includes(h))
+    : [];
+
+/**
+ * Fails, sending nothing, when the site's description names a host the session was not signed
+ * in on: a description changed behind register's back (its record is in `state`, which any
+ * worker can write) cannot send a session somewhere new. Signing in again binds the new hosts.
+ */
+export const boundTo = (site: Site, account: string, saved: Saved) => {
+  const strays = strayHosts(site, saved);
+  return strays.length === 0
+    ? Effect.void
+    : Effect.fail(
+        new NeedsPerson({
+          account,
+          fix: `the site's description names ${strays.join(", ")}, where this session was never signed in, so nothing was sent; if that is right, sign in again with web-sessions::accounts::sign-in in iii's Browser app`,
+          site: site.id,
+          why: "signed_out",
+        })
+      );
+};
+
+export const optionalSaved = (saved: Option.Option<Saved>) =>
+  Option.getOrElse(saved, () => empty);

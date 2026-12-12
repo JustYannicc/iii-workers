@@ -1,0 +1,469 @@
+// A browser for tests: real HTTP to the stand-in site with a cookie jar, pages parsed with
+// linkedom, forms submitted on click or Enter. No layout and no JavaScript beyond the one
+// localStorage line the stand-in writes; enough to run web-sessions' flows for real.
+import { Effect, Layer, Option, Schema } from "effect";
+import { parseHTML } from "linkedom";
+
+import { Browser, BrowserFailed } from "../src/browser.ts";
+import type { Cookie, Requested, Tab } from "../src/browser.ts";
+import type { Field, Target } from "../src/contracts.ts";
+import { afterSetCookies, cookieHeader, jsonOf } from "../src/http.ts";
+
+interface El {
+  tagName: string;
+  id: string;
+  textContent: string | null;
+  value?: string;
+  getAttribute: (n: string) => string | null;
+  closest: (css: string) => El | null;
+  querySelector: (css: string) => El | null;
+  querySelectorAll: (css: string) => Iterable<El>;
+  options?: Iterable<{ value: string; label: string; textContent: string }>;
+  cloneNode: (deep: boolean) => El;
+  remove: () => void;
+  append: (text: string) => void;
+}
+
+export interface FakeBrowser {
+  readonly layer: Layer.Layer<Browser>;
+  /** How many tabs were opened, and which are open now. */
+  readonly opened: { count: number; open: number };
+  /** Everything typed into any field of any tab, in order. */
+  readonly typedValues: () => readonly string[];
+  /** What a person does during a handoff, given the tab; answers whether they pressed continue. */
+  person: (tab: Tab) => Promise<boolean>;
+}
+
+interface Doc {
+  readonly querySelector: El["querySelector"];
+  readonly querySelectorAll: El["querySelectorAll"];
+}
+
+const norm = (s: string | null | undefined) =>
+  (s ?? "").replaceAll(/\s+/gu, " ").trim().toLowerCase();
+
+const StringText = Schema.fromJsonString(Schema.String);
+
+const parse = (html: string): Doc =>
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion, typescript/no-unsafe-member-access -- linkedom's types need the DOM lib, which this package does not load; Doc is the part used
+  parseHTML(html).document as Doc;
+
+const run = <A>(what: string, f: () => Promise<A> | A) =>
+  Effect.tryPromise({
+    catch: (e) =>
+      new BrowserFailed({
+        reason: `${what}: ${e instanceof Error ? `${e.message} ${String((e as { cause?: unknown }).cause)}` : String(e)}`,
+      }),
+    try: async () => await f(),
+  });
+
+/** A field's text, or its attribute when it names one; null when nothing matches. */
+const fieldValue = (el: El | null, f: Field) => {
+  if (el === null) {
+    return null;
+  }
+  const type = (el.getAttribute("type") ?? "").toLowerCase();
+  if (
+    (el.tagName.toUpperCase() === "INPUT" &&
+      (type === "hidden" || type === "password")) ||
+    [
+      "SCRIPT",
+      "META",
+      "NOSCRIPT",
+      "TEMPLATE",
+      "STYLE",
+      "LINK",
+      "IFRAME",
+      "OBJECT",
+      "EMBED",
+    ].includes(el.tagName.toUpperCase()) ||
+    (f.attr !== undefined &&
+      /(?:token|secret|password|passwd|csrf|xsrf|nonce|auth|session|key|sig)/iu.test(
+        f.attr
+      ))
+  ) {
+    return "[withheld]";
+  }
+  if (f.attr !== undefined) {
+    return el.getAttribute(f.attr);
+  }
+  // As the page script: the text of a copy without what a page keeps from the person.
+  const copy = el.cloneNode(true);
+  for (const inner of copy.querySelectorAll(
+    "script, style, template, noscript, iframe, object, embed, meta, link, input[type=hidden], input[type=password]"
+  )) {
+    inner.remove();
+  }
+  for (const inner of copy.querySelectorAll("*")) {
+    inner.append(" ");
+  }
+  return (copy.textContent ?? "").replaceAll(/\s+/gu, " ").trim();
+};
+
+const pick =
+  (fields: Readonly<Record<string, Field>>) =>
+  (root: { querySelector: El["querySelector"] }) =>
+    Object.fromEntries(
+      Object.entries(fields).map(([name, f]) => [
+        name,
+        fieldValue(root.querySelector(f.css), f),
+      ])
+    );
+
+/** What a person would read on a control: its text, else its value, else its label. */
+const labelOf = (el: El) =>
+  norm(
+    [el.textContent, el.value].find(
+      (s) => s !== null && s !== undefined && s !== ""
+    ) ?? el.getAttribute("aria-label")
+  );
+
+export const fakeBrowser = (): FakeBrowser => {
+  const typed: string[] = [];
+  const state: Omit<FakeBrowser, "layer"> = {
+    opened: { count: 0, open: 0 },
+    typedValues: () => [...typed],
+    person: async () => await Promise.resolve(false),
+  };
+
+  const makeTab = (id: string): Tab => {
+    let jar: Cookie[] = [];
+    const requested: Requested[] = [];
+    const storage = new Map<string, Record<string, string>>();
+    let url = "about:blank";
+    let doc: Doc | undefined;
+    const handles: El[] = [];
+    let focused: El | undefined;
+
+    /** One request, then each redirect after it as a GET, up to six in all. */
+    const follow = async (
+      verb: string,
+      next: URL,
+      payload: string | undefined,
+      type: string | undefined,
+      hop: number,
+      extra: Readonly<Record<string, string>> = {},
+      manual = false
+    ): Promise<{ res: Response; text: string; bytes: Buffer; url: string }> => {
+      if (hop >= 6) {
+        throw new Error("too many redirects");
+      }
+      const nowSec = Date.now() / 1000;
+      const cookie = cookieHeader(jar, next, nowSec);
+      const res = await fetch(next, {
+        ...(payload === undefined ? {} : { body: payload }),
+        headers: {
+          ...extra,
+          ...(cookie === "" ? {} : { cookie }),
+          ...(type === undefined ? {} : { "content-type": type }),
+        },
+        method: verb,
+        redirect: "manual",
+      });
+      jar = afterSetCookies(jar, res.headers.getSetCookie(), next, nowSec);
+      requested.push({
+        method: verb,
+        mimeType: res.headers.get("content-type") ?? "",
+        status: res.status,
+        url: next.href,
+      });
+      const location = res.headers.get("location");
+      // A page's fetch is made with redirect: "manual": it stops here, as the stock one does.
+      if (
+        res.status >= 300 &&
+        res.status < 400 &&
+        location !== null &&
+        !manual
+      ) {
+        return await follow(
+          "GET",
+          new URL(location, next),
+          undefined,
+          type,
+          hop + 1
+        );
+      }
+      const bytes = Buffer.from(await res.arrayBuffer());
+      return { bytes, res, text: bytes.toString("utf-8"), url: next.href };
+    };
+
+    const request = async (
+      method: string,
+      target: string,
+      body?: string,
+      type?: string,
+      extra: Readonly<Record<string, string>> = {},
+      manual = false
+    ) =>
+      await follow(
+        method,
+        new URL(target, url === "about:blank" ? undefined : url),
+        body,
+        type,
+        0,
+        extra,
+        manual
+      );
+
+    const load = async (
+      method: string,
+      target: string,
+      body?: string,
+      type?: string
+    ) => {
+      const out = await request(method, target, body, type);
+      ({ url } = out);
+      doc = parse(out.text);
+      handles.length = 0;
+      focused = undefined;
+      const { origin } = new URL(url);
+      for (const m of out.text.matchAll(
+        /(?<area>local|session)Storage\.setItem\((?<key>"(?:[^"\\]|\\.)*"),\s*(?<value>"(?:[^"\\]|\\.)*")\)/gu
+      )) {
+        const slot = `${m.groups?.area ?? "local"} ${origin}`;
+        const entries = storage.get(slot) ?? {};
+        const decode = Schema.decodeUnknownSync(StringText);
+        entries[decode(m.groups?.key ?? '""')] = decode(
+          m.groups?.value ?? '""'
+        );
+        storage.set(slot, entries);
+      }
+      return url;
+    };
+
+    const find = (target: Target): El | null => {
+      if (doc === undefined) {
+        return null;
+      }
+      if ("css" in target) {
+        return doc.querySelector(target.css);
+      }
+      const want = norm(target.text);
+      const all = [
+        ...doc.querySelectorAll(
+          "a,button,[role=button],input[type=submit],label"
+        ),
+      ];
+      return (
+        all.find((el) => labelOf(el) === want) ??
+        all.find((el) => labelOf(el).includes(want)) ??
+        null
+      );
+    };
+
+    const submit = async (form: El) => {
+      const fields = [...form.querySelectorAll("input")].map(
+        (i): [string, string] => [i.getAttribute("name") ?? "", i.value ?? ""]
+      );
+      const action = form.getAttribute("action") ?? url;
+      await load(
+        (form.getAttribute("method") ?? "get").toUpperCase(),
+        action,
+        new URLSearchParams(fields).toString(),
+        "application/x-www-form-urlencoded"
+      );
+    };
+
+    const origin = () => (url === "about:blank" ? "null" : new URL(url).origin);
+    const host = () => (url === "about:blank" ? "" : new URL(url).hostname);
+
+    const tab: Tab = {
+      choose: (target, option) =>
+        run("choose", () => {
+          const el = find(target);
+          if (el === null || el.tagName !== "SELECT") {
+            return false;
+          }
+          const opt = [...(el.options ?? [])].find(
+            (o) => o.value === option || norm(o.textContent) === norm(option)
+          );
+          if (opt === undefined) {
+            return false;
+          }
+          el.value = opt.value;
+          return true;
+        }),
+      click: (at) =>
+        run("click", async () => {
+          const el = handles[at.x];
+          if (el === undefined) {
+            throw new Error("nothing there");
+          }
+          if (el.tagName === "A") {
+            await load("GET", el.getAttribute("href") ?? url);
+          } else if (
+            el.tagName === "BUTTON" ||
+            el.getAttribute("type") === "submit"
+          ) {
+            const form = el.closest("form");
+            if (form !== null) {
+              await submit(form);
+            }
+          } else {
+            focused = el;
+          }
+        }),
+      // As the stock browser does: only what the current URL would be sent, path rules included.
+      cookies: run("cookies", () => {
+        const path = url === "about:blank" ? "/" : new URL(url).pathname;
+        return jar.filter((c) => {
+          const d = (c.domain ?? "").replace(/^\./u, "");
+          const p = c.path ?? "/";
+          return (
+            (d === host() || host().endsWith(`.${d}`)) &&
+            (path === p || path.startsWith(p.endsWith("/") ? p : `${p}/`))
+          );
+        });
+      }),
+      fetch: (method, target, body, options = {}) =>
+        run("fetch", async () => {
+          const {
+            headers = {},
+            kind = "json",
+            allowed = [],
+            want = [],
+          } = options;
+          if (
+            new URL(target).origin !== origin() &&
+            !allowed.includes(new URL(target).origin)
+          ) {
+            return { body: "cross-origin", status: 0 };
+          }
+          const out = await request(
+            method,
+            target,
+            body === undefined ? undefined : JSON.stringify(body),
+            "application/json",
+            headers,
+            true
+          );
+          if (out.res.status >= 300 && out.res.status < 400) {
+            return { body: null, opaque: true, redirected: true, status: 302 };
+          }
+          const contentType = out.res.headers.get("content-type") ?? undefined;
+          const { body: parsed, notJson } =
+            kind === "bytes"
+              ? { body: out.bytes.toString("base64"), notJson: false }
+              : jsonOf(out.text);
+          return {
+            body: parsed,
+            ...(notJson ? { notJson } : {}),
+            headers: Object.fromEntries(
+              want.flatMap((name) => {
+                const value = out.res.headers.get(name);
+                return value === null ? [] : [[name, value]];
+              })
+            ),
+            status: out.res.status,
+            ...(contentType === undefined ? {} : { contentType }),
+          };
+        }),
+      go: (target) => run("go", async () => await load("GET", target)),
+      handoff: () => Effect.promise(async () => await state.person(tab)),
+      id,
+      locate: (target, select) =>
+        run("locate", () => {
+          const el = find(target);
+          if (el === null) {
+            return Option.none();
+          }
+          if (select) {
+            focused = el;
+          }
+          handles.push(el);
+          return Option.some({ x: handles.length - 1, y: 0 });
+        }),
+      press: (key) =>
+        run("press", async () => {
+          const form = focused?.closest("form") ?? null;
+          if (key === "Enter" && form !== null) {
+            await submit(form);
+          }
+        }),
+      field: (css) =>
+        run("field", () => {
+          const el = doc?.querySelector(css) ?? null;
+          if (el === null) {
+            return Option.none();
+          }
+          const form = el.closest("form");
+          return Option.some({
+            tag: el.tagName,
+            type: (el.getAttribute("type") ?? "").toLowerCase(),
+            ...(form === null
+              ? {}
+              : {
+                  submitsTo: new URL(form.getAttribute("action") ?? "", url)
+                    .href,
+                }),
+          });
+        }),
+      probe: (checks) =>
+        run("probe", () => ({
+          matched: Object.entries(checks)
+            .filter(([, list]) =>
+              list.some((css) => (doc?.querySelector(css) ?? null) !== null)
+            )
+            .map(([name]) => name),
+          origin: origin(),
+          path: url === "about:blank" ? "" : new URL(url).pathname,
+        })),
+      requests: run("requests", () => ({
+        dropped: 0,
+        entries: [...requested],
+      })),
+      read: (
+        each: string | undefined,
+        fields: Readonly<Record<string, Field>>
+      ) =>
+        run("read", () => {
+          if (doc === undefined) {
+            return null;
+          }
+          return each === undefined
+            ? pick(fields)(doc)
+            : [...doc.querySelectorAll(each)].map(pick(fields));
+        }),
+      setCookies: (cookies) =>
+        run("set cookies", () => {
+          jar = [...jar, ...cookies];
+        }),
+      setStorage: (area, entries) =>
+        run("set storage", () => {
+          const key = `${area} ${origin()}`;
+          storage.set(key, { ...storage.get(key), ...entries });
+        }),
+      storage: (area) =>
+        run("storage", () => ({ ...storage.get(`${area} ${origin()}`) })),
+      type: (text) =>
+        run("type", () => {
+          if (focused === undefined) {
+            throw new Error("no field has focus");
+          }
+          focused.value = text;
+          typed.push(text);
+        }),
+    };
+    return tab;
+  };
+
+  return Object.assign(state, {
+    layer: Layer.succeed(
+      Browser,
+      Browser.of({
+        open: () =>
+          Effect.acquireRelease(
+            Effect.sync(() => {
+              state.opened.count += 1;
+              state.opened.open += 1;
+              return makeTab(`tab-${state.opened.count}`);
+            }),
+            () =>
+              Effect.sync(() => {
+                state.opened.open -= 1;
+              })
+          ),
+      })
+    ),
+  });
+};
