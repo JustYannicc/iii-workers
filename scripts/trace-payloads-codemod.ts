@@ -1,5 +1,5 @@
-// Move every worker that sets III_DISABLE_TRACE_PAYLOADS by hand (`??=`, `||=` or `=`) onto
-// `iii-effect/private`, which sets it whatever the environment says. Safe to run again: it only
+// Move every worker onto `iii-effect/private`, which sets III_DISABLE_TRACE_PAYLOADS whatever the
+// environment says: one that sets it by hand (`??=`, `||=` or `=`), and one that left it out. Safe to run again: it only
 // changes what still sets the switch itself, so a branch that lands later with the old line is
 // converted the same way.
 //   node scripts/trace-payloads-codemod.ts                # every worker, then format
@@ -11,7 +11,9 @@
 //   deleted, and every import of it in the worker, tests included, imports `iii-effect/private`;
 //   a test's text naming it (`"must import ./private.ts"`) and a README file-table row
 //   naming only that file go; a row or prose naming it with others is left for a person.
-// - The helper's import goes before every other import of src/index.ts.
+// - The helper's import goes before every other import of src/index.ts, in every worker that does
+//   not say why its payloads stay on (`// Trace payloads stay on: <why>`): payloads are off unless
+//   a worker says otherwise.
 // - Anything else that touches the switch (an indented or conditional line, a read) is listed for
 //   a person to convert, and the script exits 1: `pnpm check:worker` names the same lines. Read
 //   the moved comments afterwards: one written for the line may not fit the import. A lint
@@ -27,7 +29,14 @@ import {
 import path from "node:path";
 
 import { tsFiles } from "./contract-imports.ts";
-import { HELPER, HELPER_IMPORT, switchLines } from "./trace-payloads.ts";
+import {
+  HELPER,
+  HELPER_COMMENT,
+  HELPER_IMPORT,
+  helperFirst,
+  optOutReason,
+  switchLines,
+} from "./trace-payloads.ts";
 
 const root = path.resolve(import.meta.dirname, "..");
 const args = process.argv.slice(2);
@@ -52,8 +61,6 @@ const HELPER_LINE =
   /^\s*import\s*["']iii-effect\/private["'];?\s*(?:\/\/.*)?$/u;
 const escape = (text: string) =>
   text.replaceAll(/[$()*+.?[\\\]^{|}]/gu, "\\$&");
-const DEFAULT_COMMENT =
-  "// Keeps every function's input and output out of the engine's traces, whatever the environment says.";
 
 /** The comment block directly above line `index`. */
 const commentAbove = (lines: readonly string[], index: number) => {
@@ -134,7 +141,7 @@ const withHelperImport = (text: string, comment: readonly string[]) => {
     at === -1 ? top : at,
     0,
     // A new import says why it is there; one the worker had keeps what it had.
-    ...(block.length > 0 || existing !== -1 ? block : [DEFAULT_COMMENT]),
+    ...(block.length > 0 || existing !== -1 ? block : [HELPER_COMMENT]),
     HELPER_IMPORT
   );
   return lines.join("\n");
@@ -220,7 +227,10 @@ const convert = (dir: string): Result => {
   if (deleted.length > 0 && existsSync(readme)) {
     next.set(readme, readmeWithout(dir, deleted));
   }
-  if (deleted.length > 0 || removed > 0) {
+  const entryText = next.get(entry) ?? "";
+  const unsaid =
+    optOutReason(entryText) === undefined && !helperFirst(entryText);
+  if (deleted.length > 0 || removed > 0 || unsaid) {
     next.set(entry, withHelperImport(next.get(entry) ?? "", moved));
   }
   const changed = [...next].filter(
@@ -290,6 +300,6 @@ if (byHand.length > 0 || (check && changed.length > 0)) {
 }
 console.log(
   changed.length === 0
-    ? "Nothing sets III_DISABLE_TRACE_PAYLOADS by hand."
+    ? "Every worker keeps its payloads out of traces, or says why not."
     : `${changed.length} files converted.`
 );
