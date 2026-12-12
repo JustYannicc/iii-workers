@@ -6,13 +6,19 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { Duration, Effect, Fiber, Schema, Stream } from "effect";
+import { Duration, Effect, Fiber, Layer, Schema, Stream } from "effect";
 import type { Scope } from "effect";
 import { TestClock } from "effect/testing";
 import { InvocationError } from "iii-sdk";
 
-import { nameGate } from "../src/connection-name.ts";
+import {
+  GateNotices,
+  nameGate,
+  nameGateEvents,
+  reconnectsOf,
+} from "../src/connection-name.ts";
 import type { NameGate, NameGateCode } from "../src/connection-name.ts";
+import { untracedLogging } from "../src/connection.ts";
 import { fromClient } from "../src/sdk-client.ts";
 import { fakeSdk } from "./fake-sdk.ts";
 
@@ -33,6 +39,8 @@ const fakeEngine = (list: ListMode = "answers") => {
     probes: 0,
     released: false,
     state: "connected",
+    /** How many times the connection state was read: the gate's polling, while it polls. */
+    checks: 0,
   };
   /** Each probe as it reached the engine: the timeout it carried, and when. */
   const sent: {
@@ -73,7 +81,10 @@ const fakeEngine = (list: ListMode = "answers") => {
         return { named: engine.released };
       },
     },
-    connection: () => engine.state,
+    connection: () => {
+      engine.checks += 1;
+      return engine.state;
+    },
   });
   const client = {
     ...sdk.client,
@@ -490,4 +501,99 @@ await test("start is bounded: an engine that never takes the connection, or neve
   );
   assert.equal(offline, false);
   assert.equal(unanswered, false);
+});
+
+await test("with no call waiting, the gate stops polling through an outage, and the next call starts it", async () => {
+  const fake = fakeEngine();
+  const outcomes: Outcome[] = [];
+  await onTestClock(
+    Effect.gen(function* idleOutage() {
+      const worker = workerOn(fake, yield* nameGate(fake.client));
+      fake.engine.state = "reconnecting";
+      yield* probe(worker, outcomes, "100 millis");
+      yield* until(fake, "the timeout", () => outcomes.length === 1);
+      yield* steps(fake, 2);
+      const { checks } = fake.engine;
+      yield* steps(fake, 50);
+      assert.equal(
+        fake.engine.checks,
+        checks,
+        "no polling with no call waiting"
+      );
+
+      yield* probe(worker, outcomes);
+      yield* until(fake, "polling again", () => fake.engine.checks > checks);
+      fake.reopen();
+      fake.engine.released = true;
+      yield* until(fake, "the answer", () => outcomes.length === 2);
+    })
+  );
+  assert.deepEqual(outcomes, ["TIMEOUT", true]);
+});
+
+await test("on an open connection the name wait runs to its bound, whether or not a call still waits", async () => {
+  const fake = fakeEngine();
+  const outcomes: Outcome[] = [];
+  const notices: { readonly code: NameGateCode; readonly at: number }[] = [];
+  await onTestClock(
+    Effect.gen(function* boundedOnce() {
+      const gate = yield* nameGate(fake.client);
+      yield* Effect.forkChild(
+        Stream.runForEach(gate.notices, ({ code }) =>
+          Effect.sync(() => {
+            notices.push({ at: fake.engine.now, code });
+          })
+        )
+      );
+      const worker = workerOn(fake, gate);
+      // The engine never lists the name. Calls of 1 s each, one after another.
+      yield* probe(worker, outcomes, "1 second");
+      yield* until(fake, "the first timeout", () => outcomes.length === 1);
+      yield* probe(worker, outcomes, "1 second");
+      yield* until(fake, "the second timeout", () => outcomes.length === 2);
+      yield* until(fake, "the notice", () => notices.length > 0);
+      yield* probe(worker, outcomes, "1 second");
+      yield* until(fake, "the third answer", () => outcomes.length === 3);
+    })
+  );
+  assert.deepEqual(outcomes, ["TIMEOUT", "TIMEOUT", false]);
+  assert.deepEqual(notices, [{ at: 3000, code: "unlisted" }]);
+  assert.equal(fake.engine.probes, 1, "only the call after the bound is sent");
+});
+
+await test("the drain's reconnect count is the SDK's count of socket opens, less the first", () => {
+  const fake = fakeEngine();
+  const reconnects = reconnectsOf(fake.client, () => -1);
+  assert.equal(reconnects(), 0);
+  fake.reopen();
+  assert.equal(reconnects(), 1);
+  fake.reopen();
+  assert.equal(reconnects(), 2);
+  const { connectionEpoch: _dropped, ...withoutCount } = fake.client;
+  assert.equal(reconnectsOf(withoutCount, () => 7)(), 7);
+});
+
+await test("a worker without telemetry writes the gate's notice as one line", async () => {
+  const fake = fakeEngine("refuses");
+  const lines: string[] = [];
+  await onTestClock(
+    Effect.gen(function* untraced() {
+      const gate = yield* nameGate(fake.client);
+      yield* Layer.build(
+        nameGateEvents("caller").pipe(
+          Layer.provideMerge(
+            untracedLogging({ name: "caller", version: "0.0.1" }, (line) => {
+              lines.push(line);
+            })
+          ),
+          Layer.provide(Layer.succeed(GateNotices, gate.notices))
+        )
+      );
+      yield* probe(workerOn(fake, gate), []);
+      yield* until(fake, "the line", () => lines.length > 0);
+    })
+  );
+  assert.equal(lines.length, 1);
+  assert.match(lines[0] ?? "", /"name_gate":"refused"/u);
+  assert.match(lines[0] ?? "", /"level":"warn"/u);
 });
