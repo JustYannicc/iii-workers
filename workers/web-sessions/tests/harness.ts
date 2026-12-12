@@ -1,8 +1,15 @@
 // The worker on a test engine: every function served, the test browser driving the stand-in
 // site, sessions in memory, a stand-in for iii's secrets worker, and the events it raised.
-import { Effect, Layer, Option } from "effect";
+import { Effect, Layer, Option, Schema } from "effect";
 import type { WideEvent } from "evlog";
-import { CurrentInvocation, serve, testLayer, waitFor } from "iii-effect";
+import {
+  CurrentInvocation,
+  defineFunction,
+  implement,
+  serve,
+  testLayer,
+  waitFor,
+} from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 
 import manifest from "../package.json" with { type: "json" };
@@ -12,6 +19,7 @@ import {
   forgetLive,
   listAccountsLive,
   signInLive,
+  sweepDue,
 } from "../src/account-functions.ts";
 import { downloadLive, jsonLive } from "../src/calls.ts";
 import { discoverLive, discoveriesLive } from "../src/discovery.ts";
@@ -24,6 +32,14 @@ import { memorySessions } from "../src/store.ts";
 import type { Saved } from "../src/store.ts";
 import { fakeBrowser } from "./fake-browser.ts";
 import { fakeSecrets } from "./secrets.ts";
+
+/** The hourly keep-alive's sweep, run now: for tests only, as the cron worker would run it. */
+export const sweepNow = defineFunction({
+  description: "Runs the keep-alive's sweep once.",
+  id: "web-sessions::sweep-now",
+  input: Schema.Struct({}),
+  output: Schema.Struct({ checked: Schema.Int, unroutable: Schema.Int }),
+});
 
 // The stand-in site runs on this machine, as the operator allows for tests and proofs.
 process.env.WEB_SESSIONS_ALLOW_LOOPBACK = "1";
@@ -59,7 +75,8 @@ export const harness = (
     forgetLive,
     changedLive,
     discoverLive,
-    discoveriesLive
+    discoveriesLive,
+    implement(sweepNow, () => sweepDue.pipe(Effect.orDie))
   ).pipe(
     Layer.provide(
       Layer.mergeAll(

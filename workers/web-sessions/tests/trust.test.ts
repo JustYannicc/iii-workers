@@ -19,7 +19,7 @@ import { withholdMinted } from "../src/credentials.ts";
 import { digestOf } from "../src/preview.ts";
 import { saveAccount } from "../src/records.ts";
 import { putSite, siteEntry } from "../src/registry.ts";
-import { harness } from "./harness.ts";
+import { harness, sweepNow } from "./harness.ts";
 import {
   describeStandIn,
   PASSWORD,
@@ -935,6 +935,31 @@ await test("a call that requires an egress route is refused unless the account i
     sent: 0,
     tag: "RouteUnavailable",
   });
+});
+
+await test("the hourly check never opens an account whose route is not available", async () => {
+  const h = harness({
+    settings: {
+      routes: { "stand-in/personal": { egress: "home", runs_on: "engine" } },
+    },
+    vault,
+  });
+  const sent = site.requests.length;
+  const result = await h.run(
+    Effect.gen(function* flow() {
+      yield* call(register, describeStandIn(site.origin));
+      yield* saveAccount({
+        account: "personal",
+        site: "stand-in",
+        state: "connected",
+      });
+      return yield* call(sweepNow, {});
+    })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.deepEqual(result.success, { checked: 0, unroutable: 1 });
+  assert.equal(h.browser.opened.count, 0, "no tab opened");
+  assert.equal(site.requests.length - sent, 0, "nothing reached the site");
 });
 
 await site.close();

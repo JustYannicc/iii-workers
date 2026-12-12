@@ -309,37 +309,55 @@ export const forgetLive = implement(signOut, ({ account, site }) =>
 );
 
 /** Every hour: each connected account whose last check is older than keep_alive_hours. */
+/**
+ * Each connected account whose last check is older than keep_alive_hours, opened and checked.
+ * An account set to a route that is not available is never opened: it is skipped, as every call
+ * for it would be refused, so the site never sees it from the engine's own network.
+ */
+export const sweepDue = Effect.gen(function* sweep() {
+  const log = yield* EvlogLogger;
+  const s = yield* settings.get;
+  const nowMs = yield* Clock.currentTimeMillis;
+  const due = (yield* allAccounts()).filter(
+    (a) =>
+      a.state === "connected" &&
+      (a.checked_at === undefined ||
+        nowMs - Date.parse(a.checked_at) > s.keep_alive_hours * 3_600_000)
+  );
+  let lapsed = 0;
+  let unroutable = 0;
+  for (const rec of due) {
+    const site = yield* siteOf(rec.site).pipe(Effect.option);
+    if (Option.isNone(site)) {
+      continue;
+    }
+    const routed = yield* routeOf(site.value, rec.account, s).pipe(
+      Effect.as(true),
+      Effect.catchTag("RouteUnavailable", () => Effect.succeed(false))
+    );
+    if (!routed) {
+      unroutable += 1;
+      continue;
+    }
+    const state = yield* checkOne(site.value, rec).pipe(
+      Effect.catch(() => Effect.succeed("unavailable" as const))
+    );
+    if (state === "needs_person") {
+      lapsed += 1;
+    }
+  }
+  log.set({
+    web: { checked: due.length - unroutable, needs_person: lapsed, unroutable },
+  });
+  return { checked: due.length - unroutable, unroutable };
+});
+
 export const keepAlive = schedule(
   {
     cron: "17 * * * *",
     description:
-      "Checks every connected web account whose last check is older than keep_alive_hours, renewing its session or marking it needs_person.",
+      "Checks every connected web account whose last check is older than keep_alive_hours, renewing its session or marking it needs_person; an account whose route is not available is never opened.",
     id: "web-sessions::keep-alive",
   },
-  () =>
-    Effect.gen(function* sweep() {
-      const log = yield* EvlogLogger;
-      const s = yield* settings.get;
-      const nowMs = yield* Clock.currentTimeMillis;
-      const due = (yield* allAccounts()).filter(
-        (a) =>
-          a.state === "connected" &&
-          (a.checked_at === undefined ||
-            nowMs - Date.parse(a.checked_at) > s.keep_alive_hours * 3_600_000)
-      );
-      let lapsed = 0;
-      for (const rec of due) {
-        const site = yield* siteOf(rec.site).pipe(Effect.option);
-        if (Option.isNone(site)) {
-          continue;
-        }
-        const state = yield* checkOne(site.value, rec).pipe(
-          Effect.catch(() => Effect.succeed("unavailable" as const))
-        );
-        if (state === "needs_person") {
-          lapsed += 1;
-        }
-      }
-      log.set({ web: { checked: due.length, needs_person: lapsed } });
-    }).pipe(Effect.orDie)
+  () => sweepDue.pipe(Effect.asVoid, Effect.orDie)
 );
