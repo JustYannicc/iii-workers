@@ -2,7 +2,8 @@
 // Google account: it serves connect::request, connect::accounts::get, connect::accounts::list and
 // connect::services::register, and answers each request from a fake of the service's API.
 //
-//   III_URL=ws://127.0.0.1:49360 node packages/google-suite/live/stand-in.ts workers/gmail/live/fake.ts
+//   pnpm engine
+//   node --env-file=.env --import ./scripts/engine-check.ts packages/google-suite/live/stand-in.ts workers/gmail/live/fake.ts
 //
 // It refuses any engine that is not on this machine, the default port (where a real engine
 // listens), and any engine where connect::request is already served: on a shared engine it would
@@ -39,7 +40,7 @@ const local =
   );
 if (local === null || local.groups?.port === "49134") {
   console.error(
-    "stand-in: set III_URL to an engine of your own on this machine, on a port other than 49134, such as ws://127.0.0.1:49360. It never joins a shared engine."
+    "stand-in: set III_URL to an engine of your own on this machine, on a port other than 49134: `pnpm engine` starts one and writes it into .env. It never joins a shared engine."
   );
   process.exit(2);
 }

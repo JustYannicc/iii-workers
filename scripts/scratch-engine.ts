@@ -10,6 +10,11 @@ import { Option, Schema } from "effect";
 
 /** iii's default engine port. Reserved: never a scratch engine's, even on loopback. */
 export const RESERVED_PORT = 49_134;
+/** Ports a scratch engine never takes: iii's default, and the placeholder `.env` files carry. */
+export const NEVER_SCRATCH: ReadonlySet<number> = new Set([
+  RESERVED_PORT,
+  49_999,
+]);
 export const ALLOW_SHARED = "III_ALLOW_SHARED_ENGINE";
 
 const Port = Schema.Int.check(
