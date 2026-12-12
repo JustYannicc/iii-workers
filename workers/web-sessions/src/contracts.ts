@@ -67,6 +67,12 @@ export const run = defineFunction({
     account: Schema.optionalKey(AccountName),
     guest: Schema.optionalKey(Guest),
     intent: Intent,
+    require_egress: Schema.optionalKey(
+      Schema.NonEmptyString.annotate({
+        description:
+          "Refuse with RouteUnavailable, before anything is sent, unless the account is set to leave by this egress route",
+      })
+    ),
     site: SiteId,
     steps: Schema.Array(Step).check(Schema.isMinLength(1)),
   }),
@@ -119,6 +125,12 @@ export const json = defineFunction({
     ),
     path: Path,
     query: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
+    require_egress: Schema.optionalKey(
+      Schema.NonEmptyString.annotate({
+        description:
+          "Refuse with RouteUnavailable, before anything is sent, unless the account is set to leave by this egress route",
+      })
+    ),
     site: SiteId,
   }),
   output: Schema.Struct({
@@ -162,6 +174,12 @@ export const download = defineFunction({
     origin: Schema.optionalKey(Schema.String),
     path: Path,
     query: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
+    require_egress: Schema.optionalKey(
+      Schema.NonEmptyString.annotate({
+        description:
+          "Refuse with RouteUnavailable, before anything is sent, unless the account is set to leave by this egress route",
+      })
+    ),
     site: SiteId,
   }),
   output: Schema.Struct({

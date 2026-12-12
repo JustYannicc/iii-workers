@@ -52,6 +52,7 @@ interface Request {
   readonly query?: Readonly<Record<string, string>>;
   readonly body?: unknown;
   readonly headers?: Readonly<Record<string, string>>;
+  readonly require_egress?: string;
 }
 
 const callSite = (input: Request, kind: Kind) =>
@@ -95,7 +96,7 @@ const callSite = (input: Request, kind: Kind) =>
         transport: site.transport ?? "http",
       },
     });
-    yield* routeOf(site, rec.account, s);
+    yield* routeOf(site, rec.account, s, input.require_egress);
     const query = new URLSearchParams(input.query ?? {}).toString();
     const path = query === "" ? input.path : `${input.path}?${query}`;
     const url = new URL(
