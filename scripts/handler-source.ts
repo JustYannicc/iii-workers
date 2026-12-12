@@ -21,7 +21,8 @@ export const codeOnly = (source: string) =>
     .replaceAll(/'(?:[^'\\\n]|\\.)*'/gu, "''");
 
 /**
- * The source of every handler `implement(<name>, …)` defines in `source`, as code only: each up to
+ * The source of every handler `implement(<name>, …)` (or `implement(<module>.<name>, …)`, for a
+ * contract read off an import or a factory's result) defines in `source`, as code only: each up to
  * the next `implement(`, or the next line that starts a top-level declaration or comment,
  * whichever is first, so the end of one file is not read as part of the last handler in it.
  * Every one is read, so a stand-in or a decoy before the real handler hides nothing.
@@ -29,7 +30,7 @@ export const codeOnly = (source: string) =>
 export const handlersOf = (source: string, name: string): string[] =>
   [
     ...source.matchAll(
-      new RegExp(`\\bimplement\\(\\s*${escape(name)}\\b`, "gu")
+      new RegExp(`\\bimplement\\(\\s*(?:[\\w$]+\\.)?${escape(name)}\\b`, "gu")
     ),
   ].map((start) => {
     const rest = source.slice(start.index + start[0].length);
@@ -42,7 +43,7 @@ export const handlersOf = (source: string, name: string): string[] =>
 /**
  * What a handler must not do before asking, and a refusing handler must not do at all, as it reads
  * in source: call another worker (`call(`, `iii.call(`, `client.call(`), ask the person or Connect
- * (`requirePersonApproval(`, `spend(`, `thePerson(`), or reach a backend through a client:
+ * (`requirePersonApproval(`, `spend(`, `thePerson(`, `theOwnChat(`), or reach a backend through a client:
  * connect's kit (`service.send(`, `.download(`), web-sessions (`session.run(`), `fetch(`, an
  * Effect `HttpClient` or `SqlClient`, any `<x>Client` service, or `.request(`, `.execute(`,
  * `.send(`, `.trigger(`, `.invoke(`, `.post(`, `.put(` on anything. It reads the handler's own
@@ -53,6 +54,7 @@ export const REACHES_OUT: readonly (readonly [string, RegExp])[] = [
   ["requirePersonApproval(", /\brequirePersonApproval\(/u],
   ["spend(", /\bspend\(/u],
   ["thePerson(", /\bthePerson\(/u],
+  ["theOwnChat(", /\btheOwnChat\(/u],
   ["fetch(", /\bfetch\(/u],
   [
     "a backend client (HttpClient, SqlClient, a <x>Client service)",
@@ -76,7 +78,8 @@ export const ACTING = REACHES_OUT.filter(
   ([what]) =>
     what !== "requirePersonApproval(" &&
     what !== "spend(" &&
-    what !== "thePerson("
+    what !== "thePerson(" &&
+    what !== "theOwnChat("
 );
 
 /**

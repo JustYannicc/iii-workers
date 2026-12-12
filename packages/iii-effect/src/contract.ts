@@ -99,6 +99,11 @@ export interface FunctionSpec<I, O, E> {
    * makes what the mark requires (`requirePersonApproval`, `thePerson`) required again.
    */
   readonly refuses?: string | undefined;
+  /**
+   * The hub function that asks the person for this write: a backend's send, spend or act, called
+   * only by its hub after the person's approval there. See `defineFunction`.
+   */
+  readonly approvedBy?: string | undefined;
   /** Plumbing nobody looks up: the engine's default listings leave it out (`metadata: { internal: true }`). */
   readonly internal?: boolean | undefined;
 }
@@ -126,6 +131,13 @@ const ON_BEHALF: readonly OnBehalf[] = [
   "sends_to_person",
   "nobody_else",
 ];
+
+/** The marks a hub may approve for its backend (`approvedBy`). */
+const APPROVED_AT_HUB = new Set<OnBehalf | undefined>([
+  "spends",
+  "sends",
+  "acts_physically",
+]);
 
 /**
  * Who may call a function. `"app"`: only its app, which is the worker itself, its page in iii's
@@ -252,6 +264,41 @@ export const assertFinite = (where: string, schema: Schema.Top): void => {
   }
 };
 
+/** Throws when what a function says it does in a person's name does not hold together. */
+const assertMarks = (spec: {
+  readonly id: string;
+  readonly onBehalf?: OnBehalf | undefined;
+  readonly readOnly?: boolean | undefined;
+  readonly refuses?: string | undefined;
+  readonly approvedBy?: string | undefined;
+}) => {
+  if (spec.onBehalf !== undefined && !ON_BEHALF.includes(spec.onBehalf)) {
+    throw new Error(`${spec.id}: onBehalf is one of ${ON_BEHALF.join(", ")}`);
+  }
+  if (spec.refuses !== undefined) {
+    if (spec.onBehalf === undefined || spec.readOnly === true) {
+      throw new Error(
+        `${spec.id}: refuses is only for a write, marked onBehalf as what it would be; never for one that is readOnly or unmarked`
+      );
+    }
+    if (spec.refuses.trim() === "") {
+      throw new Error(`${spec.id}: refuses needs the reason it cannot act yet`);
+    }
+  }
+  if (spec.approvedBy !== undefined) {
+    if (!APPROVED_AT_HUB.has(spec.onBehalf)) {
+      throw new Error(
+        `${spec.id}: approvedBy is only for a write marked onBehalf "spends", "sends" or "acts_physically", whose hub asks the person`
+      );
+    }
+    if (spec.approvedBy.trim() === "") {
+      throw new Error(
+        `${spec.id}: approvedBy needs the hub function's full id`
+      );
+    }
+  }
+};
+
 /**
  * A function's contract. Throws when a schema's JSON form admits non-finite numbers
  * (`Schema.Number`): use `Schema.Finite` or `Schema.Int`.
@@ -306,6 +353,12 @@ export const defineFunction = <I, O, E = never>(spec: {
    */
   readonly refuses?: string | undefined;
   /**
+   * For a backend's `"spends"`, `"sends"` or `"acts_physically"` write that only its hub calls:
+   * the full id of the hub function, marked the same, that asks for the person's approval. The
+   * handler refuses every caller but the hub's worker first, and asks no one itself.
+   */
+  readonly approvedBy?: string | undefined;
+  /**
    * Plumbing: the target of an observer or a route, or a hook such as `<worker>::on-config-change`.
    * The engine's default listings (`engine::functions::list`) leave it out, as iii's own workers
    * mark theirs; it can still be called.
@@ -321,19 +374,7 @@ export const defineFunction = <I, O, E = never>(spec: {
     // door offers no internal function, so its view would never be shown.
     throw new Error(`${spec.id}: an internal function cannot have a view`);
   }
-  if (spec.onBehalf !== undefined && !ON_BEHALF.includes(spec.onBehalf)) {
-    throw new Error(`${spec.id}: onBehalf is one of ${ON_BEHALF.join(", ")}`);
-  }
-  if (spec.refuses !== undefined) {
-    if (spec.onBehalf === undefined || spec.readOnly === true) {
-      throw new Error(
-        `${spec.id}: refuses is only for a write, marked onBehalf as what it would be; never for one that is readOnly or unmarked`
-      );
-    }
-    if (spec.refuses.trim() === "") {
-      throw new Error(`${spec.id}: refuses needs the reason it cannot act yet`);
-    }
-  }
+  assertMarks(spec);
   assertFinite(`${spec.id} input`, spec.input);
   assertFinite(`${spec.id} output`, spec.output);
   if (spec.error !== undefined) {
@@ -366,10 +407,14 @@ export const defineFunction = <I, O, E = never>(spec: {
     ...(spec.onBehalf === undefined ? {} : { onBehalf: spec.onBehalf }),
     ...(internal === true ? { internal } : {}),
   };
-  // Only a spend or send that cannot act yet carries why.
+  // Only a backend's write carries its hub, and only a write that cannot act yet carries why.
+  const approved =
+    spec.approvedBy === undefined
+      ? contract
+      : { ...contract, approvedBy: spec.approvedBy };
   return spec.refuses === undefined
-    ? contract
-    : { ...contract, refuses: spec.refuses };
+    ? approved
+    : { ...approved, refuses: spec.refuses };
 };
 
 /** "Anything but null": how Effect writes a struct without fields, with any annotations beside. */

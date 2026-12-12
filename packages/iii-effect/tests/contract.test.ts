@@ -73,6 +73,7 @@ await test("settings with Schema.Number are refused the same way", () => {
 const marked = (fields: {
   readonly onBehalf?: OnBehalf;
   readonly refuses?: string;
+  readonly approvedBy?: string;
 }) =>
   defineFunction({
     description: "x",
@@ -96,6 +97,33 @@ await test("refuses is kept beside every onBehalf mark, and stays off the regist
     assert.deepEqual(viewMetadata(spec, "test"), { on_behalf: onBehalf });
   }
   assert.equal(marked({ onBehalf: "nobody_else" }).onBehalf, "nobody_else");
+});
+
+await test("approvedBy names the hub of a send, spend or physical act, and is kept", () => {
+  for (const onBehalf of ["spends", "sends", "acts_physically"] as const) {
+    assert.equal(
+      marked({ approvedBy: "hub::send", onBehalf }).approvedBy,
+      "hub::send"
+    );
+  }
+  assert.equal(marked({ onBehalf: "sends" }).approvedBy, undefined);
+});
+
+await test("approvedBy on any other mark, without a mark, or blank, is refused", () => {
+  const other =
+    /test::order: approvedBy is only for a write marked onBehalf "spends", "sends" or "acts_physically"/u;
+  for (const onBehalf of ["sends_to_person", "nobody_else"] as const) {
+    assert.throws(
+      () => marked({ approvedBy: "hub::send", onBehalf }),
+      other,
+      onBehalf
+    );
+  }
+  assert.throws(() => marked({ approvedBy: "hub::send" }), other);
+  assert.throws(
+    () => marked({ approvedBy: " ", onBehalf: "sends" }),
+    /test::order: approvedBy needs the hub function's full id/u
+  );
 });
 
 await test("refuses on a readOnly function, without a mark, or without a reason, is refused", () => {

@@ -254,7 +254,7 @@ export const functionProblems = (
 };
 
 /** A permission rule's pattern names `id`: the id itself, or a glob with `*` anywhere. */
-const matches = (pattern: string, id: string) =>
+export const matches = (pattern: string, id: string) =>
   new RegExp(
     `^${pattern
       .split("*")
@@ -264,7 +264,7 @@ const matches = (pattern: string, id: string) =>
   ).test(id);
 
 /** One rule of iii's two forms: `id` / `'!id'`, or `{ function, action }`. */
-const ruleOf = (
+export const ruleOf = (
   rule: unknown
 ): { readonly pattern: string; readonly deny: boolean } | undefined => {
   if (typeof rule === "string") {

@@ -9,6 +9,7 @@ import {
 import type { ActsFor } from "./on-behalf.ts";
 
 const fn = (fields: Partial<ActsFor> = {}): ActsFor => ({
+  approvedBy: undefined,
   errors: '{"_tag":{"const":"NeedsPersonApproval"}}',
   id: "shop::orders::place",
   name: "placeOrder",
