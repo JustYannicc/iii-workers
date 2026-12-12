@@ -1,3 +1,5 @@
+// Keeps every function's input and output out of the engine's traces, before anything is served.
+import "./private.ts";
 import { Layer } from "effect";
 import { layer, runMain, serve } from "iii-effect";
 
@@ -6,10 +8,6 @@ import { events } from "./events.ts";
 import { functions } from "./functions.ts";
 import { service } from "./service.ts";
 import { settings } from "./settings.ts";
-
-// Every answer holds a person's chats and other people's messages. The SDK would copy each
-// function's input and output into the engine's traces, which anyone who can read traces sees.
-process.env.III_DISABLE_TRACE_PAYLOADS ??= "1";
 
 // It reaches Beeper Desktop through connect, as the connected Beeper account, so it runs
 // anywhere on the engine; it never holds Beeper's token.

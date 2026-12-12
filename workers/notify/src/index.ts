@@ -1,11 +1,10 @@
+// Keeps every function's input and output out of the engine's traces, before anything is served.
+import "./private.ts";
 import { Layer } from "effect";
 import { layer, runMain, serve } from "iii-effect";
 
 import manifest from "../package.json" with { type: "json" };
 import { notifyLive } from "./send.ts";
-
-// What it is told to say may be private; the SDK would copy it into the engine's traces.
-process.env.III_DISABLE_TRACE_PAYLOADS ??= "1";
 
 const worker = layer({
   description:
