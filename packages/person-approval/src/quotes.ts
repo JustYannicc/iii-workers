@@ -226,11 +226,14 @@ export const quotes = <R>(options: {
       const quoted = keys
         .filter((k) => k.startsWith("quote:"))
         .toSorted((a, b) => Number(a > b) - Number(a < b));
-      const after = yield* call(stateGet, { key: CURSOR, scope }).pipe(
+      const stored = yield* call(stateGet, { key: CURSOR, scope }).pipe(
         Effect.orDie
       );
-      const next =
-        typeof after === "string" ? quoted.findIndex((k) => k > after) : 0;
+      const after = Schema.decodeUnknownOption(Schema.String)(stored);
+      const next = Option.match(after, {
+        onNone: () => 0,
+        onSome: (last) => quoted.findIndex((k) => k > last),
+      });
       const start = Math.max(next, 0);
       const batch = [...quoted.slice(start), ...quoted.slice(0, start)].slice(
         0,
