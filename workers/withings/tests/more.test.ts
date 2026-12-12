@@ -164,3 +164,9 @@ await test("being told of changes is refused with NotOffered, naming the health 
   assert.match(result.failure.route, /health::on-changed/u);
   assert.equal(stand.sent.length, 0);
 });
+
+await test("making an archive is a write of the person's own account that says why it cannot yet", () => {
+  assert.equal(exportData.onBehalf, "nobody_else");
+  assert.equal(exportData.readOnly, undefined);
+  assert.ok((exportData.refuses ?? "").trim() !== "");
+});

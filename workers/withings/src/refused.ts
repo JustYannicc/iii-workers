@@ -136,10 +136,17 @@ export const describeShareLive = implementDescription(
     `Share the Withings data of ${account === undefined ? "the default account" : `account ${account}`} with a doctor or a family member`
 );
 
-export const exportDataLive = implement(exportData, () =>
-  refuse(
-    "Withings' public API makes no archive of an account; the data an archive holds is read through withings::measures::list, withings::sleep::list, withings::activity::list, withings::workouts::list and withings::heart::list.",
-    "Withings' own app, in its settings, where a person downloads their data."
+export const exportDataLive = implement(
+  exportData,
+  refusing(
+    exportData,
+    () =>
+      new NotPossible({
+        reason:
+          "Withings' public API makes no archive of an account; the data an archive holds is read through withings::measures::list, withings::sleep::list, withings::activity::list, withings::workouts::list and withings::heart::list.",
+        route:
+          "Withings' own app, in its settings, where a person downloads their data.",
+      })
   )
 );
 
