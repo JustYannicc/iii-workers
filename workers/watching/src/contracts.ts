@@ -188,6 +188,7 @@ export const addToList = defineFunction({
   error: One,
   id: "watching::list-items::add",
   input: Schema.Struct(listChange),
+  onBehalf: "nobody_else",
   output: Schema.Struct({}),
 });
 
@@ -197,6 +198,7 @@ export const removeFromList = defineFunction({
   error: One,
   id: "watching::list-items::remove",
   input: Schema.Struct(listChange),
+  onBehalf: "nobody_else",
   output: Schema.Struct({}),
 });
 
@@ -259,6 +261,7 @@ export const setProgress = defineFunction({
     position_seconds: Seconds,
     service: ServiceId,
   }),
+  onBehalf: "nobody_else",
   output: Schema.Struct({}),
 });
 
@@ -273,5 +276,6 @@ export const setWatched = defineFunction({
     service: ServiceId,
     watched: Schema.Boolean,
   }),
+  onBehalf: "nobody_else",
   output: Schema.Struct({}),
 });

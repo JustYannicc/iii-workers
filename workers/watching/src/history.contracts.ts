@@ -82,6 +82,7 @@ export const record = defineFunction({
       "live unless given; import for plays read back from a service's own history."
     ),
   }),
+  onBehalf: "nobody_else",
   output: WatchChange,
 });
 
@@ -162,6 +163,7 @@ export const correct = defineFunction({
     position_seconds: optional(Seconds, "Where it stopped."),
     started_at: optional(Instant, "When it began."),
   }),
+  onBehalf: "nobody_else",
   output: WatchEvent,
 });
 
@@ -171,6 +173,7 @@ export const forget = defineFunction({
   error: Schema.Union([NoSuchPlay, HistoryUnavailable]),
   id: "watching::history::forget",
   input: Schema.Struct({ id: Schema.String }),
+  onBehalf: "nobody_else",
   output: Schema.Struct({ id: Schema.String }),
 });
 
@@ -197,6 +200,7 @@ export const importHistory = defineFunction({
       "Only plays at or after this time; everything the service keeps unless given."
     ),
   }),
+  onBehalf: "nobody_else",
   output: Schema.Struct({
     forgotten: Schema.Int.annotate({
       description: "Plays left out because they were forgotten.",

@@ -193,11 +193,20 @@ await test("exactly the class is marked onBehalf, each with its describe functio
   const all = [...functionsLive, ...watchingLive, makeFollower()].map(
     ({ spec }) => spec
   );
-  const marked = all.filter(({ onBehalf }) => onBehalf !== undefined);
+  // The class is what asks the person: spends and sends. The watching layer's own writes
+  // (patreon::watching::…) change only the person's own lists and state, as its contract says.
+  const marked = all.filter(
+    ({ onBehalf }) => onBehalf === "spends" || onBehalf === "sends"
+  );
   assert.deepEqual(
     marked.map(({ id }) => id).toSorted(),
     APPROVAL_WRITES.map(({ id }) => id).toSorted()
   );
+  for (const { id, onBehalf, readOnly } of all) {
+    if (id.startsWith("patreon::watching::") && readOnly !== true) {
+      assert.equal(onBehalf, "nobody_else", id);
+    }
+  }
   for (const { approvalDescribe, id, onBehalf } of marked) {
     assert.ok(onBehalf === "spends" || onBehalf === "sends", id);
     assert.equal(approvalDescribe, `${id}::describe`);

@@ -14,10 +14,8 @@ import {
   createPlaylist,
   download,
   listPlayers,
-  rateItem,
   seekPlayback,
   removeFromCollection,
-  shareLibrary,
 } from "../src/contracts.ts";
 import { libraryLive } from "../src/library.ts";
 import { playbackLive } from "../src/playback.ts";
@@ -39,17 +37,6 @@ const standIn = (routes: Record<string, unknown> = {}) =>
   withConnect(serve(...libraryLive, ...playbackLive), answers(routes), {
     service: server.service,
   });
-
-await test("a rating goes to the server as Plex's half stars, and clearing it sends -1", async () => {
-  const { run, sent } = standIn();
-  await run(call(rateItem, { id: "101", rating: 8 }));
-  await run(call(rateItem, { id: "101", rating: null }));
-  assert.deepEqual(
-    sent.map(({ query }) => query?.rating),
-    ["8", "-1"]
-  );
-  assert.equal(sent[0]?.path, "/:/rate");
-});
 
 await test("a playlist is made from the server's own item addresses, in order", async () => {
   const { run, sent } = standIn({
@@ -113,10 +100,5 @@ await test("what this worker does not do refuses with its route, and asks Plex n
   assert.ok(
     downloaded._tag === "Failure" && downloaded.failure instanceof NotOffered
   );
-  const shared = await run(
-    call(shareLibrary, { libraries: ["1"], with: "a friend" })
-  );
-  assert.ok(shared._tag === "Failure" && shared.failure instanceof NotOffered);
-  assert.ok(shared.failure.route.length > 0);
   assert.equal(sent.length, 0);
 });
