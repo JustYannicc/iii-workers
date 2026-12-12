@@ -1,12 +1,12 @@
 ---
 name: nebula
 description: >-
-  Nebula for one viewer: creators' channels, following one, Nebula's catalogue with its Originals, Plus and First videos, search, and the person's membership. Every function refuses today with NotOffered and names the route it needs, so call it to learn that, then point the person to Nebula's own app. For Watch Later, followed creators, what is new, progress and history use the watching layer, which calls this worker.
+  Nebula for one viewer: creators' channels, following one, Nebula's catalogue with its Originals, Plus and First videos, search, and the person's membership. Every function that reads or changes something in Nebula refuses with NotOffered and names the route it needs, so call it to learn that, then point the person to Nebula's own app. For Watch Later, followed creators, what is new, progress and history use the watching layer, which calls this worker.
 ---
 
 # nebula
 
-Nebula has no public API for a viewer's account. Every function refuses with `NotOffered`, which names the capability, why, and the signed-in web sessions route it needs. Tell the person that, and point them to Nebula's own app to do it there.
+Nebula has no public API for a viewer's account. Every function that reads or changes something in Nebula refuses with `NotOffered`, which names the capability, why, and the signed-in web sessions route it needs. Tell the person that, and point them to Nebula's own app to do it there.
 
 ## When to Use
 
@@ -17,8 +17,8 @@ Nebula has no public API for a viewer's account. Every function refuses with `No
 
 ## Boundaries
 
-- Every function refuses with `NotOffered`; retrying does not help.
-- `nebula::following::set` changes the person's account and needs approval. `nebula::membership::change` moves money and is served behind the rules' guard: a call they hold never runs, and every other call refuses.
+- Every function that reads or changes something in Nebula refuses with `NotOffered`; retrying does not help.
+- `nebula::following::set` changes the person's account and needs approval. `nebula::membership::change` spends money: it refuses with `NotOffered` before anything is asked of the person. Pass `charge`, what it costs each period, with change_plan and resume: the contract requires it.
 - Channels are named by slug, the last part of a channel page's address; videos by slug or by the id a function gave. Item ids are opaque: pass back what a function gave.
 - The `include_podcasts` setting decides whether the lists, followed creators and what is new reached through `watching` include podcasts; it does not change these functions. Do not call `nebula::on-config-change`.
 
@@ -32,4 +32,4 @@ Nebula has no public API for a viewer's account. Every function refuses with `No
 - `nebula::videos::search` — videos, channels, podcasts and classes matching `query`.
 - `nebula::categories::list` — the categories `nebula::videos::list` takes.
 - `nebula::membership::get` — the person's membership: active, plan, when it renews or ends.
-- `nebula::membership::change` — `action` change_plan (with `plan`), cancel or resume; moves money.
+- `nebula::membership::change` — `action` change_plan (with `plan` and `charge`), cancel, or resume (with `charge`); spends money.

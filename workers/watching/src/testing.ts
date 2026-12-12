@@ -6,6 +6,9 @@
 //   const { run } = withWatching([listsLive, releasesLive]);
 //   // A service with settings: withWatching(providers, {}, settings.of({ ... }))
 //   const result = await run(call(listLists, {}));
+//
+// A service whose only route is its own web pages also scans what it writes with scanForLeaks
+// (src/leaks.ts), so none of its site's internals reach a reader.
 import { setImmediate as immediate } from "node:timers/promises";
 
 import { Effect, Fiber, Layer } from "effect";
@@ -156,3 +159,21 @@ export const untilSettled = <A, E>(
     }
     return yield* Fiber.join(fiber);
   });
+
+export {
+  comments,
+  contractTexts,
+  fileText,
+  identifiersIn,
+  isContract,
+  keys,
+  layerNames,
+  literals,
+  patterns,
+  scanForLeaks,
+  schemaTexts,
+  serviceTexts,
+  sourceStrings,
+  yamlText,
+} from "./leaks.ts";
+export type { Contract, Finding, Text } from "./leaks.ts";

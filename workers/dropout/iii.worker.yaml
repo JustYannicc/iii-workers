@@ -1,7 +1,7 @@
 iii: v1
 name: dropout
 language: javascript
-description: Dropout behind the watching layer, where every function refuses with NotOffered and names the web sessions route it needs.
+description: Dropout behind the watching layer, where every function that reads or changes something in Dropout refuses with NotOffered and names the web sessions route it needs, or with NotPossible where Dropout has no control for it.
 deploy: bundle
 manifest: package.json
 license: Apache-2.0
