@@ -27,6 +27,7 @@ import {
 import { requirePersonApproval } from "./approval.ts";
 import { QuoteRefused } from "./contract.ts";
 import type { QuoteReason } from "./contract.ts";
+import type { ApprovalSpec } from "./proofs/person-approved.ts";
 
 /**
  * A quote as kept: which function may use it, for which account, until when, what the person
@@ -149,9 +150,11 @@ export const quotes = <R>(options: {
    * In the spending function's handler, first: the person approved exactly this call (see
    * `requirePersonApproval`), then the quote is checked and spent. `shown` is what the call gives
    * for the quote's shown fields; one that differs fails with `QuoteRefused` `changed`, naming it.
+   * Returns the quote as offered, with the person's approval of the call as `approval`: the same
+   * proof `requirePersonApproval` returns, handed back only once the quote is spent too.
    */
-  const spend = (
-    spec: { readonly id: string },
+  const spend = <S extends ApprovalSpec>(
+    spec: S,
     given: {
       readonly quote: string;
       readonly total: number;
@@ -160,7 +163,7 @@ export const quotes = <R>(options: {
     shown: Readonly<Record<string, unknown>>
   ) =>
     Effect.gen(function* spending() {
-      yield* requirePersonApproval(spec);
+      const approval = yield* requirePersonApproval(spec);
       const key = keyOf(given.quote);
       const stored = yield* raw(key);
       const found = Option.getOrUndefined(
@@ -209,7 +212,7 @@ export const quotes = <R>(options: {
       if (!swapped) {
         return yield* refused(given.quote, "used");
       }
-      return found;
+      return { ...found, approval };
     });
 
   /**

@@ -5,6 +5,8 @@ import { defineFunction } from "iii-effect/contract";
 
 import { NeedsPersonApproval } from "./contract.ts";
 import type { describeContract, Reason } from "./contract.ts";
+import { approvedArguments, issue } from "./proofs/person-approved.ts";
+import type { ApprovalSpec } from "./proofs/person-approved.ts";
 import { consumeReceipt } from "./receipt.ts";
 
 /** The worker name the engine gives the agent harness's connection. */
@@ -147,8 +149,13 @@ const REFUSED: Record<"no_allow" | "used" | "arguments_changed", Reason> = {
  * approval-gate, and spends that approval so it counts once. Call it first in the handler of a
  * function that spends or sends. Anything else fails with `NeedsPersonApproval`, whose `reason`
  * says which case it is.
+ *
+ * What it returns is the proof, `PersonApproved<typeof spec>`: when the person decided, which
+ * contract, and the arguments they approved. A kit that spends or sends takes it as an argument,
+ * so only a handler that got the approval can reach the act; `approvalOf` tells a real proof from
+ * a forged one or a copy.
  */
-export const requirePersonApproval = (spec: { readonly id: string }) =>
+export const requirePersonApproval = <S extends ApprovalSpec>(spec: S) =>
   Effect.gen(function* checkApproval() {
     const log = yield* EvlogLogger;
     const invocation = yield* CurrentInvocation;
@@ -188,6 +195,12 @@ export const requirePersonApproval = (spec: { readonly id: string }) =>
     if (!shownInFull(payload.value)) {
       return yield* refuse("not_shown_in_full");
     }
+    // The handler was given the same payload decoded, so this decode only fails on a contract
+    // passed by mistake; it refuses before the receipt is taken.
+    const approved = approvedArguments(spec, payload.value);
+    if (Option.isNone(approved)) {
+      return yield* refuse("arguments_unreadable");
+    }
     const answer = yield* call(
       consumeReceipt,
       { arguments: payload.value, function_id: spec.id, session_id: session },
@@ -209,7 +222,10 @@ export const requirePersonApproval = (spec: { readonly id: string }) =>
       return yield* refuse(REFUSED[answer.refused ?? "no_allow"]);
     }
     log.set({ personApproval: { approved: true, session } });
-    return { decidedAt: answer.decided_at };
+    return issue(spec, {
+      arguments: approved.value,
+      decidedAt: answer.decided_at,
+    });
   });
 
 /** Serves a `describeContract` with `describe`, from the call's decoded arguments. */

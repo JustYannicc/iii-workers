@@ -8,6 +8,8 @@ It rests on iii's `approval-gate`, as the agent harness's pre-call hook:
 2. The person allows it in the console's approval card. The gate keeps a receipt for exactly the arguments it held, for that call's session.
 3. The handler starts with `yield* requirePersonApproval(spec)`, which spends that receipt through `approval::receipt::consume`, then acts.
 
+What `requirePersonApproval` returns is the proof of it ([below](#the-proof)).
+
 Stock `approval-gate` keeps no receipts yet: `approval::receipt::consume` is the change listed in [`docs/upstream.md`](https://github.com/JustYannicc/iii-workers/tree/main/docs/upstream.md) ("a receipt for a person's allow, spent once"). Until it is merged upstream, every call that needs a person's approval is refused with `reason: "gate_without_receipts"` (or `"no_gate"` where no gate runs).
 
 Mark such a function's contract `onBehalf: "spends"` or `"sends"`; `pnpm check:worker` then holds its handler to this: every handler of it asks with `requirePersonApproval` (or a quote store's `spend`) before it does anything that reaches anyone. Before the approval a handler may do only what reaches nobody: take the wide-event logger and write to it (`yield* EvlogLogger`, `log.set`, `log.info`, `log.warn`, `log.error`), log through Effect (`Effect.log…`, `Effect.annotateCurrentSpan`), bind consts from the input or from those, decode or encode its own input with a `Schema`, and check its input with a function the worker defines that only answers `Effect.void` or `Effect.fail(…)`, none of them calling anything else; anything else before it acts, yielded or not: any call of another worker, any client, any other `yield*`, and any code between the handler's arrow and its `Effect.gen`. Nothing may recover a refused approval (`ignore`, `catch…`, `orElse…`, `either`, `exit`, `option`, `match…` on it); `tap…` may note it. So a refused call can still say on its wide event what was refused. The check enforces it by reading the handlers' source, comments and strings left out, statement by statement up to the approval; it reads text, not control flow, so what a helper the handler calls does out of sight is not seen, and a regex literal holding `"` or `//` can hide or fake code until a parser reads the source. An event (`private`) carries no mark: when it sends or spends, the public function that leads to it carries the mark and the approval. A function that acts in the physical world (unlocking a door, opening a garage, turning on a heater) is `onBehalf: "acts_physically"`: neither money nor a message, it takes the same approval, describe line and `always_ask`. A message to the person themselves is `onBehalf: "sends_to_person"` and needs no approval ([below](#to-the-person-themselves)). A write that changes only the person's own things or the worker's own state, costs nothing and reaches nobody else is `onBehalf: "nobody_else"`. Examples both ways:
@@ -37,6 +39,14 @@ export const placeOrderLive = implement(
 ```
 
 `pnpm check:worker` accepts no other handler for it, and fails one whose source calls another worker (`call`), `thePerson`, an approval or a backend client (`service.send`, `fetch`, `HttpClient`, `session.run`, …). It reads the handler's own text, so it catches what the handler does directly, not what a function it calls does out of sight. It keeps its mark, its `NeedsPersonApproval` failure and its describe line, so building the route means removing `refuses` and adding the call, which the check then requires. The check fails a function that has both. `refuses` stays in the source: the engine's registration shows the mark (`on_behalf`), not the refusal, which the function answers when called.
+
+## The proof
+
+Once the receipt is spent, `requirePersonApproval(spec)` returns `PersonApproved<typeof spec>`: `decidedAt` (when the person decided, as the gate says it), `contract` (`{ id, onBehalf }`) and `arguments`, the arguments the receipt was taken for. With a contract, `arguments` is the payload the gate saw, decoded by the contract, so it is typed as the contract's input; with a bare `{ id }` it is that payload as JSON, without the engine's `_caller_worker_id`. The proof and its arguments are frozen. A handler that ignores it works as before.
+
+A kit that performs a spend or a send can take the proof as an argument (`approvedWrite(proof, …)`), so only a handler that got the person's approval of that contract can reach the act: the type holds the pairing "the approval, then the act". The type is branded with a symbol only this package holds, so an object literal is not one; a copy (`{ ...proof }`) still type-checks, so the kit checks at run time too. `approvalOf(value)` returns `Some({ contract, arguments, decidedAt })` only for a value `requirePersonApproval` issued in this process, and `None` for a forged object or a copy. A kit compares `contract.id` with the function it serves and `arguments` with what it is about to send. `pnpm check:worker`'s source check is what is left for a function that sends or spends directly, not through such a kit.
+
+A quote store's `spend` returns the offer with the same proof as `approval`, handed back only once the quote is spent too.
 
 ## What it refuses
 
@@ -115,7 +125,7 @@ approval-gate calls the function `approvalDescribe` names with `{ arguments }` w
 When the amount is only known from the service (a basket, a fee, a fare), offer a quote first and spend it on approval. `quotes({ scope, minutes })` keeps quotes in the worker's own state scope:
 
 - `offer({ spec, account, shown, kept, total })` in a function that changes nothing returns `{ quote, expires }`. `shown` is what the person approves; `kept` is what only the worker needs (a cart's id, never a payment method).
-- The spending function takes the quote id and the total among its arguments, so the person approves exactly that, and starts with `yield* store.spend(spec, input, shown)`: the person's approval first (`requirePersonApproval`), then the quote, offered to this function and account, unused, unexpired and unchanged, used up by compare-and-set. Otherwise `QuoteRefused` with `reason` `unknown`, `used`, `expired` or `changed` (naming the fields).
+- The spending function takes the quote id and the total among its arguments, so the person approves exactly that, and starts with `yield* store.spend(spec, input, shown)`: the person's approval first (`requirePersonApproval`), then the quote, offered to this function and account, unused, unexpired and unchanged, used up by compare-and-set. It returns the offer, with the person's approval's proof as `approval`. Otherwise `QuoteRefused` with `reason` `unknown`, `used`, `expired` or `changed` (naming the fields).
 - Each quote is signed with a key that lives only in the worker's memory, `used` included, so a quote rewritten in the state worker (another cart, another total, a spent quote set back to unused) is `unknown`, never spent. The key is one process's: a restart forgets it, and a second copy of the worker has its own, so a quote is spent at the copy that offered it; quotes from before a restart, or from another copy, are `unknown`. Run one copy of a worker that quotes, or quote again.
 - `sweep(limit)` forgets expired quotes, reading at most `limit` (500 unless given) per run. The state worker lists a scope's keys without paging, so that list is read whole.
 
@@ -129,13 +139,14 @@ Connect's record is as trustworthy as the state worker: any worker on the engine
 
 ## Tests
 
-`person-approval/testing` has `GateStandIn`, approval-gate with receipts standing in: serve its `consume`, and `gate.allow(spec, input, session)` when the test's person allows a call. It behaves as the gate does: a hold, an allow rule, a grant and mode `full` leave no receipt (`gate.decide(mode, …)`), and it keys receipts by the gate's own digest of the arguments, so a test passes only if the gate would let the call through. The gate's own side is covered by its tests in the fork.
+`person-approval/testing` has `GateStandIn`, approval-gate with receipts standing in: serve its `consume`, and `gate.allow(spec, input, session)` when the test's person allows a call, `gate.deny(spec, input, session)` when they say no. A denied call leaves no receipt, as at the gate, so the function fails with `NeedsPersonApproval`, `reason: "not_allowed"`, and does nothing (on an engine, the harness hands the agent the denial and never runs the call). Calls go through the real `requirePersonApproval`, so an approved one returns a real proof. It behaves as the gate does: a hold, an allow rule, a grant and mode `full` leave no receipt (`gate.decide(mode, …)`), and it keys receipts by the gate's own digest of the arguments, so a test passes only if the gate would let the call through. The gate's own side is covered by its tests in the fork.
 
 ## API
 
 | Export | What it is |
 | --- | --- |
-| `requirePersonApproval(spec)` | Succeeds once per person's allow of exactly this call; fails with `NeedsPersonApproval` otherwise |
+| `requirePersonApproval(spec)` | Succeeds once per person's allow of exactly this call, with its proof (`PersonApproved`); fails with `NeedsPersonApproval` otherwise |
+| `approvalOf(value)`, `PersonApproved` | The proof's type, and `Some` of what it proves only for a proof this process issued |
 | `NeedsPersonApproval`, `Reason` | The failure, with its `reason` and a message an agent can act on |
 | `shownInFull(arguments)` | Whether approval-gate's card shows all of them |
 | `quotes({ scope, minutes })`, `QuoteRefused`, `QuoteReason` | The quote half: `offer`, `spend`, `sweep` |
