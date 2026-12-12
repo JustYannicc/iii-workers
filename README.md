@@ -20,6 +20,7 @@ Layers and tools beside iii's own workers.
 | --- | --- |
 | [agent-guard](workers/agent-guard) | Keeps every agent session away from the functions on its list, through the agent harness's pre-call hook. |
 | [anki](workers/anki) | Anki flashcards kept by the engine, with decks, notes, cards, reviews, media, stats and sync with your own Anki sync server. |
+| [asvz](workers/asvz) | ASVZ, the university sports association, as functions - the timetable, a member's enrolments, enrolling and withdrawing at a person's pace, and events for followed lessons. |
 | [audiobook-feed](workers/audiobook-feed) | Your audiobooks as private podcast feeds, one per book and one for the whole library, served from the engine and kept up to date. |
 | [connect](workers/connect) | Connects accounts of outside services by sign-in, keeps them renewed, and sends requests as them. |
 | [events](workers/events) | Makes the engine's wide events searchable by any field. |
