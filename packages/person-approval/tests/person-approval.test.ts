@@ -136,10 +136,17 @@ await test("the stand-in's digest is the gate's, by the gate's own test vectors"
   );
 });
 
-// Every way the gate lets a call through but a person's allow leaves no receipt.
-for (const mode of ["hold", "allow_rule", "grant", "full"] as const) {
+// Every way the gate decides a call other than a person's allow leaves no receipt: a person's
+// deny too, which the gate's answer cannot tell from a hold.
+for (const mode of [
+  "hold",
+  "person_denies",
+  "allow_rule",
+  "grant",
+  "full",
+] as const) {
   // oxlint-disable-next-line no-await-in-loop -- the tests share the stand-in, so they run one at a time.
-  await test(`a call the gate let through by ${mode} has no receipt, and is refused`, async () => {
+  await test(`a call the gate decided by ${mode} has no receipt, and is refused as not_allowed`, async () => {
     fresh();
     gate.decide(mode, "s_1", order.id, milk);
     const result = await run(call(order, milk, fromSession));

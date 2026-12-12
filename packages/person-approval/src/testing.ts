@@ -94,21 +94,11 @@ export class GateStandIn {
   }
 
   /**
-   * The person refuses an agent's call of `spec` with `input`. The gate issues no receipt for it
-   * (and the harness hands the agent a denial instead of running it), so a call of the function
-   * with these arguments is refused with `NeedsPersonApproval`, `reason: "not_allowed"`, as the
-   * gate's `no_allow` answer reads.
+   * The gate decides an agent's call: only a person's allow leaves a receipt. A person's deny
+   * (`person_denies`) leaves none, as the gate's `approval::resolve` issues one only for an allow,
+   * so `consume` answers `no_allow` for it, exactly as for a hold: the gate's answer cannot tell a
+   * deny from a call still waiting, and person-approval reads both as `not_allowed`.
    */
-  deny<I>(spec: FunctionSpec<I, unknown, unknown>, input: I, session: string) {
-    this.decide(
-      "person_denies",
-      session,
-      spec.id,
-      Schema.encodeSync(spec.json.input)(input)
-    );
-  }
-
-  /** The gate decides an agent's call: only a person's allow leaves a receipt. */
   decide(mode: Mode, session: string, functionId: string, args: unknown) {
     if (mode === "person_allows") {
       this.receipts.set(
