@@ -64,6 +64,7 @@ One outside product each, reached as the accounts a person connected through `co
 | [google-photos](workers/google-photos) | Lets a person pick photos and videos from Google Photos and reads what they picked, and keeps albums of its own, for any Google account connected through the connect worker. |
 | [google-sheets](workers/google-sheets) | Reads and writes a person's Google Sheets, cells, tabs, structure and developer metadata, for any Google account connected through connect. |
 | [google-slides](workers/google-slides) | Reads and edits a person's Google Slides presentations, for any Google account connected through the connect worker. |
+| [youtube](workers/youtube) | Reads and changes a person's YouTube subscriptions, playlists and liked videos, and serves YouTube behind the watching layer, for any Google account connected through the connect worker. |
 
 #### Others
 
