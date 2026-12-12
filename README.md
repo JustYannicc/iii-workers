@@ -49,6 +49,7 @@ Layers and tools beside iii's own workers.
 | [sbb](workers/sbb) | A person's own SBB account, from tickets and travelcards to buying a ticket and EasyRide, behind the routes that reach it. |
 | [swiss-open-data](workers/swiss-open-data) | Switzerland's public data as functions, from open-data catalogues and public transport in real time to weather warnings, addresses, holidays and waste collection. |
 | [watching](workers/watching) | One place for everything a person watches across services, with their lists, subscriptions, what is new, progress and a watch history of their own. |
+| [web-sessions](workers/web-sessions) | Acts as a person on a website that has no API for their account, in a browser already signed in, without any caller holding the login. |
 
 ### Services
 
