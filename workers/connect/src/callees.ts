@@ -1,7 +1,69 @@
 import { Schema } from "effect";
-// Functions of other workers that connect calls. Their contracts live here, where they are
-// called, not in contracts.ts, which holds connect's own.
+// Functions of other workers that connect calls: iii's stock mcp-client, and the secrets layer's
+// pick page. Their contracts live here, where they are called, not in contracts.ts, which holds
+// connect's own.
 import { defineFunction } from "iii-effect/contract";
+
+/** mcp-client (iii's stock worker): start a sign-in to one of its servers. */
+export const mcpLoginStart = defineFunction({
+  description: "Starts mcp-client's sign-in to one server.",
+  id: "mcp-client::login::start",
+  input: Schema.Struct({ server: Schema.String }),
+  output: Schema.Struct({
+    authorize_url: Schema.String,
+    expires_at: Schema.Finite,
+    redirect_uri: Schema.String,
+  }),
+});
+
+/** mcp-client: finish a sign-in with the address the browser came back to. */
+export const mcpLoginComplete = defineFunction({
+  description: "Finishes mcp-client's sign-in.",
+  id: "mcp-client::login::complete",
+  input: Schema.Struct({ callback_url: Schema.String }),
+  output: Schema.Unknown,
+});
+
+/** mcp-client: its servers and the state of each. */
+export const mcpServersList = defineFunction({
+  description: "Lists mcp-client's servers.",
+  id: "mcp-client::servers::list",
+  input: Schema.Struct({}),
+  output: Schema.Struct({
+    servers: Schema.Array(
+      Schema.Struct({ name: Schema.String, state: Schema.String })
+    ),
+  }),
+});
+
+/** The secrets layer's pick page, where a person chooses an item from their vault for a service. */
+export const vaultPickOffer = defineFunction({
+  description: "Offers a page to pick a vault item for a service.",
+  id: "vault::pick::offer",
+  input: Schema.Struct({
+    account: Schema.optionalKey(Schema.String),
+    for: Schema.String,
+  }),
+  output: Schema.Struct({ url: Schema.String }),
+});
+
+/** iii's configuration (the engine's own): every settings entry by id. */
+export const configurationList = defineFunction({
+  description: "Lists the engine's settings entries.",
+  id: "configuration::list",
+  input: Schema.Struct({}),
+  output: Schema.Struct({
+    configurations: Schema.Array(Schema.Struct({ id: Schema.String })),
+  }),
+});
+
+/** iii's configuration: one entry's value as stored, its secret:// references unresolved. */
+export const configurationGet = defineFunction({
+  description: "Reads one settings entry as stored.",
+  id: "configuration::get",
+  input: Schema.Struct({ id: Schema.String, raw: Schema.Boolean }),
+  output: Schema.Struct({ id: Schema.String, value: Schema.Unknown }),
+});
 
 /** The engine: the workers connected to it, by the name each runs under. */
 export const workersList = defineFunction({
@@ -15,5 +77,38 @@ export const workersList = defineFunction({
         status: Schema.String,
       })
     ),
+  }),
+});
+
+/** The engine: every registered function, with the worker that serves it. */
+export const functionsList = defineFunction({
+  description: "Lists the functions registered with the engine.",
+  id: "engine::functions::list",
+  input: Schema.Struct({}),
+  output: Schema.Struct({
+    functions: Schema.Array(
+      Schema.Struct({
+        function_id: Schema.String,
+        worker_name: Schema.NullOr(Schema.String),
+      })
+    ),
+  }),
+});
+
+/** iii's web worker: one outbound request through its address guard, with only the fields used here. */
+export const webFetch = defineFunction({
+  description: "Outbound HTTP with an address guard (iii's web worker).",
+  id: "web::fetch",
+  input: Schema.Struct({
+    follow_redirects: Schema.Boolean,
+    max_bytes: Schema.Int,
+    response_format: Schema.Literal("text"),
+    timeout_ms: Schema.Int,
+    url: Schema.String,
+  }),
+  output: Schema.Struct({
+    error: Schema.optionalKey(Schema.NullOr(Schema.String)),
+    ok: Schema.Boolean,
+    status: Schema.optionalKey(Schema.NullOr(Schema.Int)),
   }),
 });

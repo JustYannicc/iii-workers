@@ -154,12 +154,25 @@ export interface SuiteView {
     readonly optIn?: boolean;
   }[];
   /** sign_in: a button to the service. key: a field for the key's name. */
-  readonly takes: "sign_in" | "key";
+  readonly takes: "sign_in" | "key" | "mcp";
+  /** For a key: a vault's pick page answers on this engine, so the page offers it. */
+  readonly vault?: boolean;
+  /** For an MCP server: its state in mcp-client, such as ready or needs_login. */
+  readonly mcpState?: string;
   /** Nobody can sign in until whoever runs the engine sets up an OAuth app. */
   readonly needsSetUp: boolean;
   /** For a key sent as basic auth: the page asks for the user it goes with. */
   /** What the user that goes with a key is called on the form, when there is one. */
   readonly keyUser?: string;
+  /** Services whose credential a stock worker reads, and whether a person allowed it. */
+  readonly deliveries?: readonly {
+    readonly service: string;
+    readonly account: string;
+    readonly name: string;
+    readonly worker: string;
+    readonly secret: string;
+    readonly confirmed: boolean;
+  }[];
   /** For a service whose address is each account's own: what to ask for. */
   readonly site?: { readonly name: string; readonly example: string };
   readonly accounts: readonly Account[];
@@ -254,6 +267,34 @@ const keyForm = (base: string, suite: SuiteView, more: boolean) => {
   return `<form method="get" action="${escape(base)}/connect/link"><input type="hidden" name="service" value="${escape(first.id)}">${nameField(suite, more)}${suite.keyUser === undefined ? "" : `<label for="user-${escape(suite.id)}">${escape(suite.keyUser)}<input id="user-${escape(suite.id)}" name="user" required maxlength="254" autocomplete="off" autocapitalize="none" spellcheck="false"></label>`}<label for="${id}">Where the key is kept, such as secret://${escape(suite.id.toUpperCase().replaceAll("-", "_"))}_KEY<input id="${id}" name="secret" required pattern="secret://.+" autocomplete="off" autocapitalize="none" spellcheck="false"></label><button class="button" type="submit">Link ${more ? "another " : ""}${escape(suite.name)} key</button></form>`;
 };
 
+// An MCP server is signed in to by mcp-client; the page shows where it stands and starts it.
+const mcpAction = (base: string, suite: SuiteView) => {
+  const [first] = suite.services;
+  if (first === undefined) {
+    return "";
+  }
+  const ready = suite.mcpState === "ready";
+  const url = new URL(`${base}/connect/start`);
+  url.searchParams.set("service", first.id);
+  url.searchParams.set("account", "main");
+  let state = `In mcp-client: ${suite.mcpState ?? "not listed yet"}.`;
+  if (ready) {
+    state = "Connected through mcp-client.";
+  }
+  return `<p class="muted">${escape(state)}</p><p class="actions"><a class="button${ready ? "" : " again"}" href="${escape(url.href)}">${ready ? "Sign in again to" : "Connect"} ${escape(suite.name)}</a></p>`;
+};
+
+// A key can come straight from the person's vault: the secrets layer's pick page, then nothing.
+const pickLink = (base: string, suite: SuiteView) => {
+  const [first] = suite.services;
+  if (first === undefined) {
+    return "";
+  }
+  const url = new URL(`${base}/connect/pick`);
+  url.searchParams.set("service", first.id);
+  return `<p class="actions"><a class="button" href="${escape(url.href)}">Pick it from your vault</a></p>`;
+};
+
 const suiteSection = (base: string, suite: SuiteView): string => {
   const rows = suite.accounts.map(accountRow(base, suite));
   const more = suite.accounts.length > 0;
@@ -261,9 +302,58 @@ const suiteSection = (base: string, suite: SuiteView): string => {
   if (suite.needsSetUp) {
     action = `<p class="note">Nobody can sign in to ${escape(suite.name)} here yet. Whoever runs this engine sets up its app once, and then everyone connects with one click.</p>`;
   } else if (suite.takes === "key") {
-    action = keyForm(base, suite, more);
+    action =
+      (suite.vault === true ? pickLink(base, suite) : "") +
+      keyForm(base, suite, more);
+  } else if (suite.takes === "mcp") {
+    action = mcpAction(base, suite);
   }
-  return `<section id="${escape(suite.id)}"><h2>${escape(suite.name)}</h2>${rows.length === 0 ? "" : `<ul>${rows.join("")}</ul>`}${action}</section>`;
+  return `<section id="${escape(suite.id)}"><h2>${escape(suite.name)}</h2>${rows.length === 0 ? "" : `<ul>${rows.join("")}</ul>`}${more ? deliveryLines(base, suite) : ""}${action}</section>`;
+};
+
+/** A stock worker that reads a service's credential: allowed, or a button to allow it. */
+const deliveryLines = (base: string, suite: SuiteView): string =>
+  (suite.deliveries ?? [])
+    .map((delivery) => {
+      if (delivery.confirmed) {
+        return `<p class="muted">${escape(delivery.worker)} reads ${escape(delivery.name)}'s sign-in of <code>${escape(delivery.account)}</code> as <code>secret://${escape(delivery.secret)}</code>; connect keeps it current.</p>`;
+      }
+      const url = new URL(`${base}/connect/deliver`);
+      url.searchParams.set("service", delivery.service);
+      url.searchParams.set("account", delivery.account);
+      return `<p class="note">${escape(delivery.name)} asks for ${escape(delivery.worker)} to read the sign-in of <code>${escape(delivery.account)}</code> as <code>secret://${escape(delivery.secret)}</code>. Nothing is handed over until you allow it.</p><p class="actions"><a class="button" href="${escape(url.href)}">Review</a></p>`;
+    })
+    .join("");
+
+/**
+ * Before connect hands a sign-in to another worker: who gets it, under which name, and a button
+ * the person presses if they mean it.
+ */
+export const deliverPage = (
+  base: string,
+  delivery: {
+    readonly name: string;
+    readonly worker: string;
+    readonly secret: string;
+    readonly account: string;
+    readonly identity: string;
+    readonly bindings: readonly string[];
+    readonly offer: string;
+    /** What the sign-in may do at the service, as it granted it. */
+    readonly scopes: readonly string[];
+  }
+): PageResponse => {
+  const action = new URL(`${base}/connect/deliver`);
+  action.searchParams.set("offer", delivery.offer);
+  const read =
+    delivery.bindings.length === 0
+      ? `Nothing reads <code>secret://${escape(delivery.secret)}</code> yet; point ${escape(delivery.worker)}'s setting at it afterwards.`
+      : `${escape(delivery.worker)}'s settings (${delivery.bindings.map((entry) => `<code>${escape(entry)}</code>`).join(", ")}) already read <code>secret://${escape(delivery.secret)}</code>: allowing this is what fills it.`;
+  return page(
+    200,
+    `Let ${delivery.worker} use ${delivery.name}?`,
+    `<h1>Let ${escape(delivery.worker)} use ${escape(delivery.name)}?</h1><p>The worker <code>${escape(delivery.worker)}</code> would read the ${escape(delivery.name)} sign-in of <code>${escape(delivery.account)}</code> (${escape(delivery.identity)}) as <code>secret://${escape(delivery.secret)}</code>, and act as that account at ${escape(delivery.name)} with it. Connect keeps it current, and takes it back if any of this changes.</p><p>${read}</p>${delivery.scopes.length === 0 ? "" : `<p>What it may do there: ${delivery.scopes.map((scope) => `<code>${escape(scope)}</code>`).join(", ")}.</p>`}<p>Allow it only if you use ${escape(delivery.worker)} for ${escape(delivery.name)}.</p><form method="post" action="${escape(action.href)}"><p class="actions"><button class="button" type="submit">Allow ${escape(delivery.worker)}</button><a class="button again" href="${escape(base)}/connect">Cancel</a></p></form>`
+  );
 };
 
 export const homePage = (
@@ -362,6 +452,18 @@ export const movedPage = (
       )}<p class="actions"><button class="button" type="submit">Continue</button><a class="button again" href="${escape(base)}/connect">Cancel</a></p></form>`
   );
 };
+
+/** A plain page that says something finished. */
+export const donePage = (
+  base: string,
+  title: string,
+  said: string
+): PageResponse =>
+  page(
+    200,
+    title,
+    `<h1>${escape(title)}</h1><p>${escape(said)}</p><p class="actions"><a class="button" href="${escape(base)}/connect">All accounts</a></p>`
+  );
 
 export const failedPage = (
   base: string,

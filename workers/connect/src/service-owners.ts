@@ -30,6 +30,7 @@ import {
   UnknownService,
 } from "./contracts.ts";
 import type { Service } from "./contracts.ts";
+import { takeBackService } from "./deliver.ts";
 import { collection } from "./records.ts";
 
 const Owner = Schema.Struct({ service: Schema.String, worker: Schema.String });
@@ -276,6 +277,16 @@ export const removeServiceLive = implement(removeService, ({ service }) =>
         reason: `${service} has no owner and its suite has accounts. Let the worker named ${service} register it, then remove it.`,
       });
     }
+    // What it delivered is taken back now; failing that, by the next scheduled check, which finds
+    // the service gone.
+    yield* takeBackService(service).pipe(
+      Effect.catchCause((cause) =>
+        Effect.logWarning(
+          `could not take back ${service}'s deliveries yet`,
+          cause
+        )
+      )
+    );
     yield* services.remove(service);
     return { service };
   })

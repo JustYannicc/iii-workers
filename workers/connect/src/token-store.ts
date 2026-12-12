@@ -49,7 +49,9 @@ export interface TokenStoreShape {
   readonly write: (
     name: string,
     value: Redacted.Redacted,
-    expected: Option.Option<Redacted.Redacted>
+    expected: Option.Option<Redacted.Redacted>,
+    /** Workers besides connect that may read it, such as a stock worker it is delivered to. */
+    readers?: readonly string[]
   ) => Effect.Effect<boolean, TokenStoreFailed>;
   readonly remove: (name: string) => Effect.Effect<void, TokenStoreFailed>;
   /** The names whose value changed, whoever changed it. Never a value. */
@@ -163,9 +165,9 @@ export const engineTokenStore: Layer.Layer<TokenStore, never, IIIWorker> =
             Effect.mapError(failed("delete a sign-in")),
             provide
           ),
-        write: (name, value, expected) =>
+        write: (name, value, expected, readers = []) =>
           call(compareAndSet, {
-            consumers: [WORKER],
+            consumers: [WORKER, ...readers],
             expected: expected.pipe(
               Option.map(Redacted.value),
               Option.getOrNull

@@ -21,6 +21,8 @@ import { Announce, PublicUrl, services } from "../src/accounts.ts";
 import type { AccountEvent, Service } from "../src/contracts.ts";
 import { credentialsLive } from "../src/credentials.ts";
 import { oauthLive } from "../src/oauth.ts";
+import { Operator } from "../src/operator.ts";
+import { SelfFetch } from "../src/self-fetch.ts";
 import { defaults, settings } from "../src/settings.ts";
 import type { Settings } from "../src/settings.ts";
 import { SignIns, signInsLive } from "../src/sign-in.ts";
@@ -50,6 +52,8 @@ export interface World {
   writes: number;
   /** How many times the token store has been read. */
   reads: number;
+  /** The workers besides connect that were let read each name. */
+  readonly readersOf: Map<string, readonly string[]>;
   /** Report that a name changed in the store, as the store itself would. */
   readonly tell: (name: string) => void;
   readonly secrets: Map<string, string>;
@@ -67,14 +71,16 @@ const makeLayer = (
     failNextWrite: boolean;
     writes: number;
     reads: number;
+    readonly readersOf: Map<string, readonly string[]>;
   },
   changes: PubSub.PubSub<string>,
   secrets: Map<string, string>,
   state: MemoryState,
   events: AccountEvent[],
-  changed: Partial<Settings>,
+  changed: WorldOptions,
   intercept: Intercept | undefined
 ) => {
+  const { readersOf } = world;
   const store = Layer.succeed(TokenStore, {
     changes: Stream.fromPubSub(changes),
     read: (name) =>
@@ -89,8 +95,9 @@ const makeLayer = (
       Effect.sync(() => {
         secrets.delete(name);
       }),
-    write: (name, value, expected) =>
+    write: (name, value, expected, readers = []) =>
       Effect.suspend(() => {
+        readersOf.set(name, readers);
         if (world.storeDown || world.failNextWrite) {
           world.failNextWrite = false;
           return Effect.fail(
@@ -123,7 +130,18 @@ const makeLayer = (
         }),
     }),
     Layer.succeed(PublicUrl, { get: Effect.succeed(PUBLIC_URL) }),
-    settings.of({ ...defaults, ...changed }),
+    Layer.succeed(Operator, {
+      allowLogins: changed.allow_logins ?? [],
+      deliverTo: changed.deliver_to ?? {},
+      httpAddress: "http://127.0.0.1:3111",
+      httpWorker: "http",
+    }),
+    // Nothing fetches the engine's own address unless a test says so.
+    Layer.succeed(SelfFetch, {
+      check: Effect.succeed(Option.none()),
+      last: Effect.succeed(Option.none()),
+    }),
+    settings.of({ ...defaults, ...settingsOnly(changed) }),
     FetchHttpClient.layer,
     Layer.sync(EvlogLogger, () => createLogger())
   );
@@ -139,15 +157,33 @@ export type Intercept = NonNullable<
   NonNullable<Parameters<typeof testLayer>[0]>["intercept"]
 >;
 
+/** Settings to change, and what the operator sets in the environment (CONNECT_*). */
+export type WorldOptions = Partial<Settings> & {
+  readonly deliver_to?: Readonly<Record<string, readonly string[]>>;
+  readonly allow_logins?: readonly string[];
+};
+
+const settingsOnly = ({
+  allow_logins: _logins,
+  deliver_to: _deliver,
+  ...rest
+}: WorldOptions): Partial<Settings> => rest;
+
 export const makeWorld = (
-  changed: Partial<Settings> = {},
+  changed: WorldOptions = {},
   /** Stands in front of the engine's functions, to make them answer as a busy engine might. */
   intercept?: Intercept
 ): World => {
   const secrets = new Map<string, string>();
   const state = memoryState();
   const events: AccountEvent[] = [];
-  const world = { failNextWrite: false, reads: 0, storeDown: false, writes: 0 };
+  const world = {
+    failNextWrite: false,
+    reads: 0,
+    readersOf: new Map<string, readonly string[]>(),
+    storeDown: false,
+    writes: 0,
+  };
   const changes = Effect.runSync(PubSub.unbounded<string>());
   const ask = (functionId: string, payload: unknown): unknown =>
     state(functionId, payload)?.value;

@@ -63,10 +63,15 @@ export const snapshot = consoleRuntime.atom((get) => {
     },
     { concurrency: 2 }
   ).pipe(
-    Effect.map(({ accounts, services }): Snapshot => ({
-      accounts: accounts.accounts,
-      services: services.services,
-    }))
+    Effect.map(({ accounts, services }): Snapshot => {
+      const shown: Snapshot = {
+        accounts: accounts.accounts,
+        services: services.services,
+      };
+      return services.warning === undefined
+        ? shown
+        : { ...shown, warning: services.warning };
+    })
   );
 });
 

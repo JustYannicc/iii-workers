@@ -1,7 +1,7 @@
 // The pages, served through iii's http worker: the list, the start of a sign-in, the address the
 // service sends the browser back to, and the link of a key.
 import { Effect, Option, Schema } from "effect";
-import { EvlogLogger, implement } from "iii-effect";
+import { call, EvlogLogger, implement } from "iii-effect";
 
 import {
   accountsOf,
@@ -21,18 +21,31 @@ import {
 } from "./accounts.ts";
 import type { AccountRecord, Move } from "./accounts.ts";
 import {
+  mcpLoginComplete,
+  mcpLoginStart,
+  mcpServersList,
+  vaultPickOffer,
+} from "./callees.ts";
+import {
   AccountLabel,
   callbackPage,
   homePage,
   isOAuth,
   linkPage,
+  mcpCallbackPage,
+  pickPage,
   SecretReference,
   startPage,
 } from "./contracts.ts";
 import type { Service } from "./contracts.ts";
+import { deliverAll, deliveryStates } from "./deliver.ts";
+import { readSettings } from "./delivery-rules.ts";
+import type { SettingsRead } from "./delivery-rules.ts";
 import { link } from "./keys.ts";
 import { operatorSet } from "./oauth.ts";
+import { notThroughHttp } from "./page-caller.ts";
 import * as pages from "./pages.ts";
+import { mayRedirect, originOf, servedBy } from "./redirects.ts";
 import { liveServices } from "./service-owners.ts";
 import { settings } from "./settings.ts";
 import { SignIns } from "./sign-in.ts";
@@ -46,13 +59,40 @@ const fromAnotherSite = (headers: Readonly<Record<string, string>>) =>
 
 export const homePageLive = implement(homePage, ({ headers }) =>
   Effect.gen(function* homePageHandler() {
+    // Only through the http worker: called as a plain function, the headers mean nothing.
+    const refused = yield* notThroughHttp;
+    if (Option.isSome(refused)) {
+      return refused.value;
+    }
     const base = yield* publicUrl;
     if (fromAnotherSite(headers)) {
       return pages.failedPage(base, 403, "Open this page directly.");
     }
     const { public_url: configured } = yield* settings.get;
+    // Only services whose worker runs: a description no worker serves is not offered.
     const known = yield* liveServices(yield* services.list);
+    // The engine's settings, read once for the page, only when something proposes a delivery.
+    // Settings that cannot be read count as all unknown, and are not read again per delivery.
+    const read = known.some((service) => service.deliver !== undefined)
+      ? yield* readSettings().pipe(
+          Effect.orElseSucceed(() => ({
+            entries: [],
+            unreadable: ["(the engine's settings)"],
+          }))
+        )
+      : undefined;
     const records = yield* publicAccounts();
+    // Where each MCP server stands, from mcp-client itself; nothing when it is not running.
+    const mcp = known.some((service) => service.auth.type === "mcp")
+      ? yield* call(mcpServersList, {}).pipe(
+          Effect.map(({ servers: listed }) => listed),
+          Effect.orElseSucceed(() => [])
+        )
+      : [];
+    // A vault's pick page is offered only while something on the engine answers for it.
+    const vault =
+      known.some((service) => takesOf(service) === "key") &&
+      Option.isSome(yield* servedBy(vaultPickOffer.id));
     const suites = yield* Effect.forEach(
       suitesOf(known),
       Effect.fnUntraced(function* suiteView({ members, name, suite }) {
@@ -62,7 +102,7 @@ export const homePageLive = implement(homePage, ({ headers }) =>
           isOAuth(first) &&
           first.auth.client.type === "operator" &&
           !(yield* operatorSet(first));
-        return {
+        const view: pages.SuiteView = {
           accounts: records.filter((record) => record.service === suite),
           id: suite,
           name,
@@ -72,12 +112,16 @@ export const homePageLive = implement(homePage, ({ headers }) =>
             name: called,
             ...(optIn === true ? { optIn } : {}),
           })),
+          ...(yield* deliveriesOf(members, read)),
           ...keyUserOf(first),
           ...(first?.site === undefined
             ? {}
             : { site: { example: first.site.example, name: first.site.name } }),
           takes: first === undefined ? ("sign_in" as const) : takesOf(first),
         };
+        const mcpState = mcpStateOf(first, mcp);
+        const withMcp = mcpState === undefined ? view : { ...view, mcpState };
+        return vault ? { ...withMcp, vault: true } : withMcp;
       }),
       { concurrency: "unbounded" }
     );
@@ -88,6 +132,29 @@ export const homePageLive = implement(homePage, ({ headers }) =>
     );
   })
 );
+
+/** The stock workers that read a sign-in of the suite, and whether a person allowed each. */
+const deliveriesOf = Effect.fnUntraced(function* deliveriesOf(
+  members: readonly Service[],
+  read: SettingsRead | undefined
+) {
+  const states = yield* Effect.all(
+    members.map((member) =>
+      deliveryStates(member, read).pipe(
+        Effect.map((each) =>
+          each.map((state) => ({
+            ...state,
+            name: member.name,
+            service: member.id,
+          }))
+        ),
+        Effect.orElseSucceed(() => [])
+      )
+    )
+  );
+  const deliveries = states.flat();
+  return deliveries.length === 0 ? {} : { deliveries };
+});
 
 const isLabel = Schema.is(AccountLabel);
 
@@ -101,6 +168,18 @@ const keyUserOf = (
   return service?.auth.type === "api_key" && service.auth.in === "basic"
     ? { keyUser: "The user it goes with, such as your email" }
     : {};
+};
+
+/** An MCP server's state in mcp-client, for the page. */
+const mcpStateOf = (
+  service: Service | undefined,
+  listed: readonly { readonly name: string; readonly state: string }[]
+): string | undefined => {
+  if (service?.auth.type !== "mcp") {
+    return undefined;
+  }
+  const { server } = service.auth;
+  return listed.find((each) => each.name === server)?.state;
 };
 
 /** The site a form gave, as a field of a call, or no field when it was left empty. */
@@ -144,10 +223,55 @@ const movedAmong = Effect.fnUntraced(function* movedAmong(
   return moves;
 });
 
+/**
+ * Starts mcp-client's sign-in to an MCP server and sends the browser there: only when mcp-client
+ * itself answers, and only to the server's own origin or one its description declares.
+ */
+const startMcpSignIn = (
+  base: string,
+  service: Service,
+  auth: Extract<Service["auth"], { type: "mcp" }>
+) =>
+  Effect.gen(function* startMcp() {
+    const failed = (why: string) =>
+      pages.failedPage(
+        base,
+        502,
+        `${service.name}'s sign-in could not be started: ${why}`
+      );
+    const server = yield* servedBy(mcpLoginStart.id);
+    if (Option.getOrUndefined(server) !== "mcp-client") {
+      return failed("mcp-client is not the worker answering for it.");
+    }
+    const allowed = [
+      originOf(service.api.base_url),
+      ...(auth.sign_in_origins ?? []),
+    ].filter((origin) => origin !== undefined);
+    return yield* call(mcpLoginStart, { server: auth.server }).pipe(
+      Effect.map(({ authorize_url: url }) =>
+        mayRedirect(url, allowed, base)
+          ? pages.redirect(url)
+          : failed(
+              `it would send you to ${originOf(url) ?? "an address"}, which ${service.name}'s description does not name.`
+            )
+      ),
+      Effect.catch(() =>
+        Effect.succeed(
+          failed("mcp-client did not answer, or does not know the server.")
+        )
+      )
+    );
+  });
+
 export const startPageLive = implement(
   startPage,
   ({ headers, query_params: query }) =>
     Effect.gen(function* startPageHandler() {
+      // Only through the http worker: called as a plain function, the headers mean nothing.
+      const refused = yield* notThroughHttp;
+      if (Option.isSome(refused)) {
+        return refused.value;
+      }
       const log = yield* EvlogLogger;
       const base = yield* publicUrl;
       const found = yield* findService(query.service ?? "").pipe(Effect.option);
@@ -159,6 +283,10 @@ export const startPageLive = implement(
         );
       }
       const service = found.value;
+      // An MCP server is signed in to by mcp-client: its sign-in starts here all the same.
+      if (service.auth.type === "mcp") {
+        return yield* startMcpSignIn(base, service, service.auth);
+      }
       // Without a name there is nothing to sign in: the page asks for one.
       if (query.account === undefined) {
         return pages.redirect(signInUrl(base, service.id));
@@ -226,6 +354,11 @@ export const startPageLive = implement(
 
 export const callbackPageLive = implement(callbackPage, ({ query_params }) =>
   Effect.gen(function* callbackPageHandler() {
+    // Only through the http worker: called as a plain function, the headers mean nothing.
+    const refused = yield* notThroughHttp;
+    if (Option.isSome(refused)) {
+      return refused.value;
+    }
     const log = yield* EvlogLogger;
     const base = yield* publicUrl;
     const finished = yield* (yield* SignIns)
@@ -237,6 +370,7 @@ export const callbackPageLive = implement(callbackPage, ({ query_params }) =>
       return pages.failedPage(base, 400, finished.failure.reason);
     }
     const { record, service, withheld } = finished.success;
+    yield* deliverAll().pipe(Effect.ignore);
     log.set({ connect: { account: record.account, service: service.id } });
     return pages.connectedPage(
       base,
@@ -257,6 +391,11 @@ export const linkPageLive = implement(
   linkPage,
   ({ headers, query_params: query }) =>
     Effect.gen(function* linkPageHandler() {
+      // Only through the http worker: called as a plain function, the headers mean nothing.
+      const refused = yield* notThroughHttp;
+      if (Option.isSome(refused)) {
+        return refused.value;
+      }
       const log = yield* EvlogLogger;
       const base = yield* publicUrl;
       if (!fromThisSite(headers)) {
@@ -312,4 +451,89 @@ export const linkPageLive = implement(
         })
       );
     })
+);
+
+// mcp-client sends the browser back here when its redirect is this engine's address. Not yet:
+// stock mcp-client always redirects to http://127.0.0.1:<port>/mcp-client/oauth/callback and
+// finishes there itself. This page waits for an mcp-client that takes its redirect as a setting;
+// until then the sign-in works only in a browser on the engine's own machine.
+export const mcpCallbackPageLive = implement(
+  mcpCallbackPage,
+  ({ query_params: query }) =>
+    Effect.gen(function* mcpCallbackHandler() {
+      // Only through the http worker: called as a plain function, the headers mean nothing.
+      const refused = yield* notThroughHttp;
+      if (Option.isSome(refused)) {
+        return refused.value;
+      }
+      const base = yield* publicUrl;
+      const arrived = new URL(`${base}/connect/mcp/callback`);
+      for (const [name, value] of Object.entries(query)) {
+        arrived.searchParams.set(name, value);
+      }
+      return yield* call(mcpLoginComplete, { callback_url: arrived.href }).pipe(
+        Effect.map(() =>
+          pages.donePage(base, "Connected", "The MCP server is signed in.")
+        ),
+        Effect.catch(() =>
+          Effect.succeed(
+            pages.failedPage(
+              base,
+              400,
+              "mcp-client could not finish the sign-in."
+            )
+          )
+        )
+      );
+    })
+);
+
+// A key straight from the person's vault: the secrets layer shows its pick page, and once the
+// person allows an item for this service it links it here with connect::accounts::link.
+// The secrets layer has no vault::pick::offer yet. Until it does, this page says so and the key
+// form stays.
+export const pickPageLive = implement(pickPage, ({ query_params: query }) =>
+  Effect.gen(function* pickPageHandler() {
+    // Only through the http worker: called as a plain function, the headers mean nothing.
+    const refused = yield* notThroughHttp;
+    if (Option.isSome(refused)) {
+      return refused.value;
+    }
+    const base = yield* publicUrl;
+    const found = yield* findService(query.service ?? "").pipe(Effect.option);
+    if (Option.isNone(found)) {
+      return pages.failedPage(
+        base,
+        404,
+        "That service is not available here right now."
+      );
+    }
+    const failed = pages.failedPage(
+      base,
+      503,
+      "Picking from your vault is not set up on this engine yet. Say where the key is kept instead."
+    );
+    // Only a vault that answers this function, and only to a page on this engine's own address.
+    if (Option.isNone(yield* servedBy(vaultPickOffer.id))) {
+      return failed;
+    }
+    const { id } = found.value;
+    return yield* call(
+      vaultPickOffer,
+      query.account === undefined
+        ? { for: id }
+        : { account: query.account, for: id }
+    ).pipe(
+      Effect.map(({ url }) =>
+        mayRedirect(url, [], base)
+          ? pages.redirect(url)
+          : pages.failedPage(
+              base,
+              502,
+              "The vault's pick page is not on this engine's own address, so you are not sent there."
+            )
+      ),
+      Effect.catch(() => Effect.succeed(failed))
+    );
+  })
 );
