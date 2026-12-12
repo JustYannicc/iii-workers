@@ -3,10 +3,15 @@ import { Effect, Option, Schedule, Schema } from "effect";
 
 import { GUEST } from "./account-of.ts";
 import type { BrowserFailed, Tab } from "./browser.ts";
-import { NotAllowed, NotAsAgreed, PageChanged } from "./contracts.ts";
+import {
+  MaybeDone,
+  NeedsPerson,
+  NotAllowed,
+  NotAsAgreed,
+  PageChanged,
+} from "./contracts.ts";
 import type {
   Intent,
-  NeedsPerson,
   Site,
   SiteUnavailable,
   Step,
@@ -18,6 +23,7 @@ import { Pace } from "./pace.ts";
 import { atPreview, digestOf } from "./preview.ts";
 import { pageUrl } from "./rules.ts";
 import { inspect } from "./session.ts";
+import { acts, commitsAt } from "./step-shape.ts";
 import type { Saved } from "./store.ts";
 import { withhold } from "./withhold.ts";
 
@@ -188,9 +194,33 @@ const wait = (r: Run, step: StepOf<"wait">, index: number) =>
     return yield* ok ? Effect.void : missing;
   });
 
-const read = (r: Run, step: Omit<StepOf<"read">, "do">, index: number) =>
+/** How many elements a field matched when they did not all read the same (or none). */
+const Matched = Schema.Struct({ matched: Schema.Int });
+
+const read = (
+  r: Run,
+  step: Omit<StepOf<"read">, "do">,
+  index: number,
+  single: readonly string[] = []
+) =>
   Effect.gen(function* readStep() {
-    const value = yield* r.tab.read(step.each, step.fields);
+    const value = yield* r.tab.read(step.each, step.fields, single);
+    // What a person pays, or to whom it goes, reads the same wherever the page has it.
+    for (const name of single) {
+      const field = step.fields[name];
+      const found = Schema.decodeUnknownOption(
+        Schema.Struct({ [name]: Matched })
+      )(value);
+      if (Option.isSome(found) && field !== undefined) {
+        const n = found.value[name]?.matched ?? 0;
+        return yield* r.changed(
+          index,
+          n === 0
+            ? `${field.css} for ${name}`
+            : `one text in every ${field.css} for ${name}, not ${n} that differ`
+        );
+      }
+    }
     const nothing =
       value !== null &&
       typeof value === "object" &&
@@ -276,7 +306,14 @@ const runStep = (
       return read(r, step, index);
     }
     case "preview": {
-      return read(r, step, index).pipe(
+      const single = [
+        ...new Set(
+          [step.total?.amount, step.total?.currency, step.recipient].filter(
+            (name) => name !== undefined
+          )
+        ),
+      ];
+      return read(r, step, index, single).pipe(
         Effect.map((res) => ({ ...res, preview: true as const }))
       );
     }
@@ -290,6 +327,123 @@ const runStep = (
       return step satisfies never;
     }
   }
+};
+
+type StepFailure = Effect.Error<ReturnType<typeof runStep>>;
+
+/**
+ * What of the run has acted: whether the committing step has (set the moment it clicks, types,
+ * presses or sends), and every acting step that began, numbered from 1.
+ */
+interface Acting {
+  acted: boolean;
+  readonly steps: number[];
+}
+
+/**
+ * The tab the committing step acts in, which notes the moment it acts: a click, typing, a key, an
+ * option picked, or for a json step its own call (not a token fetched before it).
+ */
+const watched = (tab: Tab, step: Step, acting: Acting): Tab => {
+  const act =
+    <A extends readonly unknown[], B>(f: (...args: A) => B) =>
+    (...args: A) => {
+      acting.acted = true;
+      return f(...args);
+    };
+  return {
+    ...tab,
+    choose: act(tab.choose),
+    click: act(tab.click),
+    fetch: (method, url, body, options) => {
+      if (
+        step.do === "json" &&
+        method === step.method &&
+        new URL(url).pathname === step.path.split("?")[0]
+      ) {
+        acting.acted = true;
+      }
+      return tab.fetch(method, url, body, options);
+    },
+    press: act(tab.press),
+    type: act(tab.type),
+  };
+};
+
+/** A failure that names the steps that had acted before it, where its kind can say so. */
+const withActed = <F extends StepFailure>(
+  failure: F,
+  acted: readonly number[]
+): F | NeedsPerson | PageChanged | NotAsAgreed => {
+  const steps = [...acted];
+  if (steps.length === 0) {
+    return failure;
+  }
+  if (
+    failure._tag === "NeedsPerson" &&
+    failure.why !== "payment_confirmation"
+  ) {
+    return new NeedsPerson({
+      account: failure.account,
+      acted: steps,
+      fix: failure.fix,
+      site: failure.site,
+      why: failure.why,
+    });
+  }
+  if (failure._tag === "PageChanged") {
+    return new PageChanged({
+      acted: steps,
+      expected: failure.expected,
+      site: failure.site,
+      step: failure.step,
+    });
+  }
+  if (failure._tag === "NotAsAgreed") {
+    return new NotAsAgreed({
+      acted: steps,
+      expected: failure.expected,
+      found: failure.found,
+      site: failure.site,
+      step: failure.step,
+    });
+  }
+  return failure;
+};
+
+/**
+ * A failure as the caller hears it. Once the committing step has acted, anything that stops the
+ * run is MaybeDone: the write may have happened. Before that, nothing was done and the failure
+ * is passed on, as is a payment waiting for the person, which is how a committed payment often
+ * goes on. A failure that needs the person keeps its reason, so the account is marked.
+ */
+const asCommitted = (
+  site: string,
+  commit: number | undefined,
+  index: number,
+  acting: Acting,
+  failure: StepFailure
+): Effect.Effect<never, StepFailure | MaybeDone> => {
+  const untouched =
+    commit === undefined ||
+    index < commit ||
+    (index === commit && !acting.acted) ||
+    (failure._tag === "NeedsPerson" && failure.why === "payment_confirmation");
+  if (untouched) {
+    // Steps that acted before it (a cart built, a coupon applied) are named, so a sign-out is
+    // never renewed and the run never repeated on its own, and the caller knows what to read back.
+    return Effect.fail(withActed(failure, acting.steps));
+  }
+  const at = { committed: commit + 1, site, step: index + 1 };
+  return Effect.fail(
+    failure._tag === "NeedsPerson"
+      ? new MaybeDone({
+          ...at,
+          cause: `NeedsPerson ${failure.why}`,
+          needs: failure.why,
+        })
+      : new MaybeDone({ ...at, cause: failure._tag })
+  );
 };
 
 /**
@@ -322,11 +476,33 @@ export const runSteps = (
       tab,
       take: pace.turn(site.id, account, turn.gapMs, turn.mostWaitMs),
     };
+    const [commit] = commitsAt(steps);
+    const acting: Acting = { acted: false, steps: [] };
+    // A preview without an approval stops the run before its committing step, after every
+    // preview has been read: the person is shown all of them (the items and the total) at once.
+    const waiting = { stop: false };
     for (const [index, step] of steps.entries()) {
-      if (step.do !== "go") {
-        yield* stillOnSite(r);
+      // Steps before the commit (building the cart) run, and are read by the previews after them.
+      if (waiting.stop && index === commit) {
+        return { previews, results, stopped: true };
       }
-      const result: Result = yield* runStep(r, step, index);
+      if (step.do !== "go") {
+        yield* stillOnSite(r).pipe(
+          Effect.catch((error) =>
+            asCommitted(site.id, commit, index, acting, error)
+          )
+        );
+      }
+      if (acts(step)) {
+        acting.steps.push(index + 1);
+      }
+      const at =
+        index === commit ? { ...r, tab: watched(tab, step, acting) } : r;
+      const result: Result = yield* runStep(at, step, index).pipe(
+        Effect.catch((error) =>
+          asCommitted(site.id, commit, index, acting, error)
+        )
+      );
       if (result === undefined) {
         continue;
       }
@@ -343,12 +519,11 @@ export const runSteps = (
         previews[result.as] = digest;
         const next = atPreview(intent, site.id, index + 1, result.as, digest);
         if (next === "stop") {
-          return { previews, results, stopped: true };
-        }
-        if (next !== "go") {
-          return yield* next;
+          waiting.stop = true;
+        } else if (next !== "go") {
+          return yield* Effect.fail(withActed(next, acting.steps));
         }
       }
     }
-    return { previews, results, stopped: false };
+    return { previews, results, stopped: waiting.stop };
   });

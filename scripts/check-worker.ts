@@ -19,7 +19,12 @@ import {
   listedIn,
   sendsOrSpendsCount,
 } from "./on-behalf-ratchet.ts";
-import { onBehalfProblems, unmarkedWrites } from "./on-behalf.ts";
+import {
+  onBehalfProblems,
+  unmarkedWrites,
+  webWriteProblems,
+} from "./on-behalf.ts";
+import { importsOf } from "./source-tree.ts";
 import { LAYER_NOUNS, STOCK } from "./templates.ts";
 import {
   actsFor,
@@ -99,6 +104,28 @@ const missingFiles = (dir: string): string[] => {
       : `${file} is missing. Fix: copy workers/greeter's and adapt it`
   );
 };
+
+/**
+ * A package's `testing` entry is a stand-in for tests (AGENTS.md): a worker's own code never
+ * imports one, except its own testing entry (src/testing.ts and what it alone uses).
+ */
+const standInImports = (dir: string): string[] =>
+  tsFiles(path.join(dir, "src"))
+    .filter(
+      (file) =>
+        !/^src[/\\]testing(?:\.ts$|[/\\])/u.test(path.relative(dir, file))
+    )
+    .flatMap((file) =>
+      importsOf(readFileSync(file, "utf-8"), file)
+        .flatMap((i) => (i.dynamic || i.typeOnly ? [] : [i.specifier]))
+        .filter(
+          (spec) => !spec.startsWith(".") && /\/testing(?:\/|$)/u.test(spec)
+        )
+        .map(
+          (spec) =>
+            `${path.relative(dir, file)} imports ${spec}, a stand-in for tests. Fix: import it only from tests/`
+        )
+    );
 
 const checkWorker = async (folder: string): Promise<string[]> => {
   const dir = path.join(root, "workers", folder);
@@ -182,6 +209,14 @@ const checkWorker = async (folder: string): Promise<string[]> => {
       new Set(known.map((fn) => fn.id))
     ),
     ...baselineProblems(unmarkedWrites(acts), listedIn(baseline, folder)),
+    ...webWriteProblems(
+      acts,
+      tsFiles(path.join(dir, "src")).map((file) => ({
+        path: path.relative(dir, file),
+        text: readFileSync(file, "utf-8"),
+      }))
+    ),
+    ...standInImports(dir),
     ...permissionProblems(read("iii-permissions.yaml"), known, reloadHook),
     ...skillProblems(skill, name, registered),
     ...readmeProblems(readme, name),

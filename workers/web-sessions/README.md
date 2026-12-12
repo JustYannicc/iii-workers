@@ -98,32 +98,35 @@ What follows is built to this. Checks that read the engine's stores (the owner o
 | `sign_in` | The sign-in form (`path`, `username`, `password`, `submit`, `next` for a form that asks for the user first and the password on the next screen, and `code` for a one-time code). It's used to sign in from the vault, and it's the page a person finishes on |
 | `trouble` | Elements that mean a person is needed (`captcha`, `second_factor`, `confirm_identity`, and `payment_confirmation` for a payment step), beyond the common ones this worker knows: reCAPTCHA, hCaptcha, Turnstile and one-time-code fields |
 | `pace_ms` | A slower pace for this site |
+| `require_egress` | An egress route every account of the site must leave by. Each tab, request and file for an account is refused with `RouteUnavailable` before anything is sent, sign-in and the hourly check included, unless the account is set to exactly `{ "runs_on": "engine", "egress": "<route>" }` in `routes`; an account with no entry is refused, never run from the engine's own network. No egress route is available yet (see [What it cannot do yet](#what-it-cannot-do-yet)), so today such a site is refused for every account: it fails closed until the route exists |
 | `transport` | `http` (default): `web-sessions::json` sends the session's cookies with no page. `page`: it calls `fetch` inside a signed-in tab, for a site that checks the client |
-| `contract` | The web-sessions contract the description is written for (now `1`); `defineSite` fills it in, and a description for another is refused |
+| `contract` | The web-sessions contract the description is written for (now `2`, which added `require_egress`, `commits`, `MaybeDone`, `total` and `recipient`; `1` is still taken, without `require_egress`). `defineSite` fills it in, and a description for another is refused, so a web-sessions too old for `require_egress` refuses the site instead of ignoring it, and one that names `require_egress` must say `2`. A service worker on the contract-1 kit cannot decode `MaybeDone`: it sees an unknown failure, which it must treat as maybe done |
 
 ## Steps
 
 | Step | Does |
 | --- | --- |
 | `{ do: "go", path }` | Loads a page of the site, at the account's pace |
-| `{ do: "click", target }` | Clicks the first visible match as a person's input |
-| `{ do: "fill", target, value }` | Replaces a field's value by typing |
-| `{ do: "choose", target, option }` | Picks an option of a native select by value or label |
-| `{ do: "press", key }` | Enter, Tab, Escape, ArrowDown or ArrowUp |
+| `{ do: "click", target, commits?, prepares? }` | Clicks the first visible match as a person's input |
+| `{ do: "fill", target, value, commits? }` | Replaces a field's value by typing |
+| `{ do: "choose", target, option, commits? }` | Picks an option of a native select by value or label |
+| `{ do: "press", key, commits? }` | Enter, Tab, Escape, ArrowDown or ArrowUp |
 | `{ do: "wait", target, gone?, timeout_ms? }` | Waits for something to appear, or to go |
 | `{ do: "read", as, each?, fields }` | Reads text or attributes into a record, or a list of records with `each`. A hidden or password input always reads `[withheld]` |
-| `{ do: "preview", as, each?, fields }` | Reads what the person is to approve before a write, as `read` does, and returns its digest in `previews` (see [Writes](#writes)) |
+| `{ do: "preview", as, each?, fields, total?, recipient? }` | Reads what the person is to approve before a write, as `read` does; a write without an approval stops before its committing step, every preview read. `total: { amount, currency }` and `recipient` name its fields that are what a spend pays and to whom a send goes (see [Writes](#writes)) |
 | `{ do: "expect", css, text, equals? }` | Stops the run with `NotAsAgreed { expected, found }` unless the element says `text` (case and spacing aside): a price the person agreed to, put before the step that commits |
-| `{ do: "json", as, method, path, body? }` | Calls one of the site's endpoints from the page; the result is `{ status, body }` |
+| `{ do: "json", as, method, path, body?, commits? }` | Calls one of the site's endpoints from the page; the result is `{ status, body }` |
 
-A target is `{ css }` or `{ text }`, where text is what a button, link or label says. Steps are declarative on purpose: none can read cookies or storage, or run a script of its own.
+`prepares: true` marks an acting step before the commit as one that only builds what the commit acts on and changes only what the person alone sees (see [Writes](#writes)); every acting step before the commit carries it. `commits: true` marks the one step that makes a write happen: the order button, send, book. A write run must mark exactly one, a step that acts, or it is refused before anything is sent. A failure before it has acted (before it, or at it before its click, typing, key or call: a missing target, a turn that did not come, an endpoint refused before it was sent) means nothing was done, and is passed on as it is. A failure once it has acted is `MaybeDone` (see below). Every `preview` comes before the committing step, and the one that names the total or recipient right before it. `MaybeDone` errs safe: `choose` counts as acted before it finds its option, and `fill` at the click that focuses the field, so it can come back when nothing was sent. Read back either way.
+
+A field reads an element's text, an attribute with `attr` (what the page was sent with), or a form control's live state with `prop`: `checked` (a switch or box now), `value` (a field now) or `selected` (an option now). A preview that reads a control's state is the step right before the commit, so a switch turned over before the commit is what is read. When the attribute and the property disagree (a box the page was sent checked, then turned off), the property is what the control is now and what the commit sends; the attribute is only what the page started with. So a fact the person approves about a control (sharing on or off, a quantity typed in) is always read with `prop`, never `attr`. A target is `{ css }` or `{ text }`, where text is what a button, link or label says. Steps are declarative on purpose: none can read cookies or storage, or run a script of its own.
 
 ## Functions
 
 | Function | For | Fails with |
 | --- | --- | --- |
-| `web-sessions::run` | Steps on the site's pages as an account; results under each step's `as` | `NeedsPerson`, `PageChanged`, `NotAsAgreed`, `NotAllowed`, `TooFast`, `SiteUnavailable`, `UnknownSite`, `RouteUnavailable` |
-| `web-sessions::json` | One of the site's JSON endpoints as an account, with no page | the same |
+| `web-sessions::run` | Steps on the site's pages as an account; results under each step's `as` | `NeedsPerson`, `PageChanged`, `NotAsAgreed`, `NotAllowed`, `TooFast`, `SiteUnavailable`, `UnknownSite`, `RouteUnavailable`, `MaybeDone` |
+| `web-sessions::json` | One of the site's JSON endpoints as an account, with no page | the same, but `MaybeDone` |
 | `web-sessions::download` | A file the site's pages offer (a ticket's PDF, a receipt), as base64 with its content type; up to `most_download_megabytes` | the same as `json` |
 | `web-sessions::sites::register` | A service worker declaring its site; the first worker to register an id owns it | `NotAllowed`, `SiteUnavailable` (retried by `registered`) |
 | `web-sessions::accounts::sign-in` | Sign an account in: from the vault when a login is given, else by the person in a tab in iii's Browser app | `UnknownSite`, `SiteUnavailable`, `RouteUnavailable`, `TooFast`, `NotAllowed` |
@@ -138,18 +141,19 @@ An hourly job opens each connected account whose last check is older than `keep_
 
 **Failures say what happens next, and nothing is retried in a loop.**
 
-- `NeedsPerson { why, fix }`: a payment waits for the person's confirmation (`payment_confirmation`: 3-D Secure, an app on their phone; nothing more is done, the account stays connected, and the service worker reads the order's state afterwards), or the account needs its person, because it was never signed in, the site signed it out, asks for a second factor, shows a captcha, wants them to confirm it's them, or signing in from the vault failed. The account is marked, and every later call fails at once, without opening a browser, until the person signs in again.
+- `NeedsPerson { why, fix, acted? }`: a payment waits for the person's confirmation (`payment_confirmation`: 3-D Secure, an app on their phone; nothing more is done, the account stays connected, and the service worker reads the order's state afterwards), or the account needs its person, because it was never signed in, the site signed it out, asks for a second factor, shows a captcha, wants them to confirm it's them, or signing in from the vault failed. The account is marked, and every later call fails at once, without opening a browser, until the person signs in again. With `acted`, steps of the run had acted (a cart built, a coupon applied) before it stopped: they may have changed something, so read back. A run with an acted step is never renewed and run again on its own.
 - `PageChanged { step, expected }`: the page doesn't look the way the steps expect, so the service worker's steps need updating.
-- `NotAsAgreed { step, expected, found }`: an `expect` step found something else (another price), or a `preview` no longer shows what the person approved; nothing after it ran.
-- `NotAllowed`: a call from a worker that does not own the site (see [Who may act on a site](#who-may-act-on-a-site)), a login reference that may not sign this account in, a path, an endpoint or an origin outside the site's description (a path with `..`, an encoded slash or a backslash counts as outside), or a page that left the site's origins after a click; nothing was sent there, and nothing more was done.
+- `NotAsAgreed { step, expected, found, acted? }`: an `expect` step found something else (another price), or a `preview` no longer shows what the person approved; nothing after it ran. With `acted`, steps marked `prepares` before it had acted (a cart built): nothing was committed, but read back what they changed. `PageChanged` carries `acted` the same way.
+- `MaybeDone { step, committed, cause, needs? }`: the run failed at `step`, for `cause`, after the step marked `commits` had acted, or once every step of a write had run and saving what came after failed. The order, the message, the booking may have happened: read the site back (the order list, the sent folder) before trying again, and tell the person it may be done. Never run it again blind. With `needs` (signed out, a captcha) the account is marked as for `NeedsPerson`, and the tab's session is not saved over the stored one. A payment waiting for the person's confirmation stays `NeedsPerson payment_confirmation`. A call that ended any other way after its step acted (the caller's own timeout, an interrupt, a defect: the caller sees `CallFailed`) is not converted and says nothing either way: unknown, read back before trying again.
+- `NotAllowed { code? }`: a call from a worker that does not own the site (see [Who may act on a site](#who-may-act-on-a-site)), a login reference that may not sign this account in, a path, an endpoint or an origin outside the site's description (a path with `..`, an encoded slash or a backslash counts as outside), or a page that left the site's origins after a click; nothing was sent there, and nothing more was done.
 - `SiteUnavailable`: the site, or the engine's state or secrets, did not answer usefully. A JSON call that gets something other than JSON (a page, a sign-in form) is this too, and none of what came back is returned. A first line guarding against JSON hijacking (`)]}'`) is read past.
 - `TooFast { retry_after_ms }`: going on now would be faster than a person, or the site itself answered 429 (its `Retry-After` is passed on).
 
-A JSON call counts as signed out when the site answers 401, or redirects to its sign-in page or to one of its origins that serves no endpoint (its sign-in provider). Any other redirect comes back as an answer. From a page (`transport: "page"`), calls follow no redirect, so a header the description derives never reaches a host a redirect names, and any redirect counts as signed out: describe a page endpoint at its final address. A download redirected to another host is followed once with nothing of the site's, and only to a public address, checked as the connection is made; from a page the browser hides where a redirect goes, so a site whose downloads redirect off-site needs the default HTTP transport. A token endpoint's 401, its redirect to sign in, or OAuth's 400 `invalid_grant` means signed out; any other refusal is `SiteUnavailable`. A site's own token endpoints are never callable through `json`, `download` or a `json` step: web-sessions calls them itself. When the site turns a JSON call away as signed out, its own pages get one chance first: the account's tab opens the site, which renews what it renews on load (an app signing in silently against its identity provider's cookie, a rolling cookie), and the call runs again. When that fails too and the vault holds the login, it signs in once and the call runs again. Never more than that. Calls that change the same account's session save one at a time, each onto the session stored by then, and a call that ends needing its person saves nothing.
+A JSON call counts as signed out when the site answers 401, or redirects to its sign-in page or to one of its origins that serves no endpoint (its sign-in provider). Any other redirect comes back as an answer. From a page (`transport: "page"`), calls follow no redirect, so a header the description derives never reaches a host a redirect names, and any redirect counts as signed out: describe a page endpoint at its final address. A download redirected to another host is followed once with nothing of the site's, and only to a public address, checked as the connection is made; from a page the browser hides where a redirect goes, so a site whose downloads redirect off-site needs the default HTTP transport. A token endpoint's 401, its redirect to sign in, or OAuth's 400 `invalid_grant` means signed out; any other refusal is `SiteUnavailable`. A site's own token endpoints are never callable through `json`, `download` or a `json` step: web-sessions calls them itself. When the site turns a JSON call away as signed out, its own pages get one chance first: the account's tab opens the site, which renews what it renews on load (an app signing in silently against its identity provider's cookie, a rolling cookie), and the call runs again. When that fails too and the vault holds the login, it signs in once and the call runs again. Never more than that. A JSON call that is not a GET is sent once: answered as signed out, it fails `NeedsPerson` with `acted: [1]`, since it may have done what it asked, and is never renewed and sent again. Calls that change the same account's session save one at a time, each onto the session stored by then, and a call that ends needing its person saves nothing.
 
 ## Registering again
 
-A service worker registers its site on every start, and may change its pages, endpoints and selectors. It may not move a site with signed-in accounts to other hosts: that is refused until the accounts are forgotten (the accounts are counted in the site's entry, beside its description), so registering again sends no session, and types no login, anywhere the person did not sign in.
+A service worker registers its site on every start, and may change its pages, endpoints and selectors. It may not move a site with signed-in accounts to other hosts: that is refused with `NotAllowed` and `code: "hosts_move_while_signed_in"` (which a service worker can tell the person about) until the accounts are forgotten (the accounts are counted in the site's entry, beside its description), so registering again sends no session, and types no login, anywhere the person did not sign in.
 
 ## Signed out
 
@@ -161,13 +165,87 @@ Many sites document nothing. `web-sessions::discover` opens the site for the per
 
 ## Writes
 
-A run's effect is read from its steps, never from what the caller says: a step that clicks, presses a key, types, picks an option or calls a non-GET endpoint makes it a write, and the guard is told so. A run with `intent: "read"` that would act is refused before anything is sent. A write says what it does, `intent: { write: "Order 3 items for USD 42.10, delivery Friday" }`, and shows the person a `preview` before its first acting step, or it is refused:
+A run's effect is read from its steps, never from what the caller says: a step that clicks, presses a key, types, picks an option or calls a non-GET endpoint makes it a write, and the guard is told so. A run with `intent: "read"` that would act is refused before anything is sent. A write says what it does, `intent: { write: "Order 3 items for USD 42.10, delivery Friday" }`, marks the one step that makes it happen with `commits: true`, and shows the person every `preview` before that step, or it is refused.
 
-1. The service worker runs the write's steps with no approval. The run stops at the preview and returns what it read under its `as`, its digest in `previews`, and `stopped: "preview"`. Nothing after the preview ran.
-2. The person approves exactly those words, through the gate.
-3. The service worker runs the same steps again with `intent: { write, approved: previews }`. At the preview the page is read again; the run goes on only if it shows exactly what was approved, and otherwise fails with `NotAsAgreed` before anything commits.
+**What each side proves.** web-sessions proves that, in this run, the page showed exactly the facts the write's approval was built from, right before the step that commits it. It does not know whether a person approved anything. That a person approved exactly those facts is `person-approval`'s, in the service worker's handler, and that it happens once rests on person-approval's receipt: the same facts can be replayed as often as a caller likes without it. A spend or send whose handler does not call `requirePersonApproval` before `approvedWrite` is not protected, and `pnpm check:worker` refuses it: `approvedWrite(contract, …)` only in the handler of that contract, marked `onBehalf: "spends"`, `"sends"` or `"sends_to_person"`, after `requirePersonApproval`; and such a handler writes to the site no other way, with no intent of its own making and no non-GET `json`. A non-GET `json` from a function that is not marked (a write that is the person's alone, such as enrolling them in a free class) stays allowed. The digest's function is not exported: an approval is built with `approvedWrite` or not at all.
 
-**web-sessions cannot know that a person approved anything.** `intent.approved` is the calling service worker echoing a digest web-sessions computed: it proves only that the page still shows what the digest was made from. A hold (`needs_approval` in a service worker's permissions) is not an approval either. The service worker's own function that spends or sends must succeed only on a person's recorded allow for exactly the preview's words, used once, and must refuse until the gate records one (a person-approval package is where that allow is checked). A digest is bound to the site, the account, the preview's name, every step of the run (those after the preview included) and the words of `intent.write`, so an approval for one account, other steps or other words never passes.
+A service worker writes in one way, with two functions and the same steps and words in both:
+
+- **Its preview function** runs the write's steps with no approval. The steps before the commit run, the ones that build the cart included, every preview is read, and the run stops before the step that commits, with `stopped: "preview"` and what each preview read under its `as`. The service worker shows that to the person.
+- **Its spend or send function** asks for the person's approval first, then takes the facts the person approved as its own arguments, never a digest. It calls `kit.approvedWrite(contract, approval, { account, steps, write, shows })` with what `requirePersonApproval` answered, where `shows` is what each preview must read, rebuilt from those arguments, and the steps and words are the preview run's. At each preview the page is read again, and the run goes on only if it shows exactly those facts; otherwise it fails `NotAsAgreed` before the commit.
+
+**Nothing before the commit may spend, send, or hold something another person sees.** The preview run acts before the person has approved anything, so every acting step before the commit is marked `prepares: true` by the site's author, who says with it that the step only builds what the commit acts on (a cart, a form) and changes only what the person alone sees; an acting step before the commit without the mark is refused before anything is sent. A seat reservation, a message, a booking held for a while, anything that spends or that someone else sees, is the commit or comes after it, never before. The steps that build the cart run in both runs, so they must leave the same cart each time (set a quantity, not add one); if they do not, what the preview reads differs from what was approved, and the write is refused. A preview run the person never approves leaves behind what its `prepares` steps did (a cart with the items in it), which is why they may change nothing anyone else sees.
+
+**What the preview does not read is not compared.** So the approval holds the terms that matter, by the contract's own mark: a spend needs exactly one preview that names what the person pays in total (`total: { amount, currency }`, two of its fields), a send one that names to whom it goes (`recipient`), and the approved facts must carry them. That preview is the step right before the commit, with nothing at all between them (no wait, read or call either, since a page's own timer or recalculation could change the price while the run waits), so what was read is what is committed. Every element those fields match, shown or hidden, must read the same, or the run fails `PageChanged`: a hidden leftover with another amount is never what is read. A fee, shipping or a second charge outside the items then changes the total, and the write is refused. A site that shows no total (or no recipient) cannot be written to this way: `approvedWrite` refuses with the reason.
+
+```ts
+const steps = [
+  goToCheckout, // and whatever builds the cart: they come before the preview that reads what is paid
+  {
+    do: "preview",
+    as: "order",
+    fields: {
+      title: { css: ".title" },
+      quantity: { css: ".qty" },
+      to: { css: ".ship-to" },
+      amount: { css: ".total .amount" },
+      currency: { css: ".total .currency" },
+    },
+    total: { amount: "amount", currency: "currency" },
+  },
+  // Right after the preview that names the total: nothing acts or loads in between.
+  { do: "click", target: { text: "Buy now" }, commits: true },
+];
+const words = (o: Order) =>
+  `Buy ${o.quantity} × ${o.title} for ${o.currency} ${o.amount}, to ${o.to}`;
+// Preview: stops before the click and returns what the page shows, for the person.
+const preview = (o: Order) =>
+  shop.run({ account, steps, intent: { write: words(o) } });
+// Spend: the person's approval first; then only the approved facts, and the page must show exactly them.
+const buy = implement(buyContract, (o) =>
+  Effect.gen(function* () {
+    const approval = yield* requirePersonApproval(buyContract);
+    const intent = yield* shop.approvedWrite(buyContract, approval, {
+      account,
+      steps,
+      write: words(o),
+      shows: { order: { ...o } },
+    });
+    return yield* shop.run({ account, steps, intent });
+  })
+);
+```
+
+`approvedWrite` builds writes for functions marked `spends`, `sends` or `acts_physically`, the ones a person approves call by call; a function marked `sends_to_person` or `nobody_else` gets no approved write from it yet. Until person-approval's proof (the contract and the approved arguments, from `requirePersonApproval`) is on main, `approval` is what `requirePersonApproval` answers today: taking it keeps the write after the approval, but does not yet check that `shows` holds only the approved arguments.
+
+`approvedWrite` computes each preview's digest from the site, the account, the preview's name, what it shows, every step and the words. An approval for one account, other steps or other words never passes. What `shows` holds must equal what the preview step reads, field for field: each field's text as the page shows it.
+
+## Testing a service
+
+A service worker's tests run its site through `web-sessions/testing`: web-sessions' own functions, so its steps, previews, digests, owners and failures are the real ones, with the site's pages scripted by the test instead of a browser and a real site. Each origin of the description is served on 127.0.0.1, and the accounts (`["personal"]` unless `accounts` says otherwise) start signed in. A page is HTML, `{ status, html | json | redirect }`, or a function of the request, so a click can change what the next page shows.
+
+```ts
+import { withWebSessions } from "web-sessions/testing";
+
+const orders: string[] = [];
+const h = await withWebSessions(shop, {
+  "/checkout": `<p class="total">4.80</p>
+    <form method="post" action="/order"><button>Place order</button></form>`,
+  "POST /order": (request) => {
+    orders.push(request.account ?? "nobody");
+    return { redirect: "/done" };
+  },
+});
+// placeOrder: go to /checkout, preview the total, click "Place order" (commits: true);
+// preview and buy are the service's two functions, as in Writes above.
+const shown = await h.run(preview({ total: "4.80" }));
+// shown.success.stopped is "preview", and orders is still empty
+const bought = await h.run(buy({ total: "4.80" }));
+// orders is ["personal"]; buy({ total: "1.00" }) would fail NotAsAgreed with nothing clicked
+await h.close();
+```
+
+`run` calls as the service worker (`{ worker: "other" }` as another one), and its own functions can be served beside web-sessions with `functions`. `seen` lists every request the site received (method, path, form fields, JSON body, the account its session carries), `typed` what was typed, `tabs` how many were opened and are open, `signOut(account)` ends a session on the site's side and `connect(account)` signs it in again.
 
 ## Signing in
 
@@ -241,6 +319,7 @@ What remains open:
 
 - **Another machine or a hosted browser** (`runs_on: device | hosted`): the stock browser drives only a browser on its own machine. A hosted one needs the remote engine proposed in this repository's [upstream notes](https://github.com/JustYannicc/iii-workers/blob/main/docs/upstream.md).
 - **An egress route per account** (`egress`, a named route of the `tailscale` worker, such as an exit node a site must see): this needs a proxy per private tab in the stock browser, a proxy address per route, and the same proxy on the HTTP path. Without them such an account fails closed with `RouteUnavailable`.
+- **Attaching a file** (an upload from a stock `storage` reference to a file input): no step does it. A service worker whose function needs one refuses it with its own failure, saying the site's pages take a file that web-sessions cannot give them yet.
 - **Typing a password by reference**: the password crosses the engine once, in the `browser::act` call that types it. A `browser` change that types a secret by reference would close that.
 
 ## Permissions

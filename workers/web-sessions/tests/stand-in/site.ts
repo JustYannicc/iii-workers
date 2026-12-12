@@ -23,6 +23,13 @@ export interface StandIn {
     newMarkup: boolean;
     /** Milk costs more than it did. */
     pricier: boolean;
+    /** A service fee joins the cart, outside its items, and the total with it. */
+    fee: boolean;
+    /**
+     * Another total on the page: hidden with another amount (a template's leftover), hidden with
+     * the same one (a copy for a screen reader), or shown beside the real one.
+     */
+    decoy: "hidden" | "copy" | "shown" | undefined;
     twoStep: boolean;
   };
   /** Ends every session, as a site does after a password change. */
@@ -101,8 +108,10 @@ export const startStandIn = async (
 ): Promise<StandIn> => {
   const sessions = new Set<string>();
   const pending = new Set<string>();
-  const mode = {
+  const mode: StandIn["mode"] = {
     captcha: false,
+    decoy: undefined,
+    fee: false,
     newMarkup: false,
     pricier: false,
     secondFactor: false,
@@ -141,6 +150,7 @@ export const startStandIn = async (
   const switchMode = (url: URL, res: ServerResponse) => {
     for (const key of [
       "captcha",
+      "fee",
       "newMarkup",
       "secondFactor",
       "twoStep",
@@ -275,6 +285,17 @@ export const startStandIn = async (
           "application/json",
           JSON.stringify({ products: ["Milk", "Bread"] })
         );
+      },
+    ],
+    [
+      // Taking an item out of the cart: a write, refused as signed out once the session ended.
+      "DELETE /api/cart/milk",
+      (req, res) => {
+        if (!signedIn(req)) {
+          send(res, 401, "application/json", '{"error":"signed out"}');
+          return;
+        }
+        send(res, 200, "application/json", '{"removed":"milk"}');
       },
     ],
     [
@@ -502,7 +523,7 @@ export const startStandIn = async (
         html(
           res,
           "Account",
-          `<div data-user>Ada</div><meta name="csrf-token" content="csrf-meta-${sid}"><script id="__NEXT_DATA__" type="application/json">{"props":{"token":"nd-${sid}"}}</script><a class="magic-link" href="/login?token=ml${randomBytes(8).toString("hex")}">Sign in on another device</a><form id="profile"><input type="hidden" name="csrf" value="csrf-${sid}"><input type="password" name="pw" value="hunter2-${sid}"><input name="nick" value="ada"></form><script>localStorage.setItem("app-token", ${JSON.stringify(token)});sessionStorage.setItem("oidc.user", ${JSON.stringify(oidc)});</script>`,
+          `<div data-user>Ada</div><meta name="csrf-token" content="csrf-meta-${sid}"><script id="__NEXT_DATA__" type="application/json">{"props":{"token":"nd-${sid}"}}</script><a class="magic-link" href="/login?token=ml${randomBytes(8).toString("hex")}">Sign in on another device</a><form id="profile"><input type="hidden" name="csrf" value="csrf-${sid}"><input type="password" name="pw" value="hunter2-${sid}"><input name="nick" value="ada"><label><input type="checkbox" name="share" checked> Share with my network</label></form><script>localStorage.setItem("app-token", ${JSON.stringify(token)});sessionStorage.setItem("oidc.user", ${JSON.stringify(oidc)});</script>`,
           `<script>window.__boot = {"token":"hd-${sid}"}</script>`
         );
       },
@@ -519,17 +540,26 @@ export const startStandIn = async (
         rotation += 1;
         res.setHeader("set-cookie", `rot=${rotation}; Path=/`);
         const partner = `http://${(req.headers.host ?? "").replace("127.0.0.1", "localhost")}/`;
+        const priceOf = (i: { name: string; price: string }) =>
+          mode.pricier && i.name === "Milk" ? "1.90" : i.price;
+        const cents =
+          cart.reduce(
+            (sum, i) => sum + Math.round(Number(priceOf(i)) * 100),
+            0
+          ) + (mode.fee ? 50 : 0);
         html(
           res,
           "Cart",
           `${cart
             .map(
               (i) =>
-                `<div class="${item}"><span class="name">${i.name}</span> <span class="price">${mode.pricier && i.name === "Milk" ? "1.90" : i.price}</span></div>`
+                `<div class="${item}"><span class="name">${i.name}</span> <span class="price">${priceOf(i)}</span></div>`
             )
-            .join(
-              ""
-            )}<a id="checkout" href="/checkout">Checkout</a> <a id="partner" href="${partner}">Partner</a>`
+            .join("")}${mode.fee ? '<p class="fee">Service fee 0.50</p>' : ""}${
+            mode.decoy === undefined
+              ? ""
+              : `<p class="total" data-currency="USD"${mode.decoy === "shown" ? "" : " hidden"}>${mode.decoy === "copy" ? (cents / 100).toFixed(2) : "0.01"}</p>`
+          }<p class="total" data-currency="USD">${(cents / 100).toFixed(2)}</p><a id="checkout" href="/checkout">Checkout</a> <a id="partner" href="${partner}">Partner</a>`
         );
       },
     ],

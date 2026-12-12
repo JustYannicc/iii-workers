@@ -45,12 +45,18 @@ export const asAccount = <A, E, R>(
       yield* restore(tab, saved, take);
       const result = yield* Effect.exit(use(tab));
       // Saved whether the work succeeded or not (a site that rotated its token during the run has
-      // spent the old one), except when it ended needing a person: then the tab holds a signed-out
-      // or challenged session, which must not replace the one that may still work.
+      // spent the old one), except when it ended needing a person, after a write's commit too:
+      // then the tab holds a signed-out or challenged session, which must not replace the one that
+      // may still work.
       const ended =
         Exit.isFailure(result) &&
-        Option.exists(Cause.findErrorOption(result.cause), (e) =>
-          Predicate.isTagged(e, "NeedsPerson")
+        Option.exists(
+          Cause.findErrorOption(result.cause),
+          (e) =>
+            Predicate.isTagged(e, "NeedsPerson") ||
+            (Predicate.isTagged(e, "MaybeDone") &&
+              Predicate.hasProperty(e, "needs") &&
+              e.needs !== undefined)
         );
       const after = ended
         ? Option.none<Saved>()

@@ -61,10 +61,11 @@ return true;`
 /** Text or attributes of the fields, once or for every item matching `each`. */
 export const read = (
   each: string | undefined,
-  fields: Readonly<Record<string, Field>>
+  fields: Readonly<Record<string, Field>>,
+  single: readonly string[] = []
 ): string =>
   withArgs(
-    { each: each ?? null, fields },
+    { each: each ?? null, fields, single },
     `// An element's text, read from a copy without what a page keeps from the person: an element
 // that is not rendered (head, display:none) gives its whole content, inline scripts included.
 const HIDDEN = "script, style, template, noscript, iframe, object, embed, meta, link, input[type=hidden], input[type=password]";
@@ -75,23 +76,33 @@ const textOf = (el) => {
   for (const inner of copy.querySelectorAll("*")) inner.append(" ");
   return (copy.textContent ?? "").replace(/\\s+/g, " ").trim();
 };
+// A hidden or password input holds what the page keeps from the person (a CSRF token, a
+// password): never read, whatever attribute is asked for.
+// So do a script (its text is its source, a page's state with its tokens), a meta tag (a CSRF
+// token), a template, a frame, and any attribute named like a credential (data-csrf, data-token).
+const valueOf = (el, f) => {
+  if (el === null) return null;
+  const kept =
+    (el.tagName.toUpperCase() === "INPUT" && ["hidden", "password"].includes((el.getAttribute("type") ?? "").toLowerCase()))
+    // An SVG element reports its tag name in lower case.
+    || ["SCRIPT", "META", "NOSCRIPT", "TEMPLATE", "STYLE", "LINK", "IFRAME", "OBJECT", "EMBED"].includes(el.tagName.toUpperCase())
+    || (f.attr !== undefined && /(token|secret|password|passwd|csrf|xsrf|nonce|auth|session|key|sig)/i.test(f.attr));
+  if (kept) return "[withheld]";
+  // A control's state now, not what the page was sent with.
+  if (f.prop !== undefined) return String(el[f.prop]);
+  return f.attr !== undefined ? el.getAttribute(f.attr) : textOf(el);
+};
 const pick = (root) => {
   const out = {};
   for (const [name, f] of Object.entries(args.fields)) {
-    const el = root.querySelector(f.css);
-    // A hidden or password input holds what the page keeps from the person (a CSRF token, a
-    // password): never read, whatever attribute is asked for.
-    // So do a script (its text is its source, a page's state with its tokens), a meta tag (a CSRF
-    // token), a template, a frame, and any attribute named like a credential (data-csrf, data-token).
-    const kept = el !== null && (
-      (el.tagName.toUpperCase() === "INPUT" && ["hidden", "password"].includes((el.getAttribute("type") ?? "").toLowerCase()))
-      // An SVG element reports its tag name in lower case.
-      || ["SCRIPT", "META", "NOSCRIPT", "TEMPLATE", "STYLE", "LINK", "IFRAME", "OBJECT", "EMBED"].includes(el.tagName.toUpperCase())
-      || (f.attr !== undefined && /(token|secret|password|passwd|csrf|xsrf|nonce|auth|session|key|sig)/i.test(f.attr)));
-    out[name] = el === null ? null
-      : kept ? "[withheld]"
-      : f.attr !== undefined ? el.getAttribute(f.attr)
-      : textOf(el);
+    if (args.single.includes(name)) {
+      // What a person pays, or to whom it goes: every place the page has it, shown or hidden,
+      // says the same, or it is not read.
+      const all = [...root.querySelectorAll(f.css)].map((el) => valueOf(el, f));
+      out[name] = all.length > 0 && all.every((v) => v === all[0]) ? all[0] : { matched: all.length };
+      continue;
+    }
+    out[name] = valueOf(root.querySelector(f.css), f);
   }
   return out;
 };

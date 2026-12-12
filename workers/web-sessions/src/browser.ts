@@ -89,9 +89,14 @@ export interface Tab {
   readonly type: (text: string) => Run<void>;
   readonly press: (key: string) => Run<void>;
   readonly choose: (target: Target, option: string) => Run<boolean>;
+  /**
+   * The fields' text or attributes, once or for every item matching `each`. A field named in
+   * `single` reads every match, shown or hidden: the one text they all say, else `{ matched: n }`.
+   */
   readonly read: (
     each: string | undefined,
-    fields: Readonly<Record<string, Field>>
+    fields: Readonly<Record<string, Field>>,
+    single?: readonly string[]
   ) => Run<Schema.Json>;
   readonly fetch: (
     method: string,

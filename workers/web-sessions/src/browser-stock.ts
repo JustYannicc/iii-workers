@@ -201,7 +201,8 @@ export const stockBrowser: Layer.Layer<Browser, never, IIIWorker> =
           Effect.mapError(failed("reading the tab's requests")),
           provide
         ),
-        read: (each, fields) => exec(session_id, script.read(each, fields)),
+        read: (each, fields, single) =>
+          exec(session_id, script.read(each, fields, single)),
         setCookies: (cookies) =>
           cookies.length === 0
             ? Effect.void

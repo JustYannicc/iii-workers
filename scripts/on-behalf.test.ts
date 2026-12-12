@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { onBehalfProblems, unmarkedWrites } from "./on-behalf.ts";
+import {
+  onBehalfProblems,
+  unmarkedWrites,
+  webWriteProblems,
+} from "./on-behalf.ts";
 import type { ActsFor } from "./on-behalf.ts";
 
 const fn = (fields: Partial<ActsFor> = {}): ActsFor => ({
@@ -500,5 +504,66 @@ await test("a write without a mark is unmarked; reads and events are not, intern
       fn({ id: "shop::event", onBehalf: undefined, event: true }),
     ]),
     ["shop::a", "shop::b"]
+  );
+});
+
+/** One file of a worker on web-sessions, holding `body` after its imports. */
+const onSite = (body: string) => [
+  {
+    path: "src/functions.ts",
+    text: `import { defineSite } from "web-sessions/site";\n${body}`,
+  },
+];
+
+/** What the rule names in one such file, as one text. */
+const named = (body: string) =>
+  webWriteProblems([fn()], onSite(body)).join("\n");
+
+await test("a marked handler in a worker on web-sessions makes no json call that is not a GET", () => {
+  assert.match(
+    named(
+      'implement(placeOrder, () => shop.json({ method: "POST", path: "/order" }));'
+    ),
+    /a POST json call/u
+  );
+  // A method it cannot read is refused too: a constant, a variable, a computed value.
+  assert.match(
+    named(
+      'const m = "POST";\nimplement(placeOrder, () => shop.json({ method: m, path: "/order" }));'
+    ),
+    /whose method it cannot read/u
+  );
+  // Read from code, not text: a call in a comment, a string or a regex is no call.
+  assert.equal(
+    named(
+      'implement(placeOrder, () => { // shop.json({ method: "POST" })\n const s = \'shop.json({ method: "POST" })\'; const r = /json\\({ method: "POST" }\\)/; return shop.json({ method: "GET", path: "/cart" }); });'
+    ),
+    ""
+  );
+});
+
+await test("an unmarked write, and a worker off web-sessions, post as they do", () => {
+  // A write that is the person's alone (a free enrolment) is an unmarked function.
+  assert.deepEqual(
+    webWriteProblems(
+      [fn({ onBehalf: undefined })],
+      onSite(
+        'implement(placeOrder, () => shop.json({ method: "POST", path: "/enrol" }));'
+      )
+    ),
+    []
+  );
+  // A service that posts to its own API through Connect is not writing through a site's pages.
+  assert.deepEqual(
+    webWriteProblems(
+      [fn()],
+      [
+        {
+          path: "src/functions.ts",
+          text: 'implement(placeOrder, () => request({ method: "POST", path: "/orders" }));',
+        },
+      ]
+    ),
+    []
   );
 });

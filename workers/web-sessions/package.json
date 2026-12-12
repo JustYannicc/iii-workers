@@ -6,7 +6,8 @@
   "type": "module",
   "exports": {
     "./contracts": "./src/contracts.ts",
-    "./site": "./src/site.ts"
+    "./site": "./src/site.ts",
+    "./testing": "./src/testing.ts"
   },
   "scripts": {
     "dev": "node --env-file-if-exists=../../.env --watch src/index.ts",
@@ -18,11 +19,12 @@
     "evlog": "2.39.0",
     "iii-effect": "workspace:*",
     "iii-effect-adapters": "workspace:*",
+    "linkedom": "0.18.15",
+    "person-approval": "workspace:*",
     "undici": "7.28.0"
   },
   "devDependencies": {
     "@types/node": "^24.10.0",
-    "linkedom": "0.18.15",
     "typescript": "7.0.2"
   }
 }

@@ -13,12 +13,14 @@ import { Effect, Layer, Option, Schema } from "effect";
 import { call } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 
+import manifest from "../package.json" with { type: "json" };
 import { KEEP_ALIVE } from "../src/account-functions.ts";
 import * as browserContracts from "../src/browser-contracts.ts";
 import * as contracts from "../src/contracts.ts";
 import {
   changed,
   check,
+  CONTRACT,
   discover,
   discoveries,
   download,
@@ -36,7 +38,7 @@ import { hostsOf } from "../src/rules.ts";
 import { settings } from "../src/settings.ts";
 import type { Settings } from "../src/settings.ts";
 import type { Saved } from "../src/store.ts";
-import { fakeBrowser } from "./fake-browser.ts";
+import { fakeBrowser } from "../src/testing/fake-browser.ts";
 import { defaults, harness, sweepNow } from "./harness.ts";
 import {
   describeStandIn,
@@ -152,6 +154,8 @@ const packages = new Map<string, readonly string[] | "anywhere">(
     "iii-effect": "anywhere",
     "iii-effect-adapters/schedule": "anywhere",
     "iii-effect-adapters/secrets": "anywhere",
+    // The approval a site write is built after: its type, never a request.
+    "person-approval": ["approval.ts"],
     "node:crypto": "anywhere",
     // The HTTP client and the address guard under it.
     "node:dns": ["addresses.ts"],
@@ -249,13 +253,91 @@ const strays = (files: readonly { file: string; text: string }[]) => {
   return problems;
 };
 
+/**
+ * `web-sessions/testing` and the modules under src/testing/: a test browser and a scripted site
+ * that reach the network their own way (linkedom, node:http, fetch), for other workers' tests.
+ * They are left out of the scan above, and in exchange nothing else may import them.
+ */
+const isTesting = (file: string) =>
+  file === "testing.ts" || file.startsWith("testing/");
+
+/** Each import of the testing modules from a module that is not one of them. */
+const intoTesting = (files: readonly { file: string; text: string }[]) =>
+  files.flatMap((f) =>
+    isTesting(f.file)
+      ? []
+      : importsOf(f.file, code(f.text)).flatMap((i) =>
+          i.inSource && isTesting(i.from)
+            ? [`${i.file} imports ${i.from}, which only tests may load`]
+            : []
+        )
+  );
+
+/** Every module under src/ that `entries` load, following imports (types included) all the way. */
+const reachable = (
+  files: readonly { file: string; text: string }[],
+  entries: readonly string[]
+) => {
+  const byFile = new Map(files.map((f) => [f.file, code(f.text)]));
+  const seen = new Set<string>();
+  const visit = (file: string) => {
+    const body = byFile.get(file);
+    if (seen.has(file) || body === undefined) {
+      return;
+    }
+    seen.add(file);
+    for (const i of importsOf(file, body)) {
+      if (i.inSource) {
+        visit(i.from);
+      }
+    }
+  };
+  for (const entry of entries) {
+    visit(entry);
+  }
+  return seen;
+};
+
 await test("only the gate opens a tab or sends a request to a site", () => {
   const files = sources();
   assert.ok(
     files.some((f) => f.file === "gate.ts"),
     "src/gate.ts is read"
   );
-  assert.deepEqual(strays(files), []);
+  assert.ok(
+    files.some((f) => isTesting(f.file)),
+    "the testing modules are found, so leaving them out leaves something out"
+  );
+  assert.deepEqual(strays(files.filter((f) => !isTesting(f.file))), []);
+});
+
+await test("the worker and the entries other workers import never load the testing modules", () => {
+  const files = sources();
+  assert.deepEqual(intoTesting(files), []);
+  // What the bundle runs and what the package hands out, `./testing` aside.
+  const entries = [
+    "index.ts",
+    ...Object.entries(manifest.exports).flatMap(([name, file]) =>
+      name === "./testing" ? [] : [path.posix.relative("./src", file)]
+    ),
+  ];
+  const loaded = reachable(files, entries);
+  assert.ok(loaded.has("gate.ts"), "the walk follows imports");
+  assert.deepEqual([...loaded].filter(isTesting), []);
+  // The scan's own cases: an import of a testing module from anywhere else is caught.
+  assert.notDeepEqual(
+    intoTesting([
+      {
+        file: "calls.ts",
+        text: 'import { fakeBrowser } from "./testing/fake-browser.ts";',
+      },
+    ]),
+    []
+  );
+  assert.notDeepEqual(
+    intoTesting([{ file: "sub/x.ts", text: 'export * from "../testing.ts";' }]),
+    []
+  );
 });
 
 const caught = (file: string, text: string) => strays([{ file, text }]);
@@ -441,38 +523,59 @@ const connected = (
     });
   });
 
-await test("every function that reaches a site refuses an account whose route is not available, with no tab and no request", async () => {
-  const h = harness({ settings: { routes: away }, vault });
-  const sent = site.requests.length;
-  const result = await h.run(
-    Effect.gen(function* flow() {
-      yield* connected(h.kept);
-      const out = new Map<string, string>();
-      for (const [id, called] of Object.entries(reaches)) {
-        out.set(id, yield* outcomeOf(called));
-      }
-      out.set(
-        "from the vault",
-        yield* outcomeOf(call(signIn, { ...as, login }))
-      );
-      return Object.fromEntries(out);
-    })
-  );
-  assert.ok(result._tag === "Success", JSON.stringify(result));
-  assert.deepEqual(result.success, {
-    ...Object.fromEntries(
-      Object.keys(reaches).map((id) => [id, "RouteUnavailable"])
-    ),
-    "from the vault": "RouteUnavailable",
-    [KEEP_ALIVE]: JSON.stringify({ checked: 0, unroutable: 1 }),
+/** Two ways an account's route is not available: its own setting, or the site's requirement. */
+const unroutable = [
+  {
+    described: () => describeStandIn(site.origin),
+    routes: away,
+    why: "the account is set to a route that is not available",
+  },
+  {
+    described: (): Site => ({
+      ...describeStandIn(site.origin),
+      contract: CONTRACT,
+      require_egress: "home",
+    }),
+    routes: {},
+    why: "the site requires an egress route the account is not set to",
+  },
+];
+
+for (const { described, routes, why } of unroutable) {
+  // oxlint-disable-next-line no-await-in-loop -- node:test runs top-level tests one after another
+  await test(`every function that reaches a site refuses when ${why}, with no tab and no request`, async () => {
+    const h = harness({ settings: { routes }, vault });
+    const sent = site.requests.length;
+    const result = await h.run(
+      Effect.gen(function* flow() {
+        yield* connected(h.kept, described());
+        const out = new Map<string, string>();
+        for (const [id, called] of Object.entries(reaches)) {
+          out.set(id, yield* outcomeOf(called));
+        }
+        out.set(
+          "from the vault",
+          yield* outcomeOf(call(signIn, { ...as, login }))
+        );
+        return Object.fromEntries(out);
+      })
+    );
+    assert.ok(result._tag === "Success", JSON.stringify(result));
+    assert.deepEqual(result.success, {
+      ...Object.fromEntries(
+        Object.keys(reaches).map((id) => [id, "RouteUnavailable"])
+      ),
+      "from the vault": "RouteUnavailable",
+      [KEEP_ALIVE]: JSON.stringify({ checked: 0, unroutable: 1 }),
+    });
+    assert.equal(h.browser.opened.count, 0, "no tab opened");
+    assert.equal(site.requests.length - sent, 0, "nothing reached the site");
+    assert.ok(
+      !h.events.some((e) => JSON.stringify(e).includes('"refused_by":"gate"')),
+      "each refused at its own entry, before the gate"
+    );
   });
-  assert.equal(h.browser.opened.count, 0, "no tab opened");
-  assert.equal(site.requests.length - sent, 0, "nothing reached the site");
-  assert.ok(
-    !h.events.some((e) => JSON.stringify(e).includes('"refused_by":"gate"')),
-    "each refused at its own entry, before the gate"
-  );
-});
+}
 
 // ---- The route changed during the call --------------------------------------------------------
 

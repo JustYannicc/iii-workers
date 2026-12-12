@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 import { Effect, Schema } from "effect";
 import { call, defineFunction, layer } from "iii-effect";
 
+import { approvedIntent } from "../../src/approval.ts";
 import {
   check,
   download,
@@ -207,7 +208,21 @@ const proof = Effect.gen(function* prove() {
       each: ".cart-item",
       fields: { name: { css: ".name" }, price: { css: ".price" } },
     },
-    { do: "click" as const, target: { text: "Checkout" } },
+    // What the person pays in total: a spend's approval needs it.
+    {
+      as: "pays",
+      do: "preview" as const,
+      fields: {
+        amount: { css: ".total" },
+        currency: { attr: "data-currency", css: ".total" },
+      },
+      total: { amount: "amount", currency: "currency" },
+    },
+    {
+      commits: true as const,
+      do: "click" as const,
+      target: { text: "Checkout" },
+    },
   ];
   const shown = yield* call(
     run,
@@ -231,19 +246,29 @@ const proof = Effect.gen(function* prove() {
       long
     )
   );
-  yield* show("the approved preview, up to the bank's confirmation")(
-    call(
-      run,
-      {
-        ...as,
-        intent: {
-          approved: shown.previews ?? {},
-          write: "Order 2 items for USD 4.80",
-        },
-        steps: order,
+  // The spend function's approval: the facts the person approved, here what was shown.
+  const approved = yield* approvedIntent(
+    "stand-in",
+    { id: "stand-in-shop::orders::place", onBehalf: "spends" },
+    // What requirePersonApproval answers in the shop's own spend function.
+    { decidedAt: undefined },
+    {
+      account: "personal",
+      shows: {
+        order: shown.results.order ?? null,
+        pays: shown.results.pays ?? null,
       },
-      long
-    )
+      steps: order,
+      write: "Order 2 items for USD 4.80",
+    }
+  );
+  yield* mode("fee=1");
+  yield* show("the approved prices with a service fee added beside them")(
+    call(run, { ...as, intent: approved, steps: order }, long)
+  );
+  yield* mode("fee=0");
+  yield* show("the approved preview, up to the bank's confirmation")(
+    call(run, { ...as, intent: approved, steps: order }, long)
   );
   yield* show("a write with no preview before it acts")(
     call(
@@ -253,8 +278,23 @@ const proof = Effect.gen(function* prove() {
         intent: { write: "Order 2 items for USD 4.80" },
         steps: [
           { do: "go", path: "/cart" },
-          { do: "click", target: { text: "Checkout" } },
+          { commits: true, do: "click", target: { text: "Checkout" } },
         ],
+      },
+      long
+    )
+  );
+  yield* show("a write that marks no step that commits")(
+    call(
+      run,
+      {
+        ...as,
+        intent: approved,
+        steps: order.map((step) =>
+          step.do === "click"
+            ? { do: "click" as const, target: step.target }
+            : step
+        ),
       },
       long
     )
