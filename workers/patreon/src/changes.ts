@@ -187,6 +187,8 @@ const stepOf = (
   const found = context.first
     ? undefined
     : changeOf(was, facets, context.ended, membership.tiers !== undefined);
+  // gen only grows: a record after a give-up never equals one that held the event, so a copy that
+  // read the record before can never write a given-up event back.
   const gen = (was?.gen ?? 0) + (found === undefined ? 0 : 1);
   const events: Pending[] = [];
   if (found !== undefined) {

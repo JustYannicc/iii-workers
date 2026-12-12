@@ -76,6 +76,8 @@ export const checkMemberships = defineFunction({
     "Looks at the person's memberships now and raises patreon::on-membership for each change since the last look. It runs by itself every poll_minutes. What a look saw is kept in iii's state, one record per account, shared by every copy of the worker; the first look for an account records what is there and raises nothing. Each event is raised at least once, but for one given up after raise_attempts raises that may have landed, which is reported with its id: reserved in the record, raised, then recorded as raised.",
   error: Failure,
   id: "patreon::memberships::check",
+  // It writes the worker's own record and raises the worker's own event: it reaches nobody else.
+  onBehalf: "nobody_else",
   input: Schema.Struct({}),
   output: Schema.Struct({
     code: optional(

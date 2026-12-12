@@ -59,5 +59,7 @@
 {"id": "plex::collection-items::remove", "to": "nobody_else", "why": "takes an item out of a collection on the person's own server"},
 {"id": "plex::playback::control", "to": "nobody_else", "why": "pauses, resumes, stops or skips on the person's own player; reversible at once"},
 {"id": "plex::playback::seek", "to": "nobody_else", "why": "moves what the person's own player plays to a position"},
-{"id": "plex::playback::cast", "to": "nobody_else", "why": "starts an item on the person's own player (refuses with NotOffered)"}
+{"id": "plex::playback::cast", "to": "nobody_else", "why": "starts an item on the person's own player (refuses with NotOffered)"},
+{"id": "patreon::memberships::check", "to": "nobody_else", "why": "It writes the worker's own record in state and raises the worker's own event; it reaches nobody else and costs nothing."},
+{"id": "patreon::notification-settings::update", "to": "nobody_else", "why": "It changes only the person's own notification settings; it reaches nobody else and costs nothing."}
 ]
