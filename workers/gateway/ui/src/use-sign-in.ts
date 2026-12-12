@@ -18,8 +18,10 @@ export interface SignIn {
   readonly cancel: () => void;
 }
 
+// The driver shows a failed call in the flow itself; anything else that rejects is a bug, so it
+// goes to the browser's error reporting instead of disappearing.
 const settled = (work: Promise<void>) => {
-  work.catch(() => null);
+  work.catch(reportError);
 };
 
 export const useSignIn = (api: GatewayApi, onSignedIn: () => void): SignIn => {

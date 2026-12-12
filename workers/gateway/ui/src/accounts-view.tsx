@@ -149,11 +149,12 @@ const rowActions = (
   const base = {
     busy: actions.busy[account.index] ?? null,
     error: actions.errors[account.index] ?? null,
+    // A failed action already shows beside the account; a rejection here would be a bug.
     onRemove: () => {
-      actions.remove(account).catch(() => null);
+      actions.remove(account).catch(reportError);
     },
     onToggle: () => {
-      actions.toggle(account).catch(() => null);
+      actions.toggle(account).catch(reportError);
     },
   };
   return isSignInProvider(kind)

@@ -25,6 +25,7 @@
   },
   "devDependencies": {
     "@hookform/resolvers": "7.0.13",
+    "@shadcn/lint": "0.2.5",
     "@types/jsdom": "30.0.0",
     "@types/node": "24.19.4",
     "@types/react": "19.3.3",

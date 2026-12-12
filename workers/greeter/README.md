@@ -85,3 +85,5 @@ What `greeter::compose` sends to the model (the prompt with the name in it) and 
 | Permissions: pure functions allowed, the reload hook denied | `iii-permissions.yaml` |
 | A skill in iii's layout | `skills/SKILL.md` |
 | A README that is a registry page: Install, Quickstart, Configuration first | this file |
+| Lint that keeps tests honest (`@interfere/landmines`): no fixed sleeps, no raised timeouts, the real thing under test | `oxlint.config.ts` at the root; `tests/greet.test.ts` waits with `waitFor` instead of sleeping |
+| Ultracite on oxlint with its anti-slop, gdp and react presets: the copy starts with no findings and no counts | `oxlint.config.ts` and `lint-counts.json` at the root |

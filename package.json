@@ -4,7 +4,7 @@
   "license": "Apache-2.0",
   "type": "module",
   "scripts": {
-    "check": "ultracite check",
+    "check": "ultracite check && node scripts/lint-counts.ts",
     "fix": "ultracite fix",
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm -r --if-present test && node --test \"scripts/*.test.ts\"",
@@ -21,11 +21,15 @@
     "check:templates": "node scripts/check-templates.ts",
     "effect-map": "node scripts/effect-map.ts",
     "check:effect": "node scripts/effect-map.ts --check",
-    "effect-version": "node scripts/effect-version.ts"
+    "effect-version": "node scripts/effect-version.ts",
+    "lint:counts": "node scripts/lint-counts.ts"
   },
   "devDependencies": {
+    "@gdp-ts/core": "0.1.0",
     "@iii-dev/helpers": "0.27.1",
+    "@interfere/landmines": "0.4.0",
     "@types/node": "^24.10.0",
+    "effect": "4.2.1",
     "esbuild": "^0.27.0",
     "iii-sdk": "0.27.1",
     "oxfmt": "^0.80.0",

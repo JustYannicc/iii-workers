@@ -4,6 +4,7 @@
 import type { ExtensionIii } from "@iii-dev/console-ui";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
+import * as Hex from "effect/encoding/Hex";
 import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
 import type * as AsyncResult from "effect/reactivity/AsyncResult";
@@ -107,10 +108,7 @@ const onReturn = (changed: () => void) =>
  * 16 random bytes as hex. Not `crypto.randomUUID`: browsers offer it only on secure pages, and
  * iii's console is often reached over plain http on a private network.
  */
-const randomId = () =>
-  Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) =>
-    byte.toString(16).padStart(2, "0")
-  ).join("");
+const randomId = () => Hex.encode(crypto.getRandomValues(new Uint8Array(16)));
 
 /**
  * Counts the calls of `sources` while it runs. With no sources, or when the console refuses to

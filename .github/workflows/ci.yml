@@ -13,6 +13,8 @@ jobs:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
+          # Whole history, so lint:counts --since can find where a pull request branched.
+          fetch-depth: 0
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v5
         with:
@@ -20,6 +22,11 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm check
+      # A pull request does not raise a lint count, add one, or turn a rule off for a file.
+      - if: github.event_name == 'pull_request'
+        env:
+          BASE: ${{ github.base_ref }}
+        run: pnpm lint:counts --since "origin/$BASE"
       - run: pnpm check:public
       # Every worker keeps the shape docs/iii-way.md agrees on.
       - run: pnpm check:worker
