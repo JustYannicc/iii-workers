@@ -198,7 +198,7 @@ A ✔ means `pnpm check:worker` ([#43](https://github.com/JustYannicc/iii-worker
 
 | Kind       | Rows |
 | ---------- | ---- |
-| same       | 24   |
+| same       | 25   |
 | on purpose | 9    |
 | accident   | 21   |
 | rebuilt    | 4    |
@@ -298,6 +298,7 @@ A ✔ means `pnpm check:worker` ([#43](https://github.com/JustYannicc/iii-worker
 | iii | Ours | Kind | Why, or what to do | Evidence |
 | --- | --- | --- | --- | --- |
 | Rust `tracing`; Node `console.*` with a prefix; the SDK's `execute <fn>` span per call. | One evlog wide event per invocation, sent through the engine's `engine::log::*` functions in the call's trace. | on purpose | Decided (AGENTS.md). | source |
+| The SDK copies every function's input and output onto its `execute` span unless `III_DISABLE_TRACE_PAYLOADS` is set for the process; `secrets` sets it in its own code. | A worker that returns a person's own content imports `iii-effect/private`, which sets it whatever the environment says. | same ✔ | `??=` let a host's `0` or `""` turn capture back on; `pnpm check:worker` refuses the variable set or read by hand, and `node scripts/trace-payloads-codemod.ts` converts it. Which workers must import it is a judgement on what they return, which no script makes. | source |
 | `@iii-dev/helpers/observability`: `Logger`, `safeStringify`, `redactAndTruncate`. | `iii-effect`'s wide event does its own JSON-safe copy, cap and path stripping. | rebuilt | Keep: the helpers write one record per call, not one per invocation, and do not strip host paths. Nothing to switch. | source |
 | `engine::logs::list`: 1000 records in memory, no attribute filter. | `events` stores wide events in SQLite and searches any field. | rebuilt | Keep until the engine filters by attribute (docs/upstream.md, "Logs: filter by attribute"). | docs, run |
 
