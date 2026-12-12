@@ -9,7 +9,7 @@ import { createHash } from "node:crypto";
 
 import { Effect, Schema } from "effect";
 import { defineFunction, implement } from "iii-effect";
-import type { FunctionSpec } from "iii-effect";
+import type { FunctionSpec } from "iii-effect/contract";
 
 import { consumeReceipt } from "./receipt.ts";
 
