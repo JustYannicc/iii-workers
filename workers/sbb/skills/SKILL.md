@@ -19,7 +19,7 @@ The person's own SBB account. SBB has no API for a customer's account, so each f
 ## Boundaries
 
 - Timetables, departures, delays, public fares and disruptions are `swiss-open-data::transit::*`; use those for anything that needs no account.
-- `sbb::tickets::buy` takes a quote from `sbb::tickets::quote` and buys exactly it: `NotThroughApproval` when no person allowed this very call, `QuoteGone` when the quote was used or expired, `Changed` when anything moved since. Ask for a new quote rather than retrying. `sbb::tickets::refund` works the same way with a quote from `sbb::refunds::quote`.
+- `sbb::tickets::buy` takes a quote from `sbb::tickets::quote` and buys exactly it, only on the person's approval of exactly that call: `NeedsPersonApproval` otherwise, `QuoteRefused` when the quote was used, expired or changed. Ask for a new quote and the person's approval again rather than retrying. `sbb::tickets::refund` works the same way with a quote from `sbb::refunds::quote`; a compensation claim, a lost-property report and an EasyRide check-in need the person's approval too.
 - EasyRide check-in and check-out are valid only from the traveller's phone; a server cannot do them.
 - Showing a ticket at inspection is the traveller's (`NotPossible`); a ticket's PDF is valid printed.
 

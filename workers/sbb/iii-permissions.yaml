@@ -1,17 +1,27 @@
 # Agent permissions for the sbb worker. First match wins.
 #
-# sbb::tickets::present always refuses, so agents may call it. Every other function reads the
-# person's account (tickets, travelcards, travels, offers priced with their travelcards), or spends
-# money or acts in their name (buying, refunding, EasyRide check-in and check-out), and is left out so it needs
-# approval. sbb::tickets::buy carries the exact journey, product, class and price, which is what the
-# approval shows.
+# sbb::tickets::present always refuses, and the describe lines only say what a call would do, so
+# agents may call them. Every other function reads the person's account (tickets, travelcards,
+# travels, offers priced with their travelcards) or acts in their name, and is left out so it needs
+# approval. What spends money or sends something in their name (buying a ticket or parking, a
+# refund, a compensation claim, a lost-property report, an EasyRide check-in) also runs only on
+# the person's approval of exactly that call (package person-approval): the deployment puts each
+# in approval-gate's always_ask, so no mode or grant lifts it. sbb::on-config-change is the
+# settings reload hook, and the events are raised by the worker alone.
 #
 # No process loads this file at runtime: the live policy is the approval-gate configuration
 # entry of the deployment. This file records the posture the worker is written for.
 version: 1
 
 rules:
+  - "!sbb::on-config-change"
   - "!sbb::on-ticket-bought"
   - "!sbb::on-travelcard-expiring"
   - "!sbb::on-journey-disrupted"
   - sbb::tickets::present
+  - sbb::tickets::buy::describe
+  - sbb::parking::buy::describe
+  - sbb::tickets::refund::describe
+  - sbb::compensation::claim::describe
+  - sbb::lost-property::report::describe
+  - sbb::easyride::check-in::describe
