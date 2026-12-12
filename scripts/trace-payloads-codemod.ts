@@ -1,7 +1,7 @@
 // Move every worker onto `iii-effect/private`, which sets III_DISABLE_TRACE_PAYLOADS whatever the
-// environment says: one that sets it by hand (`??=`, `||=` or `=`), and one that left it out. Safe to run again: it only
-// changes what still sets the switch itself, so a branch that lands later with the old line is
-// converted the same way.
+// environment says: one that sets it by hand (`??=`, `||=` or `=`), and one that left it out.
+// Safe to run again: it changes only a worker that still sets the switch itself or lacks the
+// import, so a branch that lands later with either is converted the same way.
 //   node scripts/trace-payloads-codemod.ts                # every worker, then format
 //   node scripts/trace-payloads-codemod.ts notify home    # those workers
 //   node scripts/trace-payloads-codemod.ts --check        # list what would change; exit 1 if any
@@ -134,11 +134,16 @@ const withHelperImport = (text: string, comment: readonly string[]) => {
     block = [...lines.slice(start, existing), ...block];
     lines.splice(start, existing - start + 1);
   }
-  const at = lines.findIndex((line) => /^import[\s{"']/u.test(line));
+  const first = lines.findIndex((line) => /^import[\s{"']/u.test(line));
+  // Above the lint directives that cover the first import, so they still cover it.
+  let at = first;
+  while (at > 0 && DIRECTIVE.test(lines[at - 1] ?? "")) {
+    at -= 1;
+  }
   // With no import at all, below a shebang.
   const top = lines[0]?.startsWith("#!") === true ? 1 : 0;
   lines.splice(
-    at === -1 ? top : at,
+    first === -1 ? top : at,
     0,
     // A new import says why it is there; one the worker had keeps what it had.
     ...(block.length > 0 || existing !== -1 ? block : [HELPER_COMMENT]),
@@ -236,14 +241,21 @@ const convert = (dir: string): Result => {
   const changed = [...next].filter(
     ([file, text]) => !existsSync(file) || readFileSync(file, "utf-8") !== text
   );
-  const byHand = [...next]
-    .filter(([file]) => file.startsWith(`${src}${path.sep}`))
-    .flatMap(([file, text]) => {
-      const lines = text.split("\n");
-      return switchLines(text).map(
-        (line) => `${rel(file)}:${line}: ${lines[line - 1]?.trim() ?? ""}`
-      );
-    });
+  const after = next.get(entry) ?? "";
+  const byHand = [
+    ...[...next]
+      .filter(([file]) => file.startsWith(`${src}${path.sep}`))
+      .flatMap(([file, text]) => {
+        const lines = text.split("\n");
+        return switchLines(text).map(
+          (line) => `${rel(file)}:${line}: ${lines[line - 1]?.trim() ?? ""}`
+        );
+      }),
+    // A named import of the helper that is not first is left as it was.
+    ...(optOutReason(after) === undefined && !helperFirst(after)
+      ? [`${rel(entry)}: import iii-effect/private first`]
+      : []),
+  ];
   if (!check) {
     for (const [file, text] of changed) {
       writeFileSync(file, text);

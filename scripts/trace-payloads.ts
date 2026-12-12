@@ -89,7 +89,11 @@ const importsHelper = (text: string) =>
 /** Whether the first import statement of `text` is of the helper. */
 export const helperFirst = (text: string): boolean => {
   const first = /^import\b[^;]*;?/mu.exec(text)?.[0] ?? "";
-  return /["']iii-effect\/private["']/u.test(first);
+  // A type-only import is erased: it runs nothing.
+  return (
+    !/^import\s+type\b/u.test(first) &&
+    /["']iii-effect\/private["']/u.test(first)
+  );
 };
 
 /** The reason `text` gives for leaving payloads on, if it gives one. */
@@ -106,7 +110,7 @@ export const HELPER_COMMENT =
  */
 export const withoutOptOut = (text: string): string => {
   const lines = text.split("\n");
-  const at = lines.findIndex((line) => line.startsWith(OPT_OUT_PREFIX));
+  const at = lines.findIndex((line) => OPT_OUT.test(line));
   if (at === -1) {
     return text;
   }
