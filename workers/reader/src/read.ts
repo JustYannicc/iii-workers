@@ -10,6 +10,7 @@ import { slice } from "./reading.ts";
 import type { Kept } from "./reading.ts";
 import { Readings } from "./readings.ts";
 import type { Running } from "./readings.ts";
+import { onLogs } from "./redact.ts";
 import { readingSession } from "./session.ts";
 import { settings } from "./settings.ts";
 import type { ReaderSettings } from "./settings.ts";
@@ -34,7 +35,7 @@ const done = (
       : reading.text;
   const offset = Math.min(input.offset ?? 0, whole.length);
   const part = slice(whole, offset, input.max_chars ?? current.maxChars);
-  return {
+  const answer: Done = {
     author: reading.author,
     cached,
     complete: reading.complete,
@@ -59,6 +60,11 @@ const done = (
     url: reading.url,
     warnings: reading.warnings,
   };
+  // The addresses the link led through, where the reader followed them.
+  if (reading.redirects === undefined) {
+    return answer;
+  }
+  return { ...answer, redirect_chain: reading.redirects };
 };
 
 const working = (running: Running, link: string): Working => {
@@ -87,7 +93,7 @@ const summary = (answer: Done) => ({
   kind: answer.kind,
   status: "done",
   total_chars: answer.total_chars,
-  url: answer.url,
+  url: onLogs(answer.url),
 });
 
 export const readLive = implement(read, (input) =>
@@ -111,7 +117,7 @@ export const readLive = implement(read, (input) =>
     const to = route(given, current.mediaSites);
     const id = readingId(subjectOf(to));
     const fresh = input.fresh === true;
-    log.set({ reader: { fresh, id, link: input.link, way: to.way } });
+    log.set({ reader: { fresh, id, link: onLogs(input.link), way: to.way } });
 
     if (fresh) {
       yield* readings.forget(id, FRESH);
@@ -145,7 +151,7 @@ export const readLive = implement(read, (input) =>
     if (!endedBefore) {
       // This call asked for a read that is under way: it is part of that read's session.
       yield* readingSession.set(id, {
-        reader: { link: input.link, way: to.way },
+        reader: { link: onLogs(input.link), way: to.way },
       });
       yield* readingSession.add(id, { reader: { calls: 1 } });
     }

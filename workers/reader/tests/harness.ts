@@ -5,12 +5,21 @@ import type { TestContext } from "node:test";
 import { Effect, Exit, Layer, Schema, Scope } from "effect";
 import { createLogger } from "evlog";
 import type { WideEvent } from "evlog";
-import { EvlogLogger, implement, serve, testLayer } from "iii-effect";
+import {
+  call,
+  defineFunction,
+  EvlogLogger,
+  implement,
+  serve,
+  testLayer,
+} from "iii-effect";
 import type { CallFailed } from "iii-effect";
 import { MediaFailed, transcript } from "media/contracts";
 import type { TranscriptDone, Working } from "media/contracts";
 
+import { fetch } from "../src/contracts.ts";
 import type { read } from "../src/contracts.ts";
+import { fetchLive } from "../src/door.ts";
 import { Host, HOST_DEFAULTS } from "../src/host.ts";
 import { readLive } from "../src/read.ts";
 import type { Kept } from "../src/reading.ts";
@@ -83,6 +92,34 @@ export const mediaFailed = (
   message: string
 ): MediaFailed => new MediaFailed({ message, reason, steps: [], subject: "" });
 
+/** reader::web::fetch as web calls it: any JSON payload, the reader's own answer back. */
+const fromWeb = defineFunction({
+  description: "reader::web::fetch, called with a payload as web sends it.",
+  id: fetch.id,
+  input: Schema.Record(Schema.String, Schema.Unknown),
+  output: fetch.output,
+});
+
+/**
+ * A stand-in for the web worker's side of the seam: it hands a payload to the reader, from
+ * inside an invocation, so the engine names the caller as it would on a real one.
+ */
+const asWeb = defineFunction({
+  description: "Stand-in for web handing a request to its page reader.",
+  id: "test-web::hand-over",
+  input: Schema.Record(Schema.String, Schema.Unknown),
+  output: fetch.output,
+});
+
+/** What a test sends as a web::fetch payload: the values web forwards, nulls among them. */
+type Sent =
+  | string
+  | number
+  | boolean
+  | null
+  | readonly string[]
+  | Readonly<Record<string, string>>;
+
 export interface World {
   /** What a plain request for an address answers; it may fail or take its time. */
   readonly fetch?: (url: string) => Effect.Effect<Answer, Trouble>;
@@ -101,6 +138,8 @@ export interface World {
   ) => Effect.Effect<unknown, CallFailed>;
   readonly settings?: Partial<ReaderSettings>;
   readonly host?: Partial<Host["Service"]>;
+  /** The engine's name for the worker that hands requests to the door; `web` when absent. */
+  readonly callerName?: string;
   /** Kept reads shared with another world, as a disk outlives a restart. */
   readonly kept?: Map<string, Kept>;
 }
@@ -116,6 +155,8 @@ export const makeWorld = async (test: TestContext, world: World = {}) => {
     events: [] as WideEvent[],
     fetched: [] as string[],
     media: [] as string[],
+    /** How many asks of media::transcript said strict. */
+    mediaStrict: 0,
     /** How many asks of media::transcript said fresh. */
     mediaFresh: 0,
     render: 0,
@@ -166,16 +207,22 @@ export const makeWorld = async (test: TestContext, world: World = {}) => {
           implement(transcript, (input) => {
             const link = input.link ?? input.file?.key ?? "";
             calls.media.push(link);
+            calls.mediaStrict += input.strict === true ? 1 : 0;
             calls.mediaFresh += input.fresh === true ? 1 : 0;
             return askMedia(link);
           })
         );
   const layer = Layer.mergeAll(
-    readingsLive,
-    storeInMemory(kept),
-    upstream,
-    media
+    media,
+    // The reader's door, served on the test engine as web reaches it on a real one.
+    serve(
+      fetchLive,
+      implement(asWeb, (payload) => call(fromWeb, payload).pipe(Effect.orDie))
+    )
   ).pipe(
+    Layer.provideMerge(
+      Layer.mergeAll(readingsLive, storeInMemory(kept), upstream)
+    ),
     Layer.provideMerge(
       settings.of({
         ...defaults,
@@ -190,6 +237,7 @@ export const makeWorld = async (test: TestContext, world: World = {}) => {
       Layer.succeed(Host, {
         ...HOST_DEFAULTS,
         allowPrivateAddresses: true,
+        lookUpNames: false,
         ...world.host,
       })
     ),
@@ -197,6 +245,9 @@ export const makeWorld = async (test: TestContext, world: World = {}) => {
     // A worker without an engine: it keeps the sessions' state and hands over every wide event.
     Layer.provideMerge(
       testLayer({
+        // The engine's name for this worker, and so for the caller of what it calls: the door
+        // is handed requests by web.
+        name: world.callerName ?? "web",
         ...(world.intercept === undefined
           ? {}
           : { intercept: world.intercept }),
@@ -226,5 +277,31 @@ export const makeWorld = async (test: TestContext, world: World = {}) => {
           )
       )
     );
-  return { ask, calls, kept, stop };
+  /**
+   * What web gets back when it asks the reader: the payload as web sends it, through the engine,
+   * so it is decoded, answered, encoded and logged as on a real one.
+   */
+  const askWeb = async (payload: Readonly<Record<string, Sent>>) =>
+    await Effect.runPromise(
+      Effect.result(
+        call(asWeb, {
+          format: "markdown",
+          max_bytes: 262_144,
+          method: "GET",
+          timeout_ms: 300_000,
+          ...payload,
+        }).pipe(Effect.provide(context))
+      )
+    );
+  /** The door's handler run outside any invocation: a request whose caller the engine names not. */
+  const askDoorUnnamed = async (payload: typeof fetch.input.Type) =>
+    await Effect.runPromise(
+      fetchLive
+        .handler(payload)
+        .pipe(
+          Effect.provideService(EvlogLogger, createLogger()),
+          Effect.provide(context)
+        )
+    );
+  return { ask, askDoorUnnamed, askWeb, calls, kept, stop };
 };

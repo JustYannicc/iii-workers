@@ -4,9 +4,11 @@
 # names, or a file in storage, and return what they found. They are allowed without approval, as
 # reader::read is, which calls media::transcript itself. What makes that safe is the worker's
 # guard: links to its host, private networks and tailnet addresses are refused, and its container
-# reaches the internet only. The guard is switched off only in the worker's environment
-# (MEDIA_ALLOW_PRIVATE_ADDRESSES), which no caller can change; an operator who sets it should take
-# these off this list.
+# reaches the internet only where MEDIA_CONTAINER_ARGS holds it there (README, Network; media::status
+# says so in its strict ability). Every redirect is asked through web::fetch, whose own guard
+# refuses them too. The worker's own check is switched off only in its environment
+# (MEDIA_ALLOW_PRIVATE_ADDRESSES), which no caller can change; an operator who sets it, or who
+# leaves the container's network not held, should take these off this list.
 #
 # media::transcript reads stored files only from the buckets of the fileBuckets setting, so an
 # agent allowed to call it cannot read every recording in storage.

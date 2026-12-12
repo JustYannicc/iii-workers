@@ -1,7 +1,9 @@
+import "./private.ts";
 import { Layer } from "effect";
 import { layer, runMain, serve } from "iii-effect";
 
 import manifest from "../package.json" with { type: "json" };
+import { fetchLive } from "./door.ts";
 import { hostLive } from "./host.ts";
 import { readLive } from "./read.ts";
 import { readingsLive } from "./readings.ts";
@@ -20,7 +22,7 @@ const worker = layer({
 });
 
 runMain(
-  serve(readLive, statusLive).pipe(
+  serve(readLive, fetchLive, statusLive).pipe(
     Layer.provide([readingsLive, storeLive, upstreamLive]),
     Layer.provide([settings.layer, hostLive, readingSession.layer]),
     Layer.provide(worker)

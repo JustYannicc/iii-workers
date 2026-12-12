@@ -12,12 +12,15 @@ export class Host extends Context.Service<
     readonly dataDir: string;
     /** Let links point at this host, private networks and tailnet addresses. */
     readonly allowPrivateAddresses: boolean;
+    /** Look a link's name up before opening it. Always on; tests turn it off. */
+    readonly lookUpNames: boolean;
   }
 >()("reader/Host") {}
 
 export const HOST_DEFAULTS: Host["Service"] = {
   allowPrivateAddresses: false,
   dataDir: "data/reader",
+  lookUpNames: true,
 };
 
 const text = (name: string, fallback: string) =>
@@ -31,6 +34,7 @@ export const hostLive = Layer.effect(
         "READER_ALLOW_PRIVATE_ADDRESSES"
       ).pipe(Config.withDefault(HOST_DEFAULTS.allowPrivateAddresses)),
       dataDir: yield* text("READER_DATA_DIR", HOST_DEFAULTS.dataDir),
+      lookUpNames: true,
     };
   }).pipe(Effect.orDie)
 );

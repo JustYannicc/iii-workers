@@ -1600,10 +1600,7 @@
       "mcp-apps::mcp"
     ],
     "media": [
-      "media::captions",
-      "media::details",
-      "media::download",
-      "media::transcript"
+      "media::download"
     ],
     "migros": [
       "migros::cart::remove",
@@ -1660,9 +1657,6 @@
       "plex::watching::progress::set",
       "plex::watching::watched::set",
       "plex::webhook"
-    ],
-    "reader": [
-      "reader::read"
     ],
     "spotify": [
       "spotify::playback::next",

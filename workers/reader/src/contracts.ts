@@ -1,6 +1,7 @@
 /* oxlint-disable no-redeclare -- a schema and its type share one name, as Effect schemas do */
 // What the worker offers. The engine shows the JSON Schemas derived from these, and a worker
-// that calls reader::read imports this file.
+// that calls reader::read imports this file. reader::web::fetch is web's: the web worker asks it
+// first when its `page_reader` setting names this worker.
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
 
@@ -148,6 +149,12 @@ const Done = Schema.Struct({
   url: Schema.String.annotate({
     description: "Where the text came from, after redirects.",
   }),
+  redirect_chain: Schema.optionalKey(
+    Schema.Array(Schema.String).annotate({
+      description:
+        "The addresses the link led through before url, in order, where the reader followed them.",
+    })
+  ),
   warnings: Schema.Array(Schema.String).annotate({
     description:
       "Read these before trusting the text: what is missing, what may be wrong (a transcript made by a speech model, a page that may not be whole).",
@@ -181,11 +188,117 @@ export type Working = typeof Working.Type;
 
 export const read = defineFunction({
   description:
-    "Reads one http(s) link and returns what it says as Markdown: a web page (in a real browser when it needs one), a PDF or office file, a video or audio page (its captions, or a transcript made from the audio), or a post on X. It answers status done with the text, its title, url and kind, or status working when the read takes longer than wait_seconds (a long video takes minutes): call again at once with the same link, as often as needed; each call waits up to wait_seconds and joins the same read, nothing is started twice. A long text comes in parts: while next_offset is not null, call again with offset set to it. Check complete, paywalled and warnings before relying on the text. It fails with ReadFailed and a reason: not_a_link (it does not search), blocked_address, not_found, refused (sign-in, bot check, consent wall), no_text (a scan, a live stream), too_large, timeout, unavailable (a worker or tool is missing: call reader::status) or failed. A failure is remembered for a short while; pass fresh: true to try again.",
+    "Deprecated where web's page_reader setting names this worker: there, read a link with web::fetch and format markdown. Reads one http(s) link and returns what it says as Markdown: a web page (in a real browser when it needs one), a PDF or office file, a video or audio page (its captions, or a transcript made from the audio), or a post on X. It answers status done with the text, its title, url and kind, or status working when the read takes longer than wait_seconds (a long video takes minutes): call again at once with the same link, as often as needed; each call waits up to wait_seconds and joins the same read, nothing is started twice. A long text comes in parts: while next_offset is not null, call again with offset set to it. Check complete, paywalled and warnings before relying on the text. It fails with ReadFailed and a reason: not_a_link (it does not search), blocked_address, not_found, refused (sign-in, bot check, consent wall), no_text (a scan, a live stream), too_large, timeout, unavailable (a worker or tool is missing: call reader::status) or failed. A failure is remembered for a short while; pass fresh: true to try again.",
   error: ReadFailed,
   id: "reader::read",
+  readOnly: true,
   input: Input,
   output: Schema.Union([Done, Working]),
+});
+
+/**
+ * The part of a web::fetch request the reader looks at. web sends the link, the format, the
+ * method, the caller's content-negotiation headers, `offset` when the caller pages, the resolved
+ * `max_bytes` and the reader's share of the caller's time; a caller that is not web may send more,
+ * and often null for an option it leaves out.
+ */
+export const FetchRequest = Schema.Struct({
+  url: Schema.String.annotate({ description: "The link to read." }),
+  format: Schema.optionalKey(
+    Schema.NullOr(Schema.Literals(["markdown", "text", "html"])).annotate({
+      description: "The page-reading format the caller asked web::fetch for.",
+    })
+  ),
+  headers: Schema.optionalKey(
+    Schema.NullOr(Schema.Record(Schema.String, Schema.String)).annotate({
+      description:
+        "The caller's content-negotiation headers, as web forwards them. Ignored: a link is read the same way whatever they say.",
+    })
+  ),
+  timeout_ms: Schema.Int.annotate({
+    description:
+      "The caller's time, resolved by web: the reader answers within it.",
+  }),
+  max_bytes: Schema.Int.annotate({
+    description: "The most bytes of text to return, resolved by web.",
+  }),
+  offset: Schema.optionalKey(
+    Schema.NullOr(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))).annotate({
+      description:
+        "Where in the reader's body to start (its heading and text), in bytes of UTF-8: the next_offset of the answer before. With it, the answer is that window of at most max_bytes and its next_offset.",
+    })
+  ),
+  content_filter: Schema.optionalKey(Schema.Unknown),
+  target_elements: Schema.optionalKey(
+    Schema.NullOr(Schema.Array(Schema.String))
+  ),
+  excluded_tags: Schema.optionalKey(Schema.NullOr(Schema.Array(Schema.String))),
+  include_links: Schema.optionalKey(Schema.NullOr(Schema.Boolean)),
+  include_media: Schema.optionalKey(Schema.NullOr(Schema.Boolean)),
+});
+export type FetchRequest = typeof FetchRequest.Type;
+
+/** The link read: a web::fetch success envelope whose body is the text. */
+export const Read = Schema.Struct({
+  ok: Schema.Literal(true),
+  status: Schema.Int,
+  status_text: Schema.String,
+  headers: Schema.Record(Schema.String, Schema.String),
+  body: Schema.String.annotate({
+    description:
+      "What the link says, as Markdown, under a short heading with its title, source and what limits trust in it.",
+  }),
+  content_type: Schema.String.annotate({
+    description: "What the link turned out to be, as a media type.",
+  }),
+  transformed: Schema.Literal("markdown"),
+  bytes_truncated: Schema.Boolean,
+  redirect_chain: Schema.optionalKey(Schema.Array(Schema.String)),
+  next_offset: Schema.optionalKey(
+    Schema.NullOr(Schema.Int).annotate({
+      description:
+        "With offset: where the reader's body goes on, in bytes of UTF-8, or null at its end.",
+    })
+  ),
+  final_url: Schema.optionalKey(
+    Schema.String.annotate({
+      description: "Where the text came from, when that is not the link asked.",
+    })
+  ),
+});
+export type Read = typeof Read.Type;
+
+/** Still reading when the caller's time ran out: a web::fetch timeout that says to call again. */
+export const StillReading = Schema.Struct({
+  ok: Schema.Literal(false),
+  error: Schema.Literal("timeout"),
+  message: Schema.String,
+});
+export type StillReading = typeof StillReading.Type;
+
+/**
+ * A later window the reader could not read this time, though it may next time: web returns an error
+ * rather than its plain fetch, whose offsets count another text.
+ */
+export const Unread = Schema.Struct({
+  ok: Schema.Literal(false),
+  error: Schema.Literal("failed"),
+  message: Schema.String,
+});
+export type Unread = typeof Unread.Type;
+
+/** Left to web: a link the reader does not read better than a plain fetch, or could not read. */
+export const Pass = Schema.Struct({ pass: Schema.Literal(true) });
+export type Pass = typeof Pass.Type;
+
+export const fetch = defineFunction({
+  description:
+    "The web worker's page reader. web::fetch asks it in page-reading mode when web's page_reader setting names this worker; it answers with web::fetch's envelope, or passes. Call web::fetch, not this.",
+  id: "reader::web::fetch",
+  readOnly: true,
+  input: FetchRequest,
+  internal: true,
+  output: Schema.Union([Read, StillReading, Unread, Pass]),
 });
 
 const Ability = Schema.Struct({

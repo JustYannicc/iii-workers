@@ -7,7 +7,7 @@ import type { TestContext } from "node:test";
 
 import { Effect, Exit, Layer, Schema, Scope } from "effect";
 import type { WideEvent } from "evlog";
-import { call, serve, testLayer } from "iii-effect";
+import { call, implement, serve, testLayer } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 
 import type { JobEvent } from "../src/contracts.ts";
@@ -20,6 +20,7 @@ import {
 import { Host, HOST_DEFAULTS } from "../src/host.ts";
 import { Announce, jobsLive } from "../src/jobs.ts";
 import { storeInMemory } from "../src/kept.ts";
+import { Redirects, webHead } from "../src/redirects.ts";
 import { settings } from "../src/settings.ts";
 import type { MediaSettings } from "../src/settings.ts";
 import { statusLive } from "../src/status.ts";
@@ -93,9 +94,20 @@ export interface World {
   readonly copiedOut?: "file" | "link";
   /** Names are not looked up unless a test says so. */
   readonly allowPrivateAddresses?: boolean;
+  /** MEDIA_CONTAINER_ARGS; the network recognised as held to the internet unless a test says. */
+  readonly containerArgs?: readonly string[];
+  /** What iii's web worker does with this host's own addresses; it refuses them unless said. */
+  readonly web?: "refuses" | "fetches" | "absent";
+  /** Where a request for an address is redirected; none is, unless listed here. */
+  readonly redirects?: Readonly<Record<string, string>>;
   /** Objects in the stand-in storage worker, by bucket/key; null: the storage worker is away. */
   readonly stored?: Map<string, Buffer> | null;
 }
+
+/** A container network held to the internet, as the README gives it. */
+export const HELD = [
+  "--network=pasta:--ipv4-only,--map-guest-addr,none,--outbound-if4,eth0",
+];
 
 /** A world to work in. `calls` records what reached each stand-in. */
 export const makeWorld = async (test: TestContext, world: World = {}) => {
@@ -184,19 +196,38 @@ export const makeWorld = async (test: TestContext, world: World = {}) => {
     ...HOST_DEFAULTS,
     // Names are not looked up in tests.
     allowPrivateAddresses: world.allowPrivateAddresses ?? true,
+    containerArgs: world.containerArgs ?? HELD,
+    route: Effect.succeed({ known: true, name: "eth0" }),
     dataDir: path.join(tmpdir(), `media-test-${process.pid}`),
   });
+  // iii's web worker, as status asks it about this host's own addresses.
+  const web = implement(webHead, () =>
+    world.web === "absent"
+      ? Effect.die("no web worker in this test")
+      : Effect.succeed(
+          world.web === "fetches"
+            ? { error: "transport_error", ok: false }
+            : { error: "blocked_host", ok: false }
+        )
+  );
   const functions = serve(
     detailsLive,
     captionsLive,
     transcriptLive,
     downloadLive,
-    statusLive
+    statusLive,
+    web
   ).pipe(
     Layer.provide(
-      Layer.mergeAll(jobsLive, storeInMemory(), storage, tools).pipe(
-        Layer.provideMerge(announce)
-      )
+      Layer.mergeAll(
+        jobsLive,
+        storeInMemory(),
+        storage,
+        tools,
+        Layer.succeed(Redirects, {
+          next: (url) => Effect.succeed(world.redirects?.[url.href] ?? null),
+        })
+      ).pipe(Layer.provideMerge(announce))
     ),
     Layer.provideMerge(
       settings.of({

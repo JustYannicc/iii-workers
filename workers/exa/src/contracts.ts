@@ -189,7 +189,7 @@ export const Missed = Schema.Struct({
 
 export const readPages = defineFunction({
   description:
-    "The text of up to 100 pages at once from Exa's stored copy of the web. Nothing fetches the sites themselves, so it reads pages that block automated visitors, at the age Exa last saw them; a page Exa never stored is listed as missed. To read a page as it is now, use reader::read.",
+    "Deprecated: a second way to read a link; read one with web::fetch, and for the text of what a search found, ask the search for it. The text of up to 100 pages at once from Exa's stored copy of the web. Nothing fetches the sites themselves, so it reads pages that block automated visitors, at the age Exa last saw them; a page Exa never stored is listed as missed. To read a page as it is now, use reader::read.",
   error: Failure,
   id: "exa::pages::read",
   input: Schema.Struct({

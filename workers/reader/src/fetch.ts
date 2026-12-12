@@ -1,6 +1,6 @@
 // One link fetched for the reader: every address on the way is checked before it is opened, the
-// link itself and each redirect. The web worker would follow redirects by itself, against a list
-// that leaves out the range tailnets use, so the reader follows them here.
+// link itself and each redirect, which the reader follows here, one request at a time, so it knows
+// every address it led through.
 import { Effect } from "effect";
 
 import { checkAddress } from "./guard.ts";
@@ -29,15 +29,16 @@ const target = (from: URL, location: string): URL | undefined => {
 
 /**
  * Fetch a link to its end: the answer of the last address its redirects lead to. The answer's
- * `url` is the address that gave it.
+ * `url` is the address that gave it, and `hops` the addresses before it, in order.
  */
 export const fetchLink = (url: URL, request: FetchRequest) =>
   Effect.gen(function* fetchChecked() {
     const upstream = yield* Upstream;
     const host = yield* Host;
     let at = url;
+    const hops: string[] = [];
     for (let hop = 0; hop <= MAX_HOPS; hop += 1) {
-      yield* checkAddress(at, host.allowPrivateAddresses);
+      yield* checkAddress(at, host.allowPrivateAddresses, host.lookUpNames);
       const fetched: Fetched = yield* upstream.fetch({
         ...request,
         url: at.href,
@@ -45,8 +46,9 @@ export const fetchLink = (url: URL, request: FetchRequest) =>
       const to =
         fetched.location === null ? undefined : target(at, fetched.location);
       if (to === undefined) {
-        return fetched;
+        return { ...fetched, hops };
       }
+      hops.push(at.href);
       at = to;
     }
     return yield* new Trouble({
@@ -66,7 +68,7 @@ export const unshorten = (url: URL) =>
     const host = yield* Host;
     let at = url;
     for (let hop = 0; hop < 3 && isShortener(at); hop += 1) {
-      yield* checkAddress(at, host.allowPrivateAddresses);
+      yield* checkAddress(at, host.allowPrivateAddresses, host.lookUpNames);
       const fetched = yield* upstream.fetch({
         maxBytes: 4096,
         seconds: 10,

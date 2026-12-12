@@ -32,4 +32,4 @@ Reach for it when you need to find something on the web. When you already have a
 
 - `exa::web::search` — find pages by meaning, with their most relevant passages or text, and a synthesis for deep searches.
 - `exa::web::answer` — a short answer to a question from a web search, with the pages it drew on.
-- `exa::pages::read` — the text of up to 100 pages from Exa's stored copy of the web, without fetching the sites, and which ones Exa has no copy of.
+- `exa::pages::read` — deprecated, a second way to read a link; the text of up to 100 pages from Exa's stored copy of the web, without fetching the sites, and which ones Exa has no copy of.

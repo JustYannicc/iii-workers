@@ -20,6 +20,7 @@ import type { Kind, Reason, Step } from "./contracts.ts";
 import { newProgress, Progress } from "./progress.ts";
 import type { ProgressState } from "./progress.ts";
 import type { Kept, Reading } from "./reading.ts";
+import { onLogs } from "./redact.ts";
 import { readingSession } from "./session.ts";
 import type { ReadingSessions } from "./session.ts";
 import { Trouble } from "./trouble.ts";
@@ -128,7 +129,7 @@ export const readingsLive = Layer.effect(
         const fields = {
           id: options.id,
           kind: progress.kind,
-          link: options.link,
+          link: onLogs(options.link),
           seconds: (running.endedAt - running.startedAt) / 1000,
           steps: progress.steps,
           way: options.way,
@@ -153,7 +154,7 @@ export const readingsLive = Layer.effect(
             reader: {
               ...fields,
               ...ended,
-              url: kept.reading.url,
+              url: onLogs(kept.reading.url),
               warnings: kept.reading.warnings.length,
             },
           });

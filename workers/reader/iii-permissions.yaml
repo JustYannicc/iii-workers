@@ -16,5 +16,7 @@ version: 1
 rules:
   # Re-reads the worker's settings; only the configuration worker's event should run it.
   - "!reader::on-config-change"
+  # web's to call when its page_reader names this worker; past web's own address guard otherwise.
+  - "!reader::web::fetch"
   - reader::read
   - reader::status

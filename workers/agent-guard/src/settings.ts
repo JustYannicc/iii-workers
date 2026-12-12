@@ -76,6 +76,9 @@ export const DEFAULT_DENY: readonly string[] = [
   // spending function runs on), "approve always" grants, modes, allow-lists, and taking a receipt.
   // approval-gate's own hook refuses these to agents too; this does not rest on it alone.
   "approval::*",
+  // web's page reader: only web, after its own address guard, hands it links; the door passes any
+  // other caller back unread, and this keeps agents off it. Agents read links through web::fetch.
+  "reader::web::fetch",
   // A feed token opens a person's books: it is minted for that person, shown to them once.
   "audiobook-feed::feeds::mint",
   "audiobook-feed::feeds::revoke",

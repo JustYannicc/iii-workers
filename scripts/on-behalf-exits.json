@@ -10,5 +10,9 @@
   {"id": "youtube::playlists::update", "to": "nobody_else", "why": "Renames or changes one of the person's own playlists; nobody is told."},
   {"id": "youtube::subscriptions::bell", "to": "nobody_else", "why": "Changes which notifications the person gets from a channel; nobody else is told. It refuses, as no route reaches it."},
   {"id": "youtube::subscriptions::delete", "to": "nobody_else", "why": "Unsubscribes the person; the channel is not told. It costs nothing."},
-  {"id": "youtube::videos::not-interested", "to": "nobody_else", "why": "Changes only what YouTube recommends to the person; it refuses, as no route reaches it."}
+  {"id": "youtube::videos::not-interested", "to": "nobody_else", "why": "Changes only what YouTube recommends to the person; it refuses, as no route reaches it."},
+  {"id": "reader::read", "to": "readOnly", "why": "reads a link and returns its text; it keeps a copy of what it read as a cache and changes nothing else"},
+  {"id": "media::details", "to": "readOnly", "why": "asks a site what a video or audio link is; it keeps the answer as a cache and changes nothing else"},
+  {"id": "media::captions", "to": "readOnly", "why": "reads a video's captions; it keeps them as a cache and changes nothing else"},
+  {"id": "media::transcript", "to": "readOnly", "why": "reads what is said in a video, audio or stored file; it keeps the words as a cache and changes nothing else"}
 ]

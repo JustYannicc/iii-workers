@@ -14,7 +14,7 @@ It leans on other workers of the same engine: `web` for every request, `browser`
 
 ## When to Use
 
-- You have a link and need to know what it says, whatever kind of thing it is: `reader::read` with the link exactly as given.
+- You have a link and need to know what it says, whatever kind of thing it is: `reader::read` with the link exactly as given. Where `web`'s `page_reader` setting names this worker, `web::fetch` with `format: "markdown"` reads the same links; a released `web` has no such setting, and there `reader::read` is how a link other than HTML is read.
 - A person pasted a video or podcast link and wants to know what is said in it, or where: `reader::read`, with `timestamps: true` to cite the time.
 - A document is behind a link, not on disk: `reader::read` fetches it and converts it; `pdf` and `document` are for files you already hold.
 - The answer said `status: "working"`: the read is still running. Call `reader::read` again with the same link, with a `wait_seconds` that fits inside your own call timeout, until it says `done`.
@@ -36,6 +36,7 @@ It leans on other workers of the same engine: `web` for every request, `browser`
 
 ## Functions
 
-- `reader::read` — read a link and return its text, title, source and kind, or what the reader is doing when it takes longer than the caller waits; the same call reads on in a long text.
+- `reader::read` — deprecated where `web`'s `page_reader` names this worker (there, use `web::fetch` with `format: "markdown"`); read a link and return its text, title, source and kind, or what the reader is doing when it takes longer than the caller waits; the same call reads on in a long text.
+- `reader::web::fetch` — internal: `web::fetch` asks it first when `web`'s `page_reader` names this worker; call `web::fetch`, not this.
 - `reader::status` — say which kinds of link the reader can read on this engine right now, and what is missing for those it cannot.
 - `reader::on-config-change` — re-reads the worker's settings when the configuration worker reports a change; the configuration worker's event runs it, nothing else should.

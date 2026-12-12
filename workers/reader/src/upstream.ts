@@ -93,6 +93,9 @@ const headerOf = (
   return typeof value === "string" ? value : "";
 };
 
+/** web's words for a name it could not look up, which it also answers as blocked_host. */
+const DNS_FAILED = /^dns (?:lookup failed|returned no addresses)/u;
+
 const FETCH_ERRORS: Record<string, Trouble["reason"]> = {
   blocked_host: "blocked_address",
   timeout: "timeout",
@@ -161,7 +164,11 @@ export const upstreamLive: Layer.Layer<Upstream, never, IIIWorker> =
                 return Effect.fail(
                   new Trouble({
                     message: `${new URL(url).hostname} could not be reached: ${answer.message ?? answer.error ?? "no answer"}`,
-                    reason: FETCH_ERRORS[answer.error ?? ""] ?? "failed",
+                    reason:
+                      answer.error === "blocked_host" &&
+                      DNS_FAILED.test(answer.message ?? "")
+                        ? "failed"
+                        : (FETCH_ERRORS[answer.error ?? ""] ?? "failed"),
                   })
                 );
               }

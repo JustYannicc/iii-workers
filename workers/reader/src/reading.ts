@@ -21,6 +21,8 @@ export const Reading = Schema.Struct({
   timedText: Schema.NullOr(Schema.String),
   title: Schema.NullOr(Schema.String),
   url: Schema.String,
+  /** The addresses the link led through before `url`, in order; absent when it led nowhere. */
+  redirects: Schema.optionalKey(Schema.Array(Schema.String)),
   /** What limits trust in the text. */
   warnings: Schema.Array(Schema.String),
 });

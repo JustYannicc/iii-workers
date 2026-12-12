@@ -19,10 +19,12 @@ import {
   TranscriptDone,
 } from "./contracts.ts";
 import type { Working } from "./contracts.ts";
+import { Host } from "./host.ts";
 import { Jobs } from "./jobs.ts";
 import type { Job } from "./jobs.ts";
 import { Store } from "./kept.ts";
 import type { Shelf } from "./kept.ts";
+import { notHeld } from "./network.ts";
 import { Progress } from "./progress.ts";
 import { settings } from "./settings.ts";
 import { Storage } from "./storage.ts";
@@ -238,6 +240,22 @@ export const transcriptLive = implement(transcript, (input) =>
           link ?? (file === undefined ? "" : `${file.bucket}/${file.key}`),
       });
     }
+    const host = yield* Host;
+    // yt-dlp follows redirects and opens addresses after the worker's check: a strict read starts
+    // only where the container's network keeps those off this host and its private networks.
+    const loose =
+      input.strict === true
+        ? notHeld(host.containerArgs, yield* host.route, host.proxied)
+        : null;
+    if (loose !== null) {
+      return yield* new MediaFailed({
+        message: `A strict transcript starts no job here: ${loose}, so the media tools could reach this host or its private networks. Hold the container to the internet in MEDIA_CONTAINER_ARGS (README, Network).`,
+        reason: "unavailable",
+        steps: [],
+        subject:
+          link ?? (file === undefined ? "" : `${file.bucket}/${file.key}`),
+      });
+    }
     if (file !== undefined) {
       if (!current.fileBuckets.includes(file.bucket)) {
         return yield* new MediaFailed({
@@ -248,7 +266,10 @@ export const transcriptLive = implement(transcript, (input) =>
         });
       }
       const subject = `${file.bucket}/${file.key}`;
-      const id = jobId(transcript.id, "file", subject, language);
+      const id =
+        input.strict === true
+          ? jobId(transcript.id, "file", subject, language, "strict")
+          : jobId(transcript.id, "file", subject, language);
       return yield* answer({
         fn: transcript.id,
         id,
@@ -264,15 +285,20 @@ export const transcriptLive = implement(transcript, (input) =>
       });
     }
     const url = yield* linkOf(link ?? "");
+    // A strict read is its own job: it must not join, or be answered from, one that followed a
+    // link where a strict one would not, or ran on a network that was not held.
+    const strict = input.strict === true;
     return yield* answer({
       fn: transcript.id,
-      id: jobId(transcript.id, subjectOf(url), language),
+      id: strict
+        ? jobId(transcript.id, subjectOf(url), language, "strict")
+        : jobId(transcript.id, subjectOf(url), language),
       input,
       keepHours: current.keepTextHours,
       shelf: "text",
       schema: TranscriptDone,
       subject: link ?? url.href,
-      work: transcriptWork(url, language).pipe(
+      work: transcriptWork(url, language, input.strict === true).pipe(
         Effect.map(({ found, words }) => ({ ...words, details: found }))
       ),
     });

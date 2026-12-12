@@ -10,7 +10,7 @@ Video and audio from a link, for any worker, agent or app on the engine: what it
 iii call compose::add worker=media
 ```
 
-Everything that opens a link needs Podman on the worker's host and an image built there first: see [What it needs](#what-it-needs).
+Everything that opens a link needs Podman on the worker's host and an image built there first, and a strict transcript, which a reader that refuses private addresses (its default) asks for, a container network held to the internet: see [What it needs](#what-it-needs).
 
 ## Quickstart
 
@@ -50,7 +50,7 @@ Every setting can be changed while the worker runs, with `configuration::set` on
 | `media::captions` | `{ link, language?, wait_seconds?, fresh? }` | `segments` of the captions, the `track` taken, `details`. Fails `no_captions` without any |
 | `media::transcript` | `{ link or file, language?, wait_seconds?, fresh? }` | `segments`, `source` (`captions`, `automatic_captions` or `speech`), `model`, `language`, `warnings`, `notes`, `details` |
 | `media::download` | `{ link, what: "video" \| "audio", max_height?, wait_seconds?, fresh? }` | `file: { bucket, key }`, `name`, `content_type`, `bytes`, `expires_at`, `details` |
-| `media::status` | `{}` | `abilities`: what works on this engine now (`site`, `speech`, `files`), and what is missing |
+| `media::status` | `{}` | `abilities`: what works on this engine now (`site`, `speech`, `strict`, `files`), and what is missing |
 | `media::on-job` | raised, not called | Each stage of a job, and its end |
 
 A `file` is an object in the storage worker, `{ bucket, key }`. Segments are `{ start, end, text }` in seconds.
@@ -107,7 +107,7 @@ A job that fails does so with `MediaFailed`: a `reason` to branch on, a `message
 | `no_text` | It is live or has not started, or no speech was found in it. |
 | `too_large` | Longer than `maxAudioMinutes` to put into words, or larger than `maxDownloadMb`. |
 | `timeout` | It was not done within `timeoutMinutes`. |
-| `unavailable` | The container program, the image or the storage worker is missing; `media::status` says which. |
+| `unavailable` | The container program, the image or the storage worker is missing, `web::fetch` did not answer a redirect check, or a strict transcript was asked for where the container's network is not held to the internet (`MEDIA_CONTAINER_ARGS`); `media::status` says which. |
 | `failed` | Anything else, the site's own errors among them. |
 
 A failure is remembered, so callers that ask again get it at once: for a minute when it may pass (`timeout`, `failed`, `unavailable`), for ten when it will not. `fresh: true` tries again.
@@ -117,6 +117,8 @@ A failure is remembered, so callers that ask again get it at once: for a minute 
 | For | It needs | Without it |
 | --- | --- | --- |
 | Everything that opens a link | Podman on this worker's host, and the image below | Fails with `unavailable` |
+| Everything that opens a link | iii's `web` worker: each redirect is asked for with a HEAD request through `web::fetch`, which must refuse this host's own addresses (`allow_loopback: false` in web's settings; stock web allows loopback by default) | Fails with `unavailable` without web; while web fetches this host, `media::status` reports `site` not ready |
+| `media::transcript` with `strict: true`, which the reader asks for | A container network held to the internet in `MEDIA_CONTAINER_ARGS` ([Network](#network)) | Fails with `unavailable` |
 | `media::download`, `media::transcript` with `file` | iii's `storage` worker with the bucket of the `bucket` setting, and its HTTP listener for signed links reachable from this host | Fails with `unavailable` |
 | Settings | `configuration::*` (part of the engine) | The worker runs on the defaults until it can read them |
 
@@ -156,18 +158,22 @@ What belongs to the machine and not to how the worker works comes from its envir
 | `MEDIA_IMAGE` | `localhost/signalbox-media:1` | The image |
 | `MEDIA_DATA_DIR` | `data/media` | Kept results, and files on their way into or out of a container |
 | `MEDIA_CONCURRENCY` | `2` | How many jobs have a container at once; the rest wait their turn |
-| `MEDIA_ALLOW_PRIVATE_ADDRESSES` | `false` | Let links point at the host, private networks and tailnet addresses |
+| `MEDIA_ALLOW_PRIVATE_ADDRESSES` | `false` | Let the worker's own check pass links to the host, private networks and tailnet addresses. Each redirect is still asked through `web::fetch`, which always refuses private networks and the tailnet range, and this host unless its `allow_loopback` is on (which this README says to turn off), so such links still fail there |
 
 ### Network
 
 Every function opens whatever address it is given, from this worker's host. Two things keep a caller from using it to reach what only that host can reach:
 
-1. **The worker checks the link's address before anything is opened** (the `address-guard` package, shared with `reader`). An address that is not public fails with `blocked_address`: the host itself, a private network, the carrier-grade range tailnets use (100.64.0.0/10), and every IPv6 form of those. <!-- check-public: allow the carrier-grade NAT range as a whole, which names no machine -->
-2. **Keep the container off those networks.** yt-dlp follows redirects by itself, and a name can change its answer after the check. Give the container a network that reaches the internet only, through `MEDIA_CONTAINER_ARGS`. With Podman's `pasta`, where `eth0` is the interface of the host's default route:
+1. **The worker checks the link's address, and follows its redirects one at a time checking each, before anything is opened** (the `address-guard` package, shared with `reader`); each redirect is asked for with a HEAD request through `web::fetch`, which connects to the address its own guard checked (with `allow_loopback: false`, which stock web does not have by default), so the worker opens no connection to a link itself, and an address web refuses fails with `blocked_address`; the tools are then given the link as it was, since a site may answer a HEAD with a consent or sign-in page they get past; the redirects are checked, not followed for them. An address that is not public fails with `blocked_address`, and `media::transcript` with `strict: true` refuses it even where `MEDIA_ALLOW_PRIVATE_ADDRESSES` is on (the reader asks strictly): the host itself, a private network, the carrier-grade range tailnets use (100.64.0.0/10), and every IPv6 form of those. <!-- check-public: allow the carrier-grade NAT range as a whole, which names no machine -->
+2. **Keep the container off those networks.** The check above follows redirects with HEAD requests; yt-dlp sends its own GET requests from the container and follows any redirect a site gives them, opens the addresses of the files the site hands it, and resolves names again. A site that answers HEAD with no redirect and GET with one to this host gets past the check. Only the container's network stops that: give it one that reaches the internet only, through `MEDIA_CONTAINER_ARGS`. With Podman's `pasta`, where `eth0` is the interface of the host's default route:
 
    ```sh
    MEDIA_CONTAINER_ARGS='["--network=pasta:--ipv4-only,--map-guest-addr,none,--outbound-if4,eth0","--no-hosts","--dns=1.1.1.1"]'
    ```
+
+   **`media::transcript` with `strict: true`, for a link or a file, starts no job on a network the worker does not recognise as held to the internet**, and fails with `unavailable` naming `MEDIA_CONTAINER_ARGS`; `media::status` says so in its `strict` ability. A reader that refuses private addresses (its default) asks strictly for every video and audio it reads, so on a default install (`MEDIA_CONTAINER_ARGS` empty) it reads none of them: a video or audio link, or any link on a site the reader takes for one, fails with `unavailable` (through `web::fetch`, the reader answers with a short note naming `media::transcript` and this reason), a page that turns out to hold a video comes back as its own text, or fails with `unavailable` when it has none, and `reader::status` says why.
+
+   Recognised: `--network=none` anywhere, and on Linux `pasta`, with only these options: bound to the outbound interface (`--outbound-if4`, and `--ipv4-only`, `-4` or `--outbound-if6`), that interface the default route's (read from `/proc/net/route` at every check; without that table, as on a Mac whose podman runs in a VM, or with no default route in it, pasta is not held) and not named like a loopback, tunnel or bridge interface (`lo`, `tailscale…`, `wg…`, `docker…`, `br-…` and the like); the host's address not mapped into the container (`--map-guest-addr,none`); `--no-map-gw`; and `--map-host-loopback`, `-T`/`--tcp-ns`, `-U`/`--udp-ns`, `-t`/`--tcp-ports`, `-u`/`--udp-ports` only as `none`. Any other pasta option, or one written `--name=value`, is not recognised. The network is given once, as `--network=…` or `--net=…`, and beside it `MEDIA_CONTAINER_ARGS` may hold only `--no-hosts`, `--dns=…` and `--http-proxy=false`. The worker reads nothing but `MEDIA_CONTAINER_ARGS`: Podman's own `containers.conf` must not loosen it (`pasta_options` such as `--map-gw` or `-T auto`), and a proxy set in the worker's environment (`HTTP_PROXY`, `HTTPS_PROXY` and the like) goes into the container, so with one set a pasta network is held only beside `--http-proxy=false`. Bound to that interface, the container cannot reach a tailnet or another container; other machines on that interface's own network are the host firewall's to close. Without `strict`, every function runs on any network.
 
 The storage worker's signed links are opened by the worker itself, not by the container, and they come from the storage worker, never from a caller.
 

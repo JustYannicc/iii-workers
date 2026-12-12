@@ -13,6 +13,7 @@ import { MEDIA_LIMIT, readMedia } from "./media.ts";
 import { readPost } from "./post.ts";
 import { stage, step } from "./progress.ts";
 import type { Reading } from "./reading.ts";
+import { onLogs } from "./redact.ts";
 import type { ReaderSettings } from "./settings.ts";
 import { settings } from "./settings.ts";
 import { Trouble } from "./trouble.ts";
@@ -64,12 +65,21 @@ const readPage = (url: URL, mediaTried: boolean, fresh: boolean) =>
       Effect.catchTag("NotMedia", () =>
         onlyPage("the media worker knows no video or audio at this link")
       ),
-      Effect.catchTag("Trouble", (trouble) =>
+      Effect.catchTag("Trouble", (trouble) => {
+        // A media worker that cannot read anything here says so, over a page without text of its
+        // own: the caller is pointed at reader::status, not told the link holds nothing.
+        if (
+          page === null &&
+          trouble.reason === "unavailable" &&
+          (pageTrouble === null || pageTrouble.reason === "no_text")
+        ) {
+          return Effect.fail(trouble);
+        }
         // The page's own refusal says more than the media worker's failure on the same address.
-        pageTrouble === null
+        return pageTrouble === null
           ? onlyPage(trouble.message)
-          : Effect.fail(pageTrouble)
-      )
+          : Effect.fail(pageTrouble);
+      })
     );
   });
 
@@ -111,7 +121,7 @@ export const readLink = (given: URL, fresh = false) =>
     const host = yield* Host;
     const current = yield* settings.get;
     yield* stage("checking the address", 2);
-    yield* checkAddress(given, host.allowPrivateAddresses);
+    yield* checkAddress(given, host.allowPrivateAddresses, host.lookUpNames);
     if (!isShortener(given)) {
       return yield* readRoute(route(given, current.mediaSites), fresh);
     }
@@ -120,9 +130,9 @@ export const readLink = (given: URL, fresh = false) =>
     const url = yield* step(
       "short link",
       unshorten(given),
-      (led) => `leads to ${led.href}`
+      (led) => `leads to ${onLogs(led.href)}`
     );
-    yield* checkAddress(url, host.allowPrivateAddresses);
+    yield* checkAddress(url, host.allowPrivateAddresses, host.lookUpNames);
     return yield* readRoute(route(url, current.mediaSites), fresh);
   });
 
