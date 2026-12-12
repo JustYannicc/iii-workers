@@ -86,6 +86,8 @@ export const castItem = defineFunction({
     ),
   }),
   onBehalf: "nobody_else",
+  refuses:
+    "A player fetches what it plays with a token the command hands it, and this worker never holds the token",
   output: Schema.Struct({}),
 });
 
@@ -116,6 +118,7 @@ export const download = defineFunction({
   id: "plex::items::download",
   input: Schema.Struct({ account, id: PlexId }),
   onBehalf: "nobody_else",
+  refuses: "A film is gigabytes, more than connect hands on in one answer",
   output: Schema.Struct({
     bucket: Schema.String,
     key: Schema.String,
@@ -154,6 +157,8 @@ export const scheduleRecording = defineFunction({
     whole_show: Schema.Boolean,
   }),
   onBehalf: "nobody_else",
+  refuses:
+    "The server's DVR schedule takes a recording template, which this worker does not write",
   output: Schema.Struct({ id: Schema.String }),
 });
 

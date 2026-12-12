@@ -20,6 +20,7 @@ export {
   describeRating,
   listCollectionItems,
   listCollections,
+  naming,
   NotThatItem,
   rateItem,
   removeFromCollection,

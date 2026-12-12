@@ -12,12 +12,14 @@ import {
   describeRating,
   listCollectionItems,
   listCollections,
+  naming,
   NotThatItem,
   rateItem,
   removeFromCollection,
   renamePlaylist,
 } from "./library.contracts.ts";
 import { container, machineId, Page, toItem } from "./plex.ts";
+import type { Metadata } from "./plex.ts";
 import { server } from "./service.ts";
 
 const LIBRARY = "com.plexapp.plugins.library";
@@ -39,42 +41,60 @@ const fromAccount = (account: string | undefined) =>
     ? "from the default account"
     : `from the ${account} account`;
 
+/** Whether the server's item is the one the person approved, by every part it was named with. */
+const isApproved = (
+  found: Metadata | undefined,
+  named: typeof rateItem.input.Type
+) => {
+  if (found === undefined || found.title !== named.title) {
+    return false;
+  }
+  if (found.type === "episode") {
+    return (
+      found.grandparentTitle === named.show &&
+      found.parentIndex === named.season &&
+      found.index === named.episode
+    );
+  }
+  return found.year === named.year;
+};
+
 // A rating is shown to others in the person's name: nothing reaches Plex until the person has
 // approved exactly this call, once, and the id is then checked to be the item they approved.
-export const rateItemLive = implement(
-  rateItem,
-  ({ account, id, rating, title }) =>
-    Effect.gen(function* rate() {
-      yield* requirePersonApproval(rateItem);
-      yield* note({ item: id, rating });
-      const page = yield* server
-        .send({
-          ...who(account),
-          method: "GET",
-          path: `/library/metadata/${id}`,
-        })
-        .pipe(server.as(Page));
-      if (page.MediaContainer.Metadata?.[0]?.title !== title) {
-        yield* note({ not_that_item: true });
-        return yield* new NotThatItem({ id, title });
-      }
-      yield* server.send({
+export const rateItemLive = implement(rateItem, (input) =>
+  Effect.gen(function* rate() {
+    const { account, id, rating } = input;
+    const log = yield* EvlogLogger;
+    log.set({ plex: { item: id, rating } });
+    yield* requirePersonApproval(rateItem);
+    const page = yield* server
+      .send({
         ...who(account),
-        method: "PUT",
-        path: "/:/rate",
-        query: { identifier: LIBRARY, key: id, rating: rating ?? -1 },
-      });
-      return {};
-    })
+        method: "GET",
+        path: `/library/metadata/${id}`,
+      })
+      .pipe(server.as(Page));
+    if (!isApproved(page.MediaContainer.Metadata?.[0], input)) {
+      yield* note({ not_that_item: true });
+      return yield* new NotThatItem({ approved: naming(input), id });
+    }
+    yield* server.send({
+      ...who(account),
+      method: "PUT",
+      path: "/:/rate",
+      query: { identifier: LIBRARY, key: id, rating: rating ?? -1 },
+    });
+    return {};
+  })
 );
 
 /** What the person approving a rating reads: which item, how many stars, from which account. */
 export const describeRatingLive = implementDescription(
   describeRating,
-  ({ account, rating, title }: typeof rateItem.input.Type) =>
-    rating === null
-      ? `Clear your Plex rating of "${title}", ${fromAccount(account)}`
-      : `Rate "${title}" ${rating / 2} of 5 stars on Plex, shown to others in your name, ${fromAccount(account)}`
+  (input: typeof rateItem.input.Type) =>
+    input.rating === null
+      ? `Clear your Plex rating of ${naming(input)}, ${fromAccount(input.account)}`
+      : `Rate ${naming(input)} with ${input.rating / 2} of 5 stars on Plex, shown to others in your name, ${fromAccount(input.account)}`
 );
 
 const Created = container({
