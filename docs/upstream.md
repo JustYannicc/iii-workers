@@ -23,8 +23,12 @@ Every entry was checked against iii `ba3b5fe` (0.28.0-rc.4), iii-hq/workers `50b
 | Withdrawn                 |      12 |
 | **All**                   | **163** |
 | **All**                   | **159** |
+| Filed                     |      20 |
+| To file as a pull request |      90 |
+| To file as an issue       |      19 |
+| Ours, not upstream        |      19 |
 | Withdrawn                 |      13 |
-| **All**                   | **160** |
+| **All**                   | **161** |
 
 | Filing | Entry | State |
 | --- | --- | --- |

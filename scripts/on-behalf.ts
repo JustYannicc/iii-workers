@@ -72,7 +72,7 @@ export const onBehalfProblems = (
       return /\bthePerson\(/u.test(handlerOf(source, fn.name))
         ? []
         : [
-            `${fn.id} is marked onBehalf: "sends_to_person", but its handler (implement(${fn.name}, …)) does not call thePerson. Fix: send to \`(yield* thePerson({ service, account })).id\`, never to a recipient from its arguments (person-approval)`,
+            `${fn.id} is marked onBehalf: "sends_to_person", but its handler (implement(${fn.name}, …)) does not call thePerson. Fix: send to \`(yield* thePerson({ service })).id\`, never to a recipient from its arguments (person-approval)`,
           ];
     }
     return approves

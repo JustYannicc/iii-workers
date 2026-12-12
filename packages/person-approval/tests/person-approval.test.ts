@@ -295,6 +295,18 @@ await test("what the card hides or collapses is not shown in full", () => {
   assert.equal(shownInFull(deep), true);
   assert.equal(shownInFull([deep]), false);
   assert.equal(shownInFull({ _caller_worker_id: "w", a: 1 }), true);
+  // The gate leaves the engine's stamp out at the top level only: a nested one is on the card.
+  assert.equal(
+    shownInFull({ _caller_worker_id: "x".repeat(5000), a: 1 }),
+    true
+  );
+  assert.equal(
+    shownInFull({ meta: { _caller_worker_id: "x".repeat(5000) } }),
+    false
+  );
+  // Code points, not UTF-16 units: a character outside the basic plane counts once.
+  assert.equal(shownInFull("\u{1D11E}".repeat(256)), true);
+  assert.equal(shownInFull("\u{1D11E}".repeat(257)), false);
 });
 
 await test("a stock gate and no gate are told apart", async () => {
