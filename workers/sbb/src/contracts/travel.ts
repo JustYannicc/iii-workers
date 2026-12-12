@@ -71,6 +71,8 @@ export const easyRideCheckIn = defineFunction({
   error: Schema.Union([NeedsAnotherRoute, NeedsPersonApproval]),
   input: Schema.Struct({ account }),
   output: Schema.Struct({ trip: EasyRideTrip }),
+  refuses:
+    "Nothing serves this route yet: it needs the SBB app on the person's phone",
 });
 
 export const easyRideCheckOut = defineFunction({
@@ -84,6 +86,7 @@ export const easyRideCheckOut = defineFunction({
   error: NeedsAnotherRoute,
   input: Schema.Struct({ account }),
   output: Schema.Struct({ trip: EasyRideTrip }),
+  onBehalf: "nobody_else",
 });
 
 /** Everything a parking purchase commits to. A person approves exactly this. */
@@ -136,6 +139,8 @@ export const buyParking = defineFunction({
   error: Schema.Union([NeedsAnotherRoute, NeedsPersonApproval, QuoteRefused]),
   input: Schema.Struct({ account, ...ParkingQuote.fields }),
   output: Schema.Struct({ id: Schema.String, total: Money }),
+  refuses:
+    "Nothing serves this route yet: it needs the person's signed-in SBB session",
 });
 
 export const claimCompensation = defineFunction({
@@ -156,6 +161,8 @@ export const claimCompensation = defineFunction({
     }),
   }),
   output: Schema.Struct({ claim: Schema.String, amount: Schema.NullOr(Money) }),
+  refuses:
+    "Nothing serves this route yet: it needs the person's signed-in SBB session",
 });
 
 export const reportLostProperty = defineFunction({
@@ -178,6 +185,8 @@ export const reportLostProperty = defineFunction({
     when: Iso,
   }),
   output: Schema.Struct({ report: Schema.String }),
+  refuses:
+    "Nothing serves this route yet: it needs the person's signed-in SBB session",
 });
 
 /** What the person approving a parking purchase reads; approval-gate calls it. Changes nothing. */
