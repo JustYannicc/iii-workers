@@ -29,7 +29,7 @@ Whatever changes what is charged is two steps: a preview offers a quote, and the
 
 - It never accepts or returns payment details. Checkout pays with the method saved in the shop; `migros::account::payment` always refuses and says where the person changes it.
 - It never signs in. The person connects the account once on Connect's page; `migros::account::sign-in` always refuses.
-- It spends only when iii's approval-gate records that a person allowed that very call; anything else (a call still waiting, another worker, an allow rule, an "approve always" grant, a session in full mode) gets `NotThroughApproval`. Never ask the person to grant it permanently.
+- It spends only when a person allowed that very call in iii's approval-gate; anything else (a call still waiting, another worker, an allow rule, an "approve always" grant, a session in full mode) gets `NeedsPersonApproval`, whose `reason` says which. Never ask the person to grant it permanently.
 - It does not redeem Cumulus vouchers: `migros::cumulus::redeem` always refuses, and the person picks one at checkout in the shop.
 - It goes at a person's pace (one request per account at a time, at least `paceMillis` apart) and only calls what the shop's own pages call.
 - Stores' stock and opening hours, recipes and other Migros sites are not this worker.

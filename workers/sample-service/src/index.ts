@@ -2,7 +2,11 @@ import { Layer } from "effect";
 import { consolePage, layer, runMain, serve } from "iii-effect";
 
 import manifest from "../package.json" with { type: "json" };
-import { listItemsLive } from "./functions.ts";
+import {
+  listItemsLive,
+  describeOrderLive,
+  placeOrderLive,
+} from "./functions.ts";
 import { service } from "./service.ts";
 
 // The SDK copies every function's input and output into the engine's traces, which anyone who
@@ -22,7 +26,9 @@ const worker = layer({
 const page = consolePage(new URL("../ui/dist/", import.meta.url));
 
 runMain(
-  Layer.mergeAll(serve(listItemsLive), service.registered, page).pipe(
-    Layer.provide(worker)
-  )
+  Layer.mergeAll(
+    serve(listItemsLive, placeOrderLive, describeOrderLive),
+    service.registered,
+    page
+  ).pipe(Layer.provide(worker))
 );

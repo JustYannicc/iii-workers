@@ -1,0 +1,24 @@
+// approval-gate's function this package calls, kept out of `person-approval/contract`: a worker's
+// page imports its contracts, and holds no other worker's function ids.
+import * as Schema from "effect/Schema";
+import { defineFunction } from "iii-effect/contract";
+
+/** approval-gate's receipt for a person's allow, spent once (iii-hq/workers, approval-gate). */
+export const consumeReceipt = defineFunction({
+  description:
+    "Spends the receipt approval-gate keeps when a person allows a held call: approved once, for exactly these arguments.",
+  id: "approval::receipt::consume",
+  input: Schema.Struct({
+    arguments: Schema.Json,
+    function_id: Schema.String,
+    namespace: Schema.optionalKey(Schema.String),
+    session_id: Schema.String,
+  }),
+  output: Schema.Struct({
+    approved: Schema.Boolean,
+    decided_at: Schema.optionalKey(Schema.Int),
+    refused: Schema.optionalKey(
+      Schema.Literals(["no_allow", "used", "arguments_changed"])
+    ),
+  }),
+});

@@ -8,6 +8,11 @@
 // before placing it reads all five again and refuses with Changed if any differs.
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
+import {
+  describeContract,
+  describeId,
+  NeedsPersonApproval,
+} from "person-approval/contract";
 
 import {
   Address,
@@ -23,6 +28,8 @@ import {
   writes,
 } from "./shapes.ts";
 import { Cart } from "./shop.ts";
+
+export { NeedsPersonApproval } from "person-approval/contract";
 
 export const listAddresses = defineFunction({
   ...readOnly,
@@ -117,15 +124,6 @@ export class QuoteGone extends Schema.TaggedError<QuoteGone>()("QuoteGone", {
   }
 }
 
-export class NotThroughApproval extends Schema.TaggedError<NotThroughApproval>()(
-  "NotThroughApproval",
-  { quote: Schema.String }
-) {
-  override get message() {
-    return `No person approved this placing of quote ${this.quote} in iii's approval-gate. An order is placed only from an agent's turn, while the gate holds that very call for the person who allowed it; an allow rule, an "approve always" grant, a session in full mode or a direct call does not count. Ask again.`;
-  }
-}
-
 export const prepareCheckout = defineFunction({
   ...readOnly,
   description:
@@ -170,9 +168,11 @@ export const OPEN_STATES: ReadonlySet<OrderState> = new Set<OrderState>([
 export const placeOrder = defineFunction({
   ...writes,
   description:
-    "Places the order a quote describes and pays with the shop's saved payment method. Spends money: places only after a person allowed this very call in approval-gate (NotThroughApproval otherwise), and refuses with Changed when the cart, slot, address, payment method or total moved since the quote.",
-  error: Schema.Union([Failure, Changed, QuoteGone, NotThroughApproval]),
+    "Places the order a quote describes and pays with the shop's saved payment method. Spends money: places only after a person allowed this very call in approval-gate (NeedsPersonApproval otherwise, with its reason), and refuses with Changed when the cart, slot, address, payment method or total moved since the quote.",
+  error: Schema.Union([Failure, Changed, QuoteGone, NeedsPersonApproval]),
+  approvalDescribe: describeId({ id: "migros::checkout::place" }),
   id: "migros::checkout::place",
+  onBehalf: "spends",
   input: Schema.Struct({ account, ...Quote.fields }),
   output: Schema.Struct({ order: Id, state: OrderState, total: Money }),
 });
@@ -267,7 +267,7 @@ const Spending = Schema.Union([
   OrderLocked,
   Changed,
   QuoteGone,
-  NotThroughApproval,
+  NeedsPersonApproval,
 ]);
 
 export const previewReslot = defineFunction({
@@ -293,7 +293,9 @@ export const reslotOrder = defineFunction({
   description:
     "Moves an order to the slot migros::order::preview-reslot quoted, at that fee and total. The fee may change what is charged, so it runs only after a person allowed this very call in approval-gate, and refuses with Changed when the slot or fee moved.",
   error: Spending,
+  approvalDescribe: describeId({ id: "migros::order::reslot" }),
   id: "migros::order::reslot",
+  onBehalf: "spends",
   input: Schema.Struct({
     account,
     fee: Money,
@@ -333,7 +335,9 @@ export const editOrder = defineFunction({
   description:
     "Changes an order's products as migros::order::preview-edit quoted, at that total. Changes what is charged, so it runs only after a person allowed this very call in approval-gate, and refuses with Changed when the total moved.",
   error: Spending,
+  approvalDescribe: describeId({ id: "migros::order::edit" }),
   id: "migros::order::edit",
+  onBehalf: "spends",
   input: Schema.Struct({
     account,
     changes: Schema.Array(EditLine),
@@ -345,3 +349,10 @@ export const editOrder = defineFunction({
   }),
   output: OrderDetail,
 });
+
+/** What the person approving a placing reads; approval-gate calls it. It changes nothing. */
+export const describePlaceOrder = describeContract(placeOrder);
+/** What the person approving a move to another slot reads. */
+export const describeReslotOrder = describeContract(reslotOrder);
+/** What the person approving a change to an order reads. */
+export const describeEditOrder = describeContract(editOrder);

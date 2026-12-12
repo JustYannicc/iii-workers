@@ -67,6 +67,10 @@ export const DEFAULT_DENY: readonly string[] = [
   // Bring in an exported sign-in, or set an OAuth app's secret: whoever runs the engine does.
   "connect::accounts::import*",
   "connect::clients::set",
+  // A person's decisions in approval-gate: allowing a held call (which issues the receipt a
+  // spending function runs on), "approve always" grants, modes, allow-lists, and taking a receipt.
+  // approval-gate's own hook refuses these to agents too; this does not rest on it alone.
+  "approval::*",
   // A feed token opens a person's books: it is minted for that person, shown to them once.
   "audiobook-feed::feeds::mint",
   "audiobook-feed::feeds::revoke",

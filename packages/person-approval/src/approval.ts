@@ -1,0 +1,211 @@
+// The check itself: a person's allow of exactly this call, spent once. See index.ts.
+import { Effect, Option, Predicate, Schema } from "effect";
+import { call, CurrentInvocation, EvlogLogger, implement } from "iii-effect";
+import { defineFunction } from "iii-effect/contract";
+
+import { NeedsPersonApproval } from "./contract.ts";
+import type { describeContract, Reason } from "./contract.ts";
+import { consumeReceipt } from "./receipt.ts";
+
+/** The worker name the engine gives the agent harness's connection. */
+const HARNESS = "harness";
+
+/** The call metadata the agent harness stamps on every call it makes for a session. */
+const SESSION_STAMP = "__harness_session";
+
+/** A function every approval-gate registers, receipts or not. */
+const GATE_HOOK = "approval::gate";
+
+const WORDS: Record<Reason, string> = {
+  allow_used:
+    "A person allowed this call, and that allow was already used by an earlier run; ask again.",
+  arguments_changed:
+    "A person allowed a call of this function with other arguments; ask again with these.",
+  arguments_unreadable:
+    "Its arguments as they arrived cannot be compared with what the person approved.",
+  not_shown_in_full:
+    "approval-gate shows a person an excerpt of a call (strings up to 256 characters, 64 levels deep, values under credential names hidden), and this call holds more than it shows, so the person could not have seen what they would allow. Ask with shorter, plainer arguments.",
+  gate_unavailable:
+    "approval-gate did not answer, so nothing is approved; try again.",
+  gate_without_receipts:
+    "This deployment's approval-gate keeps no approval receipts (approval::receipt::consume is missing), so nothing can be approved this way; it needs an approval-gate with receipts.",
+  no_gate:
+    "No approval-gate runs on this engine, so no person can approve it; it needs an approval-gate with receipts.",
+  not_allowed:
+    "No person has allowed this call: it is still waiting, or a rule, a grant or mode full let it through, none of which is a person's approval.",
+  not_through_harness:
+    "This call did not come through the agent harness, so no person has approved it.",
+};
+
+const refusal = (id: string, reason: Reason) =>
+  new NeedsPersonApproval({
+    message: `${id} spends or sends on a person's behalf and runs only after the person approves exactly this call in approval-gate (it must be in approval-gate's always_ask). ${WORDS[reason]}`,
+    reason,
+  });
+
+const sessionOf = (metadata: unknown): string | undefined =>
+  Predicate.hasProperty(metadata, SESSION_STAMP) &&
+  typeof metadata[SESSION_STAMP] === "string" &&
+  metadata[SESSION_STAMP] !== ""
+    ? metadata[SESSION_STAMP]
+    : undefined;
+
+// The engine's batch form: a marker with `error` for an id it does not know.
+const functionInfo = defineFunction({
+  description: "Describe functions: their schemas, owner and observers.",
+  id: "engine::functions::info",
+  input: Schema.Struct({ function_ids: Schema.Array(Schema.String) }),
+  output: Schema.Struct({
+    functions: Schema.Array(
+      Schema.Struct({
+        error: Schema.optionalKey(Schema.String),
+        function_id: Schema.String,
+      })
+    ),
+  }),
+});
+
+/** With `approval::receipt::consume` missing: is there a gate at all? Unknown reads as none. */
+const missingReceipts = call(
+  functionInfo,
+  { function_ids: [GATE_HOOK] },
+  { timeout: "2 seconds" }
+).pipe(
+  Effect.map(({ functions }): Reason =>
+    functions.some((f) => f.function_id === GATE_HOOK && f.error === undefined)
+      ? "gate_without_receipts"
+      : "no_gate"
+  ),
+  Effect.orElseSucceed((): Reason => "no_gate")
+);
+
+/** What approval-gate's card clips: strings past this many characters. */
+const SHOWN_CHARS = 256;
+/** What approval-gate's card collapses: objects and arrays this deep. */
+const SHOWN_DEPTH = 64;
+/** The keys approval-gate's card hides, exactly or as a `_<key>` ending, any case. */
+const MASKED_KEYS = [
+  "password",
+  "token",
+  "api_key",
+  "apikey",
+  "secret",
+  "auth",
+  "authorization",
+  "access_key",
+  "access_token",
+  "refresh_token",
+  "private_key",
+];
+const masked = (key: string) => {
+  const lower = key.toLowerCase();
+  return MASKED_KEYS.some(
+    (name) => lower === name || lower.endsWith(`_${name}`)
+  );
+};
+
+/**
+ * Whether approval-gate's card shows all of `value` (its `redact` rule): no string past its clip,
+ * no object or array past its depth, no value under a key it hides. Until the gate shows a call
+ * whole, an allow of anything more would cover what the person never saw.
+ */
+export const shownInFull = (value: unknown, depth = 0): boolean => {
+  if (typeof value === "string") {
+    // Counted in code points, as the gate (Rust's `chars`) counts them.
+    // oxlint-disable-next-line typescript/no-misused-spread -- code points are what the gate counts.
+    return [...value].length <= SHOWN_CHARS;
+  }
+  if (Array.isArray(value)) {
+    return (
+      depth < SHOWN_DEPTH && value.every((item) => shownInFull(item, depth + 1))
+    );
+  }
+  if (typeof value === "object" && value !== null) {
+    return (
+      depth < SHOWN_DEPTH &&
+      Object.entries(value).every(
+        ([key, item]) =>
+          key === "_caller_worker_id" ||
+          (!masked(key) && shownInFull(item, depth + 1))
+      )
+    );
+  }
+  return true;
+};
+
+const REFUSED: Record<"no_allow" | "used" | "arguments_changed", Reason> = {
+  arguments_changed: "arguments_changed",
+  no_allow: "not_allowed",
+  used: "allow_used",
+};
+
+/**
+ * Succeeds only when a person allowed exactly this call, with exactly these arguments, in
+ * approval-gate, and spends that approval so it counts once. Call it first in the handler of a
+ * function that spends or sends. Anything else fails with `NeedsPersonApproval`, whose `reason`
+ * says which case it is.
+ */
+export const requirePersonApproval = (spec: { readonly id: string }) =>
+  Effect.gen(function* checkApproval() {
+    const log = yield* EvlogLogger;
+    const invocation = yield* CurrentInvocation;
+    const refuse = (reason: Reason) =>
+      Effect.gen(function* refused() {
+        log.set({ personApproval: { approved: false, reason } });
+        return yield* refusal(spec.id, reason);
+      });
+    const session = sessionOf(invocation?.metadata);
+    // Only the harness holds a call for a person: the session stamp alone could come from any
+    // worker, the caller's name comes from the engine.
+    if (session === undefined || invocation?.caller?.worker !== HARNESS) {
+      return yield* refuse("not_through_harness");
+    }
+    // The receipt is for the function the gate held: this one, not a contract passed by mistake.
+    if (invocation.functionId !== spec.id) {
+      return yield* Effect.die(
+        new Error(
+          `requirePersonApproval(${spec.id}) called from ${invocation.functionId}`
+        )
+      );
+    }
+    // The arguments as the gate saw them: the payload before this contract decoded it.
+    const payload = Schema.decodeUnknownOption(Schema.Json)(invocation.payload);
+    if (Option.isNone(payload)) {
+      return yield* refuse("arguments_unreadable");
+    }
+    // Checked before the receipt is taken, so a refusal here spends nothing.
+    if (!shownInFull(payload.value)) {
+      return yield* refuse("not_shown_in_full");
+    }
+    const answer = yield* call(
+      consumeReceipt,
+      { arguments: payload.value, function_id: spec.id, session_id: session },
+      { timeout: "2 seconds" }
+    ).pipe(
+      Effect.catch((error) =>
+        Effect.gen(function* gateFailed() {
+          log.set({ personApproval: { gateError: error.code } });
+          const reason: Reason =
+            error.code === "function_not_found"
+              ? yield* missingReceipts
+              : "gate_unavailable";
+          return yield* refuse(reason);
+        })
+      )
+    );
+    if (!answer.approved) {
+      // A gate that says nothing more answered "no allow".
+      return yield* refuse(REFUSED[answer.refused ?? "no_allow"]);
+    }
+    log.set({ personApproval: { approved: true, session } });
+    return { decidedAt: answer.decided_at };
+  });
+
+/** Serves a `describeContract` with `describe`, from the call's decoded arguments. */
+export const implementDescription = <I>(
+  contract: ReturnType<typeof describeContract<I, unknown, unknown>>,
+  describe: (input: I) => string
+) =>
+  implement(contract, ({ arguments: input }) =>
+    Effect.succeed({ summary: describe(input) })
+  );

@@ -30,6 +30,11 @@ export interface Invocation {
   readonly observer?: string | undefined;
   /** The per-call metadata the caller attached beside the payload (any JSON), as sent. */
   readonly metadata?: unknown;
+  /**
+   * The call's input as it arrived, before the contract decoded it (decoding may add defaults):
+   * what a hook in front of the call, such as approval-gate, saw.
+   */
+  readonly payload?: unknown;
 }
 
 /** What arrives with each call of a function this worker offers. */

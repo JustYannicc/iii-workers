@@ -1,6 +1,8 @@
 // Start a worker for an outside service's API on connect: copy workers/sample-service to
 // workers/<id> and rename it, so the copy passes every check, registers the service with connect
-// and offers <id>::items::list against a placeholder address until it is pointed at the real API.
+// and offers <id>::items::list, and <id>::orders::place as the example of a function that spends
+// on a person's approval of exactly that call, against a placeholder address until it is pointed
+// at the real API.
 //   pnpm new-service notion Notion ["What it does, in one sentence."]
 import { isName, oneLine, requireFree, scaffold, stop } from "./scaffold.ts";
 
@@ -41,7 +43,9 @@ console.log(`workers/${id} is ${id}, a service on connect that passes every
 check as it is. It still points at a placeholder API. To make it ${name}, change:
   src/service.ts          base_url, how it signs in (api_key, oauth2, or a suite), identity
   src/contracts.ts        the functions: ids ${id}::<things>::<verb>, typed input and output;
-                          named (its id and name), failures from connect/service-contract
+                          named (its id and name), failures from connect/service-contract.
+                          ${id}::orders::place is an example: replace it with the service's own
+                          spending or sending function (one that keeps person-approval), or delete it
   src/functions.ts        their handlers, one connect request each
   ui/                     its page in iii's console: ui/src/state.ts (atoms over the contracts),
                           ui/src/page.tsx (iii's components); with no page, delete ui/, the

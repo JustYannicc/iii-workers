@@ -164,7 +164,12 @@ const invocation = (
       invocation: incoming.invocation,
       workerName,
     }),
-    Effect.provideService(CurrentInvocation, incoming.invocation)
+    Effect.provideService(
+      CurrentInvocation,
+      incoming.invocation === undefined
+        ? undefined
+        : { ...incoming.invocation, payload }
+    )
   );
   return inTrace(incoming, program);
 };

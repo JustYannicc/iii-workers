@@ -19,7 +19,8 @@
     "effect": "4.2.1",
     "evlog": "2.39.0",
     "iii-effect": "workspace:*",
-    "iii-effect-ui": "workspace:*"
+    "iii-effect-ui": "workspace:*",
+    "person-approval": "workspace:*"
   },
   "devDependencies": {
     "@iii-dev/console-ui": "0.5.0",

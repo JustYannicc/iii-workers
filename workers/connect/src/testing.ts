@@ -37,6 +37,8 @@ export interface StandInOptions {
   readonly labels?: readonly string[];
   /** What the account looks like to connect::accounts::get, such as its site or status. */
   readonly account?: Partial<Account>;
+  /** Who calls made from the test come from, as `testLayer`'s `caller` (such as the harness). */
+  readonly caller?: { readonly worker: string; readonly function?: string };
 }
 
 const isFailure = (reply: Answer | ConnectFailure): reply is ConnectFailure =>
@@ -109,7 +111,9 @@ export const withConnect = (
     )
   );
   const layer = Layer.mergeAll(functions, connect).pipe(
-    Layer.provideMerge(testLayer())
+    Layer.provideMerge(
+      testLayer(options.caller === undefined ? {} : { caller: options.caller })
+    )
   );
   return {
     /** Run an effect, usually a `call` of one of the functions, and get its result. */

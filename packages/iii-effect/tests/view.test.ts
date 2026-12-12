@@ -65,6 +65,14 @@ const hook = defineFunction({
   internal: true,
   output: Text,
 });
+const spends = defineFunction({
+  approvalDescribe: "test::spends::describe",
+  description: "Spends something; approval-gate can describe a call of it.",
+  onBehalf: "spends",
+  id: "test::spends",
+  input: Text,
+  output: Text,
+});
 const echo = (spec: typeof show) =>
   implement(spec, (input) => Effect.succeed({ text: input.text }));
 
@@ -111,7 +119,8 @@ await test("a view, a visibility, a read-only and an internal mark become the fu
     echo(show),
     echo(save),
     echo(plain),
-    echo(hook)
+    echo(hook),
+    echo(spends)
   );
   const metadata = (id: string) => field(seen.get(id), "metadata");
   assert.deepEqual(metadata("test::show"), {
@@ -125,6 +134,10 @@ await test("a view, a visibility, a read-only and an internal mark become the fu
   assert.deepEqual(metadata("test::save"), { ui: { visibility: ["app"] } });
   assert.equal(metadata("test::plain"), undefined);
   assert.deepEqual(metadata("test::hook"), { internal: true });
+  assert.deepEqual(metadata("test::spends"), {
+    approval_describe: "test::spends::describe",
+    on_behalf: "spends",
+  });
   assert.deepEqual(metadata("test-worker::ui-read"), { internal: true });
 });
 

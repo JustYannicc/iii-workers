@@ -387,7 +387,7 @@ The session lives in iii's state worker (scope `sessions.<worker>.<name>`, with 
 
 | Export | What it is |
 | --- | --- |
-| `defineFunction` | A function's contract. `request_format` and `response_format` are derived from its schemas. `private: true` lets only the hosting worker call it, for events others observe. `internal: true` keeps plumbing (an observer's or a route's target) out of the engine's default listings, as `<worker>::on-config-change` is. Options `view`, `visibility`, `readOnly`: see [Views](#views). `guard`: the facts it states for the rules, or `{ unguarded: "reason" }`: see [Guard](#guard). |
+| `defineFunction` | A function's contract. `request_format` and `response_format` are derived from its schemas. `private: true` lets only the hosting worker call it, for events others observe. `internal: true` keeps plumbing (an observer's or a route's target) out of the engine's default listings, as `<worker>::on-config-change` is. Options `view`, `visibility`, `readOnly`: see [Views](#views). `approvalDescribe`: the id of the function approval-gate calls to describe a held call in one line, registered as `approval_describe` metadata (see the `person-approval` package). `guard`: the facts it states for the rules, or `{ unguarded: "reason" }`: see [Guard](#guard). |
 | `implement` | Pairs a contract with an Effect handler; `.handler` is the typed handler. |
 | `serve` | A Layer that registers implementations for as long as it lives, and needs what their handlers need. |
 | `layer` | The worker connection, tracing and wide events, as one scoped Layer. Options: `name`, `version`, `description`, `url`, `shutdownGrace`, `telemetry`. |
@@ -403,6 +403,7 @@ The session lives in iii's state worker (scope `sessions.<worker>.<name>`, with 
 | `defineSession` | One wide event for work that spans invocations: `.set`, `.add`, `.close`, `.layer`. See [Sessions](#sessions). |
 | `EvlogLogger` | The current wide event (re-exported from `evlog/effect`). |
 | `IIIWorker` (type) | What `call`, `observe` and `serve` need; `layer` and `testLayer` provide it. |
+| `CurrentInvocation`, `Invocation` (type) | The invocation a handler runs in: its function, id, caller, observer, the call's `metadata`, and `payload`, the input as it arrived before the contract decoded it (what a hook in front of the call saw). `undefined` outside an invocation. |
 | `CallFailed`, `ObserveFailed` | The failures the package adds. `CallFailed` is a schema, so a contract can declare it. |
 | `viewReader`, `viewFiles`, `ViewResource`, `NoSuchView`, `viewUri`, `viewReaderId`, `VIEW_MIME` | A worker's `ui-read` contract and its answer; where views are read from in tests; the `ui://` address and reader id of a view. See [Views](#views). |
 | `iii-effect/contract` | What a contract needs and nothing that needs Node: `defineFunction`, `Facts`, `CallFailed`, `ObserveFailed` and the contract types. A worker's `src/contracts.ts` imports from here, so its console page, views and apps can import the worker's own contracts and call its functions with them. `pnpm check:worker` says when an import could move here; `node scripts/contract-imports.ts` moves it. |
