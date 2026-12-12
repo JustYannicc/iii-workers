@@ -100,6 +100,7 @@ One outside product each, reached as the accounts a person connected through `co
 | [todoist](workers/todoist) | Todoist's tasks, projects, sections, labels and comments as functions, for any Todoist account connected through the connect worker. |
 | [trello](workers/trello) | Trello boards, lists and cards as functions, for any Trello account connected through Connect. |
 | [vercel](workers/vercel) | Vercel projects, deployments and their build logs as functions, for any Vercel account connected through connect. |
+| [withings](workers/withings) | Withings sleep mats, scales and watches as functions, and the Withings source of the health worker, for any Withings account connected through the connect worker. |
 | [zendesk](workers/zendesk) | Zendesk Support tickets, their conversations, views and search as functions, for any Zendesk account connected through the connect worker. |
 | [zoho-people](workers/zoho-people) | Attendance, time logs, leave and holidays in Zoho People as functions, for any Zoho account connected through the connect worker. |
 
