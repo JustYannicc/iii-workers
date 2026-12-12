@@ -73,6 +73,8 @@ const signedBy = (offer: Offer) => {
 };
 
 const keyOf = (quote: string) => `quote:${quote}`;
+/** Where `sweep` remembers the last key it read, so the next run goes on from there. */
+const CURSOR = "sweep:cursor";
 
 const refused = (
   quote: string,
@@ -212,18 +214,30 @@ export const quotes = <R>(options: {
 
   /**
    * Forget quotes past their expiry, so the scope does not grow: at most `limit` quotes read per
-   * run (500 unless given), so one run stays short however large the scope; the next run takes
-   * the rest. The state worker lists keys without paging, so the key list itself is read whole.
-   * Returns how many were forgotten.
+   * run (500 unless given), so one run stays short however large the scope. Each run starts after
+   * the last key the previous one read (kept under `sweep:cursor`, wrapping at the end), so over
+   * enough runs every quote is read. The state worker lists keys without paging, so the key list
+   * itself is read whole. Returns how many were forgotten.
    */
   const sweep = (limit = 500) =>
     Effect.gen(function* sweeping() {
       const now = yield* DateTime.now;
       const { keys } = yield* call(stateKeys, { scope }).pipe(Effect.orDie);
-      let gone = 0;
-      for (const key of keys
+      const quoted = keys
         .filter((k) => k.startsWith("quote:"))
-        .slice(0, limit)) {
+        .toSorted((a, b) => Number(a > b) - Number(a < b));
+      const after = yield* call(stateGet, { key: CURSOR, scope }).pipe(
+        Effect.orDie
+      );
+      const next =
+        typeof after === "string" ? quoted.findIndex((k) => k > after) : 0;
+      const start = Math.max(next, 0);
+      const batch = [...quoted.slice(start), ...quoted.slice(0, start)].slice(
+        0,
+        limit
+      );
+      let gone = 0;
+      for (const key of batch) {
         const value = yield* call(stateGet, { key, scope }).pipe(Effect.orDie);
         const found = Option.getOrUndefined(
           Schema.decodeUnknownOption(Offer)(value)
@@ -237,6 +251,12 @@ export const quotes = <R>(options: {
           );
           gone += 1;
         }
+      }
+      const last = batch.at(-1);
+      if (last !== undefined) {
+        yield* call(stateSet, { key: CURSOR, scope, value: last }).pipe(
+          Effect.orDie
+        );
       }
       return gone;
     });

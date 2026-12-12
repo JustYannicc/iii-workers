@@ -23,8 +23,8 @@ export const describePlaceOrderLive = implementDescription(
   (input: typeof placeOrder.input.Type) => {
     const items = input.lines.reduce((sum, line) => sum + line.quantity, 0);
     const where =
-      input.kind === "delivery" && input.address !== undefined
-        ? `delivered to ${input.address.label}`
+      input.kind === "delivery"
+        ? `delivered to ${input.address?.label ?? "the account's default address"}`
         : `picked up${input.slot.place === undefined ? "" : ` at ${input.slot.place}`}`;
     return `Place an order of ${items} items (${input.lines.length} products) from ${accountOf(input.account)}, ${where}, ${when(input.slot)}, paid by ${input.payment}: ${chf(input.total)} (fees ${chf(input.fees)})`;
   }

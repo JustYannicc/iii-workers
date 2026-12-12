@@ -8,6 +8,7 @@ import { stateGet, stateSet } from "iii-effect/state";
 import {
   addToCart,
   Changed,
+  describePlaceOrder,
   listOrders,
   NeedsPerson,
   NeedsPersonApproval,
@@ -64,6 +65,32 @@ await test("pickup quotes carry the pickup point and no address", async () => {
   assert.equal(result.success.kind, "pickup");
   assert.equal(result.success.address, undefined);
   assert.equal(result.success.slot.place, "Sampletown pickup point");
+});
+
+await test("the approval line says where the order goes, a delivery without an address included", async () => {
+  const result = await withShop(() =>
+    Effect.gen(function* describing() {
+      const delivery = yield* prepared();
+      const pickup = yield* prepared(PICKUP);
+      const { address: _, ...noAddress } = delivery;
+      return yield* Effect.all(
+        [delivery, noAddress, pickup].map((quote) =>
+          call(describePlaceOrder, { arguments: quote }).pipe(
+            Effect.map(({ summary }) => summary)
+          )
+        )
+      );
+    })
+  );
+  assert.ok(result._tag === "Success");
+  const [delivery, noAddress, pickup] = result.success;
+  assert.match(
+    delivery ?? "",
+    /delivered to Example Street 1, 8000 Sampletown/u
+  );
+  assert.match(noAddress ?? "", /delivered to the account's default address/u);
+  assert.doesNotMatch(noAddress ?? "", /picked up/u);
+  assert.match(pickup ?? "", /picked up at Sampletown pickup point/u);
 });
 
 await test("placing from an agent's turn orders exactly the quote, once", async () => {
