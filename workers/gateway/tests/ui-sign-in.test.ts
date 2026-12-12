@@ -110,7 +110,7 @@ await test("a refused call keeps the flow where it was, with the message beside 
   });
 });
 
-await test("closing drops the flow, and an answer that arrives later changes nothing", () => {
+await test("closing drops the flow, and an answer that arrives after closing changes nothing", () => {
   const closed = walk({ provider: "claude", type: "start" }, { type: "close" });
   assert.equal(signInStep(closed, { started: STARTED, type: "started" }), idle);
   assert.equal(

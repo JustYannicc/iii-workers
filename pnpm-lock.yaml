@@ -894,6 +894,9 @@ importers:
       esbuild:
         specifier: ^0.27.7
         version: 0.27.7
+      iii-effect-ui:
+        specifier: workspace:*
+        version: link:../../packages/iii-effect-ui
       lucide-react:
         specifier: ^1.88.0
         version: 1.88.0(@types/react@19.3.3)(react@19.3.1)

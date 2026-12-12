@@ -3,7 +3,16 @@
 import { Effect, Schema } from "effect";
 import { defineSettings, SecretRef } from "iii-effect";
 
+import { BalanceSettings } from "./balance-settings.ts";
+import {
+  HistorySource,
+  HttpOrigin,
+  HttpUrl,
+  historySettings,
+} from "./usage/history-settings.ts";
+
 const InstanceSettings = Schema.Struct({
+  history: Schema.optionalKey(HistorySource),
   labels: Schema.Record(Schema.String, Schema.NonEmptyString)
     .annotate({
       description:
@@ -19,20 +28,12 @@ const InstanceSettings = Schema.Struct({
       "What the instance is called in calls, events and errors. Callers name it; which proxy it is stays here.",
   }),
   trafficUrl: Schema.optionalKey(
-    Schema.String.check(
-      Schema.isPattern(/^https?:\/\/[^\s/]+\/?$/u, {
-        expected: "an http:// or https:// address with no path",
-      })
-    ).annotate({
+    HttpOrigin.annotate({
       description:
-        "Where the front door sends model traffic: the proxy's own address. Absent: the url above, for an instance whose management API is the proxy itself.",
+        "The proxy's traffic origin, as allowed by GATEWAY_INSTANCES. Defaults to the origin of url.",
     })
   ),
-  url: Schema.String.check(
-    Schema.isPattern(/^https?:\/\/[^\s/]+(?:\/[^\s]*)?$/u, {
-      expected: "an http:// or https:// address",
-    })
-  ).annotate({
+  url: HttpUrl.annotate({
     description:
       "Where its management API is: the proxy's own address, or the management front's. /v0/management/ is added.",
   }),
@@ -41,12 +42,17 @@ export type Instance = typeof InstanceSettings.Type;
 
 export const settings = defineSettings({
   description:
-    "The CLIProxyAPI instances gateway reads and relays to, where its front door listens, and the limits on both.",
+    "The CLIProxyAPI instances gateway reads and relays to, where its front door listens, the limits on both, and the proposed shares of new conversations across accounts.",
   schema: Schema.Struct({
+    ...historySettings,
+    balance: BalanceSettings.annotate({
+      description:
+        "The rule and settings for working out proposed shares across each vendor's accounts.",
+    }).pipe(Schema.withDecodingDefaultKey(Effect.succeed({}))),
     instances: Schema.Array(InstanceSettings)
       .annotate({
         description:
-          "The instances, the first one the default. Replacing or adding a proxy is a change here.",
+          "The instances, the first one the default. Origins and secret names must be allowed by GATEWAY_INSTANCES.",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
     connectSeconds: Schema.Int.check(

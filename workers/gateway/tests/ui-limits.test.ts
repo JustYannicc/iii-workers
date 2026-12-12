@@ -75,8 +75,17 @@ await test("the meter is green from 70%, amber from 30%, red below", () => {
 });
 
 await test("times, ages, shares, plans and names read the way the page writes them", () => {
-  assert.equal(whenText("2026-03-16T08:00:00Z", "UTC"), "Mon 08:00");
-  assert.equal(whenText("2026-03-16T08:00:00Z", "Asia/Tokyo"), "Mon 17:00");
+  assert.equal(
+    whenText("2026-03-16T08:00:00Z", { locale: "en-GB", timeZone: "UTC" }),
+    "Mon 08:00"
+  );
+  assert.equal(
+    whenText("2026-03-16T08:00:00Z", {
+      locale: "en-GB",
+      timeZone: "Asia/Tokyo",
+    }),
+    "Mon 17:00"
+  );
   const now = Date.parse("2026-03-14T12:00:00Z");
   assert.equal(agoText(now - 20_000, now), "just now");
   assert.equal(agoText(now - 5 * 60_000, now), "5 min ago");

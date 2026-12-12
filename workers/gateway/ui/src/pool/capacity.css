@@ -1,0 +1,163 @@
+[data-iii-ui="gateway"] .pool-chip-ok {
+  border-color: color-mix(in oklab, var(--pool-emerald-500) 25%, transparent);
+  background-color: color-mix(
+    in oklab,
+    var(--pool-emerald-500) 10%,
+    transparent
+  );
+  color: var(--pool-emerald-700);
+}
+
+[data-iii-ui="gateway"]:is([data-theme="dark"] *) .pool-chip-ok {
+  color: var(--pool-emerald-400);
+}
+
+[data-iii-ui="gateway"] .pool-chip-warn {
+  border-color: color-mix(in oklab, var(--pool-warning) 30%, transparent);
+  background-color: color-mix(in oklab, var(--pool-warning) 10%, transparent);
+  color: var(--pool-warning);
+}
+
+[data-iii-ui="gateway"] .pool-chip-muted {
+  border-color: var(--pool-border);
+  background-color: color-mix(in oklab, var(--pool-muted) 60%, transparent);
+  color: var(--pool-quiet);
+}
+
+[data-iii-ui="gateway"] .pool-capacity-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border-radius: 9999px;
+  border-style: solid;
+  border-width: 1px;
+  padding-inline: 8px;
+  padding-block: 1px;
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+[data-iii-ui="gateway"] .pool-chip-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 9999px;
+  background-color: currentcolor;
+}
+
+[data-iii-ui="gateway"] .pool-meter-good {
+  background-color: var(--pool-emerald-500);
+}
+
+[data-iii-ui="gateway"] .pool-meter-low {
+  background-color: var(--pool-amber-500);
+}
+
+[data-iii-ui="gateway"] .pool-meter-empty {
+  background-color: var(--pool-danger);
+}
+
+[data-iii-ui="gateway"] .pool-capacity-meter {
+  margin-block: 6px;
+  height: 6px;
+  overflow: hidden;
+  border-radius: 9999px;
+  background-color: var(--pool-muted);
+}
+
+[data-iii-ui="gateway"] .pool-meter-fill {
+  height: 100%;
+}
+
+[data-iii-ui="gateway"] .pool-caption {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--pool-quiet);
+}
+
+[data-iii-ui="gateway"] .pool-min-width {
+  min-width: 0px;
+}
+
+[data-iii-ui="gateway"] .pool-weekly-figures {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 6px;
+}
+
+[data-iii-ui="gateway"] .pool-weekly-amount {
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+[data-iii-ui="gateway"] .pool-weekly-percent {
+  margin-left: auto;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+[data-iii-ui="gateway"] .pool-short-figures {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+[data-iii-ui="gateway"] .pool-short-amount {
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+
+[data-iii-ui="gateway"] .pool-health-list {
+  display: grid;
+  min-width: 0px;
+  justify-items: start;
+  gap: 4px;
+}
+
+[data-iii-ui="gateway"] .pool-health-link {
+  border-radius: 9999px;
+}
+
+[data-iii-ui="gateway"] .pool-underlined {
+  text-decoration-line: underline;
+  text-underline-offset: 2px;
+}
+
+[data-iii-ui="gateway"] .pool-verdict-loading {
+  height: 36px;
+  width: 100%;
+  border-radius: var(--radius-pool-skeleton);
+  background-color: var(--pool-accent);
+}
+
+[data-iii-ui="gateway"] .pool-verdict-content {
+  display: grid;
+  min-width: 0px;
+  gap: 4px;
+}
+
+[data-iii-ui="gateway"] .pool-verdict-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+[data-iii-ui="gateway"] .pool-strong-label {
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 600;
+}
+
+[data-iii-ui="gateway"] .pool-caption-pretty {
+  font-size: 12px;
+  line-height: 16px;
+  text-wrap: pretty;
+  color: var(--pool-quiet);
+}

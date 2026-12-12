@@ -4,7 +4,8 @@
     "allowImportingTsExtensions": true,
     "noUncheckedIndexedAccess": true,
     "verbatimModuleSyntax": true,
-    "lib": ["ES2023", "DOM", "DOM.Iterable"]
+    "types": ["node"],
+    "lib": ["ES2024", "DOM", "DOM.Iterable"]
   },
-  "include": ["page.tsx", "src"]
+  "include": ["page.tsx", "src", "fixtures"]
 }

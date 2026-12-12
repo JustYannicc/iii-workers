@@ -2,6 +2,7 @@
 // and header names are the proxy's and the vendors'; every value is made up.
 
 export const OBSERVED_AT = "2026-03-14T15:26:40.045+02:00";
+export const FIXTURE_NOW = Date.parse("2026-03-14T12:00:00Z");
 
 export const claudeSpent = {
   account: "spent@example.com",

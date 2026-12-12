@@ -6,10 +6,13 @@ import { createServer } from "node:http";
 import type { Server, ServerResponse } from "node:http";
 import type { Duplex } from "node:stream";
 
-import { Effect, Layer, Stream } from "effect";
+import { Effect, Layer, Option, Stream } from "effect";
 import { call } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 
+import { BalanceTriggers } from "./balance-triggers.ts";
+import { DestinationNotAllowed } from "./destination-error.ts";
+import { AllowedDestinations, checkTrafficOrigin } from "./destinations.ts";
 import { relayHttp, relayUpgrade } from "./relay.ts";
 import type { Target } from "./relay.ts";
 import { settings } from "./settings.ts";
@@ -20,23 +23,47 @@ import type { TurnFacts } from "./turn-contract.ts";
 type Current = typeof settings.schema.Type;
 
 /** Where the first instance takes traffic, and the limits, from the current settings. */
-const targetOf = (current: Current): Target | undefined => {
+const targetOf = (
+  current: Current,
+  allowed: Effect.Success<typeof AllowedDestinations>
+): Target | DestinationNotAllowed | undefined => {
   const instance: Instance | undefined = current.instances[0];
   if (instance === undefined) {
     return undefined;
+  }
+  const url = checkTrafficOrigin(allowed, instance);
+  if (url instanceof DestinationNotAllowed) {
+    return url;
   }
   return {
     connectMs: current.connectSeconds * 1000,
     idleMs: current.streamIdleSeconds * 1000,
     instance: instance.name,
     totalMs: current.streamTotalMinutes * 60_000,
-    url: new URL(instance.trafficUrl ?? instance.url),
+    url,
   };
 };
 
-const noInstance = (res: ServerResponse) => {
+const refusalBody = (failure: DestinationNotAllowed | undefined) =>
+  JSON.stringify(
+    failure === undefined
+      ? { error: "front door: no instance is configured" }
+      : {
+          error: {
+            _tag: failure._tag,
+            field: failure.field,
+            instance: failure.instance,
+            message: failure.message,
+          },
+        }
+  );
+
+const refuse = (
+  res: ServerResponse,
+  failure: DestinationNotAllowed | undefined
+) => {
   res.writeHead(503, { "content-type": "application/json" });
-  res.end(JSON.stringify({ error: "front door: no instance is configured" }));
+  res.end(refusalBody(failure));
 };
 
 const splitListen = (listen: string) => {
@@ -82,11 +109,16 @@ export const frontDoorLayer = Layer.effectDiscard(
   Effect.gen(function* frontDoor() {
     const context = yield* Effect.context<IIIWorker | CurrentSettings>();
     const runFork = Effect.runForkWith(context);
-    let current = yield* settings.get;
+    const balancer = Option.getOrUndefined(
+      yield* Effect.serviceOption(BalanceTriggers)
+    );
+    const allowed = yield* AllowedDestinations;
+    let target = targetOf(yield* settings.get, allowed);
     let door: Door | undefined;
 
     // A turn's record must never hold up or break the relay: it is sent after the answer, and a
-    // failure to record is logged, not passed on.
+    // failure to record is logged, not passed on. A model turn brings the account's new limit
+    // figures, so the balancer works the shares out again (turns that come together, once).
     const record = (facts: TurnFacts) => {
       runFork(
         call(turn, facts).pipe(
@@ -95,6 +127,22 @@ export const frontDoorLayer = Layer.effectDiscard(
           )
         )
       );
+      if (
+        balancer !== undefined &&
+        (facts.model !== undefined ||
+          facts.status === 429 ||
+          (facts.websocket &&
+            facts.status === 101 &&
+            facts.outcome === "completed"))
+      ) {
+        runFork(balancer.nudge(facts.instance, "turn"));
+      }
+    };
+    // A request after a quiet spell: stale shares are worked out again, without holding it up.
+    const arrived = (instance: string) => {
+      if (balancer !== undefined) {
+        runFork(balancer.request(instance));
+      }
     };
 
     /** A front door on `listen`, or undefined when it cannot listen there (logged). */
@@ -116,11 +164,11 @@ export const frontDoorLayer = Layer.effectDiscard(
         }
         const sockets = new Set<Duplex>();
         const next = createServer((req, res) => {
-          const target = targetOf(current);
-          if (target === undefined) {
-            noInstance(res);
+          if (target === undefined || target instanceof DestinationNotAllowed) {
+            refuse(res, target);
             return;
           }
+          arrived(target.instance);
           relayHttp(req, res, target, record);
         });
         next.on("connection", (socket: Duplex) => {
@@ -130,11 +178,14 @@ export const frontDoorLayer = Layer.effectDiscard(
           });
         });
         next.on("upgrade", (req, socket, head) => {
-          const target = targetOf(current);
-          if (target === undefined) {
-            socket.destroy();
+          if (target === undefined || target instanceof DestinationNotAllowed) {
+            const body = refusalBody(target);
+            socket.end(
+              `HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: ${Buffer.byteLength(body)}\r\n\r\n${body}`
+            );
             return;
           }
+          arrived(target.instance);
           relayUpgrade(req, socket, head, target, record);
         });
         // No request or header timeout of Node's own: the relay's limits decide.
@@ -161,7 +212,7 @@ export const frontDoorLayer = Layer.effectDiscard(
     // The first value is the current one, then every accepted change.
     const follow = (next: Current) =>
       Effect.gen(function* moveIfNeeded() {
-        current = next;
+        target = targetOf(next, allowed);
         if (next.listen === (door?.listen ?? "")) {
           return;
         }

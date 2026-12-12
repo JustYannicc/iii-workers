@@ -1,6 +1,6 @@
 import { Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
-import { layer, runMain, serve } from "iii-effect";
+import { consolePage, layer, runMain, serve } from "iii-effect";
 
 import manifest from "../package.json" with { type: "json" };
 import {
@@ -11,7 +11,12 @@ import {
   signInStartLive,
   signInStatusLive,
 } from "./account-actions.ts";
-import { consoleUiLayer, uiContentLive } from "./console-ui.ts";
+import { AccountEmails } from "./accounts.ts";
+import { balanceExplainLive, balanceSharesLive } from "./balance-handlers.ts";
+import { balanceRunLive } from "./balance-run.ts";
+import { balanceStoreLayer } from "./balance-store.ts";
+import { balanceTriggersLayer } from "./balance-triggers.ts";
+import { destinationsCheckLayer } from "./destinations.ts";
 import { frontDoorLayer } from "./front-door.ts";
 import {
   accountsListLive,
@@ -22,6 +27,18 @@ import {
 import { ManagementKeys } from "./management.ts";
 import { settings } from "./settings.ts";
 import { conversation, turnLive } from "./turns.ts";
+import {
+  historyStatusLive,
+  usageAccountsLive,
+  usageForecastLive,
+  usageOverviewLive,
+  usageSeriesLive,
+} from "./usage/history-handlers.ts";
+import {
+  HistoryJobs,
+  historyStartupLayer,
+  historySyncLive,
+} from "./usage/history-sync.ts";
 
 // The fetch this process started with. Once connected, the iii SDK wraps globalThis.fetch to trace
 // every request with its full URL, query included, and an account's name in a models request
@@ -30,7 +47,7 @@ const unwrappedFetch = globalThis.fetch;
 
 // The SDK copies every function's input and output into its traces. A sign-in's input is the
 // address the vendor sent the browser back to, with its one-time code in it.
-process.env.III_DISABLE_TRACE_PAYLOADS ??= "1";
+process.env.III_DISABLE_TRACE_PAYLOADS = "1";
 const http = FetchHttpClient.layer.pipe(
   Layer.provide(Layer.succeed(FetchHttpClient.Fetch)(unwrappedFetch))
 );
@@ -38,32 +55,50 @@ const http = FetchHttpClient.layer.pipe(
 // The worker's name is the package name; the engine address comes from III_URL, else the local default.
 const worker = layer({
   description:
-    "The model front door: relays model traffic to CLIProxyAPI and records each turn, and reads its accounts with their limits, models and usage.",
+    "The model front door: relays model traffic to CLIProxyAPI and records each turn, reads its accounts with their limits, models and usage, and shows proposed shares of new conversations across accounts.",
   name: manifest.name,
   version: manifest.version,
 });
 
 runMain(
   Layer.mergeAll(
-    serve(
-      statusLive,
-      accountsListLive,
-      modelsListLive,
-      usageReadLive,
-      turnLive,
-      setEnabledLive,
-      removeAccountLive,
-      signInStartLive,
-      signInFinishLive,
-      signInStatusLive,
-      signInCancelLive,
-      uiContentLive
+    destinationsCheckLayer,
+    historyStartupLayer.pipe(
+      Layer.provide(
+        serve(
+          statusLive,
+          accountsListLive,
+          modelsListLive,
+          usageReadLive,
+          turnLive,
+          setEnabledLive,
+          removeAccountLive,
+          signInStartLive,
+          signInFinishLive,
+          signInStatusLive,
+          signInCancelLive,
+          balanceSharesLive,
+          balanceExplainLive,
+          balanceRunLive,
+          historyStatusLive,
+          historySyncLive,
+          usageAccountsLive,
+          usageForecastLive,
+          usageOverviewLive,
+          usageSeriesLive
+        )
+      )
     ),
     frontDoorLayer,
-    consoleUiLayer
+    consolePage(new URL("../ui/dist/", import.meta.url))
   ).pipe(
+    // The balancer's triggers: the front door and the account writes nudge it.
+    Layer.provide(balanceTriggersLayer()),
+    Layer.provide(HistoryJobs.layer),
+    Layer.provide(balanceStoreLayer),
     Layer.provide(conversation.layer),
     Layer.provide(ManagementKeys.layer),
+    Layer.provide(AccountEmails.layer),
     Layer.provide(http),
     Layer.provide(settings.layer),
     Layer.provide(worker)

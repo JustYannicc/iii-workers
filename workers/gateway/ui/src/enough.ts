@@ -7,7 +7,7 @@ import { labName, planName } from "./format.ts";
 import { accountWindow, hasWindow, limitsRead, poolWindows } from "./limits.ts";
 import type { PooledWindow } from "./limits.ts";
 import type { Account } from "./types.ts";
-import { labVerdict, noForecast } from "./verdict.ts";
+import { blockedOf, labVerdict, noForecast } from "./verdict.ts";
 import type { ForecastVerdict, LabVerdict } from "./verdict.ts";
 
 export interface EnoughRow {
@@ -40,11 +40,13 @@ const rank = (lab: string) => {
   return at === -1 ? LAB_ORDER.length : at;
 };
 
+/** Two labs in the page's order. */
+export const byLab = (a: string, b: string) =>
+  rank(a) - rank(b) || a.localeCompare(b);
+
 /** The labs that have accounts, in the page's order. */
 export const labsOf = (accounts: readonly Account[]) =>
-  [...new Set(accounts.map((account) => account.kind))].toSorted(
-    (a, b) => rank(a) - rank(b) || a.localeCompare(b)
-  );
+  [...new Set(accounts.map((account) => account.kind))].toSorted(byLab);
 
 export const enoughRows = (
   accounts: readonly Account[],
@@ -91,6 +93,7 @@ export const enoughRows = (
         forecast(lab) ??
         labVerdict(
           {
+            ...blockedOf(serving, now),
             accounts: members.length,
             available,
             backAt,

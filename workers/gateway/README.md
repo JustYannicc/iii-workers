@@ -2,18 +2,42 @@
 
 **Where it sits.** iii's `llm-router` and `provider-*` workers are the model layer; this worker does not replace them. The front door is the address their requests go to: a provider's `api_url`. So any worker that calls `router::*`, one pulled from the registry included, gets the subscriptions behind CLIProxyAPI without being changed.
 
-The model front door for an iii engine, in front of [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI). Two jobs:
+The model front door for an iii engine, in front of CLIProxyAPI. [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI)
 
 - **The front door** listens on an address of its own and relays model traffic to the proxy, byte for byte: any path, streams and WebSockets included. iii's `llm-router` providers, coding tools and other programs call it as they would call the proxy, so nothing on the engine signs in to a subscription itself. Each request is recorded as one call of `gateway::turn`, with the caller, model, outcome, timings and tokens, never the text.
 - **Reads** of the proxy's management API: the subscription accounts it holds, how much of every account's limits is used and when they reset, the models it serves, and the requests each account served. GET only; nothing here can change a proxy.
 
-Steering accounts and reading the proxy's usage feed come later.
+- **Balancing** proposes shares of new conversations across each vendor's accounts based on what each has left and when it resets. The Models page shows the proposed shares and the current proxy weights. [Balancing](#balancing)
+
+The Models page reads retained usage from a gateway-owned store when a CPA Manager Plus history source is configured.
 
 ## Install
 
 ```sh
 iii call compose::add worker=gateway
 ```
+
+Set `GATEWAY_INSTANCES` in the worker's environment to a JSON object keyed by instance name. Each entry can allow a management origin and its secret names, a history origin and its secret names, and a traffic origin. Origins include the scheme, host and any port. Omit a route to disable it. List names without the `secret://` prefix. When the variable is unset or does not decode, every route is refused and the worker warns once at start with the code `gateway_instances_missing` or `gateway_instances_invalid`, never the value.
+
+```json
+{
+  "main": {
+    "management": {
+      "origin": "https://proxy.example.com",
+      "secrets": ["CLIPROXY_MANAGEMENT_KEY"]
+    },
+    "history": {
+      "origin": "https://history.example.com",
+      "secrets": ["MANAGER_PLUS_ADMIN_KEY"]
+    },
+    "trafficOrigin": "https://proxy.example.com"
+  }
+}
+```
+
+For usage history, set `GATEWAY_HISTORY_ID_KEY` to a random 32-byte secret encoded as 64 hexadecimal characters. Generate it once, for example with `openssl rand -hex 32`, and keep it stable across restarts and restores so new imports can match retained rows. The worker keeps `history.sqlite` in `GATEWAY_DATA_DIR`, which defaults to `~/.local/share/iii-workers/gateway`. Move an existing file with the worker stopped. On first open, the gateway rekeys older rows and removes the old refusal fingerprints. Allow disk space for SQLite to rebuild the file.
+
+The balancer always permits `gateway::balance::shares`. Set `GATEWAY_BALANCE_RULES` to a comma-separated list of additional function IDs the balancer may call.
 
 ## Quickstart
 
@@ -41,6 +65,12 @@ Entry `gateway` in iii's configuration worker. A change applies to the next call
 | `streamIdleSeconds` | `120` | How long an answer may be silent before it is cut |
 | `streamTotalMinutes` | `25` | The longest one answer may stream |
 | `requestSeconds` | `15` | How long one management read may take before it fails as unreachable |
+| `timeZone` | Worker host time zone, or `UTC` | IANA time zone for calendar days, forecasts and timestamps on the Models page. |
+| `historyReconcileDays` | `35` | Completed days in the configured time zone checked for backdated events. Zero disables reconciliation. |
+| `historyReconcileRequests` | `40` | Maximum Manager Plus requests per reconciliation run. |
+| `historyStaleMinutes` | `10` | Age at which a history read starts a sync. |
+| `historyPricesUrl` | `https://models.dev/api.json` | Model catalogue for estimated cost. |
+| `balance` | see [Balancing](#balancing) | Proposed shares of new conversations across each vendor's accounts |
 
 ```json
 {
@@ -51,6 +81,10 @@ Entry `gateway` in iii's configuration worker. A change applies to the next call
         "name": "main",
         "url": "https://proxy.example.com",
         "managementKey": "secret://CLIPROXY_MANAGEMENT_KEY",
+        "history": {
+          "url": "https://history.example.com",
+          "adminKey": "secret://MANAGER_PLUS_ADMIN_KEY"
+        },
         "labels": { "0123456789abcdef": "claude-work" }
       }
     ]
@@ -60,17 +94,35 @@ Entry `gateway` in iii's configuration worker. A change applies to the next call
 
 `url` is where `/v0/management/` is answered (a trailing `/v0/management` is ignored): the proxy itself, with `remote-management.allow-remote: true` and a key set, or a management front that forwards `/v0/management/` with its own copy of the proxy's key, such as CPA Manager Plus (then `managementKey` is the front's admin key). Store the key in iii's `secrets` worker with `gateway` among its consumers.
 
+The first instance is the default. The front door uses its `trafficUrl` or the origin of its `url`. The worker checks the configured origin and secret name against `GATEWAY_INSTANCES` before resolving a secret or opening a connection. `DestinationNotAllowed` names the instance and the setting to correct. The front door returns this error with HTTP 503.
+
 **A refused key is not sent twice.** CLIProxyAPI bans an address for 30 minutes after 5 refused management keys. Until the proxy has accepted a key, the worker sends it on one request at a time, however many calls arrive together. After a 401 it keeps a hash of that key for 30 minutes and answers `ManagementRefused` with `remembered: true` without sending it; a rotated key is tried at once. A 403 means the proxy refuses management from this address (remote management off, or a ban); its reason is passed on.
 
 **A private certificate authority:** Node does not read the system's trust store by default. Start the worker with `NODE_OPTIONS=--use-system-ca` or `NODE_EXTRA_CA_CERTS=<file>` when the instance's certificate comes from one.
+
+## Usage history
+
+Set an instance's optional `history.url` to the CPA Manager Plus panel base URL and grant `gateway` access to the secret named by `history.adminKey`. The secret holds the Manager Plus admin key. After a 401 or 403, the gateway remembers the refusal in memory until the setting or secret value changes or the worker restarts.
+
+An import starts after startup configuration arrives. The next Models read after `historyStaleMinutes` starts a background sync and returns the rows already saved. A failed attempt also starts the staleness clock. The first import pages backward in batches of 5,000 until the source is exhausted. Each committed page saves its cursor with its rows. Each incremental sync revisits the last covered day to pick up late arrivals. Stale reads also compare counts on the last `historyReconcileDays` completed days in the configured time zone. A completed sweep waits a day before it runs again. The gateway asks for `events_page.limit: 1` to read `events.total_count` without timeline percentiles. Each run makes at most `historyReconcileRequests` reconciliation requests. A retry resumes the saved day and page cursor, even when that day has aged out of the current window. A day with a different count is reread to add missing events. A deletion and insertion that cancel each other on the same day stay undetected. Status exposes the first and last observed request, row counts by month in the configured time zone, the last completed sync and the last error. Manager Plus offers timestamp-ordered event pagination and the bounded count. [Pagination](https://github.com/cpamp-hq/cpamp/blob/e188cd8ac4a9ef7a9875d37480a301f29997905d/apps/manager-server/internal/repository/usageevent/analytics.go#L2604-L2625) · [Count](https://github.com/cpamp-hq/cpamp/blob/e188cd8ac4a9ef7a9875d37480a301f29997905d/apps/manager-server/internal/service/monitoring/service.go#L1323-L1335)
+
+The gateway uses SQLite in its own process. In iii 0.27.1, another worker in the same namespace can query any named connection of the stock database worker, including a connection with payload tracing disabled. The SQLite database stores deduplicated events, daily totals by lab, model and account, and hourly totals by lab. Changing `timeZone` groups retained events by the new calendar days without reimporting them. The importer uses HMAC-SHA-256 for both forms of event ID and for account identifiers other than the proxy's 16-character lowercase hex indexes. It keys the previous digests so existing rows still match on reimport. It keeps model and provider names up to 100 characters containing only letters, digits, `.`, `_`, `-`, `:` and `/`. It hashes other names and groups their usage under unknown names. The daily models.dev refresh retains the last successful catalogue, and the estimated cost counts requests with unknown prices separately. Usage projections use the observed requests, tokens and prices. Capacity forecasts require historical quota readings.
+
+Manager Plus records each proxy attempt, including front-door traffic. The importer counts those attempts once. The gateway keeps balance emails in memory from the latest account read.
 
 ## Functions
 
 | Function | Input | Returns | Fails with |
 | --- | --- | --- | --- |
 | `gateway::status` | `{ "instance"?: string }` | version, commit, build date, `usageStatistics`, `routingStrategy`, accounts counted by vendor | any read failure |
-| `gateway::accounts::list` | `{ "instance"?: string }` | every account: `label`, `index`, `kind`, `plan`, `enabled`, `available`, `status`, `cooldowns`, `lastError`, `nextRetryAt`, `limits`, `modelLimits` | any read failure |
+| `gateway::accounts::list` | `{ "instance"?: string }` | every account: `label`, `email?`, `index`, `kind`, `plan`, `enabled`, `available`, `status`, `cooldowns`, `lastError`, `nextRetryAt`, `limits`, `modelLimits` | any read failure |
 | `gateway::models::list` | `{ "instance"?: string }` | the models, each with its vendors and number of accounts | any read failure |
+| `gateway::usage::overview` | `{ from, to, instance? }` | daily lab totals, the previous period, hourly patterns and recent failure counts | `HistoryReadFailure`, `DestinationNotAllowed` |
+| `gateway::usage::series` | `{ from, to, instance? }` | daily model totals by lab | `HistoryReadFailure`, `DestinationNotAllowed` |
+| `gateway::usage::forecast` | `{ from, to, instance? }` | projections for requests, tokens and estimated API cost | `HistoryReadFailure`, `DestinationNotAllowed` |
+| `gateway::usage::accounts` | `{ from, to, instance?, cursor? }` | paged daily usage per account | `HistoryReadFailure`, `DestinationNotAllowed` |
+| `gateway::history::status` | `{ instance? }` | configured source, retention, import counts and sync status | `HistoryReadFailure`, `DestinationNotAllowed` |
+| `gateway::history::sync` | `{ instance? }` | number of new rows imported | `HistoryReadFailure`, `DestinationNotAllowed`. Internal. |
 | `gateway::usage::read` | `{ "instance"?: string }` | per account: requests succeeded and failed since the proxy started, and per 10 minutes for the last 200 minutes | any read failure |
 | `gateway::accounts::set-enabled` | `{ "index": string, "enabled": boolean, "instance"?: string }` | `{ index, enabled }` | a read failure, `AccountNotFound` |
 | `gateway::accounts::remove` | `{ "index": string, "instance"?: string }` | `{ index, removed }` | a read failure, `AccountNotFound` |
@@ -79,6 +131,9 @@ Entry `gateway` in iii's configuration worker. A change applies to the next call
 | `gateway::sign-in::status` | `{ "state", "instance"? }` | `{ status, error? }` | any read failure |
 | `gateway::sign-in::cancel` | `{ "state", "instance"? }` | `{ cancelled }` | any read failure |
 | `gateway::turn` | one turn's facts | `{}` | private: only the worker calls it, once per relayed request; observe it to react to turns |
+| `gateway::balance::shares` | `{ accounts, now, settings }` | per vendor: `even`, and per account `share`, `weight`, `reason`, `why`, `left?`, `resetsAt?`, `until?` | nothing: pure |
+| `gateway::balance::explain` | `{ "instance"?: string }` | `{ instance, issue?, vendors }`. Each vendor has a mode, account shares, proposed weights, `proxyWeight`, reasons, `workedOutAt` and `trigger` | `UnknownInstance`, `BalanceFailed` |
+| `gateway::balance::run` | `{ "trigger": string[], "instance"?: string }` | `{ instance, vendors, issue?, nextAt? }` | a read failure or `BalanceFailed`. The balancer's triggers call it. |
 
 `instance` is a name from the settings; without it the first instance is read. An account is named by its `index` from `gateway::accounts::list`; the proxy's file name for it, which holds the email, is looked up there and sent only to the proxy.
 
@@ -86,9 +141,9 @@ Entry `gateway` in iii's configuration worker. A change applies to the next call
 
 ## The accounts page
 
-The worker puts a page into iii's console, **Models**, the way a stock worker does: `ui/` is built with `@iii-dev/console-ui` (`node ui/build.mjs`; `pnpm pack-worker` runs it), and an internal function of the worker serves `ui/dist` to the console through `ade::ui::asset`. It shows, per lab, whether there are enough accounts (health, weekly and 5-hour left, the age of the readings, and a verdict), each account with its limit windows, and turning accounts off and on, removing them and signing new ones in. A capacity forecast, banked resets and usage history are not on it yet: nothing records the readings over time.
+The worker puts a page into iii's console, **Models**, the way a stock worker does: `ui/` is built with `@iii-dev/console-ui` (`node ui/build.mjs`; `pnpm pack-worker` runs it), and an internal function of the worker serves `ui/dist` to the console through `ade::ui::asset`. It shows account health, current limits, proposed shares and proxy weights, and has controls for turning accounts on or off, removing them and signing them in. With a CPA Manager Plus history source, Models shows recorded requests, tokens, estimated API cost, hourly patterns, recent failures and usage by lab, model and account. Its usage projections use recorded activity. A forecast of future quota capacity needs historical quota readings.
 
-**Read failures:** `UnknownInstance` (no instance by that name, or none configured), `KeyUnavailable` (the key's `secret://` reference did not resolve), `ManagementRefused` (401 or 403), `InstanceUnreachable` (no connection, an address that is no URL, or no full answer within `requestSeconds`), `UnexpectedAnswer` (another status, or a body that is not CLIProxyAPI v8.1's).
+**Read failures:** `UnknownInstance` (no instance by that name, or none configured), `DestinationNotAllowed` (the instance's origin or secret name is outside `GATEWAY_INSTANCES`), `KeyUnavailable` (the key's `secret://` reference did not resolve), `ManagementRefused` (401 or 403), `InstanceUnreachable` (no connection, an address that is no URL, or no full answer within `requestSeconds`), `UnexpectedAnswer` (another status, or a body that is not CLIProxyAPI v8.1's).
 
 ### Limits
 
@@ -106,9 +161,42 @@ The worker puts a page into iii's console, **Models**, the way a stock worker do
 
 Claude subscription answers carry the weekly window (`7d`) and the overall status, and on some models a further weekly window such as `7d_oi`; a `5h` window is read when the vendor sends one. Codex answers carry `x-codex-primary-used-percent`, `-window-minutes`, `-reset-at` and `-reset-after-seconds`, and the same for `secondary`; which window is the week is told by its minutes (10080), not its name, and a plan with one window reports the other as 0 minutes. Codex also sends credits (`x-codex-credits-*`) and its active limit, kept in `signals`.
 
-### What is never returned
+### Account privacy
 
-The proxy's account list also holds email addresses, file paths, account ids and, for API keys from its config, the key itself. The worker decodes an allowlist of fields, so none of them reaches a result or a wide event. Accounts are named by the instance's `labels` setting, else `<kind>-<first 6 of index>`; `index` is the proxy's own hash for the account. A vendor error keeps its type and message, with email addresses replaced by `[email]`.
+`gateway::accounts::list`, `gateway::usage::accounts` and `gateway::balance::explain` return available account emails for the Models page and for agents. Account emails stay out of events, logs, traces and stored history. The worker also keeps the proxy's file paths, raw account IDs and API keys out of function results and wide events. Each account has a label from the instance's `labels` setting or defaults to `<kind>-<first 6 of index>`. The `index` is the proxy's hash for the account. A vendor error keeps its type and message, with email addresses replaced by `[email]`.
+
+## Balancing
+
+**The rule.** Per vendor, each account's share of new conversations is `left ÷ time`, normalised over the vendor's accounts: `left` is one minus what is used of the account's longest limit window (by its minutes, else its name: Claude's `7d`, Codex's `primary` of 10080 minutes); `time` is the time until that window resets, at least `minTimeSeconds`. An account about to reset with something left gets most new conversations; one with a week ahead gets few, so it is still there when the others are spent. An account that is used up, refused (`rejected` in any of its own windows), cooling down, turned off or unavailable gets no share until it comes back. A reading is valid when it has a time and its window has not reset since; one invalid reading makes the whole vendor even (`unknown: even`), and the account's next answer is its new reading. Per-model windows (such as Claude's `7d_oi`) never count.
+
+A weight is the share as a whole number out of 100. Only an account skipped by a pin or held in reserve may have weight 0. The gateway validates the accounts and weights for every vendor before keeping the rule's result.
+
+`watch` works out and displays the proposed shares alongside the weights read from the proxy. It writes nothing to the proxy.
+
+**When it runs.** Nothing runs on an interval. The shares are worked out after a model turn through the front door (turns that arrive within 2 seconds of each other are one run, so a burst costs one read of the accounts), after `set-enabled`, `remove` or a sign-in that finished ok, at one timer set for the earliest future reset or cooldown end (replaced on every run), when a request arrives and the last run is older than `staleMinutes` (the request is not held up), when the `balance` settings change, and when the worker starts.
+
+| `balance` setting | Default | What it does |
+| --- | --- | --- |
+| `mode` | `{}` | Set each vendor to `off` to skip it or `watch` to work out and keep its shares. The default is `watch`. |
+| `rule` | `gateway::balance::shares` | Function with the same input and output as the built-in rule. A rule outside `GATEWAY_BALANCE_RULES` falls back to `gateway::balance::shares` and the Models page shows why. |
+| `window` | `long` | `long`: the longest window an account reports; `short`: the shortest |
+| `minTimeSeconds` | `60` | The least the time to a reset counts as |
+| `unknown` | `even` | An account without a valid reading: `even` shares the vendor evenly; `average` gives only that account the average share |
+| `planSize` | `false` | Multiply what is left by the plan's size (20 for a Max 20x plan, else 1) |
+| `reservePercent` | `0` | No share for an account with less than this percent left |
+| `pins` | `{}` | Per account index: a fixed share in percent, or `skip` |
+| `staleMinutes` | `10` | A request after this long without a run starts one |
+
+```json
+{
+  "balance": {
+    "mode": { "claude": "watch", "codex": "off" },
+    "pins": { "0123456789abcdef": "skip" }
+  }
+}
+```
+
+The gateway keeps the latest result for each instance and vendor at `latest/<instance>/<vendor>` in iii's `gateway.balance` state scope. It names accounts by index and label.
 
 ## The front door
 
@@ -119,8 +207,10 @@ It listens on `listen` and relays every request to the first instance's `traffic
 - **No key of its own.** The caller's key (`Authorization` or `x-api-key`) passes through and the proxy checks it. So a caller needs a client key of the proxy, as it would to call the proxy directly.
 - **Limits** (settings): connecting (`connectSeconds`), silence once an answer has started (`streamIdleSeconds`; the wait for its first byte counts only against the total), one answer in total (`streamTotalMinutes`). A WebSocket has the same idle and total limits, on traffic in either direction. A caller that hangs up closes the request to the proxy at once, so the vendor stops too.
 - **Each turn is recorded** after it ends, as one call of `gateway::turn`: one trace and one wide event on the engine. It holds the caller's key as `key-<first 6 of its SHA-256>`, the user agent's first word, the conversation (the tool's thread id, hashed, when it sends one), path, status, outcome, time to the first byte, duration, the model and tokens read from the answer, and the proxy's `X-Cpa-Trace-Id`. Model and tokens are read from a copy of the answer (decompressed first when the proxy compressed it): only the `model` and `usage` fields, for Anthropic Messages, OpenAI Responses and Chat Completions, streamed or whole. No text of a request or an answer is kept or logged. A record that cannot be sent never holds up or breaks the relay.
+- **A caller's priority** enters as the request header `X-Signalbox-Priority: high | normal | low`. The front door takes it off before relaying and records it on `gateway::turn` as `priority` (another word is not recorded). It does not affect routing.
+- **Conversations stay on their account** through the proxy's session affinity, keyed by the caller's own session headers, which pass through unchanged: `X-Claude-Code-Session-Id`, Claude Code's `metadata.user_id`, `Session-Id` (Codex), `X-Session-ID`, `X-Session-Affinity`, `X-Client-Request-Id`, then fields of the body. A caller without a session id of its own should send `X-Session-ID` with a stable conversation id; without one the proxy falls back to hashing the conversation's content.
 - **One wide event per conversation** as well: its model turns and failures add up (turns, failures, tokens, time) and come out when it has been quiet for an hour. A caller that sends no thread id has one conversation per key and tool.
-- **Which account served a turn** is not in the proxy's answer; it comes with the proxy's usage feed, later.
+- **Which account served a turn** is available for imported usage where Manager Plus recorded the account.
 
 ### iii's own models through it
 
@@ -160,12 +250,16 @@ Writes: `PATCH /auth-files/status` (`set-enabled`), `DELETE /auth-files?name=<on
 
 ## Permissions
 
-The four reads only read, so agents may call them; they show which accounts exist and how much each has used. The writes are for a person on the accounts page, and `iii-permissions.yaml` denies them to agents: a removed account's sign-in is gone. The function that serves the page's files is internal; only the console calls it. `gateway::turn` is private: only the worker itself calls it. `gateway::on-config-change` re-reads the settings when the configuration worker reports a change; agents may not call it.
+The default policy in `agent-guard` allows reads and the pure `gateway::balance::shares` rule. The account list, usage drilldown and balancing explanation show the person's own accounts so an agent can work from the same view, and these reads contain no tokens or keys. The Models page offers account changes and sign-in. The worker's internal functions are also denied to agents.
 
 ## Observability
 
 A sign-in's input carries a one-time code, so the worker turns off the SDK's copies of function inputs and outputs in its traces (`III_DISABLE_TRACE_PAYLOADS`). A refusal's reason has file names, host paths, codes and email addresses removed before it is returned or logged.
 
 Each read is one wide event under `gateway`: the instance's name and the accounts by label, with vendor, availability and percent used, or request counts. The address, the key and account emails are never on it. Effect's HTTP client also records one span per request in the engine's traces, with the URL; the account named in a models request is redacted there, and the Authorization header is never recorded.
+
+When a balancing run fails, subsequent nudges wait 2 seconds before retrying. The delay doubles after each failure up to 5 minutes and clears after a successful run.
+
+Each balancer run is one `gateway::balance::run` wide event: the trigger, each vendor's mode, each account's proposed weight and reason by gateway account label, and when it runs next. The proxy's file names go only to the proxy.
 
 Each relayed turn is a `gateway::turn` wide event (`gateway.turn`, the facts above), and each conversation one `conversation` session event with the sums. The front door's record of a request is a trace of its own: iii's stock providers send no trace context with their requests (see [docs/upstream.md](https://github.com/JustYannicc/iii-workers/blob/main/docs/upstream.md)), so a harness turn and its `gateway::turn` are two traces, matched by time and model. The harness's own trace carries the model and `gen_ai.usage.*` tokens as well.

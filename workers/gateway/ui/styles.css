@@ -1,58 +1,206 @@
-/*
- * The gateway's console page (the style asset gateway/styles.css), every rule scoped under
- * [data-iii-ui="gateway"]. Chrome comes from @iii-dev/console-ui; this is the page's own
- * layout — the capacity rows, meters, logo tiles — on the console's tokens. Pane width is read
- * with @container (every PageShell is one), never the viewport.
- */
+@import "./src/pool/capacity.css";
+@import "./src/pool/capacity-table.css";
+@import "./src/pool/heatmap.css";
+@import "./src/pool/breakdown.css";
+@import "./src/pool/chart.css";
+@import "./src/pool/outlook.css";
+@import "./src/pool/month.css";
+@import "./src/pool/overview.css";
+@import "./src/management-shared.css";
+@import "./src/management.css";
 
-/* Lab identity only, never state: a lab without a logo gets its initial on its ink. The logo
-   tiles are white in both themes, because the logos are drawn for a light ground. */
+/* Keep the native meter in the accessibility tree while the existing track draws it. */
+[data-iii-ui="gateway"] .gateway-meter {
+  position: relative;
+}
+[data-iii-ui="gateway"] .gateway-meter > meter {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  pointer-events: none;
+}
+
 [data-iii-ui="gateway"] {
-  --gw-tile: #fff;
-  --gw-tile-ink: #111;
-  --gw-lab-claude: #d97757;
-  --gw-lab-codex: #10a37f;
-  --gw-lab-xai: #c9c9c9;
+  --pool-bg: #fff;
+  --pool-bg-dark: #0a0a0a;
+  --pool-fg: #111;
+  --pool-fg-dark: #ededed;
+  --pool-muted: #fafafa;
+  --pool-muted-dark: #111;
+  --pool-quiet: #666;
+  --pool-quiet-dark: #9a9a9a;
+  --pool-border: #eaeaea;
+  --pool-border-dark: #242424;
+  --pool-accent: #f5f5f5;
+  --pool-accent-dark: #1a1a1a;
+  --pool-danger: #b4261a;
+  --pool-danger-dark: #e0726a;
+  --pool-warning: #99651a;
+  --pool-warning-dark: #d6aa65;
+  --pool-white: #fff;
+  --pool-black: #111;
+  --lab-codex: #10a37f;
+  --lab-codex-dark: #14ae86;
+  --lab-claude: #d97757;
+  --lab-claude-dark: #d2704e;
+  --lab-kimi: #0560cf;
+  --lab-kimi-dark: #3e8ae0;
+  --lab-xai: color-mix(in srgb, var(--pool-fg) 55%, transparent);
+  --pool-emerald-400: oklch(76.5% 0.177 163.223);
+  --pool-emerald-500: oklch(69.6% 0.17 162.48);
+  --pool-emerald-600: oklch(59.6% 0.145 163.225);
+  --pool-emerald-700: oklch(50.8% 0.118 165.612);
+  --pool-amber-500: oklch(76.9% 0.188 70.08);
+  --radius-pool-skeleton: 4px;
+  --radius-pool-sm: 5px;
+  --radius-pool-md: 6px;
+  --radius-pool-lg: 8px;
+  --radius-pool-indicator: 2px;
+  --shadow-pool-lab-tile: 0 0 0 1px
+    color-mix(in srgb, var(--pool-black) 10%, transparent);
+  --shadow-pool-lab-tile-dark: 0 0 0 1px
+    color-mix(in srgb, var(--pool-white) 10%, transparent);
+  --pool-choice-active: var(--pool-bg);
+  --pool-choice-active-dark: color-mix(
+    in srgb,
+    var(--pool-input-dark) 30%,
+    transparent
+  );
+  --pool-input-dark: #333;
+  --shadow-pool-choice: 0 1px 2px
+    color-mix(in srgb, var(--pool-black) 10%, transparent);
+}
+
+[data-iii-ui="gateway"]:is([data-theme="dark"] *) {
+  --pool-bg: var(--pool-bg-dark);
+  --pool-fg: var(--pool-fg-dark);
+  --pool-muted: var(--pool-muted-dark);
+  --pool-quiet: var(--pool-quiet-dark);
+  --pool-border: var(--pool-border-dark);
+  --pool-accent: var(--pool-accent-dark);
+  --pool-danger: var(--pool-danger-dark);
+  --pool-warning: var(--pool-warning-dark);
+  --lab-codex: var(--lab-codex-dark);
+  --lab-claude: var(--lab-claude-dark);
+  --lab-kimi: var(--lab-kimi-dark);
+  --shadow-pool-lab-tile: var(--shadow-pool-lab-tile-dark);
+  --pool-choice-active: var(--pool-choice-active-dark);
 }
 
 [data-iii-ui="gateway"] .gateway-ui-shell {
-  color: var(--color-ink);
+  color: var(--pool-fg);
+  font: 400 14px / 1.5 var(--font-sans);
   font-family: var(--font-sans);
+  letter-spacing: -0.011em;
+  -webkit-font-smoothing: antialiased;
 }
 
 [data-iii-ui="gateway"] .gateway-ui-main {
+  container: gateway-models / inline-size;
   min-width: 0;
   min-height: 0;
   overflow: auto;
+  background: var(--pool-bg);
+  color: var(--pool-fg);
 }
 
 [data-iii-ui="gateway"] .gateway-ui-content {
-  display: flex;
-  flex-direction: column;
-  gap: 32px;
-  max-width: var(--spacing-content-max);
-  margin: 0 auto;
-  padding: 20px var(--spacing-gutter) 48px;
-  min-width: 0;
+  width: 100%;
+  max-width: 80rem;
+  margin-inline: auto;
+  padding: 0 32px 64px;
+}
+
+[data-iii-ui="gateway"] .gateway-ui-content :where(h1, h2, h3, p, ul, li) {
+  margin: 0;
+}
+[data-iii-ui="gateway"] .gateway-ui-content :where(ul) {
+  padding: 0;
+  list-style: none;
+}
+[data-iii-ui="gateway"] .gateway-ui-content :where(*, *::before, *::after) {
+  box-sizing: border-box;
+  border-color: var(--pool-border);
 }
 
 [data-iii-ui="gateway"] .gateway-ui-quiet {
-  font-size: 12px;
-  line-height: 1.4;
-  color: var(--color-ink-faint);
   margin: 0;
+  color: var(--pool-quiet);
+  font-size: 12px;
+  line-height: 16px;
+}
+[data-iii-ui="gateway"] .pool-choice-scroll {
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  overscroll-behavior-x: contain;
+}
+[data-iii-ui="gateway"] .pool-choice-tabs {
+  width: max-content;
+  min-height: 36px;
+  gap: 0;
+  padding: 3px;
+  border-radius: var(--radius-pool-lg);
+  background: var(--pool-muted);
+}
+[data-iii-ui="gateway"] .pool-choice-tabs .pool-choice-option {
+  flex: 1 0 auto;
+  min-height: 29px;
+  padding: 4px 8px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-pool-md);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
+  white-space: nowrap;
+  color: var(--pool-quiet);
+}
+[data-iii-ui="gateway"]
+  .pool-choice-tabs
+  .pool-choice-option[aria-pressed="true"] {
+  background: var(--pool-choice-active);
+  color: var(--pool-fg);
+  box-shadow: var(--shadow-pool-choice);
+}
+[data-iii-ui="gateway"] .pool-button {
+  border-radius: var(--radius-pool-md);
+  font-family: var(--font-sans);
+}
+[data-iii-ui="gateway"] .pool-button[data-pool-link] {
+  border-color: transparent;
+}
+[data-iii-ui="gateway"] .pool-button[data-pool-link]:focus-visible,
+[data-iii-ui="gateway"] .pool-choice-option:focus-visible {
+  outline: 2px solid var(--color-rule-focus);
+  outline-offset: -2px;
+}
+
+@container gateway-models (width < 720px) {
+  [data-iii-ui="gateway"] .gateway-ui-content {
+    padding-inline: 16px;
+  }
+  [data-iii-ui="gateway"] .pool-choice-tabs {
+    width: 100%;
+    min-width: max-content;
+  }
 }
 
 /* ── freshness ─────────────────────────────────────────────────────── */
 
 [data-iii-ui="gateway"] .gateway-ui-freshness {
-  margin: 0 0 -20px;
+  margin: 0;
+  padding-top: 12px;
+  text-align: end;
   font-size: 12px;
-  color: var(--color-ink-faint);
+  color: var(--pool-quiet);
   font-variant-numeric: tabular-nums;
 }
 [data-iii-ui="gateway"] .gateway-ui-freshness-failed {
-  color: var(--color-alert);
+  overflow-wrap: anywhere;
+  color: var(--pool-danger);
 }
 [data-iii-ui="gateway"] .gateway-ui-link {
   padding: 0;
@@ -72,393 +220,6 @@
   min-width: 0;
 }
 
-/* ── sections ──────────────────────────────────────────────────────── */
-
-[data-iii-ui="gateway"] .gateway-ui-section {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  min-width: 0;
-}
-[data-iii-ui="gateway"] .gateway-ui-section-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 4px 14px;
-}
-[data-iii-ui="gateway"] .gateway-ui-section-head h2 {
-  margin: 0;
-  font-size: 16px;
-  font-weight: 600;
-  letter-spacing: -0.015em;
-}
-
-/* ── shared pieces ─────────────────────────────────────────────────── */
-
-[data-iii-ui="gateway"] .gateway-ui-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  white-space: nowrap;
-}
-[data-iii-ui="gateway"] .gateway-ui-chip-button {
-  display: grid;
-  justify-items: start;
-  gap: 4px;
-  padding: 0;
-  border: 0;
-  background: none;
-  border-radius: 6px;
-  cursor: pointer;
-  text-decoration: underline;
-  text-underline-offset: 2px;
-}
-[data-iii-ui="gateway"] .gateway-ui-chip-button:focus-visible {
-  outline: 2px solid var(--color-rule-focus);
-  outline-offset: 2px;
-}
-
-[data-iii-ui="gateway"] .gateway-ui-meter {
-  display: block;
-  height: 6px;
-  margin: 6px 0 4px;
-  overflow: hidden;
-  border-radius: 9999px;
-  background: var(--color-surface);
-}
-[data-iii-ui="gateway"] .gateway-ui-meter > span {
-  display: block;
-  height: 100%;
-  background: var(--color-ok);
-}
-[data-iii-ui="gateway"] .gateway-ui-meter > span[data-level="warn"] {
-  background: var(--color-warn);
-}
-[data-iii-ui="gateway"] .gateway-ui-meter > span[data-level="alert"] {
-  background: var(--color-alert);
-}
-
-[data-iii-ui="gateway"] .gateway-ui-tile {
-  display: inline-grid;
-  place-items: center;
-  flex: none;
-  width: 30px;
-  height: 30px;
-  overflow: hidden;
-  border-radius: 6px;
-  background: var(--gw-tile);
-  box-shadow: 0 0 0 1px var(--color-edge);
-  color: var(--gw-tile-ink);
-  font-weight: 600;
-}
-[data-iii-ui="gateway"] .gateway-ui-tile[data-size="small"] {
-  width: 20px;
-  height: 20px;
-  font-size: 11px;
-}
-[data-iii-ui="gateway"] .gateway-ui-tile img {
-  display: block;
-  width: 78%;
-  height: 78%;
-  object-fit: contain;
-}
-[data-iii-ui="gateway"] .gateway-ui-tile[data-initial] {
-  background: var(--color-surface);
-  color: var(--color-ink);
-}
-[data-iii-ui="gateway"] .gateway-ui-tile[data-initial][data-lab="claude"] {
-  background: var(--gw-lab-claude);
-}
-[data-iii-ui="gateway"] .gateway-ui-tile[data-initial][data-lab="codex"] {
-  background: var(--gw-lab-codex);
-}
-[data-iii-ui="gateway"] .gateway-ui-tile[data-initial][data-lab="xai"] {
-  background: var(--gw-lab-xai);
-}
-
-[data-iii-ui="gateway"] .gateway-ui-error {
-  display: inline-flex;
-  align-items: flex-start;
-  gap: 6px;
-  margin: 0;
-  font-size: 12px;
-  line-height: 16px;
-  color: var(--color-alert);
-}
-[data-iii-ui="gateway"] .gateway-ui-error svg {
-  flex: none;
-}
-
-[data-iii-ui="gateway"] .gateway-ui-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-
-[data-iii-ui="gateway"] .gateway-ui-cell {
-  display: grid;
-  min-width: 0;
-}
-
-[data-iii-ui="gateway"] .gateway-ui-lab {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-width: 0;
-}
-[data-iii-ui="gateway"] .gateway-ui-lab-name {
-  margin: 0;
-  scroll-margin-top: 16px;
-  font-size: 14px;
-  font-weight: 600;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-/* ── "Do we have enough accounts?" ─────────────────────────────────── */
-
-[data-iii-ui="gateway"] .gateway-ui-enough ul {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-[data-iii-ui="gateway"] .gateway-ui-enough-row {
-  display: grid;
-  grid-template-columns:
-    minmax(0, 11rem) minmax(0, 10rem) minmax(0, 1.2fr) minmax(0, 7rem)
-    minmax(0, 1.4fr);
-  column-gap: 20px;
-  align-items: center;
-  padding: 12px 16px;
-  min-height: 66px;
-}
-[data-iii-ui="gateway"] .gateway-ui-enough li {
-  border-top: 1px solid var(--color-edge);
-}
-[data-iii-ui="gateway"] .gateway-ui-enough-head {
-  min-height: 0;
-  padding-top: 8px;
-  padding-bottom: 8px;
-  font-size: 12px;
-  color: var(--color-ink-faint);
-}
-[data-iii-ui="gateway"] .gateway-ui-topline {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 0 6px;
-}
-[data-iii-ui="gateway"] .gateway-ui-big {
-  font-size: 15px;
-  font-weight: 600;
-  letter-spacing: -0.02em;
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-}
-[data-iii-ui="gateway"] .gateway-ui-share {
-  margin-left: auto;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-}
-[data-iii-ui="gateway"] .gateway-ui-enough-accounts {
-  display: grid;
-  justify-items: start;
-  gap: 4px;
-  min-width: 0;
-}
-[data-iii-ui="gateway"] .gateway-ui-verdict {
-  display: grid;
-  gap: 4px;
-  min-width: 0;
-}
-[data-iii-ui="gateway"] .gateway-ui-verdict-line {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-[data-iii-ui="gateway"] .gateway-ui-verdict-title {
-  font-size: 13px;
-  font-weight: 600;
-}
-
-/* ── accounts ──────────────────────────────────────────────────────── */
-
-[data-iii-ui="gateway"] .gateway-ui-lab-group {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  scroll-margin-top: 16px;
-}
-[data-iii-ui="gateway"] .gateway-ui-lab-group .gateway-ui-lab {
-  gap: 8px;
-}
-[data-iii-ui="gateway"] .gateway-ui-account-list {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-[data-iii-ui="gateway"] .gateway-ui-account {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 12px 16px;
-}
-[data-iii-ui="gateway"] .gateway-ui-account + .gateway-ui-account {
-  border-top: 1px solid var(--color-edge);
-}
-[data-iii-ui="gateway"] .gateway-ui-account-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px 16px;
-}
-[data-iii-ui="gateway"] .gateway-ui-account-name {
-  font-size: 13px;
-  font-weight: 500;
-  overflow-wrap: anywhere;
-}
-[data-iii-ui="gateway"] .gateway-ui-windows {
-  display: grid;
-  gap: 2px;
-}
-[data-iii-ui="gateway"] .gateway-ui-window {
-  display: grid;
-  grid-template-columns: minmax(0, 8rem) minmax(0, 14rem) minmax(0, 1fr);
-  align-items: center;
-  column-gap: 12px;
-}
-[data-iii-ui="gateway"] .gateway-ui-window .gateway-ui-meter {
-  margin: 0;
-}
-[data-iii-ui="gateway"] .gateway-ui-window-name {
-  font-size: 12px;
-  color: var(--color-ink-faint);
-}
-[data-iii-ui="gateway"] .gateway-ui-last-error {
-  margin: 0;
-  font-family: var(--font-mono);
-  font-size: 12px;
-  line-height: 1.45;
-  color: var(--color-alert);
-  overflow-wrap: anywhere;
-}
-
-/* ── add an account ────────────────────────────────────────────────── */
-
-[data-iii-ui="gateway"] .gateway-ui-add {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  padding: 12px 16px;
-}
-[data-iii-ui="gateway"] .gateway-ui-providers {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-[data-iii-ui="gateway"] .gateway-ui-steps {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  font-size: 13px;
-  line-height: 1.5;
-}
-[data-iii-ui="gateway"] .gateway-ui-steps p {
-  margin: 0;
-}
-[data-iii-ui="gateway"] .gateway-ui-steps ol {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  margin: 0;
-  padding-left: 20px;
-}
-[data-iii-ui="gateway"] .gateway-ui-steps li {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 8px;
-}
-[data-iii-ui="gateway"] .gateway-ui-steps code {
-  font-family: var(--font-mono);
-  font-size: 12px;
-}
-[data-iii-ui="gateway"] .gateway-ui-code {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 12px;
-}
-[data-iii-ui="gateway"] .gateway-ui-code code {
-  padding: 6px 12px;
-  border-radius: 6px;
-  background: var(--color-surface);
-  font-family: var(--font-mono);
-  font-size: 22px;
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  font-variant-numeric: tabular-nums;
-  user-select: all;
-}
-[data-iii-ui="gateway"] .gateway-ui-section-head h2,
-[data-iii-ui="gateway"] .gateway-ui-lab-name {
-  scroll-margin-top: 16px;
-}
-[data-iii-ui="gateway"] .gateway-ui-field {
-  display: grid;
-  gap: 4px;
-  width: min(100%, 560px);
-}
-
-/* ── loading ───────────────────────────────────────────────────────── */
-
-[data-iii-ui="gateway"] .gateway-ui-loading {
-  display: grid;
-  gap: 12px;
-}
-[data-iii-ui="gateway"] .gateway-ui-skeleton-line {
-  display: block;
-  width: 40%;
-  height: 16px;
-}
-[data-iii-ui="gateway"] .gateway-ui-skeleton-card {
-  display: block;
-  height: 140px;
-}
-
-/* ── narrow panes ──────────────────────────────────────────────────── */
-
-@container (max-width: 720px) {
-  [data-iii-ui="gateway"] .gateway-ui-content {
-    padding: 16px 16px 40px;
-  }
-  [data-iii-ui="gateway"] .gateway-ui-enough-head {
-    display: none;
-  }
-  [data-iii-ui="gateway"] .gateway-ui-enough-row {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    row-gap: 10px;
-    padding: 12px;
-  }
-  [data-iii-ui="gateway"] .gateway-ui-enough-row > .gateway-ui-lab,
-  [data-iii-ui="gateway"] .gateway-ui-enough-accounts,
-  [data-iii-ui="gateway"] .gateway-ui-verdict {
-    grid-column: 1 / -1;
-  }
-  [data-iii-ui="gateway"] .gateway-ui-enough li:first-child {
-    border-top: 0;
-  }
-  [data-iii-ui="gateway"] .gateway-ui-window {
-    grid-template-columns: minmax(0, 6rem) minmax(0, 1fr);
-  }
-  [data-iii-ui="gateway"] .gateway-ui-window > .gateway-ui-quiet {
-    grid-column: 2;
-  }
-  [data-iii-ui="gateway"] .gateway-ui-account {
-    padding: 12px;
-  }
+[data-iii-ui="gateway"] .pool-incident {
+  margin-bottom: 12px;
 }

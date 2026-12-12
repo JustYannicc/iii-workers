@@ -1,8 +1,8 @@
 /* oxlint-disable max-classes-per-file -- the five ways a read fails, a few lines each. */
 // How a call to an instance fails. Shared by every contract of the worker.
-import { Schema } from "effect";
+import * as Schema from "effect/Schema";
 
-// Failures. Each names the instance by its name from the settings, never by address or key.
+import { DestinationNotAllowed } from "./destination-error.ts";
 
 export class UnknownInstance extends Schema.TaggedError<UnknownInstance>()(
   "UnknownInstance",
@@ -70,6 +70,7 @@ export class UnexpectedAnswer extends Schema.TaggedError<UnexpectedAnswer>()(
 export const ReadFailure = Schema.Union([
   UnknownInstance,
   KeyUnavailable,
+  DestinationNotAllowed,
   ManagementRefused,
   InstanceUnreachable,
   UnexpectedAnswer,

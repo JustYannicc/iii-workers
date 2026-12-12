@@ -1,0 +1,181 @@
+[data-iii-ui="gateway"] .pool-forecast-columns {
+  display: grid;
+  grid-template-columns: 150px minmax(0, 1fr) minmax(0, 1fr) 230px;
+  column-gap: 18px;
+}
+
+[data-iii-ui="gateway"] .pool-week-bars {
+  display: block;
+  height: auto;
+  max-width: 100%;
+  overflow: visible;
+  color: var(--pool-fg);
+}
+
+[data-iii-ui="gateway"] .pool-week-bars-label {
+  fill: var(--pool-quiet);
+  font-size: 11px;
+}
+
+[data-iii-ui="gateway"] .pool-week-values {
+  display: grid;
+  min-width: 0px;
+  align-content: flex-start;
+}
+
+[data-iii-ui="gateway"] .pool-phone-week-label {
+  display: none;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--pool-quiet);
+}
+
+[data-iii-ui="gateway"] .pool-week-amount {
+  font-size: 16px;
+  line-height: 24px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+
+[data-iii-ui="gateway"] .pool-week-detail {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--pool-quiet);
+  font-variant-numeric: tabular-nums;
+}
+
+[data-iii-ui="gateway"] .pool-forecast-explanation {
+  display: grid;
+  gap: 4px;
+}
+
+[data-iii-ui="gateway"] .pool-forecast-row {
+  align-items: center;
+  row-gap: 12px;
+  border-bottom-style: solid;
+  border-bottom-width: 1px;
+  padding-inline: 16px;
+  padding-block: 12px;
+}
+
+[data-iii-ui="gateway"] .pool-forecast-row:last-child {
+  border-bottom-style: solid;
+  border-bottom-width: 0;
+}
+
+[data-iii-ui="gateway"] .pool-all-labs {
+  background-color: color-mix(in oklab, var(--pool-fg) 2.5%, transparent);
+}
+
+[data-iii-ui="gateway"] .pool-forecast-lab {
+  display: flex;
+  min-width: 0px;
+  align-items: center;
+  gap: 10px;
+}
+
+[data-iii-ui="gateway"] .pool-forecast-row-explanation {
+  grid-column: span 3 / span 3;
+  grid-column-start: 2;
+}
+
+[data-iii-ui="gateway"] .pool-forecast-no-values {
+  grid-column: span 2 / span 2;
+}
+
+[data-iii-ui="gateway"] .pool-forecast-sum {
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+  background-color: color-mix(in oklab, var(--pool-fg) 10%, transparent);
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 600;
+}
+
+[data-iii-ui="gateway"] .pool-forecast-layout {
+  display: grid;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+[data-iii-ui="gateway"] .pool-forecast-card {
+  border-radius: var(--radius-pool-lg);
+  border-style: solid;
+  border-width: 1px;
+  background-color: var(--pool-bg);
+}
+
+[data-iii-ui="gateway"] .pool-forecast-column-head {
+  padding-inline: 16px;
+  padding-top: 10px;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--pool-quiet);
+}
+
+[data-iii-ui="gateway"] .pool-forecast-method {
+  border-top-style: solid;
+  border-top-width: 1px;
+  padding-inline: 16px;
+  padding-top: 10px;
+  padding-bottom: 12px;
+  font-size: 12px;
+  line-height: 16px;
+  text-wrap: pretty;
+  color: var(--pool-quiet);
+}
+
+[data-iii-ui="gateway"] .pool-forecast-aside {
+  display: grid;
+  align-content: flex-start;
+  gap: 10px;
+}
+
+@container gateway-models (width < 720px) {
+  [data-iii-ui="gateway"] .pool-forecast-columns {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 14px;
+  }
+
+  [data-iii-ui="gateway"] .pool-phone-week-label {
+    display: block;
+  }
+
+  [data-iii-ui="gateway"] .pool-forecast-lab {
+    grid-column: span 2 / span 2;
+  }
+
+  [data-iii-ui="gateway"] .pool-forecast-row-explanation {
+    grid-column: span 2 / span 2;
+    grid-column-start: 1;
+  }
+
+  [data-iii-ui="gateway"] .pool-forecast-no-values {
+    grid-column: span 2 / span 2;
+  }
+
+  [data-iii-ui="gateway"] .pool-forecast-column-head {
+    display: none;
+  }
+}
+
+@container gateway-models (width >= 960px) and (width < 1100px) {
+  [data-iii-ui="gateway"] .pool-forecast-columns {
+    grid-template-columns: 120px minmax(0, 1fr) minmax(0, 1fr) 200px;
+    column-gap: 14px;
+  }
+}
+
+@container gateway-models (width >= 960px) {
+  [data-iii-ui="gateway"] .pool-forecast-layout {
+    grid-template-columns: minmax(0, 1fr) 300px;
+  }
+}
+
+@container gateway-models (width >= 1100px) {
+  [data-iii-ui="gateway"] .pool-forecast-layout {
+    grid-template-columns: minmax(0, 1fr) 380px;
+  }
+}

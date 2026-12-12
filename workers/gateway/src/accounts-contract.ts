@@ -1,7 +1,7 @@
 /* oxlint-disable max-classes-per-file -- the two ways an account action fails, a few lines each. */
 // What the accounts page changes on a proxy: an account enabled, disabled or removed, and a new
 // sign-in. Each is a write on the proxy's management API.
-import { Schema } from "effect";
+import * as Schema from "effect/Schema";
 import { defineFunction } from "iii-effect/contract";
 
 import { ReadFailure } from "./failures.ts";

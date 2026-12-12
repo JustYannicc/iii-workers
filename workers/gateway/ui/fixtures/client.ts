@@ -1,0 +1,164 @@
+import * as Schema from "effect/Schema";
+import { fakeConsole } from "iii-effect-ui/testing";
+
+import { removeAccount, setEnabled } from "../../src/accounts-contract.ts";
+import { balanceExplain } from "../../src/balance-contract.ts";
+import { accountsList } from "../../src/contracts.ts";
+import {
+  historyStatus,
+  usageAccounts,
+  usageForecast,
+  usageOverview,
+  usageSeries,
+} from "../../src/history-contract.ts";
+import type { UsageRange } from "../../src/history-contract.ts";
+import { fixtureAccounts, labs, stamp } from "./usage-rows.ts";
+import {
+  accountsFixture,
+  forecastFixture,
+  overviewFixture,
+  seriesFixture,
+  statusFixture,
+} from "./usage.ts";
+
+interface FixtureOptions {
+  readonly empty?: boolean;
+  readonly fail?: boolean;
+  readonly delay?: number;
+}
+
+export const fixtureApi = ({
+  empty = false,
+  fail = false,
+  delay = 0,
+}: FixtureOptions = {}) => {
+  const scenario = empty ? "empty" : "recorded";
+  let accounts = empty ? [] : [...fixtureAccounts];
+  let failNext = fail;
+
+  const respond = async <T>(answer: () => T) => {
+    if (delay > 0) {
+      // oxlint-disable-next-line promise/avoid-new -- model a delayed fixture response.
+      await new Promise<void>((resolve) => {
+        setTimeout(resolve, delay);
+      });
+    }
+    return answer();
+  };
+
+  return {
+    list: async () =>
+      await respond(() => ({
+        accounts,
+        instance: "fixture",
+        observedAt: stamp(-120_000),
+      })),
+    historyStatus: async () => await respond(() => statusFixture(scenario)),
+    usageOverview: async (range: UsageRange) =>
+      await respond(() => {
+        if (failNext) {
+          failNext = false;
+          throw new Error("Couldn't read usage history.");
+        }
+        return overviewFixture(range, scenario);
+      }),
+    usageSeries: async (range: UsageRange) =>
+      await respond(() => seriesFixture(range, scenario)),
+    usageForecast: async (range: UsageRange) =>
+      await respond(() => forecastFixture(range, scenario)),
+    usageAccounts: async (range: UsageRange & { cursor?: string }) =>
+      await respond(() => accountsFixture(range, scenario)),
+    explain: async () =>
+      await respond(() => ({
+        instance: "fixture",
+        vendors: labs.flatMap((kind) => {
+          const members = accounts.filter((account) => account.kind === kind);
+          if (members.length === 0) {
+            return [];
+          }
+          return [
+            {
+              kind,
+              even: true,
+              mode: "watch" as const,
+              trigger: [],
+              workedOutAt: stamp(-120_000),
+              accounts: members.map(({ index, label, available }) => ({
+                index,
+                label,
+                share: 1 / members.length,
+                weight: 1,
+                why: "",
+                usable: available,
+                reason: "even" as const,
+              })),
+            },
+          ];
+        }),
+      })),
+    setEnabled: async (index: string, enabled: boolean) =>
+      await respond(() => {
+        accounts = accounts.map((account) =>
+          account.index === index ? { ...account, enabled } : account
+        );
+        return { index, enabled };
+      }),
+    remove: async (index: string) =>
+      await respond(() => {
+        accounts = accounts.filter((account) => account.index !== index);
+        return { index, removed: true };
+      }),
+  };
+};
+
+export const fixtureConsole = (options?: FixtureOptions) => {
+  const fixture = fixtureApi(options);
+  return fakeConsole(async (id, payload) => {
+    switch (id) {
+      case accountsList.id: {
+        return await fixture.list();
+      }
+      case balanceExplain.id: {
+        return await fixture.explain();
+      }
+      case historyStatus.id: {
+        return await fixture.historyStatus();
+      }
+      case usageOverview.id: {
+        return await fixture.usageOverview(
+          Schema.decodeUnknownSync(usageOverview.input)(payload)
+        );
+      }
+      case usageSeries.id: {
+        return await fixture.usageSeries(
+          Schema.decodeUnknownSync(usageSeries.input)(payload)
+        );
+      }
+      case usageForecast.id: {
+        return await fixture.usageForecast(
+          Schema.decodeUnknownSync(usageForecast.input)(payload)
+        );
+      }
+      case usageAccounts.id: {
+        return await fixture.usageAccounts(
+          Schema.decodeUnknownSync(usageAccounts.input)(payload)
+        );
+      }
+      case setEnabled.id: {
+        const { index, enabled } = Schema.decodeUnknownSync(setEnabled.input)(
+          payload
+        );
+        return await fixture.setEnabled(index, enabled);
+      }
+      case removeAccount.id: {
+        const { index } = Schema.decodeUnknownSync(removeAccount.input)(
+          payload
+        );
+        return await fixture.remove(index);
+      }
+      default: {
+        throw new Error(`No fixture for ${id}`);
+      }
+    }
+  });
+};

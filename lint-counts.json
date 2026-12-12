@@ -23,7 +23,6 @@
     "workers/events/src/plan.ts": 1,
     "workers/events/src/search.ts": 1,
     "workers/events/tests/edges.test.ts": 1,
-    "workers/gateway/ui/src/accounts-view.tsx": 1,
     "workers/gateway/ui/src/enough.ts": 1,
     "workers/gmail/src/mime.ts": 1,
     "workers/google-calendar/src/ics.ts": 1,
@@ -156,8 +155,7 @@
     "workers/events/tests/edges.test.ts": 1,
     "workers/events/tests/store.test.ts": 1,
     "workers/gateway/src/account-actions.ts": 1,
-    "workers/gateway/src/relay.ts": 7,
-    "workers/gateway/ui/src/format.ts": 1,
+    "workers/gateway/src/relay.ts": 5,
     "workers/gitlab/src/mrs.ts": 1,
     "workers/gitlab/src/search.ts": 3,
     "workers/gmail/live/fake.ts": 3,
@@ -619,7 +617,6 @@
     "workers/gateway/src/management.ts": 1,
     "workers/gateway/src/usage.ts": 2,
     "workers/gateway/tests/front-door.test.ts": 2,
-    "workers/gateway/tests/relay.test.ts": 1,
     "workers/gitlab/src/ci.ts": 1,
     "workers/gitlab/src/graphql.ts": 5,
     "workers/gitlab/src/requests.ts": 4,
@@ -913,10 +910,7 @@
     "workers/gateway/src/accounts.ts": 1,
     "workers/gateway/src/front-door.ts": 1,
     "workers/gateway/src/limits.ts": 2,
-    "workers/gateway/src/management.ts": 1,
     "workers/gateway/src/usage.ts": 3,
-    "workers/gateway/tests/account-actions.test.ts": 1,
-    "workers/gateway/tests/gateway.test.ts": 1,
     "workers/gitlab/src/graphql.ts": 5,
     "workers/gitlab/src/requests.ts": 2,
     "workers/gitlab/tests/fixtures.ts": 1,
@@ -1081,8 +1075,6 @@
     "workers/gateway/src/management.ts": 1,
     "workers/gateway/src/usage.ts": 1,
     "workers/gateway/tests/harness.ts": 1,
-    "workers/gateway/ui/src/accounts-view.tsx": 1,
-    "workers/gateway/ui/src/api.ts": 3,
     "workers/gitlab/src/graphql.ts": 1,
     "workers/gmail/live/fake.ts": 1,
     "workers/gmail/src/upload.ts": 1,
@@ -1178,7 +1170,6 @@
     "workers/events/tests/sessions.test.ts": 2,
     "workers/events/tests/store.test.ts": 1,
     "workers/gateway/src/usage.ts": 2,
-    "workers/gateway/ui/src/api.ts": 2,
     "workers/gitlab/src/requests.ts": 2,
     "workers/gitlab/tests/ci.test.ts": 1,
     "workers/gmail/live/fake-seed.ts": 3,
@@ -1459,32 +1450,17 @@
     "workers/gateway/ui/src/sign-in-panel.tsx": 1
   },
   "react/exhaustive-effect-dependencies": {
-    "workers/gateway/ui/src/sign-in-panel.tsx": 1,
-    "workers/gateway/ui/src/use-sign-in.ts": 1
-  },
-  "react/hook-use-state": {
-    "workers/gateway/ui/src/use-sign-in.ts": 1
+    "workers/gateway/ui/src/sign-in-panel.tsx": 1
   },
   "react/jsx-handler-names": {
     "workers/gateway/ui/src/account-row.tsx": 3,
     "workers/gateway/ui/src/sign-in-panel.tsx": 2,
-    "workers/gateway/ui/src/sign-in-steps.tsx": 3
-  },
-  "react/jsx-no-useless-fragment": {
-    "workers/gateway/ui/src/enough-view.tsx": 1
-  },
-  "react/memo-dependencies": {
-    "workers/gateway/ui/src/accounts-view.tsx": 1
+    "workers/gateway/ui/src/sign-in-steps.tsx": 2
   },
   "react/no-unescaped-entities": {
-    "workers/gateway/ui/src/freshness.tsx": 1,
     "workers/gateway/ui/src/sign-in-steps.tsx": 2
   },
   "react/refs": {
-    "workers/gateway/ui/src/accounts-view.tsx": 1,
-    "workers/gateway/ui/src/use-sign-in.ts": 3
-  },
-  "react/todo": {
     "workers/gateway/ui/src/accounts-view.tsx": 1
   }
 }

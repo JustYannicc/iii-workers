@@ -1,10 +1,12 @@
 // What the worker offers: reads of a CLIProxyAPI instance's management API, the accounts page's
-// writes, and the turns its front door records. A worker that calls them imports this file
+// writes, the turns its front door records, and the balancer. A worker that calls them imports this file
 // (`import { accountsList } from "gateway/contracts"`).
-import { Schema } from "effect";
+import * as Schema from "effect/Schema";
 import { defineFunction } from "iii-effect/contract";
 
 import { ReadFailure } from "./failures.ts";
+
+export { DestinationNotAllowed } from "./destination-error.ts";
 
 export {
   InstanceUnreachable,
@@ -14,7 +16,22 @@ export {
   UnexpectedAnswer,
   UnknownInstance,
 } from "./failures.ts";
+export {
+  HistoryReadFailure,
+  historyStatus,
+  historySync,
+  usageAccounts,
+  usageForecast,
+  usageOverview,
+  usageSeries,
+} from "./history-contract.ts";
 export { Turn, turn } from "./turn-contract.ts";
+export {
+  BalanceFailed,
+  balanceExplain,
+  balanceRun,
+  balanceShares,
+} from "./balance-contract.ts";
 export {
   AccountNotFound,
   removeAccount,
@@ -91,6 +108,12 @@ export const Account = Schema.Struct({
     description: "The proxy would send a request to it now",
   }),
   cooldowns: Schema.Array(Cooldown),
+  email: Schema.optionalKey(
+    Schema.String.annotate({
+      description:
+        "The email the proxy reports for this account, when present.",
+    })
+  ),
   enabled: Schema.Boolean,
   index: Schema.String.annotate({
     description:
@@ -101,7 +124,7 @@ export const Account = Schema.Struct({
   }),
   label: Schema.String.annotate({
     description:
-      "The name from the instance's labels setting, else <kind>-<first 6 of index>. Never an email address.",
+      "The label from the instance settings, or <kind>-<first 6 of index>.",
   }),
   lastError: Schema.optionalKey(
     Schema.String.annotate({
@@ -153,6 +176,7 @@ export const status = defineFunction({
   description:
     "Reports a CLIProxyAPI instance: its version, whether usage statistics are on, its routing strategy, and its accounts counted by vendor. Reads only.",
   error: ReadFailure,
+  readOnly: true,
   id: "gateway::status",
   input: Which,
   output: Schema.Struct({
@@ -164,13 +188,13 @@ export const status = defineFunction({
     usageStatistics: Schema.Boolean,
     version: Schema.optionalKey(Schema.String),
   }),
-  readOnly: true,
 });
 
 export const accountsList = defineFunction({
   description:
-    "Lists the accounts of a CLIProxyAPI instance with what the proxy knows of each: vendor, plan, state, cooldowns, the last error, and the vendor's limit figures with their reset times. Reads only; no token or email address is returned.",
+    "Lists the accounts of a CLIProxyAPI instance with what the proxy knows of each: vendor, plan, state, cooldowns, the last error, and the vendor's limit figures with their reset times. Includes the account email when the proxy reports one. Reads only.",
   error: ReadFailure,
+  readOnly: true,
   id: "gateway::accounts::list",
   input: Which,
   output: Schema.Struct({
@@ -178,13 +202,13 @@ export const accountsList = defineFunction({
     instance: Schema.String,
     observedAt: Instant,
   }),
-  readOnly: true,
 });
 
 export const modelsList = defineFunction({
   description:
     "Lists the models a CLIProxyAPI instance serves, each with the vendors and the number of accounts that serve it. Reads only.",
   error: ReadFailure,
+  readOnly: true,
   id: "gateway::models::list",
   input: Which,
   output: Schema.Struct({
@@ -199,13 +223,13 @@ export const modelsList = defineFunction({
       })
     ),
   }),
-  readOnly: true,
 });
 
 export const usageRead = defineFunction({
   description:
     "Reads the requests a CLIProxyAPI instance has counted per account since it last started: succeeded and failed in total, and per 10 minutes for the last 200 minutes. Reads only; leaves the proxy's usage queue alone.",
   error: ReadFailure,
+  readOnly: true,
   id: "gateway::usage::read",
   input: Which,
   output: Schema.Struct({
@@ -214,5 +238,4 @@ export const usageRead = defineFunction({
     instance: Schema.String,
     observedAt: Instant,
   }),
-  readOnly: true,
 });

@@ -85,6 +85,22 @@ export const DEFAULT_DENY: readonly string[] = [
   // A home backend's own operations: `act` runs any action, a lock's included, and only the home
   // layer judges a call before it. Agents call `home::…`.
   "*::home::*",
+  // Deletes a model account's sign-in.
+  "gateway::accounts::remove",
+  // Changes whether a model account serves requests.
+  "gateway::accounts::set-enabled",
+  // The Models page runs the sign-in flow with a person.
+  "gateway::sign-in::*",
+  // Only the gateway's triggers recalculate and save balancing shares.
+  "gateway::balance::run",
+  // Only the gateway's sync jobs update retained usage history.
+  "gateway::history::sync",
+  // The front door records its own turns.
+  "gateway::turn",
+  // The console fetches its page assets through this function.
+  "gateway::ui-content",
+  // The configuration worker tells the gateway when its settings change.
+  "gateway::on-config-change",
   // iii's tailscale worker: every function that changes something. It drives the node of the
   // machine it runs on (taking it off the tailnet, signing it out, shields-up, publishing a port to
   // the internet with Funnel, removing the engine's own routes, restarting the client) and, through

@@ -1,10 +1,9 @@
 // The proxy's account list (`GET /v0/management/auth-files`) read into accounts. The raw schema
-// is an allowlist: the proxy also sends email addresses, file paths, account ids and, for API
-// keys, the key itself; none of those fields is declared here, so decoding drops them.
-import { Clock, Effect, Schema } from "effect";
+// is an allowlist. Email is for display only. Decoding drops file paths, account ids and API keys.
+import { Clock, Context, Effect, Layer, Option, Schema } from "effect";
 
 import type { Account } from "./contracts.ts";
-import { present, readError } from "./fields.ts";
+import { present, readError, withoutEmails } from "./fields.ts";
 import { fromUnix, readLimits, toUtc } from "./limits.ts";
 import type { Connection } from "./management.ts";
 import { scrubReason } from "./scrub.ts";
@@ -32,6 +31,7 @@ const AuthFile = Schema.Struct({
     )
   ),
   disabled: Schema.optionalKey(Schema.Boolean),
+  email: Schema.optionalKey(Schema.NullOr(Schema.String)),
   failed: Schema.optionalKey(Schema.Finite),
   // The file name or id: only ever sent back to the proxy, to ask for this account's models.
   id: Schema.optionalKey(Schema.String),
@@ -75,6 +75,17 @@ const RawList = Schema.Struct({
   observed_at: Schema.optionalKey(Schema.String),
 });
 
+/** Email addresses from the latest account read, held in this worker for balance display. */
+export class AccountEmails extends Context.Service<
+  AccountEmails,
+  Map<string, ReadonlyMap<string, string>>
+>()("gateway/AccountEmails") {
+  static readonly layer = Layer.sync(AccountEmails, () => new Map());
+}
+
+export const directoryKey = (instance: Instance) =>
+  JSON.stringify([instance.name, instance.url]);
+
 /**
  * The instance's accounts, reduced to the allowlisted fields, and when the proxy listed them (in
  * milliseconds; this worker's clock when the proxy gave no time).
@@ -82,6 +93,17 @@ const RawList = Schema.Struct({
 export const readAccounts = (connection: Connection) =>
   Effect.gen(function* accounts() {
     const { body, headers } = yield* connection.read("auth-files", RawList);
+    const knownEmails = yield* Effect.serviceOption(AccountEmails);
+    if (Option.isSome(knownEmails)) {
+      const emails = new Map<string, string>();
+      for (const entry of body.files) {
+        const email = emailOf(entry);
+        if (email !== undefined) {
+          emails.set(entry.auth_index, email);
+        }
+      }
+      knownEmails.value.set(directoryKey(connection.instance), emails);
+    }
     const listed = toUtc(body.observed_at);
     const observedAt =
       listed === undefined
@@ -116,9 +138,17 @@ export const countByKind = (entries: readonly RawEntry[]) => {
 };
 
 /** The account's name: the instance's label for it, else its kind and the start of its index. */
-export const labelOf = (instance: Instance, entry: RawEntry) =>
-  instance.labels[entry.auth_index] ??
-  `${entry.provider}-${entry.auth_index.slice(0, 6)}`;
+export const labelOf = (instance: Instance, entry: RawEntry) => {
+  const label =
+    instance.labels[entry.auth_index] ??
+    `${entry.provider}-${entry.auth_index.slice(0, 6)}`;
+  return withoutEmails(label);
+};
+
+export const emailOf = (entry: RawEntry) => {
+  const email = entry.email?.trim();
+  return email === "" ? undefined : email;
+};
 
 const int = (value: number | undefined) =>
   value === undefined ? undefined : Math.round(value);
@@ -186,6 +216,7 @@ export const toAccount = (
     modelLimits,
     status: entry.status ?? "unknown",
     ...present({
+      email: emailOf(entry),
       lastError: lastErrorOf(instance, entry),
       lastRefreshAt: toUtc(entry.last_refresh),
       nextRetryAt: toUtc(entry.next_retry_after),

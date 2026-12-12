@@ -14,11 +14,13 @@ import type {
   signInFinish,
   signInStart,
   signInStatus,
+  balanceExplain,
 } from "../src/contracts.ts";
 import { sampleList } from "../ui/fixtures/sample.ts";
 import { SIGN_IN_PROVIDERS } from "../ui/src/types.ts";
 import type {
   AccountList,
+  BalanceExplain,
   ListInput,
   RemoveInput,
   SetEnabledInput,
@@ -43,6 +45,10 @@ await test("the page's types are the contracts' output types", () => {
     true
   );
   assert.equal(same<SignInStarted, typeof signInStart.output.Type>(true), true);
+  assert.equal(
+    same<BalanceExplain, typeof balanceExplain.output.Type>(true),
+    true
+  );
 });
 
 await test("what the page sends is each contract's input type", () => {

@@ -1,7 +1,7 @@
 ---
 name: gateway
 description: >-
-  The model front door in front of CLIProxyAPI: relays model traffic from iii's providers and coding tools to the proxy and records each turn, and reads the proxy's subscription accounts, their limits and reset times, its models and request counts.
+  The model front door in front of CLIProxyAPI: relays model traffic from iii's providers and coding tools to the proxy and records each turn, reads the proxy's subscription accounts, their limits and reset times, its models and request counts, and shows proposed shares of new conversations across each vendor's accounts by what they have left and when it resets.
 ---
 
 # gateway
@@ -10,7 +10,13 @@ The front door listens on its own address and passes model requests to a CLIProx
 
 CLIProxyAPI pools model subscriptions (Claude, Codex, xAI and others) behind one address. This worker reads what such a proxy knows, through its own management API, and gives it typed functions on the engine: the accounts with their state, cooldowns and the vendor's limit figures (percent used, reset time, per window), the models on offer, and request counts per account. Its accounts page in iii's console (Models) also turns accounts on and off, removes them and signs new ones in, through the proxy's own management calls.
 
+The balancer works out each account's proposed share of new conversations from what is left of its longest limit window and how soon that window resets. Used-up, refused, cooling, turned-off and unavailable accounts get no share. Watch mode is the default. Watch works out and displays the proposed shares alongside the proxy weights. It writes nothing to the proxy.
+
+Callers of the front door may send `X-Signalbox-Priority: high | normal | low` (recorded on the turn without affecting routing). A caller without a session id of its own should send `X-Session-ID` with a stable conversation id, so the proxy keeps the conversation on one account.
+
 Which proxy is configuration: the worker's `instances` setting lists each instance by name, address and a `secret://` reference to its management key. The address may be the proxy itself or a management front that forwards `/v0/management/` with its own copy of the key, such as CPA Manager Plus. Calls name an instance, or take the first.
+
+For historical requests, tokens and estimated API costs, use the usage history functions. Instances with a CPA Manager Plus history source import its recorded attempts into the gateway's local store.
 
 ## When to Use
 
@@ -18,14 +24,18 @@ Which proxy is configuration: the worker's `instances` setting lists each instan
 - Deciding which account or vendor has capacity left before starting long model work.
 - Finding out why requests fail with rate limits: which accounts are used up, and when each comes back.
 - Checking what a proxy serves (models, vendors) and whether it is reachable and on which version.
+- Comparing usage across labs, models, accounts and date ranges.
 - Watching how requests spread over accounts in the last few hours.
+- Checking proposed shares and current proxy weights: `gateway::balance::explain` gives each account's share and reason.
+- Trying the balancing rule on made-up accounts and readings: `gateway::balance::shares` writes nothing.
 
 ## Boundaries
 
-- The reads only read. The writes (turning an account on or off, removing it, signing one in) are for a person on the accounts page; an agent should not call them unasked: removing an account deletes its sign-in on the proxy. It does not change weights or routing.
+- Use the Models page for account changes and sign-in. A `DestinationNotAllowed` failure names the instance and the field to check against the worker's `GATEWAY_INSTANCES`.
 - Limit figures are what the vendor said on the last answer an account gave. An account that has not served a request since the proxy started has none, and the worker does not send requests to find out.
-- Request counts are the proxy's in-memory counters since it last started, not a history. It does not read the proxy's usage queue, which another collector may depend on.
-- No tokens, email addresses or API keys are returned. Accounts are named by the instance's `labels` setting, else by vendor and the start of the proxy's account index.
+- The proxy's request counters reset on restart. Historical totals depend on the configured CPA Manager Plus source. A stale read starts a sync and returns the retained rows. Reconciliation checks completed days in the configured time zone.
+- A person can set each vendor to `watch` or `off` in `balance.mode`.
+- Account emails appear in the account list, usage drilldown and balance explanation when the gateway has them. Use indexes to identify accounts in calls.
 
 ## Functions
 
@@ -33,6 +43,11 @@ Which proxy is configuration: the worker's `instances` setting lists each instan
 - `gateway::accounts::list` — every account with vendor, plan, state, cooldowns, last error, and limit windows with their reset times.
 - `gateway::models::list` — the models the instance serves, with the vendors and number of accounts behind each.
 - `gateway::turn` — private: one relayed turn's facts, called by the worker itself after each request.
+- `gateway::history::status` — source, retained time range and row counts by month, last successful sync and last error.
+- `gateway::usage::overview` — daily usage by lab and the previous period, with an hourly heatmap and last-hour failures.
+- `gateway::usage::series` — daily usage by model and lab.
+- `gateway::usage::forecast` — projected requests, tokens and estimated API cost by lab and for the whole pool.
+- `gateway::usage::accounts` — usage per account for the requested range. Follow `next` to get the rest.
 - `gateway::usage::read` — requests succeeded and failed per account since the proxy started, and per 10 minutes for the last 200 minutes.
 - `gateway::accounts::set-enabled` — turns an account on or off by its index; a turned-off account keeps its sign-in and serves nothing.
 - `gateway::accounts::remove` — removes one account by its index, deleting its sign-in on the proxy; never more than that one.
@@ -40,8 +55,10 @@ Which proxy is configuration: the worker's `instances` setting lists each instan
 - `gateway::sign-in::finish` — completes a redirect sign-in with the address the browser landed on (localhost or 127.0.0.1); answers wait, ok or error.
 - `gateway::sign-in::status` — whether a sign-in has finished: wait, ok or error.
 - `gateway::sign-in::cancel` — abandons a sign-in that has not finished.
+- `gateway::balance::shares` — the balancing rule, pure: accounts, readings, a time and the rule's settings in; per vendor a share, a weight out of 100 and a reason per account out.
+- `gateway::balance::explain` — the latest balancing result per vendor: mode, each account's left, reset, share, weight, the proxy's weight and why, when it was worked out and what triggered the run.
 
-`gateway::on-config-change` re-reads the settings when the configuration worker reports a change; do not call it.
+Internal functions are `gateway::on-config-change` for reloading settings, `gateway::balance::run` for working out and keeping the proposed shares, and `gateway::history::sync` for importing pages.
 
 ## Observing events
 

@@ -1,6 +1,6 @@
 // What the page reads and sends, as plain types: the shapes of the gateway's contracts
 // (src/contracts.ts, src/accounts-contract.ts). tests/ui-contract.test.ts fails to type-check when
-// the two drift apart, so the page never needs Effect in the browser.
+// the two drift apart.
 
 export interface LimitWindow {
   readonly name: string;
@@ -32,6 +32,7 @@ export interface Account {
   readonly available: boolean;
   readonly cooldowns: readonly Cooldown[];
   readonly enabled: boolean;
+  readonly email?: string;
   readonly index: string;
   readonly kind: string;
   readonly label: string;
@@ -123,4 +124,52 @@ export interface SignInStarted {
 export interface SignInProgress {
   readonly status: "wait" | "ok" | "error";
   readonly error?: string;
+}
+
+// The balancer (`gateway::balance::explain`); tests/ui-contract.test.ts holds these to the contract.
+
+export type BalanceMode = "off" | "watch";
+
+export type BalanceReason =
+  | "reading"
+  | "even"
+  | "no-reading"
+  | "pinned"
+  | "skipped"
+  | "off"
+  | "unavailable"
+  | "cooling"
+  | "used-up"
+  | "refused"
+  | "reserve";
+
+export interface BalanceAccount {
+  readonly email?: string;
+  readonly index: string;
+  readonly label: string;
+  readonly left?: number;
+  readonly proxyWeight?: number;
+  readonly reason: BalanceReason;
+  readonly resetsAt?: string;
+  readonly share: number;
+  readonly until?: string;
+  readonly usable: boolean;
+  readonly weight: number;
+  readonly why: string;
+}
+
+export interface BalanceVendor {
+  readonly accounts: readonly BalanceAccount[];
+  readonly even: boolean;
+  readonly kind: string;
+  readonly mode: BalanceMode;
+  readonly trigger: readonly string[];
+  readonly workedOutAt: string;
+}
+
+/** `gateway::balance::explain` */
+export interface BalanceExplain {
+  readonly issue?: string;
+  readonly instance: string;
+  readonly vendors: readonly BalanceVendor[];
 }

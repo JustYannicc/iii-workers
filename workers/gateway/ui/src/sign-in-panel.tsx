@@ -12,9 +12,9 @@ import { providerName } from "./format.ts";
 import { signInAnnouncement } from "./sign-in-flow.ts";
 import type { SignInFlow } from "./sign-in-flow.ts";
 import { OpenStep, WaitingStep } from "./sign-in-steps.tsx";
+import type { SignIn } from "./state.ts";
 import { SIGN_IN_PROVIDERS } from "./types.ts";
 import type { SignInProvider } from "./types.ts";
-import type { SignIn } from "./use-sign-in.ts";
 
 const FlowBody = ({
   signIn,
