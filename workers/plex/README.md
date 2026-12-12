@@ -60,7 +60,7 @@ Every function takes `account`, the name of a linked Plex account, and uses the 
 | `plex::items::search` | Films, shows and episodes on the server by title |
 | `plex::plays::check` | Look at the server now: record plays in the watch history, raise `plex::on-play`. Plays the history could not take are read again at the next look |
 | `plex::on-play` | The event for a followed play starting, pausing, resuming or stopping |
-| `plex::items::rate` | Rate an item 0 to 10 (half stars), or clear its rating |
+| `plex::items::rate` | Rate an item 0 to 10 (half stars), or clear its rating, named by its `title`; runs only on the person's approval of exactly that call |
 | `plex::playlists::create`, `plex::playlists::rename`, `plex::playlists::delete` | Make, retitle and delete video playlists; their items go through `watching::list-items::*` |
 | `plex::collections::list`, `plex::collection-items::list` | A library's collections, and what one holds |
 | `plex::collection-items::add`, `plex::collection-items::remove` | Put an item into a collection, or take it out |
@@ -110,7 +110,13 @@ Plex's own functions fail with connect's: `AccountNotFound` and `SignInRequired`
 
 ## Permissions
 
-Reads are open to agents. Changing a list, a playlist, a collection, a rating, progress or watched state, and controlling a player, act in the person's name, so they need approval; so does `plex::plays::check`, which writes to the watch history. Nothing here spends money or sends anything to another person. `plex::on-play`, the webhook and the settings hook are denied.
+Reads are open to agents. Every write says in whose name it acts (`onBehalf`):
+
+- **`plex::items::rate` sends:** a rating is an opinion shown to others in the person's name, so it runs only on the person's approval of exactly that call, once (package `person-approval`). It names the item by `title`, checks that title is the item's before rating (`NotThatItem` otherwise), and goes in the deployment's approval-gate `always_ask`. Its describe line is `plex::items::rate::describe`.
+- **`plex::libraries::share` sends** and refuses with `NotOffered` before anything is asked of the person; it goes in `always_ask` too.
+- **The rest change only the person's own things** (`nobody_else`): lists and the watchlist, playlists, collections, progress and watched state, their own players, the DVR schedule and the watch history. What Plex shows the person's friends of their watchlist, ratings or history follows the person's own privacy setting at Plex, which these calls do not send. They are still left out of the rules above, so an agent asks before it changes them.
+
+Nothing here spends money. `plex::on-play`, the webhook and the settings hook are denied.
 
 ## Files
 

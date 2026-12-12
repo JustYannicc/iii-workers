@@ -11,13 +11,16 @@ import { backendContracts, Item } from "watching/backend";
 import { server } from "./service.ts";
 
 export { ServiceRefused, UnexpectedAnswer } from "connect/service";
+export { NeedsPersonApproval } from "person-approval/contract";
 export {
   Collection,
   addToCollection,
   createPlaylist,
   deletePlaylist,
+  describeRating,
   listCollectionItems,
   listCollections,
+  NotThatItem,
   rateItem,
   removeFromCollection,
   renamePlaylist,
@@ -27,6 +30,7 @@ export {
   Recording,
   castItem,
   controlPlayback,
+  describeShare,
   download,
   listPlayers,
   listRecordings,
@@ -180,6 +184,7 @@ export const checkPlays = defineFunction({
   error: Failure,
   id: "plex::plays::check",
   input: Schema.Struct({}),
+  onBehalf: "nobody_else",
   output: Schema.Struct({
     finished: Schema.Int.annotate({
       description: "Finished plays read from the server's history.",
@@ -222,6 +227,7 @@ export const webhook = defineFunction({
   id: "plex::webhook",
   input: HttpRequest,
   internal: true,
+  onBehalf: "nobody_else",
   output: HttpReply,
 });
 

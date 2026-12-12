@@ -18,6 +18,7 @@
     "evlog": "2.39.0",
     "iii-effect": "workspace:*",
     "iii-effect-adapters": "workspace:*",
+    "person-approval": "workspace:*",
     "watching": "workspace:*"
   },
   "devDependencies": {
