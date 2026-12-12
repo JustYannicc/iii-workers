@@ -1,23 +1,14 @@
-import type { DatabaseSync } from "node:sqlite";
-
 import { Clock, Effect, Redacted } from "effect";
 import { resolveSecret } from "iii-effect-adapters/secrets";
 
 import type { Instance } from "../settings.ts";
-import {
-  beginRun,
-  checkpointOf,
-  localHistory,
-  markAttempt,
-  markError,
-  progressOf,
-  savePage,
-} from "./history-db.ts";
+import { checkpointOf } from "./history-db.ts";
 import type { ImportCheckpoint } from "./history-db.ts";
 import type { HistoryKey } from "./history-ids.ts";
 import { digest } from "./history-ids.ts";
 import { DAY_MS } from "./history-queries.ts";
 import { reconcileHistory } from "./history-reconcile.ts";
+import type { HistoryStore } from "./history-store.ts";
 import {
   historyFailure,
   latestManagerEvent,
@@ -26,13 +17,14 @@ import {
 } from "./manager-history.ts";
 
 const walkPages = (
-  db: DatabaseSync,
+  store: typeof HistoryStore.Service,
   source: string,
   base: string,
   key: Redacted.Redacted,
   run: ImportCheckpoint,
   timeout: number,
-  idKey: HistoryKey
+  idKey: HistoryKey,
+  pagePauseMs: number
 ) =>
   Effect.gen(function* walkSlices() {
     let { position } = run;
@@ -80,12 +72,18 @@ const walkPages = (
       }
       const next = position;
       const finishedAt = yield* Clock.currentTimeMillis;
-      rows += yield* localHistory(() =>
-        savePage(db, source, run, page.events, next, finishedAt)
+      rows += yield* store(
+        "savePage",
+        source,
+        run,
+        page.events,
+        next,
+        finishedAt
       );
       if (next === null) {
         return rows;
       }
+      yield* Effect.sleep(pagePauseMs);
     }
   });
 
@@ -96,16 +94,33 @@ const refusal =
 // all pages are stored. An older, already covered range need not be walked again.
 const nextRun = (
   coveredTo: number | null | undefined,
-  now: number
+  now: number,
+  cutoff: number
 ): ImportCheckpoint => ({
-  from: Math.max(1, (coveredTo ?? 0) - DAY_MS),
+  from: Math.max(cutoff, (coveredTo ?? 0) - DAY_MS),
   to: Math.max(now + 1, (coveredTo ?? 0) + 1),
   position: null,
 });
 
+const retainCheckpoint = (
+  checkpoint: ImportCheckpoint | null,
+  cutoff: number
+) => {
+  if (
+    checkpoint === null ||
+    checkpoint.to <= cutoff ||
+    (checkpoint.position !== null && checkpoint.position.ms < cutoff)
+  ) {
+    return null;
+  }
+  return { ...checkpoint, from: Math.max(checkpoint.from, cutoff) };
+};
+
 /** Imports and reconciles the usage events retained by Manager Plus. */
 export const importFromManager = (input: {
-  readonly db: DatabaseSync;
+  readonly store: typeof HistoryStore.Service;
+  readonly cutoff: number;
+  readonly pagePauseMs: number;
   readonly source: string;
   readonly idKey: HistoryKey;
   readonly refusedKeys: Map<string, string>;
@@ -117,11 +132,19 @@ export const importFromManager = (input: {
   readonly reconcileRequests: number;
 }) =>
   Effect.gen(function* importHistory() {
-    const { db, source, config, timeout, now, idKey, refusedKeys } = input;
-    const progress = yield* localHistory(() => progressOf(db, source));
-    yield* localHistory(() => {
-      markAttempt(db, source, now);
-    });
+    const {
+      store,
+      source,
+      config,
+      timeout,
+      now,
+      idKey,
+      refusedKeys,
+      cutoff,
+      pagePauseMs,
+    } = input;
+    const progress = yield* store("progressOf", source);
+    yield* store("markAttempt", source, now);
     const ingest = Effect.gen(function* ingestPages() {
       const key = yield* resolveSecret(config.adminKey).pipe(
         Effect.mapError(() =>
@@ -146,21 +169,20 @@ export const importFromManager = (input: {
       }
       refusedKeys.delete(source);
 
-      const checkpoint = checkpointOf(progress);
-      const run = checkpoint ?? nextRun(progress?.covered_to, now);
+      const checkpoint = retainCheckpoint(checkpointOf(progress), cutoff);
+      const run = checkpoint ?? nextRun(progress?.covered_to, now, cutoff);
       if (checkpoint === null) {
-        yield* localHistory(() => {
-          beginRun(db, source, run);
-        });
+        yield* store("beginRun", source, run);
       }
       const pageRows = yield* walkPages(
-        db,
+        store,
         source,
         base,
         key,
         run,
         timeout,
-        idKey
+        idKey,
+        pagePauseMs
       );
       if (pageRows === null) {
         refusedKeys.set(source, fingerprint);
@@ -169,18 +191,18 @@ export const importFromManager = (input: {
       let rows = pageRows;
       // A resumed backfill may have a frozen upper bound. Catch up to this invocation's start.
       if (run.to <= now) {
-        const following = nextRun(run.to, now);
-        yield* localHistory(() => {
-          beginRun(db, source, following);
-        });
+        const following = nextRun(run.to, now, cutoff);
+        yield* Effect.sleep(pagePauseMs);
+        yield* store("beginRun", source, following);
         const caughtUp = yield* walkPages(
-          db,
+          store,
           source,
           base,
           key,
           following,
           timeout,
-          idKey
+          idKey,
+          pagePauseMs
         );
         if (caughtUp === null) {
           refusedKeys.set(source, fingerprint);
@@ -194,7 +216,7 @@ export const importFromManager = (input: {
         progress.covered_to !== null
       ) {
         const historical = yield* reconcileHistory({
-          db,
+          store,
           source,
           base,
           key,
@@ -204,6 +226,8 @@ export const importFromManager = (input: {
           timeout,
           days: input.reconcileDays,
           budget: input.reconcileRequests,
+          cutoff,
+          pagePauseMs,
         });
         if (historical === null) {
           refusedKeys.set(source, fingerprint);
@@ -214,10 +238,6 @@ export const importFromManager = (input: {
       return rows;
     });
     return yield* ingest.pipe(
-      Effect.tapError((failure) =>
-        localHistory(() => {
-          markError(db, source, failure.message);
-        })
-      )
+      Effect.tapError((failure) => store("markError", source, failure.message))
     );
   });

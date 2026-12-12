@@ -19,6 +19,22 @@ export const uncached = (row: string) =>
 const measureColumns = measures
   .map((key) => `${key} INTEGER NOT NULL`)
   .join(", ");
+const eventTotals = (row: "old" | "new") =>
+  `${row}.source, ${row}.day, ${row}.lab, ${row}.model, ${row}.account, 1, ${row}.failed,
+    ${row}.status IS 429, ${measures.map((key) => `${row}.${key}`).join(", ")}, ${uncached(`${row}.`)}`;
+const addDay = `
+  INSERT INTO days VALUES (${eventTotals("new")})
+  ON CONFLICT DO UPDATE SET ${quantities.map((key) => `${key} = ${key} + excluded.${key}`).join(", ")};
+`;
+const oldDay =
+  "(source, day, lab, model, account) = (old.source, old.day, old.lab, old.model, old.account)";
+const removeDay = `
+  UPDATE days SET requests = requests - 1, failed = failed - old.failed, limited = limited - (old.status IS 429),
+    ${measures.map((key) => `${key} = ${key} - old.${key}`).join(", ")},
+    uncached = uncached - ${uncached("old.")}
+  WHERE ${oldDay};
+  DELETE FROM days WHERE ${oldDay} AND requests = 0;
+`;
 const totalsColumns = quantities
   .map((key) => `${key} INTEGER NOT NULL`)
   .join(", ");
@@ -72,18 +88,31 @@ export const init = `
     source TEXT PRIMARY KEY, time_zone TEXT NOT NULL
   ) STRICT;
 
+  CREATE TABLE IF NOT EXISTS history_zone_rebuild (
+    source TEXT PRIMARY KEY, time_zone TEXT NOT NULL, after_id TEXT NOT NULL
+  ) STRICT;
+
   CREATE TABLE IF NOT EXISTS prices (
     catalog TEXT PRIMARY KEY, attempted INTEGER NOT NULL, data TEXT
   ) STRICT;
 
   CREATE TRIGGER IF NOT EXISTS roll_up_event AFTER INSERT ON events BEGIN
-    INSERT INTO days VALUES (
-      new.source, new.day, new.lab, new.model, new.account, 1, new.failed,
-      CASE WHEN new.status = 429 THEN 1 ELSE 0 END, ${measures.map((key) => `new.${key}`).join(", ")}, ${uncached("new.")}
-    )
-    ON CONFLICT DO UPDATE SET ${quantities.map((key) => `${key} = ${key} + excluded.${key}`).join(", ")};
+    ${addDay}
 
     INSERT INTO hours VALUES (new.source, new.hour, new.lab, 1, new.known, new.total)
     ON CONFLICT DO UPDATE SET requests = requests + 1, known = known + new.known, total = total + new.total;
+  END;
+
+  CREATE TRIGGER IF NOT EXISTS move_event_day AFTER UPDATE OF day ON events
+  WHEN old.day <> new.day BEGIN
+    ${removeDay}
+    ${addDay}
+  END;
+
+  CREATE TRIGGER IF NOT EXISTS remove_event AFTER DELETE ON events BEGIN
+    ${removeDay}
+    UPDATE hours SET requests = requests - 1, known = known - old.known, total = total - old.total
+    WHERE (source, hour, lab) = (old.source, old.hour, old.lab);
+    DELETE FROM hours WHERE (source, hour, lab) = (old.source, old.hour, old.lab) AND requests = 0;
   END;
 `;

@@ -4,12 +4,11 @@ import { DatabaseSync } from "node:sqlite";
 
 import { Effect, Option, Schema } from "effect";
 
-import { HistoryIdKey } from "../environment.ts";
 import { HistoryReadFailure } from "../history-contract.ts";
 import { usageDay } from "./calendar.ts";
 import type { HistoryKey } from "./history-ids.ts";
 import { migrateHistoryPrivacy } from "./history-migration.ts";
-import { init, rollUpDays } from "./history-schema.ts";
+import { init } from "./history-schema.ts";
 
 export interface HistoryEvent {
   readonly id: string;
@@ -62,7 +61,7 @@ const ProgressRow = Schema.Struct({
 type Progress = typeof ProgressRow.Type;
 const decodeProgress = Schema.decodeUnknownSync(ProgressRow);
 
-const open = (path: string, key: HistoryKey) => {
+export const openHistory = (path: string, key: HistoryKey) => {
   mkdirSync(fsPath.dirname(path), { mode: 0o700, recursive: true });
   closeSync(openSync(path, "a", 0o600));
   const db = new DatabaseSync(path);
@@ -85,28 +84,6 @@ export const localHistory = <A>(action: () => A) =>
         : new HistoryReadFailure({
             message: "The gateway could not read or write its history file.",
           }),
-  });
-
-export const withHistoryDb = <A, E, R>(
-  path: string,
-  use: (db: DatabaseSync, key: HistoryKey) => Effect.Effect<A, E, R>
-) =>
-  Effect.gen(function* openHistory() {
-    const key = yield* HistoryIdKey;
-    if (key === undefined) {
-      return yield* new HistoryReadFailure({
-        message:
-          "Set GATEWAY_HISTORY_ID_KEY in the gateway's environment to use history.",
-      });
-    }
-    return yield* Effect.acquireUseRelease(
-      localHistory(() => open(path, key)),
-      (db) => use(db, key),
-      (db) =>
-        Effect.sync(() => {
-          db.close();
-        })
-    );
   });
 
 export const transaction = <A>(db: DatabaseSync, work: () => A) => {
@@ -172,37 +149,12 @@ export const beginRun = (
 };
 
 const decodeZone = Schema.decodeUnknownOption(Schema.String);
-const storedZone = (db: DatabaseSync, source: string) =>
+export const storedZone = (db: DatabaseSync, source: string) =>
   decodeZone(
     db
       .prepare("SELECT time_zone FROM history_zone WHERE source = ?")
       .get(source)?.time_zone
   );
-
-export const ensureHistoryZone = (
-  db: DatabaseSync,
-  source: string,
-  timeZone: string
-) => {
-  if (Option.getOrUndefined(storedZone(db, source)) === timeZone) {
-    return;
-  }
-  transaction(db, () => {
-    if (Option.getOrUndefined(storedZone(db, source)) === timeZone) {
-      return;
-    }
-    db.function("gateway_usage_day", (at) => usageDay(Number(at), timeZone));
-    db.prepare(
-      "UPDATE events SET day = gateway_usage_day(at) WHERE source = ?"
-    ).run(source);
-    db.prepare("DELETE FROM days WHERE source = ?").run(source);
-    db.prepare(rollUpDays("WHERE source = ?")).run(source);
-    db.prepare(`
-      INSERT INTO history_zone VALUES (?, ?)
-      ON CONFLICT DO UPDATE SET time_zone = excluded.time_zone
-    `).run(source, timeZone);
-  });
-};
 
 const insertEvents = (
   db: DatabaseSync,

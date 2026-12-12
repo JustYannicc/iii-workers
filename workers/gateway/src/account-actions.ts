@@ -1,7 +1,7 @@
 // The accounts page's writes: an account on or off, removed, and a sign-in started, finished,
 // followed or abandoned. Each names the account by its index; the proxy wants its file name,
 // which holds the email, so that is read from the proxy's own list and only ever sent back there.
-import { Effect, Schema } from "effect";
+import { Context, Deferred, Effect, Layer, Schema, Scope } from "effect";
 import { implement } from "iii-effect";
 
 import {
@@ -175,6 +175,76 @@ const refused = (provider: SignInProvider) => (failure: UnexpectedAnswer) =>
     })
   );
 
+export class SignInCompletion extends Context.Service<
+  SignInCompletion,
+  {
+    readonly scope: Scope.Scope;
+    readonly watching: Map<string, Deferred.Deferred<undefined>>;
+  }
+>()("gateway/SignInCompletion") {
+  static readonly layer = Layer.effect(SignInCompletion)(
+    Effect.gen(function* completion() {
+      return {
+        scope: yield* Scope.Scope,
+        watching: new Map<string, Deferred.Deferred<undefined>>(),
+      };
+    })
+  );
+}
+
+const getProgress = (connection: Connection, state: string) =>
+  connection
+    .read("get-auth-status", Progress, { state })
+    .pipe(Effect.map(({ body }) => progressOf(body)));
+
+const watchSignIn = (connection: Connection, state: string) =>
+  Effect.gen(function* watchCompletion() {
+    const { scope, watching } = yield* SignInCompletion;
+    const session = JSON.stringify([connection.instance.name, state]);
+    if (watching.has(session)) {
+      return;
+    }
+    const stopped = yield* Deferred.make<undefined>();
+    watching.set(session, stopped);
+    const follow = Effect.gen(function* checkProxy() {
+      for (;;) {
+        yield* Effect.sleep("2 seconds");
+        const progress = yield* getProgress(connection, state).pipe(
+          Effect.option
+        );
+        if (progress._tag === "Some" && progress.value.status !== "wait") {
+          if (
+            progress.value.status === "ok" &&
+            !(yield* Deferred.isDone(stopped))
+          ) {
+            yield* nudgeBalance(connection.instance.name, "account-change");
+          }
+          return;
+        }
+      }
+    });
+    yield* Effect.race(follow, Deferred.await(stopped)).pipe(
+      Effect.timeoutOption("15 minutes"),
+      Effect.ensuring(
+        Effect.sync(() => {
+          watching.delete(session);
+        })
+      ),
+      Effect.forkIn(scope)
+    );
+  });
+
+const stopWatching = (connection: Connection, state: string) =>
+  Effect.gen(function* stopCompletion() {
+    const { watching } = yield* SignInCompletion;
+    const stopped = watching.get(
+      JSON.stringify([connection.instance.name, state])
+    );
+    if (stopped !== undefined) {
+      yield* Deferred.succeed(stopped, undefined);
+    }
+  });
+
 export const signInStartLive = implement(
   signInStart,
   ({ instance: name, provider }) =>
@@ -188,6 +258,7 @@ export const signInStartLive = implement(
       // xAI, Meta and Kimi sign in with a code the person enters at the url; nothing to finish.
       const flow = body.flow === "device" ? "device" : "redirect";
       log.set({ gateway: { signIn: { flow } } });
+      yield* watchSignIn(connection, body.state);
       return {
         flow,
         provider,
@@ -206,9 +277,6 @@ export const signInFinishLive = implement(
     Effect.gen(function* finishHandler() {
       const { connection, log } = yield* open(name);
       log.set({ gateway: { signIn: { provider, step: "finish" } } });
-      const readProgress = connection
-        .read("get-auth-status", Progress, { state })
-        .pipe(Effect.map(({ body }) => progressOf(body)));
       const handedOver = yield* connection
         .write("POST", "oauth-callback", Progress, {
           body: {
@@ -228,7 +296,12 @@ export const signInFinishLive = implement(
           )
         );
       // The callback only hands the code over; the proxy exchanges it and says how that went.
-      const progress = yield* readProgress;
+      const progress = yield* getProgress(connection, state);
+      const follow =
+        progress.status === "wait"
+          ? watchSignIn(connection, state)
+          : stopWatching(connection, state);
+      yield* follow;
       if (!handedOver && progress.status === "error") {
         log.set({ gateway: { signIn: { status: "error" } } });
         return yield* new SignInRefused({
@@ -250,16 +323,10 @@ export const signInStatusLive = implement(
   ({ instance: name, state }) =>
     Effect.gen(function* statusHandler() {
       const { connection, log } = yield* open(name);
-      const { body } = yield* connection.read("get-auth-status", Progress, {
-        state,
-      });
-      const progress = progressOf(body);
+      const progress = yield* getProgress(connection, state);
       log.set({
         gateway: { signIn: { status: progress.status, step: "status" } },
       });
-      if (progress.status === "ok") {
-        yield* nudgeBalance(connection.instance.name, "account-change");
-      }
       return progress;
     })
 );
@@ -273,6 +340,7 @@ export const signInCancelLive = implement(
       yield* connection.write("DELETE", "oauth-session", Anything, {
         query: { state },
       });
+      yield* stopWatching(connection, state);
       return { cancelled: true };
     })
 );

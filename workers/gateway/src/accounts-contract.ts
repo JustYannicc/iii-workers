@@ -77,6 +77,7 @@ const AccountFailure = Schema.Union([...ReadFailure.members, AccountNotFound]);
 const SignInFailure = Schema.Union([...ReadFailure.members, SignInRefused]);
 
 export const setEnabled = defineFunction({
+  callers: "app",
   description:
     "Turns an account of a CLIProxyAPI instance on or off. A disabled account keeps its sign-in and serves no requests.",
   error: AccountFailure,
@@ -86,24 +87,31 @@ export const setEnabled = defineFunction({
     index: Index,
     instance: Instance,
   }),
+  onBehalf: "nobody_else",
   output: Schema.Struct({ enabled: Schema.Boolean, index: Schema.String }),
+  visibility: ["app"],
 });
 
 export const removeAccount = defineFunction({
+  callers: "app",
   description:
     "Removes an account from a CLIProxyAPI instance: its sign-in is deleted there. Signing in again adds it back.",
   error: AccountFailure,
   id: "gateway::accounts::remove",
   input: Schema.Struct({ index: Index, instance: Instance }),
+  onBehalf: "nobody_else",
   output: Schema.Struct({ index: Schema.String, removed: Schema.Boolean }),
+  visibility: ["app"],
 });
 
 export const signInStart = defineFunction({
+  callers: "app",
   description:
     "Starts a sign-in on a CLIProxyAPI instance for a vendor. In a redirect flow (Claude, Codex and others), open the returned url in a browser and sign in; the vendor then sends the browser to an address on localhost or 127.0.0.1 that may not load: pass that address to gateway::sign-in::finish. When the browser runs on the proxy's machine, the proxy takes that address itself, so follow gateway::sign-in::status meanwhile. In a device flow (xAI, Meta, Kimi), open the url and enter the returned userCode there; there is nothing to finish: follow gateway::sign-in::status until it says ok or error.",
   error: SignInFailure,
   id: "gateway::sign-in::start",
   input: Schema.Struct({ instance: Instance, provider: Provider }),
+  onBehalf: "nobody_else",
   output: Schema.Struct({
     flow: Schema.optionalKey(
       Schema.Literals(["device", "redirect"]).annotate({
@@ -120,9 +128,11 @@ export const signInStart = defineFunction({
       })
     ),
   }),
+  visibility: ["app"],
 });
 
 export const signInFinish = defineFunction({
+  callers: "app",
   description:
     "Completes a redirect-flow sign-in with the address the vendor sent the browser to after signing in, and says how it went. When the proxy already took that address itself, this says how the sign-in went. A device-flow sign-in has nothing to finish: follow gateway::sign-in::status instead.",
   error: SignInFailure,
@@ -136,10 +146,13 @@ export const signInFinish = defineFunction({
     }),
     state: State,
   }),
+  onBehalf: "nobody_else",
   output: Progress,
+  visibility: ["app"],
 });
 
 export const signInStatus = defineFunction({
+  callers: "app",
   description:
     "Says whether a sign-in has finished: wait, ok or error. A device-flow sign-in is followed with this alone; ok means the proxy took the account into use, and a saved account it could not verify or use is an error with the reason.",
   error: ReadFailure,
@@ -147,12 +160,16 @@ export const signInStatus = defineFunction({
   input: Schema.Struct({ instance: Instance, state: State }),
   output: Progress,
   readOnly: true,
+  visibility: ["app"],
 });
 
 export const signInCancel = defineFunction({
+  callers: "app",
   description: "Abandons a sign-in that has not finished.",
   error: ReadFailure,
   id: "gateway::sign-in::cancel",
   input: Schema.Struct({ instance: Instance, state: State }),
+  onBehalf: "nobody_else",
   output: Schema.Struct({ cancelled: Schema.Boolean }),
+  visibility: ["app"],
 });

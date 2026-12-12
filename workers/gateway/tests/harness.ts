@@ -20,6 +20,7 @@ import type { IIIWorker, MemoryState } from "iii-effect";
 import {
   removeAccountLive,
   setEnabledLive,
+  SignInCompletion,
   signInCancelLive,
   signInFinishLive,
   signInStartLive,
@@ -38,7 +39,12 @@ import { SHARES_ID, balanceDefaults } from "../src/balance-settings.ts";
 import { balanceStoreLayer } from "../src/balance-store.ts";
 import { BalanceTriggers } from "../src/balance-triggers.ts";
 import { AllowedDestinations } from "../src/destinations.ts";
-import { BalanceRules, HistoryFile, HistoryIdKey } from "../src/environment.ts";
+import {
+  BalanceRules,
+  HistoryFile,
+  HistoryIdKey,
+  HistoryPricesUrl,
+} from "../src/environment.ts";
 import {
   accountsListLive,
   modelsListLive,
@@ -56,6 +62,7 @@ import {
   usageSeriesLive,
 } from "../src/usage/history-handlers.ts";
 import { historyDefaults } from "../src/usage/history-settings.ts";
+import { HistoryStore } from "../src/usage/history-store.ts";
 import {
   HistoryJobs,
   historyStartupLayer,
@@ -139,6 +146,7 @@ export const harness = (
     readonly secret?: (ref: string) => string;
     readonly history?: Partial<typeof historyDefaults & { timeZone: string }>;
     readonly historyFile?: string;
+    readonly pricesUrl?: string;
     readonly balanceRules?: readonly string[];
     readonly startHistory?: boolean;
     readonly now?: () => number;
@@ -253,10 +261,17 @@ export const harness = (
       : functions
   ).pipe(
     Layer.provide(HistoryJobs.layer),
+    Layer.provide(HistoryStore.layer),
+    Layer.provide(SignInCompletion.layer),
     Layer.provide(
       Layer.succeed(HistoryIdKey)(Redacted.make(Buffer.alloc(32, 1)))
     ),
     Layer.provide(Layer.succeed(AllowedDestinations)(allowed)),
+    Layer.provide(
+      Layer.succeed(HistoryPricesUrl)(
+        options.pricesUrl ?? "https://prices.example.com/api.json"
+      )
+    ),
     Layer.provide(
       Layer.succeed(HistoryFile)(options.historyFile ?? ":memory:")
     ),
@@ -288,6 +303,8 @@ export const harness = (
     Layer.provideMerge(
       testLayer({
         ...stateOptions,
+        name: "gateway",
+        caller: { worker: "gateway" },
         intercept: ({ functionId }, proceed) =>
           functionId === options.balance?.rule &&
           options.ruleFailure !== undefined
@@ -300,7 +317,7 @@ export const harness = (
         },
       })
     ),
-    Layer.provide(
+    Layer.provideMerge(
       Layer.effectDiscard(
         Effect.suspend(() => TestClock.setTime(options.now?.() ?? FIXTURE_NOW))
       ).pipe(Layer.provideMerge(TestClock.layer()))

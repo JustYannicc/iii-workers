@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { call } from "iii-effect";
+import { Effect } from "effect";
+import { TestClock } from "effect/testing";
+import { call, waitFor } from "iii-effect";
 
 import {
   SignInRefused,
@@ -11,6 +13,7 @@ import {
   signInStatus,
 } from "../src/contracts.ts";
 import { REDIRECT, noFileNameOrCode } from "./account-action-fixtures.ts";
+import { FIXTURE_NOW } from "./fixtures.ts";
 import { harness } from "./harness.ts";
 
 await test("a sign-in starts at the vendor's address with is_webui, and finishes with the browser's address", async () => {
@@ -235,4 +238,50 @@ await test("a sign-in the proxy did not save is an error, not ok", async () => {
     error: "the proxy could not save the account",
     status: "error",
   });
+});
+
+await test("status never nudges balance and a completed device sign-in started by the write does", async () => {
+  const nudges: string[] = [];
+  const stub = harness(
+    {
+      "xai-auth-url": {
+        body: {
+          flow: "device",
+          state: "st-device",
+          status: "ok",
+          url: "https://vendor.example.com/device",
+        },
+      },
+      "get-auth-status": { body: { adopted: true, status: "ok" } },
+    },
+    {
+      balanceTriggers: {
+        nudge: (name) =>
+          Effect.sync(() => {
+            nudges.push(name);
+          }),
+        request: () => Effect.void,
+      },
+    }
+  );
+  const result = await stub.run(
+    Effect.gen(function* trackSignIn() {
+      assert.equal(
+        (yield* call(signInStatus, { state: "st-device" })).status,
+        "ok"
+      );
+      assert.deepEqual(nudges, []);
+      yield* call(signInStart, { provider: "xai" });
+      yield* TestClock.testClockWith((clock) =>
+        waitFor("the sign-in completion check", () =>
+          clock.stateUnsafe().sleeps.some(([at]) => at === FIXTURE_NOW + 2000)
+        )
+      );
+      assert.deepEqual(nudges, []);
+      yield* TestClock.adjust(2000);
+      yield* waitFor("the balance nudge", () => nudges.length === 1);
+    })
+  );
+  assert.equal(result._tag, "Success");
+  assert.deepEqual(nudges, ["main"]);
 });

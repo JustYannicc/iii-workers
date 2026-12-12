@@ -1,3 +1,5 @@
+import { isMainThread } from "node:worker_threads";
+
 import { Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { consolePage, layer, runMain, serve } from "iii-effect";
@@ -6,6 +8,7 @@ import manifest from "../package.json" with { type: "json" };
 import {
   removeAccountLive,
   setEnabledLive,
+  SignInCompletion,
   signInCancelLive,
   signInFinishLive,
   signInStartLive,
@@ -34,73 +37,78 @@ import {
   usageOverviewLive,
   usageSeriesLive,
 } from "./usage/history-handlers.ts";
+import { HistoryStore } from "./usage/history-store.ts";
 import {
   HistoryJobs,
   historyStartupLayer,
   historySyncLive,
 } from "./usage/history-sync.ts";
 
-// The fetch this process started with. Once connected, the iii SDK wraps globalThis.fetch to trace
-// every request with its full URL, query included, and an account's name in a models request
-// holds its email. Effect's own client span, which redacts that query, is the one kept.
-const unwrappedFetch = globalThis.fetch;
+if (isMainThread) {
+  // The fetch this process started with. Once connected, the iii SDK wraps globalThis.fetch to trace
+  // every request with its full URL, query included, and an account's name in a models request
+  // holds its email. Effect's own client span, which redacts that query, is the one kept.
+  const unwrappedFetch = globalThis.fetch;
 
-// The SDK copies every function's input and output into its traces. A sign-in's input is the
-// address the vendor sent the browser back to, with its one-time code in it.
-process.env.III_DISABLE_TRACE_PAYLOADS = "1";
-const http = FetchHttpClient.layer.pipe(
-  Layer.provide(Layer.succeed(FetchHttpClient.Fetch)(unwrappedFetch))
-);
+  // The SDK copies every function's input and output into its traces. A sign-in's input is the
+  // address the vendor sent the browser back to, with its one-time code in it.
+  process.env.III_DISABLE_TRACE_PAYLOADS = "1";
+  const http = FetchHttpClient.layer.pipe(
+    Layer.provide(Layer.succeed(FetchHttpClient.Fetch)(unwrappedFetch))
+  );
 
-// The worker's name is the package name; the engine address comes from III_URL, else the local default.
-const worker = layer({
-  description:
-    "The model front door: relays model traffic to CLIProxyAPI and records each turn, reads its accounts with their limits, models and usage, and shows proposed shares of new conversations across accounts.",
-  name: manifest.name,
-  version: manifest.version,
-});
+  // The worker's name is the package name; the engine address comes from III_URL, else the local default.
+  const worker = layer({
+    description:
+      "The model front door: relays model traffic to CLIProxyAPI and records each turn, reads its accounts with their limits, models and usage, and shows proposed shares of new conversations across accounts.",
+    name: manifest.name,
+    version: manifest.version,
+  });
 
-runMain(
-  Layer.mergeAll(
-    destinationsCheckLayer,
-    historyStartupLayer.pipe(
-      Layer.provide(
-        serve(
-          statusLive,
-          accountsListLive,
-          modelsListLive,
-          usageReadLive,
-          turnLive,
-          setEnabledLive,
-          removeAccountLive,
-          signInStartLive,
-          signInFinishLive,
-          signInStatusLive,
-          signInCancelLive,
-          balanceSharesLive,
-          balanceExplainLive,
-          balanceRunLive,
-          historyStatusLive,
-          historySyncLive,
-          usageAccountsLive,
-          usageForecastLive,
-          usageOverviewLive,
-          usageSeriesLive
+  runMain(
+    Layer.mergeAll(
+      destinationsCheckLayer,
+      historyStartupLayer.pipe(
+        Layer.provide(
+          serve(
+            statusLive,
+            accountsListLive,
+            modelsListLive,
+            usageReadLive,
+            turnLive,
+            setEnabledLive,
+            removeAccountLive,
+            signInStartLive,
+            signInFinishLive,
+            signInStatusLive,
+            signInCancelLive,
+            balanceSharesLive,
+            balanceExplainLive,
+            balanceRunLive,
+            historyStatusLive,
+            historySyncLive,
+            usageAccountsLive,
+            usageForecastLive,
+            usageOverviewLive,
+            usageSeriesLive
+          )
         )
-      )
-    ),
-    frontDoorLayer,
-    consolePage(new URL("../ui/dist/", import.meta.url))
-  ).pipe(
-    // The balancer's triggers: the front door and the account writes nudge it.
-    Layer.provide(balanceTriggersLayer()),
-    Layer.provide(HistoryJobs.layer),
-    Layer.provide(balanceStoreLayer),
-    Layer.provide(conversation.layer),
-    Layer.provide(ManagementKeys.layer),
-    Layer.provide(AccountEmails.layer),
-    Layer.provide(http),
-    Layer.provide(settings.layer),
-    Layer.provide(worker)
-  )
-);
+      ),
+      frontDoorLayer,
+      consolePage(new URL("../ui/dist/", import.meta.url))
+    ).pipe(
+      // The balancer's triggers: the front door and the account writes nudge it.
+      Layer.provide(balanceTriggersLayer()),
+      Layer.provide(HistoryJobs.layer),
+      Layer.provide(HistoryStore.layer),
+      Layer.provide(SignInCompletion.layer),
+      Layer.provide(balanceStoreLayer),
+      Layer.provide(conversation.layer),
+      Layer.provide(ManagementKeys.layer),
+      Layer.provide(AccountEmails.layer),
+      Layer.provide(http),
+      Layer.provide(settings.layer),
+      Layer.provide(worker)
+    )
+  );
+}

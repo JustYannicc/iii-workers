@@ -646,13 +646,6 @@
     "firecrawl": [
       "firecrawl::crawl::cancel"
     ],
-    "gateway": [
-      "gateway::accounts::remove",
-      "gateway::accounts::set-enabled",
-      "gateway::sign-in::cancel",
-      "gateway::sign-in::finish",
-      "gateway::sign-in::start"
-    ],
     "gitlab": [
       "gitlab::branch::create",
       "gitlab::branch::delete",
