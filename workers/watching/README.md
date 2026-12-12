@@ -171,7 +171,7 @@ A signal of the moment is not such an event and carries no `event_id`. `watching
 
 ## Permissions
 
-Reads may be open to agents. Changing a list, progress or watched state acts in the person's name in the service and needs approval; so does changing the history, which is the person's own record. `watching::on-watch` and `watching::on-config-change` are denied: only the worker raises them.
+Reads may be open to agents. Changing a list, progress or watched state changes the person's own things in the service (`onBehalf: "nobody_else"`, here and on every backend's `<service>::watching::…`): what a service shows the person's friends of them follows the person's own privacy setting there, which these calls do not send. The history is the person's own record too. Agents should still ask before changing any of them. `watching::on-watch` and `watching::on-config-change` are denied: only the worker raises them.
 
 ## Observability
 

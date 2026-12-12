@@ -23,3 +23,7 @@ rules:
   - plex::players::list
   - plex::recordings::list
   - plex::live-tv::guide
+  # What the person deciding reads; it changes nothing. plex::items::rate and plex::libraries::share
+  # act in the person's name: they are left out and go in approval-gate's always_ask.
+  - plex::items::rate::describe
+  - plex::libraries::share::describe

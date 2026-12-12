@@ -3,13 +3,16 @@ import { UnexpectedAnswer } from "connect/service";
 // connect.
 import { Effect, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
+import { implementDescription, requirePersonApproval } from "person-approval";
 
 import {
   addToCollection,
   createPlaylist,
   deletePlaylist,
+  describeRating,
   listCollectionItems,
   listCollections,
+  NotThatItem,
   rateItem,
   removeFromCollection,
   renamePlaylist,
@@ -30,17 +33,48 @@ const note = (fields: Record<string, unknown>) =>
 const itemsUri = (machine: string, ids: readonly string[]) =>
   `server://${machine}/${LIBRARY}/library/metadata/${ids.join(",")}`;
 
-export const rateItemLive = implement(rateItem, ({ account, id, rating }) =>
-  Effect.gen(function* rate() {
-    yield* note({ item: id, rating });
-    yield* server.send({
-      ...who(account),
-      method: "PUT",
-      path: "/:/rate",
-      query: { identifier: LIBRARY, key: id, rating: rating ?? -1 },
-    });
-    return {};
-  })
+/** Which account a line names: the default one when none is given. */
+const fromAccount = (account: string | undefined) =>
+  account === undefined
+    ? "from the default account"
+    : `from the ${account} account`;
+
+// A rating is shown to others in the person's name: nothing reaches Plex until the person has
+// approved exactly this call, once, and the id is then checked to be the item they approved.
+export const rateItemLive = implement(
+  rateItem,
+  ({ account, id, rating, title }) =>
+    Effect.gen(function* rate() {
+      yield* requirePersonApproval(rateItem);
+      yield* note({ item: id, rating });
+      const page = yield* server
+        .send({
+          ...who(account),
+          method: "GET",
+          path: `/library/metadata/${id}`,
+        })
+        .pipe(server.as(Page));
+      if (page.MediaContainer.Metadata?.[0]?.title !== title) {
+        yield* note({ not_that_item: true });
+        return yield* new NotThatItem({ id, title });
+      }
+      yield* server.send({
+        ...who(account),
+        method: "PUT",
+        path: "/:/rate",
+        query: { identifier: LIBRARY, key: id, rating: rating ?? -1 },
+      });
+      return {};
+    })
+);
+
+/** What the person approving a rating reads: which item, how many stars, from which account. */
+export const describeRatingLive = implementDescription(
+  describeRating,
+  ({ account, rating, title }: typeof rateItem.input.Type) =>
+    rating === null
+      ? `Clear your Plex rating of "${title}", ${fromAccount(account)}`
+      : `Rate "${title}" ${rating / 2} of 5 stars on Plex, shown to others in your name, ${fromAccount(account)}`
 );
 
 const Created = container({
@@ -195,6 +229,7 @@ export const removeFromCollectionLive = implement(
 
 export const libraryLive = [
   rateItemLive,
+  describeRatingLive,
   createPlaylistLive,
   renamePlaylistLive,
   deletePlaylistLive,

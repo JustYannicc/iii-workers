@@ -4,11 +4,13 @@
 // functions that refuse, each naming the route it needs.
 import { Effect, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
+import { implementDescription, refusing } from "person-approval";
 import { NotOffered } from "watching/backend";
 
 import {
   castItem,
   controlPlayback,
+  describeShare,
   seekPlayback,
   download,
   listPlayers,
@@ -108,7 +110,7 @@ export const seekPlaybackLive = implement(
 );
 
 const refuse = (capability: string, reason: string, route: string) =>
-  Effect.gen(function* refusing() {
+  Effect.gen(function* refusingHere() {
     yield* note({ refused: capability });
     return yield* new NotOffered({
       capability,
@@ -181,12 +183,29 @@ export const scheduleRecordingLive = implement(scheduleRecording, () =>
   )
 );
 
-export const shareLibraryLive = implement(shareLibrary, () =>
-  refuse(
-    "sharing libraries with another person",
-    "sharing is done at plex.tv, whose sharing API is not on an origin this worker's plex-tv account reaches.",
-    "connect letting the plex-tv account reach plex.tv's shared servers API as well as its watchlist host"
+// Sharing gives another person access in the person's name, and nothing serves its route: it
+// refuses at once, before anything is asked of approval-gate, so no allow is spent.
+export const shareLibraryLive = implement(
+  shareLibrary,
+  refusing(
+    shareLibrary,
+    () =>
+      new NotOffered({
+        capability: "sharing libraries with another person",
+        reason:
+          "sharing is done at plex.tv, whose sharing API is not on an origin this worker's plex-tv account reaches.",
+        route:
+          "connect letting the plex-tv account reach plex.tv's shared servers API as well as its watchlist host",
+        service: "plex",
+      })
   )
+);
+
+/** What the person approving a share would read: which libraries, with whom, from which account. */
+export const describeShareLive = implementDescription(
+  describeShare,
+  ({ account, libraries, with: person }: typeof shareLibrary.input.Type) =>
+    `Share ${libraries.map((title) => `"${title}"`).join(", ")} on your Plex server with ${person}, ${account === undefined ? "from the default account" : `from the ${account} account`}`
 );
 
 export const playbackLive = [
@@ -199,4 +218,5 @@ export const playbackLive = [
   liveTvGuideLive,
   scheduleRecordingLive,
   shareLibraryLive,
+  describeShareLive,
 ] as const;

@@ -326,9 +326,6 @@
     "planetscale": {
       "planetscale::branches::create": "Unsure: a branch can add to the database's bill"
     },
-    "plex": {
-      "plex::libraries::share": "shares libraries with another Plex user (refuses until its route is built)"
-    },
     "sbb": {
       "sbb::compensation::claim": "claims money from SBB in the person's name",
       "sbb::easyride::check-in": "starts a trip SBB bills",
@@ -643,12 +640,6 @@
       "connect::services::register",
       "connect::services::remove",
       "connect::tokens::on-store-changed"
-    ],
-    "dropout": [
-      "dropout::watching::list-items::add",
-      "dropout::watching::list-items::remove",
-      "dropout::watching::progress::set",
-      "dropout::watching::watched::set"
     ],
     "firecrawl": [
       "firecrawl::crawl::cancel"
@@ -1614,12 +1605,6 @@
       "migros::slot::watch",
       "migros::watch::check"
     ],
-    "nebula": [
-      "nebula::watching::list-items::add",
-      "nebula::watching::list-items::remove",
-      "nebula::watching::progress::set",
-      "nebula::watching::watched::set"
-    ],
     "obsidian": [
       "obsidian::append",
       "obsidian::conflicts::resolve",
@@ -1633,33 +1618,10 @@
     ],
     "patreon": [
       "patreon::memberships::check",
-      "patreon::notification-settings::update",
-      "patreon::watching::list-items::add",
-      "patreon::watching::list-items::remove",
-      "patreon::watching::progress::set",
-      "patreon::watching::watched::set"
+      "patreon::notification-settings::update"
     ],
     "planetscale": [
       "planetscale::branches::delete"
-    ],
-    "plex": [
-      "plex::collection-items::add",
-      "plex::collection-items::remove",
-      "plex::items::download",
-      "plex::items::rate",
-      "plex::playback::cast",
-      "plex::playback::control",
-      "plex::playback::seek",
-      "plex::playlists::create",
-      "plex::playlists::delete",
-      "plex::playlists::rename",
-      "plex::plays::check",
-      "plex::recordings::schedule",
-      "plex::watching::list-items::add",
-      "plex::watching::list-items::remove",
-      "plex::watching::progress::set",
-      "plex::watching::watched::set",
-      "plex::webhook"
     ],
     "reader": [
       "reader::read"
@@ -1687,16 +1649,6 @@
       "todoist::tasks::reopen",
       "todoist::tasks::update"
     ],
-    "watching": [
-      "watching::history::correct",
-      "watching::history::forget",
-      "watching::history::import",
-      "watching::history::record",
-      "watching::list-items::add",
-      "watching::list-items::remove",
-      "watching::progress::set",
-      "watching::watched::set"
-    ],
     "web-sessions": [
       "web-sessions::accounts::check",
       "web-sessions::accounts::forget",
@@ -1704,12 +1656,6 @@
       "web-sessions::discover",
       "web-sessions::download",
       "web-sessions::sites::register"
-    ],
-    "youtube": [
-      "youtube::watching::list-items::add",
-      "youtube::watching::list-items::remove",
-      "youtube::watching::progress::set",
-      "youtube::watching::watched::set"
     ],
     "zendesk": [
       "zendesk::api-tokens::create",
