@@ -593,17 +593,18 @@ export const model = OpenAiLanguageModel.layer({ model: "m-1" }).pipe(
 
 - The address comes from `III_FRONT_DOOR_URL` only: no setting, `Config` provider or caller supplies it. It must be https, or plain http to this machine (`localhost`, `127.0.0.0/8`, `[::1]`), with no credentials in it; anything else fails with `FrontDoorUnavailable` before the key is resolved.
 - The key is resolved from `III_FRONT_DOOR_KEY`, which must be a reference, through `secrets::resolve` each time the layer is built, and handed to the client as a `Redacted`. A value pasted into the variable fails without being repeated.
-- With OpenTelemetry on, the request is a span of the call's trace with its method and address and no header; the key reaches no span and no wide event.
+- The key is in no wide event.
 
 **What it does not**
 
 - **Advisory, as the tool gate is.** A worker that builds a provider package's client itself, with any address or key, is not stopped. The function given to `layer`, the `HttpClient` the worker provides and any client transform it configures see the key and can send it elsewhere: they are the worker's own, trusted code. Only the address handed to `make` is guaranteed to come from the environment.
 - iii 0.27.1 does not hold a secret's consumers list between workers (see Secrets), so the client key is as safe as every worker on the engine.
 - It skips the router: its routing, retries, catalog and record of the turn.
+- A redirect: the client follows one as the worker's `HttpClient` does. Node's `fetch` drops the `authorization` header on a redirect to another origin; another `HttpClient` may not.
 
 **What proves it**
 
-- Proven on a scratch engine of the same version, with OpenTelemetry on: `live/front-door.ts`, against a stand-in front door and a stand-in `secrets::resolve`. The key reached the front door as the bearer header, the request's span held its method, address and status only, and no span of the trace held the key or an `authorization` attribute.
+- Observed on an iii 0.27.1 engine with OpenTelemetry on: `live/front-door.ts`, against a stand-in front door and a stand-in `secrets::resolve`. The key reached the front door as the bearer header, the request's span held its method, address and status only, and no span of the trace held the key or an `authorization` attribute.
 - Proven only in tests: the front door in the environment used while a settings `Config` provider names another, which gets nothing; the addresses refused; a missing address or a pasted key failing with nothing resolved.
 - Not done: the engine's real front door.
 
