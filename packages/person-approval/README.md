@@ -22,6 +22,7 @@ Mark such a function's contract `onBehalf: "spends"` or `"sends"`; `pnpm check:w
 | `allow_used` | Made again with the same arguments | The receipt was spent by the first run |
 | `arguments_changed` | Made with arguments other than the ones the person allowed | The receipt is for the arguments the gate held, compared by digest |
 | `not_through_harness` | Not made through the agent harness (another worker, a schedule, a program), or by any caller but the harness, even with its session stamp | Only the harness's own call was held for the person. The caller's name is the one the engine gives its connection, which a worker chooses, so this is defence in depth, not a boundary |
+| `caller_unnamed` | Carries the harness's session stamp but arrived without a caller name | The engine can deliver a connection's first call without it; it proves nothing either way, so nothing is approved. Calling again usually carries the name |
 | `arguments_unreadable` | Its payload is not JSON | It cannot be compared with what the person allowed |
 | `not_shown_in_full` | Its arguments hold more than approval-gate's card shows (below) | The person could not have seen what they would allow |
 | `gate_without_receipts` | approval-gate runs, but keeps no receipts | Stock approval-gate, before the change above |
