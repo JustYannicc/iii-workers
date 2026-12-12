@@ -1,0 +1,203 @@
+// `web-sessions/testing` as a service worker's tests use it: a small shop with a cart, a checkout
+// that previews the order and a button that places it, driven through the kit alone.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import { Effect } from "effect";
+import { defineSite } from "web-sessions/site";
+import { withWebSessions } from "web-sessions/testing";
+import type { Pages } from "web-sessions/testing";
+
+const shop = defineSite({
+  endpoints: [],
+  id: "shop",
+  name: "Shop",
+  origins: ["https://shop.example.com"],
+  pages: ["/cart", "/checkout", "/done"],
+  signed_in: { css: ".account", path: "/cart" },
+});
+
+/** The shop's pages: the checkout's markup can change, and each order placed is kept. */
+const shopPages = () => {
+  const orders: string[] = [];
+  const markup = { changed: false };
+  const pages: Pages = {
+    "/cart": `<p class="account">Ada</p>
+      <ul><li class="item"><span class="name">Milk</span> <span class="price">1.60</span></li>
+      <li class="item"><span class="name">Bread</span> <span class="price">3.20</span></li></ul>`,
+    "/checkout": () =>
+      markup.changed
+        ? `<section class="sum"><b>2 items</b> <b>4.80</b></section>`
+        : `<section class="summary"><span class="items">2 items</span>
+           <span class="total" data-currency="CHF">4.80</span></section>
+           <form method="post" action="/order"><button>Place order</button></form>`,
+    "/done": `<p class="done">Thank you</p>`,
+    "POST /order": (request) => {
+      orders.push(request.account ?? "nobody");
+      return { redirect: "/done" };
+    },
+  };
+  return { markup, orders, pages };
+};
+
+const order = {
+  as: "order",
+  do: "preview" as const,
+  fields: {
+    currency: { attr: "data-currency", css: ".summary .total" },
+    items: { css: ".summary .items" },
+    total: { css: ".summary .total" },
+  },
+  // What the person pays in total: a spend's approval needs it.
+  total: { amount: "total", currency: "currency" },
+};
+/** The shop service's spending function, as its contract marks it. */
+const placeOrderContract = {
+  id: "shop::orders::place",
+  onBehalf: "spends",
+} as const;
+
+const placeOrder = [
+  { do: "go" as const, path: "/checkout" },
+  order,
+  {
+    commits: true as const,
+    do: "click" as const,
+    target: { text: "Place order" },
+  },
+];
+
+/** What the person approves, as the service's spend function takes it: its own arguments. */
+interface Order {
+  readonly items: string;
+  readonly total: string;
+}
+const wordsFor = (o: Order) => `Order ${o.items} for ${o.total}`;
+const words = wordsFor({ items: "2 items", total: "4.80" });
+
+/** The service's spend function: the approval is built from the facts, never passed in. */
+const spend = (o: Order, steps = placeOrder) =>
+  shop
+    .approvedWrite(
+      placeOrderContract,
+      { decidedAt: undefined },
+      {
+        account: "personal",
+        shows: { order: { currency: "CHF", items: o.items, total: o.total } },
+        steps: placeOrder,
+        write: wordsFor(o),
+      }
+    )
+    .pipe(Effect.flatMap((intent) => shop.run({ intent, steps })));
+
+await test("a read run returns what the page shows", async () => {
+  const { pages } = shopPages();
+  const h = await withWebSessions(shop, pages);
+  const result = await h.run(
+    shop.run({
+      intent: "read",
+      steps: [
+        { do: "go", path: "/cart" },
+        {
+          as: "items",
+          do: "read",
+          each: ".item",
+          fields: { name: { css: ".name" }, price: { css: ".price" } },
+        },
+      ],
+    })
+  );
+  await h.close();
+  assert.ok(result._tag === "Success", String(result));
+  assert.deepEqual(result.success.results.items, [
+    { name: "Milk", price: "1.60" },
+    { name: "Bread", price: "3.20" },
+  ]);
+  assert.deepEqual(
+    h.seen.map((r) => [r.method, r.path, r.account]),
+    [["GET", "/cart", "personal"]]
+  );
+  assert.equal(h.tabs.open, 0, "the tab was closed");
+});
+
+await test("a write run without approval stops at the preview and returns its digest", async () => {
+  const { orders, pages } = shopPages();
+  const h = await withWebSessions(shop, pages);
+  const result = await h.run(
+    shop.run({ intent: { write: words }, steps: placeOrder })
+  );
+  await h.close();
+  assert.ok(result._tag === "Success", String(result));
+  assert.equal(result.success.stopped, "preview");
+  assert.deepEqual(result.success.results.order, {
+    currency: "CHF",
+    items: "2 items",
+    total: "4.80",
+  });
+  assert.deepEqual(orders, [], "nothing after the preview ran");
+});
+
+await test("the spend function with the facts the page shows places the order", async () => {
+  const { orders, pages } = shopPages();
+  const h = await withWebSessions(shop, pages);
+  const result = await h.run(spend({ items: "2 items", total: "4.80" }));
+  await h.close();
+  assert.ok(result._tag === "Success", String(result));
+  assert.equal(result.success.stopped, undefined);
+  assert.deepEqual(orders, ["personal"]);
+  assert.deepEqual(
+    h.seen.slice(-3).map((r) => `${r.method} ${r.path}`),
+    ["GET /checkout", "POST /order", "GET /done"]
+  );
+});
+
+await test("other facts than the page shows, or another step than the preview's, are NotAsAgreed, and nothing is clicked", async () => {
+  const { orders, pages } = shopPages();
+  const h = await withWebSessions(shop, pages);
+  const otherWords = await h.run(
+    Effect.flip(spend({ items: "2 items", total: "1.00" }))
+  );
+  const extraStep = await h.run(
+    Effect.flip(
+      spend({ items: "2 items", total: "4.80" }, [
+        ...placeOrder,
+        { do: "go", path: "/done" },
+      ])
+    )
+  );
+  await h.close();
+  assert.ok(otherWords._tag === "Success" && extraStep._tag === "Success");
+  assert.equal(otherWords.success._tag, "NotAsAgreed");
+  assert.equal(extraStep.success._tag, "NotAsAgreed");
+  assert.deepEqual(orders, []);
+  assert.ok(!h.seen.some((r) => r.method === "POST"));
+});
+
+await test("a page whose markup changed is PageChanged, naming the step", async () => {
+  const { markup, pages } = shopPages();
+  const h = await withWebSessions(shop, pages);
+  markup.changed = true;
+  const result = await h.run(
+    Effect.flip(shop.run({ intent: "read", steps: placeOrder.slice(0, 2) }))
+  );
+  await h.close();
+  assert.ok(result._tag === "Success");
+  assert.ok(result.success._tag === "PageChanged", result.success._tag);
+  assert.equal(result.success.step, 2);
+});
+
+await test("a worker that does not own the site is refused before anything is sent", async () => {
+  const { pages } = shopPages();
+  const h = await withWebSessions(shop, pages);
+  const result = await h.run(
+    Effect.flip(
+      shop.run({ intent: "read", steps: [{ do: "go", path: "/cart" }] })
+    ),
+    { worker: "other-worker" }
+  );
+  await h.close();
+  assert.ok(result._tag === "Success");
+  assert.equal(result.success._tag, "NotAllowed");
+  assert.deepEqual(h.seen, []);
+  assert.equal(h.tabs.count, 0);
+});

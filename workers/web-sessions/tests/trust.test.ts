@@ -19,7 +19,7 @@ import { withholdMinted } from "../src/credentials.ts";
 import { digestOf } from "../src/preview.ts";
 import { saveAccount } from "../src/records.ts";
 import { putSite, siteEntry } from "../src/registry.ts";
-import { harness, sweepNow } from "./harness.ts";
+import { approvalFrom, harness, sweepNow } from "./harness.ts";
 import {
   describeStandIn,
   PASSWORD,
@@ -301,7 +301,11 @@ await test("a write stops at its preview, then goes on only while the page shows
       each: ".cart-item",
       fields: { name: { css: ".name" }, price: { css: ".price" } },
     },
-    { do: "click" as const, target: { text: "Checkout" } },
+    {
+      commits: true as const,
+      do: "click" as const,
+      target: { text: "Checkout" },
+    },
   ];
   const result = await h.run(
     Effect.gen(function* flow() {
@@ -315,7 +319,12 @@ await test("a write stops at its preview, then goes on only while the page shows
         steps,
       });
       const afterPreview = checkouts() - before;
-      const approved = shown.previews ?? {};
+      const approved = approvalFrom(
+        "stand-in",
+        shown,
+        steps,
+        "Order milk and bread"
+      );
       // The price changed after the person approved: nothing is clicked.
       site.mode.pricier = true;
       const changed = yield* Effect.flip(
@@ -366,7 +375,11 @@ await test("an approval binds to its account, the run's steps and the write's wo
   const value = [{ name: "Milk", price: "1.60" }];
   const steps = [
     { do: "go" as const, path: "/cart" },
-    { do: "click" as const, target: { text: "Checkout" } },
+    {
+      commits: true as const,
+      do: "click" as const,
+      target: { text: "Checkout" },
+    },
   ];
   const bound = {
     account: "personal",
@@ -406,7 +419,11 @@ await test("an approved preview does not carry over to other steps after it, or 
   const steps = [
     { do: "go" as const, path: "/cart" },
     orderPreview,
-    { do: "click" as const, target: { text: "Checkout" } },
+    {
+      commits: true as const,
+      do: "click" as const,
+      target: { text: "Checkout" },
+    },
   ];
   const result = await h.run(
     Effect.gen(function* flow() {
@@ -417,14 +434,22 @@ await test("an approved preview does not carry over to other steps after it, or 
         site: "stand-in",
         steps,
       });
-      const approved = shown.previews ?? {};
+      const approved = approvalFrom(
+        "stand-in",
+        shown,
+        steps,
+        "Order milk and bread"
+      );
       const before = checkouts();
       // The same preview, approved for these steps and words, offered with others.
       const otherSteps = yield* Effect.flip(
         call(run, {
           intent: { approved, write: "Order milk and bread" },
           site: "stand-in",
-          steps: [...steps.slice(0, 2), { do: "press" as const, key: "Enter" }],
+          steps: [
+            ...steps.slice(0, 2),
+            { commits: true as const, do: "press" as const, key: "Enter" },
+          ],
         })
       );
       const otherWords = yield* Effect.flip(
@@ -458,7 +483,7 @@ await test("a run's effect is read from its steps, never from the caller's word"
   assert.deepEqual(
     facts([
       { do: "go", path: "/cart" },
-      { do: "click", target: { text: "Checkout" } },
+      { commits: true, do: "click", target: { text: "Checkout" } },
     ]),
     { effect: "write" }
   );
@@ -486,7 +511,7 @@ await test("a read run that would act, or a write with no preview before it acts
           site: "stand-in",
           steps: [
             { do: "go", path: "/cart" },
-            { do: "click", target: { text: "Checkout" } },
+            { commits: true, do: "click", target: { text: "Checkout" } },
           ],
         })
       );
@@ -496,7 +521,7 @@ await test("a read run that would act, or a write with no preview before it acts
           site: "stand-in",
           steps: [
             { do: "go", path: "/cart" },
-            { do: "click", target: { text: "Checkout" } },
+            { commits: true, do: "click", target: { text: "Checkout" } },
             orderPreview,
           ],
         })

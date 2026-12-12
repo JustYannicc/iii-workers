@@ -53,6 +53,8 @@ export const Login = Schema.Struct({
 export type Login = typeof Login.Type;
 
 export const signIn = defineFunction({
+  // Signs the person's own account in.
+  onBehalf: "nobody_else",
   description:
     "Starts signing an account in to a site: from the vault when a login is given, else in a browser tab the person finishes in iii's Browser app. Returns at once; the account turns connected or needs_person.",
   error: Schema.Union([
@@ -86,6 +88,8 @@ export const signIn = defineFunction({
 });
 
 export const check = defineFunction({
+  // Renews the person's own session.
+  onBehalf: "nobody_else",
   description:
     "Opens a site as an account to see whether it is still signed in, letting its pages renew the session and saving it; call it shortly before a call that must not wait for a renewal.",
   error: Failure,
@@ -104,6 +108,8 @@ export const check = defineFunction({
 });
 
 export const signOut = defineFunction({
+  // Forgets the person's own session; the site is not told.
+  onBehalf: "nobody_else",
   description:
     "Forgets an account's saved session. The site itself is not told.",
   error: Schema.Union([UnknownSite, SiteUnavailable, NotAllowed, CallFailed]),
@@ -135,6 +141,8 @@ export const Seen = Schema.Struct({
 });
 
 export const discover = defineFunction({
+  // Opens the person's own account for them and keeps which endpoints its pages call.
+  onBehalf: "nobody_else",
   description:
     "Opens a site in a private tab in iii's Browser app, signed in as an account (or as a visitor), and records which JSON endpoints its own pages call while the person uses it; read the list with web-sessions::discoveries::get. For writing a site's description.",
   error: Schema.Union([

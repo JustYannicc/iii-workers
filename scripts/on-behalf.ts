@@ -1,3 +1,5 @@
+import type { Node } from "@babel/types";
+
 // A function that acts in a person's name keeps to `person-approval` (AGENTS.md): one that spends
 // or sends to someone else runs only on the person's approval of exactly that call, and one that
 // sends to the person themselves takes the recipient from their account. The contract says which
@@ -14,6 +16,8 @@ import {
   handlersOf,
   reachesOut,
 } from "./handler-source.ts";
+import { handlersOf as treeHandlersOf } from "./source-tree-defs.ts";
+import { callsIn, importsOf, nameOf, stringOf, within } from "./source-tree.ts";
 
 /** A function as this rule reads it: its export name in `src/contracts.ts` and its contract. */
 export interface ActsFor {
@@ -198,3 +202,66 @@ export const unmarkedWrites = (functions: readonly ActsFor[]): string[] =>
       fn.onBehalf === undefined && !fn.readOnly && !fn.event ? [fn.id] : []
     )
     .toSorted();
+
+/** One source file of a worker, as its path and text. */
+export interface SourceFile {
+  readonly path: string;
+  readonly text: string;
+}
+
+const WRITES = new Set(["POST", "PUT", "PATCH", "DELETE"]);
+
+/** The value of a property named `key` in an object literal node, if it has one. */
+const propertyOf = (node: Node | undefined, key: string): Node | undefined => {
+  if (node?.type !== "ObjectExpression") {
+    return undefined;
+  }
+  const found = node.properties.find(
+    (p) =>
+      p.type === "ObjectProperty" &&
+      (nameOf(p.key) === key || stringOf(p.key) === key)
+  );
+  return found?.type === "ObjectProperty" ? found.value : undefined;
+};
+
+/**
+ * That a person approved a site write is held by a type: web-sessions' `approvedWrite` takes the
+ * proof person-approval's `requirePersonApproval` returns. What is left for a parser is the other
+ * door: in a worker that drives a site through web-sessions, the handler of a function marked
+ * onBehalf makes no `json` call that is not a GET (one that binds nothing to what the person
+ * approved), and none whose method it cannot read. A call in a helper the handler calls is not
+ * within the handler; that is this check's limit.
+ */
+export const webWriteProblems = (
+  functions: readonly ActsFor[],
+  files: readonly SourceFile[]
+): string[] =>
+  files.flatMap(({ path, text }) => {
+    const onSite = importsOf(text, path).some(
+      (i) => !i.dynamic && i.specifier.startsWith("web-sessions/")
+    );
+    if (!onSite) {
+      return [];
+    }
+    const marked = treeHandlersOf(text, path).flatMap((handler) => {
+      const fn = functions.find((f) => f.name === handler.contract);
+      return fn?.onBehalf === undefined ? [] : [{ fn, handler }];
+    });
+    return callsIn(text, path).flatMap((c) => {
+      if (c.callee !== "json") {
+        return [];
+      }
+      const inside = marked.findLast(({ handler }) => within(handler, c));
+      if (inside === undefined) {
+        return [];
+      }
+      const method = propertyOf(c.args[0], "method");
+      const literal = stringOf(method);
+      if (literal !== undefined && !WRITES.has(literal.toUpperCase())) {
+        return [];
+      }
+      return [
+        `${path}:${c.line}: ${inside.fn.id} writes to a site with ${literal === undefined ? "a json call whose method it cannot read" : `a ${literal} json call`}, which binds nothing to what the person approved. Fix: a run with a preview and approvedWrite(<its approval>, …); a write that is the person's alone stays in an unmarked function`,
+      ];
+    });
+  });

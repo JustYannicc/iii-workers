@@ -4,12 +4,17 @@
 import { Schema } from "effect";
 import { CallFailed, defineFunction } from "iii-effect/contract";
 
-import { Failure, NotAllowed, SiteUnavailable } from "./failures.ts";
+import {
+  Failure,
+  NotAllowed,
+  RunFailure,
+  SiteUnavailable,
+} from "./failures.ts";
 import { AccountName, Guest } from "./fields.ts";
 import { Site, SiteId } from "./site-shape.ts";
 import { acts, Intent, Method, Path, Step } from "./step-shape.ts";
 
-export { CONTRACT, Site, SiteId } from "./site-shape.ts";
+export { CONTRACT, CONTRACTS, Site, SiteId } from "./site-shape.ts";
 export {
   acts,
   Field,
@@ -33,11 +38,14 @@ export {
 } from "./account-contracts.ts";
 export {
   Failure,
+  MaybeDone,
   NeedsPerson,
   NotAllowed,
+  NotAllowedCode,
   NotAsAgreed,
   PageChanged,
   RouteUnavailable,
+  RunFailure,
   SiteUnavailable,
   TooFast,
   UnknownSite,
@@ -53,8 +61,8 @@ const Results = Schema.Record(Schema.String, Schema.Json).annotate({
 
 export const run = defineFunction({
   description:
-    "Runs steps on a website's own pages, signed in as an account, and returns what they read. Its effect is read from its steps: one that clicks, types or calls a non-GET endpoint is a write, refused under intent read, and must show a preview before it acts. web-sessions cannot know a person approved anything: intent.approved is the caller echoing a digest web-sessions computed, so the calling service worker succeeds only on a person's recorded allow for exactly the preview's words, used once. For service workers, not agents: an agent calls the service worker's function.",
-  error: Failure,
+    "Runs steps on a website's own pages, signed in as an account, and returns what they read. Its effect is read from its steps: one that clicks, types or calls a non-GET endpoint is a write, refused under intent read, and must show a preview before it acts. web-sessions cannot know a person approved anything: the calling service worker builds intent.approved with its kit's approvedWrite from the facts the person approved, its own arguments, and succeeds only on a person's recorded allow for exactly those, used once. A failure after the step marked commits is MaybeDone: read the site back before trying again. For service workers, not agents: an agent calls the service worker's function.",
+  error: RunFailure,
   guard: {
     // From the steps, never from the caller's word: a run that acts is a write.
     facts: ({ account, steps }) => ({
@@ -78,12 +86,6 @@ export const run = defineFunction({
   }),
   output: Schema.Struct({
     account: Schema.String,
-    previews: Schema.optionalKey(
-      Schema.Record(Schema.String, Schema.String).annotate({
-        description:
-          "Each preview step's digest, by its `as`: what the person approves is passed back as intent.approved",
-      })
-    ),
     results: Results,
     stopped: Schema.optionalKey(
       Schema.Literal("preview").annotate({
@@ -142,6 +144,8 @@ export const json = defineFunction({
 });
 
 export const register = defineFunction({
+  // Writes web-sessions' own registry of the site; no account is touched.
+  onBehalf: "nobody_else",
   description:
     "A service worker declaring its website: origins, the paths its pages use, how to tell it is signed in, and how fast a person goes.",
   error: Schema.Union([NotAllowed, SiteUnavailable, CallFailed]),
@@ -157,6 +161,8 @@ export const register = defineFunction({
 });
 
 export const download = defineFunction({
+  // A file the account's pages offer, fetched with GET: nothing changes.
+  readOnly: true,
   description:
     "Downloads a file one of the site's own pages offers (a ticket's PDF, a receipt) as an account, as base64. For service workers, not agents.",
   error: Failure,

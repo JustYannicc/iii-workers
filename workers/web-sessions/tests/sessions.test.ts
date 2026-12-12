@@ -25,7 +25,7 @@ import { isTokenEndpoint, signedOut } from "../src/rules.ts";
 import { rebased } from "../src/saved.ts";
 import { totp } from "../src/totp.ts";
 import { withhold } from "../src/withhold.ts";
-import { harness, until } from "./harness.ts";
+import { approvalFrom, harness, until } from "./harness.ts";
 import {
   describeStandIn,
   PASSWORD,
@@ -73,7 +73,10 @@ const approvedRun = (input: typeof run.input.Type) =>
     const intent = input.intent === "read" ? { write: "?" } : input.intent;
     return yield* call(run, {
       ...input,
-      intent: { ...intent, approved: shown.previews ?? {} },
+      intent: {
+        ...intent,
+        approved: approvalFrom(input.site, shown, input.steps, intent.write),
+      },
     });
   });
 
@@ -670,7 +673,7 @@ await test("a payment waiting for the person stops the run; the account stays co
           steps: [
             { do: "go", path: "/cart" },
             orderPreview,
-            { do: "click", target: { text: "Checkout" } },
+            { commits: true, do: "click", target: { text: "Checkout" } },
           ],
         })
       );
@@ -798,7 +801,11 @@ const priced = (price: string) => [
   { do: "go" as const, path: "/cart" },
   orderPreview,
   { css: ".cart-item .price", do: "expect" as const, text: price },
-  { do: "click" as const, target: { text: "Checkout" } },
+  {
+    commits: true as const,
+    do: "click" as const,
+    target: { text: "Checkout" },
+  },
 ];
 
 await test("expect stops the run before the commit when the page says another price", async () => {
@@ -1046,15 +1053,19 @@ await test("a site with accounts cannot be moved to other hosts by registering i
     Effect.gen(function* flow() {
       yield* signedIn();
       return yield* Effect.flip(
-        call(register, {
-          ...describeStandIn(site.origin),
-          origins: ["https://elsewhere.example.com"],
-        })
+        // The whole description on another host, so only the move is wrong with it.
+        call(register, describeStandIn("https://elsewhere.example.com"))
       );
     })
   );
   assert.ok(result._tag === "Success");
   assert.equal(result.success._tag, "NotAllowed");
+  // A code the service worker can tell a person about in its own words.
+  assert.equal(
+    "code" in result.success ? result.success.code : undefined,
+    "hosts_move_while_signed_in",
+    JSON.stringify(result.success)
+  );
 });
 
 await test("Set-Cookie follows RFC 6265: no name, an empty or foreign domain, a bad max-age", () => {

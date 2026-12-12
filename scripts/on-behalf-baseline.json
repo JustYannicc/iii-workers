@@ -348,8 +348,8 @@
       "trello::comments::create": "a comment the card's members are notified of"
     },
     "web-sessions": {
-      "web-sessions::json": "Unsure: calls any of a site's endpoints as the account, writes included",
-      "web-sessions::run": "runs steps on a site as the account; a step that clicks or posts can send or buy"
+      "web-sessions::json": "Calls a site's endpoint as the account for the service worker that asked; a non-GET call writes. The approval is that worker's: a marked handler of a worker on web-sessions makes no non-GET json (check:worker)",
+      "web-sessions::run": "Runs steps on a site as the account for the service worker that asked; its commit can send or buy, and goes ahead only with an approval that worker built with approvedWrite from what the person approved, the page read again before it"
     },
     "zendesk": {
       "zendesk::api::write": "any write request as the account",
@@ -1696,14 +1696,6 @@
       "watching::list-items::remove",
       "watching::progress::set",
       "watching::watched::set"
-    ],
-    "web-sessions": [
-      "web-sessions::accounts::check",
-      "web-sessions::accounts::forget",
-      "web-sessions::accounts::sign-in",
-      "web-sessions::discover",
-      "web-sessions::download",
-      "web-sessions::sites::register"
     ],
     "youtube": [
       "youtube::watching::list-items::add",

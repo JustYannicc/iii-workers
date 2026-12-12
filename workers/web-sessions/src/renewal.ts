@@ -48,8 +48,11 @@ const shared = <E, R>(
     );
   });
 
+/** Signed out, with nothing of the work done yet: only then is it renewed and run again. */
 const isSignedOut = (e: unknown): e is NeedsPerson =>
-  e instanceof NeedsPerson && e.why === "signed_out";
+  e instanceof NeedsPerson &&
+  e.why === "signed_out" &&
+  (e.acted === undefined || e.acted.length === 0);
 
 /**
  * Runs the work once. When the site signed the account out: with `revisit`, the site's own

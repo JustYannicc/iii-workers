@@ -1,7 +1,7 @@
 ---
 name: web-sessions
 description: >-
-  Signed-in web accounts for services that have no API for what a person does on them. Reach for it to understand a NeedsPerson, NotAsAgreed or TooFast failure a service worker passes on; act on the account through the service worker's own functions, and sign accounts in on Connect's page.
+  Signed-in web accounts for services that have no API for what a person does on them. Reach for it to understand a NeedsPerson, NotAsAgreed, MaybeDone or TooFast failure a service worker passes on; act on the account through the service worker's own functions, and sign accounts in on Connect's page.
 ---
 
 # web-sessions
@@ -15,20 +15,53 @@ Agents call none of these functions: agent-guard denies `web-sessions::*`. A sit
 - A service worker failed with `NeedsPerson`: read its `why` and `fix`, and tell the person what to do.
 - A write came back with `stopped: "preview"`: show the person the preview the service worker returns, and let them approve it before the service worker runs it again.
 - A service worker failed with `NotAsAgreed`: the page no longer shows what the person approved (another price, another item); show them the new preview, never run it again unchanged.
+- A service worker failed with `MaybeDone`: the step that commits had acted when the run stopped, so the order or message may exist. Read it back (the service worker's list of orders or sent items) before anything else; never run the write again blind.
 
 ## Boundaries
 
 - Never call `web-sessions::*` yourself: every function is refused to agents, and to any worker that did not register the site.
-- web-sessions cannot know a person approved anything. A write goes ahead only after the person's recorded allow for exactly the words of its preview, used once; a hold is not an allow, and an echoed `intent.approved` proves only that the page didn't change.
+- web-sessions cannot know a person approved anything: it proves only that the page showed exactly the approved facts in that run. A service worker's spend or send function asks the person first (`requirePersonApproval`, which `pnpm check:worker` holds), takes the approved facts as its arguments, and builds the write with `approvedWrite`; a spend's preview names the total paid and a send's the recipient, because what a preview does not read is not compared. A hold is not an allow. The preview run acts before anyone approves, so nothing before the commit may spend, send, or hold something another person sees: every acting step before it is marked `prepares: true` by the site's author, or the run is refused. The one way a service worker writes it, with the same steps in both functions:
+
+  ```ts
+  const steps = [
+    goToCheckout,
+    {
+      do: "preview",
+      as: "order",
+      fields: { title, quantity, to, amount, currency },
+      total: { amount: "amount", currency: "currency" },
+    },
+    { do: "click", target: { text: "Buy now" }, commits: true },
+  ]; // nothing acts between the total and the commit
+  const words = (o: Order) =>
+    `Buy ${o.quantity} × ${o.title} for ${o.currency} ${o.amount}, to ${o.to}`;
+  // Preview: stops before the click and returns what the page shows, for the person.
+  const preview = (o: Order) =>
+    shop.run({ account, steps, intent: { write: words(o) } });
+  // Spend: the person's approval first; then only the approved facts, and the page must show exactly them.
+  const buy = implement(buyContract, (o) =>
+    Effect.gen(function* () {
+      const approval = yield* requirePersonApproval(buyContract);
+      const intent = yield* shop.approvedWrite(buyContract, approval, {
+        account,
+        steps,
+        write: words(o),
+        shows: { order: { ...o } },
+      });
+      return yield* shop.run({ account, steps, intent });
+    })
+  );
+  ```
+
 - Never retry a call that failed with `NeedsPerson`. The account fails fast until the person signs in again. Tell them the `fix`.
 - `NeedsPerson` with `payment_confirmation` is about one order, not the account: tell the person to confirm the payment; do not place the order again.
 - `PageChanged` means the site changed and the service worker's steps need updating. Retrying doesn't help.
 - `TooFast` gives `retry_after_ms`. Wait at least that long, or don't retry. Nothing goes faster than one request a second per account.
-- `RouteUnavailable` means the account is set to run where no browser is available yet (another device, a hosted browser, an egress route).
+- `RouteUnavailable` means the account is set to run where no browser is available yet (another device, a hosted browser, an egress route), or the site requires an egress route (`require_egress`) the account is not set to.
 
 ## Functions
 
-- `web-sessions::run` — for service workers: steps on a site's pages as an account; a write stops at its `preview`, and runs again with the preview's digest in `intent.approved` only after the service worker has the person's recorded allow for it.
+- `web-sessions::run` — for service workers: steps on a site's pages as an account; a write stops at its `preview`, and its spend or send function runs the same steps with `approvedWrite` built from the facts the person approved; `MaybeDone` after a step marked `commits`.
 - `web-sessions::json` — for service workers: one of a site's own JSON endpoints as an account; an answer that is not JSON is refused.
 - `web-sessions::download` — for service workers: a file the site's pages offer, as base64.
 - `web-sessions::sites::register` — for service workers: declare a site; the first worker to register an id owns it.

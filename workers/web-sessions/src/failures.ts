@@ -14,18 +14,31 @@ export const Why = Schema.Literals([
 ]);
 export type Why = typeof Why.Type;
 
+/** The steps of a run that had acted before it stopped, numbered from 1. */
+const Acted = Schema.optionalKey(
+  Schema.Array(Schema.Int).annotate({
+    description:
+      "The steps of the run that had acted (clicked, typed, sent) before it stopped: they may have changed something, so read back before trying again. The run is never repeated on its own",
+  })
+);
+
 /** The account needs its person: nothing is retried until they act. */
 export class NeedsPerson extends Schema.TaggedError<NeedsPerson>()(
   "NeedsPerson",
   {
     account: Schema.String,
+    acted: Acted,
     fix: Schema.String,
     site: Schema.String,
     why: Why,
   }
 ) {
   override get message() {
-    return `${this.site} account ${this.account} needs its person (${this.why}): ${this.fix}`;
+    const acted =
+      this.acted === undefined || this.acted.length === 0
+        ? ""
+        : ` (steps ${this.acted.join(", ")} had acted: read back before trying again)`;
+    return `${this.site} account ${this.account} needs its person (${this.why})${acted}: ${this.fix}`;
   }
 }
 
@@ -33,6 +46,7 @@ export class NeedsPerson extends Schema.TaggedError<NeedsPerson>()(
 export class PageChanged extends Schema.TaggedError<PageChanged>()(
   "PageChanged",
   {
+    acted: Acted,
     expected: Schema.String,
     site: Schema.String,
     step: Schema.Int,
@@ -47,6 +61,7 @@ export class PageChanged extends Schema.TaggedError<PageChanged>()(
 export class NotAsAgreed extends Schema.TaggedError<NotAsAgreed>()(
   "NotAsAgreed",
   {
+    acted: Acted,
     expected: Schema.String,
     found: Schema.String,
     site: Schema.String,
@@ -59,8 +74,17 @@ export class NotAsAgreed extends Schema.TaggedError<NotAsAgreed>()(
   }
 }
 
+/** Refusals a service worker can tell apart and say to a person in its own words. */
+export const NotAllowedCode = Schema.Literals(["hosts_move_while_signed_in"]);
+
 /** The run asked for something the site's description does not allow. Nothing was sent. */
 export class NotAllowed extends Schema.TaggedError<NotAllowed>()("NotAllowed", {
+  code: Schema.optionalKey(
+    NotAllowedCode.annotate({
+      description:
+        "hosts_move_while_signed_in: registering again would move the site to other hosts while accounts are signed in there; the description was not taken",
+    })
+  ),
   reason: Schema.String,
   site: Schema.String,
 }) {
@@ -111,6 +135,32 @@ export class RouteUnavailable extends Schema.TaggedError<RouteUnavailable>()(
   }
 }
 
+/**
+ * A run failed after its committing step had acted: the purchase, the message, the booking may
+ * have happened. Read the site back before trying again; never run it again blind.
+ */
+export class MaybeDone extends Schema.TaggedError<MaybeDone>()("MaybeDone", {
+  cause: Schema.String.annotate({
+    description:
+      "What stopped the run after the commit: PageChanged, NotAsAgreed, SiteUnavailable, NeedsPerson…",
+  }),
+  committed: Schema.Int.annotate({
+    description: "The step marked `commits`, numbered from 1",
+  }),
+  needs: Schema.optionalKey(
+    Why.annotate({
+      description:
+        "When what stopped it needs the person (signed out, a captcha): the account is marked as for NeedsPerson",
+    })
+  ),
+  site: Schema.String,
+  step: Schema.Int.annotate({ description: "The step that failed" }),
+}) {
+  override get message() {
+    return `${this.site}: step ${this.step} failed (${this.cause}) after step ${this.committed} committed; it may have happened, so read it back before trying again`;
+  }
+}
+
 export const Failure = Schema.Union([
   NeedsPerson,
   PageChanged,
@@ -122,3 +172,6 @@ export const Failure = Schema.Union([
   RouteUnavailable,
   CallFailed,
 ]);
+
+/** What a run can fail with: every failure, and MaybeDone once its committing step acted. */
+export const RunFailure = Schema.Union([Failure, MaybeDone]);

@@ -185,6 +185,12 @@ importers:
 
   .:
     devDependencies:
+      '@babel/parser':
+        specifier: 8.0.4
+        version: 8.0.4
+      '@babel/types':
+        specifier: 8.0.4
+        version: 8.0.4
       '@gdp-ts/core':
         specifier: 0.1.0
         version: 0.1.0(oxlint@1.96.0(oxlint-tsgolint@7.0.2009))(typescript@7.0.2)
@@ -1976,6 +1982,12 @@ importers:
       iii-effect-adapters:
         specifier: workspace:*
         version: link:../../packages/iii-effect-adapters
+      linkedom:
+        specifier: 0.18.15
+        version: 0.18.15
+      person-approval:
+        specifier: workspace:*
+        version: link:../../packages/person-approval
       undici:
         specifier: 7.28.0
         version: 7.28.0
@@ -1983,9 +1995,6 @@ importers:
       '@types/node':
         specifier: ^24.10.0
         version: 24.19.4
-      linkedom:
-        specifier: 0.18.15
-        version: 0.18.15
       typescript:
         specifier: 7.0.2
         version: 7.0.2

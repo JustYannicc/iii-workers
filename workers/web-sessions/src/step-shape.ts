@@ -30,7 +30,14 @@ export type Target = typeof Target.Type;
 export const Field = Schema.Struct({
   attr: Schema.optionalKey(
     Schema.NonEmptyString.annotate({
-      description: "An attribute to read instead of the text, such as href",
+      description:
+        "An attribute to read instead of the text, such as href. An attribute is what the page was sent with: a form control's state now is `prop`",
+    })
+  ),
+  prop: Schema.optionalKey(
+    Schema.Literals(["checked", "value", "selected"]).annotate({
+      description:
+        "A form control's live state instead of the text: whether a switch or box is checked now, a field's value now, whether an option is selected now (as true, false or the text), not the default the page was sent with. A preview that reads one is the step right before the commit",
     })
   ),
   css: Schema.NonEmptyString.annotate({
@@ -64,15 +71,33 @@ const Reading = {
   fields: Schema.Record(Schema.String, Field),
 };
 
+/** Marks the one step that makes a write happen: the order button, send, book. */
+const Commits = {
+  commits: Schema.optionalKey(
+    Schema.Literal(true).annotate({
+      description:
+        "This step makes the write happen (place the order, send). A failure before it means nothing was done; a failure once it has acted is MaybeDone: read the site back before trying again",
+    })
+  ),
+  prepares: Schema.optionalKey(
+    Schema.Literal(true).annotate({
+      description:
+        "This step acts before the commit, and so before the person approves: it builds what the commit acts on (a cart, a form) and changes only what the person alone sees. It never spends, sends, or holds anything another person sees (a seat, a message, a reservation). Every acting step before the commit says so",
+    })
+  ),
+};
+
 export const Step = Schema.Union([
   Schema.Struct({ do: Schema.Literal("go"), path: Path }),
-  Schema.Struct({ do: Schema.Literal("click"), target: Target }),
+  Schema.Struct({ ...Commits, do: Schema.Literal("click"), target: Target }),
   Schema.Struct({
+    ...Commits,
     do: Schema.Literal("fill"),
     target: Target,
     value: Schema.String,
   }),
   Schema.Struct({
+    ...Commits,
     do: Schema.Literal("choose"),
     option: Schema.String.annotate({
       description: "The option's value or label",
@@ -80,6 +105,7 @@ export const Step = Schema.Union([
     target: Target,
   }),
   Schema.Struct({
+    ...Commits,
     do: Schema.Literal("press"),
     key: Schema.Literals(["Enter", "Tab", "Escape", "ArrowDown", "ArrowUp"]),
   }),
@@ -92,7 +118,30 @@ export const Step = Schema.Union([
     timeout_ms: Schema.optionalKey(Timeout),
   }),
   Schema.Struct({ ...Reading, do: Schema.Literal("read") }),
-  Schema.Struct({ ...Reading, do: Schema.Literal("preview") }).annotate({
+  Schema.Struct({
+    ...Reading,
+    do: Schema.Literal("preview"),
+    total: Schema.optionalKey(
+      Schema.Struct({
+        amount: Schema.NonEmptyString.annotate({
+          description: "The field that holds the amount",
+        }),
+        currency: Schema.NonEmptyString.annotate({
+          description:
+            "The field that holds the currency; the same field as amount when the page shows them together",
+        }),
+      }).annotate({
+        description:
+          "Which of this preview's fields are what the person pays in total, in a preview without each. A spend's approval needs exactly one preview with a total, and the approved facts carry it",
+      })
+    ),
+    recipient: Schema.optionalKey(
+      Schema.NonEmptyString.annotate({
+        description:
+          "The field that says to whom it goes, in a preview without each. A send's approval needs exactly one preview with a recipient, and the approved facts carry it",
+      })
+    ),
+  }).annotate({
     description:
       "Reads what the person is to approve, as read does, and returns its digest in `previews`. In a write run with no approval for it the run stops here; with one (intent.approved) it goes on only if the page shows exactly what was approved, else NotAsAgreed",
   }),
@@ -113,6 +162,7 @@ export const Step = Schema.Union([
       "Stops the run with NotAsAgreed when the page says something else: put it before the step that commits",
   }),
   Schema.Struct({
+    ...Commits,
     as: Name,
     body: Schema.optionalKey(Schema.Json),
     do: Schema.Literal("json"),
@@ -124,6 +174,12 @@ export const Step = Schema.Union([
     "go to a path, click, fill, choose, press, wait for something, read fields off the page, or call one of the site's own JSON endpoints from the page",
 });
 export type Step = typeof Step.Type;
+
+/** The step marked as the one that commits a write, if any. */
+export const commitsAt = (steps: readonly Step[]): number[] =>
+  steps.flatMap((step, index) =>
+    "commits" in step && step.commits ? [index] : []
+  );
 
 /**
  * Whether a step acts on the site rather than looking at it: a click, a key press, typing,
@@ -147,7 +203,7 @@ export const Intent = Schema.Union([
     approved: Schema.optionalKey(
       Schema.Record(Schema.String, Digest).annotate({
         description:
-          "The digest of each preview, by its `as`, as an earlier run of the same steps returned it in `previews`. It proves only that the page still shows what the digest was made from, not that a person approved it: the calling service worker passes it only after a person's recorded allow for exactly the preview's words, used once",
+          "The digest of what each preview must show, by its `as`, made with the kit's approvedWrite (digestOf) from the facts the person approved, the same steps and the same words. The run goes on past the preview only if the page shows exactly that. It proves only what the page shows, not that a person approved it: the calling service worker passes it only after a person's recorded allow for exactly those facts, used once",
       })
     ),
     write: Schema.NonEmptyString.annotate({

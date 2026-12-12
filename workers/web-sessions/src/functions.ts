@@ -18,6 +18,8 @@ import { LoopbackAllowed, routeFor } from "./addresses.ts";
 import {
   acts,
   CONTRACT,
+  CONTRACTS,
+  MaybeDone,
   NotAllowed,
   register,
   RequestHeader,
@@ -26,7 +28,10 @@ import {
 import { registerAs } from "./owners.ts";
 import { withRenewal } from "./renewal.ts";
 import { hostsOf, pathMatches, plainPath } from "./rules.ts";
+import { stepsRefusal } from "./run-rules.ts";
+import { needsPerson } from "./session.ts";
 import { settings } from "./settings.ts";
+import { commitsAt } from "./step-shape.ts";
 import { runSteps } from "./steps.ts";
 import { Sessions } from "./store.ts";
 import { withhold } from "./withhold.ts";
@@ -41,24 +46,12 @@ export const runLive = implement(run, (input) =>
         steps: input.steps.length,
       },
     });
-    // What a run does is read from its steps: a read never acts, and a write shows the person
-    // what it will do (a preview) before its first acting step.
+    // What a run does is read from its steps, and their shape is checked before anything is sent.
+    const refused = stepsRefusal(input.steps, input.intent);
+    if (refused !== undefined) {
+      return yield* new NotAllowed({ reason: refused, site: input.site });
+    }
     const first = input.steps.findIndex(acts);
-    if (first !== -1 && input.intent === "read") {
-      return yield* new NotAllowed({
-        reason: `step ${first + 1} (${input.steps[first]?.do}) acts on the site; a read run only goes to pages, reads, previews, expects, waits and calls GET endpoints`,
-        site: input.site,
-      });
-    }
-    if (
-      first !== -1 &&
-      !input.steps.slice(0, first).some((step) => step.do === "preview")
-    ) {
-      return yield* new NotAllowed({
-        reason: `a write run shows the person a preview before its first acting step (step ${first + 1})`,
-        site: input.site,
-      });
-    }
     const s = yield* settings.get;
     if (input.steps.length > s.max_steps) {
       return yield* new NotAllowed({
@@ -74,42 +67,76 @@ export const runLive = implement(run, (input) =>
     const saved = yield* sessionOf(site, rec);
     // The tokens the run's json steps sent: withheld from what it returns, as they are.
     const used: string[] = [];
-    const { previews, results, stopped } = yield* withRenewal(
-      site,
-      rec,
-      saved,
-      turn,
-      (current) =>
-        asAccount(site, rec, current, (tab) =>
-          runSteps(
-            tab,
-            site,
-            rec.account,
-            input.steps,
-            turn,
-            current,
-            used,
-            input.intent
+    // Whether every step of a write ran: what fails after that (saving the session the tab ended
+    // with, marking the account) is MaybeDone, never a failure that reads as nothing done.
+    const ran = { all: false };
+    const [commit = first] = commitsAt(input.steps);
+    return yield* Effect.gen(function* afterSteps() {
+      const { results, stopped } = yield* withRenewal(
+        site,
+        rec,
+        saved,
+        turn,
+        (current) =>
+          asAccount(site, rec, current, (tab) =>
+            runSteps(
+              tab,
+              site,
+              rec.account,
+              input.steps,
+              turn,
+              current,
+              used,
+              input.intent
+            ).pipe(
+              Effect.tap((done) =>
+                Effect.sync(() => {
+                  ran.all = first !== -1 && !done.stopped;
+                })
+              )
+            )
           )
+      ).pipe(
+        Effect.catchTag("NeedsPerson", markNeeds(site, rec)),
+        Effect.tapErrorTag("MaybeDone", (maybe) =>
+          maybe.needs === undefined
+            ? Effect.void
+            : markNeeds(
+                site,
+                rec
+              )(needsPerson(site, rec.account, maybe.needs)).pipe(Effect.ignore)
         )
-    ).pipe(Effect.catchTag("NeedsPerson", markNeeds(site, rec)));
-    if (rec.state !== "connected") {
-      yield* markConnected(rec);
-    }
-    const sessions = yield* Sessions;
-    const after = Option.toArray(yield* sessions.read(site.id, rec.account));
-    log.set({ web: { results: Object.keys(results).length, stopped } });
-    return {
-      account: rec.account,
-      ...(Object.keys(previews).length === 0 ? {} : { previews }),
-      ...(stopped ? { stopped: "preview" as const } : {}),
-      results: Object.fromEntries(
-        Object.entries(results).map(([as, value]) => [
-          as,
-          withhold([saved, ...after], value, used),
-        ])
-      ),
-    };
+      );
+      if (rec.state !== "connected") {
+        yield* markConnected(rec);
+      }
+      const sessions = yield* Sessions;
+      const after = Option.toArray(yield* sessions.read(site.id, rec.account));
+      log.set({ web: { results: Object.keys(results).length, stopped } });
+      return {
+        account: rec.account,
+        ...(stopped ? { stopped: "preview" as const } : {}),
+        results: Object.fromEntries(
+          Object.entries(results).map(([as, value]) => [
+            as,
+            withhold([saved, ...after], value, used),
+          ])
+        ),
+      };
+    }).pipe(
+      Effect.catchIf(
+        (failure) => ran.all && failure._tag !== "MaybeDone",
+        (failure) =>
+          Effect.fail(
+            new MaybeDone({
+              cause: failure._tag,
+              committed: commit + 1,
+              site: site.id,
+              step: input.steps.length,
+            })
+          )
+      )
+    );
   }).pipe(
     Effect.catchTags({
       BrowserFailed: (e) => Effect.fail(asUnavailable(input.site)(e)),
@@ -118,13 +145,21 @@ export const runLive = implement(run, (input) =>
   )
 );
 
+/** Whether this web-sessions takes a description written for its contract. */
+const speaks = (site: typeof register.input.Type) =>
+  site.require_egress === undefined
+    ? site.contract === undefined || CONTRACTS.includes(site.contract)
+    : site.contract !== undefined &&
+      site.contract >= 2 &&
+      CONTRACTS.includes(site.contract);
+
 export const registerLive = implement(register, (site) =>
   Effect.gen(function* handle() {
     const log = yield* EvlogLogger;
     log.set({ web: { site: site.id } });
-    if (site.contract !== undefined && site.contract !== CONTRACT) {
+    if (!speaks(site)) {
       return yield* new NotAllowed({
-        reason: `the description is written for web-sessions contract ${site.contract}; this one speaks ${CONTRACT}`,
+        reason: `the description is written for web-sessions contract ${site.contract}; this one speaks ${CONTRACTS.join(" and ")}`,
         site: site.id,
       });
     }
@@ -245,6 +280,7 @@ export const registerLive = implement(register, (site) =>
       return moved && accounts.length > 0
         ? Effect.fail(
             new NotAllowed({
+              code: "hosts_move_while_signed_in",
               reason: `the description moves ${site.id} to other hosts while ${accounts.length} account(s) are signed in there; forget them first (web-sessions::accounts::forget)`,
               site: site.id,
             })

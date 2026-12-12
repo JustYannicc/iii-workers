@@ -1,0 +1,917 @@
+// What a service worker writes to: the write it commits is bound to the facts the person
+// approved, a failure after the committing step says the write may have happened, a site can
+// require an egress route for every account, and a refusal a service must surface has a code.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import { Effect, Layer, Logger, Option } from "effect";
+import { TestClock } from "effect/testing";
+import { call, testLayer } from "iii-effect";
+
+import {
+  check,
+  CONTRACT,
+  discover,
+  json,
+  register,
+  signIn,
+} from "../src/contracts.ts";
+import { canonical } from "../src/preview.ts";
+import { findAccount, saveAccount } from "../src/records.ts";
+import { stepsRefusal } from "../src/run-rules.ts";
+import { defineSite } from "../src/site.ts";
+import type { Step } from "../src/site.ts";
+import { harness, sweepNow } from "./harness.ts";
+import {
+  describeStandIn,
+  PASSWORD,
+  startStandIn,
+  USER,
+} from "./stand-in/site.ts";
+
+const site = await startStandIn();
+const shop = defineSite(describeStandIn(site.origin));
+const vault = { SHOP_PW: PASSWORD, SHOP_USER: USER };
+const login = { password: "secret://SHOP_PW", username: "secret://SHOP_USER" };
+const account = "personal";
+
+/** The service worker's own functions, as their contracts mark what they do for the person. */
+const placeOrder = {
+  id: "stand-in-shop::orders::place",
+  onBehalf: "spends",
+} as const;
+/** What requirePersonApproval answers in the spend or send function's own handler. */
+const personAllowed = { decidedAt: undefined };
+
+const renameProfile = {
+  id: "stand-in-shop::profile::rename",
+  onBehalf: "sends",
+} as const;
+
+/** How often milk was taken out of the cart. */
+const removals = () =>
+  site.requests.filter((r) => r === "DELETE /api/cart/milk").length;
+
+/** How often the cart page was loaded. */
+const loads = () => site.requests.filter((r) => r === "GET /cart").length;
+
+const checkouts = () =>
+  site.requests.filter((r) => r === "GET /checkout").length;
+
+/** The tag a call fails with, or "ok". */
+const outcome = <A, E extends { readonly _tag: string }, R>(
+  effect: Effect.Effect<A, E, R>
+) =>
+  Effect.result(effect).pipe(
+    Effect.map((r) => (r._tag === "Success" ? "ok" : r.failure._tag))
+  );
+
+const signedIn = Effect.gen(function* signIntoShop() {
+  yield* call(register, shop.site);
+  yield* call(signIn, { account, login, site: shop.site.id });
+});
+
+// ---- The one way to bind a write to what the person approved -------------------------------
+
+/** The service worker's own steps for an order: the same in the preview and in the commit. */
+const orderSteps: readonly Step[] = [
+  { do: "go", path: "/cart" },
+  {
+    as: "order",
+    do: "preview",
+    each: ".cart-item",
+    fields: { name: { css: ".name" }, price: { css: ".price" } },
+  },
+  // What the person pays in total, whatever else the page lists.
+  {
+    as: "pays",
+    do: "preview",
+    fields: {
+      amount: { css: ".total" },
+      currency: { attr: "data-currency", css: ".total" },
+    },
+    total: { amount: "amount", currency: "currency" },
+  },
+  { commits: true, do: "click", target: { text: "Checkout" } },
+];
+
+/** The facts a person approves, as the service worker's spend function takes them. */
+interface Order {
+  readonly items: readonly { readonly name: string; readonly price: string }[];
+  readonly total: string;
+}
+const wordsFor = (order: Order) =>
+  `Order ${order.items.map((i) => `${i.name} for ${i.price}`).join(", ")}, USD ${order.total} in all`;
+
+/** The service worker's preview function: what the page shows, for the person to approve. */
+const preview = (order: Order) =>
+  shop.run({ account, intent: { write: wordsFor(order) }, steps: orderSteps });
+
+/**
+ * The service worker's spend function: only the approved facts as arguments, no digest. In a
+ * real one, `requirePersonApproval` comes first.
+ */
+const spend = (order: Order, steps: readonly Step[] = orderSteps) =>
+  shop
+    .approvedWrite(placeOrder, personAllowed, {
+      account,
+      shows: {
+        order: order.items.map((i) => ({ name: i.name, price: i.price })),
+        pays: { amount: order.total, currency: "USD" },
+      },
+      steps,
+      write: wordsFor(order),
+    })
+    .pipe(Effect.flatMap((intent) => shop.run({ account, intent, steps })));
+
+const cart: Order = {
+  items: [
+    { name: "Milk", price: "1.60" },
+    { name: "Bread", price: "3.20" },
+  ],
+  total: "4.80",
+};
+
+await test("a write commits only when the page shows exactly the facts the person approved, passed as arguments", async () => {
+  const h = harness({ vault });
+  const result = await h.run(
+    Effect.gen(function* flow() {
+      yield* signedIn;
+      const shown = yield* preview(cart);
+      const before = checkouts();
+      // The person approved other facts than the page shows: nothing after the preview runs.
+      const other = yield* outcome(
+        spend({
+          ...cart,
+          items: [
+            { name: "Milk", price: "1.50" },
+            { name: "Bread", price: "3.20" },
+          ],
+        })
+      );
+      const refusedClicks = checkouts() - before;
+      // The facts the page shows: the committing click goes ahead (and the stand-in's bank
+      // asks the person to confirm, as payments do).
+      const same = yield* outcome(spend(cart));
+      return {
+        other,
+        refusedClicks,
+        same,
+        sameClicks: checkouts() - before,
+        shown: [shown.results.order, shown.results.pays],
+        stopped: shown.stopped,
+      };
+    })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.deepEqual(result.success, {
+    other: "NotAsAgreed",
+    refusedClicks: 0,
+    same: "NeedsPerson",
+    sameClicks: 1,
+    shown: [
+      [
+        { name: "Milk", price: "1.60" },
+        { name: "Bread", price: "3.20" },
+      ],
+      { amount: "4.80", currency: "USD" },
+    ],
+    stopped: "preview",
+  });
+});
+
+await test("the approved prices with a charge added beside them are refused: the total the person pays differs", async () => {
+  const h = harness({ vault });
+  const result = await h.run(
+    Effect.gen(function* flow() {
+      yield* signedIn;
+      const before = checkouts();
+      // Every item as approved; a service fee outside the items raises the total.
+      site.mode.fee = true;
+      const charged = yield* outcome(spend(cart));
+      site.mode.fee = false;
+      return { charged, clicks: checkouts() - before };
+    })
+  );
+  site.mode.fee = false;
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.deepEqual(result.success, { charged: "NotAsAgreed", clicks: 0 });
+});
+
+await test("every place the page has the total says the same, shown or hidden, or the run stops before the click", async () => {
+  const h = harness({ vault });
+  /** One case: the decoy, what the spend answers, and how often the checkout was asked for. */
+  const tryDecoy = (decoy: "shown" | "hidden" | "copy") =>
+    Effect.gen(function* attempt() {
+      const before = checkouts();
+      site.mode.decoy = decoy;
+      const answer = yield* outcome(spend(cart));
+      site.mode.decoy = undefined;
+      return [answer, checkouts() - before] as const;
+    });
+  const result = await h.run(
+    Effect.gen(function* flow() {
+      yield* signedIn;
+      return {
+        copy: yield* tryDecoy("copy"),
+        hidden: yield* tryDecoy("hidden"),
+        shown: yield* tryDecoy("shown"),
+      };
+    })
+  );
+  site.mode.decoy = undefined;
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.deepEqual(result.success, {
+    // A hidden copy with the same amount is the same total: the order goes to the bank.
+    copy: ["NeedsPerson", 1],
+    hidden: ["PageChanged", 0],
+    shown: ["PageChanged", 0],
+  });
+});
+
+await test("a spend is refused before anything is sent when no preview names its total, or the approval does not carry it", async () => {
+  const h = harness({ vault });
+  const result = await h.run(
+    Effect.gen(function* flow() {
+      yield* signedIn;
+      const after = site.requests.length;
+      const withoutTotal = orderSteps.filter(
+        (step) => !(step.do === "preview" && step.as === "pays")
+      );
+      return {
+        noTotal: yield* outcome(spend(cart, withoutTotal)),
+        notCarried: yield* outcome(
+          shop
+            .approvedWrite(placeOrder, personAllowed, {
+              account,
+              shows: { order: [], pays: { amount: cart.total } },
+              steps: orderSteps,
+              write: wordsFor(cart),
+            })
+            .pipe(
+              Effect.flatMap((intent) =>
+                shop.run({ account, intent, steps: orderSteps })
+              )
+            )
+        ),
+        // A function not marked as acting in the person's name builds no approval.
+        unmarked: yield* outcome(
+          shop.approvedWrite(
+            { id: "stand-in-shop::cart::look" },
+            personAllowed,
+            {
+              account,
+              shows: {
+                order: cart.items,
+                pays: { amount: cart.total, currency: "USD" },
+              },
+              steps: orderSteps,
+              write: wordsFor(cart),
+            }
+          )
+        ),
+        sentMeanwhile: site.requests.length - after,
+      };
+    })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.deepEqual(result.success, {
+    noTotal: "NotAllowed",
+    notCarried: "NotAllowed",
+    sentMeanwhile: 0,
+    unmarked: "NotAllowed",
+  });
+});
+
+// ---- Nothing done, or maybe done ------------------------------------------------------------
+
+const renameSteps = (...after: Step[]): Step[] => [
+  { do: "go", path: "/account" },
+  {
+    as: "who",
+    do: "preview",
+    fields: { name: { css: "[data-user]" } },
+    recipient: "name",
+  },
+  ...after,
+];
+
+/** Runs `steps` as an approved write; the failure's tag and where it says it stopped. */
+const approvedRun = (steps: readonly Step[]) =>
+  Effect.result(
+    shop
+      .approvedWrite(renameProfile, personAllowed, {
+        account,
+        shows: { who: { name: "Ada" } },
+        steps,
+        write: "Rename the profile to bob",
+      })
+      .pipe(Effect.flatMap((intent) => shop.run({ account, intent, steps })))
+  ).pipe(
+    Effect.map((r) => {
+      if (r._tag === "Success") {
+        return "ok";
+      }
+      const f = r.failure;
+      return f._tag === "MaybeDone"
+        ? `MaybeDone at ${f.step} after ${f.committed} (${f.cause})`
+        : f._tag;
+    })
+  );
+
+await test("a failure after the committing step is MaybeDone; one before it, or at its missing target, did nothing", async () => {
+  const h = harness({ vault });
+  const commit: Step = {
+    commits: true,
+    do: "fill",
+    target: { css: "input[name=nick]" },
+    value: "bob",
+  };
+  const result = await h.run(
+    Effect.gen(function* flow() {
+      yield* signedIn;
+      return {
+        after: yield* approvedRun(
+          renameSteps(commit, { css: "[data-user]", do: "expect", text: "Bob" })
+        ),
+        // A step before the preview fails: nothing was done.
+        before: yield* approvedRun([
+          { do: "go", path: "/account" },
+          { do: "wait", target: { css: ".no-such" }, timeout_ms: 100 },
+          ...renameSteps(commit).slice(1),
+        ]),
+        missing: yield* approvedRun(
+          renameSteps({ ...commit, target: { css: "input[name=gone]" } })
+        ),
+        // No step marked: refused before anything is sent, since a failure after its click would
+        // read as nothing done and could be run again.
+        unmarked: yield* approvedRun(
+          renameSteps(
+            { do: "fill", target: { css: "input[name=nick]" }, value: "bob" },
+            { css: "[data-user]", do: "expect", text: "Bob" }
+          )
+        ),
+      };
+    })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.deepEqual(result.success, {
+    after: "MaybeDone at 4 after 3 (NotAsAgreed)",
+    before: "PageChanged",
+    missing: "PageChanged",
+    unmarked: "NotAllowed",
+  });
+});
+
+await test("a sign-out right after the commit is MaybeDone that needs the person: the account is marked, its session kept", async () => {
+  const h = harness({ vault });
+  const result = await h.run(
+    Effect.gen(function* flow() {
+      yield* signedIn;
+      const key = `${shop.site.id}/${account}`;
+      const before = h.kept.get(key);
+      // The site ends every session as the order is placed: the checkout sends the tab to sign in.
+      site.onRequest((request) => {
+        if (request === "GET /checkout") {
+          site.signOutEveryone();
+        }
+      });
+      const placed = checkouts();
+      const failed = yield* Effect.flip(spend(cart));
+      site.onRequest(undefined);
+      // Never renewed and run again: the checkout was asked for once.
+      const asked = checkouts() - placed;
+      const after = yield* findAccount(shop.site.id, account);
+      return {
+        failed:
+          failed._tag === "MaybeDone"
+            ? { cause: failed.cause, needs: failed.needs, step: failed.step }
+            : failed._tag,
+        asked,
+        sessionKept: h.kept.get(key) === before,
+        state: after.pipe(Option.map((a) => [a.state, a.why])),
+      };
+    })
+  );
+  site.onRequest(undefined);
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.deepEqual(result.success, {
+    asked: 1,
+    failed: { cause: "NeedsPerson signed_out", needs: "signed_out", step: 4 },
+    sessionKept: true,
+    state: Option.some(["needs_person", "signed_out"]),
+  });
+});
+
+await test("a write whose every step ran but whose session could not be saved after is MaybeDone, never nothing done", async () => {
+  const writes = { failing: false };
+  const h = harness({ vault, writes });
+  const result = await h.run(
+    Effect.gen(function* flow() {
+      yield* signedIn;
+      // The store stops answering once the account is signed in: the commit goes ahead, and the
+      // session the cart turned over on its way out cannot be saved.
+      writes.failing = true;
+      const before = loads();
+      const answer = yield* approvedRun(
+        renameSteps(
+          {
+            commits: true,
+            do: "fill",
+            target: { css: "input[name=nick]" },
+            value: "bob",
+          },
+          { do: "go", path: "/cart" }
+        )
+      );
+      // Run once: nothing was renewed and run again after the commit.
+      return { answer, cartLoads: loads() - before };
+    })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.deepEqual(result.success, {
+    answer: "MaybeDone at 4 after 3 (StoreFailed)",
+    cartLoads: 1,
+  });
+});
+
+await test("a sign-out after a step that acted before the commit names it, and the run is not renewed and repeated", async () => {
+  const h = harness({ vault });
+  const result = await h.run(
+    Effect.gen(function* flow() {
+      yield* signedIn;
+      // The site ends the session as the checkout opens, after the click that opened it.
+      site.onRequest((request) => {
+        if (request === "GET /checkout") {
+          site.signOutEveryone();
+        }
+      });
+      const before = checkouts();
+      const failed = yield* Effect.flip(
+        shop.run({
+          account,
+          intent: { write: wordsFor(cart) },
+          steps: [
+            { do: "go", path: "/cart" },
+            orderSteps[1] ?? { do: "go", path: "/cart" },
+            { do: "click", prepares: true, target: { text: "Checkout" } },
+            {
+              as: "pays",
+              do: "preview",
+              fields: { amount: { css: ".total" } },
+              total: { amount: "amount", currency: "amount" },
+            },
+            { commits: true, do: "press", key: "Enter" },
+          ],
+        })
+      );
+      site.onRequest(undefined);
+      return {
+        acted: failed._tag === "NeedsPerson" ? failed.acted : undefined,
+        asked: checkouts() - before,
+        failed: failed._tag,
+      };
+    })
+  );
+  site.onRequest(undefined);
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.deepEqual(result.success, {
+    acted: [3],
+    asked: 1,
+    failed: "NeedsPerson",
+  });
+});
+
+await test("what the person pays is read last: nothing acts or loads a page between that preview and the commit", () => {
+  const pays: Step = {
+    as: "pays",
+    do: "preview",
+    fields: { amount: { css: ".total" } },
+    total: { amount: "amount", currency: "amount" },
+  };
+  const commit: Step = { commits: true, do: "click", target: { text: "Buy" } };
+  const write = { write: "Buy" };
+  // Building the cart before the total is read: allowed, once its author says it only prepares.
+  const add: Step = { do: "click", prepares: true, target: { text: "Add" } };
+  assert.equal(
+    stepsRefusal([{ do: "go", path: "/cart" }, add, pays, commit], write),
+    undefined
+  );
+  // A step before the commit runs before the person approves: unmarked, it is refused.
+  assert.match(
+    stepsRefusal(
+      [
+        { do: "go", path: "/cart" },
+        { do: "click", target: { text: "Reserve seat" } },
+        pays,
+        commit,
+      ],
+      write
+    ) ?? "",
+    /before the person approves; mark it prepares/u
+  );
+  assert.match(
+    stepsRefusal(
+      [{ do: "go", path: "/cart" }, pays, { ...commit, prepares: true }],
+      write
+    ) ?? "",
+    /both commits and prepares/u
+  );
+  const betweens: Step[] = [
+    { do: "click", prepares: true, target: { text: "Add coupon" } },
+    { do: "go", path: "/pay" },
+    // A page's own timer or recalculation can change the price while the run waits or reads.
+    { do: "wait", target: { css: ".ready" }, timeout_ms: 60_000 },
+    { as: "again", do: "read", fields: { total: { css: ".total" } } },
+  ];
+  for (const between of betweens) {
+    assert.match(
+      stepsRefusal(
+        [{ do: "go", path: "/cart" }, pays, between, commit],
+        write
+      ) ?? "",
+      /the step right before the commit/u
+    );
+  }
+  assert.match(
+    stepsRefusal(
+      [{ do: "go", path: "/cart" }, pays, commit, { ...pays, as: "again" }],
+      write
+    ) ?? "",
+    /preview after step/u
+  );
+});
+
+await test("an unapproved run does its preparing steps, reads the preview right before the commit, and commits nothing", async () => {
+  const h = harness({ vault });
+  const result = await h.run(
+    Effect.gen(function* flow() {
+      yield* signedIn;
+      const sent = site.requests.length;
+      const typedBefore = h.browser.typedValues().length;
+      const shown = yield* shop.run({
+        account,
+        intent: { write: "Rename the profile to bob" },
+        steps: [
+          { do: "go", path: "/account" },
+          // Builds what the commit acts on, and only the person sees it.
+          {
+            do: "fill",
+            prepares: true,
+            target: { css: "input[name=nick]" },
+            value: "bob",
+          },
+          {
+            as: "who",
+            do: "preview",
+            fields: { name: { css: "[data-user]" } },
+            recipient: "name",
+          },
+          { commits: true, do: "click", target: { text: "Save" } },
+        ],
+      });
+      return {
+        // Pages were loaded and read; nothing else was sent.
+        sentOtherThanGet: site.requests
+          .slice(sent)
+          .filter((r) => !r.startsWith("GET ")),
+        stopped: shown.stopped,
+        typed: h.browser.typedValues().slice(typedBefore),
+        who: shown.results.who,
+      };
+    })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.deepEqual(result.success, {
+    // The click that saves never came.
+    sentOtherThanGet: [],
+    stopped: "preview",
+    typed: ["bob"],
+    who: { name: "Ada" },
+  });
+});
+
+await test("a page that differs from the approval after a preparing step acted says which steps acted", async () => {
+  const h = harness({ vault });
+  const steps: Step[] = [
+    { do: "go", path: "/account" },
+    {
+      do: "fill",
+      prepares: true,
+      target: { css: "input[name=nick]" },
+      value: "bob",
+    },
+    {
+      as: "who",
+      do: "preview",
+      fields: { name: { css: "[data-user]" } },
+      recipient: "name",
+    },
+    { commits: true, do: "click", target: { text: "Save" } },
+  ];
+  const result = await h.run(
+    Effect.gen(function* flow() {
+      yield* signedIn;
+      const failed = yield* Effect.flip(
+        shop
+          .approvedWrite(renameProfile, personAllowed, {
+            account,
+            shows: { who: { name: "Eve" } },
+            steps,
+            write: "Rename the profile to bob",
+          })
+          .pipe(
+            Effect.flatMap((intent) => shop.run({ account, intent, steps }))
+          )
+      );
+      return failed._tag === "NotAsAgreed"
+        ? { acted: failed.acted, tag: failed._tag }
+        : { tag: failed._tag };
+    })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.deepEqual(result.success, { acted: [2], tag: "NotAsAgreed" });
+});
+
+await test("an approval made by hand, or a run's own answer passed back, is not a write the kit takes", async () => {
+  const h = harness({ vault });
+  const result = await h.run(
+    Effect.gen(function* flow() {
+      yield* signedIn;
+      const before = checkouts();
+      const handMade = {
+        approved: { order: "0".repeat(64) },
+        write: wordsFor(cart),
+      };
+      const refused = yield* outcome(
+        // @ts-expect-error -- an approval made by hand is not a write intent the kit takes
+        shop.run({ account, intent: handMade, steps: orderSteps })
+      );
+      return { clicks: checkouts() - before, refused };
+    })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.deepEqual(result.success, { clicks: 0, refused: "NotAllowed" });
+});
+
+await test("a preview reads a switch as it is now, not as the page was sent, right before the commit", async () => {
+  const h = harness({ vault });
+  const share: Step = {
+    as: "who",
+    do: "preview",
+    fields: {
+      name: { css: "[data-user]" },
+      sent: { attr: "checked", css: "input[name=share]" },
+      share: { css: "input[name=share]", prop: "checked" },
+    },
+    recipient: "name",
+  };
+  const result = await h.run(
+    Effect.gen(function* flow() {
+      yield* signedIn;
+      const shown = yield* shop.run({
+        account,
+        intent: { write: "Save the profile without sharing it" },
+        steps: [
+          { do: "go", path: "/account" },
+          // The person's network is not to see it: the switch is turned off first.
+          {
+            do: "click",
+            prepares: true,
+            target: { css: "input[name=share]" },
+          },
+          share,
+          { commits: true, do: "click", target: { text: "Save" } },
+        ],
+      });
+      return shown.results.who;
+    })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  // The attribute still says what the page was sent with; the property says the switch is off.
+  assert.deepEqual(result.success, { name: "Ada", sent: "", share: "false" });
+  // Read anywhere but right before the commit, a switch could be turned over unseen.
+  assert.match(
+    stepsRefusal(
+      [
+        { do: "go", path: "/account" },
+        share,
+        { do: "click", prepares: true, target: { text: "Edit" } },
+        { commits: true, do: "click", target: { text: "Save" } },
+      ],
+      { write: "Save" }
+    ) ?? "",
+    /reads a control's state/u
+  );
+});
+
+await test("a json call that is not a GET, answered as signed out, is never renewed and sent again", async () => {
+  const h = harness({ vault });
+  const result = await h.run(
+    Effect.gen(function* flow() {
+      yield* signedIn;
+      // Its cookies alone carry the session, so the call itself is what the site turns away.
+      yield* call(register, {
+        ...shop.site,
+        apis: (shop.site.apis ?? []).map(({ auth: _tokens, ...api }) => api),
+        transport: "http",
+      });
+      // The site ends every session; the vault could sign the account in again.
+      site.signOutEveryone();
+      const before = removals();
+      const failed = yield* Effect.flip(
+        shop.json({ account, method: "DELETE", path: "/api/cart/milk" })
+      );
+      return {
+        acted: failed._tag === "NeedsPerson" ? failed.acted : undefined,
+        failed: failed._tag,
+        sent: removals() - before,
+      };
+    })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.deepEqual(result.success, {
+    acted: [1],
+    failed: "NeedsPerson",
+    sent: 1,
+  });
+});
+
+await test("a committing json step refused before it sends anything did nothing, and is not MaybeDone", async () => {
+  const h = harness({ vault });
+  const result = await h.run(
+    Effect.gen(function* flow() {
+      yield* signedIn;
+      return yield* approvedRun(
+        renameSteps({
+          as: "saved",
+          commits: true,
+          do: "json",
+          method: "POST",
+          path: "/api/not-declared",
+        })
+      );
+    })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.equal(result.success, "NotAllowed");
+});
+
+await test("an approval's digest is the same whether an unset key is left out or set to undefined", () => {
+  // As the steps reach web-sessions once they have been through JSON.
+  assert.equal(
+    canonical({ do: "click", target: { text: "Buy" } }),
+    canonical({ commits: undefined, do: "click", target: { text: "Buy" } })
+  );
+});
+
+await test("a run marks at most one committing step, and only one that acts", async () => {
+  const h = harness({ vault });
+  const result = await h.run(
+    Effect.gen(function* flow() {
+      yield* signedIn;
+      return {
+        inert: yield* outcome(
+          shop.run({
+            account,
+            intent: "read",
+            steps: [
+              {
+                as: "cart",
+                commits: true,
+                do: "json",
+                method: "GET",
+                path: "/api/cart",
+              },
+            ],
+          })
+        ),
+        lateReview: yield* approvedRun(
+          renameSteps(
+            { do: "fill", target: { css: "input[name=nick]" }, value: "bob" },
+            {
+              as: "again",
+              do: "preview",
+              fields: { name: { css: "[data-user]" } },
+            }
+          )
+        ),
+        twice: yield* approvedRun(
+          renameSteps(
+            { commits: true, do: "click", target: { text: "Save" } },
+            { commits: true, do: "press", key: "Enter" }
+          )
+        ),
+      };
+    })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.deepEqual(result.success, {
+    inert: "NotAllowed",
+    lateReview: "NotAllowed",
+    twice: "NotAllowed",
+  });
+});
+
+// ---- A site that requires an egress route ----------------------------------------------------
+
+await test("a site's require_egress holds for every way to it: no account leaves by the engine's own network", async () => {
+  const h = harness({ vault });
+  const sent = site.requests.length;
+  const result = await h.run(
+    Effect.gen(function* flow() {
+      yield* call(register, {
+        ...shop.site,
+        contract: CONTRACT,
+        require_egress: "home",
+      });
+      // A connected account with a session, as if signed in before the site asked for a route.
+      yield* saveAccount({ account, site: shop.site.id, state: "connected" });
+      h.kept.set(`${shop.site.id}/${account}`, {
+        cookies: [{ name: "sid", value: "s-1" }],
+        hosts: [site.origin],
+        saved_at: "2026-12-12T00:00:00.000Z",
+        storage: {},
+      });
+      const as = { account, site: shop.site.id };
+      return {
+        check: yield* outcome(call(check, as)),
+        discover: yield* outcome(call(discover, as)),
+        json: yield* outcome(
+          call(json, { ...as, method: "GET", path: "/api/cart" })
+        ),
+        // A description for contract 1 cannot carry it: a web-sessions without it would ignore it.
+        oldContract: yield* outcome(
+          call(register, { ...shop.site, contract: 1, require_egress: "home" })
+        ),
+        // Nor one that names no contract at all.
+        noContract: yield* outcome(
+          call(register, { ...shop.site, require_egress: "home" })
+        ),
+        otherRoute: yield* outcome(
+          shop.json({
+            account,
+            method: "GET",
+            path: "/api/cart",
+            require_egress: "work",
+          })
+        ),
+        run: yield* outcome(
+          shop.run({
+            account,
+            intent: "read",
+            steps: [{ do: "go", path: "/cart" }],
+          })
+        ),
+        signInByPerson: yield* outcome(call(signIn, as)),
+        signInFromVault: yield* outcome(call(signIn, { ...as, login })),
+        sweep: yield* call(sweepNow, {}),
+      };
+    })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.deepEqual(result.success, {
+    check: "RouteUnavailable",
+    discover: "RouteUnavailable",
+    json: "RouteUnavailable",
+    noContract: "NotAllowed",
+    oldContract: "NotAllowed",
+    otherRoute: "RouteUnavailable",
+    run: "RouteUnavailable",
+    signInByPerson: "RouteUnavailable",
+    signInFromVault: "RouteUnavailable",
+    sweep: { checked: 0, unroutable: 1 },
+  });
+  assert.equal(h.browser.opened.count, 0, "no tab opened");
+  assert.equal(site.requests.length - sent, 0, "nothing reached the site");
+});
+
+// ---- Registering ---------------------------------------------------------------------------------
+
+await test("registered says once why web-sessions is not answering, not every five seconds", async () => {
+  const warnings: string[] = [];
+  const counted = Logger.make(({ logLevel, message }) => {
+    if (logLevel === "Warn") {
+      warnings.push(String(message));
+    }
+  });
+  // No web-sessions on this engine: every attempt fails the same way.
+  await Effect.runPromise(
+    Effect.scoped(
+      Effect.gen(function* waitForWebSessions() {
+        yield* Layer.build(shop.registered);
+        for (const _ of [1, 2, 3, 4]) {
+          yield* TestClock.adjust("5 seconds");
+        }
+      })
+    ).pipe(
+      Effect.provide(Logger.layer([counted])),
+      Effect.provide(
+        Layer.mergeAll(testLayer({ name: "stand-in-shop" }), TestClock.layer())
+      )
+    )
+  );
+  assert.equal(warnings.length, 1, warnings.join("\n"));
+});
+
+await site.close();

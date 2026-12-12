@@ -26,6 +26,8 @@
     "lint:counts": "node scripts/lint-counts.ts"
   },
   "devDependencies": {
+    "@babel/parser": "8.0.4",
+    "@babel/types": "8.0.4",
     "@gdp-ts/core": "0.1.0",
     "@iii-dev/helpers": "0.27.1",
     "@interfere/landmines": "0.4.0",

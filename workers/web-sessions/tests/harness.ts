@@ -22,16 +22,18 @@ import {
   sweepDue,
 } from "../src/account-functions.ts";
 import { downloadLive, jsonLive } from "../src/calls.ts";
+import type { Step } from "../src/contracts.ts";
 import { discoverLive, discoveriesLive } from "../src/discovery.ts";
 import { registerLive, runLive } from "../src/functions.ts";
 import { Operator } from "../src/owners.ts";
 import { paceWith } from "../src/pace.ts";
+import { digestOf } from "../src/preview.ts";
 import { settings } from "../src/settings.ts";
 import type { Settings } from "../src/settings.ts";
-import { memorySessions } from "../src/store.ts";
+import { memorySessions, Sessions, StoreFailed } from "../src/store.ts";
 import type { Saved } from "../src/store.ts";
-import { fakeBrowser } from "./fake-browser.ts";
-import { fakeSecrets } from "./secrets.ts";
+import { fakeBrowser } from "../src/testing/fake-browser.ts";
+import { fakeSecrets } from "../src/testing/secrets.ts";
 
 /** The hourly keep-alive's sweep, run now: for tests only, as the cron worker would run it. */
 export const sweepNow = defineFunction({
@@ -53,6 +55,30 @@ export const defaults: Settings = {
   routes: {},
   sign_in_minutes: 1,
 };
+
+/** The sessions in memory, with writes that fail while `writes.failing` is set. */
+const failingWrites = (
+  sessions: ReturnType<typeof memorySessions>,
+  writes: { failing: boolean }
+) =>
+  Layer.effect(
+    Sessions,
+    Effect.gen(function* failing() {
+      const kept = yield* Sessions;
+      return Sessions.of({
+        ...kept,
+        write: (site, account, saved) =>
+          writes.failing
+            ? Effect.fail(
+                new StoreFailed({
+                  operation: "write",
+                  reason: "the store did not answer",
+                })
+              )
+            : kept.write(site, account, saved),
+      });
+    })
+  ).pipe(Layer.provide(sessions));
 
 /** A call the worker makes to another worker, as the test layer's `intercept` sees it. */
 export type Intercepted = Parameters<ReturnType<typeof fakeSecrets>>[0];
@@ -89,6 +115,8 @@ export const harness = (
     readonly settings?: Partial<Settings>;
     /** Told of every call the worker makes to another worker, before it is answered. */
     readonly onCall?: (request: Intercepted) => void;
+    /** While `failing` is set, every session write fails, as a store that stopped answering. */
+    readonly writes?: { failing: boolean };
   } = {}
 ) => {
   const browser = fakeBrowser();
@@ -114,7 +142,9 @@ export const harness = (
     Layer.provide(
       Layer.mergeAll(
         browser.layer,
-        sessions,
+        options.writes === undefined
+          ? sessions
+          : failingWrites(sessions, options.writes),
         // Tests run below the floor to stay quick; the worker itself never does.
         paceWith(0),
         // The test layer names every caller by its own name: it is the stand-in's worker, pinned
@@ -200,3 +230,37 @@ export const until = <A, E, R>(
       onSome: Effect.succeed,
     });
   });
+
+/**
+ * The approval a run's own answer would make, computed here for tests of web-sessions itself:
+ * the digest of what each preview read, for these steps and words. A service worker never does
+ * this; it builds the approval from the facts a person approved, with the kit's approvedWrite.
+ */
+export const approvalFrom = (
+  site: string,
+  shown: {
+    readonly account: string;
+    readonly results: Readonly<Record<string, Schema.Json>>;
+  },
+  steps: readonly Step[],
+  write: string
+) =>
+  Object.fromEntries(
+    steps.flatMap((step) =>
+      step.do === "preview"
+        ? [
+            [
+              step.as,
+              digestOf({
+                account: shown.account,
+                as: step.as,
+                site,
+                steps,
+                value: shown.results[step.as] ?? null,
+                write,
+              }),
+            ],
+          ]
+        : []
+    )
+  );
