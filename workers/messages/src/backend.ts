@@ -25,11 +25,13 @@ export {
   MessageKind,
   NoSuchBackend,
   NotRaised,
+  notSupported,
   NotSupported,
   PageCursors,
   Person,
   Reaction,
   Refused,
+  ROUTE_LEAD,
 } from "./model.ts";
 
 /** The worker that serves a backend. */
@@ -235,6 +237,34 @@ export const backendContracts = (backend: string) => {
       description: `Shows or stops showing typing through ${backend}.`,
       id: `${prefix}::typing`,
       input: op.TypingInput,
+      output: op.Done,
+    }),
+    location: defineFunction({
+      ...writes,
+      description: `Shares a location in a chat through ${backend}.`,
+      id: `${prefix}::locations::share`,
+      input: op.LocationInput,
+      output: op.Done,
+    }),
+    admins: defineFunction({
+      ...writes,
+      description: `Makes members of a group admins, or not, through ${backend}.`,
+      id: `${prefix}::chats::admins`,
+      input: op.AdminsInput,
+      output: op.Done,
+    }),
+    report: defineFunction({
+      ...writes,
+      description: `Reports a message or a chat to its network through ${backend}.`,
+      id: `${prefix}::report`,
+      input: op.ReportInput,
+      output: op.Done,
+    }),
+    forward: defineFunction({
+      ...writes,
+      description: `Forwards a message to another chat through ${backend}.`,
+      id: `${prefix}::forward`,
+      input: op.ForwardInput,
       output: op.Done,
     }),
   };

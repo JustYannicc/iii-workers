@@ -196,7 +196,7 @@
               "another_route",
               "not_possible"
             ],
-            "description": "another_route: the network allows it, this backend cannot do it yet. not_possible: the network does not allow it."
+            "description": "another_route: the network allows it and no backend here does it; reason names the route that does (needs another route: …). not_possible: the network does not allow it; reason says why (not possible: …)."
           }
         },
         "required": [
@@ -429,6 +429,86 @@
           },
           "video": {
             "type": "boolean"
+          }
+        },
+        "required": [
+          "chat"
+        ],
+        "additionalProperties": true
+      },
+      "response_format": {
+        "type": "object",
+        "properties": {
+          "done": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          }
+        },
+        "required": [
+          "done"
+        ],
+        "additionalProperties": true
+      }
+    },
+    {
+      "description": "Makes members of a group admins, or not, through {backend}.",
+      "id": "messages-{backend}::chats::admins",
+      "metadata": {
+        "internal": true
+      },
+      "read_only": false,
+      "request_format": {
+        "type": "object",
+        "properties": {
+          "add": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "description": "Their id, from people::search or a message's sender."
+                },
+                "name": {
+                  "type": "string",
+                  "description": "Who they are, in words, as people::search or the chat shows them. Checked before anything is done."
+                }
+              },
+              "required": [
+                "id",
+                "name"
+              ],
+              "additionalProperties": true
+            },
+            "description": "Members to make admins."
+          },
+          "chat": {
+            "type": "string",
+            "description": "The chat, as chats::list gave it."
+          },
+          "remove": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "description": "Their id, from people::search or a message's sender."
+                },
+                "name": {
+                  "type": "string",
+                  "description": "Who they are, in words, as people::search or the chat shows them. Checked before anything is done."
+                }
+              },
+              "required": [
+                "id",
+                "name"
+              ],
+              "additionalProperties": true
+            },
+            "description": "Admins to make plain members again."
           }
         },
         "required": [
@@ -1617,6 +1697,52 @@
       }
     },
     {
+      "description": "Forwards a message to another chat through {backend}.",
+      "id": "messages-{backend}::forward",
+      "metadata": {
+        "internal": true
+      },
+      "read_only": false,
+      "request_format": {
+        "type": "object",
+        "properties": {
+          "chat": {
+            "type": "string",
+            "description": "The chat it goes to, as chats::list gave it."
+          },
+          "from_chat": {
+            "type": "string",
+            "description": "The chat the message is in, as chats::list gave it."
+          },
+          "message": {
+            "type": "string",
+            "description": "The message, within from_chat."
+          }
+        },
+        "required": [
+          "chat",
+          "from_chat",
+          "message"
+        ],
+        "additionalProperties": true
+      },
+      "response_format": {
+        "type": "object",
+        "properties": {
+          "done": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          }
+        },
+        "required": [
+          "done"
+        ],
+        "additionalProperties": true
+      }
+    },
+    {
       "description": "One message through {backend}.",
       "id": "messages-{backend}::get",
       "metadata": {
@@ -2078,6 +2204,60 @@
       }
     },
     {
+      "description": "Shares a location in a chat through {backend}.",
+      "id": "messages-{backend}::locations::share",
+      "metadata": {
+        "internal": true
+      },
+      "read_only": false,
+      "request_format": {
+        "type": "object",
+        "properties": {
+          "chat": {
+            "type": "string",
+            "description": "The chat, as chats::list gave it."
+          },
+          "latitude": {
+            "type": "number",
+            "minimum": -90,
+            "maximum": 90,
+            "description": "Degrees north, negative for south."
+          },
+          "longitude": {
+            "type": "number",
+            "minimum": -180,
+            "maximum": 180,
+            "description": "Degrees east, negative for west."
+          },
+          "name": {
+            "type": "string",
+            "description": "The place's name, shown with it."
+          }
+        },
+        "required": [
+          "chat",
+          "latitude",
+          "longitude"
+        ],
+        "additionalProperties": true
+      },
+      "response_format": {
+        "type": "object",
+        "properties": {
+          "done": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          }
+        },
+        "required": [
+          "done"
+        ],
+        "additionalProperties": true
+      }
+    },
+    {
       "description": "Blocks or unblocks someone through {backend}.",
       "id": "messages-{backend}::people::block",
       "metadata": {
@@ -2393,6 +2573,46 @@
           "chat",
           "message",
           "reaction"
+        ],
+        "additionalProperties": true
+      },
+      "response_format": {
+        "type": "object",
+        "properties": {
+          "done": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          }
+        },
+        "required": [
+          "done"
+        ],
+        "additionalProperties": true
+      }
+    },
+    {
+      "description": "Reports a message or a chat to its network through {backend}.",
+      "id": "messages-{backend}::report",
+      "metadata": {
+        "internal": true
+      },
+      "read_only": false,
+      "request_format": {
+        "type": "object",
+        "properties": {
+          "chat": {
+            "type": "string",
+            "description": "The chat, as chats::list gave it."
+          },
+          "message": {
+            "type": "string",
+            "description": "The message to report, within the chat; without it the chat itself, which in a direct chat is the other person."
+          }
+        },
+        "required": [
+          "chat"
         ],
         "additionalProperties": true
       },

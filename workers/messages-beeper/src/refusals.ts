@@ -1,8 +1,11 @@
 // What a person can do in a network's own app that Beeper Desktop's API does not offer. Each
-// still answers, with NotSupported saying, for the chat's or account's network, whether another
-// route could do it or the network does not allow it, so an agent learns why.
+// still answers, with NotSupported saying, for the chat's or account's network, which route does it
+// ("needs another route: …") or why nothing can ("not possible: …"), so an agent can tell the
+// person where to go.
 import { Effect, Schema } from "effect";
 import { implement } from "iii-effect";
+import type { FunctionSpec } from "iii-effect/contract";
+import type { BackendFailure } from "messages/backend";
 
 import { BeeperAccount, BeeperChat } from "./beeper.ts";
 import { json, refuse } from "./client.ts";
@@ -10,16 +13,18 @@ import * as c from "./contracts.ts";
 import { chatPath } from "./shared.ts";
 
 /** Networks by a word their name holds, as Beeper names them. */
-type Network =
-  | "whatsapp"
-  | "signal"
-  | "telegram"
-  | "instagram"
-  | "discord"
-  | "linkedin"
-  | "reddit"
-  | "sms"
-  | "x";
+const EVERY = [
+  "whatsapp",
+  "signal",
+  "telegram",
+  "instagram",
+  "discord",
+  "linkedin",
+  "reddit",
+  "sms",
+  "x",
+] as const;
+type Network = (typeof EVERY)[number];
 const WORDS: readonly (readonly [string, Network])[] = [
   ["whatsapp", "whatsapp"],
   ["signal", "signal"],
@@ -40,9 +45,13 @@ const kindOf = (network: string): Network | undefined => {
 };
 
 const NO_API =
-  "Beeper Desktop's API has no way to do it; the network allows it, so another route can";
+  "the network's own app does it; Beeper Desktop's API has no way to";
 
-/** Refuses for the network: another route where it allows the thing, else not possible. */
+/** The operation a backend function is, as the hub names it: its id after `messages-beeper::`. */
+const operationOf = (spec: { readonly id: string }) =>
+  spec.id.slice(spec.id.indexOf("::") + 2);
+
+/** Refuses for the network: the route that does it where the network allows it, else not possible. */
 const refuseOn = (
   operation: string,
   network: string,
@@ -51,8 +60,8 @@ const refuseOn = (
 ) => {
   const kind = kindOf(network);
   return kind !== undefined && allowing.includes(kind)
-    ? refuse(operation, "another_route", route)
-    : refuse(operation, "not_possible", `${network} has no such thing`);
+    ? refuse(operation, "another_route", route, network)
+    : refuse(operation, "not_possible", "it has no such thing", network);
 };
 
 const chatNetwork = (chat: string) =>
@@ -71,82 +80,97 @@ const accountNetwork = (account: string) =>
     )
   );
 
-const EVERY: readonly Network[] = [
+/** A function Beeper cannot do on any network: refused with the route that can. */
+const refusedEverywhere = <I, O>(
+  spec: FunctionSpec<I, O, typeof BackendFailure.Type>,
+  route: string = NO_API
+) => implement(spec, () => refuse(operationOf(spec), "another_route", route));
+
+/** A function in a chat, refused for the chat's network. */
+const refusedInChat = <I extends { readonly chat: string }, O>(
+  spec: FunctionSpec<I, O, typeof BackendFailure.Type>,
+  allowing: readonly Network[],
+  route?: string
+) =>
+  implement(spec, (input: I) =>
+    chatNetwork(input.chat).pipe(
+      Effect.flatMap((network) =>
+        refuseOn(operationOf(spec), network, allowing, route)
+      )
+    )
+  );
+
+/** A function as an account, refused for the account's network. */
+const refusedAsAccount = <I extends { readonly account: string }, O>(
+  spec: FunctionSpec<I, O, typeof BackendFailure.Type>,
+  allowing: readonly Network[],
+  route: (network: string) => string
+) =>
+  implement(spec, (input: I) =>
+    accountNetwork(input.account).pipe(
+      Effect.flatMap((network) =>
+        refuseOn(operationOf(spec), network, allowing, route(network))
+      )
+    )
+  );
+
+export const membersLive = refusedEverywhere(c.members);
+export const leaveLive = refusedEverywhere(c.leave);
+export const blockLive = refusedEverywhere(c.block);
+export const typingLive = refusedEverywhere(c.typing);
+export const reportLive = refusedEverywhere(
+  c.report,
+  "the network's own app reports a message or a person to its moderators; Beeper Desktop's API has no way to"
+);
+export const pinLive = refusedInChat(c.pin, [
+  "whatsapp",
+  "signal",
+  "telegram",
+  "discord",
+]);
+export const pollLive = refusedInChat(c.poll, [
   "whatsapp",
   "signal",
   "telegram",
   "instagram",
   "discord",
-  "linkedin",
-  "reddit",
+]);
+export const callLive = refusedInChat(
+  c.call,
+  ["whatsapp", "signal", "telegram", "instagram", "x", "discord", "sms"],
+  "the network's own app makes calls; Beeper does not carry them"
+);
+export const locationLive = refusedInChat(c.location, [
+  "whatsapp",
+  "signal",
+  "telegram",
+  "instagram",
   "sms",
-  "x",
-];
-
-export const membersLive = implement(c.members, () =>
-  refuse("chats::members", "another_route", NO_API)
+]);
+export const adminsLive = refusedInChat(c.admins, [
+  "whatsapp",
+  "signal",
+  "telegram",
+  "instagram",
+  "discord",
+]);
+export const forwardLive = refusedInChat(
+  c.forward,
+  EVERY.filter((each) => each !== "reddit"),
+  "the network's own app forwards a message with its mark; messages::send can send its words, or its file from messages::attachments::get, as a new message"
 );
-export const leaveLive = implement(c.leave, () =>
-  refuse("chats::leave", "another_route", NO_API)
+export const profileLive = refusedAsAccount(
+  c.profile,
+  EVERY.filter((each) => each !== "sms"),
+  (network) =>
+    kindOf(network) === "linkedin"
+      ? "a linkedin worker on the person's signed-in web session; Beeper does not change profiles"
+      : "the network's own app or pages; Beeper does not change profiles"
 );
-export const blockLive = implement(c.block, () =>
-  refuse("people::block", "another_route", NO_API)
-);
-export const typingLive = implement(c.typing, () =>
-  refuse("typing", "another_route", NO_API)
-);
-export const pinLive = implement(c.pin, (input) =>
-  chatNetwork(input.chat).pipe(
-    Effect.flatMap((network) =>
-      refuseOn("pin", network, ["whatsapp", "signal", "telegram", "discord"])
-    )
-  )
-);
-export const pollLive = implement(c.poll, (input) =>
-  chatNetwork(input.chat).pipe(
-    Effect.flatMap((network) =>
-      refuseOn("polls::create", network, [
-        "whatsapp",
-        "signal",
-        "telegram",
-        "instagram",
-        "discord",
-      ])
-    )
-  )
-);
-export const profileLive = implement(c.profile, (input) =>
-  accountNetwork(input.account).pipe(
-    Effect.flatMap((network) =>
-      refuseOn(
-        "profile::update",
-        network,
-        EVERY.filter((each) => each !== "sms"),
-        kindOf(network) === "linkedin"
-          ? "Beeper does not change profiles; LinkedIn's own pages can, through the person's signed-in web session"
-          : "Beeper does not change profiles; the network's own app or pages can"
-      )
-    )
-  )
-);
-export const storyLive = implement(c.story, (input) =>
-  accountNetwork(input.account).pipe(
-    Effect.flatMap((network) =>
-      refuseOn(
-        "stories::post",
-        network,
-        ["telegram", "instagram"],
-        "Beeper does not post stories; the network's own API or pages can"
-      )
-    )
-  )
-);
-export const callLive = implement(c.call, () =>
-  refuse(
-    "calls::start",
-    "not_possible",
-    "calls are not carried by Beeper; they ring only in the network's own app"
-  )
+export const storyLive = refusedAsAccount(
+  c.story,
+  ["telegram", "instagram"],
+  () => "the network's own app or API; Beeper does not post stories"
 );
 
 export const refusals = [
@@ -159,4 +183,8 @@ export const refusals = [
   profileLive,
   callLive,
   storyLive,
+  locationLive,
+  adminsLive,
+  reportLive,
+  forwardLive,
 ] as const;

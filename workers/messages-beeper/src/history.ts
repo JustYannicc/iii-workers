@@ -108,7 +108,8 @@ const allows = (
       ? yield* refuse(
           operation,
           "not_possible",
-          `${found.network} does not allow it in this chat`
+          "the network does not allow it in this chat",
+          found.network
         )
       : undefined;
   });

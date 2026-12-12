@@ -217,14 +217,38 @@ export class NotSupported extends Schema.TaggedError<NotSupported>()(
     reason: Schema.String,
     route: Schema.Literals(["another_route", "not_possible"]).annotate({
       description:
-        "another_route: the network allows it, this backend cannot do it yet. not_possible: the network does not allow it.",
+        "another_route: the network allows it and no backend here does it; reason names the route that does (needs another route: …). not_possible: the network does not allow it; reason says why (not possible: …).",
     }),
   }
 ) {
   override get message() {
-    return `${this.operation} is not possible through ${this.backend}${this.network === undefined ? "" : ` for ${this.network}`}: ${this.reason}`;
+    return `${this.operation} through ${this.backend}${this.network === undefined ? "" : ` for ${this.network}`}: ${this.reason}`;
   }
 }
+
+/** The words a NotSupported reason starts with, by its route. */
+export const ROUTE_LEAD = {
+  another_route: "needs another route: ",
+  not_possible: "not possible: ",
+} as const;
+
+/** NotSupported, its reason led by the words of its route. */
+export const notSupported = ({
+  network,
+  why,
+  ...fields
+}: {
+  readonly backend: string;
+  readonly network?: string | undefined;
+  readonly operation: string;
+  readonly route: keyof typeof ROUTE_LEAD;
+  readonly why: string;
+}) => {
+  const reason = `${ROUTE_LEAD[fields.route]}${why}`;
+  return network === undefined
+    ? new NotSupported({ ...fields, reason })
+    : new NotSupported({ ...fields, network, reason });
+};
 
 export class BackendUnavailable extends Schema.TaggedError<BackendUnavailable>()(
   "BackendUnavailable",
@@ -257,9 +281,9 @@ export class NoSuchBackend extends Schema.TaggedError<NoSuchBackend>()(
 }
 
 /**
- * A write's input named a chat or network other than the one its id points to. What a person
- * approved is what the input shows, so a write whose shown recipient is not the real one is
- * refused before it reaches the network.
+ * A write's input named a chat, network, recipient or file other than the one its id points to.
+ * What a person approved is what the input shows, so a write whose shown recipient is not the real
+ * one is refused before it reaches the network.
  */
 export class NotWhatWasShown extends Schema.TaggedError<NotWhatWasShown>()(
   "NotWhatWasShown",
@@ -274,7 +298,7 @@ export class NotWhatWasShown extends Schema.TaggedError<NotWhatWasShown>()(
 ) {
   // Names stay in the fields: a failure's message reaches wide events.
   override get message() {
-    return `the call's ${this.field} for ${this.id} is not what the network has: nothing was sent`;
+    return `the call's ${this.field} for ${this.id} is not what the network or storage has: nothing was sent`;
   }
 }
 

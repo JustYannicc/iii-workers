@@ -40,6 +40,33 @@ const cursor = optional(
   said("Where the last page ended: its older or newer cursor.")
 );
 
+/** An object in iii's storage worker, as media::download and messages::attachments::get give it. */
+export const StoredFile = Schema.Struct({
+  bucket: said("The storage bucket."),
+  key: said("The object's key in the bucket."),
+});
+
+/**
+ * A file a write sends, by where it is in storage, with what the person approving it reads: its
+ * name, type and size. The hub checks the size against storage before anything is sent.
+ */
+export const FileShown = Schema.Struct({
+  file: StoredFile,
+  file_name: said("The file's name, as the others will see it."),
+  mime_type: said("Its type, such as image/jpeg or audio/ogg."),
+  size_bytes: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)).annotate({
+    description:
+      "Its size in bytes, as storage has it. Checked before anything is sent.",
+  }),
+});
+
+/** A file's bytes, base64: how the hub hands a file to a backend. */
+export const FileBytes = Schema.Struct({
+  base64: said("The file's bytes, base64."),
+  file_name: Schema.String,
+  mime_type: Schema.String,
+});
+
 export const AccountsListInput = Schema.Struct({});
 export const AccountsListOutput = Schema.Struct({
   accounts: Schema.Array(Account),
@@ -171,12 +198,46 @@ export const CallInput = Schema.Struct({
 
 export const StoryInput = Schema.Struct({
   account,
-  attachment: Schema.Struct({
-    base64: said("The file's bytes, base64."),
-    file_name: Schema.String,
-    mime_type: Schema.String,
-  }),
+  attachment: FileBytes,
   text: optional(Schema.String),
+});
+
+export const LocationInput = Schema.Struct({
+  chat,
+  latitude: Schema.Finite.check(
+    Schema.isBetween({ maximum: 90, minimum: -90 })
+  ).annotate({ description: "Degrees north, negative for south." }),
+  longitude: Schema.Finite.check(
+    Schema.isBetween({ maximum: 180, minimum: -180 })
+  ).annotate({ description: "Degrees east, negative for west." }),
+  name: optional(said("The place's name, shown with it.")),
+});
+
+export const AdminsInput = Schema.Struct({
+  add: optional(
+    Schema.Array(Named).annotate({ description: "Members to make admins." })
+  ),
+  chat,
+  remove: optional(
+    Schema.Array(Named).annotate({
+      description: "Admins to make plain members again.",
+    })
+  ),
+});
+
+export const ReportInput = Schema.Struct({
+  chat,
+  message: optional(
+    said(
+      "The message to report, within the chat; without it the chat itself, which in a direct chat is the other person."
+    )
+  ),
+});
+
+export const ForwardInput = Schema.Struct({
+  chat: said("The chat it goes to, as chats::list gave it."),
+  from_chat: said("The chat the message is in, as chats::list gave it."),
+  message: said("The message, within from_chat."),
 });
 
 export const MarkReadInput = Schema.Struct({
@@ -228,11 +289,9 @@ export const MessageInput = Schema.Struct({ chat, message });
 
 export const SendInput = Schema.Struct({
   attachment: optional(
-    Schema.Struct({
-      base64: said("The file's bytes, base64."),
-      file_name: Schema.String,
-      mime_type: Schema.String,
-    }).annotate({ description: "One file to send, with text as its caption." })
+    FileBytes.annotate({
+      description: "One file to send, with text as its caption.",
+    })
   ),
   chat,
   reply_to: optional(said("The message this answers, within the chat.")),

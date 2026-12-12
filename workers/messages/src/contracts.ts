@@ -1,7 +1,7 @@
 // The hub's functions: one door to a person's chats on every network. Ids it gives out carry
 // their backend (`beeper:!room:beeper.com`), so any of them routes without a lookup. Callers
 // import this file (`import { send } from "messages/contracts"`).
-import { Schema } from "effect";
+import { Schema, Struct } from "effect";
 import { CallFailed, defineFunction } from "iii-effect/contract";
 import {
   describeContract,
@@ -21,6 +21,7 @@ import {
   NotRaised,
   NotSupported,
   NotWhatWasShown,
+  optional,
   Refused,
   said,
   TooFast,
@@ -58,16 +59,21 @@ export const Failure = Schema.Union([
 export const WriteFailure = Schema.Union([Failure, NeedsPersonApproval]);
 
 /**
- * What a write shows the person who approves it, besides its text: who it goes to and on which
- * network. The hub checks both against the chat before anything is sent, so what was approved
- * is what happens.
+ * What a write in a chat shows the person who approves it, besides its text: the chat's title, the
+ * network, and who receives it. The hub checks each against the chat before anything is sent, so
+ * what was approved is what happens. messages::chats::get gives all three as `shown`.
  */
 export const Shown = {
   network: said(
     "The network, as chats::list shows it (WhatsApp, Signal…). Checked before anything is sent."
   ),
+  recipients: optional(
+    said(
+      "Who receives it, exactly as messages::chats::get gives it in shown.recipients: the other person's name and handle or number, or a group's size and first members. Checked before anything is sent; left out, the write is refused unless the chat is named as the person's own and holds nobody else."
+    )
+  ),
   to: said(
-    "Who it goes to: the chat's title as chats::list shows it. Checked before anything is sent."
+    "The chat's title as chats::list shows it. Checked before anything is sent."
   ),
 };
 const shown = <F extends Schema.Struct.Fields>(fields: F) =>
@@ -151,11 +157,18 @@ export const chatsList = defineFunction({
 
 export const chatsGet = defineFunction({
   ...read,
-  description: "One chat with its participants, read state and settings.",
+  description:
+    "One chat with its participants, read state and settings, and what a write in it shows the person: pass `shown` as it is to any write in the chat.",
   error: Failure,
   id: "messages::chats::get",
   input: op.ChatInput,
-  output: Schema.Struct({ chat: Chat }),
+  output: Schema.Struct({
+    chat: Chat,
+    shown: Schema.Struct(Shown).annotate({
+      description:
+        "The to, network and recipients every write in this chat names, as the hub checks them.",
+    }),
+  }),
 });
 
 /** A chat the person named as their own, as the backend shows it. */
@@ -257,11 +270,22 @@ export const get = defineFunction({
   output: Schema.Struct({ message: Message }),
 });
 
+/** A file a write sends, from storage. */
+const fileToSend = (description: string) =>
+  op.FileShown.annotate({
+    description: `${description} A file in iii's storage worker, in a bucket of the fileBuckets setting, such as one messages::attachments::get or media::download put there.`,
+  });
+
 export const send = defineFunction({
   ...sends("messages::send"),
   description:
-    "Sends a message as the person: text, a file with a caption, or a reply to a message. It is sent once; when the answer is lost, check with messages::get before sending again.",
-  input: shown(op.SendInput.fields),
+    "Sends a message as the person: text, a file from storage with a caption, or a reply to a message. It is sent once; when the answer is lost, check with messages::get before sending again.",
+  input: shown({
+    ...op.SendInput.fields,
+    attachment: optional(
+      fileToSend("One file to send, with text as its caption.")
+    ),
+  }),
   output: op.SendOutput,
 });
 
@@ -289,14 +313,20 @@ export const react = defineFunction({
   output: op.Done,
 });
 
+// It changes nothing a person sees, but it writes a file into storage: not read-only.
 export const attachmentsGet = defineFunction({
-  ...read,
   description:
-    "The bytes of a photo, voice note or file someone sent, base64, with its type and name.",
+    "Puts a photo, voice note or file someone sent into iii's storage worker and says where, with its type, name and size.",
   error: Failure,
   id: "messages::attachments::get",
   input: op.AttachmentInput,
-  output: op.AttachmentOutput,
+  output: Schema.Struct({
+    ...Struct.omit(op.AttachmentOutput.fields, ["base64"]),
+    file: op.StoredFile.annotate({
+      description:
+        "Where it is in storage: read it with storage::getObject or a signed link from storage::presignUrl, or send it on with messages::send.",
+    }),
+  }),
 });
 
 export const peopleSearch = defineFunction({
@@ -364,7 +394,10 @@ export const profileUpdate = defineFunction({
   ...sends("messages::profile::update"),
   description:
     "Changes the person's own name, about line or photo on one account.",
-  input: onNetwork(op.ProfileInput.fields),
+  input: onNetwork({
+    ...op.ProfileInput.fields,
+    photo: optional(fileToSend("A new profile photo.")),
+  }),
   output: op.Done,
 });
 
@@ -378,8 +411,68 @@ export const callsStart = defineFunction({
 export const storiesPost = defineFunction({
   ...sends("messages::stories::post"),
   description: "Posts a story or status on one account.",
-  input: onNetwork(op.StoryInput.fields),
+  input: onNetwork({
+    ...op.StoryInput.fields,
+    attachment: fileToSend("The story's photo or video."),
+  }),
   output: op.Done,
+});
+
+export const locationsShare = defineFunction({
+  ...sends("messages::locations::share"),
+  description: "Shares a place in a chat, by its coordinates.",
+  input: shown(op.LocationInput.fields),
+  output: op.Done,
+});
+
+export const chatsAdmins = defineFunction({
+  ...sends("messages::chats::admins"),
+  description: "Makes members of a group its admins, or plain members again.",
+  input: shown(op.AdminsInput.fields),
+  output: op.Done,
+});
+
+export const report = defineFunction({
+  ...sends("messages::report"),
+  description:
+    "Reports a message, or a chat and in a direct chat its other person, to the network's moderators.",
+  input: shown(op.ReportInput.fields),
+  output: op.Done,
+});
+
+export const forward = defineFunction({
+  ...sends("messages::forward"),
+  description:
+    "Forwards a message to another chat of the same account, marked as forwarded where the network marks it. The shown fields are the chat it goes to.",
+  input: shown(op.ForwardInput.fields),
+  output: op.Done,
+});
+
+/**
+ * What no backend's API can do, refused by the hub itself with the route that can: what is left
+ * to the backend's own app or the network's.
+ */
+const elsewhere = { ...read, error: Failure, output: op.Done };
+
+export const accountsLink = defineFunction({
+  ...elsewhere,
+  description:
+    "Linking another network account to a backend. It always answers NotSupported: the person links one in the backend's own app, signing in or scanning the network's code there.",
+  id: "messages::accounts::link",
+  input: Schema.Struct({
+    backend: BackendName,
+    network: said("The network to link, such as WhatsApp."),
+  }),
+});
+
+export const backupsCreate = defineFunction({
+  ...elsewhere,
+  description:
+    "Backing up an account's chats. It always answers NotSupported: the network's own app backs up or exports them; messages::list reads the history.",
+  id: "messages::backups::create",
+  input: Schema.Struct({
+    account: said("The account, as accounts::list gave it."),
+  }),
 });
 
 /**
@@ -446,3 +539,7 @@ export const describeStory = describeContract(storiesPost);
 export const describeUpdate = describeContract(chatsUpdate);
 export const describeMarkRead = describeContract(markRead);
 export const describeTyping = describeContract(typing);
+export const describeLocation = describeContract(locationsShare);
+export const describeAdmins = describeContract(chatsAdmins);
+export const describeReport = describeContract(report);
+export const describeForward = describeContract(forward);

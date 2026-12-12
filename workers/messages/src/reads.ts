@@ -6,10 +6,12 @@ import { implement } from "iii-effect";
 
 import { ask, gather } from "./backends.ts";
 import * as c from "./contracts.ts";
+import { keep, mostBytes } from "./files.ts";
 import { cursorOf, tag } from "./ids.ts";
 import { BadId } from "./model.ts";
 import type { Chat, Message } from "./model.ts";
 import { isOwn, OwnChats } from "./own.ts";
+import { recipientsOf } from "./recipients.ts";
 import { newestFirst, note, pageAcross, plan, via, viaChat } from "./route.ts";
 
 export const backendsListLive = implement(c.backendsList, () =>
@@ -104,6 +106,11 @@ export const chatsGetLive = implement(c.chatsGet, (input) =>
   viaChat(input, (b) => b.chat).pipe(
     Effect.map(({ answer, backend }) => ({
       chat: tag(backend).chat(answer.chat),
+      shown: {
+        network: answer.chat.network,
+        recipients: recipientsOf(answer.chat),
+        to: answer.chat.title,
+      },
     }))
   )
 );
@@ -146,11 +153,23 @@ export const getLive = implement(c.get, (input) =>
   )
 );
 
+// The backend hands over the bytes; the hub puts them into storage and says where, so no file
+// crosses a caller's answer.
 export const attachmentsGetLive = implement(c.attachmentsGet, (input) =>
   Effect.gen(function* fetching() {
-    const { answer } = yield* via("attachment", input, (b) => b.attachment);
+    const most = Math.min(
+      input.most_bytes ?? Number.POSITIVE_INFINITY,
+      yield* mostBytes
+    );
+    const { answer } = yield* via(
+      "attachment",
+      { ...input, most_bytes: most },
+      (b) => b.attachment
+    );
     yield* note({ bytes: answer.size_bytes, mime_type: answer.mime_type });
-    return { ...answer, attachment: input.attachment };
+    const file = yield* keep(input.attachment, answer);
+    const { base64: _bytes, ...about } = answer;
+    return { ...about, attachment: input.attachment, file };
   })
 );
 

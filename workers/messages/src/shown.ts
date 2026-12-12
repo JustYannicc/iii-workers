@@ -1,18 +1,26 @@
 // What a write shows the person approving it, checked against the network before anything is
-// done: the chat's title and network, the account's network, and each person's name under the id
-// the call names. A mismatch is refused with NotWhatWasShown. Each check only reads.
+// done: the chat's title, network and who it reaches, the account's network, and each person's
+// name under the id the call names. A mismatch is refused with NotWhatWasShown. Each check only
+// reads.
 import { Effect } from "effect";
 
 import { ask } from "./backends.ts";
 import { split } from "./ids.ts";
 import { BadId, NotWhatWasShown } from "./model.ts";
 import { isOwn, OwnChats } from "./own.ts";
+import { recipientsOf } from "./recipients.ts";
 import { note } from "./route.ts";
 
 const same = (a: string, b: string) =>
   a.trim().toLowerCase() === b.trim().toLowerCase();
 
-const differs = (id: string, field: string, shown: string, actual: string) =>
+/** Refuses with NotWhatWasShown when what the call shows is not what the network has. */
+export const differs = (
+  id: string,
+  field: string,
+  shown: string,
+  actual: string
+) =>
   same(shown, actual)
     ? Effect.void
     : Effect.fail(new NotWhatWasShown({ actual, field, id, shown }));
@@ -44,10 +52,11 @@ export const checkedPeople = (
     )
   ).pipe(Effect.asVoid);
 
-/** The chat a write is about, after checking the title and network the call shows. */
+/** The chat a write is about, after checking the title, network and recipients the call shows. */
 export const checkedChat = (input: {
   readonly chat: string;
   readonly network: string;
+  readonly recipients?: string;
   readonly to: string;
 }) =>
   Effect.gen(function* checking() {
@@ -59,6 +68,15 @@ export const checkedChat = (input: {
     // reports it now: both, at each write.
     const named = (yield* OwnChats).includes(input.chat);
     const alone = named && isOwn(chat);
+    // Who receives it may go unsaid only where nobody but the person does.
+    if (input.recipients !== undefined || !alone) {
+      yield* differs(
+        input.chat,
+        "recipients",
+        input.recipients ?? "",
+        recipientsOf(chat)
+      );
+    }
     yield* note({ alone, backend, named, network: chat.network });
     return {
       account: chat.account,

@@ -9,6 +9,7 @@ const backend = backendContracts("beeper");
 
 export const {
   accounts,
+  admins,
   attachment,
   block,
   call,
@@ -16,9 +17,11 @@ export const {
   chats,
   create,
   edit,
+  forward,
   get,
   leave,
   list,
+  location,
   markRead,
   markUnread,
   members,
@@ -27,6 +30,7 @@ export const {
   poll,
   profile,
   react,
+  report,
   search,
   send,
   start,

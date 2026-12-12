@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { test } from "node:test";
 
-import { Effect, Layer, Schema } from "effect";
+import { Effect, Layer, Predicate, Schema } from "effect";
 import { RateLimiter } from "effect/persistence";
 import type { WideEvent } from "evlog";
 import {
@@ -20,8 +21,13 @@ import { engineInfo, GateStandIn } from "person-approval/testing";
 import manifest from "../package.json" with { type: "json" };
 import { backendContracts } from "../src/backend.ts";
 import { listFunctions } from "../src/backends.ts";
+import * as contracts from "../src/contracts.ts";
 import {
+  accountsLink,
   accountsList,
+  attachmentsGet,
+  backupsCreate,
+  chatsGet,
   chatsList,
   deliver,
   list,
@@ -47,15 +53,24 @@ import {
   NotWhatWasShown,
   peopleBlock,
   TooFast,
+  describeAdmins,
   describeCreate,
+  describeForward,
+  describeLocation,
   describeMembers,
+  describeProfile,
   describeRemove,
+  describeReport,
   describeSend,
+  describeStory,
   describeUpdate,
   react,
   edit,
+  remove,
 } from "../src/contracts.ts";
+import { getObject, putObject } from "../src/files.ts";
 import { functions } from "../src/functions.ts";
+import { ROUTE_LEAD } from "../src/model.ts";
 import type { Chat, Message } from "../src/model.ts";
 import { OwnChats } from "../src/own.ts";
 import { settings } from "../src/settings.ts";
@@ -142,8 +157,14 @@ const chatAt = (id: string): Chat => {
       title: "Announcements",
     };
   }
-  return { ...base, title: "Ada" };
+  return {
+    ...base,
+    participants: [me, { id: "ada", name: "Ada", phone: "+41790000001" }],
+    title: "Ada",
+  };
 };
+
+const done = () => ({ done: true as const });
 
 const backend = (name: string, failing = false) => {
   const b = backendContracts(name);
@@ -236,8 +257,55 @@ const backend = (name: string, failing = false) => {
       b.search,
       seen(b.search.id, () => ({ has_more: false, messages: [] }))
     ),
+    implement(
+      b.attachment,
+      seen(b.attachment.id, (input: { attachment: string }) => ({
+        attachment: input.attachment,
+        base64: "AQIDBA==",
+        mime_type: "image/jpeg",
+        size_bytes: 4,
+      }))
+    ),
+    implement(
+      b.start,
+      seen(b.start.id, () => ({ chat: "new-chat", created: true }))
+    ),
+    implement(
+      b.create,
+      seen(b.create.id, () => ({ chat: "new-group" }))
+    ),
+    implement(b.edit, seen(b.edit.id, done)),
+    implement(b.delete, seen(b.delete.id, done)),
+    implement(b.react, seen(b.react.id, done)),
+    implement(b.members, seen(b.members.id, done)),
+    implement(b.admins, seen(b.admins.id, done)),
+    implement(b.leave, seen(b.leave.id, done)),
+    implement(b.pin, seen(b.pin.id, done)),
+    implement(b.poll, seen(b.poll.id, done)),
+    implement(b.call, seen(b.call.id, done)),
+    implement(b.location, seen(b.location.id, done)),
+    implement(b.report, seen(b.report.id, done)),
+    implement(b.forward, seen(b.forward.id, done)),
+    implement(b.markRead, seen(b.markRead.id, done)),
+    implement(b.typing, seen(b.typing.id, done)),
+    implement(b.profile, seen(b.profile.id, done)),
+    implement(b.story, seen(b.story.id, done)),
   ] as const;
 };
+
+/** iii's storage worker, standing in: objects by bucket and key, base64. */
+const stored = new Map<string, string>();
+const storage = [
+  implement(getObject, ({ bucket, key }) =>
+    Effect.succeed({ body_base64: stored.get(`${bucket}/${key}`) ?? "" })
+  ),
+  implement(putObject, ({ body_base64, bucket, key }) => {
+    stored.set(`${bucket}/${key}`, body_base64);
+    return Effect.succeed({});
+  }),
+] as const;
+stored.set("messages/photos/a.png", "AQID");
+stored.set("private/secret.png", "AQID");
 
 /**
  * The rules, standing in: by default a standing rule that lets every call through, as permissive
@@ -315,6 +383,7 @@ const run = async <A, E>(
         })),
       })
     ),
+    ...storage,
     allowEverything,
     gate.consume,
     engineInfo(true)
@@ -337,6 +406,9 @@ const run = async <A, E>(
     Layer.provide(
       settings.of({
         backendSeconds: 5,
+        bucket: "messages",
+        fileBuckets: ["messages"],
+        mostFileMegabytes: 10,
         sendsPerHour: 60,
         sendsPerMinute: 2,
       })
@@ -354,6 +426,15 @@ const run = async <A, E>(
   );
   return { events, result };
 };
+
+/** What a write in the stand-in's chat with Ada shows, as messages::chats::get gives it. */
+const ada = {
+  chat: "alpha:room",
+  network: "WhatsApp",
+  recipients: "Ada (+41790000001)",
+  to: "Ada",
+};
+const ALONE = "nobody but the account";
 
 await test("lists every backend's accounts with the backend on each id, and says which could not answer", async () => {
   const { result } = await run(call(accountsList, {}));
@@ -407,6 +488,7 @@ await test("sends through the chat's backend with the network's id, and keeps th
     call(send, {
       chat: "beta:!self:beeper.com",
       network: "whatsapp",
+      recipients: ALONE,
       text: "a private message",
       to: "notes",
     })
@@ -437,9 +519,7 @@ await test("puts the backend on a message's chat, account and attachments", asyn
 });
 
 await test("a backend's NotSupported reaches the caller typed", async () => {
-  const { result } = await run(
-    call(markUnread, { chat: "alpha:room", network: "WhatsApp", to: "Ada" })
-  );
+  const { result } = await run(call(markUnread, ada));
   assert.ok(
     result._tag === "Failure" && result.failure instanceof NotSupported
   );
@@ -448,23 +528,13 @@ await test("a backend's NotSupported reaches the caller typed", async () => {
 
 await test("an id without its backend is BadId; a backend that is not running is NoSuchBackend naming those that are", async () => {
   const bad = await run(
-    call(send, {
-      chat: "!room:beeper.com",
-      network: "WhatsApp",
-      text: "x",
-      to: "Ada",
-    })
+    call(send, { ...ada, chat: "!room:beeper.com", text: "x" })
   );
   assert.ok(
     bad.result._tag === "Failure" && bad.result.failure instanceof BadId
   );
   const missing = await run(
-    call(send, {
-      chat: "delta:room",
-      network: "WhatsApp",
-      text: "x",
-      to: "Ada",
-    })
+    call(send, { ...ada, chat: "delta:room", text: "x" })
   );
   assert.ok(
     missing.result._tag === "Failure" &&
@@ -564,21 +634,14 @@ await test("a cursor given out for another call is BadId, never passed to a back
 });
 
 await test("a write that shows another recipient or network than the chat's is refused, and nothing is sent", async () => {
-  const wrongPerson = await run(
-    call(send, {
-      chat: "alpha:room",
-      network: "WhatsApp",
-      text: "x",
-      to: "Grace",
-    })
-  );
+  const wrongPerson = await run(call(send, { ...ada, text: "x", to: "Grace" }));
   assert.ok(
     wrongPerson.result._tag === "Failure" &&
       wrongPerson.result.failure instanceof NotWhatWasShown
   );
   assert.equal(wrongPerson.result.failure.field, "to");
   const wrongNetwork = await run(
-    call(send, { chat: "alpha:room", network: "Signal", text: "x", to: "Ada" })
+    call(send, { ...ada, network: "Signal", text: "x" })
   );
   assert.ok(
     wrongNetwork.result._tag === "Failure" &&
@@ -591,6 +654,7 @@ await test("writes to people keep a person's pace, whoever calls: the third in a
   const one = call(send, {
     chat: "alpha:self",
     network: "WhatsApp",
+    recipients: ALONE,
     text: "x",
     to: "Notes",
   });
@@ -606,14 +670,23 @@ await test("writes to people keep a person's pace, whoever calls: the third in a
   assert.equal(asked.filter((each) => each.id.endsWith("::send")).length, 2);
 });
 
-const toAda = {
-  chat: "alpha:room",
-  network: "WhatsApp",
-  text: "hello",
-  to: "Ada",
+const toAda = { ...ada, text: "hello" };
+
+/** A file in the storage stand-in, as a write names it. */
+const photo = {
+  file: { bucket: "messages", key: "photos/a.png" },
+  file_name: "a.png",
+  mime_type: "image/png",
+  size_bytes: 3,
 };
 
-const named = (id: string) => ({ chat: id, network: "WhatsApp", to: "Notes" });
+/** A chat named as the person's own, as a write shows it. */
+const named = (id: string, recipients = ALONE) => ({
+  chat: id,
+  network: "WhatsApp",
+  recipients,
+  to: "Notes",
+});
 
 // A call made as the agent harness releasing a call approval-gate held, in session s_1.
 const asHarness = { caller: "harness" } as const;
@@ -718,17 +791,20 @@ await test("a call the rules hold for a person is refused, and nothing is sent",
 
 await test("a person a write names must still be found under that id with that name", async () => {
   gate.clear();
-  const ada = {
+  const blocking = {
     account: "alpha:acc",
     blocked: true,
     network: "WhatsApp",
     person: { id: "ada", name: "Ada" },
   };
   // The name matches, so the block gets as far as the person's approval.
-  const blocked = await run(call(peopleBlock, ada, fromSession), asHarness);
+  const blocked = await run(
+    call(peopleBlock, blocking, fromSession),
+    asHarness
+  );
   assert.equal(reasonOf(blocked.result), "not_allowed");
   const wrong = await run(
-    call(peopleBlock, { ...ada, person: { id: "ada", name: "Grace" } }),
+    call(peopleBlock, { ...blocking, person: { id: "ada", name: "Grace" } }),
     asHarness
   );
   assert.ok(
@@ -740,20 +816,28 @@ await test("a person a write names must still be found under that id with that n
   assert.ok(!wrong.result.failure.message.includes("Grace"));
   assert.ok(wroteNothing());
   // With the person's approval of exactly that block, it is made.
-  gate.allow(peopleBlock, ada, "s_1");
-  const approved = await run(call(peopleBlock, ada, fromSession), asHarness);
+  gate.allow(peopleBlock, blocking, "s_1");
+  const approved = await run(
+    call(peopleBlock, blocking, fromSession),
+    asHarness
+  );
   assert.ok(approved.result._tag === "Success");
   assert.equal(reached("::people::block"), 1);
 });
 
 /** A send to a chat that only looks like the person's own: it needs the approval like any other. */
-const lookalike = async (chatId: string, to: string, how: string) => {
+const lookalike = async (
+  chatId: string,
+  to: string,
+  recipients: string,
+  how: string
+) => {
   await test(`a chat that only looks like the person's own needs the approval: ${how}`, async () => {
     gate.clear();
     const { result } = await run(
       call(
         send,
-        { chat: chatId, network: "WhatsApp", text: "x", to },
+        { chat: chatId, network: "WhatsApp", recipients, text: "x", to },
         fromSession
       ),
       asHarness
@@ -766,16 +850,19 @@ const lookalike = async (chatId: string, to: string, how: string) => {
 await lookalike(
   "alpha:unsynced-group",
   "Family",
+  "a group of 0 besides the account",
   "a group whose new member the backend has not seen yet"
 );
 await lookalike(
   "alpha:puppets",
   "Notes",
+  ALONE,
   "a chat whose bridge marks another identity as the account itself"
 );
 await lookalike(
   "alpha:channel",
   "Announcements",
+  "a group of 0 besides the account",
   "a channel that counts only its owner"
 );
 
@@ -796,7 +883,11 @@ await test("the chats the person named are what messages::chats::own lists", asy
 await test("a named chat that gained a member needs the approval like any other", async () => {
   gate.clear();
   const { result } = await run(
-    call(send, { ...named("alpha:self-grown"), text: "x" }, fromSession),
+    call(
+      send,
+      { ...named("alpha:self-grown", "Ada (ada)"), text: "x" },
+      fromSession
+    ),
     asHarness
   );
   assert.equal(reasonOf(result), "not_allowed");
@@ -818,11 +909,7 @@ await test("only a plain text reaches a named chat unapproved: a file, members, 
       send,
       {
         ...named("alpha:self"),
-        attachment: {
-          base64: "AQID",
-          file_name: "a.png",
-          mime_type: "image/png",
-        },
+        attachment: photo,
       },
       fromSession
     ),
@@ -885,7 +972,6 @@ const refusedWithoutReceipt = async <I>(
   });
 };
 
-const ada = { chat: "alpha:room", network: "WhatsApp", to: "Ada" };
 await refusedWithoutReceipt("a send", send, toAda);
 await refusedWithoutReceipt("a group's new name", chatsUpdate, {
   ...ada,
@@ -951,18 +1037,15 @@ await test("archiving or marking a chat unread changes only what the owner sees:
   assert.deepEqual(gate.asked, []);
 });
 
-await test("the describe line says what a held write would do, from its arguments alone", async () => {
+await test("the describe line says what a held write would do and who receives it, from its arguments alone", async () => {
+  const account = { account: "alpha:acc", network: "WhatsApp" };
   const lines = await run(
     Effect.all([
       call(describeSend, { arguments: toAda }),
       call(describeSend, {
         arguments: {
           ...toAda,
-          attachment: {
-            base64: "AQID",
-            file_name: "a.png",
-            mime_type: "image/png",
-          },
+          attachment: photo,
           reply_to: "m1",
           text: "look\nhere",
         },
@@ -976,26 +1059,320 @@ await test("the describe line says what a held write would do, from its argument
       }),
       call(describeCreate, {
         arguments: {
-          account: "alpha:acc",
-          network: "WhatsApp",
+          ...account,
           people: [{ id: "ada", name: "Ada" }],
           text: "welcome",
           title: "Dinner",
         },
       }),
+      call(describeStory, {
+        arguments: {
+          ...account,
+          attachment: { ...photo, size_bytes: 2_400_000 },
+        },
+      }),
+      call(describeProfile, {
+        arguments: { ...account, photo: { ...photo, size_bytes: 12_345 } },
+      }),
+      call(describeLocation, {
+        arguments: { ...ada, latitude: 47.3779, longitude: 8.5403, name: "HB" },
+      }),
+      call(describeAdmins, {
+        arguments: { ...ada, add: [{ id: "ada", name: "Ada" }] },
+      }),
+      call(describeReport, { arguments: { ...ada, message: "m1" } }),
+      call(describeForward, {
+        arguments: { ...ada, from_chat: "alpha:other", message: "m1" },
+      }),
     ])
   );
   assert.ok(lines.result._tag === "Success", JSON.stringify(lines.result));
+  const inAda =
+    "in chat alpha:room (Ada, WhatsApp, seen by Ada (+41790000001))";
   assert.deepEqual(
     lines.result.success.map((each) => each.summary),
     [
-      'Send "hello", with 0 attachments, in chat alpha:room (Ada, WhatsApp)',
-      'Send "look\\nhere", with 1 attachment, replying to message m1, in chat alpha:room (Ada, WhatsApp)',
-      "Delete message m1 in chat alpha:room (Ada, WhatsApp), for everyone",
-      'Change the chat alpha:room (Ada, WhatsApp): name "Dinner", messages no longer disappear',
-      "Add Grace (grace), remove nobody in chat alpha:room (Ada, WhatsApp)",
+      `Send "hello", ${inAda}`,
+      `Send the file "a.png" (image/png, 3 bytes), captioned "look\\nhere", replying to message m1, ${inAda}`,
+      `Delete message m1 ${inAda}, for everyone`,
+      'Change the chat alpha:room (Ada, WhatsApp, seen by Ada (+41790000001)): name "Dinner", messages no longer disappear',
+      `Add Grace (grace), remove nobody ${inAda}`,
       'Create the group "Dinner" with Ada (ada) as account alpha:acc on WhatsApp, sending "welcome"',
+      'Post a story as account alpha:acc on WhatsApp: the file "a.png" (image/png, 2.4 MB)',
+      'Change the profile as account alpha:acc on WhatsApp: a new photo, the file "a.png" (image/png, 12.3 kB)',
+      `Share the location 47.3779, 8.5403 ("HB") ${inAda}`,
+      `Make Ada (ada) admins, and nobody plain members again, ${inAda}`,
+      `Report message m1 to WhatsApp's moderators, ${inAda}`,
+      "Forward message m1 of chat alpha:other to chat alpha:room (Ada, WhatsApp, seen by Ada (+41790000001))",
     ]
   );
   assert.deepEqual(asked, []);
+});
+
+/** One write others see, with exactly the input a person would allow. */
+interface WriteCase {
+  readonly allow: () => void;
+  readonly id: string;
+  readonly what: string;
+  readonly write: Effect.Effect<unknown, unknown, IIIWorker>;
+}
+const writeCase = <I>(
+  what: string,
+  spec: FunctionSpec<I, unknown, unknown>,
+  input: I
+): WriteCase => ({
+  allow: () => {
+    gate.allow(spec, input, "s_1");
+  },
+  id: spec.id,
+  what,
+  write: call(spec, input, fromSession),
+});
+const asAda = { account: "alpha:acc", network: "WhatsApp" };
+const adaNamed = { id: "ada", name: "Ada" };
+const sending: readonly WriteCase[] = [
+  writeCase("a text", send, toAda),
+  writeCase("a file from storage", send, { ...ada, attachment: photo }),
+  writeCase("an edit", edit, { ...ada, message: "m1", text: "hi" }),
+  writeCase("an unsend", remove, { ...ada, message: "m1" }),
+  writeCase("a reaction", react, { ...ada, message: "m1", reaction: "👍" }),
+  writeCase("a member added", chatsMembers, { ...ada, add: [adaNamed] }),
+  writeCase("an admin made", contracts.chatsAdmins, {
+    ...ada,
+    add: [adaNamed],
+  }),
+  writeCase("leaving", chatsLeave, ada),
+  writeCase("a pin", pin, { ...ada, message: "m1", pinned: true }),
+  writeCase("a poll", pollsCreate, {
+    ...ada,
+    choices: ["a", "b"],
+    question: "?",
+  }),
+  writeCase("a call", callsStart, ada),
+  writeCase("a location", contracts.locationsShare, {
+    ...ada,
+    latitude: 47.3779,
+    longitude: 8.5403,
+  }),
+  writeCase("a report", contracts.report, { ...ada, message: "m1" }),
+  writeCase("a forward", contracts.forward, {
+    ...ada,
+    from_chat: "alpha:other",
+    message: "m1",
+  }),
+  writeCase("a group's new name", chatsUpdate, { ...ada, title: "Dinner" }),
+  writeCase("a read receipt", markRead, ada),
+  writeCase("typing", typing, { ...ada, typing: true }),
+  writeCase("a new chat", contracts.chatsStart, {
+    ...asAda,
+    person: adaNamed,
+    text: "hi",
+  }),
+  writeCase("a new group", contracts.chatsCreate, {
+    ...asAda,
+    people: [adaNamed],
+    title: "Dinner",
+  }),
+  writeCase("a block", peopleBlock, {
+    ...asAda,
+    blocked: true,
+    person: adaNamed,
+  }),
+  writeCase("a profile photo", profileUpdate, { ...asAda, photo }),
+  writeCase("a story", contracts.storiesPost, {
+    ...asAda,
+    attachment: photo,
+  }),
+];
+
+/** The ids of every hub contract marked as sending in the person's name. */
+const markedSends = Object.values(contracts).flatMap((each) =>
+  Predicate.hasProperty(each, "onBehalf") &&
+  each.onBehalf === "sends" &&
+  Predicate.hasProperty(each, "id") &&
+  Predicate.isString(each.id)
+    ? [each.id]
+    : []
+);
+
+await test("the approval table covers every write marked as sending in the person's name", () => {
+  assert.deepEqual(
+    [...new Set(sending.map((each) => each.id))].toSorted(),
+    markedSends.toSorted()
+  );
+});
+
+// One test per write, each on its own stand-ins: node runs a file's tests one at a time.
+await Promise.all(
+  sending.map(async (each) => {
+    await test(`${each.what} (${each.id}) runs only on the person's approval of exactly that call, once`, async () => {
+      gate.clear();
+      const backendId = each.id.replace("messages::", "messages-alpha::");
+      const { result } = await run(
+        Effect.gen(function* threeTimes() {
+          const unapproved = yield* Effect.result(each.write);
+          const writtenBefore = asked.filter(
+            (one) => one.id === backendId
+          ).length;
+          each.allow();
+          const approved = yield* Effect.result(each.write);
+          const again = yield* Effect.result(each.write);
+          return { again, approved, unapproved, writtenBefore };
+        }),
+        asHarness
+      );
+      assert.ok(result._tag === "Success");
+      const { again, approved, unapproved, writtenBefore } = result.success;
+      assert.equal(reasonOf(unapproved), "not_allowed");
+      assert.equal(writtenBefore, 0);
+      assert.ok(approved._tag === "Success", JSON.stringify(approved));
+      assert.equal(reasonOf(again), "allow_used");
+      // Reached once: by the approved call, never by the other two.
+      assert.equal(asked.filter((one) => one.id === backendId).length, 1);
+    });
+  })
+);
+
+await test("messages::chats::get gives what a write in the chat shows, who receives it included", async () => {
+  const direct = await run(call(chatsGet, { chat: "alpha:room" }));
+  assert.ok(direct.result._tag === "Success");
+  assert.deepEqual(direct.result.success.shown, {
+    network: ada.network,
+    recipients: ada.recipients,
+    to: ada.to,
+  });
+  const own = await run(call(chatsGet, { chat: "alpha:self" }));
+  assert.ok(own.result._tag === "Success");
+  assert.equal(own.result.success.shown.recipients, ALONE);
+});
+
+await test("a write that shows another person of the same name, by handle, is refused, and nothing is sent", async () => {
+  gate.clear();
+  const otherAda = { ...toAda, recipients: "Ada (+41790000002)" };
+  gate.allow(send, otherAda, "s_1");
+  const { result } = await run(call(send, otherAda, fromSession), asHarness);
+  assert.ok(
+    result._tag === "Failure" && result.failure instanceof NotWhatWasShown
+  );
+  assert.equal(result.failure.field, "recipients");
+  // Ids only in the message: no name or number reaches a wide event.
+  assert.ok(!result.failure.message.includes("+4179"));
+  assert.ok(!result.failure.message.includes("Ada"));
+  // Refused before the approval is spent.
+  assert.equal(gate.size, 1);
+  assert.ok(wroteNothing());
+});
+
+await test("a file is read from storage and handed to the backend as bytes, with the name and type the call shows", async () => {
+  gate.clear();
+  const withFile = { ...ada, attachment: photo, text: "look" };
+  gate.allow(send, withFile, "s_1");
+  const { result } = await run(call(send, withFile, fromSession), asHarness);
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.deepEqual(
+    asked.find((each) => each.id === "messages-alpha::send")?.input,
+    {
+      attachment: {
+        base64: "AQID",
+        file_name: "a.png",
+        mime_type: "image/png",
+      },
+      chat: "room",
+      text: "look",
+    }
+  );
+});
+
+const badFiles = [
+  {
+    attachment: { ...photo, file: { bucket: "private", key: "secret.png" } },
+    refused: Refused,
+    what: "a file outside fileBuckets",
+  },
+  {
+    attachment: { ...photo, size_bytes: 4 },
+    refused: NotWhatWasShown,
+    what: "a file not the size the call shows",
+  },
+] as const;
+await Promise.all(
+  badFiles.map(async (each) => {
+    await test(`${each.what} is refused before the approval is spent, and nothing is sent`, async () => {
+      gate.clear();
+      const input = { ...ada, attachment: each.attachment };
+      gate.allow(send, input, "s_1");
+      const { result } = await run(call(send, input, fromSession), asHarness);
+      assert.ok(
+        result._tag === "Failure" && result.failure instanceof each.refused,
+        JSON.stringify(result)
+      );
+      assert.equal(gate.size, 1);
+      assert.ok(wroteNothing());
+    });
+  })
+);
+
+await test("an attachment is put into storage, and the answer says where, never its bytes", async () => {
+  const { result } = await run(
+    call(attachmentsGet, { attachment: "alpha:mxc://file" })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  const key = `attachments/${createHash("sha256").update("alpha:mxc://file").digest("hex")}`;
+  assert.deepEqual(result.success, {
+    attachment: "alpha:mxc://file",
+    file: { bucket: "messages", key },
+    mime_type: "image/jpeg",
+    size_bytes: 4,
+  });
+  assert.equal(stored.get(`messages/${key}`), "AQIDBA==");
+  // The backend is asked for no more than the hub moves (mostFileMegabytes).
+  assert.deepEqual(asked, [
+    {
+      id: "messages-alpha::attachments::get",
+      input: { attachment: "mxc://file", most_bytes: 10 * 1_048_576 },
+    },
+  ]);
+});
+
+const elsewhereCases = [
+  {
+    write: call(accountsLink, { backend: "alpha", network: "WhatsApp" }),
+    what: "linking a network account",
+  },
+  {
+    write: call(backupsCreate, { account: "alpha:acc" }),
+    what: "backing up an account's chats",
+  },
+] as const;
+await Promise.all(
+  elsewhereCases.map(async (each) => {
+    await test(`${each.what} is refused by the hub, naming the route that does it`, async () => {
+      const { result } = await run(each.write);
+      assert.ok(
+        result._tag === "Failure" && result.failure instanceof NotSupported,
+        JSON.stringify(result)
+      );
+      assert.equal(result.failure.route, "another_route");
+      assert.ok(result.failure.reason.startsWith(ROUTE_LEAD.another_route));
+      assert.deepEqual(asked, []);
+    });
+  })
+);
+
+await test("who receives a write goes unsaid only in the person's own chat: elsewhere leaving it out is refused, and nothing is sent", async () => {
+  gate.clear();
+  const { recipients: _recipients, ...unsaid } = toAda;
+  const { result } = await run(call(send, unsaid, fromSession), asHarness);
+  assert.ok(
+    result._tag === "Failure" && result.failure instanceof NotWhatWasShown,
+    JSON.stringify(result)
+  );
+  assert.equal(result.failure.field, "recipients");
+  assert.ok(wroteNothing());
+  const { recipients: _alone, ...own } = named("alpha:self");
+  const mine = await run(call(send, { ...own, text: "a note" }), {
+    caller: "notify",
+  });
+  assert.ok(mine.result._tag === "Success", JSON.stringify(mine.result));
+  assert.equal(reached("::send"), 1);
 });

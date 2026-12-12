@@ -30,7 +30,7 @@ Entry `messages-beeper` in iii's configuration worker. Change it with `configura
 | `pollSeconds` | `15` | How often Beeper Desktop is asked for new messages |
 | `mostWaiting` | `100` | How many new messages may wait to be passed on at once; past it the rest stay in Beeper until there is room |
 | `raiseAttempts` | `5` | How many looks may pass on a message without knowing it arrived before it is given up as `gave_up` |
-| `mostAttachmentMegabytes` | `10` | The largest attachment handed over, at most 25; connect's own limit applies too |
+| `mostAttachmentMegabytes` | `10` | The largest attachment handed over, at most 25; connect's own limit applies too, and the hub's `mostFileMegabytes` (storage takes at most 10 MiB through the engine) |
 
 ## Why REST, not Beeper's MCP server
 
@@ -43,9 +43,9 @@ So this worker stays on the REST API, and is looked at again when Beeper adds th
 
 ## Functions
 
-Every function `messages` calls, under `messages-beeper::`, internal: `accounts::list`, `chats::list`, `chats::get`, `chats::start`, `chats::create`, `chats::update`, `chats::mark-read`, `chats::mark-unread`, `chats::members`, `chats::leave`, `people::search`, `people::block`, `list`, `search`, `get`, `send`, `edit`, `delete`, `react`, `pin`, `typing`, `polls::create`, `profile::update`, `calls::start`, `stories::post`, `attachments::get`. Call `messages::*` instead. `messages-beeper::events::look` is its own timer's.
+Every function `messages` calls, under `messages-beeper::`, internal: `accounts::list`, `chats::list`, `chats::get`, `chats::start`, `chats::create`, `chats::update`, `chats::mark-read`, `chats::mark-unread`, `chats::members`, `chats::admins`, `chats::leave`, `people::search`, `people::block`, `list`, `search`, `get`, `send`, `edit`, `delete`, `react`, `pin`, `forward`, `report`, `typing`, `polls::create`, `profile::update`, `calls::start`, `locations::share`, `stories::post`, `attachments::get`. Call `messages::*` instead. `messages-beeper::events::look` is its own timer's.
 
-Those Beeper Desktop's API has no way to do answer `NotSupported`: group members, leaving a group, blocking, typing, pinning a message, polls and profiles need another route; calls and stories are not possible through Beeper. The table in the `messages` README has every row.
+Those Beeper Desktop's API has no way to do answer `NotSupported`, with the route that does them for the chat's or account's network (`needs another route: the network's own app …`), or, where the network has no such thing, `not possible: …`: group members and admins, leaving a group, blocking, typing, pinning, forwarding and reporting a message, sharing a location, polls, profiles, stories and calls (Beeper does not carry calls; the network's own app makes them). The table in the `messages` README has every row.
 
 What only Beeper does, called directly with a chat id as `messages` gave it:
 
@@ -67,7 +67,7 @@ It follows the events rule of [`watching`](https://github.com/JustYannicc/iii-wo
 
 ## Attachments
 
-An attachment's id names the message that holds it and its place there, never Beeper's address for the file. The address is read from the message again when the file is fetched, so a caller can fetch only what Beeper put in a message.
+An attachment's id names the message that holds it and its place there, never Beeper's address for the file. The address is read from the message again when the file is fetched, so a caller can fetch only what Beeper put in a message. The bytes go to the hub, which puts them into iii's storage worker for its caller; a file to send arrives from the hub as bytes it read from storage, and goes up to Beeper Desktop before the message that names it.
 
 ## Networks' terms
 

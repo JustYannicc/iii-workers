@@ -7,7 +7,12 @@ import type { Sent } from "connect/testing";
 import { Effect, Layer } from "effect";
 import { call, CurrentInvocation, serve } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
-import { BackendUnavailable, NotSupported, Refused } from "messages/backend";
+import {
+  BackendUnavailable,
+  NotSupported,
+  Refused,
+  ROUTE_LEAD,
+} from "messages/backend";
 
 import { attachmentId } from "../src/beeper.ts";
 import * as c from "../src/contracts.ts";
@@ -254,20 +259,72 @@ await test("an account that needs a person says where to go, as BackendUnavailab
   assert.match(result.failure.reason, /127\.0\.0\.1:3111\/connect/u);
 });
 
-await test("what Beeper's API cannot do refuses, saying whether another route could", async () => {
-  const members = await standIn().run(
-    call(c.members, { add: [{ id: "grace", name: "Grace" }], chat: ROOM })
-  );
-  assert.ok(
-    members._tag === "Failure" && members.failure instanceof NotSupported
-  );
-  assert.equal(members.failure.route, "another_route");
-  const called = await standIn().run(call(c.call, { chat: ROOM }));
-  assert.ok(
-    called._tag === "Failure" && called.failure instanceof NotSupported
-  );
-  assert.equal(called.failure.route, "not_possible");
-});
+/** What Beeper's API cannot do, for a chat's network: the route that does it, or why nothing can. */
+const refusals = [
+  {
+    route: "another_route",
+    what: "adding a member",
+    write: call(c.members, {
+      add: [{ id: "grace", name: "Grace" }],
+      chat: ROOM,
+    }),
+  },
+  {
+    route: "another_route",
+    what: "a call on WhatsApp",
+    write: call(c.call, { chat: ROOM }),
+  },
+  {
+    route: "another_route",
+    what: "a call over SMS",
+    write: call(c.call, { chat: SMS }),
+  },
+  {
+    route: "another_route",
+    what: "a location on WhatsApp",
+    write: call(c.location, {
+      chat: ROOM,
+      latitude: 47.3779,
+      longitude: 8.5403,
+    }),
+  },
+  {
+    route: "another_route",
+    what: "an admin on WhatsApp",
+    write: call(c.admins, { add: [{ id: "ada", name: "Ada" }], chat: ROOM }),
+  },
+  {
+    route: "not_possible",
+    what: "an admin over SMS",
+    write: call(c.admins, { add: [{ id: "lin", name: "Lin" }], chat: SMS }),
+  },
+  {
+    route: "another_route",
+    what: "a report",
+    write: call(c.report, { chat: ROOM, message: "m1" }),
+  },
+  {
+    route: "another_route",
+    what: "a forward on WhatsApp",
+    write: call(c.forward, { chat: ROOM, from_chat: SMS, message: "m1" }),
+  },
+] as const;
+await Promise.all(
+  refusals.map(async (each) => {
+    await test(`${each.what} is refused, naming ${each.route === "another_route" ? "the route that does it" : "why nothing can"}`, async () => {
+      const { run, sent } = standIn();
+      const result = await run(each.write);
+      assert.ok(
+        result._tag === "Failure" && result.failure instanceof NotSupported,
+        JSON.stringify(result)
+      );
+      assert.equal(result.failure.route, each.route);
+      assert.ok(result.failure.reason.startsWith(ROUTE_LEAD[each.route]));
+      // At most the chat is read, to know its network; nothing is written.
+      assert.ok(sent.every((one) => one.method === "GET"));
+    });
+  })
+);
 
 await test("a reminder takes the chat id as messages gave it, and refuses another backend's chat", async () => {
   const set = standIn();
@@ -299,7 +356,8 @@ await test("what a chat's network does not allow is refused before Beeper is ask
     result._tag === "Failure" && result.failure instanceof NotSupported
   );
   assert.equal(result.failure.route, "not_possible");
-  assert.match(result.failure.reason, /Google Messages/u);
+  assert.equal(result.failure.network, "Google Messages");
+  assert.ok(result.failure.reason.startsWith(ROUTE_LEAD.not_possible));
   assert.ok(!sent.some((each) => each.method === "PUT"));
 });
 

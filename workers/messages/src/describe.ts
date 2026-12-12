@@ -1,15 +1,18 @@
 // What the person deciding a held write reads in approval-gate, one line per call: what it does,
-// in which chat or as which account (ids start with their backend, the network is named too), to
-// whom, and every word it would send, quoted. Built from the call's arguments alone: nothing is
-// looked up, and nothing changes.
+// in which chat or as which account (ids start with their backend, the network is named too), who
+// receives it, every word it would send, quoted, and every file by name, type and size. Built from
+// the call's arguments alone: nothing is looked up, and nothing changes.
 import { implementDescription } from "person-approval";
 
 import {
+  describeAdmins,
   describeBlock,
   describeCall,
   describeCreate,
   describeEdit,
+  describeForward,
   describeLeave,
+  describeLocation,
   describeMarkRead,
   describeMembers,
   describePin,
@@ -17,6 +20,7 @@ import {
   describeProfile,
   describeReact,
   describeRemove,
+  describeReport,
   describeSend,
   describeStart,
   describeStory,
@@ -25,12 +29,15 @@ import {
 } from "./contracts.ts";
 import type {
   callsStart,
+  chatsAdmins,
   chatsCreate,
   chatsLeave,
   chatsMembers,
   chatsStart,
   chatsUpdate,
   edit,
+  forward,
+  locationsShare,
   markRead,
   peopleBlock,
   pin,
@@ -38,6 +45,7 @@ import type {
   profileUpdate,
   react,
   remove,
+  report,
   send,
   storiesPost,
   typing,
@@ -49,12 +57,15 @@ type In<S extends { readonly input: { readonly Type: unknown } }> =
 /** Words as they would be sent: quoted, a line break shown as `\n`. */
 const quoted = (text: string) => JSON.stringify(text);
 
-/** A chat as the call names it: its id, and who and which network the call says it is. */
-const inChatOf = (input: {
+/** A chat as the call names it: its id, its title, its network and who receives what is written. */
+const chatOf = (input: {
   readonly chat: string;
   readonly network: string;
+  readonly recipients?: string;
   readonly to: string;
-}) => `in chat ${input.chat} (${input.to}, ${input.network})`;
+}) =>
+  `chat ${input.chat} (${input.to}, ${input.network}${input.recipients === undefined ? "" : `, seen by ${input.recipients}`})`;
+const inChatOf = (input: Parameters<typeof chatOf>[0]) => `in ${chatOf(input)}`;
 
 const asAccountOf = (input: {
   readonly account: string;
@@ -64,15 +75,41 @@ const asAccountOf = (input: {
 const named = (person: { readonly id: string; readonly name: string }) =>
   `${person.name} (${person.id})`;
 
-const attachments = (count: number) =>
-  `${count} attachment${count === 1 ? "" : "s"}`;
+/** People a call names, or nobody. */
+const namesOr = (
+  people: readonly { readonly id: string; readonly name: string }[] = []
+) => people.map(named).join(", ") || "nobody";
+
+/** A size as a person reads it. */
+const sizeOf = (bytes: number) => {
+  if (bytes < 1000) {
+    return `${bytes} bytes`;
+  }
+  return bytes < 1_000_000
+    ? `${(bytes / 1000).toFixed(1)} kB`
+    : `${(bytes / 1_000_000).toFixed(1)} MB`;
+};
+
+/** A file as the call names it: its name, type and size. */
+const fileOf = (file: {
+  readonly file_name: string;
+  readonly mime_type: string;
+  readonly size_bytes: number;
+}) =>
+  `the file ${quoted(file.file_name)} (${file.mime_type}, ${sizeOf(file.size_bytes)})`;
+
+const sendWhat = (input: In<typeof send>) => {
+  if (input.attachment === undefined) {
+    return `Send ${input.text === undefined ? "nothing" : quoted(input.text)}`;
+  }
+  return `Send ${fileOf(input.attachment)}, ${input.text === undefined ? "with no caption" : `captioned ${quoted(input.text)}`}`;
+};
 
 export const describeSendLive = implementDescription(
   describeSend,
   (input: In<typeof send>) =>
     [
-      `Send ${input.text === undefined ? "no text" : quoted(input.text)}`,
-      `with ${attachments(input.attachment === undefined ? 0 : 1)}`,
+      sendWhat(input),
       ...(input.reply_to === undefined
         ? []
         : [`replying to message ${input.reply_to}`]),
@@ -101,7 +138,7 @@ export const describeReactLive = implementDescription(
 export const describeMembersLive = implementDescription(
   describeMembers,
   (input: In<typeof chatsMembers>) =>
-    `Add ${(input.add ?? []).map(named).join(", ") || "nobody"}, remove ${(input.remove ?? []).map(named).join(", ") || "nobody"} ${inChatOf(input)}`
+    `Add ${namesOr(input.add)}, remove ${namesOr(input.remove)} ${inChatOf(input)}`
 );
 
 export const describeLeaveLive = implementDescription(
@@ -161,7 +198,9 @@ export const describeProfileLive = implementDescription(
     `Change the profile ${asAccountOf(input)}: ${[
       ...(input.name === undefined ? [] : [`name ${quoted(input.name)}`]),
       ...(input.about === undefined ? [] : [`about ${quoted(input.about)}`]),
-      ...(input.photo === undefined ? [] : ["a new photo"]),
+      ...(input.photo === undefined
+        ? []
+        : [`a new photo, ${fileOf(input.photo)}`]),
     ].join(", ")}`
 );
 
@@ -169,7 +208,7 @@ export const describeStoryLive = implementDescription(
   describeStory,
   (input: In<typeof storiesPost>) =>
     [
-      `Post a story ${asAccountOf(input)}, with ${attachments(1)}`,
+      `Post a story ${asAccountOf(input)}: ${fileOf(input.attachment)}`,
       ...(input.text === undefined ? [] : [`saying ${quoted(input.text)}`]),
     ].join(", ")
 );
@@ -200,7 +239,7 @@ export const describeUpdateLive = implementDescription(
         ? []
         : [input.low_priority ? "low priority" : "not low priority"]),
     ];
-    return `Change the chat ${input.chat} (${input.to}, ${input.network}): ${changes.join(", ")}`;
+    return `Change the ${chatOf(input)}: ${changes.join(", ")}`;
   }
 );
 
@@ -214,6 +253,30 @@ export const describeTypingLive = implementDescription(
   describeTyping,
   (input: In<typeof typing>) =>
     `${input.typing ? "Show" : "Stop showing"} the others ${inChatOf(input)} that the person is typing`
+);
+
+export const describeLocationLive = implementDescription(
+  describeLocation,
+  (input: In<typeof locationsShare>) =>
+    `Share the location ${input.latitude}, ${input.longitude}${input.name === undefined ? "" : ` (${quoted(input.name)})`} ${inChatOf(input)}`
+);
+
+export const describeAdminsLive = implementDescription(
+  describeAdmins,
+  (input: In<typeof chatsAdmins>) =>
+    `Make ${namesOr(input.add)} admins, and ${namesOr(input.remove)} plain members again, ${inChatOf(input)}`
+);
+
+export const describeReportLive = implementDescription(
+  describeReport,
+  (input: In<typeof report>) =>
+    `Report ${input.message === undefined ? "the chat itself" : `message ${input.message}`} to ${input.network}'s moderators, ${inChatOf(input)}`
+);
+
+export const describeForwardLive = implementDescription(
+  describeForward,
+  (input: In<typeof forward>) =>
+    `Forward message ${input.message} of chat ${input.from_chat} to ${chatOf(input)}`
 );
 
 export const descriptions = [
@@ -234,4 +297,8 @@ export const descriptions = [
   describeUpdateLive,
   describeMarkReadLive,
   describeTypingLive,
+  describeLocationLive,
+  describeAdminsLive,
+  describeReportLive,
+  describeForwardLive,
 ] as const;

@@ -26,13 +26,17 @@ import {
   sendLive,
 } from "./history.ts";
 import {
+  adminsLive,
   blockLive,
   callLive,
+  forwardLive,
   leaveLive,
+  locationLive,
   membersLive,
   pinLive,
   pollLive,
   profileLive,
+  reportLive,
   storyLive,
   typingLive,
 } from "./refusals.ts";
@@ -68,6 +72,10 @@ export const functions = [
   hubOnly(profileLive),
   hubOnly(callLive),
   hubOnly(storyLive),
+  hubOnly(locationLive),
+  hubOnly(adminsLive),
+  hubOnly(reportLive),
+  hubOnly(forwardLive),
   remindLive,
   unremindLive,
   lookLive,

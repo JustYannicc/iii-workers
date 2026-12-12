@@ -3,7 +3,8 @@
 // it. Connect's failures become the messages model's.
 // https://developers.beeper.com/desktop-api
 import { Effect, Schema } from "effect";
-import { BackendUnavailable, NotSupported, Refused } from "messages/backend";
+import { BackendUnavailable, notSupported, Refused } from "messages/backend";
+import type { ROUTE_LEAD } from "messages/backend";
 
 import { service } from "./service.ts";
 
@@ -82,10 +83,16 @@ export const download = (request: Request) =>
 /** A path part, encoded: chat ids hold `!`, `:` and `#`. */
 export const part = (value: string) => encodeURIComponent(value);
 
-/** Refuses an operation, saying whether another route could do it or the network does not allow it. */
+/**
+ * Refuses an operation: the route that does it (`another_route`), or why the network cannot
+ * (`not_possible`), for the chat's or account's network when known.
+ */
 export const refuse = (
   operation: string,
-  route: "another_route" | "not_possible",
-  reason: string
+  route: keyof typeof ROUTE_LEAD,
+  why: string,
+  network?: string
 ) =>
-  Effect.fail(new NotSupported({ backend: BACKEND, operation, reason, route }));
+  Effect.fail(
+    notSupported({ backend: BACKEND, network, operation, route, why })
+  );
