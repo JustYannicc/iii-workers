@@ -964,7 +964,6 @@
     "workers/migros/src/migros/client.ts": 3,
     "workers/migros/src/migros/routes.ts": 4,
     "workers/migros/src/store.ts": 2,
-    "workers/migros/src/watch.ts": 1,
     "workers/migros/stand-in/serve.ts": 2,
     "workers/migros/stand-in/shop.ts": 2,
     "workers/migros/stand-in/world.ts": 5,

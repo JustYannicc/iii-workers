@@ -12,7 +12,7 @@ import type { IIIWorker, MemoryState } from "iii-effect";
 import { stateGet, stateTake } from "iii-effect/state";
 
 import { changes, PollFailed } from "../src/changes.ts";
-import type { RestartReason } from "../src/changes.ts";
+import type { Poll, RestartReason } from "../src/changes.ts";
 import {
   advanceUntil,
   callsInFlight,
@@ -71,6 +71,7 @@ const service = () => {
   const at: number[] = [];
   let refuse: PollFailed | undefined;
   let restart: RestartReason | undefined;
+  let paging = false;
   return {
     add: (...more: Omit<Change, "event_id">[]) => {
       // The id of a change is the record and its place in the log, which only grows.
@@ -88,7 +89,7 @@ const service = () => {
     },
     poll: (cursor: string | undefined) =>
       Clock.currentTimeMillis.pipe(
-        Effect.flatMap((now) => {
+        Effect.flatMap((now): Effect.Effect<Poll<Change>, PollFailed> => {
           polls += 1;
           at.push(Math.round(now / 1000));
           if (refuse !== undefined) {
@@ -104,12 +105,19 @@ const service = () => {
             });
           }
           const from = cursor === undefined ? log.length : Number(cursor);
+          const more = paging;
+          paging = false;
           return Effect.succeed({
             changes: log.slice(from),
             cursor: String(log.length),
+            more,
           });
         })
       ),
+    /** The next poll says the service has more right now, as a paged read does. */
+    moreNext: () => {
+      paging = true;
+    },
     refuse: (failure: PollFailed | undefined) => {
       refuse = failure;
     },
@@ -194,6 +202,8 @@ const setup = (
       if (made.functionId !== onChanged.id) {
         return proceed;
       }
+      // Always through the engine: in-process, observers would be fed after the answer.
+      assert.equal(made.dispatch, "remote");
       const change = Schema.decodeUnknownSync(Change)(made.payload);
       tried.push(change.event_id);
       if (options.stopAt?.(change) === true) {
@@ -269,6 +279,18 @@ await test("the first poll starts from now: what happened before is not emitted"
   assert.deepEqual(result.first.codes, ["starting_point"]);
   assert.equal(cursorIn(result.stored), "1");
   assert.deepEqual(emitted, []);
+});
+
+await test("a first poll that pages says more, so the next page is read at once", async () => {
+  const { run, spec, upstream } = setup();
+  upstream.moreNext();
+  const first = await run(poll(spec));
+  assert.deepEqual(first, {
+    codes: ["starting_point"],
+    emitted: 0,
+    more: true,
+    skipped: "first poll: starting from now",
+  });
 });
 
 await test("later polls emit each change once, in the service's order, and move the cursor", async () => {
@@ -640,8 +662,8 @@ await test("an unreadable record stops every look until a person clears it; noth
     });
   }
   assert.deepEqual(result.cleared.cleared, [
-    onChanged.id,
     `${onChanged.id}#due`,
+    onChanged.id,
   ]);
   assert.deepEqual(result.fresh.codes, ["starting_point"]);
   assert.deepEqual(result.after, { emitted: 1, more: false });

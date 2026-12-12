@@ -3,6 +3,7 @@
 // worker's functions run on iii-effect's test layer; the doors to ASVZ answer from here.
 // Every name, place, id and number in these answers is made up; only their shapes are ASVZ's.
 import { Effect, Layer } from "effect";
+import type { WideEvent } from "evlog";
 import { implement, memoryState, serve, testLayer } from "iii-effect";
 import type { MemoryState } from "iii-effect";
 import { CallFailed } from "iii-effect/contract";
@@ -124,6 +125,7 @@ export const routeStandIn = (
 /** The worker against a stand-in ASVZ: what it sent, and the events it raised. */
 export const standIn = (asvz: Asvz, options: Options = {}) => {
   const sent: Sent[] = [];
+  const events: WideEvent[] = [];
   const raised: {
     id: string;
     event: unknown;
@@ -192,6 +194,9 @@ export const standIn = (asvz: Asvz, options: Options = {}) => {
                 })
               );
         },
+        onEvent: (event) => {
+          events.push(event);
+        },
         state: options.state ?? memoryState(),
       })
     )
@@ -202,7 +207,7 @@ export const standIn = (asvz: Asvz, options: Options = {}) => {
     await Effect.runPromise(
       Effect.result(effect).pipe(Effect.provide(worker), Effect.scoped)
     );
-  return { asked, raised, run, sent };
+  return { asked, events, raised, run, sent };
 };
 
 // ── Answers, in the shapes ASVZ sends them (names and numbers made up) ────────────────────────

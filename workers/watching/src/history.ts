@@ -37,13 +37,19 @@ const asUnavailable = Effect.mapError(
     new HistoryUnavailable({ reason: message })
 );
 
+/** Tells observers; a raise that fails is said on the call's wide event with the engine's code. */
 const raise = (change: WatchChange) =>
   change.change === "unchanged"
     ? Effect.void
     : raiseEvent(onWatch, change).pipe(
         Effect.asVoid,
-        Effect.catch(({ message }) =>
-          Effect.logWarning(`watching::on-watch was not raised: ${message}`)
+        Effect.catchTag("CallFailed", ({ code, message }) =>
+          Effect.gen(function* notRaised() {
+            (yield* EvlogLogger).set({ not_raised: { [onWatch.id]: code } });
+            yield* Effect.logWarning(
+              `${onWatch.id} was not raised (${code}): ${message}`
+            );
+          })
         )
       );
 
