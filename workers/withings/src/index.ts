@@ -1,4 +1,4 @@
-import "./private.ts";
+import "iii-effect/private";
 import { Layer } from "effect";
 import { layer, runMain } from "iii-effect";
 

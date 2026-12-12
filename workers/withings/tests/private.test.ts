@@ -26,7 +26,7 @@ import { fake, ok, withings, workerLayer } from "./fixtures.ts";
 
 // An environment that turns payload capture back on, before the module that turns it off loads.
 process.env.III_DISABLE_TRACE_PAYLOADS = "0";
-const { payloadsOffTraces } = await import("../src/private.ts");
+const { payloadsOffTraces } = await import("iii-effect/private");
 
 await test("no wide event carries a measured value, a day measured, a device id or a time zone", async () => {
   const events: unknown[] = [];
@@ -137,11 +137,11 @@ await test("the worker keeps function payloads out of traces, whatever the envir
     new URL("../src/index.ts", import.meta.url),
     "utf-8"
   );
-  const first = entry.indexOf('import "./private.ts";');
+  const first = entry.indexOf('import "iii-effect/private";');
   assert.equal(
     first,
     0,
-    "src/index.ts imports ./private.ts before anything else"
+    "src/index.ts imports iii-effect/private before anything else"
   );
   assert.ok(first < entry.indexOf("runMain("), "before it serves anything");
 });
