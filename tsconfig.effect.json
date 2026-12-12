@@ -50,6 +50,30 @@
           "effect/testing/TestConsole",
           // iii-effect-workflow, and gmail's scheduled sends and snoozes.
           "effect/workflow"
+        ],
+        // The evidence of docs/effect-on-iii.md's map: tests and live scripts that run each module
+        // of every Effect package on iii, the unstable and experimental ones on purpose, so in
+        // these files and no others every Effect module is allowed. Paths are from this file.
+        "overrides": [
+          {
+            "include": [
+              "packages/iii-effect-adapters/live/map-*.ts",
+              "packages/iii-effect-adapters/tests/in-process-*.ts",
+              "packages/iii-effect-adapters/tests/map-*.ts",
+              "packages/iii-effect-adapters/tests/support/**/*.ts",
+              "packages/iii-effect/tests/across-call-*.ts"
+            ],
+            "options": {
+              "allowedUnstableApis": [
+                "effect",
+                "@effect/opentelemetry",
+                "@effect/platform-node",
+                "@effect/platform-node-shared",
+                "@effect/sql-sqlite-node"
+              ],
+              "allowedExperimentalApis": ["effect"]
+            }
+          }
         ]
       }
     ]

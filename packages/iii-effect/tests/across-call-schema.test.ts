@@ -306,6 +306,7 @@ await test("request_format drops a description annotated on a Date, DateTime, Bi
 
 await test("defineFunction refuses Schema.Number, and accepts Schema.Finite", () => {
   assert.throws(
+    // @effect-diagnostics-next-line schemaNumber:off -- Schema.Number is what defineFunction must refuse
     () => Echo(Schema.Number),
     /admits NaN and ±Infinity at \/properties\/value/u
   );

@@ -39,6 +39,8 @@ const REASON = /^\s+--\s+\S/u;
  * raise one only with a reason on the directive that a reviewer accepts.
  */
 export const EFFECT_SUPPRESSIONS: Readonly<Record<string, number>> = {
+  // Schema.Number is what defineFunction must refuse.
+  "packages/iii-effect/tests/across-call-schema.test.ts": 1,
   // Schema.Number is what defineFunction and defineSettings must refuse.
   "packages/iii-effect/tests/contract.test.ts": 3,
   // Type-level tests: 4 contracts that must not compile, where @ts-expect-error does not cover
