@@ -82,6 +82,7 @@ await test("prose that names the switch is left alone", () => {
           " * set process.env.III_DISABLE_TRACE_PAYLOADS in the database worker",
           'const names = ["III_DISABLE_TRACE_PAYLOADS"];',
           'const hint = "start it with III_DISABLE_TRACE_PAYLOADS=1";',
+          'const isSwitch = name === "III_DISABLE_TRACE_PAYLOADS";',
           // A child process's own switch, and a comment after code.
           'spawn(cmd, { env: { ...process.env, III_DISABLE_TRACE_PAYLOADS: "1" } });',
           "run(); // process.env.III_DISABLE_TRACE_PAYLOADS stays as the helper set it",

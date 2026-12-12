@@ -26,7 +26,7 @@ const TOUCHES = [
     "u"
   ),
   // A constant holding the name, for `process.env[KEY]`.
-  new RegExp(`=\\s*["'\`]${SWITCH}["'\`]`, "u"),
+  new RegExp(`(?<![=!<>])=\\s*["'\`]${SWITCH}["'\`]`, "u"),
   // `Object.assign(process.env, { X: … })`, `Reflect.set(process.env, "X", …)` on one line.
   new RegExp(
     `\\b(?:Object|Reflect)\\.\\w+\\(\\s*(?:process\\.)?env\\b.*\\b${SWITCH}\\b`,
