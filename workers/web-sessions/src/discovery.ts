@@ -17,7 +17,7 @@ import {
 import { saveChanges } from "./accounts.ts";
 import type { Requested } from "./browser.ts";
 import { discover, discoveries, Seen, SiteUnavailable } from "./contracts.ts";
-import type { Site } from "./contracts.ts";
+import type { RouteUnavailable, Site } from "./contracts.ts";
 import { openTab } from "./gate.ts";
 import { Pace } from "./pace.ts";
 import { listAccounts } from "./records.ts";
@@ -120,7 +120,7 @@ const browse = (
   site: Site,
   account: string,
   saved: Saved,
-  opened: Deferred.Deferred<string, string>
+  opened: Deferred.Deferred<string, RouteUnavailable | "closed">
 ) =>
   Effect.scoped(
     Effect.gen(function* person() {
@@ -153,6 +153,10 @@ const browse = (
       });
     })
   ).pipe(
+    // Refused by the gate before the tab opened: the caller hears why.
+    Effect.catchTag("RouteUnavailable", (refused) =>
+      Deferred.fail(opened, refused)
+    ),
     Effect.catch(() => Effect.void),
     Effect.ensuring(Deferred.fail(opened, "closed").pipe(Effect.ignore))
   );
@@ -171,12 +175,16 @@ export const discoverLive = implement(
       const saved = yield* sessionOf(site, rec).pipe(
         Effect.catchTag("StoreFailed", (e) => Effect.fail(asUnavailable(id)(e)))
       );
-      const opened = yield* Deferred.make<string, string>();
+      const opened = yield* Deferred.make<
+        string,
+        RouteUnavailable | "closed"
+      >();
       yield* Effect.forkDetach(browse(site, rec.account, saved, opened));
       const tab = yield* Deferred.await(opened).pipe(
-        Effect.mapError(
-          () =>
-            new SiteUnavailable({ reason: "the tab did not open", site: id })
+        Effect.mapError((why) =>
+          why === "closed"
+            ? new SiteUnavailable({ reason: "the tab did not open", site: id })
+            : why
         )
       );
       return {

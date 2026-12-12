@@ -81,6 +81,7 @@ Entry `web-sessions` in iii's configuration worker, changed with `configuration:
 - **Agents are not trusted** and never reach web-sessions: agent-guard denies `web-sessions::*`, and every function checks that its caller is the worker that registered the site.
 - **Sites and their pages are not trusted.** What a page or an answer carries is withheld by pattern (below); a step runs only on the site's own pages.
 - **Addresses are guarded.** Every HTTP call checks each address as it is dialled.
+- **Every way to a site asks the account's route first.** A tab, an HTTP call carrying the session, and a file followed off the site are each refused with `RouteUnavailable`, before anything goes out, when the account's `routes` entry is not available. That holds for every function and for the hourly check, and it holds again at the moment of the tab or request, so a route changed during a call still stops it. Guest calls use the pseudo-account `_guest`, whose `routes` key is `<site>/_guest`, so an operator can route a site's guest traffic too.
 
 What follows is built to this. Checks that read the engine's stores (the owner of a site, a login's binding, the hosts a session was signed in on) keep a careless service worker from doing harm. They do not stop a worker that sets out to rewrite those stores.
 
