@@ -10,3 +10,6 @@ build/
 .public-deny
 __pycache__/
 .venv/
+# An agent's own worktrees and settings: whole checkouts with configs of their own, which the
+# lint and the formatter would otherwise read as this one's.
+.claude/
