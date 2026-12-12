@@ -69,7 +69,7 @@ const waitUntilUp = async (composePid: number, url: string, port: number) =>
       if (!systemProbes.alive(composePid)) {
         return 0;
       }
-      const engine = ours().find((each) => each.kind === "engine")?.pid;
+      const engine = ours()?.find((each) => each.kind === "engine")?.pid;
       const listening =
         engine !== undefined && listenersOn(port, engine).includes(engine);
       const state = listening ? composeStatus(url) : "waiting";
@@ -158,7 +158,13 @@ const start = async (workers: readonly string[]) => {
     );
   }
   report(marker, running);
-  const exposed = offLoopback(ours().map((each) => each.pid));
+  const processes = ours();
+  if (processes === null) {
+    throw new Error(
+      "`iii ps --json` could not be read, so its listeners are unchecked: see `iii ps`."
+    );
+  }
+  const exposed = offLoopback(processes.map((each) => each.pid));
   if (exposed.length > 0) {
     throw new Error(
       `Listening beyond 127.0.0.1 (pid address): ${exposed.join(", ")}. A worker added with --with listens on its own default host: set it to 127.0.0.1 in its settings (configuration::set), or \`pnpm engine stop\`.`
@@ -170,7 +176,7 @@ const stop = async () => {
   // Any iii stops it: a pin that moved since it started must not keep it running.
   iiiVersion();
   const marker = readMarker(root);
-  if (marker === undefined && ours().length === 0) {
+  if (marker === undefined && ours()?.length === 0) {
     say("No scratch engine in this worktree.");
     return;
   }
@@ -194,7 +200,7 @@ const status = () => {
   const marker = readMarker(root);
   if (marker === undefined) {
     say(
-      ours().length > 0
+      (ours()?.length ?? 0) > 0
         ? "An interrupted start left processes running here; `pnpm engine` or `pnpm engine stop` clears them."
         : "No scratch engine in this worktree. Start one with `pnpm engine`."
     );
