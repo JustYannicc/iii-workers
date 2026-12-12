@@ -1598,10 +1598,6 @@
       "obsidian::restore",
       "obsidian::sync::hello"
     ],
-    "patreon": [
-      "patreon::memberships::check",
-      "patreon::notification-settings::update"
-    ],
     "planetscale": [
       "planetscale::branches::delete"
     ],

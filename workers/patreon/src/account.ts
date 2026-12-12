@@ -55,6 +55,8 @@ export const updateNotificationSettings = defineFunction({
   ),
   error: Refusal,
   id: "patreon::notification-settings::update",
+  // The person's own notification settings: it reaches nobody else.
+  onBehalf: "nobody_else",
   input: Schema.Struct({
     account,
     campaign_id: optional(PatreonId, "Only for this creator."),
