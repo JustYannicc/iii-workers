@@ -18,10 +18,13 @@ Every entry was checked against iii `ba3b5fe` (0.28.0-rc.4), iii-hq/workers `50b
 | ------------------------- | ------: |
 | Filed                     |      20 |
 | To file as a pull request |      89 |
+| Filed                     |      21 |
+| To file as a pull request |      90 |
 | To file as an issue       |      19 |
-| Ours, not upstream        |      19 |
+| Ours, not upstream        |      20 |
 | Withdrawn                 |      12 |
 | **All**                   | **159** |
+| **All**                   | **162** |
 
 | Filing | Entry | State |
 | --- | --- | --- |
@@ -42,6 +45,7 @@ Every entry was checked against iii `ba3b5fe` (0.28.0-rc.4), iii-hq/workers `50b
 | [iii-hq/workers#2113](https://github.com/iii-hq/workers/pull/2113) | [`mcp-client`: sign in without pasting the callback](#mcp-client-sign-in-without-pasting-the-callback) | open |
 | [iii-hq/workers#2109](https://github.com/iii-hq/workers/pull/2109) | [`provider-anthropic`: list only Anthropic's models from a multi-vendor gateway](#provider-anthropic-list-only-anthropics-models-from-a-multi-vendor-gateway) | merged |
 | [iii-hq/workers#2120](https://github.com/iii-hq/workers/pull/2120) | [`provider-anthropic`: honour `response_format` with structured outputs](#provider-anthropic-honour-responseformat-with-structured-outputs) | open |
+| [iii-hq/workers#2179](https://github.com/iii-hq/workers/pull/2179) | [`browser`: a proxy per private tab](#browser-a-proxy-per-private-tab) | open |
 | [Effect-TS/tsgo#1195](https://github.com/Effect-TS/tsgo/pull/1195) | [`processEnv`: a write is not a read](#processenv-a-write-is-not-a-read) | merged as `99d3616` |
 | [Effect-TS/tsgo#1197](https://github.com/Effect-TS/tsgo/pull/1197) | [Say which tsrs build `effect-tsgo tsrs` runs](#say-which-tsrs-build-effect-tsgo-tsrs-runs) | open |
 | [haydenbleasel/ultracite#903](https://github.com/haydenbleasel/ultracite/pull/903) | [Ultracite: Effect's diagnostics without patching Oxlint](#ultracite-effects-diagnostics-without-patching-oxlint) | merged as `b1683c3` |
@@ -768,6 +772,24 @@ Status: **pr** to iii-hq/workers: the contract written into the docs where its c
 
 `email`, `provider-claude-code` and `provider-openai-codex` ask `auth::get_token` for logins and no stock worker answers it (`provider-claude-code/src/auth.rs:2` says "(future)"). The shapes are partly written in `email`'s README and the provider testkit's contract (`crates/provider-integration-testkit/src/contract.rs:31-45`). Writing the contract down in one place (an API key, a password, an OAuth token with its expiry) would let an accounts worker, ours is `connect`, be the backend every stock worker gets logins from. Related: #2112.
 
+### `browser`: a proxy per private tab
+
+Status: **filed** [iii-hq/workers#2179](https://github.com/iii-hq/workers/pull/2179), open. `proxy` and `proxy_bypass` on `sessions::start` for incognito tabs, refused unless listed in a new `allowed_proxies` setting (empty by default). Needed by [`web-sessions`](../workers/web-sessions) for an egress route per account.
+
+`browser::sessions::start { incognito: true }` creates its own CDP browser context (`CreateBrowserContextParams` in `browser/src/session.rs`), and CDP's `Target.createBrowserContext` takes `proxyServer` and `proxyBypassList`. Nothing passes them through, so every tab leaves through the host's own network, and one site can't be reached from a region or an exit node while the others aren't. With an optional `proxy` on `sessions::start` for incognito tabs (and an operator allowlist, since it's an egress control), `web-sessions` can give an account a route of its own. Until then such an account fails closed with `RouteUnavailable`.
+
+### `browser`: the cookies of a tab's context, not only its page
+
+Status: **pr** to iii-hq/workers (`browser`). `urls` on `browser::cookies::list`, passed to `Network.getCookies`. Until it lands, `web-sessions` visits each origin and each GET token endpoint after a sign-in to read their cookies; a cookie only a POST endpoint is sent stays out of reach.
+
+`browser::cookies::list` reads `Network.getCookies` without `urls`, which gives the cookies of the current page only (`register_cookies_list` in `browser/src/functions/mod.rs`). A site signed in across two hosts (an auth domain and an app domain) can't be read back whole without visiting each. A `urls` input, or `Storage.getCookies` for an incognito tab's context, would let `web-sessions` save a session in one call. Today it keeps the other hosts' cookies as they were saved.
+
+### `browser`: type a secret by reference
+
+Status: **pr** to iii-hq/workers (`browser`).
+
+To sign in, `web-sessions` types a password through `browser::act { action: "type", text }`. The value crosses the engine in that call, and only `III_DISABLE_TRACE_PAYLOADS` on the browser worker keeps it out of its traces. With `act { action: "type", secret: "secret://NAME" }`, resolved by `browser` through `secrets::resolve` with itself as consumer, the value would never leave the secret store and the browser. Blanking what can be read back (snapshots, evaluation, the live view) still belongs in `browser`.
+
 ## To iii: layers
 
 ### Layers for a person's own data
@@ -878,6 +900,10 @@ Status: **ours**. The Effect side of the configuration SOP's "Tier 1" (a cell sw
 ### The rest of `iii-effect`
 
 Status: **ours**. Sessions, views, the guard and the evlog wiring are opinionated layers over the SDK that belong with the workers using them; the core that could go to iii is [An Effect entry point for the Node SDK](#an-effect-entry-point-for-the-node-sdk).
+
+### `web-sessions`: its own HTTP client
+
+Status: **ours**. A call that carries a person's web session cannot go out through `web::fetch`: the session's cookies and the credentials derived from it would travel as another worker's input and into its traces; it takes no proxy per call, so an account's egress route could not apply; its headers object doesn't say how a repeated `Set-Cookie` arrives; and it truncates a body rather than refusing it. So `web-sessions` sends with Node's `fetch` and undici from inside itself, redirects not followed and bodies streamed up to a limit. It would move to `web::fetch` only if the session never left it, which a call to another worker can't give.
 
 ### The failure wire format
 
