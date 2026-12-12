@@ -1,3 +1,5 @@
+// What a person watches is theirs: payloads stay out of the engine's traces.
+import "iii-effect/private";
 import { Effect, Layer } from "effect";
 import { layer, observe, runMain, serve } from "iii-effect";
 import { HttpRequest, routeObserverId } from "iii-effect-adapters/http-api";
@@ -11,9 +13,6 @@ import { playbackLive } from "./playback.ts";
 import { account, server } from "./service.ts";
 import { settings } from "./settings.ts";
 import { watchingLive } from "./watching.ts";
-
-// What a person watches is theirs: payloads stay out of the engine's traces.
-process.env.III_DISABLE_TRACE_PAYLOADS ??= "1";
 
 const worker = layer({
   description:

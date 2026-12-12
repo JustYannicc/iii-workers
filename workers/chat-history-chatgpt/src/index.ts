@@ -1,3 +1,7 @@
+// A person's conversations pass through this worker on their way to the index: the SDK must not
+// copy any function's input or output into the engine's traces. Set, not
+// defaulted: an environment that says otherwise does not turn capture back on.
+import "iii-effect/private";
 import { Effect, Layer, Schedule, Stream } from "effect";
 import { layer, observe, runMain, serve } from "iii-effect";
 
@@ -10,11 +14,6 @@ import {
   onExportUploadedLive,
 } from "./importer.ts";
 import { settings } from "./settings.ts";
-
-// A person's conversations pass through this worker on their way to the index: the SDK must not
-// copy any function's input or output into the engine's traces. Set, not
-// defaulted: an environment that says otherwise does not turn capture back on.
-process.env.III_DISABLE_TRACE_PAYLOADS = "1";
 
 const worker = layer({
   description:

@@ -1,3 +1,6 @@
+// The SDK copies every function's input and output into its traces. A sign-in's input is the
+// address the vendor sent the browser back to, with its one-time code in it.
+import "iii-effect/private";
 import { isMainThread } from "node:worker_threads";
 
 import { Layer } from "effect";
@@ -50,9 +53,6 @@ if (isMainThread) {
   // holds its email. Effect's own client span, which redacts that query, is the one kept.
   const unwrappedFetch = globalThis.fetch;
 
-  // The SDK copies every function's input and output into its traces. A sign-in's input is the
-  // address the vendor sent the browser back to, with its one-time code in it.
-  process.env.III_DISABLE_TRACE_PAYLOADS = "1";
   const http = FetchHttpClient.layer.pipe(
     Layer.provide(Layer.succeed(FetchHttpClient.Fetch)(unwrappedFetch))
   );
