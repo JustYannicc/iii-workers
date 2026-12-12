@@ -3,6 +3,7 @@ import { layer, runMain, serve } from "iii-effect";
 
 import manifest from "../package.json" with { type: "json" };
 import { functions } from "./functions.ts";
+import { settings } from "./settings.ts";
 
 // Its answers hold the person's tickets, travels and payments, so none of it goes into the
 // engine's traces.
@@ -15,4 +16,6 @@ const worker = layer({
   version: manifest.version,
 });
 
-runMain(serve(...functions).pipe(Layer.provide(worker)));
+runMain(
+  serve(...functions).pipe(Layer.provide(settings.layer), Layer.provide(worker))
+);

@@ -2,13 +2,14 @@
 // Travelling: EasyRide, parking at a station, compensation for a late train, and lost property.
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
-
 import {
-  Changed,
-  NeedsAnotherRoute,
-  NotThroughApproval,
-  QuoteGone,
-} from "./errors.ts";
+  describeContract,
+  describeId,
+  NeedsPersonApproval,
+  QuoteRefused,
+} from "person-approval/contract";
+
+import { NeedsAnotherRoute } from "./errors.ts";
 import {
   account,
   Day,
@@ -60,14 +61,18 @@ export const easyRideStatus = defineFunction({
 export const easyRideCheckIn = defineFunction({
   ...needs({
     capability: "checking in with EasyRide",
-    does: "Checks the person in with EasyRide. EasyRide tracks the trip from the phone's location and motion, so only the app on the phone they carry can do it; a server cannot check anyone in. It starts a trip that costs money.",
+    does: "Checks the person in with EasyRide, starting a trip that SBB bills afterwards. EasyRide tracks the trip from the phone's location and motion, so only the app on the phone they carry can do it; a server cannot check anyone in. It spends money, so it runs only after the person approved exactly this call (NeedsPersonApproval otherwise).",
     id: "sbb::easyride::check-in",
     reads: false,
     route: PHONE,
   }),
-  error: NeedsAnotherRoute,
+  approvalDescribe: describeId({ id: "sbb::easyride::check-in" }),
+  onBehalf: "spends",
+  error: Schema.Union([NeedsAnotherRoute, NeedsPersonApproval]),
   input: Schema.Struct({ account }),
   output: Schema.Struct({ trip: EasyRideTrip }),
+  refuses:
+    "Nothing serves this route yet: it needs the SBB app on the person's phone",
 });
 
 export const easyRideCheckOut = defineFunction({
@@ -81,6 +86,7 @@ export const easyRideCheckOut = defineFunction({
   error: NeedsAnotherRoute,
   input: Schema.Struct({ account }),
   output: Schema.Struct({ trip: EasyRideTrip }),
+  onBehalf: "nobody_else",
 });
 
 /** Everything a parking purchase commits to. A person approves exactly this. */
@@ -123,30 +129,31 @@ export const quoteParking = defineFunction({
 export const buyParking = defineFunction({
   ...needs({
     capability: "buying parking at a station (P+Rail)",
-    does: "Buys the parking a quote describes. It spends money: it buys only after a person allowed this very call in approval-gate (NotThroughApproval otherwise), uses the quote once (QuoteGone after), and refuses with Changed when the station, dates, plate or total moved since the quote.",
+    does: "Buys the parking a quote describes. It spends money, so it buys only after the person approved exactly this call in approval-gate (NeedsPersonApproval otherwise), and only the quote offered for it, unused, unexpired and unchanged (QuoteRefused otherwise).",
     id: "sbb::parking::buy",
     reads: false,
     route: WEB,
   }),
-  error: Schema.Union([
-    NeedsAnotherRoute,
-    Changed,
-    QuoteGone,
-    NotThroughApproval,
-  ]),
+  approvalDescribe: describeId({ id: "sbb::parking::buy" }),
+  onBehalf: "spends",
+  error: Schema.Union([NeedsAnotherRoute, NeedsPersonApproval, QuoteRefused]),
   input: Schema.Struct({ account, ...ParkingQuote.fields }),
   output: Schema.Struct({ id: Schema.String, total: Money }),
+  refuses:
+    "Nothing serves this route yet: it needs the person's signed-in SBB session",
 });
 
 export const claimCompensation = defineFunction({
   ...needs({
     capability: "claiming compensation for a late train",
-    does: "Claims SBB's compensation for a journey that arrived an hour or more late, for a ticket bought on the account.",
+    does: "Claims SBB's compensation for a journey that arrived an hour or more late, for a ticket bought on the account. It sends a claim in the person's name, so it runs only after the person approved exactly this call (NeedsPersonApproval otherwise).",
     id: "sbb::compensation::claim",
     reads: false,
     route: WEB,
   }),
-  error: NeedsAnotherRoute,
+  approvalDescribe: describeId({ id: "sbb::compensation::claim" }),
+  onBehalf: "sends",
+  error: Schema.Union([NeedsAnotherRoute, NeedsPersonApproval]),
   input: Schema.Struct({
     account,
     ticket: Schema.String.annotate({
@@ -154,17 +161,21 @@ export const claimCompensation = defineFunction({
     }),
   }),
   output: Schema.Struct({ claim: Schema.String, amount: Schema.NullOr(Money) }),
+  refuses:
+    "Nothing serves this route yet: it needs the person's signed-in SBB session",
 });
 
 export const reportLostProperty = defineFunction({
   ...needs({
     capability: "reporting something lost on a train",
-    does: "Reports an item lost on a train or at a station to SBB's lost property service, with where and when.",
+    does: "Reports an item lost on a train or at a station to SBB's lost property service, with where and when. It sends a report in the person's name, so it runs only after the person approved exactly this call (NeedsPersonApproval otherwise).",
     id: "sbb::lost-property::report",
     reads: false,
     route: WEB,
   }),
-  error: NeedsAnotherRoute,
+  approvalDescribe: describeId({ id: "sbb::lost-property::report" }),
+  onBehalf: "sends",
+  error: Schema.Union([NeedsAnotherRoute, NeedsPersonApproval]),
   input: Schema.Struct({
     account,
     item: Schema.String.annotate({
@@ -174,4 +185,15 @@ export const reportLostProperty = defineFunction({
     when: Iso,
   }),
   output: Schema.Struct({ report: Schema.String }),
+  refuses:
+    "Nothing serves this route yet: it needs the person's signed-in SBB session",
 });
+
+/** What the person approving a parking purchase reads; approval-gate calls it. Changes nothing. */
+export const describeParking = describeContract(buyParking);
+/** What the person approving a compensation claim reads. */
+export const describeClaim = describeContract(claimCompensation);
+/** What the person approving a lost-property report reads. */
+export const describeLostProperty = describeContract(reportLostProperty);
+/** What the person approving an EasyRide check-in reads. */
+export const describeCheckIn = describeContract(easyRideCheckIn);

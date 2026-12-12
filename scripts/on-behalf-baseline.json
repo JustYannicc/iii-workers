@@ -329,15 +329,6 @@
     "plex": {
       "plex::libraries::share": "shares libraries with another Plex user (refuses until its route is built)"
     },
-    "sbb": {
-      "sbb::compensation::claim": "claims money from SBB in the person's name",
-      "sbb::easyride::check-in": "starts a trip SBB bills",
-      "sbb::easyride::check-out": "Unsure: ends a billed trip",
-      "sbb::lost-property::report": "Unsure: sends a report to SBB's lost property service in the person's name (refuses until its route is built)",
-      "sbb::parking::buy": "buys parking",
-      "sbb::tickets::buy": "buys a ticket",
-      "sbb::tickets::refund": "Unsure: asks SBB for money back, less a fee"
-    },
     "todoist": {
       "todoist::comments::create": "Unsure: a comment others in a shared project see",
       "todoist::tasks::close": "Unsure: in a shared project, a status change collaborators see"
