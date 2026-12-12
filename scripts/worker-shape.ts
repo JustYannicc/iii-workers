@@ -150,6 +150,66 @@ const MANIFEST_RULES: readonly ManifestRule[] = [
       : 'package.json does not export ./contracts, so callers cannot import them. Fix: `"exports": { "./contracts": "./src/contracts.ts" }`',
 ];
 
+/**
+ * Whether the manifest tags the worker `layer`: one door that other vendors' workers sit behind as
+ * backends (`messages`, with `messages-<backend>` behind it). Only a layer may take a bare noun.
+ */
+export const isLayer = (manifestText: string): boolean => {
+  const manifest: unknown = parse(manifestText);
+  return (
+    isRecord(manifest) &&
+    Array.isArray(manifest.tags) &&
+    manifest.tags.includes("layer")
+  );
+};
+
+/** What the layer rule reads of a worker's package.json. */
+export interface LayerPackage {
+  readonly name: string;
+  /** Whether its `exports` name `./backend`. */
+  readonly exportsBackend: boolean;
+}
+
+/**
+ * A worker tagged `layer` is one: it exports the contracts its backends serve (`./backend`), the
+ * contracts check:worker holds every worker that imports `<layer>/backend` to (backendProblems).
+ */
+export const layerProblems = (
+  manifestText: string,
+  { exportsBackend, name }: LayerPackage
+): string[] =>
+  isLayer(manifestText) && !exportsBackend
+    ? [
+        `${name} is tagged layer but exports no backend contracts. Fix: "exports": { "./backend": "./src/backend.ts" }, the contracts every backend of it serves`,
+      ]
+    : [];
+
+/**
+ * A backend of a layer serves every function the layer's `backendContracts("<backend>")` names:
+ * the generic ids the layer calls. `required` are those ids; `registered` are the worker's own.
+ */
+export const backendProblems = (
+  name: string,
+  layer: string,
+  required: readonly string[] | undefined,
+  registered: readonly string[]
+): string[] => {
+  if (required === undefined) {
+    return [
+      `${name} sits behind the layer ${layer}, whose ./backend exports no backendContracts. Fix: export backendContracts(backend: string) from ${layer}'s src/backend.ts, the contracts every backend serves`,
+    ];
+  }
+  const missing = required.filter((id) => !registered.includes(id));
+  const backend = name.startsWith(`${layer}-`)
+    ? name.slice(layer.length + 1)
+    : name;
+  return missing.length === 0
+    ? []
+    : [
+        `${name} does not serve ${missing.join(", ")}, which the layer ${layer} calls on every backend. Fix: export them from src/contracts.ts (backendContracts("${backend}") from ${layer}/backend) and implement each; one it cannot do refuses with the layer's own failure for that, such as NotOffered`,
+      ];
+};
+
 /** `iii.worker.yaml` against `package.json` and the engine range of the pinned SDK. */
 export const manifestProblems = (
   manifestText: string,

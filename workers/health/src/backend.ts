@@ -5,6 +5,13 @@
 //
 //   import { pullContract } from "health/backend";
 //   export const pullLive = implement(pullContract("example"), ({ cursor }) => …);
+import { pullContract } from "./contracts.ts";
+
+/** What a source named `backend` serves, which check:worker holds every source to: its pull. */
+export const backendContracts = (backend: string) => ({
+  pull: pullContract(backend),
+});
+
 export {
   DailyRecord,
   Deletion,

@@ -5,8 +5,12 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
+
+import { Option, Predicate, Schema } from "effect";
 
 import { registration } from "../packages/iii-effect/src/contract.ts";
+import type { AnySpec } from "../packages/iii-effect/src/contract.ts";
 import { configChangeId, uiContentId } from "../packages/iii-effect/src/ids.ts";
 import { viewReaderId } from "../packages/iii-effect/src/view-spec.ts";
 import { tsFiles } from "./contract-imports.ts";
@@ -31,7 +35,10 @@ import { readmeProblems, skillProblems, unknownIds } from "./worker-docs.ts";
 import {
   engineRange,
   functionProblems,
+  isLayer,
   isRecord,
+  backendProblems,
+  layerProblems,
   manifestProblems,
   permissionProblems,
   text,
@@ -63,6 +70,21 @@ const REQUIRED = [
 
 // The writes that said nothing of whom they act for before every write had to.
 const baseline = readBaseline();
+
+/** A contract as `defineFunction` returns it. */
+const isSpec = (value: unknown): value is AnySpec =>
+  isRecord(value) &&
+  typeof value.id === "string" &&
+  typeof value.description === "string" &&
+  "input" in value &&
+  "output" in value &&
+  "json" in value;
+
+/** A layer's `backendContracts`, as its `./backend` module exports it. */
+type MakesBackend = (backend: string) => object;
+const BackendMaker = Schema.declare((value): value is MakesBackend =>
+  Predicate.isFunction(value)
+);
 
 /** A function iii-effect registers for the worker rather than its contracts. */
 const hook = (id: string): Registered => ({
@@ -98,6 +120,70 @@ const missingFiles = (dir: string): string[] => {
       ? `${file} is missing. Fix: this repository keeps contracts in src/contracts.ts and the worker in src/index.ts; copy workers/greeter's`
       : `${file} is missing. Fix: copy workers/greeter's and adapt it`
   );
+};
+
+/**
+ * Whether a worker's own source imports values from `<layer>/backend`: it serves that layer as a
+ * backend. A type alone (`import type`) or a comment does not make it one.
+ */
+const servesLayer = (dir: string, layer: string): boolean => {
+  const imports = new RegExp(
+    `^import(?!\\s+type\\b)[^;]*?from "${layer}/backend"`,
+    "mu"
+  );
+  return (
+    existsSync(path.join(dir, "src")) &&
+    readdirSync(path.join(dir, "src"), { recursive: true, withFileTypes: true })
+      .filter((entry) => entry.isFile() && entry.name.endsWith(".ts"))
+      .some((entry) =>
+        imports.test(
+          readFileSync(path.join(entry.parentPath, entry.name), "utf-8")
+        )
+      )
+  );
+};
+
+/**
+ * The layers a worker sits behind: workspace dependencies tagged `layer` whose backend contracts
+ * it imports, with the ids the layer's backendContracts names for it. The backend's name is the
+ * worker's without `<layer>-` (`messages-beeper` is `beeper`; a service worker keeps its own name).
+ */
+const layersBehind = async (name: string, deps: readonly string[]) => {
+  const found: { layer: string; required: string[] | undefined }[] = [];
+  for (const layer of deps) {
+    const dir = path.join(root, "workers", layer);
+    if (
+      servesLayer(path.join(root, "workers", name), layer) &&
+      existsSync(path.join(dir, "iii.worker.yaml")) &&
+      isLayer(readFileSync(path.join(dir, "iii.worker.yaml"), "utf-8"))
+    ) {
+      const backend: unknown = existsSync(path.join(dir, "src/backend.ts"))
+        ? // oxlint-disable-next-line no-await-in-loop -- a worker sits behind one or two layers.
+          await import(pathToFileURL(path.join(dir, "src/backend.ts")).href)
+        : undefined;
+      const make: unknown = isRecord(backend)
+        ? backend.backendContracts
+        : undefined;
+      const made = Option.getOrUndefined(
+        Option.map(
+          Schema.decodeUnknownOption(BackendMaker)(make),
+          (contracts) =>
+            contracts(
+              name.startsWith(`${layer}-`) ? name.slice(layer.length + 1) : name
+            )
+        )
+      );
+      found.push({
+        layer,
+        required: isRecord(made)
+          ? Object.values(made)
+              .filter(isSpec)
+              .map((spec) => spec.id)
+          : undefined,
+      });
+    }
+  }
+  return found;
 };
 
 const checkWorker = async (folder: string): Promise<string[]> => {
@@ -154,9 +240,9 @@ const checkWorker = async (folder: string): Promise<string[]> => {
       : [
           `its package is named ${name}, its folder ${folder}. Fix: name the package after its folder; an old signalbox-<name> is renamed by node scripts/rename-plain.ts`,
         ]),
-    ...(LAYER_NOUNS.includes(name)
+    ...(LAYER_NOUNS.includes(name) && !isLayer(read("iii.worker.yaml"))
       ? [
-          `${name} is a bare noun kept for a layer over many vendors. Fix: name a vendor's product <vendor>-<product> (google-${name}); a brand of its own (gmail, jira) stays`,
+          `${name} is a bare noun kept for a layer over many vendors. Fix: name a vendor's product <vendor>-<product> (google-${name}); a brand of its own (gmail, jira) stays; a layer other vendors' workers sit behind is tagged layer in iii.worker.yaml`,
         ]
       : []),
     ...(STOCK.includes(name)
@@ -167,8 +253,24 @@ const checkWorker = async (folder: string): Promise<string[]> => {
   ];
   const readme = read("README.md");
   const skill = read("skills/SKILL.md");
+  const behind = await layersBehind(
+    name,
+    isRecord(pkg.dependencies) ? Object.keys(pkg.dependencies) : []
+  );
   return [
     ...naming,
+    ...layerProblems(read("iii.worker.yaml"), {
+      exportsBackend: isRecord(pkg.exports) && "./backend" in pkg.exports,
+      name,
+    }),
+    ...behind.flatMap(({ layer, required }) =>
+      backendProblems(
+        name,
+        layer,
+        required,
+        registered.map((fn) => fn.id)
+      )
+    ),
     ...manifestProblems(read("iii.worker.yaml"), pkg, engineRange(sdk)),
     ...functionProblems(registered, prefixes),
     ...onBehalfProblems(acts, source),

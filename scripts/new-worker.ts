@@ -1,10 +1,15 @@
 // Start a worker from the template: copy workers/greeter to workers/<name> and rename it, so the
 // copy passes every check and packs as <name> with functions <name>::<verb>.
-//   pnpm new-worker inbox ["What it does, in one sentence."]
+//   pnpm new-worker inbox ["What it does, in one sentence."] [--layer]
+// --layer starts a layer other vendors' workers sit behind; only a layer may take a bare noun
+// (`messages`, `calendar`, the list in scripts/templates.ts).
 // A worker for an outside service's API is `pnpm new-service` instead.
 import { isName, oneLine, requireFree, scaffold, stop } from "./scaffold.ts";
 
-const [givenName, given] = process.argv.slice(2);
+const layer = process.argv.includes("--layer");
+const [givenName, given] = process.argv
+  .slice(2)
+  .filter((each) => each !== "--layer");
 const name = isName(givenName)
   ? givenName
   : stop(
@@ -17,10 +22,11 @@ const description = oneLine(
   "description"
 );
 
-await requireFree(name);
+await requireFree(name, { layer });
 
 scaffold({
   description,
+  layer,
   name,
   // The template's name is its package, function prefix, folder, settings entry, manifest and
   // worker layer at once, and appears nowhere else.
