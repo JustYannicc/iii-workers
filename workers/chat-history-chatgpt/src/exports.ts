@@ -1,7 +1,7 @@
 // Reading one export a person put in the storage bucket, once it is downloaded to a temporary
 // file: the zip as ChatGPT sends it, or one conversations file from it.
 import { constants } from "node:buffer";
-import { readFile } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
 
 import { isConversationsFile, parseConversations } from "./parse.ts";
@@ -49,7 +49,13 @@ export const readExport = async function* readExport(
   name: string
 ): AsyncGenerator<Parsed> {
   if (/\.json$/iu.test(name)) {
-    yield parse(await readFile(file), path.posix.basename(name));
+    const where = path.posix.basename(name);
+    // The size first: a file past what one piece of text can be is refused, never loaded.
+    const { size } = await stat(file);
+    if (size > constants.MAX_STRING_LENGTH) {
+      throw new UnreadableError(`${where} is too large to read in one piece`);
+    }
+    yield parse(await readFile(file), where);
     return;
   }
   if (!/\.zip$/iu.test(name)) {
