@@ -1,0 +1,209 @@
+// Move every worker that sets III_DISABLE_TRACE_PAYLOADS by hand (`??=`, `||=` or `=`) onto
+// `iii-effect/private`, which sets it whatever the environment says. Safe to run again: it only
+// changes what still sets the switch itself, so a branch that lands later with the old line is
+// converted the same way.
+//   node scripts/trace-payloads-codemod.ts                # every worker, then format
+//   node scripts/trace-payloads-codemod.ts notify home    # those workers
+//   node scripts/trace-payloads-codemod.ts --check        # list what would change; exit 1 if any
+// - A line `process.env.III_DISABLE_TRACE_PAYLOADS ??= "1";` goes, with the comment above it; the
+//   comment moves to the top of src/index.ts, above `import "iii-effect/private";`.
+// - A module that did nothing else (a `src/private.ts`, perhaps with `payloadsOffTraces`) is
+//   deleted, and every import of it in the worker imports `iii-effect/private` instead.
+// - Anything else that touches the switch is listed for a person to convert, and the script
+//   exits 1: `pnpm check:worker` names the same lines.
+import { execFileSync } from "node:child_process";
+import {
+  existsSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import path from "node:path";
+
+import { tsFiles } from "./contract-imports.ts";
+import { HELPER, HELPER_IMPORT, touchesSwitch } from "./trace-payloads.ts";
+
+const root = path.resolve(import.meta.dirname, "..");
+const args = process.argv.slice(2);
+const check = args.includes("--check");
+const named = args.filter((arg) => !arg.startsWith("--"));
+
+const SET =
+  /^\s*process\.env(?:\.III_DISABLE_TRACE_PAYLOADS|\[\s*["']III_DISABLE_TRACE_PAYLOADS["']\s*\])\s*(?:\?\?=|\|\|=|=)\s*["'](?:1|true)["'];?\s*$/u;
+// What gitlab's and obsidian's private modules exported besides the line; the helper has it too.
+const READER =
+  /^\/\*\*[^]*?\*\/\s*export const payloadsOffTraces = \(\) =>\s*process\.env\.III_DISABLE_TRACE_PAYLOADS === "1";\s*$/u;
+const isComment = (line: string) => /^\s*\/\//u.test(line);
+const DEFAULT_COMMENT =
+  "// Keeps every function's input and output out of the engine's traces, whatever the environment says.";
+
+/** The comment block directly above line `index`. */
+const commentAbove = (lines: readonly string[], index: number) => {
+  let start = index;
+  while (start > 0 && isComment(lines[start - 1] ?? "")) {
+    start -= 1;
+  }
+  return start;
+};
+
+/** Whether `text` does nothing but set the switch, and perhaps export the old reader. */
+const onlySetsSwitch = (text: string) => {
+  const code = text
+    .split("\n")
+    .filter((line) => line.trim() !== "" && !isComment(line));
+  const [first, ...rest] = code;
+  return (
+    first !== undefined &&
+    SET.test(first) &&
+    (rest.length === 0 || READER.test(rest.join("\n")))
+  );
+};
+
+/** Every relative module specifier in `text` that resolves to `target`, from `file`. */
+const rewriteImportsOf = (file: string, text: string, target: string) =>
+  text.replaceAll(
+    /(?<quote>["'])(?<spec>\.{1,2}\/[^"'\n]+?\.ts)\k<quote>/gu,
+    (whole, quote: string, spec: string) =>
+      path.resolve(path.dirname(file), spec) === target
+        ? `${quote}${HELPER}${quote}`
+        : whole
+  );
+
+/** Puts the helper's import, with `comment` above it, before the first import of `text`. */
+const withHelperImport = (text: string, comment: readonly string[]) => {
+  const lines = text.split("\n");
+  if (lines.some((line) => line.trim() === HELPER_IMPORT)) {
+    return text;
+  }
+  const at = lines.findIndex((line) => /^import[\s{"']/u.test(line));
+  const block = [
+    ...(comment.length > 0 ? comment : [DEFAULT_COMMENT]),
+    HELPER_IMPORT,
+  ];
+  lines.splice(at === -1 ? 0 : at, 0, ...block);
+  return lines.join("\n");
+};
+
+const rel = (file: string) => path.relative(root, file);
+
+interface Result {
+  readonly changed: readonly string[];
+  readonly byHand: readonly string[];
+}
+
+const convert = (dir: string): Result => {
+  const src = path.join(dir, "src");
+  const entry = path.join(src, "index.ts");
+  if (!existsSync(entry)) {
+    return { byHand: [], changed: [] };
+  }
+  const files = new Map(
+    tsFiles(src).map((file) => [file, readFileSync(file, "utf-8")])
+  );
+  const deleted: string[] = [];
+  const moved: string[] = [];
+  for (const [file, text] of files) {
+    if (file !== entry && onlySetsSwitch(text)) {
+      deleted.push(file);
+      continue;
+    }
+    const lines = text.split("\n");
+    const at = lines.findIndex((line) => SET.test(line));
+    if (at === -1) {
+      continue;
+    }
+    const start = commentAbove(lines, at);
+    moved.push(...lines.slice(start, at));
+    lines.splice(start, at - start + 1);
+    // The blank line the statement stood between.
+    if (lines[start] === "" && (start === 0 || lines[start - 1] === "")) {
+      lines.splice(start, 1);
+    }
+    files.set(file, lines.join("\n"));
+  }
+  for (const file of deleted) {
+    files.delete(file);
+  }
+  const everyFile = [
+    ...files.keys(),
+    ...tsFiles(path.join(dir, "tests")),
+    ...tsFiles(path.join(dir, "live")),
+  ];
+  const next = new Map<string, string>();
+  for (const file of new Set(everyFile)) {
+    let text = files.get(file) ?? readFileSync(file, "utf-8");
+    for (const gone of deleted) {
+      text = rewriteImportsOf(file, text, gone);
+    }
+    next.set(file, text);
+  }
+  if (deleted.length > 0 || moved.length > 0) {
+    next.set(entry, withHelperImport(next.get(entry) ?? "", moved));
+  }
+  const changed = [...next].filter(
+    ([file, text]) => !existsSync(file) || readFileSync(file, "utf-8") !== text
+  );
+  const byHand = [...next]
+    .filter(([file]) => file.startsWith(`${src}${path.sep}`))
+    .flatMap(([file, text]) =>
+      text
+        .split("\n")
+        .flatMap((line, index) =>
+          touchesSwitch(line)
+            ? [`${rel(file)}:${index + 1}: ${line.trim()}`]
+            : []
+        )
+    );
+  if (!check) {
+    for (const [file, text] of changed) {
+      writeFileSync(file, text);
+    }
+    for (const file of deleted) {
+      rmSync(file);
+    }
+  }
+  return {
+    byHand,
+    changed: [
+      ...changed.map(([file]) => rel(file)),
+      ...deleted.map((file) => `${rel(file)} (deleted)`),
+    ],
+  };
+};
+
+const folders =
+  named.length > 0
+    ? named.map((name) =>
+        name.replace(/^(?:\.\/)?workers\//u, "").replace(/\/$/u, "")
+      )
+    : readdirSync(path.join(root, "workers"));
+const results = folders.map((folder) =>
+  convert(path.join(root, "workers", folder))
+);
+const changed = results.flatMap((result) => result.changed);
+const byHand = results.flatMap((result) => result.byHand);
+for (const file of changed) {
+  console.log(check ? `would change ${file}` : `changed ${file}`);
+}
+for (const line of byHand) {
+  console.error(`convert by hand: ${line}`);
+}
+if (!check && changed.length > 0) {
+  execFileSync(
+    "pnpm",
+    ["exec", "oxfmt", ...changed.filter((file) => !file.endsWith("(deleted)"))],
+    {
+      cwd: root,
+      stdio: "inherit",
+    }
+  );
+}
+if (byHand.length > 0 || (check && changed.length > 0)) {
+  process.exit(1);
+}
+console.log(
+  changed.length === 0
+    ? "Nothing sets III_DISABLE_TRACE_PAYLOADS by hand."
+    : `${changed.length} files converted.`
+);
