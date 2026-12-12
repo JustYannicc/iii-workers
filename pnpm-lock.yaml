@@ -1498,6 +1498,9 @@ importers:
       person-approval:
         specifier: workspace:*
         version: link:../../packages/person-approval
+      web-sessions:
+        specifier: workspace:*
+        version: link:../web-sessions
     devDependencies:
       '@types/node':
         specifier: ^24.10.0

@@ -11,7 +11,6 @@ import {
   listLists,
   listOffers,
   listToCart,
-  NeedsAnotherRoute,
   NeedsPerson,
   NotFound,
   RateLimited,
@@ -80,20 +79,6 @@ await test("offers lists only what is on offer", async () => {
     result.success.products.map((each) => each.id),
     ["100000003", "100000005"]
   );
-});
-
-await test("until the web sessions route runs, every call refuses naming it", async () => {
-  for (const effect of [
-    call(searchProducts, { query: "milk" }).pipe(Effect.asVoid),
-    call(viewCart, {}).pipe(Effect.asVoid),
-  ]) {
-    // oxlint-disable-next-line no-await-in-loop -- each call gets its own stand-in, one after another
-    const result = await withShop(() => effect, { route: "waiting" });
-    assert.ok(
-      result._tag === "Failure" && result.failure instanceof NeedsAnotherRoute
-    );
-    assert.match(result.failure.route, /web-sessions/u);
-  }
 });
 
 await test("a second factor the shop wants is NeedsPerson; a 429 is RateLimited, not retried", async () => {
