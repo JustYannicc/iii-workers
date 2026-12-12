@@ -273,7 +273,7 @@ export const tsconfigProblems = (
     );
   } else if (chain.pluginsFrom === undefined) {
     problems.push(
-      `${project} does not reach tsconfig.effect.json, so Effect's diagnostics do not run on it. Fix: add "../../../tsconfig.effect.json" to its "extends" beside its own base, as workers/greeter/ui/tsconfig.json has it, or to that base's`
+      `${project} does not reach tsconfig.effect.json, so Effect's diagnostics do not run on it. Fix: for a page, extend "iii-effect-ui/tsconfig.page.json", as workers/greeter/ui/tsconfig.json does; otherwise add "${"../".repeat(project.split("/").length + 1)}tsconfig.effect.json" to its "extends", or to that of the config it extends`
     );
   } else if (chain.pluginsFrom !== files.effect) {
     problems.push(

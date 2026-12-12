@@ -1,7 +1,4 @@
 {
-  "extends": [
-    "@iii-dev/console-ui/tsconfig.worker-ui.json",
-    "../../../tsconfig.effect.json"
-  ],
+  "extends": "../tsconfig.page.json",
   "include": ["canary.ts"]
 }

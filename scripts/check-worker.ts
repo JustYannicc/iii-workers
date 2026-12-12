@@ -54,20 +54,14 @@ const sdk = text(
     : undefined
 );
 
-/** Folders a worker's projects never live in; `node_modules` holds links into other packages. */
-const SKIPPED = new Set(["node_modules", "build", "dist"]);
-
 /**
  * The `tsconfig.json` files in the worker's folders, at any depth (a page's `ui/`), as worker
  * paths. A link is not followed, so another package's files never count.
  */
 const nestedProjects = (dir: string, at = dir): string[] =>
   readdirSync(at, { withFileTypes: true }).flatMap((entry) => {
-    if (
-      !entry.isDirectory() ||
-      SKIPPED.has(entry.name) ||
-      entry.name.startsWith(".")
-    ) {
+    // node_modules holds other packages; a link (not a directory here) is not followed.
+    if (!entry.isDirectory() || entry.name === "node_modules") {
       return [];
     }
     const folder = path.join(at, entry.name);
