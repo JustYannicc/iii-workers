@@ -7,8 +7,6 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
-import { Option, Predicate, Schema } from "effect";
-
 import {
   jsonFormat,
   registration,
@@ -17,6 +15,16 @@ import type { AnySpec } from "../packages/iii-effect/src/contract.ts";
 import { configChangeId, uiContentId } from "../packages/iii-effect/src/ids.ts";
 import { viewReaderId } from "../packages/iii-effect/src/view-spec.ts";
 import { tsFiles } from "./contract-imports.ts";
+import {
+  backendContractsOf,
+  backendExport,
+  backendName,
+  backendProblems,
+  isLayer,
+  layerProblems,
+  runtimeImports,
+  servesLayer,
+} from "./layers.ts";
 import { lintDirectiveProblems } from "./lint-directives.ts";
 import { onBehalfProblems } from "./on-behalf.ts";
 import { LAYER_NOUNS, STOCK } from "./templates.ts";
@@ -24,10 +32,7 @@ import { readmeProblems, skillProblems, unknownIds } from "./worker-docs.ts";
 import {
   engineRange,
   functionProblems,
-  isLayer,
   isRecord,
-  backendProblems,
-  layerProblems,
   manifestProblems,
   permissionProblems,
   text,
@@ -65,12 +70,6 @@ const isSpec = (value: unknown): value is AnySpec =>
   "input" in value &&
   "output" in value &&
   "json" in value;
-
-/** A layer's `backendContracts`, as its `./backend` module exports it. */
-type MakesBackend = (backend: string) => object;
-const BackendMaker = Schema.declare((value): value is MakesBackend =>
-  Predicate.isFunction(value)
-);
 
 const isInternal = (where: unknown) =>
   isRecord(where) &&
@@ -114,72 +113,71 @@ const missingFiles = (dir: string): string[] => {
   );
 };
 
-/** Whether a worker's own source imports `<layer>/backend`: it serves that layer as a backend. */
-const servesLayer = (dir: string, layer: string): boolean =>
-  existsSync(path.join(dir, "src")) &&
-  readdirSync(path.join(dir, "src"), { recursive: true, withFileTypes: true })
-    .filter((entry) => entry.isFile() && entry.name.endsWith(".ts"))
-    .some((entry) =>
-      readFileSync(path.join(entry.parentPath, entry.name), "utf-8").includes(
-        `from "${layer}/backend"`
-      )
-    );
+/** What each worker's source imports when it runs, parsed once per worker. */
+const parsed = new Map<string, Promise<ReadonlySet<string>>>();
+const importsOf = async (folder: string): Promise<ReadonlySet<string>> => {
+  const known = parsed.get(folder);
+  if (known !== undefined) {
+    return await known;
+  }
+  const imports = runtimeImports(path.join(root, "workers", folder, "src"));
+  parsed.set(folder, imports);
+  return await imports;
+};
 
 /**
- * The workers of the repository that sit behind `name` as backends: they import its backend
- * contracts (`<name>/backend`). A worker that only calls the layer imports `<name>/contracts`.
+ * The workers of the repository that sit behind `name` as backends: they depend on it and their
+ * source imports its backend contracts (`<name>/backend`). A worker that only calls the layer
+ * imports `<name>/contracts`.
  */
-const backendsOf = (name: string): string[] =>
-  readdirSync(path.join(root, "workers"), { withFileTypes: true })
-    .filter((entry) => entry.isDirectory())
-    .map((entry) => path.join(root, "workers", entry.name))
-    .filter(
-      (dir) =>
-        existsSync(path.join(dir, "package.json")) && servesLayer(dir, name)
+const backendsOf = async (name: string): Promise<string[]> => {
+  const dependents = readdirSync(path.join(root, "workers"), {
+    withFileTypes: true,
+  }).flatMap((entry) => {
+    const file = path.join(root, "workers", entry.name, "package.json");
+    if (!entry.isDirectory() || !existsSync(file)) {
+      return [];
+    }
+    const pkg = readJson(file);
+    return isRecord(pkg.dependencies) && name in pkg.dependencies
+      ? [{ folder: entry.name, name: text(pkg.name) }]
+      : [];
+  });
+  const serving = await Promise.all(
+    dependents.map(async (dependent) =>
+      servesLayer(await importsOf(dependent.folder), name)
+        ? [dependent.name]
+        : []
     )
-    .map((dir) => text(readJson(path.join(dir, "package.json")).name));
+  );
+  return serving.flat();
+};
 
 /**
  * The layers a worker sits behind: workspace dependencies tagged `layer` whose backend contracts
- * it imports, with the ids the layer's backendContracts names for it. The backend's name is the
- * worker's without `<layer>-` (`messages-beeper` is `beeper`; a service worker keeps its own name).
+ * its source imports, with what each layer's backendContracts names for it.
  */
-const layersBehind = async (name: string, deps: readonly string[]) => {
-  const found: { layer: string; required: string[] | undefined }[] = [];
-  for (const layer of deps) {
-    const dir = path.join(root, "workers", layer);
-    if (
-      servesLayer(path.join(root, "workers", name), layer) &&
-      existsSync(path.join(dir, "iii.worker.yaml")) &&
-      isLayer(readFileSync(path.join(dir, "iii.worker.yaml"), "utf-8"))
-    ) {
-      const backend: unknown = existsSync(path.join(dir, "src/backend.ts"))
-        ? // oxlint-disable-next-line no-await-in-loop -- a worker sits behind one or two layers.
-          await import(pathToFileURL(path.join(dir, "src/backend.ts")).href)
-        : undefined;
-      const make: unknown = isRecord(backend)
-        ? backend.backendContracts
-        : undefined;
-      const made = Option.getOrUndefined(
-        Option.map(
-          Schema.decodeUnknownOption(BackendMaker)(make),
-          (contracts) =>
-            contracts(
-              name.startsWith(`${layer}-`) ? name.slice(layer.length + 1) : name
-            )
-        )
-      );
-      found.push({
-        layer,
-        required: isRecord(made)
-          ? Object.values(made)
-              .filter(isSpec)
-              .map((spec) => spec.id)
-          : undefined,
-      });
-    }
-  }
-  return found;
+const layersBehind = async (
+  folder: string,
+  name: string,
+  deps: readonly string[]
+) => {
+  const layers = deps.filter((layer) => {
+    const manifest = path.join(root, "workers", layer, "iii.worker.yaml");
+    return existsSync(manifest) && isLayer(readFileSync(manifest, "utf-8"));
+  });
+  const imports =
+    layers.length === 0 ? new Set<string>() : await importsOf(folder);
+  const served = layers.filter((layer) => servesLayer(imports, layer));
+  return await Promise.all(
+    served.map(async (layer) => ({
+      contracts: await backendContractsOf(
+        path.join(root, "workers", layer),
+        backendName(name, layer)
+      ),
+      layer,
+    }))
+  );
 };
 
 const checkWorker = async (folder: string): Promise<string[]> => {
@@ -193,6 +191,7 @@ const checkWorker = async (folder: string): Promise<string[]> => {
   const name = text(pkg.name);
   // The worker's name is its folder, so contracts and the hooks iii-effect builds share one prefix.
   const prefixes = [name];
+  const layered = isLayer(read("iii.worker.yaml"));
 
   const contracts: unknown = await import(
     pathToFileURL(path.join(dir, "src/contracts.ts")).href
@@ -247,7 +246,7 @@ const checkWorker = async (folder: string): Promise<string[]> => {
       : [
           `its package is named ${name}, its folder ${folder}. Fix: name the package after its folder; an old signalbox-<name> is renamed by node scripts/rename-plain.ts`,
         ]),
-    ...(LAYER_NOUNS.includes(name) && !isLayer(read("iii.worker.yaml"))
+    ...(LAYER_NOUNS.includes(name) && !layered
       ? [
           `${name} is a bare noun kept for a layer over many vendors. Fix: name a vendor's product <vendor>-<product> (google-${name}); a brand of its own (gmail, jira) stays; a layer other vendors' workers sit behind is tagged layer in iii.worker.yaml`,
         ]
@@ -261,24 +260,20 @@ const checkWorker = async (folder: string): Promise<string[]> => {
   const readme = read("README.md");
   const skill = read("skills/SKILL.md");
   const behind = await layersBehind(
+    folder,
     name,
     isRecord(pkg.dependencies) ? Object.keys(pkg.dependencies) : []
   );
   return [
     ...naming,
-    ...layerProblems(
-      read("iii.worker.yaml"),
-      {
-        exportsBackend: isRecord(pkg.exports) && "./backend" in pkg.exports,
-        name,
-      },
-      backendsOf(name)
-    ),
-    ...behind.flatMap(({ layer, required }) =>
+    ...(layered
+      ? layerProblems(name, backendExport(dir), await backendsOf(name))
+      : []),
+    ...behind.flatMap((found) =>
       backendProblems(
         name,
-        layer,
-        required,
+        found.layer,
+        found.contracts,
         registered.map((fn) => fn.id)
       )
     ),

@@ -10,9 +10,6 @@ import {
 import {
   engineRange,
   functionProblems as functionFixes,
-  backendProblems as backendFixes,
-  isLayer,
-  layerProblems as layerFixes,
   manifestProblems as manifestFixes,
   permissionProblems as permissionFixes,
 } from "./worker-shape.ts";
@@ -32,8 +29,6 @@ const permissionProblems = problemsOf(permissionFixes);
 const skillProblems = problemsOf(skillFixes);
 const unknownIds = problemsOf(unknownIdFixes);
 const readmeProblems = problemsOf(readmeFixes);
-const layerProblems = problemsOf(layerFixes);
-const backendProblems = problemsOf(backendFixes);
 
 const fn = (id: string, extra: Partial<Registered> = {}): Registered => ({
   description: "Does one thing.",
@@ -301,56 +296,5 @@ await test("a file-level oxlint-disable belongs on line 1", () => {
       "const a = 1;\n// oxlint-disable-next-line no-shadow\n"
     ),
     []
-  );
-});
-
-await test("only a manifest tagged layer is a layer", () => {
-  assert.equal(isLayer("name: messages\ntags:\n  - layer\n  - chat\n"), true);
-  assert.equal(isLayer("name: messages\ntags:\n  - chat\n"), false);
-  assert.equal(isLayer("name: messages\n"), false);
-  assert.equal(isLayer("- not a mapping\n"), false);
-});
-
-await test("a layer exports its backend contracts and has a backend behind it", () => {
-  const layered = "name: messages\ntags:\n  - layer\n";
-  const layer = { exportsBackend: true, name: "messages" };
-  assert.deepEqual(layerProblems(layered, layer, ["messages-beeper"]), []);
-  assert.equal(
-    layerProblems(layered, { exportsBackend: false, name: "messages" }, [
-      "messages-beeper",
-    ]).length,
-    1
-  );
-  assert.deepEqual(layerProblems(layered, layer, ["acme"]), []);
-  assert.equal(layerProblems(layered, layer, []).length, 1);
-  assert.deepEqual(
-    layerProblems(
-      "name: reader\ntags:\n  - reader\n",
-      { exportsBackend: false, name: "reader" },
-      []
-    ),
-    []
-  );
-});
-
-await test("a backend serves every id its layer calls on it", () => {
-  const required = ["messages-beeper::send", "messages-beeper::list"];
-  assert.deepEqual(
-    backendProblems("messages-beeper", "messages", required, [
-      "messages-beeper::send",
-      "messages-beeper::list",
-      "messages-beeper::reminders::set",
-    ]),
-    []
-  );
-  assert.equal(
-    backendProblems("messages-beeper", "messages", required, [
-      "messages-beeper::send",
-    ]).length,
-    1
-  );
-  assert.equal(
-    backendProblems("messages-beeper", "messages", undefined, []).length,
-    1
   );
 });
