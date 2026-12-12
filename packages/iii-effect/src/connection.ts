@@ -122,6 +122,14 @@ const connection = (options: WorkerOptions) =>
           }).pipe(Effect.timeoutOption(LEAVE_TIMEOUT), Effect.asVoid)
       );
       const reconnected = yield* PubSub.unbounded<undefined>();
+      let reconnects = 0;
+      yield* Effect.forkScoped(
+        Stream.runForEach(Stream.fromPubSub(reconnected), () =>
+          Effect.sync(() => {
+            reconnects += 1;
+          })
+        )
+      );
       yield* Effect.forkScoped(watchConnection(client, reconnected));
       const worker = fromClient(client, {
         name: options.name,
@@ -133,6 +141,7 @@ const connection = (options: WorkerOptions) =>
       return Context.make(IIIWorker, worker).pipe(
         Context.add(EngineLogClient, {
           connected: () => client.getConnectionState() === "connected",
+          reconnects: () => reconnects,
           send: callVoid(client),
         })
       );

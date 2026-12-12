@@ -126,6 +126,8 @@ const engineLogOf = (event: WideEvent): EngineLog => {
 export interface EngineLogs {
   readonly send: CallVoid;
   readonly connected: () => boolean;
+  /** How many times the connection has come back: a new value while down is a new outage. */
+  readonly reconnects: () => number;
 }
 
 /**
@@ -140,14 +142,16 @@ export const OUTAGE_LIMIT = 1000;
  * own client, so it arrives whether or not the worker exports OpenTelemetry. The call is handed
  * over and not awaited (evlog waits for a drain before the invocation answers); one that fails is
  * reported on stderr. The engine stores it (`engine::logs::list`) and hands it to `observability::on-log`
- * observers. While the connection is down at most `limit` events wait in the SDK; the first event
- * sent once it is back says how many were dropped (`evlog.dropped`).
+ * observers. While the connection is down at most `limit` events per outage wait in the SDK; the
+ * first event sent once it is back says how many were dropped, in the event (`droppedEvents`) and
+ * on the record (`evlog.dropped`).
  */
 export const engineDrain = (
-  { connected, send }: EngineLogs,
+  { connected, reconnects, send }: EngineLogs,
   limit = OUTAGE_LIMIT
 ) => {
   let waiting = 0;
+  let outage = -1;
   let dropped = 0;
   const hand = async (functionId: string, payload: unknown) => {
     try {
@@ -157,24 +161,37 @@ export const engineDrain = (
     }
   };
   return ({ event }: DrainContext): void => {
-    const { functionId, payload } = engineLogOf(event);
     if (connected()) {
       waiting = 0;
       const lost = dropped;
       dropped = 0;
-      void hand(
-        functionId,
-        lost === 0
-          ? payload
-          : { ...payload, data: { ...payload.data, "evlog.dropped": lost } }
-      );
+      if (lost === 0) {
+        const { functionId, payload } = engineLogOf(event);
+        void hand(functionId, payload);
+        return;
+      }
+      const { functionId, payload } = engineLogOf({
+        ...event,
+        droppedEvents: lost,
+      });
+      void hand(functionId, {
+        ...payload,
+        data: { ...payload.data, "evlog.dropped": lost },
+      });
       return;
+    }
+    // The link can drop and come back with no event in between: a new reconnect count is a new outage.
+    const current = reconnects();
+    if (current !== outage) {
+      outage = current;
+      waiting = 0;
     }
     if (waiting >= limit) {
       dropped += 1;
       return;
     }
     waiting += 1;
+    const { functionId, payload } = engineLogOf(event);
     void hand(functionId, payload);
   };
 };

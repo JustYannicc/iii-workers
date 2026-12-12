@@ -36,7 +36,11 @@ const callWith = async (send: CallVoid) => {
     Layer.provideMerge(
       Layer.mergeAll(
         initLoggerLayer({
-          drain: engineDrain({ connected: () => true, send }),
+          drain: engineDrain({
+            connected: () => true,
+            reconnects: () => 0,
+            send,
+          }),
           silent: true,
         }),
         loggerLayer()
