@@ -106,9 +106,22 @@ A `FUNCTION_NAMESPACE_CONFLICT` refusal is only logged with `logWarn` (`iii.ts:2
 
 ### The first call on a new connection arrives without its caller's name
 
-Status: **pr** to iii-hq/iii (Node SDK), once reproduced on the current release.
+Status: **pr** to iii-hq/iii (engine), once checked on the current release.
 
-A worker that opens a connection and calls another function outside any handler had that first call arrive with an empty caller: no `worker_name`. The second call on the same connection carried the name, and a harmless call first (`engine::functions::info`) made the gap go away (iii 0.27.1, Node `iii-sdk` 0.27.1). The Rust SDK and `iii call` arrived named every time. It looks like a race in the Node SDK between registering the connection and its first outbound call. Anything that refuses a call by its caller's name refuses that first one. Either the SDK holds outbound calls until the engine has the connection's name, or the engine stamps the name it already knows.
+A call a worker makes within milliseconds of connecting arrives with `caller = { worker_id }` and no `worker_name`. The Node SDK sends the name in an `engine::workers::register` call when the socket opens, then flushes its queued calls at once. The engine holds a new connection's registrations until that register call resolves (`NamespaceState`, `begin_namespace_resolution` in `engine/src/engine/mod.rs`), but dispatches its invocations at once. `InvocationCtx::from_connection` (`engine/src/observer/context.rs`) stamps `worker_name` from the registry entry, which has no name yet.
+
+Measured on iii 0.27.1 with Node `iii-sdk` 0.27.1, 30 fresh connections per case:
+
+| When the first call went | Arrived without a name |
+| --- | --: |
+| Queued before the socket opened | 14 |
+| Right after it opened | 2 |
+| 10 ms or 100 ms later | 0 |
+| After one round trip, or once `engine::workers::list` showed the name | 0 |
+
+The second call was always named, and `iii call` was named 40 times out of 40. Anything that refuses a call by its caller's name refuses a legitimate early call after every connect or reconnect.
+
+The fix: dispatch a connection's invocations behind its pending register call, as its registrations already are, or stamp the name when the call is delivered. The SDK cannot wait on its own, because it sends the register call without asking for an answer. `iii-effect` waits until its connection is named, with a bound, until then.
 
 ### Let a call name its caller
 
