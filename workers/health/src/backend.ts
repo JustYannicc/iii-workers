@@ -5,6 +5,16 @@
 //
 //   import { pullContract } from "health/backend";
 //   export const pullLive = implement(pullContract("example"), ({ cursor }) => …);
+import { pullContract } from "./contracts.ts";
+
+/**
+ * What every source serves, by name: the layer's contracts for the source `backend` (the provider,
+ * the first part of each id). `pnpm check:worker` reads it to hold a source to them.
+ */
+export const backendContracts = (backend: string) => ({
+  pull: pullContract(backend),
+});
+
 export {
   DailyRecord,
   Deletion,

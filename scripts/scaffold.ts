@@ -10,6 +10,7 @@ import {
 } from "node:fs";
 import path from "node:path";
 
+import { LAYERS_WITHOUT_BACKEND, layersWithoutBackend } from "./layers.ts";
 import { isPublished, LAYER_NOUNS, STOCK, TEMPLATES } from "./templates.ts";
 
 export const root = path.resolve(import.meta.dirname, "..");
@@ -96,6 +97,56 @@ const descriptionOf = (template: string): string => {
  * apply `renames` to every TypeScript, JavaScript module, CSS, Markdown, YAML, JSON and HTML file.
  * Then link and format it.
  */
+/**
+ * Makes the copy a layer: tagged `layer`, exporting `./backend` with a first contract its backends
+ * serve, and listed in layers-without-backend.json until its first backend lands.
+ */
+const startLayer = (target: string, name: string) => {
+  const manifestFile = path.join(target, "iii.worker.yaml");
+  writeFileSync(
+    manifestFile,
+    readFileSync(manifestFile, "utf-8").replace(
+      /^tags:\n/mu,
+      "tags:\n  - layer\n"
+    )
+  );
+  const packageFile = path.join(target, "package.json");
+  writeFileSync(
+    packageFile,
+    readFileSync(packageFile, "utf-8").replace(
+      '"exports": {\n',
+      '"exports": {\n    "./backend": "./src/backend.ts",\n'
+    )
+  );
+  writeFileSync(
+    path.join(target, "src/backend.ts"),
+    [
+      `// What a backend of ${name} imports and serves: the layer's contracts for one backend, its`,
+      `// ids \`${name}-<backend>::…\`. Replace the example with what ${name} calls on every backend.`,
+      'import { Schema } from "effect";',
+      'import { defineFunction } from "iii-effect/contract";',
+      "",
+      "export const backendContracts = (backend: string) => ({",
+      "  describe: defineFunction({",
+      `    description: \`What \${backend} is, for ${name}. ${name} calls it; call ${name}'s own functions rather than this.\`,`,
+      `    id: \`${name}-\${backend}::describe\`,`,
+      "    input: Schema.Struct({}),",
+      "    internal: true,",
+      "    output: Schema.Struct({ name: Schema.String }),",
+      "    readOnly: true,",
+      "  }),",
+      "});",
+      "",
+    ].join("\n")
+  );
+  const listFile = path.join(root, LAYERS_WITHOUT_BACKEND);
+  const listed = layersWithoutBackend(root);
+  writeFileSync(
+    listFile,
+    `${JSON.stringify([...new Set([...listed, name])].toSorted(), null, 2)}\n`
+  );
+};
+
 export const scaffold = (options: {
   readonly template: string;
   readonly name: string;
@@ -154,14 +205,7 @@ export const scaffold = (options: {
     )
   );
   if (options.layer === true) {
-    const manifestFile = path.join(target, "iii.worker.yaml");
-    writeFileSync(
-      manifestFile,
-      readFileSync(manifestFile, "utf-8").replace(
-        /^tags:\n/mu,
-        "tags:\n  - layer\n"
-      )
-    );
+    startLayer(target, name);
   }
   // Link the workspace packages for the new folder, and format it: renaming shifts table columns.
   // A new worker adds itself to the lockfile, which CI's default frozen install would refuse.

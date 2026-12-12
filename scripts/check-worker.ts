@@ -22,6 +22,8 @@ import {
   backendProblems,
   isLayer,
   layerProblems,
+  layersWithoutBackend,
+  listProblems,
   runtimeImports,
   servesLayer,
 } from "./layers.ts";
@@ -180,6 +182,9 @@ const layersBehind = async (
   );
 };
 
+/** The layers that land before their first backend, listed by name (layers-without-backend.json). */
+const LISTED = layersWithoutBackend(root);
+
 const checkWorker = async (folder: string): Promise<string[]> => {
   const dir = path.join(root, "workers", folder);
   const missing = missingFiles(dir);
@@ -267,7 +272,14 @@ const checkWorker = async (folder: string): Promise<string[]> => {
   return [
     ...naming,
     ...(layered
-      ? layerProblems(name, backendExport(dir), await backendsOf(name))
+      ? layerProblems({
+          backends: await backendsOf(name),
+          // Any backend's name will do: the contracts a layer names do not depend on who serves.
+          contracts: await backendContractsOf(dir, "example"),
+          exported: backendExport(dir),
+          listed: LISTED.includes(name),
+          name,
+        })
       : []),
     ...behind.flatMap((found) =>
       backendProblems(
@@ -318,10 +330,18 @@ const results = await Promise.all(
     return found.map((problem) => `workers/${folder}: ${problem}`);
   })
 );
-// Across the repository, not one worker: lint directives a formatter may have pushed down.
+// The layers of the repository, by name, for the list of those without a backend.
+const layers = added.filter((folder) => {
+  const manifest = path.join(root, "workers", folder, "iii.worker.yaml");
+  return existsSync(manifest) && isLayer(readFileSync(manifest, "utf-8"));
+});
+// Across the repository, not one worker: lint directives a formatter may have pushed down, and
+// names on the list of layers without a backend that are no layer.
 const problems = [
   ...results.flat(),
-  ...(given.length > 0 ? [] : lintDirectiveProblems(root)),
+  ...(given.length > 0
+    ? []
+    : [...lintDirectiveProblems(root), ...listProblems(LISTED, layers)]),
 ];
 for (const problem of problems) {
   console.error(problem);

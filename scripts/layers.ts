@@ -38,29 +38,94 @@ export interface BackendExport {
   readonly exists: boolean;
 }
 
+/** The file that lists, by name, the layers no worker of the repository sits behind yet. */
+export const LAYERS_WITHOUT_BACKEND = "layers-without-backend.json";
+
+const Listed = Schema.Array(Schema.String);
+
+/** The names in `layers-without-backend.json` under `root`; none when the file is not there. */
+export const layersWithoutBackend = (root: string): readonly string[] => {
+  const file = path.join(root, LAYERS_WITHOUT_BACKEND);
+  return existsSync(file)
+    ? Schema.decodeUnknownSync(Listed)(JSON.parse(readFileSync(file, "utf-8")))
+    : [];
+};
+
+/** What the layer rule knows of one worker tagged `layer`. */
+export interface Layer {
+  readonly name: string;
+  /** Where its package.json sends `./backend`, if it says. */
+  readonly exported: BackendExport | undefined;
+  /** What its `backendContracts` names for a backend, any backend. */
+  readonly contracts: BackendContracts;
+  /** The workers that import `<layer>/backend`, by name. */
+  readonly backends: readonly string[];
+  /** Whether it is in `layers-without-backend.json`. */
+  readonly listed: boolean;
+}
+
 /**
  * A worker tagged `layer` is one: it exports the contracts its backends serve (`./backend`, to a
- * file that is there), and at least one worker of the repository serves them. `backends` are the
- * workers that import `<layer>/backend`, by name.
+ * file that is there, whose `backendContracts` names at least one), and a worker of the repository
+ * serves them, unless it is listed in `layers-without-backend.json`. The list is exact: a listed
+ * layer that has a backend comes off it.
  */
-export const layerProblems = (
-  name: string,
-  exported: BackendExport | undefined,
-  backends: readonly string[]
-): string[] => {
+export const layerProblems = ({
+  backends,
+  contracts,
+  exported,
+  listed,
+  name,
+}: Layer): string[] => {
   const exportProblem =
     exported === undefined
       ? `${name} is tagged layer but exports no backend contracts. Fix: "exports": { "./backend": "./src/backend.ts" }, the contracts every backend of it serves`
       : `${name} exports ./backend as ${exported.target}, which is not there. Fix: point "./backend" at the file that exports backendContracts, or add ${exported.target}`;
-  return [
-    ...(exported?.exists === true ? [] : [exportProblem]),
-    ...(backends.length > 0
+  const exportsContracts = exported?.exists === true;
+  const contractProblems =
+    !exportsContracts || contracts.kind === "ids"
       ? []
       : [
-          `${name} is tagged layer but no worker sits behind it. Fix: add one that imports ${name}/backend and serves its contracts (${name}-<backend> when it is only a backend, its service's name when it has functions of its own), or drop the layer tag and the bare noun`,
-        ]),
+          `${name} is tagged layer, but its ./backend ${contracts.kind === "no-function" ? "exports no backendContracts function" : "makes no contracts with backendContracts"}. Fix: export backendContracts(backend: string) from ./backend, returning the defineFunction contracts every backend of it serves`,
+        ];
+  const backendProblem = (): string[] => {
+    if (backends.length > 0 && listed) {
+      return [
+        `${name} is listed in ${LAYERS_WITHOUT_BACKEND}, but ${backends.join(", ")} sits behind it. Fix: take ${name} off the list`,
+      ];
+    }
+    if (backends.length === 0 && !listed) {
+      return [
+        `${name} is tagged layer but no worker sits behind it. Fix: add one that imports ${name}/backend and serves its contracts (${name}-<backend> when it is only a backend, its service's name when it has functions of its own); a layer that lands before its first backend is listed in ${LAYERS_WITHOUT_BACKEND}`,
+      ];
+    }
+    return [];
+  };
+  return [
+    ...(exportsContracts ? [] : [exportProblem]),
+    ...contractProblems,
+    ...backendProblem(),
   ];
 };
+
+/** Names in `layers-without-backend.json` that are no layer of the repository. */
+export const listProblems = (
+  listed: readonly string[],
+  layers: readonly string[]
+): string[] =>
+  listed.flatMap((name) =>
+    layers.includes(name)
+      ? []
+      : [
+          `${LAYERS_WITHOUT_BACKEND} lists ${name}, which is no worker tagged layer. Fix: take ${name} off the list`,
+        ]
+  );
+
+/** Names `now` lists that `before` did not: what a change added to `layers-without-backend.json`. */
+export const addedToList = (
+  before: readonly string[],
+  now: readonly string[]
+): readonly string[] => now.filter((name) => !before.includes(name));
 
 /** Why a layer names nothing for a backend. */
 type Nothing = "no-export" | "no-file" | "no-function" | "no-contracts";

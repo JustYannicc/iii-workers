@@ -1,16 +1,19 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
 import {
+  addedToList,
   backendContractsOf,
   backendExport,
   backendProblems as backendFixes,
   exportTarget,
   isLayer,
   layerProblems as layerFixes,
+  layersWithoutBackend,
+  listProblems,
   runtimeImports,
   servesLayer,
 } from "./layers.ts";
@@ -59,23 +62,102 @@ await test("only a manifest tagged layer is a layer", () => {
 });
 
 await test("a layer exports its backend contracts to a file and has a backend behind it", () => {
-  const there = {
-    exists: true,
-    file: "/x/src/backend.ts",
-    target: "./src/backend.ts",
-  };
-  assert.deepEqual(layerProblems("messages", there, ["messages-beeper"]), []);
-  assert.deepEqual(layerProblems("messages", undefined, ["messages-beeper"]), [
+  const messages = {
+    backends: ["messages-beeper"],
+    contracts: { ids: ["messages-example::send"], kind: "ids" },
+    exported: {
+      exists: true,
+      file: "/x/src/backend.ts",
+      target: "./src/backend.ts",
+    },
+    listed: false,
+    name: "messages",
+  } as const;
+  assert.deepEqual(layerProblems(messages), []);
+  assert.deepEqual(layerProblems({ ...messages, exported: undefined }), [
     "messages is tagged layer but exports no backend contracts",
   ]);
   assert.deepEqual(
-    layerProblems("messages", { ...there, exists: false }, ["messages-beeper"]),
+    layerProblems({
+      ...messages,
+      exported: { ...messages.exported, exists: false },
+    }),
     ["messages exports ./backend as ./src/backend.ts, which is not there"]
   );
-  assert.deepEqual(layerProblems("messages", there, ["acme"]), []);
-  assert.deepEqual(layerProblems("messages", there, []), [
+  assert.deepEqual(layerProblems({ ...messages, backends: ["acme"] }), []);
+  assert.deepEqual(layerProblems({ ...messages, backends: [] }), [
     "messages is tagged layer but no worker sits behind it",
   ]);
+});
+
+await test("a layer's ./backend names contracts, whether or not a backend sits behind it", () => {
+  const listed = {
+    backends: [],
+    exported: { exists: true, file: "/x/b.ts", target: "./b.ts" },
+    listed: true,
+    name: "health",
+  } as const;
+  assert.deepEqual(
+    layerProblems({ ...listed, contracts: { kind: "no-function" } }),
+    [
+      "health is tagged layer, but its ./backend exports no backendContracts function",
+    ]
+  );
+  assert.deepEqual(
+    layerProblems({ ...listed, contracts: { kind: "no-contracts" } }),
+    [
+      "health is tagged layer, but its ./backend makes no contracts with backendContracts",
+    ]
+  );
+  assert.deepEqual(
+    layerProblems({
+      ...listed,
+      contracts: { ids: ["example::health::pull"], kind: "ids" },
+    }),
+    []
+  );
+});
+
+await test("the list of layers without a backend is exact both ways", () => {
+  const health = {
+    backends: [],
+    contracts: { ids: ["example::health::pull"], kind: "ids" },
+    exported: { exists: true, file: "/x/b.ts", target: "./b.ts" },
+    listed: true,
+    name: "health",
+  } as const;
+  // Listed with nothing behind it: as it should be while it waits for its first backend.
+  assert.deepEqual(layerProblems(health), []);
+  // Listed with a backend behind it: it comes off the list.
+  assert.deepEqual(layerProblems({ ...health, backends: ["health-oura"] }), [
+    "health is listed in layers-without-backend.json, but health-oura sits behind it",
+  ]);
+  // A listed name that is no layer.
+  assert.deepEqual(
+    problemsOf(listProblems)(["health", "greeter"], ["health", "messages"]),
+    [
+      "layers-without-backend.json lists greeter, which is no worker tagged layer",
+    ]
+  );
+  assert.deepEqual(addedToList(["health"], ["health", "photos"]), ["photos"]);
+  assert.deepEqual(addedToList(["health", "photos"], ["photos"]), []);
+});
+
+await test("the repository's list names only layers with nothing behind them", () => {
+  const listed = layersWithoutBackend(root);
+  assert.ok(listed.includes("health"));
+  for (const name of listed) {
+    assert.equal(
+      isLayer(
+        readFileSync(
+          path.join(root, "workers", name, "iii.worker.yaml"),
+          "utf-8"
+        )
+      ),
+      true,
+      name
+    );
+  }
 });
 
 await test("a backend serves every id its layer calls on it", () => {
