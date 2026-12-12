@@ -19,7 +19,7 @@ import {
   removeServiceLive,
 } from "../src/service-owners.ts";
 import { listServicesLive, registerServiceLive } from "../src/services.ts";
-import { connect, makeWorld, open } from "./harness.ts";
+import { connect, inScope, makeWorld, open } from "./harness.ts";
 import type { Intercept } from "./harness.ts";
 import { startProvider } from "./provider.ts";
 
@@ -539,12 +539,6 @@ await test("a pin over a stored owner, once taken away, leaves the id to the wor
   assert.equal(exit.value.named.service, "chat");
 });
 
-/** The state scope a call to iii's state worker names. */
-const scopeOf = (payload: unknown) =>
-  typeof payload === "object" && payload !== null && "scope" in payload
-    ? String(payload.scope)
-    : "";
-
 await test("of two workers taking a new id at once, one owns it and the other is refused", async () => {
   // A busy engine: every call lets the other registration run first, and no owner is written
   // until both registrations have reached the owners (read, or tried to write), or one has
@@ -557,7 +551,7 @@ await test("of two workers taking a new id at once, one owns it and the other is
   const intercept: Intercept = ({ functionId, payload }, proceed) =>
     Effect.gen(function* busy() {
       yield* Effect.yieldNow;
-      if (scopeOf(payload) !== OWNERS) {
+      if (!inScope(OWNERS)(payload)) {
         return yield* proceed;
       }
       ownerCalls += 1;

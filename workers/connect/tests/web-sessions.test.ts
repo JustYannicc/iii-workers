@@ -44,7 +44,7 @@ import {
   webAccountChangedLive,
 } from "../src/web-reconcile.ts";
 import { webSessionLive } from "../src/web-session-custody.ts";
-import { makeWorld, open } from "./harness.ts";
+import { inScope, makeWorld, open } from "./harness.ts";
 
 const network: Service = {
   api: { base_url: "https://network.example.com" },
@@ -77,11 +77,6 @@ const asWorker = (worker: string) => asInvocation(worker);
 /** What iii's state worker answers a compare-and-set. */
 const swapped = Schema.decodeUnknownOption(
   Schema.Struct({ swapped: Schema.Boolean })
-);
-
-/** The state scope a call to iii's state worker names, when it names one. */
-const scopeOf = Schema.decodeUnknownOption(
-  Schema.Struct({ scope: Schema.String })
 );
 
 /** A person asking to connect an account on connect's page: the only way a web account is made. */
@@ -738,10 +733,7 @@ await test("of two reads at once, only the write that connected the account anno
   const world = makeWorld({}, ({ functionId, payload }, proceed) =>
     Effect.gen(function* ordered() {
       yield* Effect.yieldNow;
-      const onAccounts = Option.exists(
-        scopeOf(payload),
-        ({ scope }) => scope === "connect.accounts"
-      );
+      const onAccounts = inScope("connect.accounts")(payload);
       if (racing && onAccounts && functionId === stateGet.id) {
         accountReads += 1;
         if (accountReads === 4) {
@@ -812,10 +804,7 @@ await test("of two writes from the same read, one lands; the other reads again, 
     Effect.gen(function* interleaved() {
       yield* Effect.yieldNow;
       const answer = yield* proceed;
-      const onAccounts = Option.exists(
-        scopeOf(payload),
-        ({ scope }) => scope === "connect.accounts"
-      );
+      const onAccounts = inScope("connect.accounts")(payload);
       if (racing && onAccounts && functionId === stateSwap.id) {
         swaps.push(Option.exists(swapped(answer), (each) => each.swapped));
       }

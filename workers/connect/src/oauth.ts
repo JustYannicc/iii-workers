@@ -124,12 +124,20 @@ export const operatorSet = Effect.fnUntraced(function* operatorSet(
 const operatorAt = Effect.fnUntraced(function* operatorAt(service: Service) {
   const at = signedInAt(service);
   return (yield* operatorClients.get(suiteOf(service))).pipe(
-    Option.filter(
-      ({ signs_in_at: bound }) =>
-        at !== undefined && (bound === undefined || bound === at)
-    )
+    Option.filter((app) => appServes(app, at))
   );
 });
+
+/**
+ * Whether an operator's app serves a service that signs in at `at`: one set for there, or an
+ * older one with no `signs_in_at`. The one rule for signing in with an app, listing it for a
+ * service that signs in at one place, and checking an import against it.
+ */
+export const appServes = (
+  app: typeof OperatorClient.Type,
+  at: string | undefined
+) =>
+  at !== undefined && (app.signs_in_at === undefined || app.signs_in_at === at);
 
 /**
  * The operator's app for a service, to sign in or renew with. An app set before where it signs in
@@ -141,16 +149,22 @@ export const operatorFor = Effect.fnUntraced(function* operatorFor(
   const operator = yield* operatorAt(service);
   const at = signedInAt(service);
   if (
-    Option.isSome(operator) &&
-    operator.value.signs_in_at === undefined &&
-    at !== undefined
+    Option.isNone(operator) ||
+    operator.value.signs_in_at !== undefined ||
+    at === undefined
   ) {
-    yield* operatorClients.set(suiteOf(service), {
-      ...operator.value,
-      signs_in_at: at,
-    });
+    return operator;
   }
-  return operator;
+  // By compare-and-set: an app connect::clients::set put there meanwhile is not overwritten with
+  // the one read, and is what this sign-in uses.
+  const bound = yield* operatorClients.modify(suiteOf(service), (current) =>
+    current.signs_in_at === undefined
+      ? Option.some({ ...current, signs_in_at: at })
+      : Option.none()
+  );
+  return Option.isSome(bound)
+    ? Option.some(bound.value.after)
+    : yield* operatorAt(service);
 });
 export const operatorClients = collection(
   "connect.operator-clients",

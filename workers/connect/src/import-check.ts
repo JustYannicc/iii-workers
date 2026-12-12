@@ -8,7 +8,7 @@ import { EvlogLogger, implement } from "iii-effect";
 import { accountFor, accountsOf, findSuite, signedInAt } from "./accounts.ts";
 import { checkImport, isOAuth } from "./contracts.ts";
 import { exported } from "./importer.ts";
-import { operatorClients } from "./oauth.ts";
+import { appServes, operatorClients } from "./oauth.ts";
 import { atSite, siteOf } from "./sites.ts";
 
 type Check = (typeof checkImport.output.Type)["checks"][number];
@@ -71,11 +71,7 @@ export const checkImportLive = implement(checkImport, (input) =>
         "app",
         "Not checked: the site is not settled (see account)."
       );
-    } else if (
-      Option.isNone(operator) ||
-      (operator.value.signs_in_at !== undefined &&
-        operator.value.signs_in_at !== at)
-    ) {
+    } else if (Option.isNone(operator) || !appServes(operator.value, at)) {
       app = failed(
         "app",
         "No OAuth app is set here: set the one the token was issued to with connect::clients::set."
