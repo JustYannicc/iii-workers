@@ -6,7 +6,13 @@ import { Atom, AtomRegistry } from "effect/reactivity";
 import * as TestClock from "effect/testing/TestClock";
 import { defineFunction } from "iii-effect/contract";
 
-import { action, changes, consoleWorker, query } from "../src/index.ts";
+import {
+  action,
+  callNow,
+  changes,
+  consoleWorker,
+  query,
+} from "../src/index.ts";
 import { fakeConsole, typedFailure } from "../src/testing.ts";
 
 class BlankName extends Schema.TaggedError<BlankName>()("BlankName", {
@@ -234,4 +240,40 @@ await test("coming back to the tab reads once, though focus and visibilitychange
     // oxlint-disable-next-line landmines/no-test-doubles -- takes away the document this test gave Node
     Reflect.deleteProperty(globalThis, "document");
   }
+});
+
+await test("callNow makes one call through the tab's client and answers its decoded output", async () => {
+  const console = fakeConsole(() => ({ message: "Hello, Ada" }));
+  const answer = await callNow(
+    console.iii,
+    greet,
+    { name: "Ada" },
+    { timeout: 5000 }
+  );
+  assert.deepEqual(answer, { message: "Hello, Ada" });
+  assert.deepEqual(console.calls, [
+    { functionId: "greeter::greet", payload: { name: "Ada" } },
+  ]);
+  assert.deepEqual(console.timeouts, [5000]);
+});
+
+await test("callNow rejects with the contract's typed failure, as call fails", async () => {
+  const console = fakeConsole(() => {
+    throw typedFailure("greeter::greet", { _tag: "BlankName", given: "" });
+  });
+  let refused: unknown;
+  try {
+    await callNow(console.iii, greet, { name: "" });
+  } catch (error) {
+    refused = error;
+  }
+  assert.ok(refused instanceof BlankName);
+  assert.equal(refused.given, "");
+});
+
+await test("callNow with no console client rejects, and calls nothing", async () => {
+  await assert.rejects(
+    callNow(undefined, greet, { name: "Ada" }),
+    /outside ConsolePage/u
+  );
 });
