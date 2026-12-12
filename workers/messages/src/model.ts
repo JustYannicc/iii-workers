@@ -250,30 +250,6 @@ export class NotWhatWasShown extends Schema.TaggedError<NotWhatWasShown>()(
   }
 }
 
-/**
- * A write that reaches another person needs a person's allow, recorded for exactly this
- * recipient, network and content and used once, the way a payment does. Nothing records one yet:
- * an approval that is not recorded, a standing rule and a permissive mode do not count. Until one
- * does, such a write is refused. Only a plain text to a chat named as the person's own, holding
- * nobody else, needs none.
- */
-export class AwaitingPersonAllow extends Schema.TaggedError<AwaitingPersonAllow>()(
-  "AwaitingPersonAllow",
-  {
-    chat: Schema.String.annotate({
-      description: "The chat or account the write is about.",
-    }),
-    network: Schema.String,
-    to: Schema.String,
-    waits_on: Schema.String,
-  }
-) {
-  // Names stay in the fields: a failure's message reaches wide events.
-  override get message() {
-    return `nothing was sent in ${this.chat} on ${this.network}: ${this.waits_on}`;
-  }
-}
-
 /** More writes to people than a person's pace allows; nothing was sent. */
 export class TooFast extends Schema.TaggedError<TooFast>()("TooFast", {
   network: Schema.String,

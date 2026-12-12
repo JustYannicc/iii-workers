@@ -1,4 +1,5 @@
 // Every function the hub serves.
+import { descriptions } from "./describe.ts";
 import {
   accountsListLive,
   attachmentsGetLive,
@@ -31,4 +32,5 @@ export const functions = [
   onMessageLive,
   deliverLive,
   ...writes,
+  ...descriptions,
 ] as const;

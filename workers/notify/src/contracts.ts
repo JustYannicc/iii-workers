@@ -4,7 +4,7 @@
 // any caller changing. Callers import this file (`import { notify } from "notify/contracts"`).
 import { Schema } from "effect";
 import { CallFailed, defineFunction } from "iii-effect/contract";
-import { Failure as MessagesFailure } from "messages/contracts";
+import { WriteFailure as MessagesFailure } from "messages/contracts";
 
 /** No chat named as the person's own holds only the person now. */
 export class NowhereToTell extends Schema.TaggedError<NowhereToTell>()(
@@ -18,6 +18,10 @@ export class NowhereToTell extends Schema.TaggedError<NowhereToTell>()(
   }
 }
 
+/**
+ * Nowhere to tell the person, or what messages::send fails with: a chat that gained a member
+ * between the two checks needs the person's approval there (NeedsPersonApproval), so nothing goes.
+ */
 export const Failure = Schema.Union([
   NowhereToTell,
   MessagesFailure,

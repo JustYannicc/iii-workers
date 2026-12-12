@@ -2,6 +2,15 @@
 #
 # Reads are open. Anything that acts in the person's name on a chat network needs approval.
 #
+# A write another person sees (a message, an edit, a reaction, a read receipt, typing, a group's
+# name, a block, a profile, a story…) runs only on the person's approval of exactly that call,
+# spent once (package person-approval). Its guard facts say write, which approval-gate holds for
+# the person in its asking modes; the person's allow leaves the receipt it runs on. Keep these
+# writes out of this list. Leave them out of approval-gate's always_ask too: that would also hold
+# an agent's plain text to the person's own chat in mode full, which needs no approval. In mode
+# full or under an allow rule nothing is held and no receipt is left, so the write is refused
+# with NeedsPersonApproval and nothing is sent.
+#
 # No process loads this file at runtime: the live policy is the approval-gate configuration
 # entry of the deployment. This file records the posture the worker is written for.
 version: 1
@@ -24,6 +33,24 @@ rules:
   - messages::people::search
   - messages::chats::own
   - messages::chats::own-candidates
+  # What approval-gate calls to describe a held write in one line; each changes nothing.
+  - messages::send::describe
+  - messages::edit::describe
+  - messages::delete::describe
+  - messages::react::describe
+  - messages::chats::members::describe
+  - messages::chats::leave::describe
+  - messages::pin::describe
+  - messages::polls::create::describe
+  - messages::calls::start::describe
+  - messages::chats::start::describe
+  - messages::chats::create::describe
+  - messages::people::block::describe
+  - messages::profile::update::describe
+  - messages::stories::post::describe
+  - messages::chats::update::describe
+  - messages::chats::mark-read::describe
+  - messages::typing::describe
   # Not listed, so each needs approval: every write (send, edit, delete, react, typing, pin,
   # chats::start, chats::create, chats::update, chats::mark-read, chats::mark-unread,
   # chats::members, chats::leave, people::block, polls::create, profile::update, calls::start,

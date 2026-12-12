@@ -1,107 +1,70 @@
 // The hub's writes. Each shows the person who approves it who it is about and on which network,
 // in words, and is checked against the real chat, account or person before anything happens.
-// Every write another person sees (allow.ts) also needs a person's recorded allow, which nothing
-// gives yet, so it is refused; the one exception is a plain text to a chat the person named as
-// their own while it holds nobody else. Writes that reach people keep a person's pace, whoever
-// calls. Only archiving, muting, pinning or marking a chat unread changes nothing others see.
+// Every write another person sees then runs only on the person's approval of exactly that call,
+// spent once (person-approval); the one exception is a plain text to a chat the person named as
+// their own while it holds nobody else (own.ts). Writes that reach people keep a person's pace,
+// whoever calls. Only archiving, muting, pinning or marking a chat unread changes nothing others
+// see.
 import { Effect } from "effect";
 import { implement } from "iii-effect";
 import type { FunctionSpec } from "iii-effect/contract";
+import { requirePersonApproval } from "person-approval";
+import type { NeedsPersonApproval } from "person-approval/contract";
 
-import { allowed, isOwn } from "./allow.ts";
 import type { BackendContracts } from "./backend.ts";
 import { ask } from "./backends.ts";
-import * as c from "./contracts.ts";
-import { split, tag } from "./ids.ts";
-import { BadId, NotWhatWasShown } from "./model.ts";
-import { OwnChats } from "./own.ts";
+import {
+  callsStart,
+  chatsCreate,
+  chatsLeave,
+  chatsMembers,
+  chatsStart,
+  chatsUpdate,
+  edit,
+  markRead,
+  markUnread,
+  peopleBlock,
+  pin,
+  pollsCreate,
+  profileUpdate,
+  react,
+  remove,
+  send,
+  storiesPost,
+  typing,
+} from "./contracts.ts";
+import { tag } from "./ids.ts";
 import { pace } from "./pace.ts";
 import { note } from "./route.ts";
-
-const same = (a: string, b: string) =>
-  a.trim().toLowerCase() === b.trim().toLowerCase();
-
-const differs = (id: string, field: string, shown: string, actual: string) =>
-  same(shown, actual)
-    ? Effect.void
-    : Effect.fail(new NotWhatWasShown({ actual, field, id, shown }));
+import { checkedAccount, checkedChat, checkedPeople } from "./shown.ts";
 
 /**
- * Whether others see a write: `others` needs the allow (and keeps the pace), `text` is a plain
- * text, exempt only in a named chat of nobody else, `owner` changes only what the owner sees.
+ * Who sees a write. `others`: it runs on the person's approval and keeps the pace. `text`: a
+ * plain text, the same unless its chat is named as the person's own and holds nobody else.
+ * `owner`: it changes only what the owner sees, so neither.
  */
-type Reach = "others" | "text" | "owner";
+type Seen = "others" | "text" | "owner";
 
 /**
- * Each person a write names, checked: the account must still find them under that id with that
- * name. An id that no longer resolves to the name shown is refused.
+ * The person's approval (`approve`, the handler's `requirePersonApproval`, run only here and only
+ * when needed), then the pace, for a write others see that is not spared. After the checks, so a
+ * call that shows the wrong chat spends no approval; before the pace, so a call nobody approved
+ * spends no slot.
  */
-const checkedPeople = (
-  backend: string,
-  account: string,
-  people: readonly { readonly id: string; readonly name: string }[]
+const approvedAndPaced = <E, R>(
+  seen: Seen,
+  approve: Effect.Effect<unknown, E, R>,
+  network: string,
+  spared: boolean
 ) =>
-  Effect.all(
-    people.map((person) =>
-      Effect.gen(function* checking() {
-        const { people: found } = yield* ask(backend, (b) => b.people, {
-          account,
-          query: person.name,
-        });
-        const match = found.find((each) => each.id === person.id);
-        yield* differs(
-          person.id,
-          "person",
-          person.name,
-          match?.name ?? "nobody of that id"
-        );
-      })
-    )
-  ).pipe(Effect.asVoid);
-
-/** The chat a write is about, after checking the title and network the call shows. */
-const checkedChat = (input: {
-  readonly chat: string;
-  readonly network: string;
-  readonly to: string;
-}) =>
-  Effect.gen(function* checking() {
-    const { backend, native } = yield* split(input.chat);
-    const { chat } = yield* ask(backend, (b) => b.chat, { chat: native });
-    yield* differs(input.chat, "network", input.network, chat.network);
-    yield* differs(input.chat, "to", input.to, chat.title);
-    // Named by its exact id in the hub's environment, and holding nobody else as the backend
-    // reports it now: both, at each write.
-    const named = (yield* OwnChats).includes(input.chat);
-    const alone = named && isOwn(chat);
-    yield* note({ alone, backend, named, network: chat.network });
-    return {
-      account: chat.account,
-      alone,
-      backend,
-      native,
-      network: chat.network,
-    };
-  });
-
-/** The account a write acts as, after checking the network the call shows. */
-const checkedAccount = (input: {
-  readonly account: string;
-  readonly network: string;
-}) =>
-  Effect.gen(function* checking() {
-    const { backend, native } = yield* split(input.account);
-    const { accounts } = yield* ask(backend, (b) => b.accounts, {});
-    const found = accounts.find((each) => each.id === native);
-    if (found === undefined) {
-      return yield* new BadId({
-        id: input.account,
-        reason: "no such account: messages::accounts::list has them",
-      });
+  Effect.gen(function* approving() {
+    if (seen === "owner") {
+      return;
     }
-    yield* differs(input.account, "network", input.network, found.network);
-    yield* note({ backend, network: found.network });
-    return { backend, native, network: found.network };
+    if (!spared) {
+      yield* approve;
+    }
+    yield* pace(network);
   });
 
 type Pick<I, O, E> = (contracts: BackendContracts) => FunctionSpec<I, O, E>;
@@ -109,8 +72,8 @@ type People = readonly { readonly id: string; readonly name: string }[];
 
 /**
  * A write in a chat: the chat and the people it names checked, then, when it reaches others,
- * the person's allow and the pace; then asked of the backend with the network's id and without
- * what was only shown.
+ * the person's approval and the pace; then asked of the backend with the network's id and
+ * without what was only shown.
  */
 const inChat = <
   I extends {
@@ -120,24 +83,24 @@ const inChat = <
   },
   O,
   E,
+  AE,
+  R,
 >(
   input: I,
   pick: Pick<Omit<I, "network" | "to">, O, E>,
-  reach: Reach,
+  seen: Seen,
+  approve: Effect.Effect<unknown, AE, R>,
   people: People = []
 ) =>
   Effect.gen(function* writing() {
     const target = yield* checkedChat(input);
     yield* checkedPeople(target.backend, target.account, people);
-    if (reach !== "owner") {
-      yield* allowed({
-        chat: input.chat,
-        exempt: reach === "text" && target.alone,
-        network: target.network,
-        to: input.to,
-      });
-      yield* pace(target.network);
-    }
+    yield* approvedAndPaced(
+      seen,
+      approve,
+      target.network,
+      seen === "text" && target.alone
+    );
     const { network: _network, to: _to, ...rest } = input;
     const answer = yield* ask(target.backend, pick, {
       ...rest,
@@ -147,32 +110,24 @@ const inChat = <
   });
 
 /**
- * A write as an account: the account and the people it names checked; one that reaches others
- * needs the person's allow and keeps the pace. It never goes to a chat the person named as their own.
+ * A write as an account: the account and the people it names checked, then the person's approval
+ * and the pace. None is spared: it never goes to a chat the person named as their own.
  */
 const asAccount = <
   I extends { readonly account: string; readonly network: string },
   O,
   E,
+  R,
 >(
   input: I,
   pick: Pick<Omit<I, "network">, O, E>,
-  reach: Reach,
-  people: People,
-  to: string
+  approve: Effect.Effect<unknown, NeedsPersonApproval, R>,
+  people: People = []
 ) =>
   Effect.gen(function* writing() {
     const target = yield* checkedAccount(input);
     yield* checkedPeople(target.backend, target.native, people);
-    if (reach !== "owner") {
-      yield* allowed({
-        chat: input.account,
-        exempt: false,
-        network: target.network,
-        to,
-      });
-      yield* pace(target.network);
-    }
+    yield* approvedAndPaced("others", approve, target.network, false);
     const { network: _network, ...rest } = input;
     const answer = yield* ask(target.backend, pick, {
       ...rest,
@@ -182,43 +137,65 @@ const asAccount = <
   });
 
 const answerOf = <A>({ answer }: { readonly answer: A }) => answer;
-const namesOf = (people: People) => people.map((each) => each.name).join(", ");
 
-export const sendLive = implement(c.send, (input) =>
+export const sendLive = implement(send, (input) =>
   Effect.gen(function* sending() {
     yield* note({
       attachment: input.attachment?.mime_type,
       reply: input.reply_to !== undefined,
     });
-    // A plain text may go to a named chat of nobody else; a file never goes without the allow.
-    const reach = input.attachment === undefined ? "text" : "others";
-    const { answer, backend } = yield* inChat(input, (b) => b.send, reach);
+    // A plain text may go to a named chat of nobody else unapproved; a file never does.
+    const { answer, backend } = yield* inChat(
+      input,
+      (b) => b.send,
+      input.attachment === undefined ? "text" : "others",
+      requirePersonApproval(send)
+    );
     return { ...answer, chat: tag(backend).id(answer.chat) };
   })
 );
-export const editLive = implement(c.edit, (input) =>
-  inChat(input, (b) => b.edit, "others").pipe(Effect.map(answerOf))
+export const editLive = implement(edit, (input) =>
+  inChat(input, (b) => b.edit, "others", requirePersonApproval(edit)).pipe(
+    Effect.map(answerOf)
+  )
 );
-export const removeLive = implement(c.remove, (input) =>
-  inChat(input, (b) => b.delete, "others").pipe(Effect.map(answerOf))
+export const removeLive = implement(remove, (input) =>
+  inChat(input, (b) => b.delete, "others", requirePersonApproval(remove)).pipe(
+    Effect.map(answerOf)
+  )
 );
-export const reactLive = implement(c.react, (input) =>
-  inChat(input, (b) => b.react, "others").pipe(Effect.map(answerOf))
+export const reactLive = implement(react, (input) =>
+  inChat(input, (b) => b.react, "others", requirePersonApproval(react)).pipe(
+    Effect.map(answerOf)
+  )
 );
-export const membersLive = implement(c.chatsMembers, (input) =>
-  inChat(input, (b) => b.members, "others", [
-    ...(input.add ?? []),
-    ...(input.remove ?? []),
-  ]).pipe(Effect.map(answerOf))
+export const membersLive = implement(chatsMembers, (input) =>
+  inChat(
+    input,
+    (b) => b.members,
+    "others",
+    requirePersonApproval(chatsMembers),
+    [...(input.add ?? []), ...(input.remove ?? [])]
+  ).pipe(Effect.map(answerOf))
 );
-export const pollLive = implement(c.pollsCreate, (input) =>
-  inChat(input, (b) => b.poll, "others").pipe(Effect.map(answerOf))
+export const pollLive = implement(pollsCreate, (input) =>
+  inChat(
+    input,
+    (b) => b.poll,
+    "others",
+    requirePersonApproval(pollsCreate)
+  ).pipe(Effect.map(answerOf))
 );
-export const callLive = implement(c.callsStart, (input) =>
-  inChat(input, (b) => b.call, "others").pipe(Effect.map(answerOf))
+export const callLive = implement(callsStart, (input) =>
+  inChat(
+    input,
+    (b) => b.call,
+    "others",
+    requirePersonApproval(callsStart)
+  ).pipe(Effect.map(answerOf))
 );
 
-export const startLive = implement(c.chatsStart, (input) =>
+export const startLive = implement(chatsStart, (input) =>
   Effect.gen(function* starting() {
     yield* note({ first_message: input.text !== undefined });
     const { person } = input;
@@ -227,14 +204,13 @@ export const startLive = implement(c.chatsStart, (input) =>
     const { answer, backend } = yield* asAccount(
       input,
       (b) => b.start,
-      "others",
-      named,
-      person.name
+      requirePersonApproval(chatsStart),
+      named
     );
     return { ...answer, chat: tag(backend).id(answer.chat) };
   })
 );
-export const createLive = implement(c.chatsCreate, (input) =>
+export const createLive = implement(chatsCreate, (input) =>
   Effect.gen(function* creating() {
     yield* note({
       first_message: input.text !== undefined,
@@ -243,69 +219,75 @@ export const createLive = implement(c.chatsCreate, (input) =>
     const { answer, backend } = yield* asAccount(
       input,
       (b) => b.create,
-      "others",
-      input.people,
-      `${input.title} (${namesOf(input.people)})`
+      requirePersonApproval(chatsCreate),
+      input.people
     );
     return { chat: tag(backend).id(answer.chat) };
   })
 );
-export const storyLive = implement(c.storiesPost, (input) =>
-  asAccount(
-    input,
-    (b) => b.story,
-    "others",
-    [],
-    "everyone who sees the account's stories"
-  ).pipe(Effect.map(answerOf))
+export const storyLive = implement(storiesPost, (input) =>
+  asAccount(input, (b) => b.story, requirePersonApproval(storiesPost)).pipe(
+    Effect.map(answerOf)
+  )
 );
 
 // Others see these too: leaving, a pinned message, a block, a profile, a read receipt, typing, a
-// group's name, description or disappearing timer. Like a message, each waits on the allow.
-// Archiving, muting, pinning a chat, low priority and marking unread change only what the owner
-// sees: approval alone.
-const seenByOthers = (input: typeof c.chatsUpdate.input.Type) =>
+// group's name, description or disappearing timer. Like a message, each runs on the person's
+// approval. Archiving, muting, pinning a chat, low priority and marking unread change only what
+// the owner sees: none needed.
+const seenByOthers = (input: typeof chatsUpdate.input.Type) =>
   input.title !== undefined ||
   input.description !== undefined ||
   input.disappearing_seconds !== undefined;
 
-export const leaveLive = implement(c.chatsLeave, (input) =>
-  inChat(input, (b) => b.leave, "others").pipe(Effect.map(answerOf))
-);
-export const pinLive = implement(c.pin, (input) =>
-  inChat(input, (b) => b.pin, "others").pipe(Effect.map(answerOf))
-);
-export const blockLive = implement(c.peopleBlock, (input) =>
-  asAccount(
+export const leaveLive = implement(chatsLeave, (input) =>
+  inChat(
     input,
-    (b) => b.block,
+    (b) => b.leave,
     "others",
-    [input.person],
-    input.person.name
+    requirePersonApproval(chatsLeave)
   ).pipe(Effect.map(answerOf))
 );
-export const profileLive = implement(c.profileUpdate, (input) =>
-  asAccount(
-    input,
-    (b) => b.profile,
-    "others",
-    [],
-    "the account's own profile"
-  ).pipe(Effect.map(answerOf))
-);
-export const updateLive = implement(c.chatsUpdate, (input) =>
-  inChat(input, (b) => b.update, seenByOthers(input) ? "others" : "owner").pipe(
+export const pinLive = implement(pin, (input) =>
+  inChat(input, (b) => b.pin, "others", requirePersonApproval(pin)).pipe(
     Effect.map(answerOf)
   )
 );
-export const markReadLive = implement(c.markRead, (input) =>
-  inChat(input, (b) => b.markRead, "others").pipe(Effect.map(answerOf))
+export const blockLive = implement(peopleBlock, (input) =>
+  asAccount(input, (b) => b.block, requirePersonApproval(peopleBlock), [
+    input.person,
+  ]).pipe(Effect.map(answerOf))
 );
-export const markUnreadLive = implement(c.markUnread, (input) =>
-  inChat(input, (b) => b.markUnread, "owner").pipe(Effect.map(answerOf))
+export const profileLive = implement(profileUpdate, (input) =>
+  asAccount(input, (b) => b.profile, requirePersonApproval(profileUpdate)).pipe(
+    Effect.map(answerOf)
+  )
 );
-export const typingLive = implement(c.typing, (input) =>
-  inChat(input, (b) => b.typing, "others").pipe(Effect.map(answerOf))
+export const updateLive = implement(chatsUpdate, (input) =>
+  inChat(
+    input,
+    (b) => b.update,
+    seenByOthers(input) ? "others" : "owner",
+    requirePersonApproval(chatsUpdate)
+  ).pipe(Effect.map(answerOf))
+);
+export const markReadLive = implement(markRead, (input) =>
+  inChat(
+    input,
+    (b) => b.markRead,
+    "others",
+    requirePersonApproval(markRead)
+  ).pipe(Effect.map(answerOf))
+);
+export const markUnreadLive = implement(markUnread, (input) =>
+  inChat(input, (b) => b.markUnread, "owner", Effect.void).pipe(
+    Effect.map(answerOf)
+  )
+);
+export const typingLive = implement(typing, (input) =>
+  inChat(input, (b) => b.typing, "others", requirePersonApproval(typing)).pipe(
+    Effect.map(answerOf)
+  )
 );
 
 export const writes = [

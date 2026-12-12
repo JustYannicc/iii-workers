@@ -1415,6 +1415,9 @@ importers:
       iii-effect-adapters:
         specifier: workspace:*
         version: link:../../packages/iii-effect-adapters
+      person-approval:
+        specifier: workspace:*
+        version: link:../../packages/person-approval
     devDependencies:
       '@types/node':
         specifier: ^24.10.0

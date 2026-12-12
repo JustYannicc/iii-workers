@@ -29,7 +29,7 @@ No settings of its own. It delivers to the first chat named in `MESSAGES_OWN_CHA
 
 ## How it stays the person's
 
-It sends a plain text, only to a chat named as the person's own that holds nobody else, as the backend reports it now; `messages` checks the same again at the moment it sends, and refuses a chat that has gained a member or cannot be read. With no such chat, nothing is delivered, and it says so. That is why agents may send a notification without asking. It keeps the pace `messages` keeps on that network.
+It sends a plain text, only to a chat named as the person's own that holds nobody else, as the backend reports it now; `messages` checks the same again at the moment it sends: a chat that has gained a member needs the person's approval there, so the notification is refused with `NeedsPersonApproval`, and one that cannot be read is refused too. With no such chat, nothing is delivered, and it says so. That is why agents may send a notification without asking; `messages` asks no approval for it. It keeps the pace `messages` keeps on that network.
 
 ## Functions
 

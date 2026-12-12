@@ -4,13 +4,12 @@
 import { Effect } from "effect";
 import { call, implement } from "iii-effect";
 
-import { isOwn } from "./allow.ts";
 import { ask, gather } from "./backends.ts";
 import * as c from "./contracts.ts";
 import { cursorOf, tag } from "./ids.ts";
 import { BadId } from "./model.ts";
 import type { Chat, Message } from "./model.ts";
-import { OwnChats } from "./own.ts";
+import { isOwn, OwnChats } from "./own.ts";
 import { newestFirst, note, pageAcross, plan, via, viaChat } from "./route.ts";
 
 export const backendsListLive = implement(c.backendsList, () =>

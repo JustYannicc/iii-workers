@@ -20,7 +20,7 @@ Start with `messages::accounts::list` or `messages::chats::list`: the ids they g
 
 - Email is iii's `email` layer, not this one.
 - Every write acts in the person's name and needs approval. It names who it is about in words: `to` (the chat's title, as `chats::list` shows it) and `network` beside a chat's id, and a `name` beside every person's id. The hub checks them before anything is done and refuses a mismatch with `NotWhatWasShown`.
-- Every write another person sees (a message, an edit, a reaction, a read receipt, typing, leaving, a group's name, a block, a profile, a story) fails with `AwaitingPersonAllow` until a person's allow can be recorded for exactly that write; no approval or rule lifts it. Tell the person, and offer to draft it for them; do not retry. Only a plain text to a chat named as the person's own (`messages::chats::own`) goes out: to tell the person something, use `notify::send`. Archiving, muting and marking unread change only what the owner sees.
+- Every write another person sees (a message, an edit, a reaction, a read receipt, typing, leaving, a group's name, a block, a profile, a story) runs only after the person allows exactly that call in approval-gate, once. Otherwise it fails with `NeedsPersonApproval` and nothing is sent: treat every `reason` alike, tell the person, and never retry the same call. An allow rule, a grant or mode `full` is not the person's allow. The approval card shows strings up to 256 characters, so a longer message, or a file, is refused (`not_shown_in_full`): keep messages short, or offer to draft it for the person. Only a plain text to a chat named as the person's own (`messages::chats::own`) needs no approval: to tell the person something, use `notify::send`. Archiving, muting and marking unread change only what the owner sees.
 - Writes to people keep a person's pace whoever calls: past it they fail with `TooFast` and its `retry_after_seconds`. Wait or ask the person; do not loop.
 - `send` is attempted once. If its answer is lost, check with `messages::get` (it finds a pending id) before sending again.
 - `NotSupported` means the network or backend cannot do it; its `route` says whether another route exists. Say so; do not retry.
@@ -48,7 +48,7 @@ Start with `messages::accounts::list` or `messages::chats::list`: the ids they g
 - `messages::react` — an emoji `reaction`, or `remove: true`
 - `messages::attachments::get` — an attachment's bytes, base64, refused above `most_bytes`
 - `messages::people::search` — people one `account` can message
-- `messages::chats::own` — the chats named as the person's own and whether each holds only them now; a plain text to one needs no recorded allow
+- `messages::chats::own` — the chats named as the person's own and whether each holds only them now; a plain text to one needs no approval
 - `messages::chats::own-candidates` — chats that look like the person's own, for whoever runs the engine to name; looking like it decides nothing
 - `messages::chats::members` — `add` or `remove` people in a group; may answer `NotSupported`
 - `messages::chats::leave` — leave a group; may answer `NotSupported`

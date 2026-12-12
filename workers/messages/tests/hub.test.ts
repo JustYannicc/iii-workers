@@ -1,13 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { Effect, Layer } from "effect";
+import { Effect, Layer, Schema } from "effect";
 import { RateLimiter } from "effect/persistence";
 import type { WideEvent } from "evlog";
 import {
   call,
   CallFailed,
-  CurrentInvocation,
   decide,
   guard,
   implement,
@@ -15,6 +14,8 @@ import {
   testLayer,
 } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
+import type { FunctionSpec } from "iii-effect/contract";
+import { engineInfo, GateStandIn } from "person-approval/testing";
 
 import manifest from "../package.json" with { type: "json" };
 import { backendContracts } from "../src/backend.ts";
@@ -29,7 +30,7 @@ import {
   BadId,
   NoSuchBackend,
   NotSupported,
-  AwaitingPersonAllow,
+  NeedsPersonApproval,
   callsStart,
   chatsLeave,
   chatsMembers,
@@ -45,6 +46,13 @@ import {
   NotWhatWasShown,
   peopleBlock,
   TooFast,
+  describeCreate,
+  describeMembers,
+  describeRemove,
+  describeSend,
+  describeUpdate,
+  react,
+  edit,
 } from "../src/contracts.ts";
 import { functions } from "../src/functions.ts";
 import type { Chat, Message } from "../src/model.ts";
@@ -243,9 +251,14 @@ const allowEverything = implement(decide, () =>
   })
 );
 
+/** approval-gate with receipts, standing in: what a person allowed, call by call. */
+const gate = new GateStandIn();
+
 const run = async <A, E>(
   effect: Effect.Effect<A, E, IIIWorker>,
   options: {
+    /** The worker the engine names as the caller of the test's calls; none unless given. */
+    readonly caller?: string;
     readonly guarded?: boolean;
     readonly rules?: { decision: "continue" | "hold"; reason: string };
   } = {}
@@ -268,7 +281,9 @@ const run = async <A, E>(
         })),
       })
     ),
-    allowEverything
+    allowEverything,
+    gate.consume,
+    engineInfo(true)
   );
   const worker = (
     options.guarded === true ? served.pipe(Layer.provide(guard())) : served
@@ -294,6 +309,9 @@ const run = async <A, E>(
     ),
     Layer.provideMerge(
       testLayer({
+        ...(options.caller === undefined
+          ? {}
+          : { caller: { worker: options.caller } }),
         name: manifest.name,
         onEvent: (event) => {
           events.push(event);
@@ -522,21 +540,92 @@ const toAda = {
   to: "Ada",
 };
 
-await test("a send to another person is refused until a person's allow is recorded, and nothing is sent", async () => {
-  const { result } = await run(call(send, toAda));
-  assert.ok(
-    result._tag === "Failure" && result.failure instanceof AwaitingPersonAllow
+const named = (id: string) => ({ chat: id, network: "WhatsApp", to: "Notes" });
+
+// A call made as the agent harness releasing a call approval-gate held, in session s_1.
+const asHarness = { caller: "harness" } as const;
+const fromSession = { metadata: { __harness_session: "s_1" } };
+
+const reasonOf = (result: { _tag: string; failure?: unknown }) =>
+  result._tag === "Failure" && result.failure instanceof NeedsPersonApproval
+    ? result.failure.reason
+    : undefined;
+
+/** How many calls of a backend function ending in `suffix` were made. */
+const reached = (suffix: string) =>
+  asked.filter((each) => each.id.endsWith(suffix)).length;
+
+/** Whether the backends were only read: a chat, an account or a person looked up, nothing written. */
+const wroteNothing = () =>
+  asked.every(
+    (each) =>
+      each.id.endsWith("::chats::get") ||
+      each.id.endsWith("::people::search") ||
+      each.id.endsWith("::accounts::list")
   );
-  assert.equal(result.failure.to, "Ada");
-  assert.ok(!asked.some((each) => each.id.endsWith("::send")));
+
+await test("a send to another person nobody approved is refused, and nothing is sent", async () => {
+  gate.clear();
+  const { result } = await run(call(send, toAda, fromSession), asHarness);
+  assert.equal(reasonOf(result), "not_allowed", JSON.stringify(result));
+  assert.ok(wroteNothing());
 });
 
-await test("a standing rule that allows everything does not let a send to another person through", async () => {
-  const { result } = await run(call(send, toAda), { guarded: true });
-  assert.ok(
-    result._tag === "Failure" && result.failure instanceof AwaitingPersonAllow
+await test("the person's approval of exactly that send lets it through once; the same call again is refused", async () => {
+  gate.clear();
+  gate.allow(send, toAda, "s_1");
+  const first = await run(call(send, toAda, fromSession), asHarness);
+  assert.ok(first.result._tag === "Success", JSON.stringify(first.result));
+  assert.equal(reached("::send"), 1);
+  const again = await run(call(send, toAda, fromSession), asHarness);
+  assert.equal(reasonOf(again.result), "allow_used");
+  assert.ok(wroteNothing());
+});
+
+await test("an approval of other words does not let a changed send through", async () => {
+  gate.clear();
+  gate.allow(send, toAda, "s_1");
+  const { result } = await run(
+    call(send, { ...toAda, text: "hello, and more" }, fromSession),
+    asHarness
   );
-  assert.ok(!asked.some((each) => each.id.endsWith("::send")));
+  assert.equal(reasonOf(result), "arguments_changed");
+  assert.ok(wroteNothing());
+});
+
+await test("a send not made by the harness is refused, even with its session stamp and an approval", async () => {
+  gate.clear();
+  gate.allow(send, toAda, "s_1");
+  for (const options of [{ caller: "some-worker" }, {}]) {
+    // oxlint-disable-next-line no-await-in-loop -- the runs share the stand-ins, so they run one at a time.
+    const { result } = await run(call(send, toAda, fromSession), options);
+    assert.equal(reasonOf(result), "not_through_harness");
+    assert.ok(wroteNothing());
+  }
+});
+
+await test("a text longer than approval-gate's card shows is refused before the approval is spent, and nothing is sent", async () => {
+  gate.clear();
+  const long = { ...toAda, text: "a".repeat(257) };
+  gate.allow(send, long, "s_1");
+  const { result } = await run(call(send, long, fromSession), asHarness);
+  assert.equal(reasonOf(result), "not_shown_in_full");
+  assert.equal(gate.size, 1);
+  assert.ok(wroteNothing());
+});
+
+await test("a plain text to the person's own chat needs no approval, from notify or the harness", async () => {
+  gate.clear();
+  for (const options of [{ caller: "notify" }, asHarness]) {
+    // oxlint-disable-next-line no-await-in-loop -- the runs share the stand-ins, so they run one at a time.
+    const { result } = await run(
+      call(send, { ...named("alpha:self"), text: "a long note ".repeat(40) }),
+      options
+    );
+    assert.ok(result._tag === "Success", JSON.stringify(result));
+    assert.equal(reached("::send"), 1);
+  }
+  assert.deepEqual(gate.asked, []);
 });
 
 await test("a call the rules hold for a person is refused, and nothing is sent", async () => {
@@ -549,61 +638,20 @@ await test("a call the rules hold for a person is refused, and nothing is sent",
   assert.ok(!asked.some((each) => each.id.endsWith("::send")));
 });
 
-await test("a call the gate held and a person then let through, with nothing recorded, is refused all the same", async () => {
-  const { result } = await run(
-    call(send, toAda, { metadata: { __harness_session: "s1" } }),
-    {
-      guarded: true,
-      rules: {
-        decision: "continue",
-        reason: "approval-gate held it and a person let it through",
-      },
-    }
-  );
-  assert.ok(
-    result._tag === "Failure" && result.failure instanceof AwaitingPersonAllow
-  );
-  assert.ok(!asked.some((each) => each.id.endsWith("::send")));
-});
-
-await test("a call that says it was approved, or comes from a permissive mode, is refused all the same", async () => {
-  const { result } = await run(
-    call(send, toAda, {
-      metadata: {
-        __harness_session: "s1",
-        approved: true,
-        mode: "full-access",
-      },
-    }),
-    { guarded: true }
-  );
-  assert.ok(
-    result._tag === "Failure" && result.failure instanceof AwaitingPersonAllow
-  );
-  assert.ok(!asked.some((each) => each.id.endsWith("::send")));
-});
-
 await test("a person a write names must still be found under that id with that name", async () => {
-  const blocked = await run(
-    call(peopleBlock, {
-      account: "alpha:acc",
-      blocked: true,
-      network: "WhatsApp",
-      person: { id: "ada", name: "Ada" },
-    })
-  );
-  // The name matches, so the block gets as far as the person's allow.
-  assert.ok(
-    blocked.result._tag === "Failure" &&
-      blocked.result.failure instanceof AwaitingPersonAllow
-  );
+  gate.clear();
+  const ada = {
+    account: "alpha:acc",
+    blocked: true,
+    network: "WhatsApp",
+    person: { id: "ada", name: "Ada" },
+  };
+  // The name matches, so the block gets as far as the person's approval.
+  const blocked = await run(call(peopleBlock, ada, fromSession), asHarness);
+  assert.equal(reasonOf(blocked.result), "not_allowed");
   const wrong = await run(
-    call(peopleBlock, {
-      account: "alpha:acc",
-      blocked: true,
-      network: "WhatsApp",
-      person: { id: "ada", name: "Grace" },
-    })
+    call(peopleBlock, { ...ada, person: { id: "ada", name: "Grace" } }),
+    asHarness
   );
   assert.ok(
     wrong.result._tag === "Failure" &&
@@ -612,19 +660,28 @@ await test("a person a write names must still be found under that id with that n
   assert.equal(wrong.result.failure.field, "person");
   // Names stay out of the message, which reaches wide events.
   assert.ok(!wrong.result.failure.message.includes("Grace"));
-  assert.ok(!asked.some((each) => each.id.endsWith("::people::block")));
+  assert.ok(wroteNothing());
+  // With the person's approval of exactly that block, it is made.
+  gate.allow(peopleBlock, ada, "s_1");
+  const approved = await run(call(peopleBlock, ada, fromSession), asHarness);
+  assert.ok(approved.result._tag === "Success");
+  assert.equal(reached("::people::block"), 1);
 });
 
-/** A send to a chat that only looks like the person's own: refused, and nothing sent. */
+/** A send to a chat that only looks like the person's own: it needs the approval like any other. */
 const lookalike = async (chatId: string, to: string, how: string) => {
-  await test(`a chat that only looks like the person's own is refused: ${how}`, async () => {
+  await test(`a chat that only looks like the person's own needs the approval: ${how}`, async () => {
+    gate.clear();
     const { result } = await run(
-      call(send, { chat: chatId, network: "WhatsApp", text: "x", to })
+      call(
+        send,
+        { chat: chatId, network: "WhatsApp", text: "x", to },
+        fromSession
+      ),
+      asHarness
     );
-    assert.ok(
-      result._tag === "Failure" && result.failure instanceof AwaitingPersonAllow
-    );
-    assert.ok(!asked.some((each) => each.id.endsWith("::send")));
+    assert.equal(reasonOf(result), "not_allowed");
+    assert.ok(wroteNothing());
   });
 };
 
@@ -645,10 +702,10 @@ await lookalike(
 );
 
 await test("the chats the person named are what messages::chats::own lists", async () => {
-  const { result: named } = await run(call(chatsOwn, {}));
-  assert.ok(named._tag === "Success");
+  const { result: own } = await run(call(chatsOwn, {}));
+  assert.ok(own._tag === "Success");
   assert.deepEqual(
-    named.success.chats
+    own.success.chats
       .filter((each) => !each.chat.includes("-"))
       .map((each) => [each.chat, each.alone]),
     [
@@ -658,16 +715,14 @@ await test("the chats the person named are what messages::chats::own lists", asy
   );
 });
 
-const named = (id: string) => ({ chat: id, network: "WhatsApp", to: "Notes" });
-
-await test("a named chat that gained a member is refused like any other", async () => {
+await test("a named chat that gained a member needs the approval like any other", async () => {
+  gate.clear();
   const { result } = await run(
-    call(send, { ...named("alpha:self-grown"), text: "x" })
+    call(send, { ...named("alpha:self-grown"), text: "x" }, fromSession),
+    asHarness
   );
-  assert.ok(
-    result._tag === "Failure" && result.failure instanceof AwaitingPersonAllow
-  );
-  assert.ok(!asked.some((each) => each.id.endsWith("::send")));
+  assert.equal(reasonOf(result), "not_allowed");
+  assert.ok(wroteNothing());
 });
 
 await test("a named chat the backend cannot read is refused, and nothing is sent", async () => {
@@ -678,137 +733,191 @@ await test("a named chat the backend cannot read is refused, and nothing is sent
   assert.ok(!asked.some((each) => each.id.endsWith("::send")));
 });
 
-await test("only a plain text reaches a named chat without an allow: a file, members, a poll or a call do not", async () => {
-  const file = await run(
-    call(send, {
-      ...named("alpha:self"),
-      attachment: {
-        base64: "AQID",
-        file_name: "a.png",
-        mime_type: "image/png",
+await test("only a plain text reaches a named chat unapproved: a file, members, a poll or a call do not", async () => {
+  gate.clear();
+  const writes: Effect.Effect<unknown, unknown, IIIWorker>[] = [
+    call(
+      send,
+      {
+        ...named("alpha:self"),
+        attachment: {
+          base64: "AQID",
+          file_name: "a.png",
+          mime_type: "image/png",
+        },
       },
-    })
-  );
-  assert.ok(
-    file.result._tag === "Failure" &&
-      file.result.failure instanceof AwaitingPersonAllow
-  );
-  const members = await run(
-    call(chatsMembers, {
-      ...named("alpha:self"),
-      add: [{ id: "ada", name: "Ada" }],
-    })
-  );
-  assert.ok(
-    members.result._tag === "Failure" &&
-      members.result.failure instanceof AwaitingPersonAllow
-  );
-  const poll = await run(
-    call(pollsCreate, {
-      ...named("alpha:self"),
-      choices: ["a", "b"],
-      question: "?",
-    })
-  );
-  assert.ok(
-    poll.result._tag === "Failure" &&
-      poll.result.failure instanceof AwaitingPersonAllow
-  );
-  const ring = await run(call(callsStart, named("alpha:self")));
-  assert.ok(
-    ring.result._tag === "Failure" &&
-      ring.result.failure instanceof AwaitingPersonAllow
-  );
+      fromSession
+    ),
+    call(
+      chatsMembers,
+      { ...named("alpha:self"), add: [{ id: "ada", name: "Ada" }] },
+      fromSession
+    ),
+    call(
+      pollsCreate,
+      { ...named("alpha:self"), choices: ["a", "b"], question: "?" },
+      fromSession
+    ),
+    call(callsStart, named("alpha:self"), fromSession),
+  ];
+  for (const write of writes) {
+    // oxlint-disable-next-line no-await-in-loop -- the runs share the stand-ins, so they run one at a time.
+    const { result } = await run(write, asHarness);
+    assert.equal(reasonOf(result), "not_allowed", JSON.stringify(result));
+    assert.ok(wroteNothing());
+  }
 });
 
 /**
- * A write others see, refused three ways: under a hold alone (the gate held it, a person let it
- * through, nothing recorded), under a standing allow-everything rule, and marked approved in a
- * permissive mode. Nothing reaches the backend in any of them.
+ * A write others see, refused without the person's own allow: the gate held it and nobody
+ * decided, or let it through by an allow rule, an "always allow" grant or mode full, none of which
+ * leaves a receipt; and under a rules guard that lets every call through. Nothing is written.
  */
-const refusedThreeWays = async <A, E>(
+const refusedWithoutReceipt = async <I>(
   what: string,
-  write: Effect.Effect<A, E, IIIWorker>
+  spec: FunctionSpec<I, unknown, unknown>,
+  input: I
 ) => {
-  await test(`${what} waits on a person's allow under a hold, a standing rule and a permissive mode`, async () => {
-    const held = await run(write, {
-      guarded: true,
-      rules: {
-        decision: "continue",
-        reason: "approval-gate held it and a person let it through",
-      },
-    });
-    assert.ok(
-      held.result._tag === "Failure" &&
-        held.result.failure instanceof AwaitingPersonAllow
+  await test(`${what} runs only on the person's approval: a hold, a rule, a grant or mode full is none`, async () => {
+    for (const mode of ["hold", "allow_rule", "grant", "full"] as const) {
+      gate.clear();
+      gate.decide(
+        mode,
+        "s_1",
+        spec.id,
+        Schema.encodeSync(spec.json.input)(input)
+      );
+      // oxlint-disable-next-line no-await-in-loop -- the runs share the stand-ins, so they run one at a time.
+      const { result } = await run(call(spec, input, fromSession), asHarness);
+      assert.equal(
+        reasonOf(result),
+        "not_allowed",
+        `${mode}: ${JSON.stringify(result)}`
+      );
+      assert.ok(wroteNothing(), mode);
+    }
+    const standing = await run(
+      call(spec, input, {
+        metadata: { __harness_session: "s_1", approved: true, mode: "full" },
+      }),
+      { ...asHarness, guarded: true }
     );
-    const standing = await run(write, { guarded: true });
-    assert.ok(
-      standing.result._tag === "Failure" &&
-        standing.result.failure instanceof AwaitingPersonAllow
-    );
-    const permissive = await run(
-      write.pipe(
-        Effect.provideService(CurrentInvocation, {
-          caller: undefined,
-          functionId: "harness::send",
-          invocationId: "turn",
-          metadata: { __harness_session: "s1", mode: "full-access" },
-          within: undefined,
-        })
-      ),
-      { guarded: true }
-    );
-    assert.ok(
-      permissive.result._tag === "Failure" &&
-        permissive.result.failure instanceof AwaitingPersonAllow
-    );
-    assert.ok(
-      !asked.some(
-        (each) =>
-          !each.id.endsWith("::chats::get") &&
-          !each.id.endsWith("::people::search") &&
-          !each.id.endsWith("::accounts::list")
-      )
-    );
+    assert.equal(reasonOf(standing.result), "not_allowed");
+    assert.ok(wroteNothing());
   });
 };
 
 const ada = { chat: "alpha:room", network: "WhatsApp", to: "Ada" };
-await refusedThreeWays(
-  "a group's new name",
-  call(chatsUpdate, { ...ada, title: "Dinner" })
-);
-await refusedThreeWays(
+await refusedWithoutReceipt("a send", send, toAda);
+await refusedWithoutReceipt("a group's new name", chatsUpdate, {
+  ...ada,
+  title: "Dinner",
+});
+await refusedWithoutReceipt(
   "marking read, which sends a receipt",
-  call(markRead, ada)
+  markRead,
+  ada
 );
-await refusedThreeWays("leaving a group", call(chatsLeave, ada));
-await refusedThreeWays("typing", call(typing, { ...ada, typing: true }));
-await refusedThreeWays(
-  "pinning a message",
-  call(pin, { ...ada, message: "m1", pinned: true })
-);
-await refusedThreeWays(
-  "blocking someone",
-  call(peopleBlock, {
-    account: "alpha:acc",
-    blocked: true,
-    network: "WhatsApp",
-    person: { id: "ada", name: "Ada" },
-  })
-);
-await refusedThreeWays(
-  "changing the profile",
-  call(profileUpdate, {
-    about: "hi",
-    account: "alpha:acc",
-    network: "WhatsApp",
-  })
-);
+await refusedWithoutReceipt("leaving a group", chatsLeave, ada);
+await refusedWithoutReceipt("typing", typing, { ...ada, typing: true });
+await refusedWithoutReceipt("pinning a message", pin, {
+  ...ada,
+  message: "m1",
+  pinned: true,
+});
+await refusedWithoutReceipt("an edit", edit, {
+  ...ada,
+  message: "m1",
+  text: "hi",
+});
+await refusedWithoutReceipt("a reaction", react, {
+  ...ada,
+  message: "m1",
+  reaction: "👍",
+});
+await refusedWithoutReceipt("blocking someone", peopleBlock, {
+  account: "alpha:acc",
+  blocked: true,
+  network: "WhatsApp",
+  person: { id: "ada", name: "Ada" },
+});
+await refusedWithoutReceipt("changing the profile", profileUpdate, {
+  about: "hi",
+  account: "alpha:acc",
+  network: "WhatsApp",
+});
 
-await test("archiving a chat changes only what the owner sees: approval alone", async () => {
-  const { result } = await run(call(chatsUpdate, { ...ada, archived: true }));
-  assert.ok(result._tag === "Success");
-  assert.ok(asked.some((each) => each.id.endsWith("::chats::update")));
+await test("a group's new name, approved, is made once", async () => {
+  gate.clear();
+  const rename = { ...ada, title: "Dinner" };
+  gate.allow(chatsUpdate, rename, "s_1");
+  const { result } = await run(
+    call(chatsUpdate, rename, fromSession),
+    asHarness
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.equal(reached("::chats::update"), 1);
+});
+
+await test("archiving or marking a chat unread changes only what the owner sees: no approval", async () => {
+  gate.clear();
+  const archived = await run(call(chatsUpdate, { ...ada, archived: true }));
+  assert.ok(archived.result._tag === "Success");
+  assert.equal(reached("::chats::update"), 1);
+  // The stand-in backend cannot mark unread: reaching it is what shows nothing asked first.
+  const unread = await run(call(markUnread, ada));
+  assert.ok(
+    unread.result._tag === "Failure" &&
+      unread.result.failure instanceof NotSupported
+  );
+  assert.deepEqual(gate.asked, []);
+});
+
+await test("the describe line says what a held write would do, from its arguments alone", async () => {
+  const lines = await run(
+    Effect.all([
+      call(describeSend, { arguments: toAda }),
+      call(describeSend, {
+        arguments: {
+          ...toAda,
+          attachment: {
+            base64: "AQID",
+            file_name: "a.png",
+            mime_type: "image/png",
+          },
+          reply_to: "m1",
+          text: "look\nhere",
+        },
+      }),
+      call(describeRemove, { arguments: { ...ada, message: "m1" } }),
+      call(describeUpdate, {
+        arguments: { ...ada, disappearing_seconds: null, title: "Dinner" },
+      }),
+      call(describeMembers, {
+        arguments: { ...ada, add: [{ id: "grace", name: "Grace" }] },
+      }),
+      call(describeCreate, {
+        arguments: {
+          account: "alpha:acc",
+          network: "WhatsApp",
+          people: [{ id: "ada", name: "Ada" }],
+          text: "welcome",
+          title: "Dinner",
+        },
+      }),
+    ])
+  );
+  assert.ok(lines.result._tag === "Success", JSON.stringify(lines.result));
+  assert.deepEqual(
+    lines.result.success.map((each) => each.summary),
+    [
+      'Send "hello", with 0 attachments, in chat alpha:room (Ada, WhatsApp)',
+      'Send "look\\nhere", with 1 attachment, replying to message m1, in chat alpha:room (Ada, WhatsApp)',
+      "Delete message m1 in chat alpha:room (Ada, WhatsApp), for everyone",
+      'Change the chat alpha:room (Ada, WhatsApp): name "Dinner", messages no longer disappear',
+      "Add Grace (grace), remove nobody in chat alpha:room (Ada, WhatsApp)",
+      'Create the group "Dinner" with Ada (ada) as account alpha:acc on WhatsApp, sending "welcome"',
+    ]
+  );
+  assert.deepEqual(asked, []);
 });

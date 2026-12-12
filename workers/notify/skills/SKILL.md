@@ -17,6 +17,7 @@ One function to tell the person something. It arrives as a message in a chat nam
 
 - It reaches only the person. To write to anyone else, use `messages::send`.
 - `NowhereToTell` means no chat named as the person's own holds only them now (or none is named): say so; do not retry.
+- `NeedsPersonApproval` means the person's chat gained someone as it was sent: nothing was sent; say so; do not retry.
 - Keep it short: a title of a few words, a body of a sentence or two. Put details behind the `link`.
 - Actions are links the person opens; nothing waits for their answer here.
 

@@ -3,6 +3,11 @@
 // import this file (`import { send } from "messages/contracts"`).
 import { Schema } from "effect";
 import { CallFailed, defineFunction } from "iii-effect/contract";
+import {
+  describeContract,
+  describeId,
+  NeedsPersonApproval,
+} from "person-approval/contract";
 
 import {
   Account,
@@ -18,7 +23,6 @@ import {
   Refused,
   said,
   TooFast,
-  AwaitingPersonAllow,
 } from "./model.ts";
 import * as op from "./operations.ts";
 
@@ -30,8 +34,8 @@ export {
   NotWhatWasShown,
   Refused,
   TooFast,
-  AwaitingPersonAllow,
 } from "./model.ts";
+export { NeedsPersonApproval } from "person-approval/contract";
 
 /** What any hub function can fail with. */
 export const Failure = Schema.Union([
@@ -42,9 +46,14 @@ export const Failure = Schema.Union([
   BadId,
   NotWhatWasShown,
   TooFast,
-  AwaitingPersonAllow,
   CallFailed,
 ]);
+
+/**
+ * What a write others can see can fail with: anything a hub function can, and the person's
+ * approval of exactly that call missing.
+ */
+export const WriteFailure = Schema.Union([Failure, NeedsPersonApproval]);
 
 /**
  * What a write shows the person who approves it, besides its text: who it goes to and on which
@@ -65,6 +74,19 @@ const onNetwork = <F extends Schema.Struct.Fields>(fields: F) =>
   Schema.Struct({ ...fields, network: Shown.network });
 
 const write = { guard: { facts: () => ({ effect: "write" as const }) } };
+
+/**
+ * A write others can see: it acts only on the person's approval of exactly that call, spent once
+ * (`person-approval`), and approval-gate shows the person what it would do in one line
+ * (`<id>::describe`, from describe.ts). Only what the person alone sees is spared (writes.ts).
+ */
+const sends = (id: string) => ({
+  ...write,
+  approvalDescribe: describeId({ id }),
+  error: WriteFailure,
+  id,
+  onBehalf: "sends" as const,
+});
 const read = { readOnly: true };
 
 /** A backend that could not answer a call that asked all of them; the others' answers stand. */
@@ -139,7 +161,7 @@ const OwnChat = Schema.Struct({
   alone: Schema.optionalKey(
     Schema.Boolean.annotate({
       description:
-        "Whether the chat holds nobody but the account now, as its backend reports it. A plain text reaches it without an allow only while this is true.",
+        "Whether the chat holds nobody but the account now, as its backend reports it. A plain text reaches it without the person's approval only while this is true.",
     })
   ),
   chat: said("The chat's id."),
@@ -150,7 +172,7 @@ const OwnChat = Schema.Struct({
 export const chatsOwn = defineFunction({
   ...read,
   description:
-    "The chats named as the person's own (MESSAGES_OWN_CHATS in the hub's environment, set by whoever runs the engine): where notify::send delivers, and where a plain text needs no recorded allow while the chat holds nobody else.",
+    "The chats named as the person's own (MESSAGES_OWN_CHATS in the hub's environment, set by whoever runs the engine): where notify::send delivers, and where a plain text needs no approval while the chat holds nobody else.",
   error: Failure,
   id: "messages::chats::own",
   input: Schema.Struct({}),
@@ -171,31 +193,25 @@ export const chatsOwnCandidates = defineFunction({
 });
 
 export const chatsStart = defineFunction({
-  ...write,
+  ...sends("messages::chats::start"),
   description:
     "Opens a direct chat with someone on one account, by id, phone, email or username, and sends a first message if given. Finds the existing chat when there is one.",
-  error: Failure,
-  id: "messages::chats::start",
   input: onNetwork(op.ChatsStartInput.fields),
   output: op.ChatsStartOutput,
 });
 
 export const chatsUpdate = defineFunction({
-  ...write,
+  ...sends("messages::chats::update"),
   description:
     "Archives or unarchives, mutes, pins or marks a chat low priority; renames a group, sets its description, or makes messages disappear.",
-  error: Failure,
-  id: "messages::chats::update",
   input: shown(op.ChatsUpdateInput.fields),
   output: op.Done,
 });
 
 export const markRead = defineFunction({
-  ...write,
+  ...sends("messages::chats::mark-read"),
   description:
     "Marks a chat read, up to a message if given; the network may tell the others it was read.",
-  error: Failure,
-  id: "messages::chats::mark-read",
   input: shown(op.MarkReadInput.fields),
   output: op.Done,
 });
@@ -240,41 +256,33 @@ export const get = defineFunction({
 });
 
 export const send = defineFunction({
-  ...write,
+  ...sends("messages::send"),
   description:
     "Sends a message as the person: text, a file with a caption, or a reply to a message. It is sent once; when the answer is lost, check with messages::get before sending again.",
-  error: Failure,
-  id: "messages::send",
   input: shown(op.SendInput.fields),
   output: op.SendOutput,
 });
 
 export const edit = defineFunction({
-  ...write,
+  ...sends("messages::edit"),
   description:
     "Changes the text of a message the person sent, where the network allows it.",
-  error: Failure,
-  id: "messages::edit",
   input: shown(op.EditInput.fields),
   output: op.Done,
 });
 
 export const remove = defineFunction({
-  ...write,
+  ...sends("messages::delete"),
   description:
     "Deletes a message the person sent, for everyone where the network allows it, else only their copy.",
-  error: Failure,
-  id: "messages::delete",
   input: shown(op.DeleteInput.fields),
   output: op.Done,
 });
 
 export const react = defineFunction({
-  ...write,
+  ...sends("messages::react"),
   description:
     "Reacts to a message with an emoji, or takes the person's reaction away.",
-  error: Failure,
-  id: "messages::react",
   input: shown(op.ReactInput.fields),
   output: op.Done,
 });
@@ -300,94 +308,74 @@ export const peopleSearch = defineFunction({
 });
 
 export const chatsCreate = defineFunction({
-  ...write,
+  ...sends("messages::chats::create"),
   description:
     "Creates a group on one account with the people named, and sends a first message if given.",
-  error: Failure,
-  id: "messages::chats::create",
   input: onNetwork(op.ChatsCreateInput.fields),
   output: op.ChatsCreateOutput,
 });
 
 export const chatsMembers = defineFunction({
-  ...write,
+  ...sends("messages::chats::members"),
   description: "Adds people to a group or removes them.",
-  error: Failure,
-  id: "messages::chats::members",
   input: shown(op.MembersInput.fields),
   output: op.Done,
 });
 
 export const chatsLeave = defineFunction({
-  ...write,
+  ...sends("messages::chats::leave"),
   description: "Leaves a group.",
-  error: Failure,
-  id: "messages::chats::leave",
   input: shown(op.ChatInput.fields),
   output: op.Done,
 });
 
 export const peopleBlock = defineFunction({
-  ...write,
+  ...sends("messages::people::block"),
   description: "Blocks or unblocks someone on one account.",
-  error: Failure,
-  id: "messages::people::block",
   input: onNetwork(op.BlockInput.fields),
   output: op.Done,
 });
 
 export const typing = defineFunction({
-  ...write,
+  ...sends("messages::typing"),
   description:
     "Shows the others in a chat that the person is typing, or stops.",
-  error: Failure,
-  id: "messages::typing",
   input: shown(op.TypingInput.fields),
   output: op.Done,
 });
 
 export const pin = defineFunction({
-  ...write,
+  ...sends("messages::pin"),
   description: "Pins a message in a chat, or unpins it.",
-  error: Failure,
-  id: "messages::pin",
   input: shown(op.PinInput.fields),
   output: op.Done,
 });
 
 export const pollsCreate = defineFunction({
-  ...write,
+  ...sends("messages::polls::create"),
   description: "Starts a poll in a chat.",
-  error: Failure,
-  id: "messages::polls::create",
   input: shown(op.PollInput.fields),
   output: op.Done,
 });
 
 export const profileUpdate = defineFunction({
-  ...write,
+  ...sends("messages::profile::update"),
   description:
     "Changes the person's own name, about line or photo on one account.",
-  error: Failure,
-  id: "messages::profile::update",
   input: onNetwork(op.ProfileInput.fields),
   output: op.Done,
 });
 
 export const callsStart = defineFunction({
-  ...write,
+  ...sends("messages::calls::start"),
   description: "Starts a voice or video call in a chat.",
-  error: Failure,
-  id: "messages::calls::start",
   input: shown(op.CallInput.fields),
   output: op.Done,
 });
 
 export const storiesPost = defineFunction({
-  ...write,
+  ...sends("messages::stories::post"),
   description: "Posts a story or status on one account.",
-  error: Failure,
-  id: "messages::stories::post",
   input: onNetwork(op.StoryInput.fields),
   output: op.Done,
 });
@@ -427,3 +415,23 @@ export const deliver = defineFunction({
   internal: true,
   output: Schema.Struct({ delivered: Schema.Int }),
 });
+
+// What approval-gate calls to describe a held write in one line, for the person deciding it
+// (describe.ts serves them). Each changes nothing.
+export const describeSend = describeContract(send);
+export const describeEdit = describeContract(edit);
+export const describeRemove = describeContract(remove);
+export const describeReact = describeContract(react);
+export const describeMembers = describeContract(chatsMembers);
+export const describeLeave = describeContract(chatsLeave);
+export const describePin = describeContract(pin);
+export const describePoll = describeContract(pollsCreate);
+export const describeCall = describeContract(callsStart);
+export const describeStart = describeContract(chatsStart);
+export const describeCreate = describeContract(chatsCreate);
+export const describeBlock = describeContract(peopleBlock);
+export const describeProfile = describeContract(profileUpdate);
+export const describeStory = describeContract(storiesPost);
+export const describeUpdate = describeContract(chatsUpdate);
+export const describeMarkRead = describeContract(markRead);
+export const describeTyping = describeContract(typing);
