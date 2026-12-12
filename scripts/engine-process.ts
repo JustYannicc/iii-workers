@@ -1,6 +1,7 @@
 // The processes and ports of a scratch engine, as `pnpm engine` handles them: a free loopback
 // port, waiting for a condition, and reading iii's own process list (`iii ps --json`) and
 // project status (`compose::status`) for the processes and readiness of one compose project.
+import { execFileSync } from "node:child_process";
 import { once } from "node:events";
 import { createServer } from "node:net";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -107,3 +108,39 @@ export const composeState = (
       },
     }
   );
+
+/**
+ * The TCP listeners of `pids` bound anywhere but 127.0.0.1, as `pid address` (such as `4242
+ * *:3111`): what would let another machine reach a scratch engine's workers.
+ */
+export const offLoopback = (pids: readonly number[]): string[] => {
+  if (pids.length === 0) {
+    return [];
+  }
+  let out = "";
+  try {
+    out = execFileSync(
+      "lsof",
+      ["-nP", "-a", "-p", pids.join(","), "-iTCP", "-sTCP:LISTEN", "-Fpn"],
+      { encoding: "utf-8", stdio: ["ignore", "pipe", "ignore"] }
+    );
+  } catch {
+    // lsof exits 1 when none of them listens.
+    return [];
+  }
+  return listenersOffLoopback(out);
+};
+
+/** `lsof -Fpn` output's listeners bound anywhere but 127.0.0.1, as `pid address`. */
+export const listenersOffLoopback = (lsofFields: string): string[] => {
+  let pid = "";
+  return lsofFields.split("\n").flatMap((line) => {
+    if (line.startsWith("p")) {
+      pid = line.slice(1);
+      return [];
+    }
+    return line.startsWith("n") && !line.startsWith("n127.0.0.1:")
+      ? [`${pid} ${line.slice(1)}`]
+      : [];
+  });
+};

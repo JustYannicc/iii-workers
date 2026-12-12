@@ -10,7 +10,11 @@ import { after, test } from "node:test";
 import { parse } from "yaml";
 
 import { composeFile, nextEnv, settingsFile } from "./engine-files.ts";
-import { composeState, projectProcesses } from "./engine-process.ts";
+import {
+  composeState,
+  listenersOffLoopback,
+  projectProcesses,
+} from "./engine-process.ts";
 import {
   envFileAllows,
   markerPath,
@@ -360,4 +364,26 @@ await test("a stored entry gets the loopback values and keeps the rest", () => {
       providers: { local: { http: { bind_address: "127.0.0.1:0" } } },
     },
   });
+});
+
+const LOOPBACK_LISTENER = new URL(SCRATCH).host;
+
+await test("listeners off loopback are named with their pid; loopback ones are not", () => {
+  assert.deepEqual(
+    listenersOffLoopback(
+      [
+        "p11",
+        "f13",
+        // lsof's name field: `n` and the address.
+        `n${LOOPBACK_LISTENER}`,
+        "p12",
+        "f15",
+        "n*:3111",
+        "f16",
+        "n[::1]:8080",
+        "",
+      ].join("\n")
+    ),
+    ["12 *:3111", "12 [::1]:8080"]
+  );
 });
