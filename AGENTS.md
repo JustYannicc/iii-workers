@@ -33,8 +33,9 @@ iii is pre-1.0 and renames things between minor versions. Before using an iii fe
 - **A worker that needs another language's library ships a small program in it, and says what the machine must have.** Where the job is done only by a library of another language (`anki` runs Anki's own Python library), the worker keeps the program in a folder named for the language (`python/`), drives it as a child process over a line protocol, and `pnpm pack-worker` ships that folder in the bundle. Its packages are pinned in a lockfile with every package's hash (`python/requirements.txt`, from `uv pip compile --universal --generate-hashes`), installed with hashes required before the worker starts, never fetched at start. What starts it (the interpreter or a tool such as `uv`, the data folder, a secret's reference) belongs to the machine and comes from the worker's environment, never from a setting: any caller of `configuration::set` can change a setting, so a setting must never choose a program to run, a folder, or where a credential goes. The README says under Install what the machine needs, and CI installs it for the tests. `workers/anki` shows it; the templates do not, since most workers run nothing but their bundle.
 - **A worker that returns a person's own content keeps it out of traces.** The SDK copies every function's input and output into the engine's traces; a worker that reads a person's account, mail, files or notes sets `process.env.III_DISABLE_TRACE_PAYLOADS ??= "1"` before its layer, as `workers/sample-service/src/index.ts` does. Only a worker whose inputs and outputs hold nothing private leaves it out.
 - **The templates are how a worker is built, and stay that way.** `workers/greeter` (`pnpm new-worker`) and `workers/sample-service` (`pnpm new-service`) show every convention here once; each README's last section, "What this template shows", says where. `pnpm check:templates` (in CI) scaffolds a fresh copy of each and runs every check on it untouched. A pull request that adds or changes a convention changes, in the same pull request, this file, both templates and their "What this template shows", and `pnpm check:worker` where a script can judge the rule. Existing workers follow through the check: its failure names the fix, so each thread fixes its own worker from the message; a change that is mechanical across many workers ships with a rerunnable codemod in `scripts/`, as `scripts/rename-plain.ts` did for the plain names.
-- **Lint is ultracite on oxlint, with its optional presets on, and landmines.** `oxlint.config.ts` extends ultracite's `core`, `anti-slop` and `gdp`, `react` for pages (`**/ui/**/*.{ts,tsx}`, `packages/iii-effect-ui/src/**/*.{ts,tsx}`), and registers landmines' rules against shortcuts that make a check green without making it true (a mocked subject, a fixed sleep, a retried flake). Findings that were there when a rule was adopted are counted per file, in `lint-counts.json` for the presets and in each landmines rule's `allow`; the counts are exact, so `pnpm check` fails when a file has more findings than counted and when it has fewer (`pnpm lint:counts --lower` lowers the entry). A new finding is fixed, never counted: code you add meets every rule, tests and stand-ins included. Code moved to a new file takes its count along with `pnpm lint:counts --move <from> <to>`, never more than the old file lost. In a pull request, CI runs `pnpm lint:counts --since` against the merge base and fails when a count rose, a new one appeared, or an override or an `oxlint-disable` comment turned a landmines or preset rule off; a pull request whose count check fails fixes the finding. `pnpm lint:counts --adopt` raises counts: an integrator runs it on `main`'s replay of a merge, and when a rule set is adopted, never in a change of one's own. [docs/iii-way.md](docs/iii-way.md#lint-ultracites-presets) has the table.
+- **Lint is ultracite on oxlint, with its optional presets on, and landmines.** `oxlint.config.ts` extends ultracite's `core`, `anti-slop` and `gdp`, `react` for pages (`**/ui/**/*.{ts,tsx}`, `packages/iii-effect-ui/src/**/*.{ts,tsx}`), and registers landmines' rules against shortcuts that make a check green without making it true (a mocked subject, a fixed sleep, a retried flake). Findings that were there when a rule was adopted are counted per file, in `lint-counts.json` for the presets and in each landmines rule's `allow`; the counts are exact, so `pnpm check` fails when a file has more findings than counted and when it has fewer (`pnpm lint:counts --lower` lowers the entry). A new finding is fixed, never counted: code you add meets every rule, tests and stand-ins included. Code moved to a new file takes its count along with `pnpm lint:counts --move <from> <to>`, never more than the old file lost. In a pull request, CI runs `pnpm lint:counts --since` against the merge base and fails when a count rose, a new one appeared, or an override or an `oxlint-disable` comment turned a landmines or preset rule off; a pull request whose count check fails fixes the finding. `pnpm lint:counts --adopt` raises counts: an integrator runs it on `main`'s replay of a merge, and when a rule set is adopted, never in a change of one's own. [docs/iii-way.md](docs/iii-way.md#lint-ultracites-presets) has the table. `ultracite init`, `ultracite upgrade` and turning a rule off are not for this repository, whatever ultracite's skill says: `lint-counts.json` and this file win over it.
 - **Tests wait for what they assert and test the real thing.** `pnpm check` runs [@interfere/landmines](https://github.com/interfere-inc/landmines) (`oxlint.config.ts`): no fixed sleeps, no raised timeouts or retries, no test doubles of the subject, no processes started in a test body. A finding that is deliberate is counted in its rule's `allow`, never disabled; [docs/iii-way.md](docs/iii-way.md#lint-interferelandmines) says which rules are on, which are off and why.
+- **Ultracite's hooks, skill and rules come with the repository.** After an agent writes or edits a file, Claude Code runs `scripts/agent-edit-hook.ts` (`.claude/settings.json`): ultracite's own `ultracite fix --hook` in the file's checkout, which hands back what it could not fix; a commit runs `ultracite fix` on what it stages, then `check:public` with the private list on the staged files and on the commit message (`lefthook.yml`, run from `.githooks/`, which `pnpm install` sets as the hooks folder; `pnpm check` is too slow for a hook and runs in CI). A hook that refuses a commit is answered by fixing the finding, or by asking; `--no-verify` is not for agents here; the ultracite skill is in `.agents/skills/ultracite`, linked for Claude Code from `.claude/skills/ultracite` and pinned in `skills-lock.json`; ultracite's rules are the block at the end of this file. A fresh clone or worktree gets all of it with `pnpm install`.
 - **Secrets live outside the repository.** `.env` holds only the engine address and is ignored by git.
 - **Publishing:** read [docs/publishing.md](docs/publishing.md) when a worker is going onto the iii registry.
 - **Upstream:** [docs/upstream.md](docs/upstream.md) lists what of `iii-effect` belongs in evlog or iii; update it when you hit an SDK or evlog limit.
@@ -65,3 +66,139 @@ CI runs it on every worker; each failure names its fix. [docs/iii-way.md](docs/i
 | A file-level `oxlint-disable` (in any `.ts` file of the repository) is on line 1 | Move it above the comments and imports; an import sort may have pushed it down |
 
 The root `README.md`'s tables are written by `pnpm readme` from the workers' manifests; CI on `main` reruns it after every merge and commits the result, so nobody updates them by hand.
+
+## Ultracite's own rules, below
+
+The block below is copied from what `ultracite init` writes, and is not regenerated here: it is ultracite's general standard for TypeScript, kept as ultracite ships it. Everything above wins where they meet. In worker code that is Effect: a failure is a typed error yielded in `Effect.gen` (`Schema.TaggedError`), not a thrown `Error`, and async work is an Effect, not `async` with `try`/`catch`.
+
+# Ultracite Code Standards
+
+This project uses **Ultracite**, a zero-config preset that enforces strict code quality standards through automated formatting and linting.
+
+## Quick Reference
+
+- **Format code**: `pnpm exec ultracite fix`
+- **Check for issues**: `pnpm exec ultracite check`
+- **Diagnose setup**: `pnpm exec ultracite doctor`
+
+Oxlint + Oxfmt (the underlying engine) provides robust linting and formatting. Most issues are automatically fixable.
+
+---
+
+## Core Principles
+
+Write code that is **accessible, performant, type-safe, and maintainable**. Focus on clarity and explicit intent over brevity.
+
+### Type Safety & Explicitness
+
+- Use explicit types for function parameters and return values when they enhance clarity
+- Prefer `unknown` over `any` when the type is genuinely unknown
+- Use const assertions (`as const`) for immutable values and literal types
+- Leverage TypeScript's type narrowing instead of type assertions
+- Use meaningful variable names instead of magic numbers - extract constants with descriptive names
+
+### Modern JavaScript/TypeScript
+
+- Write functions as arrow functions assigned to `const`, and define them above where they're used
+- Prefer `for...of` loops over `.forEach()` and indexed `for` loops
+- Use optional chaining (`?.`) and nullish coalescing (`??`) for safer property access
+- Prefer template literals over string concatenation
+- Use destructuring for object and array assignments
+- Use `const` by default, `let` only when reassignment is needed, never `var`
+
+### Async & Promises
+
+- Always `await` promises in async functions - don't forget to use the return value
+- Use `async/await` syntax instead of promise chains for better readability
+- Handle errors appropriately in async code with try-catch blocks
+- Don't use async functions as Promise executors
+
+### React & JSX
+
+- Use function components over class components
+- Call hooks at the top level only, never conditionally
+- When a hook dependency rule fires, first check whether the effect is needed, and whether adding the dependency changes when it runs
+- Use the `key` prop for elements in iterables (prefer unique IDs over array indices)
+- Nest children between opening and closing tags instead of passing as props
+- Don't define components inside other components
+- In JSX, work out a multi-way condition in a variable or helper above the `return`, not in a chain of ternaries
+
+### Accessibility
+
+- Use semantic HTML first; add ARIA only when no native element fits
+- Provide meaningful alt text for images
+- Use proper heading hierarchy
+- Add labels for form inputs
+- Make anything clickable a `<button>` or a link, so it works from the keyboard; don't add key handlers to a `<div>`
+- Use semantic elements (`<button>`, `<nav>`, etc.) instead of divs with roles
+
+### Error Handling & Debugging
+
+- Remove `console.log`, `debugger`, and `alert` statements from production code
+- Throw `Error` objects with descriptive messages, not strings or other values
+- Use `try-catch` blocks meaningfully - don't catch errors just to rethrow them
+- Prefer early returns over nested conditionals for error cases
+
+### Code Organization
+
+- Keep functions focused and under reasonable cognitive complexity limits
+- Extract complex conditions into well-named boolean variables
+- Use early returns to reduce nesting, and put braces around every `if` body, including a one-line guard
+- Use a single ternary for a choice between two values. For three or more outcomes, use early returns or a lookup; never nest ternaries
+- Group related code together and separate concerns
+- Avoid import cycles; move shared code into a module both sides import
+- Don't leave TODO or FIXME comments in new code. For an existing one, do the task, delete it if it's done, or leave it; never reword it to get past the linter
+
+### Security
+
+- Add `rel="noopener noreferrer"` when using `target="_blank"` on links
+- Avoid `dangerouslySetInnerHTML` unless absolutely necessary
+- Don't use `eval()` or assign directly to `document.cookie`
+- Validate and sanitize user input
+
+### Performance
+
+- Avoid spread syntax in accumulators within loops
+- Use top-level regex literals instead of creating them in loops, unless the regex has the `g` or `y` flag (a shared one keeps its position between calls)
+- Avoid barrel files (index files that only re-export other modules) inside an app; a package's entry point is fine
+- Use proper image components (e.g., Next.js `<Image>`) over `<img>` tags
+
+### Framework-Specific Guidance
+
+**Next.js:**
+
+- Use Next.js `<Image>` component for images
+- Use `next/head` or App Router metadata API for head elements
+- Use Server Components for async data fetching instead of async Client Components
+
+**React 19+:**
+
+- Use ref as a prop instead of `React.forwardRef`
+
+**Solid/Svelte/Vue/Qwik:**
+
+- Use `class` and `for` attributes (not `className` or `htmlFor`)
+
+---
+
+## Testing
+
+- Write assertions inside `it()` or `test()` blocks
+- Avoid done callbacks in async tests - use async/await instead
+- Don't use `.only` or `.skip` in committed code
+- Keep test suites reasonably flat - avoid excessive `describe` nesting
+
+## When Oxlint + Oxfmt Can't Help
+
+Oxlint + Oxfmt will catch most mechanical issues automatically. Focus your attention on:
+
+1. **Business logic correctness** - Oxlint + Oxfmt can't validate your algorithms
+2. **Meaningful naming** - Use descriptive names for functions, variables, and types
+3. **Architecture decisions** - Component structure, data flow, and API design
+4. **Edge cases** - Handle boundary conditions and error states
+5. **User experience** - Accessibility, performance, and usability considerations
+6. **Documentation** - Add comments for complex logic, but prefer self-documenting code
+
+---
+
+Most formatting and common issues are automatically fixed by Oxlint + Oxfmt. Run `pnpm exec ultracite fix` before committing to ensure compliance.
