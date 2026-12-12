@@ -3,11 +3,47 @@ on:
   push:
     branches: [main]
   pull_request:
+# A newer push to a pull request cancels the run it replaces. Every run on main gets a group of
+# its own, so none is cancelled or held back: readme commits from there.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 # Read-only unless a job says otherwise; only jobs that run on main, after check, may write.
 permissions:
   contents: read
 jobs:
-  check:
+  # Which packages to test, in which shards, and which workers to pack: on main, everything; on a
+  # pull request, what scripts/affected.ts says the change can affect.
+  affected:
+    runs-on: ubuntu-latest
+    outputs:
+      shards: ${{ steps.plan.outputs.shards }}
+      workers: ${{ steps.plan.outputs.workers }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+          # Whole history, so the change can be measured from where the pull request branched.
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - id: plan
+        env:
+          BASE: ${{ github.base_ref }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            node scripts/affected.ts --since "origin/$BASE"
+          else
+            node scripts/affected.ts
+          fi
+
+  # Every static check and type check, on the whole repository: they hold the rules across
+  # packages, whatever the change touches.
+  static:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -41,12 +77,77 @@ jobs:
       - run: pnpm check:effect
       - run: pnpm typecheck
       - run: pnpm exec tsc --noEmit -p tsconfig.json
-      # The anki worker's tests run Anki's own library and sync server, which uv fetches.
-      - uses: astral-sh/setup-uv@v10.4.0
-      - run: pnpm --filter anki python
-      - run: pnpm test
-      # Every worker has to build into a bundle the registry accepts.
-      - run: for dir in workers/*/; do pnpm pack-worker "$(basename "$dir")"; done
+
+  # The tests of the selected packages, side by side in shards, and the tests of scripts/ always.
+  test:
+    name: test (${{ matrix.shard }})
+    needs: affected
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.affected.outputs.shards) }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # The anki worker's tests run Anki's own library and sync server, which uv fetches. Its
+      # cache is keyed on anki's lockfile alone: the default pattern searches node_modules too.
+      - if: matrix.python
+        uses: astral-sh/setup-uv@v10.4.0
+        with:
+          cache-dependency-glob: workers/anki/python/requirements.txt
+      - if: matrix.python
+        run: pnpm --filter anki python
+      - if: matrix.packages != ''
+        env:
+          PACKAGES: ${{ matrix.packages }}
+        run: |
+          filters=()
+          for name in $PACKAGES; do filters+=(--filter "$name"); done
+          pnpm -r --if-present "${filters[@]}" test
+      - if: matrix.scripts
+        run: node --test "scripts/*.test.ts"
+
+  # Every selected worker has to build into a bundle the registry accepts.
+  pack:
+    needs: affected
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - env:
+          WORKERS: ${{ needs.affected.outputs.workers }}
+        run: for worker in $WORKERS; do pnpm pack-worker "$worker"; done
+
+  # The one check the rest of the tooling waits on: it passes only when every job above passed.
+  # A skipped or cancelled job fails it, since a skipped check would count as passing.
+  check:
+    if: always()
+    needs: [affected, static, test, pack]
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          RESULTS: >-
+            ${{ needs.affected.result }} ${{ needs.static.result }} ${{ needs.test.result }} ${{ needs.pack.result }}
+        run: |
+          echo "affected, static, test, pack: $RESULTS"
+          for result in $RESULTS; do
+            [ "$result" = success ] || exit 1
+          done
 
   # A new worker starts correct: scaffold one worker and one service from the templates, as a
   # thread would, and run every check on the untouched copies.
