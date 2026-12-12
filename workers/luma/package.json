@@ -17,7 +17,9 @@
     "effect": "4.2.1",
     "evlog": "2.39.0",
     "iii-effect": "workspace:*",
-    "iii-effect-adapters": "workspace:*"
+    "iii-effect-adapters": "workspace:*",
+    "person-approval": "workspace:*",
+    "web-sessions": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "^24.10.0",

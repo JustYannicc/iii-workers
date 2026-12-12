@@ -14,6 +14,7 @@ import {
 import type { Watch } from "./contracts.ts";
 import { editWatches, lookIfDue, lookNow } from "./look.ts";
 import { stores, unavailable, watchKindOf } from "./record.ts";
+import { store } from "./routes.ts";
 import { settings } from "./settings.ts";
 
 export const addWatchLive = implement(addWatch, ({ id, note }) =>
@@ -103,6 +104,19 @@ export const tick = schedule(
             last === null ||
             now - Date.parse(last) >= checkEveryMinutes * 60_000 - 5000
         );
+      }
+      // Quotes from luma::prepare past their expiry are forgotten every quarter hour, apart from
+      // the look: a sweep that fails is said, and never stops a look.
+      if (new Date(yield* Clock.currentTimeMillis).getUTCMinutes() % 15 === 0) {
+        yield* store
+          .sweep(50)
+          .pipe(
+            Effect.catchCause((cause) =>
+              Effect.logWarning(
+                `luma: forgetting expired quotes failed: ${String(cause)}`
+              )
+            )
+          );
       }
     }).pipe(Effect.catch(warnLookFailed))
 );

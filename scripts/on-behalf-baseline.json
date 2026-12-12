@@ -301,13 +301,8 @@
       "jira-service-management::requests::transition": "Unsure: the customer is told of the request's new status"
     },
     "luma": {
-      "luma::calendars::follow": "Unsure: the calendar's host sees who follows",
       "luma::events::cancel": "cancels an event; every guest is told",
-      "luma::guests::add": "puts people on an event's guest list",
-      "luma::guests::check-in": "checks a guest in at the door, which the guest and host see",
-      "luma::registration::buy": "buys a ticket",
-      "luma::registration::cancel": "cancels a registration; the host is told, and a paid one may be refunded",
-      "luma::registration::register": "registers for an event; the host sees it (refuses until its route is built)"
+      "luma::guests::add": "puts people on an event's guest list"
     },
     "migros": {
       "migros::cart::add": "Unsure: fills the cart, the step before buying",
@@ -1591,7 +1586,6 @@
     ],
     "luma": [
       "luma::account::change",
-      "luma::calendars::unfollow",
       "luma::watch::add",
       "luma::watch::check",
       "luma::watch::remove"

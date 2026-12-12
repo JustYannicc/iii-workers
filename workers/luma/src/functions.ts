@@ -3,9 +3,31 @@
 import { Layer } from "effect";
 import { serve } from "iii-effect";
 
+import {
+  describeBuyLive,
+  describeCancelLive,
+  describeCheckInLive,
+  describeFollowLive,
+  describeRegisterLive,
+  describeUnfollowLive,
+} from "./describe.ts";
 import { calendarEventsLive } from "./feeds.ts";
 import { addGuestsLive, cancelEventLive } from "./host.ts";
-import * as routes from "./routes.ts";
+import {
+  invitationsLive,
+  myTicketLive,
+  registrationFormLive,
+} from "./reads.ts";
+import {
+  accountSettingsLive,
+  buyLive,
+  cancelRegistrationLive,
+  checkInLive,
+  followLive,
+  prepareLive,
+  registerLive,
+  unfollowLive,
+} from "./routes.ts";
 import {
   addWatchLive,
   checkLive,
@@ -20,7 +42,23 @@ export const handlers = [
   cancelEventLive,
   addGuestsLive,
   calendarEventsLive,
-  ...Object.values(routes),
+  registrationFormLive,
+  myTicketLive,
+  invitationsLive,
+  prepareLive,
+  registerLive,
+  buyLive,
+  cancelRegistrationLive,
+  followLive,
+  unfollowLive,
+  checkInLive,
+  describeRegisterLive,
+  describeBuyLive,
+  describeCancelLive,
+  describeFollowLive,
+  describeUnfollowLive,
+  describeCheckInLive,
+  accountSettingsLive,
   addWatchLive,
   removeWatchLive,
   listWatchesLive,

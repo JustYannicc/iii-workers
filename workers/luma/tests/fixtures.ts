@@ -8,7 +8,6 @@ import { TestClock } from "effect/testing";
 import { implement, serve } from "iii-effect";
 import { layer as keyValueStore } from "iii-effect-adapters/key-value-store";
 
-import { listPending } from "../src/approval.ts";
 import { onChange } from "../src/contracts.ts";
 import type { Change } from "../src/contracts.ts";
 import { webFetch } from "../src/feeds.ts";
@@ -29,23 +28,9 @@ export interface Options {
   readonly web?: (url: string) => WebAnswer;
   /** Whether raising luma::on-change fails this time, as when the engine refuses the call. */
   readonly raiseFails?: () => boolean;
-  /** The calls approval-gate holds, as approval::list-pending lists them; none unless given. */
-  readonly held?: readonly HeldCall[];
   /** The worker's clock, in ms since the epoch; the real clock unless given. */
   readonly now?: number;
 }
-
-/** A call approval-gate holds for a person, with the decision it recorded, if any. */
-export interface HeldCall {
-  readonly session_id: string;
-  readonly function_id: string;
-  readonly arguments_excerpt: unknown;
-  readonly decision?: { readonly outcome: string };
-}
-
-/** The agent's turn calls come from: the harness names its session on each. */
-export const SESSION = "session-1";
-export const fromAgent = { metadata: { __harness_session: SESSION } };
 
 /** The worker with its stand-ins; `raised` collects every luma::on-change, `fetched` every URL. */
 export const luma = (
@@ -63,13 +48,6 @@ export const luma = (
             raised.push(change);
             return change;
           })
-    ),
-    implement(listPending, ({ session_id }) =>
-      Effect.succeed({
-        pending: (options.held ?? []).filter(
-          (record) => record.session_id === session_id
-        ),
-      })
     ),
     implement(webFetch, ({ url }) =>
       Effect.sync(() => {

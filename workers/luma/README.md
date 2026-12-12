@@ -5,10 +5,10 @@
 ## Install
 
 ```sh
-iii call compose::add worker=luma worker=connect
+iii call compose::add worker=luma worker=connect worker=web-sessions
 ```
 
-It also uses iii's stock `web`, `cron` and `state` workers.
+It also uses iii's stock `web`, `cron`, `state`, `browser` and `approval-gate` workers. Put `luma::registration::register`, `luma::registration::buy`, `luma::registration::cancel`, `luma::calendars::follow`, `luma::calendars::unfollow` and `luma::guests::check-in` in approval-gate's `always_ask`, so an agent's call of each waits for the person in every mode.
 
 ## Quickstart
 
@@ -31,6 +31,7 @@ Entry `luma` in iii's configuration worker. Change it with `configuration::set`;
 | `checkEveryMinutes` | `10` | Minutes between two looks for changes; `0` stops looking (`luma::watch::check` still looks when called) |
 | `hostAccounts` | `[]` | Which connected Luma calendars to watch for guests and event changes; empty: the default account, when one is connected |
 | `mostHostedEvents` | `20` | How many events of each hosted calendar, running or to come, a look reads the guests of, soonest first; at most 50 |
+| `quoteMinutes` | `15` | How long a quote from `luma::prepare` holds before the action must be prepared again |
 
 ### Connect a calendar
 
@@ -41,6 +42,10 @@ iii call connect::accounts::link service=luma account=my-calendar secret=secret:
 ```
 
 A key belongs to one calendar, and the account is named after it; a second calendar is a second account. An organization's key, which has no calendar of its own, is not taken.
+
+### Sign in on luma.com
+
+For the guest's side and check-in, the person signs in on luma.com once, on Connect's page, through web-sessions: a private tab opens in iii's Browser app, they enter the code Luma emails them (or use Google or Apple), and press Continue. web-sessions keeps the session; this worker never sees it. When the session lapses, a call fails with `NeedsPerson` and its `fix` says how to sign in again.
 
 ### Connect the person's feed
 
@@ -78,19 +83,24 @@ Luma sends webhooks only to a public address. This worker looks instead: the eng
 
 What a person does in Luma's own app, and where each is done here. A host function takes `account`, the connect name of a Luma calendar, and uses the default account without it.
 
-| Through an API: 9 of this worker's, and Luma's MCP server | Needs another route: 10 | Not possible: 1 |
+| Through an API: 9 of this worker's, and Luma's MCP server | Through Luma's own pages: 11 | Not possible: 1 |
 | --- | --- | --- |
-| **Luma's MCP server, through `mcp-client`:** resolve a link; search public events by keyword, place and date; the person's own events; an event they manage with its settings, hosts, ticket types and counts; a managed calendar's events; guests (filter, search, one guest's registration and tickets); approve, decline, waitlist; invite; change tickets; create and update events; ticket types, coupons, questions, co-hosts; messages to guests (blasts); calendars, contacts, tags, memberships; the person's profile | `luma::registration::form`: the ticket types and the host's questions | `luma::account::change`: the account's email, how it signs in, deleting it; only the person does that, in Luma's settings |
-| `luma::events::cancel`: cancel an event for good, with or without refunds (the server cannot cancel) | `luma::registration::register`: register for a free event, answering the questions |  |
-| `luma::guests::add`: put people on the list as Going with a free ticket, no invitation to accept (the server invites; it does not add) | `luma::registration::quote`: what a paid ticket costs as Luma's checkout shows it (the event, the ticket type, how many, each one's price, the total), under a quote id |  |
-| `luma::calendars::events`: any public calendar's upcoming events, without an account or following it (the server lists only calendars the person manages) | `luma::registration::cancel`: say they are not going |  |
-| `luma::watch::add`, `luma::watch::remove`, `luma::watch::list`, `luma::watch::check`: what is watched for changes; look now | `luma::tickets::mine`: their ticket's status and where to show it; its QR code and ticket key are an entry pass and never come back |  |
-| `luma::on-change`: each change, as an iii event (the server has no changes to observe) | `luma::calendars::follow`, `luma::calendars::unfollow`: subscribe on Luma (`luma::watch::add` tells of new events without it) |  |
-| `luma::watch::tick`: the scheduled look; the engine's cron calls it | `luma::invitations::list`: events they are invited to |  |
-|  | `luma::registration::buy`: buy what a quote describes; it takes the whole quote, buys only once a person allowed that very call in approval-gate (a call held for approval never buys), and refuses with `Changed` if the price or anything else moved |  |
-|  | `luma::guests::check-in`: a host checks a guest in; Luma's API reads check-ins but cannot make one |  |
+| **Luma's MCP server, through `mcp-client`:** resolve a link; search public events by keyword, place and date; the person's own events; an event they manage with its settings, hosts, ticket types and counts; a managed calendar's events; guests (filter, search, one guest's registration and tickets); approve, decline, waitlist; invite; change tickets; create and update events; ticket types, coupons, questions, co-hosts; messages to guests (blasts); calendars, contacts, tags, memberships; the person's profile | `luma::registration::form`: an event's ticket types with their prices and its registration button; no sign-in needed | `luma::account::change`: the account's email, how it signs in, deleting it; only the person does that, in Luma's settings |
+| `luma::events::cancel`: cancel an event for good, with or without refunds (the server cannot cancel) | `luma::prepare`: get an action ready and stop before it changes anything; returns a quote with what the page shows the person is to approve |  |
+| `luma::guests::add`: put people on the list as Going with a free ticket, no invitation to accept (the server invites; it does not add) | `luma::registration::register`: a free ticket (its price must read as free), or asking to join, with answers to the host's questions by their label |  |
+| `luma::calendars::events`: any public calendar's upcoming events, without an account or following it (the server lists only calendars the person manages) | `luma::registration::buy`: a paid ticket, paid with the card or Link saved on Luma; checkout must show the approved total before the click that pays; a payment that waits for the person (3-D Secure) stops with `NeedsPerson` |  |
+| `luma::watch::add`, `luma::watch::remove`, `luma::watch::list`, `luma::watch::check`: what is watched for changes; look now | `luma::registration::cancel`: not going any more |  |
+| `luma::on-change`: each change, as an iii event (the server has no changes to observe) | `luma::tickets::mine`: what the event's page says of their registration, and where the ticket is shown; never its QR code or key |  |
+| `luma::watch::tick`: the scheduled look; the engine's cron calls it | `luma::calendars::follow`, `luma::calendars::unfollow`: subscribe on Luma (`luma::watch::add` tells of new events without it) |  |
+|  | `luma::invitations::list`: events they are invited to |  |
+|  | `luma::guests::check-in`: a host checks a guest in, found by email, on the event's check-in page; Luma's API reads check-ins but cannot make one |  |
 
-The middle column is the guest's side of someone else's event, which neither Luma's API nor its MCP server acts on, and check-in. Each fails with `NeedsAnotherRoute`, naming the route planned (Luma's own pages, signed in as the person through the shared `web-sessions` worker), and sends nothing. The contracts are final, so callers can be written now.
+The middle column is the guest's side of someone else's event, which neither Luma's API nor its MCP server acts on, and check-in. It runs on luma.com's own pages, signed in as the person, through the [`web-sessions`](https://github.com/JustYannicc/iii-workers/tree/main/workers/web-sessions) worker; Luma's private JSON is never called. Every action is two calls:
+
+1. `luma::prepare` with the action (`register`, `buy`, `cancel`, `follow`, `unfollow`, `check-in`) and what it needs runs the action's steps up to what the person is to approve (the event, the ticket, the price; the calendar; the guest) and stops. It returns a quote, those words as `shows`, and for `buy` the total.
+2. The action's own function takes the quote, `shows` and the total, unchanged, so approval-gate's card shows the person exactly them. It acts only on that person's recorded allow of that very call, used once ([`person-approval`](https://github.com/JustYannicc/iii-workers/tree/main/packages/person-approval); `NeedsPersonApproval` otherwise, whether the call was held, let through by a grant or a rule, or in mode `full`). It then runs the same steps again, and web-sessions lets them act only while the page still shows what was approved (`NotAsAgreed` otherwise, with nothing done).
+
+A quote holds for `quoteMinutes` and is used once; words other than the quote's are refused (`QuoteRefused`). Where each step reads and clicks is in `src/pages.ts`, marked by how it is known: the event's page, its ticket card and a calendar's page were seen on Luma's public pages; the registration dialog, checkout, the home page and the check-in page are seen only signed in, so a step there that does not match fails with `PageChanged`, naming the step, and nothing after it runs.
 
 ## Events
 
@@ -111,12 +121,18 @@ Luma emails an invitation file for each event a person registers for, and its fe
 | `UnexpectedAnswer` | Luma answered with something this worker cannot read | For a change, look before sending it again: it may have happened |
 | `FeedUnavailable` | A feed could not be read: iii's web worker is away, or Luma answered with an error or something that is not a calendar | Try again later; check the id |
 | `LookUnavailable` | iii's state worker, which keeps the watch list and what was seen, could not be reached, or another look held it for two minutes | Try again later |
-| `NeedsAnotherRoute` | Luma offers no way to do this through its API | Tell the person; the `route` says what is planned |
+| `NeedsPerson` | The luma.com sign-in lapsed or never happened, or a payment waits for the person (`payment_confirmation`) | Show its `fix`; never retry |
+| `NeedsPersonApproval` | No person allowed exactly this call | Ask in a way the person can approve; nothing was done |
+| `QuoteRefused` | The quote is unknown, used, expired, or the words or total differ from it | Call `luma::prepare` again |
+| `NotAsAgreed` | The page no longer shows what the person approved | Prepare again and show the person what it shows now |
+| `PageChanged`, `UnexpectedPage` | A page is not as `src/pages.ts` expects | The steps need updating; nothing after it ran |
+| `TooFast` | Going on now would be faster than a person | Wait `retry_after_ms` |
+| `OutcomeUnknown` | An action was sent but no answer came back in time: it may have happened | Look with `luma::tickets::mine` (or the calendar's page) before preparing it again |
 | `NotPossible` | Something only the person does to their own account | Tell the person where in Luma |
 
 ## Permissions
 
-A public calendar's events and the watch list may be read by agents without approval, and watching changes only this worker's records. Cancelling an event and adding guests act in the person's name where guests see it and need approval, as do the guest's own actions once they work, `luma::registration::buy` above all, since it spends money; `luma::registration::quote` only prices a ticket. `luma::on-change`, `luma::watch::tick` and `luma::on-config-change` are the engine's to call. See `iii-permissions.yaml`.
+A public calendar's events, the watch list, a registration form, the person's own ticket and invitations may be read by agents without approval, and so may `luma::prepare`, which stops before anything changes; watching changes only this worker's records. Cancelling an event and adding guests act in the person's name where guests see it and need approval. Registering, buying, cancelling a registration, following, unfollowing and checking a guest in act on luma.com in the person's name: each needs the person's own allow of that very call, which approval-gate's `always_ask` asks for and `person-approval` checks; `luma::registration::buy` spends money. `luma::on-change`, `luma::watch::tick` and `luma::on-config-change` are the engine's to call. See `iii-permissions.yaml`.
 
 ## Observability
 
@@ -132,6 +148,8 @@ Each invocation is one wide event in the engine's logs, with the event id, count
 | `src/feeds.ts`, `src/ics.ts` | The feeds, and reading iCal |
 | `src/changes.ts`, `src/record.ts` | What counts as a change; what a look keeps, and comparing and raising one source |
 | `src/look.ts`, `src/hosted.ts`, `src/watch.ts` | One look at every source; a hosted calendar's look; the watch list, the schedule and `luma::on-change` |
-| `src/routes.ts` | What needs another route, and what is not possible |
+| `src/site.ts`, `src/pages.ts` | luma.com as web-sessions knows it; every step taken on its pages, each marked seen or inferred |
+| `src/run.ts`, `src/reads.ts` | One run through web-sessions and reading its results; the registration form, the person's ticket, invitations |
+| `src/routes.ts`, `src/describe.ts` | `luma::prepare` and the actions it prepares, spent on a person's allow; the line approval-gate shows the person; what is not possible |
 | `src/settings.ts` | The settings |
-| `tests/` | The handlers against stand-ins for connect, iii's web worker and state |
+| `tests/` | The handlers against stand-ins for connect, iii's web worker, state, web-sessions and approval-gate |

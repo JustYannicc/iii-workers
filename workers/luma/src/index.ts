@@ -7,6 +7,7 @@ import { functions } from "./functions.ts";
 import { SCOPE } from "./record.ts";
 import { feed, service } from "./service.ts";
 import { settings } from "./settings.ts";
+import { luma } from "./site.ts";
 
 // The SDK copies every function's input and output into the engine's traces, which anyone who
 // can read traces sees. This worker returns guest lists, emails and the person's own events, so it
@@ -28,6 +29,7 @@ runMain(
       Layer.provide([settings.layer, keyValueStore({ scope: SCOPE })])
     ),
     service.registered,
-    feed.registered
+    feed.registered,
+    luma.registered
   ).pipe(Layer.provide(worker))
 );

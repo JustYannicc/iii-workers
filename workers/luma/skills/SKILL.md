@@ -1,14 +1,14 @@
 ---
 name: luma
 description: >-
-  Changes on Luma (luma.com) as iii events, for automations: a new event on a watched calendar, a new time or place, a cancellation, registration opening, a place freeing on a full event, a guest registering or checking in at a hosted event. Also any public Luma calendar's events without an account, cancelling a hosted event, and adding guests directly. Use it to start an automation when something changes on Luma; for reading and managing events and guests, use Luma's own MCP server.
+  Changes on Luma (luma.com) as iii events, for automations: a new event on a watched calendar, a new time or place, a cancellation, registration opening, a place freeing on a full event, a guest registering or checking in at a hosted event. Also the person's own actions on luma.com, each after they allow exactly what the page shows: registering, buying a ticket, cancelling, following a calendar, checking a guest in; and any public calendar's events, cancelling a hosted event, adding guests directly. Use it to start an automation when something changes on Luma, or to act as the person there; for reading and managing events and guests, use Luma's own MCP server.
 ---
 
 # luma
 
 This worker is Luma's changes, and what Luma's own MCP server (brought in through `mcp-client` as `mcp::<server>::<tool>`) does not do. That server resolves links, searches public events, lists the person's events, and reads and manages events, guests, approvals, invitations, ticket types, messages and contacts: use it for those. This worker raises `luma::on-change`, reads any public calendar, cancels events and adds guests, with a Luma calendar's API key connected through `connect` (Luma gives keys to calendars on Luma Plus).
 
-It needs `connect` and iii's `web`, `cron` and `state` workers on the same engine.
+It needs `connect`, `web-sessions` and iii's `web`, `cron`, `state`, `browser` and `approval-gate` workers on the same engine.
 
 ## When to Use
 
@@ -16,13 +16,16 @@ It needs `connect` and iii's `web`, `cron` and `state` workers on the same engin
 - What a public calendar has coming up, without following it or any account: `luma::calendars::events`.
 - A host cancels an event for good: `luma::events::cancel`, with `refund` for a paid event.
 - A host puts people straight on the guest list as Going, with a free ticket: `luma::guests::add`. To invite them instead, use Luma's MCP server.
-- A function fails with `NeedsAnotherRoute`: Luma offers no way to do it through its API or MCP server yet; tell the person what it says rather than trying another way.
+- A person wants to register, buy a ticket, cancel, follow or unfollow a calendar, or check a guest in: call `luma::prepare` with the `action`, then the action's own function with the `quote`, `shows` and `total` it returned, unchanged. The person approves exactly those words; tell them what `shows` says before calling.
+- What an event offers before registering (ticket types, prices, whether it is a waitlist): `luma::registration::form`, no sign-in needed. Their own registration: `luma::tickets::mine`; invitations: `luma::invitations::list`.
 - `AccountNotFound` or `SignInRequired`: give the person the `sign_in_url` it carries; only they connect a key.
 
 ## Boundaries
 
-- Registering, buying a ticket, cancelling a registration, the person's own ticket, following a calendar, invitations and check-in fail with `NeedsAnotherRoute` until a signed-in route to luma.com lands. Never work around them.
-- Buying is two calls: `luma::registration::quote` prices the ticket, and `luma::registration::buy` takes that whole quote, spends the money only once a person allowed that very call, and refuses with `Changed` if anything moved.
+- An action acts only on the person's own allow of that very call (`NeedsPersonApproval` otherwise) and only while the page still shows what they approved (`NotAsAgreed`: prepare again and show them). A quote is used once and expires (`QuoteRefused`: prepare again).
+- `NeedsPerson`: show its `fix` (sign in on luma.com again, or confirm a payment) and never retry.
+- `luma::registration::buy` spends money with the card or Link saved on Luma, and checkout must show the approved total before it pays. `luma::registration::register` takes only a ticket whose price reads as free. Check-in names the guest by email.
+- `OutcomeUnknown`: the action was sent but no answer came; look with `luma::tickets::mine` before preparing it again, never retry blindly.
 - `luma::tickets::mine` never returns the ticket's QR code or key: they are an entry pass.
 - `luma::events::cancel` deletes the event and tells every guest.
 - Changes are looked for every `checkEveryMinutes` (10 by default), not as they happen. The first look at a source only remembers it. A watched event's watch ends when the event has ended or is gone.
@@ -37,7 +40,9 @@ It needs `connect` and iii's `web`, `cron` and `state` workers on the same engin
 - `luma::calendars::events` — a public calendar's upcoming events, from its public feed.
 - `luma::events::cancel` — cancel a hosted event for good.
 - `luma::guests::add` — put people on a hosted event's list with a free ticket.
-- `luma::registration::form`, `luma::registration::register`, `luma::registration::quote`, `luma::registration::buy`, `luma::registration::cancel`, `luma::tickets::mine`, `luma::calendars::follow`, `luma::calendars::unfollow`, `luma::invitations::list`, `luma::guests::check-in` — the guest's own actions and check-in; each refuses with `NeedsAnotherRoute` for now.
+- `luma::registration::form`, `luma::tickets::mine`, `luma::invitations::list` — what an event offers; the person's registration; their invitations.
+- `luma::prepare` — get an action ready and stop before it acts: a quote with what the page shows.
+- `luma::registration::register`, `luma::registration::buy`, `luma::registration::cancel`, `luma::calendars::follow`, `luma::calendars::unfollow`, `luma::guests::check-in` — the action, on a quote from `luma::prepare`, after the person allowed it.
 - `luma::account::change` — the account's email, sign-in or deletion; always `NotPossible`.
 
 ## Observing events
