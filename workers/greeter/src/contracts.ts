@@ -68,6 +68,8 @@ export const welcome = defineFunction({
   id: "greeter::welcome",
   input: Name,
   output: Message,
+  // It changes nothing either; a function that does says in whose name (`onBehalf`).
+  readOnly: true,
 });
 
 export const compose = defineFunction({
@@ -75,7 +77,10 @@ export const compose = defineFunction({
     "Asks a model, through the engine's model router, for a one-line greeting for the given name.",
   error: Schema.Union([BlankName, NoModel, ModelFailed]),
   id: "greeter::compose",
-  // Not readOnly although it changes nothing: every call spends tokens.
+  // Not readOnly although it changes nothing: every call spends the deployment's tokens. So it
+  // says in whose name it acts: nobody else's. It sends nothing to anyone and costs the person
+  // nothing.
   input: Name,
+  onBehalf: "nobody_else",
   output: Message,
 });

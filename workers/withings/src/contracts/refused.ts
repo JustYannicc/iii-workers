@@ -7,6 +7,11 @@
 import { Schema } from "effect";
 import { LocalDate, NotOffered, NotPossible } from "health/backend";
 import { defineFunction } from "iii-effect/contract";
+import {
+  describeContract,
+  describeId,
+  NeedsPersonApproval,
+} from "person-approval/contract";
 
 import { account, optional } from "./shared.ts";
 
@@ -101,6 +106,8 @@ export const addMeasure = defineFunction({
     value: Schema.Finite,
   }),
   output: Schema.Struct({ group: Schema.Int }),
+  // The person's own record. It refuses (NotPossible or NotOffered) today.
+  onBehalf: "nobody_else",
 });
 
 export const setGoals = defineFunction({
@@ -115,6 +122,8 @@ export const setGoals = defineFunction({
     weight_kg: optional(Schema.Finite, "The target weight."),
   }),
   output: Schema.Struct({ changed: Schema.Boolean }),
+  // The person's own goals. It refuses (NotPossible or NotOffered) today.
+  onBehalf: "nobody_else",
 });
 
 export const workoutRoute = defineFunction({
@@ -148,16 +157,30 @@ export const watchChanges = defineFunction({
   id: "withings::changes::watch",
   input: Schema.Struct({ account }),
   output: Schema.Struct({ watching: Schema.Boolean }),
+  // A callback to this engine; it reaches nobody else. It refuses (NotPossible or NotOffered) today.
+  onBehalf: "nobody_else",
 });
 
+/**
+ * Sharing with a doctor or a family member reaches another person (`onBehalf: "sends"`), so once
+ * a route exists it runs only on the person's approval of exactly that call. No route does today:
+ * it refuses first (`refuses`), and keeps its describe line for when one does.
+ */
 export const share = defineFunction({
+  approvalDescribe: describeId({ id: "withings::shares::create" }),
   description:
     "Sharing a person's Withings data with a doctor or a family member, as Withings' app lets a person do. Withings' public API shares nothing with anyone, so this always fails with NotPossible saying where a person does it.",
-  error: NotPossible,
+  error: Schema.Union([NotPossible, NeedsPersonApproval]),
   id: "withings::shares::create",
   input: Schema.Struct({ account }),
+  onBehalf: "sends",
   output: Schema.Struct({ shared: Schema.Boolean }),
+  refuses:
+    "Withings' public API shares nothing with anyone: an app reaches only what the person's own sign-in grants it.",
 });
+
+/** What the person approving a share would read; approval-gate calls it. It changes nothing. */
+export const describeShare = describeContract(share);
 
 export const exportData = defineFunction({
   description:
@@ -176,4 +199,6 @@ export const setReminders = defineFunction({
   id: "withings::reminders::set",
   input: Schema.Struct({ account }),
   output: Schema.Struct({ changed: Schema.Boolean }),
+  // Reminders to the person themselves, on their own account. It refuses (NotPossible or NotOffered) today.
+  onBehalf: "nobody_else",
 });

@@ -100,6 +100,7 @@ export const decide = defineFunction({
   id: "rules::decide",
   input: DecideInput,
   output: Decision,
+  readOnly: true,
 });
 
 export interface GuardOptions {

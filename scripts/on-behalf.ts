@@ -1,9 +1,19 @@
 // A function that acts in a person's name keeps to `person-approval` (AGENTS.md): one that spends
 // or sends to someone else runs only on the person's approval of exactly that call, and one that
 // sends to the person themselves takes the recipient from their account. The contract says which
-// (`onBehalf`), and the handler's source has to match it. Pure, so the rule is tested without a
-// worker on disk; check-worker.ts reads the workers.
+// (`onBehalf`), and the handler's source has to match it. Every function that changes something
+// says which, `nobody_else` included; the writes on main before that rule are held by the ratchet
+// in on-behalf-ratchet.ts. Pure, so the rules are tested without a worker on disk; check-worker.ts
+// reads the workers.
 import type { OnBehalf } from "../packages/iii-effect/src/contract.ts";
+import {
+  ACTING,
+  beforeApproval,
+  codeOnly,
+  escape,
+  handlersOf,
+  reachesOut,
+} from "./handler-source.ts";
 
 /** A function as this rule reads it: its export name in `src/contracts.ts` and its contract. */
 export interface ActsFor {
@@ -11,14 +21,21 @@ export interface ActsFor {
   readonly name: string;
   readonly id: string;
   readonly onBehalf: OnBehalf | undefined;
+  /** Why it cannot act yet, for a spend or send whose route is not built (`refuses`). */
+  readonly refuses: string | undefined;
+  /** It changes nothing (`readOnly: true`), so it needs no mark. */
+  readonly readOnly: boolean;
+  /**
+   * An event (`private`): only its own worker may call it. The one exemption from saying whom a
+   * write acts for; `internal` and `visibility` hide a function from listings, they control no
+   * access.
+   */
+  readonly event: boolean;
   /** Whether it names a describe function (`approvalDescribe`). */
   readonly describes: boolean;
   /** Its failures' JSON Schema, as text: where a failure's tag shows. */
   readonly errors: string;
 }
-
-const escape = (text: string) =>
-  text.replaceAll(/[$()*+.?[\\\]^{|}]/gu, "\\$&");
 
 /** Whether `source` calls `fn(name…` or `fn(name.id…`, across line breaks. */
 const calls = (source: string, fns: readonly string[], name: string) =>
@@ -29,17 +46,110 @@ const calls = (source: string, fns: readonly string[], name: string) =>
 
 const APPROVAL = ["requirePersonApproval", "spend"];
 
-/** The source of the handler `implement(<name>, …)` defines, up to the next `implement(`. */
-const handlerOf = (source: string, name: string) => {
-  const start = new RegExp(`\\bimplement\\(\\s*${escape(name)}\\b`, "u").exec(
-    source
-  );
-  if (start === null) {
-    return "";
+/** The marks that run only on a person's approval of exactly the call. */
+const ASKS = new Set<OnBehalf | undefined>([
+  "spends",
+  "sends",
+  "acts_physically",
+]);
+
+/** The marks that take a write off the baseline without a declared exit: it says it sends, spends or acts. */
+export const SAYS_IT_ACTS = new Set<OnBehalf | undefined>([
+  ...ASKS,
+  "sends_to_person",
+]);
+
+/**
+ * A spend, send or physical act asks first: in every handler `implement(<name>, …)` defines, the
+ * approval (`requirePersonApproval(<name>)` or a quote store's `spend(<name>, …)`) comes before
+ * anything that reaches anyone. Before it, a handler may only take and write the wide-event logger,
+ * log through Effect, bind consts from the input and decode the input (`beforeApproval`). It reads
+ * the handler's own text, so what a helper does out of sight is not seen.
+ */
+const approvalProblems = (fn: ActsFor, source: string): string[] => {
+  if (fn.refuses !== undefined) {
+    return [];
   }
-  const rest = source.slice(start.index + start[0].length);
-  const next = rest.search(/\bimplement\(/u);
-  return next === -1 ? rest : rest.slice(0, next);
+  const handlers = handlersOf(source, fn.name);
+  // The approval call itself: `requirePersonApproval(<name>` or `<store>.spend(<name>`.
+  const asks = new RegExp(
+    `^(?:[\\w$]+\\.)*(?:${APPROVAL.join("|")})\\(\\s*${escape(fn.name)}(?:\\.id)?\\b`,
+    "u"
+  );
+  if (handlers.length === 0) {
+    return [
+      `${fn.id} is marked onBehalf: "${fn.onBehalf}", but no handler implement(${fn.name}, …) is in its source. Fix: serve it with implement(${fn.name}, …) starting with \`yield* requirePersonApproval(${fn.name})\` (person-approval)`,
+    ];
+  }
+  return handlers.flatMap((handler) => {
+    const wrong = beforeApproval(handler, asks, codeOnly(source));
+    if (wrong === undefined) {
+      return [];
+    }
+    const acted =
+      wrong.kind === "acts"
+        ? ACTING.find(([, pattern]) => pattern.test(wrong.text))
+        : undefined;
+    let what = "it never asks";
+    if (wrong.kind === "swallows") {
+      what = `it recovers the refusal with \`${wrong.text}\`, so a refused call would go on`;
+    } else if (wrong.kind === "acts") {
+      what =
+        acted === undefined
+          ? `it does \`${wrong.text}\` first`
+          : `it reaches out (${acted[0]}) first: \`${wrong.text}\``;
+    }
+    return [
+      `${fn.id} is marked onBehalf: "${fn.onBehalf}", but its handler (implement(${fn.name}, …)) does not ask for the person's approval first; ${what}. Before the approval a handler may only take and write the wide-event logger, log through Effect, bind consts from the input and decode the input, and nothing may recover a refused approval (tap… may note it). Fix: make \`yield* requirePersonApproval(${fn.name})\` (or a quote store's spend(${fn.name}, …)) come before anything else (person-approval); while its route is not built and it answers a refusal first, say why in its contract with refuses: "…" instead`,
+    ];
+  });
+};
+
+/**
+ * A function that says it refuses only refuses: every handler of it is person-approval's
+ * `refusing(<contract>, …)`, what it is given reaches nothing, and nothing asks for the person's
+ * approval of it anywhere, which would never run.
+ */
+const refusingProblems = (
+  fn: ActsFor,
+  source: string,
+  approves: boolean
+): string[] => {
+  if (fn.refuses === undefined) {
+    return [];
+  }
+  const name = escape(fn.name);
+  const served = [
+    ...source.matchAll(new RegExp(`\\bimplement\\(\\s*${name}\\b`, "gu")),
+  ].length;
+  const byRefusing = [
+    ...source.matchAll(
+      new RegExp(
+        `\\bimplement\\(\\s*${name}\\s*,\\s*refusing\\(\\s*${name}\\b`,
+        "gu"
+      )
+    ),
+  ].length;
+  const found = [...new Set(handlersOf(source, fn.name).flatMap(reachesOut))];
+  const elsewhere =
+    approves &&
+    !found.includes("requirePersonApproval(") &&
+    !found.includes("spend(")
+      ? [`requirePersonApproval(${fn.name}) or spend(${fn.name}, …) elsewhere`]
+      : [];
+  const all = [...found, ...elsewhere];
+  return [
+    ...(served > 0 && byRefusing === served
+      ? []
+      : [
+          `${fn.id} says it refuses (${JSON.stringify(fn.refuses)}), but ${served === 0 ? "no handler serves it" : `a handler of it is not refusing(${fn.name}, …)`}. Fix: \`implement(${fn.name}, refusing(${fn.name}, (input) => new <Refusal>({ … })))\` with refusing from person-approval; or drop refuses and ask for the person's approval with \`yield* requirePersonApproval(${fn.name})\``,
+        ]),
+    ...(all.length === 0
+      ? []
+      : [
+          `${fn.id} says it refuses (${JSON.stringify(fn.refuses)}), but its handler (implement(${fn.name}, …)) reaches out: ${all.join(", ")}. Fix: refuse before anything else, with nothing but the refusal in the handler; or drop refuses and ask for the person's approval with \`yield* requirePersonApproval(${fn.name})\``,
+        ]),
+  ];
 };
 
 /** The problems of the functions of one worker, given all of its source but the contracts. */
@@ -48,14 +158,11 @@ export const onBehalfProblems = (
   source: string
 ): string[] =>
   functions.flatMap((fn) => {
-    const approves = calls(source, APPROVAL, fn.name);
-    if (fn.onBehalf === "spends" || fn.onBehalf === "sends") {
+    const approves = calls(codeOnly(source), APPROVAL, fn.name);
+    if (ASKS.has(fn.onBehalf)) {
       return [
-        ...(approves
-          ? []
-          : [
-              `${fn.id} is marked onBehalf: "${fn.onBehalf}", but no handler calls requirePersonApproval(${fn.name}) or a quote store's spend(${fn.name}, …). Fix: start its handler with \`yield* requirePersonApproval(${fn.name})\` (person-approval)`,
-            ]),
+        ...approvalProblems(fn, source),
+        ...refusingProblems(fn, source, approves),
         ...(fn.errors.includes("NeedsPersonApproval")
           ? []
           : [
@@ -69,15 +176,25 @@ export const onBehalfProblems = (
       ];
     }
     if (fn.onBehalf === "sends_to_person") {
-      return /\bthePerson\(/u.test(handlerOf(source, fn.name))
+      const handlers = handlersOf(source, fn.name);
+      return handlers.length > 0 &&
+        handlers.every((handler) => /\bthePerson\(/u.test(handler))
         ? []
         : [
-            `${fn.id} is marked onBehalf: "sends_to_person", but its handler (implement(${fn.name}, …)) does not call thePerson. Fix: send to \`(yield* thePerson({ service })).id\`, never to a recipient from its arguments (person-approval)`,
+            `${fn.id} is marked onBehalf: "sends_to_person", but a handler (implement(${fn.name}, …)) does not call thePerson. Fix: send to \`(yield* thePerson({ service })).id\`, never to a recipient from its arguments (person-approval)`,
           ];
     }
     return approves
       ? [
-          `${fn.id} asks for a person's approval but is not marked. Fix: onBehalf: "spends" or "sends" in its contract`,
+          `${fn.id} asks for a person's approval but is not marked "spends", "sends" or "acts_physically". Fix: that mark in its contract`,
         ]
       : [];
   });
+
+/** The ids of the functions an agent can reach that change something and say nothing of whom for. */
+export const unmarkedWrites = (functions: readonly ActsFor[]): string[] =>
+  functions
+    .flatMap((fn) =>
+      fn.onBehalf === undefined && !fn.readOnly && !fn.event ? [fn.id] : []
+    )
+    .toSorted();

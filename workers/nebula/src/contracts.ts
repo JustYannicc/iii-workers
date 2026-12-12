@@ -327,6 +327,8 @@ export const changeMembership = defineFunction({
     )
   ),
   onBehalf: "spends",
+  refuses:
+    "Nothing serves the membership route yet: it needs the person's signed-in Nebula web session",
   output: Membership,
 });
 

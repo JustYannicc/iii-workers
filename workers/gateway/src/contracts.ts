@@ -164,6 +164,7 @@ export const status = defineFunction({
     usageStatistics: Schema.Boolean,
     version: Schema.optionalKey(Schema.String),
   }),
+  readOnly: true,
 });
 
 export const accountsList = defineFunction({
@@ -177,6 +178,7 @@ export const accountsList = defineFunction({
     instance: Schema.String,
     observedAt: Instant,
   }),
+  readOnly: true,
 });
 
 export const modelsList = defineFunction({
@@ -197,6 +199,7 @@ export const modelsList = defineFunction({
       })
     ),
   }),
+  readOnly: true,
 });
 
 export const usageRead = defineFunction({
@@ -211,4 +214,5 @@ export const usageRead = defineFunction({
     instance: Schema.String,
     observedAt: Instant,
   }),
+  readOnly: true,
 });

@@ -84,20 +84,45 @@ export interface FunctionSpec<I, O, E> {
   readonly approvalDescribe?: string | undefined;
   /** What it does in a person's name; see `OnBehalf` and `person-approval`. */
   readonly onBehalf?: OnBehalf | undefined;
+  /**
+   * Why a function marked `spends`, `sends` or `acts_physically` cannot act yet: it answers its refusal before asking
+   * the person, so its handler calls no `requirePersonApproval`. Removing it makes the call required.
+   */
+  readonly refuses?: string | undefined;
   /** Plumbing nobody looks up: the engine's default listings leave it out (`metadata: { internal: true }`). */
   readonly internal?: boolean | undefined;
 }
 
 /**
  * What a function does in a person's name, for `person-approval` and `pnpm check:worker`:
- * `spends` their money, `sends` something to someone else as them, or `sends_to_person`, to the
- * person themselves at the account's own address. The first two run only on a person's approval
- * of exactly that call (`requirePersonApproval`); the third takes its recipient from the account
- * (`thePerson`), never from an argument.
+ * `spends` their money, `sends` something to someone else as them, `acts_physically` in the
+ * world (a lock, a heater, a garage door), `sends_to_person`, to the person themselves at the
+ * account's own address, or `nobody_else`: it changes only the person's own things or the
+ * worker's own state, costs nothing and reaches nobody else. The first three run only on a
+ * person's approval of exactly that call (`requirePersonApproval`); `sends_to_person` takes its
+ * recipient from the account (`thePerson`), never from an argument.
  */
-export type OnBehalf = "spends" | "sends" | "sends_to_person";
+export type OnBehalf =
+  | "spends"
+  | "sends"
+  | "acts_physically"
+  | "sends_to_person"
+  | "nobody_else";
 
-const ON_BEHALF: readonly OnBehalf[] = ["spends", "sends", "sends_to_person"];
+const ON_BEHALF: readonly OnBehalf[] = [
+  "spends",
+  "sends",
+  "acts_physically",
+  "sends_to_person",
+  "nobody_else",
+];
+
+/** The marks that run only on a person's approval of exactly the call. */
+const ASKS_APPROVAL = new Set<OnBehalf | undefined>([
+  "spends",
+  "sends",
+  "acts_physically",
+]);
 
 /**
  * The guard declaration as the package keeps it. `facts` is a method so a contract of any input
@@ -224,10 +249,17 @@ export const defineFunction = <I, O, E = never>(spec: {
    */
   readonly approvalDescribe?: string | undefined;
   /**
-   * What it does in a person's name: `spends` money, `sends` to someone else, or
-   * `sends_to_person`. See `OnBehalf`; `pnpm check:worker` holds the handler to it.
+   * What it does in a person's name: `spends` money, `sends` to someone else, `acts_physically`,
+   * `sends_to_person`, or `nobody_else` (changes only the person's own things or the worker's own state, costs
+   * nothing, reaches nobody else). See `OnBehalf`; `pnpm check:worker` holds the handler to it.
    */
   readonly onBehalf?: OnBehalf | undefined;
+  /**
+   * For `onBehalf: "spends"`, `"sends"` or `"acts_physically"` whose route is not built yet: why it cannot act, in a few
+   * words. Its handler answers its refusal before asking the person, and calls no
+   * `requirePersonApproval`; it keeps its `NeedsPersonApproval` failure and describe line.
+   */
+  readonly refuses?: string | undefined;
   /**
    * Plumbing: the target of an observer or a route, or a hook such as `<worker>::on-config-change`.
    * The engine's default listings (`engine::functions::list`) leave it out, as iii's own workers
@@ -247,12 +279,22 @@ export const defineFunction = <I, O, E = never>(spec: {
   if (spec.onBehalf !== undefined && !ON_BEHALF.includes(spec.onBehalf)) {
     throw new Error(`${spec.id}: onBehalf is one of ${ON_BEHALF.join(", ")}`);
   }
+  if (spec.refuses !== undefined) {
+    if (!ASKS_APPROVAL.has(spec.onBehalf)) {
+      throw new Error(
+        `${spec.id}: refuses is only for a function marked onBehalf: "spends", "sends" or "acts_physically"`
+      );
+    }
+    if (spec.refuses.trim() === "") {
+      throw new Error(`${spec.id}: refuses needs the reason it cannot act yet`);
+    }
+  }
   assertFinite(`${spec.id} input`, spec.input);
   assertFinite(`${spec.id} output`, spec.output);
   if (spec.error !== undefined) {
     assertFinite(`${spec.id} error`, spec.error);
   }
-  return {
+  const contract: FunctionSpec<I, O, E> = {
     description: spec.description,
     error: spec.error,
     guarding: guardSpec(spec.id, spec.guard, spec.guarding),
@@ -278,6 +320,10 @@ export const defineFunction = <I, O, E = never>(spec: {
     ...(spec.onBehalf === undefined ? {} : { onBehalf: spec.onBehalf }),
     ...(internal === true ? { internal } : {}),
   };
+  // Only a spend or send that cannot act yet carries why.
+  return spec.refuses === undefined
+    ? contract
+    : { ...contract, refuses: spec.refuses };
 };
 
 /** "Anything but null": how Effect writes a struct without fields, with any annotations beside. */

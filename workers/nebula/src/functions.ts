@@ -4,7 +4,7 @@
 import { Effect, Layer } from "effect";
 import { EvlogLogger, guard, implement, serve } from "iii-effect";
 import type { FunctionSpec } from "iii-effect/contract";
-import { implementDescription, requirePersonApproval } from "person-approval";
+import { implementDescription, refusing } from "person-approval";
 import { backendContracts, versionLive } from "watching/backend";
 
 import {
@@ -30,7 +30,7 @@ const refused = (
   input: { readonly account?: string | undefined },
   refusal: Refusal
 ) =>
-  Effect.gen(function* refusing() {
+  Effect.gen(function* refusedCall() {
     const log = yield* EvlogLogger;
     const { include_podcasts } = yield* settings.get;
     log.set({
@@ -86,10 +86,17 @@ export const nebulaLive = [
  * Changing the membership spends money, and nothing serves its route: it refuses with NotOffered
  * at once, naming the route, before anything is asked of approval-gate, so no allow is spent.
  */
-export const changeMembershipLive = implement(changeMembership, (input) =>
-  refused(input, refusals.membershipChange).pipe(
-    // Unreachable: the line check:worker requires of an onBehalf handler.
-    Effect.tap(() => requirePersonApproval(changeMembership))
+export const changeMembershipLive = implement(
+  changeMembership,
+  refusing(
+    changeMembership,
+    () =>
+      new NotOffered({
+        capability: refusals.membershipChange.capability,
+        reason: reasonFor(refusals.membershipChange),
+        route: ROUTE,
+        service: "nebula",
+      })
   )
 );
 

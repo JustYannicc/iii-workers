@@ -11,7 +11,7 @@
 import { createHash } from "node:crypto";
 
 import { Effect } from "effect";
-import { implement } from "iii-effect";
+import { EvlogLogger, implement } from "iii-effect";
 
 import { cartId } from "./cart.ts";
 import {
@@ -227,7 +227,10 @@ const PARTS: Readonly<Record<keyof Quote, Changed["what"][number]>> = {
 
 export const placeOrderLive = implement(placeOrder, (input) =>
   Effect.gen(function* place() {
-    yield* note({ quote: input.quote, total: input.total });
+    // What is about to be spent goes on the wide event first, so a refused spend still says what
+    // was refused; only the logger runs before the person's approval.
+    const log = yield* EvlogLogger;
+    log.set({ checkout: { quote: input.quote, total: input.total } });
     const { account, ...quote } = input;
     const found = yield* spend(placeOrder.id, input, quote, PARTS);
     const kept: Approved = {

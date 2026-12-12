@@ -38,4 +38,6 @@ export const confirmMeasures = defineFunction({
     group: Schema.Int,
     theirs: Schema.Boolean,
   }),
+  // Changes only the person's own Withings record.
+  onBehalf: "nobody_else",
 });

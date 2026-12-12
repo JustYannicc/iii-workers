@@ -275,6 +275,7 @@ export const status = defineFunction({
   id: "media::status",
   input: Schema.Struct({}),
   output: Schema.Struct({ abilities: Schema.Array(Ability) }),
+  readOnly: true,
 });
 
 /** A job's progress or end. Raised by the worker alone; observe it. */

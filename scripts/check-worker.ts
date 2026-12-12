@@ -5,19 +5,28 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
 
-import {
-  jsonFormat,
-  registration,
-} from "../packages/iii-effect/src/contract.ts";
-import type { AnySpec } from "../packages/iii-effect/src/contract.ts";
+import { registration } from "../packages/iii-effect/src/contract.ts";
 import { configChangeId, uiContentId } from "../packages/iii-effect/src/ids.ts";
 import { viewReaderId } from "../packages/iii-effect/src/view-spec.ts";
 import { tsFiles } from "./contract-imports.ts";
 import { lintDirectiveProblems } from "./lint-directives.ts";
-import { onBehalfProblems } from "./on-behalf.ts";
+import { readBaseline } from "./on-behalf-baseline.ts";
+import {
+  BASELINE_FILE,
+  baselineProblems,
+  goneWorkers,
+  listedIn,
+  sendsOrSpendsCount,
+} from "./on-behalf-ratchet.ts";
+import { onBehalfProblems, unmarkedWrites } from "./on-behalf.ts";
 import { LAYER_NOUNS, STOCK } from "./templates.ts";
+import {
+  actsFor,
+  definedOutside,
+  isInternal,
+  namedContracts,
+} from "./worker-contracts.ts";
 import { readmeProblems, skillProblems, unknownIds } from "./worker-docs.ts";
 import {
   engineRange,
@@ -52,20 +61,8 @@ const REQUIRED = [
   "src/index.ts",
 ];
 
-/** A contract as `defineFunction` returns it. */
-const isSpec = (value: unknown): value is AnySpec =>
-  isRecord(value) &&
-  typeof value.id === "string" &&
-  typeof value.description === "string" &&
-  "input" in value &&
-  "output" in value &&
-  "json" in value;
-
-const isInternal = (where: unknown) =>
-  isRecord(where) &&
-  Object.entries(where).some(
-    ([key, value]) => key === "internal" && value === true
-  );
+// The writes that said nothing of whom they act for before every write had to.
+const baseline = readBaseline();
 
 /** A function iii-effect registers for the worker rather than its contracts. */
 const hook = (id: string): Registered => ({
@@ -115,24 +112,10 @@ const checkWorker = async (folder: string): Promise<string[]> => {
   // The worker's name is its folder, so contracts and the hooks iii-effect builds share one prefix.
   const prefixes = [name];
 
-  const contracts: unknown = await import(
-    pathToFileURL(path.join(dir, "src/contracts.ts")).href
-  );
-  // Every contract the file defines is the worker's: other workers' contracts are imported where
-  // they are called, never re-exported here.
-  const named = Object.entries(isRecord(contracts) ? contracts : {}).flatMap(
-    ([exported, value]) => (isSpec(value) ? [{ exported, spec: value }] : [])
-  );
+  const named = await namedContracts(dir);
   const specs = named.map(({ spec }) => spec);
   // What acts in a person's name keeps to person-approval: the contract's mark against the source.
-  const actsFor = named.map(({ exported, spec }) => ({
-    errors:
-      spec.error === undefined ? "" : JSON.stringify(jsonFormat(spec.error)),
-    describes: spec.approvalDescribe !== undefined,
-    id: spec.id,
-    name: exported,
-    onBehalf: spec.onBehalf,
-  }));
+  const acts = named.map(actsFor);
   const source = tsFiles(path.join(dir, "src"))
     .filter((file) => !file.endsWith(`${path.sep}contracts.ts`))
     .map((file) => readFileSync(file, "utf-8"))
@@ -185,7 +168,17 @@ const checkWorker = async (folder: string): Promise<string[]> => {
     ...naming,
     ...manifestProblems(read("iii.worker.yaml"), pkg, engineRange(sdk)),
     ...functionProblems(registered, prefixes),
-    ...onBehalfProblems(actsFor, source),
+    ...onBehalfProblems(acts, source),
+    // A contract defined elsewhere and served would escape every on-behalf rule.
+    ...definedOutside(
+      tsFiles(path.join(dir, "src")).map((file) => ({
+        file: path.relative(dir, file),
+        source: readFileSync(file, "utf-8"),
+      })),
+      name,
+      new Set(known.map((fn) => fn.id))
+    ),
+    ...baselineProblems(unmarkedWrites(acts), listedIn(baseline, folder)),
     ...permissionProblems(read("iii-permissions.yaml"), known, reloadHook),
     ...skillProblems(skill, name, registered),
     ...readmeProblems(readme, name),
@@ -224,11 +217,19 @@ const results = await Promise.all(
     return found.map((problem) => `workers/${folder}: ${problem}`);
   })
 );
-// Across the repository, not one worker: lint directives a formatter may have pushed down.
+// Across the repository, not one worker: lint directives a formatter may have pushed down, and
+// baseline entries for workers that are gone.
 const problems = [
   ...results.flat(),
-  ...(given.length > 0 ? [] : lintDirectiveProblems(root)),
+  ...(given.length > 0
+    ? []
+    : [...lintDirectiveProblems(root), ...goneWorkers(baseline, folders)]),
 ];
+// On every run: the writes on main that reach another person or spend money and still say nothing
+// of it, which run on a plain guard until their workers mark them.
+console.log(
+  `${sendsOrSpendsCount(baseline)} unmarked writes send to another person or spend money: ${BASELINE_FILE}, sendsOrSpends.`
+);
 for (const problem of problems) {
   console.error(problem);
 }
