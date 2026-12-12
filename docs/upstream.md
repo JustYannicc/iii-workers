@@ -618,6 +618,12 @@ Status: **withdrawn**. A duplicate of “a receipt for a person's allow, spent o
 
 A function that spends money (`migros::checkout::place`) wants to run only when a person allowed that very call, not merely because the gate let it through. Today nothing tells it: the harness puts only the session on the released call, and `approval::resolve` calls `harness::function::resolve` first, then deletes the record, then emits `approval::on-pending-resolved` (`approval-gate/src/functions/resolve.rs`), so the event comes after the call has run. The pending record does still exist while the released call runs, but it looks the same whether the person has decided or not. The change: before releasing an allowed call, `resolve` stores `decision: { outcome: "allow", decided_at }` on the record (and compares the stored record, not the read one, when it checks for a follow-up hold), so `approval::list-pending` and `approval::get-pending` show the decision while the call runs. `migros` refuses every spending call until a record carries it.
 
+### `approval-gate`: bind a decision to a person's device
+
+Status: **pr** to iii-hq/workers (`approval-gate`, and the console's approval card), after the receipts change. _Security._
+
+`approval::resolve` records a person's decision. The receipts change lets it accept only the callers the gate's configuration names, such as the console's and the CLI's, recognised by the name the engine gives the call. A name is not an identity, so what makes a decision a person's is a check on the device they decide on: the console session, and a passkey (WebAuthn) assertion over the call's digest, which the gate verifies before it issues a receipt. Until then, "a person approved" means "someone at a console the engine trusts approved".
+
 ### `approval-gate`: let a hold lapse
 
 Status: **pr** to iii-hq/workers (`approval-gate`): the sweep its own spec describes.
