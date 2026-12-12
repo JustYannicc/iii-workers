@@ -4,11 +4,15 @@
 import { withSpan } from "@iii-dev/helpers/observability";
 import { registerWorker } from "iii-sdk";
 
+import { exitUnlessScratch } from "./scratch-engine.ts";
+
 const [functionId, rawPayload = "{}"] = process.argv.slice(2);
 if (functionId === undefined || functionId === "") {
   console.error("usage: pnpm call <function-id> [json-payload]");
   process.exit(2);
 }
+// Only this worktree's scratch engine, unless III_ALLOW_SHARED_ENGINE=1.
+exitUnlessScratch();
 
 // The SDK reports its setup on stdout (console.debug, .log, .info); stdout is for the result alone.
 // Its OpenTelemetry lines name the engine's address, which ends up pasted into reports: dropped.

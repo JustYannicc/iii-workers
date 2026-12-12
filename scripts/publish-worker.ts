@@ -16,7 +16,7 @@ if (folder === undefined || folder === "") {
 const engine = process.env.III_URL ?? "";
 if (engine === "") {
   console.error(
-    "III_URL is not set: put the engine address in .env (see .env.example)"
+    "III_URL is not set: give the address of the engine to publish through, such as III_URL=ws://127.0.0.1:<port> pnpm publish-worker <folder>"
   );
   process.exit(2);
 }
