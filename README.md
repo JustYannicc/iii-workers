@@ -39,6 +39,7 @@ Layers and tools beside iii's own workers.
 | --- | --- |
 | [agent-guard](workers/agent-guard) | Keeps every agent session away from the functions on its list, through the agent harness's pre-call hook. |
 | [anki](workers/anki) | Anki flashcards kept by the engine, with decks, notes, cards, reviews, media, stats and sync with your own Anki sync server. |
+| [apple-health](workers/apple-health) | Imports an Apple Health export into the health worker and reads what it has no kind for from the export. |
 | [asvz](workers/asvz) | ASVZ, the university sports association, as functions - the timetable, a member's enrolments, enrolling and withdrawing at a person's pace, and events for followed lessons. |
 | [audiobook-feed](workers/audiobook-feed) | Your audiobooks as private podcast feeds, one per book and one for the whole library, served from the engine and kept up to date. |
 | [chat-history](workers/chat-history) | Searches and reads your past conversations with AI assistants, starting with ChatGPT. |
