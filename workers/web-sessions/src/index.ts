@@ -12,11 +12,12 @@ import {
 } from "./account-functions.ts";
 import { stockBrowser } from "./browser-stock.ts";
 import { downloadLive, jsonLive } from "./calls.ts";
+import { connectSessions } from "./connect-store.ts";
 import { discoverLive, discoveriesLive } from "./discovery.ts";
 import { registerLive, runLive } from "./functions.ts";
+import { movedToConnect } from "./move-sessions.ts";
 import { pace } from "./pace.ts";
 import { settings } from "./settings.ts";
-import { engineSessions } from "./store.ts";
 
 // What passes through this worker is a person's own pages; keep it out of the engine's traces.
 process.env.III_DISABLE_TRACE_PAYLOADS ??= "1";
@@ -43,10 +44,11 @@ runMain(
       discoverLive,
       discoveriesLive
     ),
-    keepAlive.layer
+    keepAlive.layer,
+    movedToConnect
   ).pipe(
     Layer.provide(
-      Layer.mergeAll(stockBrowser, engineSessions, pace, settings.layer)
+      Layer.mergeAll(stockBrowser, connectSessions, pace, settings.layer)
     ),
     Layer.provide(worker)
   )

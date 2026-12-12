@@ -46,7 +46,7 @@ import type { Account } from "./records.ts";
 import { noteAccount } from "./registry.ts";
 import { ownPage } from "./rules.ts";
 import { empty } from "./saved.ts";
-import { capture } from "./session.ts";
+import { capture, FIX } from "./session.ts";
 import { settings } from "./settings.ts";
 import { isSignedIn } from "./signing.ts";
 import { Sessions } from "./store.ts";
@@ -83,10 +83,14 @@ export const listAccountsLive = implement(listAccounts, ({ site }) =>
   })
 );
 
-const needs = (rec: Account, why: NonNullable<Account["why"]>) =>
+const needs = (
+  rec: Account,
+  why: NonNullable<Account["why"]>,
+  fix: string = FIX[why]
+) =>
   now.pipe(
     Effect.flatMap((checked_at) =>
-      saveAccount({ ...rec, checked_at, state: "needs_person", why })
+      saveAccount({ ...rec, checked_at, fix, state: "needs_person", why })
     ),
     Effect.ignore
   );
@@ -119,7 +123,9 @@ const checkOne = (site: Site, rec: Account) =>
     return "needs_person" as const;
   }).pipe(
     Effect.catchTag("NeedsPerson", (failure) =>
-      needs(rec, failure.why).pipe(Effect.as("needs_person" as const))
+      needs(rec, failure.why, failure.fix).pipe(
+        Effect.as("needs_person" as const)
+      )
     )
   );
 
@@ -240,7 +246,7 @@ const byPerson = (
         pace.turn(site.id, rec.account, turn.gapMs, turn.mostWaitMs)
       );
       const sessions = yield* Sessions;
-      yield* sessions.write(site.id, rec.account, saved);
+      yield* sessions.write(site.id, rec.account, saved, { fresh: true });
       forgetTokens(site.id, rec.account);
       return yield* markConnected(rec);
     })
@@ -254,7 +260,17 @@ const byPerson = (
         )
       )
     ),
-    Effect.catchTag("NeedsPerson", (failure) => needs(rec, failure.why)),
+    Effect.catchTag("NeedsPerson", (failure) =>
+      needs(rec, failure.why, failure.fix)
+    ),
+    // Where the session could not be kept (Connect does not know the account): its reason.
+    Effect.catchTag("StoreFailed", (failure) =>
+      needs(
+        rec,
+        "sign_in_failed",
+        `the session could not be kept: ${failure.reason}`
+      )
+    ),
     Effect.catch(() => needs(rec, "sign_in_failed")),
     Effect.ensuring(Deferred.fail(opened, "closed").pipe(Effect.ignore))
   );
@@ -296,6 +312,14 @@ export const signInLive = implement(signIn, ({ account, login, site: id }) =>
       );
     if (rec.login !== undefined) {
       const fromVault = yield* renew(site, rec, turnOf(site, s)).pipe(
+        // A session that cannot be kept leaves the account needing its person, with why.
+        Effect.tapErrorTag("StoreFailed", (failure) =>
+          needs(
+            rec,
+            "sign_in_failed",
+            `the session could not be kept: ${failure.reason}`
+          )
+        ),
         Effect.as(true),
         Effect.catchTag("NeedsPerson", (f) => {
           log.set({ web: { vault_failed: f.why } });

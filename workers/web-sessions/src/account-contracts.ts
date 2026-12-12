@@ -20,6 +20,12 @@ import { SiteId } from "./site-shape.ts";
 export const AccountState = Schema.Struct({
   account: Schema.String,
   checked_at: Schema.optionalKey(Schema.String),
+  fix: Schema.optionalKey(
+    Schema.String.annotate({
+      description:
+        "What the person does to bring a needs_person account back, in a sentence",
+    })
+  ),
   site: Schema.String,
   state: Schema.Literals(["connected", "needs_person", "signing_in"]),
   why: Schema.optionalKey(Why),

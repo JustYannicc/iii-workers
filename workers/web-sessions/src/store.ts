@@ -1,7 +1,7 @@
 /* oxlint-disable max-classes-per-file, no-redeclare -- the session store and the one way it fails; a schema and its type share a name. */
-// Where a signed-in session is kept between runs: iii's `secrets` worker, one value per
-// account, readable by this worker only. What is kept is what a browser keeps for a site:
-// its cookies and its localStorage, never a password.
+// What a signed-in session is between runs (what a browser keeps for a site: its cookies and
+// both storages, never a password), the store it is read from and written to, and the store
+// under web-sessions' own name for a visitor's. Accounts' sessions are Connect's: connect-store.ts.
 import { Context, Effect, Layer, Option, Redacted, Schema } from "effect";
 import { call, defineFunction } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
@@ -44,10 +44,16 @@ export interface SessionsShape {
     site: string,
     account: string
   ) => Effect.Effect<Option.Option<Saved>, StoreFailed>;
+  /**
+   * Stores a session. `fresh` is a sign-in's first save, which may create the account's place
+   * (for an account Connect keeps); any other save finds it there or fails, so a removed account
+   * stays so.
+   */
   readonly write: (
     site: string,
     account: string,
-    saved: Saved
+    saved: Saved,
+    options?: { readonly fresh?: boolean }
   ) => Effect.Effect<void, StoreFailed>;
   readonly remove: (
     site: string,
@@ -60,8 +66,8 @@ export class Sessions extends Context.Service<Sessions, SessionsShape>()(
 ) {}
 
 /**
- * The secret's name. Connect is to own this namespace once it keeps web accounts (see the
- * README's "Needs from Connect"); until then the sessions live under web-sessions' own name.
+ * The name of a session web-sessions keeps itself: a visitor's, and every account's before
+ * Connect kept them (moved at start by move-sessions.ts).
  */
 export const sessionName = (site: string, account: string): string =>
   `${manifest.name}.${site}.${account}`;
@@ -76,7 +82,7 @@ const secretSet = defineFunction({
   }),
   output: Schema.Struct({}),
 });
-const secretDelete = defineFunction({
+export const secretDelete = defineFunction({
   description: "Delete a secret.",
   id: "secrets::delete",
   input: Schema.Struct({ name: Schema.String }),
@@ -86,7 +92,7 @@ const secretDelete = defineFunction({
 const failed = (operation: string) => (failure: { readonly message: string }) =>
   new StoreFailed({ operation, reason: failure.message });
 
-/** Sessions in iii's secrets worker, with this worker as the only consumer. */
+/** Sessions in iii's secrets worker under this worker's own name, as the only consumer: a visitor's. */
 export const engineSessions: Layer.Layer<Sessions, never, IIIWorker> =
   Layer.effect(
     Sessions,

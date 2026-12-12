@@ -133,7 +133,7 @@ export const renew = (site: Site, rec: Account, turn: Turn) =>
         );
       })
     );
-    yield* sessions.write(site.id, rec.account, saved);
+    yield* sessions.write(site.id, rec.account, saved, { fresh: true });
     forgetTokens(site.id, rec.account);
     yield* markConnected(rec);
     return saved;
