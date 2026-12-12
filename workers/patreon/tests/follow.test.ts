@@ -444,8 +444,7 @@ const following = (
   const runFor = async (hours: number) => {
     await Effect.runPromise(
       TestClock.adjust(`${hours} hours`).pipe(
-        Effect.provide(worker),
-        Effect.provide(TestClock.layer())
+        Effect.provide(worker.pipe(Layer.provideMerge(TestClock.layer())))
       )
     );
   };

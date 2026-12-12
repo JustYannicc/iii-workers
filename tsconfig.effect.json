@@ -28,6 +28,12 @@
           // atom registry.
           "@effect/atom-react/Hooks",
           "@effect/atom-react/RegistryContext",
+          // iii-effect-adapters: a provider package reaching iii's model front door (FrontDoor).
+          "@effect/ai-openai-compat/OpenAiClient",
+          "@effect/ai-openai-compat/OpenAiLanguageModel",
+          // iii-effect-adapters: a model that falls back to the next through iii's router.
+          "effect/Effect#withExecutionPlan",
+          "effect/ExecutionPlan",
           // iii-effect: spans into iii's traces.
           "@effect/opentelemetry/OtelTracer",
           // iii-effect-adapters: AI tools as iii functions.

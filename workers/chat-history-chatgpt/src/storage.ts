@@ -95,6 +95,12 @@ export const exportsIn = (bucket: string, prefix: string) =>
     return found.toSorted((a, b) => b.modified - a.modified);
   });
 
+/** The object could not be fetched from its signed address. */
+export class DownloadFailed extends Schema.TaggedError<DownloadFailed>()(
+  "DownloadFailed",
+  { message: Schema.String }
+) {}
+
 /** Downloads one object to a temporary file, removed when the scope closes. */
 export const download = (bucket: string, key: string) =>
   Effect.gen(function* fetchObject() {
@@ -115,7 +121,10 @@ export const download = (bucket: string, key: string) =>
     );
     const file = path.join(folder, "export");
     yield* Effect.tryPromise({
-      catch: () => new Error("the export could not be downloaded from storage"),
+      catch: () =>
+        new DownloadFailed({
+          message: "the export could not be downloaded from storage",
+        }),
       try: async () => {
         // A plain fetch on purpose, not iii's `web::fetch`: the signed address is the engine's
         // own storage listener, not the web, and `web::fetch` would carry the whole export

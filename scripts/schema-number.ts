@@ -110,13 +110,13 @@ export const codeMask = (text: string): boolean[] => {
   return code;
 };
 
-/** `text` with the mechanical part fixed, and how many uses changed. */
 /** A file's text after the rewrite, and how many uses changed. */
 export interface Rewritten {
   readonly text: string;
   readonly changed: number;
 }
 
+/** `text` with the mechanical part fixed, and how many uses changed. */
 export const rewrite = (text: string): Rewritten => {
   if (!text.includes("Schema.Number")) {
     return { changed: 0, text };

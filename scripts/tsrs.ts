@@ -48,16 +48,16 @@ export const tsrsTarget = (
 /** Whether @effect/tsgo ships tsrs for `target`. */
 export const shipsTsrs = (target: string) => TSRS_TARGETS.has(target);
 
-/**
- * Where tsrs runs: `skip` names a platform @effect/tsgo ships no tsrs for; `broken` says its build
- * for this platform is missing from node_modules, which fails the check rather than pass unchecked.
- */
 /** Where tsrs runs: nothing to say, a platform to skip, or a build missing from node_modules. */
 export interface TsrsHere {
   readonly skip?: string;
   readonly broken?: string;
 }
 
+/**
+ * Where tsrs runs: `skip` names a platform @effect/tsgo ships no tsrs for; `broken` says its build
+ * for this platform is missing from node_modules, which fails the check rather than pass unchecked.
+ */
 export const tsrsHere = (): TsrsHere => {
   const report: unknown = process.report.getReport();
   const header =
