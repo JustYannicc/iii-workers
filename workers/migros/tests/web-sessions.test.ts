@@ -3,6 +3,7 @@ import { test } from "node:test";
 
 import { Effect, Schema } from "effect";
 import { call } from "iii-effect";
+import type { CallFailed } from "iii-effect";
 import type { json } from "web-sessions/contracts";
 import type { Failure } from "web-sessions/site";
 import {
@@ -20,6 +21,7 @@ import {
   UnexpectedAnswer,
   viewCart,
 } from "../src/contracts.ts";
+import type { Failure as MigrosFailure } from "../src/contracts.ts";
 import { routes } from "../src/migros/routes.ts";
 import { site } from "../src/migros/site.ts";
 import { ACCOUNT_SITE, SITE } from "../src/route.ts";
@@ -85,12 +87,12 @@ await test("web-sessions' failures become this worker's own", async () => {
         site: "migros",
         why: "second_factor",
       }),
-      check: (failure: unknown) =>
+      check: (failure: MigrosFailure | CallFailed) =>
         failure instanceof NeedsPerson && failure.why === "second_factor",
     },
     {
       failure: new TooFast({ retry_after_ms: 2500, site: "migros" }),
-      check: (failure: unknown) =>
+      check: (failure: MigrosFailure | CallFailed) =>
         failure instanceof RateLimited && failure.retryAfterSeconds === 3,
     },
     {
@@ -98,11 +100,13 @@ await test("web-sessions' failures become this worker's own", async () => {
         reason: "not in the description",
         site: "migros",
       }),
-      check: (failure: unknown) => failure instanceof UnexpectedAnswer,
+      check: (failure: MigrosFailure | CallFailed) =>
+        failure instanceof UnexpectedAnswer,
     },
     {
       failure: new UnknownSite({ site: "migros" }),
-      check: (failure: unknown) => failure instanceof NeedsAnotherRoute,
+      check: (failure: MigrosFailure | CallFailed) =>
+        failure instanceof NeedsAnotherRoute,
     },
   ];
   for (const { check, failure } of cases) {

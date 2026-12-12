@@ -62,5 +62,15 @@
 {"id": "plex::playback::cast", "to": "nobody_else", "why": "starts an item on the person's own player (refuses with NotOffered)"},
 {"id": "patreon::memberships::check", "to": "nobody_else", "why": "It writes the worker's own record in state and raises the worker's own event; it reaches nobody else and costs nothing."},
 {"id": "patreon::notification-settings::update", "to": "nobody_else", "why": "It changes only the person's own notification settings; it reaches nobody else and costs nothing."},
-  {"id": "sbb::easyride::check-out", "to": "nobody_else", "why": "Ends the person's own EasyRide trip, which stops its fare; it charges nothing new and reaches nobody else. It refuses, as only the SBB app on the person's phone can do it."}
+  {"id": "sbb::easyride::check-out", "to": "nobody_else", "why": "Ends the person's own EasyRide trip, which stops its fare; it charges nothing new and reaches nobody else. It refuses, as only the SBB app on the person's phone can do it."},
+{"id": "migros::cart::add", "to": "nobody_else", "why": "Puts a product in the person's own cart; nothing is bought and nobody is told."},
+{"id": "migros::cart::remove", "to": "nobody_else", "why": "Takes a product out of the person's own cart; nothing is bought and nobody is told."},
+{"id": "migros::cart::set", "to": "nobody_else", "why": "Sets how many of a product the person's own cart holds; nothing is bought and nobody is told."},
+{"id": "migros::cart::substitute", "to": "nobody_else", "why": "Sets what the shop may put in instead of a missing product in the person's own cart; nothing is bought."},
+{"id": "migros::cumulus::activate", "to": "nobody_else", "why": "Loads a discount coupon onto the person's own Cumulus card; it costs nothing and nobody is told."},
+{"id": "migros::cumulus::deactivate", "to": "nobody_else", "why": "Takes a coupon off the person's own Cumulus card; it costs nothing and nobody is told."},
+{"id": "migros::list::to-cart", "to": "nobody_else", "why": "Copies one of the person's own shopping lists into their cart; nothing is bought and nobody is told."},
+{"id": "migros::order::reorder", "to": "nobody_else", "why": "Copies a past order's products into the person's own cart; nothing is bought and nobody is told."},
+{"id": "migros::slot::unwatch", "to": "nobody_else", "why": "Ends a slot watch, the worker's own state; it reaches nobody."},
+{"id": "migros::slot::watch", "to": "nobody_else", "why": "Starts a slot watch, the worker's own state; it reaches nobody."}
 ]

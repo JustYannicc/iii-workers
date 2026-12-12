@@ -226,6 +226,7 @@ export const viewOrder = defineFunction({
 });
 
 export const reorder = defineFunction({
+  onBehalf: "nobody_else",
   ...writes,
   description:
     "Puts every product of a past order in the cart, adding to what is there. Returns the cart.",
@@ -246,13 +247,27 @@ export class OrderLocked extends Schema.TaggedError<OrderLocked>()(
 
 const OrderError = Schema.Union([Failure, OrderLocked]);
 
+/**
+ * Cancelling gives up the booked slot and moves the order's money back, so it runs only after the
+ * person allowed exactly this call: marked as a spend, with the order's total among its
+ * arguments, so the person approves the amount too.
+ */
 export const cancelOrder = defineFunction({
   ...writes,
+  approvalDescribe: describeId({ id: "migros::order::cancel" }),
   description:
-    "Cancels an order that can still be changed. The shop refunds what was charged.",
-  error: OrderError,
+    "Cancels an order that can still be changed; the shop refunds what was charged. Runs only after a person allowed this very call in approval-gate (NeedsPersonApproval otherwise), and refuses with Changed when the order's total is no longer the one given.",
+  error: Schema.Union([Failure, OrderLocked, Changed, NeedsPersonApproval]),
   id: "migros::order::cancel",
-  input: Schema.Struct({ account, order: Id }),
+  input: Schema.Struct({
+    account,
+    order: Id,
+    total: Money.annotate({
+      description:
+        "The order's total from migros::order::view, which the shop refunds.",
+    }),
+  }),
+  onBehalf: "spends",
   output: Order,
 });
 
@@ -356,3 +371,5 @@ export const describePlaceOrder = describeContract(placeOrder);
 export const describeReslotOrder = describeContract(reslotOrder);
 /** What the person approving a change to an order reads. */
 export const describeEditOrder = describeContract(editOrder);
+
+export const describeCancelOrder = describeContract(cancelOrder);
