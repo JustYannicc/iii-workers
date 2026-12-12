@@ -1,0 +1,37 @@
+# Agent permissions for the withings worker. First match wins.
+#
+# Reads change nothing, so an agent may call them without approval, and so may the functions that
+# refuse what Withings' API does not give. withings::measures::confirm changes the person's record
+# in Withings, so it is left out and needs approval. withings::health::pull is internal: the
+# health worker calls it, and agents reach it through health::sync, whose rules apply.
+# withings::on-config-change is the settings reload hook: the engine calls it, agents may not.
+#
+# No process loads this file at runtime: the live policy is the approval-gate configuration
+# entry of the deployment. This file records the posture the worker is written for.
+version: 1
+
+rules:
+  - "!withings::on-config-change"
+  - withings::devices::list
+  - withings::measures::list
+  - withings::activity::list
+  - withings::intraday::get
+  - withings::sleep::list
+  - withings::sleep::series
+  - withings::workouts::list
+  - withings::heart::list
+  - withings::heart::get
+  - withings::goals::get
+  - withings::health-improvement-score::get
+  - withings::readiness::get
+  - withings::scores::list
+  - withings::sleep-score::get
+  - withings::programs::list
+  - withings::coaching::list
+  - withings::measures::add
+  - withings::goals::set
+  - withings::workouts::route
+  - withings::changes::watch
+  - withings::shares::create
+  - withings::data-export::create
+  - withings::reminders::set
