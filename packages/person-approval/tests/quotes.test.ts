@@ -229,6 +229,58 @@ await test("a quote offered for another function is unknown to this one", async 
   });
 });
 
+/** A stored quote as `sweep` reads it; the signature does not matter to a sweep. */
+const kept = (id: string, expires: string) => ({
+  expires,
+  function: "shop::checkout::place",
+  kept: {},
+  quote: id,
+  shown: {},
+  signature: "",
+  total: 0,
+  type: "quote",
+  used: false,
+});
+
+await test("sweep reads at most `limit` quotes a run and goes on where the last run stopped", async () => {
+  const sweeping = quotes({ minutes: Effect.succeed(20), scope: "sweeping" });
+  const later = new Date(Date.now() + 3_600_000).toISOString();
+  const earlier = new Date(Date.now() - 60_000).toISOString();
+  // Two live quotes sort before the expired one: a sweep that always read the first key would
+  // never reach it.
+  const seeded = await run(
+    Effect.all([
+      call(stateSet, {
+        key: "quote:a",
+        scope: "sweeping",
+        value: kept("a", later),
+      }),
+      call(stateSet, {
+        key: "quote:b",
+        scope: "sweeping",
+        value: kept("b", later),
+      }),
+      call(stateSet, {
+        key: "quote:c",
+        scope: "sweeping",
+        value: kept("c", earlier),
+      }),
+    ])
+  );
+  assert.ok(seeded._tag === "Success");
+  const runs: number[] = [];
+  for (const _ of [1, 2, 3, 4]) {
+    // oxlint-disable-next-line no-await-in-loop -- each run goes on from the one before.
+    const swept = await run(sweeping.sweep(1));
+    assert.ok(swept._tag === "Success");
+    runs.push(swept.success);
+  }
+  assert.deepEqual(runs, [0, 0, 1, 0]);
+  const left = await run(call(stateGet, { key: "quote:c", scope: "sweeping" }));
+  assert.ok(left._tag === "Success");
+  assert.equal(left.success, null);
+});
+
 await test("sweep forgets expired quotes only", async () => {
   fresh();
   minutes = -1;
