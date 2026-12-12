@@ -6,7 +6,7 @@ description: >-
 
 # migros
 
-This worker turns Migros's online shop (migros.ch) into functions, so an agent can do what a person does in the shop's own app: search, fill the cart, pick a slot, check out, follow the order. Migros offers no API to its customers, so the worker makes the same calls the shop's web app makes, through a signed-in browser session that iii's Connect holds for the account; the worker never sees a password, cookie or payment detail. Until that route runs on the engine, every function that reaches the shop fails with `NeedsAnotherRoute`, naming it.
+This worker turns Migros's online shop (migros.ch) into functions, so an agent can do what a person does in the shop's own app: search, fill the cart, pick a slot, check out, follow the order. Migros offers no API to its customers, so the worker makes the same calls the shop's web app makes, through the `web-sessions` worker and a browser session it holds for the account; the worker never sees a password, cookie or payment detail. When `web-sessions` is not running, a function that reaches the shop fails with `NeedsAnotherRoute`, naming it.
 
 Every function on the account takes `account`, the name of a connected Migros account, and uses the default account without it. Products, lists, slots, orders and coupons are named by the ids the functions return. Money is always in centimes: CHF 2.95 is `295`.
 

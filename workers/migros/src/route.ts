@@ -1,12 +1,8 @@
-// How the worker reaches the shop: one seam, so moving onto the web-sessions worker changes only
-// this file. A request is shaped as web-sessions' `json` call takes it (account or guest, method,
-// path, query, body, origin): the JSON call the shop's own web app makes. The route adds whatever
-// the session needs (cookies, the bearer, Migros's visitor token); no credential ever reaches this
-// worker.
-//
-// Migros answers 403 to every client that is not a browser, signed out too, so there is no route
-// of our own to the real shop. Two routes exist today: `waiting`, which refuses naming the route
-// that will serve, and `standIn`, a shop written for proofs (stand-in/), reached over plain HTTP.
+// How the worker reaches the shop: one seam. A request is shaped as web-sessions' `json` call takes
+// it (account or guest, method, path, query, body, origin): the JSON call the shop's own web app
+// makes. Two routes serve it: `webSessions` (src/migros/web-sessions.ts), the real shop through the
+// web-sessions worker, and `standIn`, a shop written for proofs (stand-in/), reached over plain
+// HTTP. No credential ever reaches this worker.
 import {
   Clock,
   Context,
@@ -17,7 +13,12 @@ import {
   Semaphore,
 } from "effect";
 
-import { NeedsAnotherRoute, NeedsPerson, RateLimited } from "./contracts.ts";
+import { NeedsPerson, RateLimited } from "./contracts.ts";
+import type {
+  NeedsAnotherRoute,
+  ShopRefused,
+  UnexpectedAnswer,
+} from "./contracts.ts";
 
 /** The shop's site, and its second origin (a receipt's lines live there). */
 export const SITE = "https://www.migros.ch";
@@ -42,7 +43,12 @@ export interface ShopAnswer {
   readonly body: unknown;
 }
 
-export type RouteFailure = NeedsAnotherRoute | NeedsPerson | RateLimited;
+export type RouteFailure =
+  | NeedsAnotherRoute
+  | NeedsPerson
+  | RateLimited
+  | ShopRefused
+  | UnexpectedAnswer;
 
 export interface RouteShape {
   readonly send: (
@@ -53,23 +59,6 @@ export interface RouteShape {
 export class Route extends Context.Service<Route, RouteShape>()(
   "migros/Route"
 ) {}
-
-/** The route that will serve, named in every refusal until it runs. */
-export const WEB_SESSIONS =
-  "web-sessions: the shop's own JSON calls, made from a browser session it holds for the account (or a visitor's, for the catalogue). Migros refuses clients that are not a browser.";
-
-/** Refuses every request, naming the route that will serve it. */
-export const waiting = Layer.succeed(Route, {
-  send: (request) =>
-    Effect.fail(
-      new NeedsAnotherRoute({
-        capability: request.guest
-          ? "Reading Migros's catalogue"
-          : "Acting as the account in Migros's online shop",
-        route: WEB_SESSIONS,
-      })
-    ),
-});
 
 const queryString = (query: ShopRequest["query"]) => {
   const text = new URLSearchParams(query ?? {}).toString();
