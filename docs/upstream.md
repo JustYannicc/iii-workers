@@ -17,11 +17,11 @@ Every entry was checked against iii `ba3b5fe` (0.28.0-rc.4), iii-hq/workers `50b
 | Status                    | Entries |
 | ------------------------- | ------: |
 | Filed                     |      22 |
-| To file as a pull request |      96 |
+| To file as a pull request |      97 |
 | To file as an issue       |      19 |
 | Ours, not upstream        |      20 |
 | Withdrawn                 |      13 |
-| **All**                   | **170** |
+| **All**                   | **171** |
 
 | Filing | Entry | State |
 | --- | --- | --- |
@@ -103,6 +103,25 @@ The Node SDK reconnects and replays registrations by itself but reports neither 
 Status: **pr** to iii-hq/iii (`sdk/packages/node/iii/src/iii.ts`), opened with a short issue first: it adds public API.
 
 A `FUNCTION_NAMESPACE_CONFLICT` refusal is only logged with `logWarn` (`iii.ts:2523-2531`) and leaves the worker connected, so a worker whose functions were all refused looks healthy; there is no per-function state. A refusal callback or a per-function state would replace `iii-effect`'s `src/ownership.ts`, which asks `engine::functions::list` after each connection. Separately, an unknown refusal code is fatal (`:2547-2548`), which is right, and its message could say to upgrade the SDK.
+
+### The first call on a new connection arrives without its caller's name
+
+Status: **pr** to iii-hq/iii (engine), once checked on the current release.
+
+A call a worker makes within milliseconds of connecting arrives with `caller = { worker_id }` and no `worker_name`. The Node SDK sends the name in an `engine::workers::register` call when the socket opens, then flushes its queued calls at once. The engine holds a new connection's registrations until that register call resolves (`NamespaceState`, `begin_namespace_resolution` in `engine/src/engine/mod.rs`), but dispatches its invocations at once. `InvocationCtx::from_connection` (`engine/src/observer/context.rs`) stamps `worker_name` from the registry entry, which has no name yet.
+
+Measured on iii 0.27.1 with Node `iii-sdk` 0.27.1, 30 fresh connections per case:
+
+| When the first call went | Arrived without a name |
+| --- | --: |
+| Queued before the socket opened | 14 |
+| Right after it opened | 2 |
+| 10 ms or 100 ms later | 0 |
+| After one round trip, or once `engine::workers::list` showed the name | 0 |
+
+The second call was always named, and `iii call` was named 40 times out of 40. Anything that refuses a call by its caller's name refuses a legitimate early call after every connect or reconnect.
+
+The fix: dispatch a connection's invocations behind its pending register call, as its registrations already are, or stamp the name when the call is delivered. The SDK cannot wait on its own, because it sends the register call without asking for an answer. `iii-effect` waits until its connection is named, with a bound, until then.
 
 ### Let a call name its caller
 
