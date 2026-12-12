@@ -5,7 +5,7 @@
 import { Effect, Layer } from "effect";
 import { EvlogLogger, guard, implement, serve } from "iii-effect";
 import type { FunctionSpec } from "iii-effect/contract";
-import { implementDescription, requirePersonApproval } from "person-approval";
+import { implementDescription, refusing } from "person-approval";
 import { backendContracts, versionLive } from "watching/backend";
 
 import {
@@ -61,7 +61,7 @@ const refusedWith = <F extends ProviderFailure>(
   });
 
 /** A handler that puts what it refused on the wide event, then fails with `failure`. */
-const refusing = <I, O>(
+const refuseWith = <I, O>(
   contract: FunctionSpec<I, O, ProviderFailure>,
   capability: string,
   failure: () => ProviderFailure
@@ -82,7 +82,7 @@ const notOffered = (refusal: Refusal) => () =>
 const refuse = <I, O>(
   contract: FunctionSpec<I, O, ProviderFailure>,
   refusal: Refusal
-) => refusing(contract, refusal.capability, notOffered(refusal));
+) => refuseWith(contract, refusal.capability, notOffered(refusal));
 
 const watching = backendContracts("dropout");
 
@@ -97,7 +97,7 @@ export const watchingLive = [
   refuse(watching.releases, refusals.releases),
   refuse(watching.progress, refusals.progress),
   refuse(watching.setProgress, refusals.setProgress),
-  refusing(
+  refuseWith(
     watching.setWatched,
     WATCHED.capability,
     () => new NotPossible({ ...WATCHED, service: "dropout" })
@@ -118,15 +118,9 @@ export const dropoutLive = [
  * Changing the membership spends money, and nothing serves its route: it refuses with NotOffered
  * at once, naming the route, before anything is asked of approval-gate, so no allow is spent.
  */
-export const changeMembershipLive = implement(changeMembership, (input) =>
-  refusedWith(
-    input.account,
-    refusals.membershipChange.capability,
-    notOffered(refusals.membershipChange)
-  ).pipe(
-    // Unreachable: the line check:worker requires of an onBehalf handler.
-    Effect.tap(() => requirePersonApproval(changeMembership))
-  )
+export const changeMembershipLive = implement(
+  changeMembership,
+  refusing(changeMembership, notOffered(refusals.membershipChange))
 );
 
 /** A membership change in one line: what, from which account, and for how much. */

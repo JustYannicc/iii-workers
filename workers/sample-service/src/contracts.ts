@@ -48,6 +48,8 @@ export const listItems = defineFunction({
     ),
   }),
   output: Schema.Struct({ items: Schema.Array(Item) }),
+  // It changes nothing. Every function that does says in whose name (`onBehalf`), as below.
+  readOnly: true,
 });
 
 const PLACE_ORDER = "sample-service::orders::place";

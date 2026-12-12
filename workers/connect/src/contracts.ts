@@ -552,6 +552,7 @@ export const listServices = defineFunction({
       })
     ),
   }),
+  readOnly: true,
 });
 
 export const listAccounts = defineFunction({
@@ -563,6 +564,7 @@ export const listAccounts = defineFunction({
     service: Schema.optionalKey(ServiceId),
   }),
   output: Schema.Struct({ accounts: Schema.Array(Account) }),
+  readOnly: true,
 });
 
 export const signIn = defineFunction({
@@ -678,6 +680,7 @@ export const getAccount = defineFunction({
   id: "connect::accounts::get",
   input: AccountRef,
   output: Account,
+  readOnly: true,
 });
 
 export const importAccount = defineFunction({

@@ -24,6 +24,7 @@ export {
 export {
   addMeasure,
   coaching,
+  describeShare,
   exportData,
   healthScore,
   programs,

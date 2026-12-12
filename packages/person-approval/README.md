@@ -10,7 +10,33 @@ It rests on iii's `approval-gate`, as the agent harness's pre-call hook:
 
 Stock `approval-gate` keeps no receipts yet: `approval::receipt::consume` is the change listed in [`docs/upstream.md`](https://github.com/JustYannicc/iii-workers/tree/main/docs/upstream.md) ("a receipt for a person's allow, spent once"). Until it is merged upstream, every call that needs a person's approval is refused with `reason: "gate_without_receipts"` (or `"no_gate"` where no gate runs).
 
-Mark such a function's contract `onBehalf: "spends"` or `"sends"`; `pnpm check:worker` then holds its handler to this. A message to the person themselves is `onBehalf: "sends_to_person"` and needs no approval ([below](#to-the-person-themselves)).
+Mark such a function's contract `onBehalf: "spends"` or `"sends"`; `pnpm check:worker` then holds its handler to this: every handler of it asks with `requirePersonApproval` (or a quote store's `spend`) before it does anything that reaches anyone. Before the approval a handler may do only what reaches nobody: take the wide-event logger and write to it (`yield* EvlogLogger`, `log.set`, `log.info`, `log.warn`, `log.error`), log through Effect (`Effect.log…`, `Effect.annotateCurrentSpan`), bind consts from the input or from those, decode or encode its own input with a `Schema`, and check its input with a function the worker defines that only answers `Effect.void` or `Effect.fail(…)`, none of them calling anything else; anything else before it acts, yielded or not: any call of another worker, any client, any other `yield*`, and any code between the handler's arrow and its `Effect.gen`. Nothing may recover a refused approval (`ignore`, `catch…`, `orElse…`, `either`, `exit`, `option`, `match…` on it); `tap…` may note it. So a refused call can still say on its wide event what was refused. The check enforces it by reading the handlers' source, comments and strings left out, statement by statement up to the approval; it reads text, not control flow, so what a helper the handler calls does out of sight is not seen, and a regex literal holding `"` or `//` can hide or fake code until a parser reads the source. An event (`private`) carries no mark: when it sends or spends, the public function that leads to it carries the mark and the approval. A function that acts in the physical world (unlocking a door, opening a garage, turning on a heater) is `onBehalf: "acts_physically"`: neither money nor a message, it takes the same approval, describe line and `always_ask`. A message to the person themselves is `onBehalf: "sends_to_person"` and needs no approval ([below](#to-the-person-themselves)). A write that changes only the person's own things or the worker's own state, costs nothing and reaches nobody else is `onBehalf: "nobody_else"`. Examples both ways:
+
+| Mark | For | Such as |
+| --- | --- | --- |
+| `"nobody_else"` | The person's own data and settings, and the worker's own state | Their tasks, playlists and notes; a filter in their mailbox; a feed the worker keeps |
+| `"sends"` | Anything another person sees or is told of | A calendar event with guests, a comment, a like or reaction, a share, an invite, a status change others see, a page in a shared space |
+| `"spends"` | Anything that charges the person | A purchase, a paid membership or a change to it, a fee |
+| `"acts_physically"` | Anything it does in the physical world | Unlocking a door, opening a garage, turning on a heater |
+
+Model tokens a worker spends through iii's router are the operator's cost, not a purchase in the person's name: a function that only asks a model, such as `greeter::compose`, is `"nobody_else"`. A report about someone else to a platform (a phishing report, a reported video or file) is a send.
+
+An admin action on another person's account (making them an admin, wiping their device, turning off their two-step verification) is never `"nobody_else"`: it changes someone else's things. It waits in the backlog until it gets a value of its own or a person's approval, and never takes `"nobody_else"` to shrink the list.
+
+The marks are required: every function that is not `readOnly: true` carries one of the five, and the check fails one that carries none. Only an event (`private`) is exempt; `internal` and `visibility: ["app"]` hide a function, they let any caller in, so they exempt nothing (the writes from before that rule are listed in `scripts/on-behalf-baseline.json`, which only shrinks).
+
+A write leaves the baseline only by being marked `"spends"`, `"sends"`, `"acts_physically"` or `"sends_to_person"`. Any other way (marked `"nobody_else"` or `readOnly`, made an event, renamed, deleted) needs a line in `scripts/on-behalf-exits.json` saying where it went (`nobody_else`, `readOnly`, `private`, `renamed:<new id>` or `deleted`, as the code now says) and why, added in the same change; only a line that change adds counts. That file only grows: a removed or changed line fails, and pull-request CI (`node scripts/on-behalf-baseline.ts --since`) fails an exit without a line.
+
+A spend or send whose route is not built yet answers its refusal before it asks anyone. Say so in the contract, `refuses: "Ordering is not offered yet"`, and serve it with `refusing`, which puts why on the wide event and answers the refusal, nothing else. The refusal is `NotOffered`, `NotPossible` or `NeedsAnotherRoute` (never `NeedsPersonApproval`), and the function that builds it is pure: it makes the failure from the input and does nothing else.
+
+```ts
+export const placeOrderLive = implement(
+  placeOrder,
+  refusing(placeOrder, () => new NotOffered({ route: "the shop's checkout" }))
+);
+```
+
+`pnpm check:worker` accepts no other handler for it, and fails one whose source calls another worker (`call`), `thePerson`, an approval or a backend client (`service.send`, `fetch`, `HttpClient`, `session.run`, …). It reads the handler's own text, so it catches what the handler does directly, not what a function it calls does out of sight. It keeps its mark, its `NeedsPersonApproval` failure and its describe line, so building the route means removing `refuses` and adding the call, which the check then requires. The check fails a function that has both. `refuses` stays in the source: the engine's registration shows the mark (`on_behalf`), not the refusal, which the function answers when called.
 
 ## What it refuses
 
@@ -114,6 +140,7 @@ Connect's record is as trustworthy as the state worker: any worker on the engine
 | `shownInFull(arguments)` | Whether approval-gate's card shows all of them |
 | `quotes({ scope, minutes })`, `QuoteRefused`, `QuoteReason` | The quote half: `offer`, `spend`, `sweep` |
 | `thePerson({ service })`, `NoPerson` | Who the account the call acts for belongs to, from Connect |
+| `refusing(spec, refusal)` | The handler of a contract marked `refuses`: why on the wide event, then the refusal |
 | `GateStandIn` (`person-approval/testing`) | approval-gate with receipts, for a worker's tests |
 | `consumeReceipt` | The contract of `approval::receipt::consume` |
 | `describeId(spec)`, `describeContract(spec)`, `implementDescription(contract, describe)` | The describe function: its id, its contract, its implementation |

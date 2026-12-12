@@ -45,7 +45,10 @@ check as it is. It still points at a placeholder API. To make it ${name}, change
   src/contracts.ts        the functions: ids ${id}::<things>::<verb>, typed input and output;
                           named (its id and name), failures from connect/service-contract.
                           ${id}::orders::place is an example: replace it with the service's own
-                          spending or sending function (one that keeps person-approval), or delete it
+                          spending or sending function (one that keeps person-approval), or delete it.
+                          A function that changes nothing is readOnly: true; every other says in
+                          whose name with onBehalf ("nobody_else" when it changes only the person's
+                          own things or its own state, costs nothing and reaches nobody else)
   src/functions.ts        their handlers, one connect request each
   ui/                     its page in iii's console: ui/src/state.ts (atoms over the contracts),
                           ui/src/page.tsx (iii's components); with no page, delete ui/, the

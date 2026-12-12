@@ -44,6 +44,7 @@ export const check = defineFunction({
     reason: Schema.optionalKey(Schema.String),
     rule_id: Schema.optionalKey(Schema.String),
   }),
+  readOnly: true,
 });
 
 export const list = defineFunction({
@@ -83,4 +84,5 @@ export const list = defineFunction({
       worker: Answer,
     }),
   }),
+  readOnly: true,
 });

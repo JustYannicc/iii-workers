@@ -27,6 +27,11 @@ jobs:
         env:
           BASE: ${{ github.base_ref }}
         run: pnpm lint:counts --since "origin/$BASE"
+      # Nor does it add a write to the on-behalf baseline, which only shrinks.
+      - if: github.event_name == 'pull_request'
+        env:
+          BASE: ${{ github.base_ref }}
+        run: node scripts/on-behalf-baseline.ts --since "origin/$BASE"
       - run: pnpm check:public
       # Every worker keeps the shape docs/iii-way.md agrees on.
       - run: pnpm check:worker

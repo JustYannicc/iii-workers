@@ -875,7 +875,6 @@
     "packages/person-approval/src/quotes.ts": 2,
     "packages/person-approval/src/testing.ts": 3,
     "scripts/call.ts": 2,
-    "scripts/check-worker.ts": 1,
     "scripts/effect-map/registry.ts": 1,
     "scripts/pack-worker.ts": 1,
     "scripts/readme.ts": 2,

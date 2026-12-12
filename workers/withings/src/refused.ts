@@ -5,10 +5,12 @@
 import { Effect } from "effect";
 import { NotOffered, NotPossible } from "health/backend";
 import { implement } from "iii-effect";
+import { implementDescription, refusing } from "person-approval";
 
 import {
   addMeasure,
   coaching,
+  describeShare,
   exportData,
   healthScore,
   programs,
@@ -113,11 +115,25 @@ export const watchChangesLive = implement(watchChanges, () =>
   )
 );
 
-export const shareLive = implement(share, () =>
-  refuse(
-    "Withings' public API shares nothing with anyone: an app reaches only what the person's own sign-in grants it.",
-    "Withings' own app, where a person shares their data with a doctor or a family member."
+export const shareLive = implement(
+  share,
+  refusing(
+    share,
+    () =>
+      new NotPossible({
+        reason:
+          "Withings' public API shares nothing with anyone: an app reaches only what the person's own sign-in grants it.",
+        route:
+          "Withings' own app, where a person shares their data with a doctor or a family member.",
+      })
   )
+);
+
+/** What a share would do, in one line, for the person deciding: which account, with whom. */
+export const describeShareLive = implementDescription(
+  describeShare,
+  ({ account }: typeof share.input.Type) =>
+    `Share the Withings data of ${account === undefined ? "the default account" : `account ${account}`} with a doctor or a family member`
 );
 
 export const exportDataLive = implement(exportData, () =>

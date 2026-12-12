@@ -12,5 +12,10 @@ export default defineConfig({
     // example's tests compare them with what the CLI does, so they stay byte for byte.
     "examples/shadcn-atoms/registry-source/**",
     "examples/shadcn-atoms/registry/r/**",
+    // Written by scripts/on-behalf-baseline.ts in one order, one entry per line, so a change shows
+    // only the entries it touches; folding a short list onto one line would churn every run.
+    "scripts/on-behalf-baseline.json",
+    // One exit per line, so a reviewer reads each whole.
+    "scripts/on-behalf-exits.json",
   ],
 });

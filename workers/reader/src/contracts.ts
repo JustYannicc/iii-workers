@@ -200,4 +200,5 @@ export const status = defineFunction({
   id: "reader::status",
   input: Schema.Struct({}),
   output: Schema.Struct({ abilities: Schema.Array(Ability) }),
+  readOnly: true,
 });

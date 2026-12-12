@@ -96,6 +96,7 @@ export const listPaymentMethods = defineFunction({
 
 export const choosePaymentMethod = defineFunction({
   ...inTheirName("spends", "patreon::payment-methods::update"),
+  refuses: REFUSALS.paymentMethod.reason,
   description: refusing(
     "Makes a saved payment method the one that pays, for every membership or for one. Moves money.",
     REFUSALS.paymentMethod

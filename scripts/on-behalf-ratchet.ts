@@ -1,0 +1,276 @@
+// The writes that said nothing of whom they act for when every write had to say it, and how one
+// may leave that list. scripts/on-behalf-baseline.json lists them: those that reach another person
+// or spend money under `sendsOrSpends`, each with why, the rest under `backlog`. A write leaves by
+// saying it sends, spends or acts (its contract's `onBehalf`), or by a line in
+// scripts/on-behalf-exits.json saying where it went and why; any other exit fails. The exits file
+// only grows, so it is what a reviewer reads. Pure, so the rules are tested without a repository;
+// on-behalf-baseline.ts reads the files and git.
+import type { OnBehalf } from "../packages/iii-effect/src/contract.ts";
+import { SAYS_IT_ACTS } from "./on-behalf.ts";
+
+/**
+ * The writes from before every write had to say whom it acts for, per worker: those that reach
+ * another person or spend money, each with why (`sendsOrSpends`), and the rest (`backlog`).
+ */
+export interface Baseline {
+  readonly sendsOrSpends: Readonly<
+    Record<string, Readonly<Record<string, string>>>
+  >;
+  readonly backlog: Readonly<Record<string, readonly string[]>>;
+}
+
+/** The ids `baseline` lists for `worker`, in either list. */
+export const listedIn = (baseline: Baseline, worker: string): string[] => [
+  ...Object.keys(baseline.sendsOrSpends[worker] ?? {}),
+  ...(baseline.backlog[worker] ?? []),
+];
+
+/** How many unmarked writes on main reach another person or spend money. */
+export const sendsOrSpendsCount = (baseline: Baseline): number =>
+  Object.values(baseline.sendsOrSpends).reduce(
+    (sum, why) => sum + Object.keys(why).length,
+    0
+  );
+
+export const BASELINE_FILE = "scripts/on-behalf-baseline.json";
+
+/**
+ * One worker's writes against its baseline entries: an unmarked write not listed fails, and so
+ * does a listed one that is now marked or gone, so the list only shrinks.
+ */
+export const baselineProblems = (
+  unmarked: readonly string[],
+  listed: readonly string[]
+): string[] => [
+  ...unmarked.flatMap((id) =>
+    listed.includes(id)
+      ? []
+      : [
+          `${id} changes something but does not say in whose name. Fix: onBehalf in its contract: "spends", "sends" or "acts_physically" (person-approval), "sends_to_person", or "nobody_else" when it changes only the person's own things or the worker's own state, costs nothing and reaches nobody else; readOnly: true when it changes nothing`,
+        ]
+  ),
+  ...listed.flatMap((id) =>
+    unmarked.includes(id)
+      ? []
+      : [
+          `${id} is listed in ${BASELINE_FILE} but is marked now, or gone. Fix: node scripts/on-behalf-baseline.ts, which removes it`,
+        ]
+  ),
+];
+
+/** Baseline entries for workers that no longer exist. */
+export const goneWorkers = (
+  baseline: Baseline,
+  workers: readonly string[]
+): string[] =>
+  [
+    ...new Set([
+      ...Object.keys(baseline.sendsOrSpends),
+      ...Object.keys(baseline.backlog),
+    ]),
+  ].flatMap((worker) =>
+    workers.includes(worker)
+      ? []
+      : [
+          `${BASELINE_FILE} lists ${worker}, which is no worker. Fix: node scripts/on-behalf-baseline.ts, which removes it`,
+        ]
+  );
+
+/**
+ * What a change added to the baseline since `base`: a write listed under `sendsOrSpends` that was
+ * listed nowhere, or one under `backlog` that was not there before (a send moved back into the
+ * backlog included). Moving a backlog entry to `sendsOrSpends` is not growth.
+ */
+export const grownSince = (base: Baseline, head: Baseline): string[] => [
+  ...Object.entries(head.sendsOrSpends).flatMap(([worker, why]) =>
+    Object.keys(why).flatMap((id) =>
+      listedIn(base, worker).includes(id)
+        ? []
+        : [
+            `${id} was added to ${BASELINE_FILE} (sendsOrSpends). Fix: mark it in its contract (onBehalf) instead; the list only shrinks`,
+          ]
+    )
+  ),
+  ...Object.entries(head.backlog).flatMap(([worker, ids]) =>
+    ids.flatMap((id) =>
+      base.backlog[worker]?.includes(id) === true
+        ? []
+        : [
+            `${id} was added to ${BASELINE_FILE} (backlog)${base.sendsOrSpends[worker]?.[id] === undefined ? "" : ", out of sendsOrSpends"}. Fix: mark it in its contract (onBehalf) instead; the list only shrinks`,
+          ]
+    )
+  ),
+];
+
+/** What a function says of itself now, for the writes that left the baseline. */
+export interface Mark {
+  readonly onBehalf: OnBehalf | undefined;
+  readonly readOnly: boolean;
+  readonly event: boolean;
+  /** It refuses until its route is built (`refuses`). */
+  readonly refuses: boolean;
+}
+
+/**
+ * One line of the exits file: a baseline write that left without saying it sends, spends or acts.
+ * `to` is where it went: `nobody_else`, `readOnly`, `private`, `renamed:<new id>` or `deleted`.
+ */
+export interface Exit {
+  readonly id: string;
+  readonly to: string;
+  readonly why: string;
+}
+
+export const EXITS_FILE = "scripts/on-behalf-exits.json";
+
+/** The places an exit may say a write went. */
+export const EXIT_TO =
+  /^(?:nobody_else|readOnly|private|renamed:\S+|deleted)$/u;
+
+/** How a write left, from what it says of itself now. */
+const route = (mark: Mark | undefined) => {
+  if (mark === undefined) {
+    return "gone: renamed or deleted";
+  }
+  if (mark.event) {
+    return "made an event (private)";
+  }
+  if (mark.readOnly) {
+    return "marked readOnly";
+  }
+  const says = `marked ${JSON.stringify(mark.onBehalf)}`;
+  return mark.refuses ? `${says}, refuses` : says;
+};
+
+/** Whether an exit's `to` says what the code now says of the write that left. */
+const matches = (
+  to: string,
+  mark: Mark | undefined,
+  marks: ReadonlyMap<string, Mark>
+) => {
+  if (mark === undefined) {
+    const renamed = /^renamed:(?<id>\S+)$/u.exec(to)?.groups?.id;
+    return to === "deleted" || (renamed !== undefined && marks.has(renamed));
+  }
+  if (mark.event) {
+    return to === "private";
+  }
+  if (mark.readOnly) {
+    return to === "readOnly";
+  }
+  return mark.onBehalf === "nobody_else" && to === "nobody_else";
+};
+
+/** The lines of `head` that `base` does not have: the only ones this change may declare by. */
+export const addedExits = (
+  base: readonly Exit[],
+  head: readonly Exit[]
+): Exit[] =>
+  head.filter(
+    (exit) =>
+      !base.some(
+        (old) =>
+          old.id === exit.id && old.to === exit.to && old.why === exit.why
+      )
+  );
+
+/** The writes listed in `base` that `head` no longer lists, with the list each was on. */
+const goneFrom = (base: Baseline, head: Baseline) =>
+  [
+    ...Object.entries(base.sendsOrSpends).flatMap(([worker, why]) =>
+      Object.keys(why).map((id) => ({ id, list: "sendsOrSpends", worker }))
+    ),
+    ...Object.entries(base.backlog).flatMap(([worker, ids]) =>
+      ids.map((id) => ({ id, list: "backlog", worker }))
+    ),
+  ].filter(({ id, worker }) => !listedIn(head, worker).includes(id));
+
+/** How a write that left without saying it acts may leave: say it, or a line this change adds. */
+const exitFix = (id: string) =>
+  `Fix: onBehalf "spends", "sends", "acts_physically" or "sends_to_person" (refuses while its route is not built); or, if it truly reaches nobody, a line added in this change to ${EXITS_FILE}: { "id": "${id}", "to": "nobody_else" | "readOnly" | "private" | "renamed:<new id>" | "deleted", "why": "<one line>" }`;
+
+/**
+ * Every write that left the baseline in this change, and the problems. A write leaves by saying it
+ * sends, spends or acts ("spends", "sends", "acts_physically", "sends_to_person", with or without
+ * `refuses`), or by a line this change adds to the exits file whose `to` says what the code now
+ * says. A line added for a write that did not leave in this change, or that says something else,
+ * fails too. `left` says how each left, for the run to print.
+ */
+export const exitsSince = (
+  base: Baseline,
+  head: Baseline,
+  marks: ReadonlyMap<string, Mark>,
+  exits: { readonly base: readonly Exit[]; readonly head: readonly Exit[] }
+) => {
+  const gone = goneFrom(base, head);
+  const added = addedExits(exits.base, exits.head);
+  const judged = gone.map(({ id, list }) => {
+    const mark = marks.get(id);
+    return {
+      declared: added.find((exit) => exit.id === id),
+      how: route(mark),
+      id,
+      list,
+      mark,
+      says: mark !== undefined && SAYS_IT_ACTS.has(mark.onBehalf),
+    };
+  });
+  return {
+    left: judged.map(({ declared, how, id, list }) =>
+      declared === undefined
+        ? `${id} (${list}): ${how}`
+        : `${id} (${list}): ${how}; declared: to ${declared.to}, ${declared.why}`
+    ),
+    problems: [
+      ...judged.flatMap(({ declared, how, id, list, mark, says }) => {
+        if (says) {
+          return declared === undefined
+            ? []
+            : [
+                `${id} says it sends, spends or acts (${how}), so it needs no line in ${EXITS_FILE}. Fix: remove the line this change adds for it`,
+              ];
+        }
+        if (declared === undefined) {
+          return [
+            `${id} left ${BASELINE_FILE} (${list}) ${how}, without saying it sends, spends or acts and without a line added for it in this change. ${exitFix(id)}`,
+          ];
+        }
+        return matches(declared.to, mark, marks)
+          ? []
+          : [
+              `${id} is declared to have gone to ${declared.to}, but its code says it is ${how}. Fix: the line's "to" says what the code says (${exitFix(id)})`,
+            ];
+      }),
+      ...added.flatMap((exit) =>
+        gone.some(({ id }) => id === exit.id)
+          ? []
+          : [
+              `${EXITS_FILE} gains a line for ${exit.id}, which did not leave ${BASELINE_FILE} in this change. Fix: add the line in the change that makes the exit, never ahead of it`,
+            ]
+      ),
+    ],
+  };
+};
+
+/** Lines of the exits file at `base` that are gone or changed: the file only grows. */
+export const removedExits = (
+  base: readonly Exit[],
+  head: readonly Exit[]
+): string[] =>
+  base.flatMap((exit) => {
+    if (
+      head.some(
+        (kept) =>
+          kept.id === exit.id && kept.to === exit.to && kept.why === exit.why
+      )
+    ) {
+      return [];
+    }
+    return head.some((kept) => kept.id === exit.id)
+      ? [
+          `${EXITS_FILE} changed the line for ${exit.id} (to ${exit.to}). Fix: put it back as it was; the file only grows, so it keeps every exit a reviewer read`,
+        ]
+      : [
+          `${EXITS_FILE} no longer has the line for ${exit.id} (to ${exit.to}). Fix: put it back; the file only grows, so it keeps every exit a reviewer read`,
+        ];
+  });

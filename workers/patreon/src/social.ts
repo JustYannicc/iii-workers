@@ -33,6 +33,7 @@ const commentId = PatreonId.annotate({
 
 export const createComment = defineFunction({
   ...inTheirName("sends", "patreon::comments::create"),
+  refuses: REFUSALS.comment.reason,
   description: refusing(
     "Comments under a post, or answers a comment, in the person's name.",
     REFUSALS.comment
@@ -51,6 +52,7 @@ export const createComment = defineFunction({
 
 export const updateComment = defineFunction({
   ...inTheirName("sends", "patreon::comments::update"),
+  refuses: REFUSALS.commentChange.reason,
   description: refusing(
     "Changes the words of one of the person's own comments.",
     REFUSALS.commentChange
@@ -65,6 +67,7 @@ export const updateComment = defineFunction({
 
 export const deleteComment = defineFunction({
   ...inTheirName("sends", "patreon::comments::delete"),
+  refuses: REFUSALS.commentChange.reason,
   description: refusing(
     "Deletes one of the person's own comments.",
     REFUSALS.commentChange
@@ -75,6 +78,7 @@ export const deleteComment = defineFunction({
 
 export const setLike = defineFunction({
   ...inTheirName("sends", "patreon::likes::set"),
+  refuses: REFUSALS.like.reason,
   description: refusing(
     "Likes a post or a comment in the person's name, or takes the like back. The creator sees it.",
     REFUSALS.like
@@ -92,6 +96,7 @@ export const setLike = defineFunction({
 
 export const sendMessage = defineFunction({
   ...inTheirName("sends", "patreon::messages::send"),
+  refuses: REFUSALS.message.reason,
   description: refusing(
     "Sends a creator a direct message in the person's name.",
     REFUSALS.message
@@ -106,6 +111,7 @@ export const sendMessage = defineFunction({
 
 export const sendChat = defineFunction({
   ...inTheirName("sends", "patreon::chats::send"),
+  refuses: REFUSALS.chat.reason,
   description: refusing(
     "Posts in a creator's community chat in the person's name.",
     REFUSALS.chat
@@ -146,6 +152,7 @@ const userId = PatreonId.annotate({
 
 export const block = defineFunction({
   ...inTheirName("sends", "patreon::blocks::create"),
+  refuses: REFUSALS.block.reason,
   description: refusing(
     "Blocks someone, so they can no longer message or reach the person.",
     REFUSALS.block
@@ -156,6 +163,7 @@ export const block = defineFunction({
 
 export const unblock = defineFunction({
   ...inTheirName("sends", "patreon::blocks::delete"),
+  refuses: REFUSALS.block.reason,
   description: refusing("Unblocks someone the person blocked.", REFUSALS.block),
   input: Schema.Struct({ account, user_id: userId }),
   output: Schema.Struct({ user_id: PatreonId }),

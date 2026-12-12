@@ -184,6 +184,7 @@ export const search = defineFunction({
     tookMs: Schema.Finite,
     window: Schema.optionalKey(TimeWindow),
   }),
+  readOnly: true,
 });
 
 export const count = defineFunction({
@@ -253,6 +254,7 @@ export const count = defineFunction({
     tookMs: Schema.Finite,
     window: Schema.optionalKey(TimeWindow),
   }),
+  readOnly: true,
 });
 
 const FieldInfo = Schema.Struct({
@@ -317,6 +319,7 @@ export const fields = defineFunction({
     newest: Schema.optionalKey(Schema.String),
     oldest: Schema.optionalKey(Schema.String),
   }),
+  readOnly: true,
 });
 
 export const session = defineFunction({
@@ -354,6 +357,7 @@ export const session = defineFunction({
     ),
     stopped: Schema.optionalKey(Stopped),
   }),
+  readOnly: true,
 });
 
 const Count = Schema.Int;
@@ -412,4 +416,5 @@ export const status = defineFunction({
       oldest: Schema.optionalKey(Schema.String),
     }),
   }),
+  readOnly: true,
 });

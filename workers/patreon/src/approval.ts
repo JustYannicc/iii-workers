@@ -1,12 +1,10 @@
 // The writes in the person's name, and what the person approving one would read. Patreon's API
-// offers none of them, so each refuses with NotOffered first, naming its route: the handler asks
-// approval-gate for nothing and spends no allow on a call that cannot run. Each is marked onBehalf
-// and has its describe line.
-import { Effect } from "effect";
+// offers none of them, so each says so in its contract (`refuses`) and refuses with NotOffered
+// first, naming its route: the handler asks approval-gate for nothing and spends no allow on a call
+// that cannot run. Each is marked onBehalf and has its describe line.
 import { implement } from "iii-effect";
-import type { FunctionSpec } from "iii-effect/contract";
-import { implementDescription, requirePersonApproval } from "person-approval";
-import type { NotOffered } from "watching/backend";
+import { implementDescription, refusing } from "person-approval";
+import { NotOffered } from "watching/backend";
 
 import { choosePaymentMethod } from "./account.ts";
 import {
@@ -26,8 +24,9 @@ import {
   describeUnblock,
   describeUpdateComment,
 } from "./describe.ts";
-import { REFUSALS, refused } from "./refusals.ts";
+import { REFUSALS } from "./refusals.ts";
 import type { Elsewhere } from "./refusals.ts";
+import { service } from "./service.ts";
 import {
   block,
   createComment,
@@ -47,80 +46,51 @@ import {
   pay,
 } from "./writes.ts";
 
-/** A handler that refuses for why it is done elsewhere, before it asks approval-gate anything. */
-const refusedBeforeApproval = <I, O, E, R>(
-  contract: FunctionSpec<I, O, E | NotOffered>,
-  why: Elsewhere,
-  approval: Effect.Effect<unknown, E, R>
-) =>
-  implement(contract, () =>
-    Effect.tap(
-      refused(contract, why),
-      // Unreachable: the line check:worker requires of an onBehalf handler.
-      () => approval
-    )
-  );
+/** NotOffered for why it is done elsewhere: what each write answers until its route is built. */
+const notOffered = (why: Elsewhere) => () =>
+  new NotOffered({ ...why, service: service.id });
 
+/**
+ * Every write refuses first: its contract says why (`refuses`), and its handler is person-approval's
+ * refusing, which puts that on the wide event and answers NotOffered, asking approval-gate nothing.
+ */
 export const writesLive = [
-  refusedBeforeApproval(
+  implement(
     joinMembership,
-    REFUSALS.join,
-    requirePersonApproval(joinMembership)
+    refusing(joinMembership, notOffered(REFUSALS.join))
   ),
-  refusedBeforeApproval(
-    changeTier,
-    REFUSALS.changeTier,
-    requirePersonApproval(changeTier)
-  ),
-  refusedBeforeApproval(
+  implement(changeTier, refusing(changeTier, notOffered(REFUSALS.changeTier))),
+  implement(
     cancelMembership,
-    REFUSALS.cancel,
-    requirePersonApproval(cancelMembership)
+    refusing(cancelMembership, notOffered(REFUSALS.cancel))
   ),
-  refusedBeforeApproval(pay, REFUSALS.pay, requirePersonApproval(pay)),
-  refusedBeforeApproval(buy, REFUSALS.buy, requirePersonApproval(buy)),
-  refusedBeforeApproval(
+  implement(pay, refusing(pay, notOffered(REFUSALS.pay))),
+  implement(buy, refusing(buy, notOffered(REFUSALS.buy))),
+  implement(
     giftMembership,
-    REFUSALS.gift,
-    requirePersonApproval(giftMembership)
+    refusing(giftMembership, notOffered(REFUSALS.gift))
   ),
-  refusedBeforeApproval(
+  implement(
     choosePaymentMethod,
-    REFUSALS.paymentMethod,
-    requirePersonApproval(choosePaymentMethod)
+    refusing(choosePaymentMethod, notOffered(REFUSALS.paymentMethod))
   ),
-  refusedBeforeApproval(
+  implement(
     createComment,
-    REFUSALS.comment,
-    requirePersonApproval(createComment)
+    refusing(createComment, notOffered(REFUSALS.comment))
   ),
-  refusedBeforeApproval(
+  implement(
     updateComment,
-    REFUSALS.commentChange,
-    requirePersonApproval(updateComment)
+    refusing(updateComment, notOffered(REFUSALS.commentChange))
   ),
-  refusedBeforeApproval(
+  implement(
     deleteComment,
-    REFUSALS.commentChange,
-    requirePersonApproval(deleteComment)
+    refusing(deleteComment, notOffered(REFUSALS.commentChange))
   ),
-  refusedBeforeApproval(setLike, REFUSALS.like, requirePersonApproval(setLike)),
-  refusedBeforeApproval(
-    sendMessage,
-    REFUSALS.message,
-    requirePersonApproval(sendMessage)
-  ),
-  refusedBeforeApproval(
-    sendChat,
-    REFUSALS.chat,
-    requirePersonApproval(sendChat)
-  ),
-  refusedBeforeApproval(block, REFUSALS.block, requirePersonApproval(block)),
-  refusedBeforeApproval(
-    unblock,
-    REFUSALS.block,
-    requirePersonApproval(unblock)
-  ),
+  implement(setLike, refusing(setLike, notOffered(REFUSALS.like))),
+  implement(sendMessage, refusing(sendMessage, notOffered(REFUSALS.message))),
+  implement(sendChat, refusing(sendChat, notOffered(REFUSALS.chat))),
+  implement(block, refusing(block, notOffered(REFUSALS.block))),
+  implement(unblock, refusing(unblock, notOffered(REFUSALS.block))),
 ] as const;
 
 /** Which account the call acts for, as the person reads it. */

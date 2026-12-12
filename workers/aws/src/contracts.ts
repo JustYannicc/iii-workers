@@ -115,6 +115,8 @@ export const refreshAccounts = defineFunction({
   id: "aws::accounts::refresh",
   input: Schema.Struct({ account }),
   output: Accounts,
+  // Changes only this worker's own record of the sign-in; reaches nobody in AWS.
+  onBehalf: "nobody_else",
 });
 
 export const setDefault = defineFunction({
@@ -125,6 +127,8 @@ export const setDefault = defineFunction({
   id: "aws::default::set",
   input: Schema.Struct({ account, aws_account: awsAccount, role }),
   output: Accounts,
+  // Changes only this worker's own record of the sign-in; reaches nobody in AWS.
+  onBehalf: "nobody_else",
 });
 
 export const setProduction = defineFunction({
@@ -139,6 +143,8 @@ export const setProduction = defineFunction({
     production: Schema.Boolean,
   }),
   output: Accounts,
+  // Changes only this worker's own record of the sign-in; reaches nobody in AWS.
+  onBehalf: "nobody_else",
 });
 
 export const checkAccess = defineFunction({

@@ -157,6 +157,7 @@ export const defineRule = <const F extends Schema.Struct.Fields>(rule: {
       id: `rules::${rule.id}`,
       input: RuleCallSchema,
       output: RuleAnswerSchema,
+      readOnly: true,
     }),
     decide: rule.decide,
     examples: rule.examples,

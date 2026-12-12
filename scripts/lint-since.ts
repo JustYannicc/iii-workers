@@ -184,7 +184,11 @@ export const blessings = (
 ];
 
 /** A file as it is at `commit`, or empty when it did not exist there. */
-const atCommit = (root: string, commit: string, file: string): string => {
+export const atCommit = (
+  root: string,
+  commit: string,
+  file: string
+): string => {
   const shown = spawnSync("git", ["show", `${commit}:${file}`], {
     cwd: root,
     encoding: "utf-8",

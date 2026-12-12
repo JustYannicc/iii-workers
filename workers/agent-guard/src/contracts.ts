@@ -24,6 +24,7 @@ export const preCall = defineFunction({
   }),
   // Not private: the engine refuses a private function as an observer's target, and the harness
   // reaches the hook through its observer. Calling it directly decides nothing for anyone.
+  readOnly: true,
 });
 
 export const status = defineFunction({

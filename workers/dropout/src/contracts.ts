@@ -217,6 +217,8 @@ export const changeMembership = defineFunction({
     )
   ),
   onBehalf: "spends",
+  refuses:
+    "Nothing serves the membership route yet: it needs the person's signed-in Dropout web session",
   output: Membership,
 });
 

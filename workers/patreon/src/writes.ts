@@ -41,6 +41,7 @@ const amount = optional(
 
 export const joinMembership = defineFunction({
   ...inTheirName("spends", "patreon::memberships::create"),
+  refuses: REFUSALS.join.reason,
   description: refusing(
     "Joins a creator on Patreon at a tier, paying with the person's saved payment method. Spends money.",
     REFUSALS.join
@@ -59,6 +60,7 @@ export const joinMembership = defineFunction({
 
 export const changeTier = defineFunction({
   ...inTheirName("spends", "patreon::memberships::update"),
+  refuses: REFUSALS.changeTier.reason,
   description: refusing(
     "Moves a membership to another tier or amount. An upgrade charges the difference at once. Spends money.",
     REFUSALS.changeTier
@@ -77,6 +79,7 @@ export const changeTier = defineFunction({
 
 export const cancelMembership = defineFunction({
   ...inTheirName("spends", "patreon::memberships::delete"),
+  refuses: REFUSALS.cancel.reason,
   description: refusing(
     "Ends a membership: a paid one stops charging and keeps access until the paid period ends; a free one ends at once.",
     REFUSALS.cancel
@@ -93,6 +96,7 @@ export const cancelMembership = defineFunction({
 
 export const pay = defineFunction({
   ...inTheirName("spends", "patreon::payments::create"),
+  refuses: REFUSALS.pay.reason,
   description: refusing(
     "Pays what a membership owes now, such as a declined charge Patreon is retrying, with the person's saved payment method. Spends money.",
     REFUSALS.pay
@@ -109,6 +113,7 @@ export const pay = defineFunction({
 
 export const buy = defineFunction({
   ...inTheirName("spends", "patreon::purchases::create"),
+  refuses: REFUSALS.buy.reason,
   description: refusing(
     "Buys a product from a creator's shop, paying with the person's saved payment method. Spends money.",
     REFUSALS.buy
@@ -125,6 +130,7 @@ export const buy = defineFunction({
 
 export const giftMembership = defineFunction({
   ...inTheirName("spends", "patreon::gifts::create"),
+  refuses: REFUSALS.gift.reason,
   description: refusing(
     "Buys a membership of a creator for someone else, for some months, and answers the link that gives it. Spends money.",
     REFUSALS.gift
