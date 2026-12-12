@@ -4,7 +4,7 @@
 // says the http worker called it. A call the engine names no caller for (a connection that never
 // gave a name) is refused too; only a handler run outside any invocation, as tests do, is not.
 import { Effect, Option } from "effect";
-import { CurrentInvocation } from "iii-effect";
+import { callerIs } from "iii-effect";
 
 import { publicUrl } from "./accounts.ts";
 import { Operator } from "./operator.ts";
@@ -12,9 +12,8 @@ import * as pages from "./pages.ts";
 
 /** The page to answer instead, when the caller is not the http worker. */
 export const notThroughHttp = Effect.gen(function* notThroughHttp() {
-  const invocation = yield* CurrentInvocation;
   const { httpWorker } = yield* Operator;
-  if (invocation === undefined || invocation.caller?.worker === httpWorker) {
+  if (yield* callerIs((worker) => worker === httpWorker)) {
     return Option.none<pages.PageResponse>();
   }
   return Option.some(

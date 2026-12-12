@@ -5,6 +5,7 @@ import type { Scope } from "effect";
 import type { RequestLogger } from "evlog";
 import { EvlogLogger, set } from "evlog/effect";
 
+import { appOnlyGuard } from "./caller.ts";
 import { registration } from "./contract.ts";
 import type { AnySpec, FunctionSpec } from "./contract.ts";
 import { engineName } from "./engine-name.ts";
@@ -33,9 +34,6 @@ import { decodeInput, encodeOutput, wireError } from "./wire.ts";
 export type Guard = (
   input: unknown
 ) => Effect.Effect<void, unknown, EvlogLogger>;
-
-/** The guard of every call when no `guard()` is provided: nothing. */
-const noGuard: Guard = () => Effect.void;
 
 /** What `serve` needs of an implementation, whatever its types. */
 export interface Servable<R> {
@@ -226,12 +224,16 @@ export function serve(
       // with no `guard()` provided the guard does nothing.
       const policy = yield* Guarding;
       const guardOf = (servable: Servable<unknown>): Guard => {
+        const callers = appOnlyGuard(servable.spec, self);
         if (policy === undefined) {
-          return noGuard;
+          return callers;
         }
         const admit = admission(servable.spec, policy);
         return (input) =>
-          admit(input).pipe(Effect.provideService(IIIWorker, worker));
+          callers().pipe(
+            Effect.andThen(admit(input)),
+            Effect.provideService(IIIWorker, worker)
+          );
       };
       const context = yield* Effect.context<unknown>();
       const runFork = Effect.runForkWith(context);

@@ -18,10 +18,10 @@ Every entry was checked against iii `ba3b5fe` (0.28.0-rc.4), iii-hq/workers `50b
 | ------------------------- | ------: |
 | Filed                     |      23 |
 | To file as a pull request |      98 |
-| To file as an issue       |      19 |
+| To file as an issue       |      20 |
 | Ours, not upstream        |      20 |
 | Withdrawn                 |      13 |
-| **All**                   | **173** |
+| **All**                   | **174** |
 
 | Filing | Entry | State |
 | --- | --- | --- |
@@ -749,6 +749,12 @@ A Rust worker serves its console page with one call to the shared crate (`Consol
 Status: **issue** to iii-hq/workers (`ade`).
 
 A page's engine client, `host.iii`, calls any function by id: a page keeps to its own worker's functions by convention only, iii's own pages included, and so does `iii-effect-ui`'s `consoleWorker`. A client scoped to the page's worker (its functions, plus the ones it names when it registers) would make a page unable to reach what it was not written for. Whether a page should be scoped, and how it names what else it calls, is the console's design: an issue first.
+
+### `ade`: tell a function which worker's page called it
+
+Status: **issue** to iii-hq/workers (`ade`).
+
+A console tab is one connection named `browser:<random>`, and every page in it calls through that connection, so a function cannot tell its own worker's page from another worker's page; and any connection may name itself `browser:` too. The engine's one refusal, `private: true`, refuses the page along with every other caller (measured on iii 0.27.1 with `ade` 1.11.10). So nothing lets a worker's page call a function while other workers cannot, and MCP Apps' `visibility: ["app"]` only hides a function from the model in MCP hosts. `callers: "app"` in `iii-effect` (`packages/iii-effect/src/caller.ts`) admits the worker, `mcp-apps` and any `browser:` caller as a workaround. What would close it: the console naming the page's worker on each call a page makes (in the call's caller, set by the engine for a connection the console opened, not by the page), so a function can admit its own page alone. Whether pages get that, and in what shape, is the console's design: an issue first, beside [scoping a page's calls](#ade-scope-a-pages-calls-to-its-own-worker).
 
 ### `github`: take the token by reference
 

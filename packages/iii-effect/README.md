@@ -150,7 +150,8 @@ export const shout = defineFunction({
   description: "Puts a message in capitals. Only the greeting's view calls it.",
   input: Message,
   output: Message,
-  visibility: ["app"], // only the app's views call it; MCP hosts hide it from the model
+  visibility: ["app"], // MCP hosts hide it from the model; it refuses nobody
+  callers: "app", // serve refuses every caller but greeter itself, its page and its views
   readOnly: true, // optional here: views may call ["app"] functions either way; MCP hosts see the hint
 });
 ```
@@ -213,6 +214,29 @@ MCP hosts let a view call only the MCP server that showed it. [`mcp-apps`](../..
 - **anything else** is offered to the model alone, and MCP hosts that follow the standard refuse it to a view.
 
 The door cannot tell a view's call from the model's: an MCP host forwards both the same way. So a view-only function must do nothing an agent of the same app could not be allowed to do, and the third rule holds only in MCP hosts that enforce it (T3 Code does; the reference host does not). Each call is an ordinary engine call, so `serve`'s checks apply to it as to any other.
+
+### Who may call it
+
+`visibility` is a listing hint for MCP hosts. It refuses nobody: another worker and `iii call` reach a `visibility: ["app"]` function as they reach any other. What refuses is `private` (the engine) and `callers` (`serve`). Measured on a scratch engine, iii 0.27.1 with `ade` 1.11.10: one function of a probe worker per row, called by each caller in turn, answering the name the engine gave it:
+
+| A function marked | the worker itself | another worker | its page in iii's console (`browser:<id>`) | its views, through `mcp-apps` | `iii call` (`iii-cli:call`) |
+| --- | --- | --- | --- | --- | --- |
+| nothing, or `visibility: ["app"]` | runs | runs | runs | runs, when the door offers it | runs |
+| `internal: true` | runs | runs | runs | not offered by the door | runs |
+| `callers: "app"` | runs | refused (`denied`) | runs | runs | refused (`denied`) |
+| `private: true` | runs | refused (`FORBIDDEN`) | refused (`FORBIDDEN`) | not offered by the door | refused (`FORBIDDEN`) |
+
+An agent's session was not part of that run: iii's `harness` worker makes the calls a session asks for, so the session is another worker here, refused by `callers: "app"` and `private`. `callers: "any"` says on purpose that any worker may call a function; `pnpm check:worker` asks every function marked `visibility: ["app"]` (and not `private`) to say one or the other.
+
+`callers: "app"` lets in the worker, any `browser:` connection and `mcp-apps`, and refuses everyone else, including a call the engine names no caller for. Where that stops:
+
+- **The door.** A view reaches the function through `mcp-apps`, and so does anyone else who reaches the app's address there: an MCP host's model, in a host that does not enforce `visibility` (the reference host forwards every call), and any HTTP client, a worker included, since the door has no sign-in. The door answers only iii's http worker (`MCP_APPS_HTTP_WORKER`), so no worker can relay through it by calling `mcp-apps::mcp`; over HTTP any client, a worker included, passes as a view. A function marked `callers: "app"` must still do nothing an MCP client of the app could not be allowed to do.
+- **The console.** Every page in a console tab calls under the tab's one `browser:` name, so another worker's page passes too, and nothing reserves `browser:` names: a connection that names itself so passes. The engine refuses a second connection under the name of a worker that is running, so another worker cannot pass as this one while it runs.
+- **The names.** The door is `mcp-apps` and the worker is the name the engine knows it by (`III_WORKER_NAME` when set). A door run under another name is refused, and so is a call another worker delivers on the worker's behalf (an observer's activation, a cron tick, a route, a queue's consumer), whose caller is that worker: do not mark such a target `callers: "app"`.
+
+So it keeps other workers and agents' sessions out, not a worker that sets out to pose as the console or anyone who can reach the door. The engine has no marking that admits a worker's own page and keeps other workers out; [docs/upstream.md](../../docs/upstream.md) records it.
+
+`callerIs(allowed)` is the check itself, for a handler that decides by caller in its own way (connect's pages answer only the `http` worker, and so does `mcp-apps`); `appCaller(worker)` is the test `callers: "app"` uses.
 
 ### Where it shows, and the sandbox
 
@@ -387,7 +411,8 @@ The session lives in iii's state worker (scope `sessions.<worker>.<name>`, with 
 
 | Export | What it is |
 | --- | --- |
-| `defineFunction` | A function's contract. `request_format` and `response_format` are derived from its schemas. `private: true` lets only the hosting worker call it, for events others observe. `internal: true` keeps plumbing (an observer's or a route's target) out of the engine's default listings, as `<worker>::on-config-change` is. Options `view`, `visibility`, `readOnly`: see [Views](#views). `approvalDescribe`: the id of the function approval-gate calls to describe a held call in one line, registered as `approval_describe` metadata (see the `person-approval` package). `guard`: the facts it states for the rules, or `{ unguarded: "reason" }`: see [Guard](#guard). |
+| `defineFunction` | A function's contract. `request_format` and `response_format` are derived from its schemas. `private: true` lets only the hosting worker call it, for events others observe. `callers`: `"app"` or `"any"`, see [Who may call it](#who-may-call-it). `internal: true` keeps plumbing (an observer's or a route's target) out of the engine's default listings, as `<worker>::on-config-change` is. Options `view`, `visibility`, `readOnly`: see [Views](#views). `approvalDescribe`: the id of the function approval-gate calls to describe a held call in one line, registered as `approval_describe` metadata (see the `person-approval` package). `guard`: the facts it states for the rules, or `{ unguarded: "reason" }`: see [Guard](#guard). |
+| `callerIs`, `appCaller` | The caller check by the engine's name for the caller, closed when it names none; see [Who may call it](#who-may-call-it). |
 | `implement` | Pairs a contract with an Effect handler; `.handler` is the typed handler. |
 | `serve` | A Layer that registers implementations for as long as it lives, and needs what their handlers need. |
 | `layer` | The worker connection, tracing and wide events, as one scoped Layer; its calls wait until the engine knows the worker's name (see [Connecting](#connecting)). Options: `name`, `version`, `description`, `url`, `shutdownGrace`, `telemetry`. |

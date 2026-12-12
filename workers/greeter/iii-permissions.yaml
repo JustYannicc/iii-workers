@@ -1,7 +1,8 @@
 # Agent permissions for the greeter worker. First match wins.
 #
-# greet, welcome and shout are pure; compose changes nothing but spends tokens. An agent may call
-# all four without approval.
+# greet and welcome are pure; compose changes nothing but spends tokens. An agent may call all
+# three without approval. shout is the app's own (callers: "app"): the worker refuses an agent's
+# session.
 #
 # No process loads this file at runtime: the live policy is the approval-gate configuration
 # entry of the deployment. This file records the posture the worker is written for.
@@ -12,8 +13,8 @@ rules:
   - "!greeter::on-config-change"
   - greeter::greet
   - greeter::welcome
-  # Only the greeting's view calls it.
-  - greeter::shout
+  # Only the app calls it (callers: "app"); the worker refuses an agent's session either way.
+  - "!greeter::shout"
   # Asks a model through the router: changes nothing, spends tokens.
   - greeter::compose
   # Hands out the HTML of the worker's views; it holds nothing private.

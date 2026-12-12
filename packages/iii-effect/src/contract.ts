@@ -58,7 +58,11 @@ export interface FunctionSpec<I, O, E> {
   readonly output: WireSchema<O>;
   /** The typed failures the handler may return. Callers decode them back into this type. */
   readonly error: WireSchema<E> | undefined;
-  /** Only the worker that hosts it may call it; others observe it. For events a worker emits. */
+  /**
+   * Only the worker that hosts it may call it; others observe it. For events a worker emits. The
+   * engine refuses every other caller: other workers, its page in iii's console, its views (which
+   * `mcp-apps` never offers it to), an agent's session and `iii call`.
+   */
   readonly private: boolean;
   /**
    * Facts for the rules, or why the function is not guarded: its `guard` declaration as kept.
@@ -73,8 +77,13 @@ export interface FunctionSpec<I, O, E> {
   };
   /** The view an MCP host shows with this function's result (see README, Views). */
   readonly view?: ViewOptions | undefined;
-  /** Who may call it in an app with views; `["model", "app"]` when absent. */
+  /**
+   * Who sees it in an app with views; `["model", "app"]` when absent. A listing hint for MCP
+   * hosts, not a refusal: any worker can still call it. `callers` refuses.
+   */
   readonly visibility?: readonly Visibility[] | undefined;
+  /** Who may call it: see `Callers`. Absent: any worker, as with `"any"`. */
+  readonly callers?: Callers | undefined;
   /** It changes nothing: a view may call it, and MCP hosts may call it without asking. */
   readonly readOnly?: boolean | undefined;
   /**
@@ -123,6 +132,36 @@ const ASKS_APPROVAL = new Set<OnBehalf | undefined>([
   "sends",
   "acts_physically",
 ]);
+
+/**
+ * Who may call a function. `"app"`: only its app, which is the worker itself, its page in iii's
+ * console and its views through `mcp-apps`; `serve` refuses every other caller, and a call the
+ * engine names no caller for. `"any"`: any worker, said on purpose. `private` is narrower than
+ * both: the worker itself only, its page and views refused too.
+ */
+export type Callers = "app" | "any";
+
+const CALLERS: ReadonlySet<string> = new Set<Callers>(["app", "any"]);
+
+/** A contract's `callers`, checked: `"app"` or `"any"`, and never beside `private`. */
+const declaredCallers = (
+  id: string,
+  callers: Callers | undefined,
+  isPrivate: boolean | undefined
+): Callers | undefined => {
+  if (callers === undefined) {
+    return undefined;
+  }
+  if (!CALLERS.has(callers)) {
+    throw new Error(`${id}: callers is "app" or "any"`);
+  }
+  if (isPrivate === true) {
+    throw new Error(
+      `${id}: a private function is called by its worker only; callers says nothing more`
+    );
+  }
+  return callers;
+};
 
 /**
  * The guard declaration as the package keeps it. `facts` is a method so a contract of any input
@@ -229,6 +268,10 @@ export const defineFunction = <I, O, E = never>(spec: {
   readonly input: WireSchema<I>;
   readonly output: WireSchema<O>;
   readonly error?: WireSchema<E> | undefined;
+  /**
+   * Only the worker that hosts it may call it, for an event it emits: the engine refuses every
+   * other caller, its own page and views included.
+   */
   readonly private?: boolean;
   /**
    * Show the result in a view: `views/<name>.html` in the worker's folder, served to MCP hosts as
@@ -237,10 +280,16 @@ export const defineFunction = <I, O, E = never>(spec: {
    */
   readonly view?: ViewDeclaration | undefined;
   /**
-   * Who may call it in an app with views: `["app"]` for a function only the app's views call,
-   * which MCP hosts then hide from the model. `["model", "app"]` when absent.
+   * Who sees it in an app with views: `["app"]` for a function only the app's views call, which
+   * MCP hosts then hide from the model. `["model", "app"]` when absent. It refuses nobody: any
+   * worker, an agent's session and `iii call` still reach it. Pair `["app"]` with `callers`.
    */
   readonly visibility?: readonly Visibility[] | undefined;
+  /**
+   * Who may call it: `"app"` refuses every caller but the worker, its page in iii's console and
+   * its views; `"any"` says any worker may. See `Callers`.
+   */
+  readonly callers?: Callers | undefined;
   /** It changes nothing. The app's views may call it; a view may call nothing else but `["app"]` functions. */
   readonly readOnly?: boolean | undefined;
   /**
@@ -314,6 +363,7 @@ export const defineFunction = <I, O, E = never>(spec: {
       ? {}
       : { visibility: declaredVisibility(spec.id, spec.visibility) }),
     ...(spec.readOnly === undefined ? {} : { readOnly: spec.readOnly }),
+    callers: declaredCallers(spec.id, spec.callers, spec.private),
     ...(spec.approvalDescribe === undefined
       ? {}
       : { approvalDescribe: spec.approvalDescribe }),

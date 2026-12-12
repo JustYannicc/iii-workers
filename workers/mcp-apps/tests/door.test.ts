@@ -3,8 +3,16 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { Effect, Layer, Schema } from "effect";
-import { call, defineFunction, implement, serve, testLayer } from "iii-effect";
+import { ConfigProvider, Effect, Layer, Schema } from "effect";
+import { createLogger } from "evlog";
+import {
+  call,
+  defineFunction,
+  EvlogLogger,
+  implement,
+  serve,
+  testLayer,
+} from "iii-effect";
 
 import { mcp } from "../src/contracts.ts";
 import { functionsInfo, functionsList } from "../src/engine.ts";
@@ -215,11 +223,22 @@ const engine = serve(
   )
 );
 
+/** The route's caller: iii's http worker, running the route. */
+const HTTP = { function: "http::on-request", worker: "http" };
+
 const door = (
   closedApps: readonly string[] = [],
-  options: { readonly openServers?: readonly string[] } = {}
+  options: {
+    readonly openServers?: readonly string[];
+    readonly caller?: { readonly worker: string; readonly function?: string };
+    readonly env?: Readonly<Record<string, string>>;
+  } = {}
 ) =>
   Layer.mergeAll(serve(mcpLive), engine).pipe(
+    // The door's environment, as whoever runs the engine gives it; empty unless a test says.
+    Layer.provide(
+      ConfigProvider.layer(ConfigProvider.fromEnv({ env: options.env ?? {} }))
+    ),
     Layer.provide(
       settings.of({
         callTimeoutSeconds: 5,
@@ -229,7 +248,9 @@ const door = (
         origins: ["http://127.0.0.1:8418"],
       })
     ),
-    Layer.provideMerge(testLayer({ name: "mcp-apps" }))
+    Layer.provideMerge(
+      testLayer({ caller: options.caller ?? HTTP, name: "mcp-apps" })
+    )
   );
 
 /** POST one MCP message to `/mcp/<app>`; the HTTP answer, its body parsed. */
@@ -240,6 +261,8 @@ const post = async (
     headers?: Record<string, string>;
     closed?: readonly string[];
     openServers?: readonly string[];
+    caller?: { readonly worker: string; readonly function?: string };
+    env?: Readonly<Record<string, string>>;
   } = {}
 ) => {
   const answer = await Effect.runPromise(
@@ -252,12 +275,11 @@ const post = async (
       query_params: {},
     }).pipe(
       Effect.provide(
-        door(
-          options.closed,
-          options.openServers === undefined
-            ? {}
-            : { openServers: options.openServers }
-        )
+        door(options.closed, {
+          caller: options.caller ?? HTTP,
+          env: options.env ?? {},
+          openServers: options.openServers ?? ["board"],
+        })
       )
     )
   );
@@ -297,6 +319,69 @@ const rpc = async (
   assert.equal(status, 200);
   return Schema.decodeUnknownSync(Answer)(body);
 };
+
+await test("the door answers the http worker only: another worker handing it a request passes as nobody's view", async () => {
+  const callers = [
+    { function: "shop-other::relay", worker: "shop-other" },
+    { worker: "iii-cli:call" },
+  ];
+  const answers = await Promise.all(
+    callers.map(
+      async (caller) =>
+        await post(
+          "shop",
+          { id: 1, jsonrpc: "2.0", method: "tools/list" },
+          { caller }
+        )
+    )
+  );
+  for (const [index, { body, status }] of answers.entries()) {
+    assert.equal(status, 403, callers[index]?.worker);
+    assert.match(JSON.stringify(body), /http worker only/u);
+  }
+});
+
+await test("MCP_APPS_HTTP_WORKER names the worker the door answers, in place of http", async () => {
+  const list = { id: 1, jsonrpc: "2.0", method: "tools/list" };
+  const env = { MCP_APPS_HTTP_WORKER: "edge-http" };
+  const [named, stock] = await Promise.all([
+    post("shop", list, { caller: { worker: "edge-http" }, env }),
+    post("shop", list, { caller: HTTP, env }),
+  ]);
+  assert.equal(named.status, 200);
+  assert.equal(stock.status, 403);
+  assert.match(JSON.stringify(stock.body), /edge-http worker only/u);
+});
+
+await test("the door run outside any invocation answers nobody: it fails closed", async () => {
+  const answer = await Effect.runPromise(
+    mcpLive
+      .handler({
+        body: { id: 1, jsonrpc: "2.0", method: "tools/list" },
+        headers: {},
+        method: "POST",
+        path: "/mcp/:app",
+        path_params: { app: "shop" },
+        query_params: {},
+      })
+      .pipe(
+        Effect.provideService(EvlogLogger, createLogger()),
+        Effect.provide(
+          Layer.mergeAll(
+            settings.of({
+              callTimeoutSeconds: 5,
+              closedApps: [],
+              mcpClient: "mcp-client",
+              openServers: [],
+              origins: [],
+            }),
+            testLayer({ name: "mcp-apps" })
+          )
+        )
+      )
+  );
+  assert.equal(answer?.status_code, 403);
+});
 
 await test("an app's address lists its functions with ui metadata, and only them", async () => {
   const { result } = await rpc("shop", "tools/list");
