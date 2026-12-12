@@ -1,3 +1,5 @@
+// The history holds what a person watched, so payloads stay out of the engine's traces.
+import "iii-effect/private";
 import { Layer } from "effect";
 import { layer, runMain, serve } from "iii-effect";
 import { layer as sqlClient } from "iii-effect-adapters/sql-client";
@@ -7,9 +9,6 @@ import { historyLive } from "./history.ts";
 import { routerLive } from "./router.ts";
 import { settings } from "./settings.ts";
 import { migrate } from "./store.ts";
-
-// The history holds what a person watched, so payloads stay out of the engine's traces.
-process.env.III_DISABLE_TRACE_PAYLOADS ??= "1";
 
 const worker = layer({
   description:

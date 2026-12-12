@@ -23,6 +23,7 @@ import {
 } from "./connection-name.ts";
 import { engineDrain } from "./event-record.ts";
 import type { EngineLogs } from "./event-record.ts";
+import { payloadsOffTraces } from "./payloads-off.ts";
 import { callVoid, fromClient, stoppedOf } from "./sdk-client.ts";
 import type { SdkClient } from "./sdk-client.ts";
 import { IIIWorker, OnWorkerStopped } from "./service.ts";
@@ -111,6 +112,11 @@ const connection = (options: WorkerOptions) =>
               options.telemetry === false
                 ? { enabled: false, metricsEnabled: false }
                 : {
+                    // The helpers' fetch patch records each request's url.full and url.query,
+                    // unredacted: a worker that keeps payloads out keeps those out too. Effect's
+                    // own client span still records the request, a Redacted URL parameter (how
+                    // connect sends a key) redacted.
+                    fetchInstrumentationEnabled: !payloadsOffTraces(),
                     serviceName: Option.getOrElse(
                       env.serviceName,
                       () => options.name

@@ -21,6 +21,7 @@ import {
 } from "./on-behalf-ratchet.ts";
 import { onBehalfProblems, unmarkedWrites } from "./on-behalf.ts";
 import { LAYER_NOUNS, STOCK } from "./templates.ts";
+import { tracePayloadProblems } from "./trace-payloads.ts";
 import {
   actsFor,
   definedOutside,
@@ -116,9 +117,13 @@ const checkWorker = async (folder: string): Promise<string[]> => {
   const specs = named.map(({ spec }) => spec);
   // What acts in a person's name keeps to person-approval: the contract's mark against the source.
   const acts = named.map(actsFor);
-  const source = tsFiles(path.join(dir, "src"))
-    .filter((file) => !file.endsWith(`${path.sep}contracts.ts`))
-    .map((file) => readFileSync(file, "utf-8"))
+  const sources = tsFiles(path.join(dir, "src")).map((file) => ({
+    path: path.relative(dir, file).split(path.sep).join("/"),
+    text: readFileSync(file, "utf-8"),
+  }));
+  const source = sources
+    .filter((file) => path.basename(file.path) !== "contracts.ts")
+    .map((file) => file.text)
     .join("\n");
   const registered = specs.map((spec): Registered => {
     // The same registration iii-effect sends, so the formats are the ones the engine sees.
@@ -182,6 +187,7 @@ const checkWorker = async (folder: string): Promise<string[]> => {
       new Set(known.map((fn) => fn.id))
     ),
     ...baselineProblems(unmarkedWrites(acts), listedIn(baseline, folder)),
+    ...tracePayloadProblems(sources),
     ...permissionProblems(read("iii-permissions.yaml"), known, reloadHook),
     ...skillProblems(skill, name, registered),
     ...readmeProblems(readme, name),

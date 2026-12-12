@@ -189,6 +189,6 @@ The missing piece is an `auth` kind that asks a function to sign each request (m
 | `src/accounts.ts`, `src/choices.ts`, `src/check.ts` | The listing, the marks and the default, choosing a call's target, and the scheduled check |
 | `src/approvals.ts`, `src/approved.ts` | Approvals offered, kept and used once; the script, on person-approval's receipt, and the line approval-gate shows with it |
 | `src/credentials.ts` | Refusing credentials in arguments, withholding them from answers |
-| `src/settings.ts`, `src/private.ts`, `src/index.ts` | The settings; keeping function payloads out of traces; serving the functions, the scheduled check and the page |
+| `src/settings.ts`, `src/index.ts` | The settings; serving the functions, the scheduled check and the page, with function payloads kept out of traces (`iii-effect/private`) |
 | `src/functions.ts`, `ui/` (`ui/src/state.ts`, `ui/src/page.tsx`) | The handlers; the console page and its atoms |
 | `tests/` | The functions against a stand-in connect that answers as the portal and the MCP server document, and person-approval's stand-in for approval-gate with receipts |

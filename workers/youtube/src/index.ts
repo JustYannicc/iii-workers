@@ -1,3 +1,7 @@
+// The SDK copies every function's input and output into the engine's traces, which anyone who
+// can read traces sees. This worker returns what it reads from a person's account (their
+// subscriptions, playlists and likes), so it keeps payloads out.
+import "iii-effect/private";
 import { Layer } from "effect";
 import { layer, runMain, serve } from "iii-effect";
 
@@ -6,11 +10,6 @@ import { functions, heldFunctions } from "./functions.ts";
 import { manage, service } from "./service.ts";
 import { settings } from "./settings.ts";
 import { onLiveLive, onUploadLive, watch } from "./tick.ts";
-
-// The SDK copies every function's input and output into the engine's traces, which anyone who
-// can read traces sees. This worker returns what it reads from a person's account (their
-// subscriptions, playlists and likes), so it keeps payloads out.
-process.env.III_DISABLE_TRACE_PAYLOADS ??= "1";
 
 const worker = layer({
   description:

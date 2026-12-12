@@ -4,8 +4,10 @@
 // The copies are removed afterwards, and the lockfile and README put back.
 //   pnpm check:templates
 import { execFileSync } from "node:child_process";
-import { rmSync } from "node:fs";
+import { readFileSync, rmSync } from "node:fs";
 import path from "node:path";
+
+import { helperFirst, optOutReason } from "./trace-payloads.ts";
 
 const root = path.resolve(import.meta.dirname, "..");
 const WORKER = "probe-worker";
@@ -41,6 +43,19 @@ let failed = false;
 try {
   run("pnpm", "new-worker", WORKER, "Probes that a new worker starts correct.");
   run("pnpm", "new-service", SERVICE, "Probe Service");
+  // A copy is a new worker: its payloads start off, whatever its template says of its own.
+  for (const folder of [WORKER, SERVICE]) {
+    const entry = readFileSync(
+      path.join(root, "workers", folder, "src", "index.ts"),
+      "utf-8"
+    );
+    if (optOutReason(entry) !== undefined || !helperFirst(entry)) {
+      console.error(
+        `workers/${folder}/src/index.ts does not start with import "iii-effect/private": a new worker would keep trace payloads on. Fix the template's opt-out line or withoutOptOut in scripts/trace-payloads.ts`
+      );
+      throw new Error("payloads on in a copy");
+    }
+  }
   run("pnpm", "check");
   run("pnpm", "check:public");
   run("pnpm", "check:worker");

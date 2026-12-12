@@ -216,12 +216,17 @@ const greet = defineFunction({
 
 /**
  * Run a worker on `layer()` against a fresh stand-in, invoke `stand-in::greet` once and return
- * its answer and the `engine::log::*` call its wide event became.
+ * its answer and the `engine::log::*` call its wide event became. `greeting` answers the call,
+ * inside the running layer.
  */
-export const greetThroughLayer = async () => {
+export const greetThroughLayer = async (
+  greeting: (name: string) => string = (name) => `Hi ${name}`
+) => {
   const engine = await engineStandIn();
   const served = serve(
-    implement(greet, ({ name }) => Effect.succeed({ greeting: `Hi ${name}` }))
+    implement(greet, ({ name }) =>
+      Effect.sync(() => ({ greeting: greeting(name) }))
+    )
   ).pipe(
     Layer.provideMerge(
       layer({

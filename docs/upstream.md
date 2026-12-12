@@ -154,7 +154,7 @@ The Node SDK records every handler's input and output on its `execute` span unle
 
 Status: **pr** to iii-hq/iii (`sdk/packages/node/helpers/src/observability/telemetry-system/fetch-instrumentation.ts`).
 
-`@iii-dev/helpers` wraps `globalThis.fetch` and records `url.full` and `url.query` as sent (`fetch-instrumentation.ts:85,94`). The URL redactor from #2627 (`payload.ts:152`) exists and is not applied there, nor does the engine apply its URL rule to those attributes (`redaction.rs:361-373`). Applying it matches OpenTelemetry's semantic conventions for `url.full`. A value that is not a credential (an email address in a query) still needs a per-worker switch; `gateway` meanwhile hands its client the `fetch` from before the wrap.
+`@iii-dev/helpers` wraps `globalThis.fetch` and records `url.full` and `url.query` as sent (`fetch-instrumentation.ts:85,94`). The URL redactor from #2627 (`payload.ts:152`) exists and is not applied there, nor does the engine apply its URL rule to those attributes (`redaction.rs:361-373`). Applying it matches OpenTelemetry's semantic conventions for `url.full`. A value that is not a credential (an email address in a query) still needs a per-worker switch: `layer()` here passes `fetchInstrumentationEnabled: false` in a worker with payloads off (`iii-effect/private`), so no worker of this repository with payloads off has the wrap.
 
 ### Default the OpenTelemetry service name to the worker name
 
@@ -951,7 +951,7 @@ Status: **pr** to Effect-TS/effect (`Stream.toAsyncIterable`).
 
 Status: **filed** [Effect-TS/tsgo#1195](https://github.com/Effect-TS/tsgo/pull/1195), merged as `99d3616`.
 
-`processEnv` and `processEnvInEffect` in `@effect/tsgo` report every `process.env.X` access, writes included, although the message says "reads". A worker that keeps its payloads out of traces sets `process.env.III_DISABLE_TRACE_PAYLOADS ??= "1"` before its layer (`workers/sample-service/src/index.ts`), so it gets reported. The fix skips write targets and `delete` operands, in the Go rule and its Rust port. Once it ships, the rule can be turned on without a suppression on that line.
+`processEnv` and `processEnvInEffect` in `@effect/tsgo` report every `process.env.X` access, writes included, although the message says "reads". A worker that keeps its payloads out of traces imports `iii-effect/private`, which sets `process.env.III_DISABLE_TRACE_PAYLOADS = "1"` (`packages/iii-effect/src/private.ts`), so it gets reported. The fix skips write targets and `delete` operands, in the Go rule and its Rust port. Once it ships, the rule can be turned on without a suppression on that line.
 
 ### Say which tsrs build `effect-tsgo tsrs` runs
 

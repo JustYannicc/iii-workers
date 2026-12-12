@@ -161,7 +161,7 @@ export const area: Area = {
         ],
         unverified:
           "`GraphQLClient` not run: `GraphQLProtocol.layerHttp` sends queries and mutations with the `HttpClient` in context.",
-        note: "The engine run (on the engine the workers run on, OpenTelemetry on) sent `HttpClient` from an invocation to a public echo service; `HttpApiClient` ran in the test only. With OpenTelemetry on, the iii SDK also wraps the global `fetch` and records each request's full URL in its traces; `gateway` hands `FetchHttpClient` the `fetch` it started with to keep queries out.",
+        note: "The engine run (on the engine the workers run on, OpenTelemetry on) sent `HttpClient` from an invocation to a public echo service; `HttpApiClient` ran in the test only. With OpenTelemetry on, the iii SDK also wraps the global `fetch` and records each request's full URL in its traces, unless the worker keeps payloads off (`iii-effect/private`), which every worker here but `greeter` does.",
       },
     },
     {

@@ -1,3 +1,7 @@
+// The SDK copies every function's input and output into its traces unless this import says not to,
+// whatever the environment says. For this worker that would be the code a service sends back with a
+// sign-in and everything read from a person's account.
+import "iii-effect/private";
 import { Effect, Layer, Schema, Stream } from "effect";
 import { FetchHttpClient } from "effect/http";
 import {
@@ -70,11 +74,6 @@ import { signInsLive } from "./sign-in.ts";
 import { engineTokenStore, TokenStore } from "./token-store.ts";
 import { WEB_OBSERVER_ID, webAccountChangedLive } from "./web-reconcile.ts";
 import { webSessionLive } from "./web-session-custody.ts";
-
-// The SDK copies every function's input and output into its traces, and reads this each time it
-// does. For this worker that would be the code a service sends back with a sign-in and
-// everything read from a person's account.
-process.env.III_DISABLE_TRACE_PAYLOADS ??= "1";
 
 const worker = layer({
   description:

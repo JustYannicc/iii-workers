@@ -1,3 +1,5 @@
+// Keeps every function's input and output out of the engine's traces, whatever the environment says.
+import "iii-effect/private";
 import { Effect, Layer } from "effect";
 import { call, layer, runMain, serve } from "iii-effect";
 import type { IIIWorker } from "iii-effect";

@@ -1,3 +1,5 @@
+// Trace payloads stay on: a name and a greeting are all its functions take and return, nothing of a
+// person's. pnpm new-worker turns this line into `import "iii-effect/private";` in every copy.
 import { Layer } from "effect";
 import { consolePage, layer, runMain, serve } from "iii-effect";
 
