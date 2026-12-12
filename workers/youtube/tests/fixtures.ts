@@ -4,9 +4,10 @@ import assert from "node:assert/strict";
 // few of the extra fields YouTube sends that it drops. And the worker on connect's stand-in.
 import type { Answer, Sent } from "connect/testing";
 import { withConnect } from "connect/testing";
-import { Effect, Layer, Result } from "effect";
-import { decide, implement, serve } from "iii-effect";
+import { Layer, Result } from "effect";
+import { serve } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
+import { GateStandIn } from "person-approval/testing";
 
 import { functions, heldFunctions } from "../src/functions.ts";
 import { service } from "../src/service.ts";
@@ -18,30 +19,14 @@ export const SETTINGS = {
   daily_searches: 100,
   daily_units: 10_000,
   look_share_percent: 50,
+  most_due: 1000,
+  raises_for_new_percent: 20,
+  raises_per_look: 25,
   releases_cache_minutes: 30,
   releases_most_channels: 100,
   search_results: 10,
   watch_accounts: [] as readonly string[],
 };
-
-/** What the rules answer the guard, and why: continue, hold or deny, by a rule or a mode. */
-export interface Rules {
-  readonly answer: "continue" | "deny" | "hold";
-  readonly rule?: string;
-  readonly reason?: string;
-}
-
-const rulesOf = ({ answer, reason, rule = "test" }: Rules) =>
-  serve(
-    implement(decide, () =>
-      Effect.succeed({
-        decision: answer,
-        evaluated: [`${rule}:${answer}`],
-        reason: reason ?? `the test's rules answer ${answer}`,
-        rule,
-      })
-    )
-  );
 
 /** The Data API resource a request is for: subscriptions, playlistItems, videos/rate… */
 export const resourceOf = (sent: Sent) => sent.path.replace("/youtube/v3/", "");
@@ -65,12 +50,12 @@ export const standIn = (
   tuned: Partial<typeof SETTINGS> = {},
   {
     channel = true,
-    rules = { answer: "continue" },
+    gate = true,
     serve: more = Layer.empty,
   }: {
     readonly channel?: boolean;
-    /** What the rules answer for the calls served under the guard; continue unless given. */
-    readonly rules?: Rules;
+    /** Whether approval-gate (with receipts) stands in; true unless given. */
+    readonly gate?: boolean;
     /** More functions served beside the worker's, such as an event's recorder. */
     readonly serve?: Layer.Layer<
       never,
@@ -89,14 +74,21 @@ export const standIn = (
     sent.push(request);
     return typeof answer === "function" ? answer(request) : answer;
   };
+  // approval-gate with receipts, standing in: a person's allow leaves one for exactly the
+  // arguments of one call, as the gate keeps it.
+  const approvals = new GateStandIn();
   const { run } = withConnect(
-    Layer.mergeAll(functions, heldFunctions, rulesOf(rules), more).pipe(
-      Layer.provide(settings.of({ ...SETTINGS, ...tuned }))
-    ),
+    Layer.mergeAll(
+      functions,
+      heldFunctions,
+      gate ? serve(approvals.consume) : Layer.empty,
+      more
+    ).pipe(Layer.provide(settings.of({ ...SETTINGS, ...tuned }))),
     reply,
-    { service: service.service }
+    // A call made from the test stands for the agent harness releasing a held call.
+    { caller: { worker: "harness" }, service: service.service }
   );
-  return { checks, run, sent };
+  return { approvals, checks, run, sent };
 };
 
 export const ok = (body: unknown): Answer => ({ body, status: 200 });

@@ -4,9 +4,14 @@
 // one per 50 subscriptions, one per 50 channels, one per channel.
 import { Effect } from "effect";
 
-import { MOST_PAGE, playlistItems, read, upTo } from "./api.ts";
+import { MOST_PAGE, partial, read, upTo, whole } from "./api.ts";
 import type { KitFailure } from "./failures.ts";
-import { Channels, fifties, Subscriptions } from "./shapes.ts";
+import {
+  ChannelsRead,
+  fifties,
+  PlaylistItemsRead,
+  SubscriptionsRead,
+} from "./shapes.ts";
 import type { PlaylistItemAnswer } from "./shapes.ts";
 
 /** A failure of one channel's uploads that the others do not share. */
@@ -20,21 +25,31 @@ const onlyThisChannel = (failure: {
 export interface Walked {
   /** The newest entries of every channel read, in no order. */
   readonly entries: readonly PlaylistItemAnswer[];
+  /** The uploads list of each channel read (one with no uploads too), with its newest entries. */
+  readonly read: ReadonlyMap<string, readonly PlaylistItemAnswer[]>;
   /** The page of subscriptions after these channels; undefined after the last. */
   readonly next: string | undefined;
   readonly channels: number;
-  /** Channels whose uploads could not be read and were left out. */
+  /**
+   * Channels whose uploads could not be read and were left out: a failed read, an empty answer
+   * that says it holds something, or a channel the answer left out or gave no uploads list.
+   */
   readonly skipped: number;
+  /** The ids of the channels skipped. */
+  readonly skippedChannels: readonly string[];
+  /** The channel of each uploads list read. */
+  readonly channelOf: ReadonlyMap<string, string>;
   /** Quota units the walk spent. */
   readonly units: number;
 }
 
 /**
  * Read up to `channels` subscribed channels from `page`, and the newest `perChannel` uploads of
- * each. A channel without uploads may answer 404: it has nothing new. One that cannot be read (a
- * passing 5xx, an entry this worker cannot read) is left out and counted; the rest still answer.
- * What stops every channel (the sign-in, YouTube's quota, the day's budget) fails the walk, and
- * so does no channel answering at all, which is YouTube failing, not nothing new.
+ * each. A channel without uploads answers 404, YouTube's own "none": it has nothing new. One that
+ * cannot be read (a passing 5xx, an entry this worker cannot read, an answer missing its part) is
+ * left out and counted; the rest still answer. What stops every channel (the sign-in, YouTube's
+ * quota, the day's budget) fails the walk, and so does every channel failing, which is YouTube
+ * failing, not nothing new.
  */
 export const walkUploads = (input: {
   readonly account: string | undefined;
@@ -59,8 +74,8 @@ export const walkUploads = (input: {
             pageToken,
             part: "snippet",
           },
-          Subscriptions
-        )
+          SubscriptionsRead
+        ).pipe(Effect.flatMap(whole("the subscriptions")))
     );
     const groups = fifties(
       subscribed.items.map(
@@ -78,27 +93,56 @@ export const walkUploads = (input: {
             maxResults: MOST_PAGE,
             part: "contentDetails",
           },
-          Channels
-        ),
+          ChannelsRead
+        ).pipe(Effect.flatMap(whole("the subscribed channels"))),
       { concurrency }
     );
-    const uploads = channels.flatMap((page) =>
-      page.items.flatMap(
-        (channel) => channel.contentDetails?.relatedPlaylists?.uploads ?? []
-      )
+    // A channel the answer leaves out, or that names no uploads list, could not be read.
+    const byId = new Map(
+      channels
+        .flatMap((page) => page.items)
+        .map((channel) => [channel.id, channel])
     );
+    const channelOf = new Map<string, string>();
+    const unanswered: string[] = [];
+    for (const id of groups.flat()) {
+      const playlist = byId.get(id)?.contentDetails?.relatedPlaylists?.uploads;
+      if (playlist === undefined) {
+        unanswered.push(id);
+      } else {
+        channelOf.set(playlist, id);
+      }
+    }
+    const uploads = [...channelOf.keys()];
     const failed: KitFailure[] = [];
+    const failedChannels: string[] = [];
     let empty = 0;
+    const answered = new Map<string, readonly PlaylistItemAnswer[]>();
     const pages = yield* Effect.forEach(
       uploads,
       (playlist) =>
-        playlistItems(account, playlist, { maxResults: input.perChannel }).pipe(
+        read(
+          account,
+          "playlistItems",
+          {
+            maxResults: input.perChannel,
+            part: "snippet,contentDetails",
+            playlistId: playlist,
+          },
+          PlaylistItemsRead
+        ).pipe(
+          Effect.flatMap(whole("a channel's uploads")),
+          Effect.tap((page) =>
+            Effect.sync(() => answered.set(playlist, page.items))
+          ),
           Effect.catchIf(onlyThisChannel, (failure) =>
             Effect.sync(() => {
               if (failure._tag === "ServiceRefused" && failure.status === 404) {
                 empty += 1;
+                answered.set(playlist, []);
               } else {
                 failed.push(failure);
+                failedChannels.push(channelOf.get(playlist) ?? playlist);
               }
               return { items: [] as readonly PlaylistItemAnswer[] };
             })
@@ -110,11 +154,17 @@ export const walkUploads = (input: {
     if (first !== undefined && failed.length + empty === uploads.length) {
       return yield* Effect.fail(first);
     }
+    if (uploads.length === 0 && unanswered.length > 0) {
+      return yield* Effect.fail(partial("the subscribed channels"));
+    }
     const walked: Walked = {
       channels: subscribed.items.length,
       entries: pages.flatMap((page) => page.items),
       next: subscribed.next,
-      skipped: failed.length,
+      channelOf,
+      read: answered,
+      skipped: failed.length + unanswered.length,
+      skippedChannels: [...failedChannels, ...unanswered],
       units: subscribed.pages + groups.length + uploads.length,
     };
     return walked;

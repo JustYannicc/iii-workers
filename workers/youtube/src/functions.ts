@@ -1,29 +1,22 @@
 // The handlers of the functions in contracts.ts, and every function the worker serves.
 import { given, ServiceRefused } from "connect/service";
-import { Effect, Layer } from "effect";
-import { EvlogLogger, guard, implement, serve } from "iii-effect";
+import { Effect } from "effect";
+import { EvlogLogger, implement, serve } from "iii-effect";
 
-import {
-  rate as rateVideo,
-  read,
-  requireChannel,
-  videosById,
-  write,
-} from "./api.ts";
+import { read, requireChannel, videosById, write } from "./api.ts";
+import { approved } from "./approved.ts";
 import {
   createPlaylist,
   deletePlaylist,
   getVideos,
-  rate,
   removeFromHistory,
   search,
-  subscribe,
   unsubscribe,
   updatePlaylist,
 } from "./contracts.ts";
 import { elsewhere, held } from "./elsewhere.ts";
-import { PLANS, refuse } from "./failures.ts";
-import { moves } from "./moves.ts";
+import { ON_ANOTHER_ROUTE, refuse } from "./failures.ts";
+import { describeReportLive, moves, reportVideoLive } from "./moves.ts";
 import { manage, service } from "./service.ts";
 import { settings } from "./settings.ts";
 import {
@@ -35,7 +28,6 @@ import {
   RatingAnswer,
   SearchAnswer,
   SubscriptionAnswer,
-  subscriptionOf,
 } from "./shapes.ts";
 import { providers } from "./watching.ts";
 
@@ -116,13 +108,6 @@ export const getVideosLive = implement(getVideos, ({ account, ids }) =>
       }),
     };
   })
-);
-
-export const rateLive = implement(rate, ({ account, id, rating }) =>
-  rateVideo(account, id, rating).pipe(
-    Effect.andThen(note({ rating, units: 50 })),
-    Effect.as({})
-  )
 );
 
 export const createPlaylistLive = implement(
@@ -212,27 +197,6 @@ export const deletePlaylistLive = implement(deletePlaylist, ({ account, id }) =>
   )
 );
 
-export const subscribeLive = implement(subscribe, ({ account, channel_id }) =>
-  requireChannel(account).pipe(
-    Effect.andThen(
-      write(
-        account,
-        "POST",
-        "subscriptions",
-        { part: "snippet" },
-        {
-          snippet: {
-            resourceId: { channelId: channel_id, kind: "youtube#channel" },
-          },
-        }
-      )
-    ),
-    manage.as(SubscriptionAnswer),
-    Effect.map(subscriptionOf),
-    Effect.tap(note({ units: 51 }))
-  )
-);
-
 export const unsubscribeLive = implement(
   unsubscribe,
   ({ account, channel_id }) =>
@@ -262,18 +226,16 @@ export const unsubscribeLive = implement(
 );
 
 export const removeFromHistoryLive = implement(removeFromHistory, () =>
-  refuse(PLANS.removeFromHistory)
+  refuse(ON_ANOTHER_ROUTE.removeFromHistory)
 );
 
 /** Every function the worker serves: its own, and the providers the watching layer finds. */
 export const functions = serve(
   searchLive,
   getVideosLive,
-  rateLive,
   createPlaylistLive,
   updatePlaylistLive,
   deletePlaylistLive,
-  subscribeLive,
   unsubscribeLive,
   removeFromHistoryLive,
   ...moves,
@@ -282,7 +244,14 @@ export const functions = serve(
 );
 
 /**
- * What speaks to other people or spends money, served under the guard: each call asks the rules
- * first and runs only on continue, so a call the rules would hold is refused and never runs.
+ * The calls that send in the person's name or spend their money, marked for the person's approval
+ * of exactly that call (person-approval), with what the person reads deciding: those that refuse
+ * first, and rating and subscribing, which run once it holds.
  */
-export const heldFunctions = serve(...held).pipe(Layer.provide(guard()));
+export const heldLive = [
+  ...held,
+  ...approved,
+  reportVideoLive,
+  describeReportLive,
+] as const;
+export const heldFunctions = serve(...heldLive);

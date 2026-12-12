@@ -2,13 +2,20 @@
 // so the gap is visible and a caller learns why: memberships, the bell on a subscription, the home
 // feed, "not interested", "don't recommend channel", notifications, comments, Super Chat, pausing
 // and clearing the history, saving someone else's playlist, and the person's own videos. Each
-// refuses with NotOffered, naming the route that reaches it. Commenting speaks to other people,
-// and memberships and Super Chat spend money: those three are writes served under the guard and
-// held for a person's approval of exactly that call (approval.ts).
+// refuses with NotOffered, naming the route that reaches it. Commenting sends something to other
+// people in the person's name (onBehalf "sends"), and memberships and Super Chat spend their
+// money ("spends"): those three are marked for the person's approval of exactly that call
+// (person-approval), each with a describe function saying what it would do, from which account,
+// for how much, and each refuses first, before any approval is asked for or used.
 import { Id } from "connect/service";
 import { Schema } from "effect";
 import { reads, writes } from "google-suite";
 import { defineFunction } from "iii-effect/contract";
+import {
+  describeContract,
+  describeId,
+  NeedsPersonApproval,
+} from "person-approval/contract";
 import { NotOffered } from "watching/backend";
 
 import { service } from "./service.ts";
@@ -42,21 +49,40 @@ export const listMemberships = defineFunction({
   }),
 });
 
+const Amount = Schema.Finite.check(Schema.isGreaterThan(0));
+const Currency = Schema.String.check(Schema.isPattern(/^[A-Z]{3}$/u)).annotate({
+  description: "An ISO 4217 code, such as USD.",
+});
+
+const JOIN_MEMBERSHIP = "youtube::memberships::join";
+
 export const joinMembership = defineFunction({
   ...writes,
+  approvalDescribe: describeId({ id: JOIN_MEMBERSHIP }),
   description:
-    "Joins a channel's paid membership, at a tier. It spends the person's money, so it is a write held for their approval of exactly this call; YouTube's API cannot join one, so it refuses with NotOffered first, before any approval is asked for or used.",
-  error: NotOffered,
-  id: "youtube::memberships::join",
+    "Joins a channel's paid membership, at a tier. It spends the person's money, so it is marked to run only on the person's approval of exactly this call; YouTube's API cannot join one, so it refuses with NotOffered first, before any approval is asked for or used, and sends nothing.",
+  error: Schema.Union([NotOffered, NeedsPersonApproval]),
+  id: JOIN_MEMBERSHIP,
+  refuses:
+    "YouTube's API cannot join a membership; the person confirms the payment in Google's own dialog.",
   input: Schema.Struct({
     account,
+    amount: Amount.annotate({
+      description:
+        "What the tier costs a month, in currency, as the channel's join page shows it.",
+    }),
     channel_id: ChannelId,
+    currency: Currency,
     tier: Schema.NonEmptyString.annotate({
       description: "The tier's name, as the channel's join page shows it.",
     }),
   }),
+  onBehalf: "spends",
   output: Done,
 });
+
+/** What the person approving a membership reads; approval-gate calls it. It changes nothing. */
+export const describeMembership = describeContract(joinMembership);
 
 export const setBell = defineFunction({
   ...writes,
@@ -64,6 +90,7 @@ export const setBell = defineFunction({
     "Sets the bell on a subscription: all, personalized or none. YouTube's API has no bell, so it refuses with NotOffered, naming the signed-in web sessions route.",
   error: NotOffered,
   id: "youtube::subscriptions::bell",
+  onBehalf: "nobody_else",
   input: Schema.Struct({
     account,
     channel_id: ChannelId,
@@ -92,6 +119,7 @@ export const notInterested = defineFunction({
     "Tells YouTube the person is not interested in a recommended video. YouTube's API has no such feedback, so it refuses with NotOffered, naming the signed-in web sessions route.",
   error: NotOffered,
   id: "youtube::videos::not-interested",
+  onBehalf: "nobody_else",
   input: Schema.Struct({ account, id: VideoId }),
   output: Done,
 });
@@ -127,12 +155,17 @@ export const listComments = defineFunction({
   }),
 });
 
+const POST_COMMENT = "youtube::comments::create";
+
 export const postComment = defineFunction({
   ...writes,
+  approvalDescribe: describeId({ id: POST_COMMENT }),
   description:
-    "Posts a comment on a video in the person's name, for everyone to read, so it is a write held for their approval of exactly this call. YouTube's API posts only under the youtube.force-ssl scope, which this worker does not ask for, so it refuses with NotOffered first, before any approval is asked for or used.",
-  error: NotOffered,
-  id: "youtube::comments::create",
+    "Posts a comment on a video in the person's name, for everyone to read, so it is marked to run only on the person's approval of exactly this call. YouTube's API posts only under the youtube.force-ssl scope, which this worker does not ask for, so it refuses with NotOffered first, before any approval is asked for or used, and sends nothing.",
+  error: Schema.Union([NotOffered, NeedsPersonApproval]),
+  id: POST_COMMENT,
+  refuses:
+    "YouTube's API posts comments only under the youtube.force-ssl scope, which this worker does not ask for.",
   input: Schema.Struct({
     account,
     text: Schema.NonEmptyString.annotate({
@@ -140,28 +173,37 @@ export const postComment = defineFunction({
     }),
     video_id: VideoId,
   }),
+  onBehalf: "sends",
   output: Done,
 });
 
+/** What the person approving a comment reads; approval-gate calls it. It changes nothing. */
+export const describeComment = describeContract(postComment);
+
+const SUPER_CHAT = "youtube::live::super-chat";
+
 export const superChat = defineFunction({
   ...writes,
+  approvalDescribe: describeId({ id: SUPER_CHAT }),
   description:
-    "Sends a Super Chat (a paid message) in a live stream's chat. It spends the person's money and speaks to everyone watching, so it is a write held for their approval of exactly this call; YouTube's API cannot send one, so it refuses with NotOffered first, before any approval is asked for or used.",
-  error: NotOffered,
-  id: "youtube::live::super-chat",
+    "Sends a Super Chat (a paid message) in a live stream's chat. It spends the person's money and speaks to everyone watching, so it is marked to run only on the person's approval of exactly this call; YouTube's API cannot send one, so it refuses with NotOffered first, before any approval is asked for or used, and sends nothing.",
+  error: Schema.Union([NotOffered, NeedsPersonApproval]),
+  id: SUPER_CHAT,
+  refuses:
+    "YouTube's API cannot send a Super Chat; the person confirms the payment in Google's own dialog.",
   input: Schema.Struct({
     account,
-    amount: Schema.Finite.check(Schema.isGreaterThan(0)).annotate({
-      description: "What to pay, in currency.",
-    }),
-    currency: Schema.String.check(Schema.isPattern(/^[A-Z]{3}$/u)).annotate({
-      description: "An ISO 4217 code, such as USD.",
-    }),
+    amount: Amount.annotate({ description: "What to pay, in currency." }),
+    currency: Currency,
     text: Schema.NonEmptyString,
     video_id: VideoId,
   }),
+  onBehalf: "spends",
   output: Done,
 });
+
+/** What the person approving a Super Chat reads; approval-gate calls it. It changes nothing. */
+export const describeSuperChat = describeContract(superChat);
 
 const PlaylistId = Id.annotate({
   description: "A playlist's id, as in youtube.com/playlist?list=<id>.",
@@ -174,6 +216,7 @@ export const pauseHistory = defineFunction({
     "Pauses or resumes the person's watch history. YouTube's API has no history, so it refuses with NotOffered, naming the signed-in web sessions route.",
   error: NotOffered,
   id: "youtube::history::pause",
+  onBehalf: "nobody_else",
   input: Schema.Struct({ account, paused: Schema.Boolean }),
   output: Done,
 });
@@ -184,6 +227,7 @@ export const clearHistory = defineFunction({
     "Clears the person's whole watch history. YouTube's API has no history, so it refuses with NotOffered, naming the signed-in web sessions route.",
   error: NotOffered,
   id: "youtube::history::clear",
+  onBehalf: "nobody_else",
   input: Schema.Struct({ account }),
   output: Done,
 });
@@ -194,6 +238,7 @@ export const dontRecommend = defineFunction({
     "Tells YouTube not to recommend a channel to the person. YouTube's API has no feedback on recommendations, so it refuses with NotOffered, naming the signed-in web sessions route.",
   error: NotOffered,
   id: "youtube::channels::dont-recommend",
+  onBehalf: "nobody_else",
   input: Schema.Struct({ account, channel_id: ChannelId }),
   output: Done,
 });
@@ -204,16 +249,26 @@ export const savePlaylist = defineFunction({
     "Saves someone else's playlist to the person's library. YouTube's API keeps no library of others' playlists, so it refuses with NotOffered, naming the signed-in web sessions route.",
   error: NotOffered,
   id: "youtube::playlists::save",
+  onBehalf: "nobody_else",
   input: Schema.Struct({ account, id: PlaylistId }),
   output: Done,
 });
 
+const UPLOAD_VIDEO = "youtube::videos::upload";
+const UPDATE_VIDEO = "youtube::videos::update";
+const DELETE_VIDEO = "youtube::videos::delete";
+const NOT_PUBLISHING =
+  "This worker reads and keeps what a person watches; it does not publish or change their own videos.";
+
 export const uploadVideo = defineFunction({
   ...writes,
+  approvalDescribe: describeId({ id: UPLOAD_VIDEO }),
   description:
-    "Uploads a video to the person's channel. This worker reads and keeps what a person watches and does not publish their own videos, so it refuses with NotOffered, naming the Data API's videos.insert.",
-  error: NotOffered,
-  id: "youtube::videos::upload",
+    "Uploads a video to the person's channel, for others to watch, so it is marked to run only on the person's approval of exactly this call. This worker reads and keeps what a person watches and does not publish their own videos, so it refuses with NotOffered first, naming the Data API's videos.insert, before any approval is asked for or used.",
+  error: Schema.Union([NotOffered, NeedsPersonApproval]),
+  id: UPLOAD_VIDEO,
+  onBehalf: "sends",
+  refuses: NOT_PUBLISHING,
   input: Schema.Struct({
     account,
     file: Schema.Struct({ bucket: Schema.String, key: Schema.String }).annotate(
@@ -227,12 +282,18 @@ export const uploadVideo = defineFunction({
   output: Schema.Struct({ id: Schema.String }),
 });
 
+/** What the person approving an upload reads; approval-gate calls it. It changes nothing. */
+export const describeUpload = describeContract(uploadVideo);
+
 export const updateVideo = defineFunction({
   ...writes,
+  approvalDescribe: describeId({ id: UPDATE_VIDEO }),
   description:
-    "Changes the title, description or privacy of one of the person's own videos. This worker does not publish their own videos, so it refuses with NotOffered, naming the Data API's videos.update.",
-  error: NotOffered,
-  id: "youtube::videos::update",
+    "Changes the title, description or privacy of one of the person's own videos, which others watch, so it is marked to run only on the person's approval of exactly this call. This worker does not publish their own videos, so it refuses with NotOffered first, naming the Data API's videos.update, before any approval is asked for or used.",
+  error: Schema.Union([NotOffered, NeedsPersonApproval]),
+  id: UPDATE_VIDEO,
+  onBehalf: "sends",
+  refuses: NOT_PUBLISHING,
   input: Schema.Struct({
     account,
     description: Schema.optionalKey(Schema.String),
@@ -243,12 +304,21 @@ export const updateVideo = defineFunction({
   output: Done,
 });
 
+/** What the person approving a change to a video reads; approval-gate calls it. It changes nothing. */
+export const describeUpdate = describeContract(updateVideo);
+
 export const deleteVideo = defineFunction({
   ...writes,
+  approvalDescribe: describeId({ id: DELETE_VIDEO }),
   description:
-    "Deletes one of the person's own videos. This worker does not publish their own videos, so it refuses with NotOffered, naming the Data API's videos.delete.",
-  error: NotOffered,
-  id: "youtube::videos::delete",
+    "Deletes one of the person's own videos, which others watch, so it is marked to run only on the person's approval of exactly this call. This worker does not publish their own videos, so it refuses with NotOffered first, naming the Data API's videos.delete, before any approval is asked for or used.",
+  error: Schema.Union([NotOffered, NeedsPersonApproval]),
+  id: DELETE_VIDEO,
   input: Schema.Struct({ account, id: VideoId }),
+  onBehalf: "sends",
   output: Done,
+  refuses: NOT_PUBLISHING,
 });
+
+/** What the person approving a deletion reads; approval-gate calls it. It changes nothing. */
+export const describeDelete = describeContract(deleteVideo);

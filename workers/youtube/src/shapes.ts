@@ -32,6 +32,10 @@ const VideoSnippet = Schema.Struct({
 export const VideoAnswer = Schema.Struct({
   contentDetails: Schema.optionalKey(Schema.Struct({ duration: text })),
   id: Schema.String,
+  // Asked for only by the look behind the events: when a stream or premiere started and ended.
+  liveStreamingDetails: Schema.optionalKey(
+    Schema.Struct({ actualEndTime: text, actualStartTime: text })
+  ),
   snippet: Schema.optionalKey(VideoSnippet),
 });
 export type VideoAnswer = typeof VideoAnswer.Type;
@@ -260,8 +264,31 @@ export const subscriptionOf = (
 /** Ids in groups of at most 50, as YouTube takes them in one request. */
 export const fifties = <T>(all: readonly T[]) => Arr.chunksOf(all, 50);
 
+/**
+ * A page read where an answer missing its part must not pass for "none": `items` is required,
+ * and `pageInfo.totalResults` says whether an empty page was meant to hold something.
+ */
+export const answerOf = <S extends Schema.Top>(item: S) =>
+  Schema.Struct({
+    items: Schema.Array(item),
+    nextPageToken: text,
+    pageInfo: Schema.optionalKey(
+      Schema.Struct({ totalResults: Schema.optionalKey(Schema.Int) })
+    ),
+  });
+
+/** An answer with no items that says it holds some: one that could not be read. */
+export const emptyButNot = (answer: {
+  readonly items: readonly unknown[];
+  readonly pageInfo?: { readonly totalResults?: number };
+}) => answer.items.length === 0 && (answer.pageInfo?.totalResults ?? 0) > 0;
+
 export const Videos = pageOf(VideoAnswer);
 export const Playlists = pageOf(PlaylistAnswer);
 export const PlaylistItems = pageOf(PlaylistItemAnswer);
 export const Subscriptions = pageOf(SubscriptionAnswer);
 export const Channels = pageOf(ChannelAnswer);
+export const SubscriptionsRead = answerOf(SubscriptionAnswer);
+export const ChannelsRead = answerOf(ChannelAnswer);
+export const PlaylistItemsRead = answerOf(PlaylistItemAnswer);
+export const VideosRead = answerOf(VideoAnswer);

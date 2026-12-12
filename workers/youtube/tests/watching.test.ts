@@ -36,7 +36,7 @@ await test("lists are Liked videos, Watch later, and the person's playlists acro
   assert.deepEqual(
     lists.map(({ editable, id, kind }) => `${id}:${kind}:${editable}`),
     [
-      "LL:liked:true",
+      "LL:liked:false",
       "WL:watch_later:false",
       "PL1:playlist:true",
       "PL2:playlist:true",
@@ -190,7 +190,7 @@ await test("Watch later and the history are refused with the web session route, 
   assert.deepEqual(sent, []);
 });
 
-await test("adding to a playlist inserts an entry as YouTube (changes); adding to Liked likes it", async () => {
+await test("adding to a playlist inserts an entry as YouTube (changes)", async () => {
   const { run, sent } = standIn((request) =>
     request.method === "GET" ? ok(page([])) : ok({ id: "new" })
   );
@@ -203,7 +203,6 @@ await test("adding to a playlist inserts an entry as YouTube (changes); adding t
       })
     )
   );
-  success(await run(call(watching.addToList, { item_id: "v2", list: "LL" })));
   assert.deepEqual(sent.shift()?.query, {
     maxResults: "1",
     part: "snippet,contentDetails",
@@ -224,12 +223,6 @@ await test("adding to a playlist inserts an entry as YouTube (changes); adding t
       query: { part: "snippet" },
       service: "youtube-manage",
     },
-    {
-      method: "POST",
-      path: "/youtube/v3/videos/rate",
-      query: { id: "v2", rating: "like" },
-      service: "youtube-manage",
-    },
   ]);
 });
 
@@ -242,15 +235,12 @@ await test("adding a video already on the playlist leaves it there once", async 
   );
 });
 
-await test("removing from a playlist removes every entry of the video; from Liked takes the like back", async () => {
-  const { run, sent } = standIn((request) => {
-    if (resourceOf(request) === "videos/getRating") {
-      return ok({ items: [{ rating: "like", videoId: "v2" }] });
-    }
-    return request.method === "GET"
+await test("removing from a playlist removes every entry of the video", async () => {
+  const { run, sent } = standIn((request) =>
+    request.method === "GET"
       ? ok(page([entry("e1", "v1"), entry("e7", "v1")]))
-      : noContent;
-  });
+      : noContent
+  );
   success(
     await run(call(watching.removeFromList, { item_id: "v1", list: "PL1" }))
   );
@@ -266,25 +256,20 @@ await test("removing from a playlist removes every entry of the video; from Like
       .map(({ method, query, service }) => `${service} ${method} ${query?.id}`),
     ["youtube-manage DELETE e1", "youtube-manage DELETE e7"]
   );
-  success(
-    await run(call(watching.removeFromList, { item_id: "v2", list: "LL" }))
-  );
-  assert.deepEqual(sent.at(-1)?.query, { id: "v2", rating: "none" });
 });
 
-await test("taking a disliked video off Liked videos is not_found, and the dislike stays", async () => {
-  const { run, sent } = standIn(
-    ok({ items: [{ rating: "dislike", videoId: "v3" }] })
-  );
-  const refused = failure(
-    await run(call(watching.removeFromList, { item_id: "v3", list: "LL" }))
-  );
-  assert.ok(refused instanceof ServiceFailed);
-  assert.equal(refused.code, "not_found");
-  assert.deepEqual(
-    sent.map(({ method, path }) => `${method} ${path}`),
-    ["GET /youtube/v3/videos/getRating"]
-  );
+await test("liking or taking a like back through Liked videos is NotPossible: liking is youtube::videos::rate, on the person's approval", async () => {
+  const { run, sent } = standIn(noContent);
+  const refused = await Promise.all([
+    run(call(watching.addToList, { item_id: "v2", list: "LL" })),
+    run(call(watching.removeFromList, { item_id: "v2", list: "LL" })),
+  ]);
+  for (const result of refused) {
+    const each = failure(result);
+    assert.ok(each instanceof NotPossible);
+    assert.match(each.message, /youtube::videos::rate/u);
+  }
+  assert.deepEqual(sent, []);
 });
 
 await test("removing a video that is not on the playlist is not_found, and nothing is deleted", async () => {

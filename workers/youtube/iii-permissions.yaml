@@ -7,12 +7,12 @@
 # refuse (memberships, the home feed, notifications, comments) are open too: they send nothing.
 #
 # Not listed, so each call needs approval: rating a video, making, changing, reordering and
-# deleting playlists, subscribing and unsubscribing, reporting a video, and the refusing writes
+# deleting playlists, subscribing and unsubscribing, and the refusing writes
 # (the bell, "not interested", "don't recommend channel", the history, saving a playlist, the
-# person's own videos); each acts in the person's name. Posting a comment speaks to everyone, and
-# joining a membership and a Super Chat spend money: those are also served under the guard, so a
-# call the rules hold is refused, and once a route reaches them they run only on the person's own
-# recorded approval of exactly that call (src/approval.ts).
+# person's own videos); each acts in the person's name. Posting a comment and reporting a video
+# send something in the person's name, and joining a membership and a Super Chat spend their
+# money: those are marked for the person's approval of exactly that call (person-approval), refuse
+# first, and belong in approval-gate's always_ask.
 #
 # youtube::on-config-change is the settings reload hook and the events are raised by this worker
 # alone: agents may call none of them. youtube::watch, the schedule's function, is not listed, so

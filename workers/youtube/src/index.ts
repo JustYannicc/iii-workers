@@ -5,7 +5,7 @@ import manifest from "../package.json" with { type: "json" };
 import { functions, heldFunctions } from "./functions.ts";
 import { manage, service } from "./service.ts";
 import { settings } from "./settings.ts";
-import { onLiveLive, onUploadLive, watch } from "./watch.ts";
+import { onLiveLive, onUploadLive, watch } from "./tick.ts";
 
 // The SDK copies every function's input and output into the engine's traces, which anyone who
 // can read traces sees. This worker returns what it reads from a person's account (their
@@ -19,9 +19,9 @@ const worker = layer({
   version: manifest.version,
 });
 
-// The functions (those that speak to other people or spend money under the guard), the look
-// behind the events, and the two descriptions connect needs (reading, and changing), registered
-// when the worker starts.
+// The functions (those that send in the person's name or spend their money, with their
+// describe functions), the look behind the events, and the two descriptions connect needs
+// (reading, and changing), registered when the worker starts.
 runMain(
   Layer.mergeAll(
     functions,
