@@ -22,7 +22,7 @@ import {
   pinnedIii,
   stopProject,
 } from "./engine-iii.ts";
-import { freePort, poll, portFree } from "./engine-process.ts";
+import { freePort, offLoopback, poll, portFree } from "./engine-process.ts";
 import {
   releaseLock,
   storeLoopback,
@@ -106,9 +106,9 @@ const launch = async (
   const pid =
     child.pid === undefined ? 0 : await waitUntilUp(child.pid, url, port);
   if (child.pid === undefined || pid === undefined || pid === 0) {
-    await stopProject();
+    const stopped = await stopProject();
     throw new Error(
-      `The scratch engine did not come up. ${path.relative(root, logFile)} ends:\n${logTail()}`
+      `The scratch engine did not come up${stopped ? "" : ", and some of it is still running (see `iii ps`; `pnpm engine stop` clears it)"}. ${path.relative(root, logFile)} ends:\n${logTail()}`
     );
   }
   storeLoopback(dir, httpPort);
@@ -152,7 +152,18 @@ const start = async (workers: readonly string[]) => {
   if (workers.length > 0) {
     say(await addWorkers(marker.url, workers));
   }
+  if (running && composeStatus(marker.url) !== "ready") {
+    say(
+      `Some of its workers are not ready: \`iii compose logs --engine ${marker.url}\` says why.`
+    );
+  }
   report(marker, running);
+  const exposed = offLoopback(ours().map((each) => each.pid));
+  if (exposed.length > 0) {
+    throw new Error(
+      `Listening beyond 127.0.0.1 (pid address): ${exposed.join(", ")}. A worker added with --with listens on its own default host: set it to 127.0.0.1 in its settings (configuration::set), or \`pnpm engine stop\`.`
+    );
+  }
 };
 
 const stop = async () => {
