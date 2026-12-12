@@ -1,8 +1,10 @@
 # Agent permissions for the withings worker. First match wins.
 #
-# Reads change nothing, so an agent may call them without approval, and so may the functions that
-# refuse what Withings' API does not give. withings::measures::confirm changes the person's record
-# in Withings, so it is left out and needs approval. withings::health::pull is internal: the
+# Reads change nothing, so an agent may call them without approval, and so may the reads that
+# refuse what Withings' API does not give. A function that would write or send is left out and
+# needs approval, whether it runs or refuses: withings::measures::confirm, which changes the
+# person's record in Withings, and the refusing measures::add, goals::set, changes::watch,
+# shares::create, data-export::create and reminders::set. withings::health::pull is internal: the
 # health worker calls it, and agents reach it through health::sync, whose rules apply.
 # withings::on-config-change is the settings reload hook: the engine calls it, agents may not.
 #
@@ -28,10 +30,4 @@ rules:
   - withings::sleep-score::get
   - withings::programs::list
   - withings::coaching::list
-  - withings::measures::add
-  - withings::goals::set
   - withings::workouts::route
-  - withings::changes::watch
-  - withings::shares::create
-  - withings::data-export::create
-  - withings::reminders::set
