@@ -17,11 +17,11 @@ Every entry was checked against iii `ba3b5fe` (0.28.0-rc.4), iii-hq/workers `50b
 | Status                    | Entries |
 | ------------------------- | ------: |
 | Filed                     |      22 |
-| To file as a pull request |      96 |
+| To file as a pull request |      97 |
 | To file as an issue       |      19 |
 | Ours, not upstream        |      20 |
 | Withdrawn                 |      13 |
-| **All**                   | **170** |
+| **All**                   | **171** |
 
 | Filing | Entry | State |
 | --- | --- | --- |
@@ -103,6 +103,12 @@ The Node SDK reconnects and replays registrations by itself but reports neither 
 Status: **pr** to iii-hq/iii (`sdk/packages/node/iii/src/iii.ts`), opened with a short issue first: it adds public API.
 
 A `FUNCTION_NAMESPACE_CONFLICT` refusal is only logged with `logWarn` (`iii.ts:2523-2531`) and leaves the worker connected, so a worker whose functions were all refused looks healthy; there is no per-function state. A refusal callback or a per-function state would replace `iii-effect`'s `src/ownership.ts`, which asks `engine::functions::list` after each connection. Separately, an unknown refusal code is fatal (`:2547-2548`), which is right, and its message could say to upgrade the SDK.
+
+### The first call on a new connection arrives without its caller's name
+
+Status: **pr** to iii-hq/iii (Node SDK), once reproduced on the current release.
+
+A worker that opens a connection and calls another function outside any handler had that first call arrive with an empty caller: no `worker_name`. The second call on the same connection carried the name, and a harmless call first (`engine::functions::info`) made the gap go away (iii 0.27.1, Node `iii-sdk` 0.27.1). The Rust SDK and `iii call` arrived named every time. It looks like a race in the Node SDK between registering the connection and its first outbound call. Anything that refuses a call by its caller's name refuses that first one. Either the SDK holds outbound calls until the engine has the connection's name, or the engine stamps the name it already knows.
 
 ### Let a call name its caller
 
