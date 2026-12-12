@@ -18,7 +18,7 @@ Nebula has no public API for a viewer's account. Every function that reads or ch
 ## Boundaries
 
 - Every function that reads or changes something in Nebula refuses with `NotOffered`; retrying does not help.
-- `nebula::following::set` changes the person's account and needs approval. `nebula::membership::change` spends money: it refuses with `NotOffered` before anything is asked of the person. Pass `charge`, what it costs each period, with change_plan and resume: the contract requires it.
+- `nebula::following::set` acts as the person where the creator may see it: it refuses with `NotOffered` before anything is asked of the person. `nebula::membership::change` spends money: it refuses with `NotOffered` before anything is asked of the person. Pass `charge`, what it costs each period, with change_plan and resume: the contract requires it.
 - Channels are named by slug, the last part of a channel page's address; videos by slug or by the id a function gave. Item ids are opaque: pass back what a function gave.
 - The `include_podcasts` setting decides whether the lists, followed creators and what is new reached through `watching` include podcasts; it does not change these functions. Do not call `nebula::on-config-change`.
 

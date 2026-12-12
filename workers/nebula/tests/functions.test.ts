@@ -26,7 +26,12 @@ import {
   searchVideos,
   setFollowing,
 } from "../src/contracts.ts";
-import { moneyLive, nebulaLive, watchingLive } from "../src/functions.ts";
+import {
+  moneyLive,
+  nebulaLive,
+  sendingLive,
+  watchingLive,
+} from "../src/functions.ts";
 import { refusals, reasonFor, ROUTE } from "../src/refusals.ts";
 import { settings } from "../src/settings.ts";
 
@@ -34,7 +39,12 @@ const watching = backendContracts("nebula");
 
 const run = async <A, E>(effect: Effect.Effect<A, E, IIIWorker>) => {
   const events: WideEvent[] = [];
-  const worker = serve(...watchingLive, ...nebulaLive, ...moneyLive).pipe(
+  const worker = serve(
+    ...watchingLive,
+    ...nebulaLive,
+    ...sendingLive,
+    ...moneyLive
+  ).pipe(
     Layer.provide(settings.of({ include_podcasts: true })),
     Layer.provideMerge(
       testLayer({
@@ -219,7 +229,7 @@ await test("the contract refuses a channel or video that is not a slug or an id,
 await test("the account and the settings reach the wide event", async () => {
   const { events } = await failuresOf([
     call(watching.lists, { account: "personal" }),
-    call(setFollowing, { channel: FIXTURES.channel, following: false }),
+    call(getChannel, { channel: FIXTURES.channel }),
   ]);
   assert.deepEqual(
     events.map(({ nebula }) => nebula),
@@ -229,7 +239,7 @@ await test("the account and the settings reach the wide event", async () => {
         include_podcasts: true,
         refused: refusals.lists.capability,
       },
-      { include_podcasts: true, refused: refusals.follow.capability },
+      { include_podcasts: true, refused: refusals.channel.capability },
     ]
   );
 });

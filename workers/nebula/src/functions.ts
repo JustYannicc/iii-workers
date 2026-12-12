@@ -9,6 +9,7 @@ import { backendContracts, versionLive } from "watching/backend";
 
 import {
   changeMembership,
+  describeFollowing,
   describeMembershipChange,
   getChannel,
   getMembership,
@@ -74,7 +75,6 @@ export const watchingLive = [
 export const nebulaLive = [
   refuse(getChannel, refusals.channel),
   refuse(listChannelVideos, refusals.channelVideos),
-  refuse(setFollowing, refusals.follow),
   refuse(listVideos, refusals.videos),
   refuse(getVideo, refusals.video),
   refuse(searchVideos, refusals.search),
@@ -134,6 +134,34 @@ export const describeMembershipChangeLive = implementDescription(
   (input: typeof changeMembership.input.Type) => describeChange(input)
 );
 
+/**
+ * Following or unfollowing is seen by the creator, and nothing serves its route: it refuses with
+ * NotOffered at once, naming the route, before anything is asked of approval-gate.
+ */
+export const setFollowingLive = implement(
+  setFollowing,
+  refusing(
+    setFollowing,
+    () =>
+      new NotOffered({
+        capability: refusals.follow.capability,
+        reason: reasonFor(refusals.follow),
+        route: ROUTE,
+        service: "nebula",
+      })
+  )
+);
+
+/** What the person approving a follow or an unfollow reads: what, which channel, which account. */
+export const describeFollowingLive = implementDescription(
+  describeFollowing,
+  ({ account, channel, following }: typeof setFollowing.input.Type) =>
+    `${following ? "Follow" : "Stop following"} the Nebula channel ${channel} as ${account === undefined ? "the default account" : `account ${account}`}`
+);
+
+/** What acts in the person's name where others see it: following or unfollowing a creator. */
+export const sendingLive = [setFollowingLive] as const;
+
 /** Everything that moves the person's money: one class, whatever it is. */
 export const moneyLive = [changeMembershipLive] as const;
 
@@ -143,3 +171,6 @@ export const moneyLive = [changeMembershipLive] as const;
  * and spends no allow (tests/approval.test.ts).
  */
 export const spending = serve(...moneyLive).pipe(Layer.provide(guard()));
+
+/** What acts where others see it, served behind the rules' guard the same way. */
+export const sending = serve(...sendingLive).pipe(Layer.provide(guard()));

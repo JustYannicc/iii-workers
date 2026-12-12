@@ -1615,7 +1615,6 @@
       "migros::watch::check"
     ],
     "nebula": [
-      "nebula::following::set",
       "nebula::watching::list-items::add",
       "nebula::watching::list-items::remove",
       "nebula::watching::progress::set",
