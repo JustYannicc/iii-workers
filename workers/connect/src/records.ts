@@ -38,6 +38,31 @@ export const collection = <A>(
     ),
     remove: (key: string) =>
       state(call(stateTake, { key, scope })).pipe(Effect.asVoid),
+    /**
+     * Remove and return: of two takers of the same key, only one gets it. The state worker's
+     * delete reads and deletes in two steps, so the value is first swapped for a marker no
+     * schema reads, which only one taker can do; that one deletes it.
+     */
+    take: (key: string) =>
+      Effect.gen(function* take() {
+        const stored = yield* state(call(stateGet, { key, scope }));
+        if (stored === null || stored === undefined) {
+          return Option.none<A>();
+        }
+        const { swapped } = yield* state(
+          call(stateSwap, {
+            expected: stored,
+            key,
+            scope,
+            value: { taken: true },
+          })
+        );
+        if (!swapped) {
+          return Option.none<A>();
+        }
+        yield* state(call(stateTake, { key, scope }));
+        return decode(stored);
+      }),
     set: (key: string, value: A) =>
       state(call(stateSet, { key, scope, value: encode(value) })).pipe(
         Effect.asVoid

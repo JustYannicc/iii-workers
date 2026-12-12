@@ -250,8 +250,12 @@ export const findSuite = Effect.fnUntraced(function* findSuite(id: string) {
 });
 
 /** How a service is connected: through its own sign-in page, or with a key. */
-export const takesOf = (service: Service): "sign_in" | "key" =>
-  service.auth.type === "oauth2" ? "sign_in" : "key";
+export const takesOf = (service: Service): "sign_in" | "key" | "mcp" => {
+  if (service.auth.type === "mcp") {
+    return "mcp";
+  }
+  return service.auth.type === "oauth2" ? "sign_in" : "key";
+};
 
 /** One sign-in on the page or in a listing: the suite, what people call it, its services. */
 export interface SuiteOf {

@@ -20,9 +20,15 @@ import {
   checkAccounts,
   homePage,
   linkPage,
+  mcpCallbackPage,
+  markerPage,
+  deliverAllowPage,
+  deliverPage,
+  pickPage,
   startPage,
 } from "./contracts.ts";
 import { credentialsLive } from "./credentials.ts";
+import { deliverAllowPageLive, deliverPageLive } from "./deliver-page.ts";
 import {
   accountChangedLive,
   checkAccountLive,
@@ -40,12 +46,16 @@ import { checkImportLive } from "./import-check.ts";
 import { importLive } from "./importer.ts";
 import { linkKeyLive } from "./keys.ts";
 import { oauthLive } from "./oauth.ts";
+import { operatorLayer } from "./operator.ts";
 import {
   callbackPageLive,
   homePageLive,
   linkPageLive,
+  mcpCallbackPageLive,
+  pickPageLive,
   startPageLive,
 } from "./routes.ts";
+import { markerPageLive, selfFetchLayer } from "./self-fetch.ts";
 import { pinsChecked, removeServiceLive } from "./service-owners.ts";
 import {
   listClientsLive,
@@ -149,7 +159,12 @@ const functions = serve(
   startPageLive,
   callbackPageLive,
   linkPageLive,
-  uiContentLive
+  uiContentLive,
+  mcpCallbackPageLive,
+  pickPageLive,
+  deliverPageLive,
+  deliverAllowPageLive,
+  markerPageLive
 );
 
 const route = (path: string) => ({
@@ -163,6 +178,17 @@ const observers = Layer.effectDiscard(
     yield* observe(route("/connect/start"), startPage);
     yield* observe(route("/connect/callback"), callbackPage);
     yield* observe(route("/connect/link"), linkPage);
+    yield* observe(route("/connect/deliver"), deliverPage);
+    yield* observe(
+      {
+        args: { method: "POST", path: "/connect/deliver" },
+        function_id: "http::on-request",
+      },
+      deliverAllowPage
+    );
+    yield* observe(route("/connect/mcp/callback"), mcpCallbackPage);
+    yield* observe(route("/connect/pick"), pickPage);
+    yield* observe(route("/connect/marker"), markerPage);
     // Every ten minutes; which accounts are due is the check_every_hours setting.
     yield* observe(
       { args: { expression: "0 */10 * * * *" }, function_id: "cron::on-tick" },
@@ -192,9 +218,12 @@ const recovery = Layer.effectDiscard(
 );
 
 const services = signInsLive.pipe(
+  Layer.provideMerge(selfFetchLayer),
   Layer.provideMerge(credentialsLive),
   Layer.provideMerge(oauthLive),
-  Layer.provideMerge(Layer.mergeAll(engineTokenStore, announce, publicUrl)),
+  Layer.provideMerge(
+    Layer.mergeAll(engineTokenStore, announce, publicUrl, operatorLayer())
+  ),
   Layer.provideMerge(settings.layer),
   Layer.provideMerge(FetchHttpClient.layer)
 );

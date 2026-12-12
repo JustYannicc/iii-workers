@@ -24,6 +24,7 @@ import { identityBinding, whoIs } from "./api.ts";
 import { isOAuth, linkKey, SignInFailed } from "./contracts.ts";
 import type { Service } from "./contracts.ts";
 import { Credentials } from "./credentials.ts";
+import { deliverAll } from "./deliver.ts";
 import { operatorClients } from "./oauth.ts";
 import { atSite, siteOf } from "./sites.ts";
 import { keyName } from "./token-store.ts";
@@ -193,4 +194,6 @@ export const link = (input: typeof linkKey.input.Type) =>
     return yield* publicAccount(record);
   });
 
-export const linkKeyLive = implement(linkKey, link);
+export const linkKeyLive = implement(linkKey, (input) =>
+  link(input).pipe(Effect.tap(() => deliverAll().pipe(Effect.ignore)))
+);
