@@ -36,13 +36,13 @@ Layers and tools beside iii's own workers.
 | [chat-history](workers/chat-history) | Searches and reads your past conversations with AI assistants, starting with ChatGPT. |
 | [chat-history-chatgpt](workers/chat-history-chatgpt) | Brings your ChatGPT conversations into chat-history from ChatGPT's data export. |
 | [connect](workers/connect) | Connects accounts of outside services by sign-in, keeps them renewed, and sends requests as them. |
-| [dropout](workers/dropout) | Dropout behind the watching layer, where every function refuses with NotOffered and names the web sessions route it needs. |
+| [dropout](workers/dropout) | Dropout behind the watching layer, where every function that reads or changes something in Dropout refuses with NotOffered and names the web sessions route it needs, or with NotPossible where Dropout has no control for it. |
 | [events](workers/events) | Makes the engine's wide events searchable by any field. |
 | [gateway](workers/gateway) | The model front door in front of CLIProxyAPI. Relays model traffic and records each turn, and reads accounts with their limits, models and usage. |
 | [mcp-apps](workers/mcp-apps) | Offers each app's functions that have a view to MCP hosts, one MCP address per app. |
 | [media](workers/media) | Gets video and audio from a link - its details, the file, its captions and its speech put into words. |
 | [migros](workers/migros) | Migros's online shop as functions, from catalogue and the usual items through cart, slots and checkout behind approval to orders and Cumulus. |
-| [nebula](workers/nebula) | Nebula behind the watching layer, where every function refuses with NotOffered and names the web sessions route it needs. |
+| [nebula](workers/nebula) | Nebula behind the watching layer, where every function that reads or changes something in Nebula refuses with NotOffered and names the web sessions route it needs. |
 | [obsidian](workers/obsidian) | An Obsidian vault as a Git repository the engine holds, with search, links, tags, writes, history and device sync. |
 | [reader](workers/reader) | Reads a link and returns what it says as text - pages, PDFs, office files, video and audio, posts on X. |
 | [rules](workers/rules) | Rules a person can read, answering continue, deny or hold for a call about to run, as the policy of approval-gate for agents and of the guard for everyone else. |
