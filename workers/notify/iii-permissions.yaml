@@ -1,0 +1,11 @@
+# Agent permissions for the notify worker. First match wins.
+#
+# notify::send writes a plain text only to a chat named as the person's own that holds nobody else, so agents and
+# automations may tell the person things without asking each time.
+#
+# No process loads this file at runtime: the live policy is the approval-gate configuration
+# entry of the deployment. This file records the posture the worker is written for.
+version: 1
+
+rules:
+  - notify::send
