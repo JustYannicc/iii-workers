@@ -1,0 +1,41 @@
+# Agent permissions for the aws worker. First match wins.
+#
+# Listing and reading the accounts again, the scheduled check, setting the default, checking
+# access, a task's status, preparing an approval and the sign-in link change nothing in AWS, so an agent
+# may call them without approval. Marking an account as production lowers or raises the guard
+# every approval shows, so it is a person's decision. A script acts in AWS as the chosen role: it is
+# left out, so approval-gate holds it for a person, and it runs only on the gate's receipt of that
+# person's allow. The refusing functions are read-only and change nothing, so an agent may
+# call them and learn why they refuse and what route there is.
+# aws::on-accounts-changed is an event only this worker raises, aws::ui-content serves the console
+# page and aws::on-config-change is the settings reload hook: agents may not call them.
+#
+# No process loads this file at runtime: the live policy is the approval-gate configuration
+# entry of the deployment. This file records the posture the worker is written for.
+version: 1
+
+rules:
+  - "!aws::on-config-change"
+  - "!aws::on-accounts-changed"
+  - "!aws::ui-content"
+  - aws::accounts::list
+  - aws::accounts::refresh
+  - aws::accounts::check
+  - aws::default::set
+  - aws::access::check
+  - aws::tasks::get
+  - aws::script::prepare
+  # The line approval-gate shows with a held run; it changes nothing.
+  - aws::script::run::describe
+  - aws::sign-in
+  - aws::objects::download
+  - aws::objects::upload
+  - aws::console::open
+  - aws::credentials::get
+  - aws::mfa::register
+  - aws::applications::list
+  - aws::root::manage
+  - aws::account::close
+  - aws::billing::access
+  - aws::payment-methods::change
+  - aws::support::plan
