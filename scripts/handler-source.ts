@@ -2,6 +2,8 @@
 // the handlers of one contract, what in them reaches out, and what a spend's handler does before
 // it asks for the person's approval. It reads text, not control flow, so what a helper does out of
 // sight is not seen. on-behalf.ts holds the rules that use it.
+import { closing, pipesAfter, wholeCall } from "./expression.ts";
+import { onlyAnswers } from "./only-answers.ts";
 
 export const escape = (text: string) =>
   text.replaceAll(/[$()*+.?[\\\]^{|}]/gu, "\\$&");
@@ -192,10 +194,14 @@ const bindsFromInput = (statement: string, known: Set<string>) => {
 const CHECK_ACTS =
   /\byield\*|\bEffect\.(?:gen|promise|tryPromise|sync|try|suspend|flatMap|andThen|tap\w*|forEach|all|run\w*|async)\b/u;
 
+const oneLine = (text: string) =>
+  text.replaceAll(/\s+/gu, " ").trim().slice(0, 80);
+
 /**
  * `yield* <check>(<input>)`: a check the worker defines (`const <check> = (…) => …`) that only
- * answers `Effect.void` or `Effect.fail(…)` from what it is given, such as a refusal of arguments
- * holding a credential. Its definition must not yield, run, combine or reach anything.
+ * answers from what it is given, such as a refusal of arguments holding a credential: every
+ * `return` and every branch of it is exactly `Effect.void` or `Effect.fail(new <Failure>(…))`, and
+ * nothing in it yields, runs, combines or reaches anything.
  */
 const checksInput = (
   statement: string,
@@ -218,7 +224,7 @@ const checksInput = (
   ).exec(source)?.[0];
   return (
     defined !== undefined &&
-    /\bEffect\.(?:void|fail)\b/u.test(defined) &&
+    onlyAnswers(defined) &&
     !CHECK_ACTS.test(defined) &&
     !ACTING.some(([, pattern]) => pattern.test(defined))
   );
@@ -241,12 +247,31 @@ const reachesNobody = (
   checksInput(statement, known, source);
 
 /**
- * A combinator that can turn a failure into a success, so that a refused approval would let the
- * call go on: `ignore`, `catch…`, `orElse…`, `either`, `exit`, `option`, `result`, `match…`,
- * `sandbox`, `firstSuccessOf`. `tap…` (such as `tapError`, which notes a refusal) recovers nothing.
+ * What may follow the approval call in its own statement: nothing, or `.pipe(…)` of taps
+ * (`Effect.tap…(…)`, such as `tapError`, which notes a refusal). Anything else (a recovery, a
+ * flip, a fork, a `when`, a timeout, a race) can let a refused approval go on, so it fails,
+ * whether or not it would today.
  */
-const RECOVERS =
-  /\b(?:ignore\w*|catch\w*|orElse\w*|either|exit|option|result|match\w*|sandbox|firstSuccessOf)\b/u;
+const TAP = /Effect\.tap\w*/u;
+
+/** In a handler without a generator, the rest of the handler follows too: it runs on success only. */
+const SEQUENCES = /Effect\.(?:tap\w*|andThen|flatMap|map)/u;
+
+/** What follows the approval call opening at `open`, when more than `allowed` may: the text of it. */
+const followsWith = (
+  statement: string,
+  open: number,
+  allowed: RegExp
+): string | undefined => {
+  const pipes = pipesAfter(statement, open);
+  if (
+    pipes !== undefined &&
+    pipes.every((args) => args.every((arg) => wholeCall(arg, allowed)))
+  ) {
+    return undefined;
+  }
+  return oneLine(statement.slice(closing(statement, open) + 1)) || statement;
+};
 
 /** What a handler does wrong around its approval, when it does: it acts first, never asks, or swallows the refusal. */
 export type Unasked =
@@ -254,25 +279,26 @@ export type Unasked =
   | { readonly kind: "never" }
   | { readonly kind: "swallows"; readonly text: string };
 
-const oneLine = (text: string) =>
-  text.replaceAll(/\s+/gu, " ").trim().slice(0, 80);
-
-/** A handler without a generator: it starts with the approval, and nothing after it recovers. */
+/**
+ * A handler without a generator: it starts with the approval, and only taps and what runs on its
+ * success (`andThen`, `flatMap`, `map`) follow it.
+ */
 const pipeStyle = (handler: string, asks: RegExp): Unasked | undefined => {
   const arrow = handler.indexOf("=>");
-  const body = arrow === -1 ? handler : handler.slice(arrow + 2);
+  const [body = ""] = statementsOf(
+    arrow === -1 ? handler : handler.slice(arrow + 2)
+  );
   const call = /[\w$.]+\(/u.exec(body);
   if (call === null) {
     return { kind: "never" };
   }
-  const before = body.slice(0, call.index);
-  if (before.trim() !== "" || !asks.test(body.slice(call.index))) {
+  if (call.index !== 0 || !asks.test(body)) {
     return { kind: "acts", text: oneLine(body) };
   }
-  const recovers = RECOVERS.exec(body.slice(call.index));
-  return recovers === null
+  const follows = followsWith(body, call[0].length - 1, SEQUENCES);
+  return follows === undefined
     ? undefined
-    : { kind: "swallows", text: recovers[0] };
+    : { kind: "swallows", text: follows };
 };
 
 /**
@@ -305,12 +331,12 @@ export const beforeApproval = (
   for (const statement of statementsOf(
     handler.slice(generator.index + generator[0].length)
   )) {
-    const approval = asked.exec(statement);
-    if (approval !== null) {
-      const recovers = RECOVERS.exec(statement.slice(approval[0].length));
-      return recovers === null
+    if (asked.test(statement)) {
+      const open = statement.indexOf("(", statement.indexOf("yield*"));
+      const follows = followsWith(statement, open, TAP);
+      return follows === undefined
         ? undefined
-        : { kind: "swallows", text: recovers[0] };
+        : { kind: "swallows", text: follows };
     }
     if (!reachesNobody(statement, known, loggers, source)) {
       return { kind: "acts", text: oneLine(statement) };

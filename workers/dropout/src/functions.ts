@@ -33,6 +33,23 @@ const accountOf = (input: unknown): string | undefined =>
     ? input.account
     : undefined;
 
+/** What a refused call puts on the wide event: what it refused, the account and its profile. */
+const refusedFields = (account: string | undefined, capability: string) =>
+  settings.get.pipe(
+    Effect.map(({ profiles }) => ({
+      dropout:
+        account === undefined
+          ? { refused: capability }
+          : {
+              account,
+              profile: Object.hasOwn(profiles, account)
+                ? profiles[account]
+                : "main",
+              refused: capability,
+            },
+    }))
+  );
+
 /**
  * A refusal, with what it refused (and the account's profile) on the wide event. `account` is the
  * one the call names; a call without one uses the default account, whose name is not known here.
@@ -44,19 +61,7 @@ const refusedWith = <F extends ProviderFailure>(
 ) =>
   Effect.gen(function* refused() {
     const log = yield* EvlogLogger;
-    const { profiles } = yield* settings.get;
-    log.set({
-      dropout:
-        account === undefined
-          ? { refused: capability }
-          : {
-              account,
-              profile: Object.hasOwn(profiles, account)
-                ? profiles[account]
-                : "main",
-              refused: capability,
-            },
-    });
+    log.set(yield* refusedFields(account, capability));
     return yield* Effect.fail(failure());
   });
 
@@ -120,7 +125,12 @@ export const dropoutLive = [
  */
 export const changeMembershipLive = implement(
   changeMembership,
-  refusing(changeMembership, notOffered(refusals.membershipChange))
+  refusing(
+    changeMembership,
+    notOffered(refusals.membershipChange),
+    ({ account }) =>
+      refusedFields(account, refusals.membershipChange.capability)
+  )
 );
 
 /** A membership change in one line: what, from which account, and for how much. */

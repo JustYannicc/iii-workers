@@ -168,6 +168,23 @@ await refusesWhatever("the rules' permissive mode", CONTINUE, "full");
 await refusesWhatever("no guard at all", "no guard", "grant");
 await refusesWhatever("the person's exact allow", CONTINUE, "person_allows");
 
+await test("the refused change says on its wide event what it refused, for which account, with the podcasts setting", async () => {
+  const { events, failure } = await attempt("no guard", "grant");
+  assert.ok(failure instanceof NotOffered);
+  const event = events.find(
+    (each) =>
+      Option.getOrUndefined(
+        Option.map(ranFunction(each), ({ iii }) => iii.function)
+      ) === changeMembership.id
+  );
+  assert.deepEqual(event?.nebula, {
+    account: CHANGE.account,
+    include_podcasts: true,
+    refused: refusals.membershipChange.capability,
+  });
+  assert.equal(event?.refused, changeMembership.refuses);
+});
+
 await test("the change tells the rules it writes, for the account it names, and is marked as spending", () => {
   const { guarding } = changeMembership;
   assert.ok(guarding !== undefined && "facts" in guarding);

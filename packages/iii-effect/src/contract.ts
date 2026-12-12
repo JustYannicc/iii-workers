@@ -94,8 +94,9 @@ export interface FunctionSpec<I, O, E> {
   /** What it does in a person's name; see `OnBehalf` and `person-approval`. */
   readonly onBehalf?: OnBehalf | undefined;
   /**
-   * Why a function marked `spends`, `sends` or `acts_physically` cannot act yet: it answers its refusal before asking
-   * the person, so its handler calls no `requirePersonApproval`. Removing it makes the call required.
+   * Why a write cannot act yet, beside the `onBehalf` mark of what it would be (any of the five,
+   * never `readOnly`): it answers its refusal before anything else, asking no one. Removing it
+   * makes what the mark requires (`requirePersonApproval`, `thePerson`) required again.
    */
   readonly refuses?: string | undefined;
   /** Plumbing nobody looks up: the engine's default listings leave it out (`metadata: { internal: true }`). */
@@ -125,13 +126,6 @@ const ON_BEHALF: readonly OnBehalf[] = [
   "sends_to_person",
   "nobody_else",
 ];
-
-/** The marks that run only on a person's approval of exactly the call. */
-const ASKS_APPROVAL = new Set<OnBehalf | undefined>([
-  "spends",
-  "sends",
-  "acts_physically",
-]);
 
 /**
  * Who may call a function. `"app"`: only its app, which is the worker itself, its page in iii's
@@ -304,9 +298,11 @@ export const defineFunction = <I, O, E = never>(spec: {
    */
   readonly onBehalf?: OnBehalf | undefined;
   /**
-   * For `onBehalf: "spends"`, `"sends"` or `"acts_physically"` whose route is not built yet: why it cannot act, in a few
-   * words. Its handler answers its refusal before asking the person, and calls no
-   * `requirePersonApproval`; it keeps its `NeedsPersonApproval` failure and describe line.
+   * For a write whose route is not built yet: why it cannot act, in a few words. It keeps the
+   * `onBehalf` mark of what it would be, any of the five (never `readOnly`), and its handler
+   * is person-approval's `refusing`, which answers the refusal and does nothing else; one marked
+   * `"spends"`, `"sends"` or `"acts_physically"` keeps its `NeedsPersonApproval` failure and
+   * describe line, and calls no `requirePersonApproval`.
    */
   readonly refuses?: string | undefined;
   /**
@@ -329,9 +325,9 @@ export const defineFunction = <I, O, E = never>(spec: {
     throw new Error(`${spec.id}: onBehalf is one of ${ON_BEHALF.join(", ")}`);
   }
   if (spec.refuses !== undefined) {
-    if (!ASKS_APPROVAL.has(spec.onBehalf)) {
+    if (spec.onBehalf === undefined || spec.readOnly === true) {
       throw new Error(
-        `${spec.id}: refuses is only for a function marked onBehalf: "spends", "sends" or "acts_physically"`
+        `${spec.id}: refuses is only for a write, marked onBehalf as what it would be; never for one that is readOnly or unmarked`
       );
     }
     if (spec.refuses.trim() === "") {

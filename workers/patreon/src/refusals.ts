@@ -220,11 +220,14 @@ export const WATCHED: Impossible = {
     "Patreon has no watched mark for a post, in its app or on its site: it keeps only where playback stopped.",
 };
 
-/** The failure a refusing handler ends with: NotOffered, naming the route that does it. */
-export const refused = (contract: { readonly id: string }, why: Elsewhere) =>
+/**
+ * The failure a refusing handler ends with: NotOffered, naming the route that does it. The wide
+ * event's `refused` is why, in words, as person-approval's `refusing` writes it for the writes.
+ */
+export const refused = (why: Elsewhere) =>
   Effect.gen(function* refusing() {
     const log = yield* EvlogLogger;
-    log.set({ refused: { function: contract.id, why: "another route" } });
+    log.set({ refused: why.reason });
     return yield* new NotOffered({ ...why, service: service.id });
   });
 
@@ -232,7 +235,7 @@ export const refused = (contract: { readonly id: string }, why: Elsewhere) =>
 export const refuse = <I, O, E>(
   contract: FunctionSpec<I, O, E | NotOffered>,
   why: Elsewhere
-) => implement(contract, () => refused(contract, why));
+) => implement(contract, () => refused(why));
 
 /** A handler that fails with NotPossible: Patreon itself has no way. */
 export const impossible = <I, O, E>(
@@ -242,7 +245,7 @@ export const impossible = <I, O, E>(
   implement(contract, () =>
     Effect.gen(function* refusing() {
       const log = yield* EvlogLogger;
-      log.set({ refused: { function: contract.id, why: "not possible" } });
+      log.set({ refused: why.reason });
       return yield* new NotPossible({ ...why, service: service.id });
     })
   );

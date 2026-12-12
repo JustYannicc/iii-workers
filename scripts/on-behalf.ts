@@ -92,7 +92,7 @@ const approvalProblems = (fn: ActsFor, source: string): string[] => {
         : undefined;
     let what = "it never asks";
     if (wrong.kind === "swallows") {
-      what = `it recovers the refusal with \`${wrong.text}\`, so a refused call would go on`;
+      what = `it follows the approval with \`${wrong.text}\`, which can let a refused call go on; only .pipe(Effect.tap…(…)) may follow it`;
     } else if (wrong.kind === "acts") {
       what =
         acted === undefined
@@ -100,7 +100,7 @@ const approvalProblems = (fn: ActsFor, source: string): string[] => {
           : `it reaches out (${acted[0]}) first: \`${wrong.text}\``;
     }
     return [
-      `${fn.id} is marked onBehalf: "${fn.onBehalf}", but its handler (implement(${fn.name}, …)) does not ask for the person's approval first; ${what}. Before the approval a handler may only take and write the wide-event logger, log through Effect, bind consts from the input and decode the input, and nothing may recover a refused approval (tap… may note it). Fix: make \`yield* requirePersonApproval(${fn.name})\` (or a quote store's spend(${fn.name}, …)) come before anything else (person-approval); while its route is not built and it answers a refusal first, say why in its contract with refuses: "…" instead`,
+      `${fn.id} is marked onBehalf: "${fn.onBehalf}", but its handler (implement(${fn.name}, …)) does not ask for the person's approval first; ${what}. Before the approval a handler may only take and write the wide-event logger, log through Effect, bind consts from the input, decode the input and check it with a function of the worker's whose every return and branch is exactly Effect.void or Effect.fail(new …), and nothing but .pipe(Effect.tap…(…)) may follow the approval call in its statement. Fix: make \`yield* requirePersonApproval(${fn.name})\` (or a quote store's spend(${fn.name}, …)) come before anything else (person-approval); while its route is not built and it answers a refusal first, say why in its contract with refuses: "…" instead`,
     ];
   });
 };
@@ -173,6 +173,17 @@ export const onBehalfProblems = (
           : [
               `${fn.id} is marked onBehalf: "${fn.onBehalf}", but names no describe function, so the person reads raw arguments. Fix: approvalDescribe: describeId(${fn.name}), with describeContract and implementDescription saying what, which account and how much (person-approval)`,
             ]),
+      ];
+    }
+    // Any other write that cannot act yet only refuses, as a spend that cannot does.
+    if (fn.refuses !== undefined) {
+      return [
+        ...refusingProblems(fn, source, approves),
+        ...(approves
+          ? [
+              `${fn.id} asks for a person's approval but is not marked "spends", "sends" or "acts_physically". Fix: that mark in its contract`,
+            ]
+          : []),
       ];
     }
     if (fn.onBehalf === "sends_to_person") {

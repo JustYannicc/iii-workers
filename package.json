@@ -22,6 +22,7 @@
     "check:templates": "node scripts/check-templates.ts",
     "effect-map": "node scripts/effect-map.ts",
     "check:effect": "node scripts/effect-map.ts --check",
+    "check:imports": "node scripts/contract-imports.ts --check",
     "effect-version": "node scripts/effect-version.ts",
     "lint:counts": "node scripts/lint-counts.ts"
   },

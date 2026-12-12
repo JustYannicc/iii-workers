@@ -241,8 +241,10 @@ export const exitsSince = (
               `${id} is declared to have gone to ${declared.to}, but its code says it is ${how}. Fix: the line's "to" says what the code says (${exitFix(id)})`,
             ];
       }),
+      // A line the base had, edited, is removedExits' to report: one message for it, not two.
       ...added.flatMap((exit) =>
-        gone.some(({ id }) => id === exit.id)
+        gone.some(({ id }) => id === exit.id) ||
+        exits.base.some((old) => old.id === exit.id)
           ? []
           : [
               `${EXITS_FILE} gains a line for ${exit.id}, which did not leave ${BASELINE_FILE} in this change. Fix: add the line in the change that makes the exit, never ahead of it`,

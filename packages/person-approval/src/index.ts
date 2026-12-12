@@ -33,5 +33,5 @@ export { Offer, quotes } from "./quotes.ts";
 export type { QuoteStore } from "./quotes.ts";
 export { NoPerson, thePerson } from "./person.ts";
 export { REFUSALS, refusing } from "./refusing.ts";
-export type { Refusal } from "./refusing.ts";
+export type { Refusal, RefusalNote } from "./refusing.ts";
 export type { Person } from "./person.ts";

@@ -3,8 +3,9 @@
 // and reaching nothing. `refusing` is the one handler `pnpm check:worker` accepts for it, so the
 // refusal cannot grow a call, a request or an approval that would never run.
 import { Effect } from "effect";
+import type { FieldContext } from "evlog";
 import { EvlogLogger } from "iii-effect";
-import type { FunctionSpec } from "iii-effect";
+import type { FunctionSpec } from "iii-effect/contract";
 
 /** The failures a function that cannot act yet answers: why, and the route it waits for. */
 export const REFUSALS = [
@@ -20,17 +21,24 @@ export interface Refusal {
 
 const refusalTags: ReadonlySet<string> = new Set(REFUSALS);
 
+/** The worker's own fields for a refused call's wide event, such as the account it was for. */
+export type RefusalNote<I, R> = (
+  input: I
+) => Effect.Effect<FieldContext, never, R>;
+
 /**
- * The handler of a contract marked `refuses`: it puts why on the wide event and fails with
- * `refusal(input)`. `refusal` is pure: it builds the failure from the input and does nothing else.
- * The failure is one of the contract's own and a refusal (`NotOffered`, `NotPossible`,
- * `NeedsAnotherRoute`), never `NeedsPersonApproval`. Throws when the contract does not say
- * `refuses`.
+ * The handler of a contract marked `refuses`: it puts why on the wide event (`refused`, the
+ * contract's reason) and fails with `refusal(input)`. `refusal` is pure: it builds the failure from
+ * the input and does nothing else. The failure is one of the contract's own and a refusal
+ * (`NotOffered`, `NotPossible`, `NeedsAnotherRoute`), never `NeedsPersonApproval`. `note`, when
+ * given, adds the worker's own fields to the wide event first; it may read (a setting) and reaches
+ * nothing. Throws when the contract does not say `refuses`.
  */
-export const refusing = <I, O, E>(
+export const refusing = <I, O, E, R = never>(
   spec: FunctionSpec<I, O, E>,
-  refusal: (input: I) => E & Refusal
-): ((input: I) => Effect.Effect<O, E, EvlogLogger>) => {
+  refusal: (input: I) => E & Refusal,
+  note?: RefusalNote<I, R>
+): ((input: I) => Effect.Effect<O, E, EvlogLogger | R>) => {
   const why = spec.refuses;
   if (why === undefined) {
     throw new Error(
@@ -40,6 +48,9 @@ export const refusing = <I, O, E>(
   return (input) =>
     Effect.gen(function* refused() {
       const log = yield* EvlogLogger;
+      if (note !== undefined) {
+        log.set(yield* note(input));
+      }
       log.set({ refused: why });
       const failure = refusal(input);
       // The type holds this; a failure that is no refusal at run time (built from JavaScript, or
