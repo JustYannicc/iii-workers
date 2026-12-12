@@ -1,3 +1,6 @@
+// The data is public, but a question can say where a person lives or travels, so inputs and
+// outputs stay out of the engine's traces.
+import "iii-effect/private";
 import { Layer } from "effect";
 import { layer, runMain, serve } from "iii-effect";
 import { layer as keyValueStore } from "iii-effect-adapters/key-value-store";
@@ -9,9 +12,7 @@ import { sourcesLayer } from "./source.ts";
 import { watch } from "./watch.ts";
 
 // The worker's name is the package name; the engine address comes from III_URL, else the local
-// default. The data is public, but a question can say where a person lives or travels, so inputs
-// and outputs stay out of the engine's traces.
-process.env.III_DISABLE_TRACE_PAYLOADS ??= "1";
+// default.
 const worker = layer({
   description:
     "Switzerland's public data: open-data catalogues, public transport in real time, weather and warnings, addresses, holidays and waste collection.",

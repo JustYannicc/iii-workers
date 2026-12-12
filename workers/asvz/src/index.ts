@@ -1,5 +1,5 @@
 // Keeps every function's input and output out of the engine's traces, before anything is served.
-import "./private.ts";
+import "iii-effect/private";
 import { Layer } from "effect";
 import { layer, runMain } from "iii-effect";
 

@@ -1,8 +1,8 @@
+// Keeps the notes out of the engine's traces before anything is served.
+import "iii-effect/private";
 import { Layer } from "effect";
 import { layer, runMain, serve } from "iii-effect";
 
-// First: keeps the notes out of the engine's traces before anything is served.
-import "./private.ts";
 import manifest from "../package.json" with { type: "json" };
 import { explore } from "./explore.ts";
 import { reads } from "./functions.ts";
