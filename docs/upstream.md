@@ -44,7 +44,7 @@ Every entry was checked against iii `ba3b5fe` (0.28.0-rc.4), iii-hq/workers `50b
 | [iii-hq/workers#2120](https://github.com/iii-hq/workers/pull/2120) | [`provider-anthropic`: honour `response_format` with structured outputs](#provider-anthropic-honour-responseformat-with-structured-outputs) | open |
 | [Effect-TS/tsgo#1195](https://github.com/Effect-TS/tsgo/pull/1195) | [`processEnv`: a write is not a read](#processenv-a-write-is-not-a-read) | merged as `99d3616` |
 | [Effect-TS/tsgo#1197](https://github.com/Effect-TS/tsgo/pull/1197) | [Say which tsrs build `effect-tsgo tsrs` runs](#say-which-tsrs-build-effect-tsgo-tsrs-runs) | open |
-| [haydenbleasel/ultracite#903](https://github.com/haydenbleasel/ultracite/pull/903) | [Ultracite: Effect's diagnostics without patching Oxlint](#ultracite-effects-diagnostics-without-patching-oxlint) | open |
+| [haydenbleasel/ultracite#903](https://github.com/haydenbleasel/ultracite/pull/903) | [Ultracite: Effect's diagnostics without patching Oxlint](#ultracite-effects-diagnostics-without-patching-oxlint) | merged as `b1683c3` |
 
 <!-- pnpm upstream: to here -->
 
@@ -859,7 +859,7 @@ Status: **withdrawn**. Already open upstream as a question to the maintainers, [
 
 ### Ultracite: Effect's diagnostics without patching Oxlint
 
-Status: **filed** [haydenbleasel/ultracite#903](https://github.com/haydenbleasel/ultracite/pull/903), open.
+Status: **filed** [haydenbleasel/ultracite#903](https://github.com/haydenbleasel/ultracite/pull/903), merged as `b1683c3`.
 
 Ultracite's Effect section documents only the route that patches `oxlint` and `oxlint-tsgolint`, which is why it ships no Effect preset (#816). `effect-tsgo tsc --noEmit` with the `@effect/language-service` tsconfig plugin runs the same diagnostics in the type check, with stock Oxlint and nothing pinned.
 
