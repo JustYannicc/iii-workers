@@ -24,19 +24,39 @@ const run = (value: string | undefined): string => {
 };
 
 // Each value in a process of its own, started once, before the tests.
-const VALUES = ["0", "", "false", "no", undefined];
-const printed = VALUES.map((value) => ({ output: run(value), value }));
+const UNSET = "(unset)";
+const printed = new Map(
+  ["0", "", "false", "no", UNSET].map((value) => [
+    value,
+    run(value === UNSET ? undefined : value),
+  ])
+);
 
-await test("no environment value turns payloads back on", () => {
-  for (const { output, value } of printed) {
-    // A module imported after the helper already finds the switch on.
-    assert.equal(
-      output,
-      '{"atLoad":"1"}\n{"afterLoad":"1","off":true}\n',
-      `III_DISABLE_TRACE_PAYLOADS=${JSON.stringify(value)}`
-    );
-  }
-});
+/** A module imported after the helper already finds the switch on, whatever `value` was. */
+const staysOff = (value: string) => () => {
+  assert.equal(
+    printed.get(value),
+    '{"atLoad":"1"}\n{"afterLoad":"1","off":true}\n'
+  );
+};
+
+await test(
+  'III_DISABLE_TRACE_PAYLOADS="0" does not turn payloads back on',
+  staysOff("0")
+);
+await test(
+  'III_DISABLE_TRACE_PAYLOADS="" does not turn payloads back on',
+  staysOff("")
+);
+await test(
+  'III_DISABLE_TRACE_PAYLOADS="false" does not turn payloads back on',
+  staysOff("false")
+);
+await test(
+  'III_DISABLE_TRACE_PAYLOADS="no" does not turn payloads back on',
+  staysOff("no")
+);
+await test("an unset III_DISABLE_TRACE_PAYLOADS is turned on", staysOff(UNSET));
 
 // The helper is only right while the SDK reads the switch per invocation with this test. An SDK
 // that reads it once at load, under another name or with another test fails here.
