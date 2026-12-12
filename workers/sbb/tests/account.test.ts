@@ -94,7 +94,7 @@ await test("buying takes a quote of exactly what will be bought, and waits for i
   const failed = refusal(result);
   assert.ok(failed instanceof NeedsAnotherRoute);
   assert.equal(failed.capability, "buying a ticket");
-  assert.deepEqual(events[0]?.sbb, { needs_route: "sbb::tickets::buy" });
+  assert.equal(events[0]?.refused, buyTicket.refuses);
   assert.equal(buyTicket.readOnly, false);
   // The spend's failures are in its contract, so a caller can handle each one.
   for (const spends of [buyTicket, refundTicket]) {
