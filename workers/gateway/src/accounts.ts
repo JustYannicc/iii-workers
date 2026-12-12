@@ -90,11 +90,11 @@ export const directoryKey = (instance: Instance) =>
  * The instance's accounts, reduced to the allowlisted fields, and when the proxy listed them (in
  * milliseconds; this worker's clock when the proxy gave no time).
  */
-export const readAccounts = (connection: Connection) =>
+export const readAccounts = (connection: Connection, rememberEmails = true) =>
   Effect.gen(function* accounts() {
     const { body, headers } = yield* connection.read("auth-files", RawList);
     const knownEmails = yield* Effect.serviceOption(AccountEmails);
-    if (Option.isSome(knownEmails)) {
+    if (rememberEmails && Option.isSome(knownEmails)) {
       const emails = new Map<string, string>();
       for (const entry of body.files) {
         const email = emailOf(entry);

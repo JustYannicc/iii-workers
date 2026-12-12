@@ -33,7 +33,8 @@ For historical requests, tokens and estimated API costs, use the usage history f
 
 - Use the Models page for account changes and sign-in. A `DestinationNotAllowed` failure names the instance and the field to check against the worker's `GATEWAY_INSTANCES`.
 - Limit figures are what the vendor said on the last answer an account gave. An account that has not served a request since the proxy started has none, and the worker does not send requests to find out.
-- The proxy's request counters reset on restart. Historical totals depend on the configured CPA Manager Plus source. A stale read starts a sync and returns the retained rows. Reconciliation checks completed days in the configured time zone.
+- The proxy's request counters reset on restart. Historical totals depend on the configured CPA Manager Plus source. Sync runs at startup and when its timer says the history is stale. Reads return the retained rows. Reconciliation checks completed days in the configured time zone.
+- Account writes and sign-in are app calls from the Models page.
 - A person can set each vendor to `watch` or `off` in `balance.mode`.
 - Account emails appear in the account list, usage drilldown and balance explanation when the gateway has them. Use indexes to identify accounts in calls.
 

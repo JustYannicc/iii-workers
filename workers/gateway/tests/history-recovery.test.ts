@@ -3,7 +3,7 @@ import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 
 import { Effect, Schema } from "effect";
-import { call, waitFor } from "iii-effect";
+import { call } from "iii-effect";
 
 import {
   historyStatus,
@@ -85,7 +85,7 @@ await test("non-proxy auth indexes are hashed on ingest and remain unknown in th
   }
 });
 
-await test("a stale read repairs only days with backdated Manager Plus rows and waits a day to check again", async (context) => {
+await test("a sync repairs only days with backdated Manager Plus rows and waits a day to check again", async (context) => {
   const today = usageDay(now, "UTC");
   const oldDay = usageDayStart(addUsageDays(today, -12), "UTC");
   const sameDay = usageDayStart(addUsageDays(today, -8), "UTC");
@@ -95,28 +95,12 @@ await test("a stale read repairs only days with backdated Manager Plus rows and 
   assert.ok(initial._tag === "Success");
   assert.equal(stub.totals.length, 0);
   rows.push(event(3, oldDay + 2 * hour));
-  const stale = () => {
-    const db = new DatabaseSync(stub.path);
-    db.exec("UPDATE progress SET attempted = 1, synced = 1");
-    db.close();
-  };
-  const read = async (count: number) =>
+  const read = async () =>
     await stub.run(
-      call(historyStatus, {}).pipe(
-        Effect.andThen(
-          waitFor(
-            "the stale history sync",
-            () =>
-              stub.events.filter((entry) => entry.action === historySync.id)
-                .length >= count
-          )
-        ),
-        Effect.andThen(call(historyStatus, {}))
-      )
+      call(historySync, {}).pipe(Effect.andThen(call(historyStatus, {})))
     );
   const initialPages = stub.requests.length;
-  stale();
-  const repaired = await read(2);
+  const repaired = await read();
   assert.ok(repaired._tag === "Success");
   assert.equal(repaired.success.rows, 3);
   assert.equal(
@@ -133,8 +117,7 @@ await test("a stale read repairs only days with backdated Manager Plus rows and 
   );
 
   const repairsDone = stub.requests.length;
-  stale();
-  await read(3);
+  await read();
   assert.equal(stub.totals.length, 35);
   const recentPages = stub.requests.slice(repairsDone);
   assert.ok(recentPages.length > 0);
@@ -149,7 +132,7 @@ await test("noon compares equal calendar windows and suppresses deltas without c
   const rows = Array.from({ length: 14 * 24 }, (_, index) =>
     event(index + 1, previousFrom + index * hour)
   );
-  const stub = historyHarness(context, { rows });
+  const stub = historyHarness(context, { rows, now: to + day });
   const synced = await stub.run(call(historySync, {}));
   assert.equal(synced._tag, "Success");
   const overview = await stub.run(

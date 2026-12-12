@@ -14,5 +14,10 @@
   {"id": "reader::read", "to": "readOnly", "why": "reads a link and returns its text; it keeps a copy of what it read as a cache and changes nothing else"},
   {"id": "media::details", "to": "readOnly", "why": "asks a site what a video or audio link is; it keeps the answer as a cache and changes nothing else"},
   {"id": "media::captions", "to": "readOnly", "why": "reads a video's captions; it keeps them as a cache and changes nothing else"},
-  {"id": "media::transcript", "to": "readOnly", "why": "reads what is said in a video, audio or stored file; it keeps the words as a cache and changes nothing else"}
+  {"id": "media::transcript", "to": "readOnly", "why": "reads what is said in a video, audio or stored file; it keeps the words as a cache and changes nothing else"},
+  {"id": "gateway::accounts::remove", "to": "nobody_else", "why": "Removes only the person's own account from the proxy. It sends no message and costs nothing."},
+  {"id": "gateway::accounts::set-enabled", "to": "nobody_else", "why": "Changes whether the person's own proxy account serves requests. It sends no message and costs nothing."},
+  {"id": "gateway::sign-in::start", "to": "nobody_else", "why": "Opens a sign-in session for the person's own account. It sends no message and costs nothing."},
+  {"id": "gateway::sign-in::finish", "to": "nobody_else", "why": "Completes sign-in for the person's own account. It sends no message and costs nothing."},
+  {"id": "gateway::sign-in::cancel", "to": "nobody_else", "why": "Closes the person's own unfinished sign-in session. It sends no message and costs nothing."}
 ]

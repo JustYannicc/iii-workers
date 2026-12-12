@@ -3,10 +3,10 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 
-import { Effect, Schema } from "effect";
+import { Effect, Logger, Schema } from "effect";
 import { call } from "iii-effect";
 
-import { HistoryFile } from "../src/environment.ts";
+import { HistoryFile, HistoryPricesUrl } from "../src/environment.ts";
 import {
   historyStatus,
   historySync,
@@ -16,9 +16,16 @@ import {
   usageSeries,
 } from "../src/history-contract.ts";
 import { settings } from "../src/settings.ts";
+import { rebucketBatch } from "../src/usage/history-maintenance.ts";
+import { historySource } from "../src/usage/history-sync.ts";
 import { TimeZone, hostTimeZone } from "../src/usage/time-zone.ts";
 import { tagOf } from "./harness.ts";
-import { event, historyHarness } from "./history-fixtures.ts";
+import {
+  event,
+  historyHarness,
+  managerUrl,
+  pricesUrl,
+} from "./history-fixtures.ts";
 
 void test("the time zone must be an Intl-supported IANA name and defaults to the host", () => {
   const valid = Schema.is(TimeZone);
@@ -56,6 +63,41 @@ void test("the worker's environment chooses its history directory", (context) =>
   );
 });
 
+await test("a stored prices URL is ignored and only the environment chooses the catalogue", async (context) => {
+  const previous = process.env.GATEWAY_PRICES_URL;
+  context.after(() => {
+    if (previous === undefined) {
+      delete process.env.GATEWAY_PRICES_URL;
+    } else {
+      process.env.GATEWAY_PRICES_URL = previous;
+    }
+  });
+  process.env.GATEWAY_PRICES_URL = pricesUrl;
+  const messages: string[] = [];
+  const decode = Schema.decodeUnknownEffect(settings.schema);
+  const decoded = await Effect.runPromise(
+    Effect.all([
+      decode({ historyPricesUrl: "obsolete address" }),
+      decode({ historyPricesUrl: 12 }),
+      HistoryPricesUrl,
+    ]).pipe(
+      Effect.provide(
+        Logger.layer([
+          Logger.make(({ message }) => {
+            messages.push(JSON.stringify(message));
+          }),
+        ])
+      )
+    )
+  );
+  assert.equal(decoded[2], pricesUrl);
+  assert.ok(!Object.hasOwn(decoded[0], "historyPricesUrl"));
+  assert.ok(!Object.hasOwn(decoded[1], "historyPricesUrl"));
+  assert.equal(messages.length, 1);
+  assert.match(messages[0] ?? "", /GATEWAY_PRICES_URL/u);
+  assert.doesNotMatch(messages[0] ?? "", /obsolete address/u);
+});
+
 await test("an existing history file re-buckets retained rows when the configured time zone changes", async (context) => {
   const range = { from: "2026-02-27T05:00:00Z", to: "2026-03-02T05:00:00Z" };
   const rows = [event(1, Date.parse("2026-03-01T02:30:00Z"))];
@@ -79,6 +121,11 @@ await test("an existing history file re-buckets retained rows when the configure
 
   const timeZone = "America/New_York";
   const after = historyHarness(context, { rows, path: before.path, timeZone });
+  const pending = await after.run(call(historyStatus, {}));
+  assert.equal(pending._tag, "Failure");
+  assert.equal(after.requests.length, 0);
+  assert.equal(await tagOf(after.run(call(historySync, {}))), "Success");
+  const requests = after.requests.length;
   const [overview, series, accounts, forecast, status] = await Promise.all([
     after.run(call(usageOverview, range)),
     after.run(call(usageSeries, range)),
@@ -106,7 +153,7 @@ await test("an existing history file re-buckets retained rows when the configure
     assert.equal(value.timezone, timeZone);
   }
   assert.deepEqual(status.success.rowsByMonth, [{ month: "2026-02", rows: 1 }]);
-  assert.equal(after.requests.length, 0);
+  assert.equal(after.requests.length, requests);
 });
 
 await test("the heatmap assigns requests on either side of a fractional-offset hour", async (context) => {
@@ -135,4 +182,45 @@ await test("the heatmap assigns requests on either side of a fractional-offset h
     })),
     [{ hour: 7, requests: 2, sampleHours: 1 }]
   );
+});
+
+await test("a calendar rebuild commits in batches, hides mixed buckets, and resumes in the next sync", async (context) => {
+  const at = Date.parse("2026-03-01T02:30:00Z");
+  const rows = Array.from({ length: 2001 }, (_, index) => event(index + 1, at));
+  const before = historyHarness(context, { rows });
+  assert.equal(await tagOf(before.run(call(historySync, {}))), "Success");
+  const timeZone = "America/New_York";
+  const db = new DatabaseSync(before.path);
+  try {
+    assert.equal(
+      rebucketBatch(db, historySource("main", managerUrl), timeZone),
+      true
+    );
+    assert.deepEqual(
+      db
+        .prepare(
+          "SELECT day, count(*) AS rows FROM events GROUP BY day ORDER BY day"
+        )
+        .all()
+        .map(({ day, rows: count }) => [day, count]),
+      [
+        ["2026-02-28", 2000],
+        ["2026-03-01", 1],
+      ]
+    );
+  } finally {
+    db.close();
+  }
+  const after = historyHarness(context, { rows, path: before.path, timeZone });
+  const during = await after.run(call(historyStatus, {}));
+  assert.ok(during._tag === "Failure");
+  assert.match(during.failure.message, /rebuilding its history calendar/u);
+  assert.equal(after.requests.length, 0);
+  assert.equal(await tagOf(after.run(call(historySync, {}))), "Success");
+  const finished = await after.run(call(historyStatus, {}));
+  assert.ok(finished._tag === "Success");
+  assert.equal(finished.success.timezone, timeZone);
+  assert.deepEqual(finished.success.rowsByMonth, [
+    { month: "2026-02", rows: 2001 },
+  ]);
 });

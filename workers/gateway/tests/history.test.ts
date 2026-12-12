@@ -4,10 +4,18 @@ import { existsSync, readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 
-import { Effect } from "effect";
+import { Effect, Fiber } from "effect";
+import { TestClock } from "effect/testing";
 import { call, waitFor } from "iii-effect";
 
-import { historyStatus, historySync, usageSeries } from "../src/contracts.ts";
+import {
+  historyStatus,
+  historySync,
+  usageAccounts,
+  usageForecast,
+  usageOverview,
+  usageSeries,
+} from "../src/contracts.ts";
 import { FIXTURE_NOW as now } from "./fixtures.ts";
 import {
   event,
@@ -147,49 +155,124 @@ await test("a refused admin key is remembered in memory and retried after restar
   );
 });
 
-await test("starts after registration and coalesces stale reads without a timer", async (context) => {
-  const rows = [event(1, now - hour)];
-  const startup = historyHarness(context, { rows, start: true });
-  const started = await startup.run(
-    waitFor(
-      "startup history records",
-      () => startup.events.some((record) => record.action === historySync.id),
-      { seen: () => startup.requests.length }
+const waitForAlarm = (at: number) =>
+  TestClock.testClockWith((clock) =>
+    waitFor(`a history timer at ${at}`, () =>
+      clock.stateUnsafe().sleeps.some(([deadline]) => deadline === at)
     )
   );
-  assert.equal(started._tag, "Success");
-  assert.ok(startup.requests.length > 0);
 
-  const stub = historyHarness(context, { rows, path: startup.path });
-  const recent = await stub.run(call(historyStatus, {}));
-  assert.equal(recent._tag, "Success");
+await test("the worker syncs at startup and rearms its stale timer after each run", async (context) => {
+  const rows = [event(1, now - hour)];
+  const stub = historyHarness(context, { rows, start: true, staleMinutes: 1 });
+  const firstAlarm = now + 60_000;
+  const result = await stub.run(
+    Effect.gen(function* checkSchedule() {
+      yield* waitForAlarm(firstAlarm);
+      assert.equal((yield* call(historyStatus, {})).rows, 1);
+      rows.push(event(2, now - 1));
+      yield* TestClock.setTime(firstAlarm - 1);
+      assert.equal((yield* call(historyStatus, {})).rows, 1);
+      yield* TestClock.setTime(firstAlarm);
+      yield* waitForAlarm(firstAlarm + 60_000);
+      assert.equal((yield* call(historyStatus, {})).rows, 2);
+    })
+  );
+  assert.equal(result._tag, "Success");
+});
+
+await test("all usage reads leave a missing history file absent and a stale file unchanged", async (context) => {
+  const rows = [event(1, now - hour)];
+  const stub = historyHarness(context, { rows });
+  const range = { from: iso(now - day), to: iso(now) };
+  const reads = Effect.all([
+    call(historyStatus, {}),
+    call(usageOverview, range),
+    call(usageSeries, range),
+    call(usageForecast, range),
+    call(usageAccounts, range),
+  ]);
+  const empty = await stub.run(reads);
+  assert.equal(empty._tag, "Success");
+  assert.equal(existsSync(stub.path), false);
   assert.equal(stub.requests.length, 0);
+  assert.equal(stub.priceRequests(), 0);
+
+  const initial = await stub.run(call(historySync, {}));
+  assert.equal(initial._tag, "Success");
   const db = new DatabaseSync(stub.path);
   db.exec("UPDATE progress SET synced = 1, attempted = 1");
   db.close();
-  rows.push(event(2, now - 1));
+  const before = readFileSync(stub.path);
+  const changed = historyHarness(context, {
+    rows,
+    path: stub.path,
+    timeZone: "America/New_York",
+  });
+  const result = await changed.run(reads);
+  assert.ok(result._tag === "Success");
+  assert.equal(result.success[0].timezone, "UTC");
+  assert.equal(changed.requests.length, 0);
+  assert.equal(changed.priceRequests(), 0);
+  assert.deepEqual(readFileSync(stub.path), before);
+});
+
+await test("the importer waits on the Effect clock between history pages", async (context) => {
+  const stub = historyHarness(context, {
+    rows: [event(1, now - 2), event(2, now - 1)],
+    pageSize: 1,
+    pagePauseMs: 250,
+    retentionDays: 1,
+  });
   const result = await stub.run(
-    Effect.all(
-      [
-        call(historyStatus, {}),
-        call(usageSeries, { from: iso(now - day), to: iso(now) }),
-      ],
-      { concurrency: 2 }
-    ).pipe(
-      Effect.andThen(
-        waitFor(
-          "stale history records",
-          () => stub.events.some((record) => record.action === historySync.id),
-          { seen: () => stub.requests.length }
-        )
-      ),
-      Effect.andThen(call(historyStatus, {}))
-    )
+    Effect.gen(function* pagePause() {
+      const sync = yield* call(historySync, {}).pipe(Effect.forkChild);
+      yield* waitForAlarm(now + 250);
+      const sent = stub.requests.length;
+      yield* TestClock.adjust(249);
+      assert.equal(stub.requests.length, sent);
+      yield* TestClock.adjust(1);
+      yield* waitForAlarm(now + 500);
+      yield* TestClock.adjust(250);
+      return yield* Fiber.join(sync);
+    })
   );
-  assert.ok(result._tag === "Success", JSON.stringify(result));
-  assert.equal(
-    stub.events.filter(({ action }) => action === historySync.id).length,
-    1
+  assert.ok(result._tag === "Success");
+  assert.equal(result.success.rowsAdded, 2);
+});
+
+await test("sync bounds its import and prunes events, day totals and hour totals to the retention window", async (context) => {
+  const rows = [event(1, now - 2 * day), event(2, now - 1)];
+  const original = historyHarness(context, { rows });
+  const initial = await original.run(call(historySync, {}));
+  assert.equal(initial._tag, "Success");
+  const kept = historyHarness(context, {
+    rows,
+    path: original.path,
+    retentionDays: 1,
+  });
+  const result = await kept.run(
+    call(historySync, {}).pipe(Effect.andThen(call(historyStatus, {})))
   );
-  assert.equal(result.success.rows, 2);
+  assert.ok(result._tag === "Success");
+  assert.equal(result.success.rows, 1);
+  assert.equal(result.success.firstAt, iso(now - 1));
+  assert.ok(kept.requests.every(({ from_ms }) => from_ms >= now - day));
+  const db = new DatabaseSync(kept.path, { readOnly: true });
+  try {
+    assert.equal(
+      db.prepare("SELECT count(*) AS total FROM events").get()?.total,
+      1
+    );
+    assert.equal(
+      db.prepare("SELECT sum(requests) AS total FROM days").get()?.total,
+      1
+    );
+    assert.equal(
+      db.prepare("SELECT sum(requests) AS total FROM hours").get()?.total,
+      1
+    );
+  } finally {
+    db.close();
+  }
 });
