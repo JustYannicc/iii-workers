@@ -6,7 +6,10 @@ import test from "node:test";
 
 import { lockedVersions } from "./effect-map/installed.ts";
 import {
+  lockfileProblems,
+  lockfiles,
   lockfileStrays,
+  manifests,
   parseManifest,
   pinsIn,
   repinned,
@@ -53,6 +56,53 @@ await test("finds every Effect pin that differs from packages/iii-effect's, and 
       version: "4.2.0",
     },
     { file: "packages/old/package.json", name: "effect", version: "4.2.0" },
+  ]);
+});
+
+/** A lockfile that resolves effect at `version`. */
+const lockAt = (version: string) =>
+  [
+    "packages:",
+    `  effect@${version}:`,
+    "    resolution: {integrity: sha512-a}",
+  ].join("\n");
+
+await test("an example, installed on its own, is held to the same line: its pins and its own lockfile", (t) => {
+  const at = workspace({
+    "examples/atoms/package.json": {
+      dependencies: { "@effect/atom-react": "4.2.0", effect: "4.2.0" },
+    },
+    "examples/notes/README.md": "no package here",
+    "package.json": {},
+    "packages/iii-effect/package.json": { dependencies: { effect: "4.2.1" } },
+  });
+  t.after(() => {
+    rmSync(at, { force: true, recursive: true });
+  });
+  writeFileSync(path.join(at, "pnpm-lock.yaml"), lockAt("4.2.1"));
+  writeFileSync(
+    path.join(at, "examples/atoms/pnpm-lock.yaml"),
+    lockAt("4.2.0")
+  );
+  assert.deepEqual(manifests(at), [
+    "package.json",
+    "packages/iii-effect/package.json",
+    "examples/atoms/package.json",
+  ]);
+  assert.deepEqual(lockfiles(at), [
+    "pnpm-lock.yaml",
+    "examples/atoms/pnpm-lock.yaml",
+  ]);
+  assert.deepEqual(strayPins(at), [
+    {
+      file: "examples/atoms/package.json",
+      name: "@effect/atom-react",
+      version: "4.2.0",
+    },
+    { file: "examples/atoms/package.json", name: "effect", version: "4.2.0" },
+  ]);
+  assert.deepEqual(lockfileProblems(at), [
+    "examples/atoms/pnpm-lock.yaml:2 names effect@4.2.0; the repository is on 4.2.1. Fix: pnpm effect-version",
   ]);
 });
 
