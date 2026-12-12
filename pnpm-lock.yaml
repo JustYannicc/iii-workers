@@ -1005,6 +1005,9 @@ importers:
       iii-effect:
         specifier: workspace:*
         version: link:../../packages/iii-effect
+      iii-effect-adapters:
+        specifier: workspace:*
+        version: link:../../packages/iii-effect-adapters
     devDependencies:
       '@types/node':
         specifier: ^24.10.0

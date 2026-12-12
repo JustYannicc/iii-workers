@@ -1,7 +1,7 @@
 ---
 name: google-calendar
 description: >-
-  A person's Google Calendar across every connected Google account: the agenda, when they are busy, events with their recurrence, and, with approval, creating, rescheduling, cancelling and answering events, and managing calendars and who they are shared with. Use it to brief a person on their day, find a time to meet, or change what is in their calendar.
+  A person's Google Calendar across every connected Google account: the agenda, when they are busy, events with their recurrence, and, with approval, creating, rescheduling, cancelling and answering events, and managing calendars and who they are shared with; and it tells automations when an event is created, changed or cancelled. Use it to brief a person on their day, find a time to meet, change what is in their calendar, or start an automation from a change to it.
 ---
 
 # google-calendar
@@ -55,3 +55,23 @@ It needs `connect` running on the same engine and a Google account with Calendar
 - `google-calendar::out-of-office::create`, `google-calendar::focus-time::create`, `google-calendar::working-location::set`, `google-calendar::birthdays::create` — Google Calendar's own kinds of event.
 - `google-calendar::events::restore`, `google-calendar::events::propose-time`, `google-calendar::events::change-owner`, `google-calendar::events::email-guests`, `google-calendar::calendars::print`, `google-calendar::appointment-schedules::create`, `google-calendar::settings::update`, `google-calendar::calendar-list::subscribe-url`, `google-calendar::calendars::secret-address`, `google-calendar::rooms::list`, `google-calendar::tasks::list`, `google-calendar::tasks::create` — not offered by Google's API: each refuses with `NeedsAnotherRoute`, naming the planned route.
 - `google-calendar::events::watch`, `google-calendar::acl::watch`, `google-calendar::calendar-list::watch`, `google-calendar::settings::watch`, `google-calendar::channels::stop` — being told of changes as they happen; each refuses with `NeedsAnotherRoute` until a public address takes Google's notices.
+- `google-calendar::on-event-changed` — the calendar event: observe it, never call it (only google-calendar does).
+
+## Observing events
+
+`google-calendar::on-event-changed` is called once per event created, changed or cancelled in each calendar the worker's `watchCalendars` setting names (`primary` of the default account unless set). It carries `kind`, `calendar` (the person's label for the calendar, from that setting), `calendar_event_id`, `recurring_event_id` (an occurrence's series), `account`, `at` and `event_id`, never the event's title, place or guests: read it with `google-calendar::events::get`. Filter on `input.kind` (`created`, `changed`, `cancelled`). It arrives up to `pollSeconds` (60) after the change, can come twice (act once per `event_id`), and a subscriber that was away while others observed misses what they got: read the agenda after a long absence. Observe it rather than polling `google-calendar::events::list`; the `::watch` functions still refuse.
+
+```ts
+worker.registerFunction("planner::on-meeting-added", async ({ input }) => {
+  await plan(input.calendar, input.calendar_event_id);
+  return null;
+});
+worker.observe(
+  {
+    function_id: "google-calendar::on-event-changed",
+    filters: { "input.kind": { $eq: "created" } },
+    capture: ["input"],
+  },
+  "planner::on-meeting-added"
+);
+```

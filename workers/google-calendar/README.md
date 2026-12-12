@@ -38,6 +38,11 @@ Changed in iii while the worker runs (`pnpm call configuration::set '{"id":"goog
 | `agendaDays` | 7 | How many days `google-calendar::agenda` and `google-calendar::free-busy` look ahead without `to` |
 | `mostEvents` | 250 | The most events the agenda reads from one calendar; more and it says `truncated` |
 | `concurrency` | 4 | How many accounts are asked at once, and how many calendars of one account |
+| `pollSeconds` | 60 | Seconds between two questions to Calendar while something observes `google-calendar::on-event-changed` (10 to 3600) |
+| `eventAttempts` | 5 | Looks a calendar change may stay due (its call timed out, or it was sent and its record not saved) before it is passed over with `gave_up` on the poll's wide event (1 to 100) |
+| `dueLimit` | 1000 | How many calendar changes may wait to be sent before a look is held: the token stays and the poll's wide event says `due_full` until they go out (1 to 100000) |
+| `watchAccount` | `""` | The account whose calendar the event watches; empty for the default account |
+| `watchCalendars` | `[{ "calendar": "primary", "label": "primary" }]` | The calendars the event watches, each a `calendar` (its id, from `google-calendar::calendars::list`) and a `label` (the person's own name for it, which the event carries instead of the id); each has its own record and lock, and a change takes effect at the next look |
 
 ### Connect an account
 
@@ -122,7 +127,7 @@ Each of these is something a person does in Google Calendar that Google's API do
 | `google-calendar::calendars::secret-address` | Read a calendar's secret iCal address | Browser: the calendar's Integrate calendar |
 | `google-calendar::rooms::list` | Find a meeting room | `google-admin` with the Admin SDK's rooms, for administrators; browser for others |
 | `google-calendar::tasks::list`, `google-calendar::tasks::create` | See and add tasks | A `google-tasks` worker on the Google Tasks API |
-| `google-calendar::events::watch`, `google-calendar::acl::watch`, `google-calendar::calendar-list::watch`, `google-calendar::settings::watch` | Be told of changes as they happen | A public HTTPS address for Google's notices: a route of iii's `http` worker (`http::on-request` with `public_webhook`, its `webhook_listener` turned on) published by iii's `tunnel` worker (`tunnel::acquire`), checking each notice's token and raising it as a google-calendar event, and watching every channel again when the tunnel's address changes; or the same through connect. Until then, look again: events with `google-calendar::events::list` and `updated_since`; sharing, the calendar list and settings by listing them whole |
+| `google-calendar::events::watch`, `google-calendar::acl::watch`, `google-calendar::calendar-list::watch`, `google-calendar::settings::watch` | Be told of changes as they happen | A public HTTPS address for Google's notices: a route of iii's `http` worker (`http::on-request` with `public_webhook`, its `webhook_listener` turned on) published by iii's `tunnel` worker (`tunnel::acquire`), checking each notice's token and raising it as a google-calendar event, and watching every channel again when the tunnel's address changes; or the same through connect. Until then, observe `google-calendar::on-event-changed` (Events above) for one calendar's events, or look again: events with `google-calendar::events::list` and `updated_since`; sharing, the calendar list and settings by listing them whole |
 | `google-calendar::channels::stop` | Stop being told | `channels.stop`, once the watch functions are built |
 
 A browser route drives Google Calendar's own page through iii's `browser` worker, in a browser profile where the account is signed in to Google. Signing in there is a person's step, once per account; nothing in this worker signs in.
@@ -138,6 +143,38 @@ pnpm call google-calendar::events::create '{"summary":"Plants","start":"2026-12-
 The agenda expands repeating events into their single occurrences and sorts them by the moment they start, whatever their calendars' time zones; an all-day event starts at midnight in its calendar's zone. An all-day event's `end_date` is the day after its last day, as Google counts it; a timed event's `start` and `end` carry their offset. An event its organizer deleted has `when: null` and status `cancelled`.
 
 A Meet link is made by Google in the background: a new event may come back with `meet_link: null`, and `google-calendar::events::get` shows it once it is there.
+
+## Events
+
+| Event | Reports |
+| --- | --- |
+| `google-calendar::on-event-changed` | An event created, changed or cancelled in a calendar `watchCalendars` names: `kind`, `calendar` (its label there, never the calendar's id, which for a shared calendar is often an email address), `calendar_event_id`, `recurring_event_id` (for an occurrence of a repeating event), `account`, `at` and `event_id`. Never its title, place, guests or description: read it with `google-calendar::events::get`. |
+
+```ts
+worker.registerFunction("planner::on-meeting-added", async ({ input }) => {
+  await plan(input.calendar, input.calendar_event_id);
+  return null;
+});
+worker.observe(
+  {
+    function_id: "google-calendar::on-event-changed",
+    filters: { "input.kind": { $eq: "created" } },
+    capture: ["input"],
+  },
+  "planner::on-meeting-added"
+);
+```
+
+Google pushes changes only to a public HTTPS address (the watches below), and an engine kept off the internet has none, so the worker follows Calendar's [sync token](https://developers.google.com/workspace/calendar/api/guides/sync) instead: every `pollSeconds`, one page per tick, only while something observes the event. `google-calendar::on-event-changed::poll` is that tick; call it to look now. Its wide event names the event ids and kinds it found. A refusal (429, 5xx) doubles the wait, up to 30 minutes.
+
+What a subscriber may rely on:
+
+- **At least once.** The token in `state` (`changes` / `google-calendar::on-event-changed`) moves only after every change of a page was sent: act once per `event_id`. It is the account, the calendar's label, the event and Google's `updated` time (`…/cancelled/<time>` for a cancellation, so an event cancelled, restored and cancelled again is sent twice; `…/cancelled` alone when Google reports it with only the id), so it is the same in every copy of the worker and whichever token the change came after. An event Google answers without `updated` is not sent; the poll's wide event names it under `unreadable`.
+- **Oldest first** by Google's `updated` within one page; a cancellation without a time comes first. Several changes to one event between two polls arrive as one.
+- **While nothing observes, nothing is lost** while Google keeps the token; the first subscriber back gets what changed meanwhile. While others observe, one that is away misses what they got.
+- **The first poll reads every event of the calendar** (2500 a page, a page a second) only to get a token, and reports none. So does a poll after `watchAccount` names another account (`account_changed` on the poll's wide event) or a label of `watchCalendars` another calendar (`settings_changed`), and one after Google dropped the token (410, `token_dropped`): what changed in between is not reported.
+- **Bounded.** A change whose call the engine refused stays due until it goes out. One whose call timed out, or that was sent and whose record could not be saved, is sent again on at most `eventAttempts` looks, then passed over with `gave_up` on the poll's wide event. While `dueLimit` or more changes wait, the look is held: the token stays, the poll says `due_full`, and they go out from there once the engine takes them.
+- `kind` is `created` when Google created the event after the newest change of the previous poll, `cancelled` when it was deleted or cancelled, and otherwise `changed`. A repeating event's changed occurrence comes as its own `calendar_event_id`, with `recurring_event_id` naming the series.
 
 ## Failures
 
@@ -186,6 +223,7 @@ A calendar of an account that fails while the account's others answer is in the 
 | `src/ics.ts`, `src/ics-write.ts`, `src/ics-zones.ts` | Reading and writing iCalendar text; Windows zone names |
 | `src/time-math.ts` | Wall clocks in a zone, ranges, busy intervals merged |
 | `src/calendar-list.ts` | The calendar list handlers |
+| `src/event-watch.ts` | `google-calendar::on-event-changed` and the sync poll behind it |
 | `src/planned-contracts.ts`, `src/watch-contracts.ts`, `src/planned.ts` | What is not reachable yet (what Google's API lacks, and watching for changes): contracts with the input they will keep, and handlers that refuse naming their route |
 | `src/calendar-shapes.ts` | A calendar's shapes: list entry, the calendar itself, sharing, colours, settings |
 | `src/served.ts` | Every function the worker serves |
