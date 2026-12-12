@@ -78,6 +78,10 @@ export const viewMetadata = (
     ...(ui === undefined ? {} : { ui }),
     ...(spec.view === undefined ? {} : { ui_read: viewReaderId(worker) }),
     ...(spec.readOnly === true ? { read_only: true } : {}),
+    ...(spec.approvalDescribe === undefined
+      ? {}
+      : { approval_describe: spec.approvalDescribe }),
+    ...(spec.onBehalf === undefined ? {} : { on_behalf: spec.onBehalf }),
     ...(internal === true ? { internal } : {}),
   };
   return Object.keys(metadata).length === 0 ? undefined : metadata;

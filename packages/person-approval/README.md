@@ -1,0 +1,122 @@
+# person-approval
+
+"A person approved exactly this": for a function that spends a person's money or sends something in their name (an order, a ticket, a credit, a paid registration, a message to someone), so it runs only after that person allowed this very call, with these very arguments, once.
+
+It rests on iii's `approval-gate`, as the agent harness's pre-call hook:
+
+1. The function is in the gate's `always_ask`, so an agent's call of it waits for the person in every mode, `full` included.
+2. The person allows it in the console's approval card. The gate keeps a receipt for exactly the arguments it held, for that call's session.
+3. The handler starts with `yield* requirePersonApproval(spec)`, which spends that receipt through `approval::receipt::consume`, then acts.
+
+Stock `approval-gate` keeps no receipts yet: `approval::receipt::consume` is the change listed in [`docs/upstream.md`](https://github.com/JustYannicc/iii-workers/tree/main/docs/upstream.md) ("a receipt for a person's allow, spent once"). Until it is merged upstream, every call that needs a person's approval is refused with `reason: "gate_without_receipts"` (or `"no_gate"` where no gate runs).
+
+Mark such a function's contract `onBehalf: "spends"` or `"sends"`; `pnpm check:worker` then holds its handler to this. A message to the person themselves is `onBehalf: "sends_to_person"` and needs no approval ([below](#to-the-person-themselves)).
+
+## What it refuses
+
+`requirePersonApproval` fails with `NeedsPersonApproval`, and the handler does nothing. Its `reason` says which case it is, in words for the person and the operator (the message says it too). A worker treats every reason the same: refused, nothing done. It never branches on which one, since what a reason may mean changes as the gate does:
+
+| `reason` | Call | Why |
+| --- | --- | --- |
+| `not_allowed` | Held and still waiting, or let through by an "always allow" grant, an allow rule, the policy or mode `full` | Only a person's allow leaves a receipt |
+| `allow_used` | Made again with the same arguments | The receipt was spent by the first run |
+| `arguments_changed` | Made with arguments other than the ones the person allowed | The receipt is for the arguments the gate held, compared by digest |
+| `not_through_harness` | Not made through the agent harness (another worker, a schedule, a program), or by any caller but the harness, even with its session stamp | Only the harness's own call was held for the person. The caller's name is the one the engine gives its connection, which a worker chooses, so this is defence in depth, not a boundary |
+| `arguments_unreadable` | Its payload is not JSON | It cannot be compared with what the person allowed |
+| `not_shown_in_full` | Its arguments hold more than approval-gate's card shows (below) | The person could not have seen what they would allow |
+| `gate_without_receipts` | approval-gate runs, but keeps no receipts | Stock approval-gate, before the change above |
+| `no_gate` | No approval-gate runs on the engine | Nothing asked a person |
+| `gate_unavailable` | approval-gate did not answer | Nothing is approved without it; trying again may work |
+
+A function served in a named engine namespace is not supported yet: the invocation does not say which namespace it runs in, so the receipt, kept for the held call's namespace, is not found. Serve such functions in the default namespace.
+
+The arguments compared are the call's payload as it arrived, before the contract decoded it: what the gate saw. The describe line is built from the decoded arguments, so a default the contract adds is part of what the person reads.
+
+The receipt is spent before the handler acts, so the action happens at most once per approval. If the action then fails (the service is down, the worker stops), nothing was done and the approval is used up: the person approves again.
+
+## Trust
+
+Anything connected to the engine can call `approval::resolve`, which records a person's decision, and so approve a held call: the gate checks who calls it only against an agent (an agent's call of any `approval::*` function is refused by the gate's own hook, and by agent-guard's default list). That is the engine's boundary, not this package's: run it on an engine only trusted workers can reach, and let agents use the spending functions, never `approval::*`. Within that, this package lets a function act only on a person's allow of exactly its call, once, and nothing in an agent's reach makes one.
+
+What binds a decision to a person today is the console they decide in, reached over the tailnet: whoever has that console decides. A check that a person is at the device (a passkey) is what would make it a person rather than a session; neither the gate nor this package has one.
+
+What the trust covers, concretely:
+
+- **A worker can approve a call itself.** `approval::resolve` is what a console calls when a person decides, and nothing checks who calls it, so a worker can allow a held call and the gate issues its receipt. A worker can also call `approval::gate` itself to put a call of its own making in the inbox.
+- **A worker can spend a receipt first,** so the real call is refused (`allow_used`).
+- **A worker can register `approval::receipt::consume` itself** on an engine where no gate runs, and answer anything.
+
+What it does not cover: the state worker. Records there can be rewritten by anything, so the gate keeps its own copy of each held call in memory. It takes the digest and the description from the call it intercepted, issues a receipt only from that copy, and shows the person that copy (`held_by_gate`). A record rewritten in the state worker changes neither what the receipt covers nor what the person reads. A gate that restarted has lost its copies: a call held before the restart can be denied, or released without a receipt, never released with one.
+
+## What the person sees
+
+approval-gate's card shows an excerpt of a call: strings up to 256 characters, objects and arrays up to 64 levels deep, and values under keys it reads as credentials (`password`, `token`, `api_key`, `secret`, `auth`, …, or ending in `_` and one of them) hidden. The receipt covers the whole arguments. So until the card shows a call whole, `requirePersonApproval` refuses a call whose arguments hold more than the card shows (`not_shown_in_full`), before it takes the receipt: a person never allows a message whose end they did not see. Keep what matters in short, plain arguments (an amount, an id, a slot) and let the describe line say it. The gate change will show the whole arguments and say whether what it shows is complete; this check goes when it does.
+
+## Saying what the call would do
+
+The approval card shows the call's arguments. A one-line description reads better: "Order 12 items from the shop, delivered Friday 18-20, CHF 84.30". Declare one per function:
+
+```ts
+// contracts.ts
+export const placeOrder = defineFunction({
+  approvalDescribe: describeId({ id: "shop::orders::place" }),
+  error: Schema.Union([Failure, NeedsPersonApproval]),
+  id: "shop::orders::place",
+  // …
+});
+export const describeOrder = describeContract(placeOrder);
+
+// functions.ts
+export const placeOrderLive = implement(placeOrder, (input) =>
+  Effect.gen(function* () {
+    yield* requirePersonApproval(placeOrder);
+    // …spend or send
+  })
+);
+export const describeOrderLive = implementDescription(
+  describeOrder,
+  (input) => `Order ${input.quantity} of ${input.item}`
+);
+```
+
+approval-gate calls the function `approvalDescribe` names with `{ arguments }` when it holds the call, and shows the line with it. It changes nothing. Say what, which account, and how much: keep the amount among the arguments, so the person approves it too.
+
+`workers/sample-service`, the service template, has a complete example (`sample-service::orders::place`).
+
+## A price that can move: quote, then act
+
+When the amount is only known from the service (a basket, a fee, a fare), offer a quote first and spend it on approval. `quotes({ scope, minutes })` keeps quotes in the worker's own state scope:
+
+- `offer({ spec, account, shown, kept, total })` in a function that changes nothing returns `{ quote, expires }`. `shown` is what the person approves; `kept` is what only the worker needs (a cart's id, never a payment method).
+- The spending function takes the quote id and the total among its arguments, so the person approves exactly that, and starts with `yield* store.spend(spec, input, shown)`: the person's approval first (`requirePersonApproval`), then the quote, offered to this function and account, unused, unexpired and unchanged, used up by compare-and-set. Otherwise `QuoteRefused` with `reason` `unknown`, `used`, `expired` or `changed` (naming the fields).
+- Each quote is signed with a key that lives only in the worker's memory, `used` included, so a quote rewritten in the state worker (another cart, another total, a spent quote set back to unused) is `unknown`, never spent. The key is one process's: a restart forgets it, and a second copy of the worker has its own, so a quote is spent at the copy that offered it; quotes from before a restart, or from another copy, are `unknown`. Run one copy of a worker that quotes, or quote again.
+- `sweep(limit)` forgets expired quotes, reading at most `limit` (500 unless given) per run. The state worker lists a scope's keys without paging, so that list is read whole.
+
+Re-price right before acting and refuse on any change, as `workers/migros` does: the approval is spent by then, and the person approves again.
+
+## To the person themselves
+
+A message to the person whose account the function acts for (a reminder to their own inbox, a note in their own chat) reaches nobody else, so it needs no approval, as long as the recipient is the owner of the account the call itself acts for, never someone an argument names. `thePerson({ service })` reads that account from the call (its `account` argument, else the service's default account) and its owner from Connect's record of it: send to the returned `id`. It fails with `NoPerson` when the record names nobody. Mark the function `onBehalf: "sends_to_person"` and give it no recipient argument; `pnpm check:worker` checks that its handler calls `thePerson`.
+
+Connect's record is as trustworthy as the state worker: any worker on the engine can rewrite it (Connect's README, Trust). Against an agent it holds.
+
+## Tests
+
+`person-approval/testing` has `GateStandIn`, approval-gate with receipts standing in: serve its `consume`, and `gate.allow(spec, input, session)` when the test's person allows a call. It behaves as the gate does: a hold, an allow rule, a grant and mode `full` leave no receipt (`gate.decide(mode, …)`), and it keys receipts by the gate's own digest of the arguments, so a test passes only if the gate would let the call through. The gate's own side is covered by its tests in the fork.
+
+## API
+
+| Export | What it is |
+| --- | --- |
+| `requirePersonApproval(spec)` | Succeeds once per person's allow of exactly this call; fails with `NeedsPersonApproval` otherwise |
+| `NeedsPersonApproval`, `Reason` | The failure, with its `reason` and a message an agent can act on |
+| `shownInFull(arguments)` | Whether approval-gate's card shows all of them |
+| `quotes({ scope, minutes })`, `QuoteRefused`, `QuoteReason` | The quote half: `offer`, `spend`, `sweep` |
+| `thePerson({ service })`, `NoPerson` | Who the account the call acts for belongs to, from Connect |
+| `GateStandIn` (`person-approval/testing`) | approval-gate with receipts, for a worker's tests |
+| `consumeReceipt` | The contract of `approval::receipt::consume` |
+| `describeId(spec)`, `describeContract(spec)`, `implementDescription(contract, describe)` | The describe function: its id, its contract, its implementation |
+
+## Deployment
+
+Put each such function in approval-gate's `always_ask` list. Without it, an agent's call in mode `full` or under an allow rule is not held, finds no receipt, and is refused with a message that says to ask in a way the person can approve.

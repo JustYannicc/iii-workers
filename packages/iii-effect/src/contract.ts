@@ -77,9 +77,27 @@ export interface FunctionSpec<I, O, E> {
   readonly visibility?: readonly Visibility[] | undefined;
   /** It changes nothing: a view may call it, and MCP hosts may call it without asking. */
   readonly readOnly?: boolean | undefined;
+  /**
+   * The id of a function approval-gate may call, with `{ arguments }`, for one line describing
+   * what this call would do (`{ summary }`), shown with a held call. See `person-approval`.
+   */
+  readonly approvalDescribe?: string | undefined;
+  /** What it does in a person's name; see `OnBehalf` and `person-approval`. */
+  readonly onBehalf?: OnBehalf | undefined;
   /** Plumbing nobody looks up: the engine's default listings leave it out (`metadata: { internal: true }`). */
   readonly internal?: boolean | undefined;
 }
+
+/**
+ * What a function does in a person's name, for `person-approval` and `pnpm check:worker`:
+ * `spends` their money, `sends` something to someone else as them, or `sends_to_person`, to the
+ * person themselves at the account's own address. The first two run only on a person's approval
+ * of exactly that call (`requirePersonApproval`); the third takes its recipient from the account
+ * (`thePerson`), never from an argument.
+ */
+export type OnBehalf = "spends" | "sends" | "sends_to_person";
+
+const ON_BEHALF: readonly OnBehalf[] = ["spends", "sends", "sends_to_person"];
 
 /**
  * The guard declaration as the package keeps it. `facts` is a method so a contract of any input
@@ -201,6 +219,16 @@ export const defineFunction = <I, O, E = never>(spec: {
   /** It changes nothing. The app's views may call it; a view may call nothing else but `["app"]` functions. */
   readonly readOnly?: boolean | undefined;
   /**
+   * The id of a function approval-gate may call, with `{ arguments }`, for one line describing
+   * what this call would do (`{ summary }`), shown with a held call. See `person-approval`.
+   */
+  readonly approvalDescribe?: string | undefined;
+  /**
+   * What it does in a person's name: `spends` money, `sends` to someone else, or
+   * `sends_to_person`. See `OnBehalf`; `pnpm check:worker` holds the handler to it.
+   */
+  readonly onBehalf?: OnBehalf | undefined;
+  /**
    * Plumbing: the target of an observer or a route, or a hook such as `<worker>::on-config-change`.
    * The engine's default listings (`engine::functions::list`) leave it out, as iii's own workers
    * mark theirs; it can still be called.
@@ -215,6 +243,9 @@ export const defineFunction = <I, O, E = never>(spec: {
   if (internal === true && spec.view !== undefined) {
     // door offers no internal function, so its view would never be shown.
     throw new Error(`${spec.id}: an internal function cannot have a view`);
+  }
+  if (spec.onBehalf !== undefined && !ON_BEHALF.includes(spec.onBehalf)) {
+    throw new Error(`${spec.id}: onBehalf is one of ${ON_BEHALF.join(", ")}`);
   }
   assertFinite(`${spec.id} input`, spec.input);
   assertFinite(`${spec.id} output`, spec.output);
@@ -241,6 +272,10 @@ export const defineFunction = <I, O, E = never>(spec: {
       ? {}
       : { visibility: declaredVisibility(spec.id, spec.visibility) }),
     ...(spec.readOnly === undefined ? {} : { readOnly: spec.readOnly }),
+    ...(spec.approvalDescribe === undefined
+      ? {}
+      : { approvalDescribe: spec.approvalDescribe }),
+    ...(spec.onBehalf === undefined ? {} : { onBehalf: spec.onBehalf }),
     ...(internal === true ? { internal } : {}),
   };
 };

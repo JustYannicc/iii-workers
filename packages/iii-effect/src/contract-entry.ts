@@ -7,6 +7,7 @@ export type {
   FunctionSpec,
   GuardDeclaration,
   GuardFacts,
+  OnBehalf,
   JsonCodec,
   WireSchema,
 } from "./contract.ts";

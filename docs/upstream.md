@@ -22,6 +22,9 @@ Every entry was checked against iii `ba3b5fe` (0.28.0-rc.4), iii-hq/workers `50b
 | Ours, not upstream        |      20 |
 | Withdrawn                 |      12 |
 | **All**                   | **163** |
+| **All**                   | **159** |
+| Withdrawn                 |      13 |
+| **All**                   | **160** |
 
 | Filing | Entry | State |
 | --- | --- | --- |
@@ -84,6 +87,12 @@ Status: **pr** to evloghq/evlog (`packages/evlog/src/effect`, with a test).
 Status: **filed** [iii-hq/iii#2734](https://github.com/iii-hq/iii/pull/2734), open.
 
 The Node SDK builds a handler's failure body itself (`handlerErrorBody`, `observable.ts:95-102`): `{ code: "invocation_failed", message, stacktrace }`, whatever was thrown, so a typed failure's code is lost and its stack reaches the caller. `deliverErrorBody` (`:109-120`) already keeps the code of a thrown `InvocationError`; the Go (`client.go:1904-1915`) and Rust (`dispatch.rs:278-300`) SDKs keep a typed error's code, and Go's comment says Node does too. Keeping it in Node and Python brings them level. A structured `data` field needs the protocol's `ErrorBody` (`engine/src/protocol.rs:1463`) and belongs in an issue (#2634 adds a `details` field for another reason). Removes most of `iii-effect`'s `src/wire.ts`, the JSON-in-the-message convention.
+
+### Say which namespace an invocation runs in
+
+Status: **pr** to iii-hq/iii (`sdk/packages/node/iii/src/iii.ts`, the invocation context).
+
+`currentInvocation()` gives a handler its function, invocation id, caller and activation, not the namespace the engine routed the call to. A function that asks another worker about its own call cannot say which namespace that is: [`person-approval`](https://github.com/JustYannicc/iii-workers/tree/main/packages/person-approval) asks approval-gate for the receipt of a held call, which the gate keeps per namespace, so a spending function served in a named namespace is always refused. A `namespace` on the invocation context would let it pass the right one.
 
 ### Tell a worker when its connection comes back
 
@@ -585,9 +594,15 @@ Review (11 December): both maintainer comments taken (`f966892a3`): an unreadabl
 
 A `policy` setting names a function the gate asks about a call none of its inline rules match; `never` and `always_ask` are checked before modes, grants and rules. Its spec described the consult; 1.1.13 had only inline patterns. Until it is merged the fork runs under the stock name.
 
+### `approval-gate`: a receipt for a person's allow, spent once
+
+Status: **pr** to iii-hq/workers (`approval-gate/src/functions/resolve.rs`, a new `approval::receipt::consume`), after #2116, which it builds on.
+
+A function that spends a person's money or sends in their name needs to know that a person allowed exactly this call, with exactly these arguments. It cannot tell today: the harness stamps only the session on a call (`harness/src/clients/engine.rs`, `SESSION_STAMP`), a call released by `approval::resolve` reaches it exactly as one an allow rule, a grant or mode `full` let through (`harness/src/deferred.rs`, `execute`), and the gate deletes its pending record on resolve, keeping no decision. The change: at hold, the gate keeps its own copy of the call in memory (a digest of the arguments, their excerpt and a one-line description from the function's `approval_describe` describer); a person's `approval::resolve` allow issues a single-use receipt from that copy before the release, only while the stored record agrees with it; `approval::receipt::consume { session_id, function_id, arguments }` takes it once, under the gate's lock, and says why when it cannot (`no_allow`, `used`, `arguments_changed`). The inbox shows the copy and marks it `held_by_gate`. [`person-approval`](https://github.com/JustYannicc/iii-workers/tree/main/packages/person-approval) spends the receipt before a handler acts.
+
 ### `approval-gate`: say on the pending record that a person allowed it
 
-Status: **pr** to iii-hq/workers (`approval-gate`).
+Status: **withdrawn**. A duplicate of “a receipt for a person's allow, spent once” above, which builds the same guarantee with a receipt for exactly the arguments, spent once, instead of a flag on the record.
 
 A function that spends money (`migros::checkout::place`) wants to run only when a person allowed that very call, not merely because the gate let it through. Today nothing tells it: the harness puts only the session on the released call, and `approval::resolve` calls `harness::function::resolve` first, then deletes the record, then emits `approval::on-pending-resolved` (`approval-gate/src/functions/resolve.rs`), so the event comes after the call has run. The pending record does still exist while the released call runs, but it looks the same whether the person has decided or not. The change: before releasing an allowed call, `resolve` stores `decision: { outcome: "allow", decided_at }` on the record (and compares the stored record, not the read one, when it checks for a follow-up hold), so `approval::list-pending` and `approval::get-pending` show the decision while the call runs. `migros` refuses every spending call until a record carries it.
 

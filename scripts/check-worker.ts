@@ -7,12 +7,16 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
-import { registration } from "../packages/iii-effect/src/contract.ts";
+import {
+  jsonFormat,
+  registration,
+} from "../packages/iii-effect/src/contract.ts";
 import type { AnySpec } from "../packages/iii-effect/src/contract.ts";
 import { configChangeId, uiContentId } from "../packages/iii-effect/src/ids.ts";
 import { viewReaderId } from "../packages/iii-effect/src/view-spec.ts";
 import { tsFiles } from "./contract-imports.ts";
 import { lintDirectiveProblems } from "./lint-directives.ts";
+import { onBehalfProblems } from "./on-behalf.ts";
 import { LAYER_NOUNS, STOCK } from "./templates.ts";
 import { readmeProblems, skillProblems, unknownIds } from "./worker-docs.ts";
 import {
@@ -116,9 +120,23 @@ const checkWorker = async (folder: string): Promise<string[]> => {
   );
   // Every contract the file defines is the worker's: other workers' contracts are imported where
   // they are called, never re-exported here.
-  const specs = Object.values(isRecord(contracts) ? contracts : {}).filter(
-    isSpec
+  const named = Object.entries(isRecord(contracts) ? contracts : {}).flatMap(
+    ([exported, value]) => (isSpec(value) ? [{ exported, spec: value }] : [])
   );
+  const specs = named.map(({ spec }) => spec);
+  // What acts in a person's name keeps to person-approval: the contract's mark against the source.
+  const actsFor = named.map(({ exported, spec }) => ({
+    errors:
+      spec.error === undefined ? "" : JSON.stringify(jsonFormat(spec.error)),
+    describes: spec.approvalDescribe !== undefined,
+    id: spec.id,
+    name: exported,
+    onBehalf: spec.onBehalf,
+  }));
+  const source = tsFiles(path.join(dir, "src"))
+    .filter((file) => !file.endsWith(`${path.sep}contracts.ts`))
+    .map((file) => readFileSync(file, "utf-8"))
+    .join("\n");
   const registered = specs.map((spec): Registered => {
     // The same registration iii-effect sends, so the formats are the ones the engine sees.
     const form = registration(spec);
@@ -167,6 +185,7 @@ const checkWorker = async (folder: string): Promise<string[]> => {
     ...naming,
     ...manifestProblems(read("iii.worker.yaml"), pkg, engineRange(sdk)),
     ...functionProblems(registered, prefixes),
+    ...onBehalfProblems(actsFor, source),
     ...permissionProblems(read("iii-permissions.yaml"), known, reloadHook),
     ...skillProblems(skill, name, registered),
     ...readmeProblems(readme, name),

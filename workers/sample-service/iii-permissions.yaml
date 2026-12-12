@@ -7,7 +7,11 @@
 # entry of the deployment. This file records the posture the worker is written for.
 version: 1
 
+# sample-service::orders::place spends the person's money: it is left out, so it needs approval,
+# and the deployment puts it in approval-gate's always_ask so no mode or grant lifts that. Its
+# handler also refuses unless the person approved exactly this call (package person-approval).
 rules:
   - sample-service::items::list
   # Hands iii's console the worker's page; it holds nothing private.
   - sample-service::ui-content
+  - sample-service::orders::place::describe

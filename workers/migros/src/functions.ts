@@ -39,6 +39,11 @@ import {
   viewReceiptLive,
 } from "./cumulus.ts";
 import {
+  describeEditOrderLive,
+  describePlaceOrderLive,
+  describeReslotOrderLive,
+} from "./describe.ts";
+import {
   cancelOrderLive,
   editOrderLive,
   listAddressesLive,
@@ -86,6 +91,9 @@ export const functions = serve(
   listSlotsLive,
   prepareCheckoutLive,
   placeOrderLive,
+  describePlaceOrderLive,
+  describeReslotOrderLive,
+  describeEditOrderLive,
   listOrdersLive,
   viewOrderLive,
   reorderLive,

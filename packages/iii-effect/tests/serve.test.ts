@@ -9,6 +9,7 @@ import type { WideEvent } from "evlog";
 import {
   CallFailed,
   call,
+  CurrentInvocation,
   defineFunction,
   EvlogLogger,
   implement,
@@ -349,4 +350,50 @@ await test("onObserve receives each observer the worker sets up; none of them fi
     },
   ]);
   assert.equal(greeted, 0);
+});
+
+await test("a handler sees the call's payload as it arrived, and the wide event never carries it", async () => {
+  const counted = defineFunction({
+    description: "Counts.",
+    id: "test::counted",
+    input: Schema.Struct({ count: Schema.FiniteFromString }),
+    output: Schema.Struct({ payload: Schema.Json }),
+  });
+  const countedLive = implement(counted, () =>
+    Effect.gen(function* seePayload() {
+      const invocation = yield* CurrentInvocation;
+      return {
+        payload: Schema.decodeUnknownSync(Schema.Json)(invocation?.payload),
+      };
+    })
+  );
+  const { events, result } = await run(
+    call(counted, { count: 41_237 }),
+    serve(countedLive)
+  );
+  assert.ok(result._tag === "Success");
+  // As it arrived: the wire form, before the contract decoded it to a number.
+  assert.deepEqual(result.success, { payload: { count: "41237" } });
+  assert.equal(JSON.stringify(events).includes("41237"), false);
+});
+
+await test("a test layer's caller stands for the worker that made a call from outside any invocation", async () => {
+  const events: WideEvent[] = [];
+  const live = serve(greetLive).pipe(
+    Layer.provideMerge(
+      testLayer({
+        caller: { function: "harness::function::call", worker: "harness" },
+        onEvent: (event) => {
+          events.push(event);
+        },
+      })
+    )
+  );
+  await Effect.runPromise(
+    Effect.result(call(greet, { name: "Ada" })).pipe(Effect.provide(live))
+  );
+  assert.deepEqual(at(events[0], "iii.caller"), {
+    function: "harness::function::call",
+    worker: "harness",
+  });
 });

@@ -4,6 +4,11 @@
 import { serviceContract } from "connect/service-contract";
 import * as Schema from "effect/Schema";
 import { defineFunction } from "iii-effect/contract";
+import {
+  describeContract,
+  describeId,
+  NeedsPersonApproval,
+} from "person-approval/contract";
 
 export {
   AccountNotFound,
@@ -11,6 +16,7 @@ export {
   SignInRequired,
   UnexpectedAnswer,
 } from "connect/service-contract";
+export { NeedsPersonApproval } from "person-approval/contract";
 
 /**
  * Who the service is, to connect and in every account field: src/service.ts describes the rest.
@@ -25,6 +31,7 @@ export const { Failure, account } = serviceContract(named);
 export const Item = Schema.Struct({
   id: Schema.String,
   name: Schema.String,
+  price: Schema.Int.annotate({ description: "What one costs, in cents." }),
 });
 export type Item = typeof Item.Type;
 
@@ -42,3 +49,34 @@ export const listItems = defineFunction({
   }),
   output: Schema.Struct({ items: Schema.Array(Item) }),
 });
+
+const PLACE_ORDER = "sample-service::orders::place";
+
+/**
+ * Spends the person's money (`onBehalf: "spends"`), so it runs only after the person approves
+ * exactly this call in approval-gate (`person-approval`): keep it in the deployment's
+ * `always_ask`. The total is an argument, so the person approves how much too, and the service
+ * refuses an order that would cost anything else. Its describe function tells the person deciding
+ * what the call would do, in one line: what, which account, how much.
+ */
+export const placeOrder = defineFunction({
+  approvalDescribe: describeId({ id: PLACE_ORDER }),
+  description:
+    "Orders an item in one Sample Service account. It spends the person's money, so it runs only after the person approves exactly this call.",
+  error: Schema.Union([Failure, NeedsPersonApproval]),
+  id: PLACE_ORDER,
+  input: Schema.Struct({
+    account,
+    item: Schema.String.annotate({ description: "The item's id." }),
+    quantity: Schema.Int.check(Schema.isBetween({ maximum: 99, minimum: 1 })),
+    total: Schema.Int.annotate({
+      description:
+        "What the order costs, in cents: the item's price from sample-service::items::list times quantity. The service refuses the order if it would cost anything else.",
+    }),
+  }),
+  onBehalf: "spends",
+  output: Schema.Struct({ id: Schema.String }),
+});
+
+/** What the person approving an order reads; approval-gate calls it. It changes nothing. */
+export const describeOrder = describeContract(placeOrder);

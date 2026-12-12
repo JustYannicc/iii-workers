@@ -20,7 +20,7 @@ import {
   paymentMethods,
   redeemVoucher,
   prepareCheckout,
-  NotThroughApproval,
+  NeedsPersonApproval,
   previewEdit,
   previewReslot,
   QuoteGone,
@@ -34,7 +34,6 @@ import {
 import {
   callApproved,
   fromAgent,
-  hold,
   placeApproved,
   SLOT,
   withShop,
@@ -137,7 +136,6 @@ await test("an order moves to the quoted slot once a person allows it; a slot ta
       });
       const { expires: _, was: __, ...move } = quoted;
       // Waiting for the person is not their approval.
-      hold(move, { function: reslotOrder.id });
       const waiting = yield* Effect.result(call(reslotOrder, move, fromAgent));
       const moved = yield* callApproved(reslotOrder, move);
       const again = yield* call(previewReslot, {
@@ -155,7 +153,7 @@ await test("an order moves to the quoted slot once a person allows it; a slot ta
   assert.equal(quoted.fee, 990);
   assert.equal(quoted.total, quoted.was);
   assert.ok(
-    waiting._tag === "Failure" && waiting.failure instanceof NotThroughApproval
+    waiting._tag === "Failure" && waiting.failure instanceof NeedsPersonApproval
   );
   assert.equal(moved.slot.id, "d-20990603-18");
   assert.ok(taken._tag === "Failure" && taken.failure instanceof Changed);
@@ -188,7 +186,7 @@ await test("an order's products change as quoted once a person allows it, and no
   assert.equal(preview.was, 390);
   assert.equal(preview.total, 980);
   assert.ok(
-    unasked._tag === "Failure" && unasked.failure instanceof NotThroughApproval
+    unasked._tag === "Failure" && unasked.failure instanceof NeedsPersonApproval
   );
   assert.ok(
     otherTotal._tag === "Failure" && otherTotal.failure instanceof Changed

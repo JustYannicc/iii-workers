@@ -10,7 +10,7 @@ import {
   Changed,
   listOrders,
   NeedsPerson,
-  NotThroughApproval,
+  NeedsPersonApproval,
   placeOrder,
   prepareCheckout,
   QuoteGone,
@@ -19,9 +19,8 @@ import {
 } from "../src/contracts.ts";
 import type { Quote } from "../src/contracts.ts";
 import {
+  allow,
   fromAgent,
-  held,
-  hold,
   placeApproved,
   PICKUP,
   SLOT,
@@ -94,48 +93,45 @@ await test("a placing no person allowed is refused, held or not, and the quote s
   const result = await withShop(() =>
     Effect.gen(function* unheld() {
       const quote = yield* prepared();
-      // An allow rule, an "approve always" grant or full mode: the call reaches us unheld.
+      // Held and waiting, or let through by an allow rule, a grant or full mode: no receipt.
       const fromTurn = yield* Effect.result(call(placeOrder, quote, fromAgent));
-      // Held, but the person has not decided yet: a hold is not an approval.
-      const record = hold(quote);
-      const waiting = yield* Effect.result(call(placeOrder, quote, fromAgent));
-      held.splice(held.indexOf(record), 1);
       // Another worker, or a person at a terminal: no agent's turn at all.
       const direct = yield* Effect.result(call(placeOrder, quote));
       const placed = yield* placeApproved(quote);
-      return { direct, fromTurn, placed, waiting };
+      return { direct, fromTurn, placed };
     })
   );
   assert.ok(result._tag === "Success");
-  const { direct, fromTurn, placed, waiting } = result.success;
-  for (const refused of [fromTurn, waiting, direct]) {
+  const { direct, fromTurn, placed } = result.success;
+  for (const [refused, reason] of [
+    [fromTurn, "not_allowed"],
+    [direct, "not_through_harness"],
+  ] as const) {
     assert.ok(
       refused._tag === "Failure" &&
-        refused.failure instanceof NotThroughApproval
+        refused.failure instanceof NeedsPersonApproval &&
+        refused.failure.reason === reason,
+      JSON.stringify(refused)
     );
   }
   assert.equal(placed.state, "placed");
 });
 
-await test("the gate holding another quote, another total or another session approves nothing", async () => {
+await test("an allow of another quote, another total or in another session approves nothing", async () => {
   const result = await withShop(() =>
     Effect.gen(function* elsewhere() {
       const quote = yield* prepared();
-      hold(
-        { quote: "another-quote", total: quote.total },
-        { decision: "allow" }
-      );
-      hold(
-        { quote: quote.quote, total: quote.total + 100 },
-        { decision: "allow" }
-      );
-      hold(quote, { decision: "deny" });
-      hold(quote, { decision: "allow", session: "another-session" });
+      allow(placeOrder, { ...quote, quote: "another-quote" });
+      allow(placeOrder, { ...quote, total: quote.total + 100 });
+      allow(placeOrder, quote, "another-session");
       return yield* call(placeOrder, quote, fromAgent);
     })
   );
   assert.ok(
-    result._tag === "Failure" && result.failure instanceof NotThroughApproval
+    result._tag === "Failure" &&
+      result.failure instanceof NeedsPersonApproval &&
+      result.failure.reason === "arguments_changed",
+    JSON.stringify(result)
   );
 });
 
@@ -143,7 +139,7 @@ await test("two placings of one approved quote: only the first places", async ()
   const result = await withShop(() =>
     Effect.gen(function* twice() {
       const quote = yield* prepared();
-      hold(quote, { decision: "allow" });
+      allow(placeOrder, quote);
       return yield* Effect.all(
         [
           Effect.result(call(placeOrder, quote, fromAgent)),
@@ -157,7 +153,8 @@ await test("two placings of one approved quote: only the first places", async ()
   const outcomes = result.success.map((each) =>
     each._tag === "Success" ? "placed" : each.failure._tag
   );
-  assert.deepEqual(outcomes.toSorted(), ["QuoteGone", "placed"]);
+  // The person's one allow is spent by the first; the second has none.
+  assert.deepEqual(outcomes.toSorted(), ["NeedsPersonApproval", "placed"]);
 });
 
 await test("another saved card of the same kind refuses with Changed: payment", async () => {
@@ -239,22 +236,37 @@ await test("a product added to the cart after the quote refuses with Changed: ca
 });
 
 await test("an expired quote is gone", async () => {
+  // A quote that ran out a minute before it was even used.
+  const result = await withShop(
+    () =>
+      Effect.gen(function* expired() {
+        const quote = yield* prepared();
+        return yield* placeApproved(quote);
+      }),
+    { settings: { quoteMinutes: -1 } }
+  );
+  assert.ok(result._tag === "Failure" && result.failure instanceof QuoteGone);
+  assert.equal(result.failure.why, "expired");
+});
+
+await test("a quote another worker rewrote in the state worker is refused, never placed", async () => {
   const result = await withShop(() =>
-    Effect.gen(function* expired() {
+    Effect.gen(function* tampered() {
       const quote = yield* prepared();
-      const key = `offer:${quote.quote}`;
+      const key = `quote:${quote.quote}`;
       const stored = yield* call(stateGet, { key, scope: "migros" });
       const kept = typeof stored === "object" && stored !== null ? stored : {};
+      // Another cart behind the same quote: what anything that can write the scope could do.
       yield* call(stateSet, {
         key,
         scope: "migros",
-        value: { ...kept, expires: "2000-01-01T00:00:00.000Z" },
+        value: { ...kept, kept: { cart: "someone-elses-cart", payment: "x" } },
       });
       return yield* placeApproved(quote);
     })
   );
   assert.ok(result._tag === "Failure" && result.failure instanceof QuoteGone);
-  assert.equal(result.failure.why, "expired");
+  assert.equal(result.failure.why, "unknown");
 });
 
 await test("a payment the shop wants confirmed is NeedsPerson, not a hang", async () => {
