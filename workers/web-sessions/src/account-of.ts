@@ -182,6 +182,7 @@ export const markNeeds = (site: Site, rec: Account) => (failure: NeedsPerson) =>
           saveAccount({
             ...rec,
             checked_at,
+            fix: failure.fix,
             state: "needs_person",
             why: failure.why,
           })
@@ -193,7 +194,7 @@ export const markNeeds = (site: Site, rec: Account) => (failure: NeedsPerson) =>
 export const markConnected = (rec: Account) =>
   now.pipe(
     Effect.flatMap((checked_at) => {
-      const { why: _why, ...rest } = rec;
+      const { fix: _fix, why: _why, ...rest } = rec;
       return saveAccount({ ...rest, checked_at, state: "connected" });
     })
   );

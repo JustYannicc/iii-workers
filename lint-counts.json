@@ -288,7 +288,6 @@
     "workers/web-sessions/src/functions.ts": 2,
     "workers/web-sessions/src/http.ts": 8,
     "workers/web-sessions/src/owners.ts": 1,
-    "workers/web-sessions/src/records.ts": 2,
     "workers/web-sessions/src/saved.ts": 1,
     "workers/web-sessions/tests/fake-browser.ts": 6,
     "workers/youtube/src/api.ts": 3,

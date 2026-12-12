@@ -1,0 +1,260 @@
+// Sessions kept by Connect: read by the secret's name, replaced by compare-and-set, the place
+// asked for (and so the account brought into being) only on a sign-in's first save, and the one
+// move of the sessions web-sessions kept under its own name.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import { Effect, Layer, Option } from "effect";
+import { implement, serve, testLayer, waitFor } from "iii-effect";
+import type { IIIWorker } from "iii-effect";
+
+import {
+  AccountNotFound,
+  UnknownService,
+  webSession,
+} from "../src/connect-contracts.ts";
+import { connectSessions, EMPTY } from "../src/connect-store.ts";
+import { movedToConnect } from "../src/move-sessions.ts";
+import { saveAccount } from "../src/records.ts";
+import { Sessions } from "../src/store.ts";
+import type { Saved } from "../src/store.ts";
+import { fakeSecrets } from "./secrets.ts";
+
+const session: Saved = {
+  cookies: [{ name: "sid", value: "s-1" }],
+  hosts: ["https://shop.example.com"],
+  saved_at: "2026-12-12T10:00:00.000Z",
+  storage: {},
+};
+
+/**
+ * An engine with a stand-in for Connect's function over one vault: for an account Connect keeps
+ * (made on its page), it creates the empty secret, as Connect does, and counts each ask.
+ */
+const engine = (
+  vault: Map<string, string>,
+  sites = new Set(["shop"]),
+  kept = new Set(["shop/personal"])
+) => {
+  const asked: string[] = [];
+  const stand = serve(
+    implement(webSession, ({ account, site }) => {
+      asked.push(`${site}/${account}`);
+      if (!sites.has(site)) {
+        return Effect.fail(new UnknownService({ known: [], service: site }));
+      }
+      if (!kept.has(`${site}/${account}`)) {
+        return Effect.fail(
+          new AccountNotFound({
+            account,
+            available: [],
+            service: site,
+            sign_in_url: "https://connect.example.com",
+          })
+        );
+      }
+      const name = `connect.web.${site}.${account}`;
+      if (!vault.has(name)) {
+        vault.set(name, EMPTY);
+      }
+      return Effect.succeed({
+        consumers: ["connect", "web-sessions"],
+        secret: `secret://${name}`,
+      });
+    })
+  );
+  const layer = Layer.provideMerge(
+    stand,
+    testLayer({ intercept: fakeSecrets(vault), name: "web-sessions" })
+  );
+  return { asked, layer };
+};
+
+const run = async <A, E>(
+  layer: Layer.Layer<IIIWorker>,
+  effect: Effect.Effect<A, E, Sessions | IIIWorker>
+) =>
+  await Effect.runPromise(
+    Effect.result(effect).pipe(
+      Effect.provide(Layer.provideMerge(connectSessions, layer))
+    )
+  );
+
+await test("a sign-in's first save brings the place into being; later reads and saves use it by name", async () => {
+  const vault = new Map<string, string>();
+  const { asked, layer } = engine(vault);
+  const result = await run(
+    layer,
+    Effect.gen(function* flow() {
+      const sessions = yield* Sessions;
+      const before = yield* sessions.read("shop", "personal");
+      const askedOnRead = asked.length;
+      yield* sessions.write("shop", "personal", session, { fresh: true });
+      const after = yield* sessions.read("shop", "personal");
+      yield* sessions.write("shop", "personal", {
+        ...session,
+        saved_at: "later",
+      });
+      const forgotten = yield* sessions.remove("shop", "personal");
+      const gone = yield* sessions.read("shop", "personal");
+      return { after, askedOnRead, before, forgotten, gone };
+    })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.ok(Option.isNone(result.success.before), "nothing before a sign-in");
+  assert.deepEqual(Option.getOrUndefined(result.success.after), session);
+  assert.equal(result.success.forgotten, true);
+  assert.ok(Option.isNone(result.success.gone));
+  assert.equal(vault.get("connect.web.shop.personal"), EMPTY);
+  assert.ok(
+    ![...vault.keys()].some((k) => k.startsWith("web-sessions.")),
+    "nothing under its own name"
+  );
+  assert.equal(
+    result.success.askedOnRead,
+    0,
+    "reading an account that never signed in asks Connect for nothing"
+  );
+  assert.deepEqual(asked, ["shop/personal", "shop/personal", "shop/personal"]);
+});
+
+await test("an account removed in Connect stays removed: a late save fails, a forget asks nothing", async () => {
+  const vault = new Map<string, string>();
+  const { asked, layer } = engine(vault);
+  const result = await run(
+    layer,
+    Effect.gen(function* flow() {
+      const sessions = yield* Sessions;
+      yield* sessions.write("shop", "personal", session, { fresh: true });
+      const askedBefore = asked.length;
+      // Connect's removal: the secret is deleted, then forget is called; a run still in flight saves.
+      vault.delete("connect.web.shop.personal");
+      const late = yield* Effect.flip(
+        sessions.write("shop", "personal", session)
+      );
+      const forgotten = yield* sessions.remove("shop", "personal");
+      const read = yield* sessions.read("shop", "personal");
+      return { askedAfter: asked.length - askedBefore, forgotten, late, read };
+    })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.equal(result.success.late._tag, "StoreFailed");
+  assert.equal(result.success.forgotten, false);
+  assert.ok(Option.isNone(result.success.read));
+  assert.equal(result.success.askedAfter, 0, "Connect was never asked again");
+  assert.ok(!vault.has("connect.web.shop.personal"), "not brought back");
+});
+
+await test("a site Connect keeps no web accounts for: the sign-in's save fails, saving nothing", async () => {
+  const vault = new Map<string, string>();
+  const { layer } = engine(vault);
+  const result = await run(
+    layer,
+    Effect.gen(function* flow() {
+      const sessions = yield* Sessions;
+      return yield* Effect.flip(
+        sessions.write("elsewhere", "personal", session, { fresh: true })
+      );
+    })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.equal(result.success._tag, "StoreFailed");
+  assert.match(result.success.reason, /keeps no web accounts/u);
+  assert.equal(vault.size, 0);
+});
+
+await test("an account Connect does not keep: the sign-in's save fails with how to add it, saving nothing", async () => {
+  const vault = new Map<string, string>();
+  const { layer } = engine(vault);
+  const result = await run(
+    layer,
+    Effect.gen(function* flow() {
+      const sessions = yield* Sessions;
+      return yield* Effect.flip(
+        sessions.write("shop", "work", session, { fresh: true })
+      );
+    })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.equal(result.success._tag, "StoreFailed");
+  assert.match(result.success.reason, /Connect's page/u);
+  assert.equal(vault.size, 0);
+});
+
+await test("a visitor's session stays in web-sessions' own store", async () => {
+  const vault = new Map<string, string>();
+  const { asked, layer } = engine(vault);
+  const result = await run(
+    layer,
+    Effect.gen(function* flow() {
+      const sessions = yield* Sessions;
+      yield* sessions.write("shop", "_guest", session);
+      return yield* sessions.read("shop", "_guest");
+    })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.ok(Option.isSome(result.success));
+  assert.ok(vault.has("web-sessions.shop._guest"));
+  assert.equal(asked.length, 0);
+});
+
+await test("the move puts each kept session into Connect's and deletes its own copy only then", async () => {
+  const vault = new Map<string, string>([
+    ["web-sessions.shop.personal", JSON.stringify(session)],
+    ["web-sessions.shop.work", JSON.stringify(session)],
+    [
+      "connect.web.shop.work",
+      JSON.stringify({ ...session, saved_at: "newer" }),
+    ],
+    ["web-sessions.gone.personal", JSON.stringify(session)],
+    ["web-sessions.shop.old", JSON.stringify(session)],
+  ]);
+  // Connect keeps personal and work; old was never connected on its page.
+  const { layer } = engine(
+    vault,
+    new Set(["shop"]),
+    new Set(["shop/personal", "shop/work"])
+  );
+  const result = await Effect.runPromise(
+    Effect.result(
+      Effect.gen(function* flow() {
+        for (const [site, account] of [
+          ["shop", "personal"],
+          ["shop", "work"],
+          ["gone", "personal"],
+          ["shop", "old"],
+        ] as const) {
+          yield* saveAccount({ account, site, state: "connected" });
+        }
+        // The move runs in the background at start: wait for it on the vault itself.
+        yield* Effect.scoped(Layer.build(movedToConnect));
+        yield* waitFor(
+          "the move",
+          () =>
+            !vault.has("web-sessions.shop.personal") &&
+            !vault.has("web-sessions.shop.work"),
+          { seen: () => [...vault.keys()] }
+        );
+      }).pipe(Effect.provide(layer))
+    )
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.equal(
+    vault.get("connect.web.shop.personal"),
+    JSON.stringify(session),
+    "moved from empty"
+  );
+  assert.equal(
+    vault.get("connect.web.shop.work"),
+    JSON.stringify({ ...session, saved_at: "newer" }),
+    "a session Connect already holds is left alone"
+  );
+  assert.ok(
+    vault.has("web-sessions.gone.personal"),
+    "a site Connect keeps nothing for stays until it does"
+  );
+  assert.ok(
+    vault.has("web-sessions.shop.old") && !vault.has("connect.web.shop.old"),
+    "an account Connect does not keep stays ours, and nothing is made for it"
+  );
+});

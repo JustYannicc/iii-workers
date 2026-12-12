@@ -238,7 +238,9 @@ const strays = (files: readonly { file: string; text: string }[]) => {
       const ok =
         ns === "web-sessions" ||
         ns === "secrets" ||
-        (ns === "browser" && file === "browser-contracts.ts");
+        (ns === "browser" && file === "browser-contracts.ts") ||
+        // Connect keeps the sessions and says where; it reaches no site.
+        (ns === "connect" && file === "connect-contracts.ts");
       if (!ok) {
         problems.push(
           `${file} names a function of ${ns}::, which the gate does not stand in front of`

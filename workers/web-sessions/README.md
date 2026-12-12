@@ -9,9 +9,10 @@ It sits on top of iii's stock [`browser`](https://github.com/iii-hq/workers/tree
 ```sh
 iii call compose::add worker=web-sessions
 iii call compose::add worker=browser
+iii call compose::add worker=connect
 ```
 
-It needs iii's `browser`, `state`, `secrets`, `configuration` and `cron` workers on the engine.
+It needs iii's `browser`, `state`, `secrets`, `configuration` and `cron` workers on the engine, and [`connect`](https://github.com/JustYannicc/iii-workers/tree/main/workers/connect), which keeps each account's session. A site's service worker registers its `web_session` service with Connect as well as its site here.
 
 ## Quickstart
 
@@ -178,18 +179,16 @@ A run's effect is read from its steps, never from what the caller says: a step t
 
 | What | Where |
 | --- | --- |
-| Sessions (cookies, localStorage and sessionStorage of the site's origins, and the hosts it was signed in on) | iii's `secrets` worker, `web-sessions.<site>.<account>`, encrypted at rest with this worker as its consumer. A stopgap until Connect keeps web sessions; see [Who keeps the sessions](#who-keeps-the-sessions) |
+| Sessions (cookies, localStorage and sessionStorage of the site's origins, and the hosts it was signed in on) | A secret Connect owns, `connect.web.<site>.<account>`, encrypted at rest with Connect and this worker as its consumers; see [Who keeps the sessions](#who-keeps-the-sessions) |
+| A visitor's session (a site's signed-out cookies, nobody's account) | iii's `secrets` worker, `web-sessions.<site>._guest`, encrypted at rest with this worker as its consumer |
 | Each site's description and owner, and which account each vault login signs in | iii's `secrets` worker, `web-sessions-sites.<site>` and `web-sessions-logins.<digest>`, encrypted at rest with this worker as its consumer, written by compare-and-set; never in `state`. Any worker can still rewrite them (see [Whom it trusts](#whom-it-trusts)) |
 | Accounts with their state and the references to their vault login, and each account's next turn | iii's `state` worker, scopes `web-sessions.accounts` and `web-sessions.pace`. No secret |
 
 ### Who keeps the sessions
 
-Connect owns a person's accounts and their credentials; a web session is one. Until Connect keeps web sessions, this worker keeps them itself in `secrets` under its own name, encrypted at rest with itself as their consumer (any worker on the engine can still add itself; see [Whom it trusts](#whom-it-trusts)), as a stopgap. For them to move, Connect provides:
+Connect owns a person's accounts and their credentials, a web session among them. An account's session is the secret `connect.web.<site>.<account>`, encrypted at rest with Connect and this worker as its consumers (any worker on the engine can still add itself; see [Whom it trusts](#whom-it-trusts)), empty as `{}`. This worker reads it by that name with `secrets::resolve` and replaces it only with `secrets::compare-and-set` against what it read. Only a sign-in's first save asks Connect where it is (`connect::web-sessions::session`, for the workers in `CONNECT_WEB_SESSION_KEEPERS`, `web-sessions` by default), and that call creates its empty secret. It does so only for an account Connect keeps, which a person makes by pressing Connect on Connect's page; a sign-in for any other account fails its first save (`AccountNotFound`), the account needs its person, and its `fix` says to add it on Connect's page. Every other read, save and forget finds the secret there or treats the account as gone. So an account the person removed in Connect stays removed, even with a run in flight: Connect deletes the secret, then calls `accounts::forget`, and nothing is brought back. Connect never reads the value. It takes an account's state from `web-sessions::accounts::list` (each entry's `state`, `why`, `fix` and `checked_at`), at start, every ten minutes and when an `on-changed` tells it a site changed; `on-changed` is only a hint, since a raise can be refused or fail.
 
-1. An account kind `web_session` whose credential is an opaque value (what is stored here today) that only `web-sessions` can read and write, by site and account.
-2. A write that replaces it only if it still holds what the writer read (compare-and-set), since calls that overlap merge their changes.
-3. Removal when the person forgets the account, and the account's state (`connected`, `needs_person` with `why` and `fix`) shown from `web-sessions::accounts::on-changed`.
-4. A move of the sessions stored here today into it, after which this worker reads and writes through Connect and keeps nothing of its own.
+A sign-in on a site Connect keeps no web accounts for (no `web_session` service of Connect's uses it) ends `needs_person` with `sign_in_failed` and a `fix` that says so. Sessions kept under this worker's own name before Connect kept them move at start: each goes into Connect's empty secret by compare-and-set, and this worker's copy is deleted only once Connect's holds one. A site Connect keeps nothing for waits for a later start.
 
 ## What it guarantees, and what it does not
 
@@ -202,7 +201,7 @@ Connect owns a person's accounts and their credentials; a web session is one. Un
 - **The stock browser's own traces are the browser worker's.** Steps, pages read and the text typed into a sign-in form pass through `browser::*` calls. Run the `browser` worker with `III_DISABLE_TRACE_PAYLOADS=1` so its traces keep no payloads. Its `cookies::*` functions are already not observable.
 - **localStorage and sessionStorage values cross the engine** when a session is restored and saved: they go into and come out of `browser::execute`, which unlike `browser::cookies::*` is observable. The browser worker's `III_DISABLE_TRACE_PAYLOADS=1` keeps them out of its traces; an observer of `browser::execute` would see them.
 - **`accounts::sign-in` returns the sign-in tab's id**, so the person (or Connect's page) can find it. Anything holding that id and able to call `browser::*` could read the tab once the person has signed in, until it closes (the end of the sign-in, or `sign_in_minutes`).
-- **The engine is the boundary.** While a run's tab is open, anything that can call `browser::*` on the engine could read that tab. Anything that can call `secrets::access` can make itself a reader of a session (secrets 0.2). Run it on an engine that only trusted workers reach, as for `connect`.
+- **The engine is the boundary.** While a run's tab is open, anything that can call `browser::*` on the engine could read that tab. Anything that can call `secrets::access` can make itself a reader of a session (secrets 0.2), as of every sign-in Connect keeps. Run it on an engine that only trusted workers reach, as for `connect`.
 - **Addresses.** Every HTTP call goes through an agent that checks each address as it is dialled, as stock `web` does: no private, local or link-local address, IPv4 carried in IPv6 included, and none written as a number. A site on this machine (`localhost`, `127.0.0.1`) is allowed only when the operator sets `WEB_SESSIONS_ALLOW_LOOPBACK=1` for a stand-in, and a description naming another private address is refused at registration.
 - Pace is kept per account in memory and in `state`, so a restart does not reset it; nothing goes below one second between two requests for one account, whatever the setting.
 - A tab reads only the cookies its current page is sent, path rules included (stock `browser::cookies::list`). After a run, the cookies of the page it ended on are replaced and every other saved cookie is kept as it was; what a call changed is applied to what is stored by then, so calls that overlap don't undo each other. After a sign-in or a check, every origin and every GET token endpoint on the site's origins is visited once, so a sign-in provider's cookie scoped to its own path is saved too. A cookie only a POST endpoint is sent can't be read while `browser::cookies::list` takes no `urls`.
