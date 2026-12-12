@@ -3,12 +3,12 @@
 // phone. Showing a ticket at inspection fails with NotPossible.
 //
 // What spends money or sends something in the person's name runs only on the person's approval of
-// exactly that call (person-approval), checked after the route: without a signed-in session the
-// call stops first, so no approval is used up on a call that could not act.
+// exactly that call (person-approval). While its route is not built it refuses before it asks
+// anyone, so no approval is used up on a call that could not act.
 import { Effect } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 import type { FunctionSpec } from "iii-effect/contract";
-import { implementDescription, requirePersonApproval } from "person-approval";
+import { implementDescription, refusing } from "person-approval";
 
 import {
   buyParking,
@@ -46,7 +46,6 @@ import {
   reportLostProperty,
   ticketDocument,
 } from "./contracts.ts";
-import { centimes, spend } from "./quotes.ts";
 
 /** The route a function needs and does not have: its failure, on the wide event too. */
 const needsRoute = (contract: { readonly id: string }) =>
@@ -69,69 +68,38 @@ const whose = (account: string | undefined) =>
 const chf = (money: { readonly amount: number }) =>
   `CHF ${money.amount.toFixed(2)}`;
 
-// Spending and sending. Each stops at the route; with one, the person's approval of exactly this
-// call is spent next, then the action.
-const buyTicketLive = implement(buyTicket, (input) =>
-  Effect.gen(function* buying() {
-    yield* needsRoute(buyTicket);
-    const { quote, total, ...shown } = input;
-    yield* spend(
-      buyTicket,
-      { account: input.account, quote, total: centimes(total) },
-      { ...shown, total }
-    );
-    return yield* needsRoute(buyTicket);
-  })
-);
+// Spending and sending. Each needs a route nothing serves yet, so it refuses before it asks
+// anyone (person-approval's refusing): no approval is spent on a call that cannot act. With the
+// route built, its handler starts with the person's approval (requirePersonApproval, or the quote
+// store's spend for a purchase or refund) and loses its contract's refuses.
+const routeMissing = (contract: { readonly id: string }) => () =>
+  new NeedsAnotherRoute(
+    ROUTES.get(contract.id) ?? { capability: contract.id, route: "none named" }
+  );
 
-const buyParkingLive = implement(buyParking, (input) =>
-  Effect.gen(function* parking() {
-    yield* needsRoute(buyParking);
-    const { quote, total, ...shown } = input;
-    yield* spend(
-      buyParking,
-      { account: input.account, quote, total: centimes(total) },
-      { ...shown, total }
-    );
-    return yield* needsRoute(buyParking);
-  })
+const buyTicketLive = implement(
+  buyTicket,
+  refusing(buyTicket, routeMissing(buyTicket))
 );
-
-const refundTicketLive = implement(refundTicket, (input) =>
-  Effect.gen(function* refunding() {
-    yield* needsRoute(refundTicket);
-    const { quote, ...shown } = input;
-    yield* spend(
-      refundTicket,
-      { account: input.account, quote, total: centimes(input.refund) },
-      shown
-    );
-    return yield* needsRoute(refundTicket);
-  })
+const buyParkingLive = implement(
+  buyParking,
+  refusing(buyParking, routeMissing(buyParking))
 );
-
-const claimCompensationLive = implement(claimCompensation, () =>
-  Effect.gen(function* claiming() {
-    yield* needsRoute(claimCompensation);
-    yield* requirePersonApproval(claimCompensation);
-    return yield* needsRoute(claimCompensation);
-  })
+const refundTicketLive = implement(
+  refundTicket,
+  refusing(refundTicket, routeMissing(refundTicket))
 );
-
-const reportLostPropertyLive = implement(reportLostProperty, () =>
-  Effect.gen(function* reporting() {
-    yield* needsRoute(reportLostProperty);
-    yield* requirePersonApproval(reportLostProperty);
-    return yield* needsRoute(reportLostProperty);
-  })
+const claimCompensationLive = implement(
+  claimCompensation,
+  refusing(claimCompensation, routeMissing(claimCompensation))
 );
-
-const easyRideCheckInLive = implement(easyRideCheckIn, () =>
-  Effect.gen(function* checkingIn() {
-    yield* needsRoute(easyRideCheckIn);
-    yield* requirePersonApproval(easyRideCheckIn);
-    return yield* needsRoute(easyRideCheckIn);
-  })
+const reportLostPropertyLive = implement(
+  reportLostProperty,
+  refusing(reportLostProperty, routeMissing(reportLostProperty))
+);
+const easyRideCheckInLive = implement(
+  easyRideCheckIn,
+  refusing(easyRideCheckIn, routeMissing(easyRideCheckIn))
 );
 
 // What the person approving reads: what, from which account, for how much.

@@ -61,5 +61,6 @@
 {"id": "plex::playback::seek", "to": "nobody_else", "why": "moves what the person's own player plays to a position"},
 {"id": "plex::playback::cast", "to": "nobody_else", "why": "starts an item on the person's own player (refuses with NotOffered)"},
 {"id": "patreon::memberships::check", "to": "nobody_else", "why": "It writes the worker's own record in state and raises the worker's own event; it reaches nobody else and costs nothing."},
-{"id": "patreon::notification-settings::update", "to": "nobody_else", "why": "It changes only the person's own notification settings; it reaches nobody else and costs nothing."}
+{"id": "patreon::notification-settings::update", "to": "nobody_else", "why": "It changes only the person's own notification settings; it reaches nobody else and costs nothing."},
+  {"id": "sbb::easyride::check-out", "to": "nobody_else", "why": "Ends the person's own EasyRide trip, which stops its fare; it charges nothing new and reaches nobody else. It refuses, as only the SBB app on the person's phone can do it."}
 ]
