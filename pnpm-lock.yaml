@@ -303,9 +303,15 @@ importers:
       '@types/node':
         specifier: ^24.10.0
         version: 24.19.4
+      '@types/ws':
+        specifier: 8.18.2
+        version: 8.18.2
       typescript:
         specifier: 7.0.2
         version: 7.0.2
+      ws:
+        specifier: 8.23.1
+        version: 8.23.1
 
   packages/iii-effect-adapters:
     dependencies:

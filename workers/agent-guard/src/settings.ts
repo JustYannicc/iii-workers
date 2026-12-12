@@ -51,6 +51,8 @@ export const DEFAULT_DENY: readonly string[] = [
   // Call payloads, as recorded.
   "engine::traces::*",
   "engine::logs::*",
+  // Write a log record of any worker's, such as a wide event that `events` stores as real.
+  "engine::log::*",
   // Any worker's settings (this one's included), raw state, adding workers.
   "configuration::*",
   "state::*",

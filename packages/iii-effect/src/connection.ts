@@ -14,14 +14,15 @@ import { initLoggerLayer, loggerLayer } from "evlog/effect";
 import { registerWorker } from "iii-sdk";
 
 import { engineDrain } from "./event-record.ts";
+import type { EngineLogs } from "./event-record.ts";
 import { callVoid, fromClient, stoppedOf } from "./sdk-client.ts";
-import type { CallVoid, SdkClient } from "./sdk-client.ts";
+import type { SdkClient } from "./sdk-client.ts";
 import { IIIWorker, OnWorkerStopped } from "./service.ts";
 import { tracerLayer } from "./tracer.ts";
 
 /** How the wide-event drain reaches the engine's logs: the worker's own client. */
-class EngineLogCall extends Context.Service<EngineLogCall, CallVoid>()(
-  "iii-effect/EngineLogCall"
+class EngineLogClient extends Context.Service<EngineLogClient, EngineLogs>()(
+  "iii-effect/EngineLogClient"
 ) {}
 
 // The SDK reports neither a refusal nor a reconnect as an event, so the connection asks. A lost
@@ -97,7 +98,7 @@ const connection = (options: WorkerOptions) =>
       const client = yield* Effect.acquireRelease(
         Effect.sync(() =>
           registerWorker(options.url ?? Option.getOrUndefined(env.url), {
-            // Spans and logs carry the worker's name, unless OTEL_SERVICE_NAME says otherwise.
+            // Spans carry the worker's name, unless OTEL_SERVICE_NAME says otherwise; wide events always do.
             otel:
               options.telemetry === false
                 ? { enabled: false, metricsEnabled: false }
@@ -130,7 +131,10 @@ const connection = (options: WorkerOptions) =>
         ),
       });
       return Context.make(IIIWorker, worker).pipe(
-        Context.add(EngineLogCall, callVoid(client))
+        Context.add(EngineLogClient, {
+          connected: () => client.getConnectionState() === "connected",
+          send: callVoid(client),
+        })
       );
     })
   );
@@ -163,9 +167,9 @@ export const layer = (options: WorkerOptions): Layer.Layer<IIIWorker> =>
         tracerLayer,
         Layer.unwrap(
           Effect.gen(function* engineLogger() {
-            const send = yield* EngineLogCall;
+            const logs = yield* EngineLogClient;
             return initLoggerLayer({
-              drain: engineDrain(send),
+              drain: engineDrain(logs),
               env: { service: options.name, version: options.version },
             });
           })
