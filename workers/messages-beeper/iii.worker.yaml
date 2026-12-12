@@ -1,0 +1,20 @@
+iii: v1
+name: messages-beeper
+language: javascript
+description: A person's chats on every network Beeper connects, through the Beeper Desktop API, as a backend of messages.
+deploy: bundle
+manifest: package.json
+license: Apache-2.0
+repo: https://github.com/JustYannicc/iii-workers
+tags:
+  - beeper
+  - messages
+  - chat
+  - whatsapp
+  - signal
+  - telegram
+  - instagram
+  - sms
+scripts:
+  start: node dist/index.js
+iii_engine_version: ">=0.27.0 <0.28.0"

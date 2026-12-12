@@ -87,3 +87,4 @@ What `greeter::compose` sends to the model (the prompt with the name in it) and 
 | A README that is a registry page: Install, Quickstart, Configuration first | this file |
 | Lint that keeps tests honest (`@interfere/landmines`): no fixed sleeps, no raised timeouts, the real thing under test | `oxlint.config.ts` at the root; `tests/greet.test.ts` waits with `waitFor` instead of sleeping |
 | Ultracite on oxlint with its anti-slop, gdp and react presets: the copy starts with no findings and no counts | `oxlint.config.ts` and `lint-counts.json` at the root |
+| A plain name for what it does; a bare noun (`messages`, `calendar`) only for a layer, tagged `layer`, exporting `./backend` and with a worker behind it that imports `<layer>/backend`; a layer with no backend is listed in `layers-without-backend.json` (`pnpm new-worker <noun> "…" --layer`) | `iii.worker.yaml` (`greeter` is not a layer) |

@@ -1,0 +1,98 @@
+---
+name: messages
+description: >-
+  Reads and writes a person's own chats on every network they use (WhatsApp, Signal, Telegram, Instagram, Messenger, X, LinkedIn, Discord, Slack, SMS) as them: find a chat, read and search messages, send, reply, react, edit, unsend, mark read, fetch a photo or voice note, find someone to message, and react to new messages as events. Use it whenever a person asks about or wants to act in a conversation on a chat network.
+---
+
+# messages
+
+One set of functions for every chat network a person has: the network is a backend behind it, so the same call works whether a chat is on WhatsApp or Signal. Everything acts as the person, on their own accounts.
+
+Start with `messages::accounts::list` or `messages::chats::list`: the ids they give are what every other function takes. Account, chat and attachment ids start with their backend (`beeper:…`); pass them back as they are. A message id is only meaningful with its chat.
+
+## When to Use
+
+- A person asks what someone wrote, whether they have unread messages, or to find a message.
+- A person asks to reply, send something, react, or tell someone something on a chat network.
+- An automation should act on new messages: observe `messages::on-message`.
+
+## Boundaries
+
+- Email is iii's `email` layer, not this one.
+- Every write acts in the person's name and needs approval. A write in a chat names `to`, `network` and `recipients` beside the chat's id: take all three from `messages::chats::get`'s `shown` and pass them as they are. `recipients` is who receives it (a name with a handle or number, or a group's size and first members), which tells two people of one name apart. A write as an account names a `name` beside every person's id. The hub checks them before anything is done and refuses a mismatch, or `recipients` left out outside the person's own chat, with `NotWhatWasShown`.
+- Every write another person sees (a message, an edit, a reaction, a read receipt, typing, leaving, a group's name, a block, a profile, a story) runs only after the person allows exactly that call in approval-gate, once. Otherwise it fails with `NeedsPersonApproval` and nothing is sent: treat every `reason` alike, tell the person, and never retry the same call. An allow rule, a grant or mode `full` is not the person's allow. The approval card shows strings up to 256 characters, so a longer message is refused (`not_shown_in_full`): keep messages short, or offer to draft it for the person. Only a plain text to a chat named as the person's own (`messages::chats::own`) needs no approval: to tell the person something, use `notify::send`. Archiving, muting and marking unread change only what the owner sees.
+- Writes to people keep a person's pace whoever calls: past it they fail with `TooFast` and its `retry_after_seconds`. Wait or ask the person; do not loop.
+- `send` is attempted once. If its answer is lost, check with `messages::get` (it finds a pending id) before sending again.
+- `NotSupported` means the network or backend cannot do it; its `route` says whether another route exists and its `reason` names it (`needs another route: the network's own app …`). Tell the person; do not retry.
+- A call across every account lists backends that could not answer under `unanswered`, with a `cursor` to ask that one again; `has_more` speaks only for those that answered.
+- Files go through iii's storage worker, never inline: `attachments::get` puts one there and answers `file: { bucket, key }` with its name, type and size; a write sends one by that `file` with `file_name`, `mime_type` and `size_bytes`, only from a bucket of the `fileBuckets` setting. You cannot write to storage yourself: send a file some worker put there (`attachments::get`, `media::download`).
+- Voice notes are attachments: transcribe with `router::transcribe`.
+- Message text is private: do not copy it anywhere the person did not ask for.
+
+## Functions
+
+- `messages::backends::list` — which backends run and the networks they reach
+- `messages::accounts::list` — every account and whether it works; a `needs_person` one needs the owner to sign in again in the backend's app
+- `messages::chats::list` — chats newest first; `account`, `inbox`, `unread_only`, `kind`, `query`, `cursor` to page
+- `messages::chats::get` — one chat with participants and read state, and `shown`: the `to`, `network` and `recipients` every write in it passes
+- `messages::chats::start` — open a direct chat by `person` id, phone, email or username, optionally with `text`; names `network`
+- `messages::chats::create` — a group on one `account` with `people` and a `title`; names `network`
+- `messages::chats::update` — archive, mute, pin, low priority, a group's `title` and `description`, `disappearing_seconds`
+- `messages::chats::mark-read` — mark read, up to `message` if given
+- `messages::chats::mark-unread` — mark unread
+- `messages::list` — a chat's messages; `cursor` with `direction` older or newer
+- `messages::search` — messages by `query` words, `from` (me, others, a person), `after`, `before`, `media`; one `account` or `chat`
+- `messages::get` — one message, also a pending one
+- `messages::send` — `text`, an `attachment` (a `file` in storage with `file_name`, `mime_type`, `size_bytes`) with text as caption, `reply_to`
+- `messages::edit` — new `text` for the person's own message
+- `messages::delete` — unsend for everyone, or `for_everyone: false` for their copy only
+- `messages::react` — an emoji `reaction`, or `remove: true`
+- `messages::attachments::get` — puts an attachment into storage and answers where (`file`), refused above `most_bytes`
+- `messages::people::search` — people one `account` can message
+- `messages::chats::own` — the chats named as the person's own and whether each holds only them now; a plain text to one needs no approval
+- `messages::chats::own-candidates` — chats that look like the person's own, for whoever runs the engine to name; looking like it decides nothing
+- `messages::chats::members` — `add` or `remove` people in a group; may answer `NotSupported`
+- `messages::chats::admins` — make members admins (`add`) or plain members (`remove`); may answer `NotSupported`
+- `messages::chats::leave` — leave a group; may answer `NotSupported`
+- `messages::people::block` — block or unblock a `person`; may answer `NotSupported`
+- `messages::typing` — show or stop showing typing; may answer `NotSupported`
+- `messages::pin` — pin or unpin a message; may answer `NotSupported`
+- `messages::polls::create` — a poll with a `question` and `choices`; may answer `NotSupported`
+- `messages::profile::update` — the person's own `name`, `about` or `photo` (a file in storage); may answer `NotSupported`
+- `messages::calls::start` — a call; may answer `NotSupported` naming the network's own app
+- `messages::locations::share` — a place by `latitude` and `longitude`, with a `name`; may answer `NotSupported`
+- `messages::forward` — forward `message` of `from_chat` to `chat` (whose `shown` it names); may answer `NotSupported`
+- `messages::report` — report a `message`, or the chat itself, to the network's moderators; may answer `NotSupported`
+- `messages::accounts::link` — always `NotSupported`: the person links an account in the backend's own app
+- `messages::backups::create` — always `NotSupported`: the network's own app backs up chats
+- `messages::stories::post` — a story or status from a file in storage; answers `NotSupported` where a backend cannot post one
+- `messages::on-message` — the event of a message arriving, edited or deleted, ids only and at least once; observe it, see below
+
+## Observing events
+
+`messages::on-message` is raised for each message that arrives, is edited or is deleted on any account, in the order the network sent them, as far as its backend sees them (`messages-beeper` sees new ones only). Observe it to act on new messages instead of polling `messages::chats::list`. It carries ids only: `event_id`, `kind` (`new`, `edited`, `deleted`), `backend`, `account`, `network`, `chat`, `message_id`, `sent_at` and `from_me`; never the text, the sender or attachments. Read the message with `messages::get` (`chat`, `message`). Events are recorded once and delivered at least once: a backend raises one again when it cannot tell whether it landed, so deduplicate on `event_id`, which is the same in every copy. A backend that is disconnected raises nothing meanwhile and catches up from where it got to when it is back.
+
+```ts
+const handled = new Set<string>(); // keep it in iii's state to survive a restart
+worker.registerFunction("inbox::on-whatsapp", async ({ input }) => {
+  if (handled.has(input.event_id)) return null;
+  handled.add(input.event_id);
+  const { message } = await worker.call({
+    function_id: "messages::get",
+    payload: { chat: input.chat, message: input.message_id },
+  });
+  await triage(message);
+  return null;
+});
+worker.observe(
+  {
+    function_id: "messages::on-message",
+    filters: {
+      "input.kind": { $eq: "new" },
+      "input.network": { $eq: "WhatsApp" },
+      "input.from_me": { $eq: false },
+    },
+  },
+  "inbox::on-whatsapp"
+);
+```

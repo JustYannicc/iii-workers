@@ -1,0 +1,3070 @@
+{
+  "about": [
+    "A backend of messages is a worker named messages-{backend}, {backend} being lowercase letters, digits and dashes, that registers every function below with {backend} replaced, with metadata {\"internal\": true}. The hub finds it by messages-{backend}::accounts::list and calls nothing else of it.",
+    "Inputs and outputs carry the network's own ids. The hub puts the backend in front of account, chat and attachment ids and takes it off again; message and person ids stay as the backend gave them, always alongside their chat or account.",
+    "An operation the network cannot do still answers, with the NotSupported failure. A failure is returned as the error message, a JSON envelope: {\"iii-effect\": 1, \"origin\": \"<the function's id>\", \"failure\": <one of failure_format>}. Any other error message reaches the caller as a plain failure.",
+    "New, edited and deleted messages are handed to the hub one at a time, in the order they happened, by calling messages::backends::deliver through the engine with {\"event\": {...}}: ids only, never the text, and an event_id made from the change alone (for a new message its chat and id, for an edit something that only grows, such as the edit's time). The hub takes the backend from the engine's name for the calling worker, messages-{backend}, and refuses any other caller.",
+    "An answer means the engine took messages::on-message. A failure with landed \"no\" never reached anyone: hand it over again at the next look without counting the attempt. Any other failure may have landed: count it, and after a number of attempts the backend's README names, give the event up and report it as gave_up. Keep what was handed over, and each event's attempts, in iii's state, so a restart neither loses nor repeats it; events are delivered at least once, never exactly once.",
+    "Other people's messages are private: a backend keeps message text and names out of its logs and traces.",
+    "A backend answers only the messages hub: it refuses a call whose calling worker, as the engine names it, is not the hub, since every rule a write passes is the hub's."
+  ],
+  "deliver": {
+    "description": "A backend hands the hub one new, edited or deleted message, with its own ids; the hub raises messages::on-message for it through the engine and answers once the engine took it. The backend is the calling worker, as the engine names it (messages-<backend>). Only backends call it.",
+    "failure_format": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/NotRaisedEncoded"
+        },
+        {
+          "$ref": "#/$defs/RefusedEncoded"
+        }
+      ],
+      "$defs": {
+        "NotRaisedEncoded": {
+          "type": "object",
+          "properties": {
+            "_tag": {
+              "type": "string",
+              "enum": [
+                "NotRaised"
+              ]
+            },
+            "code": {
+              "type": "string"
+            },
+            "event_id": {
+              "type": "string"
+            },
+            "landed": {
+              "type": "string",
+              "enum": [
+                "no",
+                "unknown"
+              ]
+            },
+            "reason": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "_tag",
+            "code",
+            "event_id",
+            "landed",
+            "reason"
+          ],
+          "additionalProperties": true
+        },
+        "RefusedEncoded": {
+          "type": "object",
+          "properties": {
+            "_tag": {
+              "type": "string",
+              "enum": [
+                "Refused"
+              ]
+            },
+            "backend": {
+              "type": "string"
+            },
+            "reason": {
+              "type": "string"
+            },
+            "status": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            }
+          },
+          "required": [
+            "_tag",
+            "backend",
+            "reason"
+          ],
+          "additionalProperties": true
+        }
+      }
+    },
+    "id": "messages::backends::deliver",
+    "request_format": {
+      "type": "object",
+      "properties": {
+        "event": {
+          "type": "object",
+          "properties": {
+            "account": {
+              "type": "string"
+            },
+            "chat": {
+              "type": "string"
+            },
+            "event_id": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Stable for this change of this message: the same in every copy of the event, different for every change. Events are raised at least once: an observer that must act once deduplicates on it."
+            },
+            "from_me": {
+              "type": "boolean",
+              "description": "Whether the person sent it, where the backend knows."
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "new",
+                "edited",
+                "deleted"
+              ]
+            },
+            "message_id": {
+              "type": "string"
+            },
+            "network": {
+              "type": "string"
+            },
+            "sent_at": {
+              "type": "string",
+              "description": "When the message was sent, ISO 8601."
+            }
+          },
+          "required": [
+            "account",
+            "chat",
+            "event_id",
+            "kind",
+            "message_id",
+            "sent_at"
+          ],
+          "additionalProperties": true
+        }
+      },
+      "required": [
+        "event"
+      ],
+      "additionalProperties": true
+    },
+    "response_format": {
+      "type": "object",
+      "properties": {
+        "event_id": {
+          "type": "string",
+          "description": "The event's id as observers see it, the backend in front."
+        }
+      },
+      "required": [
+        "event_id"
+      ],
+      "additionalProperties": true
+    }
+  },
+  "failure_format": {
+    "anyOf": [
+      {
+        "$ref": "#/$defs/NotSupportedEncoded"
+      },
+      {
+        "$ref": "#/$defs/BackendUnavailableEncoded"
+      },
+      {
+        "$ref": "#/$defs/RefusedEncoded"
+      }
+    ],
+    "$defs": {
+      "NotSupportedEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": [
+              "NotSupported"
+            ]
+          },
+          "backend": {
+            "type": "string"
+          },
+          "network": {
+            "type": "string"
+          },
+          "operation": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "route": {
+            "type": "string",
+            "enum": [
+              "another_route",
+              "not_possible"
+            ],
+            "description": "another_route: the network allows it and no backend here does it; reason names the route that does (needs another route: …). not_possible: the network does not allow it; reason says why (not possible: …)."
+          }
+        },
+        "required": [
+          "_tag",
+          "backend",
+          "operation",
+          "reason",
+          "route"
+        ],
+        "additionalProperties": true
+      },
+      "BackendUnavailableEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": [
+              "BackendUnavailable"
+            ]
+          },
+          "backend": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "_tag",
+          "backend",
+          "reason"
+        ],
+        "additionalProperties": true
+      },
+      "RefusedEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": [
+              "Refused"
+            ]
+          },
+          "backend": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "status": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "_tag",
+          "backend",
+          "reason"
+        ],
+        "additionalProperties": true
+      }
+    }
+  },
+  "functions": [
+    {
+      "description": "The accounts {backend} reaches.",
+      "id": "messages-{backend}::accounts::list",
+      "metadata": {
+        "internal": true
+      },
+      "read_only": true,
+      "request_format": {
+        "type": "object"
+      },
+      "response_format": {
+        "type": "object",
+        "properties": {
+          "accounts": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "backend": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9-]{0,30}$",
+                  "description": "A backend, such as beeper."
+                },
+                "id": {
+                  "type": "string",
+                  "description": "The account: <backend>:<the backend's id>. What every function's account argument takes."
+                },
+                "network": {
+                  "type": "string",
+                  "description": "The network, such as WhatsApp, Instagram or Signal."
+                },
+                "note": {
+                  "type": "string",
+                  "description": "What the backend says about its state."
+                },
+                "self": {
+                  "type": "object",
+                  "properties": {
+                    "email": {
+                      "type": "string",
+                      "description": "Their email address, where the network shows one."
+                    },
+                    "id": {
+                      "type": "string",
+                      "description": "Who they are on the network, within the account: what chats::start and the sender filter take."
+                    },
+                    "is_self": {
+                      "type": "boolean",
+                      "description": "Whether this is the account itself."
+                    },
+                    "name": {
+                      "type": "string",
+                      "description": "Their name as the network shows it."
+                    },
+                    "phone": {
+                      "type": "string",
+                      "description": "Their phone number, where the network shows one."
+                    },
+                    "username": {
+                      "type": "string",
+                      "description": "Their handle on the network."
+                    }
+                  },
+                  "required": [
+                    "id"
+                  ],
+                  "additionalProperties": true
+                },
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "connected",
+                    "connecting",
+                    "needs_person",
+                    "disconnected"
+                  ],
+                  "description": "connected: works. connecting: catching up, history may be incomplete. needs_person: the network wants its owner to sign in again or confirm something in the backend's app. disconnected: switched off."
+                }
+              },
+              "required": [
+                "backend",
+                "id",
+                "network",
+                "status"
+              ],
+              "additionalProperties": true
+            }
+          }
+        },
+        "required": [
+          "accounts"
+        ],
+        "additionalProperties": true
+      }
+    },
+    {
+      "description": "An attachment's bytes through {backend}.",
+      "id": "messages-{backend}::attachments::get",
+      "metadata": {
+        "internal": true
+      },
+      "read_only": true,
+      "request_format": {
+        "type": "object",
+        "properties": {
+          "attachment": {
+            "type": "string",
+            "description": "The attachment, as a message's attachments gave it."
+          },
+          "most_bytes": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50000000,
+            "description": "Refuse files larger than this; the backend's own limit unless given."
+          }
+        },
+        "required": [
+          "attachment"
+        ],
+        "additionalProperties": true
+      },
+      "response_format": {
+        "type": "object",
+        "properties": {
+          "attachment": {
+            "type": "string",
+            "description": "What attachments::get takes to fetch its bytes."
+          },
+          "base64": {
+            "type": "string"
+          },
+          "file_name": {
+            "type": "string"
+          },
+          "mime_type": {
+            "type": "string"
+          },
+          "size_bytes": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "attachment",
+          "base64",
+          "size_bytes"
+        ],
+        "additionalProperties": true
+      }
+    },
+    {
+      "description": "Starts a call through {backend}.",
+      "id": "messages-{backend}::calls::start",
+      "metadata": {
+        "internal": true
+      },
+      "read_only": false,
+      "request_format": {
+        "type": "object",
+        "properties": {
+          "chat": {
+            "type": "string",
+            "description": "The chat, as chats::list gave it."
+          },
+          "video": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "chat"
+        ],
+        "additionalProperties": true
+      },
+      "response_format": {
+        "type": "object",
+        "properties": {
+          "done": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          }
+        },
+        "required": [
+          "done"
+        ],
+        "additionalProperties": true
+      }
+    },
+    {
+      "description": "Makes members of a group admins, or not, through {backend}.",
+      "id": "messages-{backend}::chats::admins",
+      "metadata": {
+        "internal": true
+      },
+      "read_only": false,
+      "request_format": {
+        "type": "object",
+        "properties": {
+          "add": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "description": "Their id, from people::search or a message's sender."
+                },
+                "name": {
+                  "type": "string",
+                  "description": "Who they are, in words, as people::search or the chat shows them. Checked before anything is done."
+                }
+              },
+              "required": [
+                "id",
+                "name"
+              ],
+              "additionalProperties": true
+            },
+            "description": "Members to make admins."
+          },
+          "chat": {
+            "type": "string",
+            "description": "The chat, as chats::list gave it."
+          },
+          "remove": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "description": "Their id, from people::search or a message's sender."
+                },
+                "name": {
+                  "type": "string",
+                  "description": "Who they are, in words, as people::search or the chat shows them. Checked before anything is done."
+                }
+              },
+              "required": [
+                "id",
+                "name"
+              ],
+              "additionalProperties": true
+            },
+            "description": "Admins to make plain members again."
+          }
+        },
+        "required": [
+          "chat"
+        ],
+        "additionalProperties": true
+      },
+      "response_format": {
+        "type": "object",
+        "properties": {
+          "done": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          }
+        },
+        "required": [
+          "done"
+        ],
+        "additionalProperties": true
+      }
+    },
+    {
+      "description": "Creates a group through {backend}.",
+      "id": "messages-{backend}::chats::create",
+      "metadata": {
+        "internal": true
+      },
+      "read_only": false,
+      "request_format": {
+        "type": "object",
+        "properties": {
+          "account": {
+            "type": "string",
+            "description": "The account, as accounts::list gave it."
+          },
+          "people": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "description": "Their id, from people::search or a message's sender."
+                },
+                "name": {
+                  "type": "string",
+                  "description": "Who they are, in words, as people::search or the chat shows them. Checked before anything is done."
+                }
+              },
+              "required": [
+                "id",
+                "name"
+              ],
+              "additionalProperties": true
+            },
+            "description": "Who is in the group besides the account's owner."
+          },
+          "text": {
+            "type": "string",
+            "description": "A first message to send."
+          },
+          "title": {
+            "type": "string",
+            "description": "The group's name."
+          }
+        },
+        "required": [
+          "account",
+          "people",
+          "title"
+        ],
+        "additionalProperties": true
+      },
+      "response_format": {
+        "type": "object",
+        "properties": {
+          "chat": {
+            "type": "string",
+            "description": "The chat, as chats::list gave it."
+          }
+        },
+        "required": [
+          "chat"
+        ],
+        "additionalProperties": true
+      }
+    },
+    {
+      "description": "One chat through {backend}.",
+      "id": "messages-{backend}::chats::get",
+      "metadata": {
+        "internal": true
+      },
+      "read_only": true,
+      "request_format": {
+        "type": "object",
+        "properties": {
+          "chat": {
+            "type": "string",
+            "description": "The chat, as chats::list gave it."
+          }
+        },
+        "required": [
+          "chat"
+        ],
+        "additionalProperties": true
+      },
+      "response_format": {
+        "type": "object",
+        "properties": {
+          "chat": {
+            "type": "object",
+            "properties": {
+              "account": {
+                "type": "string",
+                "description": "The account that holds it."
+              },
+              "archived": {
+                "type": "boolean"
+              },
+              "id": {
+                "type": "string",
+                "description": "The chat: <backend>:<the network's id>."
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "direct",
+                  "group"
+                ]
+              },
+              "last_activity": {
+                "type": "string",
+                "description": "When something last happened in it, ISO 8601."
+              },
+              "last_message": {
+                "type": "object",
+                "properties": {
+                  "account": {
+                    "type": "string",
+                    "description": "The account that holds the chat."
+                  },
+                  "attachments": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "duration_seconds": {
+                          "type": "number"
+                        },
+                        "file_name": {
+                          "type": "string"
+                        },
+                        "height": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "id": {
+                          "type": "string",
+                          "description": "What attachments::get takes to fetch its bytes."
+                        },
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "image",
+                            "video",
+                            "audio",
+                            "voice",
+                            "sticker",
+                            "file"
+                          ]
+                        },
+                        "mime_type": {
+                          "type": "string"
+                        },
+                        "size_bytes": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "width": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "kind"
+                      ],
+                      "additionalProperties": true
+                    }
+                  },
+                  "chat": {
+                    "type": "string",
+                    "description": "The chat it is in."
+                  },
+                  "deleted": {
+                    "type": "boolean"
+                  },
+                  "edited_at": {
+                    "type": "string",
+                    "description": "When it was last edited, ISO 8601."
+                  },
+                  "from_me": {
+                    "type": "boolean",
+                    "description": "Whether the account's owner sent it."
+                  },
+                  "id": {
+                    "type": "string",
+                    "description": "The message, within its chat."
+                  },
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "text",
+                      "notice",
+                      "image",
+                      "video",
+                      "voice",
+                      "audio",
+                      "file",
+                      "sticker",
+                      "location",
+                      "other"
+                    ]
+                  },
+                  "reactions": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "person": {
+                          "type": "string",
+                          "description": "Who reacted, by their id."
+                        },
+                        "reaction": {
+                          "type": "string",
+                          "description": "The emoji, or the network's key for a custom one."
+                        }
+                      },
+                      "required": [
+                        "person",
+                        "reaction"
+                      ],
+                      "additionalProperties": true
+                    }
+                  },
+                  "reply_to": {
+                    "type": "string",
+                    "description": "The message it answers, within the same chat."
+                  },
+                  "sender": {
+                    "type": "object",
+                    "properties": {
+                      "email": {
+                        "type": "string",
+                        "description": "Their email address, where the network shows one."
+                      },
+                      "id": {
+                        "type": "string",
+                        "description": "Who they are on the network, within the account: what chats::start and the sender filter take."
+                      },
+                      "is_self": {
+                        "type": "boolean",
+                        "description": "Whether this is the account itself."
+                      },
+                      "name": {
+                        "type": "string",
+                        "description": "Their name as the network shows it."
+                      },
+                      "phone": {
+                        "type": "string",
+                        "description": "Their phone number, where the network shows one."
+                      },
+                      "username": {
+                        "type": "string",
+                        "description": "Their handle on the network."
+                      }
+                    },
+                    "required": [
+                      "id"
+                    ],
+                    "additionalProperties": true
+                  },
+                  "sent_at": {
+                    "type": "string",
+                    "description": "When it was sent, ISO 8601."
+                  },
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "sent",
+                      "pending",
+                      "failed"
+                    ],
+                    "description": "For a message of the owner's: whether the network has it."
+                  },
+                  "text": {
+                    "type": "string"
+                  },
+                  "unread": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "account",
+                  "attachments",
+                  "chat",
+                  "from_me",
+                  "id",
+                  "kind",
+                  "reactions",
+                  "sender",
+                  "sent_at"
+                ],
+                "additionalProperties": true
+              },
+              "low_priority": {
+                "type": "boolean"
+              },
+              "muted": {
+                "type": "boolean"
+              },
+              "network": {
+                "type": "string"
+              },
+              "participant_count": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "participants": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "email": {
+                      "type": "string",
+                      "description": "Their email address, where the network shows one."
+                    },
+                    "id": {
+                      "type": "string",
+                      "description": "Who they are on the network, within the account: what chats::start and the sender filter take."
+                    },
+                    "is_self": {
+                      "type": "boolean",
+                      "description": "Whether this is the account itself."
+                    },
+                    "name": {
+                      "type": "string",
+                      "description": "Their name as the network shows it."
+                    },
+                    "phone": {
+                      "type": "string",
+                      "description": "Their phone number, where the network shows one."
+                    },
+                    "username": {
+                      "type": "string",
+                      "description": "Their handle on the network."
+                    }
+                  },
+                  "required": [
+                    "id"
+                  ],
+                  "additionalProperties": true
+                },
+                "description": "The first participants; participant_count says how many in all."
+              },
+              "pinned": {
+                "type": "boolean"
+              },
+              "read_only": {
+                "type": "boolean"
+              },
+              "title": {
+                "type": "string"
+              },
+              "unread_count": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "account",
+              "id",
+              "kind",
+              "network",
+              "participant_count",
+              "participants",
+              "title",
+              "unread_count"
+            ],
+            "additionalProperties": true
+          }
+        },
+        "required": [
+          "chat"
+        ],
+        "additionalProperties": true
+      }
+    },
+    {
+      "description": "Leaves a group through {backend}.",
+      "id": "messages-{backend}::chats::leave",
+      "metadata": {
+        "internal": true
+      },
+      "read_only": false,
+      "request_format": {
+        "type": "object",
+        "properties": {
+          "chat": {
+            "type": "string",
+            "description": "The chat, as chats::list gave it."
+          }
+        },
+        "required": [
+          "chat"
+        ],
+        "additionalProperties": true
+      },
+      "response_format": {
+        "type": "object",
+        "properties": {
+          "done": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          }
+        },
+        "required": [
+          "done"
+        ],
+        "additionalProperties": true
+      }
+    },
+    {
+      "description": "Chats through {backend}.",
+      "id": "messages-{backend}::chats::list",
+      "metadata": {
+        "internal": true
+      },
+      "read_only": true,
+      "request_format": {
+        "type": "object",
+        "properties": {
+          "account": {
+            "type": "string",
+            "description": "The account, as accounts::list gave it."
+          },
+          "cursor": {
+            "type": "string",
+            "description": "Where the last page ended: its older or newer cursor."
+          },
+          "inbox": {
+            "type": "string",
+            "enum": [
+              "primary",
+              "archive",
+              "low_priority"
+            ],
+            "description": "Which inbox; all of them unless given."
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "direct",
+              "group"
+            ]
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "description": "At most this many from each backend asked, 25 unless given."
+          },
+          "query": {
+            "type": "string",
+            "description": "Words in the chat's title or its participants' names."
+          },
+          "unread_only": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": true
+      },
+      "response_format": {
+        "type": "object",
+        "properties": {
+          "chats": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "account": {
+                  "type": "string",
+                  "description": "The account that holds it."
+                },
+                "archived": {
+                  "type": "boolean"
+                },
+                "id": {
+                  "type": "string",
+                  "description": "The chat: <backend>:<the network's id>."
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "direct",
+                    "group"
+                  ]
+                },
+                "last_activity": {
+                  "type": "string",
+                  "description": "When something last happened in it, ISO 8601."
+                },
+                "last_message": {
+                  "type": "object",
+                  "properties": {
+                    "account": {
+                      "type": "string",
+                      "description": "The account that holds the chat."
+                    },
+                    "attachments": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "duration_seconds": {
+                            "type": "number"
+                          },
+                          "file_name": {
+                            "type": "string"
+                          },
+                          "height": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "id": {
+                            "type": "string",
+                            "description": "What attachments::get takes to fetch its bytes."
+                          },
+                          "kind": {
+                            "type": "string",
+                            "enum": [
+                              "image",
+                              "video",
+                              "audio",
+                              "voice",
+                              "sticker",
+                              "file"
+                            ]
+                          },
+                          "mime_type": {
+                            "type": "string"
+                          },
+                          "size_bytes": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "width": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "kind"
+                        ],
+                        "additionalProperties": true
+                      }
+                    },
+                    "chat": {
+                      "type": "string",
+                      "description": "The chat it is in."
+                    },
+                    "deleted": {
+                      "type": "boolean"
+                    },
+                    "edited_at": {
+                      "type": "string",
+                      "description": "When it was last edited, ISO 8601."
+                    },
+                    "from_me": {
+                      "type": "boolean",
+                      "description": "Whether the account's owner sent it."
+                    },
+                    "id": {
+                      "type": "string",
+                      "description": "The message, within its chat."
+                    },
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "text",
+                        "notice",
+                        "image",
+                        "video",
+                        "voice",
+                        "audio",
+                        "file",
+                        "sticker",
+                        "location",
+                        "other"
+                      ]
+                    },
+                    "reactions": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "person": {
+                            "type": "string",
+                            "description": "Who reacted, by their id."
+                          },
+                          "reaction": {
+                            "type": "string",
+                            "description": "The emoji, or the network's key for a custom one."
+                          }
+                        },
+                        "required": [
+                          "person",
+                          "reaction"
+                        ],
+                        "additionalProperties": true
+                      }
+                    },
+                    "reply_to": {
+                      "type": "string",
+                      "description": "The message it answers, within the same chat."
+                    },
+                    "sender": {
+                      "type": "object",
+                      "properties": {
+                        "email": {
+                          "type": "string",
+                          "description": "Their email address, where the network shows one."
+                        },
+                        "id": {
+                          "type": "string",
+                          "description": "Who they are on the network, within the account: what chats::start and the sender filter take."
+                        },
+                        "is_self": {
+                          "type": "boolean",
+                          "description": "Whether this is the account itself."
+                        },
+                        "name": {
+                          "type": "string",
+                          "description": "Their name as the network shows it."
+                        },
+                        "phone": {
+                          "type": "string",
+                          "description": "Their phone number, where the network shows one."
+                        },
+                        "username": {
+                          "type": "string",
+                          "description": "Their handle on the network."
+                        }
+                      },
+                      "required": [
+                        "id"
+                      ],
+                      "additionalProperties": true
+                    },
+                    "sent_at": {
+                      "type": "string",
+                      "description": "When it was sent, ISO 8601."
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "sent",
+                        "pending",
+                        "failed"
+                      ],
+                      "description": "For a message of the owner's: whether the network has it."
+                    },
+                    "text": {
+                      "type": "string"
+                    },
+                    "unread": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "account",
+                    "attachments",
+                    "chat",
+                    "from_me",
+                    "id",
+                    "kind",
+                    "reactions",
+                    "sender",
+                    "sent_at"
+                  ],
+                  "additionalProperties": true
+                },
+                "low_priority": {
+                  "type": "boolean"
+                },
+                "muted": {
+                  "type": "boolean"
+                },
+                "network": {
+                  "type": "string"
+                },
+                "participant_count": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "participants": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "email": {
+                        "type": "string",
+                        "description": "Their email address, where the network shows one."
+                      },
+                      "id": {
+                        "type": "string",
+                        "description": "Who they are on the network, within the account: what chats::start and the sender filter take."
+                      },
+                      "is_self": {
+                        "type": "boolean",
+                        "description": "Whether this is the account itself."
+                      },
+                      "name": {
+                        "type": "string",
+                        "description": "Their name as the network shows it."
+                      },
+                      "phone": {
+                        "type": "string",
+                        "description": "Their phone number, where the network shows one."
+                      },
+                      "username": {
+                        "type": "string",
+                        "description": "Their handle on the network."
+                      }
+                    },
+                    "required": [
+                      "id"
+                    ],
+                    "additionalProperties": true
+                  },
+                  "description": "The first participants; participant_count says how many in all."
+                },
+                "pinned": {
+                  "type": "boolean"
+                },
+                "read_only": {
+                  "type": "boolean"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "unread_count": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "account",
+                "id",
+                "kind",
+                "network",
+                "participant_count",
+                "participants",
+                "title",
+                "unread_count"
+              ],
+              "additionalProperties": true
+            }
+          },
+          "has_more": {
+            "type": "boolean",
+            "description": "Whether there is more before this page."
+          },
+          "older": {
+            "type": "string",
+            "description": "Pass as cursor for what came before."
+          }
+        },
+        "required": [
+          "chats",
+          "has_more"
+        ],
+        "additionalProperties": true
+      }
+    },
+    {
+      "description": "Marks a chat read through {backend}.",
+      "id": "messages-{backend}::chats::mark-read",
+      "metadata": {
+        "internal": true
+      },
+      "read_only": false,
+      "request_format": {
+        "type": "object",
+        "properties": {
+          "chat": {
+            "type": "string",
+            "description": "The chat, as chats::list gave it."
+          },
+          "message": {
+            "type": "string",
+            "description": "Read up to this message; the newest unless given."
+          }
+        },
+        "required": [
+          "chat"
+        ],
+        "additionalProperties": true
+      },
+      "response_format": {
+        "type": "object",
+        "properties": {
+          "done": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          }
+        },
+        "required": [
+          "done"
+        ],
+        "additionalProperties": true
+      }
+    },
+    {
+      "description": "Marks a chat unread through {backend}.",
+      "id": "messages-{backend}::chats::mark-unread",
+      "metadata": {
+        "internal": true
+      },
+      "read_only": false,
+      "request_format": {
+        "type": "object",
+        "properties": {
+          "chat": {
+            "type": "string",
+            "description": "The chat, as chats::list gave it."
+          }
+        },
+        "required": [
+          "chat"
+        ],
+        "additionalProperties": true
+      },
+      "response_format": {
+        "type": "object",
+        "properties": {
+          "done": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          }
+        },
+        "required": [
+          "done"
+        ],
+        "additionalProperties": true
+      }
+    },
+    {
+      "description": "Adds or removes people in a group through {backend}.",
+      "id": "messages-{backend}::chats::members",
+      "metadata": {
+        "internal": true
+      },
+      "read_only": false,
+      "request_format": {
+        "type": "object",
+        "properties": {
+          "add": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "description": "Their id, from people::search or a message's sender."
+                },
+                "name": {
+                  "type": "string",
+                  "description": "Who they are, in words, as people::search or the chat shows them. Checked before anything is done."
+                }
+              },
+              "required": [
+                "id",
+                "name"
+              ],
+              "additionalProperties": true
+            }
+          },
+          "chat": {
+            "type": "string",
+            "description": "The chat, as chats::list gave it."
+          },
+          "remove": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "description": "Their id, from people::search or a message's sender."
+                },
+                "name": {
+                  "type": "string",
+                  "description": "Who they are, in words, as people::search or the chat shows them. Checked before anything is done."
+                }
+              },
+              "required": [
+                "id",
+                "name"
+              ],
+              "additionalProperties": true
+            }
+          }
+        },
+        "required": [
+          "chat"
+        ],
+        "additionalProperties": true
+      },
+      "response_format": {
+        "type": "object",
+        "properties": {
+          "done": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          }
+        },
+        "required": [
+          "done"
+        ],
+        "additionalProperties": true
+      }
+    },
+    {
+      "description": "Starts a chat through {backend}.",
+      "id": "messages-{backend}::chats::start",
+      "metadata": {
+        "internal": true
+      },
+      "read_only": false,
+      "request_format": {
+        "type": "object",
+        "properties": {
+          "account": {
+            "type": "string",
+            "description": "The account, as accounts::list gave it."
+          },
+          "person": {
+            "type": "object",
+            "properties": {
+              "email": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string",
+                "description": "Their id, from people::search or a message's sender."
+              },
+              "name": {
+                "type": "string",
+                "description": "Who they are, in words, as people::search or the chat shows them. Checked before anything is done."
+              },
+              "phone": {
+                "type": "string",
+                "description": "A phone number with its country code."
+              },
+              "username": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name"
+            ],
+            "additionalProperties": true,
+            "description": "Who to talk to: their name, and one of id, phone, email or username."
+          },
+          "text": {
+            "type": "string",
+            "description": "A first message to send."
+          }
+        },
+        "required": [
+          "account",
+          "person"
+        ],
+        "additionalProperties": true
+      },
+      "response_format": {
+        "type": "object",
+        "properties": {
+          "chat": {
+            "type": "string",
+            "description": "The chat, as chats::list gave it."
+          },
+          "created": {
+            "type": "boolean",
+            "description": "false when a chat with them existed already."
+          }
+        },
+        "required": [
+          "chat",
+          "created"
+        ],
+        "additionalProperties": true
+      }
+    },
+    {
+      "description": "Archives, mutes, pins, renames or times out a chat through {backend}.",
+      "id": "messages-{backend}::chats::update",
+      "metadata": {
+        "internal": true
+      },
+      "read_only": false,
+      "request_format": {
+        "type": "object",
+        "properties": {
+          "archived": {
+            "type": "boolean"
+          },
+          "chat": {
+            "type": "string",
+            "description": "The chat, as chats::list gave it."
+          },
+          "description": {
+            "type": "string",
+            "description": "A group's description."
+          },
+          "disappearing_seconds": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 31536000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Messages disappear this many seconds after they are sent; null turns it off."
+          },
+          "low_priority": {
+            "type": "boolean"
+          },
+          "muted": {
+            "type": "boolean"
+          },
+          "pinned": {
+            "type": "boolean"
+          },
+          "title": {
+            "type": "string",
+            "description": "A group's name."
+          }
+        },
+        "required": [
+          "chat"
+        ],
+        "additionalProperties": true
+      },
+      "response_format": {
+        "type": "object",
+        "properties": {
+          "done": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          }
+        },
+        "required": [
+          "done"
+        ],
+        "additionalProperties": true
+      }
+    },
+    {
+      "description": "Deletes a message through {backend}.",
+      "id": "messages-{backend}::delete",
+      "metadata": {
+        "internal": true
+      },
+      "read_only": false,
+      "request_format": {
+        "type": "object",
+        "properties": {
+          "chat": {
+            "type": "string",
+            "description": "The chat, as chats::list gave it."
+          },
+          "for_everyone": {
+            "type": "boolean",
+            "description": "true (the default) unsends it for everyone; false deletes only the owner's copy."
+          },
+          "message": {
+            "type": "string",
+            "description": "The message, as messages::list gave it, within the chat."
+          }
+        },
+        "required": [
+          "chat",
+          "message"
+        ],
+        "additionalProperties": true
+      },
+      "response_format": {
+        "type": "object",
+        "properties": {
+          "done": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          }
+        },
+        "required": [
+          "done"
+        ],
+        "additionalProperties": true
+      }
+    },
+    {
+      "description": "Edits a message through {backend}.",
+      "id": "messages-{backend}::edit",
+      "metadata": {
+        "internal": true
+      },
+      "read_only": false,
+      "request_format": {
+        "type": "object",
+        "properties": {
+          "chat": {
+            "type": "string",
+            "description": "The chat, as chats::list gave it."
+          },
+          "message": {
+            "type": "string",
+            "description": "The message, as messages::list gave it, within the chat."
+          },
+          "text": {
+            "type": "string",
+            "description": "The new text; messages with attachments cannot be edited."
+          }
+        },
+        "required": [
+          "chat",
+          "message",
+          "text"
+        ],
+        "additionalProperties": true
+      },
+      "response_format": {
+        "type": "object",
+        "properties": {
+          "done": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          }
+        },
+        "required": [
+          "done"
+        ],
+        "additionalProperties": true
+      }
+    },
+    {
+      "description": "Forwards a message to another chat through {backend}.",
+      "id": "messages-{backend}::forward",
+      "metadata": {
+        "internal": true
+      },
+      "read_only": false,
+      "request_format": {
+        "type": "object",
+        "properties": {
+          "chat": {
+            "type": "string",
+            "description": "The chat it goes to, as chats::list gave it."
+          },
+          "from_chat": {
+            "type": "string",
+            "description": "The chat the message is in, as chats::list gave it."
+          },
+          "message": {
+            "type": "string",
+            "description": "The message, within from_chat."
+          }
+        },
+        "required": [
+          "chat",
+          "from_chat",
+          "message"
+        ],
+        "additionalProperties": true
+      },
+      "response_format": {
+        "type": "object",
+        "properties": {
+          "done": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          }
+        },
+        "required": [
+          "done"
+        ],
+        "additionalProperties": true
+      }
+    },
+    {
+      "description": "One message through {backend}.",
+      "id": "messages-{backend}::get",
+      "metadata": {
+        "internal": true
+      },
+      "read_only": true,
+      "request_format": {
+        "type": "object",
+        "properties": {
+          "chat": {
+            "type": "string",
+            "description": "The chat, as chats::list gave it."
+          },
+          "message": {
+            "type": "string",
+            "description": "The message, as messages::list gave it, within the chat."
+          }
+        },
+        "required": [
+          "chat",
+          "message"
+        ],
+        "additionalProperties": true
+      },
+      "response_format": {
+        "type": "object",
+        "properties": {
+          "message": {
+            "type": "object",
+            "properties": {
+              "account": {
+                "type": "string",
+                "description": "The account that holds the chat."
+              },
+              "attachments": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "duration_seconds": {
+                      "type": "number"
+                    },
+                    "file_name": {
+                      "type": "string"
+                    },
+                    "height": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "id": {
+                      "type": "string",
+                      "description": "What attachments::get takes to fetch its bytes."
+                    },
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "image",
+                        "video",
+                        "audio",
+                        "voice",
+                        "sticker",
+                        "file"
+                      ]
+                    },
+                    "mime_type": {
+                      "type": "string"
+                    },
+                    "size_bytes": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "width": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "kind"
+                  ],
+                  "additionalProperties": true
+                }
+              },
+              "chat": {
+                "type": "string",
+                "description": "The chat it is in."
+              },
+              "deleted": {
+                "type": "boolean"
+              },
+              "edited_at": {
+                "type": "string",
+                "description": "When it was last edited, ISO 8601."
+              },
+              "from_me": {
+                "type": "boolean",
+                "description": "Whether the account's owner sent it."
+              },
+              "id": {
+                "type": "string",
+                "description": "The message, within its chat."
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "text",
+                  "notice",
+                  "image",
+                  "video",
+                  "voice",
+                  "audio",
+                  "file",
+                  "sticker",
+                  "location",
+                  "other"
+                ]
+              },
+              "reactions": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "person": {
+                      "type": "string",
+                      "description": "Who reacted, by their id."
+                    },
+                    "reaction": {
+                      "type": "string",
+                      "description": "The emoji, or the network's key for a custom one."
+                    }
+                  },
+                  "required": [
+                    "person",
+                    "reaction"
+                  ],
+                  "additionalProperties": true
+                }
+              },
+              "reply_to": {
+                "type": "string",
+                "description": "The message it answers, within the same chat."
+              },
+              "sender": {
+                "type": "object",
+                "properties": {
+                  "email": {
+                    "type": "string",
+                    "description": "Their email address, where the network shows one."
+                  },
+                  "id": {
+                    "type": "string",
+                    "description": "Who they are on the network, within the account: what chats::start and the sender filter take."
+                  },
+                  "is_self": {
+                    "type": "boolean",
+                    "description": "Whether this is the account itself."
+                  },
+                  "name": {
+                    "type": "string",
+                    "description": "Their name as the network shows it."
+                  },
+                  "phone": {
+                    "type": "string",
+                    "description": "Their phone number, where the network shows one."
+                  },
+                  "username": {
+                    "type": "string",
+                    "description": "Their handle on the network."
+                  }
+                },
+                "required": [
+                  "id"
+                ],
+                "additionalProperties": true
+              },
+              "sent_at": {
+                "type": "string",
+                "description": "When it was sent, ISO 8601."
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "sent",
+                  "pending",
+                  "failed"
+                ],
+                "description": "For a message of the owner's: whether the network has it."
+              },
+              "text": {
+                "type": "string"
+              },
+              "unread": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "account",
+              "attachments",
+              "chat",
+              "from_me",
+              "id",
+              "kind",
+              "reactions",
+              "sender",
+              "sent_at"
+            ],
+            "additionalProperties": true
+          }
+        },
+        "required": [
+          "message"
+        ],
+        "additionalProperties": true
+      }
+    },
+    {
+      "description": "A chat's messages through {backend}.",
+      "id": "messages-{backend}::list",
+      "metadata": {
+        "internal": true
+      },
+      "read_only": true,
+      "request_format": {
+        "type": "object",
+        "properties": {
+          "chat": {
+            "type": "string",
+            "description": "The chat, as chats::list gave it."
+          },
+          "cursor": {
+            "type": "string",
+            "description": "Where the last page ended: its older or newer cursor."
+          },
+          "direction": {
+            "type": "string",
+            "enum": [
+              "older",
+              "newer"
+            ],
+            "description": "older (the default) pages back in time from cursor; newer pages forward."
+          }
+        },
+        "required": [
+          "chat"
+        ],
+        "additionalProperties": true
+      },
+      "response_format": {
+        "type": "object",
+        "properties": {
+          "messages": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "account": {
+                  "type": "string",
+                  "description": "The account that holds the chat."
+                },
+                "attachments": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "duration_seconds": {
+                        "type": "number"
+                      },
+                      "file_name": {
+                        "type": "string"
+                      },
+                      "height": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      },
+                      "id": {
+                        "type": "string",
+                        "description": "What attachments::get takes to fetch its bytes."
+                      },
+                      "kind": {
+                        "type": "string",
+                        "enum": [
+                          "image",
+                          "video",
+                          "audio",
+                          "voice",
+                          "sticker",
+                          "file"
+                        ]
+                      },
+                      "mime_type": {
+                        "type": "string"
+                      },
+                      "size_bytes": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      },
+                      "width": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "kind"
+                    ],
+                    "additionalProperties": true
+                  }
+                },
+                "chat": {
+                  "type": "string",
+                  "description": "The chat it is in."
+                },
+                "deleted": {
+                  "type": "boolean"
+                },
+                "edited_at": {
+                  "type": "string",
+                  "description": "When it was last edited, ISO 8601."
+                },
+                "from_me": {
+                  "type": "boolean",
+                  "description": "Whether the account's owner sent it."
+                },
+                "id": {
+                  "type": "string",
+                  "description": "The message, within its chat."
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "text",
+                    "notice",
+                    "image",
+                    "video",
+                    "voice",
+                    "audio",
+                    "file",
+                    "sticker",
+                    "location",
+                    "other"
+                  ]
+                },
+                "reactions": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "person": {
+                        "type": "string",
+                        "description": "Who reacted, by their id."
+                      },
+                      "reaction": {
+                        "type": "string",
+                        "description": "The emoji, or the network's key for a custom one."
+                      }
+                    },
+                    "required": [
+                      "person",
+                      "reaction"
+                    ],
+                    "additionalProperties": true
+                  }
+                },
+                "reply_to": {
+                  "type": "string",
+                  "description": "The message it answers, within the same chat."
+                },
+                "sender": {
+                  "type": "object",
+                  "properties": {
+                    "email": {
+                      "type": "string",
+                      "description": "Their email address, where the network shows one."
+                    },
+                    "id": {
+                      "type": "string",
+                      "description": "Who they are on the network, within the account: what chats::start and the sender filter take."
+                    },
+                    "is_self": {
+                      "type": "boolean",
+                      "description": "Whether this is the account itself."
+                    },
+                    "name": {
+                      "type": "string",
+                      "description": "Their name as the network shows it."
+                    },
+                    "phone": {
+                      "type": "string",
+                      "description": "Their phone number, where the network shows one."
+                    },
+                    "username": {
+                      "type": "string",
+                      "description": "Their handle on the network."
+                    }
+                  },
+                  "required": [
+                    "id"
+                  ],
+                  "additionalProperties": true
+                },
+                "sent_at": {
+                  "type": "string",
+                  "description": "When it was sent, ISO 8601."
+                },
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "sent",
+                    "pending",
+                    "failed"
+                  ],
+                  "description": "For a message of the owner's: whether the network has it."
+                },
+                "text": {
+                  "type": "string"
+                },
+                "unread": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "account",
+                "attachments",
+                "chat",
+                "from_me",
+                "id",
+                "kind",
+                "reactions",
+                "sender",
+                "sent_at"
+              ],
+              "additionalProperties": true
+            }
+          },
+          "has_more": {
+            "type": "boolean",
+            "description": "Whether there is more in the direction paged."
+          },
+          "older": {
+            "type": "string",
+            "description": "Pass as cursor for what came before."
+          },
+          "newer": {
+            "type": "string",
+            "description": "Pass as cursor with direction newer for what came after."
+          }
+        },
+        "required": [
+          "messages",
+          "has_more"
+        ],
+        "additionalProperties": true
+      }
+    },
+    {
+      "description": "Shares a location in a chat through {backend}.",
+      "id": "messages-{backend}::locations::share",
+      "metadata": {
+        "internal": true
+      },
+      "read_only": false,
+      "request_format": {
+        "type": "object",
+        "properties": {
+          "chat": {
+            "type": "string",
+            "description": "The chat, as chats::list gave it."
+          },
+          "latitude": {
+            "type": "number",
+            "minimum": -90,
+            "maximum": 90,
+            "description": "Degrees north, negative for south."
+          },
+          "longitude": {
+            "type": "number",
+            "minimum": -180,
+            "maximum": 180,
+            "description": "Degrees east, negative for west."
+          },
+          "name": {
+            "type": "string",
+            "description": "The place's name, shown with it."
+          }
+        },
+        "required": [
+          "chat",
+          "latitude",
+          "longitude"
+        ],
+        "additionalProperties": true
+      },
+      "response_format": {
+        "type": "object",
+        "properties": {
+          "done": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          }
+        },
+        "required": [
+          "done"
+        ],
+        "additionalProperties": true
+      }
+    },
+    {
+      "description": "Blocks or unblocks someone through {backend}.",
+      "id": "messages-{backend}::people::block",
+      "metadata": {
+        "internal": true
+      },
+      "read_only": false,
+      "request_format": {
+        "type": "object",
+        "properties": {
+          "account": {
+            "type": "string",
+            "description": "The account, as accounts::list gave it."
+          },
+          "blocked": {
+            "type": "boolean",
+            "description": "true blocks them, false unblocks."
+          },
+          "person": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "Their id, from people::search or a message's sender."
+              },
+              "name": {
+                "type": "string",
+                "description": "Who they are, in words, as people::search or the chat shows them. Checked before anything is done."
+              }
+            },
+            "required": [
+              "id",
+              "name"
+            ],
+            "additionalProperties": true
+          }
+        },
+        "required": [
+          "account",
+          "blocked",
+          "person"
+        ],
+        "additionalProperties": true
+      },
+      "response_format": {
+        "type": "object",
+        "properties": {
+          "done": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          }
+        },
+        "required": [
+          "done"
+        ],
+        "additionalProperties": true
+      }
+    },
+    {
+      "description": "People an account of {backend} can reach.",
+      "id": "messages-{backend}::people::search",
+      "metadata": {
+        "internal": true
+      },
+      "read_only": true,
+      "request_format": {
+        "type": "object",
+        "properties": {
+          "account": {
+            "type": "string",
+            "description": "The account, as accounts::list gave it."
+          },
+          "query": {
+            "type": "string",
+            "description": "A name, handle, phone number or email address."
+          }
+        },
+        "required": [
+          "account",
+          "query"
+        ],
+        "additionalProperties": true
+      },
+      "response_format": {
+        "type": "object",
+        "properties": {
+          "people": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "email": {
+                  "type": "string",
+                  "description": "Their email address, where the network shows one."
+                },
+                "id": {
+                  "type": "string",
+                  "description": "Who they are on the network, within the account: what chats::start and the sender filter take."
+                },
+                "is_self": {
+                  "type": "boolean",
+                  "description": "Whether this is the account itself."
+                },
+                "name": {
+                  "type": "string",
+                  "description": "Their name as the network shows it."
+                },
+                "phone": {
+                  "type": "string",
+                  "description": "Their phone number, where the network shows one."
+                },
+                "username": {
+                  "type": "string",
+                  "description": "Their handle on the network."
+                }
+              },
+              "required": [
+                "id"
+              ],
+              "additionalProperties": true
+            }
+          }
+        },
+        "required": [
+          "people"
+        ],
+        "additionalProperties": true
+      }
+    },
+    {
+      "description": "Pins or unpins a message through {backend}.",
+      "id": "messages-{backend}::pin",
+      "metadata": {
+        "internal": true
+      },
+      "read_only": false,
+      "request_format": {
+        "type": "object",
+        "properties": {
+          "chat": {
+            "type": "string",
+            "description": "The chat, as chats::list gave it."
+          },
+          "message": {
+            "type": "string",
+            "description": "The message, as messages::list gave it, within the chat."
+          },
+          "pinned": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "chat",
+          "message",
+          "pinned"
+        ],
+        "additionalProperties": true
+      },
+      "response_format": {
+        "type": "object",
+        "properties": {
+          "done": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          }
+        },
+        "required": [
+          "done"
+        ],
+        "additionalProperties": true
+      }
+    },
+    {
+      "description": "Starts a poll through {backend}.",
+      "id": "messages-{backend}::polls::create",
+      "metadata": {
+        "internal": true
+      },
+      "read_only": false,
+      "request_format": {
+        "type": "object",
+        "properties": {
+          "chat": {
+            "type": "string",
+            "description": "The chat, as chats::list gave it."
+          },
+          "choices": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The answers to pick from."
+          },
+          "question": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "chat",
+          "choices",
+          "question"
+        ],
+        "additionalProperties": true
+      },
+      "response_format": {
+        "type": "object",
+        "properties": {
+          "done": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          }
+        },
+        "required": [
+          "done"
+        ],
+        "additionalProperties": true
+      }
+    },
+    {
+      "description": "Changes the owner's profile through {backend}.",
+      "id": "messages-{backend}::profile::update",
+      "metadata": {
+        "internal": true
+      },
+      "read_only": false,
+      "request_format": {
+        "type": "object",
+        "properties": {
+          "about": {
+            "type": "string",
+            "description": "The line under the owner's name."
+          },
+          "account": {
+            "type": "string",
+            "description": "The account, as accounts::list gave it."
+          },
+          "name": {
+            "type": "string",
+            "description": "The owner's name on the network."
+          },
+          "photo": {
+            "type": "object",
+            "properties": {
+              "base64": {
+                "type": "string"
+              },
+              "mime_type": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "base64",
+              "mime_type"
+            ],
+            "additionalProperties": true,
+            "description": "A new profile photo."
+          }
+        },
+        "required": [
+          "account"
+        ],
+        "additionalProperties": true
+      },
+      "response_format": {
+        "type": "object",
+        "properties": {
+          "done": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          }
+        },
+        "required": [
+          "done"
+        ],
+        "additionalProperties": true
+      }
+    },
+    {
+      "description": "Reacts to a message through {backend}.",
+      "id": "messages-{backend}::react",
+      "metadata": {
+        "internal": true
+      },
+      "read_only": false,
+      "request_format": {
+        "type": "object",
+        "properties": {
+          "chat": {
+            "type": "string",
+            "description": "The chat, as chats::list gave it."
+          },
+          "message": {
+            "type": "string",
+            "description": "The message, as messages::list gave it, within the chat."
+          },
+          "reaction": {
+            "type": "string",
+            "description": "An emoji, or a key from the network's own reactions."
+          },
+          "remove": {
+            "type": "boolean",
+            "description": "true takes the owner's reaction away."
+          }
+        },
+        "required": [
+          "chat",
+          "message",
+          "reaction"
+        ],
+        "additionalProperties": true
+      },
+      "response_format": {
+        "type": "object",
+        "properties": {
+          "done": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          }
+        },
+        "required": [
+          "done"
+        ],
+        "additionalProperties": true
+      }
+    },
+    {
+      "description": "Reports a message or a chat to its network through {backend}.",
+      "id": "messages-{backend}::report",
+      "metadata": {
+        "internal": true
+      },
+      "read_only": false,
+      "request_format": {
+        "type": "object",
+        "properties": {
+          "chat": {
+            "type": "string",
+            "description": "The chat, as chats::list gave it."
+          },
+          "message": {
+            "type": "string",
+            "description": "The message to report, within the chat; without it the chat itself, which in a direct chat is the other person."
+          }
+        },
+        "required": [
+          "chat"
+        ],
+        "additionalProperties": true
+      },
+      "response_format": {
+        "type": "object",
+        "properties": {
+          "done": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          }
+        },
+        "required": [
+          "done"
+        ],
+        "additionalProperties": true
+      }
+    },
+    {
+      "description": "Searches messages through {backend}.",
+      "id": "messages-{backend}::search",
+      "metadata": {
+        "internal": true
+      },
+      "read_only": true,
+      "request_format": {
+        "type": "object",
+        "properties": {
+          "account": {
+            "type": "string",
+            "description": "The account, as accounts::list gave it."
+          },
+          "after": {
+            "type": "string",
+            "description": "Only messages after this time, ISO 8601."
+          },
+          "before": {
+            "type": "string",
+            "description": "Only messages before this time, ISO 8601."
+          },
+          "chat": {
+            "type": "string",
+            "description": "The chat, as chats::list gave it."
+          },
+          "cursor": {
+            "type": "string",
+            "description": "Where the last page ended: its older or newer cursor."
+          },
+          "from": {
+            "type": "string",
+            "description": "me, others, or a person's id: only messages they sent."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "description": "At most this many from each backend asked, 20 unless given."
+          },
+          "media": {
+            "type": "string",
+            "enum": [
+              "any",
+              "image",
+              "video",
+              "link",
+              "file"
+            ],
+            "description": "Only messages with media of this kind."
+          },
+          "query": {
+            "type": "string",
+            "description": "Words the message contains, as a person would type them; leave out to filter only."
+          }
+        },
+        "additionalProperties": true
+      },
+      "response_format": {
+        "type": "object",
+        "properties": {
+          "messages": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "account": {
+                  "type": "string",
+                  "description": "The account that holds the chat."
+                },
+                "attachments": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "duration_seconds": {
+                        "type": "number"
+                      },
+                      "file_name": {
+                        "type": "string"
+                      },
+                      "height": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      },
+                      "id": {
+                        "type": "string",
+                        "description": "What attachments::get takes to fetch its bytes."
+                      },
+                      "kind": {
+                        "type": "string",
+                        "enum": [
+                          "image",
+                          "video",
+                          "audio",
+                          "voice",
+                          "sticker",
+                          "file"
+                        ]
+                      },
+                      "mime_type": {
+                        "type": "string"
+                      },
+                      "size_bytes": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      },
+                      "width": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "kind"
+                    ],
+                    "additionalProperties": true
+                  }
+                },
+                "chat": {
+                  "type": "string",
+                  "description": "The chat it is in."
+                },
+                "deleted": {
+                  "type": "boolean"
+                },
+                "edited_at": {
+                  "type": "string",
+                  "description": "When it was last edited, ISO 8601."
+                },
+                "from_me": {
+                  "type": "boolean",
+                  "description": "Whether the account's owner sent it."
+                },
+                "id": {
+                  "type": "string",
+                  "description": "The message, within its chat."
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "text",
+                    "notice",
+                    "image",
+                    "video",
+                    "voice",
+                    "audio",
+                    "file",
+                    "sticker",
+                    "location",
+                    "other"
+                  ]
+                },
+                "reactions": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "person": {
+                        "type": "string",
+                        "description": "Who reacted, by their id."
+                      },
+                      "reaction": {
+                        "type": "string",
+                        "description": "The emoji, or the network's key for a custom one."
+                      }
+                    },
+                    "required": [
+                      "person",
+                      "reaction"
+                    ],
+                    "additionalProperties": true
+                  }
+                },
+                "reply_to": {
+                  "type": "string",
+                  "description": "The message it answers, within the same chat."
+                },
+                "sender": {
+                  "type": "object",
+                  "properties": {
+                    "email": {
+                      "type": "string",
+                      "description": "Their email address, where the network shows one."
+                    },
+                    "id": {
+                      "type": "string",
+                      "description": "Who they are on the network, within the account: what chats::start and the sender filter take."
+                    },
+                    "is_self": {
+                      "type": "boolean",
+                      "description": "Whether this is the account itself."
+                    },
+                    "name": {
+                      "type": "string",
+                      "description": "Their name as the network shows it."
+                    },
+                    "phone": {
+                      "type": "string",
+                      "description": "Their phone number, where the network shows one."
+                    },
+                    "username": {
+                      "type": "string",
+                      "description": "Their handle on the network."
+                    }
+                  },
+                  "required": [
+                    "id"
+                  ],
+                  "additionalProperties": true
+                },
+                "sent_at": {
+                  "type": "string",
+                  "description": "When it was sent, ISO 8601."
+                },
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "sent",
+                    "pending",
+                    "failed"
+                  ],
+                  "description": "For a message of the owner's: whether the network has it."
+                },
+                "text": {
+                  "type": "string"
+                },
+                "unread": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "account",
+                "attachments",
+                "chat",
+                "from_me",
+                "id",
+                "kind",
+                "reactions",
+                "sender",
+                "sent_at"
+              ],
+              "additionalProperties": true
+            }
+          },
+          "has_more": {
+            "type": "boolean",
+            "description": "Whether there is more before this page."
+          },
+          "older": {
+            "type": "string",
+            "description": "Pass as cursor for what came before."
+          }
+        },
+        "required": [
+          "messages",
+          "has_more"
+        ],
+        "additionalProperties": true
+      }
+    },
+    {
+      "description": "Sends a message through {backend}.",
+      "id": "messages-{backend}::send",
+      "metadata": {
+        "internal": true
+      },
+      "read_only": false,
+      "request_format": {
+        "type": "object",
+        "properties": {
+          "attachment": {
+            "type": "object",
+            "properties": {
+              "base64": {
+                "type": "string",
+                "description": "The file's bytes, base64."
+              },
+              "file_name": {
+                "type": "string"
+              },
+              "mime_type": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "base64",
+              "file_name",
+              "mime_type"
+            ],
+            "additionalProperties": true,
+            "description": "One file to send, with text as its caption."
+          },
+          "chat": {
+            "type": "string",
+            "description": "The chat, as chats::list gave it."
+          },
+          "reply_to": {
+            "type": "string",
+            "description": "The message this answers, within the chat."
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "chat"
+        ],
+        "additionalProperties": true
+      },
+      "response_format": {
+        "type": "object",
+        "properties": {
+          "chat": {
+            "type": "string",
+            "description": "The chat it went to."
+          },
+          "message": {
+            "type": "string",
+            "description": "Its id. Until the network confirms it, a pending id that messages::get still finds."
+          }
+        },
+        "required": [
+          "chat",
+          "message"
+        ],
+        "additionalProperties": true
+      }
+    },
+    {
+      "description": "Posts a story or status through {backend}.",
+      "id": "messages-{backend}::stories::post",
+      "metadata": {
+        "internal": true
+      },
+      "read_only": false,
+      "request_format": {
+        "type": "object",
+        "properties": {
+          "account": {
+            "type": "string",
+            "description": "The account, as accounts::list gave it."
+          },
+          "attachment": {
+            "type": "object",
+            "properties": {
+              "base64": {
+                "type": "string",
+                "description": "The file's bytes, base64."
+              },
+              "file_name": {
+                "type": "string"
+              },
+              "mime_type": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "base64",
+              "file_name",
+              "mime_type"
+            ],
+            "additionalProperties": true
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "account",
+          "attachment"
+        ],
+        "additionalProperties": true
+      },
+      "response_format": {
+        "type": "object",
+        "properties": {
+          "done": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          }
+        },
+        "required": [
+          "done"
+        ],
+        "additionalProperties": true
+      }
+    },
+    {
+      "description": "Shows or stops showing typing through {backend}.",
+      "id": "messages-{backend}::typing",
+      "metadata": {
+        "internal": true
+      },
+      "read_only": false,
+      "request_format": {
+        "type": "object",
+        "properties": {
+          "chat": {
+            "type": "string",
+            "description": "The chat, as chats::list gave it."
+          },
+          "typing": {
+            "type": "boolean",
+            "description": "Whether the others see the owner typing."
+          }
+        },
+        "required": [
+          "chat",
+          "typing"
+        ],
+        "additionalProperties": true
+      },
+      "response_format": {
+        "type": "object",
+        "properties": {
+          "done": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          }
+        },
+        "required": [
+          "done"
+        ],
+        "additionalProperties": true
+      }
+    }
+  ]
+}

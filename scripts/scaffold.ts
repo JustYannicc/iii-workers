@@ -10,6 +10,7 @@ import {
 } from "node:fs";
 import path from "node:path";
 
+import { LAYERS_WITHOUT_BACKEND, layersWithoutBackend } from "./layers.ts";
 import { isPublished, LAYER_NOUNS, STOCK, TEMPLATES } from "./templates.ts";
 
 export const root = path.resolve(import.meta.dirname, "..");
@@ -23,7 +24,10 @@ export const isName = (name: string | undefined): name is string =>
  * registry by anyone. A worker is named for what it does, a service worker for its service; when
  * that word is taken, pick another plain word that still says it, never a product prefix.
  */
-export const requireFree = async (name: string): Promise<void> => {
+export const requireFree = async (
+  name: string,
+  options: { readonly layer?: boolean } = {}
+): Promise<void> => {
   if (name.startsWith("signalbox-")) {
     stop(
       `name the worker for what it does, without a product prefix: ${name.slice("signalbox-".length)}`,
@@ -39,9 +43,9 @@ export const requireFree = async (name: string): Promise<void> => {
   if (TEMPLATES.includes(name)) {
     stop(`${name} is a template's name`, 1);
   }
-  if (LAYER_NOUNS.includes(name)) {
+  if (LAYER_NOUNS.includes(name) && options.layer !== true) {
     stop(
-      `${name} is a bare noun kept for a layer over many vendors: name a vendor's product <vendor>-<product>, such as google-${name}`,
+      `${name} is a bare noun kept for a layer over many vendors: name a vendor's product <vendor>-<product>, such as google-${name}; a layer that other vendors' workers sit behind is started with --layer`,
       1
     );
   }
@@ -93,11 +97,63 @@ const descriptionOf = (template: string): string => {
  * apply `renames` to every TypeScript, JavaScript module, CSS, Markdown, YAML, JSON and HTML file.
  * Then link and format it.
  */
+/**
+ * Makes the copy a layer: tagged `layer`, exporting `./backend` with a first contract its backends
+ * serve, and listed in layers-without-backend.json until its first backend lands.
+ */
+const startLayer = (target: string, name: string) => {
+  const manifestFile = path.join(target, "iii.worker.yaml");
+  writeFileSync(
+    manifestFile,
+    readFileSync(manifestFile, "utf-8").replace(
+      /^tags:\n/mu,
+      "tags:\n  - layer\n"
+    )
+  );
+  const packageFile = path.join(target, "package.json");
+  writeFileSync(
+    packageFile,
+    readFileSync(packageFile, "utf-8").replace(
+      '"exports": {\n',
+      '"exports": {\n    "./backend": "./src/backend.ts",\n'
+    )
+  );
+  writeFileSync(
+    path.join(target, "src/backend.ts"),
+    [
+      `// What a backend of ${name} imports and serves: the layer's contracts for one backend, its`,
+      `// ids \`${name}-<backend>::…\`. Replace the example with what ${name} calls on every backend.`,
+      'import { Schema } from "effect";',
+      'import { defineFunction } from "iii-effect/contract";',
+      "",
+      "export const backendContracts = (backend: string) => ({",
+      "  describe: defineFunction({",
+      `    description: \`What \${backend} is, for ${name}. ${name} calls it; call ${name}'s own functions rather than this.\`,`,
+      `    id: \`${name}-\${backend}::describe\`,`,
+      "    input: Schema.Struct({}),",
+      "    internal: true,",
+      "    output: Schema.Struct({ name: Schema.String }),",
+      "    readOnly: true,",
+      "  }),",
+      "});",
+      "",
+    ].join("\n")
+  );
+  const listFile = path.join(root, LAYERS_WITHOUT_BACKEND);
+  const listed = layersWithoutBackend(root);
+  writeFileSync(
+    listFile,
+    `${JSON.stringify([...new Set([...listed, name])].toSorted(), null, 2)}\n`
+  );
+};
+
 export const scaffold = (options: {
   readonly template: string;
   readonly name: string;
   readonly description: string;
   readonly renames: readonly (readonly [RegExp | string, string])[];
+  /** A layer over many vendors: its manifest is tagged `layer`, which lets it take a bare noun. */
+  readonly layer?: boolean;
 }) => {
   const { name, template } = options;
   const source = path.join(root, "workers", template);
@@ -148,6 +204,9 @@ export const scaffold = (options: {
       '"version": "0.0.1"'
     )
   );
+  if (options.layer === true) {
+    startLayer(target, name);
+  }
   // Link the workspace packages for the new folder, and format it: renaming shifts table columns.
   // A new worker adds itself to the lockfile, which CI's default frozen install would refuse.
   execFileSync(

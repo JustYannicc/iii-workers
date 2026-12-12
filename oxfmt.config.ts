@@ -12,5 +12,7 @@ export default defineConfig({
     // example's tests compare them with what the CLI does, so they stay byte for byte.
     "examples/shadcn-atoms/registry-source/**",
     "examples/shadcn-atoms/registry/r/**",
+    // Written by `pnpm --filter messages contract`; a test keeps it equal to the code.
+    "workers/messages/backend-contract.json",
   ],
 });

@@ -1,0 +1,67 @@
+# Agent permissions for the messages worker. First match wins.
+#
+# Reads are open. Anything that acts in the person's name on a chat network needs approval.
+#
+# A write another person sees (a message, an edit, a reaction, a read receipt, typing, a group's
+# name, a block, a profile, a story…) runs only on the person's approval of exactly that call,
+# spent once (package person-approval). Its guard facts say write. In approval-gate's asking modes
+# (manual, auto) it is held for the person, and their allow leaves the receipt it runs on, once.
+# Under an allow rule or a grant, or in mode full, nothing is held and no receipt is left, so it is
+# refused with NeedsPersonApproval and nothing is sent. A plain text to a chat named as the
+# person's own needs no receipt: it goes through wherever it is not held (from notify, a worker
+# the gate never holds, in every mode). Keep these writes out of this list. Leaving them out of
+# always_ask keeps that own-chat text going through in mode full; in always_ask, an agent's text
+# to the person's own chat would wait for the person in every mode too.
+#
+# No process loads this file at runtime: the live policy is the approval-gate configuration
+# entry of the deployment. This file records the posture the worker is written for.
+version: 1
+
+rules:
+  # Re-reads the worker's settings; only the configuration worker's event should run it.
+  - "!messages::on-config-change"
+  # The event: only messages calls it; others observe it.
+  - "!messages::on-message"
+  # Backends hand over their events here.
+  - "!messages::backends::deliver"
+  - messages::backends::list
+  - messages::accounts::list
+  - messages::chats::list
+  - messages::chats::get
+  - messages::list
+  - messages::search
+  - messages::get
+  # Writes the file into the storage bucket of its settings, nowhere a person sees.
+  - messages::attachments::get
+  - messages::people::search
+  - messages::chats::own
+  - messages::chats::own-candidates
+  # Each only says which route does what no backend's API does; nothing changes.
+  - messages::accounts::link
+  - messages::backups::create
+  # What approval-gate calls to describe a held write in one line; each changes nothing.
+  - messages::send::describe
+  - messages::edit::describe
+  - messages::delete::describe
+  - messages::react::describe
+  - messages::chats::members::describe
+  - messages::chats::leave::describe
+  - messages::pin::describe
+  - messages::polls::create::describe
+  - messages::calls::start::describe
+  - messages::chats::start::describe
+  - messages::chats::create::describe
+  - messages::people::block::describe
+  - messages::profile::update::describe
+  - messages::stories::post::describe
+  - messages::chats::update::describe
+  - messages::chats::mark-read::describe
+  - messages::typing::describe
+  - messages::locations::share::describe
+  - messages::chats::admins::describe
+  - messages::report::describe
+  - messages::forward::describe
+  # Not listed, so each needs approval: every write (send, edit, delete, react, typing, pin,
+  # forward, report, chats::start, chats::create, chats::update, chats::mark-read,
+  # chats::mark-unread, chats::members, chats::admins, chats::leave, people::block,
+  # polls::create, profile::update, calls::start, locations::share, stories::post).

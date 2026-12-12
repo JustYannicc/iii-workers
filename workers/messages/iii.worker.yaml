@@ -1,0 +1,15 @@
+iii: v1
+name: messages
+language: javascript
+description: One door to a person's own chats on every network, with each network a backend behind it.
+deploy: bundle
+manifest: package.json
+license: Apache-2.0
+repo: https://github.com/JustYannicc/iii-workers
+tags:
+  - layer
+  - messages
+  - chat
+scripts:
+  start: node dist/index.js
+iii_engine_version: ">=0.27.0 <0.28.0"
