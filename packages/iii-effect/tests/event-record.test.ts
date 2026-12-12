@@ -116,7 +116,7 @@ const overLink = (limit: number) => {
 
 const droppedOf = (call: { payload: unknown } | undefined) => {
   const data = at(call?.payload, "data");
-  return isRecord(data) ? data["evlog.dropped"] : undefined;
+  return isRecord(data) ? data["iii.dropped"] : undefined;
 };
 
 await test("while the connection is down the drain hands over at most its limit, then counts what it drops", () => {
@@ -129,10 +129,25 @@ await test("while the connection is down the drain hands over at most its limit,
   assert.equal(sent.length, 5);
   assert.equal(droppedOf(sent[3]), 2);
   assert.equal(
-    at(JSON.parse(String(at(sent[3]?.payload, "message"))), "droppedEvents"),
+    at(JSON.parse(String(at(sent[3]?.payload, "message"))), "iii.dropped"),
     2
   );
   assert.equal(droppedOf(sent[4]), undefined);
+});
+
+await test("drops from back-to-back outages add up on the next event, next to the event's own iii fields", () => {
+  const { emit, link, sent } = overLink(2);
+  link.up = false;
+  emit(3);
+  link.reconnects += 1;
+  emit(3);
+  link.up = true;
+  emit(1);
+  assert.equal(sent.length, 5);
+  const data = at(sent[4]?.payload, "data");
+  assert.ok(isRecord(data));
+  assert.equal(data["iii.dropped"], 2);
+  assert.equal(data["iii.function"], "greeter::greet");
 });
 
 await test("a link that drops and comes back with no event in between starts the next outage afresh", () => {
