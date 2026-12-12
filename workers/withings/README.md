@@ -186,7 +186,7 @@ Nothing in this worker has run against Withings' live service; the tests answer 
 
 ## Permissions
 
-Reads change nothing, so agents may call them without approval, and the functions that refuse are open too. `withings::measures::confirm` changes the person's record in Withings, so it needs approval. `withings::health::pull` is internal: the `health` worker calls it, and agents reach it through `health::sync`. `withings::on-config-change` is the settings reload hook: the engine calls it, agents may not.
+Reads change nothing, so agents may call them without approval, and so may the reads that refuse. A function that would write or send needs approval, whether it runs or refuses: `withings::measures::confirm`, which changes the person's record in Withings, and the refusing `withings::measures::add`, `withings::goals::set`, `withings::changes::watch`, `withings::shares::create`, `withings::data-export::create` and `withings::reminders::set`. `withings::health::pull` is internal: the `health` worker calls it, and agents reach it through `health::sync`. `withings::on-config-change` is the settings reload hook: the engine calls it, agents may not.
 
 ## Observability
 
