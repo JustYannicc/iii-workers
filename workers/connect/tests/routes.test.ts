@@ -1073,8 +1073,9 @@ const deliveryWith = (
     return { allowed, listed, page };
   }).pipe(
     Effect.provideServiceEffect(SelfFetch, probing(on)),
-    Effect.provide(engine ?? Layer.empty),
-    Effect.provide(settingsEntries({}))
+    Effect.provide(
+      (engine ?? Layer.empty).pipe(Layer.provideMerge(settingsEntries({})))
+    )
   );
 
 await test("while iii's web worker can fetch an address the http worker answers at, no person's Allow is believed", async () => {
