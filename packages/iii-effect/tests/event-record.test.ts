@@ -76,6 +76,7 @@ await test("the drain sends each event as one engine::log call without waiting f
   const calls: unknown[] = [];
   const drain = engineDrain({
     connected: () => true,
+    reconnects: () => 0,
     send: async (functionId, payload) => {
       calls.push({ functionId, payload });
       await Promise.resolve();
@@ -90,11 +91,12 @@ await test("the drain sends each event as one engine::log call without waiting f
 
 /** A drain over a link the test opens and closes, and the calls it handed over. */
 const overLink = (limit: number) => {
-  const link = { up: true };
+  const link = { reconnects: 0, up: true };
   const sent: { functionId: string; payload: unknown }[] = [];
   const drain = engineDrain(
     {
       connected: () => link.up,
+      reconnects: () => link.reconnects,
       send: async (functionId, payload) => {
         sent.push({ functionId, payload });
         await Promise.resolve();
@@ -126,7 +128,21 @@ await test("while the connection is down the drain hands over at most its limit,
   emit(2);
   assert.equal(sent.length, 5);
   assert.equal(droppedOf(sent[3]), 2);
+  assert.equal(
+    at(JSON.parse(String(at(sent[3]?.payload, "message"))), "droppedEvents"),
+    2
+  );
   assert.equal(droppedOf(sent[4]), undefined);
+});
+
+await test("a link that drops and comes back with no event in between starts the next outage afresh", () => {
+  const { emit, link, sent } = overLink(2);
+  link.up = false;
+  emit(2);
+  link.reconnects += 1;
+  emit(2);
+  assert.equal(sent.length, 4);
+  assert.ok(sent.every((call) => droppedOf(call) === undefined));
 });
 
 await test("each outage gets the whole limit again", () => {
