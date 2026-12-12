@@ -756,3 +756,59 @@ await test("an import with no account named keeps the plays under the account th
   assert.equal(result.success.events.length, 1);
   assert.equal(result.success.events[0]?.account, "home");
 });
+
+await test("two forgets of one play at once raise it forgotten once; the other finds no play", async () => {
+  const { raised, run } = withWatching();
+  const result = await run(
+    Effect.gen(function* twice() {
+      const play = yield* call(record, {
+        at: "2026-12-11T20:00:00Z",
+        item: film,
+        key: "session:twice",
+        position_seconds: 60,
+      });
+      return yield* Effect.all(
+        [
+          Effect.exit(call(forget, { id: play.event.id })),
+          Effect.exit(call(forget, { id: play.event.id })),
+        ],
+        { concurrency: "unbounded" }
+      );
+    })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  const kept = result.success.filter((exit) => exit._tag === "Success");
+  assert.equal(kept.length, 1);
+  const lost = result.success.find((exit) => exit._tag === "Failure");
+  assert.ok(lost !== undefined);
+  assert.match(JSON.stringify(lost), /NoSuchPlay/u);
+  assert.deepEqual(
+    raised.map(({ change }) => change),
+    ["started", "forgotten"]
+  );
+});
+
+await test("the same correction twice at once is raised once; a correction that changes nothing is not raised", async () => {
+  const { raised, run } = withWatching();
+  const result = await run(
+    Effect.gen(function* sameTwice() {
+      const play = yield* call(record, {
+        at: "2026-12-11T20:00:00Z",
+        item: film,
+        key: "session:fix",
+        position_seconds: 60,
+      });
+      const fix = { id: play.event.id, note: "watched with a friend" };
+      yield* Effect.all([call(correct, fix), call(correct, fix)], {
+        concurrency: "unbounded",
+      });
+      return yield* call(correct, { id: play.event.id });
+    })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.equal(result.success.note, "watched with a friend");
+  assert.deepEqual(
+    raised.map(({ change }) => change),
+    ["started", "corrected"]
+  );
+});

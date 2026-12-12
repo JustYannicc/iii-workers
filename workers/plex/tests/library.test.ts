@@ -1,5 +1,5 @@
 // Rating, playlists, collections, players and playback against a stand-in for connect and the
-// server: what is asked of Plex, and what refuses with the route planned.
+// server: what is asked of Plex, and what refuses with the route it needs.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
@@ -107,7 +107,7 @@ await test("players come from the server, and commands go through it with the pl
   assert.equal(sent.length, asked);
 });
 
-await test("what is not reached yet refuses with its route, and asks Plex nothing", async () => {
+await test("what this worker does not do refuses with its route, and asks Plex nothing", async () => {
   const { run, sent } = standIn();
   const downloaded = await run(call(download, { id: "101" }));
   assert.ok(

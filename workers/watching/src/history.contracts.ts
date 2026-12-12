@@ -211,7 +211,7 @@ export const importHistory = defineFunction({
 
 export const onWatch = defineFunction({
   description:
-    "Raised each time the watch history changes: a play started, moved, finished, was corrected or forgotten. Observe it; never call it.",
+    "Raised at most once for each change to the watch history: a play started, moved, finished, was corrected or forgotten. Observe it; never call it.",
   id: "watching::on-watch",
   input: WatchChange,
   output: WatchChange,

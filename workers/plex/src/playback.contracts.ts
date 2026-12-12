@@ -1,6 +1,6 @@
 // Playing things on the person's players through their server, recordings, and what Plex's apps
-// do that this worker does not reach yet: each of those still has a function, which refuses with
-// NotOffered naming why and the route planned.
+// do that this worker does not: each of those still has a function, which refuses with NotOffered
+// naming why and the route it needs.
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
 import { NotOffered } from "watching/backend";
@@ -67,7 +67,7 @@ export const seekPlayback = defineFunction({
 
 export const castItem = defineFunction({
   description:
-    "Starts an item from the person's server on one of their players. Not reached yet: fails with NotOffered.",
+    "Starts an item from the person's server on one of their players. Refuses with NotOffered.",
   error: Schema.Union([NotOffered, Failure]),
   id: "plex::playback::cast",
   input: Schema.Struct({
@@ -103,7 +103,7 @@ const Refusal = Schema.Union([NotOffered, Failure]);
 
 export const download = defineFunction({
   description:
-    "Downloads an item's file from the person's server, as Plex's apps do for offline viewing. Not reached yet: fails with NotOffered.",
+    "Downloads an item's file from the person's server, as Plex's apps do for offline viewing. Refuses with NotOffered.",
   error: Refusal,
   id: "plex::items::download",
   input: Schema.Struct({ account, id: PlexId }),
@@ -115,7 +115,7 @@ export const download = defineFunction({
 
 export const liveTvGuide = defineFunction({
   description:
-    "What is on live TV now and next, from the server's tuner or Plex's free channels. Not reached yet: fails with NotOffered.",
+    "What is on live TV now and next, from a tuner on the person's server. Refuses with NotOffered.",
   error: Refusal,
   id: "plex::live-tv::guide",
   input: Schema.Struct({ account }),
@@ -134,7 +134,7 @@ export const liveTvGuide = defineFunction({
 
 export const scheduleRecording = defineFunction({
   description:
-    "Sets the server to record a show or an airing from live TV. Not reached yet: fails with NotOffered.",
+    "Sets the server to record a show or an airing from live TV. Refuses with NotOffered.",
   error: Refusal,
   id: "plex::recordings::schedule",
   input: Schema.Struct({
@@ -149,7 +149,7 @@ export const scheduleRecording = defineFunction({
 
 export const shareLibrary = defineFunction({
   description:
-    "Shares libraries of the person's server with another Plex user, as Plex's apps do. Not reached yet: fails with NotOffered.",
+    "Shares libraries of the person's server with another Plex user, as Plex's apps do. Refuses with NotOffered.",
   error: Refusal,
   id: "plex::libraries::share",
   input: Schema.Struct({

@@ -1,7 +1,7 @@
 // Players and playback through the person's server: Plex's apps send a player's commands to the
 // server with the player named in X-Plex-Target-Client-Identifier, which Plex also takes as a
 // query parameter, so no header of connect's is needed. Recordings from the DVR schedule. And the
-// functions that refuse, each with the route planned.
+// functions that refuse, each naming the route it needs.
 import { Effect, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 import { NotOffered } from "watching/backend";
@@ -122,7 +122,7 @@ export const castItemLive = implement(castItem, () =>
   refuse(
     "playing an item on a player",
     "a player fetches what it is told to play from the server with a token handed to it in the command, and this worker never holds the token.",
-    "connect sending the command with the account's token filled in where the command names it, or a play queue on a player signed in to the same account."
+    "connect sending the command with the account's token filled in where the command names it, or a play queue on a player signed in to the same account"
   )
 );
 
@@ -161,23 +161,23 @@ export const downloadLive = implement(download, () =>
   refuse(
     "downloading an item's file",
     "a film is gigabytes, and connect hands on at most most_answer_megabytes per answer.",
-    "the item's part streamed by connect into iii's storage worker, once connect can stream a download into storage."
+    "the item's part streamed by connect into iii's storage worker, which connect does not do"
   )
 );
 
 export const liveTvGuideLive = implement(liveTvGuide, () =>
   refuse(
     "the live TV guide",
-    "Plex's API has it, but this function is not built yet: it needs a tuner or Plex's free channels set up to prove against.",
-    "the server's /livetv endpoints, through connect as every other call here; no other route is needed."
+    "Plex's API has it for a tuner on the server; this worker does not call it.",
+    "the server's /livetv/dvrs and each DVR's guide provider's /grid endpoints, through connect like every other call here"
   )
 );
 
 export const scheduleRecordingLive = implement(scheduleRecording, () =>
   refuse(
     "scheduling a recording",
-    "the server's DVR schedule takes a recording template that is not built yet.",
-    "the server's /media/subscriptions endpoints, built with the live TV guide."
+    "the server's DVR schedule takes a recording template, which this worker does not write.",
+    "the server's /media/subscriptions endpoints with a recording template, through connect"
   )
 );
 
@@ -185,7 +185,7 @@ export const shareLibraryLive = implement(shareLibrary, () =>
   refuse(
     "sharing libraries with another person",
     "sharing is done at plex.tv, whose sharing API is not on an origin this worker's plex-tv account reaches.",
-    "plex.tv's shared servers API, once connect lets the plex-tv account reach plex.tv as well as its watchlist host."
+    "connect letting the plex-tv account reach plex.tv's shared servers API as well as its watchlist host"
   )
 );
 

@@ -122,10 +122,16 @@ export const correctLive = implement(correct, ({ id, ...correction }) =>
     const log = yield* EvlogLogger;
     log.set({ watching: { corrected: Object.keys(correction), play: id } });
     const sql = yield* SqlClient.SqlClient;
-    // Read and write in one transaction, so a play being recorded meanwhile is not undone.
-    const changed = yield* sql
+    // Read and write in one transaction, so a play being recorded meanwhile is not undone, and
+    // a correction that changes nothing (the same one twice) is not raised.
+    const { before, changed } = yield* sql
       .withTransaction(
-        Effect.flatMap(found(id), (row) => correctPlay(row, correction))
+        Effect.flatMap(found(id), (row) =>
+          Effect.map(correctPlay(row, correction), (after) => ({
+            before: row,
+            changed: after,
+          }))
+        )
       )
       .pipe(
         Effect.mapError((error) =>
@@ -135,7 +141,9 @@ export const correctLive = implement(correct, ({ id, ...correction }) =>
         )
       );
     const event = yield* toEvent(changed).pipe(asUnavailable);
-    yield* raise({ change: "corrected", event });
+    if (JSON.stringify(before) !== JSON.stringify(changed)) {
+      yield* raise({ change: "corrected", event });
+    }
     return event;
   })
 );
@@ -144,8 +152,17 @@ export const forgetLive = implement(forget, ({ id }) =>
   Effect.gen(function* forgetHandler() {
     const log = yield* EvlogLogger;
     log.set({ watching: { play: id } });
-    const row = yield* found(id);
-    yield* forgetPlay(id);
+    const sql = yield* SqlClient.SqlClient;
+    // Read and write in one transaction, so two forgets of one play raise it once.
+    const row = yield* sql
+      .withTransaction(Effect.tap(found(id), () => forgetPlay(id)))
+      .pipe(
+        Effect.mapError((error) =>
+          error instanceof NoSuchPlay || error instanceof HistoryUnavailable
+            ? error
+            : new HistoryUnavailable({ reason: error.message })
+        )
+      );
     const event = yield* toEvent(row).pipe(asUnavailable);
     yield* raise({ change: "forgotten", event });
     return { id };
