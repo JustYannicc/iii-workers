@@ -5,6 +5,7 @@ import type { WideEvent } from "evlog";
 
 import { engineDrain, toEngineLog } from "../src/event-record.ts";
 import { MAX_EVENT_BYTES, prepareEvent } from "../src/event-safe.ts";
+import { isRecord } from "../src/is-record.ts";
 import { at } from "./events.ts";
 
 const event: WideEvent = {
@@ -55,23 +56,89 @@ await test("an event without a valid trace id is still recorded, naming no trace
   assert.equal(log.payload.span_id, undefined);
 });
 
+await test("all-zero ids, as Effect gives with OpenTelemetry off, name no trace", () => {
+  const log = record({
+    ...event,
+    spanId: "0000000000000000",
+    traceId: "00000000000000000000000000000000",
+  });
+  assert.equal(log.payload.trace_id, undefined);
+  assert.equal(log.payload.span_id, undefined);
+});
+
 await test("a fatal event goes to engine::log::error and keeps fatal in its data", () => {
   const log = record({ ...event, level: "fatal" });
   assert.equal(log.functionId, "engine::log::error");
   assert.equal(log.payload.data.level, "fatal");
 });
 
-await test("the drain sends each event as one engine::log call without waiting for an answer", async () => {
+await test("the drain sends each event as one engine::log call without waiting for an answer", () => {
   const calls: unknown[] = [];
-  const drain = engineDrain(async (functionId, payload) => {
-    calls.push({ functionId, payload });
-    await Promise.resolve();
+  const drain = engineDrain({
+    connected: () => true,
+    send: async (functionId, payload) => {
+      calls.push({ functionId, payload });
+      await Promise.resolve();
+    },
   });
   const prepared: WideEvent = { ...event };
   prepareEvent({ event: prepared });
-  await drain({ event: prepared });
+  drain({ event: prepared });
   assert.equal(calls.length, 1);
   assert.deepEqual(calls[0], toEngineLog(prepared));
+});
+
+/** A drain over a link the test opens and closes, and the calls it handed over. */
+const overLink = (limit: number) => {
+  const link = { up: true };
+  const sent: { functionId: string; payload: unknown }[] = [];
+  const drain = engineDrain(
+    {
+      connected: () => link.up,
+      send: async (functionId, payload) => {
+        sent.push({ functionId, payload });
+        await Promise.resolve();
+      },
+    },
+    limit
+  );
+  const emit = (count: number) => {
+    for (let index = 0; index < count; index += 1) {
+      const prepared: WideEvent = { ...event, action: `event-${index}` };
+      prepareEvent({ event: prepared });
+      drain({ event: prepared });
+    }
+  };
+  return { emit, link, sent };
+};
+
+const droppedOf = (call: { payload: unknown } | undefined) => {
+  const data = at(call?.payload, "data");
+  return isRecord(data) ? data["evlog.dropped"] : undefined;
+};
+
+await test("while the connection is down the drain hands over at most its limit, then counts what it drops", () => {
+  const { emit, link, sent } = overLink(3);
+  link.up = false;
+  emit(5);
+  assert.equal(sent.length, 3);
+  link.up = true;
+  emit(2);
+  assert.equal(sent.length, 5);
+  assert.equal(droppedOf(sent[3]), 2);
+  assert.equal(droppedOf(sent[4]), undefined);
+});
+
+await test("each outage gets the whole limit again", () => {
+  const { emit, link, sent } = overLink(2);
+  link.up = false;
+  emit(2);
+  link.up = true;
+  emit(1);
+  link.up = false;
+  emit(2);
+  assert.equal(sent.length, 5);
+  assert.ok(sent.every((call) => droppedOf(call) === undefined));
 });
 
 await test("an event JSON cannot hold becomes an engine::log call anyway", () => {
