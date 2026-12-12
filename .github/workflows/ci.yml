@@ -107,7 +107,7 @@ jobs:
       # The anki worker's tests run Anki's own library and sync server, which uv fetches. Its
       # cache is keyed on anki's lockfile alone: the default pattern searches node_modules too.
       - if: matrix.python
-        uses: astral-sh/setup-uv@v10.4.0
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           cache-dependency-glob: workers/anki/python/requirements.txt
       - if: matrix.python
