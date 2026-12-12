@@ -1,6 +1,6 @@
 // Health's values travel as parameters and rows of the `database` worker's calls, and iii's SDKs
 // copy a call's input and output into the engine's traces unless the process that serves it says
-// not to. Health keeps its own payloads out (private.ts), but the database worker is another
+// not to. Health keeps its own payloads out (`iii-effect/private`), but the database worker is another
 // process. So at start health checks: it sends one query with a random marker as its parameter,
 // reads back the trace of that query, and refuses to serve if the marker is in it.
 import { randomUUID } from "node:crypto";

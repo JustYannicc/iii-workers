@@ -6,6 +6,7 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 
 const entry = new URL("fixtures/private-first.ts", import.meta.url);
 
@@ -16,7 +17,7 @@ const run = (value: string | undefined): string => {
   if (value !== undefined) {
     env.III_DISABLE_TRACE_PAYLOADS = value;
   }
-  return execFileSync(process.execPath, [entry.pathname], {
+  return execFileSync(process.execPath, [fileURLToPath(entry)], {
     encoding: "utf-8",
     env,
   });

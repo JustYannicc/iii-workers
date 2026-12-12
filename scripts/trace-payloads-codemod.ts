@@ -5,12 +5,14 @@
 //   node scripts/trace-payloads-codemod.ts                # every worker, then format
 //   node scripts/trace-payloads-codemod.ts notify home    # those workers
 //   node scripts/trace-payloads-codemod.ts --check        # list what would change; exit 1 if any
-// - A line `process.env.III_DISABLE_TRACE_PAYLOADS ??= "1";` goes, with the comment above it; the
-//   comment moves to the top of src/index.ts, above `import "iii-effect/private";`.
+// - A top-level line `process.env.III_DISABLE_TRACE_PAYLOADS ??= "1";` goes, with the comment
+//   above it; the comment moves to the top of src/index.ts, above `import "iii-effect/private";`.
 // - A module that did nothing else (a `src/private.ts`, perhaps with `payloadsOffTraces`) is
-//   deleted, and every import of it in the worker imports `iii-effect/private` instead.
-// - Anything else that touches the switch is listed for a person to convert, and the script
-//   exits 1: `pnpm check:worker` names the same lines.
+//   deleted, and every import of it in the worker, tests included, imports `iii-effect/private`.
+// - The helper's import goes before every other import of src/index.ts.
+// - Anything else that touches the switch (an indented or conditional line, a read) is listed for
+//   a person to convert, and the script exits 1: `pnpm check:worker` names the same lines. Read
+//   the moved comments afterwards: one written for the line may not fit the import.
 import { execFileSync } from "node:child_process";
 import {
   existsSync,
@@ -30,7 +32,7 @@ const check = args.includes("--check");
 const named = args.filter((arg) => !arg.startsWith("--"));
 
 const SET =
-  /^\s*process\.env(?:\.III_DISABLE_TRACE_PAYLOADS|\[\s*["']III_DISABLE_TRACE_PAYLOADS["']\s*\])\s*(?:\?\?=|\|\|=|=)\s*["'](?:1|true)["'];?\s*$/u;
+  /^process\.env(?:\.III_DISABLE_TRACE_PAYLOADS|\[\s*["']III_DISABLE_TRACE_PAYLOADS["']\s*\])\s*(?:\?\?=|\|\|=|=)\s*["'](?:1|true)["'];?\s*$/u;
 // What gitlab's and obsidian's private modules exported besides the line; the helper has it too.
 const READER =
   /^\/\*\*[^]*?\*\/\s*export const payloadsOffTraces = \(\) =>\s*process\.env\.III_DISABLE_TRACE_PAYLOADS === "1";\s*$/u;
@@ -60,28 +62,53 @@ const onlySetsSwitch = (text: string) => {
   );
 };
 
-/** Every relative module specifier in `text` that resolves to `target`, from `file`. */
-const rewriteImportsOf = (file: string, text: string, target: string) =>
-  text.replaceAll(
-    /(?<quote>["'])(?<spec>\.{1,2}\/[^"'\n]+?\.ts)\k<quote>/gu,
-    (whole, quote: string, spec: string) =>
+/**
+ * `text` with every import of `target` (static, side-effect or dynamic, relative to `file`)
+ * importing the helper instead, and, in a test that reads the entry's source, the entry's
+ * `import "./<target>"` as the text it now has.
+ */
+const rewriteImportsOf = (
+  file: string,
+  text: string,
+  target: string,
+  src: string
+) => {
+  const imports = text.replaceAll(
+    /(?<before>\bfrom\s*|\bimport\s*\(\s*|^\s*import\s*)(?<quote>["'])(?<spec>\.{1,2}\/[^"'\n]+?)\k<quote>/gmu,
+    (whole, before: string, quote: string, spec: string) =>
       path.resolve(path.dirname(file), spec) === target
-        ? `${quote}${HELPER}${quote}`
+        ? `${before}${quote}${HELPER}${quote}`
         : whole
   );
+  if (file.startsWith(`${src}${path.sep}`)) {
+    return imports;
+  }
+  const fromEntry = `./${path.relative(src, target).split(path.sep).join("/")}`;
+  return imports
+    .replaceAll(`import "${fromEntry}"`, HELPER_IMPORT.replace(/;$/u, ""))
+    .replaceAll(`import '${fromEntry}'`, `import '${HELPER}'`);
+};
 
-/** Puts the helper's import, with `comment` above it, before the first import of `text`. */
+/**
+ * Puts the helper's import before the first import of `text`, with the comment it already had and
+ * `comment` above it. An import of it already there moves up with its comment.
+ */
 const withHelperImport = (text: string, comment: readonly string[]) => {
   const lines = text.split("\n");
-  if (lines.some((line) => line.trim() === HELPER_IMPORT)) {
-    return text;
+  const existing = lines.findIndex((line) => line.trim() === HELPER_IMPORT);
+  let block = [...comment];
+  if (existing !== -1) {
+    const start = commentAbove(lines, existing);
+    block = [...lines.slice(start, existing), ...block];
+    lines.splice(start, existing - start + 1);
   }
   const at = lines.findIndex((line) => /^import[\s{"']/u.test(line));
-  const block = [
-    ...(comment.length > 0 ? comment : [DEFAULT_COMMENT]),
-    HELPER_IMPORT,
-  ];
-  lines.splice(at === -1 ? 0 : at, 0, ...block);
+  lines.splice(
+    at === -1 ? 0 : at,
+    0,
+    ...(block.length > 0 ? block : [DEFAULT_COMMENT]),
+    HELPER_IMPORT
+  );
   return lines.join("\n");
 };
 
@@ -103,6 +130,7 @@ const convert = (dir: string): Result => {
   );
   const deleted: string[] = [];
   const moved: string[] = [];
+  let removed = 0;
   for (const [file, text] of files) {
     if (file !== entry && onlySetsSwitch(text)) {
       deleted.push(file);
@@ -116,6 +144,7 @@ const convert = (dir: string): Result => {
     const start = commentAbove(lines, at);
     moved.push(...lines.slice(start, at));
     lines.splice(start, at - start + 1);
+    removed += 1;
     // The blank line the statement stood between.
     if (lines[start] === "" && (start === 0 || lines[start - 1] === "")) {
       lines.splice(start, 1);
@@ -134,11 +163,11 @@ const convert = (dir: string): Result => {
   for (const file of new Set(everyFile)) {
     let text = files.get(file) ?? readFileSync(file, "utf-8");
     for (const gone of deleted) {
-      text = rewriteImportsOf(file, text, gone);
+      text = rewriteImportsOf(file, text, gone, src);
     }
     next.set(file, text);
   }
-  if (deleted.length > 0 || moved.length > 0) {
+  if (deleted.length > 0 || removed > 0) {
     next.set(entry, withHelperImport(next.get(entry) ?? "", moved));
   }
   const changed = [...next].filter(
@@ -178,6 +207,13 @@ const folders =
         name.replace(/^(?:\.\/)?workers\//u, "").replace(/\/$/u, "")
       )
     : readdirSync(path.join(root, "workers"));
+const missing = folders.filter(
+  (folder) => !existsSync(path.join(root, "workers", folder, "src", "index.ts"))
+);
+if (named.length > 0 && missing.length > 0) {
+  console.error(`No worker with a src/index.ts: ${missing.join(", ")}`);
+  process.exit(1);
+}
 const results = folders.map((folder) =>
   convert(path.join(root, "workers", folder))
 );

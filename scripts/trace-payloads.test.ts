@@ -18,6 +18,17 @@ await test("a worker that imports the helper at its entry passes", () => {
   );
 });
 
+await test("an entry that imports the helper for its reader passes too", () => {
+  assert.deepEqual(
+    tracePayloadProblems([
+      entry(
+        'import {\n  payloadsOffTraces,\n} from "iii-effect/private";\nrunMain(worker);'
+      ),
+    ]),
+    []
+  );
+});
+
 await test("a worker that never mentions the switch passes", () => {
   assert.deepEqual(tracePayloadProblems([entry("runMain(worker);")]), []);
 });
@@ -31,6 +42,10 @@ await test("every way of setting or reading the switch by hand is named, with it
     'if (process.env.III_DISABLE_TRACE_PAYLOADS !== "1") {',
     "const { III_DISABLE_TRACE_PAYLOADS } = process.env;",
     'const off = yield* Config.string("III_DISABLE_TRACE_PAYLOADS");',
+    'env.III_DISABLE_TRACE_PAYLOADS ??= "1";',
+    "delete process.env.III_DISABLE_TRACE_PAYLOADS;",
+    'Object.assign(process.env, { III_DISABLE_TRACE_PAYLOADS: "1" });',
+    'Reflect.set(process.env, "III_DISABLE_TRACE_PAYLOADS", "1");',
   ];
   for (const form of forms) {
     const [problem, ...rest] = tracePayloadProblems([
@@ -51,6 +66,9 @@ await test("prose that names the switch is left alone", () => {
           " * set process.env.III_DISABLE_TRACE_PAYLOADS in the database worker",
           'const names = ["III_DISABLE_TRACE_PAYLOADS"];',
           'const hint = "start it with III_DISABLE_TRACE_PAYLOADS=1";',
+          // A child process's own switch, and a comment after code.
+          'spawn(cmd, { env: { ...process.env, III_DISABLE_TRACE_PAYLOADS: "1" } });',
+          "run(); // process.env.III_DISABLE_TRACE_PAYLOADS stays as the helper set it",
         ].join("\n")
       ),
     ]),
