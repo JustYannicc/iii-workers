@@ -1,0 +1,22 @@
+iii: v1
+name: apple-health
+language: javascript
+description: Imports an Apple Health export into the health worker and reads what it has no kind for from the export.
+deploy: bundle
+manifest: package.json
+license: Apache-2.0
+repo: https://github.com/JustYannicc/iii-workers
+tags:
+  - apple-health
+  - health
+  - healthkit
+  - import
+  - sleep
+  - workouts
+  - activity
+  - ecg
+  - audiogram
+  - hrv
+scripts:
+  start: node dist/index.js
+iii_engine_version: ">=0.27.0 <0.28.0"

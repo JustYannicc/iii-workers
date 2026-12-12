@@ -1,0 +1,31 @@
+# Agent permissions for the apple-health worker. First match wins.
+#
+# Reading an import's progress or the export changes nothing, so an agent may call those without
+# approval, as it may call the health layer's own reads. They answer with a person's health data,
+# Me (date of birth, sex, blood type, skin type) among it; a deployment that wants an agent to ask
+# before reading one takes it out of its rules. The refusing functions read nothing.
+# apple-health::import is left out: it writes a person's whole Apple Health history into the
+# health layer. apple-health::imports::cancel is left out: it stops one. An agent's call of either
+# waits for a person's approval. apple-health::on-config-change is the settings reload hook: the
+# engine calls it, agents may not.
+#
+# No process loads this file at runtime: the live policy is the approval-gate configuration
+# entry of the deployment. This file records the posture the worker is written for.
+version: 1
+
+rules:
+  - "!apple-health::on-config-change"
+  - apple-health::imports::get
+  - apple-health::imports::list
+  - apple-health::ecgs::list
+  - apple-health::ecgs::get
+  - apple-health::characteristics::get
+  - apple-health::audiograms::list
+  - apple-health::vision-prescriptions::list
+  - apple-health::hrv-beats::list
+  - apple-health::workout-events::list
+  - apple-health::metadata::list
+  - apple-health::other-records::list
+  - apple-health::workout-routes::list
+  - apple-health::clinical-records::list
+  - apple-health::nested-records::list
