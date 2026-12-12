@@ -199,7 +199,7 @@ A ✔ means `pnpm check:worker` ([#43](https://github.com/JustYannicc/iii-worker
 | Kind       | Rows |
 | ---------- | ---- |
 | same       | 24   |
-| on purpose | 9    |
+| on purpose | 10   |
 | accident   | 21   |
 | rebuilt    | 4    |
 | ours only  | 6    |
@@ -210,6 +210,7 @@ A ✔ means `pnpm check:worker` ([#43](https://github.com/JustYannicc/iii-worker
 | --- | --- | --- | --- | --- |
 | `iii project init -t worker-node` clones `iii-hq/templates`: one worker on the raw SDK, hand-written JSON Schemas, `npm`, `tsx`, no linter. | `pnpm new-worker` / `pnpm new-service` copy `workers/greeter` / `workers/sample-service` and rename them. | on purpose | Effect 4 on `iii-effect`, pnpm, Ultracite and strict TypeScript are decided (AGENTS.md). The 0.27 CLI has no `iii worker init`; `iii project init` scaffolds a project, not a worker in an existing repository. | source, docs |
 | Folder: `iii.worker.yaml`, `README.md`, `package.json`, `src/`, non-empty `tests/`; `skills/SKILL.md` and `iii-permissions.yaml` optional (48 and 49 of 94). | The same, with `skills/SKILL.md` and `iii-permissions.yaml` required, plus `views/` when a function has a view. | same ✔ | Stricter than iii: an agent needs the skill and a person needs the permissions. | source |
+| A worker connects to whatever `III_URL` names, `ws://localhost:49134` when it is unset. | A worker's `dev` loads `scripts/engine-check.ts` first (`node --import`), which refuses any engine but this checkout's scratch engine (`pnpm engine`) unless `III_ALLOW_SHARED_ENGINE=1` is on the command line; `pnpm call` makes the same check. `pnpm check:worker` requires the `--import`; `node scripts/guard-dev.ts` adds it. | on purpose ✔ | A shared engine holds other people's sign-ins and keys: only merged, independently read code goes on one, so proofs of unmerged code must not reach it by a stale `.env`. | source |
 | Each Node worker is its own pnpm project with its own lockfile and `packageManager` pin. | One pnpm workspace for every worker and the shared packages. | on purpose | The workers share `iii-effect` and import each other's contracts (`workspace:*`); `pack-worker` bundles each into one file, so nothing of the workspace reaches the registry. | source |
 | Biome for Node workers; no typecheck in CI. | Ultracite (oxlint, oxfmt), strict `tsc` in CI. | on purpose | Decided (AGENTS.md). | source |
 | Tests: `node --test` on pure helpers (templates), vitest with an in-memory fake client (iii's TS workers). | `node --test` on `testLayer`, iii-effect's in-memory engine. | same ✔ | Same idea: tests run without an engine. iii's SDK ships no fake; ours lives in `iii-effect`. | source |

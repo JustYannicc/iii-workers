@@ -28,18 +28,14 @@ A call that names no account uses the suite's default account, which the facts c
 
 ## Proving a Google worker without a Google account
 
-`live/stand-in.ts` plays connect and Google on an engine of your own: it serves `connect::request`, `connect::accounts::get`, `connect::accounts::list` and `connect::services::register`, and answers each request from a fake of the service's API (`live/fake.ts`: the service id, and an answer per request, in the shapes Google documents). Two accounts, `personal` and `work`, have every faked service on; `STAND_IN_ACCOUNTS=a,b` names others.
+`live/stand-in.ts` plays connect and Google on this worktree's scratch engine (`pnpm engine`): it serves `connect::request`, `connect::accounts::get`, `connect::accounts::list` and `connect::services::register`, and answers each request from a fake of the service's API (`live/fake.ts`: the service id, and an answer per request, in the shapes Google documents). Two accounts, `personal` and `work`, have every faked service on; `STAND_IN_ACCOUNTS=a,b` names others.
 
 ```sh
-# an engine on this machine only: config.yaml
-#   workers:
-#   - name: iii-worker-manager
-#     config: { host: 127.0.0.1, port: 49360 }
-iii -c config.yaml
-export III_URL=ws://127.0.0.1:49360
-node packages/google-suite/live/stand-in.ts workers/<service>/live/fake.ts &
-(cd workers/<service> && node src/index.ts) &
+pnpm engine     # this worktree's scratch engine; writes its III_URL into .env
+node --env-file=.env --import ./scripts/engine-check.ts packages/google-suite/live/stand-in.ts workers/<service>/live/fake.ts &
+pnpm --filter <service> dev &
 pnpm call <service>::<things>::<verb> '{}'
+pnpm engine stop
 ```
 
 It answers as connect does where a worker could tell: a service that did not register, or whose description is not in the `google` suite, is `UnknownService` or `ServiceRejected`; an unknown account is `AccountNotFound` for the suite. A fake's 401 is passed on as an answer: connect's renew-and-retry is not played.

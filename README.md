@@ -147,10 +147,13 @@ Shared code the workers are built on; each is bundled into the workers that use 
 
 ```sh
 pnpm install
-cp .env.example .env               # point III_URL at your engine
+pnpm engine                        # a scratch engine of the pinned iii, on loopback; writes III_URL into .env
 pnpm --filter greeter dev
 pnpm call greeter::greet '{"name":"Ada"}'   # the result, and the call's trace id on stderr
+pnpm engine stop
 ```
+
+`pnpm call` and a worker's `dev` refuse any engine but this checkout's scratch engine; `III_ALLOW_SHARED_ENGINE=1` is for whoever applies merged code to a shared one. `pnpm engine --with <worker>` adds more of iii's stock workers.
 
 A worker on the registry installs into any engine with `iii call compose::add worker=<name>`; its README says what else it needs.
 
