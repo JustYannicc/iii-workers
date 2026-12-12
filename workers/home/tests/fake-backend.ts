@@ -155,6 +155,8 @@ export const flatOf = (): Flat => ({
     state("switch.relay_7", "off"),
     state("cover.driveway", "closed", { name: "Einfahrt" }),
     state("cover.living_blind", "closed", { deviceClass: "blind" }),
+    state("cover.velux", "closed", { deviceClass: "window" }),
+    state("script.goodnight", "off"),
     state("remote.tv", "off"),
     state("remote.opener", "off", { name: "Garage opener" }),
     state("scene.cosy", "unknown"),

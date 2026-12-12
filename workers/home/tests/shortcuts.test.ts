@@ -68,6 +68,7 @@ await test("automations and scripts list with whether they are on", async () => 
     [
       ["fake:script.open_gate", "script", true],
       ["fake:automation.morning", "automation", true],
+      ["fake:script.goodnight", "script", true],
     ]
   );
 });

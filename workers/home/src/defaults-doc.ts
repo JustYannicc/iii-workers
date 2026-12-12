@@ -4,6 +4,7 @@
 import { Schema } from "effect";
 
 import type { Allowed } from "./everyday.ts";
+import { withFloor } from "./floor.ts";
 import { settings } from "./settings.ts";
 
 export const START = "<!-- defaults: written by node scripts/defaults.ts -->";
@@ -44,7 +45,9 @@ const allowedText = (allowed: Allowed): string => {
 
 /** The defaults section, as the README holds it between START and END. */
 export const defaultsMarkdown = () => {
-  const { sensitive } = Schema.decodeUnknownSync(settings.schema)({});
+  const sensitive = withFloor(
+    Schema.decodeUnknownSync(settings.schema)({}).sensitive
+  );
   const everyday = sensitive.everyday.map(({ action, data }) => {
     const keys = Object.entries(data).map(
       ([key, allowed]) => `${key} (${allowedText(allowed)})`
@@ -56,9 +59,9 @@ export const defaultsMarkdown = () => {
     "",
     "- **Everyday, without a person** (`sensitive.everyday`), each with the only data it may carry; anything else needs a person:",
     ...everyday,
-    `- **Actions that always need a person** (\`sensitive.actions\`): ${list(sensitive.actions)}.`,
-    `- **Entities any action on which needs a person** (\`sensitive.entities\`), by entity id, friendly name or device name, case and accents aside: ${list(sensitive.entities)}.`,
-    `- **Device classes** (\`sensitive.deviceClasses\`): ${list(sensitive.deviceClasses)}.`,
+    `- **Actions that always need a person** (the floor in \`src/floor.ts\`, plus \`sensitive.actions\`): ${list(sensitive.actions)}.`,
+    `- **Entities any action on which needs a person** (the floor, plus \`sensitive.entities\`), by entity id, friendly name or device name, case and accents aside: ${list(sensitive.entities)}.`,
+    `- **Device classes** (the floor, plus \`sensitive.deviceClasses\`): ${list(sensitive.deviceClasses)}.`,
     `- **While nobody is home** (\`sensitive.away\`): ${list(sensitive.away)}.`,
     `- **Setpoints** (\`sensitive.setpoint\`, °C, read in each entity's unit): heating ${sensitive.setpoint.heating.min}–${sensitive.setpoint.heating.max}, hot water ${sensitive.setpoint.hotWater.min}–${sensitive.setpoint.hotWater.max}.`,
     `- **Trusted scripts and automations** (\`sensitive.trusted\`): ${sensitive.trusted.length === 0 ? "none" : list(sensitive.trusted)}.`,

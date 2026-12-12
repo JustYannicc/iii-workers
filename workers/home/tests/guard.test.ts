@@ -229,7 +229,112 @@ await test("a backend that reports nothing: a named entity is not judged, so a p
     byName._tag === "Failure" && byName.failure._tag === "Sensitive",
     "script by name"
   );
+  // An area or a device its backend reports nothing in may hold a garage door.
+  const broad = await Promise.all(
+    [{ areas: ["fake:garage"] }, { devices: ["fake:dev-oven"] }].map(
+      async (target) =>
+        await run(call(callAction, { action: "homeassistant.turn_on", target }))
+    )
+  );
+  for (const result of broad) {
+    assert.ok(
+      result._tag === "Failure" &&
+        result.failure._tag === "Sensitive" &&
+        result.failure.matched.includes(
+          "fake: an area or device its backend reported nothing in"
+        ),
+      "area or device"
+    );
+  }
   assert.deepEqual(fake.acted, []);
+});
+
+await test("an area its backend reports nothing in needs a person; one it reports into runs", async () => {
+  const { fake, live } = fakeBackend("fake");
+  const { run } = withHome(live);
+  const empty = await run(
+    call(callAction, {
+      action: "light.turn_on",
+      target: { areas: ["fake:attic"] },
+    })
+  );
+  assert.ok(empty._tag === "Failure" && empty.failure._tag === "Sensitive");
+  const office = await run(
+    call(callAction, {
+      action: "light.turn_on",
+      target: { areas: ["fake:living_room"] },
+    })
+  );
+  assert.equal(office._tag, "Success");
+  assert.deepEqual(
+    fake.acted.map(({ action }) => action),
+    ["light.turn_on"]
+  );
+});
+
+await test("a script runs only through its own verbs; any other verb is the script it names", () => {
+  const goodnight = [reached("script.goodnight")];
+  const trustingGoodnight = { ...rules, trusted: ["b:script.goodnight"] };
+  const scripts = (action: string) =>
+    whatIsSensitive(trustingGoodnight, action, goodnight, false);
+  assert.deepEqual(scripts("script.turn_on"), []);
+  assert.deepEqual(scripts("script.toggle"), []);
+  assert.deepEqual(scripts("script.unlock_front_door"), [
+    "b:script.unlock_front_door",
+  ]);
+  assert.deepEqual(scripts("script.reload"), ["b:script.reload"]);
+  // Named and trusted under its own name, it runs.
+  assert.deepEqual(scripts("script.goodnight"), []);
+  const automation = whatIsSensitive(
+    { ...rules, trusted: ["b:automation.*"] },
+    "automation.reload",
+    [reached("automation.morning")],
+    false
+  );
+  // Trusted under that name too, by the wildcard.
+  assert.deepEqual(automation, []);
+  assert.deepEqual(
+    whatIsSensitive(
+      { ...rules, trusted: ["b:automation.morning"] },
+      "automation.reload",
+      [reached("automation.morning")],
+      false
+    ),
+    ["b:automation.reload"]
+  );
+});
+
+await test("a trusted script's variables hold no template and no entity the target does not name", async () => {
+  const { fake, live } = fakeBackend("fake");
+  const { run } = withHome(live, {
+    settings: { sensitive: { trusted: ["fake:script.goodnight"] } },
+  });
+  const withVariables = async (variables: Record<string, string | number>) =>
+    await run(
+      call(callAction, {
+        action: "script.turn_on",
+        data: { variables },
+        target: { entities: ["fake:script.goodnight"] },
+      })
+    );
+  const [template, foreign, plain] = await Promise.all([
+    withVariables({ who: "{{ states('lock.front_door') }}" }),
+    withVariables({ door: "lock.front_door" }),
+    withVariables({ minutes: 5 }),
+  ]);
+  assert.ok(
+    template._tag === "Failure" && template.failure._tag === "Sensitive",
+    "template"
+  );
+  assert.ok(
+    foreign._tag === "Failure" && foreign.failure._tag === "Sensitive",
+    "foreign entity"
+  );
+  assert.equal(plain._tag, "Success");
+  assert.deepEqual(
+    fake.acted.map(({ action }) => action),
+    ["script.turn_on"]
+  );
 });
 
 await test("a group is judged by its members, reported beside it", () => {
