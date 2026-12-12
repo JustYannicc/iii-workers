@@ -7,7 +7,7 @@
 // Google's reason code (`error.errors[].reason`): a spent quota or a rate limit is QuotaExceeded
 // by that code, whatever its words.
 import { request, ServiceUnavailable } from "connect/contracts";
-import { ServiceRefused } from "connect/service";
+import { ServiceRefused, UnexpectedAnswer } from "connect/service";
 import { Effect, Predicate } from "effect";
 import type { Schema } from "effect";
 import { call } from "iii-effect";
@@ -15,7 +15,13 @@ import { call } from "iii-effect";
 import { spend } from "./budget.ts";
 import { NoChannel, QuotaExceeded } from "./errors.ts";
 import { API, manage, service } from "./service.ts";
-import { Channels, fifties, PlaylistItems, Videos } from "./shapes.ts";
+import {
+  Channels,
+  emptyButNot,
+  fifties,
+  PlaylistItems,
+  VideosRead,
+} from "./shapes.ts";
 
 type Query = Readonly<Record<string, string | number | boolean | undefined>>;
 
@@ -152,11 +158,32 @@ export const write = (
     )
   );
 
-/** Length, live state and the rest of these videos, by id: 1 unit per 50. Unknown ids are left out. */
+/**
+ * An answer missing the part a read needs, or empty though it says it holds something: one that
+ * could not be read, never "none".
+ */
+export const partial = (what: string) =>
+  new UnexpectedAnswer({
+    reason: `YouTube's answer for ${what} was empty though it said it held some.`,
+    service: "youtube",
+  });
+
+/** Pass an answer on only when it is whole; else fail as one that could not be read. */
+export const whole =
+  (what: string) =>
+  <A extends Parameters<typeof emptyButNot>[0]>(answer: A) =>
+    emptyButNot(answer) ? Effect.fail(partial(what)) : Effect.succeed(answer);
+
+/**
+ * Length, live state and the rest of these videos, by id: 1 unit per 50. Unknown ids are left
+ * out; an answer without its items, or empty though it says it holds some, fails.
+ */
 export const videosById = (
   account: string | undefined,
   ids: readonly string[],
-  concurrency: number
+  concurrency: number,
+  /** Also when each stream or premiere started and ended: no more units. */
+  live = false
 ) =>
   Effect.forEach(
     fifties([...new Set(ids)]),
@@ -164,9 +191,14 @@ export const videosById = (
       read(
         account,
         "videos",
-        { id: group.join(","), part: "snippet,contentDetails" },
-        Videos
-      ),
+        {
+          id: group.join(","),
+          part: live
+            ? "snippet,contentDetails,liveStreamingDetails"
+            : "snippet,contentDetails",
+        },
+        VideosRead
+      ).pipe(Effect.flatMap(whole("the videos' details"))),
     { concurrency }
   ).pipe(
     Effect.map(

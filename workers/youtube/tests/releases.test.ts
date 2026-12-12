@@ -3,9 +3,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { Effect } from "effect";
+import { Effect, Predicate } from "effect";
 import { call } from "iii-effect";
-import { stateGet } from "iii-effect/state";
+import { stateGet, stateSet } from "iii-effect/state";
 import { ServiceFailed } from "watching/backend";
 
 import { watching } from "../src/contracts.ts";
@@ -454,4 +454,115 @@ await test("a cursor this worker did not give, or one for another moment, is ref
   assert.equal(elsewhen.code, "bad_cursor");
   assert.match(elsewhen.reason, /2026-11-01/u);
   assert.deepEqual(sent, []);
+});
+
+/** One subscribed channel with two new videos, on the given settings. */
+const channels = (tuned: Parameters<typeof standIn>[1]) =>
+  standIn((request) => {
+    switch (resourceOf(request)) {
+      case "subscriptions": {
+        return ok(page([subscription("UCa")]));
+      }
+      case "channels": {
+        return ok(
+          page([
+            {
+              contentDetails: { relatedPlaylists: { uploads: "UUa" } },
+              id: "UCa",
+            },
+          ])
+        );
+      }
+      case "playlistItems": {
+        // Two new videos: a page of one leaves the walk part way, so only expiry deletes it.
+        return ok(
+          page([
+            entry("a1", "a-new", "2026-12-09T09:00:00Z"),
+            entry("a2", "a-mid", "2026-12-05T09:00:00Z"),
+          ])
+        );
+      }
+      default: {
+        return ok(page([]));
+      }
+    }
+  }, tuned);
+
+await test("a walk found past releases_cache_minutes is deleted and read again, never served", async () => {
+  const since = "2026-12-01T00:00:00Z";
+  // A walk kept long ago, with a video the channels no longer show.
+  const old = {
+    at: 0,
+    items: [
+      {
+        id: "gone",
+        kind: "video",
+        plays_in: "YouTube",
+        service: "youtube",
+        title: "Gone",
+        url: "https://www.youtube.com/watch?v=gone",
+      },
+    ],
+    next: null,
+    page: null,
+    since,
+    walk: "w-old",
+  };
+  const cursor = Buffer.from(
+    JSON.stringify({ given: 0, page: null, since, walk: "w-old" }),
+    "utf-8"
+  ).toString("base64url");
+  // Its cursor is read again from the channels, and the walk kept is the new one.
+  const kept = channels({ releases_cache_minutes: 30 });
+  const read = success(
+    await kept.run(
+      Effect.gen(function* expired() {
+        yield* call(stateSet, {
+          key: "work",
+          scope: RELEASES_SCOPE,
+          value: old,
+        });
+        const answer = yield* call(watching.releases, {
+          cursor,
+          limit: 1,
+          since,
+        });
+        return {
+          answer,
+          stored: yield* call(stateGet, { key: "work", scope: RELEASES_SCOPE }),
+        };
+      })
+    )
+  );
+  assert.deepEqual(
+    read.answer.items.map(({ id }) => id),
+    ["a-new"]
+  );
+  assert.ok(
+    kept.sent.some((request) => resourceOf(request) === "subscriptions")
+  );
+  assert.ok(
+    Predicate.hasProperty(read.stored, "at") &&
+      Predicate.hasProperty(read.stored, "items")
+  );
+  assert.notEqual(read.stored.at, 0, "the walk kept is the new one");
+  assert.ok(Array.isArray(read.stored.items) && read.stored.items.length === 2);
+
+  // With nothing to keep, an expired walk is deleted and nothing takes its place.
+  const none = channels({ releases_cache_minutes: 0 });
+  const stored = success(
+    await none.run(
+      Effect.gen(function* deleted() {
+        yield* call(stateSet, {
+          key: "work",
+          scope: RELEASES_SCOPE,
+          value: old,
+        });
+        const answer = yield* call(watching.releases, { limit: 1, since });
+        assert.notEqual(answer.next_cursor, null, "the walk is part way");
+        return yield* call(stateGet, { key: "work", scope: RELEASES_SCOPE });
+      })
+    )
+  );
+  assert.equal(stored, null);
 });

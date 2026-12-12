@@ -65,3 +65,62 @@ export class QuotaBudgetSpent extends Schema.TaggedError<QuotaBudgetSpent>()(
     return `The budget for YouTube on ${this.day} (Pacific time) is spent: ${this.spent} of ${this.budget} ${this.kind}. Nothing was sent. It resets at midnight Pacific time; ${setting} sets it.`;
   }
 }
+
+/**
+ * The look behind the events could not write the poll's records (its cursor or its due list):
+ * iii's state refused it. Nothing is lost: what the look claimed stays due, and the next look goes
+ * on from the records.
+ */
+export class CursorNotRecorded extends Schema.TaggedError<CursorNotRecorded>()(
+  "CursorNotRecorded",
+  {
+    account: Schema.String,
+    reason: Schema.String.annotate({
+      description: "What iii's state answered.",
+    }),
+  }
+) {
+  override get message() {
+    return `The look at ${this.account}'s subscriptions could not write the poll's records to iii's state (${this.reason}). Nothing is lost: what it claimed stays due, and the next look goes on from the records.`;
+  }
+}
+
+/**
+ * One of the poll's records for an account (its cursor or its due list) no longer reads (written by another version, or changed by
+ * hand). The look raises and records nothing until it is cleared.
+ */
+export class CursorUnreadable extends Schema.TaggedError<CursorUnreadable>()(
+  "CursorUnreadable",
+  {
+    account: Schema.String,
+    key: Schema.String,
+    scope: Schema.String,
+  }
+) {
+  override get message() {
+    return `The poll's record for ${this.account} in iii's state (scope ${this.scope}, key ${this.key}) no longer reads, or is a due list gone from beside its cursor, so the look raises and records nothing. Clear it, and the other of cursor/<account> and due/<account>, with state::delete on that scope; the next look then starts again from what the channels show, raising nothing for what came before, and says first_look.`;
+  }
+}
+
+/**
+ * A call approved by the person names something other than what it does: the video or channel the
+ * id points to is called otherwise than the person read when approving. Nothing was changed.
+ */
+export class NotWhatWasApproved extends Schema.TaggedError<NotWhatWasApproved>()(
+  "NotWhatWasApproved",
+  {
+    approved: Schema.String.annotate({
+      description: "The name the person read when approving.",
+    }),
+    found: Schema.String.annotate({
+      description:
+        "What YouTube calls the video or channel the id points to; empty when none.",
+    }),
+    id: Schema.String,
+  }
+) {
+  override get message() {
+    const found = this.found === "" ? "nothing YouTube has" : `"${this.found}"`;
+    return `${this.id} is ${found}, not "${this.approved}", which the person approved: nothing was changed. Ask again with the name YouTube gives it.`;
+  }
+}

@@ -1,5 +1,5 @@
-// Moving a video within a playlist and reporting a video, on connect's stand-in: what each sends
-// to YouTube, and that neither is sent for an account without a YouTube channel.
+// Moving a video within a playlist, the reasons to report one for, and reporting one, on connect's
+// stand-in: what each sends to YouTube, or, for the held report, that nothing is sent.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
@@ -7,7 +7,7 @@ import { call } from "iii-effect";
 
 import {
   movePlaylistItem,
-  NoChannel,
+  NotOffered,
   reportReasons,
   reportVideo,
   ServiceRefused,
@@ -99,23 +99,16 @@ await test("the reasons to report a video come with their finer reasons", async 
   ]);
 });
 
-await test("reporting a video sends its reason as YouTube (changes), and never without a channel", async () => {
-  const { checks, run, sent } = standIn(noContent);
-  success(await run(call(reportVideo, { id: "v1", reason_id: "S" })));
-  assert.equal(checks.length, 1);
-  assert.deepEqual(sent, [
-    {
-      body: { reasonId: "S", videoId: "v1" },
-      method: "POST",
-      path: "/youtube/v3/videos/reportAbuse",
-      query: {},
-      service: "youtube-manage",
-    },
-  ]);
-  const without = standIn(noContent, {}, { channel: false });
-  const refused = failure(
-    await without.run(call(reportVideo, { id: "v1", reason_id: "S" }))
-  );
-  assert.ok(refused instanceof NoChannel);
-  assert.deepEqual(without.sent, []);
+await test("reporting a video refuses first: NotOffered with its route, no allow spent, nothing sent, not even the channel check", async () => {
+  const { approvals, checks, run, sent } = standIn(noContent);
+  const report = { id: "v1", reason_id: "S" };
+  const fromSession = { metadata: { __harness_session: "s_1" } };
+  approvals.allow(reportVideo, report, "s_1");
+  const refused = failure(await run(call(reportVideo, report, fromSession)));
+  assert.ok(refused instanceof NotOffered);
+  assert.match(refused.route, /Report menu/u);
+  assert.deepEqual(approvals.asked, []);
+  assert.equal(approvals.size, 1);
+  assert.deepEqual(checks, []);
+  assert.deepEqual(sent, []);
 });

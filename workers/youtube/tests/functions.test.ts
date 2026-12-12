@@ -1,5 +1,5 @@
 // The worker's own functions on connect's stand-in: search, videos and their rating, playlists,
-// subscribing, and the history it cannot reach yet.
+// subscribing, and the history only another route reaches.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
@@ -32,6 +32,9 @@ import {
   success,
   entry,
 } from "./fixtures.ts";
+
+/** A call as the agent harness releases it, in the session the person allowed it in. */
+const fromSession = { metadata: { __harness_session: "s_1" } };
 
 await test("search asks for videos, the setting's number unless given, and fills in their length", async () => {
   const { run, sent } = standIn((request) =>
@@ -79,12 +82,21 @@ await test("videos come with how the person rated each", async () => {
   );
 });
 
-await test("rating sends videos.rate as YouTube (changes)", async () => {
-  const { run, sent } = standIn(noContent);
-  success(
-    await run(call(rate, { account: "personal", id: "v1", rating: "dislike" }))
+await test("rating sends videos.rate as YouTube (changes), once the person allowed it", async () => {
+  const { approvals, run, sent } = standIn((request) =>
+    request.method === "GET"
+      ? ok(page([{ id: "v1", snippet: { title: "Mine" } }]))
+      : noContent
   );
-  assert.deepEqual(sent, [
+  const rating = {
+    account: "personal",
+    id: "v1",
+    rating: "dislike" as const,
+    title: "Mine",
+  };
+  approvals.allow(rate, rating, "s_1");
+  success(await run(call(rate, rating, fromSession)));
+  assert.deepEqual(sent.slice(1), [
     {
       account: "personal",
       method: "POST",
@@ -158,18 +170,25 @@ await test("deleting a playlist sends one DELETE", async () => {
 });
 
 await test("subscribing and unsubscribing are by channel; unsubscribing finds the subscription first", async () => {
-  const { checks, run, sent } = standIn((request) =>
-    request.method === "DELETE"
-      ? noContent
-      : ok(
-          request.method === "GET"
-            ? page([{ id: "sub-UCa" }])
-            : subscription("UCa")
-        )
-  );
-  const made = success(await run(call(subscribe, { channel_id: "UCa" })));
+  const { approvals, checks, run, sent } = standIn((request) => {
+    if (request.method === "DELETE") {
+      return noContent;
+    }
+    if (request.method !== "GET") {
+      return ok(subscription("UCa"));
+    }
+    return resourceOf(request) === "channels"
+      ? ok(page([{ id: "UCa", snippet: { title: "A channel" } }]))
+      : ok(page([{ id: "sub-UCa" }]));
+  });
+  const subscribing = { channel_id: "UCa", name: "A channel" };
+  approvals.allow(subscribe, subscribing, "s_1");
+  const made = success(await run(call(subscribe, subscribing, fromSession)));
   assert.equal(made.id, "UCa");
   assert.equal(checks.length, 1);
+  // The channel's name is checked first, then the subscription is made.
+  const [checked] = sent.splice(0, 1);
+  assert.ok(checked !== undefined && resourceOf(checked) === "channels");
   assert.deepEqual(sent[0]?.body, {
     snippet: { resourceId: { channelId: "UCa", kind: "youtube#channel" } },
   });
@@ -192,10 +211,16 @@ await test("removing from the history refuses with the web session route", async
 });
 
 await test("making a playlist or subscribing without a YouTube channel fails before any change is sent", async () => {
-  const { checks, run, sent } = standIn(ok(page([])), {}, { channel: false });
+  const { approvals, checks, run, sent } = standIn(
+    ok(page([])),
+    {},
+    { channel: false }
+  );
+  const subscribing = { channel_id: "UCa", name: "A channel" };
+  approvals.allow(subscribe, subscribing, "s_1");
   for (const result of [
     await run(call(createPlaylist, { title: "Later" })),
-    await run(call(subscribe, { channel_id: "UCa" })),
+    await run(call(subscribe, subscribing, fromSession)),
   ]) {
     assert.ok(result._tag === "Failure" && result.failure instanceof NoChannel);
     assert.match(result.failure.message, /no YouTube channel/u);

@@ -15,7 +15,7 @@ export const Happened = Schema.Struct({
   }),
   account: Schema.String.annotate({
     description:
-      "The connected Google account whose subscriptions it came from.",
+      "The account whose subscriptions it came from, by its label in Connect: never the person's Google name, email or id.",
   }),
   item: Item,
 });

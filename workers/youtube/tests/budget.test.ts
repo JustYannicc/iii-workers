@@ -49,14 +49,27 @@ await test("a call past daily_units is refused before it is sent, and the layer 
 });
 
 await test("a change is 50 units: one that would go past the budget is refused whole", async () => {
-  const { run, sent } = standIn(ok({}), { daily_units: 49 });
+  const { approvals, run, sent } = standIn(
+    ok(page([{ id: "v1", snippet: { title: "Mine" } }])),
+    { daily_units: 49 }
+  );
+  const rating = { id: "v1", rating: "like" as const, title: "Mine" };
+  approvals.allow(rate, rating, "s_1");
   const refused = success(
-    await run(Effect.flip(call(rate, { id: "v1", rating: "like" })))
+    await run(
+      Effect.flip(
+        call(rate, rating, { metadata: { __harness_session: "s_1" } })
+      )
+    )
   );
   assert.ok(refused instanceof QuotaBudgetSpent);
   assert.equal(refused.kind, "units");
   assert.equal(refused.budget, 49);
-  assert.deepEqual(sent, []);
+  // The approved rating reads the video's title (1 unit); the rating itself is never sent.
+  assert.deepEqual(
+    sent.map(({ method, path }) => `${method} ${path}`),
+    ["GET /youtube/v3/videos"]
+  );
 });
 
 await test("searches count against daily_searches, apart from units", async () => {

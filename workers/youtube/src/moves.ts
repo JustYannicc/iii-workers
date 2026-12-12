@@ -1,12 +1,20 @@
-// Moving a video within a playlist, and reporting a video: two changes the Data API makes, each
-// after the channel check (api.ts). https://developers.google.com/youtube/v3/docs/playlistItems/update
+// Moving a video within a playlist, after the channel check (api.ts), and the reasons to report a
+// video for; reporting one is held. https://developers.google.com/youtube/v3/docs/playlistItems/update
 // https://developers.google.com/youtube/v3/docs/videos/reportAbuse
-import { given, ServiceRefused } from "connect/service";
+import { ServiceRefused } from "connect/service";
 import { Effect, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
+import { implementDescription, refusing } from "person-approval";
 
 import { playlistItems, read, requireChannel, write } from "./api.ts";
-import { movePlaylistItem, reportReasons, reportVideo } from "./contracts.ts";
+import {
+  describeReport,
+  movePlaylistItem,
+  reportReasons,
+  reportVideo,
+} from "./contracts.ts";
+import { accountWords } from "./elsewhere.ts";
+import { notOffered } from "./failures.ts";
 import { service } from "./service.ts";
 import { pageOf } from "./shapes.ts";
 
@@ -84,30 +92,35 @@ export const reportReasonsLive = implement(
     )
 );
 
-/** Report the video. 51 units with the channel check. */
-export const reportVideoLive = implement(reportVideo, (input) =>
-  Effect.gen(function* reporting() {
-    yield* requireChannel(input.account);
-    yield* write(
-      input.account,
-      "POST",
-      "videos/reportAbuse",
-      {},
-      given({
-        comments: input.comments,
-        language: input.language,
-        reasonId: input.reason_id,
-        secondaryReasonId: input.secondary_reason_id,
-        videoId: input.id,
-      })
-    );
-    yield* note({ reported: input.reason_id, units: 51 });
-    return {};
-  })
+/**
+ * A report is made in the person's name against someone else's video (onBehalf "sends"): it is
+ * marked for the person's approval of exactly this report (person-approval), and refuses with
+ * NotOffered first, before any approval is asked for or used, so nothing is sent.
+ */
+const REPORTING = {
+  capability: "reporting a video",
+  reason:
+    "This worker sends no reports: a report is a judgement about someone else's video, which the person makes themselves.",
+  route:
+    "YouTube's own app: the video's Report menu, where the person reports it themselves.",
+};
+
+export const reportVideoLive = implement(
+  reportVideo,
+  refusing(reportVideo, () => notOffered(REPORTING))
 );
 
-export const moves = [
-  movePlaylistItemLive,
-  reportReasonsLive,
-  reportVideoLive,
-] as const;
+/** What the person approving a report reads: which video, why, from which account. */
+export const describeReportLive = implementDescription(
+  describeReport,
+  ({
+    account,
+    comments,
+    id,
+    reason_id,
+    secondary_reason_id,
+  }: typeof reportVideo.input.Type) =>
+    `Report YouTube video ${id} for reason ${reason_id}${secondary_reason_id === undefined ? "" : ` (${secondary_reason_id})`} from ${accountWords(account)}${comments === undefined ? "" : `, adding: ${comments}`}`
+);
+
+export const moves = [movePlaylistItemLive, reportReasonsLive] as const;

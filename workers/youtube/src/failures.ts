@@ -99,13 +99,13 @@ export const forLayer =
 export const WEB_SESSION =
   "the signed-in web sessions route: YouTube's own pages, signed in as the person, which call youtubei/v1/browse for Watch Later and history.";
 
-export interface Plan {
+export interface Refusal {
   readonly capability: string;
   readonly reason: string;
   readonly route: string;
 }
 
-export const PLANS = {
+export const ON_ANOTHER_ROUTE = {
   history: {
     capability: "reading the watch history",
     reason:
@@ -134,7 +134,7 @@ export const PLANS = {
       "YouTube's Data API stopped returning and changing Watch Later (playlist WL) in 2016 and 2020.",
     route: WEB_SESSION,
   },
-} as const satisfies Record<string, Plan>;
+} as const satisfies Record<string, Refusal>;
 
 /** What YouTube itself does not do, in its app or its API: no route will. */
 export const IMPOSSIBLE = {
@@ -143,25 +143,36 @@ export const IMPOSSIBLE = {
     reason:
       "YouTube puts a video on the history when it is played, and has no other way to.",
   },
+  like: {
+    capability: "liking a video, or taking a like back, through Liked videos",
+    reason:
+      "A like is an opinion in the person's name that others are shown: it is youtube::videos::rate, which runs only on the person's approval of exactly that rating.",
+  },
   watched: {
     capability: "marking a video watched or not watched",
     reason:
       "YouTube has no such switch: a video counts as watched once it is played, and the only undo is removing it from the history (youtube::history::remove).",
   },
-} as const satisfies Record<string, Omit<Plan, "route">>;
+} as const satisfies Record<string, Omit<Refusal, "route">>;
 
 /** Fail with NotPossible for what YouTube itself does not do, saying so on the wide event. */
-export const impossible = (what: Omit<Plan, "route">) =>
+export const impossible = (what: Omit<Refusal, "route">) =>
   Effect.gen(function* refusing() {
     const log = yield* EvlogLogger;
     log.set({ youtube: { not_possible: what.capability } });
     return yield* Effect.fail(new NotPossible({ ...what, service: "youtube" }));
   });
 
-/** Fail with NotOffered for a capability no route reaches yet, saying so on the wide event. */
-export const refuse = (plan: Plan) =>
+/** NotOffered for a capability only another route reaches, built from what is refused and nothing else. */
+export const notOffered = (refusal: Refusal) =>
+  new NotOffered({ ...refusal, service: "youtube" });
+
+/** Fail with NotOffered for a capability only another route reaches, saying so on the wide event. */
+export const refuse = (refusal: Refusal) =>
   Effect.gen(function* refusing() {
     const log = yield* EvlogLogger;
-    log.set({ youtube: { refused: plan.capability } });
-    return yield* Effect.fail(new NotOffered({ ...plan, service: "youtube" }));
+    log.set({ youtube: { refused: refusal.capability } });
+    return yield* Effect.fail(
+      new NotOffered({ ...refusal, service: "youtube" })
+    );
   });

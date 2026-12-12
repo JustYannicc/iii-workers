@@ -1,4 +1,4 @@
-// How the providers fail, on connect's stand-in: what no route reaches yet, and connect's and
+// How the providers fail, on connect's stand-in: what only another route reaches, and connect's and
 // YouTube's failures as the watching layer's ServiceFailed.
 import assert from "node:assert/strict";
 import { test } from "node:test";

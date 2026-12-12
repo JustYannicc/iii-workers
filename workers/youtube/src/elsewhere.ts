@@ -1,12 +1,19 @@
 // The functions of elsewhere.contracts.ts: each refuses with NotOffered, naming the route that
-// reaches what it does. The three that speak to other people or spend money (`held`) are served
-// under the guard (functions.ts) and refuse first, before any approval is asked for or used
-// (approval.ts).
+// reaches what it does. The calls that send something in the person's name or spend their money
+// (`held`) are marked for the person's approval of exactly that call (person-approval) and refuse
+// first; their describe functions say what each would do, from which account, for how much.
 import { implement } from "iii-effect";
+import { implementDescription, refusing } from "person-approval";
 
 import {
   clearHistory,
   deleteVideo,
+  describeComment,
+  describeDelete,
+  describeMembership,
+  describeSuperChat,
+  describeUpdate,
+  describeUpload,
   dontRecommend,
   homeFeed,
   joinMembership,
@@ -22,7 +29,7 @@ import {
   updateVideo,
   uploadVideo,
 } from "./elsewhere.contracts.ts";
-import { refuse, WEB_SESSION } from "./failures.ts";
+import { notOffered, refuse, WEB_SESSION } from "./failures.ts";
 
 // Under a person's sign-in the Data API reads comments only with this scope, which also allows
 // posting, editing and deleting comments and captions; the worker does not ask for it.
@@ -36,12 +43,13 @@ const PUBLISHING =
 const NOT_PUBLISHING =
   "This worker reads and keeps what a person watches; it does not publish or change their own videos.";
 
-const refusing = (capability: string, reason: string, route: string) => () =>
-  refuse({ capability, reason, route });
+const onAnotherRoute =
+  (capability: string, reason: string, route: string) => () =>
+    refuse({ capability, reason, route });
 
 export const listMembershipsLive = implement(
   listMemberships,
-  refusing(
+  onAnotherRoute(
     "listing the person's channel memberships",
     "YouTube's API lists a channel's members to its owner only, never a member's own memberships.",
     WEB_SESSION
@@ -50,7 +58,7 @@ export const listMembershipsLive = implement(
 
 export const setBellLive = implement(
   setBell,
-  refusing(
+  onAnotherRoute(
     "setting the bell on a subscription",
     "YouTube's API has no notification setting for a subscription.",
     WEB_SESSION
@@ -59,7 +67,7 @@ export const setBellLive = implement(
 
 export const homeFeedLive = implement(
   homeFeed,
-  refusing(
+  onAnotherRoute(
     "reading the home feed",
     "YouTube's API has had no recommendations for a person since 2016.",
     WEB_SESSION
@@ -68,7 +76,7 @@ export const homeFeedLive = implement(
 
 export const notInterestedLive = implement(
   notInterested,
-  refusing(
+  onAnotherRoute(
     "telling YouTube a video is not interesting",
     "YouTube's API has no feedback on recommendations; the home feed's own menu sends it.",
     WEB_SESSION
@@ -77,7 +85,7 @@ export const notInterestedLive = implement(
 
 export const dontRecommendLive = implement(
   dontRecommend,
-  refusing(
+  onAnotherRoute(
     "telling YouTube not to recommend a channel",
     "YouTube's API has no feedback on recommendations; the home feed's own menu sends it.",
     WEB_SESSION
@@ -86,7 +94,7 @@ export const dontRecommendLive = implement(
 
 export const listNotificationsLive = implement(
   listNotifications,
-  refusing(
+  onAnotherRoute(
     "reading the person's notifications",
     "YouTube's API has no notifications.",
     WEB_SESSION
@@ -95,7 +103,7 @@ export const listNotificationsLive = implement(
 
 export const listCommentsLive = implement(
   listComments,
-  refusing(
+  onAnotherRoute(
     "reading a video's comments",
     "Under a person's sign-in, YouTube's API reads comments only with a scope that also allows writing them, which this worker does not ask for.",
     FORCE_SSL
@@ -104,7 +112,7 @@ export const listCommentsLive = implement(
 
 export const pauseHistoryLive = implement(
   pauseHistory,
-  refusing(
+  onAnotherRoute(
     "pausing or resuming the watch history",
     "YouTube's API cannot read or change the watch history.",
     WEB_SESSION
@@ -113,7 +121,7 @@ export const pauseHistoryLive = implement(
 
 export const clearHistoryLive = implement(
   clearHistory,
-  refusing(
+  onAnotherRoute(
     "clearing the watch history",
     "YouTube's API cannot read or change the watch history.",
     WEB_SESSION
@@ -122,63 +130,141 @@ export const clearHistoryLive = implement(
 
 export const savePlaylistLive = implement(
   savePlaylist,
-  refusing(
+  onAnotherRoute(
     "saving someone else's playlist to the library",
     "YouTube's API keeps no library of others' playlists.",
     WEB_SESSION
   )
 );
 
+// The person's own videos are seen by others (onBehalf "sends"): marked for the person's approval
+// of exactly that call, and each refuses first, as this worker does not publish.
 export const uploadVideoLive = implement(
   uploadVideo,
-  refusing("uploading a video", NOT_PUBLISHING, PUBLISHING)
+  refusing(uploadVideo, () =>
+    notOffered({
+      capability: "uploading a video",
+      reason: NOT_PUBLISHING,
+      route: PUBLISHING,
+    })
+  )
+);
+
+export const describeUploadLive = implementDescription(
+  describeUpload,
+  ({ account, privacy, title }: typeof uploadVideo.input.Type) =>
+    `Upload a video titled ${title} to the YouTube channel of ${accountWords(account)}, ${privacy ?? "private"}`
 );
 
 export const updateVideoLive = implement(
   updateVideo,
-  refusing(
-    "changing one of the person's own videos",
-    NOT_PUBLISHING,
-    PUBLISHING
+  refusing(updateVideo, () =>
+    notOffered({
+      capability: "changing one of the person's own videos",
+      reason: NOT_PUBLISHING,
+      route: PUBLISHING,
+    })
   )
+);
+
+export const describeUpdateLive = implementDescription(
+  describeUpdate,
+  ({ account, id, privacy, title }: typeof updateVideo.input.Type) =>
+    `Change YouTube video ${id} of ${accountWords(account)}${title === undefined ? "" : `, titled ${title}`}${privacy === undefined ? "" : `, made ${privacy}`}`
 );
 
 export const deleteVideoLive = implement(
   deleteVideo,
-  refusing(
-    "deleting one of the person's own videos",
-    NOT_PUBLISHING,
-    PUBLISHING
+  refusing(deleteVideo, () =>
+    notOffered({
+      capability: "deleting one of the person's own videos",
+      reason: NOT_PUBLISHING,
+      route: PUBLISHING,
+    })
   )
+);
+
+export const describeDeleteLive = implementDescription(
+  describeDelete,
+  ({ account, id }: typeof deleteVideo.input.Type) =>
+    `Delete YouTube video ${id} from the channel of ${accountWords(account)}`
 );
 
 // Held: no route reaches them, so each refuses before any approval is asked for or used.
 
+/** The account a call acts for, as the person approving it reads it. */
+export const accountWords = (account: string | undefined) =>
+  account === undefined ? "the default account" : `account ${account}`;
+
+// Each call that sends or spends refuses first, with its route, before anything is asked of
+// approval-gate: no approval is requested or spent on a call that cannot run.
+const COMMENTING = {
+  capability: "posting a comment",
+  reason:
+    "Under a person's sign-in, YouTube's API posts comments only with a scope this worker does not ask for.",
+  route: FORCE_SSL,
+};
+
 export const postCommentLive = implement(
   postComment,
-  refusing(
-    "posting a comment",
-    "Under a person's sign-in, YouTube's API posts comments only with a scope this worker does not ask for.",
-    FORCE_SSL
-  )
+  refusing(postComment, () => notOffered(COMMENTING))
 );
+
+/** What the person approving a comment reads: where, from which account, the words. */
+export const describeCommentLive = implementDescription(
+  describeComment,
+  ({ account, text, video_id }: typeof postComment.input.Type) =>
+    `Post a comment on YouTube video ${video_id} from ${accountWords(account)}, for everyone to read: ${text}`
+);
+
+const JOINING = {
+  capability: "joining a channel's paid membership",
+  reason:
+    "YouTube's API cannot join one; the person confirms the payment in Google's own dialog.",
+  route: WEB_SESSION,
+};
 
 export const joinMembershipLive = implement(
   joinMembership,
-  refusing(
-    "joining a channel's paid membership",
-    "YouTube's API cannot join one; the person confirms the payment in Google's own dialog.",
-    WEB_SESSION
-  )
+  refusing(joinMembership, () => notOffered(JOINING))
 );
+
+/** What the person approving a membership reads: which channel and tier, from which account, for how much. */
+export const describeMembershipLive = implementDescription(
+  describeMembership,
+  ({
+    account,
+    amount,
+    channel_id,
+    currency,
+    tier,
+  }: typeof joinMembership.input.Type) =>
+    `Join the ${tier} membership of YouTube channel ${channel_id} from ${accountWords(account)}, for ${amount} ${currency} a month`
+);
+
+const PAYING = {
+  capability: "sending a Super Chat",
+  reason:
+    "YouTube's API cannot send a paid message; the person confirms the payment in Google's own dialog.",
+  route: WEB_SESSION,
+};
 
 export const superChatLive = implement(
   superChat,
-  refusing(
-    "sending a Super Chat",
-    "YouTube's API cannot send a paid message; the person confirms the payment in Google's own dialog.",
-    WEB_SESSION
-  )
+  refusing(superChat, () => notOffered(PAYING))
+);
+
+/** What the person approving a Super Chat reads: where, from which account, how much, the words. */
+export const describeSuperChatLive = implementDescription(
+  describeSuperChat,
+  ({
+    account,
+    amount,
+    currency,
+    text,
+    video_id,
+  }: typeof superChat.input.Type) =>
+    `Send a Super Chat of ${amount} ${currency} in the live chat of YouTube video ${video_id} from ${accountWords(account)}, saying: ${text}`
 );
 
 export const elsewhere = [
@@ -192,14 +278,20 @@ export const elsewhere = [
   pauseHistoryLive,
   clearHistoryLive,
   savePlaylistLive,
-  uploadVideoLive,
-  updateVideoLive,
-  deleteVideoLive,
 ] as const;
 
-/** Speaks to other people or spends money: served under the guard. */
+/** Sends in the person's name or spends their money: marked for the person's approval; refuses first. */
 export const held = [
   postCommentLive,
+  describeCommentLive,
   joinMembershipLive,
+  describeMembershipLive,
   superChatLive,
+  describeSuperChatLive,
+  uploadVideoLive,
+  describeUploadLive,
+  updateVideoLive,
+  describeUpdateLive,
+  deleteVideoLive,
+  describeDeleteLive,
 ] as const;

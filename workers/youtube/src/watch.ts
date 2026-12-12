@@ -1,88 +1,100 @@
-/* oxlint-disable no-redeclare -- a schema and its type share a name. */
 // The look behind youtube::on-upload and youtube::on-live: every `check_every_minutes`, walk each
 // watched account's subscribed channels (walk.ts), read the details of what is new and of what was
-// to go live, and raise an event per change. What the last look saw is the poll's cursor, kept in
-// iii's state. A look raises first and then records what it raised by compare-and-set, so an event
-// is raised at least once, never lost: a look that stops between the two, or whose record loses
-// to another copy's, is raised again by a later look. Every raise of one thing carries the same
-// event_id (youtube:<account>:upload:<video> or youtube:<account>:live:<video>), on which a
-// subscriber drops what it already had. The first look at an account only records what is there.
+// to go live, and raise an event per change. What the last look saw is the poll's cursor, and what
+// is to be raised again its due list, two records in iii's state (cursor.ts says in what order
+// they are written). Each raise follows its own claim on the due list, and the look records what
+// it raised afterwards, each by compare-and-set, so an event is raised at least once: a look that
+// stops part way, or whose record loses to another copy's, leaves what it claimed due for a later
+// look, and a raise that fails is tried again by the next.
+// Every raise of one thing carries the same event_id (raise.ts), on which a subscriber drops what
+// it already had. What a look found and what it records is decided in found.ts: each channel's
+// first read is its starting point, and only what was raised is recorded as seen. What cannot be
+// raised, or is given up after the bound on tries (cursor.ts), is said on the wide event with a
+// code, under youtube.looks.<name>.
 //
 // Quota per look and account: 1 (the channel check) + 1 per 50 subscriptions + 1 per 50 channels
-// + 1 per channel + 1 per 50 videos new or waiting to go live. About 106 units for 100 channels.
-import { Clock, Effect, Result, Schema } from "effect";
-import { call, EvlogLogger, implement } from "iii-effect";
-import { cronForInterval, schedule } from "iii-effect-adapters/schedule";
-import { stateGet, stateSwap } from "iii-effect/state";
+// + 1 per channel + 1 per 50 videos new, waiting to go live, or due to raise again. About 105
+// units for 100 channels. The due list keeps ids only, so titles stay out of state, and each look
+// reads their details again: a full list at most_due 1,000 adds 20 units a look.
+import { Clock, Effect } from "effect";
+import { EvlogLogger } from "iii-effect";
+import type { Item } from "watching/backend";
 
 import { accountUsed, requireChannel, videosById } from "./api.ts";
 import { asLook } from "./budget.ts";
-import { onLive, onUpload } from "./events.contracts.ts";
+import { codesOf } from "./codes.ts";
+import {
+  Copy,
+  Cursors,
+  readRecords,
+  recordsFor,
+  waitingFor,
+  WATCH_SCOPE,
+} from "./cursor.ts";
+import { CursorNotRecorded, CursorUnreadable } from "./errors.ts";
+import {
+  heldCursor,
+  NOTHING_SEEN,
+  nextSeen,
+  sortOut,
+  whatToAsk,
+} from "./found.ts";
+import { newOrder, newShare, planRaises, raisePlanned } from "./raise.ts";
 import { settings } from "./settings.ts";
-import { itemOfVideo, videoIdOf } from "./shapes.ts";
-import type { VideoAnswer } from "./shapes.ts";
+import { itemOfEntry, itemOfVideo } from "./shapes.ts";
+import type { PlaylistItemAnswer } from "./shapes.ts";
 import { walkUploads } from "./walk.ts";
 
-export const WATCH_SCOPE = "youtube.watch";
+export { Cursors, MOST_TRIES, WATCH_SCOPE } from "./cursor.ts";
 
 // What a look reads of each channel: its newest uploads. One unit whatever the number.
 const PER_CHANNEL = 10;
-// The videos remembered per account, so one seen stays seen while it is among a channel's newest.
-const MOST_SEEN = 5000;
+/** Where a look's codes go on the wide event: the name in watch_accounts, or `default`. */
+export const lookKey = (name: string) => name || "default";
 
-const Seen = Schema.Struct({
-  checked_at: Schema.String,
-  live: Schema.Array(Schema.String),
-  seen: Schema.Array(Schema.String),
-  upcoming: Schema.Array(Schema.String),
-});
-type Seen = typeof Seen.Type;
-
-/**
- * What a look found, by what YouTube says of each video: newly live (on-live once), waiting to go
- * live (looked at again next time), or a new upload (on-upload) that was never seen live.
- */
-const sortOut = (
-  asked: readonly string[],
-  fresh: readonly string[],
-  was: Seen,
-  details: ReadonlyMap<string, VideoAnswer>
-) => {
-  const wasLive = new Set(was.live);
-  const isFresh = new Set(fresh);
-  const uploads: string[] = [];
-  const lives: string[] = [];
-  const upcoming: string[] = [];
-  for (const id of asked) {
-    const state = details.get(id)?.snippet?.liveBroadcastContent;
-    if (state === "live" && !wasLive.has(id)) {
-      lives.push(id);
-    } else if (state === "upcoming") {
-      upcoming.push(id);
-    } else if (state !== "live" && isFresh.has(id) && !wasLive.has(id)) {
-      uploads.push(id);
-    }
-  }
-  return { lives, upcoming, uploads };
+/** When an entry's video came out, in ms: its own time, else the entry's; unknown, the oldest. */
+const publishedOf = (entry: PlaylistItemAnswer | undefined) => {
+  const at = Date.parse(
+    entry?.contentDetails?.videoPublishedAt ?? entry?.snippet.publishedAt ?? ""
+  );
+  return Number.isNaN(at) ? Number.NEGATIVE_INFINITY : at;
 };
-
-/** The id an event keeps however often it is raised: one per account, kind and video. */
-export const eventId = (
-  account: string,
-  kind: "upload" | "live",
-  video: string
-) => `youtube:${account}:${kind}:${video}`;
 
 /** Look at one account's subscriptions; raise what changed since the last look. */
 export const checkAccount = (name: string) =>
   Effect.gen(function* check() {
     const log = yield* EvlogLogger;
-    const { concurrency, releases_most_channels } = yield* settings.get;
+    const cursors = yield* Cursors;
+    const {
+      concurrency,
+      most_due,
+      raises_for_new_percent,
+      raises_per_look,
+      releases_most_channels,
+    } = yield* settings.get;
     const account = name === "" ? undefined : name;
     const label = yield* accountUsed(account);
-    const key = `cursor/${label}`;
-    const stored: unknown = yield* call(stateGet, { key, scope: WATCH_SCOPE });
-    const before = Schema.decodeUnknownOption(Seen)(stored);
+    const read = yield* readRecords(cursors, label);
+    const { seen: before } = read.cursor;
+    const { record: dueRecord } = read.due;
+    const { unreadable } = read;
+    // A record that no longer reads (another version wrote it, or it was changed by hand), or a due
+    // list cleared from beside its cursor, stops the look, raising and recording nothing, until
+    // both are cleared.
+    if (unreadable !== undefined) {
+      log.set({
+        youtube: {
+          looks: {
+            [lookKey(name)]: { account: label, problem: "cursor_unreadable" },
+          },
+        },
+      });
+      return yield* new CursorUnreadable({
+        account: label,
+        key: unreadable,
+        scope: WATCH_SCOPE,
+      });
+    }
     yield* requireChannel(account);
     const walked = yield* walkUploads({
       account,
@@ -91,140 +103,160 @@ export const checkAccount = (name: string) =>
       page: undefined,
       perChannel: PER_CHANNEL,
     });
-    const ids = [
-      ...new Set(walked.entries.flatMap((entry) => videoIdOf(entry) ?? [])),
-    ];
-    const was: Seen =
-      before._tag === "Some"
-        ? before.value
-        : { checked_at: "", live: [], seen: [], upcoming: [] };
-    const seen = new Set(was.seen);
-    const fresh = ids.filter((id) => !seen.has(id));
-    const asked = [...new Set([...fresh, ...was.upcoming])];
-    const details = yield* videosById(account, asked, concurrency);
-    const { lives, upcoming, uploads } = sortOut(asked, fresh, was, details);
-    const wasLive = new Set(was.live);
-    const now: Seen = {
-      checked_at: new Date(yield* Clock.currentTimeMillis).toISOString(),
-      // Still live: so a stream raises on-live once, and no on-upload when it ends.
-      live: ids.filter(
-        (id) =>
-          details.get(id)?.snippet?.liveBroadcastContent === "live" ||
-          (wasLive.has(id) && !details.has(id))
-      ),
-      seen: [...fresh, ...was.seen].slice(0, MOST_SEEN),
-      upcoming,
+    const was = before._tag === "Some" ? before.value : NOTHING_SEEN;
+    const due = dueRecord.retry;
+    const look = whatToAsk(
+      was,
+      due,
+      walked.read,
+      walked.channelOf,
+      PER_CHANNEL
+    );
+    const { asked, entries } = look;
+    // A video whose answer does not say whether it is live is one YouTube gave no details for.
+    const details = new Map(
+      [...(yield* videosById(account, asked, concurrency, true))].filter(
+        ([, video]) => video.snippet?.liveBroadcastContent !== undefined
+      )
+    );
+    // This copy's memory: what it counted, and what has waited, per account.
+    const copy = yield* Copy;
+    const wait = waitingFor(label, copy);
+    const found = sortOut(
+      look,
+      was,
+      due,
+      details,
+      (id) => walked.skipped > 0 && wait.may(id)
+    );
+    const nowMs = yield* Clock.currentTimeMillis;
+    // A video whose details YouTube left out is raised with what its playlist entry shows, when
+    // the entry names the video's channel: YouTube's stand-ins ("Private video", "Deleted video")
+    // name none, and leave nothing to raise.
+    const itemOf = (id: string): Item | undefined => {
+      const video = details.get(id);
+      if (video !== undefined) {
+        return itemOfVideo(video);
+      }
+      const entry = entries.get(id);
+      return entry?.snippet.videoOwnerChannelId === undefined
+        ? undefined
+        : itemOfEntry(entry, id);
     };
-    // Raise first, then record what was raised: a look that stops between the two (a crash, a
-    // copy whose record lost the race) leaves the cursor where it was, so the next look raises
-    // the same things again, under the same event_id. At least once, never lost.
     const first = before._tag === "None";
-    const raised = { live: 0, uploads: 0 };
-    if (!first) {
-      for (const id of uploads) {
-        const video = details.get(id);
-        if (video !== undefined) {
-          yield* call(onUpload, {
-            account: label,
-            event_id: eventId(label, "upload", id),
-            item: itemOfVideo(video),
-          });
-          raised.uploads += 1;
-        }
-      }
-      for (const id of lives) {
-        const video = details.get(id);
-        if (video !== undefined) {
-          yield* call(onLive, {
-            account: label,
-            event_id: eventId(label, "live", id),
-            item: itemOfVideo(video),
-          });
-          raised.live += 1;
-        }
-      }
+    const records = recordsFor({ cursors, label, read });
+    // A full due list holds the look: it raises only what is due, and records nothing new.
+    const held = due.length >= most_due;
+    // A first look and a held one raise only what is due: nothing new for a first look, but what
+    // a due list kept when the cursor alone was cleared is still raised, never dropped unsaid.
+    const lookingAt =
+      first || held ? { ...found, lives: [], uploads: [] } : found;
+    const order = newOrder(walked.read, publishedOf);
+    const plan = planRaises({
+      // Each channel in its list's order, channels taken by which next video came out first.
+      rank: (id) => order.get(id) ?? Number.NEGATIVE_INFINITY,
+      // Only a video whose entry is gone may come back with a channel that was skipped.
+      canWait: (id) => walked.skipped > 0 && !entries.has(id) && wait.may(id),
+      found: lookingAt,
+      itemOf,
+      label,
+      perLook: raises_per_look,
+      forNew: newShare(raises_per_look, raises_for_new_percent),
+      room: most_due,
+    });
+    // What this look gives up is said before any write: one that lands and whose look is then
+    // stopped (its call's timeout) still has it said, at least once, never zero.
+    if (plan.givenUp.length > 0) {
+      log.set({
+        youtube: {
+          looks: { [lookKey(name)]: { account: label, gave_up: plan.givenUp } },
+        },
+      });
     }
-    const { swapped } = yield* call(stateSwap, {
-      ...(stored === null || stored === undefined ? {} : { expected: stored }),
-      key,
-      scope: WATCH_SCOPE,
-      value: now,
+    // Each raise follows its own claim: the event's try, taken on the due list by compare-and-set
+    // right before it is raised.
+    const {
+      again,
+      raised: counts,
+      unclaimed,
+    } = yield* raisePlanned({
+      claim: records.claim,
+      fromEntry: (id) => !details.has(id),
+      itemOf,
+      label,
+      plan,
     });
-    log.set({
-      youtube: {
-        account: label,
+    const { missing_details, raise_failed, ...raised } = counts;
+    // Held, the cursor stays as it was but for what left the due list.
+    // What left the due list this look: raised and landed, given up, or nothing to raise it with.
+    const stillDue = new Set(again.map(({ id }) => id));
+    const left = [...plan.raise, ...plan.dropped].flatMap(({ id }) =>
+      stillDue.has(id) || unclaimed.has(id) ? [] : [id]
+    );
+    const heldNow = left.length > 0 ? heldCursor(was, left) : undefined;
+    const now = held
+      ? heldNow
+      : nextSeen({
+          again,
+          channelOf: walked.channelOf,
+          checkedAt: new Date(nowMs).toISOString(),
+          details,
+          look,
+          read: walked.read,
+          skipped: walked.skippedChannels,
+          upcoming: found.upcoming,
+          was,
+          left,
+          withheld: new Set([...plan.withheld, ...plan.deferred, ...unclaimed]),
+        });
+    const swapped = yield* records.record({ cursor: now, due: again });
+    // A write that failed outright (the state worker refusing) counts as not recorded, like one
+    // that lost the race, and is said on the wide event.
+    const swapFailure = records.refusal();
+    wait.keep([
+      ...(swapped && now !== undefined ? now : was).upcoming,
+      ...records.due().map(({ id }) => id),
+    ]);
+    // Keyed by the name in watch_accounts: every account's look writes into the schedule's one
+    // wide event, and a look that fails adds `failed` under the same key.
+    const summary = {
+      account: label,
+      first,
+      moved: swapped,
+      raised,
+      units: 1 + walked.units + Math.ceil(asked.length / 50),
+      ...codesOf({
+        beyond: look.beyond,
+        more: plan.later.length + plan.deferred.size,
+        // A held look says how many were due as it began, even when it drained them all; a look
+        // that kept new ones back, how many it took on: the list was full either way.
+        due: Math.max(
+          held ? due.length : 0,
+          plan.withheld.size > 0
+            ? plan.raise.length +
+                plan.waiting.length +
+                plan.dropped.length +
+                plan.later.length
+            : 0
+        ),
         first,
-        moved: swapped,
-        raised,
-        units: 1 + walked.units + Math.ceil(asked.length / 50),
-      },
-    });
-    return { first, moved: swapped, ...raised };
+        // Said again here, with the look's other codes.
+        gaveUp: plan.givenUp,
+        missing_details,
+        not_raised: plan.notRaised + found.unknown,
+        raise_failed,
+        record_failed: swapFailure,
+        skipped: walked.skipped,
+      }),
+    };
+    log.set({ youtube: { looks: { [lookKey(name)]: summary } } });
+    // A write iii's state refused (not one lost to another copy's) fails the look with its code.
+    if (swapFailure !== undefined) {
+      return yield* new CursorNotRecorded({
+        account: label,
+        reason: swapFailure,
+      });
+    }
+    return { ...raised, first, moved: swapped };
     // Every request of a look counts against its share of the day's units.
   }).pipe(asLook);
-
-/**
- * The schedule fires every five minutes; a look runs when `check_every_minutes` has passed since
- * the last one, which one copy claims by compare-and-set, so the interval is a setting that
- * changes without a restart and two copies do not both look.
- */
-export const watch = schedule(
-  {
-    cron: Result.getOrThrow(cronForInterval("5 minutes")),
-    description:
-      "Looks at the watched accounts' subscribed channels for new uploads and live streams, and raises youtube::on-upload and youtube::on-live.",
-    id: "youtube::watch",
-  },
-  ({ manual }) =>
-    Effect.gen(function* tick() {
-      const log = yield* EvlogLogger;
-      const { check_every_minutes, watch_accounts } = yield* settings.get;
-      if (check_every_minutes === 0 && !manual) {
-        log.set({ youtube: { skipped: "off" } });
-        return;
-      }
-      const last: unknown = yield* call(stateGet, {
-        key: "looked",
-        scope: WATCH_SCOPE,
-      });
-      const lastAt = typeof last === "string" ? Date.parse(last) : 0;
-      const nowMs = yield* Clock.currentTimeMillis;
-      if (!manual && nowMs - lastAt < check_every_minutes * 60_000 - 30_000) {
-        log.set({ youtube: { skipped: "not due" } });
-        return;
-      }
-      const { swapped } = yield* call(stateSwap, {
-        ...(last === null || last === undefined ? {} : { expected: last }),
-        key: "looked",
-        scope: WATCH_SCOPE,
-        value: new Date(nowMs).toISOString(),
-      });
-      if (!swapped) {
-        log.set({ youtube: { skipped: "another copy looks" } });
-        return;
-      }
-      const names = watch_accounts.length === 0 ? [""] : watch_accounts;
-      // One account failing (signed out, the budget spent) is told on the wide event; the others
-      // are still looked at.
-      yield* Effect.forEach(
-        names,
-        (name) =>
-          checkAccount(name).pipe(
-            Effect.catch((error) =>
-              Effect.sync(() => {
-                log.set({
-                  youtube: { [`failed_${name || "default"}`]: String(error) },
-                });
-              })
-            )
-          ),
-        { discard: true }
-      );
-    })
-);
-
-// The events are raised by calling them: these are what an observer is handed.
-export const onUploadLive = implement(onUpload, (event) =>
-  Effect.succeed(event)
-);
-export const onLiveLive = implement(onLive, (event) => Effect.succeed(event));

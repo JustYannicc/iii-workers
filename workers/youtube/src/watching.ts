@@ -1,7 +1,9 @@
 // YouTube behind the watching layer: the ten operations of `backendContracts("youtube")`. Each
 // is one or a few Data API requests through connect; what the API cannot reach fails with
-// NotOffered and the route that reaches it. Liked videos is a list whose adding and removing is liking
-// and taking the like back, as in YouTube's own app.
+// NotOffered and the route that reaches it. Liked videos is read as a list; adding to it or
+// removing from it would be liking or taking a like back, an opinion in the person's name, so the
+// layer refuses it with NotPossible and points to youtube::videos::rate, which runs only on the
+// person's approval.
 import { Effect } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 import { versionLive } from "watching/backend";
@@ -15,7 +17,6 @@ import {
   read,
   upTo,
   videosById,
-  rate,
   requireChannel,
   write,
 } from "./api.ts";
@@ -25,7 +26,7 @@ import {
   impossible,
   IMPOSSIBLE,
   notFound,
-  PLANS,
+  ON_ANOTHER_ROUTE,
   refuse,
 } from "./failures.ts";
 import { releasesLive, subscriptionsLive } from "./releases.ts";
@@ -35,7 +36,6 @@ import {
   itemOfVideo,
   listOfPlaylist,
   Playlists,
-  RatingAnswer,
   playlistUrl,
   Videos,
   videoIdOf,
@@ -48,8 +48,9 @@ export const WATCH_LATER = "WL";
 export const HISTORY = "HL";
 
 const fixedLists: readonly List[] = [
+  // Read here; liking is youtube::videos::rate, on the person's approval.
   {
-    editable: true,
+    editable: false,
     id: LIKED,
     kind: "liked",
     name: "Liked videos",
@@ -74,22 +75,28 @@ const UNREACHABLE: Readonly<
   Record<
     string,
     Readonly<
-      Record<
-        Change,
-        Effect.Effect<never, NotOffered | NotPossible, EvlogLogger>
+      Partial<
+        Record<
+          Change,
+          Effect.Effect<never, NotOffered | NotPossible, EvlogLogger>
+        >
       >
     >
   >
 > = {
   [HISTORY]: {
     add: impossible(IMPOSSIBLE.addToHistory),
-    read: refuse(PLANS.history),
-    remove: refuse(PLANS.removeFromHistory),
+    read: refuse(ON_ANOTHER_ROUTE.history),
+    remove: refuse(ON_ANOTHER_ROUTE.removeFromHistory),
+  },
+  [LIKED]: {
+    add: impossible(IMPOSSIBLE.like),
+    remove: impossible(IMPOSSIBLE.like),
   },
   [WATCH_LATER]: {
-    add: refuse(PLANS.watchLater),
-    read: refuse(PLANS.watchLater),
-    remove: refuse(PLANS.watchLater),
+    add: refuse(ON_ANOTHER_ROUTE.watchLater),
+    read: refuse(ON_ANOTHER_ROUTE.watchLater),
+    remove: refuse(ON_ANOTHER_ROUTE.watchLater),
   },
 };
 const unreachable = (list: string, change: Change) =>
@@ -208,11 +215,6 @@ export const addToListLive = implement(
       if (refusal !== undefined) {
         return yield* refusal;
       }
-      if (list === LIKED) {
-        yield* rate(account, item_id, "like");
-        log.set({ youtube: { added: "like", units: 50 } });
-        return {};
-      }
       // As in YouTube's own "Save to playlist", a video already on the playlist stays there
       // once: a call repeated after a timeout does not add it twice. Adding needs a channel.
       yield* requireChannel(account);
@@ -250,23 +252,6 @@ export const removeFromListLive = implement(
       if (refusal !== undefined) {
         return yield* refusal;
       }
-      if (list === LIKED) {
-        // Only a like is taken back: a dislike, or no rating, is not on Liked videos.
-        const { items } = yield* read(
-          account,
-          "videos/getRating",
-          { id: item_id },
-          RatingAnswer
-        );
-        if (items[0]?.rating !== "like") {
-          return yield* Effect.fail(
-            notFound(`the video ${item_id} is not on Liked videos.`)
-          );
-        }
-        yield* rate(account, item_id, "none");
-        log.set({ youtube: { removed: 1, units: 51 } });
-        return {};
-      }
       // YouTube removes an entry by the entry's id: find every entry of the video, then remove
       // each, as a video can be on one playlist more than once.
       const found = yield* playlistItems(account, list, {
@@ -296,16 +281,16 @@ export const removeFromListLive = implement(
 );
 
 export const progressLive = implement(watching.progress, () =>
-  refuse(PLANS.progress)
+  refuse(ON_ANOTHER_ROUTE.progress)
 );
 export const setProgressLive = implement(watching.setProgress, () =>
-  refuse(PLANS.setProgress)
+  refuse(ON_ANOTHER_ROUTE.setProgress)
 );
 export const setWatchedLive = implement(watching.setWatched, () =>
   impossible(IMPOSSIBLE.watched)
 );
 export const historyLive = implement(watching.history, () =>
-  refuse(PLANS.history)
+  refuse(ON_ANOTHER_ROUTE.history)
 );
 
 /** Every operation the layer finds by id, and the version of the contract they speak. */

@@ -351,16 +351,6 @@
       "web-sessions::json": "Unsure: calls any of a site's endpoints as the account, writes included",
       "web-sessions::run": "runs steps on a site as the account; a step that clicks or posts can send or buy"
     },
-    "youtube": {
-      "youtube::comments::create": "posts a public comment",
-      "youtube::live::super-chat": "pays for a message everyone watching sees",
-      "youtube::memberships::join": "joins a paid channel membership",
-      "youtube::subscriptions::create": "Unsure: a channel may see who subscribes",
-      "youtube::videos::rate": "a like or dislike on a video",
-      "youtube::videos::report": "Unsure: reports someone's video to YouTube in the person's name",
-      "youtube::videos::update": "Unsure: changes a published video everyone sees",
-      "youtube::videos::upload": "publishes a video"
-    },
     "zendesk": {
       "zendesk::api::write": "any write request as the account",
       "zendesk::calls::place": "places a phone call (refuses until its route is built)",
@@ -1717,19 +1707,6 @@
       "web-sessions::sites::register"
     ],
     "youtube": [
-      "youtube::channels::dont-recommend",
-      "youtube::history::clear",
-      "youtube::history::pause",
-      "youtube::history::remove",
-      "youtube::playlist-items::move",
-      "youtube::playlists::create",
-      "youtube::playlists::delete",
-      "youtube::playlists::save",
-      "youtube::playlists::update",
-      "youtube::subscriptions::bell",
-      "youtube::subscriptions::delete",
-      "youtube::videos::delete",
-      "youtube::videos::not-interested",
       "youtube::watching::list-items::add",
       "youtube::watching::list-items::remove",
       "youtube::watching::progress::set",

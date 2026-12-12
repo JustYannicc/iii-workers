@@ -58,6 +58,27 @@ export const settings = defineSettings({
       }),
       50
     ),
+    most_due: withDefault(
+      between(1, 5000).annotate({
+        description:
+          "How many events of one account may be on the due list at once: each event a look raises takes a place until it lands, so a look raises no more new events than there is room for, and leaves the rest for a later look. When that many wait after failed raises, the look holds: it raises only those, records nothing new and says due_full, until the engine takes them. Each look reads their details again, 1 quota unit per 50 of the look's share: 1,000 adds 20 a look.",
+      }),
+      1000
+    ),
+    raises_per_look: withDefault(
+      between(1, 1000).annotate({
+        description:
+          "How many events one look raises at most, each after its own claim on the due list: it bounds a look's time and its writes to iii's state. The rest stays for a later look, said as more_due.",
+      }),
+      25
+    ),
+    raises_for_new_percent: withDefault(
+      between(0, 100).annotate({
+        description:
+          "The share of raises_per_look kept for new events while any wait, in percent, rounded up, and below 100 never all of them: what is due to be raised again takes the rest, and any the new ones leave. So events the engine keeps refusing, which stay due without bound, never hold new ones off. At 100, or with a look of one raise, the raises go to what is new while any waits: what is due then waits, counting no tries, for as long as new events keep coming.",
+      }),
+      20
+    ),
     releases_cache_minutes: withDefault(
       between(0, 1440).annotate({
         description:

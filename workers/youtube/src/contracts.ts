@@ -9,6 +9,11 @@ import { Schema } from "effect";
 import { reads, writes } from "google-suite";
 import { defineFunction } from "iii-effect/contract";
 import {
+  describeContract,
+  describeId,
+  NeedsPersonApproval,
+} from "person-approval/contract";
+import {
   backendContracts,
   Instant,
   Item,
@@ -17,13 +22,25 @@ import {
   Subscription,
 } from "watching/backend";
 
-import { NoChannel, QuotaBudgetSpent, QuotaExceeded } from "./errors.ts";
+import {
+  NoChannel,
+  NotWhatWasApproved,
+  QuotaBudgetSpent,
+  QuotaExceeded,
+} from "./errors.ts";
 import { service } from "./service.ts";
 
 export { ServiceRefused, UnexpectedAnswer } from "connect/service";
+export { NeedsPersonApproval } from "person-approval/contract";
 export {
   clearHistory,
   deleteVideo,
+  describeComment,
+  describeDelete,
+  describeMembership,
+  describeSuperChat,
+  describeUpdate,
+  describeUpload,
   dontRecommend,
   homeFeed,
   joinMembership,
@@ -40,7 +57,12 @@ export {
   uploadVideo,
 } from "./elsewhere.contracts.ts";
 export { Happened, onLive, onUpload } from "./events.contracts.ts";
-export { NoChannel, QuotaBudgetSpent, QuotaExceeded } from "./errors.ts";
+export {
+  NoChannel,
+  NotWhatWasApproved,
+  QuotaBudgetSpent,
+  QuotaExceeded,
+} from "./errors.ts";
 export {
   Item,
   List,
@@ -142,15 +164,30 @@ export const getVideos = defineFunction({
   }),
 });
 
+const RATE_VIDEO = "youtube::videos::rate";
+
 export const rate = defineFunction({
   ...writes,
+  approvalDescribe: describeId({ id: RATE_VIDEO }),
   description:
-    "Likes or dislikes a video as the person, or takes the rating back (none). A like puts it on Liked videos.",
-  error: Failure,
-  id: "youtube::videos::rate",
-  input: Schema.Struct({ account, id: VideoId, rating: Rating }),
+    "Likes or dislikes a video as the person, or takes the rating back (none). A like puts it on Liked videos. A rating is an opinion in the person's name that others are shown, so it runs only on the person's approval of exactly this call, which names the video by its title; after the approval, a video whose title is not that one is not rated (NotWhatWasApproved).",
+  error: Schema.Union([Failure, NeedsPersonApproval, NotWhatWasApproved]),
+  id: RATE_VIDEO,
+  input: Schema.Struct({
+    account,
+    id: VideoId,
+    rating: Rating,
+    title: Schema.NonEmptyString.annotate({
+      description:
+        "The video's title, as YouTube gives it: the person approving reads it, and the video must still carry it.",
+    }),
+  }),
+  onBehalf: "sends",
   output: Schema.Struct({}),
 });
+
+/** What the person approving a rating reads; approval-gate calls it. It changes nothing. */
+export const describeRate = describeContract(rate);
 
 export const createPlaylist = defineFunction({
   ...writes,
@@ -158,6 +195,7 @@ export const createPlaylist = defineFunction({
     "Makes a playlist on the person's channel. Private unless privacy says otherwise.",
   error: NeedsChannel,
   id: "youtube::playlists::create",
+  onBehalf: "nobody_else",
   input: Schema.Struct({
     account,
     description: optional(Schema.String, "What it is for."),
@@ -173,6 +211,7 @@ export const updatePlaylist = defineFunction({
     "Renames one of the person's playlists, or changes its description or privacy.",
   error: NeedsChannel,
   id: "youtube::playlists::update",
+  onBehalf: "nobody_else",
   input: Schema.Struct({
     account,
     description: optional(Schema.String, "Its new description."),
@@ -189,18 +228,34 @@ export const deletePlaylist = defineFunction({
     "Deletes one of the person's playlists. The videos on it are not touched.",
   error: NeedsChannel,
   id: "youtube::playlists::delete",
+  onBehalf: "nobody_else",
   input: Schema.Struct({ account, id: PlaylistId }),
   output: Schema.Struct({}),
 });
 
+const SUBSCRIBE = "youtube::subscriptions::create";
+
 export const subscribe = defineFunction({
   ...writes,
-  description: "Subscribes the person to a channel.",
-  error: NeedsChannel,
-  id: "youtube::subscriptions::create",
-  input: Schema.Struct({ account, channel_id: ChannelId }),
+  approvalDescribe: describeId({ id: SUBSCRIBE }),
+  description:
+    "Subscribes the person to a channel. Its owner sees a new subscriber, so it runs only on the person's approval of exactly this call, which names the channel; after the approval, a channel called otherwise is not subscribed to (NotWhatWasApproved).",
+  error: Schema.Union([NeedsChannel, NeedsPersonApproval, NotWhatWasApproved]),
+  id: SUBSCRIBE,
+  input: Schema.Struct({
+    account,
+    channel_id: ChannelId,
+    name: Schema.NonEmptyString.annotate({
+      description:
+        "The channel's name, as YouTube gives it: the person approving reads it, and the channel must still carry it.",
+    }),
+  }),
+  onBehalf: "sends",
   output: Subscription,
 });
+
+/** What the person approving a subscription reads; approval-gate calls it. It changes nothing. */
+export const describeSubscribe = describeContract(subscribe);
 
 export const unsubscribe = defineFunction({
   ...writes,
@@ -208,6 +263,7 @@ export const unsubscribe = defineFunction({
     "Unsubscribes the person from a channel. Fails with ServiceRefused (404) when they are not subscribed.",
   error: NeedsChannel,
   id: "youtube::subscriptions::delete",
+  onBehalf: "nobody_else",
   input: Schema.Struct({ account, channel_id: ChannelId }),
   output: Schema.Struct({}),
 });
@@ -218,6 +274,7 @@ export const removeFromHistory = defineFunction({
     "Removes a video from the person's YouTube watch history. YouTube's API has no history, so it fails with NotOffered, naming the route that reaches it.",
   error: Schema.Union([Failure, NotOffered]),
   id: "youtube::history::remove",
+  onBehalf: "nobody_else",
   input: Schema.Struct({ account, id: VideoId }),
   output: Schema.Struct({}),
 });
@@ -228,6 +285,7 @@ export const movePlaylistItem = defineFunction({
     "Moves a video to a position in one of the person's playlists, 0 the first. A video on it more than once: its first entry moves. Fails with ServiceRefused (404) when the video is not on it.",
   error: NeedsChannel,
   id: "youtube::playlist-items::move",
+  onBehalf: "nobody_else",
   input: Schema.Struct({
     account,
     item_id: VideoId,
@@ -263,12 +321,17 @@ export const reportReasons = defineFunction({
   output: Schema.Struct({ reasons: Schema.Array(ReportReason) }),
 });
 
+const REPORT_VIDEO = "youtube::videos::report";
+
 export const reportVideo = defineFunction({
   ...writes,
+  approvalDescribe: describeId({ id: REPORT_VIDEO }),
   description:
-    "Reports a video to YouTube as abusive, in the person's name, for one of youtube::videos::report-reasons.",
-  error: NeedsChannel,
-  id: "youtube::videos::report",
+    "Reports a video to YouTube as abusive, in the person's name, for one of youtube::videos::report-reasons. It sends something about someone else in the person's name, so it is marked to run only on the person's approval of exactly this report; this worker sends no reports, so it refuses with NotOffered first, before any approval is asked for or used, and sends nothing.",
+  error: Schema.Union([NotOffered, NeedsPersonApproval]),
+  id: REPORT_VIDEO,
+  refuses:
+    "This worker sends no reports: a report is a judgement about someone else's video, which the person makes from the video's Report menu in YouTube's own app.",
   input: Schema.Struct({
     account,
     comments: optional(Schema.String, "What else YouTube should know."),
@@ -285,5 +348,9 @@ export const reportVideo = defineFunction({
       "A finer reason's id under it."
     ),
   }),
+  onBehalf: "sends",
   output: Schema.Struct({}),
 });
+
+/** What the person approving a report reads; approval-gate calls it. It changes nothing. */
+export const describeReport = describeContract(reportVideo);
