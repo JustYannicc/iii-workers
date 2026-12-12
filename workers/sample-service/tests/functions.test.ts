@@ -84,7 +84,7 @@ const order = { account: "work", item: "i1", quantity: 2, total: 2500 };
 
 await test("an order the person said no to sends nothing", async () => {
   gate.clear();
-  gate.deny(placeOrder, order, "s_1");
+  gate.decide("person_denies", "s_1", placeOrder.id, order);
   const { run, sent } = standIn({ body: { id: "o1" }, status: 201 });
   const result = await run(call(placeOrder, order, fromSession));
   assert.ok(

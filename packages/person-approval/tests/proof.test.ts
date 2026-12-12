@@ -134,7 +134,7 @@ await test("a forged proof and a copy of a real one prove nothing", async () => 
 await test("a person who says no: the call is refused as not allowed, and nothing is done", async () => {
   fresh();
   const hello = { text: "hello", to: "ada" };
-  gate.deny(message, hello, "s_1");
+  gate.decide("person_denies", "s_1", message.id, hello);
   const result = await run(call(message, hello, fromSession));
   assert.ok(
     result._tag === "Failure" &&
