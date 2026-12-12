@@ -62,7 +62,7 @@ then regenerate as above and commit both. The CLI rewrites more than the imports
 
 `components.json` puts shadcn's `ui` alias at `@/generated/ui`: the repository's linter and formatter skip folders named `generated`, so the CLI's output stays byte for byte as it wrote it. `tsconfig.json` maps `@/components/ui/*` there too, the path shadcn's registry sources import from, and turns `exactOptionalPropertyTypes` off, since Calendar is written for TypeScript's defaults.
 
-ultracite has a `shadcn` preset for components written this way; it is not applied here: `lint.config.ts` is the repository's own configuration.
+`lint.config.ts` is the repository's own configuration, plus ultracite's `shadcn` preset (`@shadcn/lint`) on `src/components` and `tests`: colours are theme tokens, and a component keeps its look in its variants.
 
 ## The registry
 

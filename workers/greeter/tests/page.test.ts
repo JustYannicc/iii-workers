@@ -7,18 +7,19 @@ import path from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
 
-import { Effect, Layer } from "effect";
+import { Effect, Layer, Schema } from "effect";
 import { AtomRegistry } from "effect/reactivity";
 import { call, consolePage, testLayer, uiContent } from "iii-effect";
 import { fakeConsole, typedFailure } from "iii-effect-ui/testing";
 
 import manifest from "../package.json" with { type: "json" };
+import { greet } from "../src/contracts.ts";
 import { name, preview, welcomeName } from "../ui/src/state.ts";
 
 await test("the preview greets the name, and greets again when the greeting changes in settings", async () => {
   let word = "Hello";
   const console = fakeConsole((_id, payload) => ({
-    message: `${word}, ${typeof payload === "object" && payload !== null && "name" in payload ? String(payload.name) : ""}`,
+    message: `${word}, ${Schema.decodeUnknownSync(greet.input)(payload).name}`,
   }));
   const registry = console.registry();
   // The name is typed before the preview shows, so the debounce has nothing to wait for.

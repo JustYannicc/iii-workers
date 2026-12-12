@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 
 import { idAt } from "../src/db.ts";
@@ -292,7 +293,7 @@ await test("fields are listed most used first with their commonest values; an id
   assert.equal(some.fields[0]?.values, undefined);
 });
 
-await test("a store of another version is refused, not rewritten", async (t) => {
+await test("a store of another version is refused, not rewritten", (t) => {
   const file = temporaryFile((remove) => {
     t.after(remove);
   });
@@ -300,7 +301,6 @@ await test("a store of another version is refused, not rewritten", async (t) => 
   store.db.close();
   store.writer.insert([incoming({ a: 1 }, NOON)]);
   store.writer.close();
-  const { DatabaseSync } = await import("node:sqlite");
   const raw = new DatabaseSync(file);
   raw.exec("UPDATE meta SET value = 99 WHERE key = 'version'");
   raw.close();

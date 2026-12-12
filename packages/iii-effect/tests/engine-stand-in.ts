@@ -3,7 +3,6 @@
 // It records those calls and answers the engine's other functions with nothing.
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
-import { setTimeout as sleep } from "node:timers/promises";
 
 import { Effect, Layer, Schema } from "effect";
 import { WebSocketServer } from "ws";
@@ -18,18 +17,6 @@ export interface LogCall {
   readonly payload: Record<string, unknown>;
 }
 
-/** Wait until `ready()` holds, checking every few milliseconds; fail after `ms`. */
-export const until = async (ready: () => boolean, ms = 5000) => {
-  const deadline = Date.now() + ms;
-  while (!ready()) {
-    if (Date.now() > deadline) {
-      throw new Error("timed out waiting for the engine stand-in");
-    }
-    // oxlint-disable-next-line no-await-in-loop -- polling, one check at a time
-    await sleep(5);
-  }
-};
-
 const send = (socket: WebSocket | undefined, message: unknown) => {
   socket?.send(JSON.stringify(message));
 };
@@ -41,6 +28,18 @@ export const engineStandIn = async () => {
   const registered = new Set<string>();
   const answers = new Map<string, (result: unknown) => void>();
   let worker: WebSocket | undefined;
+  // Fires after every message the stand-in handles, so a wait checks again only when something
+  // it could be waiting for has arrived.
+  const handled = new EventTarget();
+
+  /** Wait until `ready()` holds, checking after each message; fail after `ms`. */
+  const when = async (ready: () => boolean, ms = 5000) => {
+    const signal = AbortSignal.timeout(ms);
+    while (!ready()) {
+      // oxlint-disable-next-line no-await-in-loop -- one message at a time
+      await once(handled, "message", { signal });
+    }
+  };
 
   const onMessage = (raw: string) => {
     const message: unknown = JSON.parse(raw);
@@ -103,6 +102,7 @@ export const engineStandIn = async () => {
     });
     socket.on("message", (raw: Buffer) => {
       onMessage(raw.toString());
+      handled.dispatchEvent(new Event("message"));
     });
   });
 
@@ -124,7 +124,7 @@ export const engineStandIn = async () => {
     },
     /** Invoke `functionId` on the worker, as the engine does, and wait for its result. */
     invoke: async (functionId: string, data: unknown) => {
-      await until(() => registered.has(functionId));
+      await when(() => registered.has(functionId));
       const invocationId = randomUUID();
       const result = Promise.withResolvers<unknown>();
       answers.set(invocationId, result.resolve);
@@ -138,6 +138,7 @@ export const engineStandIn = async () => {
     },
     logs,
     url: `ws://127.0.0.1:${address.port}`,
+    when,
   };
 };
 
@@ -173,7 +174,7 @@ export const greetThroughLayer = async () => {
   );
   const run = Effect.promise(async () => {
     const answer = await engine.invoke(greet.id, { name: "Ada" });
-    await until(() =>
+    await engine.when(() =>
       engine.logs.some((call) => functionOf(call) === greet.id)
     );
     return answer;

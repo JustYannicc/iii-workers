@@ -13,9 +13,10 @@ import { composeLive } from "../src/compose.ts";
 import { compose } from "../src/contracts.ts";
 import { settings } from "../src/settings.ts";
 
-const asRecord = Schema.decodeUnknownSync(
-  Schema.Record(Schema.String, Schema.Unknown)
-);
+/** What the stand-in router keeps of each request: the model it was asked for. */
+const Sent = Schema.Struct({ model: Schema.String });
+type SentRequest = typeof Sent.Type;
+const asSent = Schema.decodeUnknownSync(Sent);
 
 const answer = (text: string) => ({
   message: {
@@ -32,7 +33,7 @@ const answer = (text: string) => ({
 const run = async <A, E>(
   effect: Effect.Effect<A, E, IIIWorker>,
   model: string,
-  sent: Record<string, unknown>[] = [],
+  sent: SentRequest[] = [],
   reply: Effect.Effect<unknown, CallFailed> = Effect.succeed(
     answer(" Good morning, Ada! ")
   )
@@ -54,7 +55,7 @@ const run = async <A, E>(
               return Effect.succeed({ functions: [] });
             }
             case "router::complete": {
-              sent.push(asRecord(made.payload));
+              sent.push(asSent(made.payload));
               return reply;
             }
             default: {
@@ -76,7 +77,7 @@ const run = async <A, E>(
 };
 
 await test("asks the model in the setting through the router, and returns its greeting", async () => {
-  const sent: Record<string, unknown>[] = [];
+  const sent: SentRequest[] = [];
   const { events, result } = await run(
     call(compose, { name: "Ada" }),
     "m",
@@ -90,7 +91,7 @@ await test("asks the model in the setting through the router, and returns its gr
 });
 
 await test("fails with NoModel while the setting is empty, and asks no model", async () => {
-  const sent: Record<string, unknown>[] = [];
+  const sent: SentRequest[] = [];
   const { result } = await run(call(compose, { name: "Ada" }), "", sent);
   assert.ok(result._tag === "Failure");
   assert.equal(result.failure._tag, "NoModel");

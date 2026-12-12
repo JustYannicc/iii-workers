@@ -5,6 +5,7 @@ import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 
 import { parseExact } from "../src/answers.ts";
+import * as contractsModule from "../src/contracts.ts";
 import { dayOf, formatDate, hoursOf, timeOf } from "../src/dates.ts";
 
 const WRITES = new Set([
@@ -45,9 +46,7 @@ const WRITES = new Set([
 ]);
 
 await test("exactly the functions that change nothing are read-only, and only those are open to agents", async () => {
-  const exported: readonly unknown[] = Object.values(
-    await import("../src/contracts.ts")
-  );
+  const exported: readonly unknown[] = Object.values(contractsModule);
   const contracts = exported.filter(
     (value): value is { id: string; readOnly?: boolean } =>
       typeof value === "object" &&

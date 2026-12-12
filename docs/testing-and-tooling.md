@@ -65,7 +65,7 @@ Lint rules about tests are written for Vitest, so some guard nothing on `node:te
 - **Fire on Vitest only:** `no-test-doubles` (it does not see `node:test`'s `mock.method`, `t.mock.fn` or `mock.module`), `no-conditional-expect` (it does not see `node:assert` under an `if`), `no-elapsed-time-bound` (it does not see `assert.ok(Date.now() - start < 100)`).
 - **Written with Vitest in mind:** `no-cold-start-in-test` and `no-cold-import-in-test` reason from Vitest's 5-second default timeout, which `node:test` does not have, and `no-flake-masking` reads `node:test`'s `{ timeout }` as raising a limit where it sets one.
 
-Ultracite's `vitest` preset (`vitest/no-conditional-expect` and the rest) likewise sees only Vitest. Turned on, they cannot fire: they key on Vitest's and Jest's APIs. So three test rules guard nothing here until the tests run on Vitest, or until landmines learns `node:test`, which would be a contribution of its own. That is one more point for the move, not the deciding one.
+Ultracite's `vitest` preset (`vitest/no-conditional-expect` and the rest) likewise sees only Vitest. They key on Vitest's and Jest's APIs, so `node:test`'s mocks and `node:assert` pass them unseen. So three test rules guard nothing on `node:test` that they would guard on Vitest; teaching landmines `node:test` would be the other way to close that. That is one more point for the move, not the deciding one.
 
 ### Does it run here
 
@@ -119,7 +119,7 @@ Run alternately; the two are the same within the noise. `workers/obsidian` sets 
 
 ### Is it mechanical
 
-Applied to the exported copy by a script, then fixed by hand until the whole suite, `pnpm -r typecheck` and `oxlint` on the tests passed.
+After the four patterns below and the hand edits in the table, the whole suite, `pnpm -r typecheck` and `oxlint` on the tests pass.
 
 | Pattern | Sites | By |
 | --- | --- | --- |

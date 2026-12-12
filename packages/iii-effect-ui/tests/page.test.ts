@@ -136,6 +136,7 @@ await test("a query with nothing to watch registers nothing with the engine", as
 
 await test("a watched query works where crypto.randomUUID does not, as on a plain-http page", async () => {
   const original: unknown = Reflect.get(crypto, "randomUUID");
+  // oxlint-disable-next-line landmines/no-test-doubles -- removes crypto.randomUUID to prove a page works where a browser lacks it; nothing the page depends on is replaced
   Reflect.set(crypto, "randomUUID", undefined);
   try {
     const console = fakeConsole(() => ({ greetings: [] }));
@@ -145,6 +146,7 @@ await test("a watched query works where crypto.randomUUID does not, as on a plai
     await Effect.runPromise(AtomRegistry.getResult(registry, greetings));
     assert.equal(console.observers.length, 1);
   } finally {
+    // oxlint-disable-next-line landmines/no-test-doubles -- puts crypto.randomUUID back as it was
     Reflect.set(crypto, "randomUUID", original);
   }
 });
@@ -183,6 +185,7 @@ await test("coming back to the tab reads once, though focus and visibilitychange
   const win = target();
   const doc = target();
   Reflect.set(globalThis, "window", win);
+  // oxlint-disable-next-line landmines/no-test-doubles -- gives Node the window and document a page listens on, which Node does not have
   Reflect.set(globalThis, "document", doc);
   try {
     const console = fakeConsole(() => ({}));
@@ -228,6 +231,7 @@ await test("coming back to the tab reads once, though focus and visibilitychange
     assert.deepEqual(reads, [1, 1, 2]);
   } finally {
     Reflect.deleteProperty(globalThis, "window");
+    // oxlint-disable-next-line landmines/no-test-doubles -- takes away the document this test gave Node
     Reflect.deleteProperty(globalThis, "document");
   }
 });

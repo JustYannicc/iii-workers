@@ -60,6 +60,7 @@ const callWith = async (send: CallVoid) => {
 await test("a send that rejects leaves the invocation's answer as it was, and says so on stderr", async () => {
   const reported: unknown[][] = [];
   const original = console.error;
+  // oxlint-disable-next-line landmines/no-test-doubles -- observes what the drain prints to stderr, which is the behaviour under test; nothing the drain depends on is replaced
   console.error = (...line: unknown[]) => {
     reported.push(line);
   };
