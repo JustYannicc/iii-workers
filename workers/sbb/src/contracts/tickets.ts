@@ -3,14 +3,14 @@
 // PDF, and showing one at inspection.
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
-
 import {
-  Changed,
-  NeedsAnotherRoute,
-  NotPossible,
-  NotThroughApproval,
-  QuoteGone,
-} from "./errors.ts";
+  describeContract,
+  describeId,
+  NeedsPersonApproval,
+  QuoteRefused,
+} from "person-approval/contract";
+
+import { NeedsAnotherRoute, NotPossible } from "./errors.ts";
 import {
   account,
   Class,
@@ -147,17 +147,14 @@ export const quoteTicket = defineFunction({
 export const buyTicket = defineFunction({
   ...needs({
     capability: "buying a ticket",
-    does: "Buys what a quote describes and charges the person's stored payment method. It spends money: it buys only after a person allowed this very call in approval-gate (NotThroughApproval otherwise), uses the quote once (QuoteGone after), and refuses with Changed when the journey, product, class, travellers or total moved since the quote.",
+    does: "Buys what a quote describes and charges the person's stored payment method. It spends money, so it buys only after the person approved exactly this call in approval-gate (NeedsPersonApproval otherwise), and only the quote offered for it, unused, unexpired and unchanged (QuoteRefused otherwise).",
     id: "sbb::tickets::buy",
     reads: false,
     route: WEB,
   }),
-  error: Schema.Union([
-    NeedsAnotherRoute,
-    Changed,
-    QuoteGone,
-    NotThroughApproval,
-  ]),
+  approvalDescribe: describeId({ id: "sbb::tickets::buy" }),
+  onBehalf: "spends",
+  error: Schema.Union([NeedsAnotherRoute, NeedsPersonApproval, QuoteRefused]),
   input: Schema.Struct({ account, ...TicketQuote.fields }),
   output: Schema.Struct({ ticket: Ticket }),
 });
@@ -197,17 +194,14 @@ export const quoteRefund = defineFunction({
 export const refundTicket = defineFunction({
   ...needs({
     capability: "refunding a ticket",
-    does: "Refunds the ticket a quote describes. It returns the ticket for money: it refunds only after a person allowed this very call in approval-gate (NotThroughApproval otherwise), uses the quote once (QuoteGone after), and refuses with Changed when the ticket, refund or fee moved since the quote.",
+    does: "Asks SBB to refund the ticket a quote describes, in the person's name. It runs only after the person approved exactly this call in approval-gate (NeedsPersonApproval otherwise), and only for the quote offered for it, unused, unexpired and unchanged (QuoteRefused otherwise).",
     id: "sbb::tickets::refund",
     reads: false,
     route: WEB,
   }),
-  error: Schema.Union([
-    NeedsAnotherRoute,
-    Changed,
-    QuoteGone,
-    NotThroughApproval,
-  ]),
+  approvalDescribe: describeId({ id: "sbb::tickets::refund" }),
+  onBehalf: "sends",
+  error: Schema.Union([NeedsAnotherRoute, NeedsPersonApproval, QuoteRefused]),
   input: Schema.Struct({ account, ...RefundQuote.fields }),
   output: Schema.Struct({ refund: Money, fee: Money }),
 });
@@ -227,3 +221,8 @@ export const presentTicket = defineFunction({
   output: Schema.Struct({ shown: Schema.Boolean }),
   readOnly: true,
 });
+
+/** What the person approving a ticket purchase reads; approval-gate calls it. Changes nothing. */
+export const describeTicketPurchase = describeContract(buyTicket);
+/** What the person approving a refund reads. */
+export const describeRefund = describeContract(refundTicket);

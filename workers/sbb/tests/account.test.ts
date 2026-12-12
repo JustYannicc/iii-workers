@@ -10,9 +10,8 @@ import manifest from "../package.json" with { type: "json" };
 import {
   buyTicket,
   refundTicket,
-  Changed,
-  NotThroughApproval,
-  QuoteGone,
+  NeedsPersonApproval,
+  QuoteRefused,
   claimCompensation,
   getProfile,
   listFavourites,
@@ -31,10 +30,12 @@ import {
   WEB,
 } from "../src/contracts.ts";
 import { functions } from "../src/functions.ts";
+import { settings } from "../src/settings.ts";
 
 const run = async <A, E>(effect: Effect.Effect<A, E, IIIWorker>) => {
   const events: WideEvent[] = [];
   const worker = serve(...functions).pipe(
+    Layer.provide(settings.of({ quote_minutes: 10 })),
     Layer.provideMerge(
       testLayer({
         name: manifest.name,
@@ -96,21 +97,26 @@ await test("buying takes a quote of exactly what will be bought, and waits for i
   assert.deepEqual(events[0]?.sbb, { needs_route: "sbb::tickets::buy" });
   assert.equal(buyTicket.readOnly, false);
   // The spend's failures are in its contract, so a caller can handle each one.
-  const { error } = buyTicket;
-  assert.ok(error !== undefined);
-  const isFailure = Schema.is(error);
-  assert.ok(isFailure(new NotThroughApproval({ quote: "quote-1" })));
-  assert.ok(isFailure(new QuoteGone({ quote: "quote-1", why: "used" })));
-  assert.ok(isFailure(new Changed({ detail: "price", what: ["total"] })));
-  // A refund binds to its quote the same way.
-  const refundError = refundTicket.error;
-  assert.ok(refundError !== undefined);
-  assert.ok(
-    Schema.is(refundError)(new NotThroughApproval({ quote: "quote-2" }))
-  );
-  assert.ok(
-    Schema.is(refundError)(new Changed({ detail: "fee", what: ["fee"] }))
-  );
+  for (const spends of [buyTicket, refundTicket]) {
+    const { error } = spends;
+    assert.ok(error !== undefined);
+    const isFailure = Schema.is(error);
+    assert.ok(
+      isFailure(
+        new NeedsPersonApproval({ message: "no", reason: "not_allowed" })
+      )
+    );
+    assert.ok(
+      isFailure(
+        new QuoteRefused({
+          changed: [],
+          message: "used",
+          quote: "quote-1",
+          reason: "used",
+        })
+      )
+    );
+  }
 });
 
 await test("EasyRide check-in waits for the phone, not for a server", async () => {

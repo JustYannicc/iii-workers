@@ -8,13 +8,8 @@ export {
   listTravelcards,
   listTravellers,
 } from "./contracts/account.ts";
-export {
-  Changed,
-  NeedsAnotherRoute,
-  NotPossible,
-  NotThroughApproval,
-  QuoteGone,
-} from "./contracts/errors.ts";
+export { NeedsAnotherRoute, NotPossible } from "./contracts/errors.ts";
+export { NeedsPersonApproval, QuoteRefused } from "person-approval/contract";
 export {
   JourneyDisrupted,
   TravelcardExpiring,
@@ -29,6 +24,8 @@ export {
   Ticket,
   TicketQuote,
   buyTicket,
+  describeRefund,
+  describeTicketPurchase,
   quoteRefund,
   quoteTicket,
   listOffers,
@@ -41,6 +38,10 @@ export {
   EasyRideTrip,
   ParkingQuote,
   buyParking,
+  describeCheckIn,
+  describeClaim,
+  describeLostProperty,
+  describeParking,
   quoteParking,
   claimCompensation,
   easyRideCheckIn,
