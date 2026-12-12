@@ -156,18 +156,20 @@ Each invocation is one wide event in the engine's logs (`engine::logs::list` wit
 
 ## Proving it without a Zoho account
 
-`live/` has a fake Zoho data centre: the accounts server (sign-in, tokens, who is signed in) and the part of the People API the proof uses, over HTTPS, in the shapes Zoho documents, with made-up ids. With a local engine running `state`, `secrets`, `http` and `cron`:
+`live/` has a fake Zoho data centre: the accounts server (sign-in, tokens, who is signed in) and the part of the People API the proof uses, over HTTPS, in the shapes Zoho documents, with made-up ids. On this worktree's scratch engine, with `cron` added:
 
 ```sh
+pnpm engine --with cron     # state, secrets, storage, http and configuration come with it
 # check-public: allow-next-line a reserved test name, nobody's machine
 openssl req -x509 -newkey rsa:2048 -nodes -keyout key.pem -out cert.pem -days 2 -subj /CN=zoho.test -addext "subjectAltName=DNS:accounts.zoho.test,DNS:people.zoho.test"
 node workers/zoho-people/live/fake-zoho.ts cert.pem key.pem &
-NODE_EXTRA_CA_CERTS=cert.pem node --import ./workers/zoho-people/live/hosts.ts workers/connect/src/index.ts &
-(cd workers/zoho-people && node src/index.ts) &
+NODE_EXTRA_CA_CERTS=cert.pem node --env-file=.env --import ./scripts/engine-check.ts --import ./workers/zoho-people/live/hosts.ts workers/connect/src/index.ts &
+pnpm --filter zoho-people dev &
 pnpm call secrets::set '{"name":"ZOHO_TEST_CLIENT_SECRET","value":"fake-client-secret","consumers":["connect"]}'
 pnpm call connect::clients::set '{"service":"zoho","client_id":"1000.FAKECLIENT","client_secret":"secret://ZOHO_TEST_CLIENT_SECRET","site":"zoho.test"}'
 pnpm call connect::accounts::sign-in '{"service":"zoho-people","account":"work","site":"zoho.test"}'   # open the link
 pnpm call zoho-people::attendance::get '{"date":"2026-03-05"}'
+pnpm engine stop
 ```
 
 `live/hosts.ts`, loaded only into the proof's connect, makes names under `zoho.test` reach the fake on this machine and its port. The fake's consent page agrees at once.

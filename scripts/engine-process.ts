@@ -8,7 +8,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 
 import { Option, Schema } from "effect";
 
-import { RESERVED_PORT } from "./scratch-engine.ts";
+import { NEVER_SCRATCH } from "./scratch-engine.ts";
 import { isRecord } from "./worker-shape.ts";
 
 /** Listens on 127.0.0.1:`port` for a moment: the port it got, or undefined when it is taken. */
@@ -29,15 +29,15 @@ const tryListen = async (port: number): Promise<number | undefined> => {
 };
 
 export const portFree = async (port: number): Promise<boolean> =>
-  port !== RESERVED_PORT && (await tryListen(port)) === port;
+  !NEVER_SCRATCH.has(port) && (await tryListen(port)) === port;
 
-/** A loopback port the OS hands out: never the reserved one, nor one in `taken`. */
+/** A loopback port the OS hands out: never one in NEVER_SCRATCH, nor one in `taken`. */
 export const freePort = async (taken: readonly number[]): Promise<number> => {
   const port = await tryListen(0);
   if (port === undefined) {
     throw new Error("no free port on 127.0.0.1");
   }
-  return port === RESERVED_PORT || taken.includes(port)
+  return NEVER_SCRATCH.has(port) || taken.includes(port)
     ? await freePort(taken)
     : port;
 };
