@@ -6,10 +6,11 @@
 // An exemption is whitespace, `!` and a glob (node:path matchesGlob) relative to the checkout root;
 // the rule ends at the first whitespace followed by `!` (a regex at its first `/flags` followed by
 // the end of the line or by one), so a literal cannot hold " !". Exemptions apply to files only: a
-// title, a description or a commit message is checked against every rule. A malformed exemption
-// (empty, absolute, not starting with a plain folder or file name, with an empty, `.` or `..`
-// part, or words after the exemptions) is an error, never a wider allow: `!**/?*` or `!{**,x}`
-// would exempt every file.
+// title, a description or a commit message is checked against every rule. A glob's only wildcards
+// are `*` and `**`. A malformed exemption (empty, absolute, not starting with a plain folder or
+// file name, with an empty or `.` part, with `..` anywhere, with braces, brackets, parentheses or
+// another glob operator, or words after the exemptions) is an error, never a wider allow: `!**/?*`
+// would exempt every file, and so would `!a/{..,y}/*`, which the matcher expands and collapses.
 import path from "node:path";
 
 import { matches } from "./public-rule.ts";
@@ -22,13 +23,19 @@ const PROBLEMS: readonly [string, (glob: string) => boolean][] = [
   ["an empty path", (glob) => glob === ""],
   ["an absolute path", (glob) => /^(?:\/|[A-Za-z]:)/u.test(glob)],
   [
-    "a path with an empty, . or .. part",
-    (glob) => glob.split("/").some((part) => ["", ".", ".."].includes(part)),
+    "a path with an empty or . part",
+    (glob) => glob.split("/").some((part) => ["", "."].includes(part)),
   ],
-  // A first part with a wildcard (`*`, `**/x`, `{a,b}`) can reach every file.
+  // The matcher expands `{..,y}` and then collapses `a/../`, which leaves the folder named first.
+  ["a path with ..", (glob) => glob.includes("..")],
+  [
+    "a path with a glob operator other than * and **",
+    (glob) => /[?[\]{}()!+@,|\\]/u.test(glob),
+  ],
+  // A first part with a wildcard (`*`, `**/x`) can reach every file.
   [
     "a path that does not start with a plain folder or file name",
-    (glob) => /[*?[\]{}()!+@]/u.test(glob.split("/")[0] ?? ""),
+    (glob) => (glob.split("/")[0] ?? "").includes("*"),
   ],
 ];
 
