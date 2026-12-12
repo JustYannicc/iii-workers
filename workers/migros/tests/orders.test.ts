@@ -109,20 +109,34 @@ await test("an order reads with its lines; reorder puts them back in the cart", 
   );
 });
 
-await test("an order that can still change is cancelled; a delivered one is OrderLocked", async () => {
+await test("an order is cancelled only once the person allows it, at its total; a delivered one is OrderLocked", async () => {
   const result = await withShop(() =>
     Effect.gen(function* cancelling() {
       const order = yield* placed;
-      const cancelled = yield* call(cancelOrder, { order });
-      const locked = yield* Effect.result(
-        call(cancelOrder, { order: "ord-past1" })
+      const { total } = yield* call(viewOrder, { order });
+      const unasked = yield* Effect.result(
+        call(cancelOrder, { order, total }, fromAgent)
       );
-      return { cancelled, locked };
+      const otherTotal = yield* Effect.result(
+        callApproved(cancelOrder, { order, total: total + 1 })
+      );
+      const cancelled = yield* callApproved(cancelOrder, { order, total });
+      const past = yield* call(viewOrder, { order: "ord-past1" });
+      const locked = yield* Effect.result(
+        callApproved(cancelOrder, { order: "ord-past1", total: past.total })
+      );
+      return { cancelled, locked, otherTotal, unasked };
     })
   );
   assert.ok(result._tag === "Success");
-  assert.equal(result.success.cancelled.state, "cancelled");
-  const { locked } = result.success;
+  const { cancelled, locked, otherTotal, unasked } = result.success;
+  assert.ok(
+    unasked._tag === "Failure" && unasked.failure instanceof NeedsPersonApproval
+  );
+  assert.ok(
+    otherTotal._tag === "Failure" && otherTotal.failure instanceof Changed
+  );
+  assert.equal(cancelled.state, "cancelled");
   assert.ok(locked._tag === "Failure" && locked.failure instanceof OrderLocked);
 });
 

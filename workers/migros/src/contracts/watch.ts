@@ -30,6 +30,7 @@ export const SlotWatch = Schema.Struct({
 export type SlotWatch = typeof SlotWatch.Type;
 
 export const watchSlots = defineFunction({
+  onBehalf: "nobody_else",
   ...writes,
   description:
     "Watches for a delivery or pickup slot to open in a range of days; migros::on-slot-opened is raised when one does. The watch ends after its last day.",
@@ -55,6 +56,7 @@ export const watchSlots = defineFunction({
 });
 
 export const unwatchSlots = defineFunction({
+  onBehalf: "nobody_else",
   guard: { facts: () => ({ effect: "write" as const }) },
   description: "Ends a slot watch.",
   error: Failure,

@@ -51,6 +51,7 @@ export const listCoupons = defineFunction({
 });
 
 export const activateCoupon = defineFunction({
+  onBehalf: "nobody_else",
   ...writes,
   description:
     "Loads a coupon onto the Cumulus card, so the next purchase online or in a store gets it.",
@@ -61,6 +62,7 @@ export const activateCoupon = defineFunction({
 });
 
 export const deactivateCoupon = defineFunction({
+  onBehalf: "nobody_else",
   ...writes,
   description: "Takes a loaded coupon off the Cumulus card again.",
   error: Failure,

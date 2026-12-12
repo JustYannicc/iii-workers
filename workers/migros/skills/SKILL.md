@@ -20,7 +20,7 @@ Whatever changes what is charged is two steps: a preview offers a quote, and the
 - A person wants it delivered or picked up: `migros::slot::list`, then `migros::checkout::prepare` with a free slot, show the person the quote, then `migros::checkout::place` with it unchanged.
 - `migros::checkout::place` fails with `Changed` or `QuoteGone`: prepare again and show the new quote; never reuse the old one.
 - No slot is free when the person wants one: `migros::slot::watch`, and observe `migros::on-slot-opened`.
-- A person asks where an order is, or wants it changed: `migros::order::view`; `migros::order::cancel`; `migros::order::preview-reslot` then `migros::order::reslot`, or `migros::order::preview-edit` then `migros::order::edit`, each with the quote unchanged.
+- A person asks where an order is, or wants it changed: `migros::order::view`; `migros::order::cancel` with the order's total from it; `migros::order::preview-reslot` then `migros::order::reslot`, or `migros::order::preview-edit` then `migros::order::edit`, each with the quote unchanged.
 - A person asks about Cumulus: `migros::cumulus::view`, `migros::cumulus::coupons` and `migros::cumulus::activate` before a shop, `migros::cumulus::receipts` for what was bought.
 - A function fails with `NeedsPerson`: tell the person what `fix` says (a second factor, a captcha, a payment to confirm in their app); do not retry.
 - A function fails with `NeedsAnotherRoute` or `RateLimited`: tell the person; do not retry sooner than `retryAfterSeconds`.
@@ -50,7 +50,7 @@ Whatever changes what is charged is two steps: a preview offers a quote, and the
 - `migros::checkout::place` — place the quoted order and pay; spends money.
 - `migros::order::list`, `migros::order::view` — orders with their state; one order's lines.
 - `migros::order::reorder` — put a past order's products in the cart.
-- `migros::order::cancel` — cancel an order that can still be changed.
+- `migros::order::cancel` — cancel an order that can still be changed, at its total; the person approves it.
 - `migros::order::preview-reslot`, `migros::order::reslot` — quote, then make, a move to another slot; spends a different fee.
 - `migros::order::preview-edit`, `migros::order::edit` — quote, then make, a change to an order's products; spends.
 - `migros::cumulus::view` — the Cumulus card and its points.

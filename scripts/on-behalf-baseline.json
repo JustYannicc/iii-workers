@@ -302,13 +302,6 @@
       "luma::events::cancel": "cancels an event; every guest is told",
       "luma::guests::add": "puts people on an event's guest list"
     },
-    "migros": {
-      "migros::cart::add": "Unsure: fills the cart, the step before buying",
-      "migros::cart::set": "Unsure: fills the cart, the step before buying",
-      "migros::list::to-cart": "Unsure: fills the cart, the step before buying",
-      "migros::order::cancel": "Unsure: cancels an order, which the shop refunds",
-      "migros::order::reorder": "Unsure: fills the cart from a past order, the step before buying"
-    },
     "miro": {
       "miro::sticky-notes::create": "Unsure: an item on a board others share",
       "miro::texts::create": "Unsure: an item on a board others share"
@@ -1570,12 +1563,6 @@
       "media::download"
     ],
     "migros": [
-      "migros::cart::remove",
-      "migros::cart::substitute",
-      "migros::cumulus::activate",
-      "migros::cumulus::deactivate",
-      "migros::slot::unwatch",
-      "migros::slot::watch",
       "migros::watch::check"
     ],
     "obsidian": [
