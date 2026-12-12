@@ -7,9 +7,8 @@
 // It refuses any engine that is not on this machine, the default port (where a real engine
 // listens), and any engine where connect::request is already served: on a shared engine it would
 // take connect's function ids from the real connect. A tunnel to a remote engine looks like this
-// machine, so the last check is the one that holds. Each fake module default-exports a `Fake`.
-import { pathToFileURL } from "node:url";
-
+// machine, so the last check is the one that holds. Each fake module default-exports a `Fake`, or
+// a list of them (fakes.ts).
 import {
   AccountNotFound,
   getAccount,
@@ -20,7 +19,7 @@ import {
   UnknownService,
 } from "connect/contracts";
 import type { Account } from "connect/contracts";
-import { Effect, Layer, Predicate, Schema } from "effect";
+import { Effect, Layer, Schema } from "effect";
 import {
   call,
   defineFunction,
@@ -31,6 +30,7 @@ import {
 } from "iii-effect";
 
 import type { Fake } from "./fake.ts";
+import { loadFakes } from "./fakes.ts";
 
 const url = process.env.III_URL ?? "";
 const local =
@@ -51,23 +51,7 @@ if (paths.length === 0) {
   );
   process.exit(2);
 }
-const isFake = (value: unknown): value is Fake =>
-  Predicate.hasProperty(value, "service") &&
-  typeof value.service === "string" &&
-  Predicate.hasProperty(value, "answer") &&
-  typeof value.answer === "function";
-const fakes: Fake[] = await Promise.all(
-  paths.map(async (path) => {
-    const loaded: unknown = await import(pathToFileURL(path).href);
-    const fake = Predicate.hasProperty(loaded, "default")
-      ? loaded.default
-      : undefined;
-    if (!isFake(fake)) {
-      throw new Error(`${path} does not default-export a Fake`);
-    }
-    return fake;
-  })
-);
+const fakes: Fake[] = await loadFakes(paths);
 
 // Two made-up accounts, each with every faked service on; STAND_IN_ACCOUNTS names others.
 const names = [
