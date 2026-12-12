@@ -1,4 +1,6 @@
 {
+  // Effect's diagnostics (tsconfig.effect.json) for every project that extends this one.
+  "extends": "./tsconfig.effect.json",
   "compilerOptions": {
     "target": "ES2024",
     "module": "NodeNext",

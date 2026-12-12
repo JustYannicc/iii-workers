@@ -3,9 +3,19 @@
 //   pnpm check:worker            every folder in workers/
 //   pnpm check:worker hello      one
 import { execFileSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import {
+  existsSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  statSync,
+} from "node:fs";
+import { createRequire } from "node:module";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+
+import { parse as parseJsonc } from "jsonc-parser";
+import type { ParseError } from "jsonc-parser";
 
 import {
   jsonFormat,
@@ -25,22 +35,133 @@ import {
   isRecord,
   manifestProblems,
   permissionProblems,
+  projectsOf,
+  readJson,
   text,
+  tsconfigChain,
+  tsconfigProblems,
+  unnamedProjects,
 } from "./worker-shape.ts";
-import type { Registered } from "./worker-shape.ts";
+import type { LoadedTsconfig, Registered } from "./worker-shape.ts";
 import { uiProblems } from "./worker-ui.ts";
 
 const root = path.resolve(import.meta.dirname, "..");
-const readJson = (file: string): Record<string, unknown> => {
-  const value: unknown = JSON.parse(readFileSync(file, "utf-8"));
-  return isRecord(value) ? value : {};
-};
+const realRoot = realpathSync(root);
 const rootPackage = readJson(path.join(root, "package.json"));
 const sdk = text(
   isRecord(rootPackage.devDependencies)
     ? rootPackage.devDependencies["iii-sdk"]
     : undefined
 );
+
+/**
+ * The `tsconfig.json` files in the worker's folders, at any depth (a page's `ui/`), as worker
+ * paths. A link is not followed, so another package's files never count.
+ */
+const nestedProjects = (dir: string, at = dir): string[] =>
+  readdirSync(at, { withFileTypes: true }).flatMap((entry) => {
+    // node_modules holds other packages; a link (not a directory here) is not followed.
+    if (!entry.isDirectory() || entry.name === "node_modules") {
+      return [];
+    }
+    const folder = path.join(at, entry.name);
+    const project = path.join(folder, "tsconfig.json");
+    return [
+      ...(existsSync(project)
+        ? [path.relative(dir, project).replaceAll(path.sep, "/")]
+        : []),
+      ...nestedProjects(dir, folder),
+    ];
+  });
+
+/** The file a tsconfig path names: itself, or with `.json`. */
+const tsconfigAt = (candidate: string) =>
+  [candidate, `${candidate}.json`].find(
+    (file) => existsSync(file) && statSync(file).isFile()
+  );
+
+/** A package's tsconfig: its `tsconfig` field for a bare name, else what Node resolves. */
+const packageTsconfig = (dir: string, entry: string): string | undefined => {
+  const require = createRequire(path.join(dir, "tsconfig.json"));
+  const bare = /^(?:@[^/]+\/)?[^/@]+$/u.test(entry);
+  try {
+    if (bare) {
+      const manifest = require.resolve(`${entry}/package.json`);
+      const field = text(readJson(manifest).tsconfig);
+      return tsconfigAt(
+        path.join(
+          path.dirname(manifest),
+          field === "" ? "tsconfig.json" : field
+        )
+      );
+    }
+    // Node's resolver, as TypeScript's, follows the package's `exports`.
+    return require.resolve(entry);
+  } catch {
+    return undefined;
+  }
+};
+
+/** A file `entry` names from `dir`, as TypeScript finds an `extends`, at its real path. */
+const resolveExtends = (dir: string, entry: string): string | undefined => {
+  const file =
+    entry.startsWith(".") || path.isAbsolute(entry)
+      ? tsconfigAt(path.resolve(dir, entry))
+      : packageTsconfig(dir, entry);
+  return file === undefined ? undefined : realpathSync(file);
+};
+
+const fromRoot = (file: string) => path.relative(realRoot, file);
+
+/** A tsconfig, read as TypeScript reads one: JSON with comments and trailing commas. */
+const loadTsconfig = (file: string): LoadedTsconfig | undefined => {
+  if (!existsSync(file)) {
+    return undefined;
+  }
+  const errors: ParseError[] = [];
+  const value: unknown = parseJsonc(readFileSync(file, "utf-8"), errors, {
+    allowTrailingComma: true,
+  });
+  if (errors.length > 0 || !isRecord(value)) {
+    return undefined;
+  }
+  const entries: unknown[] = Array.isArray(value.extends)
+    ? value.extends
+    : [value.extends];
+  const named = entries.filter(
+    (entry): entry is string => typeof entry === "string"
+  );
+  const resolved = named.map((entry) => ({
+    entry,
+    file: resolveExtends(path.dirname(file), entry),
+  }));
+  return {
+    extends: resolved.flatMap(({ file: parent }) => parent ?? []),
+    unresolved: resolved.flatMap(({ entry, file: parent }) =>
+      parent === undefined ? [`${entry} (from ${fromRoot(file)})`] : []
+    ),
+    setsPlugins:
+      isRecord(value.compilerOptions) && "plugins" in value.compilerOptions,
+  };
+};
+
+/** One of the worker's projects, its chain given as paths from the repository's root. */
+const chainOf = (dir: string, project: string) => {
+  const chain = tsconfigChain(
+    path.join(realpathSync(dir), project),
+    loadTsconfig
+  );
+  return chain === undefined
+    ? undefined
+    : {
+        pluginsFrom:
+          chain.pluginsFrom === undefined
+            ? undefined
+            : fromRoot(chain.pluginsFrom),
+        reaches: new Set([...chain.reaches].map(fromRoot)),
+        unresolved: chain.unresolved,
+      };
+};
 
 const REQUIRED = [
   "iii.worker.yaml",
@@ -50,6 +171,7 @@ const REQUIRED = [
   "iii-permissions.yaml",
   "src/contracts.ts",
   "src/index.ts",
+  "tsconfig.json",
 ];
 
 /** A contract as `defineFunction` returns it. */
@@ -179,11 +301,21 @@ const checkWorker = async (folder: string): Promise<string[]> => {
         ]
       : []),
   ];
+  const projects = projectsOf(
+    text(isRecord(pkg.scripts) ? pkg.scripts.typecheck : undefined)
+  ) ?? ["tsconfig.json"];
   const readme = read("README.md");
   const skill = read("skills/SKILL.md");
   return [
     ...naming,
     ...manifestProblems(read("iii.worker.yaml"), pkg, engineRange(sdk)),
+    ...projects.flatMap((project) =>
+      tsconfigProblems(project, chainOf(dir, project), {
+        base: "tsconfig.base.json",
+        effect: "tsconfig.effect.json",
+      })
+    ),
+    ...unnamedProjects(nestedProjects(dir), projects),
     ...functionProblems(registered, prefixes),
     ...onBehalfProblems(actsFor, source),
     ...permissionProblems(read("iii-permissions.yaml"), known, reloadHook),

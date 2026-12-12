@@ -85,8 +85,9 @@ await test("Persistence's timeToLive is checked by the reader: state keeps the e
       return { afterExpiry, left, read, sentOnRead: [...sent], written };
     }).pipe(
       Effect.scoped,
-      Effect.provide(persistence(state, sent)),
-      Effect.provide(TestClock.layer())
+      Effect.provide(
+        persistence(state, sent).pipe(Layer.provideMerge(TestClock.layer()))
+      )
     )
   );
   // The entry is a JSON string holding the encoded exit and its deadline in epoch milliseconds.
@@ -215,7 +216,9 @@ await test("cachedWithTTL in a worker looks up again once its time is up", async
       const cached = yield* memo;
       yield* TestClock.adjust("2 minutes");
       return [first, cached, yield* memo];
-    }).pipe(Effect.provide(ratesLayer), Effect.provide(TestClock.layer()))
+    }).pipe(
+      Effect.provide(ratesLayer.pipe(Layer.provideMerge(TestClock.layer())))
+    )
   );
   assert.deepEqual(lookups, [1, 1, 2]);
 });

@@ -10,7 +10,7 @@ export const Grant = Schema.Struct({
   /** The OAuth client the grant belongs to: with it, the stored value alone can be renewed. */
   client_id: Schema.optionalKey(Schema.String),
   /** Milliseconds since the epoch; absent when the service gives no lifetime. */
-  expires_at: Schema.optionalKey(Schema.Number),
+  expires_at: Schema.optionalKey(Schema.Finite),
   refresh_token: Schema.optionalKey(Schema.String),
   /** What the sign-in covers: with it, a lost account record knows which services were on. */
   scopes: Schema.optionalKey(Schema.Array(Schema.String)),

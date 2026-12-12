@@ -10,6 +10,7 @@ import { CallFailed } from "iii-effect/contract";
 
 import { mayMove } from "./declare.ts";
 import type { Asked, Context, Next, Stage, WorkStage } from "./declare.ts";
+import { MigrationFailedError } from "./migration.ts";
 import { MoveRefusedError } from "./refused.ts";
 import type { Lease, Store, Stored } from "./store.ts";
 
@@ -186,7 +187,11 @@ export const dataOf = <D, R>(rt: Runtime<D, R>, record: Stored) => {
   const read =
     record.v < rt.version && migrate !== undefined
       ? Effect.try({
-          catch: (error) => error,
+          catch: (error) =>
+            new MigrationFailedError(
+              error instanceof Error ? error.message : String(error),
+              { cause: error }
+            ),
           try: () => migrate(record.data, record.v),
         })
       : rt.decode(record.data);

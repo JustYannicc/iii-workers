@@ -150,14 +150,16 @@ await test("a provider package reaches the front door in the worker's environmen
         await Effect.runPromise(
           call(summarise, { text: "a long text" }).pipe(
             Effect.provide(
-              serve(summariseLive).pipe(Layer.provideMerge(worker))
-            ),
-            Effect.provide(
-              ConfigProvider.layer(
-                ConfigProvider.fromUnknown({
-                  [FrontDoor.URL_VARIABLE]: elsewhere.url,
-                  frontDoorUrl: elsewhere.url,
-                })
+              serve(summariseLive).pipe(
+                Layer.provideMerge(worker),
+                Layer.provideMerge(
+                  ConfigProvider.layer(
+                    ConfigProvider.fromUnknown({
+                      [FrontDoor.URL_VARIABLE]: elsewhere.url,
+                      frontDoorUrl: elsewhere.url,
+                    })
+                  )
+                )
               )
             )
           )

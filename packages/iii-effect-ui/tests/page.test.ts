@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { Effect, Schema, Stream } from "effect";
+import { Effect, Layer, Schema, Stream } from "effect";
 import { Atom, AtomRegistry } from "effect/reactivity";
 import * as TestClock from "effect/testing/TestClock";
 import { defineFunction } from "iii-effect/contract";
@@ -224,8 +224,9 @@ await test("coming back to the tab reads once, though focus and visibilitychange
         return after;
       }).pipe(
         Effect.scoped,
-        Effect.provide(consoleWorker(console.iii)),
-        Effect.provide(TestClock.layer())
+        Effect.provide(
+          consoleWorker(console.iii).pipe(Layer.provideMerge(TestClock.layer()))
+        )
       )
     );
     assert.deepEqual(reads, [1, 1, 2]);

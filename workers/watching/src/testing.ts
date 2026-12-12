@@ -110,8 +110,7 @@ export const withWatching = <R = never>(
   ) =>
     await Effect.runPromise(
       Effect.result(effect).pipe(
-        Effect.provide(live),
-        Effect.provide(TestClock.layer())
+        Effect.provide(live.pipe(Layer.provideMerge(TestClock.layer())))
       )
     );
   return { events, raised, run, runOnTestClock };

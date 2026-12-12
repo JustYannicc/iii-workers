@@ -34,14 +34,18 @@ const shaped = defineFunction({
 
 const failsDeclared = () => Effect.fail(new Declared());
 const failsUndeclared = () => Effect.fail(new Undeclared());
+// @effect-diagnostics-next-line globalErrorInEffectFailure:off -- the plain Error the contract must refuse
 const failsPlain = () => Effect.fail(new Error("x"));
 
 export const declared = implement(strict, failsDeclared);
 // @ts-expect-error a failure the contract does not declare
+// @effect-diagnostics-next-line missingEffectError:off -- a refused failure is the test; @ts-expect-error does not cover Effect's diagnostics (Effect-TS/tsgo#1101)
 export const undeclared = implement(strict, failsUndeclared);
 // @ts-expect-error a plain Error is not a declared failure either
+// @effect-diagnostics-next-line missingEffectError:off -- a refused failure is the test; @ts-expect-error does not cover Effect's diagnostics (Effect-TS/tsgo#1101)
 export const plainError = implement(strict, failsPlain);
 // @ts-expect-error a contract without `error` takes no failure at all
+// @effect-diagnostics-next-line missingEffectError:off -- a refused failure is the test; @ts-expect-error does not cover Effect's diagnostics (Effect-TS/tsgo#1101)
 export const anyFailure = implement(total, failsDeclared);
 
 export const fullOutput = implement(shaped, () =>
@@ -61,6 +65,7 @@ export const complete: Layer.Layer<never> = served.pipe(
   Layer.provide(Layer.succeed(Clock, { now: 1 }))
 );
 // @ts-expect-error Clock is still needed
+// @effect-diagnostics-next-line missingLayerContext:off -- the missing Clock is the test; @ts-expect-error does not cover Effect's diagnostics (Effect-TS/tsgo#1101)
 export const incomplete: Layer.Layer<never> = served;
 
 await test("type-level checks compile as expected", () => {});

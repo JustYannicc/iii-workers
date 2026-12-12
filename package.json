@@ -6,7 +6,7 @@
   "scripts": {
     "check": "ultracite check && node scripts/lint-counts.ts",
     "fix": "ultracite fix",
-    "typecheck": "pnpm -r typecheck",
+    "typecheck": "node scripts/typecheck.ts",
     "test": "pnpm -r --if-present test && node --test \"scripts/*.test.ts\"",
     "call": "node --env-file-if-exists=.env scripts/call.ts",
     "pack-worker": "node scripts/pack-worker.ts",
@@ -22,9 +22,11 @@
     "effect-map": "node scripts/effect-map.ts",
     "check:effect": "node scripts/effect-map.ts --check",
     "effect-version": "node scripts/effect-version.ts",
-    "lint:counts": "node scripts/lint-counts.ts"
+    "lint:counts": "node scripts/lint-counts.ts",
+    "schema-number": "node scripts/schema-number.ts"
   },
   "devDependencies": {
+    "@effect/tsgo": "0.76.2",
     "@gdp-ts/core": "0.1.0",
     "@iii-dev/helpers": "0.27.1",
     "@interfere/landmines": "0.4.0",
@@ -32,6 +34,7 @@
     "effect": "4.2.1",
     "esbuild": "^0.27.0",
     "iii-sdk": "0.27.1",
+    "jsonc-parser": "3.3.1",
     "oxfmt": "^0.80.0",
     "oxlint": "^1.96.0",
     "oxlint-tsgolint": "^7.0.2009",

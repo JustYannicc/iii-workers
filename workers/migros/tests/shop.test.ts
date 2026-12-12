@@ -158,7 +158,9 @@ await test("requests for one account go at a person's pace; another account's do
     return { beforeGap, justBefore, after: [...sent] };
   });
   const result = await Effect.runPromise(
-    sends.pipe(Effect.provide(route), Effect.provide(TestClock.layer()))
+    sends.pipe(
+      Effect.provide(route.pipe(Layer.provideMerge(TestClock.layer())))
+    )
   );
   // b's request did not wait behind a's; a's second waited exactly the gap.
   assert.deepEqual(result.beforeGap, ["a", "b"]);

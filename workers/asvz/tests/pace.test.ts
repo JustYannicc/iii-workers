@@ -3,14 +3,16 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { Clock, Effect, Fiber } from "effect";
+import { Clock, Effect, Fiber, Layer } from "effect";
 import { TestClock } from "effect/testing";
 
 import { GAP_MS, Pace, paceLayer } from "../src/pace.ts";
 
 const run = async <A>(program: Effect.Effect<A, never, Pace>) =>
   await Effect.runPromise(
-    program.pipe(Effect.provide(paceLayer()), Effect.provide(TestClock.layer()))
+    program.pipe(
+      Effect.provide(paceLayer().pipe(Layer.provideMerge(TestClock.layer())))
+    )
   );
 
 /** Moves the test clock on in small steps, so fibers that wake and sleep again keep up. */

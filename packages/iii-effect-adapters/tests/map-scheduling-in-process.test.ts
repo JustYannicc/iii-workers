@@ -113,7 +113,7 @@ await test("a retry inside an invocation ends with it: the caller gets the typed
         outcomes.push(yield* Fiber.join(fiber));
       }
       return outcomes;
-    }).pipe(Effect.provide(worker), Effect.provide(TestClock.layer()))
+    }).pipe(Effect.provide(worker.pipe(Layer.provideMerge(TestClock.layer()))))
   );
   // Five attempts per call, counted from one each time: nothing of the first call's policy is left.
   assert.deepEqual(attempts, [1, 2, 3, 4, 5, 1, 2, 3, 4, 5]);

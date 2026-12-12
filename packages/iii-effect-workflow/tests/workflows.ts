@@ -25,7 +25,7 @@ export const Order = Workflow.make("Order", {
 const charge = Activity.make({
   execute: bump("charge").pipe(Effect.as(42)),
   name: "charge",
-  success: Schema.Number,
+  success: Schema.Int,
 });
 
 /** Charge, sleep durably, wait for an approval. */

@@ -1,6 +1,8 @@
 // The shape every worker here keeps: iii's conventions (docs/iii-way.md) plus the ones we chose.
 // Each rule takes what it reads as plain values and returns the problems it finds, one sentence
 // each, so the rules can be tested without a worker on disk. check-worker.ts reads the workers.
+import { readFileSync } from "node:fs";
+
 import { parse } from "yaml";
 
 import { STOCK_NAMESPACES } from "./stock-workers.ts";
@@ -55,6 +57,12 @@ const TYPED = [
 export const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
+/** A JSON file's object, or {} when it holds something else. Throws when it is not JSON. */
+export const readJson = (file: string): Record<string, unknown> => {
+  const value: unknown = JSON.parse(readFileSync(file, "utf-8"));
+  return isRecord(value) ? value : {};
+};
+
 export const text = (value: unknown): string =>
   typeof value === "string" ? value.trim() : "";
 
@@ -92,6 +100,31 @@ const isDependencyMap = (dependencies: unknown) =>
 
 const scriptsOf = (manifest: Record<string, unknown>) =>
   isRecord(manifest.scripts) ? manifest.scripts : {};
+
+/** The type check of one project, as a package's `typecheck` script runs it. */
+export const TYPECHECK = "tsc --noEmit -p tsconfig.json";
+
+/**
+ * A package's projects, from its `typecheck` script: `tsc --noEmit -p <tsconfig>`, `&&` for
+ * more. `pnpm typecheck` (scripts/typecheck.ts) reads them to run tsc and tsrs on each.
+ */
+export const projectsOf = (script: string): string[] | undefined => {
+  const projects = script
+    .split(" && ")
+    .map((command) => /^tsc --noEmit -p (?<p>\S+)$/u.exec(command)?.groups?.p);
+  return projects.every((project) => project !== undefined)
+    ? projects
+    : undefined;
+};
+
+/** The worker's own project first, then any inside the worker (a UI). */
+const isTypecheck = (script: string) => {
+  const [first, ...rest] = projectsOf(script) ?? [];
+  return (
+    first === "tsconfig.json" &&
+    rest.every((project) => /^(?:[\w-]+\/)+tsconfig\.json$/u.test(project))
+  );
+};
 
 const MANIFEST_RULES: readonly ManifestRule[] = [
   fixed("iii", "v1"),
@@ -144,7 +177,112 @@ const MANIFEST_RULES: readonly ManifestRule[] = [
     isRecord(pkg.exports) && "./contracts" in pkg.exports
       ? undefined
       : 'package.json does not export ./contracts, so callers cannot import them. Fix: `"exports": { "./contracts": "./src/contracts.ts" }`',
+  (_manifest, pkg) =>
+    isRecord(pkg.scripts) && isTypecheck(text(pkg.scripts.typecheck))
+      ? undefined
+      : `package.json typecheck is not \`tsc --noEmit -p <tsconfig>\`, so pnpm typecheck finds no project of it to check with tsc and tsrs. Fix: \`"typecheck": "${TYPECHECK}"\``,
 ];
+
+/**
+ * The worker's projects (a `tsconfig.json` in a folder of the worker, such as `ui/`) that its
+ * `typecheck` does not name, so neither tsc nor Effect's diagnostics look at them.
+ */
+export const unnamedProjects = (
+  found: readonly string[],
+  named: readonly string[]
+): string[] =>
+  found.flatMap((project) =>
+    named.includes(project)
+      ? []
+      : [
+          `${project} is a project its typecheck script does not name, so pnpm typecheck never checks it. Fix: add \` && tsc --noEmit -p ${project}\` to "typecheck"`,
+        ]
+  );
+
+/** A tsconfig as the type check reads it: the files it extends, resolved, and whether it sets plugins. */
+export interface LoadedTsconfig {
+  readonly extends: readonly string[];
+  /** The `extends` entries that name no file, as the type check would fail on them. */
+  readonly unresolved: readonly string[];
+  readonly setsPlugins: boolean;
+}
+
+/** A project's `extends` chain: every file it reaches, and the one its `plugins` come from. */
+export interface TsconfigChain {
+  readonly reaches: ReadonlySet<string>;
+  readonly pluginsFrom: string | undefined;
+  readonly unresolved: readonly string[];
+}
+
+/**
+ * Follow `file`'s `extends` as TypeScript does: a file's own `plugins` win, else the last entry of
+ * its `extends` whose chain has some. `load` gives a file's resolved `extends`, or undefined when it
+ * cannot be read; a cycle stops.
+ */
+export const tsconfigChain = (
+  file: string,
+  load: (file: string) => LoadedTsconfig | undefined,
+  seen: ReadonlySet<string> = new Set()
+): TsconfigChain | undefined => {
+  const loaded = load(file);
+  if (loaded === undefined || seen.has(file)) {
+    return undefined;
+  }
+  const inner = new Set([...seen, file]);
+  const chains = loaded.extends.flatMap(
+    (parent) => tsconfigChain(parent, load, inner) ?? []
+  );
+  return {
+    pluginsFrom: loaded.setsPlugins
+      ? file
+      : chains.findLast((chain) => chain.pluginsFrom !== undefined)
+          ?.pluginsFrom,
+    reaches: new Set([file, ...chains.flatMap((chain) => [...chain.reaches])]),
+    unresolved: [
+      ...loaded.unresolved,
+      ...chains.flatMap((chain) => chain.unresolved),
+    ],
+  };
+};
+
+/**
+ * One of a worker's projects (`tsconfig.json`, or another its `typecheck` names, such as a page's
+ * `ui/tsconfig.json`) takes Effect's plugins from `effect` (tsconfig.effect.json) and nowhere
+ * else; the worker's own also reaches `base` (tsconfig.base.json) for the repository's options.
+ */
+export const tsconfigProblems = (
+  project: string,
+  chain: TsconfigChain | undefined,
+  files: { readonly base: string; readonly effect: string }
+): string[] => {
+  if (chain === undefined) {
+    return [
+      `${project} cannot be read (missing, or not JSON with comments). Fix: keep it as workers/greeter has it`,
+    ];
+  }
+  const own = project === "tsconfig.json";
+  const problems: string[] = chain.unresolved.map(
+    (entry) =>
+      `${project} extends ${entry}, which names no file, so its chain cannot be read. Fix: correct the path, or export the file from its package`
+  );
+  if (problems.length > 0) {
+    return problems;
+  }
+  if (own && !chain.reaches.has(files.base)) {
+    problems.push(
+      `${project} does not extend the repository's, so the type check runs without its options and Effect's diagnostics. Fix: \`"extends": "../../tsconfig.base.json"\``
+    );
+  } else if (chain.pluginsFrom === undefined) {
+    problems.push(
+      `${project} does not reach tsconfig.effect.json, so Effect's diagnostics do not run on it. Fix: for a page, extend "iii-effect-ui/tsconfig.page.json", as workers/greeter/ui/tsconfig.json does; otherwise add "${"../".repeat(project.split("/").length + 1)}tsconfig.effect.json" to its "extends", or to that of the config it extends`
+    );
+  } else if (chain.pluginsFrom !== files.effect) {
+    problems.push(
+      `${project} takes compilerOptions.plugins from ${chain.pluginsFrom}, which replace Effect's and turn its diagnostics off. Fix: remove them; keep a diagnostic on purpose with @effect-diagnostics-next-line (AGENTS.md)`
+    );
+  }
+  return problems;
+};
 
 /** `iii.worker.yaml` against `package.json` and the engine range of the pinned SDK. */
 export const manifestProblems = (
