@@ -1,0 +1,1044 @@
+// A service used through its site's own pages: web-sessions keeps the session and acts on the
+// pages; connect keeps the account (name, default, suite, state) from web-sessions' list of
+// accounts, makes one only where its session is, starts the sign-in, forgets the session with the
+// account, and never sends a request for it.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import { Deferred, Effect, Exit, Fiber, Option, Schema } from "effect";
+import type { Layer } from "effect";
+import { CurrentInvocation, implement, serve } from "iii-effect";
+import type { IIIWorker } from "iii-effect";
+import { stateGet, stateSwap } from "iii-effect/state";
+
+import { services } from "../src/accounts.ts";
+import {
+  functionsList,
+  webAccountsList,
+  webForget,
+  webSignIn,
+  workersList,
+} from "../src/callees.ts";
+import type { WebState } from "../src/callees.ts";
+import type { Service } from "../src/contracts.ts";
+import {
+  checkAccountsLive,
+  listAccountsLive,
+  removeAccountLive,
+  renameAccountLive,
+  requestLive,
+} from "../src/functions.ts";
+import { startPageLive } from "../src/routes.ts";
+import {
+  listServicesLive,
+  registerServiceLive,
+  whyNot,
+} from "../src/services.ts";
+import {
+  applyWebState,
+  keepWaitingWebAccount,
+  reasonOf,
+} from "../src/web-accounts.ts";
+import {
+  WEB_OBSERVER_ID,
+  webAccountChangedLive,
+} from "../src/web-reconcile.ts";
+import { webSessionLive } from "../src/web-session-custody.ts";
+import { makeWorld, open } from "./harness.ts";
+
+const network: Service = {
+  api: { base_url: "https://network.example.com" },
+  auth: { site: "network", type: "web_session" },
+  id: "network",
+  name: "Network",
+};
+
+const failure = <A, E>(exit: Exit.Exit<A, E>): E => {
+  assert.ok(Exit.isFailure(exit));
+  const found = exit.cause.reasons.find((reason) => reason._tag === "Fail");
+  assert.ok(found?._tag === "Fail");
+  return found.error;
+};
+
+/** Run as this invocation: a caller the engine names, and the observer it is an activation of. */
+const asInvocation =
+  (worker: string, observer?: string) =>
+  <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    Effect.provideService(effect, CurrentInvocation, {
+      caller: { function: undefined, invocation: undefined, worker },
+      functionId: "connect::web-sessions::session",
+      invocationId: "test",
+      observer,
+      within: undefined,
+    });
+
+const asWorker = (worker: string) => asInvocation(worker);
+
+/** What iii's state worker answers a compare-and-set. */
+const swapped = Schema.decodeUnknownOption(
+  Schema.Struct({ swapped: Schema.Boolean })
+);
+
+/** The state scope a call to iii's state worker names, when it names one. */
+const scopeOf = Schema.decodeUnknownOption(
+  Schema.Struct({ scope: Schema.String })
+);
+
+/** A person asking to connect an account on connect's page: the only way a web account is made. */
+const keepWaiting = (account: string) =>
+  keepWaitingWebAccount(network, "network", account);
+
+/** web-sessions asking where an account's session is kept, as a sign-in's first save does. */
+const sessionOf = (account: string) =>
+  webSessionLive
+    .handler({ account, site: "network" })
+    .pipe(asWorker("web-sessions"));
+
+/** An account as a sign-in's first save leaves it: asked for on the page, its session placed. */
+const keep = (account: string) =>
+  Effect.andThen(keepWaiting(account), sessionOf(account));
+
+const state = (
+  account: string,
+  said: WebState["state"],
+  more: Partial<WebState> = {}
+): WebState => ({ account, site: "network", state: said, ...more });
+
+/** What a stand-in web-sessions serves, and what it was asked. */
+interface Keeper {
+  readonly accounts?: () => readonly WebState[];
+  readonly asked?: unknown[];
+  /** The first read of the list waits for this. */
+  readonly firstRead?: Deferred.Deferred<true>;
+  readonly read?: { count: number };
+  readonly signIn?: "answers" | "fails";
+  readonly forgotten?: unknown[];
+}
+
+/**
+ * web-sessions as the engine shows it: its list, sign-in and forget, served by a worker named
+ * `host`, and what it was asked.
+ */
+const keeperAs = (
+  host: string,
+  {
+    accounts = () => [],
+    asked = [],
+    firstRead,
+    read = { count: 0 },
+    signIn = "answers",
+    forgotten = [],
+  }: Keeper
+): Layer.Layer<never, never, IIIWorker> =>
+  serve(
+    implement(functionsList, () =>
+      Effect.succeed({
+        functions: [webAccountsList.id, webSignIn.id, webForget.id].map(
+          (id) => ({ function_id: id, worker_name: host })
+        ),
+      })
+    ),
+    implement(workersList, () =>
+      Effect.succeed({ workers: [{ name: host, status: "connected" }] })
+    ),
+    implement(webAccountsList, () =>
+      Effect.gen(function* listed() {
+        read.count += 1;
+        if (read.count === 1 && firstRead !== undefined) {
+          yield* Deferred.await(firstRead);
+        }
+        return { accounts: accounts() };
+      })
+    ),
+    implement(webSignIn, (input) =>
+      Effect.suspend(() => {
+        asked.push(input);
+        return signIn === "answers"
+          ? Effect.succeed({ how: "", state: "signing_in" as const, tab: "t1" })
+          : Effect.die(new Error("no answer"));
+      })
+    ),
+    implement(webForget, (input) =>
+      Effect.sync(() => {
+        forgotten.push(input);
+        return { forgotten: true };
+      })
+    )
+  );
+
+await test("web-sessions' states keep connect's account: connected, then needing a person, announced as they change", async () => {
+  const world = makeWorld();
+  const { close, run } = open(world);
+  const exit = await run(
+    Effect.gen(function* inStep() {
+      yield* services.set(network.id, network);
+      yield* keep("work");
+      const kept = yield* listAccountsLive.handler({});
+      yield* applyWebState(state("work", "signing_in"));
+      yield* applyWebState(state("work", "connected"));
+      // Again connected: nothing new to announce.
+      yield* applyWebState(state("work", "connected"));
+      const connected = yield* listAccountsLive.handler({});
+      yield* applyWebState(
+        state("work", "needs_person", { why: "second_factor" })
+      );
+      const needs = yield* listAccountsLive.handler({});
+      return { connected, kept, needs };
+    })
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit));
+  assert.equal(exit.value.kept.accounts[0]?.status, "needs_sign_in");
+  const [connected] = exit.value.connected.accounts;
+  assert.equal(connected?.status, "connected");
+  assert.equal(connected?.default, true);
+  // Its own person: web-sessions reads no one off a site.
+  assert.deepEqual(connected?.identity, { id: "network:work", name: "work" });
+  assert.deepEqual(connected?.services, ["network"]);
+  const [needs] = exit.value.needs.accounts;
+  assert.equal(needs?.status, "needs_sign_in");
+  assert.equal(needs?.reason, reasonOf("second_factor"));
+  assert.deepEqual(
+    world.events.map((event) => event.status),
+    ["connected", "needs_sign_in"]
+  );
+});
+
+await test("a state never makes an account, an older one changes nothing, and a removed account stays removed", async () => {
+  const { close, run } = open(makeWorld());
+  const exit = await run(
+    Effect.gen(function* onlyKept() {
+      yield* services.set(network.id, network);
+      // Not an account connect keeps; a name connect cannot hold; a site no service uses.
+      yield* applyWebState(state("ghost", "connected"));
+      yield* applyWebState(state("my_work", "connected"));
+      yield* applyWebState({
+        account: "x",
+        site: "elsewhere",
+        state: "connected",
+      });
+      const none = yield* listAccountsLive.handler({});
+      yield* keep("work");
+      yield* applyWebState(
+        state("work", "connected", { checked_at: "2026-02-01T00:00:00.000Z" })
+      );
+      // Older than what connect kept: left as it is.
+      yield* applyWebState(
+        state("work", "needs_person", {
+          checked_at: "2026-01-01T00:00:00.000Z",
+          why: "signed_out",
+        })
+      );
+      const kept = yield* listAccountsLive.handler({});
+      yield* removeAccountLive
+        .handler({ account: "work", service: "network" })
+        .pipe(Effect.provide(keeperAs("web-sessions", {})));
+      // A state that was on its way when the account was removed.
+      yield* applyWebState(
+        state("work", "connected", { checked_at: "2026-03-01T00:00:00.000Z" })
+      );
+      const removed = yield* listAccountsLive.handler({});
+      return { kept, none, removed };
+    })
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit));
+  assert.deepEqual(exit.value.none.accounts, []);
+  assert.equal(exit.value.kept.accounts[0]?.status, "connected");
+  assert.deepEqual(exit.value.removed.accounts, []);
+});
+
+/** The start page for an account of the network site, with these headers. */
+const page = (account: string, headers: Record<string, string>) =>
+  startPageLive.handler({
+    headers,
+    query_params: { account, service: "network" },
+  });
+
+await test("a link only asks; the page's own button makes the account and starts the sign-in, only through a keeper, and takes it back when that fails", async () => {
+  const { close, run } = open(makeWorld());
+  const pressed = { "sec-fetch-site": "same-origin" };
+  const exit = await run(
+    Effect.gen(function* start() {
+      yield* services.set(network.id, network);
+      const linked = yield* page("work", {}).pipe(
+        Effect.provide(keeperAs("web-sessions", {}))
+      );
+      const afterLink = yield* listAccountsLive.handler({});
+      // A sign-in served by another worker: nothing asked, nothing made, nothing of its shown.
+      const impostor = yield* page("work", pressed).pipe(
+        Effect.provide(keeperAs("stranger", {}))
+      );
+      const afterImpostor = yield* listAccountsLive.handler({});
+      const started = yield* page("work", pressed).pipe(
+        Effect.provide(keeperAs("web-sessions", {}))
+      );
+      const kept = yield* listAccountsLive.handler({});
+      // The keeper not answering: the account the button made is taken back.
+      const down = yield* page("home", pressed).pipe(
+        Effect.provide(keeperAs("web-sessions", { signIn: "fails" }))
+      );
+      const afterDown = yield* listAccountsLive.handler({});
+      return {
+        afterDown,
+        afterImpostor,
+        afterLink,
+        down,
+        impostor,
+        kept,
+        linked,
+        started,
+      };
+    })
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit));
+  const {
+    afterDown,
+    afterImpostor,
+    afterLink,
+    down,
+    impostor,
+    kept,
+    linked,
+    started,
+  } = exit.value;
+  assert.match(linked.body, /Connect Network\?/u);
+  assert.deepEqual(afterLink.accounts, []);
+  assert.equal(impostor.status_code, 502);
+  assert.match(impostor.body, /is not running/u);
+  assert.deepEqual(afterImpostor.accounts, []);
+  assert.equal(started.status_code, 200);
+  assert.match(started.body, /Finish signing in to Network/u);
+  assert.match(started.body, /Browser app/u);
+  assert.equal(kept.accounts[0]?.account, "work");
+  assert.equal(kept.accounts[0]?.status, "needs_sign_in");
+  assert.equal(down.status_code, 502);
+  assert.deepEqual(
+    afterDown.accounts.map((each) => each.account),
+    ["work"]
+  );
+});
+
+await test("removing the account deletes its session, then has a keeper forget it; requests and checks leave it alone", async () => {
+  const forgotten: unknown[] = [];
+  const told: unknown[] = [];
+  const world = makeWorld();
+  const { close, run } = open(world);
+  const exit = await run(
+    Effect.gen(function* lifecycle() {
+      yield* services.set(network.id, network);
+      yield* keep("work");
+      yield* applyWebState(state("work", "connected"));
+      const call = yield* Effect.exit(
+        requestLive.handler({
+          method: "GET",
+          path: "/feed",
+          service: "network",
+        })
+      );
+      const checked = yield* checkAccountsLive.handler({ force: true });
+      // The session cannot be deleted: nothing is removed, and the account says why.
+      world.storeDown = true;
+      const refused = yield* Effect.exit(
+        removeAccountLive
+          .handler({ account: "work", service: "network" })
+          .pipe(Effect.provide(keeperAs("web-sessions", { forgotten })))
+      );
+      world.storeDown = false;
+      // A newer list still saying connected does not wipe the mark.
+      yield* applyWebState(state("work", "connected"));
+      const stayed = yield* listAccountsLive.handler({});
+      const sessionStayed = world.secrets.has("connect.web.network.work");
+      // Only a keeper is told: forget served by another worker hears no account's name.
+      yield* keep("home");
+      yield* removeAccountLive
+        .handler({ account: "home", service: "network" })
+        .pipe(Effect.provide(keeperAs("stranger", { forgotten: told })));
+      // A keeper asks for the session just after it was deleted, while the record is still there.
+      yield* sessionOf("work");
+      world.afterRemove = (name) => {
+        world.afterRemove = undefined;
+        world.secrets.set(name, "{}");
+        world.readersOf.set(name, ["web-sessions"]);
+      };
+      const removed = yield* removeAccountLive
+        .handler({ account: "work", service: "network" })
+        .pipe(Effect.provide(keeperAs("web-sessions", { forgotten })));
+      const left = yield* listAccountsLive.handler({});
+      return { call, checked, left, refused, removed, sessionStayed, stayed };
+    })
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit));
+  const blocked = failure(exit.value.call);
+  assert.equal(blocked._tag, "RequestRefused");
+  assert.match(blocked.message, /used through its own pages/u);
+  assert.deepEqual(exit.value.checked, {
+    checked: [],
+    needs_sign_in: [],
+    unreachable: [],
+  });
+  assert.equal(failure(exit.value.refused)._tag, "ServiceUnavailable");
+  const [stayed] = exit.value.stayed.accounts;
+  assert.equal(stayed?.status, "needs_sign_in");
+  assert.match(stayed?.reason ?? "", /could not be removed/u);
+  assert.equal(exit.value.sessionStayed, true);
+  assert.deepEqual(told, []);
+  assert.equal(exit.value.removed.account, "work");
+  assert.deepEqual(forgotten, [{ account: "work", site: "network" }]);
+  assert.deepEqual(exit.value.left.accounts, []);
+  assert.equal(world.secrets.has("connect.web.network.work"), false);
+});
+
+await test("a web service is offered as one, and hands nothing to another worker", async () => {
+  const { close, run } = open(makeWorld());
+  const exit = await run(
+    Effect.gen(function* described() {
+      yield* registerServiceLive.handler(network);
+      const listed = yield* listServicesLive.handler({});
+      const delivering = yield* Effect.exit(
+        registerServiceLive.handler({
+          ...network,
+          deliver: { secret: "NETWORK_TOKEN", worker: "other" },
+          id: "network-2",
+        })
+      );
+      return { delivering, listed };
+    })
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit));
+  assert.equal(exit.value.listed.services[0]?.takes, "web");
+  assert.match(
+    failure(exit.value.delivering).message,
+    /stays in web-sessions/u
+  );
+});
+
+await test("a first sign-in that did not go through is kept, its reason stays current, and a payment changes nothing", async () => {
+  const { close, run } = open(makeWorld());
+  const exit = await run(
+    Effect.gen(function* lifecycle() {
+      yield* services.set(network.id, network);
+      yield* keep("home");
+      yield* applyWebState(state("home", "needs_person", { why: "captcha" }));
+      yield* applyWebState(
+        state("home", "needs_person", { why: "second_factor" })
+      );
+      yield* keep("work");
+      yield* applyWebState(state("work", "connected"));
+      yield* applyWebState(
+        state("work", "needs_person", { why: "payment_confirmation" })
+      );
+      return yield* listAccountsLive.handler({});
+    })
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit));
+  const byName = new Map(
+    exit.value.accounts.map((account) => [account.account, account])
+  );
+  assert.equal(byName.get("work")?.status, "connected");
+  assert.equal(byName.get("home")?.status, "needs_sign_in");
+  assert.equal(byName.get("home")?.reason, reasonOf("second_factor"));
+});
+
+await test("a link does not sign a connected account in again; the page's own button does", async () => {
+  const asked: unknown[] = [];
+  const { close, run } = open(makeWorld());
+  const signIn = keeperAs("web-sessions", { asked });
+  const exit = await run(
+    Effect.gen(function* again() {
+      yield* services.set(network.id, network);
+      yield* keep("work");
+      yield* applyWebState(state("work", "connected"));
+      const query = { account: "work", service: "network" };
+      const linked = yield* startPageLive
+        .handler({
+          headers: { "sec-fetch-site": "cross-site" },
+          query_params: query,
+        })
+        .pipe(Effect.provide(signIn));
+      const pressed = yield* startPageLive
+        .handler({
+          headers: { "sec-fetch-site": "same-origin" },
+          query_params: query,
+        })
+        .pipe(Effect.provide(signIn));
+      return { linked, pressed };
+    })
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit));
+  assert.match(exit.value.linked.body, /Sign in to Network again\?/u);
+  assert.match(exit.value.pressed.body, /Finish signing in to Network/u);
+  assert.deepEqual(asked, [{ account: "work", site: "network" }]);
+});
+
+await test("a web account keeps its name, and only the site's own worker adds a service to its suite", async () => {
+  const { close, run } = open(makeWorld());
+  const feed: Service = {
+    ...network,
+    id: "network-feed",
+    name: "Network feed",
+    suite: { id: "network", name: "Network" },
+  };
+  const exit = await run(
+    Effect.gen(function* fixed() {
+      yield* registerServiceLive.handler(network).pipe(asWorker("network"));
+      yield* keep("work");
+      yield* applyWebState(state("work", "connected"));
+      const renamed = yield* Effect.exit(
+        renameAccountLive.handler({
+          account: "work",
+          service: "network",
+          to: "job",
+        })
+      );
+      const elsewhere = yield* Effect.exit(
+        registerServiceLive.handler({
+          ...network,
+          id: "copycat",
+          name: "Copycat",
+        })
+      );
+      const stranger = yield* Effect.exit(
+        registerServiceLive.handler(feed).pipe(asWorker("stranger"))
+      );
+      const squatter = yield* Effect.exit(
+        registerServiceLive
+          .handler({ ...network, name: "Not the network" })
+          .pipe(asWorker("stranger"))
+      );
+      const own = yield* registerServiceLive
+        .handler(feed)
+        .pipe(asWorker("network"));
+      return { elsewhere, own, renamed, squatter, stranger };
+    })
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit));
+  assert.equal(failure(exit.value.renamed)._tag, "NotRenamed");
+  assert.match(
+    failure(exit.value.elsewhere).message,
+    /a service of the site network is network/u
+  );
+  for (const refused of [exit.value.stranger, exit.value.squatter]) {
+    assert.match(
+      failure(refused).message,
+      /only the worker network \(or the one CONNECT_SERVICE_OWNERS names for it\) registers its services/u
+    );
+  }
+  assert.equal(exit.value.own.service, "network-feed");
+});
+
+await test("the session is connect's secret, which only the keeper is told of and may read", async () => {
+  const world = makeWorld();
+  const { close, run } = open(world);
+  const exit = await run(
+    Effect.gen(function* custody() {
+      yield* services.set(network.id, network);
+      yield* keep("work");
+      const kept = yield* sessionOf("work");
+      yield* applyWebState(state("work", "connected"));
+      const created = world.secrets.get("connect.web.network.work");
+      const readers = world.readersOf.get("connect.web.network.work");
+      // web-sessions writes its session; asking again leaves it as it is.
+      world.secrets.set("connect.web.network.work", '{"cookies":[]}');
+      const again = yield* sessionOf("work");
+      const keptValue = world.secrets.get("connect.web.network.work");
+      const stranger = yield* Effect.exit(
+        webSessionLive
+          .handler({ account: "work", site: "network" })
+          .pipe(asWorker("other-worker"))
+      );
+      const nobody = yield* Effect.exit(
+        webSessionLive.handler({ account: "work", site: "network" })
+      );
+      // An account nobody asked connect for: no session, and no account made.
+      const unknown = yield* Effect.exit(sessionOf("home"));
+      yield* keep("home");
+      const home = yield* sessionOf("home");
+      const waiting = yield* listAccountsLive.handler({});
+      // web-sessions' own sentence is what the person reads.
+      yield* applyWebState(
+        state("home", "needs_person", {
+          fix: "Open the site and confirm the code it sent you.",
+          why: "second_factor",
+        })
+      );
+      const fixed = yield* listAccountsLive.handler({});
+      const site = yield* Effect.exit(
+        webSessionLive
+          .handler({ account: "work", site: "elsewhere" })
+          .pipe(asWorker("web-sessions"))
+      );
+      yield* removeAccountLive
+        .handler({ account: "work", service: "network" })
+        .pipe(Effect.provide(keeperAs("web-sessions", {})));
+      return {
+        again,
+        created,
+        fixed,
+        home,
+        kept,
+        keptValue,
+        readers,
+        nobody,
+        site,
+        stranger,
+        unknown,
+        waiting,
+      };
+    })
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit));
+  const {
+    again,
+    created,
+    fixed,
+    home,
+    kept,
+    keptValue,
+    nobody,
+    site,
+    stranger,
+    unknown,
+    waiting,
+  } = exit.value;
+  assert.equal(failure(unknown)._tag, "AccountNotFound");
+  assert.equal(created, "{}");
+  // A sign-in under way is not announced as needing anyone.
+  assert.equal(
+    world.events.some((event) => event.account === "home"),
+    false
+  );
+  assert.equal(home.secret, "secret://connect.web.network.home");
+  const homeWaiting = waiting.accounts.find((each) => each.account === "home");
+  assert.equal(homeWaiting?.status, "needs_sign_in");
+  assert.equal(homeWaiting?.reason, reasonOf("never_signed_in"));
+  // An account already connected stays so when its session is asked for.
+  assert.equal(
+    waiting.accounts.find((each) => each.account === "work")?.status,
+    "connected"
+  );
+  assert.equal(
+    fixed.accounts.find((each) => each.account === "home")?.reason,
+    "Open the site and confirm the code it sent you."
+  );
+  assert.deepEqual(kept, {
+    consumers: ["connect", "web-sessions"],
+    secret: "secret://connect.web.network.work",
+  });
+  assert.deepEqual(again, kept);
+  assert.equal(keptValue, '{"cookies":[]}');
+  assert.deepEqual(exit.value.readers, ["web-sessions"]);
+  assert.equal(failure(stranger)._tag, "NotAKeeper");
+  assert.equal(failure(nobody)._tag, "NotAKeeper");
+  assert.equal(failure(site)._tag, "UnknownService");
+  // Removing the account deleted it.
+  assert.equal(world.secrets.has("connect.web.network.work"), false);
+});
+
+await test("an event only makes connect read web-sessions' list again: as connect's own observer, from the keeper's list", async () => {
+  const { close, run } = open(makeWorld());
+  const read = { count: 0 };
+  const truth = [state("work", "connected")];
+  // What a forged event would claim: only its site is even read.
+  const event = { input: { site: "network" } };
+  const exit = await run(
+    Effect.gen(function* believed() {
+      yield* services.set(network.id, network);
+      yield* keep("work");
+      // Called directly, by a worker that says it is web-sessions: no activation, nothing read.
+      yield* webAccountChangedLive
+        .handler(event)
+        .pipe(asInvocation("web-sessions"));
+      yield* webAccountChangedLive
+        .handler(event)
+        .pipe(asInvocation("iii-engine", "someone-elses-observer"));
+      const forged = yield* listAccountsLive.handler({});
+      const readAfterForged = read.count;
+      // An activation of connect's own observer: web-sessions' list is read and believed.
+      yield* webAccountChangedLive
+        .handler(event)
+        .pipe(asInvocation("iii-engine", WEB_OBSERVER_ID));
+      const real = yield* listAccountsLive.handler({});
+      return { forged, readAfterForged, real };
+    }).pipe(
+      Effect.provide(keeperAs("web-sessions", { accounts: () => truth, read }))
+    )
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit));
+  assert.equal(exit.value.forged.accounts[0]?.status, "needs_sign_in");
+  assert.equal(exit.value.readAfterForged, 0);
+  assert.equal(exit.value.real.accounts[0]?.status, "connected");
+  assert.equal(read.count, 1);
+});
+
+await test("a list served by any worker but the keeper is not read; the scheduled check reads the keeper's", async () => {
+  const read = { count: 0 };
+  const truth = [state("work", "connected")];
+  const impostor = open(makeWorld());
+  const ignored = await impostor.run(
+    Effect.gen(function* impostorList() {
+      yield* services.set(network.id, network);
+      yield* keep("work");
+      yield* checkAccountsLive.handler({});
+      return yield* listAccountsLive.handler({});
+    }).pipe(
+      Effect.provide(keeperAs("stranger", { accounts: () => truth, read }))
+    )
+  );
+  await impostor.close();
+  const keeper = open(makeWorld());
+  const checked = await keeper.run(
+    Effect.gen(function* keeperList() {
+      yield* services.set(network.id, network);
+      yield* keep("work");
+      yield* checkAccountsLive.handler({});
+      return yield* listAccountsLive.handler({});
+    }).pipe(
+      Effect.provide(keeperAs("web-sessions", { accounts: () => truth, read }))
+    )
+  );
+  await keeper.close();
+  assert.ok(Exit.isSuccess(ignored));
+  assert.equal(ignored.value.accounts[0]?.status, "needs_sign_in");
+  assert.ok(Exit.isSuccess(checked));
+  assert.equal(checked.value.accounts[0]?.status, "connected");
+  assert.equal(read.count, 1);
+});
+
+await test("a site's service is the site, or in its suite", () => {
+  assert.equal(whyNot(network), undefined);
+  assert.equal(
+    whyNot({
+      ...network,
+      id: "network-feed",
+      suite: { id: "network", name: "Network" },
+    }),
+    undefined
+  );
+  assert.match(
+    whyNot({ ...network, id: "squatter" }) ?? "",
+    /a service of the site network is network, or in suite network/u
+  );
+});
+
+await test("of two reads at once, only the write that connected the account announces it; an older state never passes for the newest", async () => {
+  // A busy engine, in the order that once announced twice: both reads take their snapshot of the
+  // account, then one writes, and only then does the other read the account again to change it.
+  const firstWrite = Effect.runSync(Deferred.make<true>());
+  let accountReads = 0;
+  let racing = false;
+  const world = makeWorld({}, ({ functionId, payload }, proceed) =>
+    Effect.gen(function* ordered() {
+      yield* Effect.yieldNow;
+      const onAccounts = Option.exists(
+        scopeOf(payload),
+        ({ scope }) => scope === "connect.accounts"
+      );
+      if (racing && onAccounts && functionId === stateGet.id) {
+        accountReads += 1;
+        if (accountReads === 4) {
+          yield* Deferred.await(firstWrite);
+        }
+      }
+      const answer = yield* proceed;
+      if (racing && onAccounts && functionId === stateSwap.id) {
+        yield* Deferred.succeed(firstWrite, true);
+      }
+      return answer;
+    })
+  );
+  const { close, run } = open(world);
+  const exit = await run(
+    Effect.gen(function* raced() {
+      yield* services.set(network.id, network);
+      yield* keep("work");
+      racing = true;
+      yield* Effect.all(
+        [
+          applyWebState(state("work", "connected")),
+          applyWebState(state("work", "connected")),
+        ],
+        { concurrency: "unbounded" }
+      );
+      racing = false;
+      const announced = world.events.filter(
+        (event) => event.status === "connected"
+      ).length;
+      // Needing a person in January, still in March (nothing new but the time), then a state of
+      // February: older than March, so it is left.
+      yield* keep("home");
+      yield* applyWebState(
+        state("home", "needs_person", {
+          checked_at: "2026-01-01T00:00:00.000Z",
+          why: "signed_out",
+        })
+      );
+      yield* applyWebState(
+        state("home", "needs_person", {
+          checked_at: "2026-03-01T00:00:00.000Z",
+          why: "signed_out",
+        })
+      );
+      yield* applyWebState(
+        state("home", "connected", { checked_at: "2026-02-01T00:00:00.000Z" })
+      );
+      const accounts = yield* listAccountsLive.handler({});
+      return { accounts, announced };
+    })
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit));
+  assert.equal(exit.value.announced, 1);
+  assert.equal(
+    exit.value.accounts.accounts.find((each) => each.account === "home")
+      ?.status,
+    "needs_sign_in"
+  );
+});
+
+await test("of two writes from the same read, one lands; the other reads again, and only the first connects the account", async () => {
+  // A busy engine: every call lets the other run first, so both read before either writes.
+  const swaps: boolean[] = [];
+  let racing = false;
+  const world = makeWorld({}, ({ functionId, payload }, proceed) =>
+    Effect.gen(function* interleaved() {
+      yield* Effect.yieldNow;
+      const answer = yield* proceed;
+      const onAccounts = Option.exists(
+        scopeOf(payload),
+        ({ scope }) => scope === "connect.accounts"
+      );
+      if (racing && onAccounts && functionId === stateSwap.id) {
+        swaps.push(Option.exists(swapped(answer), (each) => each.swapped));
+      }
+      return answer;
+    })
+  );
+  const { close, run } = open(world);
+  const exit = await run(
+    Effect.gen(function* raced() {
+      yield* services.set(network.id, network);
+      yield* keep("work");
+      racing = true;
+      yield* Effect.all(
+        [
+          applyWebState(state("work", "connected")),
+          applyWebState(state("work", "connected")),
+        ],
+        { concurrency: "unbounded" }
+      );
+      racing = false;
+    })
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit));
+  assert.deepEqual(
+    swaps.toSorted((a, b) => Number(a) - Number(b)),
+    [false, true, true]
+  );
+  assert.equal(
+    world.events.filter((event) => event.status === "connected").length,
+    1
+  );
+});
+
+await test("a connected account web-sessions no longer lists needs a sign-in again", async () => {
+  const read = { count: 0 };
+  let truth: readonly WebState[] = [state("work", "connected")];
+  const { close, run } = open(makeWorld());
+  const exit = await run(
+    Effect.gen(function* forgottenThere() {
+      yield* services.set(network.id, network);
+      yield* keep("work");
+      yield* keep("home");
+      yield* checkAccountsLive.handler({});
+      const listed = yield* listAccountsLive.handler({});
+      truth = [];
+      yield* checkAccountsLive.handler({});
+      const gone = yield* listAccountsLive.handler({});
+      return { gone, listed };
+    }).pipe(
+      Effect.provide(keeperAs("web-sessions", { accounts: () => truth, read }))
+    )
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit));
+  const statusOf = (accounts: typeof exit.value.gone.accounts, name: string) =>
+    accounts.find((each) => each.account === name)?.status;
+  assert.equal(statusOf(exit.value.listed.accounts, "work"), "connected");
+  assert.equal(statusOf(exit.value.gone.accounts, "work"), "needs_sign_in");
+  assert.equal(
+    exit.value.gone.accounts.find((each) => each.account === "work")?.reason,
+    reasonOf("signed_out")
+  );
+  // One that never signed in stays as it was.
+  assert.equal(statusOf(exit.value.gone.accounts, "home"), "needs_sign_in");
+});
+
+await test("a session asked for while its account is removed goes with it, whichever runs first", async () => {
+  const world = makeWorld();
+  const { close, run } = open(world);
+  const name = "connect.web.network.work";
+  const exit = await run(
+    Effect.gen(function* removedMeanwhile() {
+      yield* services.set(network.id, network);
+      yield* keepWaiting("work");
+      // The removal ends between the request's check of the account and its write.
+      world.afterWrite = (written) => {
+        world.afterWrite = undefined;
+        if (written === name) {
+          world.lose("connect.accounts");
+        }
+      };
+      return yield* Effect.exit(sessionOf("work"));
+    })
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit));
+  assert.equal(failure(exit.value)._tag, "AccountNotFound");
+  assert.equal(world.secrets.has(name), false);
+});
+
+await test("an account made again gets no old session, and a reader another worker added is taken off", async () => {
+  const world = makeWorld();
+  const { close, run } = open(world);
+  const name = "connect.web.network.home";
+  const exit = await run(
+    Effect.gen(function* fresh() {
+      yield* services.set(network.id, network);
+      // A session left under the name (its account removed while the store was away).
+      world.secrets.set(name, '{"cookies":["old"]}');
+      world.readersOf.set(name, ["web-sessions"]);
+      yield* keepWaiting("home");
+      const leftover = world.secrets.has(name);
+      // Another worker made itself a reader meanwhile: asking for the session takes it off.
+      world.secrets.set(name, "{}");
+      world.readersOf.set(name, ["web-sessions", "stranger"]);
+      const planted = yield* Effect.exit(sessionOf("home"));
+      const readers = world.readersOf.get(name);
+      // The store away while a new account is asked for: nothing is kept.
+      world.storeDown = true;
+      const away = yield* keepWaiting("spare");
+      world.storeDown = false;
+      const listed = yield* listAccountsLive.handler({});
+      return { away, leftover, listed, planted, readers };
+    })
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit));
+  assert.equal(exit.value.leftover, false);
+  assert.ok(Exit.isSuccess(exit.value.planted));
+  assert.deepEqual(exit.value.readers, ["web-sessions"]);
+  assert.ok(Option.isNone(exit.value.away.kept));
+  assert.match(exit.value.away.why, /could not be deleted/u);
+  assert.deepEqual(
+    exit.value.listed.accounts.map(({ account }) => account),
+    ["home"]
+  );
+});
+
+await test("every check gives each web session exactly connect and the keepers named now as readers", async () => {
+  // The list changed: old-keeper was a keeper when these sessions were made, new-keeper is now.
+  const world = makeWorld({ web_keepers: ["web-sessions", "new-keeper"] });
+  const { close, run } = open(world);
+  const sessions = {
+    "connect.web.network.fine": ["new-keeper", "web-sessions"],
+    "connect.web.network.home": ["web-sessions", "stranger"],
+    "connect.web.network.work": ["old-keeper"],
+  };
+  for (const [name, readers] of Object.entries(sessions)) {
+    world.secrets.set(name, "{}");
+    world.readersOf.set(name, readers);
+  }
+  // Sign-ins' readers are not web sessions': left alone, even a suite named web's.
+  for (const name of ["connect.network.main", "connect.web.main"]) {
+    world.secrets.set(name, "{}");
+    world.readersOf.set(name, ["todo-worker"]);
+  }
+  // A session whose account is gone gets no new reader.
+  world.secrets.set("connect.web.network.gone", "{}");
+  world.readersOf.set("connect.web.network.gone", ["old-keeper"]);
+  const exit = await run(
+    Effect.gen(function* check() {
+      yield* services.set(network.id, network);
+      for (const account of ["fine", "home", "work"]) {
+        yield* keepWaiting(account);
+      }
+      // keepWaiting clears what was under each name: the sessions are put back as they were.
+      for (const [name, readers] of Object.entries(sessions)) {
+        world.secrets.set(name, "{}");
+        world.readersOf.set(name, readers);
+      }
+      return yield* checkAccountsLive.handler({});
+    })
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit));
+  assert.deepEqual(world.readersOf.get("connect.web.network.gone"), [
+    "old-keeper",
+  ]);
+  for (const name of Object.keys(sessions)) {
+    assert.deepEqual(
+      [...(world.readersOf.get(name) ?? [])].toSorted((a, b) =>
+        a.localeCompare(b)
+      ),
+      ["new-keeper", "web-sessions"],
+      name
+    );
+  }
+  for (const name of ["connect.network.main", "connect.web.main"]) {
+    assert.deepEqual(world.readersOf.get(name), ["todo-worker"], name);
+  }
+});
+
+await test("a state cannot connect an account before a keeper was told where its session is", async () => {
+  const { close, run } = open(makeWorld());
+  const exit = await run(
+    Effect.gen(function* earlyState() {
+      yield* services.set(network.id, network);
+      // As a state read before an account was removed, arriving after it was asked for again.
+      yield* keepWaiting("work");
+      yield* applyWebState(state("work", "connected"));
+      const early = yield* listAccountsLive.handler({});
+      yield* sessionOf("work");
+      yield* applyWebState(state("work", "connected"));
+      const placed = yield* listAccountsLive.handler({});
+      return { early, placed };
+    })
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit));
+  assert.equal(exit.value.early.accounts[0]?.status, "needs_sign_in");
+  assert.equal(exit.value.placed.accounts[0]?.status, "connected");
+});
+
+await test("a burst of events reads a site's list twice, not once each", async () => {
+  const read = { count: 0 };
+  const firstRead = Effect.runSync(Deferred.make<true>());
+  const { close, run } = open(makeWorld());
+  const hint = webAccountChangedLive
+    .handler({ input: { site: "network" } })
+    .pipe(asInvocation("iii-engine", WEB_OBSERVER_ID));
+  const exit = await run(
+    Effect.gen(function* burst() {
+      yield* services.set(network.id, network);
+      const fibers = yield* Effect.forEach([1, 2, 3, 4, 5], () =>
+        Effect.forkChild(hint)
+      );
+      yield* Effect.yieldNow;
+      yield* Deferred.succeed(firstRead, true);
+      yield* Effect.all(fibers.map((fiber) => Fiber.join(fiber)));
+    }).pipe(Effect.provide(keeperAs("web-sessions", { firstRead, read })))
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit));
+  assert.equal(read.count, 2);
+});

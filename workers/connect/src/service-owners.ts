@@ -152,6 +152,23 @@ const seenBefore = Effect.fnUntraced(function* seenBefore(id: string) {
 });
 
 /**
+ * Whether the calling worker may serve this web-sessions site: the worker named like the site, as
+ * web-sessions names a site for its worker, or the one the operator pins to the site's id
+ * (CONNECT_SERVICE_OWNERS). A handler run outside any invocation, as tests do, may.
+ */
+export const servesSite = Effect.fn("connect.servesSite")(function* servesSite(
+  site: string
+) {
+  const invocation = yield* CurrentInvocation;
+  if (invocation === undefined) {
+    return true;
+  }
+  const caller = invocation.caller?.worker;
+  const pinned = (yield* PinnedOwners)[site];
+  return caller !== undefined && (pinned ?? site) === caller;
+});
+
+/**
  * Let the calling worker register this service id. An id somebody owns (stored, or pinned by
  * whoever runs the engine) is that worker's alone. An id nobody owns yet but that connect already
  * describes (registered before owners were kept, or whose pin was taken away) goes only to a

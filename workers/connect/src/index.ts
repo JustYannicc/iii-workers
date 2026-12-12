@@ -26,6 +26,7 @@ import {
   deliverPage,
   pickPage,
   startPage,
+  webAccountChanged,
 } from "./contracts.ts";
 import { credentialsLive } from "./credentials.ts";
 import { deliverAllowPageLive, deliverPageLive } from "./deliver-page.ts";
@@ -67,6 +68,8 @@ import { settings } from "./settings.ts";
 import type { CurrentSettings } from "./settings.ts";
 import { signInsLive } from "./sign-in.ts";
 import { engineTokenStore, TokenStore } from "./token-store.ts";
+import { WEB_OBSERVER_ID, webAccountChangedLive } from "./web-reconcile.ts";
+import { webSessionLive } from "./web-session-custody.ts";
 
 // The SDK copies every function's input and output into its traces, and reads this each time it
 // does. For this worker that would be the code a service sends back with a sign-in and
@@ -160,6 +163,8 @@ const functions = serve(
   callbackPageLive,
   linkPageLive,
   uiContentLive,
+  webAccountChangedLive,
+  webSessionLive,
   mcpCallbackPageLive,
   pickPageLive,
   deliverPageLive,
@@ -189,6 +194,35 @@ const observers = Layer.effectDiscard(
     yield* observe(route("/connect/mcp/callback"), mcpCallbackPage);
     yield* observe(route("/connect/pick"), pickPage);
     yield* observe(route("/connect/marker"), markerPage);
+    // web-sessions' account events say which site to read again. The engine answers this
+    // registration only once web-sessions has registered the event, so it waits on a fiber of its
+    // own and holds up nothing else. Its id is connect's own, so only activations of this observer
+    // start a read.
+    yield* observe(
+      {
+        capture: ["input"],
+        function_id: "web-sessions::accounts::on-changed",
+      },
+      webAccountChanged,
+      { id: WEB_OBSERVER_ID }
+    ).pipe(
+      Effect.catchCause((cause) =>
+        Effect.logWarning(
+          "web-sessions' account events are not observed",
+          cause
+        )
+      ),
+      Effect.forkScoped
+    );
+    // The scheduled check once at start, as its own invocation: among its work it reads what
+    // web-sessions says of every account, so events lost while connect was away are made up for.
+    yield* call(checkAccounts, {}).pipe(
+      Effect.catchCause((cause) =>
+        Effect.logWarning("the check at start did not run", cause)
+      ),
+      Effect.delay("5 seconds"),
+      Effect.forkScoped
+    );
     // Every ten minutes; which accounts are due is the check_every_hours setting.
     yield* observe(
       { args: { expression: "0 */10 * * * *" }, function_id: "cron::on-tick" },

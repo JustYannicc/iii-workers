@@ -154,7 +154,7 @@ export interface SuiteView {
     readonly optIn?: boolean;
   }[];
   /** sign_in: a button to the service. key: a field for the key's name. */
-  readonly takes: "sign_in" | "key" | "mcp";
+  readonly takes: "sign_in" | "key" | "mcp" | "web";
   /** For a key: a vault's pick page answers on this engine, so the page offers it. */
   readonly vault?: boolean;
   /** For an MCP server: its state in mcp-client, such as ready or needs_login. */
@@ -209,7 +209,7 @@ const accountRow = (base: string, suite: SuiteView) => (account: Account) => {
     ? `Needs you. ${account.reason ?? "The saved sign-in stopped working."}`
     : `Connected · ${account.identity.name}${account.default ? " · default" : ""}${shown}`;
   const again =
-    needs && suite.takes === "sign_in"
+    needs && (suite.takes === "sign_in" || suite.takes === "web")
       ? `<a class="button again" href="${escape(account.sign_in_url)}">Sign in again</a>`
       : "";
   // A service of the suite this account does not have yet is one click away.
@@ -414,6 +414,38 @@ const carried = (params: Readonly<Record<string, string>>) =>
         `<input type="hidden" name="${escape(name)}" value="${escape(value)}">`
     )
     .join("");
+
+/**
+ * Before connecting a web account a link asked for: what will happen, and a button. Only this
+ * page's own button makes the account, so a link never leaves one behind.
+ */
+export const connectWebPage = (
+  base: string,
+  serviceName: string,
+  account: string,
+  params: Readonly<Record<string, string>>
+): PageResponse =>
+  page(
+    200,
+    `Connect ${serviceName}?`,
+    `<h1>Connect ${escape(serviceName)}?</h1><p>This connects <code>${escape(account)}</code>: a private tab waits in iii's Browser app until you sign in there.</p><form method="get" action="${escape(base)}/connect/start">${carried(params)}<p class="actions"><button class="button" type="submit">Connect</button><a class="button again" href="${escape(base)}/connect">Cancel</a></p></form>`
+  );
+
+/**
+ * Before a link signs a connected web account in again: doing so replaces its session, so only
+ * this page's own button goes on.
+ */
+export const againPage = (
+  base: string,
+  serviceName: string,
+  account: string,
+  params: Readonly<Record<string, string>>
+): PageResponse =>
+  page(
+    200,
+    `Sign in to ${serviceName} again?`,
+    `<h1>Sign in to ${escape(serviceName)} again?</h1><p><code>${escape(account)}</code> is connected. Signing in again replaces its session: a private tab waits in iii's Browser app until you finish there.</p><form method="get" action="${escape(base)}/connect/start">${carried(params)}<p class="actions"><button class="button" type="submit">Sign in again</button><a class="button again" href="${escape(base)}/connect">Cancel</a></p></form>`
+  );
 
 /**
  * Before signing an account in again at services that moved since it was connected: every move,

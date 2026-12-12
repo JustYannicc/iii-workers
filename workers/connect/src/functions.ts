@@ -12,12 +12,14 @@ import {
   findService,
   findSuite,
   forgetAccount,
+  modifyAccount,
   now,
   publicAccount,
   publicAccounts,
   publicUrl,
   saveAccount,
   serviceFor,
+  services,
   setDefault,
   signInUrl,
   storedAccount,
@@ -35,6 +37,7 @@ import {
   labelAccount,
   listAccounts,
   NameTaken,
+  NotRenamed,
   RequestRefused,
   removeAccount,
   renameAccount,
@@ -45,6 +48,14 @@ import {
 import { Credentials } from "./credentials.ts";
 import { deliverAll } from "./deliver.ts";
 import { atSite } from "./sites.ts";
+import { webSites } from "./web-accounts.ts";
+import { reconcileWebAccounts } from "./web-reconcile.ts";
+import {
+  deleteWebSessions,
+  forgetAtWebSessions,
+  keepWebReaders,
+  sitesOf,
+} from "./web-session-custody.ts";
 
 /** The service a call is for and the account of its suite it means, named on the wide event. */
 const resolve = Effect.fnUntraced(function* resolve(input: {
@@ -106,7 +117,8 @@ export const checkAccountLive = implement(checkAccount, (input) =>
     const log = yield* EvlogLogger;
     const { record, suite } = yield* resolveAccount(input);
     const service = yield* serviceFor(record);
-    if (Option.isSome(service)) {
+    // A web account's session is web-sessions' to check; its list keeps this record current.
+    if (Option.isSome(service) && service.value.auth.type !== "web_session") {
       log.set({ connect: { result: yield* check(service.value, record) } });
     }
     return yield* publicAccount(yield* findAccount(suite, record.account));
@@ -119,6 +131,18 @@ export const checkAccountsLive = implement(checkAccounts, (input) =>
     const result = yield* checkAll(input.force === true);
     // Stock workers read their credential themselves: keep each delivered one current.
     yield* deliverAll();
+    // What web-sessions says of its accounts, in case an event was lost.
+    yield* reconcileWebAccounts(undefined).pipe(
+      Effect.catchCause((cause) =>
+        Effect.logWarning("web-sessions' accounts were not read", cause)
+      )
+    );
+    // Who may read web sessions: exactly connect and the keepers named now.
+    yield* keepWebReaders().pipe(
+      Effect.catchCause((cause) =>
+        Effect.logWarning("who may read web sessions was not checked", cause)
+      )
+    );
     log.set({ connect: result });
     return result;
   })
@@ -160,10 +184,35 @@ const removed = Effect.fnUntraced(function* removed(
 export const removeAccountLive = implement(removeAccount, (input) =>
   Effect.gen(function* removeAccountHandler() {
     const { name, record, suite } = yield* resolveAccount(input);
-    // The record goes first: an account without a saved sign-in asks for a new one, while a
-    // saved sign-in without an account would be a token nothing lists. A key the account
-    // pointed at is the person's and stays where it is.
+    // The sites of a web account's suite; none for any other account, which skips every step here.
+    const sites = yield* sitesOf(suite);
+    // A web account's session goes first, and nothing else goes when it cannot: a session that
+    // outlived its account would come back when the name is used again.
+    yield* deleteWebSessions(sites, record.account).pipe(
+      // Marked, and no longer placed: web-sessions' list connects it again only after a new
+      // sign-in, so the mark stays until the person removes it or signs in.
+      Effect.tapError(({ reason }) =>
+        modifyAccount(record, ({ web_session_at: _placed, ...current }) =>
+          Option.some({
+            ...current,
+            reason: `It could not be removed: its session could not be deleted (${reason}). Remove it again.`,
+            status: "needs_sign_in" as const,
+          })
+        )
+      )
+    );
+    // Then the record: an account without a saved sign-in asks for a new one, while a saved
+    // sign-in without an account would be a token nothing lists. A key the account pointed at is
+    // the person's and stays where it is.
     yield* deleteAccount(record);
+    // A keeper that asked for the session between the two (a sign-in saving just then) made it
+    // again. One asking from now on finds no record, and deletes what it wrote itself. A delete
+    // that fails leaves the session to be deleted when the name is connected again.
+    yield* deleteWebSessions(sites, record.account).pipe(
+      Effect.catchTag("ServiceUnavailable", ({ reason }) =>
+        Effect.logWarning(`its session was not deleted again: ${reason}`)
+      )
+    );
     yield* (yield* Credentials)
       .forget(suite, record.account)
       .pipe(
@@ -180,6 +229,8 @@ export const removeAccountLive = implement(removeAccount, (input) =>
         )
       )
     );
+    // web-sessions forgets the session connect deleted.
+    yield* forgetAtWebSessions(sites, record.account);
     yield* removed(name, suite, record.account);
     return { account: record.account, service: suite };
   })
@@ -192,6 +243,15 @@ export const renameAccountLive = implement(renameAccount, (input) =>
     log.set({ connect: { to: input.to } });
     if (input.to === record.account) {
       return { account: record.account, service: suite };
+    }
+    // web-sessions keeps a web account's session under its name: the two would part.
+    const members = (yield* services.list).filter(
+      (member) => suiteOf(member) === suite
+    );
+    if (webSites(members).length > 0) {
+      return yield* new NotRenamed({
+        reason: `${name} is signed in by web-sessions under this name; remove it and connect it again under the new one`,
+      });
     }
     const taken = yield* storedAccount({ account: input.to, service: suite });
     if (Option.isSome(taken)) {
@@ -253,6 +313,11 @@ export const requestLive = implement(request, (input) =>
     if (carried.auth.type === "mcp") {
       return yield* new RequestRefused({
         reason: `${carried.name} is an MCP server: call its tools through mcp-client`,
+      });
+    }
+    if (carried.auth.type === "web_session") {
+      return yield* new RequestRefused({
+        reason: `${carried.name} is used through its own pages: call its worker's functions, which go through web-sessions`,
       });
     }
     const { record, service } = yield* resolve(input);

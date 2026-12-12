@@ -361,9 +361,18 @@ export const checkAll = Effect.fn("connect.checkAll")(function* checkAll(
   const [records, known] = yield* Effect.all([accountsOf(), services.list], {
     concurrency: "unbounded",
   });
+  // A web account's session is web-sessions' to check and renew; its list keeps the record.
+  const web = new Set(
+    known
+      .filter((service) => service.auth.type === "web_session")
+      .map((service) => service.suite?.id ?? service.id)
+  );
   // A few at a time: each account has its own lock, so no renewal runs twice.
   const results = yield* Effect.forEach(
-    records.filter((record) => record.status === "connected" && due(record)),
+    records.filter(
+      (record) =>
+        record.status === "connected" && due(record) && !web.has(record.service)
+    ),
     (record) => {
       // Any service the account has on can say whether its sign-in still works.
       const service = pickService(

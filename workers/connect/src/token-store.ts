@@ -36,6 +36,12 @@ export class TokenStoreFailed extends Schema.TaggedError<TokenStoreFailed>()(
   }
 }
 
+/** A stored name and who besides connect may read it. */
+export interface StoredReaders {
+  readonly name: string;
+  readonly readers: readonly string[];
+}
+
 export interface TokenStoreShape {
   /** The value stored under `name`, or none. */
   readonly read: (
@@ -54,6 +60,22 @@ export interface TokenStoreShape {
     readers?: readonly string[]
   ) => Effect.Effect<boolean, TokenStoreFailed>;
   readonly remove: (name: string) => Effect.Effect<void, TokenStoreFailed>;
+  /** Who besides connect may read the secret stored under `name`, or none when nothing is. */
+  readonly readersOf: (
+    name: string
+  ) => Effect.Effect<Option.Option<readonly string[]>, TokenStoreFailed>;
+  /**
+   * Sets who besides connect may read the secret stored under `name`, exactly, taking off anyone
+   * else: false when nothing is stored under it.
+   */
+  readonly setReaders: (
+    name: string,
+    readers: readonly string[]
+  ) => Effect.Effect<boolean, TokenStoreFailed>;
+  /** The stored names that start with `prefix`, with who besides connect may read each. */
+  readonly readersUnder: (
+    prefix: string
+  ) => Effect.Effect<readonly StoredReaders[], TokenStoreFailed>;
   /** The names whose value changed, whoever changed it. Never a value. */
   readonly changes: Stream.Stream<string>;
 }
@@ -64,7 +86,8 @@ export class TokenStore extends Context.Service<TokenStore, TokenStoreShape>()(
 
 const PREFIX = "connect.";
 // The only reader of each sign-in: this worker, by the name the engine knows it under.
-const WORKER = manifest.name;
+/** connect's own name, as a reader of the secrets it keeps. */
+export const WORKER = manifest.name;
 
 /** The name a sign-in is stored under. */
 export const tokenName = (service: string, account: string): string =>
@@ -118,6 +141,40 @@ const remove = defineFunction({
   input: Schema.Struct({ name: Schema.String }),
   output: Schema.Struct({ deleted: Schema.Boolean }),
 });
+const getSecret = defineFunction({
+  description: "A secret's description: its readers, never its value.",
+  id: "secrets::get",
+  input: Schema.Struct({ name: Schema.String }),
+  output: Schema.NullOr(
+    Schema.Struct({ consumers: Schema.Array(Schema.String) })
+  ),
+});
+const access = defineFunction({
+  description: "Replace a secret's consumers.",
+  id: "secrets::access",
+  input: Schema.Struct({
+    consumers: Schema.Array(Schema.String),
+    name: Schema.String,
+    store: Schema.Literal("vault"),
+  }),
+  output: Schema.Struct({ consumers: Schema.Array(Schema.String) }),
+});
+const listSecrets = defineFunction({
+  description: "List secrets, metadata only.",
+  id: "secrets::list",
+  input: Schema.Struct({}),
+  output: Schema.Struct({
+    secrets: Schema.Array(
+      Schema.Struct({
+        consumers: Schema.Array(Schema.String),
+        name: Schema.String,
+      })
+    ),
+  }),
+});
+/** Who besides connect may read a secret, from its consumers. */
+const othersThan = (consumers: readonly string[]) =>
+  consumers.filter((consumer) => consumer !== WORKER);
 const failed = (operation: string) => (failure: { readonly message: string }) =>
   new TokenStoreFailed({ operation, reason: failure.message });
 
@@ -159,10 +216,47 @@ export const engineTokenStore: Layer.Layer<TokenStore, never, IIIWorker> =
             Effect.mapError(failed("read a sign-in")),
             provide
           ),
+        readersOf: (name) =>
+          call(getSecret, { name }).pipe(
+            Effect.map((found) =>
+              Option.fromNullishOr(found).pipe(
+                Option.map(({ consumers }) => othersThan(consumers))
+              )
+            ),
+            Effect.mapError(failed("read who may read a secret")),
+            provide
+          ),
+        readersUnder: (prefix) =>
+          call(listSecrets, {}).pipe(
+            Effect.map(({ secrets }) =>
+              secrets.flatMap(({ consumers, name }) =>
+                name.startsWith(prefix)
+                  ? [{ name, readers: othersThan(consumers) }]
+                  : []
+              )
+            ),
+            Effect.mapError(failed("list who may read the secrets")),
+            provide
+          ),
         remove: (name) =>
           call(remove, { name }).pipe(
             Effect.asVoid,
             Effect.mapError(failed("delete a sign-in")),
+            provide
+          ),
+        // iii's secrets worker refuses a name nothing is stored under: that is false here.
+        setReaders: (name, readers) =>
+          call(access, {
+            consumers: [WORKER, ...readers],
+            name,
+            store: "vault",
+          }).pipe(
+            Effect.as(true),
+            Effect.catchIf(
+              (failure) => failure.code === "SECRET_NOT_FOUND",
+              () => Effect.succeed(false)
+            ),
+            Effect.mapError(failed("set who may read a secret")),
             provide
           ),
         write: (name, value, expected, readers = []) =>

@@ -29,7 +29,7 @@ import {
 import type { Service } from "./contracts.ts";
 import { operatorClients, operatorSet } from "./oauth.ts";
 import { SelfFetch } from "./self-fetch.ts";
-import { claim, liveServices } from "./service-owners.ts";
+import { claim, liveServices, servesSite } from "./service-owners.ts";
 import { atSite, isSite, whyNotSite } from "./sites.ts";
 import { keyName } from "./token-store.ts";
 
@@ -129,6 +129,9 @@ const whyNotDelivery = ({ auth, deliver }: Service): string | undefined => {
   if (deliver.secret.includes("{ACCOUNT}") && deliver.account !== undefined) {
     return "deliver.secret with {ACCOUNT} delivers every account; it takes no deliver.account";
   }
+  if (auth.type === "web_session") {
+    return "a site's session stays in web-sessions; nothing is delivered";
+  }
   return auth.type === "mcp"
     ? "an MCP server keeps its own session in mcp-client; nothing is delivered"
     : undefined;
@@ -188,6 +191,14 @@ export const whyNot = (given: Service): string | undefined => {
   if (badDelivery !== undefined) {
     return badDelivery;
   }
+  // A site's id is its worker's name in web-sessions, and its suite here is that same id: no
+  // other worker's service can take a site's suite first.
+  if (
+    auth.type === "web_session" &&
+    (given.suite?.id ?? given.id) !== auth.site
+  ) {
+    return `a service of the site ${auth.site} is ${auth.site}, or in suite ${auth.site}`;
+  }
   const badIdentity = whyNotIdentity(service);
   if (badIdentity !== undefined) {
     return badIdentity;
@@ -196,16 +207,20 @@ export const whyNot = (given: Service): string | undefined => {
     return whyNotKey(auth);
   }
   // A client's own tokens say nothing of a person; identity is optional, as for a key.
-  if (auth.type === "client_credentials") {
+  // mcp-client signs in to an MCP server itself and asks it who that is; web-sessions reads who
+  // is signed in off the site's own pages.
+  if (auth.type !== "oauth2") {
     return undefined;
   }
-  // mcp-client signs in to an MCP server itself and asks it who that is.
-  if (auth.type === "mcp") {
-    return undefined;
-  }
-  if (identity === undefined) {
-    return "a service people sign in to needs identity, to tell whose account a sign-in is";
-  }
+  return identity === undefined
+    ? "a service people sign in to needs identity, to tell whose account a sign-in is"
+    : whyNotSignIn(auth);
+};
+
+/** Why an OAuth sign-in's parameters cannot be taken: connect sets the ones it relies on. */
+const whyNotSignIn = (
+  auth: Extract<Service["auth"], { type: "oauth2" }>
+): string | undefined => {
   if (
     auth.scope_param !== undefined &&
     ((auth.scope_param !== "scope" && RESERVED.has(auth.scope_param)) ||
@@ -268,6 +283,14 @@ export const registerServiceLive = implement(registerService, (service) =>
     const reason = whyNot(service) ?? (yield* whyNotInSuite(service));
     if (reason !== undefined) {
       return yield* new ServiceRejected({ reason });
+    }
+    // A site's services come only from the site's own worker, so no other worker takes a site's
+    // suite or adds a service to its accounts.
+    const { auth } = service;
+    if (auth.type === "web_session" && !(yield* servesSite(auth.site))) {
+      return yield* new ServiceRejected({
+        reason: `${service.id} is a service of the site ${auth.site}: only the worker ${auth.site} (or the one CONNECT_SERVICE_OWNERS names for it) registers its services`,
+      });
     }
     yield* claim(service.id);
     yield* services.set(service.id, service);

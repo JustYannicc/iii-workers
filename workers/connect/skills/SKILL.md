@@ -46,6 +46,7 @@ It needs iii's `state`, `secrets`, `http` and `cron` workers, and its `public_ur
 - `connect::request` — send one HTTP request to a service's API as one of its accounts. For service workers.
 - `connect::services::register` — declare how a service signs people in and where its API lives. Service workers call it when they start.
 - `connect::services::remove` — forget the description of a service no worker serves; its id stays its worker's. For whoever runs the engine; never for agents.
+- `connect::web-sessions::session` — where a web account's session is kept, as a secret only connect and web-sessions read. For web-sessions; never for agents.
 - `connect::clients::list` and `connect::clients::set` — which sign-ins have an OAuth app registered by whoever runs the engine, and giving connect one. For operators.
 - `connect::pages::home`, `connect::pages::start`, `connect::pages::link`, `connect::pages::callback` — the pages a person clicks through, served by iii's `http` worker under `/connect`. Not for agents.
 - `connect::tokens::on-store-changed` — reads a sign-in again when the token store reports a change; an observer of `secrets::on-changed` calls it. Not for agents.

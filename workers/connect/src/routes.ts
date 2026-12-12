@@ -22,6 +22,7 @@ import {
 import type { AccountRecord, Move } from "./accounts.ts";
 import {
   mcpLoginComplete,
+  webSignIn,
   mcpLoginStart,
   mcpServersList,
   vaultPickOffer,
@@ -50,6 +51,11 @@ import { liveServices } from "./service-owners.ts";
 import { settings } from "./settings.ts";
 import { SignIns } from "./sign-in.ts";
 import { atSite, isSite } from "./sites.ts";
+import {
+  keepWaitingWebAccount,
+  takeBackWaitingWebAccount,
+} from "./web-accounts.ts";
+import { servedByKeeper } from "./web-keepers.ts";
 
 // A script on another site asking for this page would be handed every account's name. A person
 // following a link is a navigation; anything else from another site is refused.
@@ -208,6 +214,78 @@ const ticked = (query: Readonly<Record<string, string>>): string[] =>
     .filter((name) => name.startsWith("on."))
     .map((name) => name.slice(3));
 
+/**
+ * Starts signing a web account in. A link only asks: the account is made, and the sign-in
+ * started, from this page's own button, so a link never leaves an account behind; signing a
+ * connected account in again replaces its session, so it asks first too. The account is made here,
+ * where a person asks for it, waiting for its sign-in (nothing web-sessions says makes one), and
+ * taken back when web-sessions cannot start the sign-in.
+ */
+const startWebAccount = Effect.fnUntraced(function* startWebAccount(
+  base: string,
+  service: Service,
+  site: string,
+  account: string,
+  pressed: boolean,
+  query: Readonly<Record<string, string>>
+) {
+  if (!pressed) {
+    const connected = (yield* accountsOf(suiteOf(service))).some(
+      (record) => record.account === account && record.status === "connected"
+    );
+    return connected
+      ? pages.againPage(base, suiteName(service), account, query)
+      : pages.connectWebPage(base, suiteName(service), account, query);
+  }
+  // Only a keeper is asked, and only a keeper's answer is shown on this page.
+  if (!(yield* servedByKeeper(webSignIn.id))) {
+    return pages.failedPage(
+      base,
+      502,
+      `${suiteName(service)}'s sign-in could not be started: the worker that keeps web sessions is not running.`
+    );
+  }
+  const made = yield* keepWaitingWebAccount(service, site, account);
+  if (Option.isNone(made.kept)) {
+    return pages.failedPage(
+      base,
+      503,
+      `${suiteName(service)} was not connected: ${made.why}`
+    );
+  }
+  const started = yield* call(webSignIn, { account, site }).pipe(Effect.option);
+  if (Option.isNone(started)) {
+    if (made.created) {
+      yield* takeBackWaitingWebAccount(made.kept.value);
+    }
+    return pages.failedPage(
+      base,
+      502,
+      `${suiteName(service)}'s sign-in could not be started: web-sessions did not answer, or does not know the site.`
+    );
+  }
+  return webSignInPage(base, service, account, started.value);
+});
+
+/** What the person does once web-sessions has started a sign-in. */
+const webSignInPage = (
+  base: string,
+  service: Service,
+  account: string,
+  started: typeof webSignIn.output.Type
+) =>
+  started.state === "connected"
+    ? pages.donePage(
+        base,
+        `${suiteName(service)} is connected`,
+        `It is signed in, saved as ${account}. ${started.how}`.trim()
+      )
+    : pages.donePage(
+        base,
+        `Finish signing in to ${suiteName(service)}`,
+        `A private tab waits for you in iii's Browser app: sign in there and press Continue. ${started.how}`.trim()
+      );
+
 /** Every move of these services, as registered now, since the account was connected. */
 const movedAmong = Effect.fnUntraced(function* movedAmong(
   ids: readonly string[],
@@ -298,6 +376,17 @@ export const startPageLive = implement(
           base,
           400,
           "That name cannot be used. Pick a short one made of letters and digits, such as work."
+        );
+      }
+      // A site used through its own pages is signed in by web-sessions, in iii's Browser app.
+      if (service.auth.type === "web_session") {
+        return yield* startWebAccount(
+          base,
+          service,
+          service.auth.site,
+          account,
+          headers["sec-fetch-site"] === "same-origin",
+          query
         );
       }
       // Services to turn on come from this page's own form only, never from a link.

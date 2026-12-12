@@ -74,7 +74,8 @@ export interface SuiteRow {
 
 /** A service the console can start a sign-in for by itself: no key to pick, no site to ask for. */
 const startsHere = (service: ServiceEntry) =>
-  service.takes === "sign_in" && service.site === undefined;
+  (service.takes === "sign_in" || service.takes === "web") &&
+  service.site === undefined;
 
 const actionFor = (service: ServiceEntry, account?: string): Action => {
   if (!startsHere(service)) {
@@ -101,7 +102,7 @@ const accountRow = (
     // A key's account picks its key again on the sign-in page, and an MCP server's account starts
     // mcp-client's sign-in there.
     again:
-      first !== undefined && first.takes !== "sign_in"
+      first !== undefined && first.takes !== "sign_in" && first.takes !== "web"
         ? { kind: "page", url: first.sign_in_url }
         : { account: account.account, kind: "page", url: account.sign_in_url },
     isDefault: account.default,

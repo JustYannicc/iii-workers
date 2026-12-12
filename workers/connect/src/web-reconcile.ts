@@ -1,0 +1,157 @@
+// How connect learns what web-sessions says of its accounts: it reads web-sessions::accounts::list,
+// from the worker that keeps web sessions, at start, every ten minutes and whenever
+// web-sessions::accounts::on-changed says a site changed. An event only says which site to read
+// again; whoever sends one, its content is not believed, so a lost or forged event costs at most a
+// read. What the list says is applied by web-accounts.ts.
+import { randomUUID } from "node:crypto";
+
+import { Effect } from "effect";
+import { call, CurrentInvocation, EvlogLogger, implement } from "iii-effect";
+
+import { accountsOf, services, suiteOf } from "./accounts.ts";
+import { webAccountsList } from "./callees.ts";
+import { webAccountChanged } from "./contracts.ts";
+import { applyWebState, webMembers, webSites } from "./web-accounts.ts";
+import { servedByKeeper } from "./web-keepers.ts";
+
+/**
+ * The id connect observes web-sessions' account events under, made at start: the engine gives an
+ * observer's id to no other connection, and nobody can take this one before connect does.
+ */
+export const WEB_OBSERVER_ID = `connect-web-sessions-${randomUUID()}`;
+
+/**
+ * Reads web-sessions' accounts (one site's, or all) and keeps what it says. Only from the worker
+ * that keeps web sessions (CONNECT_WEB_SESSION_KEEPERS), by the engine's name for the worker that
+ * serves the list; with no web service described, nothing is read.
+ */
+export const reconcileWebAccounts = Effect.fn("connect.reconcileWebAccounts")(
+  function* reconcileWebAccounts(site: string | undefined) {
+    const log = yield* EvlogLogger;
+    const known = yield* services.list;
+    const sites = webSites(known);
+    if (sites.length === 0 || (site !== undefined && !sites.includes(site))) {
+      return;
+    }
+    if (!(yield* servedByKeeper(webAccountsList.id))) {
+      log.set({
+        connect: { ignored: "web-sessions' list is not served by a keeper" },
+      });
+      return;
+    }
+    const { accounts } = yield* call(
+      webAccountsList,
+      site === undefined ? {} : { site }
+    );
+    yield* Effect.forEach(accounts, applyWebState, { discard: true });
+    // A connected account web-sessions no longer lists (forgotten there, or its record lost) is
+    // signed out as far as anyone can use it.
+    const listed = new Set(
+      accounts.map((each) => `${each.site}\u0000${each.account}`)
+    );
+    yield* Effect.forEach(
+      site === undefined ? sites : [site],
+      (read) =>
+        Effect.gen(function* signedOut() {
+          const [first] = webMembers(known, read);
+          if (first === undefined) {
+            return;
+          }
+          const gone = (yield* accountsOf(suiteOf(first))).filter(
+            (record) =>
+              record.status === "connected" &&
+              !listed.has(`${read}\u0000${record.account}`)
+          );
+          yield* Effect.forEach(
+            gone,
+            (record) =>
+              applyWebState({
+                account: record.account,
+                site: read,
+                state: "needs_person",
+                why: "signed_out",
+              }),
+            { discard: true }
+          );
+        }),
+      { discard: true }
+    );
+  }
+);
+
+/**
+ * Each site's read in progress, and whether a hint came in during it. Hints arriving while a site
+ * is being read ask for one more read after it, not one each: a burst of events costs two reads.
+ */
+const reading = new Map<string, "reading" | "again">();
+
+/** Reads a site again on a hint, one read at a time per site. */
+const readOnHint = (site: string) => {
+  // Whether this hint holds the site's read, changed only in the same step as `reading`.
+  const held = { site: false };
+  return Effect.gen(function* hinted() {
+    if (!(yield* claim(site, held))) {
+      return;
+    }
+    do {
+      yield* reconcileWebAccounts(site).pipe(
+        Effect.catchCause((cause) =>
+          Effect.logWarning(
+            `web-sessions' accounts on ${site} were not read`,
+            cause
+          )
+        )
+      );
+    } while (yield* another(site, held));
+  }).pipe(
+    // Interrupted while holding it: the site is free again.
+    Effect.onInterrupt(() =>
+      Effect.sync(() => {
+        if (held.site) {
+          held.site = false;
+          reading.delete(site);
+        }
+      })
+    )
+  );
+};
+
+/** Takes a site's read, in one step; when one runs, asks it for one more instead. */
+const claim = (site: string, held: { site: boolean }) =>
+  Effect.sync(() => {
+    if (reading.has(site)) {
+      reading.set(site, "again");
+      return false;
+    }
+    reading.set(site, "reading");
+    held.site = true;
+    return true;
+  });
+
+/** After a read, in one step: true (and the next read taken) when a hint asked for one more, else the site is free. */
+const another = (site: string, held: { site: boolean }) =>
+  Effect.sync(() => {
+    if (reading.get(site) === "again") {
+      reading.set(site, "reading");
+      return true;
+    }
+    reading.delete(site);
+    held.site = false;
+    return false;
+  });
+
+export const webAccountChangedLive = implement(webAccountChanged, ({ input }) =>
+  Effect.gen(function* webAccountChangedHandler() {
+    // Only connect's own observer starts a read: the engine lets nobody but the worker serving
+    // web-sessions::accounts::on-changed send an activation of it.
+    const invocation = yield* CurrentInvocation;
+    if (invocation !== undefined && invocation.observer !== WEB_OBSERVER_ID) {
+      (yield* EvlogLogger).set({
+        connect: { ignored: "not an activation of connect's own observer" },
+      });
+      return {};
+    }
+    yield* readOnHint(input.site);
+    return {};
+  })
+);

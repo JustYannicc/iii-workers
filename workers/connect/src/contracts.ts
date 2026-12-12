@@ -186,6 +186,21 @@ const McpServer = Schema.Struct({
   type: Schema.Literal("mcp"),
 });
 
+/**
+ * A service a person uses through the site's own pages, signed in by the web-sessions worker,
+ * which keeps the session and acts on the pages. connect keeps the account: its name, labels,
+ * default, suite and state, from web-sessions' account events.
+ */
+const WebSession = Schema.Struct({
+  site: Schema.String.check(
+    Schema.isPattern(/^[a-z0-9][a-z0-9-]{0,62}$/u)
+  ).annotate({
+    description:
+      "The site's id in web-sessions (web-sessions::sites::register), such as linkedin. One suite per site.",
+  }),
+  type: Schema.Literal("web_session"),
+});
+
 /** A stock worker that takes this service's credential by reference in its own settings. */
 const Delivery = Schema.Struct({
   account: Schema.optionalKey(
@@ -250,7 +265,13 @@ export const Service = Schema.Struct({
       })
     ),
   }),
-  auth: Schema.Union([OAuth2, ApiKey, ClientCredentials, McpServer]),
+  auth: Schema.Union([
+    OAuth2,
+    ApiKey,
+    ClientCredentials,
+    McpServer,
+    WebSession,
+  ]),
   deliver: Schema.optionalKey(
     Delivery.annotate({
       description:
@@ -453,6 +474,14 @@ export class SignInFailed extends Schema.TaggedError<SignInFailed>()(
   }
 }
 
+export class NotRenamed extends Schema.TaggedError<NotRenamed>()("NotRenamed", {
+  reason: Schema.String,
+}) {
+  override get message() {
+    return `The account was not renamed: ${this.reason}`;
+  }
+}
+
 export class NameTaken extends Schema.TaggedError<NameTaken>()("NameTaken", {
   account: Schema.String,
   service: Schema.String,
@@ -532,9 +561,9 @@ export const listServices = defineFunction({
           description:
             "What people call that sign-in, such as Google. The service's own name when it shares none.",
         }),
-        takes: Schema.Literals(["sign_in", "key", "mcp"]).annotate({
+        takes: Schema.Literals(["sign_in", "key", "mcp", "web"]).annotate({
           description:
-            "sign_in: a person signs in through the link. key: a person picks an API key from the secret store on the page, or connect::accounts::link names one. mcp: an MCP server iii's mcp-client signs in to; the link starts that sign-in.",
+            "sign_in: a person signs in through the link. key: a person picks an API key from the secret store on the page, or connect::accounts::link names one. mcp: an MCP server iii's mcp-client signs in to; the link starts that sign-in. web: the site's own pages, signed in by web-sessions; the link starts that sign-in in iii's Browser app.",
         }),
       })
     ),
@@ -620,8 +649,8 @@ export const setDefaultAccount = defineFunction({
 
 export const removeAccount = defineFunction({
   description:
-    "Forgets one account and deletes its saved sign-in. The service itself still lists the app as authorised until the person removes it there.",
-  error: Schema.Union([UnknownService, AccountNotFound]),
+    "Forgets one account and deletes its saved sign-in. The service itself still lists the app as authorised until the person removes it there. A web account's session is deleted first: when it cannot be (ServiceUnavailable), the account stays, marked so a person sees why.",
+  error: Schema.Union([UnknownService, AccountNotFound, ServiceUnavailable]),
   id: "connect::accounts::remove",
   input: Schema.Struct({ account: AccountLabel, service: ServiceId }),
   output: Schema.Struct({ account: AccountLabel, service: ServiceId }),
@@ -634,6 +663,7 @@ export const renameAccount = defineFunction({
     UnknownService,
     AccountNotFound,
     NameTaken,
+    NotRenamed,
     ServiceUnavailable,
   ]),
   id: "connect::accounts::rename",
@@ -955,6 +985,61 @@ export const callbackPage = page(
   "connect::pages::callback",
   "Where the service sends the browser back; finishes the sign-in (GET /connect/callback)."
 );
+
+export class NotAKeeper extends Schema.TaggedError<NotAKeeper>()("NotAKeeper", {
+  reason: Schema.String,
+}) {
+  override get message() {
+    return `No session is kept for this caller: ${this.reason}`;
+  }
+}
+
+export const webSession = defineFunction({
+  description:
+    "Where a web account's session is kept: the name of a secret connect owns, which only connect and the worker that keeps web sessions (web-sessions) can read and replace, created as {} (no session yet; the secrets worker refuses an empty value) the first time. Only for an account connect keeps: a person makes one by asking to connect it on connect's page (AccountNotFound otherwise). That worker reads and writes it through iii's secrets worker with compare-and-set; connect never reads it. Only that worker may call this; not for agents.",
+  error: Schema.Union([
+    NotAKeeper,
+    UnknownService,
+    AccountNotFound,
+    ServiceUnavailable,
+  ]),
+  // Creates the account's secret.
+  guard: { facts: ({ account }) => ({ account, effect: "write" }) },
+  id: "connect::web-sessions::session",
+  // Changes connect's own records of the person's accounts and where their sessions are kept.
+  onBehalf: "nobody_else",
+  input: Schema.Struct({
+    account: AccountLabel,
+    site: Schema.String.annotate({
+      description:
+        "The site's id in web-sessions, as a service of connect names it.",
+    }),
+  }),
+  output: Schema.Struct({
+    consumers: Schema.Array(Schema.String).annotate({
+      description:
+        "Who may read it, as every compare-and-set on it must name them: connect and the keepers.",
+    }),
+    secret: Schema.String.annotate({
+      description: "secret://connect.web.<site>.<account>",
+    }),
+  }),
+});
+
+export const webAccountChanged = defineFunction({
+  description:
+    "Brings connect's accounts of a web-sessions site in step with web-sessions: told by an observer of web-sessions::accounts::on-changed which site changed, it reads web-sessions::accounts::list and keeps what that answers. Not for agents.",
+  // Updates accounts connect keeps.
+  guard: { facts: () => ({ effect: "write" }) },
+  id: "connect::web-sessions::on-changed",
+  // Changes connect's own records of the person's accounts and where their sessions are kept.
+  onBehalf: "nobody_else",
+  // An observer's target: default listings leave it out.
+  internal: true,
+  // Only the site is read, as a hint of what to read again: the rest of an event is not believed.
+  input: Schema.Struct({ input: Schema.Struct({ site: Schema.String }) }),
+  output: Schema.Struct({}),
+});
 
 export const storeChanged = defineFunction({
   description:
