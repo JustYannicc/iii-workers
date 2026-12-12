@@ -390,7 +390,7 @@ The session lives in iii's state worker (scope `sessions.<worker>.<name>`, with 
 | `defineFunction` | A function's contract. `request_format` and `response_format` are derived from its schemas. `private: true` lets only the hosting worker call it, for events others observe. `internal: true` keeps plumbing (an observer's or a route's target) out of the engine's default listings, as `<worker>::on-config-change` is. Options `view`, `visibility`, `readOnly`: see [Views](#views). `approvalDescribe`: the id of the function approval-gate calls to describe a held call in one line, registered as `approval_describe` metadata (see the `person-approval` package). `guard`: the facts it states for the rules, or `{ unguarded: "reason" }`: see [Guard](#guard). |
 | `implement` | Pairs a contract with an Effect handler; `.handler` is the typed handler. |
 | `serve` | A Layer that registers implementations for as long as it lives, and needs what their handlers need. |
-| `layer` | The worker connection, tracing and wide events, as one scoped Layer. Options: `name`, `version`, `description`, `url`, `shutdownGrace`, `telemetry`. |
+| `layer` | The worker connection, tracing and wide events, as one scoped Layer; its calls wait until the engine knows the worker's name (see [Connecting](#connecting)). Options: `name`, `version`, `description`, `url`, `shutdownGrace`, `telemetry`. |
 | `runMain` | Runs a Layer until SIGINT or SIGTERM, then closes it. Exits 1 when it fails, or when the engine refuses the worker. |
 | `call` | Calls a function by its contract: `Effect<Output, Failure \| CallFailed, IIIWorker>`. Options: `timeout`, `metadata`, `namespace`, `dispatch`. |
 | `CurrentInvocation`, `Invocation` (type) | The call a handler is serving: its caller (`worker`, `function`), the observer it came through, and the per-call `metadata` the caller attached (the agent harness puts `{"__harness_session": "<id>"}` there). A handler reads it with `yield* CurrentInvocation`; it is `undefined` outside a handler. |
@@ -430,6 +430,18 @@ The Node SDK sends every handler failure to the caller as `{ code: "invocation_f
 - anything iii reports (`TIMEOUT`, `function_not_found`, `FORBIDDEN`) reaches `call` as `CallFailed` with that code.
 
 Expected failures carry no stack anywhere the package controls, and no host path in the wide event or the trace, their own message included. On the wire a typed failure is business data: it travels as its contract encodes it, so a path put in one of its fields reaches the caller. The worker's tracer cleans every span's failure before it is recorded, including a handler's own `Effect.withSpan`: an expected failure is recorded with its tag and what it says (its message; with none, its fields as JSON; a plain string failure, the string), at most 2 KiB, a defect with its stack without host paths. A worker that is not on this package records what its SDK records (the thrown error's stack, with its host's paths) on its own spans.
+
+## Connecting
+
+A worker's calls wait until the engine knows its name. The engine runs a connection's calls as soon as they arrive, but it learns the connection's name from the SDK's `engine::workers::register`, which the SDK sends on every socket open and does not wait for. A call that arrives first reaches its callee with an id and no `caller.worker`, and a callee that decides by the caller's name (a guard rule, `person-approval`, an owner check) refuses it. So the connection asks `engine::workers::list` every 5 ms until a row has its id and a name, which takes a few milliseconds, and holds the worker's outbound calls (everything `call` sends) until then:
+
+- **At start**, `layer` is built once the name is listed, or after 3 seconds, whichever comes first: an engine that is away or slow to answer never keeps the worker from starting.
+- **After every reconnect** the SDK registers again, so calls wait again: those made while the connection was down, and those made in the first milliseconds after it is back. A reconnect is seen by each call as it is made (the SDK counts its socket opens), not by the 250 ms watch behind `reconnects`.
+- **Bounds.** Once the connection is open, a hold lasts at most 3 seconds; past that that connection's calls go on, and the worker says so once per connection. A call never waits past its own timeout, and the time it waited counts against that timeout: a call whose timeout runs out while held fails with `CallFailed{code: "TIMEOUT"}` and is never sent, so its callee never runs it. When the engine refuses `engine::workers::list` with `FORBIDDEN` (an engine whose RBAC denies it), that connection's calls go at once and the worker says so; the next connection asks again. Any other failure of the list is asked again within the bound.
+- **What is not held**: invocations the engine sends the worker, which its handlers answer at once, and the void calls the wide-event drain sends.
+- **Where it says so.** Each time calls go on without the name, one wide event at `warn`, `action: "iii-effect::connection"`, with `iii.name_gate`: `unlisted` (not listed within 3 seconds of the connection opening), `refused` (the list denied), `unavailable` (the installed `iii-sdk` no longer keeps the connection count the gate reads, so nothing is held at all), or `unanswered` (the engine had not taken the connection when the layer stopped waiting at start; calls stay held). It goes through the drain like any other event, so `iii.name_gate` finds it in the engine's logs. A worker the engine refuses outright says nothing here: the connection's watch reports the refusal.
+
+On engine 0.27.1, a fresh layer's first call arrived without the name 29 times in 60 without the hold, and 0 times in 100 with it; calls made every 10 ms while the engine was restarted under the worker arrived unnamed 3 times in 1,587 without it, and 0 times in 1,484 with it. The cause is the engine's, and the fix belongs there: [docs/upstream.md](../../docs/upstream.md#the-first-call-on-a-new-connection-arrives-without-its-callers-name).
 
 ## Shutdown
 
@@ -484,6 +496,7 @@ The wide event's lifetime is the invocation's lifetime, which this package owns:
 | `src/service.ts` | The `IIIWorker` service: what serving, calling and observing need of a worker |
 | `src/sdk-client.ts` | `IIIWorker` over the iii SDK client, the caller carried into each call |
 | `src/connection.ts` | `layer`: the connection, tracing and wide events; the watch for a refusal or a reconnect |
+| `src/connection-name.ts` | The hold on outbound calls until the engine lists the connection under the worker's name, and its `iii.name_gate` wide events |
 | `src/tracer.ts` | The Effect tracer, its spans' failures cleaned |
 | `src/serve.ts`, `src/running.ts`, `src/ownership.ts` | `implement` and `serve`; running invocations and their shutdown; whether the engine took the functions |
 | `src/call.ts` | `call` and `observe` |
