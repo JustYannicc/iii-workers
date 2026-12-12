@@ -5,3 +5,5 @@ packages:
 # Packages allowed to run install scripts.
 allowBuilds:
   esbuild: true
+  # Its install script would install the git hooks; the root `prepare` script does that.
+  lefthook: false

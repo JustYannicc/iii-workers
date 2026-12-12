@@ -1,0 +1,9 @@
+#!/bin/sh
+# Git runs this from the worktree being committed in: core.hooksPath is .githooks, which git
+# resolves in each worktree, so every worktree runs its own copy and its own install. A worktree
+# with nothing installed commits as before; a hook never installs anything.
+lefthook="$(git rev-parse --show-toplevel)/node_modules/.bin/lefthook"
+[ -x "$lefthook" ] || exit 0
+# The commit check runs ultracite from the same install; a half-finished install skips it too.
+[ -x "$(git rev-parse --show-toplevel)/node_modules/.bin/ultracite" ] || exit 0
+exec "$lefthook" run pre-commit "$@"

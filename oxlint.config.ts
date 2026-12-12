@@ -133,7 +133,7 @@ const countedOff = Object.entries(counted).flatMap(([rule, files]) =>
 
 export default defineConfig({
   env: core.env,
-  extends: [core, antiSlop, gdp],
+  extends: [core, gdp, antiSlop],
   // The examples install on their own (pnpm-workspace.yaml leaves them out), so their types are
   // not here to lint against; each lints itself with its own config in CI.
   ignorePatterns: [...core.ignorePatterns, "examples/**"],

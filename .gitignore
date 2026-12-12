@@ -11,5 +11,10 @@ build/
 __pycache__/
 .venv/
 # An agent's own worktrees and settings: whole checkouts with configs of their own, which the
-# lint and the formatter would otherwise read as this one's.
-.claude/
+# lint and the formatter would otherwise read as this one's. The project's own Claude Code
+# settings and the ultracite skill's link are the two things kept.
+.claude/*
+!.claude/settings.json
+!.claude/skills/
+.claude/skills/*
+!.claude/skills/ultracite

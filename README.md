@@ -2,6 +2,14 @@
 
 Workers for [iii](https://iii.dev) that make an engine useful for a person's own services and knowledge work: reading links, mail, calendars, tasks, files, the accounts they sit behind. They are built for Signalbox and run on any iii engine.
 
+## What it is built with
+
+- **[Effect](https://effect.website) 4** for every worker, through [`packages/iii-effect`](packages/iii-effect): a function is a contract with typed input, output and failures, and its handler is an Effect.
+- **[evlog](https://evlog.dev)**: one wide event per call, in the call's trace on the engine.
+- **[Ultracite](https://www.ultracite.ai) on [oxlint and oxfmt](https://oxc.rs)**, with its anti-slop, gdp and react presets (and shadcn's in `examples/shadcn-atoms`) and [landmines](https://github.com/interfere-inc/landmines). Its hooks lint what an agent edits and what a commit stages. `pnpm install` turns them on by setting git's `core.hooksPath` to `.githooks`; when that setting already holds something else, it leaves it and says how to turn them on.
+- **pnpm, strict TypeScript and `node:test`.**
+- **Templates and checks that make a new worker start correct.** `pnpm new-worker` and `pnpm new-service` copy [`workers/greeter`](workers/greeter) and [`workers/sample-service`](workers/sample-service); `pnpm check:worker` holds the shape iii's own workers have; CI scaffolds a fresh copy of each template and runs every check on it.
+
 ## How they fit iii
 
 - **iii's stock workers are the layer.** These workers sit behind or beside them: they call `state`, `secrets`, `http`, `browser` and the rest, and never stand in for one. [docs/iii-way.md](docs/iii-way.md) maps every stock worker and where each of ours fits.

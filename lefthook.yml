@@ -1,0 +1,49 @@
+# Run from .githooks/ (core.hooksPath, set by `pnpm install`): never install or rewrite hooks, and
+# nothing here goes through pnpm, whose dependency check before a command would install packages.
+no_auto_install: true
+pre-commit:
+  jobs:
+    - run: ./node_modules/.bin/ultracite fix {staged_files}
+      glob:
+        - "*.js"
+        - "*.jsx"
+        - "*.mjs"
+        - "*.cjs"
+        - "*.ts"
+        - "*.tsx"
+        - "*.mts"
+        - "*.cts"
+        - "*.json"
+        - "*.jsonc"
+        - "*.css"
+        - "*.scss"
+        - "*.less"
+        - "*.vue"
+        - "*.svelte"
+        - "*.astro"
+        - "*.html"
+        - "*.md"
+        - "*.mdx"
+        - "*.yaml"
+        - "*.yml"
+        - "*.graphql"
+        - "*.gql"
+      # The examples install and lint on their own; the repository's lint leaves them out.
+      exclude:
+        - "examples/**"
+      stage_fixed: true
+    # This repository is public: refuse a commit that would publish something private, in the
+    # staged files only, so the hook stays fast. CI cannot read the private list; this can.
+    - name: public
+      run: node scripts/check-public.ts {staged_files}
+# Where the message comes from, which git tells this hook only: from -m or -F a `#` line is part
+# of the message, through an editor it is not.
+prepare-commit-msg:
+  jobs:
+    - name: source
+      run: node scripts/commit-message.ts record "{2}"
+# The commit message is public too: the same rules, on the message as git will record it.
+commit-msg:
+  jobs:
+    - name: public
+      run: node scripts/commit-message.ts check {1}
