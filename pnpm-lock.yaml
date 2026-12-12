@@ -536,9 +536,15 @@ importers:
       iii-effect-adapters:
         specifier: workspace:*
         version: link:../../packages/iii-effect-adapters
+      person-approval:
+        specifier: workspace:*
+        version: link:../../packages/person-approval
       undici:
         specifier: 8.14.0
         version: 8.14.0
+      web-sessions:
+        specifier: workspace:*
+        version: link:../web-sessions
     devDependencies:
       '@types/node':
         specifier: ^24.10.0

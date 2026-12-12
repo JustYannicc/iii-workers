@@ -1,13 +1,15 @@
 // Where ASVZ traffic leaves: a named egress route of iii's `tailscale` worker, a userspace
 // tailscaled whose exit node is fixed, so traffic through it leaves at that node or not at all.
-// The worker names the route in its `egressRoute` setting, asks the route for its proxy when each
-// request's turn comes, and has it prove where traffic leaves whenever the last proof is stale.
+// The route is named in the worker's environment, `ASVZ_EGRESS_ROUTE`: where ASVZ sees the member
+// is the machine operator's choice, never a setting any caller of configuration::set could change.
+// The worker asks the route for its proxy when each request's turn comes, and has it prove where
+// traffic leaves whenever the last proof is stale.
 import { Clock, Context, Effect, Layer, Schema } from "effect";
 import { call } from "iii-effect";
 import { defineFunction } from "iii-effect/contract";
 
 import { ExitNodeDown, ExitNodeRequired } from "./failures.ts";
-import { settings } from "./settings.ts";
+import { EgressRoute } from "./route.ts";
 
 // The route's two functions, as the `tailscale` worker offers them. It is not a worker of this
 // repository, so its contracts are written here; fields this worker does not read are left out.
@@ -49,13 +51,16 @@ export const egressVerify = defineFunction({
 /** How long the route may take to answer before it counts as down. */
 export const ROUTE_ASK_MS = 3000;
 
-const routeName = settings.get.pipe(
-  Effect.flatMap(({ egressRoute }) =>
-    egressRoute === ""
-      ? Effect.fail(new ExitNodeRequired({ setting: "egressRoute" }))
-      : Effect.succeed(egressRoute)
-  )
-);
+// A route's name as the tailscale worker takes it; anything else names no route.
+const ROUTE_NAME = /^[a-z0-9][a-z0-9-]{0,62}$/u;
+
+export const routeName = Effect.gen(function* naming() {
+  const { name } = yield* EgressRoute;
+  if (!ROUTE_NAME.test(name)) {
+    return yield* new ExitNodeRequired({ variable: "ASVZ_EGRESS_ROUTE" });
+  }
+  return name;
+});
 
 /** Fails with ExitNodeRequired unless a route is named; for a check before queueing. */
 export const routeNamed = Effect.asVoid(routeName);

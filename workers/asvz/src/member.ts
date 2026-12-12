@@ -145,7 +145,7 @@ const enrollable = (lesson: Lesson, now: number) =>
         reason: {
           elsewhere: "it is booked on another site.",
           enrolment: "",
-          none: "it takes no enrolment: come without one.",
+          none: "its page offers no enrolment: it is open to all, or enrolment is switched off.",
           registration:
             "it is a course, registered and paid for on ASVZ's site (asvz::registrations::create).",
         }[lesson.enrolment.how],

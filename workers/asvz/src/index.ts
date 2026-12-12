@@ -6,8 +6,10 @@ import { layer, runMain } from "iii-effect";
 import manifest from "../package.json" with { type: "json" };
 import { proofsLayer } from "./egress.ts";
 import { functions } from "./functions.ts";
-import { publicLayer, sessionPending } from "./http.ts";
+import { publicLayer } from "./http.ts";
 import { paceLayer } from "./pace.ts";
+import { egressRouteFromEnvironment } from "./route.ts";
+import { sessionLive } from "./session.ts";
 import { settings } from "./settings.ts";
 
 const worker = layer({
@@ -20,7 +22,12 @@ const worker = layer({
 runMain(
   functions.pipe(
     Layer.provide(
-      Layer.mergeAll(publicLayer(), sessionPending, paceLayer(), proofsLayer())
+      Layer.mergeAll(
+        publicLayer(),
+        sessionLive,
+        paceLayer(),
+        proofsLayer()
+      ).pipe(Layer.provideMerge(egressRouteFromEnvironment))
     ),
     Layer.provide(settings.layer),
     Layer.provide(worker)

@@ -19,6 +19,7 @@ export {
   NotOnWaitlist,
   NotOpenYet,
   NotPossible,
+  SessionRefused,
   SignedInFailure,
   SignInRequired,
   UnexpectedAnswer,
@@ -76,3 +77,10 @@ export {
   requestInsuranceConfirmation,
   updateProfile,
 } from "./contracts/account.ts";
+export {
+  describeEnrol,
+  describeInsuranceConfirmation,
+  describeLeaveWaitlist,
+  describeProfileUpdate,
+  describeWithdraw,
+} from "./contracts/describe.ts";

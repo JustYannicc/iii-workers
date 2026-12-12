@@ -4,6 +4,7 @@
 // same page.
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
+import { describeId } from "person-approval/contract";
 
 import {
   ConfirmationRefused,
@@ -43,6 +44,7 @@ export const updateProfile = defineFunction({
     "Changes fields of the member's profile, as its account page's form does: the profile is read, the named fields changed (inside a nested object too, field by field), and the whole sent back; the answer is the profile as ASVZ shows it afterwards. A field the profile does not have is refused, so nothing is invented.",
   error: Schema.Union([SignedInFailure, UnknownProfileField]),
   ...writes,
+  approvalDescribe: describeId({ id: "asvz::profile::update" }),
   id: "asvz::profile::update",
   input: Schema.Struct({
     account,
@@ -59,7 +61,7 @@ const IMAGE =
 
 export const profilePicture = Object.assign(
   defineFunction({
-    description: `Reads or replaces the member's profile picture. Not offered yet, so it always fails with NotOffered: ${IMAGE}`,
+    description: `Reads or replaces the member's profile picture. Not offered, so it always fails with NotOffered: ${IMAGE}`,
     error: Schema.Union([SignedInFailure, NotOffered]),
     ...writes,
     id: "asvz::profile::picture",
@@ -110,6 +112,7 @@ export const leaveWaitlist = defineFunction({
     "Takes the member off a course's waitlist. The id must be an entry of asvz::registrations::waitlist; any other is refused, so a course registration is never cancelled by mistake.",
   error: Schema.Union([SignedInFailure, NotOnWaitlist]),
   ...writes,
+  approvalDescribe: describeId({ id: "asvz::registrations::leave-waitlist" }),
   id: "asvz::registrations::leave-waitlist",
   input: Schema.Struct({
     account,
@@ -125,6 +128,9 @@ export const requestInsuranceConfirmation = defineFunction({
     "Asks ASVZ for the confirmation of membership and attendance that health insurers take for a refund. ASVZ sends it to the member.",
   error: Schema.Union([SignedInFailure, ConfirmationRefused]),
   ...writes,
+  approvalDescribe: describeId({
+    id: "asvz::memberships::insurance-confirmation",
+  }),
   id: "asvz::memberships::insurance-confirmation",
   input: Schema.Struct({
     account,

@@ -13,6 +13,7 @@ import { Public, Session } from "../src/http.ts";
 import type { Answer, Request } from "../src/http.ts";
 import { paceLayer } from "../src/pace.ts";
 import { local } from "../src/raw.ts";
+import { egressRouteNamed } from "../src/route.ts";
 import { settings } from "../src/settings.ts";
 import type { Settings } from "../src/settings.ts";
 
@@ -38,11 +39,12 @@ export const defaults: Settings = {
   checkEveryMinutes: 10,
   leadSeconds: 120,
   lookAheadDays: 14,
-  egressRoute: "home",
 };
 
 export interface Options {
   readonly settings?: Partial<Settings>;
+  /** The machine's ASVZ_EGRESS_ROUTE; `home` unless said, empty for none. */
+  readonly egressRoute?: string;
   /** The pace's gap; the real one is a second, tests use less. */
   readonly gapMs?: number;
   readonly state?: MemoryState;
@@ -153,7 +155,8 @@ export const standIn = (asvz: Asvz, options: Options = {}) => {
       send: (account, request) => answer(request, true, account),
     }),
     paceLayer(options.gapMs ?? 5),
-    proofsLayer(options.proofTrustMs)
+    proofsLayer(options.proofTrustMs),
+    egressRouteNamed(options.egressRoute ?? "home")
   );
   const asked = { status: 0, verify: 0 };
   const route = routeStandIn(options.route, asked);
@@ -197,6 +200,7 @@ export interface LessonFields {
   readonly cancellationReason?: string | null;
   readonly rooms?: readonly string[];
   readonly webRegistrationType?: number;
+  readonly enrollmentEnabled?: boolean;
   readonly title?: string;
 }
 
@@ -209,7 +213,7 @@ export const lesson = (fields: LessonFields = {}) => ({
     cancellationReason: fields.cancellationReason ?? null,
     details: "# Mitbringen\r\nEin grosses Handtuch.",
     ends: fields.ends ?? "2026-12-15T08:55:00+01:00",
-    enrollmentEnabled: true,
+    enrollmentEnabled: fields.enrollmentEnabled ?? true,
     enrollmentFrom:
       fields.enrollmentFrom === undefined
         ? "2026-12-14T08:00:00+01:00"

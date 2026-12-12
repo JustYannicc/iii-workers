@@ -4,6 +4,7 @@ import { Layer } from "effect";
 import { serve } from "iii-effect";
 
 import * as accountFunctions from "./account.ts";
+import * as describe from "./describe.ts";
 import * as follows from "./follows.ts";
 import * as member from "./member.ts";
 import * as refused from "./refused.ts";
@@ -29,6 +30,11 @@ export const functions = Layer.mergeAll(
     accountFunctions.listWaitlistLive,
     accountFunctions.leaveWaitlistLive,
     accountFunctions.requestInsuranceConfirmationLive,
+    describe.describeEnrolLive,
+    describe.describeWithdrawLive,
+    describe.describeProfileUpdateLive,
+    describe.describeLeaveWaitlistLive,
+    describe.describeInsuranceConfirmationLive,
     refused.registerForCourseLive,
     refused.renewMembershipLive,
     refused.showCardLive,

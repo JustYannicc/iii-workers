@@ -4,8 +4,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { Effect, Layer } from "effect";
-import { call, testLayer } from "iii-effect";
+import { call } from "iii-effect";
 
 import {
   AsvzUnavailable,
@@ -23,19 +22,7 @@ import {
   withdraw,
   WithdrawalRefused,
 } from "../src/contracts.ts";
-import { proofsLayer } from "../src/egress.ts";
-import { functions } from "../src/functions.ts";
-import { Public, sessionPending } from "../src/http.ts";
-import { paceLayer } from "../src/pace.ts";
-import { settings } from "../src/settings.ts";
-import {
-  defaults,
-  fromNow,
-  lesson,
-  ok,
-  routeStandIn,
-  standIn,
-} from "./support.ts";
+import { fromNow, lesson, ok, standIn } from "./support.ts";
 import type { Asvz } from "./support.ts";
 
 const full = {
@@ -167,6 +154,25 @@ await test("a course, or a cancelled lesson, is refused before anything is poste
     JSON.stringify(isCancelled)
   );
   assert.equal(posts(cancelled.sent), 0);
+});
+
+await test("a lesson whose page shows no enrolment button is refused before anything is posted", async () => {
+  const { run, sent } = standIn(() =>
+    ok(
+      lesson({
+        enrollmentEnabled: false,
+        enrollmentFrom: fromNow(-1000),
+        enrollmentUntil: fromNow(60_000),
+      })
+    )
+  );
+  const result = await run(call(enrol, { lesson_id: 800_001 }));
+  assert.ok(
+    result._tag === "Failure" && result.failure instanceof NotEnrollable,
+    JSON.stringify(result)
+  );
+  assert.match(result.failure.reason, /switched off/u);
+  assert.equal(posts(sent), 0);
 });
 
 await test("a lapsed sign-in ends the call with nothing more sent", async () => {
@@ -342,40 +348,8 @@ await test("one lesson's enrolment: ASVZ's 404 means not enrolled", async () => 
   assert.deepEqual(result.success, { enrolled: false, enrolment: null });
 });
 
-await test("until signed-in web sessions are on the engine, signed-in functions say so and send nothing", async () => {
-  const worker = Layer.mergeAll(
-    functions,
-    routeStandIn({}, { status: 0, verify: 0 })
-  ).pipe(
-    Layer.provide(
-      Layer.mergeAll(
-        Layer.succeed(Public, {
-          send: () => Effect.die("nothing public here"),
-        }),
-        sessionPending,
-        paceLayer(1),
-        proofsLayer()
-      )
-    ),
-    Layer.provide(settings.of(defaults)),
-    Layer.provideMerge(testLayer())
-  );
-  const result = await Effect.runPromise(
-    Effect.result(call(listEnrolments, { account: "personal" })).pipe(
-      Effect.provide(worker),
-      Effect.scoped
-    )
-  );
-  assert.ok(
-    result._tag === "Failure" && result.failure instanceof SignInRequired
-  );
-  assert.equal(result.failure.account, "personal");
-});
-
 await test("without the exit node, a signed-in call is refused before it reaches the session", async () => {
-  const { run, sent } = standIn(() => ok([]), {
-    settings: { egressRoute: "" },
-  });
+  const { run, sent } = standIn(() => ok([]), { egressRoute: "" });
   const result = await run(call(listEnrolments, {}));
   assert.ok(
     result._tag === "Failure" && result.failure instanceof ExitNodeRequired

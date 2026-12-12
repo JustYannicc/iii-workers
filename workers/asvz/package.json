@@ -18,7 +18,9 @@
     "evlog": "2.39.0",
     "iii-effect": "workspace:*",
     "iii-effect-adapters": "workspace:*",
-    "undici": "8.14.0"
+    "person-approval": "workspace:*",
+    "undici": "8.14.0",
+    "web-sessions": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "^24.10.0",

@@ -21,7 +21,7 @@ const PAYMENT_ROUTE =
 
 export const registerForCourse = Object.assign(
   defineFunction({
-    description: `Registers the member for a paid course. Not offered yet, so it always fails with NotOffered: ${PAYMENT}`,
+    description: `Registers the member for a paid course. Not offered, so it always fails with NotOffered: ${PAYMENT}`,
     error: Schema.Union([Failure, NotOffered]),
     ...writes,
     id: "asvz::registrations::create",
@@ -44,7 +44,7 @@ export const registerForCourse = Object.assign(
 
 export const renewMembership = Object.assign(
   defineFunction({
-    description: `Renews, extends or applies for an ASVZ membership. Not offered yet, so it always fails with NotOffered: ${PAYMENT}`,
+    description: `Renews, extends or applies for an ASVZ membership. Not offered, so it always fails with NotOffered: ${PAYMENT}`,
     error: Schema.Union([Failure, NotOffered]),
     ...writes,
     id: "asvz::memberships::renew",

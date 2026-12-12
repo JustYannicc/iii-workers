@@ -6,9 +6,9 @@ description: >-
 
 # asvz
 
-This worker turns ASVZ into functions. The timetable functions read what anyone can see on asvz.ch. The member functions act as a signed-in member, whose session Connect holds; pass the account's name as `account`, or leave it out for the default. Every request goes through the operator's exit node at no more than one a second, so a search across many weeks takes seconds.
+This worker turns ASVZ into functions. The timetable functions read what anyone can see on asvz.ch. The member functions act as a signed-in member, through web-sessions; pass the account's name as `account`, or leave it out for the default. Every request goes through the operator's exit node at no more than one a second, so a search across many weeks takes seconds.
 
-ASVZ's terms restrict automated booking, and a member who enrols and doesn't come gets a reminder, then a warning, then an eight-day suspension. Enrol only when the person asked for that lesson, or when an automation they set up asks. The worker never enrols by itself. Enrolling automatically on an event is the operator's own decision, and not what this skill shows.
+ASVZ's terms restrict automated booking, and a member who enrols and doesn't come gets a reminder, then a warning, then an eight-day suspension. Enrol only when the person asked for that lesson; the events tell a person, who decides. The worker never enrols by itself. Enrolling automatically on an event is the operator's own decision, and not what this skill shows.
 
 ## When to Use
 
@@ -23,6 +23,7 @@ ASVZ's terms restrict automated booking, and a member who enrols and doesn't com
 - It never pays: paid courses and membership renewal refuse with `NotOffered`. It can't show the membership card at the door either (`NotPossible`).
 - `EnrolmentRefused` means ASVZ said no, usually because the lesson is full. Don't call again in a loop: follow the lesson to be told when a place frees.
 - `EnrolmentUnknown` means the outcome can't be told: the answer was lost and the place isn't shown as held, or ASVZ took the attempt but then showed no enrolment. Check `asvz::enrolments::get` before anything else; the member may already hold the place.
+- `SessionRefused` means nothing signed in was sent: web-sessions turned the call away (ASVZ not registered with it, or the account not set to leave by the exit node). Its `reason` says which; don't retry in a loop. The timetable functions work without it.
 - Without the operator's exit-node route it sends nothing: `ExitNodeRequired` when none is named, `ExitNodeDown` when it is down. Don't retry in a loop; the route has to come back first.
 - The `id` of a search row is the lesson id; times are in ASVZ's own time zone.
 
@@ -42,11 +43,11 @@ ASVZ's terms restrict automated booking, and a member who enrols and doesn't com
 - `asvz::registrations::leave-waitlist` — leave a course's waitlist, by an id from `asvz::registrations::waitlist` (any other is `NotOnWaitlist`); a write, so the approval policy decides whether a person confirms it
 - `asvz::profile::get` — the member's profile as ASVZ keeps it
 - `asvz::profile::update` — change named fields of the profile; unknown fields are refused; a write, so the approval policy decides whether a person confirms it
-- `asvz::profile::picture` — the profile picture; refuses with `NotOffered` today
+- `asvz::profile::picture` — the profile picture; refuses with `NotOffered`, naming the route it needs
 - `asvz::lessons::livestream` — whether a lesson's live stream is live, with what ASVZ answered
 - `asvz::memberships::insurance-confirmation` — ask for the confirmation health insurers take; a write, so the approval policy decides whether a person confirms it
-- `asvz::registrations::create` — register for a paid course; refuses with `NotOffered` today
-- `asvz::memberships::renew` — renew, extend or apply for a membership; refuses with `NotOffered` today
+- `asvz::registrations::create` — register for a paid course; refuses with `NotOffered`, naming the route it needs
+- `asvz::memberships::renew` — renew, extend or apply for a membership; refuses with `NotOffered`, naming the route it needs
 - `asvz::card::show` — show the card at the entrance; always `NotPossible`
 - `asvz::follows::add` — follow a lesson, or with `whole_class` every coming lesson of its class
 - `asvz::follows::list` — what is followed

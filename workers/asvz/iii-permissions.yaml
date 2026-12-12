@@ -3,13 +3,14 @@
 # Reading changes nothing, so an agent may search the timetable, read a lesson, a live stream and
 # the member's enrolments, memberships, course registrations, waitlist and profile without
 # approval. Following a lesson changes only what this worker watches, and the check only looks.
-# asvz::card::show changes nothing.
+# asvz::card::show changes nothing, and neither do the ::describe functions, the one line the
+# approval card shows for each write.
 #
 # Enrolling, withdrawing, changing the profile, leaving a waitlist and asking for the insurer
 # confirmation act in the member's name at ASVZ, whose terms restrict automated booking and whose
 # house rules suspend members who enrol and do not come: they are left out, so they need approval.
-# asvz::profile::picture, asvz::registrations::create and asvz::memberships::renew refuse today
-# and will write or spend money when their route lands, so they need approval already.
+# asvz::profile::picture, asvz::registrations::create and asvz::memberships::renew refuse,
+# and would write or spend money through another route, so they need approval.
 #
 # asvz::on-config-change is the settings reload hook, and the asvz::on-* events are raised only
 # by the worker: agents may call none of them.
@@ -40,3 +41,8 @@ rules:
   - asvz::follows::list
   - asvz::follows::remove
   - asvz::follows::check
+  - asvz::enrolments::create::describe
+  - asvz::enrolments::delete::describe
+  - asvz::profile::update::describe
+  - asvz::registrations::leave-waitlist::describe
+  - asvz::memberships::insurance-confirmation::describe
