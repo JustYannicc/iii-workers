@@ -73,7 +73,7 @@ Entry `web-sessions` in iii's configuration worker, changed with `configuration:
 | `max_steps` | `60` | The most steps one run may take |
 | `keep_alive_hours` | `12` | How often each connected account is opened to check it and save its renewed session |
 | `sign_in_minutes` | `15` | How long a person has to finish signing in in the browser tab |
-| `routes` | `{}` | Where an account's browser runs, by `site/account`: `{ "runs_on": "engine" \| "device" \| "hosted", "egress"?: "<route>" }`. Only `engine` without an egress route is available today; the others fail with `RouteUnavailable` (see [What it cannot do yet](#what-it-cannot-do-yet)) |
+| `routes` | `{}` | Where an account's browser runs, by `site/account`: `{ "runs_on": "engine" \| "device" \| "hosted", "egress"?: "<route>" }`. Only `engine` without an egress route is available today; the others fail with `RouteUnavailable` (see [What it cannot do yet](#what-it-cannot-do-yet)). A call that must leave by one route passes `require_egress: "<route>"` on `run`, `json` or `download`, and is refused with `RouteUnavailable` before anything is sent unless the account is set to exactly `{ "runs_on": "engine", "egress": "<route>" }` |
 
 ## Whom it trusts
 

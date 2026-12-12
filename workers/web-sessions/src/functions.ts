@@ -69,7 +69,7 @@ export const runLive = implement(run, (input) =>
     const site = yield* siteFor(input.site, "site");
     const rec = yield* callerOf(site, input.account, input.guest);
     log.set({ web: { account: rec.account } });
-    yield* routeOf(site, rec.account, s);
+    yield* routeOf(site, rec.account, s, input.require_egress);
     const turn = turnOf(site, s);
     const saved = yield* sessionOf(site, rec);
     // The tokens the run's json steps sent: withheld from what it returns, as they are.

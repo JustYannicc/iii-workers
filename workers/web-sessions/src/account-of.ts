@@ -74,8 +74,38 @@ export const usable = (site: Site, rec: Account) =>
     : Effect.void;
 
 /** Fails when the account is set to run somewhere that is not available yet. */
-export const routeOf = (site: Site, account: string, s: Settings) => {
+/** Where an account is set to run, in words. */
+const setTo = (route: Settings["routes"][string] | undefined): string => {
+  if (route === undefined) {
+    return "the engine's own network";
+  }
+  return route.egress === undefined
+    ? route.runs_on
+    : `egress route ${route.egress}`;
+};
+
+export const routeOf = (
+  site: Site,
+  account: string,
+  s: Settings,
+  required?: string
+) => {
   const route = s.routes[`${site.id}/${account}`];
+  // A caller that needs the account to leave by one route says so, and is refused here, where the
+  // call is made, unless the account is set to exactly that route.
+  if (
+    required !== undefined &&
+    !(route?.runs_on === "engine" && route.egress === required)
+  ) {
+    const set = setTo(route);
+    return Effect.fail(
+      new RouteUnavailable({
+        reason: `the call requires egress route ${required}, and the account is set to ${set}; nothing was sent`,
+        route: set,
+        site: site.id,
+      })
+    );
+  }
   if (
     route === undefined ||
     (route.runs_on === "engine" && route.egress === undefined)
