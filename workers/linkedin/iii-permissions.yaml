@@ -1,0 +1,67 @@
+# Agent permissions for the linkedin worker. First match wins.
+#
+# Reading the person's own profile changes nothing, and neither does a change's preview
+# (`<change>::preview`): it reads LinkedIn's form and saves nothing, so an agent may call both
+# without approval. Every change itself (the save, given the preview's digests as `approved`)
+# publishes on the profile in the person's name, for others to see (`onBehalf: "sends"`): none is
+# listed here, so each needs approval, and the deployment puts each in approval-gate's
+# `always_ask`, so no mode, rule or grant lets one through. A save runs only on the person's allow
+# of exactly that call, spent once (person-approval); in mode `full`, or under an allow rule or
+# grant, no allow is left, and the save is refused with nothing saved.
+#
+# What would reach another person but this worker does not do (a message, an invitation, a post,
+# a comment, a reaction, an endorsement, a follow, viewing a member's profile, the photo, Easy
+# Apply, adding a role or a school) is declared as the send it would be and refuses with
+# NeedsAnotherRoute before it asks anyone: agents are not offered it. Reading the feed or job
+# listings, and changing the account itself (the person's own), refuse the same way and change
+# nothing, so they are listed: an agent may call them to learn why.
+#
+# No process loads this file at runtime: the live policy is the approval-gate configuration
+# entry of the deployment. This file records the posture the worker is written for.
+version: 1
+
+rules:
+  # Re-reads the worker's settings; only the configuration worker's event should run it.
+  - "!linkedin::on-config-change"
+  - linkedin::profile::get
+  # A change's preview: it reads the form and saves nothing.
+  - linkedin::profile::set-headline::preview
+  - linkedin::profile::set-about::preview
+  - linkedin::profile::experience::edit::preview
+  - linkedin::profile::experience::remove::preview
+  - linkedin::profile::education::edit::preview
+  - linkedin::profile::education::remove::preview
+  - linkedin::profile::skills::add::preview
+  - linkedin::profile::skills::remove::preview
+  - linkedin::profile::open-to-work::set::preview
+  - linkedin::profile::featured::add::preview
+  - linkedin::profile::featured::remove::preview
+  # What approval-gate shows the person deciding a call, in one line. They change nothing.
+  - linkedin::profile::set-headline::describe
+  - linkedin::profile::set-about::describe
+  - linkedin::profile::experience::add::describe
+  - linkedin::profile::experience::edit::describe
+  - linkedin::profile::experience::remove::describe
+  - linkedin::profile::education::add::describe
+  - linkedin::profile::education::edit::describe
+  - linkedin::profile::education::remove::describe
+  - linkedin::profile::skills::add::describe
+  - linkedin::profile::skills::remove::describe
+  - linkedin::profile::open-to-work::set::describe
+  - linkedin::profile::featured::add::describe
+  - linkedin::profile::featured::remove::describe
+  - linkedin::messages::send::describe
+  - linkedin::connections::invite::describe
+  - linkedin::posts::create::describe
+  - linkedin::comments::create::describe
+  - linkedin::reactions::add::describe
+  - linkedin::endorsements::give::describe
+  - linkedin::people::get::describe
+  - linkedin::follows::add::describe
+  - linkedin::jobs::apply::describe
+  - linkedin::profile::photo::set::describe
+  # What this worker does not do and that reaches nobody: each refuses with NeedsAnotherRoute,
+  # naming the route that does it, and opens no page. They change nothing.
+  - linkedin::feed::list
+  - linkedin::jobs::search
+  - linkedin::account::change
