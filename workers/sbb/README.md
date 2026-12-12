@@ -23,7 +23,13 @@ iii call sbb::offers::list journey='{"from":"Bern","to":"Lausanne","departure":"
 
 ## Configuration
 
-No settings. The SBB login is an account in [`connect`](https://github.com/JustYannicc/iii-workers/tree/main/workers/connect) of the kind "signed in on the web", named by each function's `account`.
+The SBB login is an account in [`connect`](https://github.com/JustYannicc/iii-workers/tree/main/workers/connect) of the kind "signed in on the web", named by each function's `account`. One setting, in the entry `sbb` of iii's configuration worker:
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `quote_minutes` | `10` | How long a quote from `sbb::tickets::quote`, `sbb::parking::quote` or `sbb::refunds::quote` holds |
+
+**In the deployment's approval-gate,** put each function that spends money or sends something in the person's name in `always_ask`, so no mode or grant lifts the person's approval: `sbb::tickets::buy`, `sbb::parking::buy`, `sbb::tickets::refund`, `sbb::compensation::claim`, `sbb::lost-property::report`, `sbb::easyride::check-in`.
 
 ## What a person can do in the SBB app
 
@@ -81,13 +87,15 @@ No settings. The SBB login is an account in [`connect`](https://github.com/JustY
 
 1. `swiss-open-data::transit::journeys` to pick the journey, and `sbb::offers::list` for what SBB offers the person on it (it reads their travelcards, so it asks for approval too).
 2. `sbb::tickets::quote` with the journey and the offer: a quote of exactly what will be bought (journey, product, class, travellers) and the total, with when it expires. It changes nothing at SBB.
-3. `sbb::tickets::buy` with that quote's fields. The call stops at `approval-gate`, which shows them to the person. It buys only when the gate's record says a person allowed this very call; an allow rule, an "approve always" grant or a direct call is refused with `NotThroughApproval`. The quote is used once (`QuoteGone` after, or once it expires), and anything that moved since the quote is refused with `Changed`, naming what.
+3. `sbb::tickets::buy` with that quote's fields. The call stops at `approval-gate`, which shows the person one line from the call's describe function (what, from which account, for how much). It buys only on the person's approval of exactly this call, once ([`person-approval`](https://github.com/JustYannicc/iii-workers/tree/main/packages/person-approval)); otherwise it fails with `NeedsPersonApproval` and its reason. The quote is spent once, unexpired and unchanged; otherwise `QuoteRefused` with its reason (`unknown`, `used`, `expired`, or `changed`, naming the fields).
 
-P+Rail parking works the same way, with `sbb::parking::quote` and `sbb::parking::buy`, and so does a refund, with `sbb::refunds::quote` (the ticket, what SBB pays back and its fee) and `sbb::tickets::refund`. Stock `approval-gate` does not yet record a person's decision on a held call, so purchases and refunds refuse with `NotThroughApproval` even with a signed-in session, until it does.
+P+Rail parking works the same way, with `sbb::parking::quote` and `sbb::parking::buy`, and so does a refund, with `sbb::refunds::quote` (the ticket, what SBB pays back and its fee) and `sbb::tickets::refund`. A compensation claim, a lost-property report and an EasyRide check-in need the person's approval of exactly that call too, without a quote.
+
+Each of these stops first at the route: without a signed-in SBB session (or the phone, for check-in) it fails with `NeedsAnotherRoute`, and the person's approval is not spent. Stock `approval-gate` keeps no receipts of a person's allow, so with a session these refuse with `NeedsPersonApproval` (`gate_without_receipts`) until it does.
 
 ## Permissions
 
-Only `sbb::tickets::present` (it always refuses) is open to agents. Every other function reads the person's account (tickets, travelcards, profile, companions, payment methods, saved journeys, travels, and offers priced with their travelcards) or acts in their name (buy, refund, parking, compensation, lost property, EasyRide check-in and check-out), and needs approval. The three events are denied: only the worker raises them.
+Open to agents: `sbb::tickets::present` (it always refuses) and the describe lines (`…::describe`, which only say what a call would do). Every other function reads the person's account (tickets, travelcards, profile, companions, payment methods, saved journeys, travels, and offers priced with their travelcards) or acts in their name (buy, refund, parking, compensation, lost property, EasyRide check-in and check-out), and needs approval. Denied: `sbb::on-config-change` (the configuration worker runs it) and the three events (only the worker raises them).
 
 ## Observability
 

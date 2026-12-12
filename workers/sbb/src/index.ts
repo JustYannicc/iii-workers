@@ -6,6 +6,7 @@ import { layer, runMain, serve } from "iii-effect";
 
 import manifest from "../package.json" with { type: "json" };
 import { functions } from "./functions.ts";
+import { settings } from "./settings.ts";
 
 const worker = layer({
   description:
@@ -14,4 +15,6 @@ const worker = layer({
   version: manifest.version,
 });
 
-runMain(serve(...functions).pipe(Layer.provide(worker)));
+runMain(
+  serve(...functions).pipe(Layer.provide(settings.layer), Layer.provide(worker))
+);
