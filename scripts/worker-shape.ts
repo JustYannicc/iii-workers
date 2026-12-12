@@ -201,6 +201,8 @@ export const unnamedProjects = (
 /** A tsconfig as the type check reads it: the files it extends, resolved, and whether it sets plugins. */
 export interface LoadedTsconfig {
   readonly extends: readonly string[];
+  /** The `extends` entries that name no file, as the type check would fail on them. */
+  readonly unresolved: readonly string[];
   readonly setsPlugins: boolean;
 }
 
@@ -208,6 +210,7 @@ export interface LoadedTsconfig {
 export interface TsconfigChain {
   readonly reaches: ReadonlySet<string>;
   readonly pluginsFrom: string | undefined;
+  readonly unresolved: readonly string[];
 }
 
 /**
@@ -234,6 +237,10 @@ export const tsconfigChain = (
       : chains.findLast((chain) => chain.pluginsFrom !== undefined)
           ?.pluginsFrom,
     reaches: new Set([file, ...chains.flatMap((chain) => [...chain.reaches])]),
+    unresolved: [
+      ...loaded.unresolved,
+      ...chains.flatMap((chain) => chain.unresolved),
+    ],
   };
 };
 
@@ -253,7 +260,13 @@ export const tsconfigProblems = (
     ];
   }
   const own = project === "tsconfig.json";
-  const problems: string[] = [];
+  const problems: string[] = chain.unresolved.map(
+    (entry) =>
+      `${project} extends ${entry}, which names no file, so its chain cannot be read. Fix: correct the path, or export the file from its package`
+  );
+  if (problems.length > 0) {
+    return problems;
+  }
   if (own && !chain.reaches.has(files.base)) {
     problems.push(
       `${project} does not extend the repository's, so the type check runs without its options and Effect's diagnostics. Fix: \`"extends": "../../tsconfig.base.json"\``

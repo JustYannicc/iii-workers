@@ -10,6 +10,7 @@ import {
   realpathSync,
   statSync,
 } from "node:fs";
+import { createRequire } from "node:module";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
@@ -71,28 +72,44 @@ const nestedProjects = (dir: string): string[] =>
         .replaceAll(path.sep, "/")
     );
 
-/** The file a tsconfig path names: itself, with `.json`, or a folder's `tsconfig.json`. */
+/** The file a tsconfig path names: itself, or with `.json`. */
 const tsconfigAt = (candidate: string) =>
-  [candidate, `${candidate}.json`, path.join(candidate, "tsconfig.json")].find(
+  [candidate, `${candidate}.json`].find(
     (file) => existsSync(file) && statSync(file).isFile()
   );
 
-/** A file `entry` names from `dir`, as TypeScript finds an `extends`, at its real path. */
-const resolveExtends = (dir: string, entry: string): string | undefined => {
-  if (entry.startsWith(".")) {
-    const file = tsconfigAt(path.resolve(dir, entry));
-    return file === undefined ? undefined : realpathSync(file);
-  }
-  for (let at = dir; ; at = path.dirname(at)) {
-    const file = tsconfigAt(path.join(at, "node_modules", entry));
-    if (file !== undefined) {
-      return realpathSync(file);
+/** A package's tsconfig: its `tsconfig` field for a bare name, else what Node resolves. */
+const packageTsconfig = (dir: string, entry: string): string | undefined => {
+  const require = createRequire(path.join(dir, "tsconfig.json"));
+  const bare = /^(?:@[^/]+\/)?[^/@]+$/u.test(entry);
+  try {
+    if (bare) {
+      const manifest = require.resolve(`${entry}/package.json`);
+      const field = text(readJson(manifest).tsconfig);
+      return tsconfigAt(
+        path.join(
+          path.dirname(manifest),
+          field === "" ? "tsconfig.json" : field
+        )
+      );
     }
-    if (at === path.dirname(at)) {
-      return undefined;
-    }
+    // Node's resolver, as TypeScript's, follows the package's `exports`.
+    return require.resolve(entry);
+  } catch {
+    return undefined;
   }
 };
+
+/** A file `entry` names from `dir`, as TypeScript finds an `extends`, at its real path. */
+const resolveExtends = (dir: string, entry: string): string | undefined => {
+  const file =
+    entry.startsWith(".") || path.isAbsolute(entry)
+      ? tsconfigAt(path.resolve(dir, entry))
+      : packageTsconfig(dir, entry);
+  return file === undefined ? undefined : realpathSync(file);
+};
+
+const fromRoot = (file: string) => path.relative(realRoot, file);
 
 /** A tsconfig, read as TypeScript reads one: JSON with comments and trailing commas. */
 const loadTsconfig = (file: string): LoadedTsconfig | undefined => {
@@ -109,18 +126,22 @@ const loadTsconfig = (file: string): LoadedTsconfig | undefined => {
   const entries: unknown[] = Array.isArray(value.extends)
     ? value.extends
     : [value.extends];
+  const named = entries.filter(
+    (entry): entry is string => typeof entry === "string"
+  );
+  const resolved = named.map((entry) => ({
+    entry,
+    file: resolveExtends(path.dirname(file), entry),
+  }));
   return {
-    extends: entries.flatMap((entry) =>
-      typeof entry === "string"
-        ? (resolveExtends(path.dirname(file), entry) ?? [])
-        : []
-    ),
+    extends: resolved.flatMap(({ file: parent }) => parent ?? []),
+    unresolved: resolved
+      .filter(({ file: parent }) => parent === undefined)
+      .map(({ entry }) => `${entry} (from ${fromRoot(file)})`),
     setsPlugins:
       isRecord(value.compilerOptions) && "plugins" in value.compilerOptions,
   };
 };
-
-const fromRoot = (file: string) => path.relative(realRoot, file);
 
 /** One of the worker's projects, its chain given as paths from the repository's root. */
 const chainOf = (dir: string, project: string) => {
@@ -136,6 +157,7 @@ const chainOf = (dir: string, project: string) => {
             ? undefined
             : fromRoot(chain.pluginsFrom),
         reaches: new Set([...chain.reaches].map(fromRoot)),
+        unresolved: chain.unresolved,
       };
 };
 
