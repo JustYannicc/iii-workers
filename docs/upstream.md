@@ -16,8 +16,8 @@ Every entry was checked against iii `ba3b5fe` (0.28.0-rc.4), iii-hq/workers `50b
 
 | Status                    | Entries |
 | ------------------------- | ------: |
-| Filed                     |      21 |
-| To file as a pull request |      94 |
+| Filed                     |      22 |
+| To file as a pull request |      93 |
 | To file as an issue       |      19 |
 | Ours, not upstream        |      20 |
 | Withdrawn                 |      13 |
@@ -27,6 +27,7 @@ Every entry was checked against iii `ba3b5fe` (0.28.0-rc.4), iii-hq/workers `50b
 | --- | --- | --- |
 | [evloghq/evlog#1298](https://github.com/evloghq/evlog/pull/1298) | [Name a failure without a message in the pretty output](#name-a-failure-without-a-message-in-the-pretty-output) | merged as `e309a3c` |
 | [iii-hq/iii#2734](https://github.com/iii-hq/iii/pull/2734) | [Let a handler choose its error code](#let-a-handler-choose-its-error-code) | open |
+| [iii-hq/iii#2744](https://github.com/iii-hq/iii/pull/2744) | [Keep a function's payloads out of traces](#keep-a-functions-payloads-out-of-traces) | open |
 | [iii-hq/iii#2697](https://github.com/iii-hq/iii/issues/2697) | [Find a log record by what it holds](#find-a-log-record-by-what-it-holds) | open |
 | [iii-hq/iii#2736](https://github.com/iii-hq/iii/pull/2736) | [Filter `engine::logs::list` by attribute and service name](#filter-enginelogslist-by-attribute-and-service-name) | open |
 | [iii-hq/iii#2737](https://github.com/iii-hq/iii/pull/2737) | [Allow `null` in the `observability::on-log` schema](#allow-null-in-the-observabilityon-log-schema) | open |
@@ -123,7 +124,9 @@ A call in flight when the engine died returned only after its full timeout (`TIM
 
 ### Keep a function's payloads out of traces
 
-Status: **pr** to iii-hq/iii, Node SDK first: honour `observable: false` (or a sibling flag) in payload capture. _Security_: described as the switch, without examples of what leaks.
+Status: **filed** [iii-hq/iii#2744](https://github.com/iii-hq/iii/pull/2744), open.
+
+It covers the Rust SDK: `RegisterFunction::trace_payloads(false)` and `trace_payloads_when(|input| …)` keep a function's payloads off its own `execute` span. The Node, Python and Go SDKs still have only `III_DISABLE_TRACE_PAYLOADS`.
 
 The Node SDK records every handler's input and output on its `execute` span unless `III_DISABLE_TRACE_PAYLOADS` is set for the whole process (`iii.ts:689-726`; Rust `dispatch.rs:157-171`), and redacts by key name only (`helpers/.../payload.ts:23-44`; the engine the same, #2564). `observable: false` is documented for "one whose payloads carry credentials" (`iii-types.ts:339-343`) yet does not stop capture. A `Schema.Redacted` field crosses a call as its plaintext like any other string, so the key rule decides whether it reaches the trace store (`iii-effect/tests/across-call-redacted.test.ts`). Upstream's own `secrets` worker turns payloads off for its whole process (`secrets/src/main.rs:35`), as `connect` here does; the harness, a Rust worker, records the user's message on `harness::send`'s span, kept 30 days. `llm-router`, `session-manager` and `database` keep payloads on (only `database`'s connection functions are `observable: false`), so a worker that embeds a person's text (`router::embed`), stores it as conversation entries, or writes and reads it through `database::execute` and `query` puts it in their spans however careful it is itself; `chat-history` keeps its index in a SQLite file of its own and leaves search by meaning off by default for that reason. Honouring `observable: false` in capture, or a per-function switch, and redacting fields a schema marks `writeOnly` or `format: "password"`, would keep payloads where they are safe. Related: #2563, #2564, #2627.
 
