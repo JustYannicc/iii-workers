@@ -152,6 +152,10 @@ await test("the default list covers every known way around step A", () => {
     "harness::state::get",
     "audiobook-feed::feeds::mint",
     "audiobook-feed::feeds::revoke",
+    "approval::resolve",
+    "approval::approve-always",
+    "approval::set-mode",
+    "approval::receipt::consume",
   ]) {
     assert.ok(firstMatch(DEFAULT_DENY, id, "default") !== undefined, id);
   }

@@ -12,12 +12,14 @@ import { signInOf } from "../ui/src/sign-in.ts";
 import { items } from "../ui/src/state.ts";
 
 await test("the page reads the default account's items through the contract", async () => {
-  const console = fakeConsole(() => ({ items: [{ id: "1", name: "First" }] }));
+  const console = fakeConsole(() => ({
+    items: [{ id: "1", name: "First", price: 250 }],
+  }));
   const registry = console.registry();
   registry.mount(items);
   assert.deepEqual(
     await Effect.runPromise(AtomRegistry.getResult(registry, items)),
-    { items: [{ id: "1", name: "First" }] }
+    { items: [{ id: "1", name: "First", price: 250 }] }
   );
   assert.deepEqual(console.calls, [
     { functionId: "sample-service::items::list", payload: {} },

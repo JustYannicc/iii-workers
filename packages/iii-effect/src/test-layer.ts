@@ -19,6 +19,12 @@ import { memoryState } from "./state.ts";
 export interface TestLayerOptions {
   /** The worker's name; `test-worker` when absent. */
   readonly name?: string;
+  /**
+   * The caller of a call made from outside any invocation, as if that worker and function had
+   * made it (such as `{ worker: "harness" }` for the agent harness). None when absent, as on the
+   * engine. A call made from inside an invocation names that invocation, either way.
+   */
+  readonly caller?: { readonly worker: string; readonly function?: string };
   /** Called with every wide event, after the same preparation the engine's copy gets. */
   readonly onEvent?: (event: WideEvent) => void;
   /**
@@ -84,12 +90,21 @@ const inMemory = (options: TestLayerOptions) =>
         const caller = yield* CurrentInvocation;
         const span = yield* Effect.option(Effect.currentSpan);
         invocations += 1;
+        // As the SDK: a call made outside any invocation names no caller, unless the test says
+        // which worker it stands for.
+        const outside =
+          options.caller === undefined
+            ? undefined
+            : {
+                function: options.caller.function,
+                invocation: undefined,
+                worker: options.caller.worker,
+              };
         const incoming: IncomingCall = {
           invocation: {
-            // As the SDK: a call made outside any invocation names no caller.
             caller:
               caller === undefined
-                ? undefined
+                ? outside
                 : {
                     function: caller.functionId,
                     invocation: caller.invocationId,

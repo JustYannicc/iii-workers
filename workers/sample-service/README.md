@@ -2,7 +2,7 @@
 
 Sample Service's items as functions on the engine, for any Sample Service account connected through [`connect`](https://github.com/JustYannicc/iii-workers/tree/main/workers/connect).
 
-This is the template `pnpm new-service` copies: a service that takes an API key, with one function.
+This is the template `pnpm new-service` copies: a service that takes an API key, with a function that reads and one that spends (an order, which runs only on a person's approval of exactly that call).
 
 The worker holds no key and has no settings. It tells connect how Sample Service is reached, and sends every request through `connect::request`, which adds the account's key.
 
@@ -35,9 +35,10 @@ iii call connect::accounts::link service=sample-service secret=secret://SAMPLE_S
 
 Every function takes `account`, the name of a connected Sample Service account, and uses the default account without it.
 
-| Function                      | Does                |
-| ----------------------------- | ------------------- |
+| Function | Does |
+| --- | --- |
 | `sample-service::items::list` | The account's items |
+| `sample-service::orders::place` | Orders an item for the total the person approves, once, after the person approves exactly that call |
 
 ## Failures
 
@@ -45,9 +46,10 @@ Every function takes `account`, the name of a connected Sample Service account, 
 | --- | --- | --- |
 | `AccountNotFound` | No Sample Service account is connected, or none has that name | A person opens its `sign_in_url` |
 | `SignInRequired` | Sample Service refused the key, or the key is gone from the secret store | A person links a working key |
-| `ServiceUnavailable` | Sample Service or connect could not be reached | Try again later |
+| `ServiceUnavailable` | Sample Service or connect could not be reached | Try again later. For an order, the person's approval was used up and nothing was ordered: ask the person again |
 | `ServiceRefused` | Sample Service answered with an error | Read its `reason` |
 | `UnexpectedAnswer` | Sample Service answered with something this worker cannot read | For a change, look before sending it again: it may have happened |
+| `NeedsPersonApproval` | No person approved exactly this order, the approval was already used, or the arguments changed | Ask again with the arguments the person should approve |
 
 ## Console page
 
@@ -58,6 +60,8 @@ The page calls `sample-service::items::list` and nothing else, and carries no ot
 ## Permissions
 
 `sample-service::items::list` only reads, so agents may call it without approval; so may `sample-service::ui-content`, which only hands out the console page.
+
+`sample-service::orders::place` spends the person's money. Put it in the deployment's approval-gate `always_ask`, so an agent's call of it waits for the person in every mode; the handler then runs only on the receipt the gate keeps for that person's allow of exactly those arguments, once ([`person-approval`](https://github.com/JustYannicc/iii-workers/tree/main/packages/person-approval)). An "always allow" grant, an allow rule or mode `full` leaves no receipt, so the order is refused. The total is one of its arguments, so the person approves how much as well, and the service refuses an order that would cost anything else. `sample-service::orders::place::describe` tells the person deciding what the order would do: what, which account, how much; it changes nothing. A price that can move between asking and ordering wants a quote first: `quotes` in `person-approval` keeps one, and `workers/migros` uses it.
 
 ## Files
 
@@ -81,9 +85,10 @@ The page calls `sample-service::items::list` and nothing else, and carries no ot
 | Numbers as `Schema.Int` with bounds, an optional `account` that defaults | `src/contracts.ts` |
 | Typed failures shared with connect (`ServiceRefused`, …) and the `account` field, from `connect/service-contract`, so the contracts and the page carry nothing of connect that runs | `src/contracts.ts` (`named`, `serviceContract`) |
 | `defineFunction` from `iii-effect/contract`, which needs no Node | `src/contracts.ts` |
+| A function that spends or sends is marked `onBehalf` and runs only on a person's approval of exactly that call, once, with the amount among its arguments, and says what it would do and for how much | `placeOrder` in `src/contracts.ts` and `src/functions.ts` |
 | What the function learned on the wide event, beside the account connect's kit records | `src/functions.ts` |
 | Trace payloads off: a person's data stays out of the engine's traces | `src/index.ts` |
-| Tests against `connect/testing`, the stand-in connect exports on purpose as its `testing` entry: what is sent, what comes back | `tests/functions.test.ts` |
+| Tests against `connect/testing` and `person-approval/testing`, the stand-ins connect and person-approval export on purpose as their `testing` entries: what is sent, what comes back, and what a person approved | `tests/functions.test.ts` |
 | A page in iii's console reading a function through its contract, a connect failure shown with its sign-in link | `ui/page.tsx`, `ui/src/state.ts`, `ui/src/page.tsx`, `tests/page.test.ts` |
 | Permissions: reads allowed, writes left to approval | `iii-permissions.yaml` |
 | A skill in iii's layout, and a README that is a registry page | `skills/SKILL.md`, this file |

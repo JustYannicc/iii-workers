@@ -1,0 +1,28 @@
+// "A person approved exactly this": for a function that spends a person's money or sends
+// something in their name (an order, a ticket, a message), so it runs only after the person
+// allowed this very call, with these very arguments, once.
+//
+// It rests on iii's `approval-gate`. The function is in the gate's `always_ask`, so an agent's
+// call of it waits for the person in every mode. When the person allows it, the gate keeps a
+// receipt for exactly those arguments, in its own memory. `requirePersonApproval` spends that
+// receipt before the handler acts. A call the gate only holds, or lets through by a rule, a grant
+// or mode `full`, has no receipt and is refused, and so is one whose arguments changed, one made a
+// second time, and one not made through the agent harness at all.
+export { consumeReceipt } from "./receipt.ts";
+export {
+  describeContract,
+  describeId,
+  NeedsPersonApproval,
+  QuoteRefused,
+  QuoteReason,
+  Reason,
+} from "./contract.ts";
+export {
+  implementDescription,
+  requirePersonApproval,
+  shownInFull,
+} from "./approval.ts";
+export { Offer, quotes } from "./quotes.ts";
+export type { QuoteStore } from "./quotes.ts";
+export { NoPerson, thePerson } from "./person.ts";
+export type { Person } from "./person.ts";
