@@ -8,6 +8,17 @@ Workers for [iii](https://iii.dev) that make an engine useful for a person's own
 - **Where a stock worker lacks a seam, the change goes upstream.** [docs/upstream.md](docs/upstream.md) lists what we would ask of iii, evlog and Effect, with the evidence.
 - **Accounts connect once.** A person signs in to a service through [`connect`](workers/connect), and every service worker uses that account by name.
 
+## Built with
+
+The templates (`workers/greeter`, `workers/sample-service`) use every one of these, so a worker started from them does too.
+
+- **[iii](https://iii.dev)**: each worker is an iii worker on the Node SDK, `iii-sdk`, pinned to the engine's minor version.
+- **[Effect](https://effect.website) 4**: a function is a contract of Effect Schemas and a handler that returns an Effect, through [`iii-effect`](packages/iii-effect). Effect's stores, schedules, queues and workflows run on the engine through [`iii-effect-adapters`](packages/iii-effect-adapters), [`iii-effect-workflow`](packages/iii-effect-workflow) and [`iii-effect-flow`](packages/iii-effect-flow). The whole repository is on one Effect version.
+- **[evlog](https://evlog.dev)**: each function invocation is one wide event, with what the handler learned on it.
+- **iii's console kit**: a worker's page in iii's console is drawn with `@iii-dev/console-ui` and built by its driver, the way iii builds its own pages. Its state, reads and calls are Effect atoms, through [`iii-effect-ui`](packages/iii-effect-ui).
+- **[MCP Apps](https://modelcontextprotocol.io/extensions/apps/overview)**: a function's result can carry a view that an MCP host draws, served through [`mcp-apps`](workers/mcp-apps).
+- **Tooling**: pnpm, TypeScript, [Ultracite](https://www.ultracite.ai) on oxlint and oxfmt, and Node's own test runner.
+
 ## Workers
 
 <!-- pnpm readme: from here -->
