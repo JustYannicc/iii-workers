@@ -1,13 +1,16 @@
-// The handlers. Every one refuses: with NotOffered where the web sessions route serves it, so
-// serving that route changes these handlers and never a contract or a caller, and with NotPossible
-// for marking watched, which Dropout's own app does not let a person do (src/plans.ts).
+// The handlers. Every one that reads or changes something in Dropout refuses: with NotOffered,
+// naming the web sessions route, so serving that route changes these handlers and never a contract
+// or a caller; and with NotPossible for marking watched, which Dropout's own app does not let a
+// person do (src/refusals.ts).
 import { Effect, Layer } from "effect";
 import { EvlogLogger, guard, implement, serve } from "iii-effect";
 import type { FunctionSpec } from "iii-effect/contract";
+import { implementDescription, requirePersonApproval } from "person-approval";
 import { backendContracts, versionLive } from "watching/backend";
 
 import {
   changeMembership,
+  describeMembershipChange,
   getSeries,
   listEpisodes,
   listProfiles,
@@ -17,8 +20,8 @@ import {
   searchVideos,
 } from "./contracts.ts";
 import type { ProviderFailure } from "./contracts.ts";
-import type { Plan } from "./plans.ts";
-import { plans, reasonFor, routeFor, WATCHED } from "./plans.ts";
+import type { Refusal } from "./refusals.ts";
+import { refusals, reasonFor, routeFor, WATCHED } from "./refusals.ts";
 import { settings } from "./settings.ts";
 
 /** The account a call names, when its contract takes one. */
@@ -30,6 +33,33 @@ const accountOf = (input: unknown): string | undefined =>
     ? input.account
     : undefined;
 
+/**
+ * A refusal, with what it refused (and the account's profile) on the wide event. `account` is the
+ * one the call names; a call without one uses the default account, whose name is not known here.
+ */
+const refusedWith = <F extends ProviderFailure>(
+  account: string | undefined,
+  capability: string,
+  failure: () => F
+) =>
+  Effect.gen(function* refused() {
+    const log = yield* EvlogLogger;
+    const { profiles } = yield* settings.get;
+    log.set({
+      dropout:
+        account === undefined
+          ? { refused: capability }
+          : {
+              account,
+              profile: Object.hasOwn(profiles, account)
+                ? profiles[account]
+                : "main",
+              refused: capability,
+            },
+    });
+    return yield* Effect.fail(failure());
+  });
+
 /** A handler that puts what it refused on the wide event, then fails with `failure`. */
 const refusing = <I, O>(
   contract: FunctionSpec<I, O, ProviderFailure>,
@@ -37,81 +67,108 @@ const refusing = <I, O>(
   failure: () => ProviderFailure
 ) =>
   implement(contract, (input) =>
-    Effect.gen(function* refused() {
-      const log = yield* EvlogLogger;
-      const { profiles } = yield* settings.get;
-      // A call without an account uses the default account, whose name is not known here.
-      const account = accountOf(input);
-      log.set({
-        dropout:
-          account === undefined
-            ? { refused: capability }
-            : {
-                account,
-                profile: Object.hasOwn(profiles, account)
-                  ? profiles[account]
-                  : "main",
-                refused: capability,
-              },
-      });
-      return yield* Effect.fail(failure());
-    })
+    refusedWith(accountOf(input), capability, failure)
   );
+
+/** NotOffered for `refusal`, with the route it needs. */
+const notOffered = (refusal: Refusal) => () =>
+  new NotOffered({
+    capability: refusal.capability,
+    reason: reasonFor(refusal),
+    route: routeFor(refusal),
+    service: "dropout",
+  });
 
 const refuse = <I, O>(
   contract: FunctionSpec<I, O, ProviderFailure>,
-  plan: Plan
-) =>
-  refusing(
-    contract,
-    plan.capability,
-    () =>
-      new NotOffered({
-        capability: plan.capability,
-        reason: reasonFor(plan),
-        route: routeFor(plan),
-        service: "dropout",
-      })
-  );
+  refusal: Refusal
+) => refusing(contract, refusal.capability, notOffered(refusal));
 
 const watching = backendContracts("dropout");
 
 /** What the watching layer calls: every operation it has, and the contract's version, for Dropout. */
 export const watchingLive = [
   versionLive("dropout"),
-  refuse(watching.lists, plans.lists),
-  refuse(watching.listItems, plans.listItems),
-  refuse(watching.addToList, plans.listAdd),
-  refuse(watching.removeFromList, plans.listRemove),
-  refuse(watching.subscriptions, plans.subscriptions),
-  refuse(watching.releases, plans.releases),
-  refuse(watching.progress, plans.progress),
-  refuse(watching.setProgress, plans.setProgress),
+  refuse(watching.lists, refusals.lists),
+  refuse(watching.listItems, refusals.listItems),
+  refuse(watching.addToList, refusals.listAdd),
+  refuse(watching.removeFromList, refusals.listRemove),
+  refuse(watching.subscriptions, refusals.subscriptions),
+  refuse(watching.releases, refusals.releases),
+  refuse(watching.progress, refusals.progress),
+  refuse(watching.setProgress, refusals.setProgress),
   refusing(
     watching.setWatched,
     WATCHED.capability,
     () => new NotPossible({ ...WATCHED, service: "dropout" })
   ),
-  refuse(watching.history, plans.history),
+  refuse(watching.history, refusals.history),
 ] as const;
 
 /** What only Dropout has. */
 export const dropoutLive = [
-  refuse(listSeries, plans.series),
-  refuse(getSeries, plans.seriesOne),
-  refuse(listEpisodes, plans.episodes),
-  refuse(searchVideos, plans.search),
-  refuse(listProfiles, plans.profiles),
-] as const;
-
-/** Everything that moves the person's money: one class, whatever it is. */
-export const moneyLive = [
-  refuse(changeMembership, plans.membershipChange),
+  refuse(listSeries, refusals.series),
+  refuse(getSeries, refusals.seriesOne),
+  refuse(listEpisodes, refusals.episodes),
+  refuse(searchVideos, refusals.search),
+  refuse(listProfiles, refusals.profiles),
 ] as const;
 
 /**
- * What moves money, served behind the rules' guard: each call asks the rules first, a call they
- * hold never runs, and one they let through, for any reason, refuses with NotOffered. So a hold
- * alone, a standing rule or a permissive mode changes nothing (tests/approval.test.ts).
+ * Changing the membership spends money, and nothing serves its route: it refuses with NotOffered
+ * at once, naming the route, before anything is asked of approval-gate, so no allow is spent.
+ */
+export const changeMembershipLive = implement(changeMembership, (input) =>
+  refusedWith(
+    input.account,
+    refusals.membershipChange.capability,
+    notOffered(refusals.membershipChange)
+  ).pipe(
+    // Unreachable: the line check:worker requires of an onBehalf handler.
+    Effect.tap(() => requirePersonApproval(changeMembership))
+  )
+);
+
+/** A membership change in one line: what, from which account, and for how much. */
+const describeChange = ({
+  account,
+  action,
+  charge,
+  plan,
+}: {
+  readonly account?: string | undefined;
+  readonly action: "change_plan" | "cancel" | "resume";
+  readonly charge?:
+    | { readonly cents: number; readonly currency: string }
+    | undefined;
+  readonly plan?: string | undefined;
+}) => {
+  const whose = `the Dropout membership of ${account === undefined ? "the default account" : `account ${account}`}`;
+  const cost =
+    charge === undefined
+      ? ""
+      : `, ${charge.currency} ${(charge.cents / 100).toFixed(2)} each period`;
+  if (action === "cancel") {
+    return `Cancel ${whose} at the end of its period`;
+  }
+  if (action === "resume") {
+    return `Resume ${whose}${cost}`;
+  }
+  return `Change ${whose} to ${plan === undefined ? "another plan" : `the ${plan} plan`}${cost}`;
+};
+
+/** What the person approving a membership change reads: what, which account, how much. */
+export const describeMembershipChangeLive = implementDescription(
+  describeMembershipChange,
+  (input: typeof changeMembership.input.Type) => describeChange(input)
+);
+
+/** Everything that moves the person's money: one class, whatever it is. */
+export const moneyLive = [changeMembershipLive] as const;
+
+/**
+ * What moves money, served behind the rules' guard: each call asks the rules first, and a call they
+ * hold never runs. One they let through refuses with NotOffered, whatever approval-gate decided,
+ * and spends no allow (tests/approval.test.ts).
  */
 export const spending = serve(...moneyLive).pipe(Layer.provide(guard()));

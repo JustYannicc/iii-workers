@@ -1,6 +1,6 @@
 # dropout
 
-Dropout behind the [`watching`](https://github.com/JustYannicc/iii-workers/tree/main/workers/watching) layer, where every function refuses today and names the route it needs. Dropout is a Vimeo OTT storefront, and the Vimeo OTT API serves the store's owner, not its viewers: there is no API for a viewer's account. So each function refuses with `NotOffered`, naming the signed-in web sessions route, which this repository does not have; its public series, seasons and search name the same route, as a signed-out visitor. Marking a video watched refuses with `NotPossible`, because Dropout's own app has no control for it. The contracts are the ones these functions keep: My List, Continue Watching, the membership, what is new, progress and history behind the layer, and Dropout's series, seasons, search, viewer profiles and membership changes beside it.
+Dropout behind the [`watching`](https://github.com/JustYannicc/iii-workers/tree/main/workers/watching) layer, where every function that reads or changes something in Dropout refuses; the layer's version, the membership change's describe line and the settings' reload answer. Dropout is a Vimeo OTT storefront, and the Vimeo OTT API serves the store's owner, not its viewers: there is no API for a viewer's account. So those functions refuse with `NotOffered`, naming the signed-in web sessions route; its public series, seasons and search name the same route, as a signed-out visitor. [`web-sessions`](https://github.com/JustYannicc/iii-workers/tree/main/workers/web-sessions) runs such routes; this worker does not call it. Marking a video watched is the one that refuses otherwise, with `NotPossible`, because Dropout's own app has no control for it. The contracts are the ones these functions keep: My List, Continue Watching, the membership, what is new, progress and history behind the layer, and Dropout's series, seasons, search, viewer profiles and membership changes beside it.
 
 ## Install
 
@@ -15,14 +15,14 @@ Through the layer, as any caller does:
 
 ```sh
 iii call watching::list-items::list service=dropout list=my-list
-# refuses with NotOffered: "dropout: Reading My List or Continue Watching is not possible yet: Dropout has no API for a viewer's account: … Planned route: the signed-in web sessions route"
+# refuses with NotOffered: "The dropout backend does not offer reading My List or Continue Watching: Dropout has no API for a viewer's account: the Vimeo OTT API it runs on serves the store's owner, not its viewers. It needs the signed-in web sessions route."
 ```
 
 Or Dropout's own functions directly:
 
 ```sh
 iii call dropout::videos::search query="dimension 20"
-# refuses with NotOffered: Searching Dropout, and why
+# refuses with NotOffered: searching Dropout, and why
 ```
 
 ## Configuration
@@ -46,7 +46,7 @@ Dropout's own:
 | `dropout::episodes::list` | Refuses with `NotOffered`: a season's episodes, in order |
 | `dropout::videos::search` | Refuses with `NotOffered`: series and videos matching a query |
 | `dropout::profiles::list` | Refuses with `NotOffered`: the account's viewer profiles |
-| `dropout::membership::change` | Refuses with `NotOffered`: another plan, cancel or resume. It moves money, so it is served behind the rules' guard: a call they hold never runs, and every other call refuses |
+| `dropout::membership::change` | Refuses with `NotOffered`: another plan, cancel or resume, with what it charges among its arguments. It spends money: a call the rules hold never runs, and every other call refuses before anything is asked of the person, spending no approval |
 
 Behind `watching` (internal, called through the layer as `dropout::watching::…`): `version` answers the contract's version; `lists::list`, `list-items::list`, `list-items::add`, `list-items::remove`, `subscriptions::list` (the membership), `releases::list`, `progress::get`, `progress::set` and `history::list` refuse with `NotOffered`; `watched::set` refuses with `NotPossible`.
 
@@ -72,7 +72,7 @@ Through an API: 0. Needs another route: 10 rows, 15 functions, every one refusin
 
 ## Permissions
 
-Reading changes nothing, so an agent may call the read functions without approval. `dropout::membership::change` moves money: it is left out, so an agent's call needs approval, it is served behind the rules' guard, so a held call never runs, and a call that is let through refuses with `NotOffered`. The `dropout::watching::…` functions are internal: callers reach them through `watching`, whose own permissions hold. `dropout::on-config-change` re-reads the settings; agents may not call it.
+Reading changes nothing, so an agent may call the read functions without approval. `dropout::membership::change` spends money (`onBehalf: "spends"`): it is left out, so an agent's call needs approval, and the deployment's approval-gate `always_ask` names it, so no mode or grant lifts that; `dropout::membership::change::describe` says in one line what, from which account and for how much. It is served behind the rules' guard, so a held call never runs, and every call that runs refuses with `NotOffered` before it would ask for the person's approval. The `dropout::watching::…` functions are internal: callers reach them through `watching`, whose own permissions hold. `dropout::on-config-change` re-reads the settings; agents may not call it.
 
 ## Observability
 

@@ -1,13 +1,15 @@
-// The handlers. Every one refuses with NotOffered: the person's Nebula is reached only through the
-// signed-in web sessions route (src/plans.ts says why each refuses), so serving that route changes
-// these handlers and never a contract or a caller.
+// The handlers. Every one that reads or changes something in Nebula refuses with NotOffered: the
+// person's Nebula is reached only through the signed-in web sessions route (src/refusals.ts says
+// why each refuses), so serving that route changes these handlers and never a contract or a caller.
 import { Effect, Layer } from "effect";
 import { EvlogLogger, guard, implement, serve } from "iii-effect";
 import type { FunctionSpec } from "iii-effect/contract";
+import { implementDescription, requirePersonApproval } from "person-approval";
 import { backendContracts, versionLive } from "watching/backend";
 
 import {
   changeMembership,
+  describeMembershipChange,
   getChannel,
   getMembership,
   getVideo,
@@ -19,71 +21,118 @@ import {
   setFollowing,
 } from "./contracts.ts";
 import type { ProviderFailure } from "./contracts.ts";
-import type { Plan } from "./plans.ts";
-import { plans, reasonFor, ROUTE } from "./plans.ts";
+import type { Refusal } from "./refusals.ts";
+import { refusals, reasonFor, ROUTE } from "./refusals.ts";
 import { settings } from "./settings.ts";
+
+/** A refusal, with what it refused on the wide event. */
+const refused = (
+  input: { readonly account?: string | undefined },
+  refusal: Refusal
+) =>
+  Effect.gen(function* refusing() {
+    const log = yield* EvlogLogger;
+    const { include_podcasts } = yield* settings.get;
+    log.set({
+      nebula: {
+        ...(input.account === undefined ? {} : { account: input.account }),
+        include_podcasts,
+        refused: refusal.capability,
+      },
+    });
+    return yield* new NotOffered({
+      capability: refusal.capability,
+      reason: reasonFor(refusal),
+      route: ROUTE,
+      service: "nebula",
+    });
+  });
 
 const refuse = <I extends { readonly account?: string | undefined }, O>(
   contract: FunctionSpec<I, O, ProviderFailure>,
-  plan: Plan
-) =>
-  implement(contract, (input) =>
-    Effect.gen(function* refusing() {
-      const log = yield* EvlogLogger;
-      const { include_podcasts } = yield* settings.get;
-      log.set({
-        nebula: {
-          ...(input.account === undefined ? {} : { account: input.account }),
-          include_podcasts,
-          refused: plan.capability,
-        },
-      });
-      return yield* new NotOffered({
-        capability: plan.capability,
-        reason: reasonFor(plan),
-        route: ROUTE,
-        service: "nebula",
-      });
-    })
-  );
+  refusal: Refusal
+) => implement(contract, (input) => refused(input, refusal));
 
 const watching = backendContracts("nebula");
 
 /** What the watching layer calls: every operation it has, and the contract's version, for Nebula. */
 export const watchingLive = [
   versionLive("nebula"),
-  refuse(watching.lists, plans.lists),
-  refuse(watching.listItems, plans.listItems),
-  refuse(watching.addToList, plans.listAdd),
-  refuse(watching.removeFromList, plans.listRemove),
-  refuse(watching.subscriptions, plans.subscriptions),
-  refuse(watching.releases, plans.releases),
-  refuse(watching.progress, plans.progress),
-  refuse(watching.setProgress, plans.setProgress),
-  refuse(watching.setWatched, plans.watched),
-  refuse(watching.history, plans.history),
+  refuse(watching.lists, refusals.lists),
+  refuse(watching.listItems, refusals.listItems),
+  refuse(watching.addToList, refusals.listAdd),
+  refuse(watching.removeFromList, refusals.listRemove),
+  refuse(watching.subscriptions, refusals.subscriptions),
+  refuse(watching.releases, refusals.releases),
+  refuse(watching.progress, refusals.progress),
+  refuse(watching.setProgress, refusals.setProgress),
+  refuse(watching.setWatched, refusals.watched),
+  refuse(watching.history, refusals.history),
 ] as const;
 
 /** What only Nebula has. */
 export const nebulaLive = [
-  refuse(getChannel, plans.channel),
-  refuse(listChannelVideos, plans.channelVideos),
-  refuse(setFollowing, plans.follow),
-  refuse(listVideos, plans.videos),
-  refuse(getVideo, plans.video),
-  refuse(searchVideos, plans.search),
-  refuse(listCategories, plans.categories),
-  refuse(getMembership, plans.membership),
-] as const;
-
-/** Everything that moves the person's money: one class, whatever it is. */
-export const moneyLive = [
-  refuse(changeMembership, plans.membershipChange),
+  refuse(getChannel, refusals.channel),
+  refuse(listChannelVideos, refusals.channelVideos),
+  refuse(setFollowing, refusals.follow),
+  refuse(listVideos, refusals.videos),
+  refuse(getVideo, refusals.video),
+  refuse(searchVideos, refusals.search),
+  refuse(listCategories, refusals.categories),
+  refuse(getMembership, refusals.membership),
 ] as const;
 
 /**
- * What moves money, served behind the rules' guard: each call asks the rules first, a call they
- * hold never runs, and one they let through, for any reason, refuses with NotOffered. So a hold
- * alone, a standing rule or a permissive mode changes nothing (tests/approval.test.ts).
+ * Changing the membership spends money, and nothing serves its route: it refuses with NotOffered
+ * at once, naming the route, before anything is asked of approval-gate, so no allow is spent.
+ */
+export const changeMembershipLive = implement(changeMembership, (input) =>
+  refused(input, refusals.membershipChange).pipe(
+    // Unreachable: the line check:worker requires of an onBehalf handler.
+    Effect.tap(() => requirePersonApproval(changeMembership))
+  )
+);
+
+/** A membership change in one line: what, from which account, and for how much. */
+const describeChange = ({
+  account,
+  action,
+  charge,
+  plan,
+}: {
+  readonly account?: string | undefined;
+  readonly action: "change_plan" | "cancel" | "resume";
+  readonly charge?:
+    | { readonly cents: number; readonly currency: string }
+    | undefined;
+  readonly plan?: string | undefined;
+}) => {
+  const whose = `the Nebula membership of ${account === undefined ? "the default account" : `account ${account}`}`;
+  const cost =
+    charge === undefined
+      ? ""
+      : `, ${charge.currency} ${(charge.cents / 100).toFixed(2)} each period`;
+  if (action === "cancel") {
+    return `Cancel ${whose} at the end of its period`;
+  }
+  if (action === "resume") {
+    return `Resume ${whose}${cost}`;
+  }
+  return `Change ${whose} to ${plan === undefined ? "another plan" : `the ${plan} plan`}${cost}`;
+};
+
+/** What the person approving a membership change reads: what, which account, how much. */
+export const describeMembershipChangeLive = implementDescription(
+  describeMembershipChange,
+  (input: typeof changeMembership.input.Type) => describeChange(input)
+);
+
+/** Everything that moves the person's money: one class, whatever it is. */
+export const moneyLive = [changeMembershipLive] as const;
+
+/**
+ * What moves money, served behind the rules' guard: each call asks the rules first, and a call they
+ * hold never runs. One they let through refuses with NotOffered, whatever approval-gate decided,
+ * and spends no allow (tests/approval.test.ts).
  */
 export const spending = serve(...moneyLive).pipe(Layer.provide(guard()));

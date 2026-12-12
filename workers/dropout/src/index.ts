@@ -2,7 +2,13 @@ import { Layer } from "effect";
 import { layer, runMain, serve } from "iii-effect";
 
 import manifest from "../package.json" with { type: "json" };
-import { dropoutLive, spending, watchingLive } from "./functions.ts";
+import {
+  describeMembershipChangeLive,
+  dropoutLive,
+  spending,
+  watchingLive,
+} from "./functions.ts";
+import { WORKER_DESCRIPTION } from "./refusals.ts";
 import { settings } from "./settings.ts";
 
 // The SDK copies every function's input and output into the engine's traces, which anyone who
@@ -11,15 +17,14 @@ import { settings } from "./settings.ts";
 process.env.III_DISABLE_TRACE_PAYLOADS ??= "1";
 
 const worker = layer({
-  description:
-    "Dropout behind the watching layer: every function refuses with NotOffered, naming the web sessions route it needs.",
+  description: WORKER_DESCRIPTION,
   name: manifest.name,
   version: manifest.version,
 });
 
 runMain(
-  Layer.mergeAll(serve(...watchingLive, ...dropoutLive), spending).pipe(
-    Layer.provide(settings.layer),
-    Layer.provide(worker)
-  )
+  Layer.mergeAll(
+    serve(...watchingLive, ...dropoutLive, describeMembershipChangeLive),
+    spending
+  ).pipe(Layer.provide(settings.layer), Layer.provide(worker))
 );

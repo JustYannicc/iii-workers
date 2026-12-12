@@ -4,10 +4,16 @@
 //    My List, Continue Watching, the membership, what is new, progress and history;
 //  - what only Dropout has: its series and their seasons, search, the viewer profiles of an
 //    account, and changing the membership.
-// Every function has its full contract and refuses with NotOffered, naming the web sessions route
-// (src/plans.ts); marking watched refuses with NotPossible, as Dropout itself has no control for it.
+// Every function has its full contract. Each that reads or changes something in Dropout refuses
+// with NotOffered, naming the web sessions route (src/refusals.ts); marking watched refuses with
+// NotPossible, as Dropout itself has no control for it.
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
+import {
+  describeContract,
+  describeId,
+  NeedsPersonApproval,
+} from "person-approval/contract";
 import {
   backendContracts,
   Instant,
@@ -18,6 +24,7 @@ import {
 } from "watching/backend";
 
 export { NotOffered, NotPossible, ServiceFailed } from "watching/backend";
+export { NeedsPersonApproval } from "person-approval/contract";
 
 /** What any dropout function may fail with: the watching layer's own failures. */
 export const ProviderFailure = Schema.Union([
@@ -160,26 +167,58 @@ export const Membership = Schema.Struct({
 });
 export type Membership = typeof Membership.Type;
 
+const CHANGE_MEMBERSHIP = "dropout::membership::change";
+
+/**
+ * Spends the person's money (`onBehalf: "spends"`), so it runs only after the person approves
+ * exactly this call in approval-gate (`person-approval`): keep it in the deployment's
+ * `always_ask`. What it would charge is an argument, so the person approves how much too; its
+ * describe function says what, from which account, and for how much.
+ */
 export const changeMembership = defineFunction({
-  description: `Changes the person's Dropout membership: another plan, cancel at the end of the period, or resume a cancelled one. It moves money: it is served behind the rules' guard, a call they hold never runs, and every other call refuses. watching::subscriptions::list reads the membership.${WAITS}`,
-  error: ProviderFailure,
+  approvalDescribe: describeId({ id: CHANGE_MEMBERSHIP }),
+  description: `Changes the person's Dropout membership: another plan, cancel at the end of the period, or resume a cancelled one. It spends the person's money, and nothing serves its route: it refuses with NotOffered, naming the route it needs, before anything is asked of the person. watching::subscriptions::list reads the membership.`,
+  error: Schema.Union([
+    NotOffered,
+    NotPossible,
+    ServiceFailed,
+    NeedsPersonApproval,
+  ]),
   guard: {
     facts: ({ account: name }) => ({
       ...(name === undefined ? {} : { account: name }),
       effect: "write",
     }),
   },
-  id: "dropout::membership::change",
+  id: CHANGE_MEMBERSHIP,
   input: Schema.Struct({
     account,
     action: Schema.Literals(["change_plan", "cancel", "resume"]).annotate({
       description:
         "change_plan moves to plan; cancel stops it at the end of the period; resume undoes a cancel before then.",
     }),
+    charge: optional(
+      Schema.Struct({
+        cents: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+        currency: Schema.String.check(Schema.isPattern(/^[A-Z]{3}$/u)),
+      }),
+      "What the membership costs each period after the change, as Dropout shows it, in cents of its currency: required with change_plan and resume, so the person approves the amount too."
+    ),
     plan: optional(
       Schema.NonEmptyString,
-      "The plan to move to, by the name Dropout shows; only with change_plan."
+      "The plan to move to, by the name Dropout shows; with change_plan."
     ),
-  }),
+  }).check(
+    Schema.makeFilter(
+      ({ action, charge, plan }) =>
+        action === "cancel" ||
+        (charge !== undefined && (action === "resume" || plan !== undefined)) ||
+        "change_plan takes plan and charge, and resume takes charge: the person approves what it costs"
+    )
+  ),
+  onBehalf: "spends",
   output: Membership,
 });
+
+/** What the person approving a membership change reads; approval-gate calls it. It changes nothing. */
+export const describeMembershipChange = describeContract(changeMembership);

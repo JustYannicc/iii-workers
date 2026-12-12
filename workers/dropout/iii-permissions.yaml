@@ -1,7 +1,8 @@
 # Agent permissions for the dropout worker. First match wins.
 #
 # Reading changes nothing, so an agent may read series, seasons, search and profiles without
-# approval. dropout::membership::change moves money: it is left out, so it needs approval. The
+# approval. dropout::membership::change spends money: it is left out, so it needs approval, and the
+# deployment's approval-gate always_ask names it. Its handler refuses with NotOffered. The
 # dropout::watching::… functions are internal; agents reach them through the watching layer,
 # whose own permissions hold its writes.
 #
@@ -17,3 +18,5 @@ rules:
   - dropout::episodes::list
   - dropout::videos::search
   - dropout::profiles::list
+  # What a membership change would do, in one line, for the person approving it; it changes nothing.
+  - dropout::membership::change::describe
