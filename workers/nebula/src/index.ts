@@ -3,8 +3,10 @@ import { layer, runMain, serve } from "iii-effect";
 
 import manifest from "../package.json" with { type: "json" };
 import {
+  describeFollowingLive,
   describeMembershipChangeLive,
   nebulaLive,
+  sending,
   spending,
   watchingLive,
 } from "./functions.ts";
@@ -24,7 +26,13 @@ const worker = layer({
 
 runMain(
   Layer.mergeAll(
-    serve(...watchingLive, ...nebulaLive, describeMembershipChangeLive),
-    spending
+    serve(
+      ...watchingLive,
+      ...nebulaLive,
+      describeMembershipChangeLive,
+      describeFollowingLive
+    ),
+    spending,
+    sending
   ).pipe(Layer.provide(settings.layer), Layer.provide(worker))
 );

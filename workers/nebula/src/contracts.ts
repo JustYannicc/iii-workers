@@ -141,16 +141,30 @@ export const listChannelVideos = defineFunction({
   readOnly: true,
 });
 
+const SET_FOLLOWING = "nebula::following::set";
+
+/**
+ * Follows or unfollows as the person, which the creator may see (`onBehalf: "sends"`), so it runs
+ * only after the person approves exactly this call in approval-gate (`person-approval`): keep it in
+ * the deployment's `always_ask`. Nothing serves its route, so it refuses (`refuses`); its describe
+ * function says what, which channel and from which account.
+ */
 export const setFollowing = defineFunction({
-  description: `Follows or unfollows a creator's channel or podcast on Nebula, as the person. Their new videos then show in what is new.${WAITS}`,
-  error: ProviderFailure,
+  approvalDescribe: describeId({ id: SET_FOLLOWING }),
+  description: `Follows or unfollows a creator's channel or podcast on Nebula, as the person, which the creator may see. Their new videos then show in what is new.${WAITS}`,
+  error: Schema.Union([
+    NotOffered,
+    NotPossible,
+    ServiceFailed,
+    NeedsPersonApproval,
+  ]),
   guard: {
     facts: ({ account: name }) => ({
       ...(name === undefined ? {} : { account: name }),
       effect: "write",
     }),
   },
-  id: "nebula::following::set",
+  id: SET_FOLLOWING,
   input: Schema.Struct({
     account,
     channel: ChannelRef,
@@ -158,8 +172,14 @@ export const setFollowing = defineFunction({
       description: "true to follow, false to stop following.",
     }),
   }),
+  onBehalf: "sends",
   output: Schema.Struct({}),
+  refuses:
+    "Nothing serves the following route: it needs the person's signed-in Nebula web session",
 });
+
+/** What the person approving a follow or an unfollow reads; approval-gate calls it. It changes nothing. */
+export const describeFollowing = describeContract(setFollowing);
 
 export const listVideos = defineFunction({
   description: `Nebula's catalogue of videos, newest first: everything, one category, or only Nebula Originals, Plus or First.${WAITS}`,

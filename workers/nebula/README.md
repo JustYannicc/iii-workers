@@ -44,7 +44,7 @@ Nebula's own:
 | --- | --- |
 | `nebula::channels::get` | Refuses with `NotOffered`: a creator's channel, podcast or class |
 | `nebula::channel-videos::list` | Refuses with `NotOffered`: its videos or episodes, newest first, or a class's lessons in course order |
-| `nebula::following::set` | Refuses with `NotOffered`: follows or unfollows it (a write the rules see) |
+| `nebula::following::set` | Refuses with `NotOffered`: follows or unfollows it, which the creator may see. A call the rules hold never runs, and every other call refuses before anything is asked of the person |
 | `nebula::videos::list` | Refuses with `NotOffered`: the catalogue, a category, or Originals, Plus, First |
 | `nebula::videos::get` | Refuses with `NotOffered`: one video, by slug or id |
 | `nebula::videos::search` | Refuses with `NotOffered`: videos, channels, podcasts and classes matching a query |
@@ -78,7 +78,7 @@ Through an API: 0. Needs another route: 13 rows, 19 functions, every one refusin
 
 ## Permissions
 
-Reading changes nothing, so an agent may call the read functions without approval. `nebula::following::set` acts in the person's name and needs approval. `nebula::membership::change` spends money (`onBehalf: "spends"`): it is left out, so an agent's call needs approval, and the deployment's approval-gate `always_ask` names it, so no mode or grant lifts that; `nebula::membership::change::describe` says in one line what, from which account and for how much. It is served behind the rules' guard, so a held call never runs, and every call that runs refuses with `NotOffered` before it would ask for the person's approval. The `nebula::watching::…` functions are internal: callers reach them through `watching`, whose permissions hold. `nebula::on-config-change` re-reads the settings; agents may not call it.
+Reading changes nothing, so an agent may call the read functions without approval. `nebula::following::set` acts in the person's name where the creator may see it (`onBehalf: "sends"`), and `nebula::membership::change` spends money (`onBehalf: "spends"`): both are left out, so an agent's call to either needs approval, and the deployment's approval-gate `always_ask` names both, so no mode or grant lifts that; `nebula::following::set::describe` says in one line what, which channel and from which account, and `nebula::membership::change::describe` what, from which account and for how much. Both are served behind the rules' guard, so a held call never runs, and every call that runs refuses with `NotOffered` before it would ask for the person's approval. The `nebula::watching::…` functions are internal: callers reach them through `watching`, whose permissions hold. `nebula::on-config-change` re-reads the settings; agents may not call it.
 
 ## Observability
 

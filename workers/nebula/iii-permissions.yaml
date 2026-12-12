@@ -1,9 +1,9 @@
 # Agent permissions for the nebula worker. First match wins.
 #
 # Reading changes nothing, so an agent may read channels and the catalogue without approval.
-# nebula::following::set acts in the person's name and nebula::membership::change spends money:
-# both are left out, so they need approval, and the deployment's approval-gate always_ask names
-# the membership change. Its handler refuses with NotOffered.
+# nebula::following::set acts in the person's name where the creator may see it and
+# nebula::membership::change spends money: both are left out, so they need approval, and the
+# deployment's approval-gate always_ask names both. Their handlers refuse with NotOffered.
 # The nebula::watching::… functions are internal; agents reach them through the watching layer.
 #
 # No process loads this file at runtime: the live policy is the approval-gate configuration
@@ -22,3 +22,4 @@ rules:
   - nebula::membership::get
   # What a membership change would do, in one line, for the person approving it; it changes nothing.
   - nebula::membership::change::describe
+  - nebula::following::set::describe
