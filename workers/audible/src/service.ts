@@ -78,6 +78,10 @@ export const service = defineService({
   ...(standIn === undefined ? { site: STORE_SITE } : {}),
 });
 
+/** The account a call acts for, as a person reads it. */
+export const accountWords = (account: string | undefined) =>
+  account === undefined ? "the default account" : `account ${account}`;
+
 /** The store an account shops in, from its site: us, de, uk. */
 export const storeOf = (site: string | undefined) =>
   (site === undefined ? undefined : STORES[site]) ?? site ?? "us";

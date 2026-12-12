@@ -1,7 +1,7 @@
 ---
 name: audible
 description: >-
-  A person's Audible account: their library with listening progress, pre-orders, the catalogue with prices and whether a credit buys a title, their wishlist, their membership, buying a title with a credit or the card on file, and a playable copy of a book they own in storage. Use it when a person asks what they own or are listening to, looks for an audiobook, wants one wishlisted or bought, or wants a book as a file.
+  A person's Audible account: their library with listening progress, pre-orders, the catalogue with prices and whether a credit buys a title, their wishlist, their membership and credit balance, buying a title with a credit or the card on file, returning one, and a playable copy of a book they own in storage. Use it when a person asks what they own or are listening to, looks for an audiobook, wants one wishlisted, bought or returned, or wants a book as a file.
 ---
 
 # audible
@@ -15,18 +15,20 @@ Prices, credits and the catalogue are the account's own store's. A copy of a boo
 - A person asks what they own, what they are in the middle of, or what is finished: `audible::library::list` (`status` finished or unfinished), then `audible::progress::get` for where they stopped.
 - A person asks about a pre-order: `audible::orders::list` with `preorders: true`; pre-orders are not in the library until released.
 - A person looks for a book: `audible::catalog::search` by `keywords`, `title`, `author` or `narrator`; `audible::book::get` for one title in full, its price, whether a credit buys it, and whether they own it.
-- A person wants a title bought: read it with `audible::book::get` first, then `audible::book::buy` with its exact `title` and `pay` as it says (`credits` from `price.credits`, or `price` from `price.lowest`). It buys only on the person's own approval of exactly that purchase: `NotApproved` means none was recorded (the rules allowing it is not enough), and its `words` say what would have been bought; tell the person, do not retry. `PriceChanged` means the title or price moved: read it again and ask again; `CannotBuy` says why it cannot be bought (owned, no credit, not sold).
+- A person wants a title bought: read it with `audible::book::get` first, then `audible::book::buy` with its exact `title` and `pay` as it says (`credits` from `price.credits`, or `price` from `price.lowest`). It buys only after the person allowed this very call in approval-gate, once: `NeedsPersonApproval` means they did not (or the allow was used); tell the person what its message says, do not retry. `PriceChanged` means the title or price moved: read it again and ask again; `CannotBuy` says why it cannot be bought (owned, no credit, not sold).
 - A person wants to remember a book: `audible::wishlist::add`; `audible::wishlist::list` shows prices and sales.
-- A person asks about credits or their plan: `audible::account::get`. Its `credits` is null: Audible's app API does not give a balance; say so.
+- A person asks how many credits they have: `audible::credits::get`; their plan and next bill: `audible::account::get`.
+- A person wants a book returned: `audible::returns::preview` with its `asin` and the person's `reason`, then `audible::book::return` with exactly what the preview answered (`title`, `paid`, `reason`, `preview`). It returns only on the person's approval of exactly that call (`NeedsPersonApproval` otherwise). `NotAsAgreed` means the page changed: preview again and ask again.
+- `NeedsPerson` from the credits or a return: the account's sign-in on Audible's website needs the person; show its `fix`, do not retry. `PageChanged`: Audible's page changed; say so (from a return, nothing was returned). `UnexpectedAnswer` from a return: it was confirmed but its answer could not be read, so it may have gone through; check `audible::library::get`. `amount_confirmed: false`: tell the person what the confirmation says instead.
 - A person or a worker wants a book as a file: `audible::book::download`. It answers `working` for minutes on a long book: call again with the same input until `done`, then use its `file` in storage.
-- A function fails with `NotOffered` (bookmarks, returns, setting a position, collections, statistics, Plus titles, marking finished, rating): tell the person what its `route` says; do not retry.
+- A function fails with `NotOffered` (bookmarks, setting a position, collections, statistics, Plus titles, marking finished, rating): tell the person what its `route` says; do not retry.
 - `AccountNotFound` or `SignInRequired`: give the person the `sign_in_url`; only they can sign in.
 
 ## Boundaries
 
 - It reads and buys; it never plays audio. A copy is a file in storage for a player or another worker.
 - Buying spends a credit or money at once: Audible has no quote step, so the approved `title` and `pay` are the confirmation.
-- Returns happen only on Audible's website; `audible::book::return` refuses until a signed-in web session can drive it.
+- Returns and the credit balance go through Audible's website, as the account; a store the worker does not serve there fails with `UnknownSite`.
 - Bookmarks, notes and clips live on another Amazon address; `audible::bookmarks::list` refuses until connect can sign requests there.
 - Some titles are offered only with Widevine; their download fails with `not_licensed`.
 - Events come from a check every `checkEveryMinutes` (60): they arrive within that time, not at once.
@@ -54,8 +56,10 @@ Prices, credits and the catalogue are the account's own store's. A copy of a boo
 - `audible::wishlist::add` — put a title on the wishlist
 - `audible::wishlist::remove` — take a title off the wishlist
 - `audible::account::get` — membership plan, status and next bill
+- `audible::credits::get` — credits available now, from Audible's website
 - `audible::book::buy` — buy a title with a credit or the card, exactly as approved
-- `audible::book::return` — return a book (refuses: needs a web session)
+- `audible::returns::preview` — what returning a book gives back, as Audible's page shows it; changes nothing
+- `audible::book::return` — return a book exactly as previewed and approved
 - `audible::book::download` — a playable copy of an owned book in storage
 - `audible::on-purchase` — event: a book appeared in the library
 - `audible::on-preorder-arrived` — event: a pre-order was released

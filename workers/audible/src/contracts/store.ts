@@ -1,6 +1,6 @@
 /* oxlint-disable no-redeclare -- a schema and its type share a name. */
 // The store: searching the catalogue, one title in full with its price for this account, the
-// wishlist, and the account's credits and membership.
+// wishlist, and the account's membership.
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
 
@@ -131,15 +131,11 @@ export const Membership = Schema.Struct({
 
 export const getAccount = defineFunction({
   description:
-    "Reads the person's Audible membership: their plan, its status, when the next credit and bill come. The credit balance is null until its route lands: Audible's app API has no balance field.",
+    "Reads the person's Audible membership: their plan, its status, when the next credit and bill come. For the credit balance, audible::credits::get.",
   error: Failure,
   id: "audible::account::get",
   input: Schema.Struct({ account }),
   output: Schema.Struct({
-    credits: Schema.NullOr(Schema.Finite).annotate({
-      description:
-        "Credits available to spend now. Null: Audible's app API does not say; its website's account page does, which is a signed-in web session's route, still to come.",
-    }),
     marketplace: Schema.String.annotate({
       description: "Where the account shops, such as us, de or uk.",
     }),

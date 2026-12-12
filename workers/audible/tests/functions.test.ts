@@ -25,7 +25,6 @@ import {
   rateBook,
   removePlusTitle,
   removeFromWishlist,
-  returnBook,
   searchCatalog,
   setPosition,
   ServiceRefused,
@@ -234,7 +233,6 @@ await test("the account says its store and membership, and no credit balance it 
   assert.equal(sent[0]?.query?.source, "Credit");
   assert.ok(result._tag === "Success");
   assert.deepEqual(result.success, {
-    credits: null,
     marketplace: "de",
     membership: {
       next_bill_at: "2027-01-03",
@@ -278,19 +276,11 @@ await test("orders keep pre-orders apart, in either way Audible marks them", asy
   );
 });
 
-await test("bookmarks and returns refuse, naming the route that will serve them, and send nothing", async () => {
-  const { run, sent } = standIn(
-    { body: {}, status: 200 },
-    spendingWhenRules("continue")
-  );
+await test("bookmarks refuse, naming the route that will serve them, and send nothing", async () => {
+  const { run, sent } = standIn({ body: {}, status: 200 });
   const marks = await run(call(listBookmarks, { asin: "B000000001" }));
   assert.ok(marks._tag === "Failure" && marks.failure instanceof NotOffered);
   assert.match(marks.failure.message, /cde-ta-g7g\.amazon\.com/u);
-  const back = await run(
-    call(returnBook, { asin: "B000000001", title: "Book B000000001" })
-  );
-  assert.ok(back._tag === "Failure" && back.failure instanceof NotOffered);
-  assert.match(back.failure.route, /web session/u);
   assert.equal(sent.length, 0);
 });
 

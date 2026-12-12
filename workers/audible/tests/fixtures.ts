@@ -4,9 +4,9 @@ import { withConnect } from "connect/testing";
 import { Effect, Layer } from "effect";
 import { decide, implement, serve } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
+import { NeedsPersonApproval } from "person-approval/contract";
+import { GateStandIn } from "person-approval/testing";
 
-import { Approvals, noApprovals, NotApproved } from "../src/approval.ts";
-import type { Request } from "../src/approval.ts";
 import { functions, spending } from "../src/functions.ts";
 import { service } from "../src/service.ts";
 import { settings } from "../src/settings.ts";
@@ -21,17 +21,32 @@ export const defaults = {
   waitSeconds: 20,
 };
 
+/**
+ * approval-gate with receipts, standing in: a person's allow leaves one for exactly the arguments
+ * of one call, as the gate keeps it.
+ */
+export const gate = new GateStandIn();
+
+/** The session a held call came from, as the agent harness stamps it. */
+export const fromSession = { metadata: { __harness_session: "s_1" } };
+
+// A call made from a test stands for the agent harness releasing a held call.
 export const standIn = (
   answer: Parameters<typeof withConnect>[1],
   extra: Layer.Layer<never, never, IIIWorker> = Layer.empty,
-  options: Partial<typeof defaults> = {}
+  options: Partial<typeof defaults> = {},
+  site = "api.audible.de"
 ) =>
   withConnect(
-    Layer.mergeAll(functions, extra).pipe(
+    Layer.mergeAll(functions, serve(gate.consume), extra).pipe(
       Layer.provide(settings.of({ ...defaults, ...options }))
     ),
     answer,
-    { account: { site: "api.audible.de" }, service: service.service }
+    {
+      account: { site },
+      caller: { worker: "harness" },
+      service: service.service,
+    }
   );
 
 export const product = (asin: string, extra: Record<string, unknown> = {}) => ({
@@ -61,55 +76,27 @@ export const product = (asin: string, extra: Record<string, unknown> = {}) => ({
 /** One request a function asked connect to send. */
 export type { Sent } from "connect/testing";
 
-/**
- * A person's approvals as the shared helper will keep them: each for exactly one call's function
- * and arguments, used once. `used` collects what was consumed.
- */
-export const recordedApprovals = (allowed: Request[], used: Request[] = []) =>
-  Layer.succeed(Approvals, {
-    consume: (request) => {
-      const key = JSON.stringify([request.function, request.arguments]);
-      const index = allowed.findIndex(
-        (each) => JSON.stringify([each.function, each.arguments]) === key
-      );
-      if (index === -1) {
-        return Effect.fail(
-          new NotApproved({
-            reason: "no person approved exactly this call.",
-            words: request.words,
-          })
-        );
-      }
-      allowed.splice(index, 1);
-      used.push(request);
-      return Effect.void;
-    },
-  });
-
-/**
- * Buying and returning, served under the guard, with the rules answering `answer` and the
- * person's approvals as given (none unless given, as on an engine today).
- */
-export const spendingWhenRules = (
-  answer: "continue" | "deny" | "hold",
-  approvals: Layer.Layer<Approvals> = noApprovals,
-  why?: { readonly rule: string; readonly reason: string }
-) => {
-  const { reason, rule } = why ?? {
-    reason: `the test's rules answer ${answer}`,
-    rule: "test",
-  };
-  return Layer.mergeAll(
-    spending.pipe(Layer.provide(approvals)),
+/** What the guard serves (the account changes that refuse today), with the rules answering `answer`. */
+export const spendingWhenRules = (answer: "continue" | "deny" | "hold") =>
+  Layer.mergeAll(
+    spending,
     serve(
       implement(decide, () =>
         Effect.succeed({
           decision: answer,
-          evaluated: [`${rule}:${answer}`],
-          reason,
-          rule,
+          evaluated: [`test:${answer}`],
+          reason: `the test's rules answer ${answer}`,
+          rule: "test",
         })
       )
     )
   );
-};
+
+/** The call was refused for want of a person's approval, for this reason; nothing was done. */
+export const refusedForApproval = (
+  result: { readonly _tag: string; readonly failure?: unknown },
+  reason: NeedsPersonApproval["reason"]
+) =>
+  result._tag === "Failure" &&
+  result.failure instanceof NeedsPersonApproval &&
+  result.failure.reason === reason;

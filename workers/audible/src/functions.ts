@@ -20,7 +20,13 @@ import {
   getStatsLive,
   removeFromCollectionLive,
 } from "./library.ts";
-import { buyBookLive, returnBookLive } from "./purchase.ts";
+import { buyBookLive, describeBuyLive } from "./purchase.ts";
+import {
+  describeReturnLive,
+  getCreditsLive,
+  previewReturnLive,
+  returnBookLive,
+} from "./returns.ts";
 import {
   addToWishlistLive,
   getAccountLive,
@@ -52,20 +58,25 @@ export const functions = serve(
   addToWishlistLive,
   removeFromWishlistLive,
   getAccountLive,
+  getCreditsLive,
   downloadBookLive,
+  // Buying and returning spend only on the person's approval of exactly the call
+  // (person-approval), which approval-gate holds for them; what they read is the describe line.
+  buyBookLive,
+  describeBuyLive,
+  previewReturnLive,
+  returnBookLive,
+  describeReturnLive,
   onPurchaseLive,
   onPreorderArrivedLive,
   onWishlistSaleLive
 );
 
 /**
- * What spends the person's money or gives a book back, served under the guard: each call asks
- * the rules first, and runs only on continue. A call the rules would hold is refused, so a hold
- * alone never buys anything.
+ * What changes the account in a way a person must decide, served under the guard: each call asks
+ * the rules first, and runs only on continue. Each of these refuses today (NotOffered).
  */
 export const spending = serve(
-  buyBookLive,
-  returnBookLive,
   setPositionLive,
   markFinishedLive,
   rateBookLive,
