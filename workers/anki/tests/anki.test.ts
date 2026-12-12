@@ -479,10 +479,17 @@ await test("studying here: next card, answer, and the deck finished event", asyn
 });
 
 await test("a buried learning card and a filtered deck read without failing", async () => {
+  // A learning card: due at a time later today, or, when its step crosses the collection's day
+  // rollover, on a day (Anki's day-learning). Burying keeps that due as it was, whichever it is.
+  const learning = await ok(call(cardsFind, { query: "front:hola" }));
+  const [before] = learning.cards;
+  assert.ok(before !== undefined);
+  assert.equal(before.type, "learning");
+  assert.ok(["time", "day"].includes(before.due.kind));
   await ok(call(cardsBury, { dry_run: false, query: "front:hola" }));
   const buried = await ok(call(cardsFind, { query: "front:hola" }));
   assert.equal(buried.cards[0]?.queue, "buried");
-  assert.equal(buried.cards[0]?.due.kind, "time");
+  assert.deepEqual(buried.cards[0]?.due, before.due);
   await ok(call(cardsUnbury, { dry_run: false, query: "front:hola" }));
   await ok(call(decksCreateFiltered, { name: "Cram", search: "deck:Default" }));
   const options = await run(call(optionsGet, { deck: "Cram" }));
