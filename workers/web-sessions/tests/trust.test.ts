@@ -361,17 +361,91 @@ await test("a write stops at its preview, then goes on only while the page shows
   });
 });
 
-await test("an approval binds to its account: another account's digest does not pass", () => {
+await test("an approval binds to its account, the run's steps and the write's words", () => {
   const value = [{ name: "Milk", price: "1.60" }];
-  assert.notEqual(
-    digestOf("stand-in", "personal", "order", value),
-    digestOf("stand-in", "work", "order", value)
-  );
+  const steps = [
+    { do: "go" as const, path: "/cart" },
+    { do: "click" as const, target: { text: "Checkout" } },
+  ];
+  const bound = {
+    account: "personal",
+    as: "order",
+    site: "stand-in",
+    steps,
+    value,
+    write: "Order milk",
+  };
+  const digest = digestOf(bound);
+  for (const other of [
+    { ...bound, account: "work" },
+    {
+      ...bound,
+      steps: [
+        { do: "go" as const, path: "/cart" },
+        { do: "click" as const, target: { text: "Buy all" } },
+      ],
+    },
+    { ...bound, write: "Order milk and bread" },
+  ]) {
+    assert.notEqual(digestOf(other), digest);
+  }
   assert.equal(
-    digestOf("stand-in", "personal", "order", { a: 1, b: 2 }),
-    digestOf("stand-in", "personal", "order", { b: 2, a: 1 }),
+    digestOf({ ...bound, value: { a: 1, b: 2 } }),
+    digestOf({ ...bound, value: { b: 2, a: 1 } }),
     "key order does not matter"
   );
+});
+
+await test("an approved preview does not carry over to other steps after it, or to other words", async () => {
+  const h = harness({ vault });
+  const login = {
+    password: "secret://SHOP_PW",
+    username: "secret://SHOP_USER",
+  };
+  const steps = [
+    { do: "go" as const, path: "/cart" },
+    orderPreview,
+    { do: "click" as const, target: { text: "Checkout" } },
+  ];
+  const result = await h.run(
+    Effect.gen(function* flow() {
+      yield* call(register, describeStandIn(site.origin));
+      yield* signInWith("personal", login);
+      const shown = yield* call(run, {
+        intent: { write: "Order milk and bread" },
+        site: "stand-in",
+        steps,
+      });
+      const approved = shown.previews ?? {};
+      const before = checkouts();
+      // The same preview, approved for these steps and words, offered with others.
+      const otherSteps = yield* Effect.flip(
+        call(run, {
+          intent: { approved, write: "Order milk and bread" },
+          site: "stand-in",
+          steps: [...steps.slice(0, 2), { do: "press" as const, key: "Enter" }],
+        })
+      );
+      const otherWords = yield* Effect.flip(
+        call(run, {
+          intent: { approved, write: "Order everything" },
+          site: "stand-in",
+          steps,
+        })
+      );
+      return {
+        clicked: checkouts() - before,
+        otherSteps: otherSteps._tag,
+        otherWords: otherWords._tag,
+      };
+    })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.deepEqual(result.success, {
+    clicked: 0,
+    otherSteps: "NotAsAgreed",
+    otherWords: "NotAsAgreed",
+  });
 });
 
 /** What a run tells the guard, whatever intent it gives. */

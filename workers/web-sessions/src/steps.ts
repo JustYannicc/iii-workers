@@ -332,7 +332,14 @@ export const runSteps = (
       }
       results[result.as] = result.value;
       if (result.preview === true) {
-        const digest = digestOf(site.id, account, result.as, result.value);
+        const digest = digestOf({
+          account,
+          as: result.as,
+          site: site.id,
+          steps,
+          value: result.value,
+          write: intent === "read" ? "" : intent.write,
+        });
         previews[result.as] = digest;
         const next = atPreview(intent, site.id, index + 1, result.as, digest);
         if (next === "stop") {

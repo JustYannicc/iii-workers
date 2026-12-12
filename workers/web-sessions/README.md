@@ -166,7 +166,7 @@ A run's effect is read from its steps, never from what the caller says: a step t
 2. The person approves exactly those words, through the gate.
 3. The service worker runs the same steps again with `intent: { write, approved: previews }`. At the preview the page is read again; the run goes on only if it shows exactly what was approved, and otherwise fails with `NotAsAgreed` before anything commits.
 
-**web-sessions cannot know that a person approved anything.** `intent.approved` is the calling service worker echoing a digest web-sessions computed: it proves only that the page still shows what the digest was made from. A hold (`needs_approval` in a service worker's permissions) is not an approval either. The service worker's own function that spends or sends must succeed only on a person's recorded allow for exactly the preview's words, used once, and must refuse until the gate records one (a person-approval package is where that allow is checked). A digest is bound to the site, the account and the preview's name, so an approval for one account never passes for another.
+**web-sessions cannot know that a person approved anything.** `intent.approved` is the calling service worker echoing a digest web-sessions computed: it proves only that the page still shows what the digest was made from. A hold (`needs_approval` in a service worker's permissions) is not an approval either. The service worker's own function that spends or sends must succeed only on a person's recorded allow for exactly the preview's words, used once, and must refuse until the gate records one (a person-approval package is where that allow is checked). A digest is bound to the site, the account, the preview's name, every step of the run (those after the preview included) and the words of `intent.write`, so an approval for one account, other steps or other words never passes.
 
 ## Signing in
 
@@ -232,7 +232,7 @@ What remains open:
 
 - **Withholding is by pattern and best effort.** A token under a plain key (`data`, `value`, `id`), a short opaque one, a visible input's value, a `data-*` attribute with an ordinary name, a textarea, base64 or JSON nested in a string, or a UUID-shaped key all come back. The boundary is that callers are the engine's own service workers. One that obtains a token can call the site itself, outside the pace, the host binding and the guard.
 - **A `go` with a query is a read.** A site whose GETs change things (`/cart/add?id=`, `/logout`, a one-click link) can be changed by a read run. A site description lists as pages only those that change nothing.
-- **What a preview binds.** A non-GET `json` step needs no preview. A preview's digest covers the site, the account, its name and what it read, not the steps that run after it or `intent.write`. The digest does not cover them.
+- **What a preview binds.** A run's digest covers its steps and its words, but a non-GET `web-sessions::json` call is not a run: it needs no preview, and the service worker's own function is what holds it to the person's allow.
 - **The sign-in page is trusted.** The form the description names is checked when the login is typed. A `formaction` on its button, an action a script changes after the check, or a page a user wrote on the same host is not.
 - **Pages go through the stock `browser`.** A tab's own requests leave by that worker's egress policy. Only this worker's HTTP calls go through the address guard here.
 
