@@ -1,0 +1,78 @@
+// LinkedIn, described once for web-sessions: the pages a run may visit, how to tell the member is
+// signed in, and the pages that mean the person is needed. No JSON endpoint is listed: every edit
+// goes through LinkedIn's own forms, as a person makes it.
+import { Effect, Layer, Schedule, Stream } from "effect";
+import { call } from "iii-effect";
+import { CONTRACT, register } from "web-sessions/contracts";
+import { defineSite } from "web-sessions/site";
+import type { Site } from "web-sessions/site";
+
+import { PACE_MS, settings } from "./settings.ts";
+
+/** LinkedIn's description at a pace; the pace is a setting, the rest is LinkedIn's shape. */
+export const describeLinkedIn = (pace_ms: number): Site => ({
+  contract: CONTRACT,
+  endpoints: [],
+  id: "linkedin",
+  name: "LinkedIn",
+  origins: ["https://www.linkedin.com"],
+  pace_ms,
+  pages: [
+    "/feed/",
+    "/feed/update/*/",
+    "/in/*/",
+    "/in/*/details/*/",
+    "/in/*/edit/**",
+    "/in/*/opportunities/job-opportunities/edit/",
+    "/login",
+  ],
+  sign_in: {
+    password: "#password",
+    path: "/login",
+    submit: 'button[type="submit"]',
+    username: "#username",
+  },
+  signed_in: { css: ".global-nav__me", path: "/feed/" },
+  trouble: {
+    // Arkose's puzzle, which LinkedIn shows on sign-in and on its security checks.
+    captcha: ['iframe[src*="arkoselabs"]', "#captcha-internal"],
+    // "Let's do a quick security check": the checkpoint asks the member to prove it is them.
+    confirm_identity: [
+      'form[action*="/checkpoint/challenge"]',
+      "#email-pin-challenge",
+      'input[name="pin"]',
+    ],
+    second_factor: ["#two-step-challenge", 'input[name="verificationCode"]'],
+  },
+});
+
+export const linkedin = defineSite(describeLinkedIn(PACE_MS));
+
+/**
+ * Registers LinkedIn with web-sessions at the pace in the settings, and again whenever a person
+ * changes it (the stream starts with the current value). The engine names this worker as the
+ * caller, so the site is linkedin's, and every later web-sessions call comes from this worker too. A newer pace replaces a registration
+ * still waiting for web-sessions to answer. The retry is web-sessions' own `registered`'s.
+ */
+export const registered = settings.changes.pipe(
+  Stream.map((current) => current.pace_ms),
+  Stream.changes,
+  Stream.switchMap((pace) =>
+    Stream.fromEffect(
+      call(register, describeLinkedIn(pace)).pipe(
+        Effect.tapError((failure) =>
+          Effect.logWarning(`web-sessions is not answering: ${failure.message}`)
+        ),
+        Effect.retry({
+          schedule: Schedule.spaced("5 seconds"),
+          while: (failure) =>
+            failure._tag === "CallFailed" || failure._tag === "SiteUnavailable",
+        }),
+        Effect.catchTag("NotAllowed", ({ message }) => Effect.logError(message))
+      )
+    )
+  ),
+  Stream.runDrain,
+  Effect.forkScoped,
+  Layer.effectDiscard
+);
