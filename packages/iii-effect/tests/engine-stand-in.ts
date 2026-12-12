@@ -1,10 +1,13 @@
 // An engine for the real SDK to connect to: a WebSocket server speaking the engine side of the
 // worker protocol, enough for `layer()` to register, be invoked and send `engine::log::*` calls.
-// It records those calls and answers the engine's other functions with nothing.
+// It records those calls, lists the worker under the name it registered, as the engine does once
+// `engine::workers::register` has run, and answers the engine's other functions with nothing.
+// It can hold the name back until told, on each connection, and refuse `engine::workers::list`,
+// as an engine whose RBAC denies it does.
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 
-import { Effect, Layer, Schema } from "effect";
+import { Effect, Layer, Option, Schema } from "effect";
 import { WebSocketServer } from "ws";
 import type { WebSocket } from "ws";
 
@@ -21,13 +24,55 @@ const send = (socket: WebSocket | undefined, message: unknown) => {
   socket?.send(JSON.stringify(message));
 };
 
-export const engineStandIn = async () => {
+const WORKER_ID = "worker-1";
+const decodeId = Schema.decodeUnknownOption(Schema.String);
+// What the stand-in reads of the SDK's `engine::workers::register` call.
+const decodeRegister = Schema.decodeUnknownOption(
+  Schema.Struct({ name: Schema.String })
+);
+
+export interface StandInOptions {
+  /** List the worker without its name on each connection until `releaseName()`. */
+  readonly withholdName?: boolean;
+  /** Refuse `engine::workers::list` with `FORBIDDEN`. */
+  readonly refuseList?: boolean;
+}
+
+export const engineStandIn = async (options: StandInOptions = {}) => {
   const server = new WebSocketServer({ host: "127.0.0.1", port: 0 });
   await once(server, "listening");
   const logs: LogCall[] = [];
   const registered = new Set<string>();
   const answers = new Map<string, (result: unknown) => void>();
   let worker: WebSocket | undefined;
+  let workerName: string | undefined;
+  /** Each `engine::workers::list` call, as the name the worker was listed under then. */
+  const listed: (string | undefined)[] = [];
+  /** Every other function the worker called, in order. */
+  const called: string[] = [];
+  let released = options.withholdName !== true;
+  let connections = 0;
+
+  // `engine::workers::list` lists the worker once it has registered its name, and was told to.
+  const workerList = () => {
+    const name = released ? workerName : undefined;
+    listed.push(name);
+    return {
+      workers: name === undefined ? [] : [{ id: WORKER_ID, name }],
+    };
+  };
+
+  const answer = (functionId: string) => {
+    if (functionId === "engine::workers::list") {
+      return options.refuseList === true
+        ? { error: { code: "FORBIDDEN", message: "function not allowed" } }
+        : { result: workerList() };
+    }
+    called.push(functionId);
+    // The engine's other functions answer nothing.
+    return { result: null };
+  };
+
   // Fires after every message the stand-in handles, so a wait checks again only when something
   // it could be waiting for has arrived.
   const handled = new EventTarget();
@@ -70,10 +115,12 @@ export const engineStandIn = async () => {
         functionId,
         payload: isRecord(message.data) ? message.data : {},
       });
+    } else if (functionId === "engine::workers::register") {
+      workerName = Option.getOrUndefined(decodeRegister(message.data))?.name;
     } else if (type === "invokefunction" && typeof invocationId === "string") {
       send(worker, {
         invocation_id: invocationId,
-        result: null,
+        ...answer(Option.getOrElse(decodeId(functionId), () => "")),
         type: "invocationresult",
       });
     } else if (
@@ -90,6 +137,8 @@ export const engineStandIn = async () => {
       return;
     }
     worker = socket;
+    connections += 1;
+    released = options.withholdName !== true;
     send(socket, {
       features: [
         "observe.v1",
@@ -98,7 +147,7 @@ export const engineStandIn = async () => {
         "local-dispatch.v1",
       ],
       type: "workerregistered",
-      worker_id: "worker-1",
+      worker_id: WORKER_ID,
     });
     socket.on("message", (raw: Buffer) => {
       onMessage(raw.toString());
@@ -136,7 +185,19 @@ export const engineStandIn = async () => {
       });
       return await result.promise;
     },
+    called,
+    /** How many times the worker has connected. */
+    connections: () => connections,
+    /** Close the worker's connection, as an engine restart does; the SDK comes back. */
+    drop: () => {
+      worker?.terminate();
+    },
+    listed,
     logs,
+    /** List the worker under its name from now on, on this connection. */
+    releaseName: () => {
+      released = true;
+    },
     url: `ws://127.0.0.1:${address.port}`,
     when,
   };

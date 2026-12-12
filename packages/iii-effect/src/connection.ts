@@ -13,6 +13,12 @@ import {
 import { initLoggerLayer, loggerLayer } from "evlog/effect";
 import { registerWorker } from "iii-sdk";
 
+import {
+  GateNotices,
+  NAMED_WITHIN,
+  nameGate,
+  nameGateEvents,
+} from "./connection-name.ts";
 import { engineDrain } from "./event-record.ts";
 import type { EngineLogs } from "./event-record.ts";
 import { callVoid, fromClient, stoppedOf } from "./sdk-client.ts";
@@ -121,6 +127,18 @@ const connection = (options: WorkerOptions) =>
             await sdk.shutdown();
           }).pipe(Effect.timeoutOption(LEAVE_TIMEOUT), Effect.asVoid)
       );
+      // The layer is built once the engine knows the worker's name, or after NAMED_WITHIN: an
+      // engine that is away never keeps the worker from starting. The gate gives a notice when
+      // it gives up on an open connection; one the engine has not taken is noticed here, unless
+      // the engine refused the worker outright, which the watch below reports.
+      const named = yield* nameGate(client);
+      if (
+        !(yield* named.ready(NAMED_WITHIN)) &&
+        client.getConnectionState() !== "connected" &&
+        client.getFatalError() === undefined
+      ) {
+        yield* named.notify("unanswered");
+      }
       const reconnected = yield* PubSub.unbounded<undefined>();
       let reconnects = 0;
       yield* Effect.forkScoped(
@@ -133,12 +151,14 @@ const connection = (options: WorkerOptions) =>
       yield* Effect.forkScoped(watchConnection(client, reconnected));
       const worker = fromClient(client, {
         name: options.name,
+        named,
         reconnects: Stream.fromPubSub(reconnected),
         shutdownGrace: Duration.fromInputUnsafe(
           options.shutdownGrace ?? DEFAULT_SHUTDOWN_GRACE
         ),
       });
       return Context.make(IIIWorker, worker).pipe(
+        Context.add(GateNotices, named.notices),
         Context.add(EngineLogClient, {
           connected: () => client.getConnectionState() === "connected",
           reconnects: () => reconnects,
@@ -150,7 +170,7 @@ const connection = (options: WorkerOptions) =>
 
 // Without telemetry: Effect's own tracer (it exports nothing), and wide events that stay in the
 // process. A failed invocation is still said somewhere: on stderr.
-const untraced = (options: WorkerOptions): Layer.Layer<IIIWorker> =>
+const untracedLoggers = (options: WorkerOptions) =>
   Layer.mergeAll(
     initLoggerLayer({
       drain: ({ event }) => {
@@ -164,6 +184,26 @@ const untraced = (options: WorkerOptions): Layer.Layer<IIIWorker> =>
     loggerLayer()
   ).pipe(Layer.provideMerge(connection(options)));
 
+const untraced = (options: WorkerOptions): Layer.Layer<IIIWorker> =>
+  nameGateEvents(options.name).pipe(
+    Layer.provideMerge(untracedLoggers(options))
+  );
+
+const traced = (options: WorkerOptions) =>
+  Layer.mergeAll(
+    tracerLayer,
+    Layer.unwrap(
+      Effect.gen(function* engineLogger() {
+        const logs = yield* EngineLogClient;
+        return initLoggerLayer({
+          drain: engineDrain(logs),
+          env: { service: options.name, version: options.version },
+        });
+      })
+    ),
+    loggerLayer()
+  ).pipe(Layer.provideMerge(connection(options)));
+
 /**
  * Connect to the engine as `options.name`. Effect spans join the engine's traces, every function
  * invocation is one evlog wide event sent to the engine's logs, and `Effect.log*` lands on it.
@@ -172,16 +212,4 @@ const untraced = (options: WorkerOptions): Layer.Layer<IIIWorker> =>
 export const layer = (options: WorkerOptions): Layer.Layer<IIIWorker> =>
   options.telemetry === false
     ? untraced(options)
-    : Layer.mergeAll(
-        tracerLayer,
-        Layer.unwrap(
-          Effect.gen(function* engineLogger() {
-            const logs = yield* EngineLogClient;
-            return initLoggerLayer({
-              drain: engineDrain(logs),
-              env: { service: options.name, version: options.version },
-            });
-          })
-        ),
-        loggerLayer()
-      ).pipe(Layer.provideMerge(connection(options)));
+    : nameGateEvents(options.name).pipe(Layer.provideMerge(traced(options)));

@@ -121,7 +121,7 @@ Measured on iii 0.27.1 with Node `iii-sdk` 0.27.1, 30 fresh connections per case
 
 The second call was always named, and `iii call` was named 40 times out of 40. Anything that refuses a call by its caller's name refuses a legitimate early call after every connect or reconnect.
 
-The fix: dispatch a connection's invocations behind its pending register call, as its registrations already are, or stamp the name when the call is delivered. The SDK cannot wait on its own, because it sends the register call without asking for an answer. `iii-effect` waits until its connection is named, with a bound, until then.
+The fix: dispatch a connection's invocations behind its pending register call, as its registrations already are, or stamp the name when the call is delivered. The SDK cannot wait on its own, because it sends the register call without asking for an answer. Until then `iii-effect` holds a worker's outbound calls, at start and after every reconnect, until `engine::workers::list` shows the connection's name, at most 3 seconds once the connection is open (`packages/iii-effect/src/connection-name.ts`, which reads the SDK's private `workerId` and `connectionEpoch`).
 
 ### Let a call name its caller
 

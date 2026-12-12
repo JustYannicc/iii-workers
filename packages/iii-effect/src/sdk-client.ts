@@ -3,9 +3,10 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 
 import { context as otelContext, trace } from "@opentelemetry/api";
-import { Duration, Effect } from "effect";
+import { Clock, Duration, Effect } from "effect";
 import type { Stream } from "effect";
 
+import type { NameGate } from "./connection-name.ts";
 import { codeOf, messageOf } from "./errors.ts";
 import { CallFailed, ObserveFailed, WorkerStopped } from "./failures.ts";
 import { CurrentInvocation } from "./service.ts";
@@ -113,6 +114,9 @@ const definedOnly = <T extends Record<string, unknown>>(
 
 const ownCall = <T>(f: () => T) => f();
 
+// The SDK's own call timeout when a call names none (`invocationTimeoutMs`, never set here).
+const SDK_CALL_TIMEOUT = Duration.seconds(30);
+
 /** The IIIWorker service over an SDK client. */
 export const fromClient = (
   client: SdkClient,
@@ -120,10 +124,29 @@ export const fromClient = (
     readonly name: string;
     readonly shutdownGrace: Duration.Duration;
     readonly reconnects: Stream.Stream<void>;
+    /** Holds each outbound call until the engine knows the worker's name; none when absent. */
+    readonly named?: NameGate | undefined;
   }
 ): IIIWorker["Service"] => ({
   invoke: (request) =>
     Effect.gen(function* invokeOnEngine() {
+      // The hold counts against the call's timeout: what is left of it goes to the SDK. A call
+      // whose time ran out while held fails here and is never sent, so its callee never runs it.
+      const limit = request.timeout ?? SDK_CALL_TIMEOUT;
+      const heldFrom = yield* Clock.currentTimeMillis;
+      const ready =
+        options.named === undefined ? true : yield* options.named.ready(limit);
+      const held = (yield* Clock.currentTimeMillis) - heldFrom;
+      const left = Duration.toMillis(limit) - held;
+      if (!ready || left <= 0) {
+        return yield* new CallFailed({
+          code: "TIMEOUT",
+          functionId: request.functionId,
+          message: `waited its whole timeout (${Duration.format(limit)}) for the engine to know this worker's name; the call was not sent`,
+        });
+      }
+      const timeout =
+        request.timeout === undefined && held === 0 ? undefined : left;
       // The invocation this call is made from, carried in the Effect context: the SDK names it
       // as the caller. Outside any invocation, the ambient async context decides.
       const from = yield* CurrentInvocation;
@@ -153,10 +176,7 @@ export const fromClient = (
                       dispatch: request.dispatch,
                       metadata: request.metadata,
                       namespace: request.namespace,
-                      timeoutMs:
-                        request.timeout === undefined
-                          ? undefined
-                          : Duration.toMillis(request.timeout),
+                      timeoutMs: timeout,
                     }),
                   })
               )
