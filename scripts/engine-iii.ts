@@ -75,14 +75,20 @@ const callJson = (url: string, fn: string, args: readonly string[] = []) => {
 
 /**
  * This worktree's compose project as `iii ps` sees it: its daemon, engine and workers. Empty
- * without a compose file; start and stop check the binary first, so an iii that cannot run only
- * leaves `status` without this hint.
+ * without a compose file; null when `iii ps` cannot be read, which callers treat as "maybe
+ * running", never as "stopped".
  */
 export const ours = () => {
+  let canonical = "";
   try {
-    return projectProcesses(iii(["ps", "--json"]), realpathSync(composePath));
+    canonical = realpathSync(composePath);
   } catch {
     return [];
+  }
+  try {
+    return projectProcesses(iii(["ps", "--json"], true), canonical);
+  } catch {
+    return null;
   }
 };
 
@@ -94,7 +100,7 @@ const killAndWait = async (force: boolean, seconds: number) => {
     // What is left is read again below.
   }
   const none = await poll(
-    () => (ours().length === 0 ? true : undefined),
+    () => (ours()?.length === 0 ? true : undefined),
     250,
     Date.now() + seconds * 1000
   );
