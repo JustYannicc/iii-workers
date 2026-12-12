@@ -11,7 +11,7 @@
   "scripts": {
     "dev": "node --env-file-if-exists=../../.env --watch src/index.ts",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "test": "node --test \"tests/*.test.ts\"",
+    "test": "sh -c 'command -v uv >/dev/null 2>&1 || exit 0; python/.venv/bin/python -c \"import anki.collection\" >/dev/null 2>&1 || echo \"anki: building python/.venv from python/requirements.txt, hashes required (the first time downloads Python and Anki)\"; pnpm run --silent python >/dev/null 2>&1 || echo \"anki: python/.venv could not be made (pnpm --filter anki python says why); tests that need it may be skipped\"' && node --test \"tests/*.test.ts\"",
     "python": "uv venv --allow-existing --python 3.12.16 python/.venv && uv pip sync --python python/.venv/bin/python --require-hashes python/requirements.txt"
   },
   "dependencies": {

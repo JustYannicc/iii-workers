@@ -61,6 +61,7 @@ const bulkCards = (
     error: AnkiFailure,
     id,
     input: Schema.Struct({ ...selection("cards"), dry_run: DryRun, ...extra }),
+    onBehalf: "nobody_else",
     output: Bulk,
   });
 
@@ -165,6 +166,7 @@ export const reviewAnswer = defineFunction({
       })
     ),
   }),
+  onBehalf: "nobody_else",
   output: Schema.Struct({ card: Card, rating: Rating }),
 });
 
@@ -176,6 +178,7 @@ export const reviewUndo = defineFunction({
   input: Schema.Struct({
     card_id: Schema.Int.annotate({ description: "The card that was answered" }),
   }),
+  onBehalf: "nobody_else",
   output: Schema.Struct({ card: Card }),
 });
 

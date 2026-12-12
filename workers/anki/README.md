@@ -12,17 +12,20 @@ It calls iii's `secrets` (the sync account), `storage` (copies of backups), `cro
 
 **What the machine it runs on needs.** This worker runs another language's library: Anki's is Python and Rust, so the worker drives it through a small Python program it ships (`python/`), and the machine must be able to run it:
 
-- a Python 3.12 with the packages of `python/requirements.txt`: `anki` 26.11 and what it needs, each pinned to a version and its SHA-256. With [`uv`](https://docs.astral.sh/uv/), `pnpm --filter anki python` makes it in `python/.venv` (where the worker looks by default), installing with every hash required; installed from the registry (`compose::add`), the bundle has no virtual environment and no scripts, so make one beside it and name it: `uv venv --python 3.12.16 <dir> && uv pip sync --python <dir>/bin/python --require-hashes python/requirements.txt`, then `ANKI_PYTHON=<dir>/bin/python` in the worker's environment. Nothing is fetched when the worker starts;
+- a Python 3.12 with the packages of `python/requirements.txt`: `anki` 26.11 and what it needs, each pinned to a version and its SHA-256. With [`uv`](https://docs.astral.sh/uv/), `pnpm --filter anki python` makes it in `python/.venv` (where the worker looks by default), installing with every hash required; installed from the registry (`compose::add`), the bundle has no virtual environment and no scripts, so make one beside it and name it: `uv venv --python 3.12.16 <dir> && uv pip sync --python <dir>/bin/python --require-hashes python/requirements.txt`, then `ANKI_PYTHON=<dir>/bin/python` in the worker's environment. Nothing is fetched when the worker starts. When the Python itself is not on the machine, `uv venv --python 3.12.16` downloads a build of it and checks it against the SHA-256 in uv's own list of builds, refusing one that does not match. `pnpm --filter anki test` makes `python/.venv` first when uv is there, saying so in one line when it has to build it; without it, or with a Python that cannot import Anki's library, the tests that need it are skipped with one line saying why and how to make it (in CI they fail instead);
 - a folder for the collection on a local disk (`ANKI_FOLDER`): Anki opens it as a SQLite file;
-- with `serve` on, the sync server's port free where it listens (`ANKI_SERVE_LISTEN`, else the account's address).
+- with `serve` on, the sync server's port free where it listens: on loopback, at the account's port, unless `ANKI_SERVE_LISTEN` says otherwise. See [Where the sync server listens](#where-the-sync-server-listens).
 
 ## Quickstart
 
 The account is one address with the sign-in in it, kept in the secret store:
 
 ```sh
+# The worker runs with ANKI_SERVE_LISTEN=127.0.0.1:27702: the sync server listens there, and an
+# HTTPS front serves it on the private network at the account's address, port 27701.
+tailscale serve --bg --https=27701 http://127.0.0.1:27702
 # check-public: allow-next-line a placeholder address and password, not a host
-iii call secrets::set '{"name":"ANKI_SYNC_ACCOUNT","value":"http://me:PASSWORD@10.0.0.5:27701/","consumers":["anki"]}'
+iii call secrets::set '{"name":"ANKI_SYNC_ACCOUNT","value":"https://me:PASSWORD@HOST.TAILNET.ts.net:27701/","consumers":["anki"]}'
 iii call configuration::set '{"id":"anki","value":{"serve":true}}'
 iii call anki::sync
 # { "full_sync": "download", "received": true, … }   the first sync takes the server's copy
@@ -41,10 +44,11 @@ Then point Anki on the phone and the computer at the same address (Preferences �
 | Variable | Default | What it is |
 | --- | --- | --- |
 | `ANKI_FOLDER` | none | The folder of the collection (`collection.anki2` and its media), `backups/`, and with `serve` on the sync server's data (`server/`). Unset: every function fails with `NotSetUp` |
-| `ANKI_PYTHON` | `python/.venv/bin/python` | A Python with the packages of `python/requirements.txt`: a path, or a JSON list of words |
+| `ANKI_PYTHON` | `python/.venv/bin/python` | A Python with the packages of `python/requirements.txt`: a path, or a JSON list of words. Name the Python itself, not a program that starts it (`uv run …`): the sync server's pid is the one kept, and stopped, when the worker is killed |
 | `ANKI_ACCOUNT` | `secret://ANKI_SYNC_ACCOUNT` | The secret holding the sync account: the server's address with the username and password in it, as in the Quickstart (a password with `@`, `:` or `/` percent-encoded). The address and the password are one value, so the password only ever goes to the server it was stored with. Empty: the collection does not sync |
 | `ANKI_BACKUP_BUCKET` | `files` | The bucket of iii's storage worker each backup is copied to, under `anki/backups/`. Empty: backups stay in the folder only |
-| `ANKI_SERVE_LISTEN` | the account's address | Where the sync server listens, `HOST:PORT`, when a proxy in front serves the account's address: `127.0.0.1:27701` behind an HTTPS front such as `tailscale serve`, so the plain-HTTP server is reached on loopback only |
+| `ANKI_SERVE_LISTEN` | `127.0.0.1` at the account's port | Where the sync server listens, `HOST:PORT` (`[HOST]:PORT` for IPv6), a port of 1024 or more: where an HTTPS front, such as `tailscale serve`, forwards the account's address. An account on port 443 (or another below 1024) needs it set. An address beyond loopback also needs `ANKI_SERVE_BEYOND_LOOPBACK=1` |
+| `ANKI_SERVE_BEYOND_LOOPBACK` | unset | `1`: `ANKI_SERVE_LISTEN` may resolve to an address beyond loopback (every interface, a LAN or tailnet address). The server speaks plain HTTP, and Anki's own username and password are then its only protection against every device that reaches that address. Anything but `1`: such an address keeps the server stopped (`beyond_loopback`) |
 
 The worker reads that secret only inside its sync client and its sync server; no function returns it, and `anki::sync::status` shows the address without the sign-in. When `connect` can hold an account for a protocol it does not carry itself, the account moves there.
 
@@ -52,7 +56,7 @@ The worker reads that secret only inside its sync client and its sync server; no
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| `serve` | `false` | Run Anki's sync server for the account. It speaks plain HTTP, so it should listen on loopback (`ANKI_SERVE_LISTEN`) behind an HTTPS front that serves the account's address on a private network; never on a public address. A host name is resolved to the address it listens on |
+| `serve` | `false` | Run Anki's sync server for the account, on loopback by default (`ANKI_SERVE_LISTEN`), behind an HTTPS front that serves the account's address on a private network. Never on a public address: it speaks plain HTTP |
 | `syncEveryMinutes` | `10` | How often the worker syncs on its own; `0` only on demand and after writes |
 | `syncAfterWrites` | `true` | Sync within a minute after a write |
 | `checkEveryMinutes` | `5` | How often what is due is compared, for the events; `0` never |
@@ -143,6 +147,26 @@ A sync that goes wrong can cost years of reviews, so the worker only makes the s
 - **Backups go to iii's storage worker.** Anki writes them to `backups/` and rotates them (daily, weekly, monthly); each one is copied to `ANKI_BACKUP_BUCKET` under `anki/backups/`. One Anki removed is removed there too, but only one this worker saw in its folder: started on a new machine with an empty folder, it leaves the copies it finds alone.
 - **The sync server's data** (with `serve` on) is under `server/`, Anki's own server format. It holds the same collection every device and the worker hold.
 
+## Where the sync server listens
+
+With `serve` on, the worker starts Anki's sync server and checks it every minute (`anki::tick`). Where it listens is decided on the address `ANKI_SERVE_LISTEN` resolves to, not on how it is written: `127.0.0.0/8`, `::1` and `::ffff:127.x.y.z` are loopback; anything else, `0.0.0.0`, `[::]`, `[::ffff:0.0.0.0]` and `[::0.0.0.0]` included, is beyond loopback and needs `ANKI_SERVE_BEYOND_LOOPBACK=1`. The address the server itself reports in its startup line is on the tick's wide event (`anki.server_listening`), with `anki.server_listen` saying `loopback` or `beyond_loopback`.
+
+When it is not running, the tick says why in words and in a code (`anki.server_code`, and `server_code` in the tick's output):
+
+| Code | What happened | What the worker does |
+| --- | --- | --- |
+| `no_account`, `account_unreadable` | `ANKI_ACCOUNT` names nothing, or a secret that is not an account | Stops the server; nobody signs in with the old account |
+| `listen_unreadable` | `ANKI_SERVE_LISTEN` is not `HOST:PORT`, or names an IPv6 zone (`%en0`), which Anki's server does not take | Stays stopped; it never falls back to another address |
+| `privileged_port` | A port below 1024, the account's or named | Stays stopped, whatever the system would allow: let the front take 443 and forward to a port of 1024 or more |
+| `beyond_loopback` | An address beyond loopback without `ANKI_SERVE_BEYOND_LOOPBACK=1` | Stays stopped |
+| `host_unresolved` | The host does not resolve here | Tries again each minute |
+| `port_held` | Another process listens at the address and port, or (on macOS, as `lsof` shows it) on every interface at that port; the text names its pid when `lsof` sees it, which without root is only this user's processes | Stays stopped until the port is free |
+| `server_exited`, `server_unstartable` | The server stopped by itself, or Python could not start | Starts it again after a minute, then 2, 4, … up to an hour while it keeps stopping within five minutes; the text says when. Turning `serve` off for a round (a minute) and on again, or a server for another account or address starting meanwhile, ends the wait |
+
+A server the worker started keeps its pid in `server/sync-server.pid` under the folder while it runs. A worker killed hard leaves that server running; the next worker on the folder stops it in its first round, whether or not it starts its own (`serve` off, no account or a refused address included), when the pid is still a running `anki.syncserver`. Any other process holding the port is left alone and named.
+
+Not established: whether `tailscale serve` on the tailnet address and the sync server on `127.0.0.1` can share a port number. The Quickstart uses different ones, so the question never arises. Lowered unprivileged-port limits (as in many containers) are not used: ports below 1024 stay refused.
+
 ## Moving a collection to the server
 
 A new server holds nothing. Its first collection comes from the device with the latest one:
@@ -158,4 +182,4 @@ Reads (decks, note types, notes, cards, due, history, statistics, media, sync st
 
 ## Observability
 
-Each invocation is one wide event with the operation and the counts it learned (ids, totals, dry run, whether it wrote), never a card's text, a search or the account. The worker keeps every function's input and output out of the engine's traces. Anki's own diagnostics go to the worker's output.
+Each invocation is one wide event with the operation and the counts it learned (ids, totals, dry run, whether it wrote), never a card's text, a search or the account. The tick's carries the sync server's state as fields: `anki.server`, `anki.server_code`, `anki.server_listen`, `anki.server_listening` and `anki.server_leftover_stopped` (the pid of a server a previous run left behind, stopped in that round). The worker keeps every function's input and output out of the engine's traces. Anki's own diagnostics go to the worker's output.

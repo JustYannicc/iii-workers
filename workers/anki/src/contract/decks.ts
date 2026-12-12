@@ -35,6 +35,7 @@ export const decksCreate = defineFunction({
   error: AnkiFailure,
   id: "anki::decks::create",
   input: Schema.Struct({ name: DeckName }),
+  onBehalf: "nobody_else",
   output: Schema.Struct({
     created: Schema.Boolean,
     id: Schema.Int,
@@ -69,6 +70,7 @@ export const decksCreateFiltered = defineFunction({
     ),
     search: Query,
   }),
+  onBehalf: "nobody_else",
   output: Schema.Struct({
     cards: Schema.Int,
     id: Schema.Int,
@@ -81,6 +83,7 @@ export const decksRename = defineFunction({
   error: AnkiFailure,
   id: "anki::decks::rename",
   input: Schema.Struct({ deck: DeckName, name: DeckName }),
+  onBehalf: "nobody_else",
   output: Schema.Struct({ id: Schema.Int, name: Schema.String }),
 });
 
@@ -90,6 +93,7 @@ export const decksDelete = defineFunction({
   error: AnkiFailure,
   id: "anki::decks::delete",
   input: Schema.Struct({ deck: DeckName, dry_run: DryRun }),
+  onBehalf: "nobody_else",
   output: Schema.Struct({
     cards: Schema.Int,
     deck: Schema.String,
@@ -172,6 +176,7 @@ export const optionsSet = defineFunction({
       starting_ease: Schema.optionalKey(OptionFields.starting_ease),
     }).annotate({ description: "Only the options to change" }),
   }),
+  onBehalf: "nobody_else",
   output: Options,
 });
 
@@ -181,6 +186,7 @@ export const fsrsSet = defineFunction({
   error: AnkiFailure,
   id: "anki::fsrs::set",
   input: Schema.Struct({ enabled: Schema.Boolean }),
+  onBehalf: "nobody_else",
   output: Schema.Struct({ fsrs: Schema.Boolean }),
 });
 
@@ -190,6 +196,7 @@ export const fsrsOptimize = defineFunction({
   error: AnkiFailure,
   id: "anki::fsrs::optimize",
   input: Schema.Struct({ deck: DeckName, dry_run: DryRun }),
+  onBehalf: "nobody_else",
   output: Schema.Struct({
     dry_run: Schema.Boolean,
     params: Schema.Array(Schema.Finite),
@@ -282,6 +289,7 @@ export const noteTypesCreate = defineFunction({
     name: NoteTypeName,
     templates: Schema.optionalKey(Schema.Array(Template)),
   }),
+  onBehalf: "nobody_else",
   output: NoteTypeDetail,
 });
 
@@ -318,6 +326,7 @@ export const noteTypesEdit = defineFunction({
       )
     ),
   }),
+  onBehalf: "nobody_else",
   output: NoteTypeDetail,
 });
 
@@ -327,6 +336,7 @@ export const noteTypesDelete = defineFunction({
   error: AnkiFailure,
   id: "anki::note-types::delete",
   input: Schema.Struct({ dry_run: DryRun, note_type: NoteTypeName }),
+  onBehalf: "nobody_else",
   output: Schema.Struct({
     dry_run: Schema.Boolean,
     note_type: Schema.String,

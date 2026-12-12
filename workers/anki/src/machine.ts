@@ -43,17 +43,21 @@ export interface Machine {
   /** The storage bucket backups are copied to; empty: they stay in the folder. */
   readonly backupBucket: string;
   /**
-   * Where the sync server listens, `HOST:PORT`; empty: the account's own address. Set it when a
-   * proxy in front (an HTTPS one) serves the account's address and passes requests here.
+   * Where the sync server listens, `HOST:PORT`; empty: loopback at the account's port, for an
+   * HTTPS front (such as `tailscale serve`) that serves the account's address and passes requests
+   * here. An address beyond loopback also needs serveBeyondLoopback.
    */
   readonly serveListen: string;
+  /** ANKI_SERVE_BEYOND_LOOPBACK=1: serveListen may be an address beyond loopback. */
+  readonly serveBeyondLoopback: boolean;
 }
 
 /**
  * ANKI_FOLDER (required), ANKI_PYTHON (a path or a JSON list of words; python/.venv by default),
  * ANKI_ACCOUNT (secret://ANKI_SYNC_ACCOUNT by default, empty for a collection that never syncs),
- * ANKI_BACKUP_BUCKET (files by default, empty to keep backups in the folder only) and
- * ANKI_SERVE_LISTEN (the account's address by default).
+ * ANKI_BACKUP_BUCKET (files by default, empty to keep backups in the folder only),
+ * ANKI_SERVE_LISTEN (loopback at the account's port by default) and ANKI_SERVE_BEYOND_LOOPBACK
+ * (1 to let ANKI_SERVE_LISTEN be beyond loopback).
  */
 export const machine = (): Machine => {
   const python = process.env.ANKI_PYTHON;
@@ -62,6 +66,7 @@ export const machine = (): Machine => {
     backupBucket: process.env.ANKI_BACKUP_BUCKET ?? "files",
     folder: process.env.ANKI_FOLDER ?? "",
     python: pythonOf(python),
+    serveBeyondLoopback: process.env.ANKI_SERVE_BEYOND_LOOPBACK === "1",
     serveListen: process.env.ANKI_SERVE_LISTEN ?? "",
   };
 };
