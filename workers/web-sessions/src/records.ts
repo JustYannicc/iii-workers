@@ -3,7 +3,7 @@
 // may sign in with. No secret is kept here, and nothing that decides where a session goes or
 // where a password is typed (that is the registry's, registry.ts).
 import { Effect, Option, Schema } from "effect";
-import { call } from "iii-effect";
+import { call, EvlogLogger } from "iii-effect";
 import { stateGet, stateList, stateSet, stateTake } from "iii-effect/state";
 
 import { changed, Login, SiteUnavailable, Why } from "./contracts.ts";
@@ -15,6 +15,7 @@ const ACCOUNTS = "web-sessions.accounts";
 export const Account = Schema.Struct({
   account: Schema.String,
   checked_at: Schema.optionalKey(Schema.String),
+  fix: Schema.optionalKey(Schema.String),
   login: Schema.optionalKey(Login),
   site: Schema.String,
   state: Schema.Literals(["connected", "needs_person", "signing_in"]),
@@ -65,13 +66,10 @@ export const listAccounts = (site?: string) =>
   );
 
 /** What others may see of an account: never its login references. */
-export const publicState = (a: Account): AccountState => ({
-  account: a.account,
-  site: a.site,
-  state: a.state,
-  ...(a.checked_at === undefined ? {} : { checked_at: a.checked_at }),
-  ...(a.why === undefined ? {} : { why: a.why }),
-});
+export const publicState = (a: Account): AccountState => {
+  const { login: _login, ...shown } = a;
+  return shown;
+};
 
 /**
  * Store an account's new state, and tell observers when its state or reason changed. The
@@ -87,10 +85,31 @@ export const saveAccount = (next: Account) =>
     }).pipe(Effect.mapError(unavailable(next.site)));
     const moved = Option.match(before, {
       onNone: () => true,
-      onSome: (b) => b.state !== next.state || b.why !== next.why,
+      onSome: (b) =>
+        b.state !== next.state || b.why !== next.why || b.fix !== next.fix,
     });
+    // Raised once. When it is refused or fails (a new connection's first calls arrive without
+    // the engine naming their caller), the call's wide event says why: observers reconcile from
+    // web-sessions::accounts::list, which carries the same fields.
     if (moved) {
-      yield* call(changed, publicState(next)).pipe(Effect.ignore);
+      yield* call(changed, publicState(next)).pipe(
+        Effect.catch((error) =>
+          Effect.serviceOption(EvlogLogger).pipe(
+            Effect.flatMap((found) =>
+              Option.isSome(found)
+                ? Effect.sync(() => {
+                    found.value.set({
+                      web: {
+                        changed_not_raised:
+                          error._tag === "CallFailed" ? error.code : error._tag,
+                      },
+                    });
+                  })
+                : Effect.void
+            )
+          )
+        )
+      );
     }
   });
 
