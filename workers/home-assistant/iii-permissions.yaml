@@ -1,0 +1,17 @@
+# Agent permissions for the home-assistant worker. First match wins.
+#
+# Every function here is a provider operation of the home layer: the layer calls them after it
+# has judged a call against its sensitive rules. An agent calling one directly would get past
+# those rules (home-assistant::home::act runs any action, a lock's included), so agents are denied
+# all of them and use home::… instead. act and reach also refuse, by themselves, every caller but
+# the home worker, and agent-guard denies home-assistant::* by default.
+#
+# No process loads this file at runtime: the live policy is the approval-gate configuration
+# entry of the deployment. This file records the posture the worker is written for.
+version: 1
+
+rules:
+  # Re-reads the worker's settings; only the configuration worker's event should run it.
+  - "!home-assistant::on-config-change"
+  # The home layer's provider operations: for the layer, never an agent.
+  - "!home-assistant::home::*"
