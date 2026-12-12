@@ -84,6 +84,7 @@ One outside product each, reached as the accounts a person connected through `co
 | [google-docs](workers/google-docs) | Reads, writes and reviews a person's Google Docs, comments and suggestions included, for any Google account connected through the connect worker. |
 | [google-drive](workers/google-drive) | Finds, reads and manages files in a person's Google Drive (sharing, comments, approvals, versions, shared drives), across every Google account connected through the connect worker. |
 | [google-forms](workers/google-forms) | Reads, creates and changes a person's Google Forms, publishes or closes them and reads their answers, for any Google account connected through the connect worker. |
+| [google-health](workers/google-health) | Fitbit and other data in Google's health platform as functions to read, and that source of the health worker, for any Google account connected through the connect worker. |
 | [google-meet](workers/google-meet) | Reads a person's Google Meet conferences, recordings, transcripts and notes, and makes and manages meeting spaces, for any Google account connected through the connect worker. |
 | [google-photos](workers/google-photos) | Lets a person pick photos and videos from Google Photos and reads what they picked, and keeps albums of its own, for any Google account connected through the connect worker. |
 | [google-sheets](workers/google-sheets) | Reads and writes a person's Google Sheets, cells, tabs, structure and developer metadata, for any Google account connected through connect. |
