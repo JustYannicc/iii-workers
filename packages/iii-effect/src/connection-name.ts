@@ -37,6 +37,17 @@ const SdkInternals = Schema.Struct({
 /** What the gate reads of the SDK client; none when the SDK no longer keeps it. */
 export const sdkInternalsOf = Schema.decodeUnknownOption(SdkInternals);
 
+/**
+ * How many times `client`'s connection has come back: the SDK's count of socket opens, less the
+ * first. The same count the gate tells a new connection by; `fallback` when the SDK keeps none.
+ */
+export const reconnectsOf =
+  (client: SdkClient, fallback: () => number) => (): number =>
+    Option.match(sdkInternalsOf(client), {
+      onNone: fallback,
+      onSome: ({ connectionEpoch }) => Math.max(0, connectionEpoch - 1),
+    });
+
 const epochOf = (client: SdkClient) =>
   Option.match(sdkInternalsOf(client), {
     onNone: () => -1,
@@ -86,6 +97,9 @@ const listsNamed = (client: SdkClient, id: string) =>
 
 // Ask `engine::workers::list` every few milliseconds until it has a row with this connection's
 // id and a name. `unlisted` when it has none within `within` (a slow answer counts as none).
+// It runs to its bound whether or not a call still waits: at most `within` of polls per
+// connection, and a connection the engine never lists ends in `unlisted` once, not a fresh wait
+// for every call.
 const waitUntilNamed = (client: SdkClient, within: Duration.Input) =>
   Effect.gen(function* poll() {
     while (true) {
@@ -173,6 +187,10 @@ export const nameGate = (
     let settled: number | undefined;
     let stopped = !available;
     let running: Deferred.Deferred<undefined> | undefined;
+    // Calls waiting in `ready`. With none while the connection is down, the wait for it stops,
+    // so a long outage is not polled for nobody, and the next call starts it again.
+    let waiters = 0;
+    const wanted = () => waiters > 0;
 
     const open = () =>
       stopped || (connected(client) && settled === epochOf(client));
@@ -184,6 +202,9 @@ export const nameGate = (
           // watch says why.
           if (client.getFatalError() !== undefined) {
             stopped = true;
+            return;
+          }
+          if (!wanted()) {
             return;
           }
           yield* Effect.sleep(POLL);
@@ -231,9 +252,25 @@ export const nameGate = (
           while (!open()) {
             yield* Deferred.await(running ?? (yield* start));
           }
-        }).pipe(Effect.timeoutOption(within), Effect.map(Option.isSome)),
+        }).pipe(
+          Effect.timeoutOption(within),
+          Effect.map(Option.isSome),
+          Effect.ensuring(
+            Effect.sync(() => {
+              waiters -= 1;
+            })
+          ),
+          (waiting) =>
+            Effect.suspend(() => {
+              waiters += 1;
+              return waiting;
+            })
+        ),
     };
   });
+
+/** The `action` of the gate's wide events. */
+export const NAME_GATE_ACTION = "iii-effect::connection";
 
 /** The name gate's notices, from the connection to the layer that makes them wide events. */
 export class GateNotices extends Context.Service<
@@ -251,7 +288,7 @@ export const nameGateEvents = (name: string) =>
       yield* Effect.forkScoped(
         Stream.runForEach(notices, (notice) =>
           Effect.logWarning(notice.message).pipe(
-            asUnit("iii-effect::connection", {
+            asUnit(NAME_GATE_ACTION, {
               iii: { name_gate: notice.code, worker: name },
             })
           )

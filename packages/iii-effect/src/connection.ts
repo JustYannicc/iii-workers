@@ -17,7 +17,9 @@ import {
   GateNotices,
   NAMED_WITHIN,
   nameGate,
+  NAME_GATE_ACTION,
   nameGateEvents,
+  reconnectsOf,
 } from "./connection-name.ts";
 import { engineDrain } from "./event-record.ts";
 import type { EngineLogs } from "./event-record.ts";
@@ -140,11 +142,13 @@ const connection = (options: WorkerOptions) =>
         yield* named.notify("unanswered");
       }
       const reconnected = yield* PubSub.unbounded<undefined>();
-      let reconnects = 0;
+      // The watch's count stands in only where the SDK keeps no count of its own: the drain and
+      // the gate tell a new connection by the same count.
+      let watched = 0;
       yield* Effect.forkScoped(
         Stream.runForEach(Stream.fromPubSub(reconnected), () =>
           Effect.sync(() => {
-            reconnects += 1;
+            watched += 1;
           })
         )
       );
@@ -161,28 +165,39 @@ const connection = (options: WorkerOptions) =>
         Context.add(GateNotices, named.notices),
         Context.add(EngineLogClient, {
           connected: () => client.getConnectionState() === "connected",
-          reconnects: () => reconnects,
+          reconnects: reconnectsOf(client, () => watched),
           send: callVoid(client),
         })
       );
     })
   );
 
-// Without telemetry: Effect's own tracer (it exports nothing), and wide events that stay in the
-// process. A failed invocation is still said somewhere: on stderr.
-const untracedLoggers = (options: WorkerOptions) =>
+/**
+ * Without telemetry: Effect's own tracer (it exports nothing), and wide events that stay in the
+ * process. A failed invocation is still said somewhere, and so is each time the name gate let
+ * calls go without the worker's name: one JSON line each through `write`, on stderr in `layer`.
+ */
+export const untracedLogging = (
+  options: Pick<WorkerOptions, "name" | "version">,
+  write: (line: string) => void
+) =>
   Layer.mergeAll(
     initLoggerLayer({
       drain: ({ event }) => {
-        if (event.level === "error") {
-          console.error(JSON.stringify(event));
+        if (event.level === "error" || event.action === NAME_GATE_ACTION) {
+          write(JSON.stringify(event));
         }
       },
       env: { service: options.name, version: options.version },
       silent: true,
     }),
     loggerLayer()
-  ).pipe(Layer.provideMerge(connection(options)));
+  );
+
+const untracedLoggers = (options: WorkerOptions) =>
+  untracedLogging(options, (line) => {
+    console.error(line);
+  }).pipe(Layer.provideMerge(connection(options)));
 
 const untraced = (options: WorkerOptions): Layer.Layer<IIIWorker> =>
   nameGateEvents(options.name).pipe(
