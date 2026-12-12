@@ -1,0 +1,124 @@
+[data-iii-ui="gateway"] .pool-heat-details {
+  margin-top: 4px;
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+}
+
+[data-iii-ui="gateway"] .pool-heat-link {
+  height: auto;
+  padding: 0px;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--pool-quiet);
+  text-decoration-line: underline;
+}
+
+[data-iii-ui="gateway"] .pool-heat-values {
+  display: grid;
+  width: 100%;
+  row-gap: 4px;
+  font-size: 12px;
+  line-height: 16px;
+}
+
+[data-iii-ui="gateway"] .pool-heat-value-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  border-bottom-style: solid;
+  border-bottom-width: 1px;
+  border-color: var(--pool-border);
+  padding-block: 4px;
+}
+
+[data-iii-ui="gateway"] .pool-quiet {
+  color: var(--pool-quiet);
+}
+
+[data-iii-ui="gateway"] .pool-tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+[data-iii-ui="gateway"] .pool-heat-card {
+  display: grid;
+  gap: 2px;
+  border-radius: var(--radius-pool-lg);
+  border-style: solid;
+  border-width: 1px;
+  background-color: var(--pool-bg);
+  padding-inline: 16px;
+  padding-top: 14px;
+  padding-bottom: 12px;
+}
+
+[data-iii-ui="gateway"] .pool-heat-empty {
+  margin-top: 8px;
+  border-radius: var(--radius-pool-lg);
+  border-style: dashed;
+  border-width: 1px;
+  padding-inline: 16px;
+  padding-block: 24px;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--pool-quiet);
+}
+
+[data-iii-ui="gateway"] .pool-heat-grid {
+  margin-top: 10px;
+  display: grid;
+  grid-template-columns: 28px repeat(24, minmax(0, 1fr));
+  gap: 2px;
+  font-size: 11px;
+  color: var(--pool-quiet);
+}
+
+[data-iii-ui="gateway"] .pool-heat-day {
+  display: contents;
+}
+
+[data-iii-ui="gateway"] .pool-heat-day-label {
+  line-height: 14px;
+}
+
+[data-iii-ui="gateway"] .pool-heat-cell {
+  height: 14px;
+  border-radius: var(--radius-pool-indicator);
+}
+
+[data-iii-ui="gateway"] .pool-heat-unknown {
+  border-style: dashed;
+  border-width: 1px;
+}
+
+[data-iii-ui="gateway"] .pool-heat-known {
+  background-color: var(--pool-fg);
+}
+
+[data-iii-ui="gateway"] .pool-heat-hour {
+  text-align: center;
+  font-size: 11px;
+}
+
+[data-iii-ui="gateway"] .pool-heat-takeaway {
+  margin-top: 8px;
+  font-size: 12px;
+  line-height: 16px;
+  text-wrap: pretty;
+  color: var(--pool-quiet);
+}
+
+@container gateway-models (width < 720px) {
+  [data-iii-ui="gateway"] .pool-heat-grid {
+    grid-template-columns: 24px repeat(24, minmax(0, 1fr));
+    gap: 1px;
+  }
+
+  [data-iii-ui="gateway"] .pool-heat-day-label {
+    line-height: 11px;
+  }
+
+  [data-iii-ui="gateway"] .pool-heat-cell {
+    height: 11px;
+  }
+}

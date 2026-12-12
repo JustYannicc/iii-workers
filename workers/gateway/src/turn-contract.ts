@@ -1,6 +1,6 @@
 // One model turn the front door relayed, as facts: who asked, which model, how it went, the
 // tokens. Never the text of the request or the answer, never a key.
-import { Schema } from "effect";
+import * as Schema from "effect/Schema";
 import { defineFunction } from "iii-effect/contract";
 
 const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
@@ -25,6 +25,12 @@ export const Turn = Schema.Struct({
     "upstream-failed",
     "timed-out",
   ]),
+  priority: Schema.optionalKey(
+    Schema.Literals(["high", "normal", "low"]).annotate({
+      description:
+        "The caller's priority from its X-Signalbox-Priority header, which is not passed to the proxy. The recorded priority does not affect routing.",
+    })
+  ),
   path: Schema.String.annotate({
     description: "The request's path, without its query",
   }),

@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { SAMPLE_NOW, sampleList } from "../ui/fixtures/sample.ts";
+import { SAMPLE_NOW } from "../ui/fixtures/sample.ts";
 import {
   accountState,
   labHealth,
@@ -10,28 +10,11 @@ import {
 } from "../ui/src/account-state.ts";
 import {
   enoughRows,
-  fiveHourCoverage,
-  missingFiveHourText,
-  missingWeeklyText,
   resetText,
   uncountedText,
   weeklyText,
 } from "../ui/src/enough.ts";
-import { whenText } from "../ui/src/format.ts";
-import type { Account } from "../ui/src/types.ts";
-
-const when = (at: string) => whenText(at, "UTC");
-const rows = enoughRows(sampleList.accounts, SAMPLE_NOW, when);
-const row = (lab: string) => {
-  const found = rows.find((each) => each.lab === lab);
-  assert.ok(found, `no row for ${lab}`);
-  return found;
-};
-const account = (label: string): Account => {
-  const found = sampleList.accounts.find((each) => each.label === label);
-  assert.ok(found, `no account ${label}`);
-  return found;
-};
+import { account, row, rows, when } from "./ui-enough-fixtures.ts";
 
 await test("labs come in order, Claude and Codex first, named as labs", () => {
   assert.deepEqual(
@@ -172,119 +155,5 @@ await test("each account's state: available, cooling down until, needs sign-in, 
     {
       kind: "unavailable",
     }
-  );
-});
-
-const LEARNING = "2 weeks of readings needed";
-
-await test("without a forecast nothing is Covered: read figures say Learning, with no title", () => {
-  assert.deepEqual(row("claude").verdict, {
-    chip: "Learning",
-    text: LEARNING,
-    title: null,
-    tone: "muted",
-  });
-  assert.deepEqual(row("codex").verdict, {
-    chip: "Learning",
-    text: LEARNING,
-    title: null,
-    tone: "muted",
-  });
-  for (const each of rows) {
-    assert.notEqual(each.verdict.chip, "Covered");
-  }
-});
-
-await test("a lab turned off on purpose is neutral, not a Tight warning", () => {
-  assert.deepEqual(row("xai").verdict, {
-    chip: "Turned off",
-    text: "Its account is turned off.",
-    title: null,
-    tone: "muted",
-  });
-});
-
-await test("a lab whose every read window is used up is tight until the first reset", () => {
-  const { nextRetryAt: _gone, ...spent } = {
-    ...account("claude-spare"),
-    available: true,
-    cooldowns: [],
-  };
-  const [only] = enoughRows([spent], SAMPLE_NOW, when);
-  assert.ok(only);
-  assert.equal(only.verdict.chip, "Tight");
-  assert.equal(only.verdict.title, "Weekly limit used up.");
-  assert.equal(only.verdict.text, "Back Sun 09:00.");
-});
-
-await test("unread accounts beside used-up ones leave the answer unavailable", () => {
-  const { nextRetryAt: _gone, ...spent } = {
-    ...account("claude-spare"),
-    available: true,
-    cooldowns: [],
-  };
-  const unread = {
-    ...account("claude-work"),
-    index: "u",
-    limits: { signals: {}, windows: [] },
-  };
-  const [only] = enoughRows([spent, unread], SAMPLE_NOW, when);
-  assert.equal(only?.verdict.chip, "Unavailable");
-  assert.equal(
-    only?.verdict.text,
-    "1 account has no weekly reading yet; each reports one with its next answer."
-  );
-});
-
-await test("a lab whose limits the gateway never reads says so, not that a reading is coming", () => {
-  const on = {
-    ...account("xai-key"),
-    available: true,
-    enabled: true,
-    status: "active",
-  };
-  const [xai] = enoughRows([on], SAMPLE_NOW, when);
-  assert.ok(xai);
-  assert.equal(xai.limitsRead, false);
-  assert.equal(xai.verdict.chip, "Unavailable");
-  assert.equal(
-    xai.verdict.text,
-    "xAI's limits aren't read here, so how much is left isn't known."
-  );
-  assert.equal(missingWeeklyText(xai), "xAI's limits aren't read here");
-  assert.equal(missingFiveHourText(xai), "—");
-});
-
-await test("the 5-hour cell says how many accounts it covers, and tells no reading from no window", () => {
-  const claude = row("claude");
-  assert.ok(claude.fiveHour);
-  assert.equal(fiveHourCoverage(claude, claude.fiveHour), " · 1 of 2 accounts");
-  assert.equal(missingFiveHourText(row("codex")), "no 5-hour window");
-  const later = Date.parse("2026-03-14T16:00:00Z");
-  const [stale] = enoughRows([account("claude-work")], later, when);
-  assert.ok(stale);
-  assert.equal(stale.fiveHour, null);
-  assert.equal(missingFiveHourText(stale), "No 5-hour reading");
-});
-
-await test("pooled figures carry their oldest reading's time", () => {
-  const claude = row("claude");
-  assert.equal(claude.weekly?.readAt, Date.parse("2026-03-14T10:00:00Z"));
-  assert.equal(row("codex").weekly?.readAt, Date.parse("2026-03-14T11:50:00Z"));
-});
-
-await test("a lab none of whose accounts can serve is waiting, not tight", () => {
-  const signedOut = account("claude-old");
-  const [only] = enoughRows([signedOut], SAMPLE_NOW, when);
-  assert.deepEqual(only?.verdict, {
-    chip: "Unavailable",
-    text: "Waiting for every account to serve again. It isn't turned on and signed in.",
-    title: null,
-    tone: "muted",
-  });
-  const [cooling] = enoughRows([account("claude-spare")], SAMPLE_NOW, when);
-  assert.equal(
-    cooling?.verdict.text,
-    "Waiting for every account to serve again. The first one is back Sat 14:00."
   );
 });

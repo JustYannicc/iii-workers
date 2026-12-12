@@ -1,17 +1,21 @@
-// Words and numbers the page shows. Times are in the browser's own time zone; tests pass one.
+// Words and numbers the page shows.
+import { readerFormat } from "./pool/moments.ts";
+import type { DisplayFormat } from "./pool/moments.ts";
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 
-/** "Mon 09:00": a weekday and a 24-hour time, enough for anything within the week. */
-export const whenText = (at: string | number, timeZone?: string): string => {
-  const format = new Intl.DateTimeFormat("en-GB", {
+/** "Mon 09:00": a weekday and a local time, enough for anything within the week. */
+export const whenText = (
+  at: string | number,
+  display: DisplayFormat = readerFormat
+): string => {
+  const format = new Intl.DateTimeFormat(display.locale, {
     hour: "2-digit",
-    hourCycle: "h23",
     minute: "2-digit",
     weekday: "short",
-    ...(timeZone === undefined ? {} : { timeZone }),
+    timeZone: display.timeZone,
   });
   return format.format(new Date(at)).replace(",", "");
 };

@@ -9,6 +9,9 @@ export const present = <T extends Record<string, unknown>>(fields: T) =>
 
 const EMAIL = /[^\s@"'<>(),;:]+@[^\s@"'<>(),;:]+\.[a-z]{2,}/giu;
 
+export const withoutEmails = (text: string) =>
+  text.replaceAll(EMAIL, "[email]");
+
 /**
  * An error text as a person reads it: `{"error":{"type","message"}}` as `type: message`,
  * `{"error":"…"}` as its string, anything else as it is; email addresses replaced, at most 300
@@ -35,5 +38,5 @@ export const readError = (text: string | undefined): string | undefined => {
   } catch {
     // Plain text.
   }
-  return readable.replaceAll(EMAIL, "[email]").slice(0, 300);
+  return withoutEmails(readable).slice(0, 300);
 };

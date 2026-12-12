@@ -116,6 +116,38 @@ await test("lets a function off the list continue", async () => {
   assert.deepEqual(result.success, { decision: "continue" });
 });
 
+await test("denies gateway writes and page functions while allowing account reads", async () => {
+  const denied = [
+    "gateway::accounts::remove",
+    "gateway::accounts::set-enabled",
+    "gateway::sign-in::start",
+    "gateway::sign-in::finish",
+    "gateway::sign-in::status",
+    "gateway::sign-in::cancel",
+    "gateway::balance::run",
+    "gateway::history::sync",
+    "gateway::turn",
+    "gateway::ui-content",
+    "gateway::on-config-change",
+  ];
+  const { result } = await run(
+    Effect.forEach(
+      [
+        ...denied,
+        "gateway::accounts::list",
+        "gateway::usage::accounts",
+        "gateway::balance::explain",
+      ],
+      (id) => call(preCall, hookInput(id))
+    )
+  );
+  assert.ok(result._tag === "Success");
+  assert.deepEqual(
+    result.success.map(({ decision }) => decision),
+    [...denied.map(() => "deny"), "continue", "continue", "continue"]
+  );
+});
+
 await test("the default list covers every known way around step A", () => {
   for (const id of [
     "secrets::access",

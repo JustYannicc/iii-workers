@@ -1,94 +1,61 @@
-// The "Models" page: the accounts behind the model front door. Reads gateway::accounts::list,
-// re-reads it whenever one of the gateway's account writes runs (in this tab or any other), and
-// draws the sections top to bottom: capacity per lab, the accounts, adding one.
+/* oxlint-disable complexity -- the shell wires the independent console controls and view states. */
 import {
-  Button,
-  EmptyState,
   LiveRegion,
   PageHeader,
   PageMain,
   PageShell,
   Skeleton,
-  StatusPanel,
 } from "@iii-dev/console-ui";
-import type { Host, PageRenderProps } from "@iii-dev/console-ui";
-import { useWorkerLive } from "@iii-dev/console-ui/hooks";
-import { Boxes, KeyRound } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { PageRenderProps } from "@iii-dev/console-ui";
+import { errorMessage } from "@iii-dev/console-ui/format";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import { failureOf } from "iii-effect-ui";
+import {
+  useAtom,
+  useAtomRefresh,
+  useAtomSet,
+  useAtomValue,
+} from "iii-effect-ui/react";
+import { Boxes } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 import type { ReactNode } from "react";
 
 import { AccountsSection } from "./accounts-view.tsx";
-import { gatewayApi, LIST_CHANGES } from "./api.ts";
-import type { GatewayApi } from "./api.ts";
-import { EnoughAccounts } from "./enough-view.tsx";
-import { enoughRows } from "./enough.ts";
+import { BalanceSection } from "./balance-view.tsx";
+import { errorText } from "./error-text.ts";
 import { bringIntoView, useAnnouncer } from "./focus.ts";
 import type { Announce } from "./focus.ts";
-import { whenText } from "./format.ts";
+import { providerName, whenText } from "./format.ts";
 import { Freshness } from "./freshness.tsx";
+import { SummaryOverview } from "./pool/summary-view.tsx";
 import { AddAccount } from "./sign-in-panel.tsx";
 import { signedInDetail } from "./signed-in.ts";
-import type { AccountList, SignInProvider } from "./types.ts";
-import { useSignIn } from "./use-sign-in.ts";
+import * as State from "./state.ts";
+import type { AccountList, BalanceExplain, SignInProvider } from "./types.ts";
 
-/** The clock "N min ago" and pauses are measured against, ticking every `everyMs`. */
-const useNow = (everyMs: number) => {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const timer = setInterval(() => {
-      setNow(Date.now());
-    }, everyMs);
-    return () => {
-      clearInterval(timer);
-    };
-  }, [everyMs]);
-  return now;
-};
-
-const when = (at: string) => whenText(at);
+const readError = <A, E>(result: AsyncResult.AsyncResult<A, E>) =>
+  AsyncResult.isFailure(result)
+    ? errorText(errorMessage(failureOf(result)))
+    : null;
 
 const Body = ({
   data,
   error,
-  api,
+  balance,
   now,
-  refresh,
-  reading,
   announce,
   onSignIn,
 }: {
   data: AccountList | null;
   error: string | null;
-  api: GatewayApi;
+  balance: { data: BalanceExplain | null; error: string | null };
   now: number;
-  refresh: () => void;
-  reading: boolean;
   announce: Announce;
   onSignIn: (provider: SignInProvider) => void;
 }): ReactNode => {
-  const root = useRef<HTMLDivElement | null>(null);
   const accounts = useMemo(() => data?.accounts ?? [], [data]);
-  const rows = useMemo(() => enoughRows(accounts, now, when), [accounts, now]);
-  const openLab = useCallback((lab: string) => {
-    bringIntoView(
-      root.current?.querySelector<HTMLElement>(
-        `[data-lab-heading="${CSS.escape(lab)}"]`
-      ) ?? null
-    );
-  }, []);
   if (data === null && error !== null) {
-    return (
-      <StatusPanel
-        action={
-          <Button onClick={refresh} size="sm" variant="secondary">
-            Try again
-          </Button>
-        }
-        detail={error}
-        headline="Couldn't read the proxy's accounts."
-        variant="alert"
-      />
-    );
+    return null;
   }
   if (data === null) {
     return (
@@ -99,46 +66,88 @@ const Body = ({
       </div>
     );
   }
-  if (accounts.length === 0) {
-    return (
-      <EmptyState
-        description="The proxy holds no accounts yet. Sign in to a subscription below and it serves models through the front door."
-        icon={KeyRound}
-        title="No accounts yet"
-      />
-    );
-  }
   return (
-    <div className="gateway-ui-sections" ref={root}>
-      <EnoughAccounts now={now} onOpenLab={openLab} rows={rows} when={when} />
-      <AccountsSection
-        accounts={accounts}
-        announce={announce}
-        api={api}
-        now={now}
-        onSignIn={onSignIn}
-        reading={reading}
-        refresh={refresh}
-        when={when}
-      />
+    <div className="gateway-ui-sections">
+      {accounts.length > 0 && (
+        <BalanceSection
+          accounts={accounts}
+          error={balance.error}
+          explain={balance.data}
+          now={now}
+          when={whenText}
+        />
+      )}
+      {accounts.length > 0 && (
+        <AccountsSection
+          accounts={accounts}
+          announce={announce}
+          now={now}
+          onSignIn={onSignIn}
+          when={whenText}
+        />
+      )}
     </div>
   );
 };
 
-export const GatewayPage = ({
-  host,
-  onRequestClose,
-}: PageRenderProps & { host: Host }) => {
-  const api = useMemo(() => gatewayApi(host.iii), [host.iii]);
-  const list = useWorkerLive({
-    fetch: api.list,
-    handlerId: "iii::gateway-ui::accounts",
-    iii: host.iii,
-    sources: LIST_CHANGES,
-  });
-  const { data, error, refresh } = list;
-  const signIn = useSignIn(api, refresh);
-  const now = useNow(30_000);
+const historyHasRows = (
+  at: string | null | undefined,
+  rows: number | undefined
+) => (at !== undefined && at !== null) || (rows !== undefined && rows > 0);
+
+export const GatewayPage = ({ onRequestClose }: PageRenderProps) => {
+  const list = useAtomValue(State.accounts);
+  const data = AsyncResult.getOrElse(list, () => null);
+  const handleRefresh = useAtomRefresh(State.accounts);
+  const error = readError(list);
+  const balance = useAtomValue(State.balance);
+  const usage = useAtomValue(State.usage);
+  const handleRefreshUsage = useAtomSet(State.retryUsage);
+  const [range, onRange] = useAtom(State.range);
+  const [by, onBy] = useAtom(State.breakdown);
+  const [metric, onMetric] = useAtom(State.metric);
+  const [showIncidents, setShowIncidents] = useAtom(State.showIncidents);
+  const root = useRef<HTMLDivElement>(null);
+  const openLab = useCallback((lab: string) => {
+    bringIntoView(
+      root.current?.querySelector<HTMLElement>(
+        `[data-lab-heading="${CSS.escape(lab)}"]`
+      ) ?? null
+    );
+  }, []);
+  const view = useMemo(
+    () =>
+      data === null
+        ? undefined
+        : {
+            accounts: data.accounts,
+            providers: [
+              ...new Set(data.accounts.map((account) => account.kind)),
+            ].map((id) => ({ id, name: providerName(id) })),
+          },
+    [data]
+  );
+  const history = usage.state?.summary;
+  const historyProviders = history?.ok === true ? history.value.daily : [];
+  const providers = [
+    ...new Set([
+      ...(view?.providers.map((provider) => provider.id) ?? []),
+      ...historyProviders.flatMap((group) => group.provider ?? []),
+    ]),
+  ].map((id) => ({ id, name: providerName(id) }));
+  const status = usage.state?.status;
+  const historyRows = status?.ok === true ? status.value.rows : undefined;
+  const hasRecordedHistory = historyHasRows(
+    history?.ok === true ? history.value.retainedFirstAt : null,
+    historyRows
+  );
+  const openAdd = useCallback(() => {
+    bringIntoView(
+      root.current?.querySelector<HTMLElement>("#gateway-add-heading") ?? null
+    );
+  }, []);
+  const signIn = useAtomValue(State.signIn);
+  const now = useAtomValue(State.now);
   const { announce, announcement } = useAnnouncer();
   // What had focus when a sign-in started, to give it back when the panel closes.
   const opener = useRef<HTMLElement | null>(null);
@@ -173,40 +182,65 @@ export const GatewayPage = ({
 
   return (
     <PageShell className="gateway-ui-shell">
-      <PageHeader
-        description="Accounts behind the model front door"
-        icon={<Boxes />}
-        onClose={onRequestClose}
-        title="Models"
-      />
+      <PageHeader icon={<Boxes />} onClose={onRequestClose} title="Models" />
       <PageMain className="gateway-ui-main">
-        <div className="gateway-ui-content">
-          {data !== null && (
+        <div className="gateway-ui-content" ref={root}>
+          {(data !== null || error !== null) && (
             <Freshness
               failed={error !== null}
               now={now}
-              observedAt={data.observedAt}
-              onRetry={refresh}
-              updating={list.loading}
+              observedAt={data?.observedAt ?? null}
+              error={data === null ? error : null}
+              onRetry={handleRefresh}
+              updating={list.waiting}
             />
           )}
-          <Body
-            announce={announce}
-            api={api}
-            data={data}
-            error={error}
+          <SummaryOverview
+            state={usage.state}
+            controls={{ range, by, metric, onRange, onBy, onMetric }}
+            shownBy={usage.shownBy}
+            updating={usage.updating && usage.state !== undefined}
+            view={view}
+            providers={providers}
             now={now}
-            onSignIn={startSignIn}
-            reading={list.loading}
-            refresh={refresh}
+            onRetry={() => {
+              handleRefreshUsage(undefined);
+            }}
+            onHistory={() => {
+              setShowIncidents((open) => !open);
+            }}
+            onOpenLab={openLab}
+            noHistory={historyRows === 0 && !hasRecordedHistory}
+            onOpenAdd={openAdd}
+            readError={
+              (history?.ok === false ? history.message : null) ??
+              (status?.ok === false ? status.message : null)
+            }
+            showIncidents={showIncidents}
           />
-          <AddAccount
-            announce={announce}
-            doneDetail={doneDetail}
-            onStart={startSignIn}
-            opener={opener}
-            signIn={signIn}
-          />
+          <section
+            className="gateway-ui-management"
+            aria-label="Account management"
+          >
+            <Body
+              announce={announce}
+              balance={{
+                data: AsyncResult.getOrElse(balance, () => null),
+                error: readError(balance),
+              }}
+              data={data}
+              error={error}
+              now={now}
+              onSignIn={startSignIn}
+            />
+            <AddAccount
+              announce={announce}
+              doneDetail={doneDetail}
+              onStart={startSignIn}
+              opener={opener}
+              signIn={signIn}
+            />
+          </section>
         </div>
       </PageMain>
       <LiveRegion announcement={announcement} />

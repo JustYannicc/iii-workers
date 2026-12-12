@@ -17,6 +17,7 @@ import {
 } from "./accounts-contract.ts";
 import type { SignInProvider } from "./accounts-contract.ts";
 import { labelOf, readAccounts } from "./accounts.ts";
+import { nudgeBalance } from "./balance-triggers.ts";
 import { UnexpectedAnswer } from "./failures.ts";
 import { readError } from "./fields.ts";
 import { open } from "./handlers.ts";
@@ -65,6 +66,7 @@ export const setEnabledLive = implement(
           body: { auth_index: index, disabled: !enabled, name: file },
         })
         .pipe(Effect.catchTag("UnexpectedAnswer", scrubbed({ file, label })));
+      yield* nudgeBalance(connection.instance.name, "account-change");
       return { enabled, index };
     })
 );
@@ -81,6 +83,7 @@ export const removeAccountLive = implement(
       yield* connection
         .write("DELETE", "auth-files", Anything, { query: { name: file } })
         .pipe(Effect.catchTag("UnexpectedAnswer", scrubbed({ file, label })));
+      yield* nudgeBalance(connection.instance.name, "account-change");
       return { index, removed: true };
     })
 );
@@ -235,6 +238,9 @@ export const signInFinishLive = implement(
         });
       }
       log.set({ gateway: { signIn: { status: progress.status } } });
+      if (progress.status === "ok") {
+        yield* nudgeBalance(connection.instance.name, "account-change");
+      }
       return progress;
     })
 );
@@ -251,6 +257,9 @@ export const signInStatusLive = implement(
       log.set({
         gateway: { signIn: { status: progress.status, step: "status" } },
       });
+      if (progress.status === "ok") {
+        yield* nudgeBalance(connection.instance.name, "account-change");
+      }
       return progress;
     })
 );

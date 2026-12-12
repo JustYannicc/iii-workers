@@ -3,15 +3,22 @@
 // proxy opened for an abandoned flow is cancelled there, even when its start answers late.
 import { errorMessage } from "@iii-dev/console-ui/format";
 
-import type { GatewayApi } from "./api.ts";
 import { addressProblem, pendingState } from "./sign-in-flow.ts";
 import type { SignInEvent, SignInFlow } from "./sign-in-flow.ts";
-import type { SignInProgress, SignInProvider } from "./types.ts";
+import type { SignInProgress, SignInProvider, SignInStarted } from "./types.ts";
 
-export type SignInCalls = Pick<
-  GatewayApi,
-  "signInCancel" | "signInFinish" | "signInStart" | "signInStatus"
->;
+export interface SignInCalls {
+  readonly signInStart: (provider: SignInProvider) => Promise<SignInStarted>;
+  readonly signInFinish: (
+    provider: SignInProvider,
+    state: string,
+    redirectUrl: string
+  ) => Promise<SignInProgress>;
+  readonly signInStatus: (state: string) => Promise<SignInProgress>;
+  readonly signInCancel: (
+    state: string
+  ) => Promise<{ readonly cancelled: boolean }>;
+}
 
 export interface SignInDriver {
   /** Each resolves once its call has answered; none rejects. */

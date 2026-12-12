@@ -1,24 +1,26 @@
-# Agent permissions for the gateway worker. First match wins.
-#
-# The four reads only read a CLIProxyAPI instance. They return no token, email address or
-# key, but they do show which accounts exist, how much each has used and what fails: allow them
-# to agents that may see that.
-#
-# No process loads this file at runtime: the live policy is the approval-gate configuration
-# entry of the deployment. This file records the posture the worker is written for.
+# Agent policy for the gateway worker, matching the defaults in agent-guard.
 version: 1
 
 rules:
-  # Re-reads the worker's settings; only the configuration worker's event should run it.
   - "!gateway::on-config-change"
-  # Private: the worker records its own turns.
   - "!gateway::turn"
-  # Writes for a person on the accounts page: a removed account's sign-in is gone, and a
-  # sign-in adds an account to the pool. Not for agents.
+  - "!gateway::history::sync"
   - "!gateway::accounts::set-enabled"
   - "!gateway::accounts::remove"
-  - "!gateway::sign-in::*"
+  - "!gateway::sign-in::start"
+  - "!gateway::sign-in::finish"
+  - "!gateway::sign-in::status"
+  - "!gateway::sign-in::cancel"
+  - "!gateway::balance::run"
+  - "!gateway::ui-content"
+  - gateway::balance::shares
+  - gateway::balance::explain
   - gateway::status
   - gateway::accounts::list
   - gateway::models::list
   - gateway::usage::read
+  - gateway::usage::overview
+  - gateway::usage::series
+  - gateway::usage::forecast
+  - gateway::usage::accounts
+  - gateway::history::status

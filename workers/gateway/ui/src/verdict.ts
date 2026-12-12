@@ -1,14 +1,23 @@
 // The verdict in a lab's row of "Do we have enough accounts?". Only a capacity
-// forecast can say "Covered" or "Projected to run out"; the gateway keeps no history to forecast
-// from yet, so those come later through `ForecastVerdict`. Without one, a row says only what the
-// readings prove: used up (Tight), nobody can serve or not read (Unavailable), or Learning.
+// forecast can say "Covered" or "Projected to run out". A row reads one from `ForecastVerdict`
+// when available. Without one, a row says only what the
+// readings prove: used up (Tight), nobody can serve or not read (Unavailable), nearly spent
+// (Running low), or Learning.
+import { coolingUntil } from "./account-state.ts";
 import type { Tone } from "./account-state.ts";
+import { accountWindow, isUsedUp } from "./limits.ts";
 import type { PooledWindow } from "./limits.ts";
+import type { Account } from "./types.ts";
 
-export type VerdictChip = "Tight" | "Unavailable" | "Learning" | "Turned off";
+export type VerdictChip =
+  | "Tight"
+  | "Unavailable"
+  | "Running low"
+  | "Learning"
+  | "Turned off";
 
 export interface LabVerdict {
-  /** "Tight", "Unavailable", "Learning", "Turned off"; a forecast adds its own words. */
+  /** "Tight", "Unavailable", "Running low", "Learning", "Turned off"; a forecast adds its own. */
   readonly chip: string;
   readonly tone: Tone;
   /** The bold first sentence beside the chip, when there is one to say. */
@@ -43,7 +52,107 @@ export interface VerdictFacts {
   readonly backAt: string | null;
   /** The gateway reads this lab's limits at all. */
   readonly limitsRead: boolean;
+  /** Serving accounts that can't serve right now, by why (each counted once, in this order). */
+  readonly blocked: {
+    readonly cooling: number;
+    readonly usedUp: number;
+    readonly refused: number;
+  };
+  /** When the first of the blocked accounts is back, if known. */
+  readonly firstBack: string | null;
 }
+
+// "Running low", a warning short of a forecast: a lab is nearly spent when its pooled weekly left
+// is under LOW_WEEKLY_SHARE (with every serving account read), or when more than LOW_BLOCKED_SHARE of its serving accounts can't
+// serve right now. Below a tenth of the week, one busy day can finish it; with more than half the
+// accounts out, the rest carry every new conversation.
+export const LOW_WEEKLY_SHARE = 0.1;
+export const LOW_BLOCKED_SHARE = 0.5;
+
+/**
+ * Serving accounts that can't serve right now, each counted once: cooling down (until when),
+ * used up (until its week resets), or refused by the proxy without a pause it can name.
+ */
+export const blockedOf = (serving: readonly Account[], now: number) => {
+  let cooling = 0;
+  let usedUp = 0;
+  let refused = 0;
+  const back: string[] = [];
+  for (const account of serving) {
+    const until = coolingUntil(account, now);
+    const weekly = accountWindow(account, "weekly", now);
+    if (until !== null) {
+      cooling += 1;
+      back.push(until);
+    } else if (weekly !== undefined && isUsedUp(weekly)) {
+      usedUp += 1;
+      if (weekly.resetsAt !== undefined) {
+        back.push(weekly.resetsAt);
+      }
+    } else if (!account.available) {
+      refused += 1;
+    }
+  }
+  const firstBack =
+    back.toSorted((a, b) => Date.parse(a) - Date.parse(b))[0] ?? null;
+  return { blocked: { cooling, refused, usedUp }, firstBack };
+};
+
+type RunningLowFacts = Pick<
+  VerdictFacts,
+  "blocked" | "firstBack" | "serving" | "unread" | "weekly"
+>;
+
+const blockedText = (facts: RunningLowFacts, total: number) => {
+  const { cooling, refused, usedUp } = facts.blocked;
+  let why = "can't serve right now";
+  if (cooling === total) {
+    why = "cooling down";
+  } else if (usedUp === total) {
+    why = "used up";
+  } else if (refused === total) {
+    why = "refused right now";
+  }
+  return `${total} of ${facts.serving} ${facts.serving === 1 ? "account" : "accounts"} ${why}`;
+};
+
+/** "3% of the weekly limit left; 4 of 5 accounts cooling down. First back Fri 08:00." */
+const runningLowText = (
+  facts: RunningLowFacts,
+  blocked: number,
+  when: (at: string) => string
+) => {
+  const parts = [
+    facts.weekly !== null &&
+      `${Math.round(facts.weekly.share * 100)}% of the weekly limit left`,
+    blocked > 0 && blockedText(facts, blocked),
+  ].filter((part): part is string => typeof part === "string");
+  const back =
+    facts.firstBack === null ? "" : ` First back ${when(facts.firstBack)}.`;
+  return `${parts.join("; ")}.${back}`;
+};
+
+/** The warning shared by current readings and the capacity forecast. */
+export const runningLowVerdict = (
+  facts: RunningLowFacts,
+  when: (at: string) => string
+) => {
+  const { weekly, unread } = facts;
+  const blocked =
+    facts.blocked.cooling + facts.blocked.usedUp + facts.blocked.refused;
+  // The pooled figure is the lab's only when it covers every serving account.
+  const lowLeft =
+    weekly !== null && unread === 0 && weekly.share < LOW_WEEKLY_SHARE;
+  if (lowLeft || blocked > facts.serving * LOW_BLOCKED_SHARE) {
+    return {
+      chip: "Running low",
+      text: runningLowText(facts, blocked, when),
+      title: null,
+      tone: "warn",
+    } as const;
+  }
+  return null;
+};
 
 // The words for a lab with no forecast yet.
 const LEARNING_TEXT = "2 weeks of readings needed";
@@ -100,6 +209,10 @@ export const labVerdict = (
       title: "Weekly limit used up.",
       tone: "warn",
     };
+  }
+  const warning = runningLowVerdict(facts, when);
+  if (warning !== null) {
+    return warning;
   }
   if (weekly === null || weekly.usedUp === weekly.of) {
     // The unread accounts could have room or none: they decide the answer.

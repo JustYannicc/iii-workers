@@ -58,7 +58,7 @@ const take = (into: Usage, json: unknown) => {
     count(objectAt(usage, "input_tokens_details")?.cached_tokens) ??
     count(objectAt(usage, "prompt_tokens_details")?.cached_tokens);
   const cacheWrite = count(usage.cache_creation_input_tokens);
-  // A later event's figure is the newer one; Anthropic's message_delta carries only output.
+  // Use the most recent event's figure; Anthropic's message_delta carries only output.
   if (input !== undefined && input > 0) {
     into.input = input;
   }

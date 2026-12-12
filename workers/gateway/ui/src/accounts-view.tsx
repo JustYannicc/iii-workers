@@ -1,170 +1,98 @@
+import { Card, useConfirm } from "@iii-dev/console-ui";
+import { errorMessage } from "@iii-dev/console-ui/format";
+import { failureOf } from "iii-effect-ui";
+import { useAtom } from "iii-effect-ui/react";
+import { useEffect, useRef } from "react";
+import type { ReactNode } from "react";
+
 // "Accounts": every account the proxy holds, grouped by lab, with turning on and off, removing
 // (behind the console's confirmation) and signing in again. Each action re-reads the list and is
 // announced; after a removal, focus goes to the lab's heading (or this section's, once the lab is
 // gone), never to the page's top.
-import { Card, useConfirm } from "@iii-dev/console-ui";
-import { errorMessage } from "@iii-dev/console-ui/format";
-import { useCallback, useEffect, useRef, useState } from "react";
-
+import { accountName } from "./account-name.ts";
 import { AccountRow } from "./account-row.tsx";
 import type { RowActions } from "./account-row.tsx";
-import type { GatewayApi } from "./api.ts";
 import { LabTile } from "./bits.tsx";
 import { labsOf } from "./enough.ts";
 import { bringIntoView } from "./focus.ts";
 import type { Announce } from "./focus.ts";
 import { labName, plural } from "./format.ts";
+import { accountWrite } from "./state.ts";
 import { isSignInProvider } from "./types.ts";
 import type { Account, SignInProvider } from "./types.ts";
 
-type Busy = "toggle" | "remove";
-
-const without = <T,>(record: Readonly<Record<string, T>>, key: string) =>
-  Object.fromEntries(Object.entries(record).filter(([entry]) => entry !== key));
-
-/**
- * An account stays busy until the list read after its action has landed, so a button never shows
- * the old state as settled. `reading` is the list's own loading flag; an entry waits until it has
- * seen a read start (or one was already running) and then end.
- */
-const useBusyUntilReread = (reading: boolean) => {
-  const [busy, setBusy] = useState<Readonly<Record<string, Busy>>>({});
-  // index -> a read has started since the action finished
-  const settling = useRef(new Map<string, boolean>());
-  const readingNow = useRef(reading);
-  readingNow.current = reading;
-  useEffect(() => {
-    if (reading) {
-      for (const index of settling.current.keys()) {
-        settling.current.set(index, true);
+const ManagedAccountRow = ({
+  account,
+  announce,
+  confirm,
+  now,
+  onRemoved,
+  onSignIn,
+  when,
+}: {
+  account: Account;
+  announce: Announce;
+  confirm: ReturnType<typeof useConfirm>["confirm"];
+  now: number;
+  onRemoved: (account: Account) => void;
+  onSignIn: (provider: SignInProvider) => void;
+  when: (at: string) => string;
+}): ReactNode => {
+  const [result, write] = useAtom(accountWrite(account.index), {
+    mode: "promise",
+  });
+  const last = useRef<RowActions["busy"]>(null);
+  const failure = failureOf(result);
+  const error =
+    !result.waiting && failure !== undefined ? errorMessage(failure) : null;
+  const run = async (kind: "toggle" | "remove") => {
+    last.current = kind;
+    const name = accountName(account);
+    try {
+      if (kind === "toggle") {
+        await write({ kind, enabled: !account.enabled });
+        announce(`${name} turned ${account.enabled ? "off" : "on"}.`);
+      } else {
+        await write({ kind });
+        announce(`${name} removed.`);
+        onRemoved(account);
       }
-      return;
+    } catch (error_) {
+      announce(`${name}: ${errorMessage(error_)}`, "assertive");
     }
-    const landed = [...settling.current]
-      .filter(([, seen]) => seen)
-      .map(([index]) => index);
-    for (const index of landed) {
-      settling.current.delete(index);
-    }
-    if (landed.length > 0) {
-      setBusy((previous) =>
-        Object.fromEntries(
-          Object.entries(previous).filter(([index]) => !landed.includes(index))
-        )
-      );
-    }
-  }, [reading]);
-  const begin = useCallback((index: string, kind: Busy) => {
-    settling.current.delete(index);
-    setBusy((previous) => ({ ...previous, [index]: kind }));
-  }, []);
-  /** The action answered; the busy state ends with the next list read. */
-  const settle = useCallback((index: string) => {
-    settling.current.set(index, readingNow.current);
-  }, []);
-  return { begin, busy, settle };
-};
-
-const useAccountActions = (
-  api: GatewayApi,
-  refresh: () => void,
-  reading: boolean,
-  announce: Announce,
-  onRemoved: (account: Account) => void
-) => {
-  const { begin, busy, settle } = useBusyUntilReread(reading);
-  const [errors, setErrors] = useState<Readonly<Record<string, string>>>({});
-  const { confirm, dialog } = useConfirm();
-
-  // A failed action shows its message beside the account; the list is re-read either way.
-  const run = useCallback(
-    async (
-      account: Account,
-      kind: Busy,
-      action: () => Promise<unknown>,
-      done: string
-    ) => {
-      const { index } = account;
-      begin(index, kind);
-      setErrors((previous) => without(previous, index));
-      try {
-        await action();
-        announce(done);
-        return true;
-      } catch (error) {
-        const message = errorMessage(error);
-        setErrors((previous) => ({ ...previous, [index]: message }));
-        announce(`${account.label}: ${message}`, "assertive");
-        return false;
-      } finally {
-        settle(index);
-        refresh();
-      }
-    },
-    [announce, begin, refresh, settle]
-  );
-
-  const toggle = async (account: Account) => {
-    await run(
-      account,
-      "toggle",
-      async () => await api.setEnabled(account.index, !account.enabled),
-      `${account.label} turned ${account.enabled ? "off" : "on"}.`
-    );
   };
-
-  const remove = async (account: Account) => {
+  const remove = async () => {
     const sure = await confirm({
       confirmLabel: "Remove",
       description:
         "The proxy deletes its sign-in and stops sending it requests. Signing in to the same account again adds it back.",
-      title: `Remove ${account.label}?`,
+      title: `Remove ${accountName(account)}?`,
       tone: "danger",
     });
-    if (!sure) {
-      return;
-    }
-    const removed = await run(
-      account,
-      "remove",
-      async () => await api.remove(account.index),
-      `${account.label} removed.`
-    );
-    if (removed) {
-      onRemoved(account);
+    if (sure) {
+      await run("remove");
     }
   };
-
-  return { busy, dialog, errors, remove, toggle };
-};
-
-type Actions = ReturnType<typeof useAccountActions>;
-
-const rowActions = (
-  account: Account,
-  actions: Actions,
-  onSignIn: (provider: SignInProvider) => void
-): RowActions => {
   const { kind } = account;
-  const base = {
-    busy: actions.busy[account.index] ?? null,
-    error: actions.errors[account.index] ?? null,
-    // A failed action already shows beside the account; a rejection here would be a bug.
+  const actions: RowActions = {
+    busy: result.waiting ? last.current : null,
+    error,
     onRemove: () => {
-      actions.remove(account).catch(reportError);
+      remove().catch(reportError);
     },
     onToggle: () => {
-      actions.toggle(account).catch(reportError);
+      run("toggle").catch(reportError);
     },
   };
-  return isSignInProvider(kind)
+  const row = isSignInProvider(kind)
     ? {
-        ...base,
+        ...actions,
         onSignIn: () => {
           onSignIn(kind);
         },
       }
-    : base;
+    : actions;
+  return <AccountRow account={account} actions={row} now={now} when={when} />;
 };
 
 /** After a removal: the lab's heading now, this section's heading once the lab has gone. */
@@ -178,7 +106,7 @@ const useRemovalFocus = (labs: readonly string[]) => {
     null;
   const onRemoved = (account: Account) => {
     removedFrom.current = account.kind;
-    bringIntoView(heading(account.kind));
+    bringIntoView(heading(account.kind) ?? section.current);
   };
   const key = labs.join(" ");
   useEffect(() => {
@@ -193,27 +121,20 @@ const useRemovalFocus = (labs: readonly string[]) => {
 
 export const AccountsSection = ({
   accounts,
-  api,
   now,
   when,
-  refresh,
-  reading,
   announce,
   onSignIn,
 }: {
   accounts: readonly Account[];
-  api: GatewayApi;
   now: number;
   when: (at: string) => string;
-  refresh: () => void;
-  /** The list is being read: an action's busy state lasts until that read lands. */
-  reading: boolean;
   announce: Announce;
   onSignIn: (provider: SignInProvider) => void;
 }) => {
   const labs = labsOf(accounts);
   const { onRemoved, section } = useRemovalFocus(labs);
-  const actions = useAccountActions(api, refresh, reading, announce, onRemoved);
+  const { confirm, dialog } = useConfirm();
   return (
     <section
       aria-labelledby="gateway-accounts-heading"
@@ -248,9 +169,12 @@ export const AccountsSection = ({
             <Card>
               <ul className="gateway-ui-account-list">
                 {members.map((account) => (
-                  <AccountRow
+                  <ManagedAccountRow
                     account={account}
-                    actions={rowActions(account, actions, onSignIn)}
+                    announce={announce}
+                    confirm={confirm}
+                    onRemoved={onRemoved}
+                    onSignIn={onSignIn}
                     key={account.index}
                     now={now}
                     when={when}
@@ -261,7 +185,7 @@ export const AccountsSection = ({
           </div>
         );
       })}
-      {actions.dialog}
+      {dialog}
     </section>
   );
 };

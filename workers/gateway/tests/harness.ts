@@ -1,16 +1,21 @@
 // The worker's functions on a test worker, with a stand-in for the secrets worker and an HTTP
 // client that answers from a table instead of a proxy. Every request it sees is recorded.
-import { Effect, Layer, Schema } from "effect";
+import assert from "node:assert/strict";
+
+import { Effect, Layer, Redacted, Schema } from "effect";
 import { HttpClient, HttpClientError, HttpClientResponse } from "effect/http";
+import { TestClock } from "effect/testing";
+import type { Mutable } from "effect/Types";
 import type { WideEvent } from "evlog";
 import {
+  CallFailed,
   defineFunction,
   implement,
   serve,
   testLayer,
   waitFor,
 } from "iii-effect";
-import type { IIIWorker } from "iii-effect";
+import type { IIIWorker, MemoryState } from "iii-effect";
 
 import {
   removeAccountLive,
@@ -20,6 +25,20 @@ import {
   signInStartLive,
   signInStatusLive,
 } from "../src/account-actions.ts";
+import { AccountEmails } from "../src/accounts.ts";
+import { balanceShares } from "../src/balance-contract.ts";
+import type { SharesOfVendor } from "../src/balance-contract.ts";
+import {
+  balanceExplainLive,
+  balanceSharesLive,
+} from "../src/balance-handlers.ts";
+import { balanceRunLive } from "../src/balance-run.ts";
+import type { BalanceValues } from "../src/balance-settings.ts";
+import { SHARES_ID, balanceDefaults } from "../src/balance-settings.ts";
+import { balanceStoreLayer } from "../src/balance-store.ts";
+import { BalanceTriggers } from "../src/balance-triggers.ts";
+import { AllowedDestinations } from "../src/destinations.ts";
+import { BalanceRules, HistoryFile, HistoryIdKey } from "../src/environment.ts";
 import {
   accountsListLive,
   modelsListLive,
@@ -29,8 +48,41 @@ import {
 import { ManagementKeys } from "../src/management.ts";
 import { settings } from "../src/settings.ts";
 import type { Instance } from "../src/settings.ts";
+import {
+  historyStatusLive,
+  usageAccountsLive,
+  usageForecastLive,
+  usageOverviewLive,
+  usageSeriesLive,
+} from "../src/usage/history-handlers.ts";
+import { historyDefaults } from "../src/usage/history-settings.ts";
+import {
+  HistoryJobs,
+  historyStartupLayer,
+  historySyncLive,
+} from "../src/usage/history-sync.ts";
+import { FIXTURE_NOW } from "./fixtures.ts";
 
 export const KEY = "test-management-key-value";
+
+const PRIVATE = [
+  "@example.com",
+  "sk-the-api-key-itself",
+  "acct-secret-id",
+  "/data/auths/",
+  KEY,
+];
+
+export const assertNothingPrivate = (text: string) => {
+  for (const fragment of PRIVATE) {
+    assert.equal(text.includes(fragment), false, `${fragment} leaked`);
+  }
+};
+
+export const tagOf = async (answer: Promise<{ readonly _tag: string }>) => {
+  const result = await answer;
+  return result._tag;
+};
 
 export interface Seen {
   readonly authorization: string | undefined;
@@ -47,7 +99,10 @@ const jsonBody = (body: { readonly _tag: string }): unknown =>
     ? JSON.parse(new TextDecoder().decode(body.body))
     : undefined;
 
-/** An answer by path under /v0/management/: a status, a JSON body, headers; or a broken connection. */
+/**
+ * An answer by path under /v0/management/ or by
+ * `<METHOD> <path>` for one method only: a status, a JSON body, headers; or a broken connection.
+ */
 export type Answer =
   | {
       readonly status?: number;
@@ -74,19 +129,37 @@ export const harness = (
   answers: Readonly<Record<string, Answer>>,
   options: {
     readonly instances?: readonly Instance[];
+    readonly destinations?: Effect.Success<typeof AllowedDestinations>;
+    readonly balance?: Partial<BalanceValues>;
+    readonly state?: MemoryState;
+    readonly respond?: (request: Seen) => Answer | undefined;
+    readonly ruleFailure?: { readonly code: string; readonly message: string };
+    readonly balanceTriggers?: BalanceTriggers["Service"];
+    readonly ruleVendors?: readonly SharesOfVendor[];
+    readonly secret?: (ref: string) => string;
+    readonly history?: Partial<typeof historyDefaults & { timeZone: string }>;
+    readonly historyFile?: string;
+    readonly balanceRules?: readonly string[];
+    readonly startHistory?: boolean;
+    readonly now?: () => number;
   } = {}
 ) => {
   const seen: Seen[] = [];
   const events: WideEvent[] = [];
   let resolves = 0;
   const client = HttpClient.make((request, url) => {
-    seen.push({
+    const received = {
       authorization: request.headers.authorization,
       body: jsonBody(request.body),
       method: request.method,
       url,
-    });
-    const answer = answers[url.pathname.replace("/v0/management/", "")];
+    };
+    seen.push(received);
+    const path = url.pathname.replace("/v0/management/", "");
+    const answer =
+      options.respond?.(received) ??
+      answers[`${request.method} ${path}`] ??
+      answers[path];
     if (answer === "unreachable") {
       return Effect.fail(
         new HttpClientError.HttpClientError({
@@ -100,7 +173,19 @@ export const harness = (
     });
     return Effect.succeed(HttpClientResponse.fromWeb(request, response));
   });
-  const layer = serve(
+  const config = {
+    ...historyDefaults,
+    timeZone: "UTC",
+    ...options.history,
+    balance: { ...balanceDefaults, ...options.balance },
+    connectSeconds: 10,
+    instances: options.instances ?? [instance],
+    listen: "",
+    requestSeconds: 5,
+    streamIdleSeconds: 120,
+    streamTotalMinutes: 25,
+  };
+  const functions = serve(
     statusLive,
     accountsListLive,
     modelsListLive,
@@ -111,31 +196,114 @@ export const harness = (
     signInFinishLive,
     signInStatusLive,
     signInCancelLive,
+    balanceSharesLive,
+    ...(options.balance?.rule === undefined || options.ruleVendors === undefined
+      ? []
+      : [
+          implement({ ...balanceShares, id: options.balance.rule }, () =>
+            Effect.succeed({ vendors: options.ruleVendors ?? [] })
+          ),
+        ]),
+    balanceExplainLive,
+    balanceRunLive,
+    historyStatusLive,
+    historySyncLive,
+    usageAccountsLive,
+    usageForecastLive,
+    usageOverviewLive,
+    usageSeriesLive,
     implement(resolve, ({ ref }) =>
       Effect.sync(() => {
         resolves += 1;
-        return { name: ref, value: KEY };
+        return { name: ref, value: options.secret?.(ref) ?? KEY };
       })
     )
-  ).pipe(
-    Layer.provide(ManagementKeys.layer),
-    Layer.provide(Layer.succeed(HttpClient.HttpClient)(client)),
-    Layer.provide(
-      settings.of({
-        connectSeconds: 10,
-        instances: options.instances ?? [instance],
-        listen: "",
-        requestSeconds: 5,
-        streamIdleSeconds: 120,
-        streamTotalMinutes: 25,
+  );
+  const stateOptions: Mutable<NonNullable<Parameters<typeof testLayer>[0]>> =
+    {};
+  if (options.state !== undefined) {
+    stateOptions.state = options.state;
+  }
+  const allowed =
+    options.destinations ??
+    new Map(
+      config.instances.map(({ name, url, managementKey, history }) => {
+        const management = {
+          origin: new URL(url).origin,
+          secrets: [managementKey.slice("secret://".length)],
+        };
+        if (history !== undefined) {
+          return [
+            name,
+            {
+              management,
+              history: {
+                origin: new URL(history.url).origin,
+                secrets: [history.adminKey.slice("secret://".length)],
+              },
+            },
+          ];
+        }
+        return [name, { management }];
       })
+    );
+  const layer = (
+    options.startHistory === true
+      ? historyStartupLayer.pipe(Layer.provide(functions))
+      : functions
+  ).pipe(
+    Layer.provide(HistoryJobs.layer),
+    Layer.provide(
+      Layer.succeed(HistoryIdKey)(Redacted.make(Buffer.alloc(32, 1)))
     ),
+    Layer.provide(Layer.succeed(AllowedDestinations)(allowed)),
+    Layer.provide(
+      Layer.succeed(HistoryFile)(options.historyFile ?? ":memory:")
+    ),
+    Layer.provide(
+      Layer.succeed(BalanceRules)(
+        new Set(
+          options.balanceRules ?? [
+            SHARES_ID,
+            ...(options.balance?.rule === undefined
+              ? []
+              : [options.balance.rule]),
+          ]
+        )
+      )
+    ),
+    Layer.provide(
+      Layer.succeed(BalanceTriggers)(
+        options.balanceTriggers ?? {
+          nudge: () => Effect.void,
+          request: () => Effect.void,
+        }
+      )
+    ),
+    Layer.provide(balanceStoreLayer),
+    Layer.provide(ManagementKeys.layer),
+    Layer.provide(Layer.succeed(AccountEmails)(new Map())),
+    Layer.provide(Layer.succeed(HttpClient.HttpClient)(client)),
+    Layer.provide(settings.of(config)),
     Layer.provideMerge(
       testLayer({
+        ...stateOptions,
+        intercept: ({ functionId }, proceed) =>
+          functionId === options.balance?.rule &&
+          options.ruleFailure !== undefined
+            ? Effect.fail(
+                new CallFailed({ functionId, ...options.ruleFailure })
+              )
+            : proceed,
         onEvent: (event) => {
           events.push(event);
         },
       })
+    ),
+    Layer.provide(
+      Layer.effectDiscard(
+        Effect.suspend(() => TestClock.setTime(options.now?.() ?? FIXTURE_NOW))
+      ).pipe(Layer.provideMerge(TestClock.layer()))
     )
   );
   /** Runs calls against one worker, so state such as a refused key carries from one to the next. */

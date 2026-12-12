@@ -9,9 +9,17 @@ import { Effect, Layer } from "effect";
 import type { WideEvent } from "evlog";
 import { serve, testLayer, waitFor } from "iii-effect";
 
+import type { TriggerKind } from "../src/balance-contract.ts";
+import { balanceDefaults } from "../src/balance-settings.ts";
+import { BalanceTriggers } from "../src/balance-triggers.ts";
+import {
+  AllowedDestinations,
+  decodeDestinations,
+} from "../src/destinations.ts";
 import { frontDoorLayer } from "../src/front-door.ts";
 import { settings } from "../src/settings.ts";
 import { conversation, turnLive } from "../src/turns.ts";
+import { historyDefaults } from "../src/usage/history-settings.ts";
 
 const listenOn = async (server: Server) => {
   server.listen(0, "127.0.0.1");
@@ -39,39 +47,140 @@ const get = async (port: number, path: string) => {
   return res.statusCode;
 };
 
+const doorSettings = (port: number, proxyPort: number) =>
+  settings.of({
+    ...historyDefaults,
+    timeZone: "UTC",
+    balance: balanceDefaults,
+    connectSeconds: 5,
+    instances: [
+      {
+        labels: {},
+        managementKey: "secret://UNUSED",
+        name: "main",
+        url: "https://management.example.com",
+        trafficUrl: `http://127.0.0.1:${proxyPort}`,
+      },
+    ],
+    listen: `127.0.0.1:${port}`,
+    requestSeconds: 5,
+    streamIdleSeconds: 60,
+    streamTotalMinutes: 25,
+  });
+
+await test("HTTP and WebSocket client keys stay at the front door when the traffic origin is denied", async () => {
+  let forwarded = 0;
+  const proxy = createServer((_req, res) => {
+    forwarded += 1;
+    res.writeHead(200).end();
+  });
+  proxy.on("upgrade", (_req, socket) => {
+    forwarded += 1;
+    socket.destroy();
+  });
+  const proxyPort = await listenOn(proxy);
+  const port = await freePort();
+  const target = `http://127.0.0.1:${port}/v1/models`;
+  const worker = frontDoorLayer.pipe(
+    Layer.provide(
+      Layer.succeed(AllowedDestinations)(
+        decodeDestinations(
+          '{"main":{"trafficOrigin":"https://proxy.example.com"}}'
+        )
+      )
+    ),
+    Layer.provide(doorSettings(port, proxyPort)),
+    Layer.provide(testLayer())
+  );
+  try {
+    await Effect.runPromise(
+      Effect.gen(function* blocked() {
+        yield* Layer.build(worker);
+        yield* waitFor(
+          "the front door to refuse traffic",
+          Effect.promise(
+            async () => (await get(port, "/v1/models").catch(() => 0)) === 503
+          )
+        );
+        const answer = yield* Effect.promise(async () => {
+          const response = await fetch(target, {
+            headers: { authorization: "Bearer fixture-client-key" },
+          });
+          assert.equal(response.status, 503);
+          return await response.text();
+        });
+        assert.match(
+          answer,
+          /"error":\{"_tag":"DestinationNotAllowed","field":"trafficUrl","instance":"main"/u
+        );
+        const upgrade = yield* Effect.promise(async () => {
+          const client = connect(port, "127.0.0.1");
+          const data: Buffer[] = [];
+          client.on("data", (chunk: Buffer) => {
+            data.push(chunk);
+          });
+          client.write(
+            "GET /v1/responses HTTP/1.1\r\nHost: door\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nAuthorization: Bearer fixture-client-key\r\n\r\n"
+          );
+          await once(client, "end");
+          client.destroy();
+          return Buffer.concat(data).toString();
+        });
+        assert.match(upgrade, /^HTTP\/1\.1 503 /u);
+        assert.match(upgrade, /"field":"trafficUrl"/u);
+        assert.equal(forwarded, 0);
+      }).pipe(Effect.scoped)
+    );
+  } finally {
+    proxy.closeAllConnections();
+    proxy.close();
+  }
+});
+
 await test("the front door relays on its listen address, and shutting down does not wait on an open WebSocket", async () => {
+  const switchStart = "HTTP/1.1 1";
+  const switchEnd =
+    "01 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n";
+  let finishSwitch: (() => void) | undefined;
   const proxy = createServer((_req, res) => {
     res.writeHead(200, { "content-type": "application/json" });
     res.end('{"data":[]}');
   });
-  proxy.on("upgrade", (_req, socket) => {
-    socket.write(
-      "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n"
-    );
+  proxy.on("upgrade", (req, socket) => {
+    if (req.headers["x-fixture-split"] === "yes") {
+      finishSwitch = () => {
+        socket.write(switchEnd);
+      };
+      socket.write(switchStart);
+    } else {
+      socket.write(switchStart + switchEnd);
+    }
     socket.pipe(socket);
   });
   const proxyPort = await listenOn(proxy);
   const port = await freePort();
   const events: WideEvent[] = [];
+  const nudges: [string, TriggerKind][] = [];
+  const triggers = Layer.succeed(BalanceTriggers)({
+    nudge: (instance, trigger) =>
+      Effect.sync(() => {
+        nudges.push([instance, trigger]);
+      }),
+    request: () => Effect.void,
+  });
   const worker = Layer.mergeAll(serve(turnLive), frontDoorLayer).pipe(
     Layer.provide(conversation.layer),
+    Layer.provide(triggers),
     Layer.provide(
-      settings.of({
-        connectSeconds: 5,
-        instances: [
-          {
-            labels: {},
-            managementKey: "secret://UNUSED",
-            name: "main",
-            url: `http://127.0.0.1:${proxyPort}`,
-          },
-        ],
-        listen: `127.0.0.1:${port}`,
-        requestSeconds: 5,
-        streamIdleSeconds: 60,
-        streamTotalMinutes: 25,
-      })
+      Layer.succeed(AllowedDestinations)(
+        decodeDestinations(
+          JSON.stringify({
+            main: { trafficOrigin: `http://127.0.0.1:${proxyPort}` },
+          })
+        )
+      )
     ),
+    Layer.provide(doorSettings(port, proxyPort)),
     Layer.provideMerge(
       testLayer({
         onEvent: (event) => {
@@ -107,9 +216,40 @@ await test("the front door relays on its listen address, and shutting down does 
           yield* waitFor("the WebSocket switched", () =>
             received.startsWith("HTTP/1.1 101")
           );
-          yield* waitFor("the turn of the model listing", () =>
-            events.some((event) => event.action === "gateway::turn")
+          const finished = socket(port, "127.0.0.1");
+          finished.write(
+            "GET /v1/responses HTTP/1.1\r\nHost: door\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nX-Fixture-Split: yes\r\n\r\n"
           );
+          let answer = "";
+          finished.on("data", (chunk: Buffer) => {
+            answer += chunk.toString();
+          });
+          yield* waitFor(
+            "the first chunk of the status line",
+            () => answer === switchStart
+          );
+          assert.ok(finishSwitch);
+          finishSwitch();
+          yield* waitFor(
+            "the second WebSocket switched",
+            () => answer === switchStart + switchEnd
+          );
+          finished.end();
+          yield* waitFor(
+            "the completed WebSocket turn",
+            () =>
+              events.length >= 2 &&
+              events.some(
+                (event) =>
+                  event.action === "gateway::turn" &&
+                  JSON.stringify(event).includes('"websocket":true')
+              )
+          );
+          yield* waitFor(
+            "the WebSocket turn's balancing nudge",
+            () => nudges.length > 0
+          );
+          assert.deepEqual(nudges, [["main", "turn"]]);
         })
       )
     );

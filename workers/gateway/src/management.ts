@@ -12,9 +12,10 @@ import {
   Schema,
   Semaphore,
 } from "effect";
-import { HttpClient, HttpClientRequest } from "effect/http";
+import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 import { resolveSecret } from "iii-effect-adapters/secrets";
 
+import { findInstance, requireKeyDestination } from "./destinations.ts";
 import {
   InstanceUnreachable,
   KeyUnavailable,
@@ -23,7 +24,6 @@ import {
   UnknownInstance,
 } from "./failures.ts";
 import { readError } from "./fields.ts";
-import type { Instance } from "./settings.ts";
 import { settings } from "./settings.ts";
 
 const REFUSED_MINUTES = 30;
@@ -108,7 +108,7 @@ export class ManagementKeys extends Context.Service<
 
 /** The base every path is added to: the configured address, without a management path of its own. */
 const managementBase = (url: string) =>
-  `${url.replace(/\/+$/u, "").replace(/\/v0\/management$/u, "")}/v0/management/`;
+  `${new URL(url).href.replace(/\/+$/u, "").replace(/\/v0\/management$/u, "")}/v0/management/`;
 
 /** A transport failure as its kind and code (ENOTFOUND, a certificate error), never with the address. */
 const transportReason = (reason: {
@@ -137,16 +137,19 @@ const transportReason = (reason: {
 export const connect = (name: string | undefined) =>
   Effect.gen(function* connectInstance() {
     const { instances, requestSeconds } = yield* settings.get;
-    const instance: Instance | undefined =
-      name === undefined
-        ? instances[0]
-        : instances.find((candidate) => candidate.name === name);
+    const instance = findInstance(instances, name);
     if (instance === undefined) {
       return yield* new UnknownInstance({
         instance: name ?? "",
         known: instances.map((candidate) => candidate.name),
       });
     }
+    yield* requireKeyDestination(
+      instance.name,
+      "management",
+      instance.url,
+      instance.managementKey
+    );
     const keys = yield* ManagementKeys;
     const client = yield* HttpClient.HttpClient;
     const key = yield* resolveSecret(instance.managementKey).pipe(
@@ -168,8 +171,7 @@ export const connect = (name: string | undefined) =>
     const send = (
       method: Method,
       path: string,
-      query: Readonly<Record<string, string>>,
-      body: unknown
+      { body, query = {} }: RequestOptions
     ) =>
       client
         .execute(
@@ -192,6 +194,9 @@ export const connect = (name: string | undefined) =>
           )
         )
         .pipe(
+          Effect.provideService(FetchHttpClient.RequestInit, {
+            redirect: "error",
+          }),
           // One limit for the whole answer: the headers and the body.
           Effect.flatMap((response) =>
             response.text.pipe(
@@ -218,13 +223,13 @@ export const connect = (name: string | undefined) =>
       method: Method,
       path: string,
       schema: Schema.Decoder<A>,
-      { body, query = {} }: RequestOptions = {}
+      options: RequestOptions = {}
     ) =>
       Effect.gen(function* requestManagement() {
         const { headers, status, text } = yield* keys.guard(
           instance.name,
           value,
-          send(method, path, query, body)
+          send(method, path, options)
         );
         const reason = readError(text) ?? "no reason given";
         if (status === 401 || status === 403) {

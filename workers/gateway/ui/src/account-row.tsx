@@ -1,8 +1,9 @@
-// One account: its name, plan and state, each limit window as a thin meter, its pauses and the
-// vendor's last refusal, and what can be done with it.
 import { Button } from "@iii-dev/console-ui";
 import { Power, PowerOff, RotateCw, Trash2 } from "lucide-react";
 
+// One account: its name, plan and state, each limit window as a thin meter, its pauses and the
+// vendor's last refusal, and what can be done with it.
+import { accountName } from "./account-name.ts";
 import { accountState, modelCooldowns } from "./account-state.ts";
 import type { AccountState, Tone } from "./account-state.ts";
 import { InlineError, Meter, ToneChip } from "./bits.tsx";
@@ -68,7 +69,7 @@ const WindowLine = ({
     <div className="gateway-ui-window">
       <span className="gateway-ui-window-name">{label}</span>
       {isHeld(window, now) && share !== null ? (
-        <Meter label={`${account.label} ${label} left`} share={share} />
+        <Meter label={`${accountName(account)} ${label} left`} share={share} />
       ) : (
         <span aria-hidden="true" className="gateway-ui-meter" />
       )}
@@ -168,13 +169,15 @@ export const AccountRow = ({
   const { windows } = account.limits;
   return (
     <li
-      aria-label={account.label}
+      aria-label={accountName(account)}
       className="gateway-ui-account"
       data-state={state.kind}
     >
       <div className="gateway-ui-account-head">
         <div className="gateway-ui-cell">
-          <span className="gateway-ui-account-name">{account.label}</span>
+          <span className="gateway-ui-account-name">
+            {accountName(account)}
+          </span>
           {account.plan !== undefined && (
             <span className="gateway-ui-quiet">{planName(account.plan)}</span>
           )}

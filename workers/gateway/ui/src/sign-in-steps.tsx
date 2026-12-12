@@ -3,6 +3,7 @@
 // the page checks with the proxy until it is done.
 import { Button, Input } from "@iii-dev/console-ui";
 import { useCopyFlash } from "@iii-dev/console-ui/hooks";
+import { useAtom } from "iii-effect-ui/react";
 import { Check, Copy, ExternalLink } from "lucide-react";
 import type { ReactNode, Ref } from "react";
 
@@ -10,7 +11,8 @@ import { InlineError } from "./bits.tsx";
 import { providerName } from "./format.ts";
 import { AUTO_CHECKS } from "./sign-in-flow.ts";
 import type { SignInFlow } from "./sign-in-flow.ts";
-import type { SignIn } from "./use-sign-in.ts";
+import { signInAddress } from "./state.ts";
+import type { SignIn } from "./state.ts";
 
 type Open = Extract<SignInFlow, { phase: "open" }>;
 type Waiting = Extract<SignInFlow, { phase: "waiting" }>;
@@ -56,49 +58,52 @@ export const OpenStep = ({
   flow: Open;
   signIn: SignIn;
   linkRef: Ref<HTMLAnchorElement>;
-}) => (
-  <form
-    className="gateway-ui-steps"
-    onSubmit={(event) => {
-      event.preventDefault();
-      signIn.finish();
-    }}
-  >
-    <ol>
-      <li>
-        <p>
-          Open the sign-in page and sign in to {providerName(flow.provider)}.
-        </p>
-        <SignInLink linkRef={linkRef} url={flow.url} />
-      </li>
-      <li>
-        <p>
-          After you sign in, the browser lands on a page that may not load: an
-          address on <code>localhost</code> or <code>127.0.0.1</code>. That's
-          expected. Copy the whole address from the address bar and paste it
-          here. When this machine runs the proxy, it may finish on its own: this
-          page checks every few seconds.
-        </p>
-        <label className="gateway-ui-field">
-          <span className="gateway-ui-quiet">Address of that page</span>
-          <Input
-            autoComplete="off"
-            disabled={flow.busy}
-            onChange={signIn.setAddress}
-            placeholder="http://localhost:…/callback?code=… or http://127.0.0.1:…"
-            spellCheck={false}
-            value={flow.address}
-          />
-        </label>
-      </li>
-    </ol>
-    <Actions error={flow.error} signIn={signIn}>
-      <Button disabled={flow.busy} size="sm" type="submit" variant="primary">
-        {flow.busy ? "Finishing…" : "Finish"}
-      </Button>
-    </Actions>
-  </form>
-);
+}) => {
+  const [address, setAddress] = useAtom(signInAddress);
+  return (
+    <form
+      className="gateway-ui-steps"
+      onSubmit={(event) => {
+        event.preventDefault();
+        signIn.finish();
+      }}
+    >
+      <ol>
+        <li>
+          <p>
+            Open the sign-in page and sign in to {providerName(flow.provider)}.
+          </p>
+          <SignInLink linkRef={linkRef} url={flow.url} />
+        </li>
+        <li>
+          <p>
+            After you sign in, the browser lands on a page that may not load: an
+            address on <code>localhost</code> or <code>127.0.0.1</code>. That's
+            expected. Copy the whole address from the address bar and paste it
+            here. When this machine runs the proxy, it may finish on its own:
+            this page checks every few seconds.
+          </p>
+          <label className="gateway-ui-field">
+            <span className="gateway-ui-quiet">Address of that page</span>
+            <Input
+              autoComplete="off"
+              disabled={flow.busy}
+              onChange={setAddress}
+              placeholder="http://localhost:…/callback?code=… or http://127.0.0.1:…"
+              spellCheck={false}
+              value={address}
+            />
+          </label>
+        </li>
+      </ol>
+      <Actions error={flow.error} signIn={signIn}>
+        <Button disabled={flow.busy} size="sm" type="submit" variant="primary">
+          {flow.busy ? "Finishing…" : "Finish"}
+        </Button>
+      </Actions>
+    </form>
+  );
+};
 
 const DeviceCode = ({ code }: { code: string }) => {
   const { state, copy } = useCopyFlash(code);

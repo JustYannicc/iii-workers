@@ -1,0 +1,50 @@
+[data-iii-ui="gateway"] .pool-month-card {
+  display: grid;
+  gap: 2px;
+  border-radius: var(--radius-pool-lg);
+  border-style: solid;
+  border-width: 1px;
+  background-color: var(--pool-bg);
+  padding-inline: 16px;
+  padding-block: 14px;
+}
+
+[data-iii-ui="gateway"] .pool-month-amount {
+  font-size: 24px;
+  line-height: 32px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+
+[data-iii-ui="gateway"] .pool-month-track {
+  margin-top: 8px;
+  height: 6px;
+  overflow: hidden;
+  border-radius: 9999px;
+  background-color: var(--pool-accent);
+}
+
+[data-iii-ui="gateway"] .pool-month-fill {
+  display: block;
+  height: 100%;
+  border-radius: 9999px;
+  background-color: color-mix(in oklab, var(--pool-fg) 85%, transparent);
+}
+
+[data-iii-ui="gateway"] .pool-month-status {
+  display: grid;
+  gap: 4px;
+  font-size: 12px;
+  line-height: 16px;
+  text-wrap: pretty;
+  color: var(--pool-quiet);
+}
+
+[data-iii-ui="gateway"] .pool-month-note {
+  margin-top: 6px;
+  font-size: 12px;
+  line-height: 16px;
+  text-wrap: pretty;
+  color: var(--pool-quiet);
+}

@@ -1,0 +1,250 @@
+/* oxlint-disable complexity -- preserve the verdict order from the pool page. */
+import type {
+  CapacityForecast,
+  PoolCapacityHistory,
+} from "../../../src/history-contract.ts";
+import { whenText as formatWhen } from "../format.ts";
+import { runningLowVerdict } from "../verdict.ts";
+import { notEnoughUseText, refusalText, waitingFor } from "./enough-history.ts";
+import type { DisplayFormat } from "./moments.ts";
+import type { Result, PoolUsageSummaryResult } from "./pool-types.ts";
+import { formatShare, plural } from "./summary-format.ts";
+import { forecastFor } from "./summary-insights.ts";
+
+// The verdict in each lab's row of "Do we have enough accounts?". It is read from the capacity
+// forecast, the current readings, and the usage forecast's "too little use" rule.
+
+const weekSeconds = 604_800;
+const fiveHourSeconds = 18_000;
+const hourMs = 3_600_000;
+const dayMs = 24 * hourMs;
+
+export type VerdictChip =
+  | "Tight"
+  | "Running low"
+  | "Covered"
+  | "Learning"
+  | "Not enough use"
+  | "Unavailable";
+
+export interface LabVerdict {
+  readonly chip: VerdictChip;
+  readonly tone: "ok" | "warn" | "muted";
+  /** The bold first sentence beside the chip, when there is one to say. */
+  readonly title: string | null;
+  readonly text: string;
+}
+
+/** What the weekly figure knows: a share over the accounts it counts, and how many it can't. */
+export interface WeeklyFacts {
+  readonly left: number;
+  readonly of: number;
+  readonly share: number;
+  readonly resetAt: string | null;
+  /** Serving accounts with no weekly reading since their window last reset. */
+  readonly unread: number;
+}
+
+const forecastsOf = (
+  history: PoolCapacityHistory,
+  lab: string,
+  seconds: number
+) =>
+  history.forecasts.filter(
+    (entry) => entry.provider === lab && entry.windowSeconds === seconds
+  );
+
+const horizonDays = (forecast: CapacityForecast, to: number) => {
+  const last = forecast.points.at(-1);
+  return last === undefined
+    ? null
+    : Math.max(1, Math.round((last.at + hourMs - to) / dayMs));
+};
+
+/**
+ * - Tight: a forecast projects a run-out, or every serving account read 0 left this week.
+ * - Covered: every weekly forecast for the lab is estimated and projects no run-out.
+ * - Not enough use: no estimate, and the usage forecast says the lab is too little used.
+ * - Unavailable: a forecast exists but its own state says an input is missing, the limits
+ *   couldn't be read at all, or accounts that couldn't be read could still decide the answer.
+ * - Learning: too few completed weeks yet, with how many more.
+ */
+export const labVerdict = function labVerdict(input: {
+  lab: string;
+  /** The lab's product name for the history sentence, e.g. "Claude". */
+  name: string;
+  weekly: WeeklyFacts | null;
+  readings?: Parameters<typeof runningLowVerdict>[0];
+  capacity: Result<PoolCapacityHistory> | undefined;
+  summary: PoolUsageSummaryResult | undefined;
+  display: DisplayFormat;
+  /** The usage read failed, so no capacity read will follow it. */
+  failed: boolean;
+  /** The page's clock: a run-out already past is the last reading's expectation, not a fact. */
+  now: number;
+  /**
+   * Serving accounts withheld on this load because a read it needed failed. They may well have
+   * room, so no answer that rests on their figures can be given for this load.
+   */
+  unreadable?: number;
+  /** Serving accounts with no weekly reading, failed reads among them, when `weekly` is null. */
+  unread?: number;
+}): LabVerdict | null {
+  const { lab, weekly, capacity, summary } = input;
+  const whenText = (at: string | number) => formatWhen(at, input.display);
+  const unreadable = input.unreadable ?? 0;
+  const unread = weekly?.unread ?? input.unread ?? unreadable;
+  // No "just now": nothing re-reads on a timer, so this can stay on screen long after the check.
+  const lost =
+    unreadable === 0
+      ? null
+      : `${plural(unreadable, "account", "accounts")} couldn't be read on the last check`;
+  const history = refusalText(summary, lab, input.name);
+  const withHistory = (text: string) =>
+    [text, lost === null ? null : `${lost}.`, history]
+      .filter((part): part is string => part !== null && part !== "")
+      .join(" ");
+  // Only "every serving account read 0 left" rests on the figures this page reads. Every other
+  // answer is the pool's forecast, made from the pool's own readings, which this viewer's reads
+  // never change. So failed reads leave the answer unknown while that one could still be it
+  // (nothing else is unread, and every serving account that was read has 0 left), unless the
+  // forecast's own answer is Tight as well.
+  const unknown: LabVerdict | null =
+    unreadable > 0 &&
+    unread === unreadable &&
+    (weekly === null || weekly.left === 0)
+      ? {
+          chip: "Unavailable",
+          tone: "muted",
+          title: null,
+          text: [`${lost}, so ${input.name}'s answer isn't known.`, history]
+            .filter((part): part is string => part !== null)
+            .join(" "),
+        }
+      : null;
+  if (
+    weekly !== null &&
+    weekly.unread === 0 &&
+    weekly.of > 0 &&
+    weekly.left === 0
+  ) {
+    return {
+      chip: "Tight",
+      tone: "warn",
+      title: "Weekly limit used up.",
+      text: withHistory(
+        weekly.resetAt === null ? "" : `Back ${whenText(weekly.resetAt)}.`
+      ),
+    };
+  }
+  if (input.readings !== undefined) {
+    const warning = runningLowVerdict(input.readings, whenText);
+    if (warning !== null) {
+      return warning;
+    }
+  }
+  const limitsUnread: LabVerdict = {
+    chip: "Unavailable",
+    tone: "muted",
+    title: null,
+    text: "Limits couldn't be read just now.",
+  };
+  if (capacity === undefined) {
+    return input.failed ? (unknown ?? limitsUnread) : null;
+  }
+  if (!capacity.ok) {
+    // Only the forecast failed: the limits were read, so say what they show and leave the
+    // forecast's answer out, instead of claiming the limits could not be read.
+    if (unknown === null && weekly !== null && unreadable === 0) {
+      return {
+        chip: "Unavailable",
+        tone: "muted",
+        title: `${formatShare(weekly.share)} of the weekly limit left.`,
+        text: withHistory("The forecast couldn't be worked out just now."),
+      };
+    }
+    return unknown ?? limitsUnread;
+  }
+  // A lab-wide share would rest on the accounts that couldn't be read.
+  const left =
+    weekly === null || unreadable > 0
+      ? null
+      : `${formatShare(weekly.share)} of the weekly limit left.`;
+  const week = forecastsOf(capacity.value, lab, weekSeconds);
+  const short = forecastsOf(capacity.value, lab, fiveHourSeconds);
+  const [runOut] = [...week, ...short]
+    .flatMap((entry) =>
+      entry.status === "estimated" && entry.runsOutAt !== null
+        ? [
+            {
+              at: entry.runsOutAt,
+              fiveHour: entry.windowSeconds === fiveHourSeconds,
+            },
+          ]
+        : []
+    )
+    .toSorted((a, b) => a.at - b.at);
+  if (runOut) {
+    const when = whenText(runOut.at);
+    const passed = runOut.at <= input.now;
+    const five = runOut.fiveHour;
+    return {
+      chip: "Tight",
+      tone: "warn",
+      title: left,
+      text: withHistory(
+        passed
+          ? `${five ? "The 5-hour limit was expected" : "Expected"} to run out ~${when} by the last reading; not confirmed.`
+          : `${five ? "The 5-hour limit is projected" : "Projected"} to run out ~${when}.`
+      ),
+    };
+  }
+  if (unknown !== null) {
+    return unknown;
+  }
+  const [firstWeekly] = week;
+  if (
+    firstWeekly !== undefined &&
+    week.every((entry) => entry.status === "estimated")
+  ) {
+    const days = horizonDays(firstWeekly, capacity.value.to);
+    return {
+      chip: "Covered",
+      tone: "ok",
+      title: left,
+      text: withHistory(
+        days === null
+          ? "No run-out projected."
+          : `No run-out projected in the next ${plural(days, "day", "days")}.`
+      ),
+    };
+  }
+  const usage = summary && forecastFor(summary.forecasts, lab, "requests");
+  if (
+    usage?.status === "unavailable" &&
+    usage.reason === "insufficient-use" &&
+    summary
+  ) {
+    return {
+      chip: "Not enough use",
+      tone: "muted",
+      title: null,
+      text: withHistory(notEnoughUseText(summary, lab)),
+    };
+  }
+  const waiting = waitingFor(week);
+  if (week.some((entry) => entry.status !== "learning")) {
+    return {
+      chip: "Unavailable",
+      tone: "muted",
+      title: null,
+      text: withHistory(waiting),
+    };
+  }
+  return {
+    chip: "Learning",
+    tone: "muted",
+    title: null,
+    text: withHistory(waiting),
+  };
+};
