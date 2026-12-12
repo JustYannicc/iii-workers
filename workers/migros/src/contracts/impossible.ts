@@ -3,8 +3,13 @@
 // NotPossible.
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
+import {
+  describeContract,
+  describeId,
+  NeedsPersonApproval,
+} from "person-approval/contract";
 
-import { account, readOnly } from "./shapes.ts";
+import { account, writes } from "./shapes.ts";
 
 export class NotPossible extends Schema.TaggedError<NotPossible>()(
   "NotPossible",
@@ -34,16 +39,23 @@ export const VOUCHER = {
 };
 
 export const redeemVoucher = defineFunction({
-  ...readOnly,
+  ...writes,
+  approvalDescribe: describeId({ id: "migros::cumulus::redeem" }),
   description: `Spends a Cumulus voucher on an order. Always fails with NotPossible: ${VOUCHER.reason}`,
-  error: NotPossible,
+  error: Schema.Union([NotPossible, NeedsPersonApproval]),
   id: "migros::cumulus::redeem",
   input: Schema.Struct({ account, voucher: Schema.NonEmptyString }),
+  onBehalf: "spends",
   output: Schema.Struct({ done: Schema.Boolean }),
+  refuses:
+    "Redeeming a voucher is not possible here: the shop takes one only in its own checkout pages",
 });
 
+export const describeRedeemVoucher = describeContract(redeemVoucher);
+
 export const paymentMethods = defineFunction({
-  ...readOnly,
+  ...writes,
+  onBehalf: "nobody_else",
   description: `Shows or changes the account's payment methods. Always fails with NotPossible: ${PAYMENT.reason}`,
   error: NotPossible,
   id: "migros::account::payment",
@@ -52,7 +64,8 @@ export const paymentMethods = defineFunction({
 });
 
 export const signIn = defineFunction({
-  ...readOnly,
+  ...writes,
+  onBehalf: "nobody_else",
   description: `Signs in to Migros, or changes the password or second factor. Always fails with NotPossible: ${SIGN_IN.reason}`,
   error: NotPossible,
   id: "migros::account::sign-in",

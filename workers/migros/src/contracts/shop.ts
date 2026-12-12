@@ -159,6 +159,7 @@ export const viewCart = defineFunction({
 });
 
 export const addToCart = defineFunction({
+  onBehalf: "nobody_else",
   ...writes,
   description:
     "Adds a product to the cart; a product already there gets the quantity added. Returns the cart.",
@@ -174,6 +175,7 @@ export const addToCart = defineFunction({
 });
 
 export const setInCart = defineFunction({
+  onBehalf: "nobody_else",
   ...writes,
   description:
     "Sets how many of a product the cart holds; 0 removes it. Returns the cart.",
@@ -188,6 +190,7 @@ export const setInCart = defineFunction({
 });
 
 export const removeFromCart = defineFunction({
+  onBehalf: "nobody_else",
   ...writes,
   description: "Removes a product from the cart. Returns the cart.",
   error: Failure,
@@ -197,6 +200,7 @@ export const removeFromCart = defineFunction({
 });
 
 export const substituteInCart = defineFunction({
+  onBehalf: "nobody_else",
   ...writes,
   description:
     "Sets what the shop does if a product in the cart is missing on the day: a similar one, nothing, or a named product. Returns the cart.",
@@ -207,6 +211,7 @@ export const substituteInCart = defineFunction({
 });
 
 export const listToCart = defineFunction({
+  onBehalf: "nobody_else",
   ...writes,
   description:
     'Puts every product of a shopping list in the cart, adding to what is there: "the usual" in one call. Returns the cart.',

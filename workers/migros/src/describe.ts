@@ -4,11 +4,19 @@
 import { implementDescription } from "person-approval";
 
 import {
+  describeCancelOrder,
   describeEditOrder,
   describePlaceOrder,
+  describeRedeemVoucher,
   describeReslotOrder,
 } from "./contracts.ts";
-import type { editOrder, placeOrder, reslotOrder } from "./contracts.ts";
+import type {
+  cancelOrder,
+  editOrder,
+  placeOrder,
+  redeemVoucher,
+  reslotOrder,
+} from "./contracts.ts";
 
 const chf = (centimes: number) => `CHF ${(centimes / 100).toFixed(2)}`;
 const accountOf = (account: string | undefined) =>
@@ -48,4 +56,16 @@ export const describeEditOrderLive = implementDescription(
       .join(", ");
     return `Change order ${input.order} of ${accountOf(input.account)}: ${changes}; new total ${chf(input.total)}`;
   }
+);
+
+export const describeCancelOrderLive = implementDescription(
+  describeCancelOrder,
+  (input: typeof cancelOrder.input.Type) =>
+    `Cancel order ${input.order} of ${accountOf(input.account)}; the shop refunds ${chf(input.total)}`
+);
+
+export const describeRedeemVoucherLive = implementDescription(
+  describeRedeemVoucher,
+  (input: typeof redeemVoucher.input.Type) =>
+    `Spend Cumulus voucher ${input.voucher} of ${accountOf(input.account)} (always refused: vouchers are spent in the shop's own checkout)`
 );

@@ -4,6 +4,7 @@
 // Its failures become this worker's own, so callers see one set whatever the route.
 import { Effect, Layer, Match, Option, Schema } from "effect";
 import type { IIIWorker } from "iii-effect";
+import type { json } from "web-sessions/contracts";
 
 import {
   NeedsAnotherRoute,
@@ -19,30 +20,29 @@ import { site } from "./site.ts";
 const NOT_RUNNING =
   "web-sessions, which makes the shop's own calls from a browser session it holds for the account; it is not answering on this engine.";
 
-/** As a visitor, or as the account (the default one when none is named). */
-const whom = (request: ShopRequest) => {
+type Asked = Omit<typeof json.input.Type, "site">;
+
+/** What the request asks web-sessions for: only the fields it gives, never one set to nothing. */
+const asked = (request: ShopRequest): Asked => {
+  let call: Asked = { method: request.method, path: request.path };
   if (request.guest) {
-    return { guest: true as const };
+    call = { ...call, guest: true };
+  } else if (request.account !== undefined) {
+    call = { ...call, account: request.account };
   }
-  return request.account === undefined ? {} : { account: request.account };
+  // The body as the JSON web-sessions takes; the shop's own calls never send anything else.
+  const body = Schema.decodeUnknownOption(Schema.Json)(request.body);
+  if (request.body !== undefined && Option.isSome(body)) {
+    call = { ...call, body: body.value };
+  }
+  if (request.origin !== undefined) {
+    call = { ...call, origin: request.origin };
+  }
+  if (request.query !== undefined) {
+    call = { ...call, query: { ...request.query } };
+  }
+  return call;
 };
-
-/** The body, as the JSON web-sessions takes; the shop's own calls never send anything else. */
-const bodyOf = (request: ShopRequest) =>
-  Option.match(Schema.decodeUnknownOption(Schema.Json)(request.body), {
-    onNone: () => ({}),
-    onSome: (body) => ({ body }),
-  });
-
-/** What the request asks web-sessions for, without a field it leaves out. */
-const asked = (request: ShopRequest) => ({
-  ...whom(request),
-  ...(request.body === undefined ? {} : bodyOf(request)),
-  method: request.method,
-  ...(request.origin === undefined ? {} : { origin: request.origin }),
-  path: request.path,
-  ...(request.query === undefined ? {} : { query: { ...request.query } }),
-});
 
 /** web-sessions' failure, as this worker's own. */
 const failureOf = (request: ShopRequest) =>
