@@ -118,14 +118,15 @@ export const signInsLive: Layer.Layer<SignIns, never, OAuth | Credentials> =
 
       const whoSignedIn = Effect.fnUntraced(function* whoSignedIn(
         service: Service,
-        accessToken: Redacted.Redacted
+        accessToken: Redacted.Redacted,
+        clientId: string
       ) {
         const refused = (detail: string) =>
           new SignInFailed({
             kind: "service",
             reason: `${service.name} accepted the sign-in but would not say who signed in (${detail}). Nothing was saved.`,
           });
-        const answer = yield* whoIs(service, accessToken).pipe(
+        const answer = yield* whoIs(service, accessToken, clientId).pipe(
           Effect.mapError(() => refused("no answer"))
         );
         if (Option.isNone(answer)) {
@@ -283,7 +284,11 @@ export const signInsLive: Layer.Layer<SignIns, never, OAuth | Credentials> =
               reason: `${suiteName(service)} was not connected: it was not given the access ${withheld.join(" and ")} need${withheld.length === 1 ? "s" : ""}. Try again and allow it.`,
             });
           }
-          const identity = yield* whoSignedIn(first, tokens.accessToken);
+          const identity = yield* whoSignedIn(
+            first,
+            tokens.accessToken,
+            attempt.clientId
+          );
 
           const suite = suiteOf(service);
           const name = suiteName(service);

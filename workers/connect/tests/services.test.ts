@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { Effect, Exit } from "effect";
+import { Deferred, Effect, Exit } from "effect";
 import { CurrentInvocation, implement, serve } from "iii-effect";
 
 import { confirmationOf, issuerOf, services } from "../src/accounts.ts";
@@ -20,6 +20,7 @@ import {
 } from "../src/service-owners.ts";
 import { listServicesLive, registerServiceLive } from "../src/services.ts";
 import { connect, makeWorld, open } from "./harness.ts";
+import type { Intercept } from "./harness.ts";
 import { startProvider } from "./provider.ts";
 
 const provider = await startProvider();
@@ -538,46 +539,117 @@ await test("a pin over a stored owner, once taken away, leaves the id to the wor
   assert.equal(exit.value.named.service, "chat");
 });
 
+/** The state scope a call to iii's state worker names. */
+const scopeOf = (payload: unknown) =>
+  typeof payload === "object" && payload !== null && "scope" in payload
+    ? String(payload.scope)
+    : "";
+
 await test("of two workers taking a new id at once, one owns it and the other is refused", async () => {
-  // Both read "no owner, no description" before either writes, as two registrations on a busy
-  // engine can: each registration reads its owner once and its description twice (the suite, and
-  // whether connect has seen the id), and those reads see nothing yet.
-  const hidden = new Map([
-    ["connect.service-owners", 2],
-    ["connect.services", 4],
-  ]);
-  const { close, run } = open(
-    makeWorld({}, (inner) => (functionId, payload) => {
-      const scope =
-        typeof payload === "object" && payload !== null && "scope" in payload
-          ? String(payload.scope)
-          : "";
-      const left = hidden.get(scope) ?? 0;
-      if (functionId === "state::get" && left > 0) {
-        hidden.set(scope, left - 1);
-        return { value: null };
+  // A busy engine: every call lets the other registration run first, and no owner is written
+  // until both registrations have read that there is none.
+  const OWNERS = "connect.service-owners";
+  const seen: string[] = [];
+  const bothRead = Effect.runSync(Deferred.make<true>());
+  let ownerReads = 0;
+  const intercept: Intercept = ({ functionId, payload }, proceed) =>
+    Effect.gen(function* busy() {
+      yield* Effect.yieldNow;
+      if (scopeOf(payload) !== OWNERS) {
+        return yield* proceed;
       }
-      return inner(functionId, payload);
-    })
-  );
+      if (functionId !== "state::get") {
+        yield* Deferred.await(bothRead).pipe(Effect.timeoutOption("2 seconds"));
+      }
+      seen.push(functionId);
+      const answer = yield* proceed;
+      if (functionId === "state::get") {
+        ownerReads += 1;
+        if (ownerReads === 2) {
+          yield* Deferred.succeed(bothRead, true);
+        }
+      }
+      return answer;
+    });
+  const { close, run } = open(makeWorld({}, intercept));
   const exit = await run(
-    Effect.gen(function* both() {
-      const a = yield* Effect.exit(
-        registerServiceLive.handler(chat).pipe(asWorker("chat-a"))
+    Effect.all(
+      ["chat-a", "chat-b"].map((worker) =>
+        Effect.exit(registerServiceLive.handler(chat).pipe(asWorker(worker)))
+      ),
+      { concurrency: "unbounded" }
+    )
+  );
+  await close();
+  assert.deepEqual(
+    seen.slice(0, 2),
+    ["state::get", "state::get"],
+    "both read that nobody owns it before either writes"
+  );
+  assert.ok(Exit.isSuccess(exit));
+  const won = exit.value.filter(Exit.isSuccess);
+  const lost = exit.value.filter(Exit.isFailure);
+  assert.equal(won.length, 1, "exactly one takes it");
+  assert.equal(lost.length, 1);
+  const [refused] = lost;
+  assert.ok(refused !== undefined);
+  assert.match(failure(refused).message, /belongs to the worker chat-[ab]\./u);
+});
+
+await test("a registration the engine names no worker for is refused, even for a new id", async () => {
+  const { close, run } = open(makeWorld());
+  const exit = await run(
+    Effect.exit(registerServiceLive.handler(chat).pipe(asWorker("")))
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit));
+  assert.match(failure(exit.value).message, /no worker name/u);
+});
+
+await test("an id with accounts and no owner goes only to the worker named exactly like it", async () => {
+  const feed: OAuthService = { ...chat, id: "chat-feed", name: "Chat feed" };
+  const { close, run } = open(makeWorld());
+  const exit = await run(
+    Effect.gen(function* exact() {
+      // Described before owners were kept, with an account.
+      yield* connect(provider, "main", feed);
+      const prefix = yield* Effect.exit(
+        registerServiceLive.handler(feed).pipe(asWorker("chat"))
       );
-      const b = yield* Effect.exit(
-        registerServiceLive.handler(chat).pipe(asWorker("chat-b"))
+      // Its description stays while nobody owns it; and the accounts that turned it on would keep
+      // it from looking new even without.
+      const removal = yield* Effect.exit(
+        removeServiceLive.handler({ service: "chat-feed" })
       );
-      return { a, b };
+      yield* services.remove("chat-feed");
+      const prefixAfter = yield* Effect.exit(
+        registerServiceLive.handler(feed).pipe(asWorker("chat"))
+      );
+      const strangerAfter = yield* Effect.exit(
+        registerServiceLive.handler(feed).pipe(asWorker("stranger"))
+      );
+      const named = yield* registerServiceLive
+        .handler(feed)
+        .pipe(asWorker("chat-feed"));
+      return { named, prefix, prefixAfter, removal, strangerAfter };
     })
   );
   await close();
   assert.ok(Exit.isSuccess(exit));
-  assert.ok(Exit.isSuccess(exit.value.a));
   assert.match(
-    failure(exit.value.b).message,
-    /belongs to the worker chat-a\./u
+    failure(exit.value.prefix).message,
+    /only a worker named exactly chat-feed/u
   );
+  assert.match(
+    failure(exit.value.prefixAfter).message,
+    /only a worker named exactly chat-feed/u
+  );
+  assert.match(failure(exit.value.removal).message, /was not removed/u);
+  assert.match(
+    failure(exit.value.strangerAfter).message,
+    /only a worker named exactly chat-feed/u
+  );
+  assert.equal(exit.value.named.service, "chat-feed");
 });
 
 await test("a call that names no worker may register a new id but owns nothing", async () => {
@@ -698,4 +770,56 @@ await test("when a pin goes, an id falls back to the worker named like it, not t
   assert.equal(pinsProblem('{"chat":"x"}'), undefined);
   assert.match(pinsProblem("{chat") ?? "", /not JSON/u);
   assert.match(pinsProblem("[1]") ?? "", /not a JSON object/u);
+});
+
+await test("a description nobody owns in a suite with accounts is kept, so its id never looks new", async () => {
+  const feed: OAuthService = {
+    ...chat,
+    id: "chat-feed",
+    name: "Chat feed",
+    suite: { id: chat.id, name: chat.name },
+  };
+  const { close, run } = open(makeWorld());
+  const exit = await run(
+    Effect.gen(function* kept() {
+      // The suite has an account; this service of it was never turned on.
+      yield* connect(provider, "main", chat);
+      yield* registerServiceLive.handler(feed);
+      const removal = yield* Effect.exit(
+        removeServiceLive.handler({ service: "chat-feed" })
+      );
+      // A pin lets its worker register the id, but stores no owner: the description stays.
+      const pin = { "chat-feed": "chat-feed-2" };
+      yield* registerServiceLive
+        .handler(feed)
+        .pipe(
+          asWorker("chat-feed-2"),
+          Effect.provideService(PinnedOwners, pin)
+        );
+      const pinnedRemoval = yield* Effect.exit(
+        removeServiceLive
+          .handler({ service: "chat-feed" })
+          .pipe(Effect.provideService(PinnedOwners, pin))
+      );
+      // The pin taken away.
+      const stranger = yield* Effect.exit(
+        registerServiceLive.handler(feed).pipe(asWorker("stranger"))
+      );
+      return { pinnedRemoval, removal, stranger };
+    })
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit));
+  assert.match(
+    failure(exit.value.removal).message,
+    /chat-feed has no owner and its suite has accounts/u
+  );
+  assert.match(
+    failure(exit.value.pinnedRemoval).message,
+    /chat-feed has no owner and its suite has accounts/u
+  );
+  assert.match(
+    failure(exit.value.stranger).message,
+    /only a worker named exactly chat-feed/u
+  );
 });

@@ -194,6 +194,18 @@ const asOk = (
     ? { headers: response.headers, status: 200, statusText: "OK" }
     : response;
 
+/**
+ * A token answer's scope as OAuth has it, a space-separated string, where a service sends a list
+ * (Twitch): the library refuses a list, and connect reads the granted scopes from the string.
+ */
+const spacedScope = (body: object): object => {
+  const scope: unknown = Reflect.get(body, "scope");
+  return Array.isArray(scope) &&
+    scope.every((each): each is string => typeof each === "string")
+    ? { ...body, scope: scope.join(" ") }
+    : body;
+};
+
 const tokenAnswer =
   (path: string | undefined) =>
   async (
@@ -201,18 +213,24 @@ const tokenAnswer =
     options: oauth.CustomFetchOptions<"POST", URLSearchParams>
   ) => {
     const response = await fetch(url, options);
-    const text = await response.text();
-    let body: unknown;
+    const read = await response.text();
+    let parsed: unknown;
     try {
-      body = JSON.parse(text);
+      parsed = JSON.parse(read);
     } catch {
-      return new Response(text, response);
+      return new Response(read, response);
     }
-    if (typeof body !== "object" || body === null) {
-      return new Response(text, response);
+    if (typeof parsed !== "object" || parsed === null) {
+      return new Response(read, response);
     }
-    const nested: unknown =
+    const body = spacedScope(parsed);
+    const text = body === parsed ? read : JSON.stringify(body);
+    const inside: unknown =
       path === undefined ? undefined : Reflect.get(body, path);
+    const nested: unknown =
+      typeof inside === "object" && inside !== null
+        ? spacedScope(inside)
+        : inside;
     const answered = asOk(response, body, nested);
     if (
       typeof nested === "object" &&

@@ -242,7 +242,7 @@ const attempt = Effect.fnUntraced(function* attempt(
     return;
   }
   const answer = yield* credentials.trial(service.value, trial).pipe(
-    Effect.flatMap((token) => whoIs(service.value, token)),
+    Effect.flatMap((token) => whoIs(service.value, token, trial.client_id)),
     Effect.option,
     Effect.map(Option.flatten)
   );
@@ -313,7 +313,9 @@ export const recoverKeys = Effect.fn("connect.recoverKeys")(
           status: "connected" as const,
         };
         const works = yield* credentials.trial(service.value, trial).pipe(
-          Effect.flatMap((token) => whoIs(service.value, token)),
+          Effect.flatMap((token) =>
+            whoIs(service.value, token, trial.client_id)
+          ),
           Effect.map(
             Option.match({
               // Nothing to ask: a key that can be read is as good as it gets.

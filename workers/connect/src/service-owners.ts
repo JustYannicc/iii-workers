@@ -5,10 +5,11 @@
 // addresses, and the next sign-in a person makes would go there. An id connect has never seen goes
 // to the first worker that registers it; one it already describes but nobody owns (registered
 // before owners were kept, or whose pin was taken away) only to a worker named for it: named
-// exactly like the id, or the id is its name and a dash and more (luma registers luma-feed). After
+// exactly like the id, or the id is its name and a dash and more (luma registers luma-feed), and
+// once accounts use it, only to the worker named exactly like it. After
 // that, another worker's registration is refused whether the owner runs or not, and so is
 // a call that names no worker; connect::services::remove forgets a description but never its
-// owner. Only whoever runs the engine moves an id to another worker (a worker renamed), by naming
+// owner, and keeps one nobody owns whose suite has accounts. Only whoever runs the engine moves an id to another worker (a worker renamed), by naming
 // it in CONNECT_SERVICE_OWNERS, the environment the server definition gives connect, which no
 // worker can write.
 //
@@ -20,9 +21,14 @@
 import { Context, Effect, Layer, Option, Schema } from "effect";
 import { call, CurrentInvocation, EvlogLogger, implement } from "iii-effect";
 
-import { accountsOf, services, suiteOf } from "./accounts.ts";
+import { accountsOf, onOf, services, suiteOf } from "./accounts.ts";
 import { workersList } from "./callees.ts";
-import { removeService, ServiceRejected, UnknownService } from "./contracts.ts";
+import {
+  removeService,
+  ServiceKept,
+  ServiceRejected,
+  UnknownService,
+} from "./contracts.ts";
 import type { Service } from "./contracts.ts";
 import { collection } from "./records.ts";
 
@@ -130,21 +136,47 @@ export const namedFor = (worker: string | undefined, id: string) =>
   worker !== undefined && (worker === id || id.startsWith(`${worker}-`));
 
 /**
+ * What connect already knows of an id: its description, and whether accounts use it (an account
+ * turned it on, or its suite has accounts). Removing a description keeps the accounts, so an id an
+ * account turned on is never new again.
+ */
+const seenBefore = Effect.fnUntraced(function* seenBefore(id: string) {
+  const described = yield* services.get(id);
+  const all = yield* accountsOf();
+  const withAccounts =
+    all.some((record) => onOf(record)[id] !== undefined) ||
+    (Option.isSome(described) &&
+      all.some((record) => record.service === suiteOf(described.value)));
+  return { described: Option.isSome(described), withAccounts };
+});
+
+/**
  * Let the calling worker register this service id. An id somebody owns (stored, or pinned by
  * whoever runs the engine) is that worker's alone. An id nobody owns yet but that connect already
  * describes (registered before owners were kept, or whose pin was taken away) goes only to a
  * worker named for it (namedFor), since a service worker is named for its service; any other
- * worker needs a pin. Only an id connect has never seen goes to the first worker that registers it.
- * A call that names no worker never owns anything, and may register only an id nobody owns that
- * connect has never seen.
+ * worker needs a pin; once it or its suite has accounts, only the worker named exactly like it. An
+ * account that has turned an id on counts as connect having seen it, even after its description
+ * was removed. Only an id connect has never seen goes to the first worker that registers it. A
+ * call the engine names no worker for is refused.
  */
 export const claim = Effect.fn("connect.claim")(function* claim(id: string) {
   // An empty name names no worker either.
-  const named = (yield* CurrentInvocation)?.caller?.worker;
+  const invocation = yield* CurrentInvocation;
+  const named = invocation?.caller?.worker;
   const caller = named === undefined || named === "" ? undefined : named;
-  const owner = yield* ownerOf(id);
   const pin =
     "Whoever runs the engine names its owner in CONNECT_SERVICE_OWNERS";
+  // On an engine every registration comes from a worker the engine names; one it names nobody for
+  // (a connection that never gave a name) could otherwise overwrite a named worker's description
+  // while that one is still taking the id. Only a handler run outside any invocation, as tests do,
+  // registers without a name, and owns nothing.
+  if (invocation !== undefined && caller === undefined) {
+    yield* new ServiceRejected({
+      reason: `${id} was registered by a connection with no worker name; a service is registered by its worker`,
+    });
+  }
+  const owner = yield* ownerOf(id);
   if (Option.isSome(owner)) {
     if (owner.value !== caller) {
       yield* new ServiceRejected({
@@ -158,7 +190,14 @@ export const claim = Effect.fn("connect.claim")(function* claim(id: string) {
     }
     return;
   }
-  const described = Option.isSome(yield* services.get(id));
+  const { described, withAccounts } = yield* seenBefore(id);
+  // An id with accounts goes only to the worker named exactly like it: a shorter name that begins
+  // it (google for google-contacts) must not take it first.
+  if (withAccounts && caller !== id) {
+    yield* new ServiceRejected({
+      reason: `${id} has accounts and no owner yet: only a worker named exactly ${id} may take it. ${pin}`,
+    });
+  }
   if (described && !namedFor(caller, id)) {
     yield* new ServiceRejected({
       reason: `${id} has no owner yet: only a worker named ${id}, or one whose name and a dash begin it, may take it. ${pin}`,
@@ -224,6 +263,17 @@ export const removeServiceLive = implement(removeService, ({ service }) =>
       return yield* new UnknownService({
         known: known.map((each) => each.id),
         service,
+      });
+    }
+    // Without its description an id nobody owns would look new, and the first worker to register
+    // it would own it: an id whose suite has accounts keeps its description until an owner is
+    // stored. A pin does not count: it keeps nothing once it is taken away.
+    if (
+      Option.isNone(yield* owners.get(service)) &&
+      (yield* seenBefore(service)).withAccounts
+    ) {
+      return yield* new ServiceKept({
+        reason: `${service} has no owner and its suite has accounts. Let the worker named ${service} register it, then remove it.`,
       });
     }
     yield* services.remove(service);
