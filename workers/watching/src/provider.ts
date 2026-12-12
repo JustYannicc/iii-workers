@@ -78,6 +78,7 @@ const make = (service: string) => {
       description: `Puts an item on one of the person's ${service} lists. The watching layer calls it.`,
       id: id("list-items::add"),
       input: Schema.Struct({ account, item_id: ItemId, list: listId }),
+      onBehalf: "nobody_else",
       output: Done,
     }),
     history: defineFunction({
@@ -155,6 +156,7 @@ const make = (service: string) => {
       description: `Takes an item off one of the person's ${service} lists. The watching layer calls it.`,
       id: id("list-items::remove"),
       input: Schema.Struct({ account, item_id: ItemId, list: listId }),
+      onBehalf: "nobody_else",
       output: Done,
     }),
     setProgress: defineFunction({
@@ -166,6 +168,7 @@ const make = (service: string) => {
         item_id: ItemId,
         position_seconds: Seconds,
       }),
+      onBehalf: "nobody_else",
       output: Done,
     }),
     setWatched: defineFunction({
@@ -177,6 +180,7 @@ const make = (service: string) => {
         item_id: ItemId,
         watched: Schema.Boolean,
       }),
+      onBehalf: "nobody_else",
       output: Done,
     }),
     version: defineFunction({
