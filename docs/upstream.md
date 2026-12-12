@@ -951,7 +951,7 @@ Status: **pr** to Effect-TS/effect (`Stream.toAsyncIterable`).
 
 Status: **filed** [Effect-TS/tsgo#1195](https://github.com/Effect-TS/tsgo/pull/1195), merged as `99d3616`.
 
-`processEnv` and `processEnvInEffect` in `@effect/tsgo` report every `process.env.X` access, writes included, although the message says "reads". A worker that keeps its payloads out of traces sets `process.env.III_DISABLE_TRACE_PAYLOADS ??= "1"` before its layer (`workers/sample-service/src/index.ts`), so it gets reported. The fix skips write targets and `delete` operands, in the Go rule and its Rust port. Once it ships, the rule can be turned on without a suppression on that line.
+`processEnv` and `processEnvInEffect` in `@effect/tsgo` report every `process.env.X` access, writes included, although the message says "reads". A worker that keeps its payloads out of traces imports `iii-effect/private`, which sets `process.env.III_DISABLE_TRACE_PAYLOADS = "1"` (`packages/iii-effect/src/private.ts`), so it gets reported. The fix skips write targets and `delete` operands, in the Go rule and its Rust port. Once it ships, the rule can be turned on without a suppression on that line.
 
 ### Say which tsrs build `effect-tsgo tsrs` runs
 

@@ -434,6 +434,7 @@ The session lives in iii's state worker (scope `sessions.<worker>.<name>`, with 
 | `iii-effect/contract` | What a contract needs and nothing that needs Node: `defineFunction`, `Facts`, `CallFailed`, `ObserveFailed` and the contract types. A worker's `src/contracts.ts` imports from here, so its console page, views and apps can import the worker's own contracts and call its functions with them. `pnpm check:worker` says when an import could move here; `node scripts/contract-imports.ts` moves it. |
 | `consolePage`, `uiContent`, `uiContentId`, `UiAssetMissing` | A worker's page in iii's console: `consolePage(new URL("../ui/dist/", import.meta.url))` serves what `ui/build.mjs` built through `<worker>::ui-content`, offered with one `ade::ui::asset` observer per file. The page itself is built with [`iii-effect-ui`](../iii-effect-ui/README.md). |
 | `iii-effect/client` | `call`, `observe`, `reconnects` and `IIIWorker`, with nothing that needs Node: a page provides its own `IIIWorker` (`iii-effect-ui` does, over iii's console) and calls functions exactly as a worker does. |
+| `iii-effect/private` | Imported first in a worker's `src/index.ts` (`import "iii-effect/private";`), it sets `III_DISABLE_TRACE_PAYLOADS=1` whatever the environment says, so the SDK, which reads the variable on each invocation, keeps every function's input and output out of the engine's traces. `payloadsOffTraces()` reads the switch as the SDK does. A worker that returns a person's own content uses it (AGENTS.md); `pnpm check:worker` refuses the variable set or read by hand. |
 | `iii-effect/state` | Contracts for the part of iii's `state` worker the package and its adapters use: `stateGet`, `stateSet`, `stateSwap` (compare-and-set), `stateTake` (delete), `stateList`, `stateKeys`. |
 
 ## What happens on each invocation
@@ -534,5 +535,6 @@ The wide event's lifetime is the invocation's lifetime, which this package owns:
 | `src/session-record.ts`, `src/session-store.ts`, `src/session-event.ts` | The stored record and its rules; the store and which failures pass; the session's event and the report of a dropped write |
 | `src/settings.ts`, `src/settings-start.ts`, `src/settings-entry.ts` | Settings: the layer and its reloads; the start (ensure, observe, first read); the configuration entry and the decode-and-default rule |
 | `src/view-spec.ts`, `src/view.ts`, `src/view-client.ts` | Views: the declaration; the metadata, files and `ui-read`; the `iiiView()` script, sent to views as its own source |
+| `src/private.ts` | `iii-effect/private`: trace payloads off, whatever the environment says |
 | `src/errors.ts` | `CallFailed`, `ObserveFailed`, `WorkerStopped`, and reading anything thrown without throwing |
 | `tests/` | Everything above against the test layer, a stand-in SDK client, or the real SDK on a stand-in engine (`tests/engine-stand-in.ts`); no engine needed |
