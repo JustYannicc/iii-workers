@@ -335,7 +335,7 @@ Findings that were there at adoption are counted per file in `lint-counts.json`:
 | `landmines` | ultracite's preset **not used** | 6 | 53 | 8.3.2's preset loads entry points landmines 0.2 dropped, so it cannot load 0.4; the fix is on ultracite's main ([ultracite#895](https://github.com/haydenbleasel/ultracite/pull/895)) and in no 8.3 release. 0.4.0 is registered directly (next section). |
 | `vitest`, `jest` | off | — | — | Tests run on `node:test`. |
 | `js-plugins` (sonarjs, github, react-doctor) | off | — | — | Not adopted: three more dependencies, and core already holds the rules of theirs we use. |
-| Effect | not a preset | — | — | Ultracite documents a recipe, not a preset: `@effect/tsgo` patches the installed `oxlint` and `oxlint-tsgolint` binaries and pins their versions. That recipe is not used, because it patches binaries. No Effect diagnostics run in `pnpm check` or `pnpm typecheck`; they come with a type checker that runs them. |
+| Effect | not a preset | — | — | Ultracite documents two routes. Its recipe patches the installed `oxlint` and `oxlint-tsgolint` binaries and pins their versions; that one is not used, because it patches binaries. The other, documented since [ultracite#903](https://github.com/haydenbleasel/ultracite/pull/903) (merged as `b1683c3`), runs Effect's diagnostics in the type checker without patching anything, and that is the one here: `pnpm typecheck` runs `@effect/tsgo`'s Effect-patched tsrs beside `tsc`, `tsc` is the gate, and Effect's diagnostics at error or warning fail the run (`tsconfig.effect.json`, AGENTS.md). None run in `pnpm check`. |
 
 ### Lint: `@interfere/landmines`
 

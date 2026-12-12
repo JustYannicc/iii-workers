@@ -4,6 +4,8 @@ import { realpathSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 
+import { Option, Schema } from "effect";
+
 import { isRecord, readJson, text } from "./worker-shape.ts";
 
 /** effect-tsgo's entry, from its package.json: the 0.x package may move it. */
@@ -17,6 +19,8 @@ export const EFFECT_TSGO = (() => {
     text(isRecord(bin) ? bin["effect-tsgo"] : bin)
   );
 })();
+
+const GlibcVersion = Schema.decodeUnknownOption(Schema.String);
 
 /** Where @effect/tsgo ships tsrs (its launcher's list; it publishes other platform packages too). */
 const TSRS_TARGETS = new Set([
@@ -32,7 +36,7 @@ const TSRS_TARGETS = new Set([
 export const tsrsTarget = (
   platform: string,
   arch: string,
-  glibc: unknown
+  glibc: string | undefined
 ): string => {
   let libc = "";
   if (platform === "linux") {
@@ -48,14 +52,21 @@ export const shipsTsrs = (target: string) => TSRS_TARGETS.has(target);
  * Where tsrs runs: `skip` names a platform @effect/tsgo ships no tsrs for; `broken` says its build
  * for this platform is missing from node_modules, which fails the check rather than pass unchecked.
  */
-export const tsrsHere = (): { skip?: string; broken?: string } => {
+/** Where tsrs runs: nothing to say, a platform to skip, or a build missing from node_modules. */
+export interface TsrsHere {
+  readonly skip?: string;
+  readonly broken?: string;
+}
+
+export const tsrsHere = (): TsrsHere => {
   const report: unknown = process.report.getReport();
   const header =
     isRecord(report) && isRecord(report.header) ? report.header : {};
   const target = tsrsTarget(
     process.platform,
     process.arch,
-    header.glibcVersionRuntime
+    // Node's report has the glibc it runs on, and nothing on musl.
+    Option.getOrUndefined(GlibcVersion(header.glibcVersionRuntime))
   );
   if (!shipsTsrs(target)) {
     return {

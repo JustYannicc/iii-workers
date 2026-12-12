@@ -191,12 +191,13 @@ export const unnamedProjects = (
   found: readonly string[],
   named: readonly string[]
 ): string[] =>
-  found
-    .filter((project) => !named.includes(project))
-    .map(
-      (project) =>
-        `${project} is a project its typecheck script does not name, so pnpm typecheck never checks it. Fix: add \` && tsc --noEmit -p ${project}\` to "typecheck"`
-    );
+  found.flatMap((project) =>
+    named.includes(project)
+      ? []
+      : [
+          `${project} is a project its typecheck script does not name, so pnpm typecheck never checks it. Fix: add \` && tsc --noEmit -p ${project}\` to "typecheck"`,
+        ]
+  );
 
 /** A tsconfig as the type check reads it: the files it extends, resolved, and whether it sets plugins. */
 export interface LoadedTsconfig {

@@ -38,16 +38,16 @@ const REASON = /^\s+--\s+\S/u;
  * The Effect diagnostics each file turns off, exactly. Lower a count when a suppression goes;
  * raise one only with a reason on the directive that a reviewer accepts.
  */
-export const EFFECT_SUPPRESSIONS: Readonly<Record<string, number>> = {
+export const EFFECT_SUPPRESSIONS = new Map<string, number>([
   // Schema.Number is what defineFunction must refuse.
-  "packages/iii-effect/tests/across-call-schema.test.ts": 1,
+  ["packages/iii-effect/tests/across-call-schema.test.ts", 1],
   // Schema.Number is what defineFunction and defineSettings must refuse.
-  "packages/iii-effect/tests/contract.test.ts": 3,
+  ["packages/iii-effect/tests/contract.test.ts", 3],
   // Type-level tests: 4 contracts that must not compile, where @ts-expect-error does not cover
   // Effect's diagnostics (https://github.com/Effect-TS/tsgo/issues/1101), and the plain Error one of
   // them must refuse.
-  "packages/iii-effect/tests/types.test.ts": 5,
-};
+  ["packages/iii-effect/tests/types.test.ts", 5],
+]);
 
 /** The problems in one file's text: each file-level directive that is not its first line. */
 export const directiveProblems = (file: string, text: string): string[] =>
@@ -146,13 +146,14 @@ export const lintDirectiveProblems = (root: string): string[] => {
   return [
     ...[...texts].flatMap(([file, text]) => [
       ...directiveProblems(file, text),
-      ...effectSuppressionProblems(file, text, EFFECT_SUPPRESSIONS[file]),
+      ...effectSuppressionProblems(file, text, EFFECT_SUPPRESSIONS.get(file)),
     ]),
-    ...Object.keys(EFFECT_SUPPRESSIONS)
-      .filter((file) => !texts.has(file))
-      .map(
-        (file) =>
-          `${file}: counted in EFFECT_SUPPRESSIONS but not in the repository. Fix: remove its entry`
-      ),
+    ...[...EFFECT_SUPPRESSIONS.keys()].flatMap((file) =>
+      texts.has(file)
+        ? []
+        : [
+            `${file}: counted in EFFECT_SUPPRESSIONS but not in the repository. Fix: remove its entry`,
+          ]
+    ),
   ];
 };

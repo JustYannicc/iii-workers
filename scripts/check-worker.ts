@@ -137,9 +137,9 @@ const loadTsconfig = (file: string): LoadedTsconfig | undefined => {
   }));
   return {
     extends: resolved.flatMap(({ file: parent }) => parent ?? []),
-    unresolved: resolved
-      .filter(({ file: parent }) => parent === undefined)
-      .map(({ entry }) => `${entry} (from ${fromRoot(file)})`),
+    unresolved: resolved.flatMap(({ entry, file: parent }) =>
+      parent === undefined ? [`${entry} (from ${fromRoot(file)})`] : []
+    ),
     setsPlugins:
       isRecord(value.compilerOptions) && "plugins" in value.compilerOptions,
   };

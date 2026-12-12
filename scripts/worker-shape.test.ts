@@ -113,66 +113,101 @@ await test("the typecheck script is tsc on the worker's projects, as every branc
 
 await test("every project of a worker takes Effect's plugins, through any chain of extends", () => {
   const files = { base: "tsconfig.base.json", effect: "tsconfig.effect.json" };
-  const configs: Record<string, LoadedTsconfig> = {
-    "tsconfig.effect.json": { extends: [], setsPlugins: true, unresolved: [] },
-    "tsconfig.base.json": {
-      extends: ["tsconfig.effect.json"],
-      setsPlugins: false,
-      unresolved: [],
-    },
-    "console.json": { extends: [], setsPlugins: false, unresolved: [] },
-    "plugged.json": { extends: [], setsPlugins: true, unresolved: [] },
+  const configs = new Map<string, LoadedTsconfig>([
+    [
+      "tsconfig.effect.json",
+      { extends: [], setsPlugins: true, unresolved: [] },
+    ],
+    [
+      "tsconfig.base.json",
+      {
+        extends: ["tsconfig.effect.json"],
+        setsPlugins: false,
+        unresolved: [],
+      },
+    ],
+    ["console.json", { extends: [], setsPlugins: false, unresolved: [] }],
+    ["plugged.json", { extends: [], setsPlugins: true, unresolved: [] }],
     // A package's page config that adds Effect's, as a branch's iii-effect-ui/tsconfig.page.json may.
-    "page.json": {
-      extends: ["console.json", "tsconfig.effect.json"],
-      setsPlugins: false,
-      unresolved: [],
-    },
-    "w/tsconfig.json": {
-      extends: ["tsconfig.base.json"],
-      setsPlugins: false,
-      unresolved: [],
-    },
-    "w/ui/tsconfig.json": {
-      extends: ["console.json", "tsconfig.effect.json"],
-      setsPlugins: false,
-      unresolved: [],
-    },
-    "w/ui/through-package.json": {
-      extends: ["page.json"],
-      setsPlugins: false,
-      unresolved: [],
-    },
-    "w/ui/console-only.json": {
-      extends: ["console.json"],
-      setsPlugins: false,
-      unresolved: [],
-    },
-    "w/ui/later-plugins.json": {
-      extends: ["console.json", "tsconfig.effect.json", "plugged.json"],
-      setsPlugins: false,
-      unresolved: [],
-    },
-    "w/own-plugins.json": {
-      extends: ["tsconfig.base.json"],
-      setsPlugins: true,
-      unresolved: [],
-    },
-    "w/effect-only.json": {
-      extends: ["tsconfig.effect.json"],
-      setsPlugins: false,
-      unresolved: [],
-    },
-    "w/ui/broken.json": {
-      extends: ["console.json"],
-      setsPlugins: false,
-      unresolved: ["iii-effect-ui/tsconfig.page.json (from w/ui/broken.json)"],
-    },
-  };
+    [
+      "page.json",
+      {
+        extends: ["console.json", "tsconfig.effect.json"],
+        setsPlugins: false,
+        unresolved: [],
+      },
+    ],
+    [
+      "w/tsconfig.json",
+      {
+        extends: ["tsconfig.base.json"],
+        setsPlugins: false,
+        unresolved: [],
+      },
+    ],
+    [
+      "w/ui/tsconfig.json",
+      {
+        extends: ["console.json", "tsconfig.effect.json"],
+        setsPlugins: false,
+        unresolved: [],
+      },
+    ],
+    [
+      "w/ui/through-package.json",
+      {
+        extends: ["page.json"],
+        setsPlugins: false,
+        unresolved: [],
+      },
+    ],
+    [
+      "w/ui/console-only.json",
+      {
+        extends: ["console.json"],
+        setsPlugins: false,
+        unresolved: [],
+      },
+    ],
+    [
+      "w/ui/later-plugins.json",
+      {
+        extends: ["console.json", "tsconfig.effect.json", "plugged.json"],
+        setsPlugins: false,
+        unresolved: [],
+      },
+    ],
+    [
+      "w/own-plugins.json",
+      {
+        extends: ["tsconfig.base.json"],
+        setsPlugins: true,
+        unresolved: [],
+      },
+    ],
+    [
+      "w/effect-only.json",
+      {
+        extends: ["tsconfig.effect.json"],
+        setsPlugins: false,
+        unresolved: [],
+      },
+    ],
+    [
+      "w/ui/broken.json",
+      {
+        extends: ["console.json"],
+        setsPlugins: false,
+        unresolved: [
+          "iii-effect-ui/tsconfig.page.json (from w/ui/broken.json)",
+        ],
+      },
+    ],
+  ]);
   const check = (project: string, file: string) =>
     tsconfigProblems(
       project,
-      tsconfigChain(file, (name) => configs[name]),
+      tsconfigChain(file, (name) => configs.get(name)),
       files
     );
   assert.deepEqual(check("tsconfig.json", "w/tsconfig.json"), []);
