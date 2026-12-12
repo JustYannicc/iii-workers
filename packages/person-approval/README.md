@@ -50,11 +50,11 @@ What it does not cover: the state worker. Records there can be rewritten by anyt
 
 ## What the person sees
 
-approval-gate's card shows an excerpt of a call: strings up to 256 characters, objects and arrays up to 64 levels deep, and values under keys it reads as credentials (`password`, `token`, `api_key`, `secret`, `auth`, …, or ending in `_` and one of them) hidden. The receipt covers the whole arguments. So until the card shows a call whole, `requirePersonApproval` refuses a call whose arguments hold more than the card shows (`not_shown_in_full`), before it takes the receipt: a person never allows a message whose end they did not see. Keep what matters in short, plain arguments (an amount, an id, a slot) and let the describe line say it. The gate change will show the whole arguments and say whether what it shows is complete; this check goes when it does.
+approval-gate's card shows an excerpt of a call: strings up to 256 characters, objects and arrays up to 64 levels deep, and values under keys it reads as credentials (`password`, `token`, `api_key`, `secret`, `auth`, …, or ending in `_` and one of them) hidden. The receipt covers the whole arguments. So until the card shows a call whole, `requirePersonApproval` refuses a call whose arguments hold more than the card shows (`not_shown_in_full`), before it takes the receipt: a person never allows a message whose end they did not see. Keep what matters in short, plain arguments (an amount, an id, a slot) and let the describe line say it. This check copies the gate's own rule for what its card shows (its limit in code points, its depth, the keys it hides); if the gate's rule changes, the copy must follow, and the tests hold the gate's own examples.
 
 ## Saying what the call would do
 
-The approval card shows the call's arguments. A one-line description reads better: "Order 12 items from the shop, delivered Friday 18-20, CHF 84.30". Declare one per function:
+The approval card shows the call's arguments. A one-line description reads better: "Order 12 items from the shop, delivered Friday 18-20, USD 84.30". Declare one per function:
 
 ```ts
 // contracts.ts

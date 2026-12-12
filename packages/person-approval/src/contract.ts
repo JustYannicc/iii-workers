@@ -50,7 +50,7 @@ export const describeId = (spec: { readonly id: string }) =>
 
 /**
  * The contract of the function approval-gate calls to describe a held call of `spec` in one
- * line ("Order 12 items from the shop, delivered Friday 18-20, CHF 84.30"): what, to whom or
+ * line ("Order 12 items from the shop, delivered Friday 18-20, USD 84.30"): what, to whom or
  * which account, how much. Export it from the worker's contracts, give `spec`
  * `approvalDescribe: describeId(spec)`, and serve `implementDescription(contract, describe)`. It
  * changes nothing.

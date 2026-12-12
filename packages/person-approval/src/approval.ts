@@ -125,7 +125,8 @@ export const shownInFull = (value: unknown, depth = 0): boolean => {
       depth < SHOWN_DEPTH &&
       Object.entries(value).every(
         ([key, item]) =>
-          key === "_caller_worker_id" ||
+          // The engine's own stamp, which the gate leaves out at the top level only.
+          (depth === 0 && key === "_caller_worker_id") ||
           (!masked(key) && shownInFull(item, depth + 1))
       )
     );
