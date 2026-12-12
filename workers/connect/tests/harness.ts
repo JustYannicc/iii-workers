@@ -72,7 +72,8 @@ const makeLayer = (
   secrets: Map<string, string>,
   state: MemoryState,
   events: AccountEvent[],
-  changed: Partial<Settings>
+  changed: Partial<Settings>,
+  intercept: Intercept | undefined
 ) => {
   const store = Layer.succeed(TokenStore, {
     changes: Stream.fromPubSub(changes),
@@ -114,7 +115,7 @@ const makeLayer = (
   const base = Layer.mergeAll(
     store,
     // iii's state worker in memory: connect's records go through the same calls as on an engine.
-    testLayer({ state }),
+    testLayer(intercept === undefined ? { state } : { intercept, state }),
     Layer.succeed(Announce, {
       send: (event) =>
         Effect.sync(() => {
@@ -133,13 +134,18 @@ const makeLayer = (
   );
 };
 
+/** Runs around every call connect sends to the engine, as `testLayer` takes it. */
+export type Intercept = NonNullable<
+  NonNullable<Parameters<typeof testLayer>[0]>["intercept"]
+>;
+
 export const makeWorld = (
   changed: Partial<Settings> = {},
-  /** Stands in front of the state worker, to make it answer as a busy engine might. */
-  wrapState: (inner: MemoryState) => MemoryState = (inner) => inner
+  /** Stands in front of the engine's functions, to make them answer as a busy engine might. */
+  intercept?: Intercept
 ): World => {
   const secrets = new Map<string, string>();
-  const state = wrapState(memoryState());
+  const state = memoryState();
   const events: AccountEvent[] = [];
   const world = { failNextWrite: false, reads: 0, storeDown: false, writes: 0 };
   const changes = Effect.runSync(PubSub.unbounded<string>());
@@ -147,7 +153,15 @@ export const makeWorld = (
     state(functionId, payload)?.value;
   return Object.assign(world, {
     events,
-    layer: makeLayer(world, changes, secrets, state, events, changed),
+    layer: makeLayer(
+      world,
+      changes,
+      secrets,
+      state,
+      events,
+      changed,
+      intercept
+    ),
     lose: (...scopes: readonly Scope[]) => {
       for (const scope of scopes) {
         for (const key of Schema.decodeUnknownSync(Keys)(

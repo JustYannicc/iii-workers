@@ -93,6 +93,30 @@ const whyNotKey = (auth: Extract<Service["auth"], { type: "api_key" }>) => {
     : undefined;
 };
 
+/** Why the headers a service sends with every request cannot be taken, if they cannot. */
+const whyNotHeaders = ({ api, auth }: Service): string | undefined => {
+  const carriesCredential = (name: string) =>
+    badHeader(name) ||
+    name.toLowerCase() === "authorization" ||
+    (auth.type === "api_key" &&
+      auth.in === "header" &&
+      name.toLowerCase() === auth.name?.toLowerCase());
+  const header = Object.keys(api.headers ?? {}).find(carriesCredential);
+  if (header !== undefined) {
+    return `api.headers may not set ${header}`;
+  }
+  const clientIdHeader = api.client_id_header;
+  if (clientIdHeader === undefined) {
+    return undefined;
+  }
+  if (carriesCredential(clientIdHeader)) {
+    return `api.client_id_header may not be ${clientIdHeader}`;
+  }
+  return auth.type === "oauth2"
+    ? undefined
+    : "api.client_id_header is for a service people sign in to with an OAuth app";
+};
+
 /** Why a service's description cannot be taken, if it cannot. */
 export const whyNot = (given: Service): string | undefined => {
   const badSite = whyNotSite(given);
@@ -118,16 +142,9 @@ export const whyNot = (given: Service): string | undefined => {
   if (unsafe !== undefined) {
     return `${unsafe} is not an HTTPS address`;
   }
-  const header = Object.keys(api.headers ?? {}).find(
-    (name) =>
-      badHeader(name) ||
-      name.toLowerCase() === "authorization" ||
-      (auth.type === "api_key" &&
-        auth.in === "header" &&
-        name.toLowerCase() === auth.name?.toLowerCase())
-  );
-  if (header !== undefined) {
-    return `api.headers may not set ${header}`;
+  const badHeaders = whyNotHeaders(service);
+  if (badHeaders !== undefined) {
+    return badHeaders;
   }
   const badIdentity = whyNotIdentity(service);
   if (badIdentity !== undefined) {

@@ -177,14 +177,38 @@ export const identityBound = (service: Service, record: AccountRecord) =>
   identityOrigin(service) === record.identity_origin;
 
 /**
+ * The description with the OAuth app's client id in the header the API wants it in
+ * (api.client_id_header), as Twitch wants Client-Id on every request. A client id is no secret.
+ */
+export const withClientId = (
+  service: Service,
+  clientId: string | undefined
+): Service => {
+  const name = service.api.client_id_header;
+  return name === undefined || clientId === undefined
+    ? service
+    : {
+        ...service,
+        api: {
+          ...service.api,
+          headers: { ...service.api.headers, [name]: clientId },
+        },
+      };
+};
+
+/**
  * Ask the service who the credential belongs to. None when the service has no way to ask; else
  * the answer's status and, when it says, who.
  */
-export const whoIs = (service: Service, token: Redacted.Redacted) => {
+export const whoIs = (
+  service: Service,
+  token: Redacted.Redacted,
+  clientId?: string
+) => {
   const asked = identityRequest(service);
   return asked === undefined
     ? Effect.succeed(Option.none<WhoAnswer>())
-    : send(service, token, asked).pipe(
+    : send(withClientId(service, clientId), token, asked).pipe(
         Effect.map(({ body, status }) =>
           Option.some<WhoAnswer>({
             identity: status === 200 ? identityOf(service, body) : undefined,
@@ -592,10 +616,11 @@ export const send = Effect.fn("connect.send")(function* send(
  * token that was just renewed means the sign-in itself is gone.
  */
 export const sendAs = Effect.fn("connect.sendAs")(function* sendAs(
-  service: Service,
+  given: Service,
   record: AccountRecord,
   request: ApiRequest
 ) {
+  const service = withClientId(given, record.client_id);
   const credentials = yield* Credentials;
   const token = yield* credentials.token(service, record);
   const first = yield* send(service, token, request);

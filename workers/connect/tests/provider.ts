@@ -12,6 +12,10 @@ export interface Provider {
   readonly service: OAuthService;
   /** Seconds an access token lasts. */
   lifetime: number;
+  /** Answer a token's scope as a JSON list, as Twitch does, not a space-separated string. */
+  scopeAsList: boolean;
+  /** Refuse an API request without a Client-Id header, as Twitch does. */
+  wantsClientId: boolean;
   /** The person removed the app: every token and refresh token is refused. */
   revoked: boolean;
   /** The token endpoint answers 503. */
@@ -128,6 +132,8 @@ export const startProvider = async (): Promise<Provider> => {
     down: false,
     lifetime: 3600,
     loseNextAnswer: false,
+    scopeAsList: false,
+    wantsClientId: false,
     person: { email: "ada@example.com", id: "u-1" },
     refreshRequests: 0,
     tokenRequests: 0,
@@ -155,7 +161,7 @@ export const startProvider = async (): Promise<Provider> => {
       access_token: access,
       expires_in: state.lifetime,
       refresh_token: refresh,
-      scope,
+      scope: state.scopeAsList ? scope.split(" ").filter(Boolean) : scope,
       token_type: "Bearer",
     };
   };
@@ -392,6 +398,10 @@ export const startProvider = async (): Promise<Provider> => {
   ) => {
     state.apiCalls.push(`${request.method} ${url.pathname}${url.search}`);
     state.headers.push({ ...request.headers });
+    if (state.wantsClientId && request.headers["client-id"] === undefined) {
+      json(response, 400, { error: "client id is missing" });
+      return;
+    }
     const { bearer, person } = personOf(request);
     if (state.revoked || person === undefined) {
       if (state.slack) {

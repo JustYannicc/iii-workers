@@ -178,6 +178,12 @@ export const Service = Schema.Struct({
           "For an API that answers a refused token with 200: the answer's field and the values that mean the token was refused, such as Slack's error with invalid_auth and token_revoked. Connect treats such an answer as a 401.",
       })
     ),
+    client_id_header: Schema.optionalKey(
+      Schema.String.annotate({
+        description:
+          "For an API that wants the OAuth app's client id with every request (Twitch's Client-Id): the header's name. Connect fills in the client id the account signed in with.",
+      })
+    ),
     headers: Schema.optionalKey(
       Schema.Record(Schema.String, Schema.String).annotate({
         description:
@@ -473,10 +479,20 @@ export const registerService = defineFunction({
   output: Schema.Struct({ service: ServiceId, sign_in_url: Schema.String }),
 });
 
+/** A description connect keeps, because removing it would let any worker take its id. */
+export class ServiceKept extends Schema.TaggedError<ServiceKept>()(
+  "ServiceKept",
+  { reason: Schema.String }
+) {
+  override get message() {
+    return `The service was not removed: ${this.reason}`;
+  }
+}
+
 export const removeService = defineFunction({
   description:
-    "Forgets a registered service's description, to clear one no worker serves any more. The id stays with the worker it belongs to, which may register it again; accounts stay. For whoever runs the engine; not for agents.",
-  error: UnknownService,
+    "Forgets a registered service's description, to clear one no worker serves any more. The id stays with the worker it belongs to, which may register it again; accounts stay. An id with no stored owner whose suite has accounts is kept (ServiceKept) until its worker has registered it; a pin does not count. For whoever runs the engine; not for agents.",
+  error: Schema.Union([UnknownService, ServiceKept]),
   id: "connect::services::remove",
   input: Schema.Struct({ service: ServiceId }),
   output: Schema.Struct({ service: ServiceId }),
