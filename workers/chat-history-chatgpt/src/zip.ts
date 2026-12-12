@@ -70,6 +70,14 @@ const zip64 = (
   return entry;
 };
 
+/**
+ * The most a deflate stream of `size` bytes can take: stored blocks of at most 65,535 bytes,
+ * each with a 5-byte header, and a little slack. The bytes read for an entry are bounded by
+ * this, so by the size the caller allows, never by how large the archive is.
+ */
+const deflatedAtMost = (size: number): number =>
+  size + Math.ceil(size / 65_535) * 5 + 1024;
+
 /** Where the central directory is and how many entries it holds, ZIP64 included. */
 const endRecord = async (
   tail: Buffer,
@@ -221,6 +229,14 @@ export const openZip = async (file: string) => {
         header.readUInt16LE(28);
       if (entry.method === 0 && entry.compressedSize !== entry.size) {
         throw new ZipUnreadableError(`${entry.name} is not the size it states`);
+      }
+      if (
+        entry.method === 8 &&
+        entry.compressedSize > deflatedAtMost(entry.size)
+      ) {
+        throw new ZipUnreadableError(
+          `${entry.name} is stated larger compressed than it can be`
+        );
       }
       const raw = await read(start, entry.compressedSize);
       if (entry.method === 0) {

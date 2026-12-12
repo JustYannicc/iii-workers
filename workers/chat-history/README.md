@@ -93,7 +93,7 @@ Everything the ChatGPT app lets a person do with their conversations, each with 
 | Archive all | `chat-history::archive-all` |  | the same live source |  |
 | Delete all | `chat-history::delete-all` |  | the same live source |  |
 
-A function in the middle column fails with `NeedsAnotherRoute`, naming that route; one an assistant does not offer at all fails with `NotPossible` and the reason. The live route acts in the person's own session on chatgpt.com, which OpenAI's terms of use forbid doing programmatically: building it is the account holder's choice. The answers are the source's, not the layer's: a source answers `describe` with each action's state (`done`, `another-route`, `not-possible`), and a source that can do one serves `chat-history-<source>::<action>`, which the same function then calls. `share` publishes a conversation to anyone holding the link, so it also waits for the person to allow exactly that call; until that approval is available on the engine it fails with `NeedsPersonApproval` and no source is asked to share.
+A function in the middle column fails with `NeedsAnotherRoute`, naming that route; one an assistant does not offer at all fails with `NotPossible` and the reason. The live route acts in the person's own session on chatgpt.com, which OpenAI's terms of use forbid doing programmatically: building it is the account holder's choice. The answers are the source's, not the layer's: a source answers `describe` with each action's state (`done`, `another-route`, `not-possible`), and a source that can do one serves `chat-history-<source>::<action>`, which the same function then calls. `share` publishes a conversation to anyone holding the link, so it also waits for the person to allow exactly that call. It checks in that order: a source that cannot share fails it as any other action does (ChatGPT's with `NeedsAnotherRoute`); one that can share gets `NeedsPersonApproval` until that approval is available on the engine. Either way no source is asked to share.
 
 ## Forgetting
 
@@ -124,7 +124,7 @@ The index is a SQLite file of the worker's own (`node:sqlite`, with SQLite's ful
 
 Your conversations are as private as anything you have.
 
-- The worker turns trace payloads off (`III_DISABLE_TRACE_PAYLOADS`), so no input or output of its functions reaches the engine's traces; so does ChatGPT's source. Checked on an iii 0.27.1 engine: a conversation pushed through `chat-history::ingest::begin`, `add` and `finish` by a caller with payloads off, then read back, left none of its words in any trace or log the engine kept. The engine's own span for each call, and the worker's `execute` span, carry no payload.
+- The worker turns trace payloads off (`III_DISABLE_TRACE_PAYLOADS=1`), so no input or output of its functions reaches the engine's traces; so does ChatGPT's source. Both set it whatever their environment says: a host that sets it to `0` does not turn capture back on. Checked on an iii 0.27.1 engine: a conversation pushed through `chat-history::ingest::begin`, `add` and `finish` by a caller with payloads off, then read back, left none of its words in any trace or log the engine kept. The engine's own span for each call, and the worker's `execute` span, carry no payload.
 - Its wide events carry ids, counts, modes and file names: never a title, a message or a query. So does the event it raises.
 - Failures say what went wrong without quoting an export.
 - Forgetting removes a conversation from the disk, not only from the tables (see [Forgetting](#forgetting)).

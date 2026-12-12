@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { readFileSync, writeFileSync } from "node:fs";
+import { randomBytes } from "node:crypto";
+import { readFileSync, truncateSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 
@@ -188,6 +189,39 @@ await test("refuses an entry stated larger than the archive, before reading it",
     bytes.writeUInt32LE(0x7f_ff_ff_ff, central + 20);
   });
   assert.match(await reasonOf(file), /stated larger than the archive/u);
+});
+
+await test("refuses a deflated entry stated larger compressed than its size allows, before reading it", async () => {
+  const folder = dataDir();
+  const file = path.join(folder, "lying.zip");
+  // Random text barely compresses: its deflated bytes stay near 200 KB.
+  zip(file, {
+    "conversations.json": JSON.stringify([
+      randomBytes(150_000).toString("base64"),
+    ]),
+  });
+  const bytes = readFileSync(file);
+  const central = bytes.readUInt32LE(bytes.length - 22 + 16);
+  // Both headers now say it inflates to 1,000 bytes; the compressed size still says 200 KB.
+  bytes.writeUInt32LE(1000, 22);
+  bytes.writeUInt32LE(1000, central + 24);
+  writeFileSync(file, bytes);
+  assert.match(
+    await reasonOf(file),
+    /stated larger compressed than it can be/u
+  );
+});
+
+await test("refuses a bare conversations file too large to read, before loading it", async () => {
+  const file = path.join(dataDir(), "conversations.json");
+  // A sparse 3 GiB file: nothing is written to disk, and reading it whole would fail outright.
+  writeFileSync(file, "");
+  truncateSync(file, 3 * 1024 ** 3);
+  const error: unknown = await readAll(file, "conversations.json")
+    .then(() => null)
+    .catch((error_: unknown) => error_);
+  assert.ok(error instanceof UnreadableError, String(error));
+  assert.match(error.message, /too large to read in one piece/u);
 });
 
 await test("refuses an absurd entry count or a directory past the end, before allocating", async () => {

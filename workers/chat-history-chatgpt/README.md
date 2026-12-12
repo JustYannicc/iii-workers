@@ -61,4 +61,4 @@ None of its functions are for agents: chat-history calls `describe` and `import`
 
 ## Observability
 
-Each invocation is one wide event: for an import, the export's name and the counts, never a title or a message. The export's bytes come down from storage through a signed address straight to a temporary file, so they never pass through a function's input, output or trace.
+Each invocation is one wide event: for an import, the export's name and the counts, never a title or a message. The export's bytes come down from storage through a signed address straight to a temporary file, so they never pass through a function's input, output or trace. The worker sets `III_DISABLE_TRACE_PAYLOADS=1` whatever its environment says, so no input or output of its functions reaches the engine's traces.

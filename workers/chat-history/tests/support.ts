@@ -161,8 +161,27 @@ export const offer = (next: Incoming[], file = "export-1.zip") => {
   refuse = null;
 };
 
-/** What the stand-in source says it can do: rename and share itself, never delete. */
-const STANDIN_CAN: Record<Action, ActionState> = {
+/** Many made-up conversations holding one word, most of them ranked alike. Every text is invented. */
+export const lanterns = (count: number): Incoming[] =>
+  Array.from({ length: count }, (_, n) => ({
+    archived: false,
+    createdAt: Date.parse("2026-01-01T00:00:00Z") + n * 60_000,
+    id: `conv-lantern-${n}`,
+    messages: [
+      {
+        createdAt: Date.parse("2026-01-01T00:00:00Z") + n * 60_000,
+        id: "q1",
+        role: "user" as const,
+        text: `Is lantern oil ${"still ".repeat(n % 4)}safe indoors?`,
+      },
+    ],
+    title: `Note ${n}`,
+    updatedAt: Date.parse("2026-01-01T00:00:00Z") + n * 60_000,
+    url: null,
+  }));
+
+/** What the stand-in source says it can do: rename and share itself, never delete. A test may change one entry and put it back. */
+export const STANDIN_CAN: Record<Action, ActionState> = {
   archive: "another-route",
   "archive-all": "another-route",
   continue: "another-route",

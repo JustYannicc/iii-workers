@@ -16,6 +16,7 @@ import {
   dataDir,
   embedCalls,
   failure,
+  lanterns,
   offer,
   ok,
   router,
@@ -155,4 +156,52 @@ await test("pages of words and meaning ranked together never repeat or drop a hi
   );
   assert.equal(all.length, 3);
   assert.deepEqual(pages, all);
+});
+
+/** Every page of a search for `query`, `limit` at a time, `pages` pages from the first. */
+const walk = (query: string, limit: number, pages: number) =>
+  Effect.forEach(
+    Array.from({ length: pages }, (_, index) => index * limit),
+    (offset) => call(search, { limit, offset, query })
+  ).pipe(
+    Effect.map((answers) => ({
+      ids: answers.flatMap((answer) =>
+        answer.hits.map((hit) => hit.conversationId)
+      ),
+      next: answers.map((answer) => answer.nextOffset),
+    }))
+  );
+
+await test("words and meaning ranked together page to the deepest offset alike, whatever the page size", async () => {
+  const folder = dataDir();
+  offer(lanterns(600));
+  const { fifties, thirties } = await value(
+    Effect.gen(function* deep() {
+      yield* importAll;
+      yield* drained;
+      const query = "lantern oil indoors";
+      return {
+        fifties: yield* walk(query, 50, 11),
+        thirties: yield* walk(query, 30, 17),
+      };
+    }),
+    { folder, meaning: true }
+  );
+  assert.deepEqual(fifties.next, [
+    50,
+    100,
+    150,
+    200,
+    250,
+    300,
+    350,
+    400,
+    450,
+    500,
+    null,
+  ]);
+  assert.equal(fifties.ids.length, 550);
+  assert.equal(new Set(fifties.ids).size, 550);
+  assert.deepEqual(thirties.next.slice(-2), [480, null]);
+  assert.deepEqual(thirties.ids, fifties.ids.slice(0, 510));
 });

@@ -35,6 +35,7 @@ import {
   run,
   shared,
   SOURCE,
+  STANDIN_CAN,
   value,
 } from "./support.ts";
 
@@ -280,6 +281,26 @@ await test("a source that fails an action for a reason of its own says so, typed
   );
   assert.equal(refused._tag, "ActionFailed");
   assert.match(refused.message, /refused the title/u);
+});
+
+await test("share with a source that cannot share fails as that source says, before asking the person", async () => {
+  const folder = dataDir();
+  offer(chats());
+  shared.length = 0;
+  STANDIN_CAN.share = "another-route";
+  try {
+    const refused = await failure(
+      Effect.andThen(
+        call(importConversations, { source: SOURCE }),
+        call(share, { conversationId: "conv-puppy" })
+      ),
+      { folder }
+    );
+    assert.equal(refused._tag, "NeedsAnotherRoute");
+    assert.deepEqual(shared, []);
+  } finally {
+    STANDIN_CAN.share = "done";
+  }
 });
 
 await test("share waits for the person: even a source that can share is never asked to", async () => {
