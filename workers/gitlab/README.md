@@ -157,6 +157,5 @@ Each invocation is one wide event in the engine's logs (`engine::logs::list` wit
 | `src/files.ts`, `src/inbox.ts` | Attachments, commits, branches and archives; to-dos, activity and variables |
 | `src/planned.ts`, `src/contracts/planned.ts` | What cannot be done yet: functions that refuse with the planned route |
 | `src/requests.ts` | Paths, pages, text or bytes, a job log made readable |
-| `src/private.ts` | Keeps function payloads out of traces |
 | `src/settings.ts` | The settings |
 | `tests/` | The handlers against a stand-in for connect, at two GitLab addresses |
