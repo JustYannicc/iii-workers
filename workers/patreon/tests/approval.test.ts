@@ -189,17 +189,26 @@ await test("every write the worker registers is of the class, or named outside i
   }
 });
 
-await test("exactly the class is marked onBehalf, each with its describe function served", () => {
+await test("exactly the class spends or sends, each refusing with its describe function served", () => {
   const all = [...functionsLive, ...watchingLive, makeFollower()].map(
     ({ spec }) => spec
   );
-  const marked = all.filter(({ onBehalf }) => onBehalf !== undefined);
+  const marked = all.filter(
+    ({ onBehalf }) => onBehalf === "spends" || onBehalf === "sends"
+  );
   assert.deepEqual(
     marked.map(({ id }) => id).toSorted(),
     APPROVAL_WRITES.map(({ id }) => id).toSorted()
   );
-  for (const { approvalDescribe, id, onBehalf } of marked) {
-    assert.ok(onBehalf === "spends" || onBehalf === "sends", id);
+  // The other marked writes reach nobody else: the look and the person's own settings.
+  assert.deepEqual(
+    all
+      .flatMap(({ id, onBehalf }) => (onBehalf === "nobody_else" ? [id] : []))
+      .toSorted(),
+    ["patreon::memberships::check", "patreon::notification-settings::update"]
+  );
+  for (const { approvalDescribe, id, refuses } of marked) {
+    assert.ok(refuses !== undefined && refuses !== "", id);
     assert.equal(approvalDescribe, `${id}::describe`);
     assert.ok(
       all.some((spec) => spec.id === approvalDescribe),
@@ -323,10 +332,13 @@ await test("a write's contract goes through requirePersonApproval: an exact allo
   const input = { campaign_id: "101" };
   gate.allow(pay, input, "s_1");
   const approved = implement(pay, () =>
-    Effect.as(requirePersonApproval(pay), {
-      amount_cents: 0,
-      campaign_id: input.campaign_id,
-      status: "approved",
+    Effect.gen(function* approvedPay() {
+      yield* requirePersonApproval(pay);
+      return {
+        amount_cents: 0,
+        campaign_id: input.campaign_id,
+        status: "approved",
+      };
     })
   );
   const { run, sent } = withConnect(serve(approved, gate.consume), identity(), {
