@@ -112,18 +112,19 @@ export const look = <R>(
     const events: Event[] = [];
     for (const each of news) {
       const on = yield* network(each.chatID);
-      events.push({
+      const event: Event = {
         account: each.accountID,
         chat: each.chatID,
         kind: "new",
         message: message(each),
         message_id: each.id,
-        ...(on === undefined ? {} : { network: on }),
-      });
+      };
+      events.push(on === undefined ? event : { ...event, network: on });
     }
-    const times = found
-      .map((each) => Date.parse(each.timestamp))
-      .filter((each) => !Number.isNaN(each));
+    const times = found.flatMap((each) => {
+      const at = Date.parse(each.timestamp);
+      return Number.isNaN(at) ? [] : [at];
+    });
     return { events, newest: Math.max(since, ...times) };
   });
 

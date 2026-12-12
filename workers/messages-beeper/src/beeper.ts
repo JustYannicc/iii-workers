@@ -2,11 +2,12 @@
 // Beeper Desktop's answers as this worker reads them, and how each becomes the messages model.
 // Only the fields used are decoded; Beeper adds fields between releases and those are ignored.
 // Shapes from @beeper/desktop-api 6.0.0's types.
-import { Schema } from "effect";
-import type {
+import { pipe, Predicate, Record, Schema } from "effect";
+import {
   Account,
   Attachment,
   Chat,
+  HistoryCursors,
   Message,
   Person,
 } from "messages/backend";
@@ -115,17 +116,20 @@ export const pageOf = <S extends Schema.Top>(item: S) =>
     oldestCursor: opt(Schema.NullOr(Schema.String)),
   });
 
-/** Leaves out keys whose value is undefined, as the model's optional keys want. */
-const given = <T extends Record<string, unknown>>(record: T) =>
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- fromEntries loses the keys; the filter keeps exactly them, without undefined.
-  Object.fromEntries(
-    Object.entries(record).filter(([, value]) => value !== undefined)
-  ) as {
-    [K in keyof T]: Exclude<T[K], undefined>;
-  };
+/**
+ * The model's `schema` read from `fields`: keys whose value is undefined are left out, as its
+ * optional keys want, and what is left is decoded, so the result is what the schema says.
+ */
+const given = <S extends Schema.Top & { readonly DecodingServices: never }>(
+  schema: S,
+  fields: { readonly [K in keyof S["Type"]]?: S["Type"][K] | undefined }
+): S["Type"] =>
+  Schema.decodeUnknownSync(schema)(
+    pipe(fields, Record.filter(Predicate.isNotUndefined))
+  );
 
 export const person = (user: typeof User.Type): Person =>
-  given({
+  given(Person, {
     email: user.email,
     id: user.id,
     is_self: user.isSelf,
@@ -134,25 +138,25 @@ export const person = (user: typeof User.Type): Person =>
     username: user.username,
   });
 
-const STATUS: Record<string, Account["status"]> = {
-  attention_required: "needs_person",
-  backfilling: "connecting",
-  connected: "connected",
-  connecting: "connecting",
-  connection_required: "needs_person",
-  disabled: "disconnected",
-  disconnected: "disconnected",
-  reconnect_required: "needs_person",
-};
+const STATUS = new Map<string, Account["status"]>([
+  ["attention_required", "needs_person"],
+  ["backfilling", "connecting"],
+  ["connected", "connected"],
+  ["connecting", "connecting"],
+  ["connection_required", "needs_person"],
+  ["disabled", "disconnected"],
+  ["disconnected", "disconnected"],
+  ["reconnect_required", "needs_person"],
+]);
 
 export const account = (each: typeof BeeperAccount.Type): Account =>
-  given({
+  given(Account, {
     backend: "beeper",
     id: each.accountID,
     network: each.network ?? each.accountID,
     note: each.statusText,
     self: each.user === undefined ? undefined : person(each.user),
-    status: STATUS[each.status] ?? "disconnected",
+    status: STATUS.get(each.status) ?? "disconnected",
   });
 
 const attachmentKind = (
@@ -207,7 +211,7 @@ const attachment = (
   each.srcURL === undefined
     ? []
     : [
-        given({
+        given(Attachment, {
           duration_seconds: each.duration,
           file_name: each.fileName,
           height: whole(each.size?.height),
@@ -219,27 +223,27 @@ const attachment = (
         }),
       ];
 
-const KIND: Record<string, Message["kind"]> = {
-  AUDIO: "audio",
-  FILE: "file",
-  IMAGE: "image",
-  LOCATION: "location",
-  NOTICE: "notice",
-  STICKER: "sticker",
-  TEXT: "text",
-  VIDEO: "video",
-  VOICE: "voice",
-};
+const KIND = new Map<string, Message["kind"]>([
+  ["AUDIO", "audio"],
+  ["FILE", "file"],
+  ["IMAGE", "image"],
+  ["LOCATION", "location"],
+  ["NOTICE", "notice"],
+  ["STICKER", "sticker"],
+  ["TEXT", "text"],
+  ["VIDEO", "video"],
+  ["VOICE", "voice"],
+]);
 
-const SEND_STATUS: Record<string, NonNullable<Message["status"]>> = {
-  FAIL_PERMANENT: "failed",
-  FAIL_RETRIABLE: "pending",
-  PENDING: "pending",
-  SUCCESS: "sent",
-};
+const SEND_STATUS = new Map<string, NonNullable<Message["status"]>>([
+  ["FAIL_PERMANENT", "failed"],
+  ["FAIL_RETRIABLE", "pending"],
+  ["PENDING", "pending"],
+  ["SUCCESS", "sent"],
+]);
 
 export const message = (each: BeeperMessage): Message =>
-  given({
+  given(Message, {
     account: each.accountID,
     attachments: (each.attachments ?? []).flatMap((one, index) =>
       attachment(one, index, each)
@@ -249,24 +253,24 @@ export const message = (each: BeeperMessage): Message =>
     edited_at: each.editedTimestamp,
     from_me: each.isSender ?? false,
     id: each.id,
-    kind: KIND[each.type ?? "TEXT"] ?? "other",
+    kind: KIND.get(each.type ?? "TEXT") ?? "other",
     reactions: (each.reactions ?? []).map((reaction) => ({
       person: reaction.participantID,
       reaction: reaction.reactionKey,
     })),
     reply_to: each.linkedMessageID,
-    sender: given({ id: each.senderID, name: each.senderName }),
+    sender: given(Person, { id: each.senderID, name: each.senderName }),
     sent_at: each.timestamp,
     status:
       each.isSender === true && each.sendStatus !== undefined
-        ? SEND_STATUS[each.sendStatus.status]
+        ? SEND_STATUS.get(each.sendStatus.status)
         : undefined,
     text: each.text,
     unread: each.isUnread,
   });
 
 export const chat = (each: typeof BeeperChat.Type): Chat =>
-  given({
+  given(Chat, {
     account: each.accountID,
     archived: each.isArchived,
     id: each.id,
@@ -291,7 +295,7 @@ export const cursors = (page: {
   readonly newestCursor?: string | null;
   readonly oldestCursor?: string | null;
 }) =>
-  given({
+  given(Schema.Struct(HistoryCursors), {
     has_more: page.hasMore,
     newer: page.newestCursor ?? undefined,
     older: page.oldestCursor ?? undefined,

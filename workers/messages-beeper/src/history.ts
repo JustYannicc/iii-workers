@@ -1,5 +1,6 @@
 // A chat's messages through Beeper Desktop's API: history, search, sending, editing, deleting,
 // reacting, and the bytes of attachments.
+import { given } from "connect/service";
 import { Effect, Option, Schema } from "effect";
 import { implement } from "iii-effect";
 import { Refused } from "messages/backend";
@@ -150,21 +151,18 @@ export const sendLive = implement(c.send, (input) =>
     }
     const sent = yield* json(
       {
-        body: {
-          ...(input.text === undefined ? {} : { text: input.text }),
-          ...(input.reply_to === undefined
-            ? {}
-            : { replyToMessageID: input.reply_to }),
-          ...(upload?.uploadID === undefined || input.attachment === undefined
-            ? {}
-            : {
-                attachment: {
+        body: given({
+          attachment:
+            upload?.uploadID === undefined || input.attachment === undefined
+              ? undefined
+              : {
                   fileName: input.attachment.file_name,
                   mimeType: input.attachment.mime_type,
                   uploadID: upload.uploadID,
                 },
-              }),
-        },
+          replyToMessageID: input.reply_to,
+          text: input.text,
+        }),
         method: "POST",
         path: `${chatPath(input.chat)}/messages`,
       },
@@ -260,11 +258,13 @@ export const attachmentLive = implement(c.attachment, (input) =>
       });
     }
     yield* note({ bytes: size, mime_type: file.content_type ?? undefined });
-    return {
+    const fetched = {
       attachment: input.attachment,
       base64: file.base64,
       size_bytes: size,
-      ...(file.content_type === null ? {} : { mime_type: file.content_type }),
     };
+    return file.content_type === null
+      ? fetched
+      : { ...fetched, mime_type: file.content_type };
   })
 );

@@ -313,19 +313,22 @@ await test("only a manifest tagged layer is a layer", () => {
 
 await test("a layer exports its backend contracts and has a backend behind it", () => {
   const layered = "name: messages\ntags:\n  - layer\n";
-  const layer = {
-    exports: { "./backend": "./src/backend.ts" },
-    name: "messages",
-  };
+  const layer = { exportsBackend: true, name: "messages" };
   assert.deepEqual(layerProblems(layered, layer, ["messages-beeper"]), []);
   assert.equal(
-    layerProblems(layered, { name: "messages" }, ["messages-beeper"]).length,
+    layerProblems(layered, { exportsBackend: false, name: "messages" }, [
+      "messages-beeper",
+    ]).length,
     1
   );
   assert.deepEqual(layerProblems(layered, layer, ["acme"]), []);
   assert.equal(layerProblems(layered, layer, []).length, 1);
   assert.deepEqual(
-    layerProblems("name: reader\ntags:\n  - reader\n", { name: "reader" }, []),
+    layerProblems(
+      "name: reader\ntags:\n  - reader\n",
+      { exportsBackend: false, name: "reader" },
+      []
+    ),
     []
   );
 });

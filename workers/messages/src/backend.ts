@@ -19,6 +19,7 @@ export {
   BadId,
   Chat,
   Direction,
+  HistoryCursors,
   Message,
   MessageEvent,
   MessageKind,

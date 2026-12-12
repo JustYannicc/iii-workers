@@ -52,15 +52,14 @@ export const chatsListLive = implement(c.chatsList, (input) =>
       input.account,
     ]);
     const [account] = natives;
-    const gathered = yield* gather(
-      (backend) =>
-        ask(backend, (b) => b.chats, {
-          ...rest,
-          ...own(backend),
-          ...(account === undefined ? {} : { account }),
-        }),
-      backends
-    );
+    const gathered = yield* gather((backend) => {
+      const asked = { ...rest, ...own(backend) };
+      return ask(
+        backend,
+        (b) => b.chats,
+        account === undefined ? asked : { ...asked, account }
+      );
+    }, backends);
     const chats: Chat[] = gathered.answers
       .flatMap(({ answer, backend }) => answer.chats.map(tag(backend).chat))
       .toSorted((a, b) => newestFirst(a.last_activity, b.last_activity));
@@ -78,16 +77,15 @@ export const searchLive = implement(c.search, (input) =>
     // The chat's id first when both are named; an account alone otherwise.
     const [chat, account] =
       input.chat === undefined ? [undefined, natives[0]] : natives;
-    const gathered = yield* gather(
-      (backend) =>
-        ask(backend, (b) => b.search, {
-          ...rest,
-          ...own(backend),
-          ...(account === undefined ? {} : { account }),
-          ...(chat === undefined ? {} : { chat }),
-        }),
-      backends
-    );
+    const gathered = yield* gather((backend) => {
+      const asked = { ...rest, ...own(backend) };
+      const inAccount = account === undefined ? asked : { ...asked, account };
+      return ask(
+        backend,
+        (b) => b.search,
+        chat === undefined ? inAccount : { ...inAccount, chat }
+      );
+    }, backends);
     const messages: Message[] = gathered.answers
       .flatMap(({ answer, backend }) =>
         answer.messages.map(tag(backend).message)
@@ -124,18 +122,19 @@ export const listLive = implement(c.list, (input) =>
       chat,
     });
     yield* note({ backend, listed: answer.messages.length });
-    return {
-      messages: answer.messages.map(tag(backend).message),
-      // A chat's history pages both ways: its backend's cursors as they are, each in a joined
-      // cursor, and has_more for the direction paged.
+    // A chat's history pages both ways: its backend's cursors as they are, each in a joined
+    // cursor, and has_more for the direction paged.
+    const page = {
       has_more: answer.has_more,
-      ...(answer.older === undefined
-        ? {}
-        : { older: cursorOf(backend, answer.older) }),
-      ...(answer.newer === undefined
-        ? {}
-        : { newer: cursorOf(backend, answer.newer) }),
+      messages: answer.messages.map(tag(backend).message),
     };
+    const older =
+      answer.older === undefined
+        ? page
+        : { ...page, older: cursorOf(backend, answer.older) };
+    return answer.newer === undefined
+      ? older
+      : { ...older, newer: cursorOf(backend, answer.newer) };
   })
 );
 

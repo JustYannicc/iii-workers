@@ -25,7 +25,7 @@ export const ownChatsFromEnvironment = Layer.effect(OwnChats)(
         .map((each) => each.trim())
         .filter((each) => each !== "")
     ),
-    Effect.orElseSucceed(() => [] as readonly string[])
+    Effect.orElseSucceed((): readonly string[] => [])
   )
 );
 

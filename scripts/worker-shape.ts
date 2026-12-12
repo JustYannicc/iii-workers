@@ -164,18 +164,23 @@ export const isLayer = (manifestText: string): boolean => {
  * at least one worker of the repository serves them. `backends` are the workers that import
  * `<layer>/backend`, by name.
  */
+/** What the layer rule reads of a worker's package.json. */
+export interface LayerPackage {
+  readonly name: string;
+  /** Whether its `exports` name `./backend`. */
+  readonly exportsBackend: boolean;
+}
+
 export const layerProblems = (
   manifestText: string,
-  pkg: Record<string, unknown>,
+  { exportsBackend, name }: LayerPackage,
   backends: readonly string[]
 ): string[] => {
   if (!isLayer(manifestText)) {
     return [];
   }
-  const name = text(pkg.name);
-  const exports = isRecord(pkg.exports) ? pkg.exports : {};
   return [
-    ...("./backend" in exports
+    ...(exportsBackend
       ? []
       : [
           `${name} is tagged layer but exports no backend contracts. Fix: "exports": { "./backend": "./src/backend.ts" }, the contracts every backend of it serves`,

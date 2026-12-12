@@ -13,12 +13,9 @@ import { notifyLive } from "../src/send.ts";
 // notify on a test worker, with messages standing in: the chats the person named as their own,
 // none unless a test names one.
 const sent: unknown[] = [];
-const named: {
-  alone?: boolean;
-  chat: string;
-  network: string;
-  title: string;
-} = {
+/** A chat the person named as their own, as messages::chats::own lists it. */
+type OwnChat = (typeof chatsOwn.output.Type)["chats"][number];
+const named: OwnChat = {
   alone: true,
   chat: "beeper:!self:beeper.com",
   network: "WhatsApp",

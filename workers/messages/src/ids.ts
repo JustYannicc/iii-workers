@@ -12,7 +12,10 @@ import type {
   MessageEvent,
 } from "./model.ts";
 
-const SHAPE = new RegExp(`^(?<backend>${BACKEND_NAME}):(?<native>.+)$`, "su");
+const BACKEND_AND_NATIVE = new RegExp(
+  `^(?<backend>${BACKEND_NAME}):(?<native>.+)$`,
+  "su"
+);
 
 /** The backend an id belongs to and the network's own id, or `BadId`. */
 export const split = (
@@ -21,7 +24,7 @@ export const split = (
   { readonly backend: string; readonly native: string },
   BadId
 > => {
-  const found = SHAPE.exec(id)?.groups;
+  const found = BACKEND_AND_NATIVE.exec(id)?.groups;
   return found?.backend === undefined || found.native === undefined
     ? Effect.fail(
         new BadId({
@@ -76,21 +79,23 @@ export const tag = (backend: string) => {
       id: id(each.id),
     }),
     attachment,
-    chat: (each: Chat): Chat => ({
-      ...each,
-      account: id(each.account),
-      id: id(each.id),
-      ...(each.last_message === undefined
-        ? {}
-        : { last_message: message(each.last_message) }),
-    }),
-    event: (each: Omit<MessageEvent, "backend">): MessageEvent => ({
-      ...each,
-      account: id(each.account),
-      backend,
-      chat: id(each.chat),
-      ...(each.message === undefined ? {} : { message: message(each.message) }),
-    }),
+    chat: (each: Chat): Chat => {
+      const chat = { ...each, account: id(each.account), id: id(each.id) };
+      return each.last_message === undefined
+        ? chat
+        : { ...chat, last_message: message(each.last_message) };
+    },
+    event: (each: Omit<MessageEvent, "backend">): MessageEvent => {
+      const event = {
+        ...each,
+        account: id(each.account),
+        backend,
+        chat: id(each.chat),
+      };
+      return each.message === undefined
+        ? event
+        : { ...event, message: message(each.message) };
+    },
     id,
     message,
   };

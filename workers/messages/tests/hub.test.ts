@@ -170,15 +170,19 @@ const backend = (name: string, failing = false) => {
     ),
     implement(
       b.chats,
-      seen(b.chats.id, (input: { cursor?: string }) => ({
-        chats: [
-          chat(`${name}-chat`, name === "alpha" ? "2026-12-01" : "2026-12-02"),
-        ],
-        has_more: input.cursor === undefined && name === "alpha",
-        ...(input.cursor === undefined && name === "alpha"
-          ? { older: "alpha-page-2" }
-          : {}),
-      }))
+      seen(b.chats.id, (input: { cursor?: string }) => {
+        const more = input.cursor === undefined && name === "alpha";
+        const page = {
+          chats: [
+            chat(
+              `${name}-chat`,
+              name === "alpha" ? "2026-12-01" : "2026-12-02"
+            ),
+          ],
+          has_more: more,
+        };
+        return more ? { ...page, older: "alpha-page-2" } : page;
+      })
     ),
     implement(b.chat, (input: { chat: string }) => {
       asked.push({ id: b.chat.id, input });
@@ -238,7 +242,11 @@ const backend = (name: string, failing = false) => {
  * The rules, standing in: by default a standing rule that lets every call through, as permissive
  * as rules get; a test may have them hold the call instead.
  */
-let rules: { decision: "continue" | "hold"; reason: string } = {
+interface Rules {
+  decision: "continue" | "hold";
+  reason: string;
+}
+let rules: Rules = {
   decision: "continue",
   reason: "a standing rule allows every call",
 };
@@ -260,7 +268,7 @@ const run = async <A, E>(
     /** The worker the engine names as the caller of the test's calls; none unless given. */
     readonly caller?: string;
     readonly guarded?: boolean;
-    readonly rules?: { decision: "continue" | "hold"; reason: string };
+    readonly rules?: Rules;
   } = {}
 ) => {
   asked.length = 0;
@@ -269,6 +277,12 @@ const run = async <A, E>(
     reason: "a standing rule allows every call",
   };
   const events: WideEvent[] = [];
+  const engine = {
+    name: manifest.name,
+    onEvent: (event: WideEvent) => {
+      events.push(event);
+    },
+  };
   const served = serve(
     ...functions,
     ...backend("alpha"),
@@ -308,15 +322,11 @@ const run = async <A, E>(
       })
     ),
     Layer.provideMerge(
-      testLayer({
-        ...(options.caller === undefined
-          ? {}
-          : { caller: { worker: options.caller } }),
-        name: manifest.name,
-        onEvent: (event) => {
-          events.push(event);
-        },
-      })
+      testLayer(
+        options.caller === undefined
+          ? engine
+          : { ...engine, caller: { worker: options.caller } }
+      )
     )
   );
   const result = await Effect.runPromise(

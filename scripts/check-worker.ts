@@ -7,6 +7,8 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
+import { Option, Predicate, Schema } from "effect";
+
 import {
   jsonFormat,
   registration,
@@ -63,6 +65,12 @@ const isSpec = (value: unknown): value is AnySpec =>
   "input" in value &&
   "output" in value &&
   "json" in value;
+
+/** A layer's `backendContracts`, as its `./backend` module exports it. */
+type MakesBackend = (backend: string) => object;
+const BackendMaker = Schema.declare((value): value is MakesBackend =>
+  Predicate.isFunction(value)
+);
 
 const isInternal = (where: unknown) =>
   isRecord(where) &&
@@ -136,8 +144,7 @@ const backendsOf = (name: string): string[] =>
  * it imports, with the ids the layer's backendContracts names for it. The backend's name is the
  * worker's without `<layer>-` (`messages-beeper` is `beeper`; a service worker keeps its own name).
  */
-const layersBehind = async (name: string, pkg: Record<string, unknown>) => {
-  const deps = isRecord(pkg.dependencies) ? Object.keys(pkg.dependencies) : [];
+const layersBehind = async (name: string, deps: readonly string[]) => {
   const found: { layer: string; required: string[] | undefined }[] = [];
   for (const layer of deps) {
     const dir = path.join(root, "workers", layer);
@@ -153,14 +160,15 @@ const layersBehind = async (name: string, pkg: Record<string, unknown>) => {
       const make: unknown = isRecord(backend)
         ? backend.backendContracts
         : undefined;
-      const made: unknown =
-        typeof make === "function"
-          ? Reflect.apply(make, undefined, [
-              name.startsWith(`${layer}-`)
-                ? name.slice(layer.length + 1)
-                : name,
-            ])
-          : undefined;
+      const made = Option.getOrUndefined(
+        Option.map(
+          Schema.decodeUnknownOption(BackendMaker)(make),
+          (contracts) =>
+            contracts(
+              name.startsWith(`${layer}-`) ? name.slice(layer.length + 1) : name
+            )
+        )
+      );
       found.push({
         layer,
         required: isRecord(made)
@@ -252,10 +260,20 @@ const checkWorker = async (folder: string): Promise<string[]> => {
   ];
   const readme = read("README.md");
   const skill = read("skills/SKILL.md");
-  const behind = await layersBehind(name, pkg);
+  const behind = await layersBehind(
+    name,
+    isRecord(pkg.dependencies) ? Object.keys(pkg.dependencies) : []
+  );
   return [
     ...naming,
-    ...layerProblems(read("iii.worker.yaml"), pkg, backendsOf(name)),
+    ...layerProblems(
+      read("iii.worker.yaml"),
+      {
+        exportsBackend: isRecord(pkg.exports) && "./backend" in pkg.exports,
+        name,
+      },
+      backendsOf(name)
+    ),
     ...behind.flatMap(({ layer, required }) =>
       backendProblems(
         name,

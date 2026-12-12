@@ -5,7 +5,11 @@ import { EvlogLogger } from "iii-effect";
 import { part } from "./client.ts";
 
 /** Counts, networks and flags only: message text and people's names never go on a wide event. */
-export const note = (fields: Record<string, unknown>) =>
+type Noted = Readonly<
+  Record<string, string | number | boolean | readonly string[] | undefined>
+>;
+
+export const note = (fields: Noted) =>
   Effect.gen(function* noting() {
     const log = yield* EvlogLogger;
     log.set({ beeper: fields });

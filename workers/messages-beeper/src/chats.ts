@@ -50,15 +50,15 @@ export const chatsLive = implement(c.chats, (input) =>
           cursor: input.cursor,
           direction: input.cursor === undefined ? undefined : "before",
           limit: input.limit ?? 25,
-          ...(filtered
-            ? {
-                inbox:
-                  input.inbox === undefined ? undefined : INBOX[input.inbox],
-                query: input.query,
-                type: input.kind === undefined ? undefined : KIND[input.kind],
-                unreadOnly: input.unread_only,
-              }
-            : {}),
+          // Only the search path takes filters; the plain list leaves them out.
+          inbox:
+            filtered && input.inbox !== undefined
+              ? INBOX[input.inbox]
+              : undefined,
+          query: filtered ? input.query : undefined,
+          type:
+            filtered && input.kind !== undefined ? KIND[input.kind] : undefined,
+          unreadOnly: filtered ? input.unread_only : undefined,
         },
       },
       pageOf(BeeperChat)
@@ -86,8 +86,9 @@ export const startLive = implement(c.start, (input) =>
     }
     const started = yield* json(
       {
-        body: {
+        body: given({
           accountID: input.account,
+          messageText: input.text,
           user: {
             email: who.email,
             id: who.id,
@@ -95,8 +96,7 @@ export const startLive = implement(c.start, (input) =>
             phoneNumber: who.phone,
             username: who.username,
           },
-          ...(input.text === undefined ? {} : { messageText: input.text }),
-        },
+        }),
         method: "POST",
         path: "/v1/chats/start",
       },
@@ -198,12 +198,10 @@ export const remindLive = implement(c.remind, (input) =>
     Effect.flatMap((chatId) =>
       done({
         body: {
-          reminder: {
+          reminder: given({
+            dismissOnIncomingMessage: input.dismiss_on_reply,
             remindAt: input.at,
-            ...(input.dismiss_on_reply === undefined
-              ? {}
-              : { dismissOnIncomingMessage: input.dismiss_on_reply }),
-          },
+          }),
         },
         method: "POST",
         path: `${chatPath(chatId)}/reminders`,

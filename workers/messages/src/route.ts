@@ -17,7 +17,10 @@ import {
 } from "./ids.ts";
 import { BadId } from "./model.ts";
 
-export const note = (fields: Record<string, unknown>) =>
+/** What a hub function learned, for its wide event: counts, backends and flags, never content. */
+type Noted = Readonly<Record<string, string | number | boolean | undefined>>;
+
+export const note = (fields: Noted) =>
   Effect.gen(function* noting() {
     const log = yield* EvlogLogger;
     log.set({ messages: fields });
@@ -64,18 +67,15 @@ export const pageAcross = (
       ])
     )
   );
-  return {
-    has_more: older !== undefined,
-    ...(older === undefined ? {} : { older }),
-    unanswered: gathered.unanswered.map(({ backend, reason }) => {
-      const { cursor } = own(backend);
-      return {
-        backend,
-        reason,
-        ...(cursor === undefined ? {} : { cursor: cursorOf(backend, cursor) }),
-      };
-    }),
-  };
+  const unanswered = gathered.unanswered.map(({ backend, reason }) => {
+    const { cursor } = own(backend);
+    const missing = { backend, reason };
+    return cursor === undefined
+      ? missing
+      : { ...missing, cursor: cursorOf(backend, cursor) };
+  });
+  const page = { has_more: older !== undefined, unanswered };
+  return older === undefined ? page : { ...page, older };
 };
 
 /**

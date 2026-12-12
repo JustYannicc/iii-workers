@@ -6,6 +6,8 @@ import { once } from "node:events";
 import { createServer } from "node:http";
 import type { ServerResponse } from "node:http";
 
+import { Schema } from "effect";
+
 export const TOKEN = "stand-in-token";
 
 const user = (id: string, fullName: string, isSelf = false) => ({
@@ -130,7 +132,10 @@ const notFound = (reason: string): Answer => ({
   json: { code: "NOT_FOUND", message: reason },
   status: 404,
 });
-const ok = (json: unknown): Answer => ({ json, status: 200 });
+const ok = <A>(json: A): Answer & { readonly json: A } => ({
+  json,
+  status: 200,
+});
 
 /** Messages of one chat: list, send, get, edit, delete, reactions. */
 const messageRoute = (
@@ -281,9 +286,10 @@ export const startStandIn = async () => {
   });
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
-  const address = server.address();
-  const port =
-    typeof address === "object" && address !== null ? address.port : 0;
+  // Listening on a TCP port, the server's address is that port's.
+  const { port } = Schema.decodeUnknownSync(
+    Schema.Struct({ port: Schema.Int })
+  )(server.address());
   return {
     address: `http://127.0.0.1:${port}`,
     close: async () => {
