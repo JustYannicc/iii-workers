@@ -6,10 +6,11 @@
 // `wrapHandler`), not when it loads or connects. So the value is set here, unconditionally: an
 // environment that says "0" or "" cannot turn the copying back on, and nothing the worker runs
 // after this import is served with it on.
+//
+// The SDK's helpers also patch `fetch` and record each request's `url.full` and `url.query` on a
+// span, unredacted, a key in the query included. `layer()` turns that patch off in a process with
+// payloads off (`connection.ts`), so the same import keeps those out too; Effect's own client span
+// redacts a URL parameter given as a `Redacted`, which is how connect sends a key.
 process.env.III_DISABLE_TRACE_PAYLOADS = "1";
 
-/** Whether this process keeps function payloads out of traces, read as iii-sdk reads it. */
-export const payloadsOffTraces = (): boolean => {
-  const value = process.env.III_DISABLE_TRACE_PAYLOADS;
-  return value === "1" || value?.toLowerCase() === "true";
-};
+export { payloadsOffTraces } from "./payloads-off.ts";
