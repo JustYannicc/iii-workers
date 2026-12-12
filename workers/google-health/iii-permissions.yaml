@@ -1,0 +1,46 @@
+# Agent permissions for the google-health worker. First match wins.
+#
+# The reads change nothing, so an agent may call them without approval, those behind an opt-in
+# service included (ECG, rhythm notifications, the profile): the person chose to turn that service
+# on. So may the refusals of reads the API does not offer: they send nothing to Google.
+#
+# The rest are left out, so they need approval. google-health::exercises::route writes a new object
+# into iii's storage worker. The refusals of writes and sends are declared as the write or send they
+# would be, and refuse with NotOffered: the ten logs (google-health::measurements::log,
+# ::exercises::log, ::sleep::log, ::food::log, ::water::log, ::periods::log, ::ovulation-tests::log,
+# ::moods::log, ::symptoms::log, ::mindfulness::log), google-health::data-points::delete,
+# ::data-points::edit and ::settings::set, which the API offers and this worker has not run against
+# a real account; ::goals::set, ::devices::set, ::time-zone::set, ::export::start, ::account::delete
+# and ::changes::watch; and the sends ::friends::send, ::community::post and ::sharing::set, which
+# belong in the deployment's approval-gate always_ask. Whether the opt-in reads stay open to agents
+# is the deployment's decision: see the README's Permissions. google-health::health::pull is the
+# health layer's (internal): agents call health::sync. google-health::on-config-change is the
+# settings reload hook: the engine calls it, agents may not.
+#
+# No process loads this file at runtime: the live policy is the approval-gate configuration
+# entry of the deployment. This file records the posture the worker is written for.
+version: 1
+
+rules:
+  - "!google-health::on-config-change"
+  - google-health::identity::get
+  - google-health::devices::list
+  - google-health::data-points::list
+  - google-health::data-points::reconcile
+  - google-health::daily::roll-up
+  - google-health::origins::list
+  - google-health::ecg::list
+  - google-health::rhythm-notifications::list
+  - google-health::rhythm-notifications::status
+  - google-health::settings::get
+  - google-health::profile::get
+  - google-health::readiness::get
+  - google-health::sleep-score::get
+  - google-health::stress-score::get
+  - google-health::cardio-load::get
+  - google-health::coaching::get
+  - google-health::food::list
+  - google-health::friends::list
+  - google-health::challenges::list
+  - google-health::snore::get
+  - google-health::sleep-profile::get
