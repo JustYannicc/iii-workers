@@ -16,15 +16,12 @@ Every entry was checked against iii `ba3b5fe` (0.28.0-rc.4), iii-hq/workers `50b
 
 | Status                    | Entries |
 | ------------------------- | ------: |
-| Filed                     |      20 |
-| To file as a pull request |      89 |
 | Filed                     |      21 |
-| To file as a pull request |      90 |
+| To file as a pull request |      91 |
 | To file as an issue       |      19 |
 | Ours, not upstream        |      20 |
 | Withdrawn                 |      12 |
-| **All**                   | **159** |
-| **All**                   | **162** |
+| **All**                   | **163** |
 
 | Filing | Entry | State |
 | --- | --- | --- |
