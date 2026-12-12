@@ -3,7 +3,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { Effect, Exit, Option } from "effect";
+import { Deferred, Effect, Exit, Option } from "effect";
+import { stateGet } from "iii-effect/state";
 
 import { findAccount, onOf, services, signsInAt } from "../src/accounts.ts";
 import { sendAs } from "../src/api.ts";
@@ -20,7 +21,7 @@ import {
 } from "../src/services.ts";
 import { SignIns } from "../src/sign-in.ts";
 import { tokenName } from "../src/token-store.ts";
-import { connect, makeWorld, open } from "./harness.ts";
+import { connect, inScope, makeWorld, open } from "./harness.ts";
 import { startProvider } from "./provider.ts";
 
 const provider = await startProvider();
@@ -661,6 +662,69 @@ await test("listing the apps writes nothing; one set before it was bound is boun
   assert.equal(afterList.value.signs_in_at, undefined);
   assert.ok(Option.isSome(afterSignIn));
   assert.equal(afterSignIn.value.signs_in_at, signsInAt(operated.auth));
+});
+
+await test("an older app is bound by compare-and-set: one the operator sets meanwhile is kept and used", async () => {
+  const at = signsInAt(operated.auth);
+  const reached = Effect.runSync(Deferred.make<true>());
+  const released = Effect.runSync(Deferred.make<true>());
+  // Once armed, the sign-in's first read of the apps waits until the operator has set a new one:
+  // what it read is then older than what is stored.
+  const armed = { on: false };
+  const world = makeWorld({}, ({ functionId, payload }, proceed) =>
+    Effect.gen(function* heldRead() {
+      const onApps = inScope("connect.operator-clients")(payload);
+      if (armed.on && onApps && functionId === stateGet.id) {
+        armed.on = false;
+        const answer = yield* proceed;
+        yield* Deferred.succeed(reached, true);
+        yield* Deferred.await(released);
+        return answer;
+      }
+      return yield* proceed;
+    })
+  );
+  world.secrets.set("DESK_CLIENT_SECRET", "s3cret");
+  const { close, run } = open(world);
+  const exit = await run(
+    Effect.gen(function* bind() {
+      yield* register(operated);
+      yield* operatorClients.set("desk", {
+        client_id: "operator-client",
+        client_secret: "secret://DESK_CLIENT_SECRET",
+      });
+      armed.on = true;
+      const [begun] = yield* Effect.all(
+        [
+          Effect.gen(function* signIn() {
+            return yield* (yield* SignIns).begin(operated, "main");
+          }).pipe(
+            // Never read the apps: the operator's step goes on, and the assertions fail.
+            Effect.ensuring(Deferred.succeed(reached, true))
+          ),
+          Effect.gen(function* operatorSetsOne() {
+            yield* Deferred.await(reached);
+            yield* operatorClients.set("desk", {
+              client_id: "new-app",
+              client_secret: "secret://DESK_CLIENT_SECRET",
+              signs_in_at: at,
+            });
+            yield* Deferred.succeed(released, true);
+          }),
+        ],
+        { concurrency: "unbounded" }
+      );
+      return { app: yield* operatorClients.get("desk"), begun };
+    })
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit));
+  assert.ok(Option.isSome(exit.value.app));
+  assert.equal(exit.value.app.value.client_id, "new-app");
+  assert.equal(
+    new URL(exit.value.begun).searchParams.get("client_id"),
+    "new-app"
+  );
 });
 
 await test("an operator's app is not used where the token endpoint moved, though the issuer did not", async () => {

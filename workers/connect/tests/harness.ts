@@ -31,6 +31,10 @@ import type { Provider } from "./provider.ts";
 
 export const PUBLIC_URL = "http://127.0.0.1:3111";
 
+/** Whether a call to iii's state worker names this state scope. */
+export const inScope = (scope: string) =>
+  Schema.is(Schema.Struct({ scope: Schema.Literal(scope) }));
+
 const Keys = Schema.Struct({ keys: Schema.Array(Schema.String) });
 
 /** The state scopes connect writes. */
