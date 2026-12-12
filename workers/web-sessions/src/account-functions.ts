@@ -16,7 +16,7 @@ import {
 } from "./account-of.ts";
 import { asAccount, renew } from "./accounts.ts";
 import { freshUntil } from "./auth.ts";
-import { Browser, BrowserFailed } from "./browser.ts";
+import { BrowserFailed } from "./browser.ts";
 import {
   changed,
   check,
@@ -26,6 +26,7 @@ import {
   signOut,
 } from "./contracts.ts";
 import type { AccountState, Site } from "./contracts.ts";
+import { openTab } from "./gate.ts";
 import { loginAllowed, releaseLogin } from "./logins.ts";
 import { callerName, isManager, visibleTo } from "./owners.ts";
 import { Pace } from "./pace.ts";
@@ -179,10 +180,9 @@ const byPerson = (
     Effect.gen(function* person() {
       const s = yield* settings.get;
       const turn = turnOf(site, s);
-      const browser = yield* Browser;
       const pace = yield* Pace;
       const minutes = s.sign_in_minutes * 60_000;
-      const tab = yield* browser.open({
+      const tab = yield* openTab(site, rec.account, {
         ttlMs: minutes + 120_000,
         visible: true,
       });

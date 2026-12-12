@@ -4,9 +4,9 @@
 import { Cause, Effect, Exit, Option, Predicate, Semaphore } from "effect";
 
 import { markConnected, turnOf } from "./account-of.ts";
-import { Browser } from "./browser.ts";
 import type { Tab } from "./browser.ts";
 import type { Site } from "./contracts.ts";
+import { openTab } from "./gate.ts";
 import { loginAllowed } from "./logins.ts";
 import { Pace } from "./pace.ts";
 import type { Account } from "./records.ts";
@@ -34,10 +34,12 @@ export const asAccount = <A, E, R>(
 ) =>
   Effect.scoped(
     Effect.gen(function* signedIn() {
-      const browser = yield* Browser;
       const pace = yield* Pace;
       const turn = turnOf(site, yield* settings.get);
-      const tab = yield* browser.open({ ttlMs: TAB_MS, visible: false });
+      const tab = yield* openTab(site, rec.account, {
+        ttlMs: TAB_MS,
+        visible: false,
+      });
       const take = pace.turn(site.id, rec.account, turn.gapMs, turn.mostWaitMs);
       yield* boundTo(site, rec.account, saved);
       yield* restore(tab, saved, take);
@@ -116,8 +118,10 @@ export const renew = (site: Site, rec: Account, turn: Turn) =>
     }
     const saved = yield* Effect.scoped(
       Effect.gen(function* signIn() {
-        const browser = yield* Browser;
-        const tab = yield* browser.open({ ttlMs: TAB_MS, visible: false });
+        const tab = yield* openTab(site, rec.account, {
+          ttlMs: TAB_MS,
+          visible: false,
+        });
         yield* vaultSignIn(tab, site, rec.account, login, turn);
         const pace = yield* Pace;
         return yield* capture(

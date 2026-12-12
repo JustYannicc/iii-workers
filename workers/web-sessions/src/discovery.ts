@@ -15,10 +15,10 @@ import {
   turnOf,
 } from "./account-of.ts";
 import { saveChanges } from "./accounts.ts";
-import { Browser } from "./browser.ts";
 import type { Requested } from "./browser.ts";
 import { discover, discoveries, Seen, SiteUnavailable } from "./contracts.ts";
 import type { Site } from "./contracts.ts";
+import { openTab } from "./gate.ts";
 import { Pace } from "./pace.ts";
 import { listAccounts } from "./records.ts";
 import { boundTo } from "./saved.ts";
@@ -126,10 +126,9 @@ const browse = (
     Effect.gen(function* person() {
       const s = yield* settings.get;
       const turn = turnOf(site, s);
-      const browser = yield* Browser;
       const pace = yield* Pace;
       const minutes = s.sign_in_minutes * 60_000;
-      const tab = yield* browser.open({
+      const tab = yield* openTab(site, account, {
         ttlMs: minutes + 120_000,
         visible: true,
       });

@@ -21,9 +21,14 @@ import { headersFor } from "./auth.ts";
 import { BrowserFailed } from "./browser.ts";
 import type { Answer, Browser } from "./browser.ts";
 import { download, json, NotAllowed } from "./contracts.ts";
-import type { NeedsPerson, SiteUnavailable, TooFast } from "./contracts.ts";
-import { callAsSession, plainDownload } from "./http.ts";
-import type { Kind } from "./http.ts";
+import type {
+  NeedsPerson,
+  RouteUnavailable,
+  SiteUnavailable,
+  TooFast,
+} from "./contracts.ts";
+import { followOffSite, sendAs } from "./gate.ts";
+import type { callAsSession, Kind } from "./http.ts";
 import { Pace } from "./pace.ts";
 import { withRenewal } from "./renewal.ts";
 import {
@@ -160,6 +165,7 @@ const callSite = (input: Request, kind: Kind) =>
       | NotAllowed
       | TooFast
       | SiteUnavailable
+      | RouteUnavailable
       | BrowserFailed
       | StoreFailed,
       Browser | Sessions | Pace | Effect.Services<typeof settings.get>
@@ -246,7 +252,7 @@ const callSite = (input: Request, kind: Kind) =>
         ) =>
           turnTaken.pipe(
             Effect.andThen(
-              callAsSession(site.id, latest, method, at, body, options)
+              sendAs(site, rec.account, latest, method, at, body, options)
             ),
             Effect.map((answer) => {
               latest = answer.saved;
@@ -392,8 +398,9 @@ export const downloadLive = implement(download, (input) =>
       !hostsOf(site).includes(to.origin)
     ) {
       const s = yield* settings.get;
-      const file = yield* plainDownload(
-        input.site,
+      const file = yield* followOffSite(
+        site,
+        account,
         to,
         s.most_download_megabytes * 1024 * 1024
       );
