@@ -10,9 +10,14 @@ export interface Installed {
   readonly modules: readonly string[];
 }
 
-/** `effect` itself and every `@effect/*` package. */
+/**
+ * `effect` itself and every `@effect/*` package, but `@effect/tsgo`: the type checker that reports
+ * Effect's diagnostics, a tool on its own version line with no modules to import, whose binaries
+ * come one package per platform and install only on their own.
+ */
 export const isEffectPackage = (name: string) =>
-  name === "effect" || name.startsWith("@effect/");
+  (name === "effect" || name.startsWith("@effect/")) &&
+  !/^@effect\/tsgo(?:-|$)/u.test(name);
 
 /**
  * The modules a package's files declare: every `dist/**\/*.d.ts` outside an `internal/` folder
@@ -40,7 +45,9 @@ export const lockedVersions = (lockfile: string): Map<string, Set<string>> => {
   const found = new Map<string, Set<string>>();
   for (const match of lockfile.matchAll(LOCKED)) {
     const { name = "", version = "" } = match.groups ?? {};
-    found.set(name, (found.get(name) ?? new Set()).add(version));
+    if (isEffectPackage(name)) {
+      found.set(name, (found.get(name) ?? new Set()).add(version));
+    }
   }
   return found;
 };

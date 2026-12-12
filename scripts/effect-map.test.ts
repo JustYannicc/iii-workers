@@ -152,7 +152,7 @@ await test("a module is a d.ts outside internal/, not an index, named as importe
 
 await test("the lockfile's Effect packages and their versions", () => {
   const locked = lockedVersions(
-    "  '@effect/platform-node@4.2.1':\n  effect@4.2.1:\n  '@effect/opentelemetry@4.2.1(@opentelemetry/api@1.10.0)(effect@4.2.1)':\n  effect@4.2.1: {}\n  yaml@2.9.1:\n"
+    "  '@effect/platform-node@4.2.1':\n  '@effect/tsgo@0.76.2':\n  '@effect/tsgo-win32-x64@0.76.2':\n  effect@4.2.1:\n  '@effect/opentelemetry@4.2.1(@opentelemetry/api@1.10.0)(effect@4.2.1)':\n  effect@4.2.1: {}\n  yaml@2.9.1:\n"
   );
   assert.deepEqual(
     [...locked].map(([name, versions]) => [name, [...versions]]),
