@@ -112,6 +112,28 @@ await test("a key's account picks its key again on the page", () => {
   });
 });
 
+await test("a site used through its own pages connects and reconnects like a sign-in", () => {
+  const web = suitesOf(
+    [
+      {
+        accounts: [],
+        id: "network",
+        name: "Network",
+        sign_in_url: "https://engine.example.com:3111/connect#network",
+        suite: "network",
+        suite_name: "Network",
+        takes: "web",
+      },
+    ],
+    []
+  );
+  assert.deepEqual(web[0]?.connect, {
+    input: { service: "network" },
+    kind: "sign-in",
+  });
+  assert.equal(web[0]?.canName, true);
+});
+
 await test("a name is tidied the way connect tidies it", () => {
   assert.equal(tidyName("  Work Mail! "), "work-mail");
   assert.equal(tidyName("---"), "");

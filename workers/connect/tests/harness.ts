@@ -48,6 +48,10 @@ export interface World {
   storeDown: boolean;
   /** The token store refuses the next write only. */
   failNextWrite: boolean;
+  /** Runs after the token store deleted a name, as what happens right after would. */
+  afterRemove: ((name: string) => void) | undefined;
+  /** Runs after a write landed, as what happens right after would. */
+  afterWrite: ((name: string) => void) | undefined;
   /** How many values the token store has taken. */
   writes: number;
   /** How many times the token store has been read. */
@@ -65,14 +69,20 @@ export interface World {
   readonly layer: ReturnType<typeof makeLayer>;
 }
 
+/** What the token store stand-in reads and changes of the world. */
+type StoreWorld = Pick<
+  World,
+  | "afterRemove"
+  | "afterWrite"
+  | "failNextWrite"
+  | "readersOf"
+  | "reads"
+  | "storeDown"
+  | "writes"
+>;
+
 const makeLayer = (
-  world: {
-    storeDown: boolean;
-    failNextWrite: boolean;
-    writes: number;
-    reads: number;
-    readonly readersOf: Map<string, readonly string[]>;
-  },
+  world: StoreWorld,
   changes: PubSub.PubSub<string>,
   secrets: Map<string, string>,
   state: MemoryState,
@@ -91,13 +101,54 @@ const makeLayer = (
           Redacted.make
         );
       }),
+    // As iii's secrets worker keeps them: readers set when a secret is written, gone with it.
+    readersOf: (name) =>
+      Effect.sync(() =>
+        secrets.has(name)
+          ? Option.some(readersOf.get(name) ?? [])
+          : Option.none<readonly string[]>()
+      ),
+    readersUnder: (prefix) =>
+      Effect.sync(() =>
+        [...secrets.keys()].flatMap((name) =>
+          name.startsWith(prefix)
+            ? [{ name, readers: readersOf.get(name) ?? [] }]
+            : []
+        )
+      ),
+    setReaders: (name, readers) =>
+      Effect.suspend(() => {
+        if (world.storeDown) {
+          return Effect.fail(
+            new TokenStoreFailed({
+              operation: "set who may read a secret",
+              reason: "down",
+            })
+          );
+        }
+        if (!secrets.has(name)) {
+          return Effect.succeed(false);
+        }
+        readersOf.set(name, readers);
+        return Effect.succeed(true);
+      }),
     remove: (name) =>
-      Effect.sync(() => {
+      Effect.suspend(() => {
+        if (world.storeDown) {
+          return Effect.fail(
+            new TokenStoreFailed({
+              operation: "delete a sign-in",
+              reason: "down",
+            })
+          );
+        }
         secrets.delete(name);
+        readersOf.delete(name);
+        world.afterRemove?.(name);
+        return Effect.void;
       }),
     write: (name, value, expected, readers = []) =>
       Effect.suspend(() => {
-        readersOf.set(name, readers);
         if (world.storeDown || world.failNextWrite) {
           world.failNextWrite = false;
           return Effect.fail(
@@ -114,7 +165,9 @@ const makeLayer = (
         });
         if (same) {
           secrets.set(name, Redacted.value(value));
+          readersOf.set(name, readers);
           world.writes += 1;
+          world.afterWrite?.(name);
         }
         return Effect.succeed(same);
       }),
@@ -135,6 +188,7 @@ const makeLayer = (
       deliverTo: changed.deliver_to ?? {},
       httpAddress: "http://127.0.0.1:3111",
       httpWorker: "http",
+      webKeepers: changed.web_keepers ?? ["web-sessions"],
     }),
     // Nothing fetches the engine's own address unless a test says so.
     Layer.succeed(SelfFetch, {
@@ -161,11 +215,13 @@ export type Intercept = NonNullable<
 export type WorldOptions = Partial<Settings> & {
   readonly deliver_to?: Readonly<Record<string, readonly string[]>>;
   readonly allow_logins?: readonly string[];
+  readonly web_keepers?: readonly string[];
 };
 
 const settingsOnly = ({
   allow_logins: _logins,
   deliver_to: _deliver,
+  web_keepers: _keepers,
   ...rest
 }: WorldOptions): Partial<Settings> => rest;
 
@@ -177,7 +233,9 @@ export const makeWorld = (
   const secrets = new Map<string, string>();
   const state = memoryState();
   const events: AccountEvent[] = [];
-  const world = {
+  const world: StoreWorld = {
+    afterRemove: undefined,
+    afterWrite: undefined,
     failNextWrite: false,
     reads: 0,
     readersOf: new Map<string, readonly string[]>(),

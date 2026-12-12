@@ -112,3 +112,50 @@ export const webFetch = defineFunction({
     status: Schema.optionalKey(Schema.NullOr(Schema.Int)),
   }),
 });
+
+/** web-sessions: start signing an account in to a site; the person finishes in iii's Browser app. */
+export const webSignIn = defineFunction({
+  description: "Starts signing an account in to a site in web-sessions.",
+  id: "web-sessions::accounts::sign-in",
+  input: Schema.Struct({ account: Schema.String, site: Schema.String }),
+  output: Schema.Struct({
+    how: Schema.String,
+    state: Schema.Literals(["connected", "signing_in"]),
+    tab: Schema.optionalKey(Schema.String),
+  }),
+});
+
+/**
+ * What web-sessions says of one of its accounts, as web-sessions::accounts::list answers: connect
+ * believes this list, read from the worker that keeps web sessions, and nothing an event carries.
+ */
+export const WebAccountState = Schema.Struct({
+  account: Schema.String,
+  checked_at: Schema.optionalKey(Schema.String),
+  fix: Schema.optionalKey(
+    Schema.String.annotate({
+      description:
+        "What the person does to fix it, in a sentence, when it needs them.",
+    })
+  ),
+  site: Schema.String,
+  state: Schema.Literals(["connected", "needs_person", "signing_in"]),
+  why: Schema.optionalKey(Schema.String),
+});
+export type WebState = typeof WebAccountState.Type;
+
+/** web-sessions: every site's accounts and their state, for an account manager such as connect. */
+export const webAccountsList = defineFunction({
+  description: "Lists web-sessions' accounts and their state.",
+  id: "web-sessions::accounts::list",
+  input: Schema.Struct({ site: Schema.optionalKey(Schema.String) }),
+  output: Schema.Struct({ accounts: Schema.Array(WebAccountState) }),
+});
+
+/** web-sessions: forget an account's saved session (the site itself is not told). */
+export const webForget = defineFunction({
+  description: "Forgets an account's saved session in web-sessions.",
+  id: "web-sessions::accounts::forget",
+  input: Schema.Struct({ account: Schema.String, site: Schema.String }),
+  output: Schema.Struct({ forgotten: Schema.Boolean }),
+});

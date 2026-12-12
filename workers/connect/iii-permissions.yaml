@@ -27,6 +27,10 @@ rules:
   # The pages a browser opens through iii's http worker. Called as a function, the caller sets
   # every header itself, so a page also refuses any caller but the http worker.
   - "!connect::pages::*"
+  # For the worker that keeps web sessions: where a web account's session is kept.
+  - "!connect::web-sessions::session"
+  # Run by connect's observer of web-sessions' account events: it reads web-sessions' list again.
+  - "!connect::web-sessions::on-changed"
   - connect::services::list
   - connect::accounts::list
   - connect::accounts::sign-in

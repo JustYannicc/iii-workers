@@ -11,6 +11,8 @@
 // CONNECT_HTTP_ADDRESS Where the http worker listens on the engine's own machine, which connect
 //                      makes sure iii's web worker cannot fetch while deliveries are on. Unset:
 //                      http://127.0.0.1:3111, the http worker's default.
+// CONNECT_WEB_SESSION_KEEPERS The workers that keep a web account's session, by the engine's
+//                      name for them, separated by spaces or commas. Unset: web-sessions.
 import { Context, Layer, Schema } from "effect";
 
 export interface OperatorChoices {
@@ -19,6 +21,7 @@ export interface OperatorChoices {
   readonly httpWorker: string;
   /** null when CONNECT_HTTP_ADDRESS is set to something that is not an address. */
   readonly httpAddress: string | null;
+  readonly webKeepers: readonly string[];
 }
 
 const HTTP_ADDRESS = "http://127.0.0.1:3111";
@@ -45,6 +48,16 @@ export class Operator extends Context.Service<Operator, OperatorChoices>()(
 
 const DeliverTo = Schema.Record(Schema.String, Schema.Array(Schema.String));
 
+/** Words separated by spaces or commas. */
+const listOf = (given: string | undefined): string[] => [
+  ...new Set(
+    (given ?? "")
+      .split(/[\s,]+/u)
+      .map((word) => word.trim())
+      .filter((word) => word !== "")
+  ),
+];
+
 /** The operator's choices as the environment gives them; anything unreadable counts as none. */
 export const operatorFromEnv = (
   env: Readonly<Record<string, string | undefined>>
@@ -57,16 +70,17 @@ export const operatorFromEnv = (
   } catch {
     deliverTo = {};
   }
-  const allowLogins = (env.CONNECT_ALLOW_LOGINS ?? "")
-    .split(/[\s,]+/u)
-    .map((login) => login.trim().toLowerCase())
-    .filter((login) => login !== "");
+  const allowLogins = listOf(env.CONNECT_ALLOW_LOGINS).map((login) =>
+    login.toLowerCase()
+  );
   const httpWorker = (env.CONNECT_HTTP_WORKER ?? "").trim();
+  const keepers = listOf(env.CONNECT_WEB_SESSION_KEEPERS);
   return {
     allowLogins,
     deliverTo,
     httpAddress: httpAddressOf(env.CONNECT_HTTP_ADDRESS),
     httpWorker: httpWorker === "" ? "http" : httpWorker,
+    webKeepers: keepers.length === 0 ? ["web-sessions"] : keepers,
   };
 };
 

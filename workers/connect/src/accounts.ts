@@ -57,6 +57,13 @@ export const AccountRecord = Schema.Struct({
   on: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
   // Records written before suites: one service, one origin.
   origin: Schema.optionalKey(Schema.String),
+  // For a web account: when web-sessions last checked it, by its own clock, so an older state of
+  // web-sessions' never overwrites a newer one.
+  web_checked_at: Schema.optionalKey(Schema.String),
+  // For a web account: when connect first told a keeper where its session is kept. Until then
+  // no state connects it, so a state read before an account was removed cannot connect the one
+  // made under its name since.
+  web_session_at: Schema.optionalKey(Schema.String),
 });
 export type AccountRecord = typeof AccountRecord.Type;
 
@@ -250,9 +257,14 @@ export const findSuite = Effect.fnUntraced(function* findSuite(id: string) {
 });
 
 /** How a service is connected: through its own sign-in page, or with a key. */
-export const takesOf = (service: Service): "sign_in" | "key" | "mcp" => {
+export const takesOf = (
+  service: Service
+): "sign_in" | "key" | "mcp" | "web" => {
   if (service.auth.type === "mcp") {
     return "mcp";
+  }
+  if (service.auth.type === "web_session") {
+    return "web";
   }
   return service.auth.type === "oauth2" ? "sign_in" : "key";
 };
@@ -328,7 +340,7 @@ export const defaultFrom = (
     : named;
 };
 
-const chosenDefault = (service: string) =>
+export const chosenDefault = (service: string) =>
   defaults
     .get(service)
     .pipe(
@@ -402,28 +414,46 @@ export const findAccount = Effect.fnUntraced(function* findAccount(
 export const saveAccount = (record: AccountRecord) =>
   accounts.set(keyOf(record.service, record.account), record);
 
+/** Store a new account only if none is stored under its name yet: whether it was stored. */
+export const createAccount = (record: AccountRecord) =>
+  accounts.create(keyOf(record.service, record.account), record);
+
 /** The stored record of an account, which may have changed or gone since a copy was read. */
 export const storedAccount = (record: {
   readonly service: string;
   readonly account: string;
 }) => accounts.get(keyOf(record.service, record.account));
 
+/** Removes an account only while it is still one `still` accepts: whether it was removed. */
+export const takeAccountIf = (
+  record: { readonly service: string; readonly account: string },
+  still: (stored: AccountRecord) => boolean
+) => accounts.takeIf(keyOf(record.service, record.account), still);
+
+/**
+ * Changes a stored account by compare-and-set, asking `change` again on a fresh read when another
+ * write came first: the record replaced and the new one, if written.
+ */
+export const modifyAccount = (
+  record: { readonly service: string; readonly account: string },
+  change: (stored: AccountRecord) => Option.Option<AccountRecord>
+) => accounts.modify(keyOf(record.service, record.account), change);
+
 /**
  * Change the stored record, starting from what is stored now rather than from a copy read
- * earlier. An account that was removed in the meantime stays removed.
+ * earlier, by compare-and-set, so a write meanwhile is not lost. An account that was removed in
+ * the meantime stays removed.
  */
-export const updateAccount = Effect.fnUntraced(function* updateAccount(
+export const updateAccount = (
   record: AccountRecord,
   change: (current: AccountRecord) => AccountRecord
-) {
-  const stored = yield* storedAccount(record);
-  if (Option.isSome(stored)) {
-    const next = change(stored.value);
-    if (JSON.stringify(next) !== JSON.stringify(stored.value)) {
-      yield* saveAccount(next);
-    }
-  }
-});
+) =>
+  modifyAccount(record, (current) => {
+    const next = change(current);
+    return JSON.stringify(next) === JSON.stringify(current)
+      ? Option.none()
+      : Option.some(next);
+  }).pipe(Effect.asVoid);
 
 /** Drop a record that was only being tried out. */
 export const forgetAccount = (record: AccountRecord) =>

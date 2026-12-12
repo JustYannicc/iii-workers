@@ -154,6 +154,8 @@ await test("the default list covers every known way around step A", () => {
     "connect::pages::deliver-allow",
     "connect::pages::start",
     "connect::services::remove",
+    "connect::web-sessions::session",
+    "connect::web-sessions::on-changed",
     "tailscale::state::compare-and-set",
     "harness::state::get",
     "audiobook-feed::feeds::mint",
