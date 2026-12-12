@@ -4,8 +4,8 @@
 import { DateTime, Duration, Option, Predicate, Schema } from "effect";
 import { AiError } from "effect/ai";
 import { constUndefined } from "effect/Function";
-import { defineFunction } from "iii-effect";
-import type { CallFailed } from "iii-effect";
+import { defineFunction } from "iii-effect/contract";
+import type { CallFailed } from "iii-effect/contract";
 import { OutputStream } from "iii-sdk";
 
 import { IIIStream } from "./stream.ts";
