@@ -388,6 +388,11 @@ const throughFailedRaises = async (code: "TIMEOUT" | "FORBIDDEN") => {
     first.raised.map(({ dispatch, id }) => ({ dispatch, id })),
     [{ dispatch: "remote", id: "asvz::on-enrolment-opening" }]
   );
+  // The job's wide event says which event was not raised, with the engine's code.
+  assert.partialDeepStrictEqual(
+    first.events.findLast((event) => event.action === check.id),
+    { not_raised: { "asvz::on-enrolment-opening": code } }
+  );
 
   fields = { ...fields, participantCount: 59, rooms: ["Halle B"] };
   const second = standIn(asvz, options);
@@ -400,6 +405,15 @@ const throughFailedRaises = async (code: "TIMEOUT" | "FORBIDDEN") => {
       { dispatch: "remote", id: "asvz::on-lesson-moved" },
       { dispatch: "remote", id: "asvz::on-place-freed" },
     ]
+  );
+  assert.partialDeepStrictEqual(
+    second.events.findLast((event) => event.action === check.id),
+    {
+      not_raised: {
+        "asvz::on-lesson-moved": code,
+        "asvz::on-place-freed": code,
+      },
+    }
   );
 
   // What was seen was kept: the engine back, nothing is raised a second time.

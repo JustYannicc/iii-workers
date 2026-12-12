@@ -38,12 +38,20 @@ const RETRY_MS = 5 * 60_000;
 
 const total = (deck: DeckDue) => deck.new + deck.learning + deck.review;
 
-/** Tells observers; a raise that fails is logged, never the caller's failure. */
+/**
+ * Tells observers; a raise that fails is said on the invocation's wide event with the engine's
+ * code, and logged, never the caller's failure.
+ */
 const raise = <A>(spec: FunctionSpec<A, A, never>, event: A) =>
   raiseEvent(spec, event).pipe(
     Effect.asVoid,
-    Effect.catchTag("CallFailed", ({ message }) =>
-      Effect.logWarning(`${spec.id} was not raised: ${message}`)
+    Effect.catchTag("CallFailed", ({ code, message }) =>
+      Effect.gen(function* notRaised() {
+        (yield* EvlogLogger).set({ not_raised: { [spec.id]: code } });
+        yield* Effect.logWarning(
+          `${spec.id} was not raised (${code}): ${message}`
+        );
+      })
     )
   );
 

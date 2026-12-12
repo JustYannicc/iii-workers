@@ -23,14 +23,21 @@ import { at } from "./raw.ts";
 import { settings } from "./settings.ts";
 import { fetchLesson, sameClassIn } from "./timetable.ts";
 
-/** An event raised; nobody observing is fine, and a failed raise is logged, never the job's. */
+/**
+ * An event raised; nobody observing is fine. A failed raise is said on the job's wide event with
+ * the engine's code and logged, never the job's failure.
+ */
 const raise = <I>(contract: FunctionSpec<I, I, never>, event: I) =>
   raiseEvent(contract, event).pipe(
     Effect.asVoid,
-    Effect.tapError((failed) =>
-      Effect.logWarning(`${contract.id} was not raised: ${failed.message}`)
-    ),
-    Effect.ignore
+    Effect.catchTag("CallFailed", ({ code, message }) =>
+      Effect.gen(function* notRaised() {
+        (yield* EvlogLogger).set({ not_raised: { [contract.id]: code } });
+        yield* Effect.logWarning(
+          `${contract.id} was not raised (${code}): ${message}`
+        );
+      })
+    )
   );
 
 const placeOf = (lesson: Lesson) => ({

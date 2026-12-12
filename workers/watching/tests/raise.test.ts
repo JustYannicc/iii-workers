@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { Effect, Layer } from "effect";
+import type { WideEvent } from "evlog";
 import { call, serve, testLayer } from "iii-effect";
 import { layer as sqlClient } from "iii-effect-adapters/sql-client";
 import { databaseInMemory } from "iii-effect-adapters/testing/database";
@@ -31,6 +32,7 @@ import { migrate } from "../src/store.ts";
 /** The history's functions on a test worker whose every watching::on-watch fails with `code`. */
 const failingRaises = (code: "TIMEOUT" | "FORBIDDEN") => {
   const raises: { readonly dispatch: string | undefined }[] = [];
+  const events: WideEvent[] = [];
   const database = databaseInMemory();
   const live = serve(
     recordLive,
@@ -66,14 +68,17 @@ const failingRaises = (code: "TIMEOUT" | "FORBIDDEN") => {
           );
         },
         name: manifest.name,
+        onEvent: (event) => {
+          events.push(event);
+        },
       })
     )
   );
-  return { live, raises };
+  return { events, live, raises };
 };
 
 const throughFailedRaises = async (code: "TIMEOUT" | "FORBIDDEN") => {
-  const { live, raises } = failingRaises(code);
+  const { events, live, raises } = failingRaises(code);
   const result = await Effect.runPromise(
     Effect.result(
       Effect.gen(function* steps() {
@@ -117,6 +122,14 @@ const throughFailedRaises = async (code: "TIMEOUT" | "FORBIDDEN") => {
     { dispatch: "remote" },
     { dispatch: "remote" },
   ]);
+  // Each call's wide event says the event was not raised, with the engine's code.
+  for (const action of [record.id, correct.id, forget.id]) {
+    assert.partialDeepStrictEqual(
+      events.find((event) => event.action === action),
+      { not_raised: { [onWatch.id]: code } },
+      action
+    );
+  }
 };
 
 await test("a raise that times out fails no record, correction or forget", async () => {

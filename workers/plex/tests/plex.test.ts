@@ -12,6 +12,7 @@ import {
 import { withConnect } from "connect/testing";
 import type { Sent } from "connect/testing";
 import { Effect, Layer } from "effect";
+import type { WideEvent } from "evlog";
 import { call, CallFailed, implement, serve, testLayer } from "iii-effect";
 import type { IIIWorker, TestLayerOptions } from "iii-effect";
 import {
@@ -542,7 +543,8 @@ await test("a play keeps its key across a restart of the worker", async () => {
  */
 const intercepted = (
   answer: (sent: Sent) => { readonly status: number; readonly body: unknown },
-  intercept: NonNullable<TestLayerOptions["intercept"]>
+  intercept: NonNullable<TestLayerOptions["intercept"]>,
+  onEvent: NonNullable<TestLayerOptions["onEvent"]>
 ) => {
   const connect = serve(
     implement(connectRequest, (input) =>
@@ -574,7 +576,7 @@ const intercepted = (
     )
   );
   const layer = Layer.mergeAll(worker(), connect).pipe(
-    Layer.provideMerge(testLayer({ intercept }))
+    Layer.provideMerge(testLayer({ intercept, onEvent }))
   );
   return async <A, E>(effect: Effect.Effect<A, E, IIIWorker>) =>
     await Effect.runPromise(Effect.result(effect).pipe(Effect.provide(layer)));
@@ -585,6 +587,7 @@ const lookWithRaiseFailing = async (code: "TIMEOUT" | "FORBIDDEN") => {
   recorded.length = 0;
   raised.length = 0;
   const tried: string[] = [];
+  const events: WideEvent[] = [];
   const run = intercepted(
     (sent) =>
       sent.path === "/status/sessions"
@@ -618,6 +621,9 @@ const lookWithRaiseFailing = async (code: "TIMEOUT" | "FORBIDDEN") => {
           message: `the engine answered ${code}`,
         })
       );
+    },
+    (event) => {
+      events.push(event);
     }
   );
   const result = await run(call(checkPlays, {}));
@@ -626,6 +632,11 @@ const lookWithRaiseFailing = async (code: "TIMEOUT" | "FORBIDDEN") => {
   assert.equal(recorded.length, 1);
   assert.deepEqual(tried, [onPlay.id]);
   assert.deepEqual(raised, []);
+  // The look's wide event says the event was not raised, with the engine's code.
+  assert.partialDeepStrictEqual(
+    events.findLast((event) => event.action === checkPlays.id),
+    { not_raised: { [onPlay.id]: code } }
+  );
 };
 
 await test("a look whose plex::on-play times out on the way to the engine still succeeds", async () => {

@@ -1,6 +1,6 @@
-// A reset racing a look: a look of another copy may come between a look's own two reads, with the
-// key reset and started again in between. Copies share the engine's state; a copy pauses where the
-// test says.
+// A reset racing a look: the reset takes a key's two records, one after the other, without the
+// key's lock, so a look of another copy may come between its two takes, or between a look's own
+// two reads. Copies share the engine's state; a copy pauses where the test says.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
@@ -128,6 +128,34 @@ const world = () => {
 };
 
 const due = `${onChanged.id}#due`;
+
+await test("a look between a reset's two takes writes nothing, and the key starts again from now after the reset", async () => {
+  const at = world();
+  const a = at.copy();
+  const b = at.copy();
+  await a.look();
+  at.add("a");
+  await a.look();
+
+  // The reset takes the due list and pauses; B looks between the two takes.
+  const held = await a.pauseAfter("state::delete", due);
+  const resetting = a.reset();
+  await held.paused();
+  const between = await b.look();
+  await held.resume();
+  const { cleared } = await resetting;
+
+  const fresh = await a.look();
+  at.add("c");
+  const after = await a.look();
+
+  // B found a cursor without its due list: it stopped, writing nothing for the reset to miss.
+  assert.deepEqual(between.codes, ["record_unreadable"]);
+  assert.deepEqual(cleared, [due, onChanged.id]);
+  assert.deepEqual(fresh.codes, ["starting_point"]);
+  assert.deepEqual(after, { emitted: 1, more: false });
+  assert.deepEqual(at.raised, ["a", "c"]);
+});
 
 await test("a look that read the due list before a reset and the cursor after another look started again stops, asking the service nothing", async () => {
   const at = world();

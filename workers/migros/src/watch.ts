@@ -7,6 +7,7 @@
 import { DateTime, Duration, Effect, Layer, Schema } from "effect";
 import { EvlogLogger, implement, raise as raiseEvent } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
+import type { FunctionSpec } from "iii-effect/contract";
 
 import { cartOf } from "./cart.ts";
 import type { Failure } from "./contracts.ts";
@@ -80,12 +81,22 @@ export const listWatchesLive = implement(listWatches, () =>
   watches.pipe(Effect.map((found) => ({ watches: found })))
 );
 
-const notRaised = (failure: unknown) =>
-  Effect.logWarning(`an event was not raised: ${String(failure)}`);
-
-/** Raise an event; nobody observing is fine, and a failed raise never fails the look. */
-const raise = <I>(effect: Effect.Effect<unknown, unknown, I>) =>
-  effect.pipe(Effect.asVoid, Effect.catch(notRaised));
+/**
+ * Raise an event; nobody observing is fine. A failed raise never fails the look: it is said on
+ * the look's wide event with the engine's code, and logged.
+ */
+const raise = <I, O>(spec: FunctionSpec<I, O, never>, event: I) =>
+  raiseEvent(spec, event).pipe(
+    Effect.asVoid,
+    Effect.catchTag("CallFailed", ({ code, message }) =>
+      Effect.gen(function* notRaised() {
+        (yield* EvlogLogger).set({ not_raised: { [spec.id]: code } });
+        yield* Effect.logWarning(
+          `${spec.id} was not raised (${code}): ${message}`
+        );
+      })
+    )
+  );
 
 const lastDay = (watch: SlotWatch) =>
   DateTime.addDuration(
@@ -129,15 +140,13 @@ const lookAtCart = (
     );
     if (newlyOut.length > 0) {
       counts.cartUnavailable = newlyOut.length;
-      yield* raise(
-        raiseEvent(onCartUnavailable, {
-          ...tag,
-          products: newlyOut.map((line) => ({
-            id: line.product.id,
-            name: line.product.name,
-          })),
-        })
-      );
+      yield* raise(onCartUnavailable, {
+        ...tag,
+        products: newlyOut.map((line) => ({
+          id: line.product.id,
+          name: line.product.name,
+        })),
+      });
     }
     return cart;
   });
@@ -166,14 +175,12 @@ export const look = (
       const fresh = from === undefined && OPEN_STATES.has(order.state);
       if (fresh || (from !== undefined && from !== order.state)) {
         counts.ordersChanged += 1;
-        yield* raise(
-          raiseEvent(onOrderChanged, {
-            ...tag,
-            ...(from === undefined ? {} : { from }),
-            order: order.id,
-            to: order.state,
-          })
-        );
+        yield* raise(onOrderChanged, {
+          ...tag,
+          ...(from === undefined ? {} : { from }),
+          order: order.id,
+          to: order.state,
+        });
       }
     }
 
@@ -203,9 +210,7 @@ export const look = (
         .filter((each) => !known.includes(each.id))
         .slice(0, MOST_SLOTS)) {
         counts.slotsOpened += 1;
-        yield* raise(
-          raiseEvent(onSlotOpened, { ...tag, slot, watch: watch.id })
-        );
+        yield* raise(onSlotOpened, { ...tag, slot, watch: watch.id });
       }
     }
 

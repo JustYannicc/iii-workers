@@ -15,7 +15,7 @@ import {
 } from "iii-effect";
 import { stateTake } from "iii-effect/state";
 
-import { dueKeyOf, lookOf, recordKeyOf } from "./changes-look.ts";
+import { lookOf } from "./changes-look.ts";
 import { PollFailed, PollOutput, pollId } from "./changes-shapes.ts";
 import type {
   Change,
@@ -24,6 +24,7 @@ import type {
   LookOutput,
   SkipReason,
 } from "./changes-shapes.ts";
+import { dueKeyOf, recordKeyOf } from "./changes-store.ts";
 import { withLock } from "./lock.ts";
 
 export {
@@ -308,8 +309,12 @@ export const changes = <C extends Change, R = never, RE = never>(
             implement(reset, ({ key: at }) =>
               Effect.gen(function* clear() {
                 const placeKey = recordKeyOf(key, at ?? "");
+                // The due list first, then the cursor, one after the other. A look between the two
+                // finds a cursor without its due list and stops (record_unreadable) writing
+                // nothing; with the cursor taken first, a look between them would write a fresh
+                // due list for the reset to take, and a cursor after it, for good.
                 const taken = yield* Effect.all(
-                  [placeKey, dueKeyOf(placeKey)].map((one) =>
+                  [dueKeyOf(placeKey), placeKey].map((one) =>
                     call(stateTake, { key: one, scope }).pipe(
                       Effect.map((was) =>
                         was === null || was === undefined ? [] : [one]

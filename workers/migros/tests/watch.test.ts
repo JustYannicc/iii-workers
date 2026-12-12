@@ -125,7 +125,10 @@ const lookWithRaisesFailing = async (code: "TIMEOUT" | "FORBIDDEN") => {
         yield* lookNow;
         world.shop.control.setAvailable("100000001", false);
         yield* lookNow;
-        return raised(world, "cart-unavailable");
+        return {
+          look: eventOf(world, watchCheck.id).at(-1),
+          raised: raised(world, "cart-unavailable"),
+        };
       }),
     {
       intercept: (made, proceed) => {
@@ -147,7 +150,11 @@ const lookWithRaisesFailing = async (code: "TIMEOUT" | "FORBIDDEN") => {
   );
   assert.ok(result._tag === "Success", JSON.stringify(result));
   assert.deepEqual(tried, [onCartUnavailable.id]);
-  assert.equal(result.success, 0);
+  assert.equal(result.success.raised, 0);
+  // The look's wide event says which event was not raised, with the engine's code.
+  assert.partialDeepStrictEqual(result.success.look, {
+    not_raised: { [onCartUnavailable.id]: code },
+  });
 };
 
 await test("a look whose event times out on the way to the engine still succeeds", async () => {

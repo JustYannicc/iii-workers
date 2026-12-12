@@ -519,6 +519,13 @@ await test("a raise the engine times out or refuses fails no tick and no sync", 
     { dispatch: "remote", id: "anki::on-synced" },
     { dispatch: "remote", id: "anki::on-due" },
   ]);
+  // Each event that was not raised is on the tick's wide event, with the engine's code.
+  assert.partialDeepStrictEqual(
+    events.findLast((event) => event.action === "anki::tick"),
+    {
+      not_raised: { "anki::on-due": "TIMEOUT", "anki::on-synced": "TIMEOUT" },
+    }
+  );
   raises.length = 0;
   raisesFail = "FORBIDDEN";
   await ok(
@@ -532,6 +539,10 @@ await test("a raise the engine times out or refuses fails no tick and no sync", 
   raisesFail = undefined;
   assert.ok(synced._tag === "Success", JSON.stringify(synced));
   assert.deepEqual(raises, [{ dispatch: "remote", id: "anki::on-synced" }]);
+  assert.partialDeepStrictEqual(
+    events.findLast((event) => event.action === "anki::sync"),
+    { not_raised: { "anki::on-synced": "FORBIDDEN" } }
+  );
 });
 
 await test("a buried learning card and a filtered deck read without failing", async () => {

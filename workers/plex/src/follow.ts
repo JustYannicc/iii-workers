@@ -45,11 +45,17 @@ const keep = (play: Play, account: string | undefined) =>
     )
   );
 
+/** Tells observers; a raise that fails is said on the look's wide event with the engine's code. */
 const raise = (event: PlayEvent) =>
   raiseEvent(onPlay, event).pipe(
     Effect.asVoid,
-    Effect.catch(({ message }) =>
-      Effect.logWarning(`plex::on-play was not raised: ${message}`)
+    Effect.catchTag("CallFailed", ({ code, message }) =>
+      Effect.gen(function* notRaised() {
+        (yield* EvlogLogger).set({ not_raised: { [onPlay.id]: code } });
+        yield* Effect.logWarning(
+          `${onPlay.id} was not raised (${code}): ${message}`
+        );
+      })
     )
   );
 
