@@ -3,7 +3,15 @@
 // account and role, until shortly before they run out, signs one request with them (SigV4, by
 // aws4fetch), and blanks them in whatever comes back. They are never stored or returned.
 import { AwsV4Signer } from "aws4fetch";
-import { Clock, Context, Effect, Layer, Redacted } from "effect";
+import {
+  Clock,
+  Context,
+  Effect,
+  Layer,
+  Option,
+  Redacted,
+  Schema,
+} from "effect";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 
 import { findService } from "./accounts.ts";
@@ -30,9 +38,12 @@ import type { Service, SignedOrigin } from "./contracts.ts";
 import { Credentials } from "./credentials.ts";
 import { IdentityCenter } from "./identity-center.ts";
 import type { RoleKeys } from "./identity-center.ts";
+import { namedInputs } from "./inputs.ts";
 import { settings } from "./settings.ts";
 import type { CurrentSettings } from "./settings.ts";
 import { atSite } from "./sites.ts";
+
+const readJson = Schema.decodeUnknownOption(Schema.Json);
 
 /** What a call names to have its request signed. */
 export interface Sign {
@@ -261,6 +272,12 @@ export const sendSigned = Effect.fn("connect.sendSigned")(function* sendSigned(
   sign: Sign
 ) {
   const origin = yield* originFor(service, sign.origin);
+  // A person's input goes only to the service's own API, never to a signed origin.
+  if (namedInputs(Option.getOrUndefined(readJson(request.body))).length > 0) {
+    return yield* new RequestRefused({
+      reason: `${service.name}: an input goes only to the service's API, not to ${origin.name}`,
+    });
+  }
   const url = yield* urlOf(
     { ...service, api: { ...service.api, base_url: origin.base_url } },
     request

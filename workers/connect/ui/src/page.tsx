@@ -27,10 +27,12 @@ import type { ReactNode } from "react";
 import type { SecretField } from "./give.tsx";
 import type { Opener } from "./sign-in-tab.ts";
 import {
-  linkKeyHere,
-  saveApp,
   announcement as said,
+  forgetInput,
+  giveInput,
+  linkKeyHere,
   problems as suiteProblems,
+  saveApp,
   shown,
   startSignIn,
   waitState,
@@ -160,17 +162,38 @@ export const AccountsPage = ({
   const start = useAtomSet(startSignIn);
   const save = useAtomSet(saveApp);
   const link = useAtomSet(linkKeyHere);
+  const giveOne = useAtomSet(giveInput);
+  const forgetOne = useAtomSet(forgetInput);
   const give = useMemo<Give>(
     () => ({
       field: secretField,
       linkKey: (suite, key) => {
         link({ ...key, service: suite.keyHere?.service ?? suite.id, suite });
       },
+      giveInput: (suite, account, input, value) => {
+        giveOne({
+          ...value,
+          account,
+          input: input.name,
+          label: input.label,
+          service: input.service,
+          suite,
+        });
+      },
+      forgetInput: (suite, account, input) => {
+        forgetOne({
+          account,
+          input: input.name,
+          label: input.label,
+          service: input.service,
+          suite,
+        });
+      },
       saveApp: (suite, app) => {
         save({ ...app, suite });
       },
     }),
-    [link, save, secretField]
+    [forgetOne, giveOne, link, save, secretField]
   );
 
   const onStart = useCallback<Start>(

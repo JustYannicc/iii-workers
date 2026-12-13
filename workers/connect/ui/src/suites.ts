@@ -65,6 +65,20 @@ export interface AccountRow {
   readonly on: readonly string[];
   readonly again: Action;
   readonly turnOn: readonly TurnOn[];
+  /** The inputs its services ask of the person, and whether each is given. */
+  readonly inputs: readonly InputRow[];
+}
+
+/** One secret of the person's a service's requests may carry, for one account. */
+export interface InputRow {
+  readonly service: string;
+  readonly serviceName: string;
+  readonly name: string;
+  readonly label: string;
+  readonly kind: "text" | "file";
+  /** Forgotten by connect after the first request that carried it succeeded. */
+  readonly once: boolean;
+  readonly given: boolean;
 }
 
 export interface SuiteRow {
@@ -137,6 +151,17 @@ const accountRow = (
         service: member.id,
       })),
     who: account.identity.name,
+    inputs: on.flatMap((member) =>
+      (member.inputs ?? []).map((input) => ({
+        given: (account.inputs ?? []).includes(`${member.id}:${input.name}`),
+        kind: input.kind,
+        label: input.label,
+        name: input.name,
+        once: input.once === true,
+        service: member.id,
+        serviceName: member.name,
+      }))
+    ),
   };
 };
 

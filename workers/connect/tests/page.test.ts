@@ -34,6 +34,8 @@ const CHANGES = [
   "connect::services::remove",
   "connect::clients::set",
   "connect::accounts::link",
+  "connect::inputs::set",
+  "connect::inputs::remove",
 ];
 
 type Answer = (functionId: string, payload: unknown) => unknown;

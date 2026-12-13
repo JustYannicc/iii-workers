@@ -53,6 +53,7 @@ import {
 import { identityCenterLayer } from "./identity-center.ts";
 import { checkImportLive } from "./import-check.ts";
 import { importLive } from "./importer.ts";
+import { removeInputLive, setInputLive } from "./input-functions.ts";
 import { linkKeyLive } from "./keys.ts";
 import { oauthLive } from "./oauth.ts";
 import { operatorLayer } from "./operator.ts";
@@ -160,6 +161,8 @@ const functions = serve(
   labelAccountLive,
   getAccountLive,
   linkKeyLive,
+  setInputLive,
+  removeInputLive,
   importLive,
   checkImportLive,
   listClientsLive,

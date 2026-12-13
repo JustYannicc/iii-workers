@@ -21,10 +21,12 @@ import {
   listClients,
   listServices,
   registerService,
+  removeInput,
   removeService,
   renameAccount,
   setClient,
   setDefaultAccount,
+  setInput,
   signIn,
 } from "../../src/contracts.ts";
 import { openSignIn } from "./sign-in-tab.ts";
@@ -47,6 +49,8 @@ export const CHANGES = [
   removeService,
   setClient,
   linkKey,
+  setInput,
+  removeInput,
 ] as const;
 
 // The list reads ask the engine which workers run and read state; none waits on anything outside
@@ -352,6 +356,60 @@ export const linkKeyHere = consoleRuntime.fn<KeyGiven>()(
         { timeout: WRITE_TIMEOUT }
       ),
       `${suite.name} (${account}) is connected.`
+    ),
+  { concurrent: true }
+);
+
+/** One of an account's inputs, given on the page: a text by the reference the secrets field made, or a file's bytes. */
+export interface InputGiven {
+  readonly suite: SuiteRow;
+  readonly service: string;
+  readonly account: string;
+  readonly input: string;
+  readonly label: string;
+  readonly secret?: string;
+  readonly fileBase64?: string;
+}
+
+/** Keeps one input of an account, or replaces it (connect::inputs::set). */
+export const giveInput = consoleRuntime.fn<InputGiven>()(
+  ({ account, fileBase64, input, label, secret, service, suite }) => {
+    const base = { account, input, service };
+    let value: typeof setInput.input.Type = base;
+    if (fileBase64 !== undefined) {
+      value = { ...base, file_base64: fileBase64 };
+    } else if (secret !== undefined) {
+      value = { ...base, secret };
+    }
+    return forSuite(
+      suite,
+      call(setInput, value, { timeout: WRITE_TIMEOUT }),
+      `${label} is kept for ${account}.`
+    );
+  },
+  { concurrent: true }
+);
+
+/** One input of an account to forget. */
+export interface InputForgotten {
+  readonly suite: SuiteRow;
+  readonly service: string;
+  readonly account: string;
+  readonly input: string;
+  readonly label: string;
+}
+
+/** Forgets one input of an account and deletes its secret (connect::inputs::remove). */
+export const forgetInput = consoleRuntime.fn<InputForgotten>()(
+  ({ account, input, label, service, suite }) =>
+    forSuite(
+      suite,
+      call(
+        removeInput,
+        { account, input, service },
+        { timeout: WRITE_TIMEOUT }
+      ),
+      `${label} is forgotten for ${account}.`
     ),
   { concurrent: true }
 );

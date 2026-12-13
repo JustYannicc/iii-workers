@@ -374,6 +374,19 @@ export const startProvider = async (): Promise<Provider> => {
         })
         .end();
     },
+    // What arrived, as text, handed straight back, as a careless API might.
+    "/api/body": async (request, response) => {
+      request.setEncoding("utf-8");
+      let received = "";
+      for await (const chunk of request) {
+        received += String(chunk);
+      }
+      json(response, 200, { received });
+    },
+    // A token made for the caller, in the answer, as a create-token endpoint hands one back.
+    "/api/mint": (_request, response) => {
+      json(response, 201, { id: "t-1", token: "minted-secret-0123456789" });
+    },
     // What arrived, as bytes: its type, length and a digest.
     "/api/upload": async (request, response) => {
       const chunks: Buffer[] = [];

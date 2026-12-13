@@ -47,6 +47,7 @@ import {
 } from "./contracts.ts";
 import { Credentials } from "./credentials.ts";
 import { deliverAll } from "./deliver.ts";
+import { forgetInputs, moveInputs } from "./inputs.ts";
 import { shownTemplate } from "./path-template.ts";
 import { Roles, sendSigned } from "./signed.ts";
 import { atSite } from "./sites.ts";
@@ -213,6 +214,8 @@ export const removeAccountLive = implement(removeAccount, (input) =>
           Effect.logWarning(`its saved sign-in was not deleted: ${reason}`)
         )
       );
+    // The person's inputs go with the account.
+    yield* forgetInputs(record);
     // What it delivered to another worker is taken back now, not at the next scheduled check.
     yield* deliverAll().pipe(
       Effect.catchCause((cause) =>
@@ -252,6 +255,15 @@ export const renameAccountLive = implement(renameAccount, (input) =>
     }
     const wasDefault = Option.contains(yield* defaultOf(suite), record.account);
     // The sign-in moves first: if that fails, the account is still whole under its old name.
+    // The person's inputs move first: if that fails, nothing else has changed yet.
+    yield* moveInputs(record, input.to).pipe(
+      Effect.mapError(
+        () =>
+          new NotRenamed({
+            reason: `${name}'s inputs could not be moved to the new name; it keeps the old one`,
+          })
+      )
+    );
     yield* (yield* Credentials).move(suite, record.account, input.to);
     yield* saveAccount({ ...record, account: input.to });
     if (wasDefault) {

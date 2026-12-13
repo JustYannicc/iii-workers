@@ -6,10 +6,10 @@ import { ExternalLink, Plus } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import type { SubmitEvent } from "react";
 
-import { AppNeeded, KeyForm } from "./give.tsx";
-import type { AppInput, KeyInput, SecretField } from "./give.tsx";
+import { AppNeeded, InputForm, KeyForm } from "./give.tsx";
+import type { AppInput, InputValue, KeyInput, SecretField } from "./give.tsx";
 import { tidyName } from "./suites.ts";
-import type { AccountRow, Action, SuiteRow } from "./suites.ts";
+import type { AccountRow, Action, InputRow, SuiteRow } from "./suites.ts";
 
 export type Start = (suite: SuiteRow, action: Action) => void;
 
@@ -18,7 +18,71 @@ export interface Give {
   readonly field: SecretField;
   readonly saveApp: (suite: SuiteRow, app: AppInput) => void;
   readonly linkKey: (suite: SuiteRow, key: KeyInput) => void;
+  readonly giveInput: (
+    suite: SuiteRow,
+    account: string,
+    input: InputRow,
+    value: InputValue
+  ) => void;
+  readonly forgetInput: (
+    suite: SuiteRow,
+    account: string,
+    input: InputRow
+  ) => void;
 }
+
+/** An account's inputs: what each service asks of the person, given or not, with its form. */
+const Inputs = ({
+  row,
+  suite,
+  give,
+}: {
+  row: AccountRow;
+  suite: SuiteRow;
+  give: Give;
+}) => (
+  <ul className="connect-ui-inputs">
+    {row.inputs.map((input) => (
+      <li className="connect-ui-input" key={`${input.service}:${input.name}`}>
+        <div className="connect-ui-account-head">
+          <span>
+            {input.label}
+            {suite.services.length > 1 ? ` · ${input.serviceName}` : ""}
+          </span>
+          <Badge variant={input.given ? "ok" : "warn"}>
+            {input.given ? "Given" : "Not given"}
+          </Badge>
+          {input.given && (
+            <Button
+              aria-label={`Forget ${input.label} for ${row.account}`}
+              onClick={() => {
+                give.forgetInput(suite, row.account, input);
+              }}
+              size="sm"
+              variant="secondary"
+            >
+              Forget
+            </Button>
+          )}
+        </div>
+        {input.once && (
+          <p className="connect-ui-quiet">
+            Used once: connect forgets it after the first request that carries
+            it goes through.
+          </p>
+        )}
+        <InputForm
+          account={row.account}
+          field={give.field}
+          input={input}
+          onGive={(value) => {
+            give.giveInput(suite, row.account, input, value);
+          }}
+        />
+      </li>
+    ))}
+  </ul>
+);
 
 /** The first account of a suite: what to do next, in one sentence, and the way to do it. */
 const NoAccount = ({
@@ -78,10 +142,12 @@ const AccountItem = ({
   row,
   suite,
   onStart,
+  give,
 }: {
   row: AccountRow;
   suite: SuiteRow;
   onStart: Start;
+  give: Give;
 }) => (
   <li className="connect-ui-account">
     <div className="connect-ui-account-head">
@@ -127,6 +193,7 @@ const AccountItem = ({
         : ""}
     </p>
     {row.note !== undefined && <p className="connect-ui-note">{row.note}</p>}
+    {row.inputs.length > 0 && <Inputs give={give} row={row} suite={suite} />}
   </li>
 );
 
@@ -283,6 +350,7 @@ export const SuiteView = ({
           <ul className="connect-ui-account-list">
             {suite.accounts.map((row) => (
               <AccountItem
+                give={give}
                 key={row.account}
                 onStart={onStart}
                 row={row}
