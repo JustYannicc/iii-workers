@@ -25,7 +25,7 @@ export const area: Area = {
           "packages/iii-effect-workflow/tests/effect-suite/suite.test.ts",
         ],
         source: ["effect/src/workflow/WorkflowEngine.ts"],
-        note: "`live/order.ts` (`kill -9` mid-sleep and mid-activity) ran on the engine the workers run on with Effect 4.2.1; its `--restart-engine` form, `live/flush.ts` and `live/measure.ts` ran only on a scratch engine. Effect's own `WorkflowEngine` test file, unchanged from 4.2.0 to 4.2.1, passes 42 of 49 cases on the test layer (7 skipped by design); it is run with `test:effect-suite`, not `pnpm test`.",
+        note: "`live/order.ts` (`kill -9` mid-sleep and mid-activity) ran on the engine the workers run on with Effect 4.2.1; its `--restart-engine` form, `live/flush.ts` and `live/measure.ts` ran only on a scratch engine. Effect's own `WorkflowEngine` test file, unchanged from 4.2.0 to 4.2.1, passes 42 of 49 cases on the test layer (7 skipped by design); it runs in the package's `test`, in CI.",
       },
     },
     {
