@@ -49,11 +49,10 @@ import { Credentials } from "./credentials.ts";
 import { deliverAll } from "./deliver.ts";
 import { atSite } from "./sites.ts";
 import { webSites } from "./web-accounts.ts";
-import { reconcileWebAccounts } from "./web-reconcile.ts";
+import { syncWebSessions } from "./web-reconcile.ts";
 import {
   deleteWebSessions,
   forgetAtWebSessions,
-  keepWebReaders,
   sitesOf,
 } from "./web-session-custody.ts";
 
@@ -131,18 +130,7 @@ export const checkAccountsLive = implement(checkAccounts, (input) =>
     const result = yield* checkAll(input.force === true);
     // Stock workers read their credential themselves: keep each delivered one current.
     yield* deliverAll();
-    // What web-sessions says of its accounts, in case an event was lost.
-    yield* reconcileWebAccounts(undefined).pipe(
-      Effect.catchCause((cause) =>
-        Effect.logWarning("web-sessions' accounts were not read", cause)
-      )
-    );
-    // Who may read web sessions: exactly connect and the keepers named now.
-    yield* keepWebReaders().pipe(
-      Effect.catchCause((cause) =>
-        Effect.logWarning("who may read web sessions was not checked", cause)
-      )
-    );
+    yield* syncWebSessions;
     log.set({ connect: result });
     return result;
   })
