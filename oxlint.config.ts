@@ -62,13 +62,15 @@ const landmines = {
       },
     },
   ],
-  // Effect's own suite, ported as it is; and a bound on a test that hangs without a backoff.
+  // Effect's own suite, ported as it is; a bound on a test that hangs without a backoff; and
+  // Vitest's one ceiling for every test, 30 s, as waitFor gives up (node:test had none).
   "landmines/no-flake-masking": [
     "error",
     {
       allow: {
         "packages/iii-effect-workflow/tests/effect-suite/suite.test.ts": 3,
         "packages/iii-effect/tests/session-ends.test.ts": 1,
+        "vitest.config.ts": 1,
       },
     },
   ],

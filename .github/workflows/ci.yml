@@ -123,12 +123,26 @@ jobs:
       - if: matrix.packages != ''
         env:
           PACKAGES: ${{ matrix.packages }}
+          SLOW_TESTS_FILE: ${{ runner.temp }}/slow-tests.txt
         run: |
           filters=()
           for name in $PACKAGES; do filters+=(--filter "$name"); done
           # --no-bail: one failing package must not stop the others mid-file, which reads as
-          # their failure too.
-          pnpm -r --no-bail --if-present "${filters[@]}" test
+          # their failure too. One package at a time: each Vitest has the runner's cores to itself,
+          # so a test's time is its own, not its neighbours'.
+          pnpm -r --no-bail --workspace-concurrency=1 --if-present "${filters[@]}" test
+      # The tests over 5 s in this shard (vitest.config.ts's slowTestThreshold), passing or not:
+      # the ones to make faster before they reach the 30 s ceiling.
+      - if: always() && matrix.packages != ''
+        env:
+          SLOW_TESTS_FILE: ${{ runner.temp }}/slow-tests.txt
+        run: |
+          if [ -s "$SLOW_TESTS_FILE" ]; then
+            echo "Tests over 5 s:"
+            cat "$SLOW_TESTS_FILE"
+          else
+            echo "No test over 5 s."
+          fi
       - if: matrix.scripts
         run: node --test "scripts/*.test.ts"
 
