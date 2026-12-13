@@ -8,7 +8,7 @@ import { useId, useState } from "react";
 import type { ComponentType, SubmitEvent } from "react";
 
 import { secretName, tidyName } from "./suites.ts";
-import type { Mutable, SuiteRow } from "./suites.ts";
+import type { InputRow, Mutable, SuiteRow } from "./suites.ts";
 
 /** The console's secrets field, when this console has one (older ones do not). */
 export type SecretField = ComponentType<SecretKeyFieldProps> | undefined;
@@ -246,6 +246,103 @@ export const KeyForm = ({
       <div className="connect-ui-add-row">
         <Button size="sm" type="submit" variant="primary">
           Connect {suite.name}
+        </Button>
+      </div>
+      {problem !== null && (
+        <p className="connect-ui-error" role="alert">
+          {problem}
+        </p>
+      )}
+    </form>
+  );
+};
+
+/** What the input form hands the page: a text's reference, or a file's bytes in base64. */
+export interface InputValue {
+  readonly secret?: string;
+  readonly fileBase64?: string;
+}
+
+/** A file read in the browser, as base64: the bytes go to connect, never anywhere else. */
+const readBase64 = async (file: File): Promise<string> => {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  let binary = "";
+  for (const byte of bytes) {
+    binary += String.fromCodePoint(byte);
+  }
+  return btoa(binary);
+};
+
+/** Gives or replaces one of an account's inputs: a text through the secrets field, or a file. */
+export const InputForm = ({
+  input,
+  account,
+  field,
+  onGive,
+}: {
+  input: InputRow;
+  account: string;
+  field: SecretField;
+  onGive: (value: InputValue) => void;
+}) => {
+  const [secret, setSecret] = useState<string | undefined>(undefined);
+  const [file, setFile] = useState<File | undefined>(undefined);
+  const [problem, setProblem] = useState<string | null>(null);
+  const id = useId();
+  const submit = (event: SubmitEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (input.kind === "file") {
+      if (file === undefined) {
+        setProblem(`Choose ${input.label}.`);
+        return;
+      }
+      setProblem(null);
+      void readBase64(file)
+        .then((fileBase64) => {
+          onGive({ fileBase64 });
+          return fileBase64;
+        })
+        .catch(() => {
+          setProblem("The file could not be read.");
+        });
+      return;
+    }
+    if (secret === undefined || !REFERENCE.test(secret)) {
+      setProblem(`Give ${input.label}.`);
+      return;
+    }
+    setProblem(null);
+    onGive({ secret });
+    setSecret(undefined);
+  };
+  return (
+    <form className="connect-ui-give" onSubmit={submit}>
+      {input.kind === "file" ? (
+        <>
+          <label className="connect-ui-label" htmlFor={`${id}-file`}>
+            {input.label}
+          </label>
+          <input
+            id={`${id}-file`}
+            onChange={(event) => {
+              setFile(event.currentTarget.files?.[0]);
+            }}
+            type="file"
+          />
+        </>
+      ) : (
+        <SecretInput
+          field={field}
+          id={`${id}-secret`}
+          label={input.label}
+          name={secretName(input.service, account, "input", input.name)}
+          onChange={setSecret}
+          value={secret}
+        />
+      )}
+      <div className="connect-ui-add-row">
+        <Button size="sm" type="submit" variant="secondary">
+          {input.given ? "Replace" : "Give it"}
         </Button>
       </div>
       {problem !== null && (

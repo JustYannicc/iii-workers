@@ -199,7 +199,7 @@ const makeLayer = (
   const base = Layer.mergeAll(
     store,
     // iii's state worker in memory: connect's records go through the same calls as on an engine.
-    testLayer(engineOptions(state, intercept, changed.caller)),
+    testLayer(engineOptions(state, intercept, changed.caller, changed.onEvent)),
     Layer.succeed(Announce, {
       send: (event) =>
         Effect.sync(() => {
@@ -237,9 +237,13 @@ const makeLayer = (
 const engineOptions = (
   state: MemoryState,
   intercept: Intercept | undefined,
-  caller: { readonly worker: string } | undefined
+  caller: { readonly worker: string } | undefined,
+  onEvent: TestLayerOptions["onEvent"]
 ): TestLayerOptions => {
   const options: Mutable<TestLayerOptions> = { name: "connect", state };
+  if (onEvent !== undefined) {
+    options.onEvent = onEvent;
+  }
   if (intercept !== undefined) {
     options.intercept = intercept;
   }
@@ -259,6 +263,8 @@ export type WorldOptions = Partial<Settings> & {
   readonly deliver_to?: Readonly<Record<string, readonly string[]>>;
   readonly allow_logins?: readonly string[];
   readonly web_keepers?: readonly string[];
+  /** Each wide event of a function served on the stand-in engine. */
+  readonly onEvent?: TestLayerOptions["onEvent"];
   /** Who calls from outside any invocation: another worker, or the console page (browser:…). */
   readonly caller?: { readonly worker: string };
   /** Where Identity Center's OIDC API is for a region: a stand-in's, in a test. */

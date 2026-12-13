@@ -27,6 +27,7 @@ import {
   setClient,
 } from "./contracts.ts";
 import type { Service } from "./contracts.ts";
+import { whyNotInputs } from "./inputs.ts";
 import { operatorClients, operatorSet } from "./oauth.ts";
 import { whyNotHeaderLists } from "./request-headers.ts";
 import { SelfFetch } from "./self-fetch.ts";
@@ -189,6 +190,16 @@ const whyNotCenter = (service: Service): string | undefined => {
   return undefined;
 };
 
+/** What the page asks a person for, for a service whose requests may carry their inputs. */
+const inputsOf = ({ api }: Service) =>
+  api.inputs === undefined || api.inputs.length === 0
+    ? {}
+    : {
+        inputs: api.inputs.map(({ kind, label, name, once }) =>
+          once === true ? { kind, label, name, once } : { kind, label, name }
+        ),
+      };
+
 /** Why a service's description cannot be taken, if it cannot. */
 export const whyNot = (given: Service): string | undefined => {
   const badSite = whyNotSite(given);
@@ -210,7 +221,8 @@ export const whyNot = (given: Service): string | undefined => {
     whyNotHeaders(service) ??
     whyNotHeaderLists(service) ??
     whyNotSigned(service) ??
-    whyNotCenter(service);
+    whyNotCenter(service) ??
+    whyNotInputs(service);
   if (badHeaders !== undefined) {
     return badHeaders;
   }
@@ -359,6 +371,7 @@ export const listServicesLive = implement(listServices, () =>
           name: service.name,
           sign_in_url: signInUrl(base, service.id),
           ...(service.site === undefined ? {} : { site: service.site.name }),
+          ...inputsOf(service),
           suite: suiteOf(service),
           suite_name: suiteName(service),
           takes: takesOf(service),

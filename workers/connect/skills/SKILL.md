@@ -44,6 +44,7 @@ It needs iii's `state`, `secrets`, `http` and `cron` workers, and its `public_ur
 - `connect::accounts::set-default` — only the Accounts page may call it: choose the account calls use when they name none. It is the first one connected until this is called.
 - `connect::accounts::rename` — only the Accounts page may call it: give an account another name; calls have to use the new one.
 - `connect::accounts::label` — only the Accounts page may call it: set an account's labels, such as personal or work, replacing the ones it had.
+- `connect::inputs::set` and `connect::inputs::remove` — only the Accounts page may call them: give, replace or forget one of an account's inputs, the secrets a service's requests may carry ({"$input": name} in a request's body).
 - `connect::accounts::remove` — only the Accounts page may call it: forget an account and delete its saved sign-in.
 - `connect::request` — send one HTTP request to a service's API as one of its accounts. For service workers.
 - `connect::services::register` — declare how a service signs people in and where its API lives. Service workers call it when they start.

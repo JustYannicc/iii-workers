@@ -199,6 +199,59 @@ const IdentityCenter = Schema.Struct({
   type: Schema.Literal("aws_identity_center"),
 });
 
+/** The most a file input may hold, whatever a service declares: 5 MiB. */
+export const MOST_INPUT_BYTES = 5 * 1024 * 1024;
+/** What a file input may hold when its service declares no less: 1 MiB. */
+export const DEFAULT_INPUT_BYTES = 1024 * 1024;
+
+/**
+ * A secret of the person's that a request of this service may carry: the person gives it on the
+ * Accounts page, connect keeps it for itself alone, and a request names it as {"$input": name}.
+ */
+export const ServiceInput = Schema.Struct({
+  kind: Schema.Literals(["text", "file"]).annotate({
+    description: "text: typed or pasted; file: a file, sent base64.",
+  }),
+  label: Schema.String.annotate({
+    description:
+      "What the person is asked for, such as Your S/MIME certificate (.p12).",
+  }),
+  max_bytes: Schema.optionalKey(
+    Schema.Int.check(
+      Schema.isBetween({ maximum: MOST_INPUT_BYTES, minimum: 1 })
+    ).annotate({
+      description:
+        "For a file: the most it may hold, 1 MiB unless less is declared, never more than 5 MiB.",
+    })
+  ),
+  name: slug(
+    'What a request names it by in {"$input": name}, such as smime-pkcs12.'
+  ),
+  once: Schema.optionalKey(
+    Schema.Boolean.annotate({
+      description:
+        "Deleted after the first request that carried it was answered with success, such as a new user's password.",
+    })
+  ),
+  paths: Schema.Array(Schema.String).annotate({
+    description:
+      "The request path templates it may go to, under api.base_url, as a request writes them, such as /users/{user}/password. At least one.",
+  }),
+});
+export type ServiceInput = typeof ServiceInput.Type;
+
+/** A secret an answer hands back, kept by connect as an input instead of being returned. */
+export const ServiceCapture = Schema.Struct({
+  field: Schema.String.annotate({
+    description: "The answer's field holding it, a dotted path such as token.",
+  }),
+  input: slug("The declared input it becomes."),
+  path: Schema.String.annotate({
+    description: "The request path template whose answer holds it.",
+  }),
+});
+export type ServiceCapture = typeof ServiceCapture.Type;
+
 /** An origin connect signs requests to (SigV4) as the role a call names, never with the token. */
 export const SignedOrigin = Schema.Struct({
   base_url: Schema.String.annotate({
@@ -275,6 +328,18 @@ export const Service = Schema.Struct({
       }).annotate({
         description:
           "For an API that answers a refused token with 200: the answer's field and the values that mean the token was refused, such as Slack's error with invalid_auth and token_revoked. Connect treats such an answer as a 401.",
+      })
+    ),
+    inputs: Schema.optionalKey(
+      Schema.Array(ServiceInput).annotate({
+        description:
+          "Secrets of the person's a request may carry, each given on the Accounts page and named in a request's body as {\"$input\": name}; connect fills it in only at its declared paths.",
+      })
+    ),
+    captures: Schema.optionalKey(
+      Schema.Array(ServiceCapture).annotate({
+        description:
+          'Secrets an answer hands back, each kept as a declared input of the account and returned as {"$input": name} in its place.',
       })
     ),
     pass_headers: Schema.optionalKey(
@@ -458,6 +523,12 @@ export const Account = Schema.Struct({
       description: "For an account that is a key: where the key is kept.",
     })
   ),
+  inputs: Schema.optionalKey(
+    Schema.Array(Schema.String).annotate({
+      description:
+        "The inputs the person has given for this account, each as service:name, such as gmail:smime-pkcs12.",
+    })
+  ),
   service: ServiceId.annotate({
     description:
       "The sign-in the account belongs to: a suite such as google, or the service itself.",
@@ -622,6 +693,19 @@ export const listServices = defineFunction({
               "For a service whose address is each account's own: what the page asks a person for when connecting one, such as Your Zendesk subdomain.",
           })
         ),
+        inputs: Schema.optionalKey(
+          Schema.Array(
+            Schema.Struct({
+              kind: ServiceInput.fields.kind,
+              label: Schema.String,
+              name: Schema.String,
+              once: Schema.optionalKey(Schema.Boolean),
+            })
+          ).annotate({
+            description:
+              "Secrets of the person's its requests may carry, each given per account on the Accounts page.",
+          })
+        ),
         suite: ServiceId.annotate({
           description:
             "The sign-in it shares; accounts belong to the suite. The service's own id when it shares none.",
@@ -736,6 +820,58 @@ export const removeAccount = defineFunction({
   onBehalf: "nobody_else",
   input: Schema.Struct({ account: AccountLabel, service: ServiceId }),
   output: Schema.Struct({ account: AccountLabel, service: ServiceId }),
+});
+
+/** An input that cannot be given or removed as asked: not declared, not the person's, too large. */
+export class InputRefused extends Schema.TaggedError<InputRefused>()(
+  "InputRefused",
+  { reason: Schema.String }
+) {
+  override get message() {
+    return `The input was not kept: ${this.reason}`;
+  }
+}
+
+export const setInput = defineFunction({
+  description:
+    "Keeps one of a service's declared inputs for an account, given by the person on the Accounts page: a text by the reference the console's secrets field made (secret://<SERVICE>_<ACCOUNT>_INPUT_<NAME>, connect its only reader), or a file's bytes, base64, which connect keeps itself. Replaces the one kept before; it takes effect at the next request.",
+  error: Schema.Union([
+    UnknownService,
+    AccountNotFound,
+    InputRefused,
+    ServiceUnavailable,
+  ]),
+  id: "connect::inputs::set",
+  // Only the Accounts page (and connect itself): another worker, an agent's session and iii call are refused.
+  callers: "app",
+  onBehalf: "nobody_else",
+  input: Schema.Struct({
+    ...AccountRef.fields,
+    file_base64: Schema.optionalKey(Schema.String),
+    input: Schema.String,
+    secret: Schema.optionalKey(SecretReference),
+  }),
+  output: Schema.Struct({
+    account: AccountLabel,
+    input: Schema.String,
+    service: ServiceId,
+  }),
+});
+
+export const removeInput = defineFunction({
+  description:
+    "Forgets one input of an account and deletes its secret. The account stays.",
+  error: Schema.Union([UnknownService, AccountNotFound, ServiceUnavailable]),
+  id: "connect::inputs::remove",
+  // Only the Accounts page (and connect itself): another worker, an agent's session and iii call are refused.
+  callers: "app",
+  onBehalf: "nobody_else",
+  input: Schema.Struct({ ...AccountRef.fields, input: Schema.String }),
+  output: Schema.Struct({
+    account: AccountLabel,
+    input: Schema.String,
+    service: ServiceId,
+  }),
 });
 
 export const renameAccount = defineFunction({

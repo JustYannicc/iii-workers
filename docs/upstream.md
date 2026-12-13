@@ -711,6 +711,12 @@ Status: **pr** to iii-hq/workers (`packages/console-ui`).
 
 A Rust worker serves its console page with one call to the shared crate (`ConsoleUi::new(..).script(..).style(..).register(&iii)`, `crates/console-ui/src/lib.rs`); a Node worker writes the `<worker>::ui-content` function and one `ade::ui::asset` observer per file by hand (`control-plane/src/worker.ts:557-590`), and so did our gateway. `consolePage` in `iii-effect` does it for ours (`packages/iii-effect/src/console-page.ts`). The Node equivalent belongs beside the Rust crate, as a helper in `@iii-dev/console-ui`'s Node half, so every Node worker serves its page the same way.
 
+### `console-ui`: a secrets field that takes a file
+
+Status: **issue** to iii-hq/workers (`packages/console-ui`, `SecretKeyField`).
+
+`SecretKeyField` keeps a typed or pasted value in the secrets worker, with only `secret://NAME` reaching the page. A secret that is a file (a PKCS#12 certificate, a key file) has no such field, so connect's page reads the file in the browser and hands its bytes, base64, to `connect::inputs::set`, which writes the secret for connect alone (`workers/connect/README.md`, "A person's secret in a request"): the one place a person's value crosses a function's input. A file mode on the field (`accept`, a size cap, the bytes written base64 under the name given) would keep it out of every function's input, as a typed value is.
+
 ### `ade`: scope a page's calls to its own worker
 
 Status: **issue** to iii-hq/workers (`ade`).

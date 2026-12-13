@@ -20,6 +20,7 @@ import {
 } from "./contracts.ts";
 import type { Service, Withheld } from "./contracts.ts";
 import { Credentials } from "./credentials.ts";
+import { afterAnswer, fillInputs } from "./inputs.ts";
 import { fillPath, shownTemplate } from "./path-template.ts";
 import { passedNames, sentHeaders } from "./request-headers.ts";
 import { settings } from "./settings.ts";
@@ -686,8 +687,11 @@ export const readCapped = Effect.fnUntraced(function* readCapped(
 export const send = Effect.fn("connect.send")(function* send(
   service: Service,
   token: Redacted.Redacted,
-  request: ApiRequest
+  request: ApiRequest,
+  /** Secrets filled into the request beside the token: blanked in the answer, and no redirect. */
+  filled: readonly Redacted.Redacted[] = []
 ) {
+  const secrets = [token, ...filled];
   const client = yield* HttpClient.HttpClient;
   const url = yield* urlOf(service, request);
   const sent = yield* protocolHeaders(service, request);
@@ -714,22 +718,24 @@ export const send = Effect.fn("connect.send")(function* send(
       ? failure.message
       : `${service.name} did not answer ${request.method} ${shownTemplate(request.path)}: ${kindOf(failure)}`;
   const exchanged = Effect.gen(function* exchange() {
-    const { at, carried, response } = yield* follow(
-      client,
-      service,
-      token,
-      request,
-      outgoing
-    );
+    // A request carrying a person's input follows no redirect: the redirect is the answer.
+    const { at, carried, response } =
+      filled.length === 0
+        ? yield* follow(client, service, token, request, outgoing)
+        : {
+            at: url,
+            carried: true,
+            response: yield* manual(client.execute(outgoing)),
+          };
     const type = response.headers["content-type"] ?? null;
     // A size the service announces is refused before anything is read.
     const announced = Number(response.headers["content-length"] ?? Number.NaN);
     if (announced > most) {
       return yield* tooLarge(announced);
     }
-    const bytes = scrubBytes(
+    const bytes = scrubAll(
       yield* readCapped(response, most, tooLarge),
-      token
+      secrets
     );
     const read = answerOf(
       service,
@@ -743,7 +749,7 @@ export const send = Effect.fn("connect.send")(function* send(
           ? (read.rewritten ?? bytes).toString("base64")
           : read.body,
       content_type: type,
-      headers: passedOn(service, response.headers, [token]),
+      headers: passedOn(service, response.headers, secrets),
       // A refusal from a host that never saw the credential says nothing about it.
       credentialed: carried,
       status: statusOf(service, read.judged, response.status),
@@ -778,15 +784,21 @@ export const sendAs = Effect.fn("connect.sendAs")(function* sendAs(
 ) {
   const service = withClientId(given, record.client_id);
   const credentials = yield* Credentials;
+  // The person's inputs the body names, filled in here or refused before anything is sent.
+  const filled = yield* fillInputs(service, record, request);
+  const answered = (response: ApiResponse) =>
+    afterAnswer(service, record, request.path, response, filled.once).pipe(
+      Effect.map((body) => ({ ...response, body }))
+    );
   const token = yield* credentials.token(service, record);
-  const first = yield* send(service, token, request);
+  const first = yield* send(service, token, filled.request, filled.secrets);
   if (first.status !== 401 || !first.credentialed) {
-    return first;
+    return yield* answered(first);
   }
   const renewed = yield* credentials.token(service, record, token);
-  const second = yield* send(service, renewed, request);
+  const second = yield* send(service, renewed, filled.request, filled.secrets);
   if (second.status !== 401 || !second.credentialed) {
-    return second;
+    return yield* answered(second);
   }
   const reason = `${service.name} refused a sign-in that had just been renewed.`;
   const url = yield* credentials.broken(service, record, reason);

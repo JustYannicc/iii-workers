@@ -91,6 +91,8 @@ export const DEFAULT_DENY: readonly string[] = [
   // asks the services: the person's page and connect's own cron, not an agent.
   "connect::accounts::label",
   "connect::accounts::check-all",
+  // A person's secrets a service's requests carry: given and forgotten on the Accounts page.
+  "connect::inputs::*",
   // Bring in an exported sign-in, or set an OAuth app's secret: whoever runs the engine does.
   "connect::accounts::import*",
   "connect::clients::set",

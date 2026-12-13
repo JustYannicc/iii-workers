@@ -5,7 +5,7 @@
 // and a 200 the description says is a failure all show in the test as they would on the engine.
 // It refuses one template connect sends, two placeholders side by side, which `pnpm check:worker`
 // refuses too (path-template.ts says why).
-import { Effect, Layer } from "effect";
+import { Effect, Layer, Option, Schema } from "effect";
 import { implement, serve, testLayer } from "iii-effect";
 import type { IIIWorker, TestLayerOptions } from "iii-effect";
 
@@ -18,10 +18,13 @@ import {
 } from "./api.ts";
 import { getAccount, request, RequestRefused } from "./contracts.ts";
 import type { Account, RequestFailure, Service } from "./contracts.ts";
+import { namedInputs } from "./inputs.ts";
 import { fillPath, hasSideBySide } from "./path-template.ts";
 import { whyNot } from "./services.ts";
 import { originFor } from "./signed.ts";
 import { atSite, sampleRegion } from "./sites.ts";
+
+const readJson = Schema.decodeUnknownOption(Schema.Json);
 
 /** What the service answers: a status and a body, as connect::request passes it on. */
 export interface Answer {
@@ -98,6 +101,21 @@ const sendsTo = Effect.fnUntraced(function* sendsTo(
   input: typeof request.input.Type
 ) {
   yield* protocolHeaders(service, input);
+  // An input a body names must be declared and go to one of its paths, as connect requires.
+  for (const name of namedInputs(Option.getOrUndefined(readJson(input.body)))) {
+    const declared = (service.api.inputs ?? []).find(
+      (each) => each.name === name
+    );
+    if (
+      declared === undefined ||
+      !declared.paths.includes(input.path) ||
+      input.sign !== undefined
+    ) {
+      return yield* new RequestRefused({
+        reason: `${service.name}: the input ${name} is not declared for ${input.path}`,
+      });
+    }
+  }
   if (input.sign === undefined) {
     return yield* urlOf(service, input);
   }
