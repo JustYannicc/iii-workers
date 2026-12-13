@@ -1,6 +1,6 @@
 // The scheduled look: every sign-in whose accounts were last read check_every_hours ago or more is
-// read again (raising aws::on-accounts-changed for what changed), and approvals past their time
-// are dropped. A sign-in that cannot be read is skipped, counted with its failure on the wide
+// read again (raising aws::on-accounts-changed for what changed), and the approvals an earlier
+// version prepared are dropped, since nothing reads them. A sign-in that cannot be read is skipped, counted with its failure on the wide
 // event; the next look tries again.
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -9,7 +9,7 @@ import { EvlogLogger } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 
 import { refresh } from "./accounts.ts";
-import { sweep } from "./approvals.ts";
+import { PREFIX } from "./approvals.ts";
 import { Checker } from "./check-contract.ts";
 import { load } from "./choices.ts";
 import { settings } from "./settings.ts";
@@ -45,10 +45,13 @@ const look = Effect.gen(function* looking() {
       read += 1;
     }
   }
-  const dropped = yield* sweep;
+  const stale = keys.filter((key) => key.startsWith(PREFIX));
+  for (const key of stale) {
+    yield* kv.remove(key);
+  }
   log.set({
     aws: {
-      approvals_dropped: dropped,
+      approvals_dropped: stale.length,
       read,
       skipped: skipped.length,
       skipped_for: skipped,

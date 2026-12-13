@@ -1,6 +1,6 @@
 // The scheduled look at every sign-in's accounts and roles. AWS pushes nothing about assignments,
 // so every hour the worker reads again those not read for check_every_hours, raising
-// aws::on-accounts-changed for what changed, and drops approvals past their time.
+// aws::on-accounts-changed for what changed, and drops the approvals an earlier version prepared.
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import type { EvlogLogger } from "iii-effect";
@@ -20,7 +20,7 @@ export const checkJob = schedule(
   {
     cron: "17 * * * *",
     description:
-      "Reads again the accounts and roles of every sign-in not read for check_every_hours, raises aws::on-accounts-changed for what changed, and drops approvals past their time. Runs every hour; call it with {} to look now.",
+      "Reads again the accounts and roles of every sign-in not read for check_every_hours, raises aws::on-accounts-changed for what changed, and drops the approvals an earlier version prepared. Runs every hour; call it with {} to look now.",
     id: `${name}::accounts::check`,
     missed: { run: "once", scope: "aws" },
   },

@@ -11,6 +11,11 @@ import type { AnySpec, FunctionSpec } from "./contract.ts";
 import { engineName } from "./engine-name.ts";
 import { admission, Guarding } from "./guard.ts";
 import { checkOwnership } from "./ownership.ts";
+import {
+  checkRefusingHandler,
+  noteChecked,
+  unchecked,
+} from "./refusing-mark.ts";
 import { reportFailure } from "./report.ts";
 import { makeRunning } from "./running.ts";
 import { CurrentInvocation, IIIWorker, InvocationNotes } from "./service.ts";
@@ -56,21 +61,25 @@ export interface Implementation<I, O, E, R> extends Servable<R> {
  * Pair a contract with its handler. Input arrives decoded; the result is encoded for the wire.
  * The handler must return the contract's output and may fail only with the contract's `error`:
  * anything else does not compile. It may acquire resources (`Scope`), released when the
- * invocation ends.
+ * invocation ends. A contract that says `refuses` takes person-approval's `refusing` for it and
+ * nothing else: any other handler throws here.
  */
 export const implement = <I, O, E, R>(
   spec: FunctionSpec<I, O, E>,
   handler: (input: I) => Effect.Effect<NoInfer<O>, NoInfer<E>, R>
-): Implementation<I, O, E, R> => ({
-  handler,
-  run: (payload, guard) =>
-    decodeInput(spec, payload).pipe(
-      Effect.tap(guard),
-      Effect.flatMap(handler),
-      Effect.flatMap((output) => encodeOutput(spec, output))
-    ),
-  spec,
-});
+): Implementation<I, O, E, R> => {
+  checkRefusingHandler(spec, handler);
+  return noteChecked({
+    handler,
+    run: (payload, guard) =>
+      decodeInput(spec, payload).pipe(
+        Effect.tap(guard),
+        Effect.flatMap(handler),
+        Effect.flatMap((output) => encodeOutput(spec, output))
+      ),
+    spec,
+  });
+};
 
 /** The services the handlers of `T` need from outside one invocation. */
 export type ServicesOf<T> =
@@ -204,9 +213,10 @@ const abandonedEvent = (
   }).pipe(Effect.exit, Effect.asVoid);
 
 /**
- * Register the functions on the worker for as long as the layer lives. A typed failure, invalid
- * input, a defect or an interruption fails the call through one path, and each call is one
- * wide event. On close the functions are unregistered first, running invocations get the
+ * Register the functions on the worker for as long as the layer lives; one whose contract says
+ * `refuses` must be what `implement` returned around `refusing`, or the layer fails. A typed
+ * failure, invalid input, a defect or an interruption fails the call through one path, and each
+ * call is one wide event. On close the functions are unregistered first, running invocations get the
  * worker's `shutdownGrace` to finish, then they are interrupted; one second later the worker
  * stops waiting (see README, Shutdown).
  */
@@ -276,6 +286,11 @@ export function serve(
           throw wireError(servable.spec, exit.cause);
         };
       };
+      // A `refuses` contract is served only as `implement` built it, around `refusing`.
+      const unbuilt = implementations.flatMap((each) => unchecked(each) ?? []);
+      if (unbuilt.length > 0) {
+        return yield* Effect.die(new Error(unbuilt.join("; ")));
+      }
       // A function with a view brings the worker's `ui-read`, hidden from the default listing.
       const { disagreeing, views } = viewsOf(
         implementations.map(({ spec }) => spec),

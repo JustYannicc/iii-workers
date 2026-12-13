@@ -1,7 +1,7 @@
 # Agent permissions for the aws worker. First match wins.
 #
 # Listing and reading the accounts again, the scheduled check, setting the default, checking
-# access, a task's status, preparing an approval and the sign-in link change nothing in AWS, so an agent
+# access, a task's status, the line a held run would show and the sign-in link change nothing in AWS, so an agent
 # may call them without approval. Marking an account as production lowers or raises the guard
 # every approval shows, so it is a person's decision. Running a script is denied first: it
 # administers. The refusing functions are read-only and change nothing, so an agent may
@@ -27,7 +27,6 @@ rules:
   - aws::default::set
   - aws::access::check
   - aws::tasks::get
-  - aws::script::prepare
   # The line approval-gate shows with a held run; it changes nothing.
   - aws::script::run::describe
   - aws::sign-in

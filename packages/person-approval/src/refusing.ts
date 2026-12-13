@@ -1,10 +1,11 @@
 // "Not yet": a function that spends, sends or acts in the world but whose route is not built says
 // so in its contract (`refuses: "…"`) and answers its refusal before anything else, asking nobody
 // and reaching nothing. `refusing` is the one handler `pnpm check:worker` accepts for it, so the
-// refusal cannot grow a call, a request or an approval that would never run.
+// refusal cannot grow a call, a request or an approval that would never run. It marks the handler
+// it builds, and iii-effect's `implement` and `serve` refuse any other for such a contract.
 import { Effect } from "effect";
 import type { FieldContext } from "evlog";
-import { EvlogLogger } from "iii-effect";
+import { EvlogLogger, markRefusing } from "iii-effect";
 import type { FunctionSpec } from "iii-effect/contract";
 
 /** The failures a function that cannot act yet answers: why, and the route it waits for. */
@@ -45,7 +46,8 @@ export const refusing = <I, O, E, R = never>(
       `${spec.id}: refusing is for a contract that says why it refuses (refuses: "…")`
     );
   }
-  return (input) =>
+  // Marked for this contract: `implement` takes no other handler for a contract that says refuses.
+  return markRefusing(spec, (input: I) =>
     Effect.gen(function* refused() {
       const log = yield* EvlogLogger;
       if (note !== undefined) {
@@ -63,5 +65,6 @@ export const refusing = <I, O, E, R = never>(
         );
       }
       return yield* Effect.fail(failure);
-    });
+    })
+  );
 };

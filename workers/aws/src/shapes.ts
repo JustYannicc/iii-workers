@@ -146,33 +146,6 @@ export class ChooseTarget extends Schema.TaggedError<ChooseTarget>()(
   }
 }
 
-/**
- * The script's arguments hold more than approval-gate shows a person: a string over 256
- * characters, nesting deeper than 64, or a value under a name it hides as a credential. The
- * person could not see what they would allow. Nothing was prepared.
- */
-export class NotShownWhole extends Schema.TaggedError<NotShownWhole>()(
-  "NotShownWhole",
-  { most: Schema.Int }
-) {
-  override get message() {
-    return `The script's arguments hold more than approval-gate shows a person approving: a string over ${this.most} characters, nesting deeper than 64 levels, or a value under a name it hides as a credential (password, token, secret, auth and the like). Nothing was prepared or run in AWS; split it into shorter scripts and keep such names out.`;
-  }
-}
-
-/**
- * The script holds a character a person cannot see, or one that turns text around, so what they
- * read is not what would run. Nothing was prepared or run.
- */
-export class HiddenCharacters extends Schema.TaggedError<HiddenCharacters>()(
-  "HiddenCharacters",
-  { code_point: Schema.String }
-) {
-  override get message() {
-    return `The script holds ${this.code_point}, a character a person approving cannot see or that reorders what they read. Nothing was prepared or run in AWS; write it without one.`;
-  }
-}
-
 /** The arguments carry what looks like a credential. Nothing was signed or run in AWS. */
 export class CredentialInArguments extends Schema.TaggedError<CredentialInArguments>()(
   "CredentialInArguments",

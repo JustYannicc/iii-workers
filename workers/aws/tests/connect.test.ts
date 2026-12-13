@@ -21,7 +21,6 @@ import { settings } from "../src/settings.ts";
 const worker = functions.pipe(
   Layer.provide(
     settings.of({
-      approval_minutes: 30,
       check_every_hours: 6,
       production_words: ["prod", "production"],
       tool_call_minutes: 1,

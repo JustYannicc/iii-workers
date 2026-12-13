@@ -103,3 +103,19 @@ export const refusingProblems = (
         ]),
   ];
 };
+
+/**
+ * `markRefusing` from iii-effect is person-approval's alone: it marks the handler `refusing` builds,
+ * and `implement` takes no other handler for a contract that says `refuses`. A worker that names it
+ * could mark a handler of its own, so its source never does, comments and strings left out.
+ */
+export const refusingMarkProblems = (
+  sources: readonly { readonly path: string; readonly text: string }[]
+): string[] =>
+  sources.flatMap((file) =>
+    /\bmarkRefusing\b/u.test(codeOnly(file.text))
+      ? [
+          `${file.path} names markRefusing, which only person-approval's refusing calls. Fix: serve the contract with implement(<contract>, refusing(<contract>, (input) => <the refusal>))`,
+        ]
+      : []
+  );

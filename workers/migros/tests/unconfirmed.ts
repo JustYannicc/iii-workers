@@ -2,9 +2,12 @@
 // contract's kept code (`<name>OnceConfirmed`), behind the person's approval for a spend. The
 // worker serves their refusals instead (src/functions.ts); the tests and the proof on an engine
 // run these against the stand-in, so confirming a route is moving its line into src/functions.ts.
+// Each is served on its contract as built (`asBuilt`, without `refuses`): `implement` takes only
+// `refusing` for a contract that says it.
 import { Effect, Layer } from "effect";
 import { EvlogLogger, implement, serve } from "iii-effect";
 import { requirePersonApproval } from "person-approval";
+import { asBuilt } from "person-approval/testing";
 
 import {
   addToCartOnceConfirmed,
@@ -44,15 +47,15 @@ import {
 import { spend } from "../src/quotes.ts";
 
 export const confirmedWrites = serve(
-  implement(addToCart, addToCartOnceConfirmed),
-  implement(setInCart, setInCartOnceConfirmed),
-  implement(removeFromCart, removeFromCartOnceConfirmed),
-  implement(substituteInCart, substituteInCartOnceConfirmed),
-  implement(listToCart, listToCartOnceConfirmed),
-  implement(reorder, reorderOnceConfirmed),
-  implement(activateCoupon, activateCouponOnceConfirmed),
-  implement(deactivateCoupon, deactivateCouponOnceConfirmed),
-  implement(placeOrder, (input) =>
+  implement(asBuilt(addToCart), addToCartOnceConfirmed),
+  implement(asBuilt(setInCart), setInCartOnceConfirmed),
+  implement(asBuilt(removeFromCart), removeFromCartOnceConfirmed),
+  implement(asBuilt(substituteInCart), substituteInCartOnceConfirmed),
+  implement(asBuilt(listToCart), listToCartOnceConfirmed),
+  implement(asBuilt(reorder), reorderOnceConfirmed),
+  implement(asBuilt(activateCoupon), activateCouponOnceConfirmed),
+  implement(asBuilt(deactivateCoupon), deactivateCouponOnceConfirmed),
+  implement(asBuilt(placeOrder), (input) =>
     Effect.gen(function* place() {
       // What is about to be spent goes on the wide event first, so a refused spend says what.
       const log = yield* EvlogLogger;
@@ -66,7 +69,7 @@ export const confirmedWrites = serve(
       return yield* placeOrderOnceConfirmed(input, found);
     })
   ),
-  implement(editOrder, (input) =>
+  implement(asBuilt(editOrder), (input) =>
     Effect.gen(function* edit() {
       const { approval } = yield* spend(
         editOrder,
@@ -77,7 +80,7 @@ export const confirmedWrites = serve(
       return yield* editOrderOnceConfirmed(input, approval);
     })
   ),
-  implement(reslotOrder, (input) =>
+  implement(asBuilt(reslotOrder), (input) =>
     Effect.gen(function* reslot() {
       const { approval } = yield* spend(
         reslotOrder,
@@ -88,7 +91,7 @@ export const confirmedWrites = serve(
       return yield* reslotOrderOnceConfirmed(input, approval);
     })
   ),
-  implement(cancelOrder, (input) =>
+  implement(asBuilt(cancelOrder), (input) =>
     Effect.gen(function* cancel() {
       const proof = yield* requirePersonApproval(cancelOrder);
       return yield* cancelOrderOnceConfirmed(input, proof);

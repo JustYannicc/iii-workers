@@ -4,6 +4,7 @@ import { test } from "vitest";
 
 import { onBehalfProblems } from "./on-behalf.ts";
 import type { ActsFor } from "./on-behalf.ts";
+import { refusingMarkProblems } from "./refusing-rule.ts";
 
 const refusing: ActsFor = {
   approvedBy: undefined,
@@ -72,4 +73,22 @@ test("a note that acts through a helper of the worker's is named", () => {
     assert.match(problem ?? "", /says it refuses .* reaches out: /u, note);
     assert.match(problem ?? "", says, note);
   }
+});
+
+test("a worker that names markRefusing fails, whatever it does with it; a comment or a string does not", () => {
+  assert.deepEqual(
+    refusingMarkProblems([
+      {
+        path: "src/run.ts",
+        text: 'import { markRefusing } from "iii-effect";\nexport const live = implement(run, markRefusing(run, () => Effect.void));',
+      },
+      {
+        path: "src/other.ts",
+        text: '// markRefusing is person-approval\'s\nconst why = "markRefusing";',
+      },
+    ]),
+    [
+      "src/run.ts names markRefusing, which only person-approval's refusing calls. Fix: serve the contract with implement(<contract>, refusing(<contract>, (input) => <the refusal>))",
+    ]
+  );
 });
