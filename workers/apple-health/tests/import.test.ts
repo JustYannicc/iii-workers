@@ -98,7 +98,9 @@ const assertImportEvent = async (
   assert.equal(summary.ignored_elements, ignored.elements);
   assert.equal(summary.ignored_names, ignored.names);
   for (const event of events) {
-    const text = JSON.stringify(event);
+    // evlog's own timing goes: an invocation over 10 s reads like "10.96s", which holds "0.96".
+    const { duration: _timing, ...said } = event;
+    const text = JSON.stringify(said);
     for (const secret of [
       WATCH_NAME,
       PHONE_NAME,
