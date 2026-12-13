@@ -80,7 +80,7 @@ export const Since = Schema.Literals(["hour", "day", "week", "month", "year"]);
 
 export const search = defineFunction({
   description:
-    "Searches the web through Firecrawl and returns the results, with each page's text as Markdown when `read` is true. For a link already known, read it with web::fetch (format markdown), or reader::read as the reader's skill says.",
+    "Searches the web through Firecrawl and returns the results, with each page's text as Markdown when `read` is true. For a link already known, read it with web::fetch (format markdown, offset 0), or reader::read as the reader's skill says.",
   error: Costly,
   id: "firecrawl::search",
   input: Schema.Struct({
