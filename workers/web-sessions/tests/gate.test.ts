@@ -155,7 +155,7 @@ const packages = new Map<string, readonly string[] | "anywhere">(
     "iii-effect-adapters/schedule": "anywhere",
     "iii-effect-adapters/secrets": "anywhere",
     // The approval a site write is built from: its proof, never a request.
-    "person-approval": ["approval.ts", "site.ts"],
+    "person-approval": ["approval.ts", "approved-json.ts", "site.ts"],
     "node:crypto": "anywhere",
     // The HTTP client and the address guard under it.
     "node:dns": ["addresses.ts"],

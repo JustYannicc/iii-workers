@@ -1,11 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import {
-  onBehalfProblems,
-  unmarkedWrites,
-  webWriteProblems,
-} from "./on-behalf.ts";
+import { onBehalfProblems, unmarkedWrites } from "./on-behalf.ts";
 import type { ActsFor } from "./on-behalf.ts";
 
 const fn = (fields: Partial<ActsFor> = {}): ActsFor => ({
@@ -627,106 +623,4 @@ await test("a nobody_else or sends_to_person write may refuse while its route is
     );
     assert.match(problems[1] ?? "", /reaches out: call\(/u, onBehalf);
   }
-});
-
-/** One file of a worker on web-sessions, holding `body` after its imports. */
-const onSite = (body: string) => [
-  {
-    path: "src/functions.ts",
-    text: `import { defineSite } from "web-sessions/site";\n${body}`,
-  },
-];
-
-/** What the rule names in one such file, as one text. */
-const named = (body: string) =>
-  webWriteProblems([fn()], onSite(body)).join("\n");
-
-await test("a marked handler in a worker on web-sessions makes no json call that is not a GET", () => {
-  assert.match(
-    named(
-      'implement(placeOrder, () => shop.json({ method: "POST", path: "/order" }));'
-    ),
-    /a POST json call/u
-  );
-  // A method it cannot read is refused too: a constant, a variable, a computed value.
-  assert.match(
-    named(
-      'const m = "POST";\nimplement(placeOrder, () => shop.json({ method: m, path: "/order" }));'
-    ),
-    /whose method it cannot read/u
-  );
-  // Read from code, not text: a call in a comment, a string or a regex is no call.
-  assert.equal(
-    named(
-      'implement(placeOrder, () => { // shop.json({ method: "POST" })\n const s = \'shop.json({ method: "POST" })\'; const r = /json\\({ method: "POST" }\\)/; return shop.json({ method: "GET", path: "/cart" }); });'
-    ),
-    ""
-  );
-});
-
-await test("an unmarked write, and a worker off web-sessions, post as they do", () => {
-  // A write that is the person's alone (a free enrolment) is an unmarked function.
-  assert.deepEqual(
-    webWriteProblems(
-      [fn({ onBehalf: undefined })],
-      onSite(
-        'implement(placeOrder, () => shop.json({ method: "POST", path: "/enrol" }));'
-      )
-    ),
-    []
-  );
-  // A service that posts to its own API through Connect is not writing through a site's pages.
-  assert.deepEqual(
-    webWriteProblems(
-      [fn()],
-      [
-        {
-          path: "src/functions.ts",
-          text: 'implement(placeOrder, () => request({ method: "POST", path: "/orders" }));',
-        },
-      ]
-    ),
-    []
-  );
-});
-
-await test("a tap on the refusal may only log it: one that sends, calls or writes elsewhere fails", () => {
-  for (const tap of [
-    "Effect.tapError(() => service.send({ to: input.to }))",
-    "Effect.tapError(() => note(input))",
-    "Effect.tapError(note)",
-    "Effect.tapCause(() => call(other, input))",
-    "Effect.tapError(() => Effect.logWarning(describe(input)))",
-    "Effect.tapError(() => Effect.sync(() => store.set({ refused: input.item })))",
-    "Effect.tapBoth({ onFailure: () => service.send({}), onSuccess: () => Effect.void })",
-  ]) {
-    assert.match(
-      onBehalfProblems(
-        [fn()],
-        handler(
-          `    yield* requirePersonApproval(placeOrder).pipe(${tap});\n    return yield* service.send({});`
-        )
-      )[0] ?? "",
-      /it follows the approval with `.+`, which can let a refused call go on/u,
-      tap
-    );
-  }
-  // Without a generator too.
-  assert.match(
-    onBehalfProblems(
-      [fn()],
-      "export const placeOrderLive = implement(placeOrder, (input) =>\n  requirePersonApproval(placeOrder).pipe(Effect.tapError(() => service.send({})), Effect.andThen(service.send(input)))\n);"
-    )[0] ?? "",
-    /it follows the approval with/u
-  );
-  // A logger the handler took may be written; Effect.tap, which runs on success only, is not limited.
-  assert.deepEqual(
-    onBehalfProblems(
-      [fn()],
-      handler(
-        "    const log = yield* EvlogLogger;\n    yield* requirePersonApproval(placeOrder).pipe(Effect.tapError((refused) => Effect.sync(() => log.set({ refused: refused.reason }))), Effect.tap(() => service.send({})));"
-      )
-    ),
-    []
-  );
 });

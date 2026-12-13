@@ -33,16 +33,13 @@ import {
   listedIn,
   sendsOrSpendsCount,
 } from "./on-behalf-ratchet.ts";
-import {
-  onBehalfProblems,
-  unmarkedWrites,
-  webWriteProblems,
-} from "./on-behalf.ts";
+import { onBehalfProblems, unmarkedWrites } from "./on-behalf.ts";
 import type { ActsFor } from "./on-behalf.ts";
 import { RAISE_PENDING } from "./raise-pending.ts";
 import { importsOf as importsIn } from "./source-tree.ts";
 import { LAYER_NOUNS, STOCK } from "./templates.ts";
 import { tracePayloadProblems } from "./trace-payloads.ts";
+import { jsonWriteProblems } from "./web-json.ts";
 import { legacyProblems } from "./web-sessions-legacy.ts";
 import {
   actsFor,
@@ -413,7 +410,7 @@ const checkWorker = async (folder: string): Promise<string[]> => {
     ),
     ...baselineProblems(unmarkedWrites(acts), listedIn(baseline, folder)),
     ...tracePayloadProblems(sources),
-    ...webWriteProblems(acts, sources),
+    ...jsonWriteProblems(name, acts, sources),
     ...legacyProblems(name, sources),
     ...standInImports(dir),
     ...permissionProblems(read("iii-permissions.yaml"), known, reloadHook),

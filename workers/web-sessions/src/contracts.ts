@@ -140,6 +140,12 @@ export const json = defineFunction({
           "Refuse with RouteUnavailable, before anything is sent, unless the account is set to leave by this egress route",
       })
     ),
+    approved: Schema.optionalKey(
+      Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/u)).annotate({
+        description:
+          "Set by the kit from approvedJson, never by hand: the digest of exactly this request, for a write the person approved. A request that differs is refused before anything is sent",
+      })
+    ),
     site: SiteId,
   }),
   output: Schema.Struct({

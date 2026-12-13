@@ -29,6 +29,7 @@ import type {
 import { followOffSite, sendAs } from "./gate.ts";
 import type { callAsSession, Kind } from "./http.ts";
 import { Pace } from "./pace.ts";
+import { requestDigestOf } from "./preview.ts";
 import { withRenewal } from "./renewal.ts";
 import {
   endpointOf,
@@ -57,6 +58,7 @@ interface Request {
   readonly body?: unknown;
   readonly headers?: Readonly<Record<string, string>>;
   readonly require_egress?: string;
+  readonly approved?: string;
 }
 
 const callSite = (input: Request, kind: Kind) =>
@@ -88,6 +90,30 @@ const callSite = (input: Request, kind: Kind) =>
           "a GET carries no body; a call that changes something uses its own method",
         site: site.id,
       });
+    }
+    // A write the person approved goes only as the request its approval was built for.
+    if (input.approved !== undefined) {
+      const sent = requestDigestOf({
+        account: input.account ?? "",
+        body: input.body,
+        method: input.method,
+        origin: input.origin,
+        path: input.path,
+        query: input.query,
+        site: site.id,
+      });
+      if (
+        input.method === "GET" ||
+        input.account === undefined ||
+        input.guest === true ||
+        sent !== input.approved
+      ) {
+        return yield* new NotAllowed({
+          reason:
+            "this is not the request its approval was built for (approvedJson): a write the person approved goes as exactly that request, for that account",
+          site: site.id,
+        });
+      }
     }
     const rec = yield* callerOf(site, input.account, input.guest);
     const guest = rec.account === GUEST;

@@ -8,7 +8,16 @@ import type { ApprovalSpec, PersonApproved } from "person-approval";
 
 import { approvedWriteOf, wireIntent } from "./approval.ts";
 import type { ApprovedWrite, KitIntent } from "./approval.ts";
-import { CONTRACT, download, json, register, run } from "./contracts.ts";
+import { approvedJsonOf, IssuedJson } from "./approved-json.ts";
+import type { ApprovedJson, ApprovedJsonIntent } from "./approved-json.ts";
+import {
+  CONTRACT,
+  download,
+  json,
+  NotAllowed,
+  register,
+  run,
+} from "./contracts.ts";
 import type { Site } from "./contracts.ts";
 
 export {
@@ -25,6 +34,7 @@ export {
   UnknownSite,
 } from "./contracts.ts";
 export type { Field, Intent, Site, Step, Target } from "./contracts.ts";
+export type { ApprovedJson, ApprovedJsonIntent } from "./approved-json.ts";
 export type {
   ApprovedIntent,
   ApprovedWrite,
@@ -66,8 +76,38 @@ export const defineSite = (site: Site) => ({
     ),
 
   /** One of the site's own JSON endpoints, as the account (or a visitor), with no page. */
-  json: (input: Omit<typeof json.input.Type, "site">) =>
-    call(json, { ...input, site: site.id }),
+  json: (
+    input:
+      | Omit<typeof json.input.Type, "site" | "approved">
+      | ApprovedJsonIntent
+  ) => {
+    if (IssuedJson in input) {
+      return call(json, {
+        ...input.request,
+        approved: input.approved,
+        site: site.id,
+      });
+    }
+    // An approval is the kit's to attach, from approvedJson: one passed by hand is refused.
+    return "approved" in input
+      ? Effect.fail(
+          new NotAllowed({
+            reason:
+              "a json write's approval is built with approvedJson, never by hand",
+            site: site.id,
+          })
+        )
+      : call(json, { ...input, site: site.id });
+  },
+
+  /**
+   * A json write that goes only as the request the person approved: `binds` holds, by JSON
+   * pointer into the body, the facts the person approved, rebuilt from the function's own
+   * arguments, and `terms` which of them are the total, the recipient, or what it publishes.
+   * Built from person-approval's proof, so the handler asks the person first.
+   */
+  approvedJson: (proof: PersonApproved<ApprovalSpec>, input: ApprovedJson) =>
+    approvedJsonOf(site.id, proof, input),
 
   /** A file the site's pages offer (a ticket's PDF, a receipt), as base64. */
   download: (input: Omit<typeof download.input.Type, "site">) =>

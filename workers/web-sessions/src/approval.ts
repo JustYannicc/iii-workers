@@ -72,10 +72,10 @@ const TERMS = {
  * compared, so these are. A send that publishes says who can see it: read on the page when it
  * shows that, else stated in `audience` from the arguments the person approved.
  */
-const carriesTheTerms = (
+export const carriesTheTerms = (
   site: string,
   onBehalf: Mark,
-  input: ApprovedWrite,
+  input: Pick<ApprovedWrite, "shows" | "audience">,
   previews: readonly Preview[],
   approvedFacts: ReadonlySet<string>
 ) => {
@@ -129,7 +129,7 @@ const carriesTheTerms = (
  * name, a preview has nothing approved, or a spend no total (a send no recipient).
  */
 /** Every text and number in a value, as text: the facts it holds, wherever they sit. */
-const factsIn = (value: Schema.Json): string[] => {
+export const factsIn = (value: Schema.Json): string[] => {
   if (value === null) {
     return [];
   }
@@ -145,28 +145,56 @@ const factsIn = (value: Schema.Json): string[] => {
   return Object.values(value).flatMap(factsIn);
 };
 
+/** The contract's mark, or NotAllowed unless it is one a person approves call by call. */
+export const markOf = (site: string, approval: Approval) => {
+  const { contract } = approval;
+  const { onBehalf } = contract;
+  return onBehalf !== undefined && APPROVED.has(onBehalf)
+    ? Effect.succeed(onBehalf)
+    : Effect.fail(
+        new NotAllowed({
+          reason: `${contract.id} is ${onBehalf === undefined ? "not marked onBehalf" : `marked ${onBehalf}`}: an approved write is a spend, a send or a physical act, which the person approves call by call`,
+          site,
+        })
+      );
+};
+
+/** Every fact among the arguments the person approved. */
+export const approvedFactsOf = (approval: Approval): ReadonlySet<string> =>
+  new Set(
+    factsIn(
+      Option.getOrNull(
+        Schema.decodeUnknownOption(Schema.Json)(approval.arguments)
+      )
+    )
+  );
+
+/** The approval a proof carries, or NotAllowed when it was not issued in this process. */
+export const issuedApproval = (
+  site: string,
+  proof: PersonApproved<ApprovalSpec>
+) =>
+  Effect.gen(function* issued() {
+    const approval = approvalOf(proof);
+    if (Option.isNone(approval)) {
+      return yield* new NotAllowed({
+        reason:
+          "the approval was not issued by requirePersonApproval in this process",
+        site,
+      });
+    }
+    return approval.value;
+  });
+
 export const approvedIntent = (
   site: string,
   approval: Approval,
   input: ApprovedWrite
 ) =>
   Effect.gen(function* approve() {
-    const { contract } = approval;
-    const { onBehalf } = contract;
-    if (onBehalf === undefined || !APPROVED.has(onBehalf)) {
-      return yield* new NotAllowed({
-        reason: `${contract.id} is ${onBehalf === undefined ? "not marked onBehalf" : `marked ${onBehalf}`}: a write built with approvedWrite is a spend, a send or a physical act, which the person approves call by call`,
-        site,
-      });
-    }
+    const onBehalf = yield* markOf(site, approval);
     // The page must show the facts the person approved: none in `shows` from anywhere else.
-    const approvedFacts = new Set(
-      factsIn(
-        Option.getOrNull(
-          Schema.decodeUnknownOption(Schema.Json)(approval.arguments)
-        )
-      )
-    );
+    const approvedFacts = approvedFactsOf(approval);
     const stray = Object.entries(input.shows).find(([, shown]) =>
       factsIn(shown).some((fact) => !approvedFacts.has(fact))
     );
@@ -220,17 +248,9 @@ export const approvedWriteOf = (
   proof: PersonApproved<ApprovalSpec>,
   input: ApprovedWrite
 ) =>
-  Effect.gen(function* fromProof() {
-    const approval = approvalOf(proof);
-    if (Option.isNone(approval)) {
-      return yield* new NotAllowed({
-        reason:
-          "the approval was not issued by requirePersonApproval in this process",
-        site,
-      });
-    }
-    return yield* approvedIntent(site, approval.value, input);
-  });
+  issuedApproval(site, proof).pipe(
+    Effect.flatMap((approval) => approvedIntent(site, approval, input))
+  );
 
 /**
  * A write of a service worker still on the old path (only those in check:worker's list, which
