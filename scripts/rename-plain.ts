@@ -22,8 +22,9 @@ const check = process.argv.includes("--check");
 // Names whose plain word is too vague or taken get another plain word: the folder moves too.
 const RENAMED: Readonly<Record<string, string>> = { door: "mcp-apps" };
 
-// What keeps the old word on purpose: container image names (renaming one rebuilds it, 1.4 GB).
-// The scripts that refuse or rewrite the prefix are skipped whole.
+// What keeps the old word on purpose: the earlier image names, which a host may still hold and
+// retag rather than rebuild (1.4 GB); the media image itself is media:1. The scripts that refuse
+// or rewrite the prefix are skipped whole.
 // An image's tag follows one colon (`:1`, `:latest`); `::` is a function id and is renamed.
 const KEEP = [
   /signalbox-media(?=:(?!:))/gu,
