@@ -16,11 +16,15 @@ import type { CallOptions, IIIWorker } from "iii-effect/client";
 
 import {
   accountChanged,
+  checkImport,
+  importAccount,
+  labelAccount,
   linkKey,
   listAccounts,
   listClients,
   listServices,
   registerService,
+  removeAccount,
   removeInput,
   removeService,
   renameAccount,
@@ -45,6 +49,9 @@ export const CHANGES = [
   accountChanged,
   setDefaultAccount,
   renameAccount,
+  labelAccount,
+  removeAccount,
+  importAccount,
   registerService,
   removeService,
   setClient,
@@ -411,5 +418,152 @@ export const forgetInput = consoleRuntime.fn<InputForgotten>()(
       ),
       `${label} is forgotten for ${account}.`
     ),
+  { concurrent: true }
+);
+
+/** One account of a suite, as the page acts on it. */
+export interface AccountAt {
+  readonly suite: SuiteRow;
+  readonly account: string;
+}
+
+/** Makes one account the suite's default (connect::accounts::set-default). */
+export const makeDefault = consoleRuntime.fn<AccountAt>()(
+  ({ account, suite }) =>
+    forSuite(
+      suite,
+      call(
+        setDefaultAccount,
+        { account, service: suite.id },
+        { timeout: WRITE_TIMEOUT }
+      ),
+      `${account} is ${suite.name}'s default now.`
+    ),
+  { concurrent: true }
+);
+
+/** Gives one account another name (connect::accounts::rename). */
+export const renameHere = consoleRuntime.fn<
+  AccountAt & { readonly to: string }
+>()(
+  ({ account, suite, to }) =>
+    forSuite(
+      suite,
+      call(
+        renameAccount,
+        { account, service: suite.id, to },
+        { timeout: WRITE_TIMEOUT }
+      ),
+      `${account} is called ${to} now.`
+    ),
+  { concurrent: true }
+);
+
+/** Sets one account's labels, replacing the ones it had (connect::accounts::label). */
+export const labelHere = consoleRuntime.fn<
+  AccountAt & { readonly labels: readonly string[] }
+>()(
+  ({ account, labels, suite }) =>
+    forSuite(
+      suite,
+      call(
+        labelAccount,
+        { account, labels, service: suite.id },
+        { timeout: WRITE_TIMEOUT }
+      ),
+      labels.length === 0
+        ? `${account} has no labels now.`
+        : `${account} is labelled ${labels.join(", ")}.`
+    ),
+  { concurrent: true }
+);
+
+// A web account's session is deleted at web-sessions before the account goes: still on the engine.
+const REMOVE_TIMEOUT = "30 seconds";
+
+/** Forgets one account and deletes its saved sign-in (connect::accounts::remove). */
+export const removeHere = consoleRuntime.fn<AccountAt>()(
+  ({ account, suite }) =>
+    forSuite(
+      suite,
+      call(
+        removeAccount,
+        { account, service: suite.id },
+        { timeout: REMOVE_TIMEOUT }
+      ),
+      `${suite.name} (${account}) is removed.`
+    ),
+  { concurrent: true }
+);
+
+/**
+ * An account signed in elsewhere, to bring in: its exported refresh token by reference, never the
+ * token, and the OAuth app it was issued to, which must be the one set for the suite.
+ */
+export interface ImportGiven {
+  readonly suite: SuiteRow;
+  readonly clientId: string;
+  readonly refreshToken: string;
+  readonly account?: string;
+  readonly labels?: readonly string[];
+  readonly site?: string;
+}
+
+const importInput = ({
+  account,
+  clientId,
+  refreshToken,
+  site,
+  suite,
+}: ImportGiven): typeof checkImport.input.Type => {
+  const input: Mutable<typeof checkImport.input.Type> = {
+    client_id: clientId,
+    refresh_token: refreshToken,
+    service: suite.id,
+  };
+  if (account !== undefined) {
+    input.account = account;
+  }
+  if (site !== undefined) {
+    input.site = site;
+  }
+  return input;
+};
+
+// The dry run reads state and the secret store only; the import renews once at the service.
+const IMPORT_TIMEOUT = "60 seconds";
+
+/**
+ * The dry run of an import (connect::accounts::import-check): what it needs, checked, with nothing
+ * renewed or sent. Its result is the atom's value, for the form to show.
+ */
+export const checkImportHere = consoleRuntime.fn<ImportGiven>()((given) =>
+  call(checkImport, importInput(given), READ)
+);
+
+/**
+ * Brings the account in (connect::accounts::import), said out loud when it lands; a refusal is the
+ * failure, for the form that asked to show. The page reads again when it lands (CHANGES).
+ */
+export const importHere = consoleRuntime.fn<ImportGiven>()(
+  (given) =>
+    Effect.gen(function* imported() {
+      const registry = yield* AtomRegistry;
+      const account = yield* call(
+        importAccount,
+        given.labels === undefined
+          ? importInput(given)
+          : { ...importInput(given), labels: given.labels },
+        { timeout: IMPORT_TIMEOUT }
+      );
+      registry.set(
+        announcement,
+        nextAnnouncement(
+          registry.get(announcement),
+          `${given.suite.name} (${account.account}) is brought in.`
+        )
+      );
+      return account;
+    }),
   { concurrent: true }
 );

@@ -1,13 +1,16 @@
 // One suite: its name and services, a card with each account, its state and what can be done
 // with it, and connecting the first account or another one. Every click hands an Action to the
 // page, which opens the sign-in in a tab of its own; nothing here calls the engine.
-import { Badge, Button, Card, Input } from "@iii-dev/console-ui";
+import { Badge, Button, Card, Chip, Input } from "@iii-dev/console-ui";
 import { ExternalLink, Plus } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
-import type { SubmitEvent } from "react";
+import type { ReactNode, SubmitEvent } from "react";
 
 import { AppNeeded, InputForm, KeyForm } from "./give.tsx";
 import type { AppInput, InputValue, KeyInput, SecretField } from "./give.tsx";
+import { ImportAccount } from "./import-account.tsx";
+import { AccountMenu } from "./manage.tsx";
+import type { Manage } from "./manage.tsx";
 import { tidyName } from "./suites.ts";
 import type { AccountRow, Action, InputRow, SuiteRow } from "./suites.ts";
 
@@ -143,11 +146,13 @@ const AccountItem = ({
   suite,
   onStart,
   give,
+  manage,
 }: {
   row: AccountRow;
   suite: SuiteRow;
   onStart: Start;
   give: Give;
+  manage: Manage;
 }) => (
   <li className="connect-ui-account">
     <div className="connect-ui-account-head">
@@ -157,6 +162,9 @@ const AccountItem = ({
         <Badge variant={row.needsPerson ? "warn" : "ok"}>
           {row.needsPerson ? "Needs sign-in" : "Connected"}
         </Badge>
+        {row.labels.map((label) => (
+          <Chip key={label}>{label}</Chip>
+        ))}
       </div>
       <div className="connect-ui-actions">
         {row.turnOn.map((service) => (
@@ -184,6 +192,7 @@ const AccountItem = ({
           <NewTab />
           Reconnect
         </Button>
+        <AccountMenu manage={manage} row={row} suite={suite} />
       </div>
     </div>
     <p className="connect-ui-who">
@@ -211,9 +220,12 @@ const whyNotName = (suite: SuiteRow, account: string) => {
 const NameAnother = ({
   suite,
   onStart,
+  beside,
 }: {
   suite: SuiteRow;
   onStart: Start;
+  /** What sits beside the button while the form is closed. */
+  beside: ReactNode;
 }) => {
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
@@ -244,6 +256,7 @@ const NameAnother = ({
           <Plus aria-hidden="true" size={16} />
           Add another account
         </Button>
+        {beside}
       </div>
     );
   }
@@ -306,11 +319,49 @@ const NameAnother = ({
   );
 };
 
+/** Another account: named here, or on the sign-in page; or one signed in elsewhere, brought in. */
+const AddAccount = ({
+  suite,
+  manage,
+  onStart,
+}: {
+  suite: SuiteRow;
+  manage: Manage;
+  onStart: Start;
+}) => {
+  const bringIn = <ImportAccount manage={manage} suite={suite} />;
+  if (suite.accounts.length === 0) {
+    return suite.importHere === undefined ? null : (
+      <div className="connect-ui-add">{bringIn}</div>
+    );
+  }
+  if (suite.canName) {
+    return <NameAnother beside={bringIn} onStart={onStart} suite={suite} />;
+  }
+  return (
+    <div className="connect-ui-add">
+      <Button
+        aria-label={`Add another ${suite.name} account`}
+        onClick={() => {
+          onStart(suite, suite.connect);
+        }}
+        size="sm"
+        variant="secondary"
+      >
+        <NewTab />
+        Add another account
+      </Button>
+      {bringIn}
+    </div>
+  );
+};
+
 export const SuiteView = ({
   suite,
   waiting,
   problem,
   give,
+  manage,
   onStart,
   onStopWaiting,
 }: {
@@ -318,6 +369,7 @@ export const SuiteView = ({
   waiting: boolean;
   problem: string | null;
   give: Give;
+  manage: Manage;
   onStart: Start;
   onStopWaiting: (suite: SuiteRow) => void;
 }) => {
@@ -352,6 +404,7 @@ export const SuiteView = ({
               <AccountItem
                 give={give}
                 key={row.account}
+                manage={manage}
                 onStart={onStart}
                 row={row}
                 suite={suite}
@@ -382,24 +435,7 @@ export const SuiteView = ({
             {problem}
           </p>
         )}
-        {suite.accounts.length > 0 &&
-          (suite.canName ? (
-            <NameAnother onStart={onStart} suite={suite} />
-          ) : (
-            <div className="connect-ui-add">
-              <Button
-                aria-label={`Add another ${suite.name} account`}
-                onClick={() => {
-                  onStart(suite, suite.connect);
-                }}
-                size="sm"
-                variant="secondary"
-              >
-                <NewTab />
-                Add another account
-              </Button>
-            </div>
-          ))}
+        <AddAccount manage={manage} onStart={onStart} suite={suite} />
       </Card>
     </section>
   );
