@@ -1,0 +1,76 @@
+// What a commit checks right before it acts. The preview that names the terms (what is paid, to
+// whom it goes, what is published) is the step right before the commit, but a page's own script
+// can change it in between, or move the tab within the site. So at the commit the tab must still
+// be on the page that preview read, and that preview, read again, must read the same; otherwise
+// nothing is clicked.
+import { Effect } from "effect";
+
+import type { Tab } from "./browser.ts";
+import { NotAllowed, NotAsAgreed, PageChanged } from "./contracts.ts";
+import type { SiteUnavailable, Step } from "./contracts.ts";
+import { canonical } from "./preview.ts";
+import { termFields } from "./step-shape.ts";
+
+type Preview = Extract<Step, { readonly do: "preview" }>;
+
+/** The preview right before the commit, as it was read: where, and what. */
+export interface ReadBefore {
+  readonly step: Preview;
+  readonly path: string;
+  readonly value: unknown;
+}
+
+/** Fails, before the commit at `index` (0-based) acts, when the page is not as that preview read it. */
+export const sameAtTheClick = (
+  tab: Tab,
+  site: string,
+  before: ReadBefore,
+  index: number
+) =>
+  Effect.gen(function* check() {
+    const seen = yield* tab.probe({});
+    if (seen.path !== before.path) {
+      yield* new PageChanged({
+        expected: `the page step ${index} read (${before.path}), still open for the click`,
+        site,
+        step: index + 1,
+      });
+    }
+    const again = yield* tab.read(
+      before.step.each,
+      before.step.fields,
+      termFields(before.step)
+    );
+    if (canonical(again) !== canonical(before.value)) {
+      yield* new NotAsAgreed({
+        expected: `what step ${index} read, at the click`,
+        found: "the page changed it before the click",
+        site,
+        step: index + 1,
+      });
+    }
+  });
+
+/**
+ * Everything checked at the commit, before it acts: the page as its preview read it, then the
+ * approval spent once (so a page that changed does not use it up).
+ */
+export const atTheClick = (
+  tab: Tab,
+  site: string,
+  index: number,
+  before: ReadBefore | undefined,
+  spendOnce: Effect.Effect<boolean, SiteUnavailable> | undefined
+) =>
+  Effect.gen(function* click() {
+    if (before !== undefined) {
+      yield* sameAtTheClick(tab, site, before, index);
+    }
+    if (spendOnce !== undefined && !(yield* spendOnce)) {
+      yield* new NotAllowed({
+        reason:
+          "this approved write already ran once; nothing was done again. Ask the person again for another",
+        site,
+      });
+    }
+  });

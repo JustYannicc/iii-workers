@@ -2,6 +2,8 @@
 import { Effect, Option, Schedule, Schema } from "effect";
 
 import { GUEST } from "./account-of.ts";
+import { atTheClick } from "./at-the-click.ts";
+import type { ReadBefore } from "./at-the-click.ts";
 import type { BrowserFailed, Tab } from "./browser.ts";
 import {
   MaybeDone,
@@ -348,6 +350,7 @@ const watched = (tab: Tab, step: Step, acting: Acting): Tab => {
     ...tab,
     choose: act(tab.choose),
     click: act(tab.click),
+    go: step.do === "go" ? act(tab.go) : tab.go,
     fetch: (method, url, body, options) => {
       if (
         step.do === "json" &&
@@ -451,7 +454,9 @@ export const runSteps = (
   turn: Turn,
   saved: Saved,
   used: string[] = [],
-  intent: Intent = "read"
+  intent: Intent = "read",
+  /** Spends the approval's nonce right before the commit acts; false when it was spent before. */
+  spendOnce?: Effect.Effect<boolean, SiteUnavailable>
 ) =>
   Effect.gen(function* run() {
     const pace = yield* Pace;
@@ -477,6 +482,8 @@ export const runSteps = (
     // A preview without an approval stops the run before its committing step, after every
     // preview has been read: the person is shown all of them (the items and the total) at once.
     const waiting = { stop: false };
+    // The preview right before the commit, as it was read, checked again at the click.
+    let before: ReadBefore | undefined;
     for (const [index, step] of steps.entries()) {
       // Steps before the commit (building the cart) run, and are read by the previews after them.
       if (waiting.stop && index === stopAt) {
@@ -487,6 +494,11 @@ export const runSteps = (
           Effect.catch((error) =>
             asCommitted(site.id, commit, index, acting, error)
           )
+        );
+      }
+      if (index === commit) {
+        yield* atTheClick(tab, site.id, index, before, spendOnce).pipe(
+          Effect.catch((error) => Effect.fail(withActed(error, acting.steps)))
         );
       }
       if (acts(step)) {
@@ -503,6 +515,21 @@ export const runSteps = (
         continue;
       }
       results[result.as] = result.value;
+      if (
+        result.preview === true &&
+        step.do === "preview" &&
+        commit !== undefined &&
+        index === commit - 1
+      ) {
+        const seen = yield* tab
+          .probe({})
+          .pipe(
+            Effect.catch((error) =>
+              asCommitted(site.id, commit, index, acting, error)
+            )
+          );
+        before = { path: seen.path, step, value: result.value };
+      }
       if (result.preview === true) {
         const digest = digestOf({
           account,

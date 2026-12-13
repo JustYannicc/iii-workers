@@ -55,6 +55,7 @@ export const requestDigestOf = (bound: {
   readonly query?: Readonly<Record<string, string>> | undefined;
   readonly body?: unknown;
   readonly origin?: string | undefined;
+  readonly nonce?: string | undefined;
 }): string =>
   createHash("sha256")
     .update(canonical({ json: true, ...bound }))

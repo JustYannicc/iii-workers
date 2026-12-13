@@ -205,4 +205,47 @@ await test("web-sessions sends only the request an approval was built for, and a
   );
 });
 
+await test("an approved json write is sent once: the same intent again is refused, and nothing more is sent", async () => {
+  const gate = new GateStandIn();
+  gate.allow(sendNote, note, "s_1");
+  const twice = implement(sendNote, (n) =>
+    Effect.gen(function* send() {
+      const proof = yield* requirePersonApproval(sendNote);
+      return yield* shop.approvedJson(proof, requestFor(n)).pipe(
+        Effect.flatMap((intent) =>
+          Effect.all([ended(shop.json(intent)), ended(shop.json(intent))])
+        ),
+        Effect.map(([first, again]) => ({
+          ended: `${first.ended}, then ${again.ended}`,
+        })),
+        Effect.catchTag("NotAllowed", () =>
+          Effect.succeed({ ended: "not built" })
+        )
+      );
+    })
+  );
+  const h = harness({
+    caller: "harness",
+    functions: serve(twice, gate.consume, engineInfo(true)),
+    vault,
+  });
+  const result = await Effect.runPromise(
+    Effect.gen(function* flow() {
+      yield* asWorker(
+        Effect.gen(function* setUp() {
+          yield* call(register, shop.site);
+          yield* call(signIn, { account, login, site: shop.site.id });
+        })
+      );
+      const before = sent();
+      const answer = yield* call(sendNote, note, session);
+      return { answer, sent: sent() - before };
+    }).pipe(Effect.provide(h.worker))
+  );
+  assert.deepEqual(result, {
+    answer: { ended: "ok, then NotAllowed" },
+    sent: 1,
+  });
+});
+
 await site.close();

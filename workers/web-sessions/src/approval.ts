@@ -22,6 +22,8 @@ export const Issued: unique symbol = Symbol("web-sessions approved write");
 export interface ApprovedIntent {
   readonly [Issued]: true;
   readonly approved: Readonly<Record<string, string>>;
+  /** Spent by web-sessions at the commit: the write runs once. */
+  readonly nonce: string;
   readonly write: string;
 }
 
@@ -43,6 +45,9 @@ export interface ApprovedWrite {
    */
   readonly audience?: string | undefined;
 }
+
+/** 122 random bits, as 32 hex digits: what makes one approved write differ from every other. */
+export const freshNonce = () => crypto.randomUUID().replaceAll("-", "");
 
 /** The marks a person approves call by call: only these build an approved write. */
 const APPROVED = new Set<OnBehalf>(["spends", "sends", "acts_physically"]);
@@ -234,6 +239,7 @@ export const approvedIntent = (
     const intent: ApprovedIntent = {
       [Issued]: true,
       approved: Object.fromEntries(approved),
+      nonce: freshNonce(),
       write: input.write,
     };
     return intent;
@@ -304,7 +310,11 @@ export const wireIntent = (site: string, intent: KitIntent) =>
       };
     }
     if (Issued in intent) {
-      return { approved: intent.approved, write: intent.write };
+      return {
+        approved: intent.approved,
+        nonce: intent.nonce,
+        write: intent.write,
+      };
     }
     if (intent.approved === undefined) {
       return { write: intent.write };

@@ -31,6 +31,7 @@ import { hostsOf, pathMatches, plainPath } from "./rules.ts";
 import { stepsRefusal } from "./run-rules.ts";
 import { needsPerson } from "./session.ts";
 import { settings } from "./settings.ts";
+import { spendingOf } from "./spent.ts";
 import { commitsAt, onOldPath } from "./step-shape.ts";
 import { runSteps } from "./steps.ts";
 import { Sessions } from "./store.ts";
@@ -71,6 +72,9 @@ export const runLive = implement(run, (input) =>
     // with, marking the account) is MaybeDone, never a failure that reads as nothing done.
     const ran = { all: false };
     const [commit = first] = commitsAt(input.steps);
+    const spendOnce = Option.getOrUndefined(
+      yield* spendingOf(site.id, rec.account, input.intent)
+    );
     return yield* Effect.gen(function* afterSteps() {
       const { previews, results, stopped } = yield* withRenewal(
         site,
@@ -87,7 +91,8 @@ export const runLive = implement(run, (input) =>
               turn,
               current,
               used,
-              input.intent
+              input.intent,
+              spendOnce
             ).pipe(
               Effect.tap((done) =>
                 Effect.sync(() => {

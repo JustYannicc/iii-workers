@@ -10,6 +10,7 @@ import {
   approvedFactsOf,
   carriesTheTerms,
   factsIn,
+  freshNonce,
   issuedApproval,
   markOf,
 } from "./approval.ts";
@@ -34,6 +35,8 @@ export interface ApprovedRequest {
 export interface ApprovedJsonIntent {
   readonly [IssuedJson]: true;
   readonly approved: string;
+  /** Spent by web-sessions as it sends: the write is sent once. */
+  readonly nonce: string;
   readonly request: ApprovedRequest;
 }
 
@@ -143,9 +146,11 @@ export const approvedJsonOf = (
       terms: _terms,
       ...request
     } = input;
+    const nonce = freshNonce();
     const intent: ApprovedJsonIntent = {
       [IssuedJson]: true,
-      approved: requestDigestOf({ ...request, site }),
+      approved: requestDigestOf({ ...request, nonce, site }),
+      nonce,
       request,
     };
     return intent;

@@ -38,14 +38,21 @@ import type { Settings } from "./settings.ts";
 import type { Api, Auth } from "./site-shape.ts";
 import { memorySessions } from "./store.ts";
 import { fakeBrowser } from "./testing/fake-browser.ts";
+import type { LivePage } from "./testing/fake-browser.ts";
 import { serveSite, SESSION_COOKIE } from "./testing/scripted-site.ts";
 import type { Pages, SiteRequest } from "./testing/scripted-site.ts";
 import { fakeSecrets } from "./testing/secrets.ts";
 import { forgetTokens } from "./tokens.ts";
 
 export type { Answer, Pages, SiteRequest } from "./testing/scripted-site.ts";
+export type { LivePage } from "./testing/fake-browser.ts";
 
 export interface Options {
+  /**
+   * What the open page does on its own after each read, as its script would (a price that
+   * moves): called with how many reads the tab has made.
+   */
+  readonly pageChanges?: (reads: number, page: LivePage) => void;
   /** The accounts signed in from the start; `["personal"]` unless given. */
   readonly accounts?: readonly string[];
   /** The service worker's name, which its calls come from; the site's id unless given. */
@@ -131,6 +138,7 @@ export const withWebSessions = async (
     (origin) => scripted.addressOf.get(origin) ?? origin
   );
   const browser = fakeBrowser({
+    onRead: options.pageChanges,
     send: async (url, init) => {
       if (!scripted.originAt.has(url.origin)) {
         throw new Error(

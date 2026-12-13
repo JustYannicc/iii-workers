@@ -85,6 +85,7 @@ export const defineSite = (site: Site) => ({
       return call(json, {
         ...input.request,
         approved: input.approved,
+        nonce: input.nonce,
         site: site.id,
       });
     }

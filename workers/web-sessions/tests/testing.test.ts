@@ -143,6 +143,92 @@ await test("a write run without approval stops at the preview and returns what i
   assert.deepEqual(orders, [], "nothing after the preview ran");
 });
 
+await test("a total the page changes on its own after the preview read it stops the order at the click", async () => {
+  const { orders, pages } = shopPages();
+  const h = await withWebSessions(shop, pages, {
+    // The page's own script moves the price right after the preview read it.
+    pageChanges: (reads, page) => {
+      if (reads === 1) {
+        page.set(".summary .total", "5.80");
+      }
+    },
+  });
+  const result = await h.run(spend({ items: "2 items", total: "4.80" }));
+  await h.close();
+  assert.ok(result._tag === "Failure", String(result));
+  assert.equal(result.failure._tag, "NotAsAgreed");
+  assert.deepEqual(orders, [], "nothing was ordered");
+});
+
+await test("a page opened as the commit (a confirmation link) is the write: it never opens without the approval, nor in a read", async () => {
+  const { pages } = shopPages();
+  const h = await withWebSessions(shop, pages);
+  const confirm = [
+    { do: "go" as const, path: "/checkout" },
+    order,
+    { commits: true as const, do: "go" as const, path: "/done" },
+  ];
+  const facts = { currency: "CHF", items: "2 items", total: "4.80" };
+  const unapproved = await h.run(
+    shop.run({ intent: { write: words }, steps: confirm })
+  );
+  const read = await h.run(shop.run({ intent: "read", steps: confirm }));
+  const doneBefore = h.seen.filter((r) => r.path === "/done").length;
+  const approved = await h.run(
+    approvedIntent(
+      shop.site.id,
+      { arguments: facts, contract: placeOrderContract, decidedAt: undefined },
+      {
+        account: "personal",
+        shows: { order: facts },
+        steps: confirm,
+        write: words,
+      }
+    ).pipe(Effect.flatMap((intent) => shop.run({ intent, steps: confirm })))
+  );
+  await h.close();
+  assert.ok(unapproved._tag === "Success", String(unapproved));
+  assert.equal(unapproved.success.stopped, "preview");
+  assert.ok(read._tag === "Failure" && read.failure._tag === "NotAllowed");
+  assert.equal(
+    doneBefore,
+    0,
+    "the confirmation was not opened before the approval"
+  );
+  assert.ok(approved._tag === "Success", String(approved));
+  assert.equal(h.seen.filter((r) => r.path === "/done").length, 1);
+});
+
+await test("an approved write runs once: the same approval again is refused before anything is ordered", async () => {
+  const { orders, pages } = shopPages();
+  const h = await withWebSessions(shop, pages);
+  const facts = { currency: "CHF", items: "2 items", total: "4.80" };
+  const result = await h.run(
+    Effect.gen(function* twice() {
+      const intent = yield* approvedIntent(
+        shop.site.id,
+        {
+          arguments: facts,
+          contract: placeOrderContract,
+          decidedAt: undefined,
+        },
+        {
+          account: "personal",
+          shows: { order: facts },
+          steps: placeOrder,
+          write: words,
+        }
+      );
+      yield* shop.run({ intent, steps: placeOrder });
+      return yield* shop.run({ intent, steps: placeOrder }).pipe(Effect.flip);
+    })
+  );
+  await h.close();
+  assert.ok(result._tag === "Success", String(result));
+  assert.equal(result.success._tag, "NotAllowed");
+  assert.equal(orders.length, 1, "ordered once");
+});
+
 await test("the spend function with the facts the page shows places the order", async () => {
   const { orders, pages } = shopPages();
   const h = await withWebSessions(shop, pages);
