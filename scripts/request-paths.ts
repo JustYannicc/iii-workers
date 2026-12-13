@@ -71,43 +71,69 @@ const CONTRACT_SENDS = new Map([
   ["web-sessions/contracts", ["download", "json"]],
 ]);
 
-/** The request a call sends, when it is a call of connect's or web-sessions' that sends one. */
-const requestSent = (
+/** Who a request goes to: connect, or web-sessions (a site's kit, its contracts, a json step). */
+type Receiver = "connect" | "web-sessions";
+
+const KIT_RECEIVER = new Map<string, Receiver>([
+  ["defineService", "connect"],
+  ["defineSite", "web-sessions"],
+]);
+const CONTRACT_RECEIVER = new Map<string, Receiver>([
+  ["connect/contracts", "connect"],
+  ["web-sessions/contracts", "web-sessions"],
+]);
+
+type Sent = { readonly request: NodePath; readonly to: Receiver } | undefined;
+
+/** The request a kit's method sends (`service.send(…)`, `site.json(…)`), and to whom. */
+const kitSent = (
   flow: Flow,
   call: NodePath,
-  file: string
-): NodePath | undefined => {
+  file: string,
+  method: string
+): Sent => {
+  const object = child(child(call, "callee") ?? call, "object");
+  const kit = object === undefined ? undefined : flow.madeBy(object, file);
+  const index = kit === undefined ? undefined : KIT_SENDS.get(kit)?.get(method);
+  const request =
+    index === undefined ? undefined : children(call, "arguments")[index];
+  const to = kit === undefined ? undefined : KIT_RECEIVER.get(kit);
+  return request === undefined || to === undefined
+    ? undefined
+    : { request, to };
+};
+
+/** The request `call(<contract>, …)` sends with connect's or web-sessions' contract, and to whom. */
+const contractSent = (call: NodePath): Sent => {
+  const [contract, request] = children(call, "arguments");
+  const imported =
+    contract === undefined ? undefined : Flow.packageImport(contract);
+  if (imported === undefined || request === undefined) {
+    return undefined;
+  }
+  const sends =
+    CONTRACT_SENDS.get(imported.source)?.includes(imported.name) ?? false;
+  const to = CONTRACT_RECEIVER.get(imported.source);
+  return sends && to !== undefined ? { request, to } : undefined;
+};
+
+/** The request a call sends, and to whom, when it is a call of connect's or web-sessions' that sends one. */
+const requestSent = (flow: Flow, call: NodePath, file: string): Sent => {
   const { node } = call;
   if (node.type !== "CallExpression") {
     return undefined;
   }
-  const args = children(call, "arguments");
   const { callee } = node;
   if (
     callee.type === "MemberExpression" &&
     !callee.computed &&
     callee.property.type === "Identifier"
   ) {
-    const object = child(child(call, "callee") ?? call, "object");
-    const kit = object === undefined ? undefined : flow.madeBy(object, file);
-    const index =
-      kit === undefined
-        ? undefined
-        : KIT_SENDS.get(kit)?.get(callee.property.name);
-    return index === undefined ? undefined : args[index];
+    return kitSent(flow, call, file, callee.property.name);
   }
-  if (callee.type === "Identifier" && callee.name === "call") {
-    const [contract, request] = args;
-    const imported =
-      contract === undefined ? undefined : Flow.packageImport(contract);
-    const sends =
-      imported === undefined
-        ? false
-        : (CONTRACT_SENDS.get(imported.source)?.includes(imported.name) ??
-          false);
-    return sends ? request : undefined;
-  }
-  return undefined;
+  return callee.type === "Identifier" && callee.name === "call"
+    ? contractSent(call)
+    : undefined;
 };
 
 /** Whether an object is a json step of a site's run: `{ do: "json", path }`. */
@@ -152,14 +178,49 @@ export const valuesInPaths = (files: readonly SourceFile[]): string[] => {
   for (const module of flow.modules.values()) {
     module.program.traverse({
       CallExpression(call) {
-        const request = requestSent(flow, call, module.file);
-        if (request !== undefined) {
-          judge(request, module.file);
+        const sent = requestSent(flow, call, module.file);
+        if (sent !== undefined) {
+          judge(sent.request, module.file);
         }
       },
       ObjectExpression(object) {
         if (isJsonStep(object)) {
           judge(object, module.file);
+        }
+      },
+    });
+  }
+  return found;
+};
+
+/** Where each request the worker hands web-sessions is written, as `file` and character range. */
+export const siteRequests = (
+  files: readonly SourceFile[]
+): {
+  readonly file: string;
+  readonly start: number;
+  readonly end: number;
+}[] => {
+  const flow = new Flow(files);
+  const found: { file: string; start: number; end: number }[] = [];
+  const at = (request: NodePath, file: string) => {
+    found.push({
+      end: request.node.end ?? 0,
+      file,
+      start: request.node.start ?? 0,
+    });
+  };
+  for (const module of flow.modules.values()) {
+    module.program.traverse({
+      CallExpression(call) {
+        const sent = requestSent(flow, call, module.file);
+        if (sent?.to === "web-sessions") {
+          at(sent.request, module.file);
+        }
+      },
+      ObjectExpression(object) {
+        if (isJsonStep(object)) {
+          at(object, module.file);
         }
       },
     });

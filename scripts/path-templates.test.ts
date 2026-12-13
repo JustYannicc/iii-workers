@@ -81,6 +81,21 @@ test("literal parts between placeholders, a fixed prefix, and text that is no pa
   );
 });
 
+test("a template only web-sessions is handed needs no test of connect's stand-in", () => {
+  const site = [
+    'import { defineSite } from "web-sessions/site";',
+    'const shop = defineSite({ id: "shop" });',
+    'export const a = (id: string) => shop.json({ method: "GET", params: { id }, path: "/orders/{id}" });',
+    'export const b = (id: string) => shop.run({ steps: [{ do: "json", method: "GET", params: { id }, path: "/carts/{id}" }] });',
+  ].join("\n");
+  assert.ok(!hasTemplatedPath(src(site)));
+  assert.ok(
+    hasTemplatedPath(
+      src(`${site}\nexport const c = { path: "/v1/items/{id}" };`)
+    )
+  );
+});
+
 test("a worker with a templated path needs a test asserting a path connect's stand-in recorded", () => {
   const sources = src('const path = "/v1/items/{id}";');
   assert.ok(hasTemplatedPath(sources));
@@ -102,6 +117,16 @@ test("a worker with a templated path needs a test asserting a path connect's sta
   for (const text of failing) {
     assert.ok(!assertsSentPath([{ path: "tests/a.test.ts", text }]), text);
   }
+  // The stand-in may come through a helper of the tests' own.
+  assert.ok(
+    assertsSentPath([
+      { path: "tests/support.ts", text: stand },
+      {
+        path: "tests/a.test.ts",
+        text: 'import { site } from "./support.ts";\nassert.equal(sent[0]?.path, "/v1/items/a");',
+      },
+    ])
+  );
   assert.equal(pathTemplateProblems(sources, [], true).length, 1);
   assert.deepEqual(pathTemplateProblems(sources, [], false), []);
   assert.deepEqual(
