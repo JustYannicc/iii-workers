@@ -8,12 +8,8 @@
 import { parse } from "yaml";
 
 import type { OnBehalf } from "../packages/iii-effect/src/contract.ts";
-import {
-  beforeApproval,
-  codeOnly,
-  escape,
-  handlersOf,
-} from "./handler-source.ts";
+import { codeOnly, escape } from "./code-text.ts";
+import { beforeApproval, handlersOf } from "./handler-source.ts";
 import { isRecord, matches, ruleOf } from "./worker-shape.ts";
 
 /**

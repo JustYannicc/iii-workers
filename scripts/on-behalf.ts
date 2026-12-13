@@ -9,14 +9,10 @@ import type { Node } from "@babel/types";
 // reads the workers.
 import type { OnBehalf } from "../packages/iii-effect/src/contract.ts";
 import { approvedByProblems } from "./approved-by.ts";
-import {
-  ACTING,
-  beforeApproval,
-  codeOnly,
-  escape,
-  handlersOf,
-  reachesOut,
-} from "./handler-source.ts";
+import { codeOnly, escape, QUALIFIED } from "./code-text.ts";
+import { beforeApproval, handlersOf } from "./handler-source.ts";
+import { ACTING } from "./reaches-out.ts";
+import { refusingProblems } from "./refusing-rule.ts";
 import { handlersOf as treeHandlersOf } from "./source-tree-defs.ts";
 import { callsIn, importsOf, nameOf, stringOf, within } from "./source-tree.ts";
 import { toThePerson } from "./to-the-person.ts";
@@ -66,9 +62,6 @@ const UNKNOWN: Context = {
   exposed: () => true,
   hub: (id) => NO_HUBS.get(id),
 };
-
-/** A contract read off an import or a factory's result: `c.send` for `send`. */
-const QUALIFIED = "(?:[\\w$]+\\.)?";
 
 /** Whether `source` calls `fn(name…` or `fn(name.id…`, across line breaks. */
 const calls = (source: string, fns: readonly string[], name: string) =>
@@ -125,7 +118,7 @@ const approvalProblems = (fn: ActsFor, source: string): string[] => {
         : undefined;
     let what = "it never asks";
     if (wrong.kind === "swallows") {
-      what = `it follows the approval with \`${wrong.text}\`, which can let a refused call go on; only .pipe(Effect.tap…(…)) may follow it`;
+      what = `it follows the approval with \`${wrong.text}\`, which can let a refused call go on; only .pipe(Effect.tap…(…)) may follow it, and a tap on the refusal (tapError, tapCause, …) may only log it`;
     } else if (wrong.kind === "acts") {
       what =
         acted === undefined
@@ -133,58 +126,9 @@ const approvalProblems = (fn: ActsFor, source: string): string[] => {
           : `it reaches out (${acted[0]}) first: \`${wrong.text}\``;
     }
     return [
-      `${fn.id} is marked onBehalf: "${fn.onBehalf}", but its handler (implement(${fn.name}, …)) does not ask for the person's approval first; ${what}. Before the approval a handler may only take and write the wide-event logger, log through Effect, bind consts from the input, decode the input and check it with a function of the worker's whose every return and branch is exactly Effect.void or Effect.fail(new …), and nothing but .pipe(Effect.tap…(…)) may follow the approval call in its statement. Fix: make \`yield* requirePersonApproval(${fn.name})\` (or a quote store's spend(${fn.name}, …)) come before anything else (person-approval); while its route is not built and it answers a refusal first, say why in its contract with refuses: "…" instead`,
+      `${fn.id} is marked onBehalf: "${fn.onBehalf}", but its handler (implement(${fn.name}, …)) does not ask for the person's approval first; ${what}. Before the approval a handler may only take and write the wide-event logger, log through Effect, bind consts from the input, decode the input and check it with a function of the worker's whose every return and branch is exactly Effect.void or Effect.fail(new …), and nothing but .pipe(Effect.tap…(…)) may follow the approval call in its statement, a tap on the refusal only logging it. Fix: make \`yield* requirePersonApproval(${fn.name})\` (or a quote store's spend(${fn.name}, …)) come before anything else (person-approval); while its route is not built and it answers a refusal first, say why in its contract with refuses: "…" instead`,
     ];
   });
-};
-
-/**
- * A function that says it refuses only refuses: every handler of it is person-approval's
- * `refusing(<contract>, …)`, what it is given reaches nothing, and nothing asks for the person's
- * approval of it anywhere, which would never run.
- */
-const refusingProblems = (
-  fn: ActsFor,
-  source: string,
-  approves: boolean
-): string[] => {
-  if (fn.refuses === undefined) {
-    return [];
-  }
-  const name = escape(fn.name);
-  const served = [
-    ...source.matchAll(
-      new RegExp(`\\bimplement\\(\\s*${QUALIFIED}${name}\\b`, "gu")
-    ),
-  ].length;
-  const byRefusing = [
-    ...source.matchAll(
-      new RegExp(
-        `\\bimplement\\(\\s*${QUALIFIED}${name}\\s*,\\s*refusing\\(\\s*${QUALIFIED}${name}\\b`,
-        "gu"
-      )
-    ),
-  ].length;
-  const found = [...new Set(handlersOf(source, fn.name).flatMap(reachesOut))];
-  const elsewhere =
-    approves &&
-    !found.includes("requirePersonApproval(") &&
-    !found.includes("spend(")
-      ? [`requirePersonApproval(${fn.name}) or spend(${fn.name}, …) elsewhere`]
-      : [];
-  const all = [...found, ...elsewhere];
-  return [
-    ...(served > 0 && byRefusing === served
-      ? []
-      : [
-          `${fn.id} says it refuses (${JSON.stringify(fn.refuses)}), but ${served === 0 ? "no handler serves it" : `a handler of it is not refusing(${fn.name}, …)`}. Fix: \`implement(${fn.name}, refusing(${fn.name}, (input) => new <Refusal>({ … })))\` with refusing from person-approval; or drop refuses and ask for the person's approval with \`yield* requirePersonApproval(${fn.name})\``,
-        ]),
-    ...(all.length === 0
-      ? []
-      : [
-          `${fn.id} says it refuses (${JSON.stringify(fn.refuses)}), but its handler (implement(${fn.name}, …)) reaches out: ${all.join(", ")}. Fix: refuse before anything else, with nothing but the refusal in the handler; or drop refuses and ask for the person's approval with \`yield* requirePersonApproval(${fn.name})\``,
-        ]),
-  ];
 };
 
 /** A backend write only its hub calls, judged with the hub `approvedBy` names. */

@@ -132,12 +132,12 @@ await test("an approval whose refusal is recovered fails; tap… may note it", (
     );
     assert.match(problem ?? "", /it follows the approval with `/u, after);
   }
-  // Noting a refused approval recovers nothing.
+  // Noting a refused approval in the log recovers nothing.
   assert.deepEqual(
     onBehalfProblems(
       [fn()],
       handler(
-        "    yield* requirePersonApproval(placeOrder).pipe(Effect.tapError(() => note(input)));\n    return yield* service.send({});"
+        '    yield* requirePersonApproval(placeOrder).pipe(Effect.tapError((refused) => Effect.logWarning("refused", refused.reason)));\n    return yield* service.send({});'
       )
     ),
     []
@@ -159,7 +159,7 @@ await test("only taps may follow the approval call: what passes today without re
     ".pipe(Effect.when(() => false))",
     ".pipe(Effect.timeoutOption(0))",
     ".pipe(Effect.raceFirst(Effect.void))",
-    ".pipe(Effect.tapError(note), Effect.flip)",
+    ".pipe(Effect.tapError(Effect.void), Effect.flip)",
     ".pipe(Effect.tap(note)).pipe(Effect.forkChild)",
     ", submitOrder(input)",
   ]) {
@@ -198,13 +198,13 @@ await test("only taps may follow the approval call: what passes today without re
     )[0] ?? "",
     /it follows the approval with/u
   );
-  // A plain call, a tap and a tapError pass; so does a quote store's spend bound to a const.
+  // A plain call, a tap and a tapError that logs pass; so does a quote store's spend bound to a const.
   for (const statement of [
     "yield* requirePersonApproval(placeOrder)",
     "const proof = yield* requirePersonApproval(placeOrder)",
-    "yield* requirePersonApproval(placeOrder).pipe(Effect.tapError((refused) => note(refused)))",
-    "yield* requirePersonApproval(placeOrder).pipe(Effect.tap(() => note(input)), Effect.tapError(note))",
-    "const offer = yield* store.spend(placeOrder, input, shown).pipe(Effect.tapError(note))",
+    "yield* requirePersonApproval(placeOrder).pipe(Effect.tapError((refused) => Effect.logInfo(refused.reason)))",
+    "yield* requirePersonApproval(placeOrder).pipe(Effect.tap(() => note(input)), Effect.tapError(Effect.logWarning(input.item)))",
+    'const offer = yield* store.spend(placeOrder, input, shown).pipe(Effect.tapErrorTag("QuoteRefused", (refused) => Effect.annotateCurrentSpan(refused.reason)))',
   ]) {
     assert.deepEqual(
       onBehalfProblems(
@@ -242,8 +242,9 @@ await test("a plain call before the approval fails, yielded or not, and so does 
 });
 
 await test("a check of the input that only answers Effect.void or Effect.fail may come first", () => {
+  // The worker's own pure helper, as aws's credentialAt is.
   const check = (body: string) =>
-    `const noCredential = (args) => {\n  ${body}\n};\n${handler("    yield* noCredential(input.arguments);\n    yield* requirePersonApproval(placeOrder);")}`;
+    `const credentialAt = (args) => (KEY.test(args.text) ? "text" : undefined);\nconst noCredential = (args) => {\n  ${body}\n};\n${handler("    yield* noCredential(input.arguments);\n    yield* requirePersonApproval(placeOrder);")}`;
   assert.deepEqual(
     onBehalfProblems(
       [fn()],
@@ -670,6 +671,41 @@ await test("an unmarked write, and a worker off web-sessions, post as they do", 
       [fn({ onBehalf: undefined })],
       onSite(
         'implement(placeOrder, () => shop.json({ method: "POST", path: "/enrol" }));'
+await test("a tap on the refusal may only log it: one that sends, calls or writes elsewhere fails", () => {
+  for (const tap of [
+    "Effect.tapError(() => service.send({ to: input.to }))",
+    "Effect.tapError(() => note(input))",
+    "Effect.tapError(note)",
+    "Effect.tapCause(() => call(other, input))",
+    "Effect.tapError(() => Effect.logWarning(describe(input)))",
+    "Effect.tapError(() => Effect.sync(() => store.set({ refused: input.item })))",
+    "Effect.tapBoth({ onFailure: () => service.send({}), onSuccess: () => Effect.void })",
+  ]) {
+    assert.match(
+      onBehalfProblems(
+        [fn()],
+        handler(
+          `    yield* requirePersonApproval(placeOrder).pipe(${tap});\n    return yield* service.send({});`
+        )
+      )[0] ?? "",
+      /it follows the approval with `.+`, which can let a refused call go on/u,
+      tap
+    );
+  }
+  // Without a generator too.
+  assert.match(
+    onBehalfProblems(
+      [fn()],
+      "export const placeOrderLive = implement(placeOrder, (input) =>\n  requirePersonApproval(placeOrder).pipe(Effect.tapError(() => service.send({})), Effect.andThen(service.send(input)))\n);"
+    )[0] ?? "",
+    /it follows the approval with/u
+  );
+  // A logger the handler took may be written; Effect.tap, which runs on success only, is not limited.
+  assert.deepEqual(
+    onBehalfProblems(
+      [fn()],
+      handler(
+        "    const log = yield* EvlogLogger;\n    yield* requirePersonApproval(placeOrder).pipe(Effect.tapError((refused) => Effect.sync(() => log.set({ refused: refused.reason }))), Effect.tap(() => service.send({})));"
       )
     ),
     []
