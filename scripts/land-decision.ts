@@ -5,6 +5,8 @@ import { Schema } from "effect";
 
 /** One check on the pull request's head, as GitHub reports a check run or a commit status. */
 const CheckSchema = Schema.Struct({
+  /** When a check run completed; absent while it runs. */
+  completedAt: Schema.optional(Schema.String),
   /** A check run's conclusion (`SUCCESS`, `FAILURE`, `SKIPPED`, …), once completed. */
   conclusion: Schema.optional(Schema.String),
   /** A commit status's context. */
@@ -13,6 +15,8 @@ const CheckSchema = Schema.Struct({
   name: Schema.optional(Schema.String),
   /** A commit status's state (`SUCCESS`, `PENDING`, `FAILURE`, `ERROR`). */
   state: Schema.optional(Schema.String),
+  /** When a check run or a commit status started. */
+  startedAt: Schema.optional(Schema.String),
   /** A check run's status (`COMPLETED`, `IN_PROGRESS`, …); absent for a commit status. */
   status: Schema.optional(Schema.String),
 });
@@ -94,7 +98,31 @@ const outcomeOf = (check: Check): "passed" | "pending" | "failed" => {
 
 export const short = (sha: string): string => sha.slice(0, 8);
 
-const checkReasons = (checks: readonly Check[]): string[] => {
+// A run still going is newer than any that finished: it is a re-run, or the run for an edit.
+const STILL_RUNNING = "~";
+
+const newestFirst = (check: Check): string =>
+  check.completedAt ??
+  (check.status === "COMPLETED" ? (check.startedAt ?? "") : STILL_RUNNING);
+
+/**
+ * The newest run of each check on the head. A check can run several times on one head (a re-run, a
+ * run for an edited description), and only the newest says what the head is now: an older failure
+ * does not refuse, and a newer failure after an older success does.
+ */
+export const newestPerCheck = (checks: readonly Check[]): readonly Check[] => {
+  const newest = new Map<string, Check>();
+  for (const check of checks) {
+    const seen = newest.get(nameOf(check));
+    if (seen === undefined || newestFirst(check) > newestFirst(seen)) {
+      newest.set(nameOf(check), check);
+    }
+  }
+  return [...newest.values()];
+};
+
+const checkReasons = (all: readonly Check[]): string[] => {
+  const checks = newestPerCheck(all);
   if (checks.length === 0) {
     return ["no check has reported on its head yet: wait for CI"];
   }
