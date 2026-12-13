@@ -90,7 +90,7 @@ Every function takes `account`, the name of a connected Google account, and uses
 | `google-contacts::directory::list` | The Workspace directory, a page at a time |
 | `google-contacts::people::duplicates` | Contacts that look like one person (same email, phone number or name), as Merge & fix suggests |
 | `google-contacts::people::merge` | Merges contacts into the first one named and deletes the rest |
-| `google-contacts::people::export` | All, some or one label's contacts as a vCard, Google CSV or Outlook CSV file's text |
+| `google-contacts::people::export` | All, some or one label's contacts as a vCard, Google CSV or Outlook CSV file's text, in parts of 1000 contacts unless asked: `next_page_token` gives the next part |
 | `google-contacts::people::import` | Contacts from a vCard or CSV file's text, under a new label |
 
 Google's People API does not offer everything Google Contacts does. These functions exist with the input and output they will have, and fail with `NotOffered`, naming the capability and the planned route, so the gap is visible instead of missing:

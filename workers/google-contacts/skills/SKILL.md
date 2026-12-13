@@ -18,7 +18,7 @@ Google keeps three kinds of people. Saved contacts are the ones the person added
 - A person asks to correct a contact: get it, then `google-contacts::people::update` with the fields to replace and the `etag` from the get.
 - A person sorts contacts under labels: `google-contacts::groups::list`, then `google-contacts::group-members::modify`.
 - A person asks to clean up duplicates: `google-contacts::people::duplicates`, show each group's matches, then `google-contacts::people::merge` only the contacts the person agrees are one person.
-- A person wants their contacts as a file, or to load one: `google-contacts::people::export` or `google-contacts::people::import`.
+- A person wants their contacts as a file, or to load one: `google-contacts::people::export` or `google-contacts::people::import`. An export comes in parts of 1000 contacts; while `complete` is false, pass `next_page_token` back as `page_token` for the next part.
 - A colleague at a Workspace organization is not in the person's contacts: `google-contacts::directory::search`.
 - A function fails with `AccountNotFound` or `SignInRequired`, or a search lists an account under `missed`: give the person the `sign_in_url` it carries. `Changed`: read the contact again and retry with its new `etag`.
 
