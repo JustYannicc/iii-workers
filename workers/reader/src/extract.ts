@@ -43,9 +43,9 @@ const CONSENT_ADDRESS = /\/(?:consent|zustimmung|gdpr-consent)(?:\/|$)/iu;
 // short page about signing in is read: refusing a readable page costs more than missing a wall,
 // which comes back with a warning that it may need a sign-in.
 const SIGN_IN_TITLE =
-  /\b(?:sign[ -]?in|log[ -]?in|anmelden|einloggen|se connecter|iniciar sesi[oó]n|accedi|inloggen)\b/iu;
+  /\b(?:sign[ -]?in|log[ -]?in|anmelden|einloggen|se connecter|iniciar sesi[oó]n|accedi|inloggen)\b(?!\.\w)/iu;
 const SIGN_IN_PATH =
-  /(?:^|\/)(?:wp-)?(?:log[-_]?in|sign[-_]?in|servicelogin|sso)(?:\.\w+)?(?:\/|$)|\/session\/new(?:\/|$)|\/(?:users|members|admins|accounts?)\/(?:sign_in|login)(?:\/|$)/iu;
+  /(?:^|\/)(?:wp-)?(?:log[-_]?in|sign[-_]?in|servicelogin)(?:\.\w+)?(?:\/|$)|\/session\/new(?:\/|$)|\/(?:users|members|admins|accounts?)\/(?:sign_in|login)(?:\/|$)/iu;
 const SIGN_IN_HOST = /^(?:login|signin|auth|accounts|sso)\./iu;
 
 /** Whether a short page is a sign-in page, by the rule above. */
