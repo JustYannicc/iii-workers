@@ -14,3 +14,7 @@ export const isLoopbackHttp = (address: string): boolean => {
 export const safeAddress = (address: string): boolean =>
   URL.canParse(address) &&
   (new URL(address).protocol === "https:" || isLoopbackHttp(address));
+
+/** AWS's region names, checked before one goes into a host name. */
+const REGION = /^[a-z]{2}(?:-[a-z]+)+-\d$/u;
+export const isRegion = (value: string): boolean => REGION.test(value);

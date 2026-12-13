@@ -20,12 +20,15 @@ import { stateKeys, stateList, stateTake } from "iii-effect/state";
 import { Announce, PublicUrl, services } from "../src/accounts.ts";
 import type { AccountEvent, Service } from "../src/contracts.ts";
 import { credentialsLive } from "../src/credentials.ts";
+import { deviceSignInsLive } from "../src/device-sign-in.ts";
+import { identityCenterLayer } from "../src/identity-center.ts";
 import { oauthLive } from "../src/oauth.ts";
 import { Operator } from "../src/operator.ts";
 import { SelfFetch } from "../src/self-fetch.ts";
 import { defaults, settings } from "../src/settings.ts";
 import type { Settings } from "../src/settings.ts";
 import { SignIns, signInsLive } from "../src/sign-in.ts";
+import { rolesLive } from "../src/signed.ts";
 import { TokenStore, TokenStoreFailed } from "../src/token-store.ts";
 import type { Provider } from "./provider.ts";
 
@@ -206,8 +209,11 @@ const makeLayer = (
     FetchHttpClient.layer,
     Layer.sync(EvlogLogger, () => createLogger())
   );
-  return signInsLive.pipe(
+  return deviceSignInsLive.pipe(
+    Layer.provideMerge(rolesLive),
+    Layer.provideMerge(signInsLive),
     Layer.provideMerge(credentialsLive),
+    Layer.provideMerge(identityCenterLayer(changed.oidc)),
     Layer.provideMerge(oauthLive),
     Layer.provideMerge(base)
   );
@@ -223,6 +229,8 @@ export type WorldOptions = Partial<Settings> & {
   readonly deliver_to?: Readonly<Record<string, readonly string[]>>;
   readonly allow_logins?: readonly string[];
   readonly web_keepers?: readonly string[];
+  /** Where Identity Center's OIDC API is for a region: a stand-in's, in a test. */
+  readonly oidc?: (region: string) => string;
 };
 
 const settingsOnly = ({

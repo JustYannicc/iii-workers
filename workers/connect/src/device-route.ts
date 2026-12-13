@@ -1,0 +1,103 @@
+// The start page's part in an Identity Center sign-in: starting it from the form, then the page
+// that shows AWS's link and code and updates by itself until the sign-in is saved or given up.
+import { Effect } from "effect";
+import { EvlogLogger } from "iii-effect";
+
+import { publicAccount, signInUrl } from "./accounts.ts";
+import type { CenterService } from "./contracts.ts";
+import { DeviceSignIns } from "./device-sign-in.ts";
+import type { DeviceState } from "./device-sign-in.ts";
+import * as pages from "./pages.ts";
+import type { PageResponse } from "./pages.ts";
+import { isSite } from "./sites.ts";
+
+/** Seconds between the waiting page's own reloads. */
+const RELOAD_SECONDS = 5;
+
+const filled = (value: string | undefined) => {
+  const trimmed = value?.trim().toLowerCase();
+  return trimmed === undefined || trimmed === "" ? undefined : trimmed;
+};
+
+/** The page while AWS waits for the person: AWS's link, the code to check there, and a reload. */
+const waitingPage = (
+  base: string,
+  state: Extract<DeviceState, { readonly _tag: "Waiting" }>
+): PageResponse =>
+  pages.page(
+    200,
+    `Approve ${state.name} at AWS`,
+    `<h1>Approve the sign-in at AWS</h1><p>Open AWS's page, check that it shows the code <code>${pages.escape(state.code)}</code>, and sign in the way your organization does.</p><p class="actions"><a class="button" href="${pages.escape(state.link)}" target="_blank" rel="noopener noreferrer">Open AWS's page</a><a class="button again" href="${pages.escape(base)}/connect">Cancel</a></p><p class="muted">This page updates by itself once AWS says yes.</p>`,
+    { refresh: String(RELOAD_SECONDS) }
+  );
+
+const stateOf = Effect.fnUntraced(function* stateOf(
+  base: string,
+  service: CenterService,
+  account: string,
+  id: string
+) {
+  const again = {
+    href: signInUrl(base, service.id, account),
+    label: "Try again",
+  };
+  const state = yield* (yield* DeviceSignIns).state(id);
+  if (state === undefined) {
+    return pages.failedPage(
+      base,
+      410,
+      "This sign-in is over or was never started here. Start it again.",
+      again
+    );
+  }
+  if (state._tag === "Waiting") {
+    return waitingPage(base, state);
+  }
+  if (state._tag === "Failed") {
+    return pages.failedPage(base, 400, state.reason, again);
+  }
+  return pages.connectedPage(
+    base,
+    state.name,
+    yield* publicAccount(state.record)
+  );
+});
+
+/**
+ * Start an Identity Center sign-in from the form, or show the one a `device` id names. A portal
+ * named by a link, not typed on this page, is shown before anything goes to AWS.
+ */
+export const startDeviceSignIn = Effect.fnUntraced(function* startDeviceSignIn(
+  base: string,
+  service: CenterService,
+  account: string,
+  query: Readonly<Record<string, string>>,
+  fromThisPage: boolean
+) {
+  const log = yield* EvlogLogger;
+  if (query.device !== undefined) {
+    return yield* stateOf(base, service, account, query.device);
+  }
+  const site = filled(query.site);
+  if (site !== undefined && !fromThisPage && isSite(service, site)) {
+    return pages.confirmPage(base, service.name, `https://${site}`, query);
+  }
+  return yield* (yield* DeviceSignIns)
+    .begin(service, account, site, filled(query.region))
+    .pipe(
+      Effect.map((id) => {
+        const url = new URL(signInUrl(base, service.id, account));
+        url.searchParams.set("device", id);
+        return pages.redirect(url.href);
+      }),
+      Effect.catch((error) =>
+        Effect.sync(() => {
+          log.set({ connect: { refused: error.kind } });
+          return pages.failedPage(base, 502, error.reason, {
+            href: signInUrl(base, service.id, account, site),
+            label: "Try again",
+          });
+        })
+      )
+    );
+});

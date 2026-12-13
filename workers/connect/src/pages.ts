@@ -35,7 +35,7 @@ export const dither = (
   return parts.join("");
 };
 
-const escape = (text: string): string =>
+export const escape = (text: string): string =>
   text
     .replaceAll("&", "&amp;")
     .replaceAll("<", "&lt;")
@@ -131,9 +131,15 @@ const HEADERS = {
   "x-content-type-options": "nosniff",
 };
 
-const page = (status: number, title: string, body: string): PageResponse => ({
+export const page = (
+  status: number,
+  title: string,
+  body: string,
+  /** Headers beside the page's own, such as a refresh while it waits for something. */
+  extra: Readonly<Record<string, string>> = {}
+): PageResponse => ({
   body: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escape(title)}</title><style>${STYLE}</style></head><body><div class="field" aria-hidden="true">${field}</div><main>${body}</main></body></html>`,
-  headers: HEADERS,
+  headers: { ...extra, ...HEADERS },
   status_code: status,
 });
 
@@ -174,7 +180,12 @@ export interface SuiteView {
     readonly confirmed: boolean;
   }[];
   /** For a service whose address is each account's own: what to ask for. */
-  readonly site?: { readonly name: string; readonly example: string };
+  readonly site?: {
+    readonly name: string;
+    readonly example: string;
+    /** For an Identity Center sign-in: what the region is called on the form. */
+    readonly region?: string;
+  };
   readonly accounts: readonly Account[];
 }
 
@@ -229,13 +240,19 @@ const accountRow = (base: string, suite: SuiteView) => (account: Account) => {
   return `<li class="${needs ? "needs" : "ok"}"><span class="lamp" aria-hidden="true">${mark}</span><span class="who"><span class="name">${escape(account.account)}</span><span class="state">${escape(state)}</span></span>${again}${more}</li>`;
 };
 
+/** For an Identity Center sign-in: the region its Identity Center lives in. */
+const regionField = (suite: SuiteView) =>
+  suite.site?.region === undefined
+    ? ""
+    : `<label for="region-${escape(suite.id)}">${escape(suite.site.region)}, such as us-east-1<input id="region-${escape(suite.id)}" name="region" required maxlength="32" autocomplete="off" autocapitalize="none" spellcheck="false"></label>`;
+
 const nameField = (suite: SuiteView, more: boolean) => {
   const id = `name-${escape(suite.id)}`;
   const suggestion = freeName(suite.accounts.map((account) => account.account));
   const site =
     suite.site === undefined
       ? ""
-      : `<label for="site-${escape(suite.id)}">${escape(suite.site.name)}, such as ${escape(suite.site.example)}<input id="site-${escape(suite.id)}" name="site" required maxlength="253" autocomplete="off" autocapitalize="none" spellcheck="false"></label>`;
+      : `<label for="site-${escape(suite.id)}">${escape(suite.site.name)}, such as ${escape(suite.site.example)}<input id="site-${escape(suite.id)}" name="site" required maxlength="253" autocomplete="off" autocapitalize="none" spellcheck="false"></label>${regionField(suite)}`;
   return `<label for="${id}">${more ? "A name for the next account, such as work" : "A name for this account"}<input id="${id}" name="account" value="${escape(suggestion)}" required maxlength="32" autocomplete="off" autocapitalize="none" spellcheck="false"></label>${site}`;
 };
 

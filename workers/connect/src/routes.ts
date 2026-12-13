@@ -37,11 +37,13 @@ import {
   pickPage,
   SecretReference,
   startPage,
+  isCenter,
 } from "./contracts.ts";
 import type { Service } from "./contracts.ts";
 import { deliverAll, deliveryStates } from "./deliver.ts";
 import { readSettings } from "./delivery-rules.ts";
 import type { SettingsRead } from "./delivery-rules.ts";
+import { startDeviceSignIn } from "./device-route.ts";
 import { link } from "./keys.ts";
 import { operatorSet } from "./oauth.ts";
 import { notThroughHttp } from "./page-caller.ts";
@@ -120,9 +122,7 @@ export const homePageLive = implement(homePage, ({ headers }) =>
           })),
           ...(yield* deliveriesOf(members, read)),
           ...keyUserOf(first),
-          ...(first?.site === undefined
-            ? {}
-            : { site: { example: first.site.example, name: first.site.name } }),
+          ...(first?.site === undefined ? {} : { site: siteView(first.site) }),
           takes: first === undefined ? ("sign_in" as const) : takesOf(first),
         };
         const mcpState = mcpStateOf(first, mcp);
@@ -187,6 +187,10 @@ const mcpStateOf = (
   const { server } = service.auth;
   return listed.find((each) => each.name === server)?.state;
 };
+
+/** What the page asks for a service's site: its name, an example, and a region when it has one. */
+const siteView = ({ example, name, region }: NonNullable<Service["site"]>) =>
+  region === undefined ? { example, name } : { example, name, region };
 
 /** The site a form gave, as a field of a call, or no field when it was left empty. */
 const siteField = (value: string | undefined): { readonly site?: string } => {
@@ -387,6 +391,16 @@ export const startPageLive = implement(
           account,
           headers["sec-fetch-site"] === "same-origin",
           query
+        );
+      }
+      // An Identity Center sign-in is a device sign-in: AWS's code and link, on this page.
+      if (isCenter(service)) {
+        return yield* startDeviceSignIn(
+          base,
+          service,
+          account,
+          query,
+          headers["sec-fetch-site"] === "same-origin"
         );
       }
       // Services to turn on come from this page's own form only, never from a link.

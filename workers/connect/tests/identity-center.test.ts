@@ -1,0 +1,376 @@
+// An AWS IAM Identity Center sign-in against a stand-in AWS: the device sign-in, the portal's
+// token header, renewal with the stored client, requests signed as a role with the role's keys
+// kept in connect, and signing out at AWS when the account is removed.
+import assert from "node:assert/strict";
+
+import { Effect, Exit, Option, Redacted, Schema } from "effect";
+import { onTestFinished, test } from "vitest";
+
+import { services, storedAccount } from "../src/accounts.ts";
+import type { Service } from "../src/contracts.ts";
+import { DeviceSignIns } from "../src/device-sign-in.ts";
+import type { DeviceState } from "../src/device-sign-in.ts";
+import { removeAccountLive, requestLive } from "../src/functions.ts";
+import { whyNot } from "../src/services.ts";
+import { tokenName, TokenStore } from "../src/token-store.ts";
+import { CLIENT_SECRET, KEYS, startAwsStandIn } from "./aws-stand-in.ts";
+import type { AwsStandIn } from "./aws-stand-in.ts";
+import { makeWorld, open } from "./harness.ts";
+
+const PORTAL_HOST = "example.awsapps.com";
+const REGION = "eu-west-1";
+
+/** The description the aws worker registers, at the stand-in. */
+const describe = (stand: AwsStandIn): Service => ({
+  api: {
+    base_url: stand.portal,
+    pass_headers: ["mcp-session-id"],
+    send_headers: ["mcp-session-id", "mcp-protocol-version"],
+    signed: [
+      {
+        base_url: stand.url,
+        name: "mcp",
+        region: "us-east-1",
+        service: "aws-mcp",
+      },
+    ],
+  },
+  auth: { scopes: ["sso:account:access"], type: "aws_identity_center" },
+  id: "aws",
+  name: "AWS",
+  site: {
+    example: PORTAL_HOST,
+    kind: "host",
+    name: "AWS access portal",
+    region: "Identity Center region",
+  },
+});
+
+const failure = <A, E>(exit: Exit.Exit<A, E>): E => {
+  assert.ok(Exit.isFailure(exit), "expected a failure");
+  const [reason] = exit.cause.reasons;
+  assert.ok(reason !== undefined && reason._tag === "Fail");
+  return reason.error;
+};
+
+/** A stand-in AWS and a world whose Identity Center OIDC API is it. */
+const setUp = async () => {
+  const stand = await startAwsStandIn();
+  const world = open(makeWorld({ oidc: () => stand.url }));
+  onTestFinished(async () => {
+    await world.close();
+    await stand.close();
+  });
+  return { aws: describe(stand), stand, ...world };
+};
+
+/** Wait until the device sign-in is no longer waiting for the person, and say where it ended. */
+const settled = (id: string) =>
+  Effect.gen(function* settle() {
+    const signIns = yield* DeviceSignIns;
+    let state: DeviceState | undefined = yield* signIns.state(id);
+    while (state?._tag === "Waiting") {
+      yield* Effect.yieldNow;
+      state = yield* signIns.state(id);
+    }
+    return state;
+  });
+
+/** Sign `account` in through the device flow, the person approving at AWS. */
+const signIn = (aws: Service, account = "work") =>
+  Effect.gen(function* signingIn() {
+    yield* services.set(aws.id, aws);
+    const signIns = yield* DeviceSignIns;
+    const id = yield* signIns.begin(aws, account, PORTAL_HOST, REGION);
+    const first = yield* signIns.state(id);
+    return { first, last: yield* settled(id) };
+  });
+
+test("the aws worker's description is taken, and its header lists may not carry a credential", async () => {
+  const stand = await startAwsStandIn();
+  onTestFinished(stand.close);
+  const aws = describe(stand);
+  assert.equal(whyNot(aws), undefined);
+  const refused = (change: Partial<Service["api"]>) =>
+    whyNot({ ...aws, api: { ...aws.api, ...change } });
+  assert.match(
+    refused({ send_headers: ["authorization"] }) ?? "",
+    /send_headers/u
+  );
+  assert.match(
+    refused({ send_headers: ["x-amz-security-token"] }) ?? "",
+    /send_headers/u
+  );
+  assert.match(
+    refused({ pass_headers: ["set-cookie"] }) ?? "",
+    /pass_headers/u
+  );
+  assert.match(
+    refused({
+      signed: [
+        {
+          base_url: "http://example.com",
+          name: "mcp",
+          region: "us-east-1",
+          service: "aws-mcp",
+        },
+      ],
+    }) ?? "",
+    /origins only/u
+  );
+  assert.match(
+    refused({
+      signed: [
+        {
+          base_url: stand.url,
+          name: "mcp",
+          region: "moon-1",
+          service: "aws-mcp",
+        },
+      ],
+    }) ?? "",
+    /not an AWS region/u
+  );
+  assert.match(
+    whyNot({ ...aws, identity: { id: "id", path: "/me" } }) ?? "",
+    /takes no identity/u
+  );
+  // Signing as a role is only for an Identity Center sign-in.
+  const { site: _portal, ...rest } = aws;
+  assert.match(
+    whyNot({
+      ...rest,
+      api: { ...aws.api, base_url: stand.url },
+      auth: { in: "header", name: "X-Key", type: "api_key" },
+    }) ?? "",
+    /api\.signed is for an Identity Center sign-in/u
+  );
+});
+
+test("a device sign-in shows AWS's code, waits for the person, and saves the account by its portal", async () => {
+  const { aws, run, stand } = await setUp();
+  const exit = await run(
+    Effect.gen(function* deviceSignIn() {
+      const { first, last } = yield* signIn(aws);
+      const record = yield* storedAccount({ account: "work", service: "aws" });
+      const stored = yield* (yield* TokenStore).read(tokenName("aws", "work"));
+      return { first, last, record, stored };
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  const { first, last, record, stored } = exit.value;
+  assert.equal(first?._tag, "Waiting");
+  assert.ok(first?._tag === "Waiting");
+  assert.equal(first.code, "WXYZ-1234");
+  assert.equal(first.link, "https://device.example.com/?user_code=WXYZ-1234");
+  assert.equal(last?._tag, "Done", JSON.stringify(last));
+  // Pending once, then approved: it kept asking.
+  assert.equal(stand.polls, 2);
+  assert.deepEqual(stand.startUrls, [`https://${PORTAL_HOST}/start`]);
+  assert.ok(Option.isSome(record));
+  assert.equal(record.value.status, "connected");
+  assert.equal(record.value.region, REGION);
+  assert.equal(record.value.site, PORTAL_HOST);
+  assert.deepEqual(record.value.identity, {
+    id: `https://${PORTAL_HOST}/start`,
+    name: PORTAL_HOST,
+  });
+  // The client's secret is kept with the tokens, in the token store, never on the record.
+  assert.ok(!JSON.stringify(record.value).includes(CLIENT_SECRET));
+  assert.ok(Option.isSome(stored));
+  assert.ok(Redacted.value(stored.value).includes(CLIENT_SECRET));
+});
+
+test("a sign-in declined at AWS saves nothing and says so", async () => {
+  const { aws, run, stand } = await setUp();
+  stand.answer = "decline";
+  const exit = await run(
+    Effect.gen(function* declined() {
+      const { last } = yield* signIn(aws);
+      return {
+        last,
+        record: yield* storedAccount({ account: "work", service: "aws" }),
+      };
+    })
+  );
+  assert.ok(Exit.isSuccess(exit));
+  assert.equal(exit.value.last?._tag, "Failed");
+  assert.ok(exit.value.last?._tag === "Failed");
+  assert.match(exit.value.last.reason, /declined at AWS/u);
+  assert.ok(Option.isNone(exit.value.record));
+});
+
+test("portal requests carry the token in AWS's header, and a refused token is renewed with the stored client", async () => {
+  const { aws, run, stand } = await setUp();
+  const exit = await run(
+    Effect.gen(function* portal() {
+      yield* signIn(aws);
+      const first = yield* requestLive.handler({
+        method: "GET",
+        path: "/assignment/accounts",
+        service: "aws",
+      });
+      // AWS stops taking the token: connect renews it and asks again.
+      for (const token of stand.tokens) {
+        stand.deadTokens.add(token);
+      }
+      const second = yield* requestLive.handler({
+        method: "GET",
+        path: "/assignment/accounts",
+        service: "aws",
+      });
+      return { first, second };
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.equal(exit.value.first.status, 200);
+  assert.equal(exit.value.second.status, 200);
+  assert.equal(stand.tokens.length, 2);
+});
+
+test("a signed request goes as the role, signed, with only declared headers, and the role's keys never come back", async () => {
+  const { aws, run, stand } = await setUp();
+  const sign = {
+    account_id: "123456789012",
+    origin: "mcp",
+    role: "ReadOnly",
+    wait_seconds: 30,
+  };
+  const exit = await run(
+    Effect.gen(function* signed() {
+      yield* signIn(aws);
+      const first = yield* requestLive.handler({
+        body: { jsonrpc: "2.0", method: "tools/list" },
+        headers: {
+          "Mcp-Protocol-Version": "2025-06-18",
+          "mcp-session-id": "s0",
+        },
+        method: "POST",
+        path: "/mcp",
+        service: "aws",
+        sign,
+      });
+      const second = yield* requestLive.handler({
+        body: { jsonrpc: "2.0", method: "tools/list" },
+        method: "POST",
+        path: "/mcp",
+        service: "aws",
+        sign,
+      });
+      return { first, second };
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  const { first } = exit.value;
+  assert.equal(stand.last.verified, true, "the stand-in checks the signature");
+  assert.match(
+    stand.last.headers.authorization ?? "",
+    /\/us-east-1\/aws-mcp\/aws4_request,/u
+  );
+  assert.equal(stand.last.headers["x-amz-security-token"], KEYS.sessionToken);
+  assert.equal(stand.last.headers["mcp-session-id"], undefined);
+  assert.equal(first.status, 200);
+  assert.equal(first.content_type, "text/event-stream");
+  assert.ok(Schema.is(Schema.String)(first.body));
+  const answer = JSON.stringify(first);
+  for (const value of Object.values(KEYS)) {
+    assert.ok(!answer.includes(value), "a role's key came back");
+  }
+  assert.equal(first.headers?.["mcp-session-id"], "session-1");
+  assert.equal(first.headers?.["x-amz-request-id"], undefined);
+  // The keys are kept in memory and used again.
+  assert.deepEqual(stand.roleAsks, ["ReadOnly"]);
+});
+
+test("the headers a signed request sent are the declared ones, lowercased", async () => {
+  const { aws, run, stand } = await setUp();
+  const exit = await run(
+    Effect.gen(function* signed() {
+      yield* signIn(aws);
+      return yield* requestLive.handler({
+        headers: { "Mcp-Session-Id": "s1" },
+        method: "POST",
+        path: "/mcp",
+        service: "aws",
+        sign: {
+          account_id: "123456789012",
+          origin: "mcp",
+          role: "ReadOnly",
+          wait_seconds: 5,
+        },
+      });
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.equal(stand.last.headers["mcp-session-id"], "s1");
+  assert.equal(stand.last.verified, true);
+});
+
+test("a role the portal refuses is a 403 answer, and an undeclared header is refused before anything goes", async () => {
+  const { aws, run, stand } = await setUp();
+  const exit = await run(
+    Effect.gen(function* refused() {
+      yield* signIn(aws);
+      const role = yield* requestLive.handler({
+        method: "POST",
+        path: "/mcp",
+        service: "aws",
+        sign: {
+          account_id: "123456789012",
+          origin: "mcp",
+          role: "NotAssigned",
+          wait_seconds: 5,
+        },
+      });
+      const header = yield* requestLive
+        .handler({
+          headers: { authorization: "Bearer mine" },
+          method: "POST",
+          path: "/mcp",
+          service: "aws",
+          sign: {
+            account_id: "123456789012",
+            origin: "mcp",
+            role: "ReadOnly",
+            wait_seconds: 5,
+          },
+        })
+        .pipe(Effect.exit);
+      const origin = yield* requestLive
+        .handler({
+          method: "POST",
+          path: "/mcp",
+          service: "aws",
+          sign: {
+            account_id: "123456789012",
+            origin: "elsewhere",
+            role: "ReadOnly",
+            wait_seconds: 5,
+          },
+        })
+        .pipe(Effect.exit);
+      return { header, origin, role };
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.equal(exit.value.role.status, 403);
+  assert.equal(failure(exit.value.header)._tag, "RequestRefused");
+  assert.equal(failure(exit.value.origin)._tag, "RequestRefused");
+  // Neither refused request reached the signed origin.
+  assert.equal(stand.last.body, "");
+  assert.deepEqual(stand.roleAsks, ["NotAssigned"]);
+});
+
+test("removing the account signs it out at AWS", async () => {
+  const { aws, run, stand } = await setUp();
+  const exit = await run(
+    Effect.gen(function* remove() {
+      yield* signIn(aws);
+      yield* removeAccountLive.handler({ account: "work", service: "aws" });
+      return yield* storedAccount({ account: "work", service: "aws" });
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.ok(Option.isNone(exit.value));
+  assert.deepEqual(stand.logouts, [stand.tokens[0]]);
+});

@@ -55,6 +55,8 @@ export const AccountRecord = Schema.Struct({
   signed_in_at: Schema.optionalKey(Schema.String),
   labels: Schema.optionalKey(Schema.Array(Schema.String)),
   on: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
+  // For an Identity Center sign-in: the region Identity Center lives in, beside the site.
+  region: Schema.optionalKey(Schema.String),
   // Records written before suites: one service, one origin.
   origin: Schema.optionalKey(Schema.String),
   // For a web account: when web-sessions last checked it, by its own clock, so an older state of
@@ -126,6 +128,7 @@ export const signedInAt = (service: Service): string | undefined => {
   if (service.auth.type === "oauth2") {
     return signsInAt(service.auth);
   }
+  // Identity Center renews at its OIDC API, which connect alone names, at the account's region.
   return service.auth.type === "client_credentials"
     ? service.auth.token_endpoint
     : undefined;
@@ -175,7 +178,10 @@ export const movedSince = (
   service: Service,
   record: AccountRecord
 ): readonly Move[] => {
-  const at = record.site === undefined ? service : atSite(service, record.site);
+  const at =
+    record.site === undefined
+      ? service
+      : atSite(service, record.site, record.region);
   const moves: Move[] = [];
   const was = onOf(record)[service.id];
   const current = originOf(at.api.base_url);
@@ -266,7 +272,10 @@ export const takesOf = (
   if (service.auth.type === "web_session") {
     return "web";
   }
-  return service.auth.type === "oauth2" ? "sign_in" : "key";
+  return service.auth.type === "oauth2" ||
+    service.auth.type === "aws_identity_center"
+    ? "sign_in"
+    : "key";
 };
 
 /** One sign-in on the page or in a listing: the suite, what people call it, its services. */
@@ -299,7 +308,7 @@ export const pickService = (
   const on = onOf(record);
   return Option.fromNullishOr(
     members.find((service) => on[service.id] !== undefined) ?? members[0]
-  ).pipe(Option.map((service) => atSite(service, record.site)));
+  ).pipe(Option.map((service) => atSite(service, record.site, record.region)));
 };
 
 /** A registered service that is turned on for the account, to ask its suite who it is. */

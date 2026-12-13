@@ -4,11 +4,12 @@
 import { Effect } from "effect";
 
 import type { AccountRecord } from "./accounts.ts";
-import { isLoopbackHttp, safeAddress } from "./addresses.ts";
+import { isLoopbackHttp, isRegion, safeAddress } from "./addresses.ts";
 import { SignInFailed } from "./contracts.ts";
 import type { Service } from "./contracts.ts";
 
 const PLACE = "{site}";
+const REGION_PLACE = "{region}";
 
 /** Every address in a description that may hold {site}. */
 export const addressesOf = (service: Service): string[] =>
@@ -27,6 +28,10 @@ export const addressesOf = (service: Service): string[] =>
       ? [service.auth.token_endpoint]
       : []),
   ].filter((address) => address !== undefined);
+
+/** A region to judge a regional description's addresses with, as {site} is judged by an example. */
+export const sampleRegion = (service: Service): string | undefined =>
+  service.site?.region === undefined ? undefined : "us-east-1";
 
 /** Whether the description has an address of each account's own. */
 export const hasSite = (service: Service): boolean =>
@@ -54,11 +59,15 @@ export const isSite = (service: Service, site: string): boolean => {
         site.includes(".") &&
         site.split(".").every((label) => LABEL.test(label));
   // Judged on the addresses as the URL parser reads them, which turns 0x7f.1 into 127.0.0.1.
+  // An access portal is no address connect sends to, but it is still one a person signs in at.
+  const portal =
+    service.auth.type === "aws_identity_center" ? [`https://${site}`] : [];
   return (
     shaped &&
-    addressesOf(atSite(service, site)).every(
-      (address) => safeAddress(address) && !inside(address)
-    )
+    [
+      ...addressesOf(atSite(service, site, sampleRegion(service))),
+      ...portal,
+    ].every((address) => safeAddress(address) && !inside(address))
   );
 };
 
@@ -83,11 +92,22 @@ const inside = (address: string): boolean => {
 /** Why a description's site cannot be taken, if it cannot. */
 export const whyNotSite = (service: Service): string | undefined => {
   const { auth, site } = service;
-  if (hasSite(service) !== (site !== undefined)) {
+  // An Identity Center site is the access portal, which names the sign-in and is no API address.
+  if (
+    auth.type !== "aws_identity_center" &&
+    hasSite(service) !== (site !== undefined)
+  ) {
     return "addresses with {site} and a site description go together";
   }
   if (site === undefined) {
     return undefined;
+  }
+  const regional = auth.type === "aws_identity_center";
+  if (regional !== (site.region !== undefined)) {
+    return "site.region goes with an Identity Center sign-in, and it needs one";
+  }
+  if (regional !== service.api.base_url.includes(REGION_PLACE)) {
+    return "an Identity Center sign-in writes {region} in api.base_url";
   }
   // Where a sign-in goes depends on the site, so the issuer an operator's app is bound to must too.
   const endpoints =
@@ -148,16 +168,29 @@ const authAt = (auth: Service["auth"], site: string): Service["auth"] => {
 /** The description with an account's site in every address; as it is for a service without one. */
 export const atSite = <S extends Service>(
   service: S,
-  site: string | undefined
+  site: string | undefined,
+  /** For an Identity Center sign-in: the account's region, which api.base_url writes {region} for. */
+  region?: string
 ): S => {
-  if (site === undefined || !hasSite(service)) {
-    return service;
+  // A region goes into a host name only once it is one of AWS's.
+  const regional =
+    region !== undefined && isRegion(region)
+      ? {
+          ...service,
+          api: {
+            ...service.api,
+            base_url: service.api.base_url.replaceAll(REGION_PLACE, region),
+          },
+        }
+      : service;
+  if (site === undefined || !hasSite(regional)) {
+    return regional;
   }
-  const { api, auth, identity } = service;
+  const { api, auth, identity } = regional;
   // The same description with its addresses filled in: its kind (a sign-in or a key) is unchanged.
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- only addresses change
   return {
-    ...service,
+    ...regional,
     api: { ...api, base_url: fill(api.base_url, site) },
     auth: authAt(auth, site),
     ...(identity === undefined

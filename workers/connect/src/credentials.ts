@@ -32,15 +32,40 @@ import {
   updateAccount,
 } from "./accounts.ts";
 import type { AccountRecord, AccountsEnv } from "./accounts.ts";
-import { isOAuth, ServiceUnavailable, SignInRequired } from "./contracts.ts";
-import type { MachineService, OAuthService, Service } from "./contracts.ts";
+import {
+  isCenter,
+  ServiceUnavailable,
+  SignInRequired,
+  signsIn,
+} from "./contracts.ts";
+import type { MachineService, Service, SignedInService } from "./contracts.ts";
 import { decodeGrant, encodeGrant, expiry, grantOf } from "./grant.ts";
 import type { Grant } from "./grant.ts";
-import { OAuth } from "./oauth.ts";
+import { IdentityCenter } from "./identity-center.ts";
+import type { Client } from "./identity-center.ts";
+import { OAuth, OAuthRejected } from "./oauth.ts";
 import type { Tokens } from "./oauth.ts";
 import { settings } from "./settings.ts";
 import type { CurrentSettings } from "./settings.ts";
 import { keyName, tokenName, TokenStore } from "./token-store.ts";
+
+/** Whether a service replaces its refresh token at every renewal. Identity Center's keeps it. */
+const rotates = (service: SignedInService) =>
+  service.auth.type === "oauth2" &&
+  service.auth.rotating_refresh_tokens === true;
+
+/** The Identity Center client a grant carries, to keep it through a renewal. */
+const clientOf = (
+  grant: Grant
+): Pick<Grant, "client_secret" | "client_expires_at"> => {
+  const { client_expires_at: until, client_secret: secret } = grant;
+  if (secret === undefined) {
+    return {};
+  }
+  return until === undefined
+    ? { client_secret: secret }
+    : { client_expires_at: until, client_secret: secret };
+};
 
 const unavailable =
   (service: string) => (failure: { readonly message: string }) =>
@@ -80,7 +105,9 @@ export interface CredentialsShape {
     clientId: string,
     tokens: Tokens,
     /** The service keeps its refresh token: a sign-in that returns none keeps the stored one. */
-    keeps: boolean
+    keeps: boolean,
+    /** For an Identity Center sign-in: the client registered for it, kept with its tokens. */
+    client?: Client
   ) => Effect.Effect<{ readonly expires_at?: string }, ServiceUnavailable>;
   /** Whether a sign-in is stored for the account, and the OAuth client it says it belongs to. */
   readonly stored: (
@@ -123,12 +150,13 @@ export class Credentials extends Context.Service<
 export const credentialsLive: Layer.Layer<
   Credentials,
   never,
-  OAuth | TokenStore
+  OAuth | TokenStore | IdentityCenter
 > = Layer.effect(
   Credentials,
   Effect.gen(function* credentials() {
     const store = yield* TokenStore;
     const oauth = yield* OAuth;
+    const center = yield* IdentityCenter;
     // The last grant read or written per name, so a request does not read the store each time.
     const remembered = new Map<string, Grant>();
     // Renewed grants the store has not taken. They are newer than the store, so they are used
@@ -389,9 +417,42 @@ export const credentialsLive: Layer.Layer<
       }).pipe(Semaphore.withPermits(lockOf(`machine:${name}`), 1));
     };
 
+    /**
+     * New tokens for a refresh token: from the OAuth server, or from Identity Center with the
+     * client registered for this sign-in, while its secret lasts.
+     */
+    const refreshed = Effect.fnUntraced(function* refreshed(
+      service: SignedInService,
+      record: AccountRecord,
+      grant: Grant,
+      clientId: string,
+      refreshToken: Redacted.Redacted
+    ) {
+      if (!isCenter(service)) {
+        return yield* oauth.refresh({ clientId, refreshToken, service });
+      }
+      const at = yield* Clock.currentTimeMillis;
+      if (
+        grant.client_secret === undefined ||
+        record.region === undefined ||
+        (grant.client_expires_at ?? 0) <= at
+      ) {
+        return yield* new OAuthRejected({
+          code: "client_expired",
+          reason: "the client registered with AWS for this sign-in ran out",
+        });
+      }
+      return yield* center.refresh({
+        clientId,
+        clientSecret: Redacted.make(grant.client_secret),
+        refreshToken,
+        region: record.region,
+      });
+    });
+
     // Runs under the account's lock.
     const renew = Effect.fn("credentials.renew")(function* renew(
-      service: OAuthService,
+      service: SignedInService,
       record: AccountRecord,
       rejected: Redacted.Redacted | undefined,
       assumed?: AccountRecord
@@ -502,45 +563,48 @@ export const credentialsLive: Layer.Layer<
       // From the request to the save nothing may cut in: once the service has replaced the
       // refresh token, a caller that gives up must not take the new one with it.
       const next = yield* Effect.gen(function* rotate() {
-        const tokens = yield* oauth
-          .refresh({
-            clientId,
-            refreshToken: Redacted.make(refreshToken),
-            service,
-          })
-          .pipe(
-            // An answer that got lost may have spent the refresh token. Asking again at once is
-            // the only moment a rotating service still answers a spent one.
-            Effect.retry({
-              times: 1,
-              while: (failure) => failure._tag === "OAuthUnavailable",
-            }),
-            Effect.catchTag("OAuthRejected", ({ code, reason }) =>
-              fail(
-                `${service.name} no longer accepts the saved sign-in.`,
-                `${code}: ${reason}`
-              )
-            ),
-            Effect.catchTag("OAuthUnavailable", ({ reason }) =>
-              Effect.gen(function* coolDown() {
-                cooling.set(name, {
-                  reason,
-                  until: (yield* Clock.currentTimeMillis) + wait * 1000,
-                });
-                yield* updateAccount(record, (account) => ({
-                  ...account,
-                  last_error: reason,
-                }));
-                return yield* unavailable(service.id)({ message: reason });
-              })
+        const tokens = yield* refreshed(
+          service,
+          current.value,
+          grant.value,
+          clientId,
+          Redacted.make(refreshToken)
+        ).pipe(
+          // An answer that got lost may have spent the refresh token. Asking again at once is
+          // the only moment a rotating service still answers a spent one.
+          Effect.retry({
+            times: 1,
+            while: (failure) => failure._tag === "OAuthUnavailable",
+          }),
+          Effect.catchTag("OAuthRejected", ({ code, reason }) =>
+            fail(
+              `${service.name} no longer accepts the saved sign-in.`,
+              `${code}: ${reason}`
             )
-          );
+          ),
+          Effect.catchTag("OAuthUnavailable", ({ reason }) =>
+            Effect.gen(function* coolDown() {
+              cooling.set(name, {
+                reason,
+                until: (yield* Clock.currentTimeMillis) + wait * 1000,
+              });
+              yield* updateAccount(record, (account) => ({
+                ...account,
+                last_error: reason,
+              }));
+              return yield* unavailable(service.id)({ message: reason });
+            })
+          )
+        );
         const renewedAt = yield* Clock.currentTimeMillis;
-        const renewed = grantOf(tokens, clientId, renewedAt, {
-          refreshToken,
-          rotates: service.auth.rotating_refresh_tokens === true,
-          scopes: grant.value.scopes,
-        });
+        const renewed = {
+          ...grantOf(tokens, clientId, renewedAt, {
+            refreshToken,
+            rotates: rotates(service),
+            scopes: grant.value.scopes,
+          }),
+          ...clientOf(grant.value),
+        };
         // The store holds what gets a sign-in going again: the refresh token. When that did
         // not change, the new access token lives in memory only and the store is left alone, so
         // a service that keeps its refresh token costs the store no writes after sign-in.
@@ -640,7 +704,7 @@ export const credentialsLive: Layer.Layer<
           ),
           Effect.mapError(unavailable(service))
         ),
-      save: (service, account, clientId, tokens, keeps) => {
+      save: (service, account, clientId, tokens, keeps, client) => {
         const name = tokenName(service, account);
         return Effect.gen(function* save() {
           // A service that keeps its refresh token may not send it again when the same person
@@ -659,7 +723,7 @@ export const credentialsLive: Layer.Layer<
                   Effect.mapError(unavailable(service))
                 )))
             : undefined;
-          const grant = grantOf(
+          const plain = grantOf(
             tokens,
             clientId,
             yield* Clock.currentTimeMillis,
@@ -667,6 +731,14 @@ export const credentialsLive: Layer.Layer<
               ? { refreshToken: before.refresh_token, rotates: false }
               : undefined
           );
+          const grant: Grant =
+            client === undefined
+              ? plain
+              : {
+                  ...plain,
+                  client_expires_at: client.expiresAt,
+                  client_secret: Redacted.value(client.secret),
+                };
           // A renewal the store has not taken yet outlives a sign-in that cannot be saved.
           const prior = unsaved.get(name);
           yield* persist(name, grant);
@@ -686,7 +758,7 @@ export const credentialsLive: Layer.Layer<
         }).pipe(Semaphore.withPermits(lockOf(name), 1));
       },
       trial: (service, record) =>
-        isOAuth(service)
+        signsIn(service)
           ? renew(service, record, undefined, record).pipe(
               Semaphore.withPermits(
                 lockOf(tokenName(record.service, record.account)),
@@ -700,7 +772,7 @@ export const credentialsLive: Layer.Layer<
         if (record.status === "needs_sign_in") {
           return yield* yield* waiting(record);
         }
-        if (!isOAuth(service)) {
+        if (!signsIn(service)) {
           return yield* key(service, record, rejected, false);
         }
         const known = unsaved.has(name) ? undefined : remembered.get(name);
