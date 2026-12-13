@@ -44,20 +44,64 @@ const PRIVATE = /^(?:localhost|.+\.local|.+\.internal|.+\.localhost)$/u;
 const NUMERIC = /^[0-9.]+$|:/u;
 
 /**
+ * The tailnet connect's own address is in: <tailnet>.ts.net for https://<hub>.<tailnet>.ts.net:<port>,
+ * a MagicDNS name, which resolves only inside that tailnet.
+ * None for any other address.
+ */
+export const tailnetOf = (publicUrl: string): string | undefined => {
+  if (!URL.canParse(publicUrl)) {
+    return undefined;
+  }
+  const labels = new URL(publicUrl).hostname.split(".");
+  return labels.length >= 4 && labels.slice(-2).join(".") === "ts.net"
+    ? labels.slice(1).join(".")
+    : undefined;
+};
+
+const HIGHEST_PORT = 65_535;
+const PORT = /^[1-9][0-9]{0,4}$/u;
+
+/**
+ * A host name of a device in connect's own tailnet with a port, <device>.<tailnet>.ts.net:<port>:
+ * one label before the tailnet's own name. Only such a site may name a port, for a device whose
+ * port 443 serves something else; the name resolves only inside that tailnet.
+ */
+const inTailnet = (site: string, tailnet: string | undefined): boolean => {
+  if (tailnet === undefined) {
+    return false;
+  }
+  const [host = "", port = "", ...rest] = site.split(":");
+  const [label = "", ...domain] = host.split(".");
+  return (
+    rest.length === 0 &&
+    PORT.test(port) &&
+    Number(port) <= HIGHEST_PORT &&
+    LABEL.test(label) &&
+    domain.join(".") === tailnet
+  );
+};
+
+/**
  * Whether a value may be a site of this service: a label, or a host name of labels with at least
  * one dot, never an IP number or a name of the local network; and every address it fills in is
- * one a credential may go to. Sites are compared in lowercase.
+ * one a credential may go to. A host may name a port only when it is a device of connect's own
+ * tailnet (`tailnet`, from tailnetOf). Sites are compared in lowercase.
  */
-export const isSite = (service: Service, site: string): boolean => {
+export const isSite = (
+  service: Service,
+  site: string,
+  tailnet?: string
+): boolean => {
   if (service.site === undefined || site !== site.toLowerCase()) {
     return false;
   }
   const shaped =
     service.site.kind === "label"
       ? LABEL.test(site)
-      : site.length <= 253 &&
-        site.includes(".") &&
-        site.split(".").every((label) => LABEL.test(label));
+      : inTailnet(site, tailnet) ||
+        (site.length <= 253 &&
+          site.includes(".") &&
+          site.split(".").every((label) => LABEL.test(label)));
   // Judged on the addresses as the URL parser reads them, which turns 0x7f.1 into 127.0.0.1.
   // An access portal is no address connect sends to, but it is still one a person signs in at.
   const portal =
@@ -215,7 +259,9 @@ export const siteOf = (
   service: Service,
   account: string,
   existing: AccountRecord | undefined,
-  given: string | undefined
+  given: string | undefined,
+  /** Connect's own tailnet (tailnetOf), whose devices may be given with a port. */
+  tailnet?: string
 ): Effect.Effect<string | undefined, SignInFailed> => {
   if (service.site === undefined) {
     return Effect.succeed(undefined);
@@ -234,7 +280,7 @@ export const siteOf = (
       `Say which ${service.site.name} to connect, such as ${service.site.example}.`
     );
   }
-  return isSite(service, site)
+  return isSite(service, site, tailnet)
     ? Effect.succeed(site)
     : ask(
         `${site} is not a ${service.site.name}. It looks like ${service.site.example}.`

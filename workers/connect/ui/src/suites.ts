@@ -82,8 +82,11 @@ export interface SuiteRow {
    * people back, to register at the service, and the site it belongs to when apps are per site.
    */
   readonly needsApp?: { readonly redirect: string; readonly site?: string };
-  /** A key service whose key can be given here: no site to ask for. */
-  readonly keyHere?: { readonly service: string };
+  /**
+   * A key service whose key can be given here, with its site when it has one: what the site is
+   * called, such as "Plex server address".
+   */
+  readonly keyHere?: { readonly service: string; readonly site?: string };
 }
 
 /** A writable copy of a read-only shape, filled one field at a time. */
@@ -182,8 +185,11 @@ export const suitesOf = (
             ? { redirect }
             : { redirect, site: first.site };
       }
-      if (first.takes === "key" && first.site === undefined) {
-        row.keyHere = { service: first.id };
+      if (first.takes === "key") {
+        row.keyHere =
+          first.site === undefined
+            ? { service: first.id }
+            : { service: first.id, site: first.site };
       }
       return row;
     })

@@ -20,6 +20,7 @@ import {
   setDefault,
   signInBinding,
   suiteName,
+  publicUrl,
 } from "./accounts.ts";
 import type { AccountRecord } from "./accounts.ts";
 import { identityBinding, whoIs } from "./api.ts";
@@ -28,7 +29,7 @@ import type { OAuthService } from "./contracts.ts";
 import { Credentials } from "./credentials.ts";
 import { stillFree } from "./keys.ts";
 import { OAuth, operatorFor } from "./oauth.ts";
-import { atSite, siteOf } from "./sites.ts";
+import { atSite, siteOf, tailnetOf } from "./sites.ts";
 import { keyName, secretRef, TokenStore } from "./token-store.ts";
 
 const refused = (
@@ -182,7 +183,13 @@ export const importLive = implement(importAccount, (input) =>
     log.set({ connect: { account, imported: true, service: given.id } });
     const others = yield* accountsOf(suite);
     const existing = others.find((record) => record.account === account);
-    const site = yield* siteOf(given, account, existing, input.site);
+    const site = yield* siteOf(
+      given,
+      account,
+      existing,
+      input.site,
+      tailnetOf(yield* publicUrl)
+    );
     const service = atSite(given, site);
     // A refresh token works only with the app it was issued to, and that app's secret is the
     // operator's: the two must be the same.

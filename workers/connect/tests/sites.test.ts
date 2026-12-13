@@ -6,11 +6,11 @@ import { Effect, Exit } from "effect";
 import { test } from "vitest";
 
 import { findAccount, onOf, services } from "../src/accounts.ts";
-import type { OAuthService } from "../src/contracts.ts";
+import type { OAuthService, Service } from "../src/contracts.ts";
 import { requestLive } from "../src/functions.ts";
 import { whyNot } from "../src/services.ts";
 import { SignIns } from "../src/sign-in.ts";
-import { isSite } from "../src/sites.ts";
+import { atSite, isSite, siteOf, tailnetOf } from "../src/sites.ts";
 import { makeWorld, open } from "./harness.ts";
 import { startProvider } from "./provider.ts";
 
@@ -193,4 +193,74 @@ test("a sign-in names a site that fits, and an account keeps the one it has", as
   assert.match(failure(elsewhere).reason, /is not a Your desk's port/u);
   assert.match(failure(moved).reason, /is connected to/u);
   assert.equal(kept.site, portOf(first));
+});
+
+test("a device of connect's own tailnet may be given with a port, and nothing else may", async () => {
+  const server: Service = {
+    api: { base_url: "https://{site}" },
+    auth: { in: "header", name: "X-Plex-Token", type: "api_key" },
+    id: "media",
+    identity: { id: "id", path: "/me" },
+    name: "Media server",
+    site: {
+      example: "media.example.com",
+      kind: "host",
+      name: "Server address",
+    },
+  };
+  // check-public: allow-next-line a made-up tailnet the test needs
+  const tailnet = tailnetOf("https://hub.tail1234.ts.net:3111");
+  // check-public: allow-next-line a made-up tailnet the test needs
+  assert.equal(tailnet, "tail1234.ts.net");
+  assert.equal(tailnetOf("https://engine.example.com:3111"), undefined);
+  assert.equal(tailnetOf("http://127.0.0.1:3111"), undefined);
+  // check-public: allow-next-line a made-up tailnet the test needs
+  assert.equal(isSite(server, "media.tail1234.ts.net:8443", tailnet), true);
+  // Without connect's own tailnet, or for anything but one of its devices, a port is refused.
+  for (const refused of [
+    // check-public: allow-next-line a made-up tailnet the test needs
+    "media.tail9999.ts.net:8443",
+    // check-public: allow-next-line a made-up tailnet the test needs
+    "a.media.tail1234.ts.net:8443",
+    // check-public: allow-next-line a made-up tailnet the test needs
+    "media.tail1234.ts.net:0",
+    // check-public: allow-next-line a made-up tailnet the test needs
+    "media.tail1234.ts.net:65536",
+    // check-public: allow-next-line a made-up tailnet the test needs
+    "media.tail1234.ts.net:08443",
+    // check-public: allow-next-line a made-up tailnet the test needs
+    "media.tail1234.ts.net:8443:1",
+    "media.example.com:8443",
+    // check-public: allow-next-line an address the test proves is refused
+    "100.64.0.1:8443",
+  ]) {
+    assert.equal(isSite(server, refused, tailnet), false, refused);
+  }
+  // check-public: allow-next-line a made-up tailnet the test needs
+  assert.equal(isSite(server, "media.tail1234.ts.net:8443"), false);
+  // A label site never takes a port.
+  const labelled: Service = {
+    ...server,
+    api: { base_url: "https://{site}.example.com" },
+    site: { example: "acme", kind: "label", name: "Subdomain" },
+  };
+  // check-public: allow-next-line a made-up label and port the test proves is refused
+  assert.equal(isSite(labelled, "acme:8443", tailnet), false);
+  // The account keeps the port in its address, and nothing else is reached.
+  const kept = await Effect.runPromise(
+    // check-public: allow-next-line a made-up tailnet the test needs
+    siteOf(server, "main", undefined, "media.tail1234.ts.net:8443", tailnet)
+  );
+  // check-public: allow-next-line a made-up tailnet the test needs
+  assert.equal(kept, "media.tail1234.ts.net:8443");
+  assert.equal(
+    atSite(server, kept).api.base_url,
+    // check-public: allow-next-line a made-up tailnet the test needs
+    "https://media.tail1234.ts.net:8443"
+  );
+  const exit = await Effect.runPromiseExit(
+    // check-public: allow-next-line a made-up tailnet the test needs
+    siteOf(server, "main", undefined, "media.tail1234.ts.net:8443")
+  );
+  assert.equal(exit._tag, "Failure");
 });

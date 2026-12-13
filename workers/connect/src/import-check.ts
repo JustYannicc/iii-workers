@@ -5,11 +5,17 @@
 import { Effect, Option } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 
-import { accountFor, accountsOf, findSuite, signedInAt } from "./accounts.ts";
+import {
+  accountFor,
+  accountsOf,
+  findSuite,
+  signedInAt,
+  publicUrl,
+} from "./accounts.ts";
 import { checkImport, isOAuth } from "./contracts.ts";
 import { exported } from "./importer.ts";
 import { appServes, operatorClients } from "./oauth.ts";
-import { atSite, siteOf } from "./sites.ts";
+import { atSite, siteOf, tailnetOf } from "./sites.ts";
 
 type Check = (typeof checkImport.output.Type)["checks"][number];
 
@@ -50,7 +56,13 @@ export const checkImportLive = implement(checkImport, (input) =>
     }
     const others = yield* accountsOf(suite);
     const existing = others.find((record) => record.account === account);
-    const site = yield* siteOf(given, account, existing, input.site).pipe(
+    const site = yield* siteOf(
+      given,
+      account,
+      existing,
+      input.site,
+      tailnetOf(yield* publicUrl)
+    ).pipe(
       Effect.map((found) => ({ found, why: undefined })),
       Effect.catch((error) =>
         Effect.succeed({ found: undefined, why: error.reason })

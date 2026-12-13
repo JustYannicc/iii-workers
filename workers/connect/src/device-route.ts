@@ -9,7 +9,7 @@ import { DeviceSignIns } from "./device-sign-in.ts";
 import type { DeviceState } from "./device-sign-in.ts";
 import * as pages from "./pages.ts";
 import type { PageResponse } from "./pages.ts";
-import { isSite } from "./sites.ts";
+import { isSite, tailnetOf } from "./sites.ts";
 
 /** Seconds between the waiting page's own reloads. */
 const RELOAD_SECONDS = 5;
@@ -79,7 +79,11 @@ export const startDeviceSignIn = Effect.fnUntraced(function* startDeviceSignIn(
     return yield* stateOf(base, service, account, query.device);
   }
   const site = filled(query.site);
-  if (site !== undefined && !fromThisPage && isSite(service, site)) {
+  if (
+    site !== undefined &&
+    !fromThisPage &&
+    isSite(service, site, tailnetOf(base))
+  ) {
     return pages.confirmPage(base, service.name, `https://${site}`, query);
   }
   return yield* (yield* DeviceSignIns)

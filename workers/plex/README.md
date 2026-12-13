@@ -34,7 +34,7 @@ iii call connect::accounts::link service=plex secret=secret://PLEX_TOKEN site=pl
 iii call connect::accounts::link service=plex-tv secret=secret://PLEX_TOKEN
 ```
 
-`plex` is the server, at an address of the person's own. Connect sends tokens only over HTTPS to a host name, never to an IP number or a port. On a tailnet, serve the server on 443 with a certificate (`tailscale serve --https=443 http://localhost:32400`) and use its name. `plex-tv` is the account at plex.tv, where the watchlist lives. Connect checks the server's token against the server's own account record when it is linked; the plex.tv link is untested until used.
+`plex` is the server, at an address of the person's own. Connect sends tokens only over HTTPS to a host name, never to an IP number. On a tailnet, serve the server with a certificate and use its name: on 443 (`tailscale serve --https=443 http://localhost:32400`) where nothing else is served there, or on another port (`tailscale serve --https=8443 http://localhost:32400`, then `<machine>.<tailnet>.ts.net:8443`) when connect itself is in that tailnet, the one case connect takes a port. `tailscale serve --https=<port>` replaces whatever that port served, so check `tailscale serve status` first. Both are linked on connect's Accounts page: the plex.tv row takes the token, the server row the address and the token. `plex-tv` is the account at plex.tv, where the watchlist lives. Connect checks the server's token against the server's own account record when it is linked; the plex.tv link is untested until used.
 
 **Settings**, entry `plex`, changed with `configuration::set` while the worker runs:
 
