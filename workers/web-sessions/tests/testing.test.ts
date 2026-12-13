@@ -287,3 +287,38 @@ await test("a call that comes from the harness reaches the service's function as
     ["/cart"]
   );
 });
+
+await test("a click on a box's label turns the box over, as in a browser", async () => {
+  const h = await withWebSessions(shop, {
+    "/cart": `<p class="account">Ada</p>
+      <form method="post" action="/done">
+        <label for="share">Share with my network</label>
+        <input type="checkbox" id="share" name="share" value="yes" />
+        <button>Save</button>
+      </form>`,
+    "/done": `<p class="done">Saved</p>`,
+  });
+  const result = await h.run(
+    shop.run({
+      intent: { write: "Share the cart" },
+      steps: [
+        { do: "go", path: "/cart" },
+        {
+          do: "click",
+          prepares: true,
+          target: { text: "Share with my network" },
+        },
+        {
+          as: "sharing",
+          do: "preview",
+          fields: { shared: { css: "#share", prop: "checked" } },
+        },
+        { commits: true, do: "click", target: { text: "Save" } },
+      ],
+    })
+  );
+  await h.close();
+  assert.ok(result._tag === "Success");
+  assert.equal(result.success.stopped, "preview");
+  assert.deepEqual(result.success.results.sharing, { shared: "true" });
+});
