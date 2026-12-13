@@ -15,7 +15,7 @@ import type { ShopAnswer } from "../route.ts";
 import { answered, decode, noteRoute } from "./client.ts";
 import type { Missing } from "./client.ts";
 import type { SpendWrite } from "./routes.ts";
-import { site } from "./site.ts";
+import { originOf, site } from "./site.ts";
 import { failureOf } from "./web-sessions.ts";
 
 type Fields = Readonly<Record<string, Schema.Json>>;
@@ -40,7 +40,7 @@ export const approvedRequest = (
     amount: String(spend.total),
     currency: spend.currency,
   };
-  return {
+  const request: ApprovedJson = {
     account: spend.account,
     binds: {
       ...Object.fromEntries(
@@ -59,6 +59,9 @@ export const approvedRequest = (
       },
     },
   };
+  // With a stand-in, the call names it: web-sessions refuses it rather than send it elsewhere.
+  const origin = originOf(undefined);
+  return origin === undefined ? request : { ...request, origin };
 };
 
 /** Send the request the person approved; the shop's answer comes back with any status. */

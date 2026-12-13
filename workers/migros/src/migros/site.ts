@@ -7,10 +7,51 @@
 // the guessed endpoints, and where the pages keep the bearer they send to the shop's API. Until
 // that bearer is declared under `apis[].auth`, the shop answers calls made as the account as
 // signed out, and they fail with NeedsPerson `signed_out`. There is no `sign_in` form either:
-// the person signs in in iii's Browser app.
+// the person signs in in iii's Browser app, and the real login page's form is among the things to
+// confirm. A proof against the stand-in website on this machine (live/website.ts) sets
+// MIGROS_WEB_URL: the site is then described at that one address, with the stand-in's sign-in form,
+// so web-sessions signs the account in from the vault. web-sessions takes it only with its
+// WEB_SESSIONS_ALLOW_LOOPBACK. It comes from the machine's environment, never a setting.
+import type { Site } from "web-sessions/site";
 import { defineSite } from "web-sessions/site";
 
 import { ACCOUNT_SITE, SITE } from "../route.ts";
+
+const LOOPBACK = new Set(["127.0.0.1", "localhost", "[::1]"]);
+
+/**
+ * Where a proof's stand-in website is, when MIGROS_WEB_URL sets one: an address on this machine,
+ * or the worker does not start. Empty is unset.
+ */
+const standInAt = (given: string | undefined): string | undefined => {
+  if (given === undefined || given.trim() === "") {
+    return undefined;
+  }
+  const url = URL.canParse(given) ? new URL(given) : undefined;
+  if (url === undefined || !LOOPBACK.has(url.hostname)) {
+    throw new Error(
+      `MIGROS_WEB_URL must be a stand-in website on this machine (127.0.0.1, localhost or [::1]), not ${given}`
+    );
+  }
+  return url.origin;
+};
+
+const standIn = standInAt(process.env.MIGROS_WEB_URL);
+
+/** The stand-in website's sign-in form (live/website.ts). The real shop has none here. */
+const STAND_IN_SIGN_IN = {
+  password: "#password",
+  path: "/login",
+  submit: "#sign-in",
+  username: "#email",
+} as const;
+
+/**
+ * The origin a call names: the one given (the shop's first when none), and with a stand-in always
+ * the stand-in, so that web-sessions, still holding the real shop's description from an earlier
+ * run, refuses the call instead of sending it to the real shop.
+ */
+export const originOf = (origin: string | undefined) => standIn ?? origin;
 
 const LIST = "/shopping-list/public";
 const CUMULUS = "/retentionapi/public/web/v1";
@@ -18,7 +59,7 @@ const ORDERS = "/order/public/v1/orders";
 
 export const VISITOR_TOKEN = "/authentication/public/v1/api/guest";
 
-export const site = defineSite({
+const described: Site = {
   apis: [
     {
       // The visitor's token: the pages fetch it from the guest endpoint's response header and send
@@ -84,4 +125,25 @@ export const site = defineSite({
   signed_in: { endpoint: `${CUMULUS}/cumulus-profile` },
   // The site turns away clients that are not a browser: its JSON is called from inside a tab.
   transport: "page",
-});
+};
+
+/** The real shop, or the stand-in website at MIGROS_WEB_URL with its sign-in form. */
+export const site = defineSite(
+  standIn === undefined
+    ? described
+    : {
+        ...described,
+        apis: (described.apis ?? []).map((api) => ({
+          ...api,
+          origin: standIn,
+        })),
+        endpoints: described.endpoints.map((endpoint) =>
+          endpoint.origin === undefined
+            ? endpoint
+            : { ...endpoint, origin: standIn }
+        ),
+        name: "Migros (stand-in)",
+        origins: [standIn],
+        sign_in: STAND_IN_SIGN_IN,
+      }
+);
