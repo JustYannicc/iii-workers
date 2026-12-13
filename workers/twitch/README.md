@@ -35,12 +35,17 @@ iii call watching::releases::list since=2026-12-01T00:00:00Z services='["twitch"
 | `release_cache_seconds` | `300` | How long a walk is kept per account in iii's `state` and read again, by the next page of a releases call and the next call from the same `since` or a later one; `0` reads Twitch every time |
 | `pace_ms` | `75` | The least time between two requests for one account across every call, in milliseconds; `0` for none. Twitch allows 800 a minute, one each 75 ms |
 | `concurrent_requests` | `8` | How many requests one call has at Twitch at once |
+| `events_account` | empty | Which connected account's followed channels the [events](#events) report, by its name in connect; empty for the default account |
+| `events_poll_minutes` | `5` | How often the events' poll looks, while something observes them; a look reads a walk, kept for `release_cache_seconds` |
+| `event_attempts` | `3` | Looks an event may stay due after its raise timed out, or was sent and not recorded, before it is passed over (`gave_up`); a raise the engine refused does not count |
+| `events_due_limit` | `1000` | Events that may wait to be raised before a look is held (`due_full`) |
+| `events_raises_per_look` | `25` | Events one look raises at most; the rest go a second later (`more_due`) |
 
 Changed in iii while the worker runs: `iii call configuration::set id=twitch value='{"concurrent_requests":4}'`.
 
 **What a walk costs.** Releases read a walk: one request per 100 followed channels looked through, one per 100 live channels (with every walk, so a broadcast still recording is never taken for a release), and one per channel for every kind in `release_video_types` (two per channel when all three are wanted: all of them, and past broadcasts on their own, since Twitch lists a past broadcast from when it started and the uploads of a long broadcast would push it off a shared page). A walk is kept per account in iii's `state` (scope `twitch.releases`) for `release_cache_seconds`, holding what came out since the `since` it was read for, so the pages of one releases call and a call soon after it from the same `since` or a later one ask Twitch once; and every request for an account waits its `pace_ms` turn, whichever call sends it. A subscriptions call costs one request per 100 channels listed, one per 100 live channels, and one per channel when paid subscriptions are checked. A walk looks through `release_most_channels` followed channels; when more follow, the answer's `next_cursor` goes on with the next of them, and the watching layer reports `cut_short` with the cursor to read on. During a walk a channel Twitch refuses (a 4xx other than its limit: gone or hidden, its videos shown to nobody) is left out and counted in the answer's `skipped` (and on the wide event as `twitch.skipped`), which the watching layer reports to the caller as a `skipped` problem. Twitch's limit (429) or an outage (5xx) on a channel's videos fails the walk as `unavailable`, and an answer this worker cannot read fails it as `unexpected`; nothing is kept, so a caller asking since its last call sees the problem and asks again with the same `since` instead of losing that channel's videos. At Twitch's limit every request for the account waits until the time Twitch's `Ratelimit-Reset` names, and the refusal's reason says when that is. During a paid check any refusal only leaves that channel's `paid` out (`twitch.paid_skipped`).
 
-**What is new, and how to see it.** Twitch's changes are not raised as events. What is new is read: `twitch::streams::followed` says who of the followed channels is live now, `twitch::videos::list` gives a channel's newest videos, and `watching::releases::list` with `since` gives what is live and what came out since a moment, each video dated by when it came out. A caller that asks again with the time of its last call sees what changed in between. Twitch's push of go-lives does not fit either: EventSub over a WebSocket allows a total cost of 10 per socket, and each followed channel's `stream.online` costs 1, so it would cover ten channels. Subscriptions the person authorizes for themselves cost nothing (their whispers; a channel's chat read as them, which is not verified), so the route `twitch::chat::read` and `twitch::whispers::list` name is a WebSocket held open for the person, subscribing through `connect::request` with the socket's session id.
+**What is new, and how to see it.** A followed channel going live, and its past broadcast once available, are raised as events (`twitch::on-live`, `twitch::on-past-broadcast`, [below](#events)), from a look at the followed channels every `events_poll_minutes`. The rest is read: `twitch::streams::followed` says who of the followed channels is live now, `twitch::videos::list` gives a channel's newest videos, and `watching::releases::list` with `since` gives what is live and what came out since a moment, each video dated by when it came out. Twitch's push of go-lives does not fit: EventSub over a WebSocket allows a total cost of 10 per socket, and each followed channel's `stream.online` costs 1, so it would cover ten channels. Subscriptions the person authorizes for themselves cost nothing (their whispers; a channel's chat read as them, which is not verified), so the route `twitch::chat::read` and `twitch::whispers::list` name is a WebSocket held open for the person, subscribing through `connect::request` with the socket's session id.
 
 ### Connecting an account
 
@@ -126,6 +131,46 @@ The web session route is the person's own twitch.tv session, making the requests
 
 **Writes name the channel twice.** `twitch::chat::send` and `twitch::clips::create` take `channel_login` beside `channel_id`: the person reads the login when approving, and the worker asks Twitch whose the id is before sending, failing with `WrongChannel` when it is someone else's. The other marked functions take logins the same way for what the person reads.
 
+## Events
+
+| Event | Reports |
+| --- | --- |
+| `twitch::on-live` | A followed channel went live: once per broadcast, so a channel going live twice is two events. The item's `live` is true, its `kind` is `stream` and its `id` is the broadcast's |
+| `twitch::on-past-broadcast` | A followed channel's past broadcast is available: its stream ended and Twitch keeps it as a video (`archive`). The item's `kind` is `video`, dated by when the stream ended |
+
+Both carry `event_id`, `account` (the account's label in connect, the name it was connected under, never the person's Twitch login, user id or email) and `item`, in the watching layer's shape: its id, title, link, picture, the channel, when it started (a stream) or ended (a past broadcast), and a past broadcast's length. Every raise of one thing carries the same `event_id`, built from the account and Twitch's own id alone: `twitch:<account>:live:<stream id>` or `twitch:<account>:past-broadcast:<video id>`. Twitch gives each broadcast a new stream id, so going live again is a new event.
+
+```ts
+worker.registerFunction("myapp::on-stream", async ({ input }) => {
+  await notify(`${input.item.channel?.name} is live: ${input.item.url}`);
+  return null;
+});
+worker.observe({ function_id: "twitch::on-live" }, "myapp::on-stream");
+```
+
+Twitch pushes nothing to an engine kept off the internet (and its EventSub socket would cover ten channels, above), so the worker polls with [`changes()`](https://github.com/JustYannicc/iii-workers/tree/main/packages/iii-effect-adapters#changes): every `events_poll_minutes`, only while something observes either event, it looks at the followed channels of the account `events_account` names (the default account unless set), and at nothing while nobody observes. `twitch::on-live::poll` is that look, internal; call it to look now. A look reads the same walk releases read (above): who of the followed channels is live (every one Twitch lists, up to the first 2,000 followed), and the newest videos of `release_most_channels` of them. A walk kept in `state` younger than `release_cache_seconds` answers the look without asking Twitch; otherwise the walk costs what it costs a releases call (about 202 requests for 100 channels with all three kinds), every request in the account's `pace_ms` turn through the one request path. At Twitch's limit (429), or while it holds the account, the poll fails with the time Twitch's `Ratelimit-Reset` names, and the next look waits until then; any other failure (a sign-in, a 5xx, connect away) backs off, doubling up to 30 minutes. Its wide event says what the look found and whether it read Twitch, under `twitch.events`. A held look asked again within half a minute of its answer gets the same answer without reading anything.
+
+What a subscriber may rely on: the event rules for a backend in [watching's README](https://github.com/JustYannicc/iii-workers/tree/main/workers/watching#adding-a-service), and the nine rules in the [adapter's README](https://github.com/JustYannicc/iii-workers/tree/main/packages/iii-effect-adapters#changes), which `changes()` gives. In short, and what Twitch adds:
+
+- **At least once,** under the same `event_id`; drop one you already had. The cursor (what the last look saw: the broadcasts live then, by stream id, and the past broadcasts seen ended, by video id) moves only after every change it found was raised or given up; until then the look is held and asks again from the same cursor, which finds the same changes under the same ids, plus whatever happened since. A broadcast that went live and ended while the cursor was held is no longer live, so it comes only as its past broadcast.
+- **A starting point, then only what changed.** The first look records who is live and which past broadcasts have ended, and raises nothing. After it, a broadcast live now that was not live at the last look raises on-live (a channel followed while it is live included), and a past broadcast that ended since raises on-past-broadcast. A broadcast that starts and ends between two looks raises only its past broadcast.
+- **A past broadcast is raised once it is over.** Twitch keeps a past broadcast while it records; it counts once its stream is no longer live and it ended at least ten minutes before the walk was read, as releases count it. So it arrives about ten minutes after the stream ends, up to `release_cache_seconds` more while a kept walk answers, and one still recording waits (`still_recording`). The cursor keeps what it saw ended while it is in the window of the next look, so a past broadcast a channel Twitch refused this time does not show is not raised again when it shows.
+- **What a look does not read.** Live streams beyond Twitch's first 2,000 followed are not listed (`live_not_listed`), past broadcasts only for `release_most_channels` followed channels, most recently followed first (`channels_not_read`), and none when `release_video_types` leaves out `archive` (`past_broadcasts_not_read`). Only each channel's newest `release_videos_per_channel` past broadcasts are looked at.
+- **In order,** within a look: by when it went live or ended, oldest first. A failed raise lets later ones go first.
+- **Bounded.** A raise the engine refused stays due until it goes out. One that may have landed (it timed out) is tried on at most `event_attempts` looks, then passed over with `gave_up` and its `event_id`. While `events_due_limit` events wait, the look is held (`due_full`); a look raises at most `events_raises_per_look` (`more_due`), and the next look comes a second later.
+
+**The codes.** The poll's answer and wide event carry `changes()`'s codes (`starting_point`, `raise_refused`, `raise_failed`, `gave_up`, `due_full`, `more_due`, `not_recorded`, `restarted`, `record_unreadable`, listed in its README) and, under `said`, this worker's own:
+
+| Code | When |
+| --- | --- |
+| `still_recording:<n>` | Past broadcasts whose stream is live or ended less than ten minutes before the walk: raised once they are over |
+| `channels_skipped:<n>` | Channels Twitch refused (gone or hidden): their past broadcasts are not read this look |
+| `channels_not_read:<n>` | Followed channels past `release_most_channels`, whose past broadcasts no look reads |
+| `live_not_listed:<n>` | Followed channels past the first 2,000, of which Twitch lists no live stream |
+| `past_broadcasts_not_read:<n>` | Channels walked whose past broadcasts were not asked for, `release_video_types` leaving out `archive` |
+
+A poll that starts again from now says why under `restarted`: `account_changed` when `events_account`, or the default account in connect, is now another account, or the account signed in again as another Twitch user. A cursor this version cannot read fails the look, naming the reset, and a record of `changes()` that cannot be read stops it (`record_unreadable`); either way nothing is taken for a starting point until a person clears the records with `twitch::on-live::poll::reset`; what was due is then not raised. Agents may call neither the poll nor its reset.
+
 ## What a person can do in Twitch, and how it is reached here
 
 As a viewer, on twitch.tv or its apps. Every row has its function: what needs another route fails with `NotOffered`, naming that route; what Twitch itself does not have fails with `NotPossible`.
@@ -134,8 +179,8 @@ As a viewer, on twitch.tv or its apps. Every row has its function: what needs an
 | --- | --- | --- | --- |
 | See the channels they follow | `watching::subscriptions::list` (`twitch::watching::subscriptions::list`) |  |  |
 | See which followed channels are live now | `twitch::streams::followed`; `live` on each subscription |  |  |
-| See which followed channels went live | `twitch::streams::followed`, read when asked; not raised as an event |  |  |
-| See what followed channels put out | `watching::releases::list` with `since`, read when asked; not raised as an event |  |  |
+| See which followed channels went live | `twitch::on-live`, raised once per broadcast; `twitch::streams::followed`, read when asked |  |  |
+| See what followed channels put out | `twitch::on-past-broadcast` for a past broadcast once its stream is over; `watching::releases::list` with `since`, read when asked |  |  |
 | See what is new from followed channels | `watching::releases::list` (`twitch::watching::releases::list`), paged by cursor |  |  |
 | Browse a channel's past broadcasts, highlights, uploads | `twitch::videos::list` |  |  |
 | Search channels, or live channels by category | `twitch::channels::search` |  |  |
@@ -244,7 +289,8 @@ Each has a `<function>::describe` that says in one line what the person approves
 | `src/helix.ts` | One request to Helix through connect, in the account's turn, with Twitch's refusals and its limit |
 | `src/twitch.ts` | The requests the functions share |
 | `src/pace.ts` | The pace across calls: each request for an account `pace_ms` after its last |
-| `src/releases.ts` | The walk behind releases, kept per account in iii's `state` |
+| `src/releases.ts` | The walk behind releases and the events, kept per account in iii's `state` |
+| `src/contracts-events.ts`, `src/events.ts`, `src/events-found.ts` | The two events, the poll behind them on `changes()`, and what a look found from the walk and the cursor |
 | `src/functions.ts` | What only Twitch has: who is live, videos, search, a paid subscription, a schedule, the top categories |
 | `src/contracts-social.ts`, `src/social.ts` | Chat and clips, each on the person's approval of exactly one call |
 | `src/contracts-account.ts`, `src/account.ts` | Blocks, chat colour, emotes, the bio |

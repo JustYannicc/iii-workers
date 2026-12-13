@@ -9,7 +9,7 @@ const withDefault = <S extends Schema.Top>(schema: S, value: S["Encoded"]) =>
 
 export const settings = defineSettings({
   description:
-    "How the twitch worker asks Twitch: how many requests it has at Twitch at once, how far apart, how long a walk of followed channels is kept, and what counts as a new release.",
+    "How the twitch worker asks Twitch: how many requests it has at Twitch at once, how far apart, how long a walk of followed channels is kept, what counts as a new release, and how the events of followed channels are looked for.",
   schema: Schema.Struct({
     check_paid_subscriptions: withDefault(
       Schema.Boolean.annotate({
@@ -60,6 +60,49 @@ export const settings = defineSettings({
         }
       ),
       20
+    ),
+    events_account: withDefault(
+      Schema.String.annotate({
+        description:
+          "Which connected Twitch account's followed channels twitch::on-live and twitch::on-past-broadcast report, by its name in connect; empty for the default account.",
+      }),
+      ""
+    ),
+    events_poll_minutes: withDefault(
+      Schema.Int.check(
+        Schema.isBetween({ maximum: 1440, minimum: 1 })
+      ).annotate({
+        description:
+          "How often, in minutes, the worker looks at the followed channels for twitch::on-live and twitch::on-past-broadcast, while something observes them. A look reads a walk (kept for release_cache_seconds), about 2 requests and 1 or 2 per channel of release_most_channels.",
+      }),
+      5
+    ),
+    event_attempts: withDefault(
+      Schema.Int.check(Schema.isBetween({ maximum: 100, minimum: 1 })).annotate(
+        {
+          description:
+            "Looks an event may stay due after its call timed out, or was sent and its record not saved, before it is passed over, said as gave_up on the poll's wide event. A call the engine refused does not count.",
+        }
+      ),
+      3
+    ),
+    events_due_limit: withDefault(
+      Schema.Int.check(
+        Schema.isBetween({ maximum: 100_000, minimum: 1 })
+      ).annotate({
+        description:
+          "How many events may wait to be sent before a look is held (the cursor stays, due_full on the poll's wide event) until they go out.",
+      }),
+      1000
+    ),
+    events_raises_per_look: withDefault(
+      Schema.Int.check(
+        Schema.isBetween({ maximum: 1000, minimum: 1 })
+      ).annotate({
+        description:
+          "How many events one look sends at most; the rest wait for the next look, a second later (more_due on the poll's wide event).",
+      }),
+      25
     ),
     concurrent_requests: withDefault(
       Schema.Int.check(Schema.isBetween({ maximum: 20, minimum: 1 })).annotate({

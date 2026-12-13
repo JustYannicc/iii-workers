@@ -20,7 +20,8 @@ Every function takes `account`, the name of a connected Twitch account, and uses
 - "Say hi in their chat" — `twitch::chat::send` (256 characters at most); it writes to other people in the person's name, so it runs only on the person's approval of exactly that call, given when approval-gate holds it. The rules allowing it is not enough: without that approval it fails with `NeedsPersonApproval` and sends nothing; ask in a way the person can approve. `sent: false` with `dropped` means the channel's chat settings kept it out.
 - "Block that user" — `twitch::blocks::set`; who is blocked: `twitch::blocks::list`. The name colour in chat: `twitch::chat-color::get`, and `twitch::chat-color::set` on the person's approval of exactly that call, since everyone in a chat they write in sees it. Which emotes the person can type: `twitch::emotes::list`.
 - "Clip that" — `twitch::clips::create` on a live channel, on the same approval of exactly that call (else `NeedsPersonApproval`); hand the person `edit_url` to trim and title it. A channel's clips: `twitch::clips::list`.
-- "What's new from the channels I follow?" — read it: `twitch::streams::followed` for who is live now, `watching::releases::list` with `since` for the videos that came out since a moment. Twitch's changes are not raised as events; ask again to see what changed.
+- "What's new from the channels I follow?" — read it: `twitch::streams::followed` for who is live now, `watching::releases::list` with `since` for the videos that came out since a moment.
+- An automation should act when a followed channel goes live, or when its past broadcast is available: observe `twitch::on-live` or `twitch::on-past-broadcast` (below), never poll `twitch::streams::followed` or `watching::releases::list` for it.
 - A function fails with `AccountNotFound` or `SignInRequired`: give the person the `sign_in_url` it carries; only they can sign in.
 
 ## Boundaries
@@ -69,3 +70,19 @@ Every function takes `account`, the name of a connected Twitch account, and uses
 - `twitch::channel::update` — the person's own channel's title and category. `NotOffered`.
 - `twitch::extensions::use` — use a channel's extension. `NotOffered`.
 - `twitch::account-settings::change` — display name, picture, banner, email, password, two-factor. `NotOffered`.
+- `twitch::on-live` — the event raised when a followed channel goes live; observe it, never call it.
+- `twitch::on-past-broadcast` — the event raised when a followed channel's past broadcast is available, its stream over; observe it, never call it.
+
+## Observing events
+
+`twitch::on-live` is called when a followed channel goes live, once per broadcast, and `twitch::on-past-broadcast` when a past broadcast is available: its stream ended and Twitch keeps it as a video. Both carry `event_id`, `account` (the account's label in connect, never the Twitch login or id) and `item` (in the watching layer's shape: `id`, `title`, `url`, `channel`, `live`, `published_at`; for a past broadcast `duration_seconds`, dated by when the stream ended). An event can come twice: act once per `event_id` (`twitch:<account>:live:<stream id>`, `twitch:<account>:past-broadcast:<video id>`). The first look raises nothing for what already exists.
+
+Twitch cannot push to the engine, so the worker looks at the followed channels of the account `events_account` names every `events_poll_minutes` (5) while something observes: a go-live arrives within that time, a past broadcast about ten minutes after its stream ends (in case it still records). A stream that starts and ends between two looks comes only as a past broadcast. While nothing observes, nothing is looked at.
+
+```ts
+worker.registerFunction("myapp::on-stream", async ({ input }) => {
+  await notify(`${input.item.channel?.name} is live: ${input.item.url}`);
+  return null;
+});
+worker.observe({ function_id: "twitch::on-live" }, "myapp::on-stream");
+```
