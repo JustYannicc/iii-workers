@@ -466,8 +466,12 @@ export const fetchLive = implement(fetch, (input) =>
             );
           }
           // What the reader cannot read is said, and web answers with its plain fetch and this
-          // beside it, as it would without a reader. Its later windows are web's too.
-          served.delete(input.url);
+          // beside it, as it would without a reader. Its later windows are web's too, unless this
+          // was a fresh read again: then another caller may still page the read it was given,
+          // whose later windows must not turn into web's windows of another text.
+          if (input.fresh !== true) {
+            served.delete(input.url);
+          }
           log.set({ door: { outcome: "failed", reason: failed.reason } });
           return {
             error: failed.reason === "timeout" ? "timed_out" : failed.reason,

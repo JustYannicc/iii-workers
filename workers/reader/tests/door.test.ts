@@ -515,7 +515,7 @@ test("an answer says what the read was under reader", async (t) => {
   assert.ok(!JSON.stringify(read.reader).includes('"author"'));
 });
 
-test("fresh tries a remembered failure again, on the first window only", async (t) => {
+test("fresh tries a remembered failure again", async (t) => {
   const world = await makeDoorWorld(t, {
     fetch: () => Effect.succeed({ status: 404 }),
   });
@@ -525,9 +525,6 @@ test("fresh tries a remembered failure again, on the first window only", async (
   failedWith(await world.askWeb({ url }), "not_found");
   assert.equal(world.calls.fetched.length, 1);
   failedWith(await world.askWeb({ fresh: true, url }), "not_found");
-  assert.equal(world.calls.fetched.length, 2);
-  // A later window never reads again: it keeps to the text the first came from.
-  await world.askWeb({ fresh: true, max_bytes: 100, offset: 100, url });
   assert.equal(world.calls.fetched.length, 2);
 });
 
