@@ -3,7 +3,8 @@
 // the root's vitest.config.ts in the package's own folder. Safe to run again: a file already on
 // Vitest and a script already running it are left as they are, so a branch that adds node:test
 // files after the move runs it once more after its rebase.
-//   node scripts/to-vitest.ts                every package whose tests already run on Vitest
+//   node scripts/to-vitest.ts                every package whose tests already run on Vitest, and
+//                                            the root's scripts/
 //   node scripts/to-vitest.ts <folder>...    those packages too (`workers/x`, `packages/y`)
 // What it cannot rewrite it prints, `<file>:<line>: <what>` each, leaves for a person, and then
 // exits 1. Files it changed are formatted with oxfmt.
@@ -44,12 +45,14 @@ const testScript = (folder: string): string | undefined =>
 
 /** Every workspace package whose `test` script already runs Vitest. */
 const onVitest = (): string[] =>
-  ["packages", "workers"].flatMap((group) =>
-    readdirSync(path.join(root, group), { withFileTypes: true })
-      .filter((entry) => entry.isDirectory())
-      .map((entry) => `${group}/${entry.name}`)
-      .filter((folder) => testScript(folder)?.includes("vitest run") === true)
-  );
+  [
+    ".",
+    ...["packages", "workers"].flatMap((group) =>
+      readdirSync(path.join(root, group), { withFileTypes: true })
+        .filter((entry) => entry.isDirectory())
+        .map((entry) => `${group}/${entry.name}`)
+    ),
+  ].filter((folder) => testScript(folder)?.includes("vitest run") === true);
 
 // The script's line in package.json, changed in place so the rest of the file keeps its layout.
 const moveScript = (folder: string, left: string[]) => {
