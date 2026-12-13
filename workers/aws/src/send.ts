@@ -1,15 +1,15 @@
 // One request through connect, as the sign-in a call names, and what comes of its answer. Every
 // AWS request of the worker goes through `send`; it puts the answer's status on the wide event
 // and turns connect's and AWS's refusals into the worker's failures.
-import { getAccount } from "connect/contracts";
+import { getAccount, request } from "connect/contracts";
 import { given } from "connect/service";
 import * as Effect from "effect/Effect";
 import * as Predicate from "effect/Predicate";
 import type { Json } from "effect/Schema";
 import { call, EvlogLogger } from "iii-effect";
 
-import { request } from "./connect.ts";
-import type { Reply, Sent } from "./connect.ts";
+import { readReply } from "./connect.ts";
+import type { Sent } from "./connect.ts";
 import { isFields, withholdText } from "./credentials.ts";
 import { settings } from "./settings.ts";
 import {
@@ -164,7 +164,7 @@ export const send = Effect.fn("aws.send")(function* send(
 ) {
   const log = yield* EvlogLogger;
   const { tool_call_minutes: minutes } = yield* settings.get;
-  const reply: Reply = yield* input.sign === undefined || !mayRun
+  const answer = yield* input.sign === undefined || !mayRun
     ? call(
         request,
         { ...input, service: "aws" },
@@ -183,6 +183,7 @@ export const send = Effect.fn("aws.send")(function* send(
             Effect.fail(unavailable(`${reason}. ${MAY_HAVE_RUN}`)),
         })
       );
+  const reply = yield* readReply(answer);
   log.set({ aws: { status: reply.status } });
   if (reply.status < 200 || reply.status >= 300) {
     // A 5xx to a tool call can come from AWS's front end after the tool started.

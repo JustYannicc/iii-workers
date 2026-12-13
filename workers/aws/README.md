@@ -2,7 +2,7 @@
 
 Your AWS accounts on the engine through IAM Identity Center: the accounts and roles your access portal assigns you, which of them are production, a default, the status of AWS's long-running tasks through AWS's managed MCP server, and a script that runs only once a person has approved exactly that script. It holds no credential. The portal sign-in belongs to [`connect`](https://github.com/JustYannicc/iii-workers/tree/main/workers/connect). Each request to AWS goes through `connect::request`, and connect signs it as the role the call chose, so the role's keys never reach this worker. The account and role picker is a page in iii's console, and a change in what a sign-in may use is an event.
 
-**Connect has no AWS sign-in.** It has no Identity Center sign-in and does not sign requests with SigV4 (its README). So the worker registers its description, connect refuses it, and every function that reaches AWS refuses with `ConnectNotReady`, saying so; the refusing functions answer as they always do. [Needs from Connect](#needs-from-connect) lists exactly what is missing.
+Connect signs a person in to AWS through IAM Identity Center and signs each request to AWS's MCP server with SigV4, as the role a call names ([what connect does](#what-connect-does-and-what-it-does-not)). A connect without that refuses the worker's description, and every function that reaches AWS then refuses with `ConnectNotReady`, saying so.
 
 ## Install
 
@@ -53,11 +53,11 @@ Entry `aws` in iii's configuration worker. Change it with `configuration::set`; 
 }
 ```
 
-What a person chooses about their accounts is kept per sign-in in iii's `state` worker (scope `aws`): the production marks, by account id, the default account and role, and the last list of accounts and roles. None of it is a credential. A sign-in is told apart by its access portal and when connect connected it: one removed and connected again under the same name, or one at another portal, starts over: its accounts are read anew, the earlier marks and default are dropped, and approvals prepared for the earlier sign-in are refused. Someone else signing in again at the same portal under the same name is not told apart until connect names the person (Needs from Connect, 1).
+What a person chooses about their accounts is kept per sign-in in iii's `state` worker (scope `aws`): the production marks, by account id, the default account and role, and the last list of accounts and roles. None of it is a credential. A sign-in is told apart by its access portal and when connect connected it: one removed and connected again under the same name, or one at another portal, starts over: its accounts are read anew, the earlier marks and default are dropped, and approvals prepared for the earlier sign-in are refused. Someone else signing in again at the same portal under the same name is not told apart: connect does not name the person ([what connect does not do](#what-connect-does-and-what-it-does-not)).
 
 ### Connect a sign-in
 
-With a connect that signs in to Identity Center: call `aws::sign-in`, or open `<public_url>/connect`, and give the sign-in a name, the access portal's address (`example.awsapps.com`, from its `/start` URL) and the region Identity Center lives in. That region can differ from the region your resources are in. Open AWS's link, check the code and sign in the way your organization does, through its own identity provider if it has one. Connect keeps the sign-in and renews it.
+Call `aws::sign-in`, or open `<public_url>/connect`, and give the sign-in a name, the access portal's address (`example.awsapps.com`, from its `/start` URL) and the region Identity Center lives in. That region can differ from the region your resources are in. Open AWS's link, check the code and sign in the way your organization does, through its own identity provider if it has one. Connect keeps the sign-in and renews it.
 
 Nobody registers an OAuth app: Identity Center registers a public client for each sign-in by itself. Your organization decides what each role may do; the worker never widens it.
 
@@ -65,13 +65,11 @@ Nobody registers an OAuth app: Identity Center registers a public client for eac
 
 What this worker covers is the IAM Identity Center access portal and AWS's managed MCP server. Everything else in AWS goes through `aws::script::run`: a Python script that calls AWS's APIs as the role the person chose, as far as that role allows, once the person has allowed that very script. Every function takes `account`, the name of a connected sign-in, and uses the default one without it. The AWS account a call acts in is `aws_account` (its twelve-digit id or its name, in any case), and `role` is a role assigned to you there.
 
-| Through the API | Through another route | Not possible |
-| --- | --- | --- |
-| 10, each refusing with `ConnectNotReady` | 3, each refusing with `NotOffered` | 9 |
+| Through the API | Through another route              | Not possible |
+| --------------- | ---------------------------------- | ------------ |
+| 10              | 3, each refusing with `NotOffered` | 9            |
 
-Connect has no AWS sign-in, so each of the ten refuses with `ConnectNotReady`: each reaches AWS, or reads connect's account, through connect ([Needs from Connect](#needs-from-connect)).
-
-**Through the API (10)**, each through a connect with an AWS sign-in:
+**Through the API (10)**, each through connect's AWS sign-in:
 
 | Capability | Function |
 | --- | --- |
@@ -90,7 +88,7 @@ Connect has no AWS sign-in, so each of the ten refuses with `ConnectNotReady`: e
 
 | Capability | Function | Route |
 | --- | --- | --- |
-| Get an object from S3 into iii's storage | `aws::objects::download` | Connect fetching it, or an S3-backed storage bucket whose requests connect signs ([Needs from Connect](#needs-from-connect), 6). A presigned link is a credential as the role, and handing it to `web` would put it in that worker's input and traces |
+| Get an object from S3 into iii's storage | `aws::objects::download` | Connect fetching it, or an S3-backed storage bucket whose requests connect signs ([what connect does not do](#what-connect-does-and-what-it-does-not)). A presigned link is a credential as the role, and handing it to `web` would put it in that worker's input and traces |
 | Put an object from iii's storage into S3 | `aws::objects::upload` | The same |
 | The portal's Applications tab | `aws::applications::list` | [`web-sessions`](https://github.com/JustYannicc/iii-workers/tree/main/workers/web-sessions): the portal described as a site, signed in once by the person on Connect's page, the tab read as that account. The portal's API lists accounts and roles only |
 
@@ -154,19 +152,21 @@ The worker adds an **AWS** page to iii's console, the way a stock worker does. `
 
 Each invocation is one wide event under `aws`: the production mark, the tool, the approval's id, the status of the last request, how many accounts were listed and, for the check, how many sign-ins were read and skipped. The worker writes no sign-in name, AWS account or role onto it, and no arguments, answers or portal address: an answer not in AWS's documented shape fails without quoting it. A failed call's event carries the failure's message, which can name the sign-in (`SignInRequired`, `AccountNotFound`), an AWS account (`ChooseTarget`) or quote AWS's reason (an `AccessDenied` names the role session, which holds the person's name); credentials in it are withheld as in answers. The worker sets `III_DISABLE_TRACE_PAYLOADS=1` for itself, so the engine's traces keep no function's input or output either.
 
-## Needs from Connect
+## What connect does, and what it does not
 
-What connect has to do before a sign-in works. This worker is written against it (`src/connect.ts` is the whole seam) and proven against a stand-in that does it:
+`src/connect.ts` is the whole seam: the description the worker registers with connect, and how it reads connect's answers. `tests/connect.test.ts` runs the worker against connect's own stand-in (`connect/testing`), which checks the description as connect does and refuses every request connect would refuse.
 
-1. **An Identity Center sign-in kind,** `auth.type: "aws_identity_center"`, scope `sso:account:access`. Its site is the access portal's host, and it also asks for the Identity Center region. Connect registers a public client at `https://oidc.<region>.amazonaws.com/client/register` (OIDC API `RegisterClient`), starts `StartDeviceAuthorization` for the portal's start URL, and shows the person `verificationUriComplete` and the `userCode` on its page. It polls `CreateToken` with the device code at the interval AWS gives, waiting longer on `slow_down`, then renews with the refresh token. The client id and secret, the refresh token and their expiries go in the token store like any sign-in. The client secret expires too (`clientSecretExpiresAt`), and then the person signs in again. The portal has no who-am-I endpoint, so the sign-in's identity is the portal's start URL: one sign-in per portal. To tell two people at one portal apart, connect can name the person by the role session AWS gives a signed request (`sts:GetCallerIdentity` as any assigned role answers `assumed-role/<role>/<person>`) and give it as the account's identity. Removing the account calls the portal's `Logout`. A device-flow sign-in is bound to the client that registered it, so a sign-in made elsewhere cannot be imported: the person signs in once.
-2. **Portal requests with the sign-in's token** in the `x-amz-sso_bearer_token` header, to `https://portal.sso.<region>.amazonaws.com` (`api.base_url` with `{region}`). The worker calls `GET /assignment/accounts` and `GET /assignment/roles`. A `401` renews the token once, as for OAuth.
-3. **Signed requests as a role chosen per call.** `connect::request` takes `sign: { origin: "mcp", account_id, role, wait_seconds }`. Connect gets that role's credentials with `GET /federation/credentials?account_id=…&role_name=…` (`GetRoleCredentials`) and may keep them in memory until shortly before they expire, never in the store. It signs the request with SigV4 for the origin's `service` and `region` (`aws-mcp`, `us-east-1`), and sends it to that origin, which `api.signed` lists. It never returns the credentials. A role the portal refuses is a `403` answer, not a sign-in problem.
-4. **Protocol headers both ways.** A request may carry `headers` that are not credentials (`mcp-session-id`, `mcp-protocol-version`). The answer passes back the headers `api.pass_headers` names (`mcp-session-id`). Answers of type `text/event-stream` come back as text.
-5. **Guards in connect, since a signed request is as strong as `run_script`.** A `region` is checked against AWS's region pattern (`^[a-z]{2}(-[a-z]+)+-\d$`) before it goes into a host name, so it cannot send the bearer token elsewhere. Cached role credentials are keyed by sign-in, account and role, and dropped when the sign-in is removed or signs out. `headers` takes only the protocol headers named (`mcp-session-id`, `mcp-protocol-version`): `authorization`, `host`, `content-type` and any `x-amz-*` are refused. A signed request waits for its answer as long as `sign.wait_seconds` says (the worker passes its `tool_call_minutes`, up to an hour), not connect's 30 seconds: a script runs as long as it runs. An answer lost after the request went out is never sent again by itself. In every answer, the exact access key, secret key and session token connect used for that request are blanked, byte for byte, as connect does with its own tokens; the worker's own pattern match then only catches other credentials. `connect::request` with `sign` must not be open to agents.
+What connect does for AWS (its README):
 
-6. **Objects between S3 and iii's storage, without a link leaving connect.** A presigned link is a credential as the role. Either connect fetches an object into iii's storage itself (and sends one from it), so the link never leaves it, or a bucket of iii's storage is backed by S3 with requests connect signs as the role (for `s3`, as in 3). The second needs no S3 change in `storage`: its `provider: worker` buckets (offered upstream: [`docs/upstream.md`](https://github.com/JustYannicc/iii-workers/blob/main/docs/upstream.md), "`storage`: a bucket another worker serves") let this worker serve one through `connect::request`. `aws::objects::download` and `aws::objects::upload` refuse, naming this route.
+- **The sign-in.** An `aws_identity_center` kind, scope `sso:account:access`: the person gives the access portal's host and the Identity Center region; connect registers a public client, runs AWS's device authorization (`verificationUriComplete` and the user code on its page), keeps the refresh token and the client secret in its token store and renews them. An expired client secret means the person signs in again. The account's identity is the portal's start URL, and `connected_at` is unchanged when the same sign-in signs in again, so approvals survive that. Removing the account calls the portal's `Logout`; a device-flow sign-in cannot be imported.
+- **Portal requests** with the sign-in's token in `x-amz-sso_bearer_token`, at `https://portal.sso.{region}.amazonaws.com`, the region checked against AWS's pattern before it goes into a host. A `401` renews once.
+- **Signed requests as the role a call names.** `connect::request` with `sign: { origin: "mcp", account_id, role, wait_seconds }`: connect takes that role's credentials with `GetRoleCredentials`, keeps them in memory only (by sign-in, account and role, until shortly before they expire, dropped on removal or sign-out), signs the request with SigV4 for `aws-mcp` in `us-east-1`, waits up to `wait_seconds` (the worker passes `tool_call_minutes`), never sends it again once it went out, and blanks the exact keys it used in every answer. A role the portal refuses is a `403` answer, which the worker reads as AWS refusing the role. `connect::request` stays out of agents' reach, `sign` included.
+- **Protocol headers.** A request carries only the headers the description's `send_headers` names (`mcp-session-id`, `mcp-protocol-version`); connect refuses any other, and credential-carrying names at registration. The answer passes back `pass_headers` (`mcp-session-id`), and an event stream comes back as text.
 
-`src/connect.ts` stands in for connect's service kit (`defineService`, `connect/testing`), which other services use and which has none of this.
+What connect does not do:
+
+- **Name the person.** The portal has no who-am-I call; connect does not ask `sts:GetCallerIdentity` (whose role session names the person) for the account's identity. So two people signing in at one portal under one name are one sign-in to this worker.
+- **Move objects between S3 and iii's storage without a link leaving it.** A presigned link is a credential as the role. Either connect fetches an object into iii's storage itself (and sends one from it), so the link never leaves it, or a bucket of iii's storage is backed by S3 with requests connect signs as the role. The second needs no S3 change in `storage`: its `provider: worker` buckets ([`docs/upstream.md`](https://github.com/JustYannicc/iii-workers/blob/main/docs/upstream.md), "`storage`: a bucket another worker serves") let this worker serve one through `connect::request`, signed for `s3`. `aws::objects::download` and `aws::objects::upload` refuse, naming this route.
 
 ## Why its own MCP client
 

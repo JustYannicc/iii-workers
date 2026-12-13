@@ -22,7 +22,7 @@ This worker turns a person's AWS access portal into functions. A person connects
 - `NotAsApproved` or `QuoteGone`: something changed or the approval lapsed; prepare it again and show the person the new summary.
 - `ServiceUnavailable` saying the tool may have run: check in AWS before asking again.
 - `SignInRequired` or `AccountNotFound`: give the person the `sign_in_url`.
-- `ConnectNotReady`: connect on this engine has no AWS sign-in, so nothing that reaches AWS works; tell the person.
+- `ConnectNotReady`: the engine's connect does not know AWS (one without an Identity Center sign-in), so nothing that reaches AWS works; tell the person.
 
 ## Boundaries
 
