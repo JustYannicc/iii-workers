@@ -72,6 +72,12 @@ import { FIXTURE_NOW } from "./fixtures.ts";
 
 export const KEY = "test-management-key-value";
 
+export const emailCallers = [
+  { caller: "browser:models", seesEmail: true },
+  { caller: "harness", seesEmail: false },
+  { caller: null, seesEmail: false },
+] as const;
+
 const PRIVATE = [
   "@example.com",
   "sk-the-api-key-itself",
@@ -136,6 +142,7 @@ export const harness = (
   answers: Readonly<Record<string, Answer>>,
   options: {
     readonly instances?: readonly Instance[];
+    readonly caller?: string | null;
     readonly destinations?: Effect.Success<typeof AllowedDestinations>;
     readonly balance?: Partial<BalanceValues>;
     readonly state?: MemoryState;
@@ -227,10 +234,13 @@ export const harness = (
       })
     )
   );
-  const stateOptions: Mutable<NonNullable<Parameters<typeof testLayer>[0]>> =
+  const workerOptions: Mutable<NonNullable<Parameters<typeof testLayer>[0]>> =
     {};
   if (options.state !== undefined) {
-    stateOptions.state = options.state;
+    workerOptions.state = options.state;
+  }
+  if (options.caller !== null) {
+    workerOptions.caller = { worker: options.caller ?? "gateway" };
   }
   const allowed =
     options.destinations ??
@@ -302,9 +312,8 @@ export const harness = (
     Layer.provide(settings.of(config)),
     Layer.provideMerge(
       testLayer({
-        ...stateOptions,
+        ...workerOptions,
         name: "gateway",
-        caller: { worker: "gateway" },
         intercept: ({ functionId }, proceed) =>
           functionId === options.balance?.rule &&
           options.ruleFailure !== undefined

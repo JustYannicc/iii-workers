@@ -1,6 +1,6 @@
 import { mkdirSync, openSync, closeSync } from "node:fs";
 import fsPath from "node:path";
-import { DatabaseSync } from "node:sqlite";
+import type { DatabaseSync } from "node:sqlite";
 
 import { Effect, Option, Schema } from "effect";
 
@@ -61,10 +61,14 @@ const ProgressRow = Schema.Struct({
 type Progress = typeof ProgressRow.Type;
 const decodeProgress = Schema.decodeUnknownSync(ProgressRow);
 
-export const openHistory = (path: string, key: HistoryKey) => {
+export const openHistory = (
+  Database: typeof DatabaseSync,
+  path: string,
+  key: HistoryKey
+) => {
   mkdirSync(fsPath.dirname(path), { mode: 0o700, recursive: true });
   closeSync(openSync(path, "a", 0o600));
-  const db = new DatabaseSync(path);
+  const db = new Database(path);
   try {
     db.exec(init);
     migrateHistoryPrivacy(db, key);

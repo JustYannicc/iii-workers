@@ -1,6 +1,7 @@
 import { Effect } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 
+import { canSeeAccountEmails } from "../account-email-access.ts";
 import { readAccounts } from "../accounts.ts";
 import { findInstance, requireKeyDestination } from "../destinations.ts";
 import { HistoryIdKey, HistoryPricesUrl } from "../environment.ts";
@@ -138,6 +139,7 @@ export const usageAccountsLive = implement(usageAccounts, (request) =>
         )
       )
     );
-    return nameAccounts(instance, entries, idKey, page);
+    const includeEmail = yield* canSeeAccountEmails;
+    return nameAccounts(instance, entries, idKey, page, includeEmail);
   })
 );

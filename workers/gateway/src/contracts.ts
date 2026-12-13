@@ -111,7 +111,7 @@ export const Account = Schema.Struct({
   email: Schema.optionalKey(
     Schema.String.annotate({
       description:
-        "The email the proxy reports for this account, when present.",
+        "The account email, returned only to the gateway worker, its console page and its views.",
     })
   ),
   enabled: Schema.Boolean,
@@ -192,7 +192,7 @@ export const status = defineFunction({
 
 export const accountsList = defineFunction({
   description:
-    "Lists the accounts of a CLIProxyAPI instance with what the proxy knows of each: vendor, plan, state, cooldowns, the last error, and the vendor's limit figures with their reset times. Includes the account email when the proxy reports one. Reads only.",
+    "Lists the accounts of a CLIProxyAPI instance with what the proxy knows of each: vendor, plan, state, cooldowns, the last error, and the vendor's limit figures with their reset times. Reads only.",
   error: ReadFailure,
   readOnly: true,
   id: "gateway::accounts::list",

@@ -6,7 +6,31 @@ import { test } from "vitest";
 import type { AccountShare } from "../src/balance-contract.ts";
 import { balanceExplain, balanceRun } from "../src/contracts.ts";
 import { list, noFileName } from "./balance-fixtures.ts";
-import { harness } from "./harness.ts";
+import { emailCallers, harness } from "./harness.ts";
+
+test("balance explanations give email only to the app caller", async () => {
+  await Promise.all(
+    emailCallers.map(async ({ caller, seesEmail }) => {
+      const { run } = harness(
+        { "auth-files": { body: list([3]) } },
+        { caller, state: memoryState() }
+      );
+      const balanced = await run(call(balanceRun, { trigger: ["turn"] }));
+      assert.ok(balanced._tag === "Success");
+      const result = await run(call(balanceExplain, {}));
+      assert.ok(result._tag === "Success");
+      const account = result.success.vendors[0]?.accounts[0];
+      assert.ok(account);
+      assert.equal(account.label, "claude-aaaaaa");
+      assert.equal("email" in account, seesEmail);
+      if (seesEmail) {
+        assert.equal(account.email, "aaaaaa1111111111@example.com");
+      } else {
+        noFileName(JSON.stringify(result.success));
+      }
+    })
+  );
+});
 
 test("watching works the shares out and keeps them, and writes nothing", async () => {
   const state = memoryState();

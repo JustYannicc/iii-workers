@@ -5,6 +5,7 @@ import { Schema } from "effect";
 
 import { emailOf, labelOf } from "../accounts.ts";
 import type { RawEntry } from "../accounts.ts";
+import { withoutEmails } from "../fields.ts";
 import type {
   UsageAccountPage,
   UsageAccountSeries,
@@ -102,7 +103,8 @@ export const nameAccounts = (
   instance: Instance,
   entries: readonly RawEntry[],
   key: HistoryKey,
-  page: UsageAccountPage
+  page: UsageAccountPage,
+  includeEmail: boolean
 ): UsageAccountPage => {
   const current = new Map<string, RawEntry>();
   for (const entry of entries) {
@@ -125,9 +127,12 @@ export const nameAccounts = (
     if (account === undefined) {
       return id.startsWith("import:")
         ? { kind: "imported-only" }
-        : { kind: "former", label: instance.labels[id] ?? id.slice(0, 6) };
+        : {
+            kind: "former",
+            label: withoutEmails(instance.labels[id] ?? id.slice(0, 6)),
+          };
     }
-    const email = emailOf(account);
+    const email = includeEmail ? emailOf(account) : undefined;
     const identity = {
       kind: "current" as const,
       label: labelOf(instance, account),

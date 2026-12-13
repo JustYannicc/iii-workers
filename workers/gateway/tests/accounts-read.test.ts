@@ -6,7 +6,37 @@ import { test } from "vitest";
 
 import { accountsList } from "../src/contracts.ts";
 import { accountList, claudeActive } from "./fixtures.ts";
-import { assertNothingPrivate, harness, instance, KEY } from "./harness.ts";
+import {
+  assertNothingPrivate,
+  emailCallers,
+  harness,
+  instance,
+  KEY,
+} from "./harness.ts";
+
+test("account listings give email only to the app caller", async () => {
+  await Promise.all(
+    emailCallers.map(async ({ caller, seesEmail }) => {
+      const { run } = harness(
+        { "auth-files": { body: accountList } },
+        { caller }
+      );
+      const result = await run(call(accountsList, {}));
+      assert.ok(result._tag === "Success");
+      const active = result.success.accounts.find(
+        (account) => account.index === claudeActive.auth_index
+      );
+      assert.ok(active);
+      assert.equal(active.label, "claude-bbbbbb");
+      assert.equal("email" in active, seesEmail);
+      if (seesEmail) {
+        assert.equal(active.email, claudeActive.email);
+      } else {
+        assertNothingPrivate(JSON.stringify(result.success));
+      }
+    })
+  );
+});
 
 test("lists accounts with state, cooldowns and limits, with email in the output only", async () => {
   const { eventsOf, run, seen } = harness({
@@ -153,7 +183,7 @@ test("the public README documents the account email output and storage boundarie
   );
   assert.match(
     readme,
-    /`gateway::accounts::list`, `gateway::usage::accounts` and `gateway::balance::explain` return available account emails for the Models page and for agents/u
+    /`gateway::accounts::list`, `gateway::usage::accounts` and `gateway::balance::explain` return available account emails only to the gateway worker, its Models page and its views/u
   );
   assert.match(
     readme,

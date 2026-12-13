@@ -107,6 +107,7 @@ export const historyHarness = (
     timeZone?: string;
     managerOrigin?: string;
     state?: MemoryState;
+    caller?: string | null;
   }
 ) => {
   const directory =
@@ -132,7 +133,12 @@ export const historyHarness = (
   let priceRequests = 0;
   const time = { now: options.now ?? FIXTURE_NOW };
   type HarnessOptions = NonNullable<Parameters<typeof harness>[1]>;
-  const optional: Mutable<Pick<HarnessOptions, "state" | "startHistory">> = {};
+  const optional: Mutable<
+    Pick<HarnessOptions, "caller" | "state" | "startHistory">
+  > = {};
+  if (options.caller !== undefined) {
+    optional.caller = options.caller;
+  }
   if (options.state !== undefined) {
     optional.state = options.state;
   }

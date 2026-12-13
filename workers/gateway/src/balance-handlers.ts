@@ -1,6 +1,7 @@
 import { Effect, Option } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 
+import { canSeeAccountEmails } from "./account-email-access.ts";
 import { AccountEmails, directoryKey } from "./accounts.ts";
 import { balanceExplain, balanceShares } from "./balance-contract.ts";
 import { shares } from "./balance-rule.ts";
@@ -34,7 +35,10 @@ export const balanceExplainLive = implement(
       log.set({ gateway: { instance: instance.name } });
       const store = yield* balanceStore(instance.name);
       const [latest, issue] = yield* Effect.all([store.latestAll, store.issue]);
-      const knownEmails = yield* Effect.serviceOption(AccountEmails);
+      const includeEmail = yield* canSeeAccountEmails;
+      const knownEmails = includeEmail
+        ? yield* Effect.serviceOption(AccountEmails)
+        : Option.none();
       const emails = Option.getOrUndefined(knownEmails)?.get(
         directoryKey(instance)
       );

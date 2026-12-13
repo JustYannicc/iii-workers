@@ -35,7 +35,7 @@ Set `GATEWAY_INSTANCES` in the worker's environment to a JSON object keyed by in
 }
 ```
 
-For usage history, set `GATEWAY_HISTORY_ID_KEY` to a random 32-byte secret encoded as 64 hexadecimal characters. Generate it once, for example with `openssl rand -hex 32`, and keep it stable across restarts and restores so new imports can match retained rows. The worker keeps `history.sqlite` in `GATEWAY_DATA_DIR`, which defaults to `~/.local/share/iii-workers/gateway`. Move an existing file with the worker stopped. During the first sync, the gateway rekeys older rows and removes the old refusal fingerprints. Allow disk space for SQLite to rebuild the file. Set `GATEWAY_PRICES_URL` in the worker's environment to override the price catalogue at `https://models.dev/api.json`.
+Usage history requires Node.js 22.13.0 or newer for built-in SQLite. Set `GATEWAY_HISTORY_ID_KEY` to a random 32-byte secret encoded as 64 hexadecimal characters. Generate it once, for example with `openssl rand -hex 32`, and keep it stable across restarts and restores so new imports can match retained rows. The worker keeps `history.sqlite` in `GATEWAY_DATA_DIR`, which defaults to `~/.local/share/iii-workers/gateway`. Move an existing file with the worker stopped. During the first sync, the gateway rekeys older rows and removes the old refusal fingerprints. Allow disk space for SQLite to rebuild the file. Set `GATEWAY_PRICES_URL` in the worker's environment to override the price catalogue at `https://models.dev/api.json`.
 
 The balancer always permits `gateway::balance::shares`. Set `GATEWAY_BALANCE_RULES` to a comma-separated list of additional function IDs the balancer may call.
 
@@ -164,7 +164,7 @@ Claude subscription answers carry the weekly window (`7d`) and the overall statu
 
 ### Account privacy
 
-`gateway::accounts::list`, `gateway::usage::accounts` and `gateway::balance::explain` return available account emails for the Models page and for agents. Account emails stay out of events, logs, traces and stored history. The worker also keeps the proxy's file paths, raw account IDs and API keys out of function results and wide events. Each account has a label from the instance's `labels` setting or defaults to `<kind>-<first 6 of index>`. The `index` is the proxy's hash for the account. A vendor error keeps its type and message, with email addresses replaced by `[email]`.
+`gateway::accounts::list`, `gateway::usage::accounts` and `gateway::balance::explain` return available account emails only to the gateway worker, its Models page and its views. Account emails stay out of events, logs, traces and stored history. The worker also keeps the proxy's file paths, raw account IDs and API keys out of function results and wide events. Each account has a label from the instance's `labels` setting or defaults to `<kind>-<first 6 of index>`. The `index` is the proxy's hash for the account. A vendor error keeps its type and message, with email addresses replaced by `[email]`.
 
 ## Balancing
 
@@ -251,7 +251,7 @@ Writes: `PATCH /auth-files/status` (`set-enabled`), `DELETE /auth-files?name=<on
 
 ## Permissions
 
-The default policy in `agent-guard` allows reads and the pure `gateway::balance::shares` rule. The account list, usage drilldown and balancing explanation show the person's own accounts so an agent can work from the same view, and these reads contain no tokens or keys. The Models page offers account changes and sign-in. The worker's internal functions are also denied to agents.
+The default policy in `agent-guard` allows reads and the pure `gateway::balance::shares` rule. The account list, usage drilldown and balancing explanation show account labels to agents and other workers. The Models page offers account changes and sign-in. The worker's internal functions are also denied to agents.
 
 ## Observability
 
