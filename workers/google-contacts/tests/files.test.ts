@@ -93,6 +93,52 @@ test("exporting reads every contact in full and answers the file, only a label's
   assert.match(friends.success.text, /Friends/u);
 });
 
+// Google's address book in two pages: Ada, then Alan.
+const paged = (sent: Sent): Answer =>
+  sent.path === "/v1/people/me/connections"
+    ? {
+        body:
+          sent.query?.pageToken === "p2"
+            ? { connections: [alan] }
+            : { connections: [ada], nextPageToken: "p2" },
+        status: 200,
+      }
+    : google(sent);
+
+test("an export comes in parts: 1000 contacts unless asked, and the next part from Google's page token", async () => {
+  const { run, sent } = withConnect(functions(), paged);
+  const first = await run(
+    call(exportPeople, { format: "vcard", most_contacts: 1 })
+  );
+  assert.ok(first._tag === "Success");
+  assert.equal(first.success.complete, false);
+  assert.equal(first.success.next_page_token, "p2");
+  assert.match(first.success.text, /Ada/u);
+  assert.doesNotMatch(first.success.text, /Alan/u);
+  const second = await run(
+    call(exportPeople, { format: "vcard", most_contacts: 1, page_token: "p2" })
+  );
+  assert.ok(second._tag === "Success");
+  assert.equal(second.success.complete, true);
+  assert.equal(second.success.next_page_token, null);
+  assert.match(second.success.text, /BEGIN:VCARD[\s\S]+Alan/u);
+  const listed = sent.filter(
+    (each) => each.path === "/v1/people/me/connections"
+  );
+  assert.deepEqual(
+    listed.map((each) => each.query?.pageToken),
+    [undefined, "p2"]
+  );
+  const before = sent.length;
+  const unasked = await run(call(exportPeople, { format: "vcard" }));
+  assert.ok(unasked._tag === "Success");
+  assert.equal(
+    sent.slice(before).find((each) => each.path === "/v1/people/me/connections")
+      ?.query?.pageSize,
+    "1000"
+  );
+});
+
 test("importing creates each contact under a new label, in batches of 200", async () => {
   const { run, sent } = withConnect(functions(), google);
   const cards = Array.from(

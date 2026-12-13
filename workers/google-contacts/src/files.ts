@@ -58,15 +58,19 @@ const FILES = {
 export const exportPeopleLive = implement(exportPeople, (input) =>
   Effect.gen(function* exportFile() {
     const log = yield* EvlogLogger;
+    // One answer reaches whoever called, an agent's turn included: a part of the address book,
+    // not all of it, unless the caller asks for more.
     const read =
       input.resource_names === undefined
         ? yield* readEveryone(
             input.account,
-            input.most_contacts ?? 10_000,
-            DETAIL_FIELDS
+            input.most_contacts ?? 1000,
+            DETAIL_FIELDS,
+            input.page_token
           )
         : {
             complete: true,
+            next: null,
             people: yield* Effect.forEach(
               input.resource_names,
               (name) => readPerson(input.account, name),
@@ -86,6 +90,7 @@ export const exportPeopleLive = implement(exportPeople, (input) =>
     return {
       complete: read.complete,
       count: people.length,
+      next_page_token: read.next,
       text,
       ...FILES[input.format],
     };

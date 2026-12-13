@@ -10,7 +10,7 @@ import { account, ContactName, Failure, GroupName } from "./shared.ts";
 export const exportPeople = defineFunction({
   ...reads,
   description:
-    "Exports saved contacts as a file, as Google Contacts' Export does: vCard, Google CSV or Outlook CSV. All contacts unless some are named or a label is given. Answers the file's text.",
+    "Exports saved contacts as a file, as Google Contacts' Export does: vCard, Google CSV or Outlook CSV. All contacts unless some are named or a label is given. Answers the file's text, in parts of 1000 contacts unless most_contacts says otherwise: pass next_page_token back as page_token for the next part, each a whole file of its own.",
   error: Failure,
   id: "google-contacts::people::export",
   input: Schema.Struct({
@@ -23,7 +23,13 @@ export const exportPeople = defineFunction({
       Schema.Int.check(
         Schema.isBetween({ maximum: 25_000, minimum: 1 })
       ).annotate({
-        description: "Most contacts to export, 10000 unless given.",
+        description: "Most contacts to read for this part, 1000 unless given.",
+      })
+    ),
+    page_token: Schema.optionalKey(
+      Schema.NonEmptyString.annotate({
+        description:
+          "Where this part starts: a next_page_token from the part before. Not with resource_names.",
       })
     ),
     resource_names: Schema.optionalKey(
@@ -35,11 +41,13 @@ export const exportPeople = defineFunction({
   }),
   output: Schema.Struct({
     complete: Schema.Boolean.annotate({
-      description: "False when there were more contacts than most_contacts.",
+      description:
+        "False when more contacts follow: pass next_page_token back as page_token.",
     }),
     content_type: Schema.String,
     count: Schema.Int,
     file_name: Schema.String,
+    next_page_token: Schema.NullOr(Schema.String),
     text: Schema.String,
   }),
 });

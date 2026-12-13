@@ -229,15 +229,19 @@ export const listPeopleLive = implement(listPeople, (input) =>
   })
 );
 
-/** Every saved contact read with `fields`, page by page, up to `most`. */
+/**
+ * Every saved contact read with `fields`, page by page, up to `most`, from Google's page token
+ * `start` when given; `next` is where the rest starts, null when none is left.
+ */
 export const readEveryone = (
   account: string | undefined,
   most: number,
-  fields: string
+  fields: string,
+  start?: string
 ) =>
   Effect.gen(function* everyone() {
     const people: GooglePerson[] = [];
-    let token: string | undefined;
+    let token: string | undefined = start;
     do {
       const page = yield* service
         .send({
@@ -254,5 +258,5 @@ export const readEveryone = (
       people.push(...(page.connections ?? []));
       token = page.nextPageToken;
     } while (token !== undefined && people.length < most);
-    return { complete: token === undefined, people };
+    return { complete: token === undefined, next: token ?? null, people };
   });
