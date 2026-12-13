@@ -96,6 +96,27 @@ export const readMarker = (root: string): Marker | undefined =>
     )
   );
 
+/**
+ * Whether a process is the engine compose started for `composeDir`, from what `ps` says of it:
+ * its executable `comm` (a full path on macOS, the bare name on Linux) and its command line.
+ * Compose starts the engine as `<path>/iii --config <composeDir>/<namespace>/…`, with the path
+ * of the iii that runs compose (the cached copy is absolute). Both must name a binary called
+ * `iii`, and the config must follow that binary directly: a shell or another program that only
+ * mentions the path is not the engine.
+ */
+export const isEngineCommand = (
+  comm: string,
+  command: string,
+  composeDir: string
+): boolean => {
+  const at = command.indexOf(` --config ${composeDir}${path.sep}`);
+  return (
+    at > 0 &&
+    path.basename(comm.trim()) === "iii" &&
+    path.basename(command.slice(0, at)) === "iii"
+  );
+};
+
 /** What the check asks of the machine; tests give their own. */
 export interface Probes {
   readonly alive: (pid: number) => boolean;
@@ -116,19 +137,17 @@ export const systemProbes: Probes = {
       );
     }
   },
-  // Compose starts the engine as `iii --config <root>/.iii/engine/.iii/compose/<namespace>/…`.
   engineOf: (pid, root) => {
     try {
-      const command = execFileSync(
-        "ps",
-        ["-o", "command=", "-p", String(pid)],
-        {
+      const ps = (field: string) =>
+        execFileSync("ps", ["-o", `${field}=`, "-p", String(pid)], {
           encoding: "utf-8",
           stdio: ["ignore", "pipe", "ignore"],
-        }
-      );
-      return command.includes(
-        ` --config ${path.join(realpathSync(engineDir(root)), ".iii", "compose")}${path.sep}`
+        });
+      return isEngineCommand(
+        ps("comm"),
+        ps("command"),
+        path.join(realpathSync(engineDir(root)), ".iii", "compose")
       );
     } catch {
       return false;

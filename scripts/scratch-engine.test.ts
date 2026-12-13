@@ -17,6 +17,7 @@ import {
 } from "./engine-process.ts";
 import {
   envFileAllows,
+  isEngineCommand,
   markerPath,
   refusal,
   systemProbes,
@@ -386,4 +387,51 @@ await test("listeners off loopback are named with their pid; loopback ones are n
     ),
     ["12 *:3111", "12 [::1]:8080"]
   );
+});
+
+const COMPOSE = "/w/a/.iii/engine/.iii/compose";
+const CONFIG = ` --config ${COMPOSE}/default/engine-config.yaml`;
+
+await test("the engine is known by a binary called iii, on PATH or at an absolute path, given the config directly", () => {
+  const cached = "/srv/u/.cache/iii-workers/iii/0.27.1/iii";
+  // macOS: comm is the full path.
+  assert.equal(isEngineCommand(cached, `${cached}${CONFIG}`, COMPOSE), true);
+  // Linux: comm is the bare name.
+  assert.equal(isEngineCommand("iii\n", `${cached}${CONFIG}`, COMPOSE), true);
+  assert.equal(isEngineCommand("iii", `iii${CONFIG}`, COMPOSE), true);
+  assert.equal(isEngineCommand("/a b/iii", `/a b/iii${CONFIG}`, COMPOSE), true);
+});
+
+await test("a process merely named iii, or one that only mentions the config, is not the engine", () => {
+  // Another worktree's engine.
+  assert.equal(
+    isEngineCommand(
+      "iii",
+      `iii --config /w/b/.iii/engine/.iii/compose/default/x`,
+      COMPOSE
+    ),
+    false
+  );
+  // iii without this config, such as the compose daemon or a CLI call.
+  assert.equal(
+    isEngineCommand("iii", "iii --no-update-check compose --up", COMPOSE),
+    false
+  );
+  // Another binary, whatever its arguments say.
+  assert.equal(
+    isEngineCommand("/usr/bin/notiii", `/usr/bin/notiii${CONFIG}`, COMPOSE),
+    false
+  );
+  assert.equal(
+    isEngineCommand("iii-0.27", `/opt/iii-0.27${CONFIG}`, COMPOSE),
+    false
+  );
+  // A shell that names the binary: its executable is sh.
+  assert.equal(
+    isEngineCommand("/bin/sh", `/bin/sh -c /x/iii${CONFIG}`, COMPOSE),
+    false
+  );
+  assert.equal(isEngineCommand("sleep", `sleep 100${CONFIG}`, COMPOSE), false);
+  // The config with nothing before it.
+  assert.equal(isEngineCommand("iii", CONFIG.trimStart(), COMPOSE), false);
 });
