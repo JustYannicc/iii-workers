@@ -260,7 +260,7 @@ export const requestPathProblems = (files: readonly SourceFile[]): string[] => {
         .replaceAll(/\s+/gu, " ")
         .slice(0, SHOWN);
       return [
-        `${file.path}:${node.loc?.start.line ?? 0}: a request path built from a value (${shown}). Fix: put each value in params and {name} where it goes: path: "/items/{id}", params: { id } (connect encodes it and records only the template); a path a caller gave whole is "{+name}"`,
+        `${file.path}:${node.loc?.start.line ?? 0}: a request path built from a value (${shown}). Fix: put each value in params and {name} where it goes: path: "/items/{id}", params: { id } (connect encodes it and records only the template); a value of several segments, such as a file's path, is "{name*}"`,
       ];
     });
   });

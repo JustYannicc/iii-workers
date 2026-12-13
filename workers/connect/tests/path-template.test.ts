@@ -144,12 +144,13 @@ await test("a templated request that fails keeps the value out of its failure an
   assert.ok(String(control.exit.cause).includes(ENCODED));
 });
 
-await test("a placeholder without a param, a param without a placeholder and a stray brace are refused", async () => {
+await test("a placeholder without a param, a param without a placeholder, a stray brace and a dot segment are refused, naming the service and the template only", async () => {
   const requests = [
     { ...templated, params: {} },
     { ...templated, params: { email: ADDRESS, other: "x" } },
     { ...templated, params: { email: ADDRESS }, path: `${TEMPLATE}/{` },
     { ...templated, params: { email: ".." } },
+    { ...templated, params: { email: "%2e%2E" } },
   ];
   const all = await Promise.all(
     requests.map(async (request) => await sendOne(request, answered))
@@ -158,6 +159,7 @@ await test("a placeholder without a param, a param without a placeholder and a s
     assert.ok(Exit.isFailure(sent.exit), JSON.stringify(requests[at]));
     const failure = String(sent.exit.cause);
     assert.ok(failure.includes("RequestRefused"), failure);
+    assert.ok(failure.includes("Gmail: "), failure);
     assert.equal(failure.includes("someone"), false, failure);
     assert.deepEqual(sent.urls, [], "nothing was sent");
   }
@@ -165,12 +167,14 @@ await test("a placeholder without a param, a param without a placeholder and a s
 
 await test("a filled-in path keeps every check a plain path has", async () => {
   const all = await Promise.all(
-    ["{+raw}", "/{+raw}"].map(
-      async (path) =>
-        await sendOne(
-          { method: "GET", params: { raw: "//elsewhere.example.com/x" }, path },
-          answered
-        )
+    [
+      { path: "{raw*}", raw: "elsewhere.example.com/x" },
+      { path: "/{raw*}", raw: "/elsewhere.example.com/x" },
+      { path: "/{raw*}", raw: "a/../../b" },
+      { path: "/{raw*}", raw: "a/%2E/b" },
+    ].map(
+      async ({ path, raw }) =>
+        await sendOne({ method: "GET", params: { raw }, path }, answered)
     )
   );
   for (const sent of all) {
@@ -180,23 +184,27 @@ await test("a filled-in path keeps every check a plain path has", async () => {
   }
 });
 
-await test("fillPath encodes {name}, inserts {+name} as it is, and refuses what names no segment", () => {
+await test("fillPath encodes {name} as one segment and {name*} segment by segment, and refuses what names no segment", () => {
   assert.deepEqual(fillPath("/files/{path}/raw", { path: "dir/a b.txt" }), {
     ok: true,
     path: "/files/dir%2Fa%20b.txt/raw",
   });
-  assert.deepEqual(fillPath("{+raw}", { raw: "/projects/1/issues" }), {
-    ok: true,
-    path: "/projects/1/issues",
-  });
+  assert.deepEqual(
+    fillPath("/jobs/1/artifacts/{path*}", { path: "out/a b?.txt" }),
+    { ok: true, path: "/jobs/1/artifacts/out/a%20b%3F.txt" }
+  );
   assert.deepEqual(fillPath("/a/{x}/{x}", { x: "1" }), {
     ok: true,
     path: "/a/1/1",
   });
-  for (const value of ["", ".", ".."]) {
+  for (const value of ["", ".", "..", "%2e", "%2E%2e"]) {
     assert.equal(fillPath("/a/{x}", { x: value }).ok, false, value);
   }
+  for (const value of ["a//b", "/a", "a/", "a/./b", "a/../b", "a/%2e%2e/b"]) {
+    assert.equal(fillPath("/a/{x*}", { x: value }).ok, false, value);
+  }
   assert.equal(fillPath("/a/{1x}", { "1x": "y" }).ok, false);
+  assert.equal(fillPath("/a/{+x}", { x: "y" }).ok, false);
 });
 
 await test("withTemplate puts the template where the filled-in path was and blanks any value left", () => {

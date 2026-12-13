@@ -105,7 +105,10 @@ export const urlOf = (
         ? { ok: true as const, path: shown }
         : fillPath(shown, request.params);
     if (!filled.ok) {
-      return yield* new RequestRefused({ reason: filled.reason });
+      // Shown to agents: the service and the template, never a value.
+      return yield* new RequestRefused({
+        reason: `${service.name}: ${filled.reason}`,
+      });
     }
     const { path } = filled;
     if (!path.startsWith("/") || path.startsWith("//") || path.includes("\\")) {
@@ -544,15 +547,6 @@ const withBody = (
   );
 };
 
-/** The path a request goes to: filled in from its template, or as it was given. */
-const pathSent = (request: ApiRequest): string => {
-  if (request.params === undefined) {
-    return request.path;
-  }
-  const filled = fillPath(request.path, request.params);
-  return filled.ok ? filled.path : request.path;
-};
-
 const EVERY_NAME = [/^/u];
 const HTTP_PORT = 80;
 const HTTPS_PORT = 443;
@@ -623,7 +617,8 @@ export const send = Effect.fn("connect.send")(function* send(
   const most = Math.floor(megabytes * 1024 * 1024);
   const tooLarge = (bytes: number) =>
     new AnswerTooLarge({ bytes, most, service: service.id });
-  const sentPath = pathSent(request);
+  // Withheld fields are matched on the path as given, or, for a template, on the URL it made.
+  const sentPath = request.params === undefined ? request.path : url.pathname;
   // A failure names the URL it was sent to: a templated request's names its template instead.
   const shown = (message: string) =>
     request.params === undefined

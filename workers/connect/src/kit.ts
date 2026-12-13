@@ -95,8 +95,9 @@ export interface ServiceCall {
   readonly method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
   /**
    * A path under the service's base_url. With `params`, a template of one: `{name}` is filled
-   * with the value encoded, `{+name}` with it as it is, slashes and all. Connect records the
-   * template, so a person's words in a path stay off traces: every value goes through `params`.
+   * with the value encoded as one segment, `{name*}` with each of its `/`-separated segments
+   * encoded. Connect records the template, so a person's words in a path stay off traces: every
+   * value goes through `params`.
    */
   readonly path: string;
   /** The values of the template's placeholders, by name; one left undefined is left out. */
