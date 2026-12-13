@@ -34,7 +34,7 @@ import {
   updateSendAs,
   updateVacation,
 } from "../src/contracts.ts";
-import { service } from "../src/service.ts";
+import { service, SMIME_PATH } from "../src/service.ts";
 import { b64, gmail, ok, refused } from "./harness.ts";
 
 const ME = "/gmail/v1/users/me";
@@ -146,7 +146,7 @@ test("send-as: listed, the account's own address changed by PATCH, an alias refu
   assert.equal(sent.length, before + 1, "only the read, no PATCH");
 });
 
-test("an S/MIME key goes in, and never comes back out", async () => {
+test("an S/MIME key goes in from what the person gave connect, and never comes back out", async () => {
   const { run, sent } = gmail(() =>
     ok({
       encryptedKeyPassword: "pw",
@@ -156,18 +156,29 @@ test("an S/MIME key goes in, and never comes back out", async () => {
     })
   );
   const result = await run(
-    call(insertSmime, {
-      encryptedKeyPassword: "pw",
-      pkcs12: "AAAA",
-      sendAsEmail: "bo@example.com",
-    })
+    call(insertSmime, { key_has_password: true, sendAsEmail: "bo@example.com" })
   );
+  // The worker names connect's inputs; connect puts in the file and password the person gave.
   assert.deepEqual(sent[0]?.body, {
-    encryptedKeyPassword: "pw",
-    pkcs12: "AAAA",
+    encryptedKeyPassword: { $input: "smime-key-password" },
+    pkcs12: { $input: "smime-pkcs12" },
   });
   assert.ok(result._tag === "Success");
   assert.deepEqual(result.success, { id: "c1", isDefault: false });
+  await run(call(insertSmime, { sendAsEmail: "bo@example.com" }));
+  assert.deepEqual(sent[1]?.body, { pkcs12: { $input: "smime-pkcs12" } });
+  // Both are declared for that path only, and each is used once.
+  assert.deepEqual(
+    service.service.api.inputs?.map(({ name, once, paths }) => ({
+      name,
+      once,
+      paths,
+    })),
+    [
+      { name: "smime-pkcs12", once: true, paths: [SMIME_PATH] },
+      { name: "smime-key-password", once: true, paths: [SMIME_PATH] },
+    ]
+  );
 });
 
 test("client-side encryption key pairs: uploaded, turned on by :enable, obliterated", async () => {

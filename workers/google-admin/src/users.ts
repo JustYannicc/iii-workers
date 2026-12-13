@@ -89,11 +89,6 @@ const userFields = {
   ),
   includeInGlobalAddressList: Schema.optionalKey(Schema.Boolean),
   orgUnitPath: Schema.optionalKey(Schema.String),
-  password: Schema.optionalKey(
-    Schema.String.check(Schema.isBetweenLength(8, 100)).annotate({
-      description: "A new password, 8 to 100 characters.",
-    })
-  ),
   recoveryEmail: Schema.optionalKey(Schema.String),
   recoveryPhone: Schema.optionalKey(
     Schema.String.annotate({
@@ -149,7 +144,7 @@ export const getUser = defineFunction({
 export const createUser = defineFunction({
   ...writes,
   description:
-    "Creates a user in the Workspace the account administers, with a first password.",
+    "Creates a user in the Workspace the account administers, with a first password: the one the person gives on connect's Accounts page under the account (8 to 100 characters), which connect puts in this request and forgets after it. Until it is given it fails with RequestRefused saying so.",
   error: Failure,
   id: "google-admin::users::create",
   input: Schema.Struct({
@@ -157,7 +152,6 @@ export const createUser = defineFunction({
     user: Schema.Struct({
       ...userFields,
       name: Name,
-      password: Schema.String.check(Schema.isBetweenLength(8, 100)),
       primaryEmail: Schema.String,
     }),
   }),
@@ -167,7 +161,7 @@ export const createUser = defineFunction({
 export const updateUser = defineFunction({
   ...writes,
   description:
-    "Changes a user: name, primary address, password, org unit, suspension, recovery details or custom fields. Fields left out stay as they are.",
+    "Changes a user: name, primary address, password, org unit, suspension, recovery details or custom fields. Fields left out stay as they are. A new password is the one the person gives on connect's Accounts page under the account, sent with set_password and forgotten after.",
   error: Failure,
   id: "google-admin::users::update",
   input: Schema.Struct({
@@ -177,6 +171,12 @@ export const updateUser = defineFunction({
       name: Schema.optionalKey(Name),
       primaryEmail: Schema.optionalKey(Schema.String),
     }),
+    set_password: Schema.optionalKey(
+      Schema.Boolean.annotate({
+        description:
+          "Give the user the password the person gave on connect's Accounts page; false unless given.",
+      })
+    ),
     user: Key,
   }),
   output: User,
@@ -263,6 +263,9 @@ const listUsersLive = implement(listUsers, (input) =>
   })
 );
 
+/** Where the user's password goes: connect puts in what the person gave. */
+const PASSWORD = { $input: "user-password" } as const;
+
 const one = (key: string): Where => ({
   params: { key },
   path: `${DIRECTORY}/users/{key}`,
@@ -279,7 +282,8 @@ export const users = serve(
     ask(
       {
         account: input.account,
-        body: input.user,
+        // connect fills {"$input"} with what the person gave; the password never comes here.
+        body: { ...input.user, password: PASSWORD },
         method: "POST",
         path: `${DIRECTORY}/users`,
       },
@@ -290,7 +294,10 @@ export const users = serve(
     ask(
       {
         account: input.account,
-        body: input.changes,
+        body:
+          input.set_password === true
+            ? { ...input.changes, password: PASSWORD }
+            : input.changes,
         method: "PATCH",
         ...one(input.user),
       },

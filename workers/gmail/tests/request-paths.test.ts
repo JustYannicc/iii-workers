@@ -60,6 +60,7 @@ import {
   updateVacation,
 } from "../src/contracts.ts";
 import { functions } from "../src/functions.ts";
+import { service } from "../src/service.ts";
 import { settings } from "../src/settings.ts";
 import { workflowLayer } from "../src/workflows.ts";
 
@@ -442,7 +443,11 @@ const cases: readonly Case[] = [
   ],
   [
     "adding an S/MIME certificate",
-    call(insertSmime, { account: "work", pkcs12: "aGk", sendAsEmail: EMAIL }),
+    call(insertSmime, {
+      account: "work",
+      key_has_password: true,
+      sendAsEmail: EMAIL,
+    }),
     ["POST /gmail/v1/users/me/settings/sendAs/a.b%2Bc%40example.com/smimeInfo"],
   ],
   [
@@ -504,8 +509,22 @@ const cases: readonly Case[] = [
 
 for (const [name, effect, expected] of cases) {
   test(`${name} sends ${expected.join(", ")}`, async () => {
-    const { run, sent } = withConnect(served, gmail);
+    const { run, sent } = withConnect(served, gmail, {
+      service: service.service,
+    });
     await run(effect);
     assert.deepEqual(sent.map(wentTo), expected);
   });
 }
+
+test("an S/MIME upload names only inputs connect has declared for its path", async () => {
+  const { run } = withConnect(served, gmail, { service: service.service });
+  const result = await run(
+    call(insertSmime, {
+      account: "work",
+      key_has_password: true,
+      sendAsEmail: EMAIL,
+    })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+});
