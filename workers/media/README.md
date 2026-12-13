@@ -131,6 +131,8 @@ git clone https://github.com/JustYannicc/iii-workers && cd iii-workers
 podman build -t media:1 workers/media/container
 ```
 
+A host that built the image under its earlier name, `signalbox-media:1`, keeps it without a rebuild: `podman tag localhost/signalbox-media:1 localhost/media:1`, or set `MEDIA_IMAGE` to the old name.
+
 It pins every download by checksum and is about 1.4 GB, most of it the two speech models. YouTube breaks old yt-dlp versions within weeks: when videos start failing, raise `YT_DLP_VERSION` and its checksum and build again. The command line is Podman's; Docker lacks two of the flags used and is not supported.
 
 The host needs an x86-64 processor with AVX2 for the speech model. Putting audio into words uses `cpus` cores: about ten seconds per minute of audio with `small` and four with `base`, on eight.

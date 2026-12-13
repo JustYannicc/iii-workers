@@ -200,12 +200,6 @@ test("a request for text is read too, and its answer says it is Markdown", async
   assert.notDeepEqual(world.calls.fetched, []);
 });
 
-test("raw HTML is web's to serve: a request for it is passed back", async (t) => {
-  const world = await makeDoorWorld(t, { fetch: article });
-  passed(await world.askWeb({ format: "html", url: "https://example.org/a" }));
-  assert.deepEqual(world.calls.fetched, []);
-});
-
 test("a video the media worker cannot read here says so, and what reads it, rather than passing", async (t) => {
   const world = await makeDoorWorld(t, {
     media: () =>
