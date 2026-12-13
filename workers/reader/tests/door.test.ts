@@ -60,6 +60,8 @@ const failedWith = (answer: Answer, error: string) => {
 
 const VIDEO = "https://www.youtube.com/watch?v=jNQXAC9IVRw";
 const article = () => Effect.succeed(page(html(prose(300))));
+const thinPage = () =>
+  Effect.succeed(page(html("<p>Only a few words here.</p>")));
 
 test("a page comes back as web::fetch's envelope, the text under its title and source", async (t) => {
   const world = await makeDoorWorld(t, { fetch: article });
@@ -541,6 +543,31 @@ test("reader counts against max_bytes: the answer's body and reader fit it, and 
   // A reader too large for a small answer is left out rather than cut into the body.
   const tiny = envelope(await world.askWeb({ max_bytes: 40, offset: 0, url }));
   assert.equal(tiny.reader, undefined);
+});
+
+test("a reader account with long warnings gives them up to fit, and the heading keeps them", async (t) => {
+  const world = await makeDoorWorld(t, {
+    fetch: thinPage,
+    render: (url) =>
+      Effect.succeed({
+        html: html("<p>Only a few words here.</p>"),
+        status: 200,
+        url,
+      }),
+  });
+  const read = envelope(
+    await world.askWeb({
+      max_bytes: 600,
+      offset: 0,
+      url: "https://example.org/thin",
+    })
+  );
+  assert.deepEqual(read.reader?.warnings, []);
+  assert.match(read.body, /> Only \d+ words were found/u);
+  const used =
+    Buffer.byteLength(read.body) +
+    Buffer.byteLength(JSON.stringify(read.reader ?? {}));
+  assert.ok(used <= 600, `${used}`);
 });
 
 test("a small max_bytes without offset answers at once, within it", async (t) => {

@@ -340,10 +340,16 @@ export const transcriptWork = (
       track === undefined
         ? heard("It has no captions.")
         : fromTrack(track).pipe(
-            // Captions that are listed and cannot be fetched: the words are made from the audio.
+            // Captions that are listed and cannot be fetched: the words are made from the audio. The
+            // site's or yt-dlp's own words go onto the job's wide event, not into a warning, which
+            // reaches whoever reads the transcript.
             Effect.catchTag("Trouble", (trouble) =>
-              heard(
-                `It lists captions, and they could not be fetched (${trouble.message}).`
+              Effect.logWarning("captions could not be fetched", {
+                reason: trouble.reason,
+              }).pipe(
+                Effect.andThen(
+                  heard("It lists captions, and they could not be fetched.")
+                )
               )
             )
           )

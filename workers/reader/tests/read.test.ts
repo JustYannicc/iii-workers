@@ -5,6 +5,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { Deferred, Effect } from "effect";
 import type { WideEvent } from "evlog";
 import { CallFailed } from "iii-effect";
+import { MediaFailed } from "media/contracts";
 import { test } from "vitest";
 
 import { ReadFailed } from "../src/contracts.ts";
@@ -203,6 +204,8 @@ test("a short page says so; when the browser failed it is not complete and not k
   const partial = done(await broken.ask({ link: "https://example.org/thin" }));
   assert.equal(partial.complete, false);
   assert.match(partial.warnings.join(" "), /likely not the whole page/u);
+  // The browser's own words stay on the read's wide event.
+  assert.doesNotMatch(partial.warnings.join(" "), /timed out/u);
   assert.equal(broken.kept.size, 0);
 });
 
@@ -572,6 +575,28 @@ test("without the media worker, video fails as unavailable and pages still read"
     done(await world.ask({ link: "https://example.org/a" })).kind,
     "page"
   );
+});
+
+test("a page whose video the media worker cannot read says so in the reader's words, not the worker's", async (t) => {
+  const video = `<meta property="og:type" content="video.other">`;
+  const clip = await makeWorld(t, {
+    fetch: () => Effect.succeed(page(html("<p>Watch.</p>", video))),
+    media: () =>
+      Effect.fail(
+        new MediaFailed({
+          message: "yt-dlp: ERROR: HTTP Error 429 for a private address",
+          reason: "failed",
+          steps: [],
+          subject: "",
+        })
+      ),
+    render: (url) =>
+      Effect.succeed({ html: html("<p>Watch.</p>", video), status: 200, url }),
+  });
+  const answer = done(await clip.ask({ link: "https://example.org/clip" }));
+  const said = answer.warnings.join(" ");
+  assert.match(said, /the media worker could not read it/u);
+  assert.doesNotMatch(said, /yt-dlp|429/u);
 });
 
 test("a page that is only a video gives the video's words; an article with a video stays an article", async (t) => {
