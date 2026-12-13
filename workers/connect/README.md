@@ -60,7 +60,9 @@ Six choices are not settings, because any worker on the engine can write a setti
 2. Clicks **Connect Google**, **Reconnect** beside an account, **Turn on Drive**, or **Add another account** and a name. The sign-in opens in a new tab, on connect's own page at `<public_url>/connect`.
 3. Signs in at the service and agrees. The service sends the browser back, and the page says the account is connected and which services are on. A service whose access the person did not grant stays off, and the page says so. Closing that tab leaves the person on **Accounts**, which has already read the account again: connect raises `connect::accounts::on-changed`, and the page reads again on it.
 
-The console never sees a token: it reads the two lists and asks `connect::accounts::sign-in` for a link. A service that takes an API key, or asks for the account's own site, opens its part of the sign-in page, which asks for the key's reference or the site. `<public_url>/connect` is where every sign-in happens and comes back to; it lists the same services and works on its own, for a browser that has no console.
+Each service a running worker offers is in one of these states on the page, each saying what to do next: **not connected** (a **Connect** button), **needs an app** (the instance has no OAuth app for it yet: the redirect address to register and the form for its client ID and secret), **needs a key** (a key service with no site to ask for takes its key on the page, through the console's secrets field, and links it with `connect::accounts::link`), **connected**, and **needs sign-in** (with why, and **Reconnect**). With nothing offered, the page says to start a worker that registers a service.
+
+The console never sees a token: it reads the lists (services, accounts, and which suites need an app) and asks `connect::accounts::sign-in` for a link. A service that takes an API key, or asks for the account's own site, opens its part of the sign-in page, which asks for the key's reference or the site. `<public_url>/connect` is where every sign-in happens and comes back to; it lists the same services and works on its own, for a browser that has no console.
 
 An account that lacks a service of its suite shows **Turn on Drive**: one click, and the service asks only for what Drive adds. For a service that takes an API key, the person names where the key is kept (`secret://NOTES_KEY`) and presses **Link Notes key**; connect checks the key with the service before it keeps the account.
 
@@ -85,7 +87,7 @@ Two rules keep names honest, per suite. Signing in again under an existing name 
 | `connect::services::register` | A service worker declaring its service. Its id belongs to one worker for good (see Who owns a service); another worker's registration is refused |
 | `connect::services::remove` | For whoever runs the engine: forget the description of a service no worker serves. Its owner and accounts stay; what it delivered is taken back |
 | `connect::web-sessions::session` | For the workers in `CONNECT_WEB_SESSION_KEEPERS` only: where a web account's session is kept. Refuses any other caller (`NotAKeeper`), a site no `web_session` service uses (`UnknownService`) and an account connect does not keep (`AccountNotFound`) |
-| `connect::clients::list`, `connect::clients::set` | For whoever runs the engine: which suites need an OAuth app, and giving one |
+| `connect::clients::list`, `connect::clients::set` | For whoever runs the engine: which suites need an OAuth app, and giving one (the Accounts page does both, the secret by reference) |
 
 `connect::pages::*` are the pages under `/connect`, served through iii's `http` worker (`/connect/marker` answers a random value made at start, by which connect recognises the http worker serving it), `connect::tokens::on-store-changed` is how the token store tells connect that a secret changed, and an internal function hands the console the Accounts page's files.
 
@@ -159,7 +161,11 @@ What works today, and what waits:
 
 ## Setting up a suite that needs an OAuth app
 
-Some services let an app register itself (Todoist): nothing to set up. Others, Google among them, need an OAuth app that whoever runs the engine registers once. After that everyone on the engine connects with one click and never sees a client id. Until then the page says that nobody can sign in yet, and `connect::clients::list` lists the suite as `needed` with the redirect address to register.
+Some services let an app register itself (Todoist): nothing to set up. Others, Google among them, need an OAuth app that whoever runs the engine registers once. After that everyone on the engine connects with one click and never sees a client id. Until then the suite shows **Needs an app** on the Accounts page, and `connect::clients::list` lists it as `needed` with the redirect address to register.
+
+**On the Accounts page.** The suite shows the exact redirect address to register, and a form for the app's client ID and secret (and the site, for a service whose apps are per site). The secret goes into the console's own secrets field, which keeps it in iii's secrets worker with `connect` as its only reader and hands the page `secret://<SUITE>_CLIENT_SECRET`; the page passes that reference, never the value, to `connect::clients::set`. In a console without that field the page asks for the reference itself, as in step 2 below. A suite whose app registers itself (Todoist) shows none of this.
+
+**From the command line:**
 
 1. Register an app at the service with `<public_url>/connect/callback` as its redirect address. `connect::clients::list` shows the exact address.
 2. Put its client secret in the token store under a name of your own, with `connect` as its reader, such as `secrets::set` `{"name":"GOOGLE_CLIENT_SECRET","value":"…","consumers":["connect"]}`. Names starting with `connect.` are sign-ins and are refused.

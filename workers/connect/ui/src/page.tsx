@@ -24,8 +24,11 @@ import { Plug } from "lucide-react";
 import { useCallback, useMemo } from "react";
 import type { ReactNode } from "react";
 
+import type { SecretField } from "./give.tsx";
 import type { Opener } from "./sign-in-tab.ts";
 import {
+  linkKeyHere,
+  saveApp,
   announcement as said,
   problems as suiteProblems,
   shown,
@@ -33,7 +36,7 @@ import {
   waitState,
 } from "./state.ts";
 import { SuiteView } from "./suite-view.tsx";
-import type { Start } from "./suite-view.tsx";
+import type { Give, Start } from "./suite-view.tsx";
 import { suitesOf } from "./suites.ts";
 import type { Snapshot, SuiteRow } from "./suites.ts";
 import type { Waiting } from "./waiting.ts";
@@ -52,6 +55,7 @@ const Body = ({
   refresh,
   waiting,
   problems,
+  give,
   onStart,
   onStopWaiting,
 }: {
@@ -60,11 +64,13 @@ const Body = ({
   refresh: () => void;
   waiting: readonly Waiting[];
   problems: Readonly<Record<string, string>>;
+  give: Give;
   onStart: Start;
   onStopWaiting: (suite: SuiteRow) => void;
 }): ReactNode => {
   const suites = useMemo(
-    () => (data === null ? [] : suitesOf(data.services, data.accounts)),
+    () =>
+      data === null ? [] : suitesOf(data.services, data.accounts, data.clients),
     [data]
   );
   if (data === null && error !== null) {
@@ -93,7 +99,7 @@ const Body = ({
   if (suites.length === 0) {
     return (
       <EmptyState
-        description="No running worker offers a service to connect. Start a service worker, such as todoist, and it shows here."
+        description="Start a worker that registers a service, such as todoist, and it shows here."
         icon={Plug}
         title="Nothing to connect yet"
       />
@@ -126,6 +132,7 @@ const Body = ({
       )}
       {suites.map((suite) => (
         <SuiteView
+          give={give}
           key={suite.id}
           onStart={onStart}
           onStopWaiting={onStopWaiting}
@@ -138,13 +145,33 @@ const Body = ({
   );
 };
 
-export const AccountsPage = ({ onRequestClose }: PageRenderProps) => {
+export const AccountsPage = ({
+  onRequestClose,
+  secretField,
+}: PageRenderProps & {
+  /** The console's secrets field (host.components.SecretKeyField), when it has one. */
+  secretField?: SecretField;
+}) => {
   const { data, error } = useAtomValue(shown);
   const refresh = useAtomRefresh(shown);
   const [{ waiting }, dispatch] = useAtom(waitState);
   const problems = useAtomValue(suiteProblems);
   const announcement = useAtomValue(said);
   const start = useAtomSet(startSignIn);
+  const save = useAtomSet(saveApp);
+  const link = useAtomSet(linkKeyHere);
+  const give = useMemo<Give>(
+    () => ({
+      field: secretField,
+      linkKey: (suite, key) => {
+        link({ ...key, service: suite.keyHere?.service ?? suite.id, suite });
+      },
+      saveApp: (suite, app) => {
+        save({ ...app, suite });
+      },
+    }),
+    [link, save, secretField]
+  );
 
   const onStart = useCallback<Start>(
     (suite, action) => {
@@ -174,6 +201,7 @@ export const AccountsPage = ({ onRequestClose }: PageRenderProps) => {
             data={data}
             error={error}
             onStart={onStart}
+            give={give}
             onStopWaiting={onStopWaiting}
             problems={problems}
             refresh={refresh}

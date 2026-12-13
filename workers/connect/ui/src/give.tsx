@@ -1,0 +1,240 @@
+// What a suite still needs before anyone can connect it, given on the page: the OAuth app the
+// instance has not been given, or a key service's key. A secret goes through the console's own
+// secrets field (host.components.SecretKeyField), which keeps it in iii's secrets worker for connect
+// and hands this page only its secret://NAME reference; the page never holds the value.
+import { Button, Input } from "@iii-dev/console-ui";
+import type { SecretKeyFieldProps } from "@iii-dev/console-ui";
+import { useId, useState } from "react";
+import type { ComponentType, SubmitEvent } from "react";
+
+import { secretName, tidyName } from "./suites.ts";
+import type { Mutable, SuiteRow } from "./suites.ts";
+
+/** The console's secrets field, when this console has one (older ones do not). */
+export type SecretField = ComponentType<SecretKeyFieldProps> | undefined;
+
+/** Who may read a secret given here: connect alone. */
+const READERS: readonly string[] = ["connect"];
+
+const REFERENCE = /^secret:\/\/\S+$/u;
+
+/** The secret's reference: from the console's field, or typed as secret://NAME where it has none. */
+const SecretInput = ({
+  field: Field,
+  id,
+  label,
+  name,
+  value,
+  onChange,
+}: {
+  field: SecretField;
+  id: string;
+  label: string;
+  name: string;
+  value: string | undefined;
+  onChange: (next: string | undefined) => void;
+}) => {
+  if (Field !== undefined) {
+    return (
+      <Field
+        consumers={READERS}
+        label={label}
+        name={name}
+        onChange={onChange}
+        value={value}
+      />
+    );
+  }
+  return (
+    <>
+      <label className="connect-ui-label" htmlFor={id}>
+        {label}, as secret://NAME
+      </label>
+      <Input
+        id={id}
+        onChange={(next) => {
+          onChange(next === "" ? undefined : next);
+        }}
+        placeholder={`secret://${name}`}
+        value={value ?? ""}
+      />
+      <p className="connect-ui-quiet">
+        Keep it in iii&rsquo;s secrets worker, readable by connect, and give its
+        name here.
+      </p>
+    </>
+  );
+};
+
+/** What the app form takes, the secret as its reference. */
+export interface AppInput {
+  readonly clientId: string;
+  readonly secret?: string;
+  readonly site?: string;
+}
+
+/** Why the app form cannot be saved as it is, if it cannot. */
+const whyNotApp = (
+  clientId: string,
+  secret: string | undefined,
+  site: string | undefined
+) => {
+  if (clientId === "") {
+    return "Give the app's client ID.";
+  }
+  if (secret !== undefined && !REFERENCE.test(secret)) {
+    return "Give the secret as secret://NAME.";
+  }
+  return site === "" ? "Give the site the app was registered at." : null;
+};
+
+/** A suite nobody can sign in to until the instance has its OAuth app: where to register it, and the form. */
+export const AppNeeded = ({
+  suite,
+  field,
+  onSave,
+}: {
+  suite: SuiteRow;
+  field: SecretField;
+  onSave: (given: AppInput) => void;
+}) => {
+  const [clientId, setClientId] = useState("");
+  const [secret, setSecret] = useState<string | undefined>(undefined);
+  const [site, setSite] = useState("");
+  const [problem, setProblem] = useState<string | null>(null);
+  const id = useId();
+  const needs = suite.needsApp;
+  if (needs === undefined) {
+    return null;
+  }
+  const submit = (event: SubmitEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const given = needs.site === undefined ? undefined : site.trim();
+    const why = whyNotApp(clientId.trim(), secret, given);
+    setProblem(why);
+    if (why !== null) {
+      return;
+    }
+    const app: Mutable<AppInput> = {
+      clientId: clientId.trim(),
+    };
+    if (secret !== undefined) {
+      app.secret = secret;
+    }
+    if (given !== undefined) {
+      app.site = given;
+    }
+    onSave(app);
+    setClientId("");
+    setSecret(undefined);
+  };
+  return (
+    <form className="connect-ui-give" onSubmit={submit}>
+      <p className="connect-ui-give-why">
+        Nobody can connect {suite.name} until this instance has its OAuth app.
+        Register one at {suite.name} with this redirect address, then give its
+        client ID and secret here.
+      </p>
+      <code className="connect-ui-redirect">{needs.redirect}</code>
+      <label className="connect-ui-label" htmlFor={`${id}-client`}>
+        Client ID
+      </label>
+      <Input
+        id={`${id}-client`}
+        onChange={setClientId}
+        placeholder="The app's client ID"
+        value={clientId}
+      />
+      {needs.site !== undefined && (
+        <>
+          <label className="connect-ui-label" htmlFor={`${id}-site`}>
+            {needs.site}
+          </label>
+          <Input id={`${id}-site`} onChange={setSite} value={site} />
+        </>
+      )}
+      <SecretInput
+        field={field}
+        id={`${id}-secret`}
+        label="Client secret"
+        name={secretName(suite.id, "client_secret")}
+        onChange={setSecret}
+        value={secret}
+      />
+      <div className="connect-ui-add-row">
+        <Button size="sm" type="submit" variant="primary">
+          Save the app
+        </Button>
+      </div>
+      {problem !== null && (
+        <p className="connect-ui-error" role="alert">
+          {problem}
+        </p>
+      )}
+    </form>
+  );
+};
+
+/** What the key form takes, the key as its reference. */
+export interface KeyInput {
+  readonly account: string;
+  readonly secret: string;
+}
+
+/** A key service's first key, given here: a name for the account and the key's reference. */
+export const KeyForm = ({
+  suite,
+  field,
+  onLink,
+}: {
+  suite: SuiteRow;
+  field: SecretField;
+  onLink: (given: KeyInput) => void;
+}) => {
+  const [name, setName] = useState("main");
+  const [secret, setSecret] = useState<string | undefined>(undefined);
+  const [problem, setProblem] = useState<string | null>(null);
+  const id = useId();
+  const account = tidyName(name);
+  const submit = (event: SubmitEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    let why: string | null = null;
+    if (account === "") {
+      why = "Give it a name, such as main or work.";
+    } else if (secret === undefined || !REFERENCE.test(secret)) {
+      why = `Give the ${suite.name} key.`;
+    }
+    setProblem(why);
+    if (why !== null || secret === undefined) {
+      return;
+    }
+    onLink({ account, secret });
+    setSecret(undefined);
+  };
+  return (
+    <form className="connect-ui-give" onSubmit={submit}>
+      <label className="connect-ui-label" htmlFor={`${id}-name`}>
+        A name for this account
+      </label>
+      <Input id={`${id}-name`} onChange={setName} value={name} />
+      <SecretInput
+        field={field}
+        id={`${id}-secret`}
+        label={`${suite.name} key`}
+        name={secretName(suite.keyHere?.service ?? suite.id, account, "key")}
+        onChange={setSecret}
+        value={secret}
+      />
+      <div className="connect-ui-add-row">
+        <Button size="sm" type="submit" variant="primary">
+          Connect {suite.name}
+        </Button>
+      </div>
+      {problem !== null && (
+        <p className="connect-ui-error" role="alert">
+          {problem}
+        </p>
+      )}
+    </form>
+  );
+};

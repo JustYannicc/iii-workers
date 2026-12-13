@@ -5,7 +5,7 @@ import { test } from "node:test";
 
 import type { AccountEvent } from "../src/contracts.ts";
 import { sample } from "../ui/fixtures/sample.ts";
-import { suitesOf, tidyName } from "../ui/src/suites.ts";
+import { secretName, suitesOf, tidyName } from "../ui/src/suites.ts";
 import type { Account, SuiteRow } from "../ui/src/suites.ts";
 import {
   accountOf,
@@ -132,6 +132,32 @@ await test("a site used through its own pages connects and reconnects like a sig
     kind: "sign-in",
   });
   assert.equal(web[0]?.canName, true);
+});
+
+await test("a suite needs an app only while the instance has none for it; a key is given here when nothing else is asked", () => {
+  const withApps = suitesOf(sample.services, sample.accounts, sample.clients);
+  const of = (id: string) => withApps.find((each) => each.id === id);
+  // Zendesk's app is per site: where to register it, and that the site is asked for.
+  assert.deepEqual(of("zendesk")?.needsApp, {
+    redirect: "https://engine.example.com:3111/connect/callback",
+    site: "Your Zendesk subdomain",
+  });
+  // Google has its app; Todoist registers its own.
+  assert.equal(of("google")?.needsApp, undefined);
+  assert.equal(of("todoist")?.needsApp, undefined);
+  // A key service with no site takes its key here; a sign-in never does.
+  assert.deepEqual(of("notes")?.keyHere, { service: "notes" });
+  assert.equal(of("zendesk")?.keyHere, undefined);
+  assert.equal(of("google")?.keyHere, undefined);
+});
+
+await test("a secret given on the page is named as the console's secrets field takes names", () => {
+  assert.equal(secretName("google", "client_secret"), "GOOGLE_CLIENT_SECRET");
+  assert.equal(
+    secretName("google-drive", "main", "key"),
+    "GOOGLE_DRIVE_MAIN_KEY"
+  );
+  assert.equal(secretName("notes", "work-2", "key"), "NOTES_WORK_2_KEY");
 });
 
 await test("a name is tidied the way connect tidies it", () => {

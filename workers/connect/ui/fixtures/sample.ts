@@ -5,6 +5,30 @@ import type { Snapshot } from "../src/suites.ts";
 const BASE = "https://engine.example.com:3111";
 
 export const sample: Snapshot = {
+  clients: [
+    {
+      client_id: "google-app",
+      name: "Google",
+      redirect_uri: `${BASE}/connect/callback`,
+      services: ["gmail", "google-drive"],
+      state: "set",
+      suite: "google",
+    },
+    {
+      name: "Todoist",
+      redirect_uri: `${BASE}/connect/callback`,
+      services: ["todoist"],
+      state: "registers_itself",
+      suite: "todoist",
+    },
+    {
+      name: "Zendesk",
+      redirect_uri: `${BASE}/connect/callback`,
+      services: ["zendesk"],
+      state: "needed",
+      suite: "zendesk",
+    },
+  ],
   accounts: [
     {
       account: "work",
