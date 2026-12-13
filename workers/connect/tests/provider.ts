@@ -387,6 +387,43 @@ export const startProvider = async (): Promise<Provider> => {
     "/api/mint": (_request, response) => {
       json(response, 201, { id: "t-1", token: "minted-secret-0123456789" });
     },
+    // The same, with the token as an object, not a text.
+    "/api/mint-object": (_request, response) => {
+      json(response, 201, {
+        id: "t-2",
+        token: { secret: "minted-secret-0123456789" },
+      });
+    },
+    // The same, as plain text rather than JSON.
+    "/api/mint-text": (_request, response) => {
+      response
+        .writeHead(201, { "content-type": "text/plain" })
+        .end("token=minted-secret-0123456789");
+    },
+    // The JSON that arrived, written back with every character past ASCII as a \u escape, as
+    // some APIs write JSON.
+    "/api/reflect": async (request, response) => {
+      request.setEncoding("utf-8");
+      let received = "";
+      for await (const chunk of request) {
+        received += String(chunk);
+      }
+      // Each UTF-16 unit of a character past ASCII, read from its UTF-16 bytes.
+      const ascii = received.replaceAll(/[\u{80}-\u{10FFFF}]/gv, (char) => {
+        const bytes = Buffer.from(char, "utf16le");
+        return Array.from(
+          { length: bytes.length / 2 },
+          (_, unit) =>
+            `\\u${bytes
+              .readUInt16LE(unit * 2)
+              .toString(16)
+              .padStart(4, "0")}`
+        ).join("");
+      });
+      response
+        .writeHead(200, { "content-type": "application/json" })
+        .end(ascii);
+    },
     // What arrived, as bytes: its type, length and a digest.
     "/api/upload": async (request, response) => {
       const chunks: Buffer[] = [];

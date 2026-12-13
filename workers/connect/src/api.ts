@@ -66,7 +66,8 @@ const PASSED =
 export const passedOn = (
   service: Service,
   headers: Readonly<Record<string, string>>,
-  secrets: readonly Redacted.Redacted[]
+  secrets: readonly Redacted.Redacted[],
+  inputs: readonly Redacted.Redacted[] = []
 ) => {
   const declared = passedNames(service);
   return Object.fromEntries(
@@ -77,7 +78,9 @@ export const passedOn = (
       )
       .map(([name, value]) => [
         name,
-        scrubAll(Buffer.from(value, "latin1"), secrets).toString("latin1"),
+        scrubAll(Buffer.from(value, "latin1"), secrets, inputs).toString(
+          "latin1"
+        ),
       ])
   );
 };
@@ -469,10 +472,83 @@ const follow = Effect.fnUntraced(function* follow(
   return { at, carried, response };
 });
 
+// UTF-16: a code point past the basic plane is written as two units, high then low.
+const LAST_BASIC = 0xff_ff;
+const PAST_BASIC = 0x1_00_00;
+const SURROGATE_SPAN = 0x4_00;
+const HIGH_SURROGATE = 0xd8_00;
+const LOW_SURROGATE = 0xdc_00;
+
 /**
- * An answer with the credential blanked out wherever the service echoed it, as it is or
- * URL-encoded. Done on the bytes, so it holds for a file as much as for text: latin1 maps every
- * byte to one character and back.
+ * Each character past ASCII as JSON \\u escapes, one per UTF-16 unit (a pair for one past the
+ * basic plane), its hex in capitals when `upper`.
+ */
+const escapedPastAscii = (json: string, upper: boolean) =>
+  json.replaceAll(/[\u{80}-\u{10FFFF}]/gv, (char) => {
+    const point = char.codePointAt(0) ?? 0;
+    const units =
+      point > LAST_BASIC
+        ? [
+            HIGH_SURROGATE + Math.floor((point - PAST_BASIC) / SURROGATE_SPAN),
+            LOW_SURROGATE + ((point - PAST_BASIC) % SURROGATE_SPAN),
+          ]
+        : [point];
+    return units
+      .map((unit) => {
+        const hex = unit.toString(16).padStart(4, "0");
+        return `\\u${upper ? hex.toUpperCase() : hex}`;
+      })
+      .join("");
+  });
+
+/**
+ * A value as a JSON string may write it, without its quotes: as JSON.stringify does, with every
+ * character past ASCII escaped (either case of hex), and with / escaped.
+ */
+const jsonForms = (value: string): readonly string[] => {
+  const plain = JSON.stringify(value).slice(1, -1);
+  return [
+    plain,
+    escapedPastAscii(plain, false),
+    escapedPastAscii(plain, true),
+    plain.replaceAll("/", "\\/"),
+  ];
+};
+
+/**
+ * Every way an answer may hold `value`: as it is, URL-encoded, form-encoded, and as a JSON string
+ * writes it. Longest first, so a form that holds another is blanked whole.
+ */
+const formsOf = (value: string): readonly string[] =>
+  [
+    ...new Set([
+      value,
+      encodeURIComponent(value),
+      new URLSearchParams({ v: value }).toString().slice(2),
+      ...jsonForms(value),
+    ]),
+  ].toSorted((a, b) => b.length - a.length);
+
+/** Each form blanked in the bytes, on latin1 so a file holds it as much as text. */
+const blanked = (bytes: Buffer, forms: readonly string[]): Buffer => {
+  const latin = forms.map((form) =>
+    Buffer.from(form, "utf-8").toString("latin1")
+  );
+  const text = bytes.toString("latin1");
+  if (!latin.some((form) => text.includes(form))) {
+    return bytes;
+  }
+  let scrubbed = text;
+  for (const form of latin) {
+    scrubbed = scrubbed.replaceAll(form, "[withheld]");
+  }
+  return Buffer.from(scrubbed, "latin1");
+};
+
+/**
+ * An answer with the credential blanked out wherever the service echoed it, in any form formsOf
+ * names. Done on the bytes, so it holds for a file as much as for text: latin1 maps every byte to
+ * one character and back.
  */
 const scrubBytes = (bytes: Buffer, token: Redacted.Redacted): Buffer => {
   const value = Redacted.value(token);
@@ -481,32 +557,27 @@ const scrubBytes = (bytes: Buffer, token: Redacted.Redacted): Buffer => {
     // Too short to be told from ordinary bytes; no real credential is.
     (part) => part.length >= 8
   );
-  const forms = parts
-    .flatMap((part) => [
-      part,
-      encodeURIComponent(part),
-      new URLSearchParams({ v: part }).toString().slice(2),
-    ])
-    .map((form) => Buffer.from(form, "utf-8").toString("latin1"));
-  const text = bytes.toString("latin1");
-  if (!forms.some((form) => text.includes(form))) {
-    return bytes;
-  }
-  let scrubbed = text;
-  for (const form of forms) {
-    scrubbed = scrubbed.replaceAll(form, "[withheld]");
-  }
-  return Buffer.from(scrubbed, "latin1");
+  return blanked(bytes, parts.flatMap(formsOf));
 };
 
-/** Every one of these credentials blanked, each as scrubBytes blanks one. */
+/**
+ * Every one of these credentials blanked, each as scrubBytes blanks one, and every input a person
+ * gave blanked whatever its length: a short password is still theirs. An empty one holds nothing.
+ */
 export const scrubAll = (
   bytes: Buffer,
-  secrets: readonly Redacted.Redacted[]
+  secrets: readonly Redacted.Redacted[],
+  inputs: readonly Redacted.Redacted[] = []
 ): Buffer => {
   let scrubbed = bytes;
   for (const secret of secrets) {
     scrubbed = scrubBytes(scrubbed, secret);
+  }
+  for (const input of inputs) {
+    const value = Redacted.value(input);
+    if (value !== "") {
+      scrubbed = blanked(scrubbed, formsOf(value));
+    }
   }
   return scrubbed;
 };
@@ -691,7 +762,7 @@ export const send = Effect.fn("connect.send")(function* send(
   /** Secrets filled into the request beside the token: blanked in the answer, and no redirect. */
   filled: readonly Redacted.Redacted[] = []
 ) {
-  const secrets = [token, ...filled];
+  const secrets = [token];
   const client = yield* HttpClient.HttpClient;
   const url = yield* urlOf(service, request);
   const sent = yield* protocolHeaders(service, request);
@@ -735,7 +806,8 @@ export const send = Effect.fn("connect.send")(function* send(
     }
     const bytes = scrubAll(
       yield* readCapped(response, most, tooLarge),
-      secrets
+      secrets,
+      filled
     );
     const read = answerOf(
       service,
@@ -749,7 +821,7 @@ export const send = Effect.fn("connect.send")(function* send(
           ? (read.rewritten ?? bytes).toString("base64")
           : read.body,
       content_type: type,
-      headers: passedOn(service, response.headers, secrets),
+      headers: passedOn(service, response.headers, secrets, filled),
       // A refusal from a host that never saw the credential says nothing about it.
       credentialed: carried,
       status: statusOf(service, read.judged, response.status),

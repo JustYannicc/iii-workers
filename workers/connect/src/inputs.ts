@@ -1,22 +1,23 @@
 // A person's secrets a service's requests may carry (inputs), and those an answer hands back
-// (captures). A service declares each input and the paths it may go to; the person gives it on
-// the Accounts page, and connect keeps it for itself alone under a name it derives. A request
-// names an input, {"$input": name}, never a secret, and connect fills it in just before sending.
+// (captures). A service declares each input, the paths it may go to and the exact places in each
+// body it fills (JSON pointers); the person gives it on the Accounts page, and connect keeps it for
+// itself alone under a name it derives. A request names an input, {"$input": name}, never a
+// secret, and connect fills it in just before sending, only where the input says it goes: a marker
+// anywhere else, such as inside free-form data a caller passed, is refused unsent.
 import { Effect, Option, Redacted, Schema } from "effect";
 
 import { updateAccount } from "./accounts.ts";
 import type { AccountRecord } from "./accounts.ts";
 import { DEFAULT_INPUT_BYTES, RequestRefused } from "./contracts.ts";
 import type { Service, ServiceInput } from "./contracts.ts";
-import { sharedBeyondConnect, TokenStore } from "./token-store.ts";
+import { inputSecret } from "./input-names.ts";
+import {
+  sharedBeyondConnect,
+  TokenStore,
+  TokenStoreFailed,
+} from "./token-store.ts";
 
-/** Where an account's input is kept: SERVICE_ACCOUNT_INPUT_NAME, as the console names secrets. */
-export const inputSecret = (service: string, account: string, input: string) =>
-  [service, account, "input", input]
-    .join("_")
-    .toUpperCase()
-    .replaceAll(/[^A-Z0-9]+/gu, "_")
-    .replaceAll(/^_+|_+$/gu, "");
+export { inputSecret } from "./input-names.ts";
 
 /** How an account records a given input: the service it belongs to and its name, service:name. */
 export const givenKey = (service: string, input: string) =>
@@ -42,25 +43,65 @@ const markerName = (value: Json | undefined): string | undefined =>
 /** The marker that stands for an input in a body or an answer. */
 export const marker = (name: string): Json => ({ $input: name });
 
-/** The names of the inputs a body names, each once. */
-export const namedInputs = (body: Json | undefined): readonly string[] => {
-  const found = new Set<string>();
-  const walk = (value: Json | undefined): void => {
+/** A marker in a body, and where it stands as a JSON pointer ("" for the whole body). */
+interface Placed {
+  readonly name: string;
+  readonly pointer: string;
+}
+
+/** One key or index as a JSON pointer writes it (RFC 6901): ~ as ~0, / as ~1. */
+const token = (key: string) => key.replaceAll("~", "~0").replaceAll("/", "~1");
+
+/** Every marker a body holds, each with the pointer it stands at. */
+const placedInputs = (body: Json | undefined): readonly Placed[] => {
+  const found: Placed[] = [];
+  const walk = (value: Json | undefined, pointer: string): void => {
     const named = markerName(value);
     if (named !== undefined) {
-      found.add(named);
+      found.push({ name: named, pointer });
     } else if (isList(value)) {
-      for (const item of value) {
-        walk(item);
+      for (const [index, item] of value.entries()) {
+        walk(item, `${pointer}/${index}`);
       }
     } else if (isObject(value)) {
-      for (const item of Object.values(value)) {
-        walk(item);
+      for (const [key, item] of Object.entries(value)) {
+        walk(item, `${pointer}/${token(key)}`);
       }
     }
   };
-  walk(body);
-  return [...found];
+  walk(body, "");
+  return found;
+};
+
+/** The names of the inputs a body names, each once. */
+export const namedInputs = (body: Json | undefined): readonly string[] => [
+  ...new Set(placedInputs(body).map(({ name }) => name)),
+];
+
+/**
+ * Why a body's markers cannot be filled for a request to `path`, if they cannot: each must name a
+ * declared input and stand at one of the pointers that input fills at that path. A marker anywhere
+ * else is data a caller passed (free-form fields included), never filled.
+ */
+export const whyNotPlaced = (
+  service: Service,
+  path: string,
+  body: Json | undefined
+): string | undefined => {
+  for (const { name, pointer } of placedInputs(body)) {
+    const input = (service.api.inputs ?? []).find((each) => each.name === name);
+    if (input === undefined) {
+      return `it declares no input ${name}`;
+    }
+    const fill = input.fills.find((each) => each.path === path);
+    if (fill === undefined) {
+      return `the input ${name} does not go to ${path}`;
+    }
+    if (!fill.pointers.includes(pointer)) {
+      return `the input ${name} goes only at ${fill.pointers.join(", ")} in the body of a request to ${path}, not at ${pointer === "" ? "the whole body" : pointer}`;
+    }
+  }
+  return undefined;
 };
 
 /** The body with every marker of `values` replaced by its value. */
@@ -106,19 +147,15 @@ export interface Filled<R> {
 const refuse = (service: Service, reason: string) =>
   new RequestRefused({ reason: `${service.name}: ${reason}` });
 
-/** One input's value, or the refusal: declared, at this path, given, still connect's alone. */
+/** One input's value, or the refusal: declared, given, still connect's alone. */
 const valueOf = Effect.fnUntraced(function* valueOf(
   service: Service,
   record: AccountRecord,
-  path: string,
   name: string
 ) {
   const input = (service.api.inputs ?? []).find((each) => each.name === name);
   if (input === undefined) {
     return yield* refuse(service, `it declares no input ${name}`);
-  }
-  if (!input.paths.includes(path)) {
-    return yield* refuse(service, `the input ${name} does not go to ${path}`);
   }
   const absent = refuse(
     service,
@@ -152,8 +189,9 @@ const valueOf = Effect.fnUntraced(function* valueOf(
 
 /**
  * Fills the inputs a request's body names, or refuses before anything is read or sent: an input
- * the service does not declare, a path that is not one of its templates, one the account has not
- * given, or whose secret another worker may read now.
+ * the service does not declare, a path that is not one of its templates, a marker standing where
+ * its input does not fill, one the account has not given, or whose secret another worker may read
+ * now.
  */
 export const fillInputs = Effect.fnUntraced(function* fillInputs<
   R extends {
@@ -181,10 +219,14 @@ export const fillInputs = Effect.fnUntraced(function* fillInputs<
   if (request.url !== undefined) {
     return yield* refuse(service, "an input goes only to the service's API");
   }
+  const misplaced = whyNotPlaced(service, request.path, body);
+  if (misplaced !== undefined) {
+    return yield* refuse(service, misplaced);
+  }
   const values = new Map<string, string>();
   const once: string[] = [];
   for (const name of names) {
-    const value = yield* valueOf(service, record, request.path, name);
+    const value = yield* valueOf(service, record, name);
     values.set(name, value.text);
     if (value.once) {
       once.push(name);
@@ -229,7 +271,8 @@ const succeeded = (status: number) =>
 /**
  * After an answer: a declared capture's field is kept as the account's input, connect its only
  * reader, and replaced by the marker; a `once` input carried by a request answered with success is
- * forgotten. Returns the body to pass on.
+ * forgotten. Returns the body to pass on. A successful answer to a capturing path that is not JSON,
+ * or whose field is there but not text, is refused: connect cannot keep it and never passes it back.
  */
 export const afterAnswer = Effect.fnUntraced(function* afterAnswer(
   service: Service,
@@ -256,15 +299,27 @@ export const afterAnswer = Effect.fnUntraced(function* afterAnswer(
   const captures = (service.api.captures ?? []).filter(
     (capture) => capture.path === path
   );
-  let body = Option.getOrUndefined(readJson(answer.body));
-  if (captures.length === 0 || body === undefined) {
+  if (captures.length === 0) {
     return answer.body;
+  }
+  let body = Option.getOrUndefined(readJson(answer.body));
+  if (!(isObject(body) || isList(body))) {
+    return yield* refuse(
+      service,
+      `its answer to ${path} holds a secret connect keeps, and is not JSON: it is withheld`
+    );
   }
   for (const capture of captures) {
     const field = capture.field.split(".");
     const value = fieldAt(body, field);
-    if (!isText(value)) {
+    if (value === undefined) {
       continue;
+    }
+    if (!isText(value)) {
+      return yield* refuse(
+        service,
+        `its answer to ${path} holds ${capture.field} as something other than text, which connect cannot keep: it is withheld`
+      );
     }
     const kept = inputSecret(service.id, record.account, capture.input);
     const before = yield* store
@@ -272,20 +327,65 @@ export const afterAnswer = Effect.fnUntraced(function* afterAnswer(
       .pipe(
         Effect.catchTag("TokenStoreFailed", () => Effect.succeed(Option.none()))
       );
-    yield* store.write(kept, Redacted.make(value), before).pipe(Effect.ignore);
-    yield* updateAccount(record, (current) => ({
-      ...current,
-      inputs: [
-        ...new Set([
-          ...(current.inputs ?? []),
-          givenKey(service.id, capture.input),
-        ]),
-      ],
-    }));
+    const written = yield* store
+      .write(kept, Redacted.make(value), before)
+      .pipe(Effect.catchTag("TokenStoreFailed", () => Effect.succeed(false)));
+    // Recorded as given only once it is kept; the answer has it blanked either way.
+    if (written) {
+      yield* updateAccount(record, (current) => ({
+        ...current,
+        inputs: [
+          ...new Set([
+            ...(current.inputs ?? []),
+            givenKey(service.id, capture.input),
+          ]),
+        ],
+      }));
+    }
     body = withField(body, field, marker(capture.input));
   }
   return body;
 });
+
+/**
+ * A path template an input or capture may name: under the API's address, with no {+name} (a
+ * caller's already-encoded path) and no {name*} (several segments), so the path a request names
+ * is exactly one the service declared.
+ */
+const isOwnPath = (path: string) =>
+  path.startsWith("/") && !/\{\+|\*\}/u.test(path);
+
+/** A JSON pointer (RFC 6901) into a body: not the whole body, ~ only as ~0 or ~1. */
+const isPointer = (pointer: string) =>
+  pointer.startsWith("/") && !/~(?![01])/u.test(pointer);
+
+/** Why one of an input's fills cannot be taken, if it cannot; `seen` holds its paths so far. */
+const whyNotFill =
+  (name: string, base: string, seen: Set<string>) =>
+  ({ path, pointers }: ServiceInput["fills"][number]) => {
+    if (!isOwnPath(path)) {
+      return `the input ${name}'s path ${path} is not a path under ${base} without {+name} or {name*}`;
+    }
+    if (seen.has(path)) {
+      return `the input ${name} names ${path} twice`;
+    }
+    seen.add(path);
+    if (pointers.length === 0) {
+      return `the input ${name} names no place in ${path}'s body it fills`;
+    }
+    const bad = pointers.find((pointer) => !isPointer(pointer));
+    return bad === undefined
+      ? undefined
+      : `the input ${name}'s pointer ${bad} at ${path} is not a JSON pointer into the body, such as /password`;
+  };
+
+/** Why an input's fills cannot be taken, if they cannot: the first fill that cannot. */
+const whyNotFills = (input: ServiceInput, base: string) =>
+  input.fills.length === 0
+    ? `the input ${input.name} names no path it may go to`
+    : input.fills
+        .map(whyNotFill(input.name, base, new Set()))
+        .find((why) => why !== undefined);
 
 /** Why a description's inputs and captures cannot be taken, if they cannot. */
 export const whyNotInputs = ({ api }: Service): string | undefined => {
@@ -295,12 +395,9 @@ export const whyNotInputs = ({ api }: Service): string | undefined => {
       return `api.inputs names ${input.name} twice`;
     }
     names.add(input.name);
-    if (input.paths.length === 0) {
-      return `the input ${input.name} names no path it may go to`;
-    }
-    const bad = input.paths.find((path) => !path.startsWith("/"));
-    if (bad !== undefined) {
-      return `the input ${input.name}'s path ${bad} is not a path under ${api.base_url}`;
+    const why = whyNotFills(input, api.base_url);
+    if (why !== undefined) {
+      return why;
     }
     if (input.max_bytes !== undefined && input.kind !== "file") {
       return `the input ${input.name} is text; max_bytes is for a file`;
@@ -308,7 +405,7 @@ export const whyNotInputs = ({ api }: Service): string | undefined => {
   }
   const capture = (api.captures ?? []).find(
     (each) =>
-      !names.has(each.input) || !each.path.startsWith("/") || each.field === ""
+      !names.has(each.input) || !isOwnPath(each.path) || each.field === ""
   );
   return capture === undefined
     ? undefined
@@ -325,19 +422,45 @@ export const forgetInputs = (record: AccountRecord) =>
   });
 
 /**
- * Moves every input secret of an account to its new name, written for connect alone before the old
- * one goes: never in neither place.
+ * Moves every input secret of an account to its new name: each is written for connect alone under
+ * the new name first, and the old ones go only once every write held. When one does not, the
+ * copies made are taken back and it fails, the old ones untouched: never in neither place.
  */
 export const moveInputs = (record: AccountRecord, to: string) =>
   Effect.gen(function* move() {
     const store = yield* TokenStore;
-    for (const given of record.inputs ?? []) {
-      const from = keptUnder(record.account, given);
-      const value = yield* store.read(from);
-      if (Option.isSome(value)) {
-        const next = keptUnder(to, given);
-        yield* store.write(next, value.value, yield* store.read(next));
-        yield* store.remove(from);
+    const moved: { readonly from: string; readonly next: string }[] = [];
+    const copies = Effect.gen(function* copy() {
+      for (const given of record.inputs ?? []) {
+        const from = keptUnder(record.account, given);
+        const value = yield* store.read(from);
+        if (Option.isSome(value)) {
+          const next = keptUnder(to, given);
+          const written = yield* store.write(
+            next,
+            value.value,
+            yield* store.read(next)
+          );
+          if (!written) {
+            return yield* new TokenStoreFailed({
+              operation: "move an input",
+              reason: `${next} was written meanwhile`,
+            });
+          }
+          moved.push({ from, next });
+        }
       }
+    });
+    yield* copies.pipe(
+      Effect.tapError(() =>
+        Effect.gen(function* takeBack() {
+          for (const { next } of moved) {
+            yield* store.remove(next).pipe(Effect.ignore);
+          }
+        })
+      )
+    );
+    for (const { from } of moved) {
+      yield* store.remove(from).pipe(Effect.ignore);
     }
   });
