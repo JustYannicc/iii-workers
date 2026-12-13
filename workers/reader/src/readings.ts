@@ -83,7 +83,7 @@ export class Readings extends Context.Service<
       options: StartOptions<R>
     ) => Effect.Effect<Started, never, R>;
     /**
-     * Forget a read that failed more than `failedOlderThan` ago, or one that ended well more than
+     * Forget a read that failed at least `failedOlderThan` ago, or one that ended at least
      * `olderThan` ago. A read under way stays.
      */
     readonly forget: (

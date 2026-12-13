@@ -130,7 +130,10 @@ const heading = (done: Done): string => {
  * last fifth, so a paragraph is not cut in two where it need not be.
  */
 export const fitBytes = (text: string, room: number): string => {
-  let cut = text.slice(0, Math.max(0, room));
+  if (room <= 0) {
+    return "";
+  }
+  let cut = text.slice(0, room);
   while (Buffer.byteLength(cut) > room) {
     const over = Buffer.byteLength(cut) - room;
     cut = cut.slice(0, cut.length - Math.max(1, Math.ceil(over / 4)));
@@ -168,10 +171,10 @@ const jsonBytes = (details: ReadDetails) =>
   Buffer.byteLength(JSON.stringify(details));
 
 /**
- * At most this share of `max_bytes` goes to `reader`: past it its warnings are left out of it (the
- * body's heading still has them), and a `reader` that still does not fit `max_bytes` is left out.
- * web counts `reader` against `max_bytes` by the same rule, on a copy that is never larger, so the
- * door's body always fits what web leaves for it and web never cuts it.
+ * At most this share of `max_bytes` goes to `reader` whole: past it its warnings are left out of it
+ * (the body's heading still has them), and a `reader` that then takes more than half is left out.
+ * The body takes the rest. web holds the body to `max_bytes` and gives `reader` what the body
+ * leaves, so the account the door leaves room for comes through, and the body is never cut.
  */
 const READER_SHARE = 4;
 
@@ -181,8 +184,9 @@ const fittedDetails = (done: Done, maxBytes: number) => {
   if (jsonBytes(details) <= maxBytes / READER_SHARE) {
     return details;
   }
+  // Without its warnings it may take half, so the body always has at least the other half.
   const lean = { ...details, warnings: [] };
-  return jsonBytes(lean) <= maxBytes ? lean : undefined;
+  return jsonBytes(lean) <= maxBytes / 2 ? lean : undefined;
 };
 
 /** The room left for the body of an answer of `maxBytes` beside these fields; at least a byte. */
@@ -229,10 +233,17 @@ export const envelopeOf = (done: Done, maxBytes: number): Read => {
   const whole =
     done.next_offset === null &&
     Buffer.byteLength(head) + Buffer.byteLength(done.text) <= room;
-  const body = whole
-    ? `${head}${done.text}`
-    : `${head}${fitBytes(done.text, room - Buffer.byteLength(head) - Buffer.byteLength(TRUNCATED))}${TRUNCATED}`;
-  return { ...fields, body, bytes_truncated: !whole };
+  if (whole) {
+    return { ...fields, body: `${head}${done.text}`, bytes_truncated: false };
+  }
+  const left = room - Buffer.byteLength(head) - Buffer.byteLength(TRUNCATED);
+  // Too little room for the heading and the note: the start of the body as it fits, at least one
+  // character, as web cuts its own.
+  const body =
+    left > 0
+      ? `${head}${fitBytes(done.text, left)}${TRUNCATED}`
+      : byteWindow(`${head}${done.text}`, 0, room, false).part;
+  return { ...fields, body, bytes_truncated: true };
 };
 
 /** A window of a text: its part, and where the text goes on (null at its end). */
@@ -309,7 +320,7 @@ const windowEnvelope = (
 /**
  * What the door says of a first window it could not read, by reason alone: the reason's own words,
  * never the text another worker or tool answered with (a program's error output, a site's words),
- * which goes only into the door's wide event.
+ * which stays on the read's own wide event.
  */
 const FAILED_SAYS: Readonly<Record<Failed["error"], string>> = {
   blocked_address: "The link reaches an address the reader does not open.",
@@ -523,7 +534,15 @@ export const fetchLive = implement(fetch, (input) =>
               .findLast((each) => !each.ok)
               ?.step.startsWith("media::") === true;
           if (failed.reason === "unavailable" && media) {
-            const note = mediaUnread(input.url, failed.message);
+            // The media worker's own words stay on the read's wide event: they can be a program's
+            // error output or the host's network. The note names the setting when that is what
+            // is missing.
+            const note = mediaUnread(
+              input.url,
+              failed.message.includes("MEDIA_CONTAINER_ARGS")
+                ? "its container's network is not held to the internet (MEDIA_CONTAINER_ARGS; see media::status)."
+                : "see media::status for what it is missing."
+            );
             remember(input.url, { note });
             log.set({
               door: { outcome: "media unread", reason: failed.reason },
@@ -540,7 +559,6 @@ export const fetchLive = implement(fetch, (input) =>
             failed.reason === "timeout" ? "timed_out" : failed.reason;
           log.set({
             door: {
-              message: failed.message,
               outcome: "failed",
               reason: failed.reason,
             },

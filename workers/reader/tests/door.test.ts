@@ -541,6 +541,21 @@ test("reader counts against max_bytes: the answer's body and reader fit it, and 
   assert.equal(tiny.reader, undefined);
 });
 
+test("a small max_bytes without offset answers at once, within it", async (t) => {
+  const world = await makeDoorWorld(t, { fetch: article });
+  const url = "https://example.org/a";
+  const answers = await Promise.all(
+    [12, 60, 240].map(
+      async (max_bytes) => await world.askWeb({ max_bytes, url })
+    )
+  );
+  for (const answer of answers) {
+    const read = envelope(answer);
+    assert.equal(read.bytes_truncated, true);
+    assert.ok(read.body.length > 0);
+  }
+});
+
 test("an answer says what the read was under reader", async (t) => {
   const world = await makeDoorWorld(t, { fetch: article });
   const read = envelope(await world.askWeb({ url: "https://example.org/a" }));
