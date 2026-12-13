@@ -35,6 +35,15 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
+This repository includes code from ui-sdk (https://github.com/vercel-labs/ui), Copyright 2026
+Vercel, Inc., used under the Apache License, Version 2.0:
+
+- packages/ui-sdk-effect/upstream/ is ui-sdk's core and the Effect UI adapter the fork
+  https://github.com/Saissaken/ui adds under the same licence, as one commit of that fork has
+  them, unmodified. The licence is
+  packages/ui-sdk-effect/upstream/LICENSE, and packages/ui-sdk-effect/NOTICE says where the files
+  come from.
+
 This repository includes code from shadcn/ui (https://github.com/shadcn-ui/ui), Copyright (c) 2023
 shadcn, used under the MIT License:
 

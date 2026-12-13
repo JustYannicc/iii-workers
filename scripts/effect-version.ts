@@ -1,7 +1,8 @@
 // One Effect version across the repository. `packages/iii-effect` names it (its `effect`
 // dependency); every package pins `effect` and the `@effect/*` packages of that line to it: the
-// workspace's (`packages/*`, `workers/*`) and each example's (`examples/*`), which installs on its
-// own with a lockfile of its own. A branch that started on an older Effect runs this after
+// workspace's (`packages/*`, `workers/*`), each example's (`examples/*`), which installs on its
+// own with a lockfile of its own, and each package that installs on its own the same way (a
+// `pnpm-workspace.yaml` of its own, as `packages/ui-sdk-effect` has) with its folders' packages. A branch that started on an older Effect runs this after
 // rebasing: it rewrites the pins and regenerates every lockfile, which a textual merge of two
 // lockfiles leaves broken.
 // On such a lockfile `pnpm effect-version` first prints pnpm's own `ERR_PNPM_LOCKFILE_MISSING_DEPENDENCY`
@@ -85,18 +86,28 @@ const inFolders = (at: string, parent: string, file: string) =>
         .filter((found) => existsSync(path.join(at, found)))
     : [];
 
-/** Every package.json of the workspace and of the examples, relative to `at`. */
+/** Each package of `packages/` that is a workspace of its own, relative to `at`. */
+const ownWorkspaces = (at: string) =>
+  inFolders(at, "packages", "pnpm-workspace.yaml").map((file) =>
+    path.dirname(file)
+  );
+
+/** Every package.json of the workspace, of the examples and of the packages that install on their own, relative to `at`. */
 export const manifests = (at = root): string[] => [
   "package.json",
   ...["packages", "workers", "examples"].flatMap((parent) =>
     inFolders(at, parent, "package.json")
   ),
+  ...ownWorkspaces(at).flatMap((folder) =>
+    inFolders(at, folder, "package.json")
+  ),
 ];
 
-/** Every lockfile, relative to `at`: the workspace's, then each example's. */
+/** Every lockfile, relative to `at`: the workspace's, then each example's, then each package's that installs on its own. */
 export const lockfiles = (at = root): string[] => [
   "pnpm-lock.yaml",
   ...inFolders(at, "examples", "pnpm-lock.yaml"),
+  ...ownWorkspaces(at).map((folder) => path.join(folder, "pnpm-lock.yaml")),
 ];
 
 /**

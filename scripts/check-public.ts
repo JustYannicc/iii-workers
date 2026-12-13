@@ -22,6 +22,7 @@ import { homedir } from "node:os";
 import path from "node:path";
 
 import { denyRule } from "./public-deny.ts";
+import { checked } from "./public-files.ts";
 import { flaggedLines } from "./public-patterns.ts";
 import type { Source } from "./public-patterns.ts";
 import type { Rule } from "./public-rule.ts";
@@ -99,9 +100,6 @@ const root = (() => {
   }
 })();
 
-// The lockfile holds registry URLs and hashes only.
-const skipped = new Set(["pnpm-lock.yaml"]);
-
 const fileSource = (file: string): Source | undefined => {
   try {
     // Text as UTF-8, so a rule with letters beyond ASCII matches; anything else as latin1, which
@@ -162,7 +160,7 @@ const sources = (args: readonly string[]): Source[] => {
           { encoding: "utf-8" }
         ).split("\0");
   return files
-    .filter((file) => file !== "" && !skipped.has(file))
+    .filter((file) => checked(file))
     .flatMap((file) => fileSource(file) ?? []);
 };
 

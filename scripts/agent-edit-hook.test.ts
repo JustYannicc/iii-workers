@@ -16,9 +16,13 @@ await test("a file the repository's lint covers is linted, absolute or relative"
   assert.equal(lintedPath(root, "README.md"), "README.md");
 });
 
-await test("an example, a file outside the repository, or a payload with no file passes quietly", () => {
+await test("an example, ui-sdk-effect, a file outside the repository, or a payload with no file passes quietly", () => {
   assert.equal(
     lintedPath(root, "/work/iii-workers/examples/shadcn-atoms/lint.config.ts"),
+    undefined
+  );
+  assert.equal(
+    lintedPath(root, "/work/iii-workers/packages/ui-sdk-effect/scripts/pin.ts"),
     undefined
   );
   assert.equal(

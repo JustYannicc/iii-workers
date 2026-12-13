@@ -1,0 +1,28 @@
+{
+  "name": "ui-sdk-effect",
+  "version": "0.0.1",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "lint": "oxlint -c lint.config.ts",
+    "typecheck": "tsc --noEmit -p tsconfig.json && pnpm --filter @ui-sdk/effect --filter ui-sdk-effect-example typecheck",
+    "build": "pnpm --filter @ui-sdk/core --filter @ui-sdk/effect build",
+    "test": "node --test \"tests/*.test.ts\" && pnpm --filter @ui-sdk/effect --filter ui-sdk-effect-example test",
+    "pin": "node scripts/pin.ts"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.4",
+    "effect": "4.2.1",
+    "esbuild": "0.28.2",
+    "oxfmt": "0.80.0",
+    "oxlint": "1.96.0",
+    "oxlint-tsgolint": "7.0.2009",
+    "typescript": "7.0.2",
+    "ultracite": "8.3.2"
+  },
+  "engines": {
+    "node": ">=24.11"
+  },
+  "packageManager": "pnpm@12.26.0"
+}

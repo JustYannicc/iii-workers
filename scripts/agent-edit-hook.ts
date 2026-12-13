@@ -2,7 +2,8 @@
 // hook, `ultracite fix --hook`, run in the checkout the file belongs to, with that checkout's
 // install and config, so a session working in another worktree lints with that worktree's rules.
 // It passes quietly, exit 0, for:
-//   a file outside a git checkout, or under examples/ (which lint themselves) or .claude/;
+//   a file outside a git checkout, or under examples/ or packages/ui-sdk-effect/ (which lint
+//   themselves) or .claude/;
 //   a file git ignores;
 //   a checkout with nothing installed;
 //   a payload it cannot read;
@@ -22,8 +23,8 @@ const Payload = Schema.fromJsonString(
   })
 );
 
-/** Folders the repository's lint leaves to themselves: the examples lint on their own. */
-const LEFT_OUT = ["examples/", ".claude/"];
+/** Folders the repository's lint leaves to themselves: the examples and ui-sdk-effect lint on their own. */
+const LEFT_OUT = ["examples/", "packages/ui-sdk-effect/", ".claude/"];
 
 /** A path with its symbolic links resolved (`/tmp` is `/private/tmp` on macOS), as far as it exists. */
 const real = (file: string): string =>

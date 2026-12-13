@@ -28,9 +28,11 @@ pre-commit:
         - "*.yml"
         - "*.graphql"
         - "*.gql"
-      # The examples install and lint on their own; the repository's lint leaves them out.
+      # The examples and packages/ui-sdk-effect install and lint on their own; the repository's lint
+      # leaves them out, and ui-sdk's pinned files stay as upstream wrote them.
       exclude:
         - "examples/**"
+        - "packages/ui-sdk-effect/**"
       stage_fixed: true
     # This repository is public: refuse a commit that would publish something private, in the
     # staged files only, so the hook stays fast. CI cannot read the private list; this can.
