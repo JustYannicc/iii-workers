@@ -4,7 +4,7 @@
 // such as notify::send's, known by the name the source imported it under and never by a function
 // id written as a string. Pure; worker-contracts.ts resolves the imports to their marks.
 import type { OnBehalf } from "../packages/iii-effect/src/contract.ts";
-import { escape } from "./handler-source.ts";
+import { escape } from "./code-text.ts";
 
 /** The helpers that answer the person's own address, by name. */
 export const RECIPIENT_HELPERS: readonly string[] = ["thePerson", "theOwnChat"];

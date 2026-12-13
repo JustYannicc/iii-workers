@@ -6,7 +6,7 @@ import { pathToFileURL } from "node:url";
 
 import { jsonFormat } from "../packages/iii-effect/src/contract.ts";
 import type { AnySpec, OnBehalf } from "../packages/iii-effect/src/contract.ts";
-import { codeOnly, escape } from "./handler-source.ts";
+import { codeOnly, escape } from "./code-text.ts";
 import type { ActsFor } from "./on-behalf.ts";
 import { importsOf } from "./to-the-person.ts";
 import { isRecord } from "./worker-shape.ts";
