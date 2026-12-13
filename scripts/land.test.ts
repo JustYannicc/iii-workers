@@ -257,3 +257,22 @@ await test("a check re-running after it finished counts as still running", () =>
     ["checks still running on its head: static"]
   );
 });
+
+await test("a job left unexpanded by a cancelled run says nothing about the head", () => {
+  const unexpanded = {
+    completedAt: "2026-12-13T10:00:00Z",
+    conclusion: "CANCELLED",
+    name: `test (\${{ matrix.shard }})`,
+    status: "COMPLETED",
+  };
+  assert.deepEqual(
+    decide({ ...green, checks: [...green.checks, unexpanded] }),
+    {
+      land: true,
+      ontoRed: undefined,
+    }
+  );
+  assert.deepEqual(reasonsOf({ ...green, checks: [unexpanded] }), [
+    "no check has reported on its head yet: wait for CI",
+  ]);
+});
