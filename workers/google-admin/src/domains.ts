@@ -9,7 +9,6 @@ import {
   act,
   all,
   ask,
-  at,
   CUSTOMER,
   Done,
   Failure,
@@ -127,7 +126,11 @@ export const domains = serve(
   ),
   implement(getDomain, (input) =>
     ask(
-      { account: input.account, path: `${DOMAINS}/${at(input.domain)}` },
+      {
+        account: input.account,
+        params: { domain: input.domain },
+        path: `${DOMAINS}/{domain}`,
+      },
       Domain
     )
   ),
@@ -146,7 +149,8 @@ export const domains = serve(
     act({
       account: input.account,
       method: "DELETE",
-      path: `${DOMAINS}/${at(input.domain)}`,
+      params: { domain: input.domain },
+      path: `${DOMAINS}/{domain}`,
     })
   ),
   implement(listDomainAliases, (input) =>
@@ -165,7 +169,11 @@ export const domains = serve(
   ),
   implement(getDomainAlias, (input) =>
     ask(
-      { account: input.account, path: `${ALIASES}/${at(input.alias)}` },
+      {
+        account: input.account,
+        params: { alias: input.alias },
+        path: `${ALIASES}/{alias}`,
+      },
       DomainAlias
     )
   ),
@@ -184,7 +192,8 @@ export const domains = serve(
     act({
       account: input.account,
       method: "DELETE",
-      path: `${ALIASES}/${at(input.alias)}`,
+      params: { alias: input.alias },
+      path: `${ALIASES}/{alias}`,
     })
   )
 );

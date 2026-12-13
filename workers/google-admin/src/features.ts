@@ -7,7 +7,6 @@ import {
   account,
   act,
   ask,
-  at,
   CUSTOMER,
   Done,
   Failure,
@@ -100,7 +99,11 @@ export const features = serve(
   ),
   implement(getFeature, (input) =>
     ask(
-      { account: input.account, path: `${BASE}/${at(input.feature)}` },
+      {
+        account: input.account,
+        params: { feature: input.feature },
+        path: `${BASE}/{feature}`,
+      },
       Feature
     )
   ),
@@ -119,14 +122,16 @@ export const features = serve(
     act({
       account: input.account,
       body: { newName: input.name },
-      path: `${BASE}/${at(input.feature)}/rename`,
+      params: { feature: input.feature },
+      path: `${BASE}/{feature}/rename`,
     })
   ),
   implement(deleteFeature, (input) =>
     act({
       account: input.account,
       method: "DELETE",
-      path: `${BASE}/${at(input.feature)}`,
+      params: { feature: input.feature },
+      path: `${BASE}/{feature}`,
     })
   )
 );

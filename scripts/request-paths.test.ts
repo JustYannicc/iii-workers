@@ -226,3 +226,35 @@ await test("a file that does not parse is a finding, never a pass", () => {
     1
   );
 });
+
+await test("a function a factory returns, and a callback handed to the worker's own function, are followed to their calls", () => {
+  const curried = [
+    'const reader = (schema: unknown) => (request: { path: string }) => service.send({ method: "GET", ...request });',
+    "const readNote = reader(1);",
+  ];
+  const handed = [
+    `const under = (use: (at: { path: string }) => unknown) => use({ path: \`\${ME}/notes\` });`,
+  ];
+  const fixedPaths = valuesInPaths(
+    worker(
+      [
+        ...curried,
+        ...handed,
+        "export const one = implement(spec, () => readNote({ path: ME }));",
+        'export const two = implement(spec, () => under(({ path }) => service.send({ method: "GET", path })));',
+      ].join("\n")
+    )
+  );
+  assert.deepEqual(fixedPaths, []);
+  const valued = valuesInPaths(
+    worker(
+      [
+        ...curried,
+        `const under = (id: string, use: (at: { path: string }) => unknown) => use({ path: \`\${ME}/\${id}\` });`,
+        "export const one = implement(spec, (input) => readNote({ path: input.path }));",
+        'export const two = implement(spec, (input) => under(input.id, ({ path }) => service.send({ method: "GET", path })));',
+      ].join("\n")
+    )
+  );
+  assert.equal(valued.length, 2, valued.join("\n"));
+});

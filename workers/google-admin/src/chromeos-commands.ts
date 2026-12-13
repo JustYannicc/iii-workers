@@ -7,7 +7,6 @@ import { BASE, DeviceId } from "./chromeos.ts";
 import {
   account,
   ask,
-  at,
   Failure,
   optional,
   reads,
@@ -89,7 +88,8 @@ export const chromeosCommands = serve(
           ...(input.payload === undefined ? {} : { payload: input.payload }),
         },
         method: "POST",
-        path: `${BASE}/${at(input.device)}:issueCommand`,
+        params: { device: input.device },
+        path: `${BASE}/{device}:issueCommand`,
       },
       Schema.Struct({ commandId: Schema.String })
     ).pipe(Effect.map((answer) => ({ command_id: answer.commandId })))
@@ -98,7 +98,8 @@ export const chromeosCommands = serve(
     ask(
       {
         account: input.account,
-        path: `${BASE}/${at(input.device)}/commands/${at(input.command_id)}`,
+        params: { device: input.device, command_id: input.command_id },
+        path: `${BASE}/{device}/commands/{command_id}`,
       },
       Command
     )

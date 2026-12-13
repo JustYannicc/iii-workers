@@ -8,7 +8,7 @@ import {
   account,
   act,
   ask,
-  at,
+  below,
   counted,
   DIRECTORY,
   Done,
@@ -23,6 +23,7 @@ import {
   Segment,
   writes,
 } from "./shared.ts";
+import type { Where } from "./shared.ts";
 
 // Google's way of saying "never signed in".
 const NEVER = "1970-01-01T00:00:00.000Z";
@@ -262,12 +263,15 @@ const listUsersLive = implement(listUsers, (input) =>
   })
 );
 
-const one = (path: string) => `${DIRECTORY}/users/${at(path)}`;
+const one = (key: string): Where => ({
+  params: { key },
+  path: `${DIRECTORY}/users/{key}`,
+});
 
 export const users = serve(
   listUsersLive,
   implement(getUser, (input) =>
-    ask({ account: input.account, path: one(input.user) }, GoogleUser).pipe(
+    ask({ account: input.account, ...one(input.user) }, GoogleUser).pipe(
       Effect.map(user)
     )
   ),
@@ -288,30 +292,30 @@ export const users = serve(
         account: input.account,
         body: input.changes,
         method: "PATCH",
-        path: one(input.user),
+        ...one(input.user),
       },
       GoogleUser
     ).pipe(Effect.map(user))
   ),
   implement(deleteUser, (input) =>
-    act({ account: input.account, method: "DELETE", path: one(input.user) })
+    act({ account: input.account, method: "DELETE", ...one(input.user) })
   ),
   implement(undeleteUser, (input) =>
     act({
       account: input.account,
       body: input.org_unit === undefined ? {} : { orgUnitPath: input.org_unit },
-      path: `${one(input.user)}/undelete`,
+      ...below(one(input.user), "/undelete"),
     })
   ),
   implement(makeAdmin, (input) =>
     act({
       account: input.account,
       body: { status: input.admin },
-      path: `${one(input.user)}/makeAdmin`,
+      ...below(one(input.user), "/makeAdmin"),
     })
   ),
   implement(signOut, (input) =>
-    act({ account: input.account, path: `${one(input.user)}/signOut` })
+    act({ account: input.account, ...below(one(input.user), "/signOut") })
   ),
   implement(createGuest, (input) =>
     ask(

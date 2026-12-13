@@ -9,7 +9,6 @@ import {
   act,
   all,
   ask,
-  at,
   CUSTOMER,
   Done,
   Failure,
@@ -189,7 +188,14 @@ export const roles = serve(
     )
   ),
   implement(getRole, (input) =>
-    ask({ account: input.account, path: `${ROLES}/${at(input.role)}` }, Role)
+    ask(
+      {
+        account: input.account,
+        params: { role: input.role },
+        path: `${ROLES}/{role}`,
+      },
+      Role
+    )
   ),
   implement(createRole, (input) =>
     ask(
@@ -208,7 +214,8 @@ export const roles = serve(
         account: input.account,
         body: roleBody(input),
         method: "PATCH",
-        path: `${ROLES}/${at(input.role)}`,
+        params: { role: input.role },
+        path: `${ROLES}/{role}`,
       },
       Role
     )
@@ -217,7 +224,8 @@ export const roles = serve(
     act({
       account: input.account,
       method: "DELETE",
-      path: `${ROLES}/${at(input.role)}`,
+      params: { role: input.role },
+      path: `${ROLES}/{role}`,
     })
   ),
   implement(listPrivileges, (input) =>

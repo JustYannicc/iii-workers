@@ -7,7 +7,6 @@ import {
   account,
   act,
   ask,
-  at,
   CUSTOMER,
   Done,
   Failure,
@@ -144,7 +143,11 @@ export const buildings = serve(
   ),
   implement(getBuilding, (input) =>
     ask(
-      { account: input.account, path: `${BASE}/${at(input.building)}` },
+      {
+        account: input.account,
+        params: { building: input.building },
+        path: `${BASE}/{building}`,
+      },
       Building
     )
   ),
@@ -166,7 +169,8 @@ export const buildings = serve(
         account: input.account,
         body: input.changes,
         method: "PATCH",
-        path: `${BASE}/${at(input.building)}`,
+        params: { building: input.building },
+        path: `${BASE}/{building}`,
         query: { coordinatesSource: input.coordinates_source },
       },
       Building
@@ -176,7 +180,8 @@ export const buildings = serve(
     act({
       account: input.account,
       method: "DELETE",
-      path: `${BASE}/${at(input.building)}`,
+      params: { building: input.building },
+      path: `${BASE}/{building}`,
     })
   )
 );

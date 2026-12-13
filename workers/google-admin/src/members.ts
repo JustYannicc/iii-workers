@@ -8,7 +8,7 @@ import {
   account,
   act,
   ask,
-  at,
+  below,
   counted,
   DIRECTORY,
   Done,
@@ -20,6 +20,7 @@ import {
   reads,
   writes,
 } from "./shared.ts";
+import type { Where } from "./shared.ts";
 
 export const Member = Schema.Struct({
   delivery_settings: Schema.NullOr(Schema.String).annotate({
@@ -167,7 +168,10 @@ export const removeMember = defineFunction({
   output: Done,
 });
 
-const of = (group: string) => `${DIRECTORY}/groups/${at(group)}`;
+const of = (group: string): Where => ({
+  params: { group },
+  path: `${DIRECTORY}/groups/{group}`,
+});
 
 /** A member's settings in Google's names, without the ones left out. */
 const settings = (input: {
@@ -186,7 +190,7 @@ export const members = serve(
       const answer = yield* ask(
         {
           account: input.account,
-          path: `${of(input.group)}/members`,
+          ...below(of(input.group), "/members"),
           query: {
             maxResults: input.limit ?? PAGE,
             pageToken: input.page_token,
@@ -204,7 +208,9 @@ export const members = serve(
     ask(
       {
         account: input.account,
-        path: `${of(input.group)}/members/${at(input.member)}`,
+        ...below(of(input.group), "/members/{member}", {
+          member: input.member,
+        }),
       },
       GoogleMember
     ).pipe(Effect.map(member))
@@ -213,7 +219,9 @@ export const members = serve(
     ask(
       {
         account: input.account,
-        path: `${of(input.group)}/hasMember/${at(input.member)}`,
+        ...below(of(input.group), "/hasMember/{member}", {
+          member: input.member,
+        }),
       },
       Schema.Struct({ isMember: Schema.Boolean })
     ).pipe(Effect.map((answer) => ({ is_member: answer.isMember })))
@@ -224,7 +232,7 @@ export const members = serve(
         account: input.account,
         body: { ...settings(input), email: input.member },
         method: "POST",
-        path: `${of(input.group)}/members`,
+        ...below(of(input.group), "/members"),
       },
       GoogleMember
     ).pipe(Effect.map(member))
@@ -233,9 +241,11 @@ export const members = serve(
   // is read first and its role kept unless a new one is given.
   implement(updateMember, (input) =>
     Effect.gen(function* update() {
-      const path = `${of(input.group)}/members/${at(input.member)}`;
+      const at_ = below(of(input.group), "/members/{member}", {
+        member: input.member,
+      });
       const current = yield* ask(
-        { account: input.account, path },
+        { account: input.account, ...at_ },
         GoogleMember
       );
       const changed = yield* ask(
@@ -249,7 +259,7 @@ export const members = serve(
             }),
           },
           method: "PUT",
-          path,
+          ...at_,
         },
         GoogleMember
       );
@@ -260,7 +270,7 @@ export const members = serve(
     act({
       account: input.account,
       method: "DELETE",
-      path: `${of(input.group)}/members/${at(input.member)}`,
+      ...below(of(input.group), "/members/{member}", { member: input.member }),
     })
   )
 );

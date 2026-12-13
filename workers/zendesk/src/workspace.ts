@@ -26,7 +26,12 @@ export const getUserLive = implement(getUser, ({ account, id }) =>
     const log = yield* EvlogLogger;
     log.set({ zendesk: { user: id } });
     const { user } = yield* service
-      .send({ account, method: "GET", path: `/api/v2/users/${id}.json` })
+      .send({
+        account,
+        method: "GET",
+        params: { id },
+        path: "/api/v2/users/{id}.json",
+      })
       .pipe(service.as(OneUser));
     return userOf(user);
   })
@@ -129,7 +134,8 @@ export const viewTicketsLive = implement(viewTickets, (input) =>
     const log = yield* EvlogLogger;
     const page = yield* ticketPage({
       ...input,
-      path: `/api/v2/views/${input.id}/tickets.json`,
+      params: { id: input.id },
+      path: `/api/v2/views/{id}/tickets.json`,
     });
     log.set({ zendesk: { tickets: page.tickets.length, view: input.id } });
     return page;

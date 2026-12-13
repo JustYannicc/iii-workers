@@ -23,11 +23,12 @@ const read = <A>(
   schema: Schema.Codec<A, unknown>
 ) => service.send({ account, method: "GET", path }).pipe(service.as(schema));
 
+/** Delete one credential by its id, at `path` (a template of `{id}`). */
 const remove = (account: string | undefined, path: string, id: number) =>
   Effect.gen(function* removeOne() {
     const log = yield* EvlogLogger;
     log.set({ zendesk: { removed: id } });
-    yield* service.send({ account, method: "DELETE", path });
+    yield* service.send({ account, method: "DELETE", params: { id }, path });
     return { removed: true };
   });
 
@@ -62,9 +63,10 @@ export const deleteApiTokenLive = implement(deleteApiToken, ({ account, id }) =>
       account,
       body: { api_token: { active: false } },
       method: "PUT",
-      path: `/api/v2/api_tokens/${id}.json`,
+      params: { id },
+      path: `/api/v2/api_tokens/{id}.json`,
     })
-    .pipe(Effect.andThen(remove(account, `/api/v2/api_tokens/${id}.json`, id)))
+    .pipe(Effect.andThen(remove(account, "/api/v2/api_tokens/{id}.json", id)))
 );
 
 const Clients = Schema.Struct({
@@ -101,7 +103,7 @@ export const listOAuthClientsLive = implement(listOAuthClients, ({ account }) =>
 
 export const deleteOAuthClientLive = implement(
   deleteOAuthClient,
-  ({ account, id }) => remove(account, `/api/v2/oauth/clients/${id}.json`, id)
+  ({ account, id }) => remove(account, "/api/v2/oauth/clients/{id}.json", id)
 );
 
 const Tokens = Schema.Struct({
@@ -146,7 +148,7 @@ export const listOAuthTokensLive = implement(
 
 export const revokeOAuthTokenLive = implement(
   revokeOAuthToken,
-  ({ account, id }) => remove(account, `/api/v2/oauth/tokens/${id}.json`, id)
+  ({ account, id }) => remove(account, "/api/v2/oauth/tokens/{id}.json", id)
 );
 
 const OneToken = Schema.Struct({
@@ -171,7 +173,8 @@ export const updateApiTokenLive = implement(updateApiToken, (input) =>
           }),
         },
         method: "PUT",
-        path: `/api/v2/api_tokens/${input.id}.json`,
+        params: { id: input.id },
+        path: `/api/v2/api_tokens/{id}.json`,
       })
       .pipe(service.as(OneToken));
     return {
@@ -205,7 +208,8 @@ export const updateOAuthClientLive = implement(updateOAuthClient, (input) =>
           }),
         },
         method: "PUT",
-        path: `/api/v2/oauth/clients/${input.id}.json`,
+        params: { id: input.id },
+        path: `/api/v2/oauth/clients/{id}.json`,
       })
       .pipe(service.as(OneClient));
     return {

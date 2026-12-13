@@ -8,13 +8,13 @@ import {
   act,
   all,
   ask,
-  at,
   CUSTOMER,
   Done,
   Failure,
   reads,
   writes,
 } from "./shared.ts";
+import type { Where } from "./shared.ts";
 
 export const OrgUnit = Schema.Struct({
   description: Schema.optionalKey(Schema.String),
@@ -109,13 +109,11 @@ export const deleteOrgUnit = defineFunction({
 
 const BASE = `${CUSTOMER}/orgunits`;
 
-/** The unit's address: its path without the leading slash, each segment escaped. */
-const of = (ref: string) =>
-  `${BASE}/${
-    ref.startsWith("id:")
-      ? `id:${at(ref.slice("id:".length))}`
-      : ref.slice(1).split("/").map(at).join("/")
-  }`;
+/** The unit's address: `id:` and its id, or its path without the leading slash, segment by segment. */
+const of = (ref: string): Where =>
+  ref.startsWith("id:")
+    ? { params: { id: ref.slice("id:".length) }, path: `${BASE}/id:{id}` }
+    : { params: { unit: ref.slice(1) }, path: `${BASE}/{unit*}` };
 
 const fields = (input: {
   readonly description?: string;
@@ -145,7 +143,7 @@ export const orgUnits = serve(
     )
   ),
   implement(getOrgUnit, (input) =>
-    ask({ account: input.account, path: of(input.org_unit) }, OrgUnit)
+    ask({ account: input.account, ...of(input.org_unit) }, OrgUnit)
   ),
   implement(createOrgUnit, (input) =>
     ask(
@@ -164,12 +162,12 @@ export const orgUnits = serve(
         account: input.account,
         body: fields(input),
         method: "PATCH",
-        path: of(input.org_unit),
+        ...of(input.org_unit),
       },
       OrgUnit
     )
   ),
   implement(deleteOrgUnit, (input) =>
-    act({ account: input.account, method: "DELETE", path: of(input.org_unit) })
+    act({ account: input.account, method: "DELETE", ...of(input.org_unit) })
   )
 );

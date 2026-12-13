@@ -20,11 +20,28 @@ import {
 } from "./reach.ts";
 import { grafana } from "./service.ts";
 
+const API = "/api/";
+const APIS = "/apis/";
+
+/**
+ * A path the caller gave whole, already encoded, as `{+raw}` after the API's prefix: connect puts
+ * it in byte for byte and records it as `<raw path>`. The contract lets through only these two.
+ */
+const asRaw = (path: string) =>
+  path.startsWith(APIS)
+    ? { params: { raw: path.slice(APIS.length) }, path: `${APIS}{+raw}` }
+    : { params: { raw: path.slice(API.length) }, path: `${API}{+raw}` };
+
 export const apiGetLive = implement(apiGet, ({ account, path, query }) =>
   Effect.gen(function* apiGetHandler() {
     const log = yield* EvlogLogger;
     log.set({ grafana: { path } });
-    const body = yield* grafana.send({ account, method: "GET", path, query });
+    const body = yield* grafana.send({
+      account,
+      method: "GET",
+      ...asRaw(path),
+      query,
+    });
     return { body };
   })
 );
@@ -39,7 +56,7 @@ export const apiSendLive = implement(
         account,
         body,
         method,
-        path,
+        ...asRaw(path),
         query,
       });
       return { body: answer };
@@ -75,15 +92,15 @@ export const renderDashboardLive = implement(renderDashboard, (input) =>
       });
     }
     // The slug after the uid is for people; Grafana finds the dashboard by uid alone.
-    const uid = encodeURIComponent(input.uid);
     const image = yield* grafana.download({
       account: input.account,
       accept: "image/png",
       method: "GET",
+      params: { uid: input.uid },
       path:
         input.panel === undefined
-          ? `/render/d/${uid}/_`
-          : `/render/d-solo/${uid}/_`,
+          ? "/render/d/{uid}/_"
+          : "/render/d-solo/{uid}/_",
       query: {
         from: input.from,
         // -1 is how Grafana's renderer is asked for the whole page.

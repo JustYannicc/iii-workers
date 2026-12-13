@@ -23,7 +23,7 @@ It needs `connect` running on the same engine and at least one connected Grafana
 - Someone asks who may use Grafana, or wants someone added: `grafana::invites::list`, `grafana::invites::create`.
 - Someone asks where alerts go: `grafana::contact-points::list`.
 - Someone wants to see a graph as it looks: `grafana::dashboards::render` with the dashboard's uid and the panel's id.
-- Anything the named functions do not cover (folders, playlists, teams, contact points, notification policies, saving a dashboard's JSON, a data source's own API through Grafana's proxy): `grafana::api::get` to read any endpoint, `grafana::api::send` to change one. Both need approval. Grafana's HTTP API reference names the paths.
+- Anything the named functions do not cover (folders, playlists, teams, contact points, notification policies, saving a dashboard's JSON, a data source's own API through Grafana's proxy): `grafana::api::get` to read any endpoint, `grafana::api::send` to change one. Both need approval. Grafana's HTTP API reference names the paths. A path goes as given, with no query string (put it in `query`), no trailing `/` or `//`, and `%20`, `%5B`, `%5D`, `%25` for a space, `[`, `]` or `%`.
 - A function fails with `NeedsAnotherRoute`: tell the person what is missing and the `route` it names; nothing was sent.
 - A function fails with `AccountNotFound` or `SignInRequired`: give the person the `sign_in_url` it carries; only they can link a token.
 

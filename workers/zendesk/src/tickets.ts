@@ -10,7 +10,7 @@ import {
   updateTicket,
 } from "./contracts.ts";
 import { ticketPage } from "./paging.ts";
-import { OneTicket, ticketOf, ticketPath } from "./raw.ts";
+import { OneTicket, ticketOf, ticketAt } from "./raw.ts";
 import { service } from "./service.ts";
 
 export const listTicketsLive = implement(listTickets, (input) =>
@@ -31,7 +31,7 @@ export const getTicketLive = implement(getTicket, ({ account, id }) =>
     const log = yield* EvlogLogger;
     log.set({ zendesk: { ticket: id } });
     const { ticket } = yield* service
-      .send({ account, method: "GET", path: ticketPath(id) })
+      .send({ account, method: "GET", ...ticketAt(id) })
       .pipe(service.as(OneTicket));
     return ticketOf(ticket);
   })
@@ -94,7 +94,7 @@ export const updateTicketLive = implement(updateTicket, (input) =>
           }),
         },
         method: "PUT",
-        path: ticketPath(input.id),
+        ...ticketAt(input.id),
       })
       .pipe(service.as(OneTicket));
     return ticketOf(ticket);

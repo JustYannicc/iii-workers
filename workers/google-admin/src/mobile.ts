@@ -7,7 +7,6 @@ import {
   account,
   act,
   ask,
-  at,
   CUSTOMER,
   Done,
   Failure,
@@ -144,7 +143,8 @@ export const mobile = serve(
     ask(
       {
         account: input.account,
-        path: `${BASE}/${at(input.device)}`,
+        params: { device: input.device },
+        path: `${BASE}/{device}`,
         query: { projection: "BASIC" },
       },
       MobileDevice
@@ -154,14 +154,16 @@ export const mobile = serve(
     act({
       account: input.account,
       body: { action: input.action },
-      path: `${BASE}/${at(input.device)}/action`,
+      params: { device: input.device },
+      path: `${BASE}/{device}/action`,
     })
   ),
   implement(deleteMobile, (input) =>
     act({
       account: input.account,
       method: "DELETE",
-      path: `${BASE}/${at(input.device)}`,
+      params: { device: input.device },
+      path: `${BASE}/{device}`,
     })
   )
 );

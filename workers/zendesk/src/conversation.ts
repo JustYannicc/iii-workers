@@ -16,7 +16,7 @@ import {
   OneTicket,
   RawAttachment,
   ticketOf,
-  ticketPath,
+  ticketAt,
 } from "./raw.ts";
 import { service } from "./service.ts";
 
@@ -43,7 +43,8 @@ export const listCommentsLive = implement(listComments, (input) =>
       .send({
         account: input.account,
         method: "GET",
-        path: `/api/v2/tickets/${input.ticket_id}/comments.json`,
+        params: { ticket_id: input.ticket_id },
+        path: `/api/v2/tickets/{ticket_id}/comments.json`,
         query: {
           ...pageQuery(size, input.cursor),
           sort: input.newest_first === true ? "-created_at" : "created_at",
@@ -85,7 +86,7 @@ export const createCommentLive = implement(createComment, (input) =>
           }),
         },
         method: "PUT",
-        path: ticketPath(input.ticket_id),
+        ...ticketAt(input.ticket_id),
       })
       .pipe(service.as(OneTicket));
     return ticketOf(ticket);
@@ -95,16 +96,24 @@ export const createCommentLive = implement(createComment, (input) =>
 // Zendesk keeps a comment's file under /attachments/token/<token>/?name=<file>, on the account's
 // own subdomain or a brand's mapped host. Only the path is taken: connect sends it to the
 // account's own subdomain, which serves every brand's files.
-const FILES = /^\/attachments\/token\/[A-Za-z0-9]+\/?$/u;
+const FILES = /^\/attachments\/token\/(?<token>[A-Za-z0-9]+)\/?$/u;
 
 const filePath = (contentUrl: string | null | undefined) => {
   if (typeof contentUrl !== "string" || !URL.canParse(contentUrl)) {
     return null;
   }
   const url = new URL(contentUrl);
-  return FILES.test(url.pathname)
-    ? { path: url.pathname, query: Object.fromEntries(url.searchParams) }
-    : null;
+  const token = FILES.exec(url.pathname)?.groups?.token;
+  if (token === undefined) {
+    return null;
+  }
+  return {
+    params: { token },
+    path: url.pathname.endsWith("/")
+      ? "/attachments/token/{token}/"
+      : "/attachments/token/{token}",
+    query: Object.fromEntries(url.searchParams),
+  };
 };
 
 export const downloadAttachmentLive = implement(
@@ -117,7 +126,8 @@ export const downloadAttachmentLive = implement(
         .send({
           account,
           method: "GET",
-          path: `/api/v2/attachments/${id}.json`,
+          params: { id },
+          path: `/api/v2/attachments/{id}.json`,
         })
         .pipe(service.as(Schema.Struct({ attachment: RawAttachment })));
       const at = filePath(attachment.content_url);

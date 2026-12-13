@@ -7,7 +7,6 @@ import {
   account,
   act,
   ask,
-  at,
   CUSTOMER,
   Done,
   Failure,
@@ -227,7 +226,8 @@ export const chromeos = serve(
     ask(
       {
         account: input.account,
-        path: `${BASE}/${at(input.device)}`,
+        params: { device: input.device },
+        path: `${BASE}/{device}`,
         query: { projection: BASIC },
       },
       ChromeOsDevice
@@ -239,7 +239,8 @@ export const chromeos = serve(
         account: input.account,
         body: input.changes,
         method: "PATCH",
-        path: `${BASE}/${at(input.device)}`,
+        params: { device: input.device },
+        path: `${BASE}/{device}`,
         query: { projection: BASIC },
       },
       ChromeOsDevice

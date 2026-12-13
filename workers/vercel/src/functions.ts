@@ -35,9 +35,6 @@ const scope = (team: string | undefined) => {
   return team.startsWith("team_") ? { teamId: team } : { slug: team };
 };
 
-const at = (path: string, name: string) =>
-  `${path}/${encodeURIComponent(name)}`;
-
 /** Vercel's page marker: a time in milliseconds, or for projects a continuation token. */
 const Pagination = Schema.Struct({
   next: Schema.NullOr(Schema.Union([Schema.String, Schema.Finite])),
@@ -150,7 +147,8 @@ export const getProjectLive = implement(
         .send({
           account,
           method: "GET",
-          path: at("/v9/projects", project),
+          params: { project },
+          path: "/v9/projects/{project}",
           query: scope(team),
         })
         .pipe(vercel.as(Project));
@@ -207,7 +205,8 @@ export const getDeploymentLive = implement(
         .send({
           account,
           method: "GET",
-          path: at("/v13/deployments", deployment),
+          params: { deployment },
+          path: "/v13/deployments/{deployment}",
           query: scope(team),
         })
         .pipe(vercel.as(RawDeployment));
@@ -254,7 +253,8 @@ export const deploymentEventsLive = implement(deploymentEvents, (input) =>
       .send({
         account,
         method: "GET",
-        path: `${at("/v3/deployments", deployment)}/events`,
+        params: { deployment },
+        path: "/v3/deployments/{deployment}/events",
         query: {
           direction: fromEnd ? "backward" : "forward",
           // Without it Vercel may hold the answer open and stream new lines as they come.
@@ -292,7 +292,8 @@ export const listEnvLive = implement(listEnv, ({ account, project, team }) =>
       .send({
         account,
         method: "GET",
-        path: `${at("/v10/projects", project)}/env`,
+        params: { project },
+        path: "/v10/projects/{project}/env",
         query: scope(team),
       })
       .pipe(

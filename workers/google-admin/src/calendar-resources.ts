@@ -7,7 +7,6 @@ import {
   account,
   act,
   ask,
-  at,
   CUSTOMER,
   Done,
   Failure,
@@ -157,7 +156,11 @@ export const calendarResources = serve(
   ),
   implement(getCalendarResource, (input) =>
     ask(
-      { account: input.account, path: `${BASE}/${at(input.resource)}` },
+      {
+        account: input.account,
+        params: { resource: input.resource },
+        path: `${BASE}/{resource}`,
+      },
       CalendarResource
     )
   ),
@@ -178,7 +181,8 @@ export const calendarResources = serve(
         account: input.account,
         body: input.changes,
         method: "PATCH",
-        path: `${BASE}/${at(input.resource)}`,
+        params: { resource: input.resource },
+        path: `${BASE}/{resource}`,
       },
       CalendarResource
     )
@@ -187,7 +191,8 @@ export const calendarResources = serve(
     act({
       account: input.account,
       method: "DELETE",
-      path: `${BASE}/${at(input.resource)}`,
+      params: { resource: input.resource },
+      path: `${BASE}/{resource}`,
     })
   )
 );

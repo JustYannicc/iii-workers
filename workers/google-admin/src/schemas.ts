@@ -8,7 +8,6 @@ import {
   act,
   all,
   ask,
-  at,
   CUSTOMER,
   Done,
   Failure,
@@ -136,7 +135,11 @@ export const schemas = serve(
   ),
   implement(getSchema, (input) =>
     ask(
-      { account: input.account, path: `${BASE}/${at(input.schema)}` },
+      {
+        account: input.account,
+        params: { schema: input.schema },
+        path: `${BASE}/{schema}`,
+      },
       UserSchema
     )
   ),
@@ -152,7 +155,8 @@ export const schemas = serve(
         account: input.account,
         body: body(input),
         method: "PATCH",
-        path: `${BASE}/${at(input.schema)}`,
+        params: { schema: input.schema },
+        path: `${BASE}/{schema}`,
       },
       UserSchema
     )
@@ -161,7 +165,8 @@ export const schemas = serve(
     act({
       account: input.account,
       method: "DELETE",
-      path: `${BASE}/${at(input.schema)}`,
+      params: { schema: input.schema },
+      path: `${BASE}/{schema}`,
     })
   )
 );

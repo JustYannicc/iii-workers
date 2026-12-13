@@ -67,7 +67,7 @@ const readClusterSizes = reader(Schema.Array(ClusterSize));
 export const listOrganizationsLive = implement(
   listOrganizations,
   ({ account, ...query }) =>
-    organizationPage({ account, path: organizations(), query, where: {} }).pipe(
+    organizationPage({ account, at: organizations(), query, where: {} }).pipe(
       Effect.map(({ items, next_page }) => ({
         next_page,
         organizations: items,
@@ -80,7 +80,7 @@ export const listDatabasesLive = implement(
   ({ account, organization, ...query }) =>
     databasePage({
       account,
-      path: databases({ organization }),
+      at: databases({ organization }),
       query,
       where: { organization },
     }).pipe(
@@ -89,7 +89,7 @@ export const listDatabasesLive = implement(
 );
 
 export const getDatabaseLive = implement(getDatabase, ({ account, ...where }) =>
-  readDatabase({ account, path: databaseOf(where), where })
+  readDatabase({ account, at: databaseOf(where), where })
 );
 
 export const listBranchesLive = implement(
@@ -97,7 +97,7 @@ export const listBranchesLive = implement(
   ({ account, organization, database, ...query }) =>
     branchPage({
       account,
-      path: branches({ database, organization }),
+      at: branches({ database, organization }),
       query,
       where: { database, organization },
     }).pipe(
@@ -106,7 +106,7 @@ export const listBranchesLive = implement(
 );
 
 export const getBranchLive = implement(getBranch, ({ account, ...where }) =>
-  readBranch({ account, path: branchOf(where), where })
+  readBranch({ account, at: branchOf(where), where })
 );
 
 export const createBranchLive = implement(
@@ -119,7 +119,7 @@ export const createBranchLive = implement(
           account,
           body: given(fields),
           method: "POST",
-          path: branches({ database, organization }),
+          ...branches({ database, organization }),
         })
         .pipe(planetscale.as(Branch));
     })
@@ -134,7 +134,7 @@ export const deleteBranchLive = implement(
       yield* planetscale.send({
         account,
         method: "DELETE",
-        path: branchOf(where),
+        ...branchOf(where),
       });
       return { branch: where.branch };
     })
@@ -145,7 +145,7 @@ export const listChangesLive = implement(
   ({ account, page, per_page, ...where }) =>
     changePage({
       account,
-      path: underBranch(where, "changes"),
+      at: underBranch(where, "changes"),
       query: { page, per_page },
       where,
     }).pipe(
@@ -154,7 +154,7 @@ export const listChangesLive = implement(
 );
 
 export const getChangeLive = implement(getChange, ({ account, id, ...where }) =>
-  readChange({ account, path: underBranch(where, "changes", id), where })
+  readChange({ account, at: underBranch(where, "changes", id), where })
 );
 
 export const listParametersLive = implement(
@@ -162,7 +162,7 @@ export const listParametersLive = implement(
   ({ account, internal, ...where }) =>
     readParameters({
       account,
-      path: underBranch(where, "parameters"),
+      at: underBranch(where, "parameters"),
       query: { internal },
       where,
     }).pipe(Effect.map((parameters) => ({ parameters })))
@@ -173,14 +173,14 @@ export const listRolesLive = implement(
   ({ account, page, per_page, q, ...where }) =>
     rolePage({
       account,
-      path: underBranch(where, "roles"),
+      at: underBranch(where, "roles"),
       query: { page, per_page, q },
       where,
     }).pipe(Effect.map(({ items, next_page }) => ({ next_page, roles: items })))
 );
 
 export const getRoleLive = implement(getRole, ({ account, id, ...where }) =>
-  readRole({ account, path: underBranch(where, "roles", id), where })
+  readRole({ account, at: underBranch(where, "roles", id), where })
 );
 
 export const listBackupsLive = implement(
@@ -188,7 +188,7 @@ export const listBackupsLive = implement(
   ({ account, page, per_page, state, ...where }) =>
     backupPage({
       account,
-      path: underBranch(where, "backups"),
+      at: underBranch(where, "backups"),
       query: { page, per_page, state },
       where,
     }).pipe(
@@ -201,7 +201,7 @@ export const listDeployRequestsLive = implement(
   ({ account, organization, database, ...query }) =>
     deployRequestPage({
       account,
-      path: deployRequests({ database, organization }),
+      at: deployRequests({ database, organization }),
       query,
       where: { database, organization },
     }).pipe(
@@ -217,7 +217,7 @@ export const getDeployRequestLive = implement(
   ({ account, number, ...where }) =>
     readDeployRequest({
       account,
-      path: deployRequestOf(where, number),
+      at: deployRequestOf(where, number),
       where,
     })
 );
@@ -227,7 +227,7 @@ export const listClusterSizesLive = implement(
   ({ account, organization, ...query }) =>
     readClusterSizes({
       account,
-      path: clusterSizes({ organization }),
+      at: clusterSizes({ organization }),
       query,
       where: { organization },
     }).pipe(Effect.map((sizes) => ({ sizes })))

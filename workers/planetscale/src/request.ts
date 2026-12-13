@@ -5,6 +5,7 @@ import { Effect } from "effect";
 import type { Schema } from "effect";
 import { EvlogLogger } from "iii-effect";
 
+import type { At } from "./paths.ts";
 import { listOf } from "./schemas.ts";
 import { planetscale } from "./service.ts";
 
@@ -17,11 +18,11 @@ export interface Where {
   readonly branch?: string;
 }
 
-/** What one GET needs: the account, where it looks, the path, and the query. */
+/** What one GET needs: the account, where it looks, the path and its values, and the query. */
 export interface Get {
   readonly account: string | undefined;
   readonly where: Where;
-  readonly path: string;
+  readonly at: At;
   readonly query?: Query;
 }
 
@@ -32,13 +33,13 @@ export const note = (fields: object) =>
     log.set({ planetscale: fields });
   });
 
-const get = ({ account, path, query, where }: Get) =>
+const get = ({ account, at, query, where }: Get) =>
   note(where).pipe(
     Effect.andThen(
       planetscale.send({
         account,
         method: "GET",
-        path,
+        ...at,
         ...(query === undefined ? {} : { query }),
       })
     )

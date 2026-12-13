@@ -4,7 +4,9 @@
 // are parsed by source-tree.ts's parser and walked with @babel/traverse's scopes, so a name is
 // resolved to what it is bound to: a local const, a parameter, a top-level constant, an import of
 // another file of the worker. A parameter of a named function is followed to every call of it in
-// the worker; a parameter of a function passed as an argument is a value; a call of the worker's
+// the worker, a function a factory returns to every call of the const the factory's call is
+// assigned to, and a function handed to one of the worker's own to each call that one makes of
+// it; a parameter of any other function passed as an argument is a value. A call of the worker's
 // own function is followed into what it returns, its parameters bound to the call's arguments.
 //
 // What it does not read: what a function outside the worker returns (`given(…)`, a package's
@@ -420,25 +422,105 @@ export class Flow {
     fn: NodePath,
     file: string
   ): { path: NodePath; file: string }[] | undefined {
-    const binding = functionBinding(fn);
-    if (binding === undefined) {
-      return undefined;
+    const direct = functionBinding(fn);
+    const names =
+      direct === undefined
+        ? this.madeByFactory(fn, file)
+        : [{ binding: direct, file }];
+    if (names === undefined) {
+      return this.handedTo(fn, file);
     }
-    const references = [
-      ...binding.referencePaths.map((reference) => ({ file, reference })),
+    const references = names.flatMap(({ binding, file: where }) => [
+      ...binding.referencePaths.map((reference) => ({
+        file: where,
+        reference,
+      })),
       ...exportedNames(fn, binding).flatMap((name) =>
-        (this.importers.get(`${file}#${name}`) ?? []).map((reference) => ({
-          file: this.fileOf(reference) ?? file,
+        (this.importers.get(`${where}#${name}`) ?? []).map((reference) => ({
+          file: this.fileOf(reference) ?? where,
           reference,
         }))
       ),
-    ];
+    ]);
     return references.flatMap(({ file: at, reference }) => {
       const parent = reference.parentPath;
       return parent?.node.type === "CallExpression" &&
         parent.node.callee === reference.node
         ? [{ file: at, path: parent }]
         : [];
+    });
+  }
+
+  /**
+   * Where a function handed to one of the worker's own (`chrome(who, "printers", (at) => …)`) is
+   * called: each call that function makes of the parameter it is handed as.
+   */
+  private handedTo(
+    fn: NodePath,
+    file: string
+  ): { path: NodePath; file: string }[] | undefined {
+    const call = fn.parentPath;
+    const callee = call === null ? undefined : child(call, "callee");
+    if (
+      call?.node.type !== "CallExpression" ||
+      callee?.node.type !== "Identifier"
+    ) {
+      return undefined;
+    }
+    const index = children(call, "arguments").findIndex(
+      (arg) => arg.node === fn.node
+    );
+    const binding = callee.scope.getBinding(callee.node.name);
+    const found =
+      binding === undefined ? undefined : this.resolve(file, binding);
+    const receiver =
+      found === undefined ? undefined : functionOf(found.binding);
+    const param =
+      receiver === undefined ? undefined : children(receiver, "params")[index];
+    if (
+      param?.node.type !== "Identifier" ||
+      receiver === undefined ||
+      found === undefined
+    ) {
+      return undefined;
+    }
+    const handed = receiver.scope.getBinding(param.node.name);
+    return handed?.referencePaths.flatMap((reference) => {
+      const parent = reference.parentPath;
+      return parent?.node.type === "CallExpression" &&
+        parent.node.callee === reference.node
+        ? [{ file: found.file, path: parent }]
+        : [];
+    });
+  }
+
+  /**
+   * The names a function a factory returns is called by: a const each call of the factory is
+   * assigned to (`const readBranch = reader(Branch)` for the function `reader` returns).
+   */
+  private madeByFactory(
+    fn: NodePath,
+    file: string
+  ): { binding: Binding; file: string }[] | undefined {
+    const factory = fn.findParent((each) => isFunction(each.node));
+    if (
+      factory === undefined ||
+      factory === null ||
+      !returnsIn(factory).some((returned) => returned.node === fn.node)
+    ) {
+      return undefined;
+    }
+    const calls = this.callsOf(factory, file);
+    return calls?.flatMap((call) => {
+      const declarator = call.path.parentPath;
+      if (
+        declarator?.node.type !== "VariableDeclarator" ||
+        declarator.node.id.type !== "Identifier"
+      ) {
+        return [];
+      }
+      const binding = declarator.scope.getBinding(declarator.node.id.name);
+      return binding === undefined ? [] : [{ binding, file: call.file }];
     });
   }
 

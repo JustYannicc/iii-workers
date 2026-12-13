@@ -7,7 +7,6 @@ import { defineFunction, implement, serve } from "iii-effect";
 import {
   account,
   ask,
-  at,
   Failure,
   Json,
   Key,
@@ -223,7 +222,11 @@ export const reports = serve(
     ask(
       {
         account: input.account,
-        path: `${REPORTS}/activity/users/${at(input.user ?? "all")}/applications/${at(input.application)}`,
+        params: {
+          application: input.application,
+          user: input.user ?? "all",
+        },
+        path: `${REPORTS}/activity/users/{user}/applications/{application}`,
         query: {
           actorIpAddress: input.actor_ip,
           endTime: input.end,
@@ -253,7 +256,8 @@ export const reports = serve(
     ask(
       {
         account: input.account,
-        path: `${REPORTS}/usage/dates/${input.date}`,
+        params: { date: input.date },
+        path: `${REPORTS}/usage/dates/{date}`,
         query: { pageToken: input.page_token, parameters: input.parameters },
       },
       GoogleUsage
@@ -263,7 +267,12 @@ export const reports = serve(
     ask(
       {
         account: input.account,
-        path: `${REPORTS}/usage/${input.entity_type}/${at(input.entity ?? "all")}/dates/${input.date}`,
+        params: {
+          date: input.date,
+          entity: input.entity ?? "all",
+          entity_type: input.entity_type,
+        },
+        path: `${REPORTS}/usage/{entity_type}/{entity}/dates/{date}`,
         query: {
           filters: input.filters,
           maxResults: input.limit,
@@ -278,7 +287,8 @@ export const reports = serve(
     ask(
       {
         account: input.account,
-        path: `${REPORTS}/usage/users/${at(input.user ?? "all")}/dates/${input.date}`,
+        params: { date: input.date, user: input.user ?? "all" },
+        path: `${REPORTS}/usage/users/{user}/dates/{date}`,
         query: {
           filters: input.filters,
           groupIdFilter: input.groups?.map(prefixedId).join(","),

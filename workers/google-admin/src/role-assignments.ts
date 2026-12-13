@@ -8,7 +8,6 @@ import {
   account,
   act,
   ask,
-  at,
   bareId,
   CUSTOMER,
   Done,
@@ -131,7 +130,8 @@ export const roleAssignments = serve(
     ask(
       {
         account: input.account,
-        path: `${ASSIGNMENTS}/${at(input.role_assignment)}`,
+        params: { role_assignment: input.role_assignment },
+        path: `${ASSIGNMENTS}/{role_assignment}`,
       },
       RoleAssignment
     )
@@ -161,7 +161,8 @@ export const roleAssignments = serve(
     act({
       account: input.account,
       method: "DELETE",
-      path: `${ASSIGNMENTS}/${at(input.role_assignment)}`,
+      params: { role_assignment: input.role_assignment },
+      path: `${ASSIGNMENTS}/{role_assignment}`,
     })
   )
 );

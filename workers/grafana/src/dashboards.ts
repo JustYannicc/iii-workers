@@ -214,7 +214,8 @@ export const getDashboardLive = implement(
         .send({
           account,
           method: "GET",
-          path: `/api/dashboards/uid/${encodeURIComponent(uid)}`,
+          params: { uid },
+          path: `/api/dashboards/uid/{uid}`,
         })
         .pipe(grafana.as(RawDashboard));
       const all = [
